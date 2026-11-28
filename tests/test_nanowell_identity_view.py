@@ -26,6 +26,7 @@ import pandas as pd
 import pytest
 
 from pipeline import nanowell_identity as ni
+from review.features.nanowell.display_panel import is_offered
 from review.features.nanowell import _identity_controller as idc
 from review.features.nanowell import _identity_render as ir
 from review.features.nanowell import controller as nwc
@@ -738,7 +739,7 @@ def test_the_page_s_identity_view_is_chosen_on_its_switch_and_draws_the_chosen_w
     assert st.view == "identity"
     well_cb = ctx.widgets.get("_nw_well_cb")
     assert [well_cb.itemText(i) for i in range(well_cb.count())] == ["A01 · confirmed", "A02 · contradicted"]
-    assert ctx.widgets.get("_nw_identity_mode_seg").isVisibleTo(ctx.window)
+    assert is_offered(ctx, ctx.widgets.get("_nw_identity_mode_seg"))
     assert ctx.widgets.get("_nw_tp_cb").isVisibleTo(ctx.window) and well_cb.isVisibleTo(ctx.window)
     assert _page_texts(ctx, "nw-identity-title") == ["A01 · T1 vs T0 · confirmed"]
     well_cb.setCurrentIndex(well_cb.findData("A02"))
@@ -875,7 +876,7 @@ def test_the_page_zooms_side_by_side_and_blink_through_its_canvas(page, qtbot):
     canvas.callbacks.process("scroll_event", _event(canvas, "scroll_event", drawn.axes["reference"], at, step=2))
     assert _limits(drawn.axes["compared"]) != drawn.home["compared"] and st.identity_zoom
     reset = ctx.widgets.get("_nw_identity_reset_zoom_btn")
-    assert reset.text() == "Reset zoom" and reset.isVisibleTo(ctx.window)
+    assert reset.text() == "Reset zoom" and is_offered(ctx, reset)
     reset.click()
     assert _limits(drawn.axes["reference"]) == drawn.home["reference"]
     assert _limits(drawn.axes["compared"]) == drawn.home["compared"]
@@ -906,9 +907,9 @@ def test_the_page_keeps_the_zoom_when_the_montages_arrive_and_starts_another_wel
     st = _loaded(qtbot, ctx)
     canvas = ctx.widgets.get("_nw_canvas")
     _choose(ctx, "_nw_view_bar", "identity", [k for k, _l in VIEWS])
-    assert ctx.widgets.get("_nw_identity_colour_seg").isVisibleTo(ctx.window)          # on the Distance map
+    assert is_offered(ctx, ctx.widgets.get("_nw_identity_colour_seg"))          # on the Distance map
     _choose(ctx, "_nw_identity_mode_seg", "diagnostics", [k for k, _l in MODES])
-    assert not ctx.widgets.get("_nw_identity_colour_seg").isVisibleTo(ctx.window)
+    assert not is_offered(ctx, ctx.widgets.get("_nw_identity_colour_seg"))
     drawn = st.identity_drawn
     assert drawn.mode == "diagnostics" and drawn.crops.looked is None                   # the montages on their way
     assert _page_texts(ctx, "nw-identity-panel-message") == ["Reading the montages…"] * 2
@@ -1059,7 +1060,7 @@ def test_the_page_s_nanowell_box_goes_to_the_address_keeps_it_across_timepoints_
     st = _loaded(qtbot, ctx)
     _choose(ctx, "_nw_view_bar", "identity", [k for k, _l in VIEWS])
     edit = ctx.widgets.get("_nw_goto_edit")
-    assert edit.isVisibleTo(ctx.window) and edit.isEnabled()
+    assert is_offered(ctx, edit) and edit.isEnabled()
     edit.setText("1,0")
     assert st.identity_focus == ""                                          # typing alone goes nowhere
     edit.returnPressed.emit()
@@ -1185,16 +1186,17 @@ def test_a_well_excluded_on_the_band_leaves_every_figure_and_comes_back(page, qt
     well_cb = ctx.widgets.get("_nw_well_cb")
     well_cb.setCurrentIndex(well_cb.findData("A02"))
     excluded_btn = ctx.widgets.get("_nw_excluded_wells_btn")
-    assert not excluded_btn.isVisibleTo(ctx.window)
+    assert not is_offered(ctx, excluded_btn)
     ctx.widgets.get("_nw_exclude_well_btn").click()
     assert st.excluded_wells == ["A02"] and nwc.page_wells(ctx) == ["A01"]
     assert [well_cb.itemData(i) for i in range(well_cb.count())] == ["A01"]
     assert st.identity_drawn.pair.well == "A01"
     footer = " ".join(_page_texts(ctx, "nw-identity-footer"))
     assert "Excluded on this page: A02 (restore from Excluded on the band)." in footer
-    assert excluded_btn.isVisibleTo(ctx.window) and excluded_btn.text() == "Excluded (1)"
+    assert is_offered(ctx, excluded_btn) and excluded_btn.text() == "Excluded (1)"
     # One arrow, the theme's: a "▾" in the text beside Qt's menu indicator drew two, one large and one small.
     from tests._layout_checks import draws_menu_indicator, draws_two_carets
+    ctx.widgets.get("_nw_display_btn").click()                 # the button is on the Display page: measured as shown
     assert draws_menu_indicator(excluded_btn) and not draws_two_carets(excluded_btn)
     assert st.to_config()["excluded_wells"] == ["A02"]
     # Excluding the last one empties the page and says why.
@@ -1207,7 +1209,7 @@ def test_a_well_excluded_on_the_band_leaves_every_figure_and_comes_back(page, qt
     assert st.excluded_wells == ["A01"] and nwc.page_wells(ctx) == ["A02"]
     excluded_btn.menu().actions()[0].trigger()
     assert st.excluded_wells == [] and nwc.page_wells(ctx) == ["A01", "A02"]
-    assert not excluded_btn.isVisibleTo(ctx.window)
+    assert not is_offered(ctx, excluded_btn)
     assert "Excluded on this page" not in " ".join(_page_texts(ctx, "nw-identity-footer"))
 
 

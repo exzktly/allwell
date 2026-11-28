@@ -18,6 +18,7 @@ import json
 
 import pytest
 
+from review.features.nanowell.display_panel import is_offered
 from review.features.nanowell import qc_compute as qc
 from util.nanowell_anchors import Anchor
 
@@ -208,7 +209,7 @@ def test_the_anchor_queue_is_on_the_qc_view_only_and_walks_what_the_matrix_count
     ctx, st, _out = qc_page
     window = ctx.widgets.get("_nw_canvas").window()
     queue_btn = ctx.widgets.get("_nw_queue_btn")
-    assert queue_btn.isVisibleTo(window) and queue_btn.isEnabled()
+    assert is_offered(ctx, queue_btn) and queue_btn.isEnabled()
     queue, _why = aq.build_queue(ctx)
     assert queue is not None, _why
     # One class at a time: Problem's default is the worst class on the plate, here the two not addressed, in plate
@@ -217,8 +218,8 @@ def test_the_anchor_queue_is_on_the_qc_view_only_and_walks_what_the_matrix_count
         ("A01", "t_a", "not_addressed"), ("B01", "t_c", "not_addressed")]
     assert len(queue.all_items) == qc.queue_size(st.qc_matrix, False, ("not_addressed",))
     nwc.set_view(ctx, "array")
-    assert not queue_btn.isVisibleTo(window)                       # off the Array view completely
-    assert ctx.widgets.get("_nw_anchor_btn").isVisibleTo(window)   # Set anchor stays where anchors are set
+    assert not is_offered(ctx, queue_btn)                       # off the Array view completely
+    assert is_offered(ctx, ctx.widgets.get("_nw_anchor_btn"))   # Set anchor stays where anchors are set
 
 
 def test_a_click_on_a_cell_opens_it_where_it_is_dealt_with(qc_page, qtbot):

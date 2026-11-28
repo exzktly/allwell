@@ -18,6 +18,7 @@ import zipfile
 
 import pytest
 
+from review.features.nanowell.display_panel import is_offered
 from review.features.nanowell import anchor_queue_compute as aqc
 from util.nanowell_anchors import Anchor
 
@@ -221,7 +222,7 @@ def test_the_queue_walks_every_unaddressed_montage_and_a_click_moves_it_on(qtbot
 
     _on_qc(qtbot, ctx, st)
     queue_btn = ctx.widgets.get("_nw_queue_btn")
-    assert queue_btn.isEnabled() and queue_btn.isVisibleTo(queue_btn.window())
+    assert queue_btn.isEnabled() and is_offered(ctx, queue_btn)
     queue_btn.click()
     assert st.view == "array" and ctx.widgets.get("_nw_queue_lbl").isVisibleTo(queue_btn.window())
     assert shown() == ("A01", "t_a")

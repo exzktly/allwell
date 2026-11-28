@@ -139,6 +139,9 @@ def _press(qtbot, ctx, name):
     (the crop strip's, a ``FlowLayout``) is placed a layout pass after it is shown, and until then it has Qt's default
     640 x 480 geometry, which a click lands outside the box's own text and indicator."""
     box = ctx.widgets.get(name)
+    panel = ctx.widgets.get("_nw_display_panel")
+    if panel.isAncestorOf(box) and not box.isVisible():
+        qtbot.mouseClick(ctx.widgets.get("_nw_display_btn"), Qt.LeftButton)      # the box is on the Display page
     qtbot.waitUntil(lambda: box.isVisible() and box.width() > 0
                     and box.parentWidget().rect().contains(box.geometry()), timeout=5000)
     qtbot.mouseClick(box, Qt.LeftButton)

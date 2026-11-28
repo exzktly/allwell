@@ -716,9 +716,9 @@ def _fill_combo(combo, names: list, listed: list) -> None:
     combo.addItem(CUSTOM_LABEL, sc.CUSTOM)
 
 
-def build_subset_control(ctx, band, tp_text) -> SimpleNamespace:
-    """*Subset*: the list of presets, saved subsets and *Custom subset…* in the band, and beside it the row that
-    opens the conditions' editor — a full-height page of the inspector's Data tab. The list is outlined in the
+def build_subset_control(ctx, band, tp_text, section) -> SimpleNamespace:
+    """*Subset*: the list of presets, saved subsets and *Custom subset…* in the band, and in *section* (the Display
+    page's) the row that opens the conditions' editor — a full-height page of the inspector. The list is outlined in the
     accent while a subset is set, so one restored with the page's settings is never forgotten. *tp_text* names a
     timepoint as the page's Timepoint control does."""
     reg = ctx.widgets
@@ -775,16 +775,18 @@ def build_subset_control(ctx, band, tp_text) -> SimpleNamespace:
     reg.register("_nw_subset_cb", combo)
     reg.register("_nw_subset_edit_btn", edit_btn)
     reg.register("_nw_subset_editor", editor)
-    group = band.add_scope("Subset", combo, edit_btn)
+    group = band.add_scope("Subset", combo)
+    edit_group = section.add_scope("", edit_btn)
 
     def shown_on(on: bool) -> None:
         """The Subset on a view that draws nanowells' values, gone with its editor on one that draws none (QC,
         Identity)."""
         group.setVisible(on)
+        edit_group.setVisible(on)
         if not on:
             show_editor(False)
 
-    return SimpleNamespace(group=group, refresh=refresh, editor=editor, shown_on=shown_on, signalling=(),
+    return SimpleNamespace(group=group, edit_group=edit_group, refresh=refresh, editor=editor, shown_on=shown_on, signalling=(),
                            show_editor=show_editor, showing=showing)
 
 

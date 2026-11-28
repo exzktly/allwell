@@ -20,6 +20,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from review.features.nanowell.display_panel import is_offered  # noqa: E402
 from review.features.nanowell import controller as nwc  # noqa: E402
 from review.features.nanowell.distribution_compute import metric_column  # noqa: E402
 from review.features.nanowell.renderer import RING_GID, TRAJECTORY_SELECTED_GID  # noqa: E402
@@ -51,7 +52,7 @@ def test_the_box_selects_the_nanowell_and_opens_its_detail_on_every_view(page, q
     st = _loaded(qtbot, ctx)
     nwc.set_view(ctx, view)
     edit = ctx.widgets.get("_nw_goto_edit")
-    assert edit.isVisibleTo(ctx.window) and edit.isEnabled(), view
+    assert is_offered(ctx, edit) and edit.isEnabled(), view
     said = _statuses(ctx, monkeypatch)
     _type(ctx, "B01 2,0")
     assert st.selected_sites == [list(TARGET)], view
@@ -165,6 +166,6 @@ def test_a_view_that_draws_no_single_nanowell_does_not_show_the_box(page, qtbot,
     _loaded(qtbot, ctx)
     nwc.set_view(ctx, view)
     edit = ctx.widgets.get("_nw_goto_edit")
-    assert not edit.isVisibleTo(ctx.window) and not ctx.widgets.get("_nw_goto_origin_btn").isVisibleTo(ctx.window)
+    assert not is_offered(ctx, edit) and not is_offered(ctx, ctx.widgets.get("_nw_goto_origin_btn"))
     nwc.set_view(ctx, "distribution")
-    assert edit.isVisibleTo(ctx.window) and edit.isEnabled()
+    assert is_offered(ctx, edit) and edit.isEnabled()

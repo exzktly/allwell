@@ -155,7 +155,7 @@ def test_at_a_desk_the_editor_is_beside_the_figure(qtbot, page):
     figure = page.widgets.get("_nw_card")
     assert figure.isVisibleTo(page.window)
     insp = svc.inspector(page)
-    assert svc.is_open(page) and insp.currentTab() == "data" and insp.isAncestorOf(editor)
+    assert svc.is_open(page) and insp.currentTab() == "data" and svc.is_showing(page, editor.parentWidget())
     # Beside, not over: the inspector's left edge is at or past the figure's right.
     left = insp.mapTo(page.window, insp.rect().topLeft()).x()
     right = figure.mapTo(page.window, figure.rect().topRight()).x()
@@ -170,9 +170,9 @@ def test_the_editor_has_no_close_of_its_own_and_the_row_leaves_it(qtbot, page):
     assert not hasattr(editor, "close_btn")
     assert not [b for b in editor.findChildren(QPushButton) if b.text() == "Close"]
     button.click()
-    assert svc.inspector(page).isAncestorOf(editor)
+    assert svc.is_showing(page, editor.parentWidget())
     button.click()
-    assert not svc.inspector(page).isAncestorOf(editor)
+    assert not svc.is_showing(page, editor.parentWidget())
 
 
 def test_choosing_custom_subset_opens_the_editor_and_changes_nothing(qtbot, page):
@@ -186,10 +186,10 @@ def test_choosing_custom_subset_opens_the_editor_and_changes_nothing(qtbot, page
     before = st.subset
     labels = [combo.itemText(i) for i in range(combo.count()) if combo.itemText(i)]
     assert labels[0] == "All nanowells" and labels[-1] == "Custom subset…"
-    assert not svc.inspector(page).isAncestorOf(editor)
+    assert not svc.is_showing(page, editor.parentWidget())
     combo.setCurrentIndex(combo.findData(sc.CUSTOM))
     insp = svc.inspector(page)
-    assert svc.is_open(page) and insp.isAncestorOf(editor) and insp.currentTab() == "data"
+    assert svc.is_open(page) and svc.is_showing(page, editor.parentWidget()) and insp.currentTab() == "data"
     assert st.subset == before
 
 

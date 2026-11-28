@@ -9,7 +9,7 @@ through its real builder and controls (``build_nanowell_tab``, the view switch, 
 
 from __future__ import annotations
 
-from review.features.nanowell.values_view import is_offered
+from review.features.nanowell.display_panel import is_offered
 
 import numpy as np
 import pytest
@@ -231,9 +231,9 @@ def test_the_band_shows_the_views_controls_and_each_one_changes_the_test(page, q
     page.state.selection.selected_wells = {"A01", "A02", "B01"}
     _open_statistics(qtbot, page)
     for name in ("_nw_stats_unit_cb", "_nw_stats_test_cb", "_nw_control_cb", "_nw_tp_cb", "_nw_metric_cb"):
-        assert page.widgets.get(name).isVisibleTo(page.window), name
+        assert is_offered(page, page.widgets.get(name)), name
     for name in ("_nw_axis_seg", "_nw_well_cb", "_nw_extremes_spin"):
-        assert not page.widgets.get(name).isVisibleTo(page.window), name
+        assert not is_offered(page, page.widgets.get(name)), name
     assert " ".join(_report(page, sc.GID_OMNIBUS)).startswith("Omnibus: One-way ANOVA   F(2, 8)")
     assert len(_report(page, sc.GID_PAIR)) >= 3
 

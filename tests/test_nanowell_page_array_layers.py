@@ -22,6 +22,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from review.features.nanowell.display_panel import is_offered  # noqa: E402
 from tests.test_nanowell_full_montage import montage_page  # noqa: E402,F401
 
 
@@ -169,10 +170,10 @@ def test_the_array_controls_show_only_on_the_array_view(qc_page):
 
     ctx = qc_page
     names = ("_nw_image_cb", "_nw_positions_seg", "_nw_layers_btn", "_nw_fit_btn")
-    assert all(ctx.widgets.get(name).isVisible() for name in names)
+    assert all(is_offered(ctx, ctx.widgets.get(name)) for name in names)
     nwc.set_view(ctx, "distribution")
-    assert not any(ctx.widgets.get(name).isVisible() for name in names)
-    assert not ctx.widgets.get("_nw_anchor_btn").isVisible()
+    assert not any(is_offered(ctx, ctx.widgets.get(name)) for name in names)
+    assert not is_offered(ctx, ctx.widgets.get("_nw_anchor_btn"))
 
 
 def test_layers_is_a_row_whose_page_holds_its_choices_not_a_menu(qc_page):

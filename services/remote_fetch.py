@@ -92,6 +92,7 @@ from services.remote_fetch_verify import (  # noqa: F401 — the snapshot is re-
     artifact_changed as _artifact_changed, partial_wells, snapshot_local_artifacts as _snapshot_local_artifacts,
     well_shortfall, wells_to_replace)
 from services.remote_listing import list_completed_wells, list_remote_glob
+from services.remote_registration import localize_recorded_registration
 from services.remote_fetch_nanowells import (
     fetch_nanowell_tables, pull_nanowell_results, well_files_to_delete)
 from services.remote_wire import (
@@ -1368,6 +1369,7 @@ class Fetcher:
             return False
         try:
             install_provisional_sidecar(tmp, dest, run_id=self.run.run_id)
+            localize_recorded_registration(dest, self.run.registration_dir, self.run.registration_named)
         except (OSError, ValueError) as exc:
             self._log(f"[remote] note: could not install the mid-run "
                       f"pipeline_info.json ({exc}); Review will get it when "
@@ -1535,6 +1537,8 @@ class FetchedOutputVerifier:
         if merge_fetched_field_quality(info_path, prior_field_quality, incremental=run.incremental):
             log("[remote] merged this run's field-quality measurements into "
                 "the existing pipeline_info field_quality.\n")
+        # The host's own registration folder and flags, recorded as this computer's (services.remote_registration).
+        localize_recorded_registration(info_path, run.registration_dir, run.registration_named)
         restored = restore_user_blocks(info_path, prior_user_blocks)
         if restored:
             log(f"[remote] restored local pipeline_info block(s) the fetched "

@@ -139,6 +139,9 @@ class _RemoteRun:
     #: The host folder holding this run's wells' stored registration (``services.remote_registration``), passed to
     #: the host's pipeline as ``--nanowell_registration_from``; ``""`` when none was sent.
     registration_dir: str = ""
+    #: The Reuse registration folder named for this run on this computer, or ``""``: what the fetched sidecar's
+    #: record of ``registration_dir`` is put back to (``services.remote_registration.localize_recorded_registration``).
+    registration_named: str = ""
     #: Set once this run has launched the ssh that asks the scheduler for its
     #: own allocation. Until then the job named by ``<pidfile>.slurm`` — and the
     #: PID in ``<pidfile>`` — can only be somebody else's: ``run_id`` is

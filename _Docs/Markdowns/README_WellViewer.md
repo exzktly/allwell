@@ -408,7 +408,12 @@ from a folder it did not name. Left blank, a plate re-run into the folder it was
 tile registration only where it was made from exactly the same images and settings, and locates the rest. Run
 refuses to start when the folder is not a nanowell run's output folder. On a **remote host** the same happens:
 before the run starts, each well's located timepoints from this folder (and its grid record and cell masks) are sent
-to the host (`stored registration sent for N well(s)` in the log), which takes them as they are.
+to the host (`stored registration sent for N well(s)` in the log), which takes them as they are. A dataset
+analysed remotely records the Reuse registration folder named on this computer, or none, never the host's own copy of
+it, so **Re-run anchored wells…** and **Open pipeline_info.json** fill the field the way a local run's dataset
+would. A dataset fetched by an older version may still name the host's copy (a path ending in `/reg`). That path is
+not restored: the field is left empty, and the log says so with a `Nanowells: Reuse registration from was left
+empty …` warning. The output folder's own registration is still reused where it fits.
 
 **Test detection…** runs registration and detection on one well at one timepoint, in the background, and opens a
 window with the montage: every nanowell outlined (green empty, blue holding cells, amber occluded, red

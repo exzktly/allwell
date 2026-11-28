@@ -29,18 +29,33 @@ placement and mask only where it fits, and locates every timepoint.
 Nothing is trusted for having been sent: the host takes a stored placement only when its key matches what it would
 compute from the images it has, so a record from other images, another plate or an older algorithm is ignored there
 exactly as it would be here. A failed upload costs only the reuse, never the run.
+
+What the host's run records about that folder describes the host, and its sidecar is fetched back as this
+computer's: ``execution_options`` is the host's ``vars(args)``, so it names ``<run_dir>/reg`` — a folder that exists
+only there — beside ``nanowell_registration_carried`` / ``nanowell_registration_identity``, which only the host is
+ever given. Restored from the dataset (*Re-run anchored wells…*, *Open pipeline_info.json*), that path filled the
+form's *Reuse registration from* with a folder this computer does not have, and the run was refused for it.
+:func:`localize_recorded_registration` puts back this computer's own answer — the folder the person named, or none —
+each time the sidecar is fetched, so the record says what a local run with the same settings would have said.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from services.remote_fetch_nanowells import LOCATED_SUFFIX, MASKS_SUFFIX, NANOWELL_DIR
 from services.remote_run_id import _parse_argv_flags
 from util.aw_safe import swallow
+from util.json_write import try_write_json_atomic
 
 REG_DIR = "reg"
+#: The parser destination of ``--nanowell_registration_from``, as a sidecar's ``execution_options`` records it.
+REGISTRATION_FROM = "nanowell_registration_from"
+#: What a host's run alone is given about the folder it reuses registration from (``RemoteRunner._build_remote_argv``):
+#: never an option a run on this computer takes, so a sidecar fetched back states them as a local run would — unset.
+HOST_ONLY_REGISTRATION = {"nanowell_registration_carried": False, "nanowell_registration_identity": None}
 #: What is sent of each well, by suffix: its grid record (the registration) and its cell masks, each from the first
 #: folder that has it, and — from a folder a person named only — its located timepoints.
 SENT_SUFFIXES = ("_grid.json", MASKS_SUFFIX, LOCATED_SUFFIX)
@@ -91,3 +106,34 @@ def send_registration(cache, run_dir: str, pipeline_argv, wells: Iterable[str],
         log(f"[remote] warn: the wells' stored registration could not be sent (rsync rc={rc}); the host registers "
             f"their tiles again\n")
     return ""
+
+
+def named_registration(pipeline_argv) -> str:
+    """The Reuse registration folder a person named for this run on this computer (``--nanowell_registration_from``
+    in the local *pipeline_argv*), or ``""`` when none was."""
+    flags = _parse_argv_flags(pipeline_argv, multi=set(), single={"--nanowell_registration_from"})
+    return str(flags.get("--nanowell_registration_from") or "")
+
+
+def localize_recorded_registration(info_path: Path, registration_dir: str, named: str) -> bool:
+    """Rewrite the fetched sidecar at *info_path* so its registration options are this computer's, not the host's.
+
+    *registration_dir* is the host folder this run was given as ``--nanowell_registration_from``
+    (``_RemoteRun.registration_dir``) and *named* the folder the person named here (:func:`named_registration`).
+    Only a sidecar recording exactly *registration_dir* is touched — one from another run, or from a run that sent
+    nothing, states its own settings and is left as it is. The folder becomes *named*, or ``None`` when nobody named
+    one, and :data:`HOST_ONLY_REGISTRATION` is reset. The settings key is unchanged by it
+    (``util.settings_digest._registration_value``): a carried folder was never keyed, and the named folder's
+    identity is the one the host was sent. Returns whether it wrote."""
+    if not registration_dir:
+        return False
+    try:
+        info = json.loads(Path(info_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    opts = info.get("execution_options") if isinstance(info, dict) else None
+    if not isinstance(opts, dict) or opts.get(REGISTRATION_FROM) != registration_dir:
+        return False
+    opts[REGISTRATION_FROM] = named or None
+    opts.update(HOST_ONLY_REGISTRATION)
+    return try_write_json_atomic(Path(info_path), info)

@@ -12684,7 +12684,23 @@ output folder as the in-place case — placements and masks reused under their k
 never takes it as it is. When a person did name one it appends `--nanowell_registration_identity
 <registration_identity(named folder)>`, which the settings key reads in place of the host's copy's path: that path is
 in the run directory, new on every batched attempt, and the host's key must be the one this computer computes for
-the same run (`util.settings_digest._registration_value`). A failed upload costs only the reuse. The Fetcher brings `<well>_located.npz` back with the
+the same run (`util.settings_digest._registration_value`). A failed upload costs only the reuse.
+
+The host's sidecar records that rewrite, because its `execution_options` is the host's `vars(args)`: it names
+`<run_dir>/reg`, a folder only the host has, beside the host-only `carried` / `identity` flags, and it comes back as
+this computer's `pipeline_info.json`. Restoring the dataset (*Re-run anchored wells…*, *Open pipeline_info.json*) then
+filled **Reuse registration from** with that host path, and the form refused the run because the folder did not
+exist. So each time the Fetcher installs the sidecar (the mid-run pull, `Fetcher._pull_sidecar_once`, and the
+end-of-run fetch, `FetchedOutputVerifier.verify`),
+`services.remote_registration.localize_recorded_registration` rewrites a record of exactly
+`_RemoteRun.registration_dir` to `_RemoteRun.registration_named`, which is the folder named here or none (set beside
+`registration_dir` by both prepare paths). It also resets the two host-only flags (`HOST_ONLY_REGISTRATION`). The
+settings key does not change: a carried folder was never keyed, and the named folder's identity is the one the host
+was sent. A dataset fetched before this still names the host's copy, so
+`analyze/nanowell_section._restorable_registration` does not restore a folder recorded beside either host-only flag:
+the field is left empty and the log says why. `tests/test_a_fetched_record_names_this_computer_s_registration.py`
+drives the real argv rewrite into a host's `vars(args)`, both fetch points, and the settings key, and
+`tests/test_nanowell_form_registration.py` covers the restore. The Fetcher brings `<well>_located.npz` back with the
 masks (`remote_fetch_nanowells._fetch_masks`), and an adopted batch well brings it (`remote_batch_resume._NANOWELL_FILES`).
 `tests/test_nanowell_located_reuse.py` runs a well both ways through `process_microscopy.main` and compares the grid
 record and table, refuses an unfitting folder, and takes a well whose timepoints disagreed; `tests/test_reuse_is_keyed_completely.py`

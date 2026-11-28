@@ -599,12 +599,29 @@ class AnalyzeNanowellSectionMixin:
         # And for the fluorescence background: absent or None is a run that measured above each tile's own floor.
         self._nanowell_fluor_background_cb.setCurrentIndex(max(self._nanowell_fluor_background_cb.findData(
             str(d.get("nanowell_fluor_background") or FLUOR_BACKGROUND_CHOICES[0][0])), 0))
-        self._nanowell_registration_edit.setText(str(d.get(REGISTRATION_FROM_KEY) or ""))
+        self._nanowell_registration_edit.setText(self._restorable_registration(d))
         if d.get("nanowell_cell_diameter_um") not in (None, ""):
             # A size the dataset states is a size already set: the carry-over from the pixel diameter must not
             # replace it, even when it reads as the prefilled value.
             self._nanowell_size_typed = True
         self._refresh_nanowell_custom()
+
+    def _restorable_registration(self, d: dict) -> str:
+        """The Reuse registration folder to restore from *d*: the one it names, unless only a remote host was given it.
+
+        A remote run's host reads the registration from its own copy, ``<run_dir>/reg``, and is told so with
+        ``nanowell_registration_carried`` or ``nanowell_registration_identity`` — options no run on this computer
+        takes. Its sidecar comes back as the dataset's, and a dataset fetched before the fetch put this computer's
+        folder back (``services.remote_registration.localize_recorded_registration``) still names the host's path:
+        restored, it filled the field with a folder this computer does not have, and the run was refused for it.
+        Such a folder is left out, and the log says so, since a named folder is then not taken as it was."""
+        folder = str(d.get(REGISTRATION_FROM_KEY) or "").strip()
+        if folder and (d.get("nanowell_registration_carried") or d.get("nanowell_registration_identity")):
+            self._nanowell_log_once(f"Reuse registration from was left empty: the dataset's record names {folder}, "
+                                    "the remote host's copy of its registration, which is not a folder on this "
+                                    "computer. The output folder's own registration is still reused where it fits.")
+            return ""
+        return folder
 
     def _nanowell_validation_error(self, *, check_input: bool, for_run: bool = True) -> str | None:
         """What stops a nanowell run before it starts, or ``None``: bad fields, no Phase channel, no record, no tiles.

@@ -699,6 +699,18 @@ Step log (newest last):
     now has the Display placeholder). Main's `test_data_controls_are_not_on_display.py` reads the SEM / SD segmented
     control; `test_band_panels_open_in_the_inspector.py` presses Distribution's Replicates row and Multivariate's
     Standardize where they now are.
+38. **The Identity Diagnostics CI failure (step 11) found and fixed.** The cause was not the bundled font's
+    registration but the face the card's own texts were drawn in. The checks, verdict, title and footer are figure
+    texts, which the Properties pass gives no family, so they were drawn — and the layout measured them — in
+    matplotlib's rc default; ticks and titles got the plot font. This container's `/etc/matplotlib/matplotlibrc`
+    names Inter, CI's (and a user's) matplotlib defaults to DejaVu Sans, a fifth wider. Reproduced CI's two failures
+    exactly with `MATPLOTLIBRC` pointed at an empty file (`[A01] 26.9 > 40`, `[A02]` eleven tick overlaps). Fix:
+    `Typesetter(family)` measures in the face it is given, the renderer passes `plot_style.plot_font_family()`
+    (renamed from the private `_plot_font_family`, its first caller outside the module) and draws every text in it.
+    The test file's fixture now also sets `theme.Typography.family` as `allwell.py` does at start-up. Both rc files
+    pass 35/35; the new `test_every_text_on_the_card_is_set_in_the_plot_face` sets the rc default to DejaVu Sans
+    itself so it bites on any machine — dropping the family from `_Pen.text` fails it with
+    `{'DejaVu Sans', 'Inter'} == {'Inter'}` (and under the empty rc fails the size-grid cases too).
 
 ## 10. Rows
 

@@ -97,12 +97,21 @@ GRIDS = {"row": [list(PANELS)], "stacked": [list(PANELS[:2]), [PANELS[2]]]}
 
 class Typesetter:
     """Measures text with the fonts it will be drawn in (matplotlib's Agg renderer at 72 dpi, so a pixel is a point)
-    and breaks it at the words to a width."""
+    and breaks it at the words to a width.
 
-    def __init__(self) -> None:
+    *family* is the face every text of the card is drawn in — the renderer passes the plot font
+    (``plot_style.plot_font_family``, the bundled Inter in the app) and draws in the same one. Left to ``rcParams``,
+    the face was whatever the machine's ``matplotlibrc`` named: DejaVu Sans, a fifth wider than Inter, on a machine
+    with matplotlib's default, so the checks and verdict were set in a different face from the ticks and titles
+    beside them and a low card that fitted on one machine overflowed on another. ``None`` measures in the rc
+    default, for a caller with no plot font."""
+
+    def __init__(self, family: str | None = None) -> None:
         from matplotlib.backends.backend_agg import RendererAgg
 
         self._renderer = RendererAgg(1, 1, 72)
+        #: The face measured and drawn in; ``None`` for matplotlib's rc default.
+        self.family = family
         self._cache: dict = {}
 
     def width(self, text: str, size: float, weight: str = "normal") -> float:
@@ -111,7 +120,7 @@ class Typesetter:
             from matplotlib.font_manager import FontProperties
 
             w, _h, _d = self._renderer.get_text_width_height_descent(
-                text, FontProperties(size=size, weight=weight), ismath=False)
+                text, FontProperties(family=self.family, size=size, weight=weight), ismath=False)
             self._cache[key] = float(w)
         return self._cache[key]
 

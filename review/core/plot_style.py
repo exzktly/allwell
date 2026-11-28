@@ -31,7 +31,7 @@ _LABEL_FILL = 0.9
 _PLOT_FONT_REGISTERED = False  # matplotlib font-manager registration runs once
 
 
-def _plot_font_family() -> str:
+def plot_font_family() -> str:
     """Font family for matplotlib text — the **shared** UI font token
     (``theme.Typography.family``, i.e. the bundled Inter), so plots always match
     the Qt chrome from a single source of truth. The bundled ``.ttf`` is
@@ -1486,7 +1486,7 @@ def _style_axis_typography(ax, idx: int, axis_prefs: _AxisPrefs) -> str:
     ax.title.set_fontsize(title_sz)
     ax.title.set_color(title_fg)
 
-    fam = _plot_font_family()
+    fam = plot_font_family()
     for tick in [*ax.get_xticklabels(), *ax.get_yticklabels()]:
         tick.set_color(muted_fg)
         tick.set_fontfamily(fam)
@@ -1961,7 +1961,7 @@ def _apply_legend_prefs(ax, prefs: dict, title_fg: str) -> None:
         for txt in leg.get_texts():
             txt.set_fontsize(font_size)
             txt.set_color(title_fg)
-            txt.set_fontfamily(_plot_font_family())
+            txt.set_fontfamily(plot_font_family())
         # The title is legend text too. Left out, a key headed "Well /
         # group" or "Timepoint" kept whatever size it was created at while
         # its own entries resized underneath it, so raising the size made
@@ -1970,7 +1970,7 @@ def _apply_legend_prefs(ax, prefs: dict, title_fg: str) -> None:
         if title is not None and title.get_text():
             title.set_fontsize(font_size)
             title.set_color(title_fg)
-            title.set_fontfamily(_plot_font_family())
+            title.set_fontfamily(plot_font_family())
     if primary is not None:
         # Last, so the swatches copy the traces *after* this pass has
         # finished restyling them. Run earlier and the legend would faithfully

@@ -37,6 +37,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from review.core.plot_style import plot_font_family
 from review.features.nanowell import _identity_diagnostics_layout as dl
 from review.features.nanowell._identity_render import IdentityDrawn, _image_axes, _ink, _inks, title_text
 from review.features.nanowell.renderer import _PREF_PT, MAP_CMAP
@@ -146,7 +147,7 @@ class _Pen:
              muted: bool = False, inked: bool = True, va: str = "top"):
         colour = colour or (self.muted if muted else self.ink)
         artist = self.fig.text(*self.frac(x, y), text, fontsize=size, fontweight=weight, color=colour, va=va,
-                               gid=gid)
+                               gid=gid, fontfamily=self.ts.family)
         return _ink(artist, muted=muted) if inked else artist
 
     def rect(self, x: float, y: float, w: float, h: float) -> list[float]:
@@ -268,7 +269,7 @@ def _say(pen: _Pen, ts, ax, side: float, text: str, gid: str = "nw-identity-pane
     ax.set_xlabel("")
     rows = ts.wrap(text, 7.5, max(side - 10.0, 30.0))
     _ink(ax.text(0.5, 0.5, "\n".join(rows), transform=ax.transAxes, ha="center", va="center", fontsize=7.5,
-                 color=pen.muted, gid=gid), muted=True)
+                 color=pen.muted, gid=gid, fontfamily=ts.family), muted=True)
 
 
 def _square(ax, centre, side: float, colour, *, dashed: bool, gid: str):
@@ -354,7 +355,7 @@ def render_diagnostics(fig, pair, diag, crops, lines: list[str], *, why: str = "
     says); *lines* go in the footer."""
     fig.clear()
     width, height = (float(v) * 72.0 for v in fig.get_size_inches())
-    ts = dl.Typesetter()
+    ts = dl.Typesetter(plot_font_family())
     checks = list(diag.checks)
     verdict = checks.pop(0) if checks and checks[0].key == "verdict" else None
     texts = {**_crop_texts(pair, crops), "surface": _surface_text(pair, diag)}

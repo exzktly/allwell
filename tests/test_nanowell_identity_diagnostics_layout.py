@@ -26,17 +26,21 @@ from tests.test_nanowell_identity_view import _draw, _montages, _texts, dataset 
 
 @pytest.fixture(autouse=True, scope="module")
 def _the_app_s_own_font():
-    """Draw in the face the app ships and registers at start-up (``startup/mpl_bootstrap``), not whatever the
-    machine has: these layouts fit to the point, so a container with Inter installed system-wide and a CI runner
-    falling back to the wider DejaVu Sans measured different cards, and the small-card cases passed on one and
-    failed on the other."""
-    from pathlib import Path
+    """Draw in the face the app draws in, not whatever the machine's ``matplotlibrc`` names: at start-up the app
+    registers the bundled Inter with matplotlib and sets ``theme.Typography.family`` to it (``allwell.py``), and the
+    Properties pass sets that family on every text. A bare test process leaves the token at ``"sans-serif"``, so its
+    texts fell to the rc default — Inter on a container whose site file names it, DejaVu Sans (a fifth wider) on a CI
+    runner — and the low-card cases passed on one machine and failed on the other while measuring neither the app's
+    face nor each other's."""
+    from startup.app_fonts import register_mpl_ui_font
+    from ui import theme
 
-    from matplotlib import font_manager
+    family = register_mpl_ui_font()
+    assert family == "Inter"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(theme.Typography, "family", family)
+        yield
 
-    for face in sorted((Path(__file__).resolve().parent.parent / "assets" / "fonts").glob("Inter*.ttf")):
-        font_manager.fontManager.addfont(str(face))
-    assert "Inter" in {f.name for f in font_manager.fontManager.ttflist}
 
 #: The sizes the plot card is seen at, in inches: the default, the site detail open beside it, a short wide window,
 #: a large window, a phone's width — and three cards smaller than that phone. The layout held at 4 × 6 here and
@@ -273,3 +277,19 @@ def test_the_default_card_keeps_every_check_and_the_footer(dataset):  # noqa: F8
     fig, _drawn = _styled(dataset, "A04", (8.0, 6.4))
     assert _texts(fig, f"nw-identity-check-{SUMMARY_KEY}") == []
     assert _texts(fig, "nw-identity-check-addresses") and _texts(fig, "nw-identity-footer")
+
+
+def test_every_text_on_the_card_is_set_in_the_plot_face(dataset, monkeypatch):  # noqa: F811
+    """The checks, verdict, title and footer are figure texts, which the Properties pass gives no family; they were
+    drawn — and measured — in the machine's rc default, so on a machine with matplotlib's default (DejaVu Sans, a
+    fifth wider) they were a different face from the ticks beside them and a low card overflowed. Every text is now
+    drawn in the plot font, the one the layout measured. The rc default is set to DejaVu Sans here, so a text left
+    to it is caught on a machine whose own ``matplotlibrc`` happens to name Inter."""
+    import matplotlib
+
+    monkeypatch.setitem(matplotlib.rcParams, "font.family", ["DejaVu Sans"])
+    fig, _drawn = _styled(dataset, "A04", (8.0, 6.4))
+    faces = {t.get_fontfamily()[0] for t in fig.findobj(lambda o: hasattr(o, "get_fontfamily")
+                                                           and hasattr(o, "get_text"))
+             if t.get_text() and t.get_visible()}
+    assert faces == {"Inter"}

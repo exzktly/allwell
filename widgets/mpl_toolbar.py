@@ -77,18 +77,7 @@ class _HoverChip(QLabel):
         )
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        c, t = theme.Colors, theme.Typography
-        self.setStyleSheet(
-            f"QLabel {{"
-            f" background-color: {c.control};"
-            f" color: {c.text_secondary};"
-            f" border: 1px solid {c.border_subtle};"
-            f" border-radius: 3px;"
-            f" padding: 1px 4px;"
-            f" font-family: {t.family_mono};"
-            f" font-size: {t.caption_size}px;"
-            f" }}"
-        )
+        self.setObjectName("MplToolbarHoverChip")
 
     def show_at(self, pos: QPoint, text: str) -> None:
         self.setText(text)
@@ -379,6 +368,15 @@ def qss() -> str:
     return f"""
     QWidget#MplToolbar {{ background: transparent; }}
     QFrame#MplToolbarSep {{ background-color: {c.border_subtle}; border: none; }}
+    QLabel#MplToolbarHoverChip {{
+        background-color: {c.control};
+        color: {c.text_secondary};
+        border: 1px solid {c.border_subtle};
+        border-radius: 3px;
+        padding: 1px 4px;
+        font-family: {t.family_mono};
+        font-size: {t.caption_size}px;
+    }}
     QLabel#MplToolbarCoords {{
         color: {c.text_secondary};
         font-family: {t.family_mono};

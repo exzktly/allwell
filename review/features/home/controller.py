@@ -629,7 +629,7 @@ def _tile_widget(parent: QWidget, tile) -> QWidget:
     column.addWidget(text_roles.field_label(tile.label, card))
     value = QLabel(format_value(tile.value), card)
     if tile.available:
-        value.setObjectName("HomeTileValue")
+        text_roles.set_role(value, text_roles.PAGE_TITLE)
     else:
         text_roles.show_not_recorded(value)
         value.setToolTip(tile.value.reason)

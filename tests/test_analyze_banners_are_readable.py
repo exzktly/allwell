@@ -30,6 +30,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
+from ui.text_roles import ROLES
 from ui import theme
 from services import run_journal as J
 from ui import theme
@@ -239,6 +240,9 @@ def test_the_four_text_roles_are_styled(strips, tmp_path):
               tab._resume_tally, tab._preflight_label]
     for label in labels:
         assert isinstance(label, QLabel)
-        name = label.objectName()
-        assert name, "a banner label with no object name cannot be styled"
-        assert f"QLabel#{name}" in qss, f"#{name} has no rule in theme.qss()"
+        name, role = label.objectName(), label.property("textRole")
+        assert name or role, "a banner label with neither an object name nor a text role cannot be styled"
+        if role:
+            assert role in ROLES and f'QLabel[textRole="{role}"]' in qss, f"text role {role!r} has no rule in theme.qss()"
+        else:
+            assert f"QLabel#{name}" in qss, f"#{name} has no rule in theme.qss()"

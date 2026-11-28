@@ -187,6 +187,7 @@ QToolButton#ITBClear {
     border-radius: 6px; padding: 3px 10px; font-size: ${fs_caption}px;
 }
 QToolButton#ITBClear:hover { color: $danger; border-color: $danger; }
+QFrame#ITBSegFrame { border: 1px solid $hairline; border-radius: 7px; }
 """)
 
 
@@ -1295,8 +1296,7 @@ def _overlay_toggle(ctx, ax) -> QWidget:
     hl.setContentsMargins(theme.Spacing.md, theme.Spacing.xs, 0, 0)
     hl.setSpacing(0)
     seg = QFrame(wrap)
-    seg.setStyleSheet(
-        f"QFrame{{border:1px solid {theme.Colors.hairline};border-radius:7px;}}")
+    seg.setObjectName("ITBSegFrame")
     sl = QHBoxLayout(seg)
     sl.setContentsMargins(0, 0, 0, 0)
     sl.setSpacing(0)

@@ -158,7 +158,7 @@ class ConcatDashboard(PlateProgress):
             row = QHBoxLayout(row_w); row.setContentsMargins(0, 0, 0, 0); row.setSpacing(theme.Spacing.sm)
             dot = status_dot(theme.Colors.text_secondary)
             row.addWidget(dot)
-            nm = QLabel(label, row_w); nm.setFixedWidth(_PHASE_LABEL_W)
+            nm = text_roles.body(label, row_w); nm.setFixedWidth(_PHASE_LABEL_W)
             row.addWidget(nm)
             bar = cnt = None
             if key == "merge":
@@ -194,7 +194,7 @@ class ConcatDashboard(PlateProgress):
             else:
                 color = theme.Colors.text_secondary
             dot.setStyleSheet(f"background:{color}; border-radius:5px;")
-            nm.setStyleSheet(f"color:{theme.Colors.text_primary};" + ("font-weight:700;" if active else ""))
+            text_roles.set_selected(nm, active)
             if key == "merge" and bar is not None:
                 bar.setRange(0, max(1, total)); bar.setValue(merged)
                 cnt.setText(f"{merged}/{total}")

@@ -1064,15 +1064,6 @@ QFrame#StatsGroupCard[state="selected"] {{
 QWidget#HomeRoleStrip {{
     border-bottom: 1px solid {c.border_subtle};
 }}
-QLabel#HomeRoleText {{
-    font-size: {t.small_size}px;
-    color: {c.text_secondary};
-}}
-QLabel#HomeTileValue {{
-    font-size: {t.h2_size}px;
-    font-weight: {t.semibold};
-    color: {c.text_primary};
-}}
 /* Channel chips and the "default" marker beside a threshold nobody chose. */
 QLabel#HomeChip, QLabel#HomeChipSeg {{
     background: {c.control};
@@ -1647,10 +1638,6 @@ QLabel#AnalyzeBannerTitle {{
     color: {c.text_primary};
     font-size: {t.body_size}px;
     font-weight: {t.semibold};
-}}
-QLabel#AnalyzeBannerBody {{
-    color: {c.text_secondary};
-    font-size: {t.small_size}px;
 }}
 /* Ranked below the prose by size, not by colour. It is the one line in the
    strip carrying numbers the user is meant to read, so it keeps the secondary

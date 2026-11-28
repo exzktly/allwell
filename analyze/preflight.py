@@ -61,7 +61,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from ui import theme
+from ui import text_roles, theme
 from services import run_journal
 from services.run_detect import DetectionError, add_detected_channels, resolve_detection
 from pipeline import completeness
@@ -157,7 +157,7 @@ class AnalyzePreflightMixin:
                                theme.Spacing.md, theme.Spacing.sm)
         col.setSpacing(theme.Spacing.xs)
         self._preflight_label = QLabel("", banner)
-        self._preflight_label.setObjectName("AnalyzeBannerBody")
+        text_roles.set_role(self._preflight_label, text_roles.HELP)
         self._preflight_label.setWordWrap(True)
         col.addWidget(self._preflight_label)
 

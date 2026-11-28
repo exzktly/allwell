@@ -197,8 +197,6 @@ def build_centre(win, parent: QWidget) -> None:
         """
         from PySide6.QtWidgets import QTabBar
 
-        from ui.theme import Colors as _C, Radii as _R, Typography as _T
-
         # A standalone QTabBar carrying the nested-sub-tab object name, which
         # theme.qss styles alongside Home's bar — one rule, so the
         # two nested tab strips cannot drift apart.
@@ -293,14 +291,6 @@ def build_centre(win, parent: QWidget) -> None:
             "_plotting_channel_cb", _QComboBox("Channel"))
         # No min-width / setMinimumContentsLength — the box sizes itself to its current entry, and a floor here
         # would just re-introduce the wasted space that sizing exists to cut.
-        win._plotting_channel_cb.setStyleSheet(
-            f"QComboBox {{ background-color: {_C.control}; "
-            f"color: {_C.text_secondary}; "
-            f"border: 1px solid {_C.border_subtle}; "
-            f"border-radius: {_R.pill}px; padding: 2px 22px 2px 10px; "
-            f"font-size: {_T.caption_size}px; font-weight: 500; }}"
-            f"QComboBox:hover {{ color: {_C.text_primary}; }}"
-        )
 
         def _on_global_channel(_idx: int) -> None:
             on_select = getattr(win, "_on_plot_channel_selected", None)
@@ -327,14 +317,6 @@ def build_centre(win, parent: QWidget) -> None:
         win._plotting_metric_cb = win._ctx.widgets.register(
             "_plotting_metric_cb", _QComboBox("Property"))
         # No min-width / setMinimumContentsLength — see the Channel combo above.
-        win._plotting_metric_cb.setStyleSheet(
-            f"QComboBox {{ background-color: {_C.control}; "
-            f"color: {_C.text_secondary}; "
-            f"border: 1px solid {_C.border_subtle}; "
-            f"border-radius: {_R.pill}px; padding: 2px 22px 2px 10px; "
-            f"font-size: {_T.caption_size}px; font-weight: 500; }}"
-            f"QComboBox:hover {{ color: {_C.text_primary}; }}"
-        )
         win._plotting_metric_cb.addItems(_METRIC_ORDER)
         # A ceiling, so a long property ("Fraction above threshold") elides rather than pushing the band to two rows.
         win._plotting_metric_cb.setMaximumWidth(theme.Metrics.form_label_w)
@@ -364,14 +346,6 @@ def build_centre(win, parent: QWidget) -> None:
         # is the status quo.
         win._plotting_groupby_cb = win._ctx.widgets.register(
             "_plotting_groupby_cb", _QComboBox("Group by"))
-        win._plotting_groupby_cb.setStyleSheet(
-            f"QComboBox {{ background-color: {_C.control}; "
-            f"color: {_C.text_secondary}; "
-            f"border: 1px solid {_C.border_subtle}; "
-            f"border-radius: {_R.pill}px; padding: 2px 22px 2px 10px; "
-            f"font-size: {_T.caption_size}px; font-weight: 500; }}"
-            f"QComboBox:hover {{ color: {_C.text_primary}; }}"
-        )
 
         def _on_group_by(_idx: int) -> None:
             from review.core.group_by_controller import set_group_by_variable

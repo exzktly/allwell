@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 
 from dataclasses import dataclass
 
-from ui import theme
+from ui import text_roles, theme
 from services import run_journal
 from services.run_spec import RunSpec, RunSpecError
 from services.suspend_record import (
@@ -396,7 +396,7 @@ class AnalyzeSuspendMixin:
         # Keeps the name the mixin and its tests have always used: this is the
         # label carrying the offer's prose.
         self._resume_label = QLabel("", banner)
-        self._resume_label.setObjectName("AnalyzeBannerBody")
+        text_roles.set_role(self._resume_label, text_roles.HELP)
         self._resume_label.setWordWrap(True)
         col.addWidget(self._resume_label)
 

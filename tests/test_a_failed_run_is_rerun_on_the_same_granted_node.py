@@ -255,6 +255,52 @@ def test_a_step_ended_by_the_node_releasing_itself_is_not_blamed_on_an_scancel(
     assert "slept" in headline, "the likeliest cause of the app going quiet is not named"
 
 
+def test_a_step_killed_with_its_node_and_no_slurmstepd_line_names_the_node_s_release(
+        tmp_path, monkeypatch, plate, host, stop_fetchers):
+    """The reported case's sibling: the node released itself because the app went quiet, Slurm signalled the run's
+    step, the pipeline caught the SIGTERM and logged its suspend marker — and no slurmstepd CANCELLED line reached the
+    stream. The headline said "terminated by a signal this app did not send", while the node's own record (Manage
+    Remotes) said it had released itself after 2 min without a heartbeat: two sources that seemed to disagree.
+
+    Wrong implementations this rejects: asking the node only when slurmstepd named a job (the generic words stand);
+    asking it with the empty job id and having ``why_ended`` refuse it (likewise); and naming the release without the
+    node's own reason or the sleep hint."""
+    from pipeline.suspend import LOG_MARKER
+
+    remote = _Remote(tmp_path, monkeypatch, host)
+    remote.request_the_node(host)
+    hold_dir = remote.cluster.hold_dir(host)
+    reason = ("All-Well stopped answering (2 min without a heartbeat: last touched 131 s ago) and the run using it "
+              "had not been heard from for 10 min either")
+
+    def node_releases_itself():
+        (hold_dir / "ended").write_text(reason + "\n", encoding="utf-8")
+        remote.cluster.set_job(int(HOLD), "COMPLETED", "None", "gpu-node-1")
+
+    remote.during_step = node_releases_itself
+    remote.step_output = [f"{LOG_MARKER} (signal 15, pid 4711) — finishing the current well\n"]
+    r, text = _run_once(plate, host, stop_fetchers)
+    errors = [e for e in text.splitlines() if "was terminated" in e]
+    assert errors, text
+    headline = errors[-1]
+    assert "a signal this app did not send" not in headline, headline
+    assert f"the granted node ended, and this run's step with it: {reason}" in headline, headline
+    assert "slept" in headline, "the likeliest cause of the app going quiet is not named"
+
+
+def test_a_suspend_marker_on_a_node_still_granted_keeps_the_generic_words(
+        tmp_path, monkeypatch, plate, host, stop_fetchers):
+    """The control: the node is alive, so the SIGTERM came from elsewhere, and the node is not blamed."""
+    from pipeline.suspend import LOG_MARKER
+
+    remote = _Remote(tmp_path, monkeypatch, host)
+    remote.request_the_node(host)
+    remote.step_output = [f"{LOG_MARKER} (signal 15, pid 4711) — finishing the current well\n"]
+    r, text = _run_once(plate, host, stop_fetchers)
+    assert "a signal this app did not send" in text, text
+    assert "the granted node ended" not in text
+
+
 def test_a_step_cancelled_while_the_node_is_still_granted_is_still_an_scancel(
         tmp_path, monkeypatch, plate, host, stop_fetchers):
     """The control: the node is alive, so whoever cancelled the step did it from outside, and the old words stand."""

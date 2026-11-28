@@ -108,6 +108,15 @@ _CAUSE_WORDS = {
 }
 
 
+def _silent_words(released: str) -> str:
+    """What a node's release reason means for the person reading it, when the node released itself because it stopped
+    hearing from this app; ``""`` for any other reason."""
+    if APP_SILENT_RELEASE not in released:
+        return ""
+    return (" — the node could not hear from this app, which usually means this computer slept "
+            "(closing a laptop's lid sleeps it even during a run) or lost its network")
+
+
 def is_ssh_reason(line: str) -> bool:
     """Whether *line* is ssh saying why a connection broke or never formed."""
     return bool(_RE_SSH_REASON.search(line))
@@ -203,7 +212,9 @@ class RunEvidence:
         no cause: it returns why the granted node that job is a step of ended
         (``services.remote_hold.GrantedRun.why_ended``), or ``""``. A step is
         cancelled without a cause whenever the node's own job ends, and that is
-        then the reason, not an ``scancel``.
+        then the reason, not an ``scancel``. It is asked with ``""`` — the run's
+        own granted node — when the stream holds a suspend marker and no
+        slurmstepd line at all, which is how such a cancellation often reads.
         """
         resume = ("The wells that finished are kept; resume from the Analyze banner, or re-run "
                   "with 'incremental', to run the rest")
@@ -217,10 +228,7 @@ class RunEvidence:
             cause = (self.cancelled.group("cause") or "").strip()
             released = node_ended(job) if node_ended is not None and not cause else ""
             if released:
-                said = f"the granted node {node} ended, and step {job} with it: {released}"
-                if APP_SILENT_RELEASE in released:
-                    said += (" — the node could not hear from this app, which usually means this computer slept "
-                             "(closing a laptop's lid sleeps it even during a run) or lost its network")
+                said = f"the granted node {node} ended, and step {job} with it: {released}{_silent_words(released)}"
             else:
                 said = _CAUSE_WORDS.get(cause, "job {job} was cancelled outside this app "
                                         "(an scancel by you or an administrator)").format(job=job, node=node)
@@ -232,6 +240,15 @@ class RunEvidence:
             return (f"{where} was terminated: a batch exceeded its time budget and the driver "
                     f"stopped it ({self.budget_line}). {resume}, or raise the per-batch budget.\n")
         if self.suspend_seen:
+            # The pipeline caught a SIGTERM and slurmstepd said nothing — which is what a step sees when the granted
+            # node's own job ends under it: the hold script exits, Slurm signals the step, and the stream has closed
+            # before any CANCELLED line could reach it. So the node is asked here too (``""``: the run's own node,
+            # there being no job id on the stream to check against); without it the headline blamed "a signal this
+            # app did not send" while the node's own record said it had released itself because this app went quiet.
+            released = node_ended("") if node_ended is not None else ""
+            if released:
+                return (f"{where} was terminated: the granted node ended, and this run's step with it: "
+                        f"{released}{_silent_words(released)}. {resume}.\n")
             return (f"{where} was terminated by a signal this app did not send — on a cluster "
                     f"usually the job's time limit, a preemption or an administrator. {resume}.\n")
         return None

@@ -645,6 +645,12 @@ Step log (newest last):
     (nanowell) left open in `DESIGN_PENDING` — see row D14. Phone baseline regenerated. **Work stopped here at the
     user's request** ("stop after in flight work"): still open are D14's one entry, D16, D28, D29, D31, D32, D33,
     and the Identity Diagnostics CI failure (step 11).
+29. **Resumed** (the user's scheduled restart). Merged `origin/main` (31 commits; conflicts in the Nanowells
+    Position renderer — main's measured margins taken, this branch's earlier fix and its helper dropped — two
+    Nanowells buttons, and three test files; main's new Nanowells code brought under the design guards). Fast lane
+    on the merge: 14,589 passed, 1 failed (the deferred-import budget: the Statistics tables import moved to module
+    scope). Nanowell-features lane: 2,272 passed, 1 failed — the Array view's footer folded its last lines on the
+    test's 1500×900 window now the band is 64 px; the test measures on a taller window, the fold being by design.
 
 ## 10. Rows
 

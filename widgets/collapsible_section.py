@@ -292,10 +292,10 @@ if __name__ == "__main__":
     chk = QCheckBox("Show grid")
     chk.setChecked(True)
     s1.addWidget(chk)
-    swatch = QLabel("  ")
+    from widgets.color_mark import ColorMark
+
+    swatch = ColorMark(theme.Colors.trace[0], shape="swatch")
     swatch.setFixedSize(theme.Metrics.swatch_w, _SWATCH_H)
-    swatch.setStyleSheet(f"background-color: {theme.Colors.trace[0]}; "
-                         f"border-radius: {theme.Radii.xs}px;")
     s1.setValueWidget(swatch)
 
     s2 = CollapsibleSection("Threshold", expanded=False)

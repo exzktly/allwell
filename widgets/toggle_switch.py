@@ -39,17 +39,8 @@ class ToggleSwitch(QCheckBox):
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        # Neutralise the stock indicator + spacing; everything is custom-painted.
-        self.setStyleSheet(
-            "QCheckBox#ToggleSwitch { spacing: 0px; background: transparent; }"
-            # Reset the border and margin too, not just the size. The app sheet
-            # styles every ``QCheckBox::indicator``, and a widget sheet only
-            # overrides the properties it names — declaring width/height alone
-            # left the inherited border and margin in place, so a switch that
-            # asked for a zero-size indicator still reserved a slot for one.
-            "QCheckBox#ToggleSwitch::indicator {"
-            " width: 0px; height: 0px; border: none; margin: 0px; }"
-        )
+        # The stock indicator and spacing are neutralised by this module's rules in the application sheet (``qss``);
+        # everything is custom-painted.
         self.setChecked(bool(checked))
         self._pos = 1.0 if self.isChecked() else 0.0
 
@@ -211,3 +202,12 @@ if __name__ == "__main__":
     root.resize(360, 320)
     root.show()
     _sys.exit(app.exec())
+
+
+def qss() -> str:
+    """The switch's rules, carried in the application sheet (``ui.component_qss.WIDGET_SHEETS``): the stock
+    checkbox indicator and its spacing neutralised, since the switch paints itself. The border and margin are reset
+    as well as the size — the app sheet styles every ``QCheckBox::indicator``, and a rule overrides only the
+    properties it names, so a zero-size indicator alone still reserved a slot for one."""
+    return ("QCheckBox#ToggleSwitch { spacing: 0px; background: transparent; }"
+            "QCheckBox#ToggleSwitch::indicator { width: 0px; height: 0px; border: none; margin: 0px; }")

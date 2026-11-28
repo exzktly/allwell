@@ -463,11 +463,12 @@ if __name__ == "__main__":
     title.setProperty("textRole", "pageTitle")
     lay.addWidget(title)
 
-    swatch = QLabel("        ")
+    from widgets.color_mark import ColorMark
+
+    swatch = ColorMark("", shape="swatch", edged=True)
     swatch.setFixedSize(_SWATCH_W, _SWATCH_H)
     def _show(c):
-        swatch.setStyleSheet(f"background-color: {c.name(QColor.HexArgb)}; "
-                             f"border: 1px solid {theme.Colors.hairline}; border-radius: 4px;")
+        swatch.setColor(c)
     _show(QColor("#6B8AFD"))
     lay.addWidget(swatch)
 

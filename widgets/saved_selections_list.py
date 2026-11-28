@@ -51,13 +51,14 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
-from PySide6.QtCore import QPoint, QTimer, Qt, Signal
+from PySide6.QtCore import QPoint, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
     QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
+from widgets.color_mark import ColorButton
 from ui import theme
 from util.well_token import canonical_well_label
 from util.aw_safe import swallowed
@@ -147,6 +148,10 @@ def window_page(title: str, widget: QWidget, anchor: QWidget | None):
     window.show()
     return window.close
 
+
+#: The colour dot's diameter: the row's swatch button.
+_DOT_PX = 14
+
 class _SelectionRow(QFrame):
     activated = Signal(str)
     visibilityToggled = Signal(str, bool)   # (id, hidden)
@@ -215,7 +220,8 @@ class _SelectionRow(QFrame):
             lambda: self.visibilityToggled.emit(self._id, self._eye.isChecked()))
         row.addWidget(self._eye)
 
-        self._dot = QToolButton(top)
+        # The selection's colour, painted on a round swatch button (``widgets.color_mark.ColorButton``).
+        self._dot = ColorButton("", top, round=True, size=QSize(_DOT_PX, _DOT_PX))
         self._dot.setObjectName("RowDot")
         self._dot.setCursor(Qt.PointingHandCursor)
         self._dot.setToolTip("Recolor")
@@ -306,9 +312,7 @@ class _SelectionRow(QFrame):
         self._replicates = sel.get("replicates")
         self._chip.setText(str(len(self._wells)))
         col = _hex6(sel.get("color"))
-        self._dot.setStyleSheet(
-            f"QToolButton#RowDot {{ background-color: {col}; border: 1px solid {theme.Colors.hairline};"
-            f" border-radius: 7px; min-width:14px; max-width:14px; min-height:14px; max-height:14px; }}")
+        self._dot.setColor(col)
         self._eye.blockSignals(True)
         self._eye.setChecked(hidden)
         self._eye.setText(_EYE_OFF if hidden else _EYE_ON)
@@ -1108,8 +1112,6 @@ def _row_qss() -> str:
     QToolButton#RowGhost {{ border: none; background: transparent; color: {c.text_secondary};
         padding: 0 2px; }}
     QToolButton#RowGhost:hover {{ color: {c.text_primary}; }}
-    QToolButton#RowDot {{ border: 1px solid {c.hairline}; border-radius: 7px;
-        min-width: 14px; max-width: 14px; min-height: 14px; max-height: 14px; }}
     QLabel#RowHandle {{ color: {c.text_disabled}; }}
     QLabel#RowName {{ color: {c.text_primary}; }}
     QLabel#RowName[hiddenRow="true"] {{ color: {c.text_secondary}; }}

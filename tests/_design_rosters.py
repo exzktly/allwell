@@ -18,24 +18,6 @@ STYLE_SHEET: dict[str, int] = {
     "review/features/image_browser/image_table/facet_view.py": 4,
     # Phone layout's rescale pass rewriting a widget's own font sizes in place (ARCHITECTURE §8, The UI scale); D29 owns it
     "ui/phone_shell.py": 1,
-    # install_qss_refresh, the opt-in helper that re-applies a widget's own sheet on a style change: it exists to
-    # carry a caller's per-instance sheet, so it writes whatever sheet the caller's factory gives it
-    "widgets/_support.py": 1,
-    # The demo's swatch in a well colour (data), under __main__
-    "widgets/collapsible_section.py": 1,
-    # A picker swatch in the colour it offers (data)
-    "widgets/color_picker_popover.py": 1,
-    # A saved selection's dot in its own colour (data)
-    "widgets/saved_selections_list.py": 1,
-    # The toast shown with no parent gets the application's sheet prepended to its own, so it is styled when it
-    # outlives the window that raised it; the sheet is the app's own, not a rule of the toast's
-    "widgets/toast.py": 1,
-    # Resets the app's checkbox indicator for the switch it paints itself (scoped to itself)
-    "widgets/toggle_switch.py": 1,
-    # Resets the app's checkbox spacing for the wrapping label it paints itself (scoped to itself)
-    "widgets/wrap_checkbox.py": 1,
-    # Resets the app's radio spacing for the wrapping label it paints itself (scoped to itself)
-    "widgets/wrap_radio.py": 1,
 }
 SPACING: dict[str, int] = {
     # -1 is Qt's "use the style's spacing" sentinel, restored when phone layout ends: not a gap.

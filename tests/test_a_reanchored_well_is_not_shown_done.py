@@ -143,7 +143,8 @@ def test_verification_says_a_short_second_pull_and_keeps_the_remote(tmp_path):
     lines: list[str] = []
     verifier = SimpleNamespace(
         _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True,
-                             nanowell_released=set(), fetched_wells={"A01", "B02"}),
+                             nanowell_released=set(), fetched_wells={"A01", "B02"},
+                             registration_dir="", registration_named=""),
         host=SimpleNamespace(ssh_alias="gpu"),
         # B02's CSV does not arrive; everything else does.
         _rsync_optional=lambda src, dest, *, log_fn, absent_note="": not src.endswith("_B02.csv.gz"))
@@ -221,7 +222,8 @@ def test_verification_keeps_the_remote_copy_of_a_short_second_pull(tmp_path, mon
     from services import remote_fetch
 
     run = SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", local_input_dir=tmp_path,
-                          incremental=False, nanowell=True, expected_wells=set(), force_wells=frozenset())
+                          incremental=False, nanowell=True, expected_wells=set(), force_wells=frozenset(),
+                          registration_dir="", registration_named="")
     verifier = remote_fetch.FetchedOutputVerifier(SimpleNamespace(ssh_alias="gpu"), run, None, threading.Event())
     monkeypatch.setattr(verifier, "_rsync_optional", lambda *a, **k: True)
     monkeypatch.setattr(verifier, "_verify_local_manifest", lambda *, log: [])

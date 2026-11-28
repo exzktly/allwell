@@ -95,3 +95,16 @@ def test_the_selected_row_is_bold_and_only_while_it_is_selected(sheet):
     assert label.palette().color(QPalette.WindowText).name().upper() == plain[2]
     tr.set_selected(label, False)
     assert _drawn(label) == plain
+
+
+def test_a_pane_s_rules_ride_in_the_application_sheet(qapp):
+    """A pane registers its object-name rules with ``ui.component_qss.register_pane_sheet`` and the application
+    sheet carries them, rebuilt with it — Home › Labels' grid and the Image Table shelf (row D31) — instead of each
+    widget holding a sheet of its own frozen at the tokens in force when it was built."""
+    import review.features.home.labels.tab_view  # noqa: F401  (registers on import)
+    import review.features.image_browser.image_table.builder_view  # noqa: F401
+    from ui import theme
+
+    sheet = theme.qss()
+    assert "QLineEdit#LabelCell" in sheet and "#LabelGridHost" in sheet
+    assert "QFrame#ITBZone" in sheet and "QLabel#ITBTitle" in sheet

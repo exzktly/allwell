@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
+from ui import component_qss
 
 from core.safe import swallow
 from review.core.ui_helpers import parse_float_edit
@@ -192,9 +193,10 @@ QFrame#ITBSegFrame { border: 1px solid $hairline; border-radius: 7px; }
 
 
 def _qss_for_shelf() -> str:
-    """The shelf's stylesheet at the tokens in force *now*.
+    """The shelf's rules at the tokens in force *now*, carried in the application sheet
+    (``ui.component_qss.register_pane_sheet``, below), which rebuilds them with the sheet.
 
-    Built when the shelf is, not at import: a sheet frozen at import carries
+    Built with the sheet, not at import: a sheet frozen at import carries
     whatever type sizes were current then, so a shelf first opened in phone
     layout would get desktop-sized text. The sizes are the theme's type
     scale — ``fs_xs`` is one step under the caption size, which is where the
@@ -206,6 +208,9 @@ def _qss_for_shelf() -> str:
         vars(theme.Colors), fs_xs=t.caption_size - 1, fs_var=t.caption_size - 0.5,
         fs_caption=t.caption_size, fs_small=t.small_size,
         fs_title=t.small_size + 0.5, fs_h3=t.h3_size)
+
+
+component_qss.register_pane_sheet("image_table.shelf", _qss_for_shelf)
 
 
 # ── spec accessors ──────────────────────────────────────────────────────────
@@ -879,7 +884,6 @@ def build_shelf(ctx, parent: QWidget) -> None:
     # importing this view module (matching the row/col_dims_refresh callback hooks).
     _rt(ctx).selection_rebuild_cb = lambda: schedule_selection_rebuild(ctx)
     parent.setObjectName("ITBShelf")
-    parent.setStyleSheet(_qss_for_shelf())
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)

@@ -12,6 +12,7 @@ holds the sites that remain.
 from __future__ import annotations
 
 import importlib
+from collections.abc import Callable
 
 #: The reusable widgets whose rules the application sheet carries: each module's ``qss()`` reads the tokens when
 #: the sheet is built, so the widget follows whichever palette is applied. A widget of ``widgets/`` knows nothing of
@@ -24,10 +25,30 @@ WIDGET_SHEETS = (
 )
 
 
+#: Rules a pane contributes to the application sheet (:func:`register_pane_sheet`), by name. ``ui/`` may not import
+#: a pane, so a pane registers its own builder: the arrow still runs one way.
+_PANE_SHEETS: dict[str, Callable[[], str]] = {}
+
+
+def register_pane_sheet(name: str, build: Callable[[], str]) -> None:
+    """Carry *build*'s rules in the application sheet, rebuilt with the sheet so they follow the palette and phone
+    layout's type scale. *build* returns rules keyed to object names the pane alone uses. Called once, when the
+    pane's module is imported; if the application already has its sheet, it is applied again with the new rules."""
+    _PANE_SHEETS[name] = build
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is not None and app.styleSheet():
+        from ui import theme
+
+        theme.apply_app_stylesheet(app, theme.qss())
+
+
 def qss(c, t, r) -> str:
     """The rules, from the token classes *c* (``Colors``), *t* (``Typography``) and *r* (``Radii``)."""
     mono = f"font-family: {t.family_mono};" if t.family_mono else ""
     widgets = "".join(importlib.import_module(name).qss() for name in WIDGET_SHEETS)
+    widgets += "".join(build() for build in _PANE_SHEETS.values())
     from ui import shell_frame
     return widgets + shell_frame.qss(c) + f"""
 QLabel#VersionPill {{

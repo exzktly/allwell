@@ -26,16 +26,10 @@ STYLE_SHEET: dict[str, int] = {
     "review/features/batch_export/base_panel.py": 5,
     # The plate legend's state swatches and markers and each health row's severity dot, in their state colours (data)
     "review/features/home/controller.py": 3,
-    # Home › Labels' own sheet (the grid, its headers and cells). The rules are keyed by object name and
-    # could live in the application sheet, but the sheet is assembled by ui/, which may not import a pane, and no
-    # registry lets a pane contribute rules to it; that mechanism is a decision the plan has not made (see D31).
-    "review/features/home/labels/tab_view.py": 1,
     # A channel button filled with the channel's own colour (data)
     "review/features/image_browser/cell_browser/tab_view.py": 1,
-    # Channel and colour-map swatches in their data colours (2), and the builder shelf's own sheet (1): an object-name
-    # keyed template read at the type sizes in force when the shelf is built, which phone layout changes. It cannot
-    # move into the application sheet for the reason given for Home › Labels above (a pane's rules; D31).
-    "review/features/image_browser/image_table/builder_view.py": 3,
+    # Channel and colour-map swatches in their data colours (data)
+    "review/features/image_browser/image_table/builder_view.py": 2,
     # The figure's facet labels at the point sizes the figure plan computes: figure layout, not chrome
     "review/features/image_browser/image_table/facet_view.py": 4,
     # A channel button filled with the channel's own colour (data)

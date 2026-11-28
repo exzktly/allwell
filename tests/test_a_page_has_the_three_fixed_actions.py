@@ -116,7 +116,7 @@ PAGES = {
     "Distribution": (True, True, True),   # Display holds Mode, Bins, Layout, the log axes, pooling
     "Multivariate": (True, True, True),   # Display holds Standardize (tracker §9.1 step 17)
     "Spatial": (True, True, True),        # Display holds Recompute
-    "Nanowells": (False, True, True),
+    "Nanowells": (True, True, True),        # Display holds the page's one Display range row
 }
 
 

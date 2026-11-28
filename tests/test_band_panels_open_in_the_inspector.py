@@ -331,3 +331,24 @@ def test_a_map_page_s_display_page_holds_what_left_its_band(qtbot, mini_dataset,
     display.click()
     QApplication.processEvents()
     svc.close(ctx)
+
+
+def test_an_ampersand_in_a_panel_s_title_is_drawn_as_written(qtbot):
+    """A button reads a lone "&" as the mark of its shortcut letter: "Colour & split" was drawn "Colour _split", the
+    ampersand dropped and the space under it underlined. The button doubles it, and a phone form's label, a QLabel,
+    reads it back single."""
+    from PySide6.QtWidgets import QWidget
+
+    from review.core import inspector_panels as panels
+    from widgets.control_band import ControlBand
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    band = ControlBand(host)
+    button, _content, _layout = panels.make_popover_button("Colour & split", band, tab="data")
+    band.add_action(button)
+    assert button.text() == "Colour && split ›"
+    band.setForm(True)
+    from PySide6.QtWidgets import QLabel
+
+    assert "Colour & split" in [label.text() for label in band.findChildren(QLabel)]

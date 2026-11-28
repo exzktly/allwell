@@ -257,9 +257,15 @@ times. RealVNC
 shrinks the remote desktop to the phone's screen, so a widget `n·u` pixels wide
 on the desktop is `n` points wide under the thumb, whatever resolution the
 desktop was given. The rules are the platform's: a control is at least 44 pt
-tall (`TOUCH_MIN_PT`), a row a thumb picks from — a menu item, a rail section, a
-control in the Controls sheet — 48 pt (`TOUCH_ROW_PT`), gaps 8 pt
-(`TOUCH_GAP_PT`), the top bar 52 pt (`TOP_BAR_PT`; 44 pt on a *short* screen,
+tall (`TOUCH_MIN_PT`, the one touch size that is a number of its own: it is set
+by a thumb), and every other size is read from the design tokens (`ui/theme.py`)
+so the phone is the desk's grid at the phone's unit — a row a thumb picks from
+(a menu item, a rail section, a control in the Controls sheet) is one
+`Spacing.xs` above the floor, 48 pt (`TOUCH_ROW_PT`), gaps are `Spacing.sm`, 8 pt
+(`TOUCH_GAP_PT`), the Controls sheet's label column is `Metrics.form_label_w`,
+112 pt (`SHEET_LABEL_PT`), the scroll track `Spacing.lg` and its handle
+`Spacing.sm`, and the top bar one step above a row, 52 pt (`TOP_BAR_PT`; 44 pt
+on a *short* screen,
 `phone_shell.LANDSCAPE_BAR_PT`, where height is what the plots lack). A screen is
 short when it is held sideways and under 500 pt tall (`PhoneShell.is_short`,
 `SHORT_SCREEN_PT`): a phone on its side (360–440 pt) is, and so is the Duo
@@ -271,7 +277,11 @@ floor. Body text is 15 pt
 times the chosen text size — Small, Medium or Large, 0.87 / 1 / 1.13
 (`phone_layout.type_scale`) — and becomes the UI scale (§8, *The UI scale*).
 `theme.set_touch_unit(u)` appends the touch floors to the application stylesheet
-(`theme._touch_qss`), so a control built later is touch-sized too. The sheet
+(`theme._touch_qss`, whose paddings and margins are the spacing tokens scaled by
+the unit, and whose menu item takes the touch row as its content's minimum height
+so a menu row is never under it), so a control built later is touch-sized too.
+`tests/test_phone_touch_sizes_follow_tokens.py` moves a token and reads the size
+back, and fails a number written where a token belongs. The sheet
 reads `TOUCH_MIN_PT` and `TOUCH_ROW_PT` on every build, as the sizes the shell
 pins in code read all four constants, so changing one moves the stylesheet floor
 and the pinned buttons together

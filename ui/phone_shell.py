@@ -1034,16 +1034,19 @@ class _BusyOverlay(QWidget):
 
 #: Mode-dependent sizes of the phone's top bar, in phone points: a full bar
 #: upright, a slimmer one sideways, where height is what the plots lack.
-LANDSCAPE_BAR_PT = 44
+LANDSCAPE_BAR_PT = phone_layout.TOUCH_MIN_PT
 #: The ☰ and ⋯ buttons sideways: square, inside the slim bar with 2 pt to spare
-#: above and below. The one touch target below ``TOUCH_MIN_PT``, deliberately —
-#: sideways the bar's height is taken from the plots. Upright they are
-#: ``TOUCH_ROW_PT`` squares.
-LANDSCAPE_BAR_BUTTON_PT = 40
+#: above and below (``HALF_STEP_PT``). The one touch target below
+#: ``TOUCH_MIN_PT``, deliberately — sideways the bar's height is taken from the
+#: plots. Upright they are ``TOUCH_ROW_PT`` squares.
+LANDSCAPE_BAR_BUTTON_PT = LANDSCAPE_BAR_PT - theme.Spacing.xs
 #: The padding either side of each mode's label in the compact mode bar. Upright
 #: the bar holds ☰, Back, the three modes and ⋯ across 390 pt: at 12 pt a side
 #: Back did not fit, and 9 still leaves "Datasets" its full label.
 MODE_PAD_PT = 9
+#: Half the finest step of the spacing scale: the sliver a bar leaves round a
+#: button that is one step shorter than it, and the narrow edge of the tab strip.
+HALF_STEP_PT = theme.Spacing.xs // 2
 #: The ‹ › glyphs in phone layout's bar.
 HISTORY_GLYPH_PT = 20
 #: The side rail leaves this much of the page showing to its right when the
@@ -1637,7 +1640,7 @@ class PhoneShell(QObject):
         bar = self._h.mode_bar
         if bar is not None and hasattr(bar, "setCompact"):
             bar.setCompact(on, pad=self.pt(MODE_PAD_PT))
-        self._options_badge.setInset(self.pt(2) if on else 0)
+        self._options_badge.setInset(self.pt(HALF_STEP_PT) if on else 0)
         for w in self._phone_only():
             w.setVisible(on)
         for d in self._h.dashboards():
@@ -1913,7 +1916,8 @@ class PhoneShell(QObject):
             strip_lay = self._strip.layout()
             # A narrow edge, not a touch gap: upright, four slots share ~430 px, and 8 pt each side left
             # "Response Curves ▾" elided to "Respo…ves".
-            strip_lay.setContentsMargins(self.pt(2), self.pt(4), self.pt(2), self.pt(4))
+            strip_lay.setContentsMargins(self.pt(HALF_STEP_PT), self.pt(theme.Spacing.xs),
+                                         self.pt(HALF_STEP_PT), self.pt(theme.Spacing.xs))
             strip_lay.setSpacing(self.pt(phone_layout.TOUCH_GAP_PT))
             self._strip.setFixedHeight(self.pt(phone_layout.TOP_BAR_PT))
             for b in self.strip_buttons():
@@ -1934,7 +1938,7 @@ class PhoneShell(QObject):
                 if self.forward_button is not None:
                     self.forward_button.setVisible(wide)
                 band.setFixedHeight(bar)
-                band.layout().setContentsMargins(self.pt(4), 0, self.pt(4), 0)
+                band.layout().setContentsMargins(self.pt(theme.Spacing.xs), 0, self.pt(theme.Spacing.xs), 0)
                 band.layout().setSpacing(self.pt(phone_layout.TOUCH_GAP_PT))
             else:
                 from widgets.mode_bar import tab_bar_height
@@ -2327,7 +2331,7 @@ class PhoneShell(QObject):
             if inspector is not None:
                 return phone_inspector.sheet_height(
                     inspector, self._win.width(), self._win.height(),
-                    self._win.height() - self._foot_strip(), SHEET_HEIGHT_SHARE, self.pt(8))
+                    self._win.height() - self._foot_strip(), SHEET_HEIGHT_SHARE, self.pt(theme.Spacing.sm))
             holder = getattr(sheet, "_aw_holder", None)
             lay = holder.layout() if holder is not None else None
             want = (lay.totalHeightForWidth(self._win.width()) if lay is not None
@@ -2336,7 +2340,7 @@ class PhoneShell(QObject):
             head = getattr(sheet, "_aw_head", None)
             if head is not None:
                 want += head.sizeHint().height()
-            return min(int(self._win.height() * SHEET_HEIGHT_SHARE), want + self.pt(8))
+            return min(int(self._win.height() * SHEET_HEIGHT_SHARE), want + self.pt(theme.Spacing.sm))
 
         # No scrim: the plot above the sheet redraws as its controls change,
         # and a dimmed plot is one the user cannot judge the change by.
@@ -2357,7 +2361,8 @@ class PhoneShell(QObject):
         scroll.setFrameShape(QScrollArea.NoFrame)
         holder = QWidget()
         lay = QVBoxLayout(holder)
-        lay.setContentsMargins(self.pt(8), self.pt(8), self.pt(8), self.pt(8))
+        sm = self.pt(theme.Spacing.sm)
+        lay.setContentsMargins(sm, sm, sm, sm)
         lay.addStretch(1)
         scroll.setWidget(holder)
         # One way to close a panel, in one place: a button reading Close at
@@ -2369,7 +2374,7 @@ class PhoneShell(QObject):
         body_lay.setSpacing(0)
         head = QWidget(body)
         head_lay = QHBoxLayout(head)
-        head_lay.setContentsMargins(self.pt(8), self.pt(8), self.pt(8), 0)
+        head_lay.setContentsMargins(sm, sm, sm, 0)
         title = QLabel("", head)
         title.setProperty("role", "heading")
         head_lay.addWidget(title, 1)

@@ -415,7 +415,13 @@ def register_page_tabs(win, name: str, bar) -> None:
     page_layout.setContentsMargins(0, 0, 0, 0)
     page_layout.setSpacing(0)
     page_layout.addStretch(1)
-    page_layout.addWidget(bar, 0)
+    # The bar, then whatever the page puts at the row's right end (``register_page_tab_trailing``).
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(theme.Spacing.sm)
+    row.addWidget(bar, 0)
+    row.addStretch(1)
+    page_layout.addLayout(row)
     host.addWidget(page)
     win._page_tabs_by_name[name] = page
     win._page_tabs_bar_by_name[name] = bar
@@ -446,14 +452,17 @@ def show_page_tabs(win, name: str) -> None:
         return
     if hasattr(win, "currentMode") and win.currentMode() != "review":
         host.setCurrentWidget(host.widget(0))
+        place_page_tab_trailing(win)
         return
     split = getattr(getattr(win, "_ctx", None), "runtime", None)
     split = getattr(split, "split", None)
     if split is not None and getattr(split, "active", False):
         host.setCurrentWidget(host.widget(0))
+        place_page_tab_trailing(win)
         return
     bar = (getattr(win, "_page_tabs_by_name", None) or {}).get(name)
     host.setCurrentWidget(bar if bar is not None else host.widget(0))
+    place_page_tab_trailing(win)
 
 
 def lend_page_tab_bar(win, name: str) -> QWidget | None:
@@ -474,7 +483,7 @@ def lend_page_tab_bar(win, name: str) -> QWidget | None:
         return None
     page = (getattr(win, "_page_tabs_by_name", None) or {}).get(name)
     if page is not None and page.layout() is not None:
-        page.layout().removeWidget(bar)
+        _tabs_row(page).removeWidget(bar)
     bar.setParent(None)
     return bar
 
@@ -491,8 +500,50 @@ def return_page_tab_bar(win, name: str) -> None:
     if bar is None or page is None or page.layout() is None:
         return
     bar.setParent(page)
-    page.layout().addWidget(bar, 0)
+    _tabs_row(page).insertWidget(0, bar, 0)
     bar.show()
+
+
+def _tabs_row(page: QWidget):
+    """The row in *page* (a band page of ``register_page_tabs``) that holds its bar and its trailing widget."""
+    return page.layout().itemAt(1).layout()
+
+
+def register_page_tab_trailing(win, name: str, widget: QWidget, slot: QWidget) -> None:
+    """Show *widget* at the right end of page *name*'s tab row while that row is on screen, and in *slot* — its home
+    in the page's band, a plain widget with a layout — when it is not: on a phone, whose tab row is hidden, in Split
+    View, where the row is blank, and before the page's tabs are registered.
+
+    For a control that changes what every sub-tab of a page draws, a mode rather than one sub-tab's choice: the
+    Plotting pages' Observations row, which moved off their band so it fits one row (design-language tracker §9.1
+    step 30)."""
+    from core import phone_layout
+
+    trailing = getattr(win, "_page_tab_trailing", None)
+    if trailing is None:
+        trailing = win._page_tab_trailing = {}
+    trailing[name] = (widget, slot)
+    phone_layout.follow(slot, lambda _on: place_page_tab_trailing(win))
+    place_page_tab_trailing(win)
+
+
+def place_page_tab_trailing(win) -> None:
+    """Put each page's trailing widget in its tab row or back in its band slot (``register_page_tab_trailing``)."""
+    from core import phone_layout
+
+    host = getattr(win, "_page_tabs_host", None)
+    pages = getattr(win, "_page_tabs_by_name", None) or {}
+    for name, (widget, slot) in (getattr(win, "_page_tab_trailing", None) or {}).items():
+        page = pages.get(name)
+        on_row = (host is not None and page is not None and host.currentWidget() is page
+                  and not phone_layout.is_on())
+        target = _tabs_row(page) if on_row else slot.layout()
+        if widget.parentWidget() is not (page if on_row else slot):
+            hidden = widget.isHidden()                 # its own rule says whether it shows; moving keeps that
+            widget.setParent(page if on_row else slot)
+            target.addWidget(widget, 0)
+            widget.setVisible(not hidden)
+        slot.setVisible(not on_row and not widget.isHidden())
 
 
 def mirror_tab_widget(win, name: str, tab_widget):

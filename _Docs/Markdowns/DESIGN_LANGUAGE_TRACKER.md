@@ -651,6 +651,12 @@ Step log (newest last):
     on the merge: 14,589 passed, 1 failed (the deferred-import budget: the Statistics tables import moved to module
     scope). Nanowell-features lane: 2,272 passed, 1 failed — the Array view's footer folded its last lines on the
     test's 1500×900 window now the band is 64 px; the test measures on a taller window, the fold being by design.
+30. D14's last entry, the user's choice: the Observations row is a trailing widget of the Plotting tab row at the
+    desk (`app_shell_view.register_page_tab_trailing` / `place_page_tab_trailing`), and goes back to its home slot
+    first on the band on a phone (tab row hidden) and in Split View (tab row blank). Measured in the every-page
+    harness on the nanowell dataset: Bar Plots' band one row (needs 632 of 691 px). `tests/test_page_tab_trailing.py`
+    (fast): on the row at the desk, home on a phone and in Split View, its own hidden state kept through each move;
+    dropping the phone rule fails it. The last D14 `DESIGN_PENDING` entry removed.
 
 ## 10. Rows
 

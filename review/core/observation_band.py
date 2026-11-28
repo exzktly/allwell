@@ -83,7 +83,22 @@ def build_observation_controls(ctx, band) -> None:
     page_lay.addStretch(1)
     toggle.currentChanged.connect(lambda _i: inspector_panels.refresh(row))
     ctx.widgets.register("_plotting_observations_btn", row)
-    group = band.add_scope("", row)
+    # Its home is a slot first on the band; at the desk it shows at the right end of the Plotting tab row instead,
+    # being a mode of every Plotting page rather than one page's choice — which is what lets a page with nanowells
+    # fit its band on one row (the user's decision, tracker §9.1 step 30). On a phone and in Split View, where the
+    # tab row is hidden or blank, it stays here.
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    slot = QWidget()
+    slot_lay = QHBoxLayout(slot)
+    slot_lay.setContentsMargins(0, 0, 0, 0)
+    slot_lay.addWidget(row)
+    group = band.add_scope("", slot)
+    window = getattr(ctx, "window", None)
+    if window is not None and hasattr(window, "_page_tabs_host"):
+        from review.core.app_shell_view import register_page_tab_trailing
+
+        register_page_tab_trailing(window, "Plotting", row, slot)
     group.setVisible(False)
     ctx.widgets.register("_plotting_observations_grp", group)
     # A sentence, so a help line under the band (``_plotting_notes``) rather than a band item, where a page has one.
@@ -143,8 +158,12 @@ def _refresh(ctx, title: str) -> None:
     group = ctx.widgets.get_or_none("_plotting_observations_grp")
     static = ctx.widgets.get_or_none("_plotting_observations_static")
     toggle = ctx.widgets.get_or_none("_plotting_observations_toggle")
+    row = ctx.widgets.get_or_none("_plotting_observations_btn")
+    if row is not None:
+        row.setVisible(mode == "toggle")
     if group is not None:
-        group.setVisible(mode == "toggle")
+        # The band's slot shows only while the row is in it (``app_shell_view.place_page_tab_trailing``).
+        group.setVisible(mode == "toggle" and (row is None or row.parentWidget() is group))
     if static is not None:
         static.setVisible(mode == "cells_only")
     if toggle is not None:

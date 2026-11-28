@@ -22,6 +22,7 @@ import numpy as np
 import pytest
 from tifffile import imwrite
 
+from review.features.nanowell.display_panel import is_offered
 from review.features.nanowell import full_montage_compute as fmc
 
 PX = 0.5                                      # µm per image pixel
@@ -219,7 +220,7 @@ def montage_page(qtbot, tmp_path):
 def _full(qtbot, ctx):
     """Choose *Full resolution* as a user does, and wait for every tile's coarse levels."""
     image_cb = ctx.widgets.get("_nw_image_cb")
-    assert image_cb.isVisible()
+    assert is_offered(ctx, image_cb)
     image_cb.setCurrentIndex(image_cb.findData("tiles"))
     st = ctx.state.feature_slice("nanowell")
     qtbot.waitUntil(lambda: st.tile_store is not None and st.tile_store.loaded() == len(VALUES)
@@ -392,7 +393,7 @@ def test_on_lattice_positions_the_well_frame_layers_are_greyed_and_not_drawn(mon
     assert not ctx.widgets.get("_nw_layer_tiles").isEnabled() and not ctx.widgets.get("_nw_layer_anchor").isEnabled()
     # Greyed, not hidden: the anchor's buttons keep their place on the band whatever the layers say.
     anchor_btn = ctx.widgets.get("_nw_anchor_btn")
-    assert anchor_btn.isVisibleTo(ctx.window) and not anchor_btn.isEnabled()
+    assert is_offered(ctx, anchor_btn) and not anchor_btn.isEnabled()
     from tests.test_nanowell_page import _texts
 
     # This dataset's grid records give no pitch, so nothing has a lattice place either; the figure says both.

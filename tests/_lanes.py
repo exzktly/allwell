@@ -97,7 +97,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_theme_registry.py": "the theme registry's start and fallback themes",
     "test_theme_section_header.py": "section-header titles are styled as headers",
     "test_nanowell_theme.py": "the nanowell occupancy colour ramp",
-    "test_nanowell_array_band_layout.py": "the Array view's band rows at 1500 px, frozen positions, greyed secondary",
+    "test_nanowell_array_band_layout.py": "the Nanowells band is one row on every view at 1500 px, frozen positions, greyed secondary",
     "test_home_plate_colors.py": "Home's plate paints one shared colour per state",
     "test_home_plate_render.py": "what Home's plate paints, sampled from pixels",
     # ── page layout: widths, fit, alignment, placement ─────────────────────
@@ -234,7 +234,8 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_dataset_carry.py": "Subset and Merge Plates carry a dataset's nanowell tables (tracker P10b, P10c), driven …",
     "test_nanowell_dataset_tools.py": "Subset, Merge Plates and Concatenate refuse nanowell results they cannot carry, by name; …",
     "test_nanowell_display_range.py": "The Nanowells page's **Display range**: a *min* / *max* / **Auto** brightness window for …",
-    "test_nanowell_values_row.py": "the Nanowells band's Values row and its page, and the Display tab's one Display range row",
+    "test_nanowell_values_row.py": "the Display page's Cohort, Baseline and Smoothing lines, and its one Display range row",
+    "test_nanowell_display_page.py": "the Nanowells band is Metric, Channel, Subset and Where; every other control is on the Display page and works from it (row D16)",
     "test_nanowell_status_line.py": "the Nanowells status line: a chip per condition shaping the figure, each opening the page that owns it",
     "test_nanowell_figures_fit_narrow.py": "the Nanowells figures keep their words inside a phone-sized or short figure",
     "test_nanowell_edge_points_vectorised.py": "``nanowell_detect._edge_points`` is vectorised over its rays without changing a bit",

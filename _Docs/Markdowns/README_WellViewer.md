@@ -6734,23 +6734,17 @@ The **Nanowells** page (under **Assays** on the rail, beside smFISH) draws a dat
 Nanowells): one dot per nanowell, so you see how the nanowells of a well spread, how that spread changes over
 time, and how wells and replicate groups compare. A dataset without nanowell tables shows a page saying so.
 
-The controls across the top of the page come in the same order on every view, so a control is found in the same
-place whichever view is open. They run on as one row, wrapping onto a second line where the window is too narrow:
+The band across the top of the page is **one row on every view**: **Metric**, **Channel** and the **Subset**, then the
+**Well** and **Timepoint** on the views that show them, ending in **Display**, **Style** and **Share**. Everything else
+the page offers is on the **Display** page of the Inspector (in phone layout, the Display tab of the Controls sheet),
+in sections, each shown only on the views that use it: **Plot** (*Along x*, *Show*, *Bins*, *Group by*, *Colour &
+split*), the open view's own section (**Array**, **QC**, **Identity**, **Statistics**, **Extremes**), **Cohort**
+(*Rim focus*, *Fixed cohort*), **Baseline** (*Baseline*, *Average over*), **Smoothing** (the *Moving average* and
+Distribution's *Responding above*), **Subset** (its *Conditions*), **Wells** (*Exclude*, and *Excluded (n)* while a well
+is excluded), **Go to a nanowell** (see below) and **Pictures** (*Display range*).
 
-1. **What is drawn** — the central selections: **Metric**, **Channel**, then the **Well** and **Timepoint** on
-   the views that show one, and on Array its **Positions**.
-2. **Which nanowells, and how they are normalised** — the **Subset**, **Exclude** (on the views with a Well;
-   *Excluded (n)* follows it while a well is excluded), then **Values**. **Values** reads what is in force — for
-   example *Values: Earliest · rim focus ›* — and opens its page in the Inspector's Data tab (in phone layout, in the
-   Controls sheet), which holds **Baseline**, and where they apply **Baseline average**, **Rim focus**, **Fixed
-   cohort**, **Moving average** and Distribution's **Responding above**. The row is not shown on a view that draws
-   no nanowell's value.
-3. **Viewing** — how the open view shows it: first the **Nanowell** box and **Origin** (on every view; see *Going
-   to one nanowell* below), then *Along x*, *Image*, *Layers*, *Compare*, *Show*, … and the view's actions
-   (*Set anchor*, *Resolve*, *Re-run…*).
-
-The row ends in **Display**, **Style** and **Share**. **Display** opens the Inspector's Display tab, whose
-**Display range** row sets the brightness window of every picture of the image channel on the page (see *Display
+**Display** opens the Inspector's Display tab, whose
+**Display range** row in *Pictures* sets the brightness window of every picture of the image channel on the page (see *Display
 range* below).
 
 #### Going to one nanowell
@@ -6779,9 +6773,9 @@ its well, so the nanowell selected before is let go and the site detail closes; 
 chip to open what owns it: the Subset's conditions, the menu that brings excluded wells back, the Window's page,
 Home ▸ Cell Gating, or the Resolve walk's guide. With nothing applying there is no row.
 
-**Each view shows only the controls it uses.** A control with no role on a view is not on its band: the **QC** and
-**Identity** views draw no nanowell's value, so Metric, Channel, Values and Subset (with its editor, if
-open) are not shown there; QC shows no Group by; and QC, Statistics and Position show no Nanowell box. On a view that does use a control but
+**Each view shows only the controls it uses.** A control with no role on a view is not shown, on the band or the Display page: the **QC** and
+**Identity** views draw no nanowell's value, so Metric, Channel, the Subset (with its editor, if
+open) and the Cohort, Baseline and Smoothing sections are not shown there; QC shows no Group by; and QC, Statistics and Position show no Nanowell box. On a view that does use a control but
 the current settings leave it unused — the Metric on an Array whose layers draw no value — it stays in place, greyed,
 and its tooltip says why.
 
@@ -6966,7 +6960,7 @@ the sentence names it.
   timepoints along the axis and each well's median joined over time. *Wells*: one timepoint (the latest by
   default), wells and replicate sets along the axis. Growth rate and occupancy have one value per nanowell,
   so they are drawn across wells only.
-- **Baseline** (on the **Values** page) — what a fold change is measured from: the well's *earliest* timepoint, each nanowell's
+- **Baseline** (in the Display page's *Baseline* section) — what a fold change is measured from: the well's *earliest* timepoint, each nanowell's
   *first measurable* one (for a bubble that clears after the first timepoint), or any one timepoint of the dataset,
   listed after those two by its hours — for example the timepoint a treatment was added, so every fold change reads
   against it. Under a named timepoint, a well that was never imaged at it has no fold change (the figure counts its
@@ -7104,7 +7098,7 @@ the sentence names it.
   different values is coloured and banded as `—mixed—`, and one with a well you have not filled as `no value`.
   Batch Export's Nanowells mode draws its figures without them.
 **Fixed cohort**, **Moving average**, **Baseline average**, **Rim focus** and **Responding above**, below, are on the
-**Values** page with **Baseline**, opened from the band's **Values** row:
+Display page, in its *Cohort*, *Baseline* and *Smoothing* sections:
 
 - **Fixed cohort** (on *Distribution*, *Trajectories* and *Statistics*) — use only the nanowells with a value at every
   timepoint of their well, so a line over time follows one set of nanowells instead of whichever could be

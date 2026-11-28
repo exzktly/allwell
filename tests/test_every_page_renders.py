@@ -50,15 +50,7 @@ KNOWN: dict[tuple[str, str, str, str], str] = {}
 #: (``tests._layout_checks.DESIGN_CHECKS``). Held across every dataset and screen, because a page that breaks a rule
 #: of the language breaks it wherever it is drawn. Only shrinks: ``test_the_design_pending_findings_still_fire``
 #: fails on an entry no case finds any more.
-DESIGN_PENDING: dict[tuple[str, str], str] = {
-    ("Nanowells/Array", "band rows"): "D16",
-    ("Nanowells/Distribution", "band rows"): "D16",
-    ("Nanowells/Extremes", "band rows"): "D16",
-    ("Nanowells/Identity", "band rows"): "D16",
-    ("Nanowells/Position", "band rows"): "D16",
-    ("Nanowells/Statistics", "band rows"): "D16",
-    ("Nanowells/Trajectories", "band rows"): "D16",
-}
+DESIGN_PENDING: dict[tuple[str, str], str] = {}
 
 def _design_key(page: str, check: str) -> tuple[str, str]:
     return page.removesuffix(SHEET_SUFFIX), check

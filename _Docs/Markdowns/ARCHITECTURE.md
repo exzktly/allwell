@@ -13786,7 +13786,7 @@ last full window" (`LATE_REASON`), for a timepoint with no *t + h* in its well. 
 flag is a keyword beside `moving` everywhere the window goes
 (`moving_compute.apply` / `averaged` / `describe` / `nothing_left_text`, `distribution_model`, `wells_summary`,
 `trajectory_panels`, `draw_view`), part of `window_compute.settings_key`, saved in the page's view state, and
-written to Batch Export's summary CSV as `moving_average_window` (`trailing` / `centred`). On the Values page the
+written to Batch Export's summary CSV as `moving_average_window` (`trailing` / `centred`). On the Display page the
 choice is the caption of the moving average's own line, so the window and its kind read as one setting.
 
 *A fold change and its baseline.* `site_metrics` divides each timepoint's measured value by the single measured
@@ -14925,7 +14925,7 @@ selected well is excluded. *Excluded (n)* (`exclude_view`), shown only while any
 one or all (`set_well_excluded`, `restore_every_well`). It is a `hasMenu` tool button, so its one arrow is the theme's
 chevron and its text carries no "▾".
 
-**Rim focus** on the Nanowells page's Values page (`rim_focus_view`: a *Rim focus* box and a bare percentage spin box, 1–95, with no suffix (Qt refuses typing with the cursor inside one)) is a mirror of
+**Rim focus** on the Nanowells page's Display page (`rim_focus_view`: a *Rim focus* box and a bare percentage spin box, 1–95, with no suffix (Qt refuses typing with the cursor inside one)) is a mirror of
 the Cell Gating panel's *Exclude out-of-focus nanowells*, never a setting of its own. Like every `SpinBox` it commits a typed number on
 Enter, on focus-out, or after a second's pause in typing (`TYPING_PAUSE_MS`). The pause is what this box needed: a
 click on the figure ends no edit, and a window the first change's application-modal progress popup left inactive has
@@ -15104,36 +15104,31 @@ composite's `tile_card` passes the same rule), the occupancy
   image off or loading another dataset cancels the store's reads at their next tile and lets its pixels go
   (`state.release_tiles`).
 - **The controls** (`tab_view.build_nanowell_tab`, `_build_positions_control`, `_build_array_controls`,
-  `_refresh_array_controls`, `values_view`). The page's band is one flow with no row breaks, in the same order
-  on every view, wrapping only where the window is too narrow. First the central selections — what is drawn: Metric,
-  Channel, the *Where* item (`_nw_where_group`: Well and Timepoint, one flow item so they never wrap apart;
-  `tab_view._show_where` shows either part per view and measures the item again; the anchor walk's controls stand in
-  its place while one runs) and the Array view's Positions. Then the narrowings: the Subset, Exclude
-  (`_nw_exclude_group`, shown where the Well is and not during a walk, since it acts on the Well's well) and the
-  **Values** row (`values_view.build_values_row`, `_nw_values_btn`, a Data-tab panel button). The six settings of
-  which nanowells count and how their values are normalised — Baseline, Baseline average, Rim focus, Fixed cohort,
-  the moving average and Responding above — are lines of the Values page (`_nw_values_panel`), each the same control
-  under the same registry name it had on the band; `refresh_controls` shows or hides each line per view as it did the
-  band's groups, and `values_view.refresh_values_row` shows the row only where one line applies and reads what is in
-  force into it (`ValuesLines.summary` → `values_summary`: the baseline, then each setting away from its default, for
-  example *Values: Earliest · rim focus ›*). Because a control on that page is never on screen until the page is
-  opened, `values_view.is_offered` is what a test asks to know whether a view offers it. Then viewing — the open
-  view's own controls in build order (Array, Identity, Statistics, QC, Extremes, then Along x, vs, Group by) — and
-  Display · Style · Share. On the Array view the viewing controls are Image with its channel, Layers, then Set anchor
-  / Clear anchor / *Re-run wells…* with no caption (the QC view's copy keeps the long label). The band was three
-  rows; at 1500 px it is now one line on QC, Trajectories and Position and two on the other five views, and a walk
-  can add one line on the Array view, whose queue controls are wider than the Well and Timepoint they replace
-  (`tests/test_nanowell_array_band_layout.py`). *Excluded (n)* is a trailing item, so its coming and going moves
-  nothing; it is placed right after Exclude, before the Values row, on every view (`ControlBand.place_trailing`,
-  through `FlowLayout.move_before`), since it names wells. The zoom (−, readout, +, *Fit*, *1:1*),
+  `_refresh_array_controls`, `display_panel`). The page's band is **one row on every view**: Metric, Channel, the
+  Subset's list of presets, and the *Where* item (`_nw_where_group`: Well and Timepoint, each a `LabelledField` with its
+  label above, one flow item so they never wrap apart; `tab_view._show_where` shows either part per view and measures
+  the item again; the anchor walk's controls stand in its place while one runs, and may add a line), ending in
+  Display · Style · Share. The Metric box has a ceiling (`_METRIC_CB_MAX_W`) and elides a long name. Every other
+  control is a line of a section of the **Display page** (`display_panel.DisplayPage`, the root panel of the Display
+  tab, `_nw_display_panel`): *Plot* (Along x, Show, Smoothing, Bins, Group by, Colour & split), *Array*, *QC*,
+  *Identity*, *Statistics* and *Extremes* (each view's own controls, in the order they were on the band), *Cohort*
+  (Rim focus, Fixed cohort), *Baseline* (Baseline, Average over), *Smoothing* (the moving average, Responding above),
+  *Subset* (its Conditions row), *Wells* (Exclude, *Excluded (n)*), *Go to a nanowell* and *Pictures* (the Display
+  range). A builder that used to take the band is handed a `PageSection`, which answers `add_scope` / `add_action` the
+  way the band does and returns the control's group, so each control keeps its registry name and the group a view
+  shows and hides; `refresh_controls` ends with `DisplayPage.refresh`, which shows a section only while one of its groups
+  is shown. Because a control on the page is not on screen until the inspector shows it, `display_panel.is_offered` is
+  what a test asks to know whether a view offers it. The band measures one row at 1,200 to 1,720 px on every view
+  (`tests/test_nanowell_array_band_layout.py`, UI lane); where each control is, and that it works from there, is
+  `tests/test_nanowell_display_page.py`. The zoom (−, readout, +, *Fit*, *1:1*),
   *Overlays* and *Notes* are viewing actions rather than settings, so they sit under the figure in the card's own toolbar,
   after its navigation buttons (`mount_array_canvas_tools`, through `MplToolbar.add_group`, each group behind its
   own separator and shown with the view's other controls); on the Array view that toolbar's *Reset view* is *Fit*
   (`MplToolbar.setHomeHandler`), because matplotlib's home returns to the limits of a first draw the view's own
   region has replaced. **A control with no role on a view is not
 shown on it; one with a role that the current settings leave unused is greyed.** `tab_view.NO_VALUE_VIEWS` (QC,
-Identity) draw no nanowell's value, so Metric, Channel, the Values row (with every line of its page) and the Subset
-(`subset_view` `shown_on`, which hides its editor too and brings it back as it was left) are hidden there; the
+Identity) draw no nanowell's value, so Metric, Channel, the Cohort, Baseline and Smoothing sections and the Subset
+(`subset_view` `shown_on`, which hides its editor row too and brings it back as it was left) are hidden there; the
 Nanowell box is hidden on QC, Statistics and Position (`refresh_goto_controls`, `NO_GOTO_VIEWS`), and Group by on QC (`variables_view`), since QC reads every
 well of the plate ungrouped; `test_nanowell_page_views_ui.py::test_a_control_with_no_role_on_a_view_is_not_shown_there`
 walks every view. **The status line** (`status_view.build_status_line`, `_nw_status_line`) sits under the figure,

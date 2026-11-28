@@ -657,6 +657,10 @@ Step log (newest last):
     harness on the nanowell dataset: Bar Plots' band one row (needs 632 of 691 px). `tests/test_page_tab_trailing.py`
     (fast): on the row at the desk, home on a phone and in Split View, its own hidden state kept through each move;
     dropping the phone rule fails it. The last D14 `DESIGN_PENDING` entry removed.
+31. **D16, the user's decision:** the §6 redraw — one band row (Metric, Channel, Subset ›, and the Where controls a
+    view draws), everything else as inspector pages (Plot, Cohort, Baseline, Smoothing, Display) — replacing the
+    three-row band that `tests/test_nanowell_array_band_layout.py` pins (the user's earlier layout); that test is
+    rewritten to the one-row contract.
 
 ## 10. Rows
 

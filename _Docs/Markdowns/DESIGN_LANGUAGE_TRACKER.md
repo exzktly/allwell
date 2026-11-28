@@ -690,6 +690,15 @@ Step log (newest last):
     reason), remote lane 1,853 passed. **Open, from D28:** Test detection on a phone now starts its picture 556 px down
     a 932 px window (title + two cards), and the agent relaxed `test_phone_figures_come_first` to the controls'
     flow; the picture-first goal there is for D29 / the user.
+37. **Merged `origin/main` again** (10 commits), which brought a rule from another branch (`5cfe73e`): a control
+    that changes the numbers is Data, how they are drawn is Display. Main's placement taken (each Statistics row,
+    Segmentation's *Stage* row, Cell Browser's *Image*, the scatter's *Apply gates* on the band) with this branch's
+    widget kinds (switches, segmented controls). Three of this branch's own moves corrected to the rule: Heat Map's
+    Aggregation onto its Statistics row (was Display), Distribution's Pool replicates a Data row "Replicates:
+    Pooled ›" (was Display), Multivariate's Standardize onto its Features page (was a Display page; Multivariate
+    now has the Display placeholder). Main's `test_data_controls_are_not_on_display.py` reads the SEM / SD segmented
+    control; `test_band_panels_open_in_the_inspector.py` presses Distribution's Replicates row and Multivariate's
+    Standardize where they now are.
 
 ## 10. Rows
 

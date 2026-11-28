@@ -114,21 +114,16 @@ def build_multivariate_tab(ctx, parent: QWidget) -> None:
     reg.register("_mv_features_btn", feat_btn)
     band.add_action(feat_btn)
 
-    # On the page's Display page, not the band (the user's decision, tracker §9.1 step 15), so the band keeps the
-    # mode and the data choices on one row.
-    from review.core.inspector_panels import make_popover_button as _display_page
-    display_btn, display_panel, display_lay = _display_page("Display", band, ctx=ctx, root=True)
-    display_btn.setToolTip("How the features are prepared: standardize them before PCA or clustering")
-    reg.register("_mv_display_btn", display_btn)
-    std_cb = QCheckBox("Standardize", display_panel)
+    # Standardize changes the numbers the matrix is built from, so it is a Data choice: on the Features page with
+    # the columns it standardizes, not on Display and not on the band (which keeps the mode on one row; tracker §9.1
+    # steps 15 and 37).
+    std_cb = QCheckBox("Standardize", _feat_panel)
     std_cb.setChecked(bool(st.standardize))
     std_cb.setToolTip("Z-score each feature before PCA / clustering "
                       "(essential when features span different units)")
     std_cb.toggled.connect(lambda on: mv_ctrl.mv_set_standardize(ctx, on))
     reg.register("_mv_standardize_cb", std_cb)
-    display_lay.addWidget(std_cb)
-    display_lay.addStretch(1)
-    band.add_action(display_btn)
+    feat_lay.insertWidget(0, std_cb)
 
     from review.core.ui_helpers import (
         make_style_button,

@@ -123,9 +123,16 @@ def build_page(qtbot, name: str, dataset: Path | None = None, *, size=(1400, 900
     if name in ctx.features.sub_leaves("Plotting"):
         band = ctx.widgets.register(PLOTTING_BAND_KEY, ControlBand(host))
         host.layout().addWidget(band)
+    # The rail frames the page declares, as ``app_shell_view`` builds them for
+    # the window: a page whose builder also fills a rail frame (Cell Browser's
+    # filters) finds it registered, as it does in the application.
+    descriptor = ctx.features.get(name)
+    for section in getattr(descriptor, "rail_sections", ()) or ():
+        if not ctx.widgets.has(section.key):
+            ctx.widgets.register(section.key, QWidget(rail))
     frame = QWidget(host)
     host.layout().addWidget(frame, 1)
-    ctx.features.get(name).build(ctx, frame)
+    descriptor.build(ctx, frame)
     band = ctx.widgets.get_or_none(PLOTTING_BAND_KEY)
     if band is not None and band.slot_names():
         band.show_slot(band.slot_names()[0])

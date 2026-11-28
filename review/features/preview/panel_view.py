@@ -222,24 +222,25 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     reg.register("_review_image_edit_btn", edit_btn)
     tools_lay.addWidget(edit_btn)
 
-    # ── View ▾ popover — image stage · zoom · overlay toggles ───────────
+    # ── Display — how the image is drawn: overlays, brightness, colours ──
     from widgets.segmented_control import SegmentedControl as _SegmentedControl
     view_btn, view_panel, view_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
-    view_btn.setToolTip("Image stage, zoom, and overlay toggles")
+    view_btn.setToolTip("Overlay toggles, brightness and overlay colours")
 
-    # Image-stage selector: Raw / Flat-field (recomputed) / Corrected (final).
-    # Lets the user validate each correction stage in isolation. Defaults to
-    # Corrected (the saved final image). Signal wired AFTER initial setup so
-    # building the control doesn't fire the handler.
-    stage_row = QWidget(view_panel)
-    stage_lay = QHBoxLayout(stage_row)
-    stage_lay.setContentsMargins(0, 0, 0, 0)
-    stage_lay.setSpacing(theme.Spacing.xs)
-    stage_lay.addWidget(QLabel("Stage", stage_row))
-    source_seg = _SegmentedControl(stage_row)
+    # Image-stage selector: Raw / Flat-field (recomputed) / Corrected (final). It chooses *which* image is shown
+    # — like the Channel, FOV and Timepoint beside it — not how it is drawn, so it is a row of the Data tab
+    # (``Stage: Corrected ›``) rather than a row of Display. Lets the user validate each correction stage in
+    # isolation. Defaults to Corrected (the saved final image). Signal wired AFTER initial setup so building the
+    # control doesn't fire the handler.
+    stage_names = {"raw": "Raw", "flatfield": "Flat-field", "corrected": "Corrected"}
+    stage_btn, stage_panel, stage_lay = make_popover_button(
+        "Stage", ctrl, ctx=ctx, tab="data",
+        summary=lambda: stage_names.get(str(ctx.state.review_image.image_source), ""))
+    stage_btn.setToolTip("Which stage of the image is shown: raw, flat-field only, or the corrected final image")
+    reg.register("_review_image_stage_btn", stage_btn)
+    source_seg = _SegmentedControl(stage_panel)
     rt.source_seg = source_seg
-    for _lbl, _data in (("Raw", "raw"), ("Flat-field", "flatfield"),
-                        ("Corrected", "corrected")):
+    for _data, _lbl in stage_names.items():
         source_seg.addSegment(_lbl, data=_data)
     source_seg.setCurrentByData(ctx.state.review_image.image_source)
     source_seg.setToolTip(
@@ -253,10 +254,12 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     source_seg.currentChanged.connect(
         lambda _i: set_review_image_source(ctx, source_seg.currentData())
     )
+    from review.core.inspector_panels import refresh as _refresh_panel_button
+    source_seg.currentChanged.connect(lambda _i: _refresh_panel_button(stage_btn))
     stage_lay.addWidget(source_seg)
-    view_lay.addWidget(stage_row)
+    stage_lay.addStretch(1)
 
-    # Zoom lives inline on the control row above, not here — it is used far too
+    # Zoom lives in the tool row under the image, not here — it is used far too
     # often to sit two clicks deep inside a popover.
 
     # Three settings of the picture, each acting at once: switches named for what is true when on (§2.5).
@@ -290,6 +293,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     )
     view_lay.addWidget(layers_btn)
     refresh_review_image_layers_btn(ctx)
+    ctrl.add_action(stage_btn)
     ctrl.add_action(view_btn)
     il.addWidget(ctrl)
 

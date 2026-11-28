@@ -47,10 +47,7 @@ def test_statistics_band_is_one_row_and_the_replicates_readout_is_under_it(qtbot
 
 @pytest.mark.parametrize("name, canvas_key", [("Spatial", "_sp_canvas"), ("Multivariate", "_mv_canvas")])
 def test_a_map_page_s_band_is_one_row_with_lasso_under_the_figure(qtbot, mini_dataset, name, canvas_key):
-    """Lasso cells is a tool under the figure it draws on; Spatial's Recompute and Multivariate's Standardize are
-    on the Display page, which the band's Display button opens."""
-    from review.core.inspector_panels import panel_of
-
+    """Lasso cells is a tool under the figure it draws on, not a band button."""
     ctx, window, bands, found = _one_row(qtbot, name, mini_dataset)
     card = ctx.widgets.get(canvas_key).parentWidget()
     while card is not None and not hasattr(card, "toolbar"):
@@ -63,8 +60,6 @@ def test_a_map_page_s_band_is_one_row_with_lasso_under_the_figure(qtbot, mini_da
     assert len(lasso) == 1, "Lasso cells is not under the figure"
     on_band = [b for band in bands for b in band.findChildren(QAbstractButton)]
     assert not any(b.text() == "Lasso cells" for b in on_band), "Lasso cells is back on the band"
-    display = [b for b in on_band if panel_of(b) is not None and panel_of(b).root and panel_of(b).tab == "display"]
-    assert len(display) == 1
     # Pressing it is held in tests/test_band_panels_open_in_the_inspector.py.
 
 

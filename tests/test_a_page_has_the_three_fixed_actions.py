@@ -110,11 +110,13 @@ def test_every_plotting_leaf_the_registry_lists_finishes_a_slot():
 #: disabled placeholder.
 PAGES = {
     "Bar Plots": (True, True, True),
-    "Line Graphs": (True, True, True),
-    "Response Curves": (True, True, True),
+    # Their Display held only the error band's statistic and replicate unit, which are the Data tab's
+    # Statistics row: nothing is left to display, so the slot is the placeholder.
+    "Line Graphs": (False, True, True),
+    "Response Curves": (False, True, True),
     "Heat Map": (True, True, True),
     "Distribution": (True, True, True),   # Display holds Mode, Bins, Layout, the log axes, pooling
-    "Multivariate": (True, True, True),   # Display holds Standardize (tracker §9.1 step 17)
+    "Multivariate": (False, True, True),  # Standardize is a Data choice on the Features page (tracker §9.1 step 37)
     "Spatial": (True, True, True),        # Display holds Recompute
     "Nanowells": (True, True, True),        # Display holds the page's one Display range row
 }

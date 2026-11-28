@@ -85,11 +85,11 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     reg.register("_cell_browser_lut_layout", lut_lay)
     ctx.runtime.cell_browser.lut_rows = {}
 
-    # Secondary display toggles (Boundaries / Spot counts / Source stage) collapse
-    # into a "Display ▾" popover so the row stays readable at narrow (Split View)
-    # widths — Channels / LUT / Generate are the controls that matter inline.
+    # How the crops are drawn (Brightness / Boundaries / Spot counts) is the Display tab, so the row stays
+    # readable at narrow (Split View) widths. Which image is cropped — Image, below — is a choice of what is
+    # shown, like Channels, and stays in the band.
     disp_btn, disp_panel, disp_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
-    disp_btn.setToolTip("Cell display options: brightness, boundaries, spot counts, image source")
+    disp_btn.setToolTip("Cell display options: brightness, boundaries, spot counts")
     ctrl.add_action(disp_btn)
     # Brightness is a row of the Display tab, opening its own page.
     disp_lay.addWidget(as_display_row(lut_btn))
@@ -109,15 +109,11 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     disp_lay.addWidget(label_spot_cb)
     reg.register("_cell_browser_label_spot_cb", label_spot_cb)
 
-    # Source: which stage of the fluorescence image to crop from. Raw (default)
-    # or Corrected (top-hat). Staged like the rest — applied on Generate.
+    # Image: which stage of the fluorescence image to crop from. Raw (default) or Corrected (top-hat). It chooses
+    # which image is shown, not how it is drawn, so it is a band control beside Channels — the Data side of the
+    # inspector's split. Staged like the rest — applied on Generate.
     from widgets.segmented_control import SegmentedControl as _SegmentedControl
-    _src_row = QWidget(disp_panel)
-    _src_lay = QHBoxLayout(_src_row)
-    _src_lay.setContentsMargins(0, 0, 0, 0)
-    _src_lay.setSpacing(theme.Spacing.xs)
-    _src_lay.addWidget(QLabel("Source", _src_row))
-    source_seg = _SegmentedControl(_src_row)
+    source_seg = _SegmentedControl(ctrl)
     for _lbl, _data in (("Raw", "raw"), ("Corrected", "corrected")):
         source_seg.addSegment(_lbl, data=_data)
     source_seg.setCurrentByData("raw")
@@ -125,8 +121,8 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
         "Image stage cropped for each cell:\n"
         "• Raw — unprocessed fluorescence.\n"
         "• Corrected — top-hat / background-subtracted image.")
-    _src_lay.addWidget(source_seg)
-    disp_lay.addWidget(_src_row)
+    # Labelled "Image", not "Source": the sidebar's Source menu already chooses which *cells* are shown.
+    ctrl.add_scope("Image", source_seg)
     reg.register("_cell_browser_source_seg", source_seg)
 
     pagesize_edit = QLineEdit("50")

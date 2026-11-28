@@ -8,10 +8,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from review.core.inspector_panels import make_popover_button
 from review.features.scatter._axes_page import AxesPage
 from review.core.ui_helpers import (
-    make_band_controls,
     build_plot_save_menu, make_plot_area,
     make_style_button, plotting_band_slot)
 from review.features.scatter.controller import redraw_scatter_agg_orchestrate
@@ -108,12 +106,12 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     # repaint the button's readout without importing this feature module.
     ctx.runtime.scatter.agg_tp_display_refresh = update_tp_selection_display
 
-    # Error band (SEM/SD) for the aggregate's mean±spread points collapses into
-    # a "Display ▾" popover (matches line/bar), instead of a card-controls row.
-    _disp_btn, _disp_panel, _disp_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
-    _disp_btn.setToolTip("Error band (SEM/SD) for the aggregate points")
-    _disp_lay.addWidget(make_band_controls(ctx, _disp_panel, with_fov=False))
-    ctrl.add_action(_disp_btn)
+    # The aggregate points' error bars (SEM/SD) are a Data choice — they change the numbers drawn — so they are
+    # the Statistics row (``review/core/statistics_panel.py``), as on the Bar and Line tabs. Nothing is left for
+    # Display on this view, so its Display slot is the disabled placeholder.
+    from review.core.statistics_panel import make_statistics_panel
+    _stats_btn, _stats_panel, _stats_lay = make_statistics_panel(ctx, ctrl, with_fov=False)
+    ctrl.add_action(_stats_btn)
 
     # Export / copy / save collapse into one "Export ▾" menu (mirrors the
     # per-cell scatter tab).

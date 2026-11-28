@@ -115,7 +115,7 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     # the X/Y Channel & Property selectors are the controls that matter inline.
     _disp_btn, _disp_panel, _disp_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
     _disp_btn.setToolTip(
-        "Scatter display options: layout, color-by-time, the gate filter and a highlighted set of saved cells")
+        "Scatter display options: layout, color-by-time and a highlighted set of saved cells")
     ctrl.add_action(_disp_btn)
 
     # Layout: overlay every group on one axis (default, interactive) or stack
@@ -149,14 +149,13 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     color_by_tp_btn.clicked.connect(_toggle_color_by_tp)
     _disp_lay.addWidget(color_by_tp_btn)
 
-    # "Plot only the gated cells" — in Display ▾ with the other view options. Default off:
-    # the per-cell scatter is where gates are drawn, so it shows the full cloud
-    # with the boxes over it (see collect.scatter_points_gated). The axes title
-    # carries a "· gate-filtered" tag whenever it is on, which is what keeps a
-    # filter tucked inside a popover from being forgotten — and what travels
-    # into a copied or saved figure, where no control does.
-    apply_gates_btn = reg.register("_scatter_apply_gates_btn",
-                                   _ToggleSwitch("Plot only the gated cells", _disp_panel))
+    # "Apply gates" — in the band, with the other choices of which cells are plotted: on, it keeps only the
+    # cells inside the gate boxes, a subset of the cloud, so it is a Data choice and not one of Display's
+    # options for how the points are drawn. Default off: the per-cell scatter is where gates are drawn, so it
+    # shows the full cloud with the boxes over it (see collect.scatter_points_gated). The axes title carries a
+    # "· gate-filtered" tag whenever it is on, which is what travels into a copied or saved figure, where no
+    # control does.
+    apply_gates_btn = reg.register("_scatter_apply_gates_btn", _ToggleSwitch("Apply gates", ctrl))
     apply_gates_btn.setChecked(bool(ctx.state.scatter.apply_gates_to_points))
     apply_gates_btn.setToolTip(
         "Plot only the cells inside the gate boxes shown on this plot.\n"
@@ -171,7 +170,7 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
         redraw_scatter_orchestrate(ctx)
 
     apply_gates_btn.clicked.connect(_toggle_apply_gates)
-    _disp_lay.addWidget(apply_gates_btn)
+    ctrl.add_scope("", apply_gates_btn)
 
     # One saved set drawn solid over the faded cloud (``_cell_rings``).
     _disp_lay.addWidget(QLabel("Highlight saved cells", _disp_panel))

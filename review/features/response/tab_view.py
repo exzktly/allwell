@@ -20,8 +20,7 @@ from review.core.fold_change_controls_view import (
 from review.core import inspector_panels as _panels
 from review.core.inspector_panels import make_popover_button
 from review.core.ui_helpers import (
-    build_plot_save_menu, install_canvas_wheel_scroll, make_band_controls,
-    make_plot_area, make_style_button,
+    build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area, make_style_button,
     plotting_band_slot,
 )
 # Module scope, not function-local: nothing in ``controller`` imports this
@@ -142,10 +141,11 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     tp_button.clicked.connect(lambda _=False: open_timepoint_selector(ctx))
     band.add_scope("", tp_button)
 
-    display_btn, display_panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)
-    display_btn.setToolTip("Error bars (SEM/SD) and per-FOV spread")
-    display_lay.addWidget(make_band_controls(ctx, display_panel, with_fov=True))
-    band.add_action(display_btn)
+    # Error bars (SEM/SD) and their replicate unit are the Data tab's Statistics row, as on the Bar and Line
+    # tabs (``review/core/statistics_panel.py``); the page has no display options of its own.
+    from review.core.statistics_panel import make_statistics_panel
+    stats_btn, _stats_panel, _stats_lay = make_statistics_panel(ctx, band)
+    band.add_action(stats_btn)
 
     band.add_action(_build_fit_popover(ctx, band))
 

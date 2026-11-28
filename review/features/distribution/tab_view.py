@@ -65,7 +65,7 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
 
     # How the distribution is drawn — Mode, Bins, Layout, the log axes, pooling — is on the page's Display page, not
     # the band (the user's decision, tracker §9.1 step 20): the band keeps what is plotted on one row.
-    from review.core.inspector_panels import make_popover_button
+    from review.core.inspector_panels import make_popover_button, refresh as _refresh_row
     from widgets.form_grid import FormGrid
 
     display_btn, display_panel, display_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
@@ -132,7 +132,14 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     # figure pools the set's wells into one series. Unticked, each of those
     # wells is drawn as its own series instead — same wells, one curve each.
     # Disabled while no set is active (``controller.sync_pool_checkbox``).
-    pool_cb = reg.register("_distribution_pool_cb", QCheckBox("Pool replicates", display_panel))
+    # Pooling changes the numbers drawn — one series of the set's pooled values, or one per well — so it is a Data
+    # row, "Replicates: Pooled ›", not a Display option (tracker §9.1 step 37).
+    reps_btn, reps_panel, reps_lay = make_popover_button(
+        "Replicates", ctrl, ctx=ctx, tab="data",
+        summary=lambda: "Pooled" if ctx.state.distribution.pool_replicates else "Each well")
+    reps_btn.setToolTip("Draw each replicate set as one pooled series, or each of its wells as its own")
+    reg.register("_distribution_replicates_btn", reps_btn)
+    pool_cb = reg.register("_distribution_pool_cb", QCheckBox("Pool replicates", reps_panel))
     pool_cb.setChecked(bool(ctx.state.distribution.pool_replicates))
     pool_cb.setToolTip(
         "On: each replicate set is one series of its wells' pooled values.\n"
@@ -142,7 +149,10 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
         ctx.state.distribution.pool_replicates = bool(state)
         _on_changed(ctx)
     pool_cb.stateChanged.connect(_on_pool_changed)
-    display_lay.addWidget(pool_cb)
+    pool_cb.stateChanged.connect(lambda _s: _refresh_row(reps_btn))
+    reps_lay.addWidget(pool_cb)
+    reps_lay.addStretch(1)
+    ctrl.add_scope("", reps_btn)
     display_lay.addStretch(1)
     ctrl.add_action(display_btn)
 

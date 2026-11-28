@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
 from review.core.ui_helpers import (
     build_plot_save_menu,
     install_canvas_wheel_scroll,
-    make_band_controls,
     make_plot_area,
     make_style_button,
     plotting_band_slot,
@@ -139,7 +138,15 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # the bar control area stays a single compact row. ``_disp_lay`` is the popover
     # body; the widgets are added there instead of inline (addWidget reparents them).
     _disp_btn, _disp_panel, _disp_lay = make_popover_button("Display", bar_ctrl, ctx=ctx, root=True)
-    _disp_btn.setToolTip("Bar/point display options: grouping, pooling, how each column is drawn (bars, beeswarm, violin, histogram), significance")
+    _disp_btn.setToolTip("How the bars are shown: grouping, how each column is drawn (bars, beeswarm, violin, "
+                         "histogram) and significance brackets")
+    # Statistics, on the Data tab: what changes the numbers the columns stand for — pooling a replicate set's
+    # wells, the error band's statistic and the replicate unit its spread is taken over
+    # (``review/core/statistics_panel.py``). Display keeps only how those numbers are drawn.
+    from review.core.statistics_panel import make_statistics_panel
+    _stats_btn, _stats_panel, _stats_lay = make_statistics_panel(
+        ctx, bar_ctrl, tooltip="How the columns' numbers are computed: pooling a replicate set's wells, the error "
+                               "band's statistic (SEM or SD) and whether its spread is taken per well or per FOV")
 
     from widgets.segmented_control import SegmentedControl as _SegmentedControl
     from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
@@ -175,11 +182,11 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     pool_reps_btn.clicked.connect(
         lambda _=False: toggle_bar_pool_replicates(ctx)
     )
-    # Always present in the Display ▾ popover; enable-gated on active replicate
-    # sets by refresh_bar_layout_btn_state. Toggling a child's visibility inside
-    # a closed QMenu widget-action does not surface reliably, so we keep it
-    # visible and gate usability with setEnabled instead.
-    _disp_lay.addWidget(pool_reps_btn)
+    # Always present on the Statistics page, above the shared error-band toggles; enable-gated on active
+    # replicate sets by refresh_bar_layout_btn_state. It changes what each column's number is — one pooled
+    # value per set instead of one per well — so it is a Data choice, not a Display one.
+    _stats_lay.insertWidget(0, pool_reps_btn)
+    _stats_lay.insertWidget(1, build_hline_separator(_stats_panel))
 
     # Show: how each column's cells are drawn — one selector rather than a toggle per mode, so the modes can never
     # both be on and the popover says which is (``_per_cell_mode``). Smooth tunes the violin, Bins the histogram;
@@ -224,9 +231,10 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     _pcm.sync_controls(ctx)
 
     # Significance brackets (N7): draw the Statistics tab's pairwise results onto
-    # the Mean panel. Toggle stages PlotState.show_significance and redraws.
-    # A switch named for what is true when it is on (§2.5), seeded from the state: the tab body builds lazily,
-    # routinely after a restore has already turned the brackets on.
+    # the Mean panel. Toggle stages PlotState.show_significance and redraws. It stays on Display, unlike the
+    # pooling and error-band choices on the Statistics row: the tests are run on the Statistics tab, and this
+    # only annotates the figure with their results, changing no number the bars stand for. A switch named for what
+    # is true when it is on (§2.5), seeded from the state: the tab body builds lazily, routinely after a restore.
     sig_btn = reg.register("_bar_significance_btn", _ToggleSwitch("Show significance", bar_ctrl))
     sig_btn.setChecked(bool(ctx.state.plot.show_significance))
     sig_btn.setToolTip(
@@ -281,12 +289,8 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     _disp_lay.addWidget(sig_btn)
     _disp_lay.addWidget(sig_label_cb)
 
-    # Error band (SEM/SD + Spread) joins the same Display popover (C1) instead
-    # of a separate card-controls row.
-    _disp_lay.addWidget(build_hline_separator(_disp_panel))
-    _disp_lay.addWidget(make_band_controls(ctx, _disp_panel, with_fov=True))
-
     # ── the band's action zone, flush right ─────────────────────────────────
+    bar_ctrl.add_action(_stats_btn)
     bar_ctrl.add_action(_disp_btn)
 
     # A command, enabled while there is a dragged order to reset (``_drag_reorder``).

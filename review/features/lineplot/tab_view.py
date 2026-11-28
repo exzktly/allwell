@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from review.core.ui_helpers import (
     build_plot_save_menu, install_canvas_wheel_scroll,
-    make_band_controls, make_plot_area, make_style_button,
+    make_plot_area, make_style_button,
     plotting_band_slot)
 from functools import partial
 from review.core.plot_orchestrator import redraw_app
@@ -88,12 +88,12 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
     install_fold_change_controls(ctx, _fc_panel, _fc_lay, scope="line")
     line_ctrl.add_action(_fc_btn)
 
-    # Error band (SEM/SD + Spread) collapses into a "Display ▾" popover (C1)
-    # rather than a separate card-controls row beneath the figure.
-    _disp_btn, _disp_panel, _disp_lay = make_popover_button("Display", line_ctrl, ctx=ctx, root=True)
-    _disp_btn.setToolTip("Error band (SEM/SD) and per-FOV spread")
-    _disp_lay.addWidget(make_band_controls(ctx, _disp_panel, with_fov=True))
-    line_ctrl.add_action(_disp_btn)
+    # The error band's statistic (SEM/SD) and its replicate unit (Spread: FOV) change the numbers the band is
+    # drawn from, so they are the Data tab's Statistics row (``review/core/statistics_panel.py``). The page has
+    # no display options of its own: its Display slot is the disabled placeholder.
+    from review.core.statistics_panel import make_statistics_panel
+    _stats_btn, _stats_panel, _stats_lay = make_statistics_panel(ctx, line_ctrl)
+    line_ctrl.add_action(_stats_btn)
 
     export_btn, export_menu, _export_data_act = build_plot_save_menu(
         ctx, line_ctrl,

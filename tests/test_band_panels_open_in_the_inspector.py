@@ -22,14 +22,19 @@ from tests._minimal_shell import build_page
 
 #: page -> the titles of the panel buttons its band shows, in row order, with
 #: the tab each belongs to. A root panel is the tab's first page.
+#: The error band's statistic and replicate unit are the Data tab's
+#: Statistics row (``review/core/statistics_panel.py``), so a page whose
+#: Display held only those has no Display panel of its own.
 PANELS = {
-    "Bar Plots": [("Fold change", "data", False), ("Display", "display", True)],
-    "Line Graphs": [("Fold change", "data", False), ("Display", "display", True)],
+    "Bar Plots": [("Fold change", "data", False), ("Statistics", "data", False),
+                  ("Display", "display", True)],
+    "Line Graphs": [("Fold change", "data", False), ("Statistics", "data", False)],
     "Response Curves": [("Curves", "data", False), ("Fit", "data", False), ("Fold change", "data", False),
-                        ("Display", "display", True)],
-    "Heat Map": [("Layout", "data", False), ("Display", "display", True)],
-    "Distribution": [("Display", "display", True)],
-    "Multivariate": [("Features", "data", False), ("Display", "display", True)],
+                        ("Statistics", "data", False)],
+    "Heat Map": [("Layout", "data", False), ("Statistics", "data", False),
+                 ("Display", "display", True)],
+    "Distribution": [("Replicates", "data", False), ("Display", "display", True)],
+    "Multivariate": [("Features", "data", False)],
     "Spatial": [("Display", "display", True)],
     "smFISH": [("Display", "display", True)],
 }
@@ -318,10 +323,10 @@ def test_smfish_display_holds_the_frame_s_drawing_controls_and_the_overlay_switc
     assert bool(ctx.state.smfish.show_overlays) is (not before)
 
 
-@pytest.mark.parametrize("name, moved", [("Spatial", "_sp_recompute_btn"), ("Multivariate", "_mv_standardize_cb")])
+@pytest.mark.parametrize("name, moved", [("Spatial", "_sp_recompute_btn")])
 def test_a_map_page_s_display_page_holds_what_left_its_band(qtbot, mini_dataset, name, moved):
-    """Spatial's Recompute and Multivariate's Standardize left the band for the Display page (the user's decision,
-    tracker §9.1 step 15); pressed where the user now finds them."""
+    """Spatial's Recompute left the band for the Display page (the user's decision, tracker §9.1 step 15); pressed
+    where the user now finds it."""
     ctx, window, _frame, _bands = build_page(qtbot, name, mini_dataset)
     (display,) = [b for b in _buttons(ctx, window) if panels.panel_of(b).root]
     display.click()
@@ -352,3 +357,25 @@ def test_an_ampersand_in_a_panel_s_title_is_drawn_as_written(qtbot):
     from PySide6.QtWidgets import QLabel
 
     assert "Colour & split" in [label.text() for label in band.findChildren(QLabel)]
+
+
+def test_multivariate_s_standardize_is_on_its_features_page(qtbot, mini_dataset):
+    """Standardize changes the numbers the matrix is built from, so it is a Data choice on the Features page beside
+    the columns it standardizes (tracker §9.1 step 37), not a Display option; pressed there, it reaches the state."""
+    ctx, window, _frame, _bands = build_page(qtbot, "Multivariate", mini_dataset)
+    from review.features.multivariate import state as mv_state
+
+    ctx.widgets.get("_mv_mode_seg").setCurrentByData(mv_state.MODE_DIMRED)   # Correlation does not standardize
+    QApplication.processEvents()
+    (features,) = [b for b in _buttons(ctx, window) if panels.panel_of(b).title == "Features"]
+    features.click()
+    QApplication.processEvents()
+    std = ctx.widgets.get("_mv_standardize_cb")
+    insp = svc.inspector(ctx)
+    assert insp.isAncestorOf(std) and std.isVisibleTo(window) and insp.currentTab() == "data"
+    assert std.isEnabled(), "premise: the chosen mode offers Standardize"
+    before = bool(ctx.state.feature_slice("multivariate").standardize)
+    std.click()
+    QApplication.processEvents()
+    assert bool(ctx.state.feature_slice("multivariate").standardize) is (not before)
+    svc.close(ctx)

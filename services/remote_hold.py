@@ -1453,9 +1453,13 @@ class GrantedRun:
         A step of the granted node is cancelled whenever the node's own job ends, and slurmstepd then names no cause:
         without this the run's headline read as an ``scancel`` by the user or an administrator, when the node had
         released itself (most often because this app had stopped reaching the host). Asked before :meth:`release`,
-        while the lease still names the node."""
+        while the lease still names the node. An empty *job* means the run's own node: a step killed with its node
+        often leaves only the pipeline's SIGTERM marker on the stream and no job id to check, and a run whose lease
+        names a granted node ran as a step of it."""
         lease = self.lease
-        if lease is None or not job or job.split(".", 1)[0] != lease.target.job_id:
+        if lease is None or not lease.target.job_id:
+            return ""
+        if job and job.split(".", 1)[0] != lease.target.job_id:
             return ""
         try:
             state = lease.node.state()

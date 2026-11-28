@@ -125,6 +125,25 @@ class _FillBox(QWidget):
             w.setGeometry(self.rect())
 
 
+class _BodyLayout(QVBoxLayout):
+    """A page holder's layout, which says when it lays its page out again.
+
+    The inspector used to install itself as an event filter on every page
+    holder to see a ``LayoutRequest`` or ``Resize``, so Python ran for every
+    event a holder received, including those of a holder being deleted after
+    its page was dropped. In the app on Windows 365 (an iPhone Duo), pressing
+    **Analyze** from the Nanowells page crashed with an access violation on the
+    filter's first line. A layout is given its geometry exactly when either of
+    those two events is handled, so the holder's own layout reports it, and no
+    event of the holder reaches Python."""
+
+    laidOut = Signal()
+
+    def setGeometry(self, rect) -> None:  # Qt override
+        super().setGeometry(rect)
+        self.laidOut.emit()
+
+
 def _widths(w: QWidget) -> tuple[int, int]:
     return w.minimumWidth(), w.maximumWidth()
 
@@ -430,18 +449,13 @@ class Inspector(QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         holder = QWidget()
         holder.setObjectName("InspectorPageBody")
-        lay = QVBoxLayout(holder)
+        lay = _BodyLayout(holder)
+        lay.laidOut.connect(self.contentResized)
         s = theme.Spacing
         lay.setContentsMargins(s.sm, s.sm, s.sm, s.sm)
         lay.addStretch(1)
         scroll.setWidget(holder)
-        holder.installEventFilter(self)
         return scroll
-
-    def eventFilter(self, obj, ev) -> bool:  # Qt naming
-        if ev.type() in (QEvent.LayoutRequest, QEvent.Resize):
-            self.contentResized.emit()
-        return False
 
     def tabSlot(self, key: str) -> QScrollArea | None:
         """The scroll area tab *key*'s own widget sits in."""

@@ -665,6 +665,14 @@ Step log (newest last):
     D16's (band rows on main's new Nanowells inspector tour stops; Position and Trajectories pending entries stale),
     passed to the D16 agent. Four Sonnet agents, one per row, at the user's request: D16, D28, D29, D31, each in its
     own worktree from `8da3ae9`, each reviewed before its branch is merged.
+33. D31 merged (agent branch `d31-rosters`, `b473e9b` + `a32b348`). Reviewed: the diff (27 files); the one visible
+    change — the Plotting band's three combos lose their pill sheets for the application's combo style, consistent
+    with labels above; ruff, the guard family, every design guard and `test_guards_bite.py` on the merge, 915 passed;
+    the agent's new `text_roles.set_selected` test re-checked by deleting its theme rule (both palettes fail). The
+    agent's two full-lane runs lost xdist workers under the load of four agents; the full lane is owed on the merged
+    tree. Left for others: `analyze/remote_dialog.py` (D28), `ui/phone_shell.py` (D29). Two entries need a decision
+    (Home › Labels' sheet, the Image Table shelf template — a pane cannot add rules to the application sheet), recorded
+    in row D31.
 
 ## 10. Rows
 

@@ -35,6 +35,11 @@ from PySide6.QtWidgets import (
 )
 
 
+#: The title and the hint each reserve this many lines of their font's height, so the card does not jump when a
+#: line wraps.
+_RESERVED_LINES = 2
+
+
 def entry_row_text(label: str, sublabel: str) -> str:
     """The two lines of a secondary-link row, as one button label.
 
@@ -161,8 +166,8 @@ class EmptyState(QWidget):
         from PySide6.QtGui import QFont, QFontMetrics
         _title_f = QFont(self.font())
         _title_f.setPixelSize(theme.Typography.h3_size)
-        self._text.setMinimumHeight(QFontMetrics(_title_f).height() * 2)
-        self._hint.setMinimumHeight(self.fontMetrics().height() * 2)
+        self._text.setMinimumHeight(QFontMetrics(_title_f).height() * _RESERVED_LINES)
+        self._hint.setMinimumHeight(self.fontMetrics().height() * _RESERVED_LINES)
         # The bar is as wide as about forty characters of the hint, never the
         # whole page: a full-width bar on a wide canvas reads as a banner. Its
         # width shrinks with the page (the layout may give it less), so a

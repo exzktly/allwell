@@ -33,6 +33,12 @@ from ui import theme
 from widgets import form_registry
 
 
+#: The narrowest a stepper shrinks to, so a long value elides before the arrows disappear.
+_MIN_SHRUNK_W = 58
+#: The two arrow buttons share the field's inner height: half each.
+_ARROW_STACK = 2
+
+
 def control_row_height() -> int:
     """The height a themed combo box takes, measured rather than guessed.
 
@@ -290,7 +296,7 @@ class Stepper(QFrame):
         the arrows. Recomputed whenever the range / decimals / affixes change."""
         full = self._full_width()
         self.setMaximumWidth(full)
-        self.setMinimumWidth(min(full, 58))
+        self.setMinimumWidth(min(full, _MIN_SHRUNK_W))
 
     def _full_width(self) -> int:
         """The width that shows the widest value its range can hold, plus the
@@ -391,7 +397,7 @@ class Stepper(QFrame):
         inner = max(1, row_h - 2)
         self._edit.setFixedHeight(inner)
         for b in (self._up, self._down):
-            b.setFixedHeight(inner // 2)
+            b.setFixedHeight(inner // _ARROW_STACK)
         for b in (getattr(self, "_minus", None), getattr(self, "_plus", None)):
             if b is not None:
                 b.setFixedSize(inner, inner)

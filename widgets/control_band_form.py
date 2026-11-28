@@ -380,17 +380,9 @@ class BandForm:
     def _let_combos_shrink(self, item: QWidget) -> None:
         """A combo sized to its longest entry holds a narrow row wider than the
         sheet; in a row it shrinks to a few characters and elides instead.
-        A combo's own chip styling gives way to the application's for the
-        length of the form, so every combo in it reads alike."""
+        Every combo in the form reads alike: the application's sheet draws them all."""
         combos = [item] if isinstance(item, QComboBox) else item.findChildren(QComboBox)
         for c in combos:
-            # A combo styled as a chip of its own (the Plotting band's Channel
-            # and Property: caption-sized pills) is drawn like every other
-            # combo in the form, by the application's sheet.
-            sheet = c.styleSheet()
-            if sheet:
-                c.setStyleSheet("")
-                self._undo.append(lambda c=c, q=sheet: c.setStyleSheet(q))
             pol, n = c.sizeAdjustPolicy(), c.minimumContentsLength()
             c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             c.setMinimumContentsLength(_COMBO_MIN_CHARS)

@@ -82,3 +82,16 @@ def test_an_unset_value_reads_not_set_in_the_disabled_ink_and_a_value_does_not(s
     tr.show_value(label, "   ")
     assert label.text() == tr.NOT_SET
     assert _drawn(label)[2] == sheet.Colors.text_disabled.upper()
+
+
+def test_the_selected_row_is_bold_and_only_while_it_is_selected(sheet):
+    """The active stage of a run's rail is its name in the bold weight (``set_selected``), replacing a per-row
+    sheet; the ink stays the role's, and clearing the mark brings the regular weight back."""
+    label = tr.body("Merge")
+    plain = _drawn(label)
+    tr.set_selected(label, True)
+    label.ensurePolished()
+    assert (label.font().weight(), label.font().pixelSize()) == (QFont.Weight.Bold, plain[0])
+    assert label.palette().color(QPalette.WindowText).name().upper() == plain[2]
+    tr.set_selected(label, False)
+    assert _drawn(label) == plain

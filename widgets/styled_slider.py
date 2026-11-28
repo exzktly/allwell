@@ -28,6 +28,10 @@ from ui import theme
 from widgets._support import with_alpha
 
 
+#: Room beyond the handle's diameter that the slider's cross axis keeps, so the handle is not clipped.
+_HANDLE_CLEARANCE = 6
+
+
 class StyledSlider(QSlider):
     def __init__(self, orientation: Qt.Orientation = Qt.Horizontal, parent=None) -> None:
         super().__init__(orientation, parent)
@@ -37,10 +41,10 @@ class StyledSlider(QSlider):
         # Strip any inherited QSS sub-control rules; we paint everything.
         if orientation == Qt.Horizontal:
             self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            self.setMinimumHeight(self._handle_d() + 6)
+            self.setMinimumHeight(self._handle_d() + _HANDLE_CLEARANCE)
         else:
             self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
-            self.setMinimumWidth(self._handle_d() + 6)
+            self.setMinimumWidth(self._handle_d() + _HANDLE_CLEARANCE)
 
     def bindingAdapter(self):
         """``(getter, setter, change_signal)`` for binding-driven panels."""

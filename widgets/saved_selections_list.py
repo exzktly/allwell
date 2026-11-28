@@ -82,7 +82,7 @@ _ALL_WELLS = [f"{r}{c:02d}" for r in _PLATE_ROWS for c in range(1, 13)]
 
 def _hex6(c) -> str:
     qc = QColor(c)
-    return qc.name(QColor.HexRgb).upper() if qc.isValid() else "#888888"
+    return qc.name(QColor.HexRgb).upper() if qc.isValid() else theme.Colors.selection_default
 
 
 def _norm_token(w) -> str | None:

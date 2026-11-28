@@ -77,7 +77,7 @@ class _ModeSegment(QWidget):
         row = QHBoxLayout(self)
         # Room each side of the label, so a pill sized to its natural width does not run its segments together.
         row.setContentsMargins(_SEGMENT_PAD, 0, _SEGMENT_PAD, 0)
-        row.setSpacing(theme.Spacing.xs + 2)
+        row.setSpacing(theme.Spacing.xs)
         row.addStretch(1)
 
         self._icon_lbl = QLabel(self)

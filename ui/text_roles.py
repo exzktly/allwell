@@ -116,6 +116,16 @@ def set_role(label: QLabel, role: str, *, tone: str | None = None) -> None:
     label.update()
 
 
+def set_selected(label: QLabel, on: bool) -> None:
+    """Mark *label* as the selected item of a list of rows — the active stage of a run's rail — which the
+    application sheet draws in the bold weight, whatever its role. Re-polishes only when the state changes."""
+    if bool(label.property("textSelected")) == bool(on):
+        return
+    label.setProperty("textSelected", bool(on))
+    label.style().unpolish(label)
+    label.style().polish(label)
+
+
 def show_value(label: QLabel, value) -> None:
     """Write *value* into *label*, or :data:`NOT_SET` in the disabled ink when there is none (``None`` or an
     empty string). Re-polishes, since a dynamic property is only read again on a polish."""
@@ -168,6 +178,7 @@ QLabel[textRole="{LABEL}"], QLabel[textRole="{HELP}"] {{
 QLabel[textRole="{NUMBER}"] {{
     {mono} font-size: {t.small_size}px; font-weight: {t.regular}; color: {c.text_primary};
 }}
+QLabel[textSelected="true"] {{ font-weight: {t.bold}; }}
 QLabel[textTone="{ATTENTION}"] {{ color: {c.warn}; }}
 QLabel[textTone="{FAILURE}"] {{ color: {c.danger}; }}
 QLabel[unset="true"] {{

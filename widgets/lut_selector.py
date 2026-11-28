@@ -75,6 +75,14 @@ _FALLBACK_STOPS: dict[str, list[str]] = {
 _GENERIC_FALLBACK = [theme.Colors.canvas, theme.Colors.accent, theme.Colors.on_accent]
 
 
+# The colour-map strip is this fraction of a line high, never under a floor; the picker's list is at least this
+# many lines high and this many digits wide, never under its own floors; the name column fits the longest map name.
+_STRIP_H_LINES, _STRIP_H_FLOOR = 0.85, 12
+_NAME_MIN_W_FLOOR = 80
+_LIST_MIN_H_LINES, _LIST_MIN_H_FLOOR = 14, 180
+_LIST_MIN_W_DIGITS, _LIST_MIN_W_FLOOR = 24, 260
+
+
 def _cmap_stops(name: str, n: int = 24) -> list[QColor]:
     """Colour stops for *name*, sampled from matplotlib if available."""
     try:
@@ -117,12 +125,12 @@ class _LutRow(QWidget):
                                theme.Spacing.sm, theme.Spacing.xs)
         lay.setSpacing(theme.Spacing.sm)
         strip = GradientStrip(_cmap_stops(name))
-        strip.setFixedHeight(max(12, round(self.fontMetrics().height() * 0.85)))
+        strip.setFixedHeight(max(_STRIP_H_FLOOR, round(self.fontMetrics().height() * _STRIP_H_LINES)))
         strip.setMinimumWidth(_STRIP_MIN_W)
         strip.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         lbl = QLabel(name, self)
         lbl.setProperty("textRole", "number")
-        lbl.setMinimumWidth(max(80, self.fontMetrics().horizontalAdvance("twilight_shifted")))
+        lbl.setMinimumWidth(max(_NAME_MIN_W_FLOOR, self.fontMetrics().horizontalAdvance("twilight_shifted")))
         lay.addWidget(strip, 1)
         lay.addWidget(lbl, 0)
 
@@ -168,7 +176,8 @@ class LutSelector(QWidget):
         tl.setContentsMargins(theme.Spacing.xs, 0, theme.Spacing.xs, 0)
         tl.setSpacing(theme.Spacing.sm)
         self._trigger_strip = GradientStrip(_cmap_stops(self._lut), reversed=self._reversed)
-        self._trigger_strip.setFixedHeight(max(12, round(self.fontMetrics().height() * 0.85)))
+        self._trigger_strip.setFixedHeight(
+            max(_STRIP_H_FLOOR, round(self.fontMetrics().height() * _STRIP_H_LINES)))
         # The strip yields space first so the name label is never squeezed to zero
         # (which let the gradient cover the name at narrow widths).
         self._trigger_strip.setMinimumWidth(_TRIGGER_STRIP_MIN_W)
@@ -262,8 +271,9 @@ class LutSelector(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setMinimumHeight(max(180, round(self.fontMetrics().height() * 14)))
-        scroll.setMinimumWidth(max(260, round(self.fontMetrics().horizontalAdvance("0") * 24)))
+        scroll.setMinimumHeight(max(_LIST_MIN_H_FLOOR, round(self.fontMetrics().height() * _LIST_MIN_H_LINES)))
+        scroll.setMinimumWidth(
+            max(_LIST_MIN_W_FLOOR, round(self.fontMetrics().horizontalAdvance("0") * _LIST_MIN_W_DIGITS)))
         inner = QWidget()
         iv = QVBoxLayout(inner)
         iv.setContentsMargins(0, 0, 0, 0)

@@ -30,7 +30,7 @@ from typing import NamedTuple
 
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QWidget
 
-from ui import theme
+from ui import text_roles, theme
 from widgets.plate_progress import PlateProgress, scaled_px, canon_well
 
 # Pixel geometry for this module's controls. Named rather than written
@@ -705,7 +705,7 @@ class RunDashboard(PlateProgress):
             row_w = QWidget(self._rail_host)
             row = QHBoxLayout(row_w); row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(_STAGE_ROW_SPACING_PX)
-            nm = QLabel(label, row_w); nm.setFixedWidth(scaled_px(_NM_W))
+            nm = text_roles.body(label, row_w); nm.setFixedWidth(scaled_px(_NM_W))
             row.addWidget(nm)
             bar = QProgressBar(row_w)
             bar.setRange(0, max(1, self._total)); bar.setValue(0)
@@ -735,7 +735,7 @@ class RunDashboard(PlateProgress):
             bar.setRange(0, max(1, stage_total)); bar.setValue(done)
             cnt.setText(f"{done}/{stage_total}")
             active = key == self._active_stage
-            nm.setStyleSheet(f"color:{theme.Colors.text_primary};" + ("font-weight:700;" if active else ""))
+            text_roles.set_selected(nm, active)
 
     def _legend_items(self):
         """The only legend here whose rows are decided at run time: a remote

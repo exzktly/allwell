@@ -439,14 +439,13 @@ class RailNav(QFrame):
 
 # ── standalone visual test ──────────────────────────────────────────────────
 if __name__ == "__main__":
-    from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout
+    from PySide6.QtWidgets import QApplication, QFrame, QLabel, QVBoxLayout
 
     app = QApplication.instance() or QApplication(_sys.argv)
     app.setStyleSheet(theme.qss())
 
-    host = QWidget()
+    host = QFrame()
     host.setObjectName("Rail")
-    host.setStyleSheet(f"#Rail {{ background-color: {theme.Colors.rail}; }}")
     host.setWindowTitle("RailNav — demo")
     host.resize(280, 480)
     lay = QVBoxLayout(host)

@@ -53,6 +53,13 @@ _SWATCH_W = 120
 _SWATCH_H = 28
 
 
+# Font-relative minimums for the picker's two canvases, as multiples of the font's average character width and
+# line height, with a floor in pixels for a tiny font.
+_SV_MIN_W_CHARS, _SV_MIN_W_FLOOR = 22, 120
+_SV_MIN_H_LINES, _SV_MIN_H_FLOOR = 10, 110
+_HUE_MIN_W_CHARS, _HUE_MIN_W_FLOOR = 2, 12
+
+
 def _clamp01(v: float) -> float:
     return 0.0 if v < 0.0 else 1.0 if v > 1.0 else v
 
@@ -235,11 +242,11 @@ class ColorPickerPopover(Popover):
         _fm = self.fontMetrics()
         self._sv = SvSquare()
         self._sv.setMinimumSize(
-            max(120, _fm.averageCharWidth() * 22),
-            max(110, _fm.height() * 10),
+            max(_SV_MIN_W_FLOOR, _fm.averageCharWidth() * _SV_MIN_W_CHARS),
+            max(_SV_MIN_H_FLOOR, _fm.height() * _SV_MIN_H_LINES),
         )
         self._hue = HueStrip()
-        self._hue.setMinimumWidth(max(12, _fm.averageCharWidth() * 2))
+        self._hue.setMinimumWidth(max(_HUE_MIN_W_FLOOR, _fm.averageCharWidth() * _HUE_MIN_W_CHARS))
         row.addWidget(self._sv, 1)
         row.addWidget(self._hue, 0)
         v.addLayout(row, 1)

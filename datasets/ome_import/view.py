@@ -740,7 +740,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         """Drop the previous run's verdict — a new run has not ended yet."""
         self._outcome_label.setText("")
         self._outcome_label.setToolTip("")
-        self._outcome_label.setStyleSheet("")
+        text_roles.set_tone(self._outcome_label, None)     # the verdict's tone, set by ``apply_outcome``
         self._outcome_label.setVisible(False)
 
     def set_progress(self, done: int, total: int) -> None:

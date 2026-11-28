@@ -65,7 +65,7 @@ def test_the_custom_picker_is_on_the_page_and_its_hue_reaches_the_caller(page):
 @pytest.fixture
 def swatch_ctx(qtbot):
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QPushButton, QSplitter, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
 
     from tests._minimal_shell import minimal_shell
     ctx, window = minimal_shell(qtbot)
@@ -73,7 +73,9 @@ def swatch_ctx(qtbot):
     split.addWidget(QWidget())
     host = QWidget()
     QVBoxLayout(host)
-    swatch = QPushButton("", host)
+    from widgets.color_mark import ColorButton
+
+    swatch = ColorButton("", host)                  # the swatch Segmentation builds (``preview.panel_view``)
     host.layout().addWidget(swatch)
     split.addWidget(host)
     window.setCentralWidget(split)
@@ -124,3 +126,4 @@ def test_the_segmentation_colour_swatch_sets_the_element_s_colour_through_the_pa
     page.hex_edit.setText("#%02X%02X%02X" % target)
     page.hex_edit.editingFinished.emit()
     assert tuple(int(v) for v in ric.review_image_get_color(ctx, "boundary")) == target
+    assert tuple(swatch.color().getRgb()[:3]) == target, "the swatch does not show the colour it set"

@@ -419,7 +419,6 @@ def _page_with_source(tmp_path):
 
 
 def test_a_failed_conversion_is_visible_without_opening_the_log(qapp, tmp_path):
-    from ui import theme
 
     ctrl = _page_with_source(tmp_path)
     page = ctrl.page
@@ -430,7 +429,7 @@ def test_a_failed_conversion_is_visible_without_opening_the_log(qapp, tmp_path):
     assert page._outcome_label.isVisibleTo(page)
     assert page._outcome_label.text().startswith("Failed — ")
     assert "no image data" in page._outcome_label.text()
-    assert theme.Colors.danger in page._outcome_label.styleSheet()
+    assert page._outcome_label.property("textTone") == "failure"
     # The raw log stayed shut: the message has to be readable without it.
     assert not page._raw_log_cb.isChecked()
 
@@ -448,26 +447,24 @@ def test_a_failed_conversion_stops_the_indeterminate_progress_bar(qapp, tmp_path
 
 
 def test_a_cancelled_conversion_reads_as_cancelled_not_failed(qapp, tmp_path):
-    from ui import theme
 
     ctrl = _page_with_source(tmp_path)
     ctrl._on_failed("Cancelled — partial output was left in the destination.")
 
     text = ctrl.page._outcome_label.text()
-    assert theme.Colors.warn in ctrl.page._outcome_label.styleSheet()
+    assert ctrl.page._outcome_label.property("textTone") == "attention"
     # The worker's message already carries the state word; it is not said twice.
     assert text == "Cancelled — partial output was left in the destination."
 
 
 def test_a_successful_conversion_says_so_on_the_page(qapp, tmp_path):
-    from ui import theme
 
     ctrl = _page_with_source(tmp_path)
     ctrl._on_succeeded(str(tmp_path / "out"), "Wrote 8 image(s) for 4 well(s)")
 
     assert ctrl.page._outcome_label.isVisibleTo(ctrl.page)
     assert ctrl.page._outcome_label.text() == "Wrote 8 image(s) for 4 well(s)"
-    assert theme.Colors.success in ctrl.page._outcome_label.styleSheet()
+    assert ctrl.page._outcome_label.property("textTone") == "success"
 
 
 def test_a_new_run_drops_the_previous_run_s_verdict(qapp, tmp_path):
@@ -478,7 +475,7 @@ def test_a_new_run_drops_the_previous_run_s_verdict(qapp, tmp_path):
 
     assert not ctrl.page._outcome_label.isVisibleTo(ctrl.page)
     assert ctrl.page._outcome_label.text() == ""
-    assert ctrl.page._outcome_label.styleSheet() == ""
+    assert not ctrl.page._outcome_label.property("textTone")
     assert ctrl.page._outcome_label.toolTip() == ""
 
 

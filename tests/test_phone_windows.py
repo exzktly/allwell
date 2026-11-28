@@ -189,7 +189,7 @@ def test_the_window_s_own_cancel_at_its_foot_means_no_second_close(qapp, phone):
     _open(qapp, shell, dialog)
 
     assert dialog.frameGeometry() == SIDEWAYS
-    assert _foot_texts(dialog) == ["Reset", "Cancel"]
+    assert _foot_texts(dialog) == ["Cancel", "Reset"]   # the action that ends the row last
     assert dialog.findChild(QPushButton, "PhoneWindowClose") is None
     for button in dialog.findChild(QWidget, "PhoneWindowFoot").findChildren(QPushButton):
         assert _on_screen(button, SIDEWAYS), button.text()

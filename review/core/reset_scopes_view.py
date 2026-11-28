@@ -13,14 +13,12 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QLabel, QMessageBox, QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QCheckBox, QDialog, QMessageBox
 
 from review.persistence.reset_scopes import ANALYSIS_SCOPES, clear_analysis, reset_view
-from ui import theme
+from ui import buttons as ui_buttons
+from ui import dialog_chrome, text_roles
+from widgets.card import Card
 
 _logger = logging.getLogger("review")
 
@@ -65,49 +63,45 @@ class ResetAnalysisDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Reset analysis")
         self.setModal(True)
-        layout = QVBoxLayout(self)
+        layout = dialog_chrome.frame(self, "Reset analysis")
 
-        intro = QLabel(
+        intro = text_roles.help_text(
             "Choose what to discard. Each item is cleared everywhere it is "
             "saved, and the dataset is reloaded afterwards. Your image and CSV "
             "files are never touched.",
             self,
         )
-        intro.setWordWrap(True)
         layout.addWidget(intro)
 
+        card = Card("What to discard", self)
         self._boxes: dict[str, QCheckBox] = {}
         for scope in ANALYSIS_SCOPES:
-            row = QWidget(self)
-            row_layout = QVBoxLayout(row)
-            row_layout.setContentsMargins(0, theme.Spacing.xs, 0, 0)
-            row_layout.setSpacing(0)
-            box = QCheckBox(scope.title, row)
+            box = QCheckBox(scope.title)
             box.setChecked(True)
-            row_layout.addWidget(box)
-            detail = QLabel(scope.detail, row)
-            detail.setProperty("textRole", "help")
-            detail.setWordWrap(True)
-            detail.setContentsMargins(theme.Spacing.lg, 0, 0, 0)
-            row_layout.addWidget(detail)
-            layout.addWidget(row)
+            card.body().addWidget(dialog_chrome.option_row(card, box, scope.detail))
             self._boxes[scope.key] = box
+        layout.addWidget(card)
+        layout.addStretch(1)
 
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self)
-        buttons.button(QDialogButtonBox.Ok).setText("Reset")
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        # Reset discards what cannot be got back, so it is the destructive kind and the dialog has no accent-filled
+        # button; it still ends the row, where the primary action goes.
+        self._reset_btn = ui_buttons.destructive("Reset", self)
+        self._reset_btn.clicked.connect(self.accept)
+        self._cancel_btn = ui_buttons.default("Cancel", self)
+        self._cancel_btn.clicked.connect(self.reject)
+        self._footer = dialog_chrome.footer(self, self._reset_btn, self._cancel_btn)
+        layout.addWidget(self._footer)
 
         for box in self._boxes.values():
-            box.toggled.connect(lambda _on: self._sync_ok(buttons))
-        self._sync_ok(buttons)
+            box.toggled.connect(lambda _on: self._sync_ok())
+        self._sync_ok()
+        dialog_chrome.fit_to_content(self, width=520)
 
-    def _sync_ok(self, buttons: QDialogButtonBox) -> None:
+    def _sync_ok(self) -> None:
         """Disable Reset when nothing is ticked — an empty reset that reports
         success is indistinguishable from one that silently failed."""
-        buttons.button(QDialogButtonBox.Ok).setEnabled(bool(self.selected_keys()))
+        self._reset_btn.setEnabled(bool(self.selected_keys()))
+        self._footer.setDisabledReason("Tick at least one item to discard.")
 
     def selected_keys(self) -> list[str]:
         """Keys of the ticked scopes, in table order."""

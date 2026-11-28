@@ -1742,6 +1742,8 @@ allwell/
 │   ├── page_chrome.py          ← a form page's head (PageHeader: title, detail, quiet commands) and
 │   │                              foot (ActionRow: the primary action, its neighbours, and why it is
 │   │                              disabled while it is)
+│   ├── dialog_chrome.py        ← a dialog's skeleton: its title (PageHeader), the foot row, a checkbox
+│   │                              row with help under it, and the window every curve opens in
 │   ├── text_roles.py           ← the six text roles (page title, section heading, eyebrow, body,
 │   │                              label/help, number) as QLabel builders, their sheet rules, and
 │   │                              NOT_SET, how an unset value reads (§8)
@@ -22612,6 +22614,30 @@ action at the right, its neighbours before it, and at the left the reason the
 primary action is disabled. The row follows the primary button's own
 `EnabledChange`, so the reason shows exactly while the action is disabled and
 no page has to remember to clear it (`tests/test_page_chrome.py`).
+
+**A dialog is a form page in a window of its own** (`ui/dialog_chrome.py`), so it
+has the same skeleton: `frame(dialog, title)` gives it the outer column and a
+`PageHeader` (the page-title role; the window's title bar says the same words),
+the content goes in `widgets.card.Card`s — rows of a `FormGrid` where it is a
+form (Add and Edit remote server, Remote storage's clean-up rule), checkbox rows
+with their help under them where it is a checklist (Reset analysis, Copy
+analysis, Storage; `option_row`) — and `footer(dialog, primary, *others)` ends it
+with an `ActionRow`: the action that finishes the dialog last, its neighbours
+before it, and the reason it is disabled at the left. A dialog whose action
+discards or deletes (Reset analysis) passes that destructive button where the
+primary goes, so it ends the row without an accent fill; one with nothing to
+confirm (Storage, Remote storage, the logs) passes no primary and ends in
+*Close*. A dialog's footer keeps the words *Close*, *Cancel* and *Save*: the ✕
+symbol is for the panels and sheets a page lays over itself. No dialog builds a
+`QDialogButtonBox`. `curve_window(parent, title)` is the one window the focus,
+threshold and optimizer curves open in: the title, the figure on a card, and the
+figure's toolbar under it. Phone layout moves a foot row to the window's own foot
+(`ui/phone_window.py` reads an `ActionRow` as nothing but its buttons, the reason
+travelling with it). Message-box titles and `setWindowTitle` are read as labels by
+`tests/test_labels_are_sentence_case.py`.
+`tests/test_dialogs_follow_the_design_language.py` and
+`tests/test_remote_dialogs_follow_the_design_language.py` build each real dialog
+and press its primary.
 
 **Every piece of text is one of six roles** (`ui/text_roles.py`): a page title
 (17 semibold), a section heading (15 semibold), an eyebrow (12 semibold, capitals,

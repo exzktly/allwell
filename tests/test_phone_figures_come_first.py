@@ -90,8 +90,10 @@ def test_the_phone_layout_keeps_panels_clear_of_every_line_of_a_footer():
 
 
 def test_test_detection_puts_its_controls_in_a_flow_so_the_montage_starts_high(qapp, phone):  # noqa: F811
-    """In the phone's form of the window (its content in a scroll area, as the app shows it), the montage began 496 px
-    down a 932 px window under one control per line; the flow takes it to 281."""
+    """In the phone's form of the window (its content in a scroll area, as the app shows it), the controls were one
+    per line and the montage began 496 px down a 932 px window. Test detection is now a title and two cards, whose
+    chrome sits above the montage on any screen, so what is held is the flow itself: the five controls wrap onto
+    fewer lines than there are controls, and the montage starts below that block and not a line lower."""
     from pathlib import Path
 
     from analyze.nanowell_preview import NanowellPreviewWindow
@@ -102,8 +104,15 @@ def test_test_detection_puts_its_controls_in_a_flow_so_the_montage_starts_high(q
     window = NanowellPreviewWindow(QWidget(win), {"A01": Path("a.zip")}, {"A01": ["t0"]})
     _open(qapp, shell, window)
     _pump(qapp, 20)
+    controls = window._run_btn.parentWidget()
+    items = [controls.layout().itemAt(i).widget() for i in range(controls.layout().count())]
+    lines = {w.geometry().y() for w in items}
+    assert len(items) == 5 and len(lines) < len(items), f"{len(lines)} lines for {len(items)} controls: one per line again"
+    # Between the controls and the montage sit the setup card's foot, the Result card's heading and the summary and
+    # legend lines: 170 px measured on a 432 px phone.
     top = window._scroll.mapTo(window, window._scroll.rect().topLeft()).y()
-    assert top < 330, f"the montage starts {top} px down: one control per line again"
+    block = controls.mapTo(window, controls.rect().bottomLeft()).y()
+    assert top - block < 200, f"the montage starts {top - block} px below the controls"
 
 
 def test_a_saved_plot_card_is_narrower_than_a_phone(qapp):  # noqa: F811

@@ -205,6 +205,10 @@ def _only_buttons(item) -> list[QAbstractButton]:
         if w.layout() is None:
             return []
         widgets = _widgets_in(w.layout())
+        if w.objectName() == "ActionRow":
+            # A foot row (``ui.page_chrome.ActionRow``) holds the reason its primary action is disabled beside
+            # its buttons; the reason travels with the row, so it does not make the row more than buttons.
+            widgets = [b for b in widgets if isinstance(b, QAbstractButton)]
     elif item.layout() is not None:
         widgets = _widgets_in(item.layout())
     else:

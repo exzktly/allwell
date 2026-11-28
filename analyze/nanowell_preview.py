@@ -23,10 +23,11 @@ from PySide6.QtWidgets import (
 )
 
 from core.worker_bridge import run_off_thread
+from widgets.card import Card
 from widgets.flow_layout import FlowLayout, flow_group, sync_flow_height
 from ui.nanowell_sites import FUSED_COLOUR, MIN_LABEL_DIAMETER_PX, STATE_COLOURS, gray_qimage, paint_site
 from util.nanowell_anchors import origin_phrase
-from ui import buttons
+from ui import buttons, dialog_chrome, theme
 
 #: Zoom steps offered. Addresses are written only where there is room (``ui.nanowell_sites.MIN_LABEL_DIAMETER_PX``).
 ZOOMS = (("Fit", 0.0), ("50 %", 0.5), ("100 %", 1.0), ("200 %", 2.0), ("400 %", 4.0))
@@ -162,14 +163,16 @@ class NanowellPreviewWindow(QWidget):
         #: The bridge of the preview running, ``None`` when none is. Kept so it is not collected before it delivers.
         self._bridge = None
         self._result = None
-        layout = QVBoxLayout(self)
-        controls = QWidget(self)
-        top = FlowLayout(controls, h_spacing=8)
+        layout = dialog_chrome.frame(self, "Test detection",
+                                     detail="One well at one timepoint, every nanowell's address drawn on the montage")
+        setup = Card("Tile to test", self)
+        controls = QWidget(setup)
+        top = FlowLayout(controls, h_spacing=theme.Spacing.sm)
         sync_flow_height(controls)
         self._well_cb = QComboBox(self)
         self._well_cb.addItems(sorted(wells))
         self._tp_cb = QComboBox(self)
-        self._run_btn = buttons.default("Run", self)
+        self._run_btn = buttons.primary("Run", self)
         self._run_btn.clicked.connect(lambda _=False: self.run())
         self._zoom_cb = QComboBox(self)
         for label, value in ZOOMS:
@@ -187,23 +190,26 @@ class NanowellPreviewWindow(QWidget):
         for item in (flow_group(self, "Well", self._well_cb), flow_group(self, "Timepoint", self._tp_cb),
                      self._run_btn, self._sites_cb, flow_group(self, "Zoom", self._zoom_cb)):
             top.addWidget(item)
-        layout.addWidget(controls)
-        self._summary = QLabel("Choose a well and a timepoint, then press “Run”.", self)
+        setup.body().addWidget(controls)
+        layout.addWidget(setup)
+        result = Card("Result", self)
+        self._summary = QLabel("Choose a well and a timepoint, then press “Run”.", result)
         self._summary.setWordWrap(True)
         self._summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        layout.addWidget(self._summary)
-        self._legend = QLabel(self._legend_html(), self)
+        result.body().addWidget(self._summary)
+        self._legend = QLabel(self._legend_html(), result)
         self._legend.setWordWrap(True)
-        layout.addWidget(self._legend)
+        result.body().addWidget(self._legend)
         self._montage_label = QLabel(self)
         self._montage_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         scroll = QScrollArea(self)
         scroll.setWidget(self._montage_label)
         scroll.setWidgetResizable(False)
         self._scroll = scroll
-        layout.addWidget(scroll, 1)
+        result.body().addWidget(scroll, 1)
         self._crops = QHBoxLayout()
-        layout.addLayout(self._crops)
+        result.body().addLayout(self._crops)
+        layout.addWidget(result, 1)
         self._well_cb.currentTextChanged.connect(self._fill_timepoints)
         self._zoom_cb.currentIndexChanged.connect(lambda _i: self._draw())
         self._sites_cb.toggled.connect(lambda _on: self._draw())

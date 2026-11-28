@@ -18,16 +18,15 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import (
     QDialog,
-    QHBoxLayout,
     QLabel,
     QPlainTextEdit,
-    QVBoxLayout,
     QWidget,
 )
 
 from core.safe import swallowed
 from services.scheduler_probe import ProbeResult, ProbeRun, summarize
-from ui import buttons
+from ui import buttons, dialog_chrome, text_roles
+from widgets.card import Card
 
 
 class _Bridge(QObject):
@@ -47,32 +46,27 @@ class SchedulerTestDialog(QDialog):
         self._granted = False
         self._finished = False
 
-        layout = QVBoxLayout(self)
-        self._status_lbl = QLabel("Sending the test job…", self)
-        self._status_lbl.setProperty("textRole", "sectionHeading")
-        layout.addWidget(self._status_lbl)
-        hint = QLabel(
+        layout = dialog_chrome.frame(self, "Test scheduler", detail=host_name)
+        layout.addWidget(text_roles.help_text(
             "The job goes through the same launch as a run — the scheduler "
             "command, the conda environment, the node — and only looks at "
             "where it landed. A node that has to start can take several "
-            "minutes.", self)
-        hint.setProperty("textRole", "help")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-        self._log = QPlainTextEdit(self)
+            "minutes.", self))
+        card = Card(parent=self)
+        self._status_lbl = text_roles.section_heading("Sending the test job…", card)
+        card.body().addWidget(self._status_lbl)
+        self._log = QPlainTextEdit(card)
         self._log.setReadOnly(True)
-        layout.addWidget(self._log, 1)
-        self._summary_lbl = QLabel("", self)
+        card.body().addWidget(self._log, 1)
+        self._summary_lbl = QLabel("", card)
         self._summary_lbl.setWordWrap(True)
-        layout.addWidget(self._summary_lbl)
-        row = QHBoxLayout()
-        row.addStretch(1)
+        card.body().addWidget(self._summary_lbl)
+        layout.addWidget(card, 1)
         self._close_btn = buttons.default("Cancel", self)
         # reject, not close: shown as a page of the host form, this is a child
         # widget, and closing a child widget ends nothing (``done`` below).
         self._close_btn.clicked.connect(self.reject)
-        row.addWidget(self._close_btn)
-        layout.addLayout(row)
+        layout.addWidget(dialog_chrome.footer(self, None, self._close_btn))
 
         self._bridge = _Bridge(self)
         self._bridge.line.connect(self._on_line)

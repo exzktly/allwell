@@ -22,8 +22,6 @@ BUTTON_CONSTRUCTOR: dict[str, int] = {
 STYLE_SHEET: dict[str, int] = {
     # A menu button's own menu-indicator hide (CLAUDE.md §7.12) and each map entry's swatch in its data colour
     "analyze/bg_map.py": 2,
-    # The Advanced disclosure's flat look; the dialog is restyled in D28
-    "analyze/remote_dialog.py": 1,
     # Each phase row's dot in its state colour (data), and the active row's selected weight (D24)
     "datasets/concatenate/dashboard.py": 2,
     # The Plotting band's chip-styled Channel, Property and Group-by combos: the band is rebuilt in D14

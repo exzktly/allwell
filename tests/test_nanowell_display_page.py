@@ -34,7 +34,7 @@ _ON_THE_PAGE = {
     "extremes": ("_nw_extremes_spin", "_nw_extremes_metrics_box", "_nw_exclude_well_btn", "_nw_baseline_cb"),
     "identity": ("_nw_identity_mode_seg", "_nw_identity_reset_zoom_btn", "_nw_exclude_well_btn"),
     "statistics": ("_nw_stats_unit_cb", "_nw_stats_test_cb", "_nw_control_cb", "_nw_baseline_cb", "_nw_moving_spin"),
-    "qc": ("_nw_qc_wells_seg",),
+    "qc": ("_nw_qc_wells_seg", "_nw_qc_walk_btn", "_nw_qc_per_well_btn"),
 }
 #: The controls the band holds.
 _ON_THE_BAND = ("_nw_metric_cb", "_nw_channel_cb", "_nw_subset_cb", "_nw_well_cb", "_nw_tp_cb")
@@ -91,6 +91,19 @@ def test_the_bands_controls_are_on_the_band(page, qtbot):  # noqa: F811
     band = _band_of(page)
     for name in _ON_THE_BAND:
         assert band.isAncestorOf(page.widgets.get(name)), name
+
+
+def test_resolve_is_on_the_qc_band_and_nowhere_else(page, qtbot):  # noqa: F811
+    """*Resolve* is the QC view's one action, so it stays on the band, one press away, while the walk's settings are
+    on the Display page (the user's decision on row D16); it is offered on QC only."""
+    _loaded(qtbot, page)
+    nwc.set_view(page, "qc")
+    band, panel = _band_of(page), page.widgets.get("_nw_display_panel")
+    resolve = page.widgets.get("_nw_queue_btn")
+    assert band.isAncestorOf(resolve) and not panel.isAncestorOf(resolve)
+    assert resolve.isVisibleTo(page.widgets.get("_nw_metric_cb").window())
+    nwc.set_view(page, "distribution")
+    assert not is_offered(page, resolve)
 
 
 # ── a control pressed in its new place does what it did on the band ──────────

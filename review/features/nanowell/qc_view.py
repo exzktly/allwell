@@ -36,8 +36,10 @@ def _button(text: str, tip: str, on_click, *, variant: str = "default") -> QPush
     return button
 
 
-def build_qc_controls(ctx, band) -> SimpleNamespace:
-    """The QC view's two groups, hidden on every other view."""
+def build_qc_controls(ctx, band, section) -> SimpleNamespace:
+    """The QC view's groups, hidden on every other view. *Resolve*, the view's one action, sits on the *band*, one
+    press away like a primary action anywhere else (the user's decision on row D16); the settings of the walk —
+    *Show*, *Problem*, *One per well*, *Re-run anchored wells…* — are rows of the Display page's QC *section*."""
     from widgets.segmented_control import SegmentedControl
 
     reg = ctx.widgets
@@ -48,7 +50,7 @@ def build_qc_controls(ctx, band) -> SimpleNamespace:
     wells_seg.currentChanged.connect(lambda idx: qcc.set_wells(ctx, _WELLS[idx][0]))
     reg.register("_nw_qc_wells_seg", wells_seg)
     # "Show", not "Wells": it filters the list the view draws, and "Wells" read as the Well control beside it.
-    grp_wells = band.add_scope("Show", wells_seg)
+    grp_wells = section.add_scope("Show", wells_seg)
 
     # The page's one action: primary, and saying what it walks, so the option beside it visibly changes something.
     queue_btn = _button("Resolve", QUEUE_TIP, lambda: aq.start(ctx), variant="primary")
@@ -56,15 +58,16 @@ def build_qc_controls(ctx, band) -> SimpleNamespace:
     per_well = QCheckBox("One per well")
     per_well.setToolTip(PER_WELL_TIP)
     per_well.toggled.connect(lambda on: _set_per_well(ctx, on))
-    walk_btn, walk_actions = _walk_button(ctx, band)
+    walk_btn, walk_actions = _walk_button(ctx, section)
     rerun_btn = _button("Re-run anchored wells…", RERUN_TIP, lambda: nwc.rerun_anchored(ctx))
     for name, widget in (("_nw_queue_btn", queue_btn), ("_nw_qc_per_well_btn", per_well),
                          ("_nw_qc_rerun_btn", rerun_btn), ("_nw_qc_walk_btn", walk_btn)):
         reg.register(name, widget)
     # No caption: *Problem: …* and *Resolve: …* name themselves, and a "Resolve" caption read twice beside them.
-    grp_anchor = band.add_scope("", walk_btn, queue_btn, per_well, rerun_btn)
+    grp_anchor = section.add_scope("", walk_btn, per_well, rerun_btn)
+    grp_resolve = band.add_scope("", queue_btn)
     return SimpleNamespace(wells_seg=wells_seg, queue_btn=queue_btn, per_well=per_well, rerun_btn=rerun_btn,
-                           walk_btn=walk_btn, walk_actions=walk_actions, groups=(grp_wells, grp_anchor),
+                           walk_btn=walk_btn, walk_actions=walk_actions, groups=(grp_wells, grp_anchor, grp_resolve),
                            signalling=(wells_seg, per_well, *walk_actions.values()))
 
 

@@ -620,8 +620,9 @@ click it. The click is saved in `in/nanowell_anchors.json`
 beside the acquisition record; the run snaps it to the nearest nanowell, so it only has to land on the square.
 When several wells and timepoints need an anchor — the usual state after a run — open the Nanowells page's
 **QC** view, which shows every timepoint needing a look at a glance, and resolve them one class at a time
-instead of picking each one. Choose the class under **Problem ▾** (each listed with its count — *not addressed*,
-*contradicted*, *inconclusive*, *partial*, *not located*) and press **Resolve** (*Resolve: 330 timepoints*), or
+instead of picking each one. Choose the class under **Problem** in the Display page's *QC* section (each listed with
+its count — *not addressed*, *contradicted*, *inconclusive*, *partial*, *not located*) and press **Resolve** on the
+band (*Resolve: 330 timepoints*), or
 simply **click any cell** that needs a look: that timepoint opens, and the walk goes on through every other
 timepoint of the same class. Each one opens where it is fixed, with the **Resolve** page of the Inspector (opened
 for you, and again from the **Resolve** chip under the figure) saying:

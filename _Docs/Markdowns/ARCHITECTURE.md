@@ -15148,8 +15148,9 @@ composite's `tile_card` passes the same rule), the occupancy
   `_refresh_array_controls`, `display_panel`). The page's band is **one row on every view**: Metric, Channel, the
   Subset's list of presets, and the *Where* item (`_nw_where_group`: Well and Timepoint, each a `LabelledField` with its
   label above, one flow item so they never wrap apart; `tab_view._show_where` shows either part per view and measures
-  the item again; the anchor walk's controls stand in its place while one runs, and may add a line), ending in
-  Display · Style · Share. The Metric box has a ceiling (`_METRIC_CB_MAX_W`) and elides a long name. Every other
+  the item again; the anchor walk's controls stand in its place while one runs, and may add a line), and on the QC
+  view *Resolve*, its one action (`qc_view.build_qc_controls` takes the band for it and a section for the walk's
+  settings), ending in Display · Style · Share. The Metric box has a ceiling (`_METRIC_CB_MAX_W`) and elides a long name. Every other
   control is a line of a section of the **Display page** (`display_panel.DisplayPage`, the root panel of the Display
   tab, `_nw_display_panel`): *Plot* (Along x, Show, Smoothing, Bins, Group by, Colour & split), *Array*, *QC*,
   *Identity*, *Statistics* and *Extremes* (each view's own controls, in the order they were on the band), *Cohort*

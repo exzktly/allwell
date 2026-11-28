@@ -478,7 +478,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     array_controls = _build_array_controls(ctx, sec_array, positions_seg, grp_positions)
     identity = build_identity_controls(ctx, sec_identity)
     statistics = build_statistics_controls(ctx, sec_stats)
-    qc_controls = build_qc_controls(ctx, sec_qc)
+    qc_controls = build_qc_controls(ctx, band, sec_qc)
 
 
     extremes_spin = SpinBox()

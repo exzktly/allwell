@@ -711,6 +711,14 @@ Step log (newest last):
     pass 35/35; the new `test_every_text_on_the_card_is_set_in_the_plot_face` sets the rc default to DejaVu Sans
     itself so it bites on any machine — dropping the family from `_Pen.text` fails it with
     `{'DejaVu Sans', 'Inter'} == {'Inter'}` (and under the empty rc fails the size-grid cases too).
+39. **D16 merged** (agent branch, `c2955e0`..`557fa1c`, merge `6f2edcd`). Reviewed: merges cleanly; guard family
+    and the scan/removal guards 843 passed; the 23 test files it touched 391 passed on the merged tree (two workers);
+    ruff clean. A hung nanowell-features lane it left running (58 min, one worker dead) was stopped by PID. **The
+    user's decision on QC:** *Resolve* stays on the band, the walk's settings (Show, Problem, One per well, Re-run
+    anchored wells…) on the Display page's QC section (`qc_view.build_qc_controls(ctx, band, section)`);
+    `test_nanowell_display_page.py::test_resolve_is_on_the_qc_band_and_nowhere_else` pins it — moving the group to
+    the section fails it on `band.isAncestorOf(resolve)`. Owed: the every-page run on the merged tree (D16's own was
+    71 of 73, both phone-duo breadcrumb cases, fixed in `557fa1c` and re-run upright only).
 
 ## 10. Rows
 

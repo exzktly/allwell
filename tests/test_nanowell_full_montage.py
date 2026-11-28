@@ -309,6 +309,52 @@ def test_re_run_opens_analyze_limited_to_the_anchored_wells_each_forced(montage_
     assert calls == [{"force_wells": ["A01"], "only_wells": ["A01"], "incremental": False}]
 
 
+def test_a_second_round_re_runs_only_the_wells_whose_anchors_changed_since_their_last_run(montage_page, qtbot,
+                                                                                            monkeypatch):
+    """Reported: after a first round of *Re-run anchored wells…*, anchoring a few more wells and pressing it again
+    re-ran every well of the first round as well. The button forced every well with any anchor in the file; it now
+    runs only those whose anchors no run has used — set or moved since the well's last run, or cleared since one
+    used it — the same test the run's own skip makes (``util.nanowell_anchors.wells_with_unused_anchors``)."""
+    from PySide6.QtCore import Qt
+
+    import review.core.analyze_handoff as handoff
+    from review.features.nanowell import controller as nwc
+    from util.nanowell_anchors import anchors_path, clear_anchor, set_anchor
+
+    ctx, in_dir = montage_page
+    st = _full(qtbot, ctx)
+    grid_path = st.data.out_dir / "nanowells" / "A01_grid.json"
+    # Round one: A01 was anchored at t_a and its re-run located t_a with that anchor (the grid record says so);
+    # B02 is anchored now, in round two, and no run has used it.
+    set_anchor(anchors_path(in_dir), "A01", "t_a", (60.0, 60.0))
+    grid = json.loads(grid_path.read_text())
+    grid["timepoints"]["t_a"] = dict(_block(), origin_method="manual", manual_anchor_um=[60.0, 60.0])
+    grid_path.write_text(json.dumps(grid))
+    set_anchor(anchors_path(in_dir), "B02", "t_c", (10.0, 10.0))
+    nwc.redraw(ctx)
+    calls = []
+    monkeypatch.setattr(handoff, "open_in_analyze", lambda ctx, **kw: calls.append(kw) or True)
+    rerun = ctx.widgets.get("_nw_rerun_btn")
+    qtbot.mouseClick(rerun, Qt.LeftButton)
+    assert calls == [{"force_wells": ["B02"], "only_wells": ["B02"], "incremental": False}]
+    # Moving A01's used anchor makes it owed again, beside B02.
+    set_anchor(anchors_path(in_dir), "A01", "t_a", (90.0, 60.0))
+    nwc.redraw(ctx)
+    qtbot.mouseClick(rerun, Qt.LeftButton)
+    assert calls[-1] == {"force_wells": ["A01", "B02"], "only_wells": ["A01", "B02"], "incremental": False}
+    # Every anchor used, and none cleared: nothing to re-run, and the button says so rather than re-running all.
+    set_anchor(anchors_path(in_dir), "A01", "t_a", (60.0, 60.0))
+    clear_anchor(anchors_path(in_dir), "B02", "t_c")
+    nwc.redraw(ctx)
+    assert not rerun.isEnabled()
+    # Clearing an anchor a run used makes that well owed: its results were made from a click that is gone.
+    clear_anchor(anchors_path(in_dir), "A01", "t_a")
+    nwc.redraw(ctx)
+    calls.clear()
+    qtbot.mouseClick(rerun, Qt.LeftButton)
+    assert calls == [{"force_wells": ["A01"], "only_wells": ["A01"], "incremental": False}]
+
+
 def test_a_drag_pans_the_wheel_zooms_about_the_pointer_and_1_1_shows_one_image_pixel_per_figure_pixel(
         montage_page, qtbot):
     from matplotlib.backend_bases import MouseEvent

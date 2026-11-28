@@ -15173,7 +15173,11 @@ a holder widget that is never shown, so a refresh that shows one shows it only w
 - **The anchor.** *Set anchor* is offered only with the anchor layer on, on measured positions, with an `in/`
   folder to keep the file in, and where an anchor can change the result (`ANCHORABLE`: `ok` or `unaddressed`) —
   `controller.anchor_controls`. *Clear anchor* removes it; *Re-run anchored wells…* hands the dataset to Analyze
-  limited to the anchored wells, each forced and with Incremental off (a remote nanowell run refuses
+  limited to the wells whose anchors no run has used yet — set or moved since the well's last run, or cleared
+  since one used it (`full_montage_compute.wells_to_rerun` → `util.nanowell_anchors.wells_with_unused_anchors`,
+  the same comparison of the anchors file against each grid record's `manual_anchor_um` that the run's own skip
+  makes), so a second round re-runs only its own wells and the button is greyed when every anchor has been
+  used — each forced and with Incremental off (a remote nanowell run refuses
   Incremental, and forcing makes it moot), through `review/core/analyze_handoff.open_in_analyze` — Review's one
   door into Analyze, shared by Home's *Finish this run*, QC triage and this view. A file that cannot be written
   is said on the figure (`state.array_message`).

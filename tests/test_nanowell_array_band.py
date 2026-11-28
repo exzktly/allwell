@@ -120,7 +120,7 @@ def test_set_anchor_says_which_of_its_conditions_is_missing(montage_page):
     nwc.set_timepoint(ctx, "t_c")                                     # addressed: an anchor can still re-anchor it
     assert nwc.anchor_unavailable_reason(ctx) is None and ctx.widgets.get("_nw_anchor_btn").isEnabled()
     assert _reason(ctx, "_nw_clear_anchor_btn") == "No anchor is set for this well at this timepoint."
-    assert _reason(ctx, "_nw_rerun_btn") == "No well has an anchor yet."
+    assert _reason(ctx, "_nw_rerun_btn") == "No well has an anchor that no run has used yet."
 
 
 # ── the walk stands in for Where ─────────────────────────────────────────────

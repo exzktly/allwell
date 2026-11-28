@@ -21,9 +21,11 @@ from review.features.nanowell.anchor_queue_view import PER_WELL_TIP, QUEUE_TIP
 _WELLS = (("needing", "Needing a look"), ("all", "All"))
 WELLS_TIP = ("Which wells get a row: only those with a timepoint that is not confirmed, or every well with a grid "
              "record. The legend counts every well either way.")
-RERUN_TIP = ("Open Analyze on this dataset, limited to the wells with an anchor, each run again in full so its "
-             "timepoints are located with the anchor.")
-_RERUN_NONE = "No well has an anchor set: there is nothing for a re-run to use."
+RERUN_TIP = ("Open Analyze on this dataset, limited to the wells whose anchors no run has used yet (set, moved or "
+             "cleared since the well's last run), each run again in full so its timepoints are located with the "
+             "anchor.")
+_RERUN_NONE = ("No well has an anchor that no run has used yet: set or move one first. A well whose anchors the "
+               "last run already used is not run again.")
 
 
 def _button(text: str, tip: str, on_click, *, variant: str = "secondary") -> QPushButton:
@@ -146,6 +148,6 @@ def refresh_qc_controls(ctx, st, on_view: bool, c: SimpleNamespace) -> None:
     c.queue_btn.setText(qc.queue_label(matrix, st.anchor_queue_per_well, states))
     c.queue_btn.setEnabled(not why and aq.active_queue(ctx) is None)
     c.queue_btn.setToolTip(QUEUE_TIP + (f"\n\n{why}" if why else ""))
-    anchored = bool(fmc.anchored_wells(st.data)) if st.data is not None else False
+    anchored = bool(fmc.wells_to_rerun(st.data)) if st.data is not None else False
     c.rerun_btn.setEnabled(anchored)
     c.rerun_btn.setToolTip(RERUN_TIP if anchored else f"{RERUN_TIP}\n\n{_RERUN_NONE}")

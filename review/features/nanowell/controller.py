@@ -1967,7 +1967,7 @@ def anchor_controls(ctx) -> tuple[bool, bool, bool]:
     can = (bool(well) and drawn_layers(st).anchor and not st.layers.lattice() and fmc.anchors_file(st.data) is not None
            and status in fmc.ANCHORABLE)
     anchor, _problem = fmc.read_well_anchor(st.data, well, timepoint) if can else (None, "")
-    return can, can and anchor is not None, bool(fmc.anchored_wells(st.data))
+    return can, can and anchor is not None, bool(fmc.wells_to_rerun(st.data))
 
 
 def anchor_unavailable_reason(ctx) -> str | None:
@@ -2108,12 +2108,14 @@ def clear_anchor(ctx) -> None:
 
 
 def rerun_anchored(ctx) -> bool:
-    """Open Analyze on this dataset limited to the anchored wells, each forced so every timepoint is located again
-    with its anchor (Incremental off: every well is forced anyway, and a remote nanowell run refuses it)."""
+    """Open Analyze on this dataset limited to the wells whose anchors changed since their last run
+    (:func:`full_montage_compute.wells_to_rerun`), each forced so every timepoint is located again with its anchor
+    (Incremental off: every well is forced anyway, and a remote nanowell run refuses it). A well anchored in an
+    earlier round whose anchors that round's run already used is not run again."""
     from review.core.analyze_handoff import open_in_analyze
 
     st = _state(ctx)
-    wells = fmc.anchored_wells(st.data) if st is not None and st.data is not None else []
+    wells = fmc.wells_to_rerun(st.data) if st is not None and st.data is not None else []
     if wells and open_in_analyze(ctx, force_wells=wells, only_wells=wells, incremental=False):
         return True
     if st is not None:

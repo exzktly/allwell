@@ -40,9 +40,13 @@ _FLUOR_BACKGROUND_TIP = (
 _REGISTRATION_TIP = (
     "An earlier nanowell run's output folder whose result this run takes as it is: every timepoint's tile "
     "positions, lattice, central square and nanowell addresses, so a second analysis with other segmentation or "
-    "measurement settings goes straight to counting cells. The run stops before any well starts unless the folder "
-    "has a result for every timepoint of every well, over the same tiles. Blank: the output folder's own earlier "
-    "registration is reused only where it was made from exactly this run's images and settings.")
+    "measurement settings goes straight to counting cells.\n"
+    "Choose the folder that holds the nanowells folder: for a dataset laid out as in and out, that is its out "
+    "folder (<dataset>/out). Not the dataset folder above it, and not nanowells itself. It must hold "
+    "nanowells/<well>_located.npz for every well this run analyses, which every nanowell run writes.\n"
+    "The run stops before any well starts unless that file has a result for every timepoint of every well, over "
+    "the same tiles. Blank: the output folder's own earlier registration (its nanowells/<well>_grid.json) is "
+    "reused only where it was made from exactly this run's images and settings.")
 
 #: field key -> (row label, edit attribute, tooltip). The edits' placeholders are the pipeline's defaults.
 _FIELDS = (
@@ -281,7 +285,7 @@ class AnalyzeNanowellSectionMixin:
 
     def _browse_nanowell_registration(self) -> None:
         folder = QFileDialog.getExistingDirectory(
-            self, "Select an earlier nanowell run's output folder", self._nanowell_registration_edit.text().strip(),
+            self, "Select an earlier nanowell run's output folder (the one holding nanowells/)", self._nanowell_registration_edit.text().strip(),
             QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks)
         if folder:
             self._nanowell_registration_edit.setText(folder)

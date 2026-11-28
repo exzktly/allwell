@@ -130,6 +130,10 @@ MODE_READ_ROSTER: dict[tuple[str, str], str] = {
     ("review/core/app_shell_view.py", "position_rail_toggle"):
         "the floating rail toggle is hidden in phone layout, where the drawer replaces it; "
         "every path into this function ends here, and it is the Review shell's own chrome.",
+    ("review/core/app_shell_view.py", "place_page_tab_trailing"):
+        "phone layout hides the page-tabs row, so a page's trailing tab-row widget (the Plotting pages' "
+        "Observations row) goes back to its band slot there or it is unreachable; the Review shell placing its "
+        "own chrome, as the split toggle and the rail toggle above.",
 }
 
 

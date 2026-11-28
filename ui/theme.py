@@ -1993,6 +1993,10 @@ def _touch_qss(u: float) -> str:
         return round(n * u)
     floor = pt(phone_layout.TOUCH_MIN_PT)
     row = pt(phone_layout.TOUCH_ROW_PT)
+    # Every other length below is a spacing token, scaled: the touch sizes are
+    # the desk's grid at the phone's unit (core/phone_layout.py), not numbers
+    # of their own.
+    xs, sm, md, lg, xl = (pt(n) for n in (Spacing.xs, Spacing.sm, Spacing.md, Spacing.lg, Spacing.xl))
     # A thumb-wide track with a slimmer handle drawn centred in it: the whole
     # track takes the press, the handle stays a quiet mark of where you are.
     bar = pt(phone_layout.SCROLLBAR_PT)
@@ -2004,13 +2008,14 @@ def _touch_qss(u: float) -> str:
 QPushButton, QToolButton, QComboBox, QLineEdit, QAbstractSpinBox {{
     min-height: {floor}px;
 }}
-QPushButton, QComboBox {{ padding-left: {pt(12)}px; padding-right: {pt(12)}px; }}
+QPushButton, QComboBox {{ padding-left: {md}px; padding-right: {md}px; }}
 QComboBox QAbstractItemView::item, QListView::item, QListWidget::item,
 QTreeView::item {{
     min-height: {row}px;
 }}
 QMenu::item {{
-    padding: {pt(14)}px {pt(20)}px {pt(14)}px {pt(16)}px;
+    padding: {md}px {xl}px {md}px {lg}px;
+    min-height: {row - 2 * md}px;
 }}
 QFrame#RailNavRow {{ min-height: {row}px; }}
 QWidget#Drawer[phoneSheet="true"] QPushButton,
@@ -2020,11 +2025,11 @@ QWidget#Drawer[phoneSheet="true"] QLineEdit,
 QWidget#PhoneWindowFoot QPushButton {{
     min-height: {row}px;
 }}
-QMenu::separator {{ height: 1px; margin: {pt(4)}px 0px; }}
+QMenu::separator {{ height: 1px; margin: {xs}px 0px; }}
 QCheckBox::indicator, QRadioButton::indicator {{
-    width: {pt(24)}px; height: {pt(24)}px;
+    width: {xl}px; height: {xl}px;
 }}
-QCheckBox, QRadioButton {{ spacing: {pt(10)}px; min-height: {floor}px; }}
+QCheckBox, QRadioButton {{ spacing: {sm}px; min-height: {floor}px; }}
 QScrollBar:vertical {{ width: {bar}px; }}
 QScrollBar:horizontal {{ height: {bar}px; }}
 QScrollBar::handle {{
@@ -2047,7 +2052,7 @@ QWidget#ControlBandForm QLabel#ControlSheetSectionTitle {{
     color: {c.text_secondary};
     font-size: {t.caption_size}px;
     font-weight: {t.semibold};
-    padding-top: {pt(8)}px;
+    padding-top: {sm}px;
 }}
 QWidget#ControlBandForm QLabel#ControlSheetLabel,
 QWidget#ControlBandForm QLabel[sheetLabel="true"] {{
@@ -2060,7 +2065,7 @@ QWidget#ControlBandForm QLabel[sheetHint="true"] {{
 }}
 QWidget#ControlBandForm QPushButton[sheetValue="true"] {{
     text-align: left;
-    padding-left: {pt(12)}px;
+    padding-left: {md}px;
 }}
 QWidget#ControlBandForm QToolButton#IconButton[sheetButton="true"] {{
     background-color: {c.control};

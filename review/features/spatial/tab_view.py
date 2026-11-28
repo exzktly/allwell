@@ -366,7 +366,9 @@ def build_spatial_tab(ctx, parent: QWidget) -> None:
             ctx, summary_display_cb.currentData()
             or sp_state.SUMMARY_DISPLAY_HEATMAP))
     reg.register("_sp_summary_display_cb", summary_display_cb)
-    grp_display = band.add_scope("Display", summary_display_cb)
+    # "Summary as", not "Display": the band's fixed Display button opens the inspector's Display tab, and a band
+    # scope carrying the same word read as a second way to reach it.
+    grp_display = band.add_scope("Summary as", summary_display_cb)
 
     layout.addWidget(band)
 

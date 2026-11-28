@@ -22,12 +22,17 @@ from tests._minimal_shell import build_page
 
 #: page -> the titles of the panel buttons its band shows, in row order, with
 #: the tab each belongs to. A root panel is the tab's first page.
+#: The error band's statistic and replicate unit are the Data tab's
+#: Statistics row (``review/core/statistics_panel.py``), so a page whose
+#: Display held only those has no Display panel of its own.
 PANELS = {
-    "Bar Plots": [("Fold change", "data", False), ("Display", "display", True)],
-    "Line Graphs": [("Fold change", "data", False), ("Display", "display", True)],
+    "Bar Plots": [("Fold change", "data", False), ("Statistics", "data", False),
+                  ("Display", "display", True)],
+    "Line Graphs": [("Fold change", "data", False), ("Statistics", "data", False)],
     "Response Curves": [("Fit", "data", False), ("Fold change", "data", False),
-                        ("Display", "display", True)],
-    "Heat Map": [("Layout", "data", False), ("Display", "display", True)],
+                        ("Statistics", "data", False)],
+    "Heat Map": [("Layout", "data", False), ("Statistics", "data", False),
+                 ("Display", "display", True)],
     "Multivariate": [("Features", "data", False)],
 }
 

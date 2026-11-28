@@ -110,8 +110,10 @@ def test_every_plotting_leaf_the_registry_lists_finishes_a_slot():
 #: disabled placeholder.
 PAGES = {
     "Bar Plots": (True, True, True),
-    "Line Graphs": (True, True, True),
-    "Response Curves": (True, True, True),
+    # Their Display held only the error band's statistic and replicate unit, which are the Data tab's
+    # Statistics row: nothing is left to display, so the slot is the placeholder.
+    "Line Graphs": (False, True, True),
+    "Response Curves": (False, True, True),
     "Heat Map": (True, True, True),
     "Distribution": (False, True, True),
     "Multivariate": (False, True, True),

@@ -393,8 +393,9 @@ def test_sideways_the_colour_key_sits_above_the_plate_inside_the_dashboard(qapp)
     under the plate, and a column of the key's own would come out of the log's
     width beside it. So the key moves above the body, at caption size, inside
     the dashboard's own width — the plate gives up the two lines. Upright it is
-    back under the body at the body size."""
-    from ui import theme
+    back under the body at the body size. The size is the label's text role at
+    the small size (``text_roles.set_small``), never a style sheet of its own;
+    what the role draws is ``tests/test_text_roles.py``'s."""
     from widgets.run_dashboard import RunDashboard
     d = RunDashboard()
     d.reset(remote=True, total=4)
@@ -402,26 +403,28 @@ def test_sideways_the_colour_key_sits_above_the_plate_inside_the_dashboard(qapp)
     d.setStacked(True)
     root, chips = d.layout(), d.legendChips()
 
-    def label_qss():
+    def labels():
         flow = d._legend_flow
-        return {flow.itemAt(i).widget().layout().itemAt(1).widget().styleSheet()
-                for i in range(flow.count())}
+        return [flow.itemAt(i).widget().layout().itemAt(1).widget() for i in range(flow.count())]
+
+    def sizes():
+        """``(role, small, own sheet)`` of every chip's label."""
+        return {(lab.property("textRole"), bool(lab.property("textSmall")), lab.styleSheet()) for lab in labels()}
 
     assert root.indexOf(chips) == root.indexOf(d._body) + 1
-    assert not any("font-size" in q for q in label_qss())
+    assert sizes() == {("body", False, "")}
     d.setRailBeside(True)
     assert chips.parentWidget() is d
     assert root.indexOf(chips) == root.indexOf(d._body) - 1
     assert chips.isVisible()
-    assert label_qss() == {f"color:{theme.Colors.text_primary}; "
-                           f"font-size:{theme.Typography.caption_size}px;"}
+    assert sizes() == {("body", True, "")}
     assert _chip_labels(d) == ["Pending", "Uploaded", "Processing", "On server", "Downloaded",
                                "Partial / unfinished", "Failed"]
     d.setRailBeside(True)                        # idempotent
     assert root.indexOf(chips) == root.indexOf(d._body) - 1
     d.setRailBeside(False)
     assert root.indexOf(chips) == root.indexOf(d._body) + 1
-    assert not any("font-size" in q for q in label_qss())
+    assert sizes() == {("body", False, "")}
     assert chips.isVisible()
     d.hide()
 

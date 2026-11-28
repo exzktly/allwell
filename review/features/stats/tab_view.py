@@ -30,6 +30,7 @@ from review.features.stats.controller import stats_resync_from_sample_defs
 from review.core.channel_state_controller import refresh_stats_property_combo
 from core.safe import swallowed
 from ui import theme
+from review.features.stats.results_table_view import build_results_tables
 
 
 
@@ -422,7 +423,6 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     rl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     # The results as tables first — Groups, then Comparisons — and the full text report under them, folded
     # (design language row D15): the tables are what a reader scans, the report is the whole record to copy.
-    from review.features.stats.results_table_view import build_results_tables
     from widgets.collapsible_section import CollapsibleSection
 
     rl.addWidget(build_results_tables(ctx, res_frame))

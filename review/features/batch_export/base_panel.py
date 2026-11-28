@@ -8,6 +8,8 @@ import csv
 import re
 import tempfile
 
+from widgets.color_mark import ColorMark
+from ui import component_qss
 from ui import theme
 from contextlib import contextmanager
 from pathlib import Path
@@ -46,7 +48,6 @@ from review.features.batch_export._common import (
     _clear_layout_helper,
     _logger,
     unique_export_stem,
-    _CLR_WHITE,
 )
 # Qt-free export-execution service (A14 / X3) — safe to import at module level.
 from review.features.batch_export.service import (
@@ -2351,17 +2352,15 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         color = self._group_color(gi)
         card = QFrame()
         card.setFrameShape(QFrame.StyledPanel)
-        if is_sel:
-            card.setStyleSheet(
-                f"QFrame {{ border: 2px solid {color}; background: {theme.Colors.control}; }}"
-            )
+        # The selected group is marked by a property the application sheet draws (``_group_card_qss``); the group's
+        # own colour is its dot and its chips, painted below.
+        card.setObjectName("ExportGroupCard")
+        card.setProperty("selected", bool(is_sel))
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(theme.Spacing.xs, theme.Spacing.xs, theme.Spacing.xs, theme.Spacing.xs)
 
         hdr = QHBoxLayout()
-        dot = QLabel("\u25cf")
-        dot.setStyleSheet(f"color: {color};")
-        hdr.addWidget(dot)
+        hdr.addWidget(ColorMark(color, shape="dot"))
         hdr.addWidget(text_roles.body(grp.name))
         n_mem, n_sol = len(grp.members), len(grp.solo_wells)
         parts = []
@@ -2382,22 +2381,16 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         if grp.members or grp.solo_wells:
             for rset in grp.members:
                 mrow = QHBoxLayout()
-                name_tag = QLabel(f"[{rset.name}]")
-                name_tag.setStyleSheet(f"color: {color};")
-                mrow.addWidget(name_tag)
+                mrow.addWidget(ColorMark(color, shape="text", text=f"[{rset.name}]"))
                 for w in rset.wells:
-                    chip = QLabel(w)
-                    chip.setStyleSheet(f"background: {color}; color: {_CLR_WHITE}; padding: 1px 3px;")
-                    mrow.addWidget(chip)
+                    mrow.addWidget(ColorMark(color, shape="chip", text=w))
                 if is_sel:
                     mrow.addWidget(buttons.icon_button("minus", "Take this replicate set out of the group", on_click=lambda g=gi, r=rset: self._grp_remove_member(g, r)))
                 mrow.addStretch(1)
                 card_layout.addLayout(mrow)
             for w in grp.solo_wells:
                 srow = QHBoxLayout()
-                s_lbl = QLabel(f"[solo] {w}")
-                s_lbl.setStyleSheet(f"color: {color};")
-                srow.addWidget(s_lbl)
+                srow.addWidget(ColorMark(color, shape="text", text=f"[solo] {w}"))
                 if is_sel:
                     srow.addWidget(buttons.icon_button("minus", "Take this well out of the group", on_click=lambda g=gi, wl=w: self._grp_remove_solo(g, wl)))
                 srow.addStretch(1)
@@ -3489,3 +3482,13 @@ def _class_ratio_cdf_msg(val_col) -> str | None:
     from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
 
     return class_ratio_not_per_cell(val_col) if is_class_ratio_column(val_col) else None
+
+
+def _group_card_qss() -> str:
+    """The selected export group's card: the accent edge on the control fill (``ui.component_qss``)."""
+    c = theme.Colors
+    return (f'QFrame#ExportGroupCard[selected="true"] {{ border: {2 * theme.Metrics.hairline}px solid {c.accent};'
+            f' background: {c.control}; }}')
+
+
+component_qss.register_pane_sheet("batch_export.group_card", _group_card_qss)

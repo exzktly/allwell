@@ -17,11 +17,11 @@ description of whatever the new code happens to do.
 
 from __future__ import annotations
 
-import re
 
 import pytest
 
 pytest.importorskip("PySide6")
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from ui import theme  # noqa: E402
@@ -33,15 +33,17 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
-def _dot_color(label: QLabel) -> str | None:
-    """The dot's colour, read back off the style sheet ``status_dot`` set."""
-    m = re.search(r"background:\s*([^;]+);", label.styleSheet() or "")
-    return m.group(1).strip() if m else None
+def _hex(colour) -> str:
+    """A colour as one spelling, ``#rrggbb``, whatever it was written as."""
+    return QColor(colour).name()
 
 
 def _legend(dash) -> tuple[str, list[tuple]]:
     """The heading and the rows a dashboard's legend draws: ``(colour, label)``, or ``(colour, label, glyph, ink)``
-    for a row whose swatch carries a glyph — read back off the drawn widgets."""
+    for a row whose swatch carries a glyph — read back off the drawn widgets: the painted swatch's own colour and
+    ink (``widgets.color_mark.ColorMark``), not a style sheet."""
+    from widgets.color_mark import ColorMark
+
     lay = dash._legend_lay
     head, rows = "", []
     for i in range(lay.count()):
@@ -51,18 +53,24 @@ def _legend(dash) -> tuple[str, list[tuple]]:
         if isinstance(w, QLabel):
             head = w.text()
             continue
-        labels = w.findChildren(QLabel)
-        swatch = next((k for k in labels if _dot_color(k)), None)
-        texts = [k.text() for k in labels if k is not swatch and k.text()]
-        row = (_dot_color(swatch) if swatch else "", texts[0] if texts else "")
+        swatch = next(iter(w.findChildren(ColorMark)), None)
+        texts = [k.text() for k in w.findChildren(QLabel) if k.text()]
+        row = (_hex(swatch.color()) if swatch else "", texts[0] if texts else "")
         if swatch is not None and swatch.text():
-            ink = re.search(r"(?<![-\w])color:\s*([^;]+);", swatch.styleSheet())
-            row += (swatch.text(), ink.group(1).strip() if ink else None)
+            row += (swatch.text(), _hex(swatch.ink()))
         rows.append(row)
     return head, rows
 
 
-C = theme.Colors
+class _Hex:
+    """``theme.Colors`` with every colour in :func:`_hex`'s spelling, so a row reads the same however a token is
+    written."""
+
+    def __getattr__(self, name: str) -> str:
+        return _hex(getattr(theme.Colors, name))
+
+
+C = _Hex()
 
 
 def test_concatenate_legend(qapp):
@@ -116,7 +124,7 @@ def test_run_dashboard_legend_is_local_by_default(qapp):
         (C.run_processing, "Processing"),
         (C.run_on_server, "Processed"),
         (C.run_done, "Complete"),
-        (C.run_problem, "Partial / unfinished", "!", marker_ink(C.run_problem)),
+        (C.run_problem, "Partial / unfinished", "!", _hex(marker_ink(C.run_problem))),
         (C.run_problem, "Failed", "✕", C.run_failed_mark),
     ])
 
@@ -136,7 +144,7 @@ def test_run_dashboard_legend_names_the_transfer_stages_when_remote(qapp):
         (C.run_processing, "Processing"),
         (C.run_on_server, "On server"),
         (C.run_done, "Downloaded"),
-        (C.run_problem, "Partial / unfinished", "!", marker_ink(C.run_problem)),
+        (C.run_problem, "Partial / unfinished", "!", _hex(marker_ink(C.run_problem))),
         (C.run_problem, "Failed", "✕", C.run_failed_mark),
     ])
 

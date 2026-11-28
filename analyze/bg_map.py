@@ -71,6 +71,7 @@ from util.well_token import (
 from core.safe import swallow
 from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
 from widgets.well_plate_selector import WellPlateSelector
+from widgets.color_mark import ColorMark
 from ui import buttons
 from ui import theme
 
@@ -86,7 +87,6 @@ _ALL_WELLS = [f"{row}{col:02d}" for row in "ABCDEFGH" for col in range(1, 13)]
 #: click. Its own constant rather than a `theme.Metrics` token because no other
 #: pane has one — the precedent is `analyze.form_chrome._ROW_LABEL_W`.
 _SWATCH_PX = 12
-_SWATCH_RADIUS_PX = 3
 
 #: How much darker a blank is drawn than the block it serves. Qt's `darker`
 #: takes a percentage — 100 is unchanged — and 145 is the step that separates the
@@ -510,8 +510,7 @@ class AnalyzeBackgroundMapMixin:
         split = buttons.tool_button(win)
         split.setText("Split plate…")
         split.setPopupMode(QToolButton.InstantPopup)
-        split.setStyleSheet(
-            "QToolButton::menu-indicator { image: none; width: 0px; }")
+        split.setProperty("menuIndicator", "none")       # the theme's rule hides Qt's arrow
         # Each entry states the blocks it makes against the blanks you have, so
         # a split that cannot fill the plate is visible before it is chosen
         # rather than as seventy unclaimed wells after it. Rebuilt on open,
@@ -1001,10 +1000,7 @@ class AnalyzeBackgroundMapMixin:
         line = QHBoxLayout(row)
         line.setContentsMargins(theme.Spacing.xs, theme.Metrics.hairline, theme.Spacing.xs, theme.Metrics.hairline)
 
-        swatch = QLabel(row)
-        swatch.setFixedSize(_SWATCH_PX, _SWATCH_PX)
-        swatch.setStyleSheet(f"background:{self._bg_map_color(index)};"
-                             f"border-radius:{_SWATCH_RADIUS_PX}px;")
+        swatch = ColorMark(self._bg_map_color(index), row, shape="swatch", size=_SWATCH_PX)
         line.addWidget(swatch)
 
         count = len(self._background_map[blank])

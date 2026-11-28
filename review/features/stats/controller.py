@@ -20,6 +20,7 @@ from review.features.stats._report import (
 )
 from review.domain.stats_compute import group_replicate_stats, on_cell_values
 from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
+from widgets.color_mark import ColorMark
 from ui import buttons
 
 
@@ -1038,8 +1039,7 @@ def stats_refresh_group_list(ctx) -> None:
             card.setProperty("state", "selected")
         hl = QHBoxLayout(card)
         hl.setContentsMargins(theme.Spacing.xs, theme.Spacing.xs, theme.Spacing.xs, theme.Spacing.xs)
-        dot = QLabel("●")
-        dot.setStyleSheet(f"color: {color};")
+        dot = ColorMark(color, shape="dot")          # the group's colour, painted (``widgets.color_mark``)
         hl.addWidget(dot)
         hl.addWidget(QLabel(grp.name))
         n_mem = len(grp.members)

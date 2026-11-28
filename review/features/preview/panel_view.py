@@ -31,6 +31,7 @@ from review.features.preview.delete_scope_view import (
 from review.features.crop.controller import (
     clear_crop_region, reset_crop_and_overrides, toggle_crop_edit_mode,
 )
+from widgets.color_mark import ColorButton
 from widgets.stepper import Stepper
 from widgets.labeled_combo import unlabelled
 from functools import partial
@@ -259,7 +260,6 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # often to sit two clicks deep inside a popover.
 
     # Three settings of the picture, each acting at once: switches named for what is true when on (§2.5).
-    from PySide6.QtWidgets import QPushButton as _QPushButton
     from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
     outline_btn = _ToggleSwitch("Show outlines", view_panel)
     rt.outline_btn = outline_btn
@@ -375,7 +375,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(theme.Spacing.xs)
         rl.addWidget(QLabel(label_text, row))
-        sw = _QPushButton("", row)
+        sw = ColorButton("", row)                  # painted in the colour it sets (``widgets.color_mark``)
         sw.setFixedSize(theme.Metrics.swatch_w, _SWATCH_H)
         sw.setToolTip(tooltip)
         sw.clicked.connect(

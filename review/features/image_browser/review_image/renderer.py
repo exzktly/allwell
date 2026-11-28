@@ -13,7 +13,7 @@ import logging
 from ui import theme
 from util.fov import sort_key as fov_sort_key
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QColor, QImage, QPixmap
 
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
@@ -1106,14 +1106,7 @@ def review_image_refresh_color_swatch(ctx, which: str) -> None:
     if btn is None:
         return
     r, g, b = review_image_get_color(ctx, which)
-    # Explicit border-radius on every side so the bottom corners stay
-    # rounded — the global QSS rule was being clipped by the swatch's
-    # tight fixed size, leaving square lower corners.
-    btn.setStyleSheet(
-        f"QPushButton {{ background-color: rgb({r},{g},{b}); "
-        f"border: 1px solid {theme.Colors.border_strong}; border-radius: 4px; "
-        f"min-width: 28px; min-height: 18px; padding: 0; }}"
-    )
+    btn.setColor(QColor(r, g, b))                  # a ``widgets.color_mark.ColorButton``: the fill is painted
 
 
 

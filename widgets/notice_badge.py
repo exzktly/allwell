@@ -32,7 +32,8 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QLabel, QWidget
 
 from ui import theme
@@ -78,15 +79,25 @@ class NoticeBadge(QLabel):
         self.changed.emit()
 
     def _paint_tone(self) -> None:
-        tone = self._tone
-        self.setStyleSheet(
-            f"#NoticeBadge {{ background-color: {getattr(theme.Colors, tone)}; "
-            f"color: {theme.Colors.on_accent}; "
-            f"border-radius: {self._diameter // 2}px; }}"
-        )
+        self.update()                              # the tone is painted (``paintEvent``), not set as a sheet
         self._place()
         self.show()
         self.raise_()
+
+    def toneColor(self) -> QColor:  # noqa: N802 — Qt naming
+        """The fill the badge is painted in: the tone's token."""
+        return QColor(getattr(theme.Colors, self._tone or "accent"))
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 — Qt naming
+        """A disc in the tone's colour, as wide as the pip, with the "!" on it in the on-accent ink."""
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(self.toneColor())
+        p.drawEllipse(QRectF(self.rect()))
+        p.setPen(QColor(theme.Colors.on_accent))
+        p.drawText(self.rect(), Qt.AlignCenter, self.text())
+        p.end()
 
     def clear(self) -> None:
         was, self._tone = self._tone, None

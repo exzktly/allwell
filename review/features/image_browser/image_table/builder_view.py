@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from ui import component_qss
+from widgets.color_mark import ColorMark
 
 from core.safe import swallow
 from review.core.ui_helpers import parse_float_edit
@@ -710,13 +711,21 @@ class _DropZone(QFrame):
 
 # ── small styled widget helpers ─────────────────────────────────────────────
 
-def _swatch(color: str) -> QLabel:
-    sw = QLabel()
+def _swatch(fill) -> ColorMark:
+    """A swatch painted in *fill* — one colour, or a colour map's ramp (``_cmap_swatch``) — edged so it reads on
+    any background (``widgets.color_mark``)."""
+    sw = ColorMark("", shape="swatch", edged=True)
+    _set_fill(sw, fill)
     sw.setFixedSize(_SW_W, _SW_H)
-    sw.setStyleSheet(
-        f"background:{color}; border-radius:3px; border:1px solid rgba(255,255,255,0.16);")
     sw.setAttribute(Qt.WA_TransparentForMouseEvents, True)
     return sw
+
+
+def _set_fill(sw: ColorMark, fill) -> None:
+    if isinstance(fill, (list, tuple)):
+        sw.setRamp(fill)
+    else:
+        sw.setColor(fill)
 
 
 def _grip() -> QLabel:
@@ -748,9 +757,9 @@ def _x_btn(tip: str, on_click) -> QToolButton:
     return b
 
 
-def _cmap_swatch(cmap: str) -> str:
+def _cmap_swatch(cmap: str):
     """The swatch's fill for *cmap*: its colour for a single-hue LUT, and for a ramp
-    (``viridis``, ``coolwarm``, …) the ramp itself, so a metric row's chip shows
+    (``viridis``, ``coolwarm``, …) the ramp itself — five colours sampled along it — so a metric row's chip shows
     the colours its cells are drawn in rather than one hue they never use."""
     if cmap in LUT_COLORS and LUT_COLORS[cmap] is None and cmap != "Greys":
         ramp = _ramp_gradient(cmap)
@@ -759,18 +768,14 @@ def _cmap_swatch(cmap: str) -> str:
     return _CMAP_SWATCH.get(cmap, "#C8CDD8")
 
 
-def _ramp_gradient(cmap: str) -> str:
-    """A QSS ``qlineargradient`` sampling *cmap* at five stops, or ``""``."""
+def _ramp_gradient(cmap: str) -> list[str]:
+    """*cmap* sampled at five stops as ``#rrggbb`` colours, or ``[]``."""
     with swallow("image table builder: ramp swatch"):
         from widgets.lut_cmaps import lut_cmap
 
         cm = lut_cmap(cmap)
-        stops = []
-        for i in range(5):
-            r, g, b = (int(round(255 * v)) for v in cm(i / 4)[:3])
-            stops.append(f"stop:{i / 4:g} rgb({r},{g},{b})")
-        return f"qlineargradient(x1:0, y1:0, x2:1, y2:0, {', '.join(stops)})"
-    return ""
+        return ["#{:02x}{:02x}{:02x}".format(*(int(round(255 * v)) for v in cm(i / 4)[:3])) for i in range(5)]
+    return []
 
 
 def _standard_cmap(name: str) -> str | None:
@@ -1543,9 +1548,7 @@ def _lut_row(ctx, token: str, specs: list) -> QFrame:
         name = cmap.currentText()
         for cs in specs:
             cs.colormap = name
-        sw.setStyleSheet(
-            f"background:{_cmap_swatch(name)}; border-radius:3px;"
-            " border:1px solid rgba(255,255,255,0.16);")
+        _set_fill(sw, _cmap_swatch(name))
         _lut_touched(ctx)
     cmap.currentIndexChanged.connect(_cmap_changed)
     h.addWidget(cmap)

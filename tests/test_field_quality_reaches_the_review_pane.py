@@ -573,7 +573,10 @@ def test_the_marker_gets_a_legend_row_when_the_plate_carries_one():
             hcon._paint_plate(ctx)
         finally:
             hcon._widget, hcon._clear = orig_widget, orig_clear
-        return [c.text() for c in host.findChildren(QLabel)]
+        from widgets.color_mark import ColorMark
+
+        # The labels and the painted keys (the marker's glyph is a ColorMark, not a styled label).
+        return [c.text() for c in host.findChildren(QLabel)] + [m.text() for m in host.findChildren(ColorMark)]
 
     with_flag = _legend_texts(_block(bad_well="A02"))
     assert FLAGGED_FIELD_GLYPH in with_flag
@@ -735,8 +738,8 @@ def test_the_legend_key_carries_the_weight_of_a_swatch():
     key at all. The plate's own "Not checked" row already establishes the
     vocabulary for a key that is not a solid fill — an outlined box.
     """
-    from review.features.home.plate_panel import legend_marker_style
+    from review.features.home.plate_panel import FLAGGED_FIELD_GLYPH, legend_marker
 
-    style = legend_marker_style()
-    assert "border" in style, "an outlined box, like the neutral state's key"
-    assert "border-radius" in style
+    mark = legend_marker()
+    assert mark.isOutline() and mark.shape() == "swatch", "an outlined box, like the neutral state's key"
+    assert mark.text() == FLAGGED_FIELD_GLYPH

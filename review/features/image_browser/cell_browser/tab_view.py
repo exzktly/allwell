@@ -12,6 +12,8 @@ from widgets.range_page import RangePage
 
 from functools import partial
 
+from PySide6.QtGui import QColor
+from widgets.color_mark import ColorButton
 from ui import theme
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -293,11 +295,8 @@ def _cb_effective_tint(iv, channel: str, index: int):
 
 
 def _paint_cb_swatch(btn, rgb) -> None:
-    r, g, b = rgb
-    btn.setStyleSheet(
-        f"QPushButton {{ background-color: rgb({r},{g},{b}); "
-        f"border: 1px solid {theme.Colors.border_strong}; border-radius: 4px; "
-        f"min-width: 28px; min-height: 18px; padding: 0; }}")
+    """Show *rgb* on the channel's swatch, a ``widgets.color_mark.ColorButton`` that paints its fill."""
+    btn.setColor(QColor(*rgb))
 
 
 def _cb_pick_color(ctx, channel: str, index: int, swatch_btn) -> None:
@@ -359,7 +358,7 @@ def cell_browser_refresh_lut_rows(ctx) -> None:
         # Per-channel display colour: a swatch (opens a colour popover) + a reset
         # back to the default palette colour. Staged → applied on Generate.
         rl.addWidget(QLabel("color", row))
-        swatch = buttons.default("", row)
+        swatch = ColorButton("", row)
         swatch.setFixedSize(theme.Metrics.swatch_w, _SWATCH_H)
         swatch.setToolTip("Display color for this channel. Applied on Generate.")
         _paint_cb_swatch(swatch, _cb_effective_tint(iv, tok, i))

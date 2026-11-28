@@ -686,18 +686,20 @@ def format_value(value) -> str:
     return str(value)
 
 
-def legend_swatch_style(state: str) -> str:
-    """The swatch beside a legend row, showing what the plate actually paints.
+def legend_swatch(state: str, parent=None):
+    """The swatch beside a legend row, showing what the plate actually paints: a square in the state's colour,
+    painted (``widgets.color_mark.ColorMark``).
 
     A state the plate leaves uncoloured gets an empty outline rather than a
     filled chip: a legend that fills a swatch for a well that carries no fill is
     a legend the reader cannot match to the plate, which is the one job it has.
     """
+    from widgets.color_mark import ColorMark
+
     colour = state_color(state)
     if colour is None:
-        return (f"background:transparent; border:1px solid {theme.Colors.border_strong};"
-                f" border-radius:{theme.Radii.xs}px;")
-    return (f"background:{colour}; border-radius:{theme.Radii.xs}px;")
+        return ColorMark("", parent, shape="swatch", outline=True)
+    return ColorMark(colour, parent, shape="swatch")
 
 
 def legend_label(state: str, *, ended_early: bool = False) -> str:

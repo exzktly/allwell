@@ -1169,6 +1169,14 @@ QPushButton:disabled, QToolButton:disabled {{
     border-color: {c.hairline};
 }}
 
+/* A menu button that draws no indicator of its own: one whose label carries the caret (``ui_helpers
+   .make_action_menu_button``) or that says what it opens in words. Keyed on a property so the hide is one rule
+   here rather than a style sheet on each button (CLAUDE.md §7.12: one arrow, from one source). */
+QToolButton[menuIndicator="none"]::menu-indicator {{
+    image: none;
+    width: 0px;
+}}
+
 /* Dropdown-caret tool buttons (those marked ``hasMenu``). Every one of these is
    InstantPopup (the whole button opens the menu — no split default-action
    region anywhere in the app), so only ``menu-indicator`` is live; it's purely

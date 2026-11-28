@@ -13,6 +13,7 @@ import logging
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from widgets.color_mark import ColorMark
 from ui import theme
 from review.core.analyze_handoff import dataset_root, open_in_analyze
 from review.core.lazy import lazy
@@ -26,7 +27,7 @@ from review.core.selection_controller import (
 from . import collect as hc
 from review.data.focus_gate import wells_needing_review
 from .plate_panel import (
-    FLAGGED_FIELD_GLYPH, legend_marker_style, paint_field_quality, paint_plate,
+    legend_marker, paint_field_quality, paint_plate,
     well_tooltip,
 )
 # The Sample Map tab's layer: which one is showing, and the entry rules for it.
@@ -38,7 +39,7 @@ from ._phone import apply as apply_phone_form
 from ._phone import grid_columns
 from .tab_view import (
     build_recent_tile, build_saved_plot_tile, definition_subtabs,
-    format_value, legend_label, legend_swatch_style,
+    format_value, legend_label, legend_swatch,
 )
 from ui import buttons
 from .import_view import IMPORT_KEY
@@ -532,9 +533,8 @@ def _paint_plate(ctx) -> None:
     _clear(host)
     layout = host.layout()
     for index, (state, _label, count) in enumerate(hc.plate_legend(ctx)):
-        swatch = QLabel("", host)
+        swatch = legend_swatch(state, host)
         swatch.setFixedSize(theme.Spacing.md, theme.Spacing.md)
-        swatch.setStyleSheet(legend_swatch_style(state))
         layout.addWidget(swatch, index, 0)
         layout.addWidget(QLabel(legend_label(state, ended_early=ended_early), host), index, 1)
         value = QLabel(str(count), host)
@@ -558,10 +558,8 @@ def _paint_plate(ctx) -> None:
         spacer.setFixedHeight(theme.Spacing.xs)
         layout.addWidget(spacer, len(hc.plate_legend(ctx)), 0)
         row = len(hc.plate_legend(ctx)) + 1
-        mark = QLabel(FLAGGED_FIELD_GLYPH, host)
+        mark = legend_marker(host)
         mark.setFixedSize(theme.Spacing.md, theme.Spacing.md)
-        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        mark.setStyleSheet(legend_marker_style())
         layout.addWidget(mark, row, 0)
         # "Wells", because the count IS a well count and the column above it
         # partitions the plate by state. Labelling it "Field" put a field
@@ -818,10 +816,8 @@ def _row_widget(parent: QWidget, row: dict, *, kind: str, on_anchor=None) -> QWi
     line.setSpacing(theme.Spacing.sm)
 
     if kind == "health":
-        dot = QLabel("●", host)
-        dot.setStyleSheet(
-            f"color:{_SEVERITY_COLORS.get(row.get('severity'), theme.Colors.text_secondary)};")
-        line.addWidget(dot)
+        line.addWidget(ColorMark(_SEVERITY_COLORS.get(row.get("severity"), theme.Colors.text_secondary), host,
+                                 shape="dot"))
         label = QLabel(str(row.get("label") or ""), host)
         line.addWidget(label)
         value = QLabel(str(row.get("value") or ""), host)

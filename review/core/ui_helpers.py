@@ -691,7 +691,7 @@ def make_action_menu_button(text: str, parent: QWidget, tooltip: str = ""):
         btn.setToolTip(tooltip)
     # The label carries the ▾ caret (added above if the caller left it off), so
     # hide the native indicator.
-    btn.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }")
+    btn.setProperty("menuIndicator", "none")            # the theme's rule hides Qt's own arrow
     # Click-and-close commands: a band laid out as a form puts it under
     # Actions, although it drops a menu like a Display panel does.
     btn.setProperty("bandRole", "action")

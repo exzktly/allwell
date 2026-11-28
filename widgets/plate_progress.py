@@ -31,11 +31,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from widgets.color_mark import ColorMark
 from widgets.flow_layout import FlowLayout, sync_flow_height
 from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
 from widgets.well_plate_selector import WellPlateSelector, marker_ink
 from util.well_token import canonical_well_label
-from ui import theme
+from ui import text_roles, theme
 
 #: Gap between the plate column and the stage rail beside it. Off the 4-px
 #: scale on purpose, like the 6-px root spacing below: this row has to hold a
@@ -80,24 +81,23 @@ def canon_well(well_id: str) -> str:
 #: A legend swatch that carries a glyph is drawn this much larger than a plain
 #: dot, so the glyph inside it is still a character and not a speck.
 _GLYPH_DOT_SCALE = 1.45
+#: The glyph's pixel size as a share of the dot's diameter, and its floor.
+_GLYPH_FILL = 0.72
+_GLYPH_MIN_PX = 7
 
 
-def status_dot(color: str, d: int = 11, glyph: str | None = None, ink: str | None = None) -> QLabel:
-    """A round swatch of *color*, *d* px across. With *glyph* it is drawn
-    larger and carries that character in *ink* (or the ink a plate marker
-    would take on *color*), as the plate draws a well that wears one — so a
-    legend row for a state the plate tells apart by its glyph shows the glyph."""
-    lbl = QLabel()
+def status_dot(color: str, d: int = 11, glyph: str | None = None, ink: str | None = None) -> ColorMark:
+    """A round swatch of *color*, *d* px across, painted (``widgets.color_mark``). With *glyph* it is drawn larger
+    and carries that character in *ink* (or the ink a plate marker would take on *color*), as the plate draws a
+    well that wears one — so a legend row for a state the plate tells apart by its glyph shows the glyph."""
     if glyph:
         d = round(d * _GLYPH_DOT_SCALE)
-        lbl.setText(glyph)
-        lbl.setAlignment(Qt.AlignCenter)
-        lbl.setStyleSheet(f"background:{color}; border-radius:{d // 2}px; color:{ink or marker_ink(color)};"
-                          f" font-weight:700; font-size:{max(7, round(d * 0.72))}px;")
+        dot = ColorMark(color, shape="dot", size=d, text=glyph, ink=ink or marker_ink(color), bold=True,
+                        point_size=max(_GLYPH_MIN_PX, round(d * _GLYPH_FILL)))
     else:
-        lbl.setStyleSheet(f"background:{color}; border-radius:{d // 2}px;")
-    lbl.setFixedSize(d, d)
-    return lbl
+        dot = ColorMark(color, shape="dot", size=d)
+    dot.setFixedSize(d, d)
+    return dot
 
 
 # How a run's terminal state reads: its tone, and the word that stands in when
@@ -105,9 +105,9 @@ def status_dot(color: str, d: int = 11, glyph: str | None = None, ink: str | Non
 # already a sentence — while the other two prefix theirs, since a bare message
 # would not say which state it was.
 _OUTCOME_TONES = {
-    "done": (theme.Colors.success, "Done"),
-    "failed": (theme.Colors.danger, "Failed"),
-    "cancelled": (theme.Colors.warn, "Cancelled"),
+    "done": (text_roles.SUCCESS, "Done"),
+    "failed": (text_roles.FAILURE, "Failed"),
+    "cancelled": (text_roles.ATTENTION, "Cancelled"),
 }
 
 
@@ -149,7 +149,7 @@ def apply_outcome(label, outcome: str, message: str = "", *,
     headline has no room for. A **cancel** is the exception: it carries no
     explanation, so it must never keep a failure's.
     """
-    colour, fallback = _OUTCOME_TONES[outcome]
+    tone, fallback = _OUTCOME_TONES[outcome]
     body = _without_state_prefix(message, fallback)
     if outcome == "done":
         label.setText(body or fallback)
@@ -159,7 +159,7 @@ def apply_outcome(label, outcome: str, message: str = "", *,
         label.setToolTip("")
     else:
         label.setToolTip(tooltip if tooltip is not None else (message or fallback))
-    label.setStyleSheet(f"color:{colour};")
+    text_roles.set_tone(label, tone)
 
 
 def fraction_or_none(done: int, total: int) -> float | None:
@@ -401,7 +401,7 @@ class PlateProgress(QWidget):
     def _clear_headline_decoration(self) -> None:
         """Drop the tooltip and colour an outcome setter left on the headline."""
         self._headline.setToolTip("")
-        self._headline.setStyleSheet("")
+        text_roles.set_tone(self._headline, None)
 
     def set_done(self, summary: str, *, tooltip: str | None = None) -> None:
         self._outcome = "done"
@@ -574,7 +574,6 @@ class PlateProgress(QWidget):
         # Sideways the chips take height from the plate, so they are set at
         # caption size and packed tighter there.
         small = self._legend_chips_small()
-        size = f" font-size:{theme.Typography.caption_size}px;" if small else ""
         self._legend_flow.setSpacing(theme.Spacing.xs if small else theme.Spacing.sm)
         for item in items:
             color, text = item[0], item[1]
@@ -584,8 +583,8 @@ class PlateProgress(QWidget):
             c.setContentsMargins(0, 0, 0, 0)
             c.setSpacing(_LEGEND_ROW_SPACING_PX)
             c.addWidget(status_dot(color, glyph=glyph, ink=ink))
-            label = QLabel(_sentence(text), chip)
-            label.setStyleSheet(f"color:{theme.Colors.text_primary};{size}")
+            label = text_roles.body(_sentence(text), chip)
+            text_roles.set_small(label, small)
             c.addWidget(label)
             self._legend_flow.addWidget(chip)
         self._legend_chips_built_small = small

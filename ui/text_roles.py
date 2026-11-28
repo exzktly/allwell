@@ -55,7 +55,9 @@ ROLES = (PAGE_TITLE, SECTION_HEADING, EYEBROW, BODY, LABEL, HELP, NUMBER)
 #: verdict — where a notice card would be out of scale. Information has no tone.
 ATTENTION = "attention"
 FAILURE = "failure"
-TONES = (ATTENTION, FAILURE)
+#: Green, for the line that reports a finished run.
+SUCCESS = "success"
+TONES = (ATTENTION, FAILURE, SUCCESS)
 
 
 def _label(text: str, role: str, parent: QWidget | None) -> QLabel:
@@ -102,8 +104,24 @@ def number(text: str, parent: QWidget | None = None) -> QLabel:
     return _label(text, NUMBER, parent)
 
 
+def set_small(label: QLabel, small: bool) -> None:
+    """Draw *label* at the small size whatever its role — a legend packed tighter where it takes height from a plot —
+    keeping its role's weight and ink. Re-polishes only when it changes."""
+    if bool(label.property("textSmall")) == bool(small):
+        return
+    label.setProperty("textSmall", bool(small))
+    label.style().unpolish(label)
+    label.style().polish(label)
+
+
+def set_tone(label: QLabel, tone: str | None) -> None:
+    """Give *label* *tone* (or none), keeping its role — the body role when it has none. For a status line whose
+    meaning changes as a run goes: an outcome's colour is a tone of the text, not a sheet of its own."""
+    set_role(label, str(label.property("textRole") or BODY), tone=tone)
+
+
 def set_role(label: QLabel, role: str, *, tone: str | None = None) -> None:
-    """Give a built *label* a text *role*, and *tone* (:data:`ATTENTION`, :data:`FAILURE`) or none; re-polishes,
+    """Give a built *label* a text *role*, and *tone* (:data:`ATTENTION`, :data:`FAILURE`, :data:`SUCCESS`) or none; re-polishes,
     since a dynamic property is read only on a polish. For a label whose role or tone changes after it is shown."""
     if role not in ROLES:
         raise ValueError(f"{role!r} is not a text role; the roles are {ROLES}")
@@ -181,6 +199,8 @@ QLabel[textRole="{NUMBER}"] {{
 QLabel[textSelected="true"] {{ font-weight: {t.bold}; }}
 QLabel[textTone="{ATTENTION}"] {{ color: {c.warn}; }}
 QLabel[textTone="{FAILURE}"] {{ color: {c.danger}; }}
+QLabel[textTone="{SUCCESS}"] {{ color: {c.success}; }}
+QLabel[textSmall="true"] {{ font-size: {t.small_size}px; }}
 QLabel[unset="true"] {{
     color: {c.text_disabled};
 }}

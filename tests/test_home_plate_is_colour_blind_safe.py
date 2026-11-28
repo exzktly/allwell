@@ -231,8 +231,11 @@ def test_home_s_repaint_pushes_each_state_s_token_to_the_plate(theme_name, qapp,
                 else f"color:{getattr(theme.Colors, _EXPECTED_TOKEN[state])}")
         assert pushed.get(well) == want, f"{well} ({state}) reached the plate as {pushed.get(well)!r}, not {want!r}"
     # And the legend swatch shows the same fill the well got.
-    from review.features.home.tab_view import legend_swatch_style
+    from PySide6.QtGui import QColor
+
+    from review.features.home.tab_view import legend_swatch
     for state, token in _EXPECTED_TOKEN.items():
-        assert f"background:{getattr(theme.Colors, token)};" in legend_swatch_style(state)
+        swatch = legend_swatch(state)
+        assert swatch.color().name() == QColor(getattr(theme.Colors, token)).name() and not swatch.isOutline()
     plate.deleteLater()
     legend.deleteLater()

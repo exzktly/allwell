@@ -216,7 +216,8 @@ def test_a_ramp_s_swatch_is_its_gradient_and_the_lut_editor_offers_it():
     from review.features.image_browser.image_table.builder_view import _cmap_swatch
     from review.features.image_browser.image_table.image_compose import LUT_COLOR_NAMES
 
-    assert _cmap_swatch("viridis").startswith("qlineargradient(") and "rgb(68,1,84)" in _cmap_swatch("viridis")
+    ramp = _cmap_swatch("viridis")
+    assert isinstance(ramp, list) and len(ramp) == 5 and ramp[0] == "#440154", ramp     # viridis starts at (68,1,84)
     assert _cmap_swatch("Greens") == "#4ADE80"
     assert "viridis" in LUT_COLOR_NAMES and "coolwarm" in LUT_COLOR_NAMES
 

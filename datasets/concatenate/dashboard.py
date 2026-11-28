@@ -193,7 +193,7 @@ class ConcatDashboard(PlateProgress):
                 color = theme.Colors.warn
             else:
                 color = theme.Colors.text_secondary
-            dot.setStyleSheet(f"background:{color}; border-radius:5px;")
+            dot.setColor(color)
             text_roles.set_selected(nm, active)
             if key == "merge" and bar is not None:
                 bar.setRange(0, max(1, total)); bar.setValue(merged)

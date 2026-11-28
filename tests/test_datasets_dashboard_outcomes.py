@@ -27,7 +27,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from ui import theme  # noqa: E402
 from widgets.plate_progress import PlateProgress  # noqa: E402
 
 SHARED_MEMBERS = ("set_done", "set_failed", "set_cancelled")
@@ -86,7 +85,7 @@ def test_every_dashboard_paints_the_same_terminal_states(qapp, kind):
     dash = _dashboards()[kind]()
 
     dash.set_done("Wrote 12 wells to /very/long/destination/path")
-    assert theme.Colors.success in dash._headline.styleSheet()
+    assert dash._headline.property("textTone") == "success"
     # The headline may be shortened for display; the full text stays reachable.
     assert dash._headline.toolTip() == "Wrote 12 wells to /very/long/destination/path"
 
@@ -95,7 +94,7 @@ def test_every_dashboard_paints_the_same_terminal_states(qapp, kind):
 
     dash.set_failed("disk full")
     assert dash._headline.text() == "Failed — disk full"
-    assert theme.Colors.danger in dash._headline.styleSheet()
+    assert dash._headline.property("textTone") == "failure"
     # Same contract as set_done: a caller that shortens what it displays keeps
     # the whole of it reachable.
     assert dash._headline.toolTip() == "disk full"
@@ -104,7 +103,7 @@ def test_every_dashboard_paints_the_same_terminal_states(qapp, kind):
 
     dash.set_cancelled()
     assert dash._headline.text() == "Cancelled"
-    assert theme.Colors.warn in dash._headline.styleSheet()
+    assert dash._headline.property("textTone") == "attention"
     # A cancel carries no explanation, so it must not leave the failure's.
     assert dash._headline.toolTip() == ""
 

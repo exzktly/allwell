@@ -84,7 +84,8 @@ def _row_of(ctx, name: str) -> int:
 
 #: What each view's band holds, in reading order: Metric, Channel, Subset, then the Where controls it draws. QC and
 #: Identity draw no nanowell's value, so neither shows Metric, Channel or the Subset (asked for: "if it has no role on
-#: that tab, it shouldn't be displayed"); QC has no Where either.
+#: that tab, it shouldn't be displayed"); QC has no Where either, and keeps its one action, *Resolve*, on the band (the
+#: user's decision on row D16).
 _CENTRAL = ("_nw_metric_cb", "_nw_channel_cb", "_nw_subset_cb")
 _BAND_BY_VIEW = {
     "distribution": _CENTRAL,
@@ -94,7 +95,7 @@ _BAND_BY_VIEW = {
     "array": (*_CENTRAL, "_nw_well_cb", "_nw_tp_cb"),
     "extremes": (*_CENTRAL, "_nw_well_cb", "_nw_tp_cb"),
     "identity": ("_nw_well_cb", "_nw_tp_cb"),
-    "qc": (),
+    "qc": ("_nw_queue_btn",),
 }
 
 

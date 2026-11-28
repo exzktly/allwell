@@ -25,9 +25,9 @@ SPACING: dict[str, int] = {
     # The margin round the Image Table's tiles and their gap read from the user's settings: the figure's own
     # layout, not chrome.
     "review/features/image_browser/image_table/controller.py": 2,
-    # Phone layout's touch points (self.pt(n)) and Qt's -1 default sentinel: sizes in phone points, scaled by
-    # the touch unit, which the Spacing scale does not express.
-    "ui/phone_shell.py": 5,
+    # Qt's -1 "use the style's spacing" sentinel, restored when phone layout ends: not a gap. (The touch points
+    # are spacing tokens times the phone unit since row D29.)
+    "ui/phone_shell.py": 1,
 }
 SENTENCE_CASE: dict[str, int] = {
 }

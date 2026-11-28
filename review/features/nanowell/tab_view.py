@@ -59,7 +59,7 @@ from review.features.nanowell.statistics_view import (
 )
 from review.core.inspector_panels import as_display_row, make_popover_button
 from review.features.nanowell.status_view import build_status_line
-from review.features.nanowell.values_view import ValuesLines, build_values_row, refresh_values_row
+from review.features.nanowell.display_panel import DisplayPage
 from widgets.control_band import ControlBand
 from widgets.delayed_tooltip import DelayedToolTip
 from widgets.labeled_combo import unlabelled
@@ -115,7 +115,10 @@ _FIG_W, _FIG_H = 8.0, 6.4
 _DETAIL_W, _DETAIL_H = 4.2, 5.0
 #: The crop strip under the site detail, below its **Pop out** button.
 _STRIP_H = 1.7
-_METRIC_CB_MIN_W = 220
+#: The Metric box's ceiling: its longest entry ("Cell fluorescence (mean per cell)") is wider than the band's one row
+#: leaves it beside Channel, Subset and Where, so the box elides a long name and the tooltip says it whole. A ceiling,
+#: not a width: it yields on a phone.
+_METRIC_CB_MAX_W = 210
 
 #: Each view's tab tooltip, keyed as :data:`VIEWS` keys them.
 _VIEW_TIPS = {
@@ -352,7 +355,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     view_bar = build_view_bar(ctx, st.view)
 
     metric_cb = _combo([(k, label) for k, (label, _ch) in METRICS.items()], _METRIC_TIP)
-    metric_cb.setMinimumWidth(_METRIC_CB_MIN_W)
+    metric_cb.setMaximumWidth(_METRIC_CB_MAX_W)
     metric_cb.currentIndexChanged.connect(lambda _i: nwc.set_metric(ctx, metric_cb.currentData() or "n"))
     reg.register("_nw_metric_cb", metric_cb)
     grp_metric = band.add_scope("Metric", metric_cb)
@@ -363,17 +366,40 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     reg.register("_nw_channel_cb", channel_cb)
     grp_channel = band.add_scope("Channel", channel_cb)
 
-    # The band is one row of flow on every view, wrapping only where the window is too narrow for it, in one order:
-    #   the central selections — what is drawn: Metric, Channel, Well, Timepoint, and the Array's Positions;
-    #   the narrowings — the Subset, Exclude, and the **Values** row (``values_view``), whose page holds which
-    #   nanowells count and how their values are normalised: Baseline and its average, Rim focus, Fixed cohort, the
-    #   moving average and Responding above;
-    #   viewing — how the open view shows it: its image, layers, comparisons and actions (anchors, Resolve, …);
-    #   then Display · Style · Share. Display holds the one Display range of the page's pictures.
-    # It was three rows, with the second full at a 1,500 px window; moving those six settings to a page and the four
-    # Display range buttons to one Display row lets the band read as one row and leaves the height to the figure.
-    # The anchor walk's controls stand in the place of Well and Timepoint, which the walk drives and its label names
-    # ("3 of 17 · B04 at 24h"): the walk adds nothing to the band's width.
+    # The band is ONE row on every view (design language §6): Metric, Channel, the Subset, and the Where controls — the
+    # well and the timepoint — the open view draws, ending in Display · Style · Share. Everything else the page offers is
+    # a section of the Display page (``display_panel``), the inspector's Display tab, in the order a person reads it:
+    #   the view's own controls (Plot, Array, QC, Identity, Statistics, Extremes) — how the open view shows its values;
+    #   Cohort, Baseline and Smoothing — which nanowells count and how their values are normalised;
+    #   the Subset's conditions, the wells left out, the go-to box, and the pictures' display range.
+    # A control keeps its registry name and the rule that shows it on a view; only where it sits changed. The anchor
+    # walk's controls stand in the place of Where, which the walk drives and its label names ("3 of 17 · B04 at 24h"):
+    # the walk adds nothing to the band's width.
+    display_btn, display_panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)
+    display_btn.setToolTip("Everything else the page offers: how the open view draws its values, which nanowells "
+                           "count and how their values are normalised, and the display range of its pictures.")
+    reg.register("_nw_display_btn", display_btn)
+    reg.register("_nw_display_panel", display_panel)
+    page = DisplayPage(display_panel, display_lay)
+    reg.register("_nw_display_page", page)
+    sec_plot = page.section("Plot")
+    sec_array = page.section("Array")
+    sec_qc = page.section("QC")
+    sec_identity = page.section("Identity")
+    sec_stats = page.section("Statistics")
+    sec_extremes = page.section("Extremes")
+    sec_cohort = page.section("Cohort")
+    sec_baseline = page.section("Baseline")
+    sec_smoothing = page.section("Smoothing")
+    sec_subset = page.section("Subset")
+    sec_wells = page.section("Wells")
+    sec_goto = page.section("Go to a nanowell")
+    sec_pictures = page.section("Pictures")
+
+    # The Subset after the quality filters: it narrows the nanowells rather than choosing what is measured of them. Its
+    # list of presets is on the band, in the place the redraw gives it (after Metric and Channel); the row that opens
+    # its conditions is on the Display page.
+    start = build_subset_control(ctx, band, timepoint_text, sec_subset)
     queue = build_queue_controls(ctx, band)
     well_cb = QComboBox()
     well_cb.setToolTip(_WELL_TIP)
@@ -381,18 +407,18 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     reg.register("_nw_well_cb", well_cb)
     exclusion = build_exclude_controls(ctx, well_cb)
     # The Plotting tabs' timepoint control (Distribution, Heat Map): the timepoints in time order and named by their
-    # hours, labelled beside the box rather than inside it. One control for every view that draws one timepoint —
+    # hours, labelled above the box rather than inside it. One control for every view that draws one timepoint —
     # the Array view's included, which had a slider of its own.
     tp_cb = unlabelled("Timepoint")
     tp_cb.setToolTip(_TP_TIP)
     tp_cb.currentIndexChanged.connect(lambda _i: nwc.set_timepoint(ctx, tp_cb.currentData() or ""))
     reg.register("_nw_tp_cb", tp_cb)
     # *Where*: the well and the timepoint, one flow item, so "A01 at 5 h" never wraps apart.
-    well_part = _well_part(band, well_cb)
-    tp_part = LabelledField("Timepoint", tp_cb, band, above=False)
+    well_part = LabelledField("Well", well_cb, band)
+    tp_part = LabelledField("Timepoint", tp_cb, band)
     grp_where = band.add_scope("", well_part, tp_part)
     reg.register("_nw_where_group", grp_where)
-    positions_seg, grp_positions = _build_positions_control(ctx, band)
+    positions_seg, grp_positions = _build_positions_control(ctx, sec_array)
 
     rim_focus = build_rim_focus_controls(ctx)
 
@@ -401,18 +427,11 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     cohort_box.toggled.connect(lambda on: nwc.set_cohort(ctx, on))
     reg.register("_nw_cohort_box", cohort_box)
 
-    # The Subset after the quality filters: it narrows the nanowells rather than choosing what is measured of them.
-    start = build_subset_control(ctx, band, timepoint_text)
-    # Exclude takes the chosen well out of the page: a narrowing like the Subset, so it sits beside it.
-    grp_exclude = band.add_scope("", exclusion.exclude)
+    # Exclude takes the chosen well out of the page: a narrowing like the Subset.
+    grp_exclude = sec_wells.add_scope("", exclusion.exclude)
     reg.register("_nw_exclude_group", grp_exclude)
-    # Shown only while a well is excluded: trailing, so its coming and going moves nothing else; placed after
-    # Exclude once the band is built.
-    exclusion.excluded_group = band.add_scope("", exclusion.excluded, trailing=True)
-    # Which nanowells count and how their values are normalised: one row reading what is in force, opening its page
-    # (``values_view``). It follows the Subset and Exclude, the other narrowings.
-    values_btn, add_values_row = build_values_row(ctx, band)
-    grp_values = band.add_scope("", values_btn)
+    # Shown only while a well is excluded.
+    exclusion.excluded_group = sec_wells.add_scope("", exclusion.excluded)
 
     baseline_cb = _combo(_BASELINES, _BASELINE_TIP)
     baseline_cb.currentIndexChanged.connect(
@@ -447,22 +466,19 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     responding_edit.setFixedWidth(_RESPONDING_W)
     responding_edit.editingFinished.connect(lambda: nwc.set_responding_above(ctx, responding_edit.text()))
     reg.register("_nw_responding_edit", responding_edit)
-    grp_baseline = add_values_row("Baseline", baseline_cb)
-    grp_baseline_moving = add_values_row("Baseline average", baseline_moving_spin)
-    grp_rim = add_values_row("", rim_focus.box, rim_focus.spin)
-    grp_cohort = add_values_row("", cohort_box)
-    grp_moving = add_values_row("", moving_kind_cb, moving_spin)
-    grp_responding = add_values_row("Responding above", responding_edit)
-    values_lines = ValuesLines(grp_baseline, baseline_cb, grp_baseline_moving, baseline_moving_spin, grp_rim,
-                               rim_focus.box, grp_cohort, cohort_box, grp_moving, moving_spin, moving_kind_cb,
-                               grp_responding, responding_edit)
+    grp_baseline = sec_baseline.add_row("Baseline", baseline_cb)
+    grp_baseline_moving = sec_baseline.add_row("Average over", baseline_moving_spin)
+    grp_rim = sec_cohort.add_row("", rim_focus.box, rim_focus.spin)
+    grp_cohort = sec_cohort.add_row("", cohort_box)
+    grp_moving = sec_smoothing.add_row("", moving_kind_cb, moving_spin)
+    grp_responding = sec_smoothing.add_row("Responding above", responding_edit)
 
-    # The Nanowell box leads the viewing controls on every view, so going to one nanowell is found in one place.
-    goto = build_goto_controls(ctx, band)
-    array_controls = _build_array_controls(ctx, band, positions_seg, grp_positions)
-    identity = build_identity_controls(ctx, band)
-    statistics = build_statistics_controls(ctx, band)
-    qc_controls = build_qc_controls(ctx, band)
+    # The Nanowell box is one control in one place on every view, so going to one nanowell is found in one place.
+    goto = build_goto_controls(ctx, sec_goto)
+    array_controls = _build_array_controls(ctx, sec_array, positions_seg, grp_positions)
+    identity = build_identity_controls(ctx, sec_identity)
+    statistics = build_statistics_controls(ctx, sec_stats)
+    qc_controls = build_qc_controls(ctx, sec_qc)
 
 
     extremes_spin = SpinBox()
@@ -473,13 +489,13 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     reg.register("_nw_extremes_spin", extremes_spin)
     extremes_cells = _cells_box(ctx, "_nw_extremes_cells_box")
     extremes_image = _image_channel_combo(ctx, "_nw_extremes_image_channel_cb")
-    extremes_tps = _extremes_timepoints_button(ctx, band)
+    extremes_tps = _extremes_timepoints_button(ctx, sec_extremes)
     extremes_numbers = QCheckBox("Metrics")
     extremes_numbers.setToolTip(_CROP_METRICS_TIP)
     extremes_numbers.setChecked(st.crop_metrics)
     extremes_numbers.toggled.connect(lambda on: nwc.set_crop_metrics(ctx, on))
     reg.register("_nw_extremes_metrics_box", extremes_numbers)
-    grp_extremes = band.add_scope("Largest & smallest", extremes_spin, extremes_tps.button, extremes_cells,
+    grp_extremes = sec_extremes.add_scope("Largest & smallest", extremes_spin, extremes_tps.button, extremes_cells,
                                   extremes_numbers, extremes_image)
 
     axis_seg = SegmentedControl()
@@ -488,16 +504,16 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     axis_seg.setToolTip(_AXIS_TIP)
     axis_seg.currentChanged.connect(lambda idx: nwc.set_axis(ctx, _AXES[idx][0]))
     reg.register("_nw_axis_seg", axis_seg)
-    grp_axis = band.add_scope("Along x", axis_seg)
+    grp_axis = sec_plot.add_scope("Along x", axis_seg)
 
     control_cb = QComboBox()
     control_cb.setToolTip(_CONTROL_TIP)
     control_cb.currentIndexChanged.connect(lambda _i: nwc.set_control(ctx, control_cb.currentData() or ""))
     reg.register("_nw_control_cb", control_cb)
-    grp_control = band.add_scope("vs", control_cb)
-    dist_style = build_distribution_style_controls(ctx, band)
+    grp_control = sec_stats.add_scope("vs", control_cb)
+    dist_style = build_distribution_style_controls(ctx, sec_plot)
 
-    variables = build_variable_controls(ctx, band)
+    variables = build_variable_controls(ctx, sec_plot)
 
     export_btn, _menu, _act = build_plot_save_menu(
         ctx, band, card_key="_nw_card", data_label="Save nanowell data…",
@@ -506,12 +522,9 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
         cells_cb=lambda: export_cell_data_from(
             ctx, cell_scope, unavailable="Select wells with nanowell tables first."))
     band.add_action(export_btn)
-    # Display: how the page's pictures are drawn. One row, the Display range, for every picture of the image channel
+    # Pictures: how the page's pictures are drawn. One row, the Display range, for every picture of the image channel
     # the page draws — the crops, the pop-out, the Extremes montage and the Array view's full-resolution image.
-    display_btn, _display_panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)
-    display_btn.setToolTip("How the page's pictures are drawn: the display range of the image channel.")
-    reg.register("_nw_display_btn", display_btn)
-    display_lay.addWidget(as_display_row(build_display_range_button(ctx, DISPLAY_RANGE_BUTTONS[0])))
+    sec_pictures.add_scope("", as_display_row(build_display_range_button(ctx, DISPLAY_RANGE_BUTTONS[0])))
     display_lay.addStretch(1)
     band.add_action(display_btn)
     band.add_action(make_style_button(ctx, band, "nanowell"))
@@ -519,8 +532,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # does not use is a disabled button, never a gap.
     from review.core.band_fixed_actions import finish_band
     finish_band(band)
-    # *Excluded (n)* names wells: it follows Exclude, before the Values row, on every view.
-    band.place_trailing(exclusion.excluded_group, grp_values)
     layout.addWidget(band)
     # The Resolve walk's guide card and the Distribution window's strip are pages of the inspector, opened from the
     # status line under the figure (``status_view``): built hidden, in no layout, in a holder that is never shown, so a
@@ -754,7 +765,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
                 if callable(window_refresh):
                     window_refresh()
             grp_extremes.setVisible(view in RANKED_WELL_VIEWS)
-            refresh_values_row(grp_values, values_lines)
+            page.refresh()
             status.refresh()
             variables.refresh(view)
         finally:
@@ -1283,22 +1294,6 @@ def _layers_button(ctx, parent) -> tuple[QToolButton, dict, dict]:
             lay.addWidget(note)
     reg.register("_nw_layers_btn", button)
     return button, layer_actions, colour_actions
-
-
-def _well_part(band, well_cb) -> QWidget:
-    """*Well* [combo], bundled so the Where item can show it, or only the timepoint beside it."""
-    from ui import theme
-
-    part = QWidget(band)
-    part.setObjectName("ControlBandGroup")             # the band's transparent ground reaches it
-    row = QHBoxLayout(part)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(theme.Spacing.xs)
-    caption = QLabel("Well", part)
-    caption.setProperty("textRole", "help")
-    row.addWidget(caption)
-    row.addWidget(well_cb)
-    return part
 
 
 def _show_where(group, well_part, tp_cb, shows_well: bool, shows_tp: bool, *, walking: bool,

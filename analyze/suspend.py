@@ -963,7 +963,7 @@ class AnalyzeSuspendMixin:
             error = self.start_run(spec)
             if error is not None:
                 self._restore_form(before)
-                QMessageBox.critical(self, "Resume Error", error)
+                QMessageBox.critical(self, "Could not resume", error)
                 return
             for problem in problems:
                 self._log_line(f"[warn] {problem}\n", "WARNING")
@@ -976,7 +976,7 @@ class AnalyzeSuspendMixin:
             # words, which on a log line reads as two separate claims.
             self._log_line(f"\n[Resuming] {offer.headline}\n", "INFO")
         except RunSpecError as exc:
-            QMessageBox.critical(self, "Resume Error", str(exc))
+            QMessageBox.critical(self, "Could not resume", str(exc))
         except Exception:
             swallowed()
 
@@ -1008,7 +1008,7 @@ class AnalyzeSuspendMixin:
                 f"\n[Loaded settings] {offer.title or offer.output_dir} — the form now holds that run's "
                 f"recorded settings. Nothing was started.\n", "INFO")
         except RunSpecError as exc:
-            QMessageBox.critical(self, "Load Settings Error", str(exc))
+            QMessageBox.critical(self, "Could not load settings", str(exc))
         except Exception:
             swallowed()
 

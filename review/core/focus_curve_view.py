@@ -20,9 +20,7 @@ from __future__ import annotations
 
 import textwrap
 
-from PySide6.QtWidgets import QDialog, QVBoxLayout
-
-from ui import theme
+from ui import dialog_chrome, theme
 
 #: Characters per line for the figure's two blocks of prose, measured on the
 #: rendered 820x460 window rather than estimated: the title at fontsize 11 and
@@ -40,22 +38,9 @@ def show_focus_distribution(ctx, dist) -> None:
     is owed an answer, and "no cell here carried a measurable outline" is an
     answer — and a finding about the frame.
     """
-    from matplotlib.figure import Figure
-
-    from widgets.canvas import make_canvas
-
     popup = getattr(ctx.runtime.review, "focus_curve_popup", None)
     if popup is None or not popup.isVisible():
-        popup = QDialog(ctx.window)
-        popup.setWindowTitle("Focus distribution")
-        popup.resize(820, 460)
-        layout = QVBoxLayout(popup)
-        layout.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
-        fig = Figure(figsize=(7.8, 4.4), dpi=100)
-        canvas = make_canvas(fig)
-        layout.addWidget(canvas)
-        from widgets.mpl_toolbar import MplToolbar
-        layout.addWidget(MplToolbar(canvas, popup))
+        popup, fig, canvas = dialog_chrome.curve_window(ctx.window, "Focus distribution")
         popup.finished.connect(
             lambda _r: setattr(ctx.runtime.review, "focus_curve_popup", None))
         popup._fig = fig

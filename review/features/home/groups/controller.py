@@ -353,7 +353,7 @@ def build_rep_add_dialog(ctx) -> RepAddDialog:
     sel_state = ctx.state.selection
     well_paths = ctx.state.dataset.well_paths
     dlg = QDialog(ctx.window)
-    dlg.setWindowTitle("New Replicate Set")
+    dlg.setWindowTitle("New replicate set")
     dlg.setModal(True)
     dlg.setMinimumSize(_DLG_MIN_W, _DLG_MIN_H)
     v = QVBoxLayout(dlg)

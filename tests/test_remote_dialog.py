@@ -31,7 +31,6 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialogButtonBox
 
 from services.remote_config import RemoteHost, load_remotes, write_remote
 
@@ -71,7 +70,7 @@ def test_form_add_mode_defaults_match_dataclass(qtbot, isolated_config):
     assert dlg._cpu_only_cb.isChecked() is False
     assert dlg._cache_budget_spin.value() == 200
     # OK disabled until both required fields are non-empty.
-    ok_btn = dlg._buttons.button(QDialogButtonBox.Ok)
+    ok_btn = dlg._ok_btn
     assert not ok_btn.isEnabled()
 
 
@@ -95,7 +94,7 @@ def test_form_edit_mode_populates_from_host_and_locks_name(qtbot, isolated_confi
 def test_form_ok_enabled_only_with_valid_alias(qtbot, isolated_config):
     dlg = RemoteFormDialog(existing_names={"taken"})
     qtbot.addWidget(dlg)
-    ok_btn = dlg._buttons.button(QDialogButtonBox.Ok)
+    ok_btn = dlg._ok_btn
 
     dlg._name_edit.setText("good")
     dlg._ssh_alias_edit.setText("alias")

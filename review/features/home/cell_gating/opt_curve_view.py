@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from PySide6.QtWidgets import QDialog, QVBoxLayout
-
-from ui import theme
+from ui import dialog_chrome, theme
 from review.data.data_loading import get_rows
 from pipeline.threshold_optimize import (
     OBJECTIVE_SUPPORTED,
@@ -63,10 +61,6 @@ def _cell_gating_show_opt_curve_popup(
     clicks just repaint the existing axes, so the user can iterate on
     wells / timepoints / range and watch the curve update.
     """
-    from matplotlib.figure import Figure
-
-    from widgets.canvas import make_canvas
-
     ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
     values_a = _valid_values_for_channel(
         get_rows(ctx, well_a), channel_key, ratios, timepoint,
@@ -114,19 +108,8 @@ def _cell_gating_show_opt_curve_popup(
 
     popup = ctx.runtime.cell_gating.opt_curve_popup
     if popup is None or not popup.isVisible():
-        popup = QDialog(ctx.runtime.cell_gating.frame or ctx.window)
-        popup.setWindowTitle("Optimizer curve")
-        popup.resize(820, 460)
-        layout = QVBoxLayout(popup)
-        layout.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
-        fig = Figure(figsize=(7.8, 4.4), dpi=100)
-        canvas = make_canvas(fig)
-        layout.addWidget(canvas)
-        # Wire the matplotlib toolbar so the user can pan/zoom/save the
-        # curve while keeping the popup non-modal.
-        from widgets.mpl_toolbar import MplToolbar
-        toolbar = MplToolbar(canvas, popup)
-        layout.addWidget(toolbar)
+        popup, fig, canvas = dialog_chrome.curve_window(
+            ctx.runtime.cell_gating.frame or ctx.window, "Optimizer curve")
         popup.finished.connect(
             lambda _r: setattr(ctx.runtime.cell_gating, "opt_curve_popup", None)
         )

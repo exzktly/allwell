@@ -28,7 +28,13 @@ TEXT_ARG = {
     "btn_primary": 1, "btn_secondary": 1, "btn_card": 1, "btn_danger": 1,
     "button": 0, "primary": 0, "default": 0, "quiet": 0, "destructive": 0,
     "page_title": 0, "section_heading": 0, "field_label": 0, "add_scope": 0, "add_row": 0, "LabelledField": 0,
+    # A window's title bar (a dialog's own name for itself).
+    "setWindowTitle": 0,
 }
+
+#: ``QMessageBox.<name>(parent, title, text, …)``: the title is the second argument. Read by receiver, not by
+#: name alone, because ``logger.warning(fmt, arg)`` shares the names and is not text a user reads.
+MESSAGE_BOX_CALLS = {"critical", "warning", "information", "question", "about"}
 
 PROPER = {
     "Review", "Analyze", "Datasets", "All-Well", "StarDist", "Cellpose", "OME-TIFF", "TIFF", "PowerPoint",
@@ -38,6 +44,8 @@ PROPER = {
     "Student", "Šidák", "Ctrl", "Shift", "Cmd", "Esc", "Enter", "Tab",
     # The app's single-word sections, which the sidebar names: a name, wherever a sentence mentions it.
     "Home", "Plotting", "Statistics", "Multivariate", "Spatial", "Nanowells", "smFISH",
+    # The standalone runner's window ("Well Viewer", review/runtime_app.py ``main``): the product's earlier name.
+    "Viewer",
 }
 GLYPHS = set("✎✕▶⇄■⏸＋↻✓✗⚠ℹ")
 
@@ -177,6 +185,9 @@ def find(_path: str, tree: ast.Module):
             continue
         name = call_name(call)
         at, taker = (TEXT_ARG[name], name) if name in TEXT_ARG else HELPERS.get(name, (None, ""))
+        if (name in MESSAGE_BOX_CALLS and isinstance(call.func, ast.Attribute)
+                and isinstance(call.func.value, ast.Name) and call.func.value.id == "QMessageBox"):
+            at, taker = 1, "QMessageBox"
         if at is None or len(call.args) <= at:
             continue
         named = [constants[n.id] for n in ast.walk(call.args[at]) if isinstance(n, ast.Name) and n.id in constants]
@@ -207,6 +218,20 @@ def test_labels_are_written_in_sentence_case_without_colons_or_glyphs():
 def test_the_roster_only_describes_sites_that_remain():
     stale = stale_roster(_seen(), ROSTER)
     assert not stale, "lower these roster entries:\n  " + "\n  ".join(stale)
+
+
+def _titles_found(source: str) -> list[str]:
+    return [c.value for c in find("x.py", ast.parse(source))]
+
+
+def test_the_message_box_title_and_the_window_title_are_read_as_labels():
+    """A message box's title is its second argument and a dialog's own name is ``setWindowTitle``: both are words
+    a user reads (the wording row of the design language, D28), and neither was read before."""
+    assert _titles_found('QMessageBox.critical(self, "Invalid Alias", "text")') == ["Invalid Alias"]
+    assert _titles_found('QMessageBox.question(self, "Delete Remote", "Remove it?")') == ["Delete Remote"]
+    assert _titles_found('self.setWindowTitle("Manage Remote Servers")') == ["Manage Remote Servers"]
+    assert _titles_found('QMessageBox.critical(self, "Invalid alias", "Alias Must Hold Letters")') == []
+    assert _titles_found('logger.warning("Failed Here", exc)') == []
 
 
 def test_the_rule_reads_labels_the_way_a_reader_does():

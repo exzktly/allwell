@@ -364,7 +364,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         spec = self._collect_run_spec()
         error = self.start_run(spec, pipeline=pipeline)
         if error is not None:
-            QMessageBox.critical(self, "Run Error", error)
+            QMessageBox.critical(self, "Could not start the run", error)
 
     def _set_running_ui_state(self, *, remote=None) -> None:
         self._running = True

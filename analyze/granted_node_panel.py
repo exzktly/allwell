@@ -22,7 +22,7 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QVBoxLayout, QWidget
 
 from core.safe import swallow
 from services.remote_config import RemoteHost
@@ -38,8 +38,7 @@ from services.remote_hold import (
     step_launcher,
 )
 from services.remote_upload import DatasetCache
-from ui import buttons
-from ui import theme
+from ui import buttons, text_roles, theme
 
 #: How often the selected host's node is read while the panel is on screen, in milliseconds.
 POLL_MS = 10_000
@@ -77,16 +76,13 @@ class GrantedNodePanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(theme.Spacing.xs)
-        title = QLabel("Granted node", self)
-        title.setProperty("textRole", "sectionHeading")
-        layout.addWidget(title)
-        self._readout = QLabel("", self)
-        self._readout.setProperty("textRole", "help")
-        self._readout.setWordWrap(True)
+        layout.addWidget(text_roles.section_heading("Granted node", self))
+        self._readout = text_roles.help_text("", self)
         layout.addWidget(self._readout)
         row = QHBoxLayout()
-        row.setSpacing(theme.Spacing.xs)
-        self._request_btn = buttons.primary("Request a node", self)
+        row.setSpacing(theme.Spacing.sm)
+        # Manage Remote Servers' one primary action is Add…; asking for a node is an ordinary command beside it.
+        self._request_btn = buttons.default("Request a node", self)
         self._request_btn.clicked.connect(self._on_request)
         self._release_btn = buttons.default("Release", self)
         self._release_btn.clicked.connect(self._on_release)

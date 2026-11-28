@@ -19,22 +19,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QCheckBox, QDialog, QMessageBox
 
 from core import local_storage as ls
 from core.worker_bridge import run_off_thread
-from ui import text_roles
-from util.state_dir import gui_state_dir
 from ui import buttons as ui_buttons
-from ui import theme
-
-#: Indent of an area's description under its checkbox, matching the reset
-#: dialog's (``review/core/reset_scopes_view.py``).
-_DETAIL_INDENT = 20
-_ROW_TOP = 6
+from ui import dialog_chrome, text_roles, theme
+from util.state_dir import gui_state_dir
+from widgets.card import Card
 
 
 class StorageDialog(QDialog):
@@ -58,6 +50,7 @@ class StorageDialog(QDialog):
                  run_active: Callable[[], bool] = lambda: False) -> None:
         super().__init__(parent)
         self.setWindowTitle("Storage")
+        self.resize(560, 400)
         self._dataset_fn = dataset_dir if callable(dataset_dir) else (lambda: dataset_dir)
         self._run_active = run_active
         #: The dataset folder the rows on screen describe.
@@ -75,39 +68,28 @@ class StorageDialog(QDialog):
         self._boxes: dict[str, QCheckBox] = {}
         self._ticked: dict[str, bool] = {}
 
-        layout = QVBoxLayout(self)
-        where = QLabel(
-            f"Everything the app keeps on this computer is in "
-            f"{gui_state_dir()}. Only the caches and leftovers below are "
-            f"cleared here. Your images, CSVs and analysis are never touched, "
-            f"and neither are your settings, remote hosts, the queue and the "
-            f"list of suspended runs, or the CZI scan cache.",
-            self)
-        where.setWordWrap(True)
-        layout.addWidget(where)
+        layout = dialog_chrome.frame(self, "Storage", detail=str(gui_state_dir()))
+        layout.addWidget(text_roles.help_text(
+            "Everything the app keeps on this computer is in the folder above. Only the caches and leftovers "
+            "below are cleared here. Your images, CSVs and analysis are never touched, and neither are your "
+            "settings, remote hosts, the queue and the list of suspended runs, or the CZI scan cache.",
+            self))
 
-        self._rows = QVBoxLayout()
-        layout.addLayout(self._rows)
+        self._card = Card("What to clear", self)
+        self._rows = self._card.body()
+        layout.addWidget(self._card)
 
-        self._status = QLabel("", self)
-        self._status.setProperty("textRole", "help")
-        self._status.setWordWrap(True)
+        self._status = text_roles.help_text("", self)
         layout.addWidget(self._status)
+        layout.addStretch(1)
 
-        buttons = QWidget(self)
-        bl = QHBoxLayout(buttons)
-        bl.setContentsMargins(0, 0, 0, 0)
-        self._open_btn = ui_buttons.default("Open folder", buttons)
+        self._open_btn = ui_buttons.default("Open folder", self)
         self._open_btn.clicked.connect(self._open_folder)
-        bl.addWidget(self._open_btn)
-        bl.addStretch(1)
-        self._clear_btn = ui_buttons.destructive("Clear selected", buttons)
+        self._clear_btn = ui_buttons.destructive("Clear selected", self)
         self._clear_btn.clicked.connect(self.clear_selected)
-        bl.addWidget(self._clear_btn)
-        close = ui_buttons.default("Close", buttons)
+        close = ui_buttons.default("Close", self)
         close.clicked.connect(self.close)
-        bl.addWidget(close)
-        layout.addWidget(buttons)
+        layout.addWidget(dialog_chrome.footer(self, None, self._open_btn, self._clear_btn, close))
 
         self.refresh()
 
@@ -153,29 +135,21 @@ class StorageDialog(QDialog):
                 item.widget().deleteLater()
         self._boxes = {}
         for area in self._areas:
-            row = QWidget(self)
-            rl = QVBoxLayout(row)
-            rl.setContentsMargins(0, _ROW_TOP, 0, 0)
-            rl.setSpacing(0)
             box = QCheckBox(
-                f"{area.label} — {ls.format_bytes(self._sizes.get(area.key, 0))}", row)
+                f"{area.label} — {ls.format_bytes(self._sizes.get(area.key, 0))}")
             box.setChecked(self._ticked.get(area.key, area.default_on))
             box.toggled.connect(lambda _on: self._sync_clear())
-            rl.addWidget(box)
-            detail = QLabel(area.detail, row)
-            detail.setProperty("textRole", "help")
-            detail.setWordWrap(True)
-            detail.setContentsMargins(_DETAIL_INDENT, 0, 0, 0)
-            rl.addWidget(detail)
+            row = dialog_chrome.option_row(self._card, box, area.detail)
             if area.confirm:
                 # The warning's first sentence; the whole of it is asked on Clear.
-                warn = QLabel(f"{area.confirm.split('. ')[0]}.", row)
+                warn = text_roles.help_text(f"{area.confirm.split('. ')[0]}.", row)
                 text_roles.set_role(warn, text_roles.HELP, tone=text_roles.ATTENTION)
-                warn.setWordWrap(True)
-                warn.setContentsMargins(_DETAIL_INDENT, theme.Spacing.xs, 0, 0)
-                rl.addWidget(warn)
+                warn.setContentsMargins(theme.Spacing.lg + theme.Spacing.sm, theme.Spacing.xs, 0, 0)
+                row.layout().addWidget(warn)
             self._rows.addWidget(row)
             self._boxes[area.key] = box
+        # The rows arrive after the window is shown: make room for them rather than draw them over one another.
+        dialog_chrome.fit_to_content(self, grow_only=True)
 
     def _on_failed(self, message: str) -> None:
         if self._gone():

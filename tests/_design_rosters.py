@@ -14,28 +14,8 @@ TEXT_ROLE: dict[str, int] = {
 BUTTON_CONSTRUCTOR: dict[str, int] = {
 }
 STYLE_SHEET: dict[str, int] = {
-    # A menu button's own menu-indicator hide (CLAUDE.md §7.12) and each map entry's swatch in its data colour
-    "analyze/bg_map.py": 2,
-    # The Advanced disclosure's flat look; the dialog is restyled in D28
-    "analyze/remote_dialog.py": 1,
-    # Each phase row's dot in its state colour (data: the colour is the run's state, drawn per row)
-    "datasets/concatenate/dashboard.py": 1,
-    # Menu buttons' own menu-indicator hides (CLAUDE.md §7.12)
-    "review/core/ui_helpers.py": 1,
-    # Each export group's dot, name tag, well chips, solo-well tags and selected border in the group's own colour (data)
-    "review/features/batch_export/base_panel.py": 5,
-    # The plate legend's state swatches and markers and each health row's severity dot, in their state colours (data)
-    "review/features/home/controller.py": 3,
-    # A channel button filled with the channel's own colour (data)
-    "review/features/image_browser/cell_browser/tab_view.py": 1,
-    # Channel and colour-map swatches in their data colours (data)
-    "review/features/image_browser/image_table/builder_view.py": 2,
     # The figure's facet labels at the point sizes the figure plan computes: figure layout, not chrome
     "review/features/image_browser/image_table/facet_view.py": 4,
-    # A channel button filled with the channel's own colour (data)
-    "review/features/image_browser/review_image/renderer.py": 1,
-    # A comparison group's dot in its group colour (data)
-    "review/features/stats/controller.py": 1,
     # Phone layout's rescale pass rewriting a widget's own font sizes in place (ARCHITECTURE §8, The UI scale); D29 owns it
     "ui/phone_shell.py": 1,
     # install_qss_refresh, the opt-in helper that re-applies a widget's own sheet on a style change: it exists to
@@ -45,10 +25,6 @@ STYLE_SHEET: dict[str, int] = {
     "widgets/collapsible_section.py": 1,
     # A picker swatch in the colour it offers (data)
     "widgets/color_picker_popover.py": 1,
-    # The badge's fill in the tone it is showing and its corner radius, half the diameter this instance was given
-    "widgets/notice_badge.py": 1,
-    # Plate dots and legend swatches in their state colours (data), and the legend's small size on a phone
-    "widgets/plate_progress.py": 4,
     # A saved selection's dot in its own colour (data)
     "widgets/saved_selections_list.py": 1,
     # The toast shown with no parent gets the application's sheet prepended to its own, so it is styled when it

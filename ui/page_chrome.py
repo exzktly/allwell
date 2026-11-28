@@ -14,7 +14,7 @@ title at the top left, cards, and one row of actions at the foot.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ui import text_roles
 from ui import theme
@@ -35,6 +35,9 @@ class PageHeader(QWidget):
         self._title = text_roles.page_title(title, self)
         words.addWidget(self._title)
         self._detail = text_roles.number(detail, self)
+        # Wrapped, which also breaks a long path where it must: a path is one word to a label, and an unwrapped one
+        # sets the width of the window it sits in.
+        self._detail.setWordWrap(True)
         self._detail.setVisible(bool(detail))
         words.addWidget(self._detail)
         row.addLayout(words, 1)
@@ -47,6 +50,10 @@ class PageHeader(QWidget):
 
     def setTitle(self, text: str) -> None:  # noqa: N802 — Qt naming
         self._title.setText(text)
+
+    def titleLabel(self) -> QLabel:  # noqa: N802 — Qt naming
+        """The title's label, for a page that names itself by a status it rewrites (a bootstrap's progress)."""
+        return self._title
 
     def setDetail(self, text: str) -> None:  # noqa: N802 — Qt naming
         self._detail.setText(text)

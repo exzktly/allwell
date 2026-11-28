@@ -29,9 +29,7 @@ controller's.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog, QVBoxLayout
-
-from ui import theme
+from ui import dialog_chrome, theme
 
 #: ``gid`` of the measured line, so the hit test reads the points the user can
 #: actually see rather than a copy of them held somewhere else.
@@ -50,22 +48,9 @@ def show_threshold_curve(ctx, curve, *, on_pick=None, picked=None) -> None:
     *on_pick(threshold)* is called with the sampled threshold nearest a press
     on the line; *picked* is the threshold to ring on the curve, if any.
     """
-    from matplotlib.figure import Figure
-
-    from widgets.canvas import make_canvas
-
     popup = getattr(ctx.runtime.playground, "sweep_curve_popup", None)
     if popup is None or not popup.isVisible():
-        popup = QDialog(ctx.window)
-        popup.setWindowTitle("Threshold curve")
-        popup.resize(820, 460)
-        layout = QVBoxLayout(popup)
-        layout.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
-        fig = Figure(figsize=(7.8, 4.4), dpi=100)
-        canvas = make_canvas(fig)
-        layout.addWidget(canvas)
-        from widgets.mpl_toolbar import MplToolbar
-        layout.addWidget(MplToolbar(canvas, popup))
+        popup, fig, canvas = dialog_chrome.curve_window(ctx.window, "Threshold curve")
         popup.finished.connect(
             lambda _r: setattr(ctx.runtime.playground, "sweep_curve_popup", None))
         popup._fig = fig

@@ -11449,7 +11449,7 @@ Storage windows, the Storage window, the nanowell crops' **Pop out**, Test
 detection, the per-sample control editor and the other editors and curves a page
 opens — fill the phone's screen in phone layout, whichever way the phone is held.
 What does not fit scrolls with a finger, and rows of controls that would run off
-the side are stacked. The window's own buttons (OK and Cancel, or Open folder,
+the side are stacked. The window's own buttons (Save and Cancel, or Open folder,
 Clear and Close) sit in a bar along its bottom edge, in reach however far you
 have scrolled, and a **Close** there does what the window's title-bar ✕ does —
 it is not added when the window's own Close or Cancel is already in that bar.

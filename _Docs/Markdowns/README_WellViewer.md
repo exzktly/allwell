@@ -4646,15 +4646,21 @@ a column at the right of the page. It stays open while you work — the plot is
 beside it, not under it — and you can drag its left edge to make it wider or
 narrower; the width is remembered. Its tabs are the same on every page:
 
-- **Display** — how the plot is drawn: error bands, layout, colour maps, image
-  brightness and colours. The band's **Display** button opens it.
+- **Display** — how the computed values are shown: layout, axes and scale,
+  colour maps, ranges, overlays, highlighting, image brightness. The band's
+  **Display** button opens it. A page with nothing of that kind (Line Graphs,
+  Response Curves) shows **Display** greyed out.
 - **Style** — the export look of the figure: fonts, axes, legend, limits,
   layout. The band's **Style** button opens it. Its sections are a list; press
   one to open its settings, and **‹** to come back.
 - **Detail** — the one thing you last picked: the cell behind a point on the
   Scatter plot, for instance. Picking another updates it in place.
-- **Data** — in the desktop layout this is the controls band itself, above the
-  plot; the tab is used in phone layout, where the band is a list in the panel.
+- **Data** — what is plotted, and the choices that change its numbers: which
+  wells and cells are counted (subsets, gates, exclusions), how replicates are
+  pooled and summarised (**Statistics**: the error band's SEM / SD and whether
+  its spread is per well or per FOV), and which image is read. In the desktop
+  layout this is the controls band itself, above the plot, and its `›` rows
+  open here; in phone layout the band is a list in the panel.
 
 A band button that ends in **›** reads its current choice — `Fold change: vs
 DMSO ›`, `Colour & split: Dose · none ›` — and opens that choice's options as a
@@ -5473,13 +5479,18 @@ per-cell distribution, or a **histogram** of it.
   above threshold* the cell count for every well. Those two panels then say
   "ON threshold not set — every cell counts as above it" instead of drawing bars
   (Line Graphs does the same). Set a threshold — even 0, on purpose — and they draw.
-- **Controls** (the **Display** menu gathers the view options):
-  - **Grouping** — how bars are grouped (default *Well*; a replicate set groups
-    its members).
+- **Statistics** (a `›` row on the band, opening on the Data tab) — what each
+  column's number is:
   - **Pooled** — collapse each replicate set's wells into one column (off = one
     column per well). For **bars** this averages the per-well means; for
     **beeswarm** / **violin** / **histogram** it pools every cell across the set
     into a single distribution. Enabled once ≥1 replicate set is active.
+  - **Error Band** (SEM / SD) and **Spread** (FOV) — the same app-wide toggles
+    as on Line Graphs; the row reads what is in force, e.g.
+    `Statistics: SEM · per well ›`.
+- **Controls** (the **Display** menu gathers the view options):
+  - **Grouping** — how bars are grouped (default *Well*; a replicate set groups
+    its members).
   - **Show** (Bars / Beeswarm / Violin / Histogram) — how each column is drawn:
     its mean (or median) with its spread, every cell as a dot, a smoothed
     density of its cells, or its cells binned into a vertical histogram
@@ -5615,7 +5626,7 @@ average intensity of the ON cells and there are none to average.
 
 - **Needs** — selected wells spanning more than one timepoint to see a trend
   (single-timepoint data draws a single point).
-- **Controls** (under **Display**) — the **error band** (SEM / SD); the
+- **Controls** (under **Statistics**, a `›` row on the band) — the **error band** (SEM / SD); the
   **per-FOV spread** toggle, which treats each field of view as a replicate so
   the band reflects field-to-field variability (for a multi-well group every
   FOV across *all* its wells is pooled as an independent replicate — see the
@@ -5844,7 +5855,7 @@ threshold has a fraction of zero, and dividing by it is undefined. The figure
 says so in as many words rather than reporting a missing control — switch the
 operation to subtract, or plot the raw fraction.
 
-**Error bars with one well.** Set **Spread** to **FOV** on the Display tab
+**Error bars with one well.** Set **Spread** to **FOV** under **Statistics**
 and each field of view counts as a replicate, so a condition run in a single
 well still gets an error bar. Left on the default, spread is measured across
 wells and a one-well condition has none — the caption under the figure names
@@ -6100,7 +6111,8 @@ cells it kept.
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
   well), **Color by time** (one well → a single cloud's trajectory; several
   wells → auto-stacked one panel per well so the time-coloured clouds don't
-  overlap) and **Apply gates** (below) together under **Display**. **Show
+  overlap) together under **Display**; **Apply gates** (below) is on the
+  band, beside the timepoints, because it changes which cells are plotted. **Show
   gates** is in the Style tab; **draw rectangular gates** by dragging
   on the canvas.
 - **Click a point to see that cell.** The cell opens in a panel on the right:
@@ -6123,13 +6135,12 @@ cells it kept.
   changes no number. A saved plot remembers it, and says so if the set has been
   deleted since. The per-cell export gains an `in_saved_cells[<set>]` column (1 /
   0, blank for a well segmented again since the set was saved).
-- **Apply gates** (under **Display**). This plot is the one place that shows the *whole* cloud even
+- **Apply gates** (on the band). This plot is the one place that shows the *whole* cloud even
   when your gates are filtering everything else — that is deliberate, because
   you draw the gates here and need to see what falls outside them to judge or
   resize a box. Switch **Apply gates** on to plot only the cells inside the
   boxes shown here; the title gains a `· gate-filtered` tag so a copied or saved
-  figure says which it is — and so a filter left on inside the inspector still
-  announces itself. It filters against the boxes on screen, so it always
+  figure says which it is — and so a filter left on still announces itself. It filters against the boxes on screen, so it always
   agrees with what you are looking at, and it needs nothing switched on
   elsewhere. Two things to know: it is a *view* filter — it changes nothing
   about which cells other tabs count, which is the Cell Gating tab's job — and
@@ -6204,7 +6215,7 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **No error band** — this tab draws the whole population per group rather than
   reducing it to a mean, so there is no spread for a band to describe and no
   SEM/SD control on its controls row. The SEM/SD choice itself is app-wide: set
-  it on Bar Plots or Line Graphs (under **Display**), or on the **Style**
+  it on Bar Plots or Line Graphs (under **Statistics**), or on the **Style**
   tab under *Statistics* → *Error bars*, and every tab that draws a band
   follows.
 - **Optimal use** — compare a handful of wells at a single timepoint to read
@@ -6265,6 +6276,13 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
     which hour was missing, rather than putting up a neighbouring one that would
     look exactly like the one you saved.
 
+  Under **Statistics** (a `›` row on the band), since they change the number
+  each cell holds:
+  - **Rep-set avg** — show the whole rep-set's average in a cell whose well
+    belongs to one, instead of that single well.
+  - **Error Band** (SEM / SD) and **Spread** (FOV) — which spread **Show ±
+    error** prints; the same app-wide toggles the bar and line plots use.
+
   Under **Display**, since these set how the grid is drawn rather than what
   it shows:
   - **Color map** (e.g. *Greys*, *RdYlBu_r*, *Muted*).
@@ -6287,8 +6305,6 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
     for one: the map falls back to the log range of the data's own positive
     values and the status line says that too.
   - **⇄ Transpose** — swap the rows and columns of the layout.
-  - **Rep-set avg** — show the whole rep-set's average in a cell whose well
-    belongs to one, instead of that single well.
   - **Show ± error** — print each cell's spread across its replicates under its
     value. It is the same error the bar and line plots draw for the same set:
     the replicates are wells, or fields of view when the app-wide **per-FOV
@@ -6709,7 +6725,7 @@ cells, which are the ones that have a hull; *Colonies with a hull* is how many
 that is), and (if you picked a per-cell Metric) the
 between-vs-within ICC on that column. Pick which one to plot from the
 **Summary metric** dropdown and choose *Heatmap* or *Line plot* from
-**Display**. **Save summary data…** writes every summary column at once (long
+**Summary as**. **Save summary data…** writes every summary column at once (long
 format: one row per `well × timepoint_hours`), so downstream analysis
 in pandas or Excel isn't restricted to whichever summary is currently
 plotted. The single-timepoint picker in row 1 is disabled at Summary
@@ -7972,8 +7988,9 @@ segmentation, the status line says so. Opening another dataset clears it.
   through the zoom levels, **Fit** returns to the whole image, and the readout
   between them shows the current factor, where 100% is fit-to-window. It tracks
   every way the view can change, including the scroll wheel and the zoom that
-  happens when you double-click a Review CSV row. Also on the row: a
-  **Raw / Flat-field / Corrected** source toggle; LUT + colormap +
+  happens when you double-click a Review CSV row. Also on the row: **Stage**
+  (`Stage: Corrected ›`, opening **Raw / Flat-field / Corrected** on the Data
+  tab — which image is shown, so it sits with the channel and frame); LUT + colormap +
   binary + mask-overlay controls; the QC debris gate. **Hover** a nucleus to
   read its pixel value, cell id, and **mean fluorescence (MFI)** for the current
   channel (the same per-cell readout the Image Table shows).
@@ -8375,8 +8392,10 @@ actually looks like at the single-cell level.
 - **Needs** — a well selection (the gallery is scoped to the selected wells)
   and image ZIPs.
 - **Controls** — the sidebar **criteria** filter (per-metric ranges) plus
-  timepoint / FOV pickers; centre-row **channel toggles**, a **boundary**
-  toggle, a **page size**, and **Load next** (the gallery fills incrementally).
+  timepoint / FOV pickers; centre-row **channel toggles**, **Image** (*Raw* or
+  *Corrected* — which image each crop is cut from), a **page size**, and
+  **Load next** (the gallery fills incrementally). **Display** holds how the
+  crops are drawn: **Brightness**, **Boundaries** and **Spot counts**.
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a

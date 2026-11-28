@@ -72,7 +72,8 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # rows and a separator on its controls: channel/aggregation, then
     # colour-map/scale/vmin/vmax/transpose/rep-set/log, then a full-width
     # timepoint slider. The colouring controls are appearance, not scope, so
-    # they moved into a Display popover, and what is left fits one row at every
+    # they are the Display tab; the rep-set average changes each cell's number,
+    # so it is the Data tab's Statistics row. What is left fits one row at every
     # width. The grid-layout editor is a panel in the plot's right dock, opened
     # by the band's Layout toggle (``layout_view.py``), so the band stays the
     # one row every other tab has.
@@ -115,7 +116,7 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # labels are appearance by the same test and live here too.
     display_btn, disp, disp_l = make_popover_button("Display", band, ctx=ctx, root=True)
     display_btn.setToolTip(
-        "Colour map, scale, layout, per-cell error and tick labels")
+        "Colour map, scale, transpose, log scale, per-cell error and tick labels")
 
     disp_l.addWidget(QLabel("Color map:", disp))
     # v2: LutSelector (gradient strip + name + searchable popover + reverse-LUT
@@ -157,13 +158,20 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     transpose_btn.clicked.connect(lambda _=False: _on_transpose(ctx))
     disp_l.addWidget(transpose_btn)
 
-    repset_avg_cb = reg.register("_heatmap_repset_avg_cb", QCheckBox("Rep-set avg", disp))
+    # Statistics, on the Data tab: the replicate-set average changes the number each cell of the grid holds, and
+    # the error statistic and its replicate unit decide the ``±`` that Show ± error prints — all three change
+    # what is computed, not how it is drawn (``review/core/statistics_panel.py``).
+    from review.core.statistics_panel import make_statistics_panel
+    stats_btn, stats_panel, stats_l = make_statistics_panel(
+        ctx, band, tooltip="How each cell's number is computed: a replicate set's average in place of its wells', "
+                           "and the statistic (SEM or SD) and replicate unit of the ± that Show ± error prints")
+    repset_avg_cb = reg.register("_heatmap_repset_avg_cb", QCheckBox("Rep-set avg", stats_panel))
     repset_avg_cb.setToolTip(
         "When checked, cells whose well belongs to a rep-set show the "
         "average of the whole rep-set instead of the single well."
     )
     repset_avg_cb.toggled.connect(lambda _v: _on_repset_avg_changed(ctx))
-    disp_l.addWidget(repset_avg_cb)
+    stats_l.insertWidget(0, repset_avg_cb)
 
     log_scale_cb = reg.register("_heatmap_log_scale_cb", QCheckBox("Log scale", disp))
     log_scale_cb.setToolTip(
@@ -204,6 +212,7 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     disp_l.addWidget(build_labels_row(ctx, disp))
 
     band.add_action(build_heatmap_layout_editor(ctx, band))
+    band.add_action(stats_btn)
     band.add_action(display_btn)
 
     export_btn, export_menu, _export_data_act = build_plot_save_menu(

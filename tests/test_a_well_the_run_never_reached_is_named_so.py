@@ -86,7 +86,7 @@ def test_verification_records_the_pipeline_s_exit_status_as_the_early_end(tmp_pa
 
     run = SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", local_input_dir=tmp_path,
                           incremental=False, nanowell=False, expected_wells=set(), force_wells=frozenset(),
-                          force=False)
+                          force=False, registration_dir="", registration_named="")
     verifier = remote_fetch.FetchedOutputVerifier(SimpleNamespace(ssh_alias="gpu"), run, None, threading.Event())
     seen = []
     monkeypatch.setattr(verifier, "_rsync_optional", lambda *a, **k: True)
@@ -129,7 +129,7 @@ def test_a_run_that_reached_its_end_and_exited_non_zero_did_not_end_early(tmp_pa
 
     run = SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", local_input_dir=tmp_path,
                           incremental=False, nanowell=False, expected_wells=set(), force_wells=frozenset(),
-                          force=False)
+                          force=False, registration_dir="", registration_named="")
     if not sidecar_ok:   # the local sidecar left from the previous run, which did reach its end
         (tmp_path / "pipeline_info.json").write_text(json.dumps(
             {**info, "run_check": {"version": 1, "skipped": True, "wells": {}}}))

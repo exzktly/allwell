@@ -58,6 +58,23 @@ def test_a_sidecar_restores_the_folder_and_a_dataset_without_one_clears_it(tab):
     assert tab._collect_run_spec().opts["nanowell_registration_from"] == ""
 
 
+def test_a_record_naming_the_remote_host_s_copy_restores_an_empty_field_and_says_why(tab):  # noqa: F811
+    """A dataset fetched from a remote run before the fetch put this computer's folder back names the host's
+    ``<run_dir>/reg`` beside a flag only a host is given; restored, it filled the field with a folder this computer
+    does not have and *Re-run anchored wells…* was refused for it. A folder a local run recorded is still restored."""
+    logged = []
+    tab._log_line = lambda text, tag="INFO": logged.append((text, tag))
+    host = "~/.allwell-staging/runs/run-abc/reg"
+    for flag in ({"nanowell_registration_carried": True}, {"nanowell_registration_identity": "0123abcd"}):
+        tab._nanowell_registration_edit.setText("/previous")
+        tab._apply_nanowell_settings({"nanowell_format": "100um", "nanowell_registration_from": host, **flag})
+        assert tab._collect_run_spec().opts["nanowell_registration_from"] == ""
+    assert any(host in text and "left empty" in text and tag == "WARNING" for text, tag in logged)
+    tab._apply_nanowell_settings({"nanowell_format": "100um", "nanowell_registration_from": "/data/run1/out",
+                                  "nanowell_registration_carried": False, "nanowell_registration_identity": None})
+    assert tab._collect_run_spec().opts["nanowell_registration_from"] == "/data/run1/out"
+
+
 def test_on_a_remote_host_the_run_goes_and_the_log_says_the_records_are_sent(  # noqa: F811
         tab, refused, tmp_path):  # noqa: F811
     root, _ = _plate(tmp_path)

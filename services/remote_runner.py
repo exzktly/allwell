@@ -77,7 +77,7 @@ from services.remote_staging import (  # noqa: F401 — facade re-exports
 # as a process the GUI can read, wait on and stop, the scheduler jobs it holds,
 # and bringing its output home.
 from services.remote_upload import DatasetCache
-from services.remote_registration import send_registration
+from services.remote_registration import named_registration, send_registration
 from services.remote_process import (
     _BatchedRemoteProcess,
     _RemoteProcess,
@@ -636,6 +636,7 @@ class RemoteRunner:
                       argv_digest=argv_digest, source_key=source_key)
         self._run.registration_dir = send_registration(
             self._cache, own.run_dir, pipeline_argv, [z.stem for z in zipped.well_zips], log)
+        self._run.registration_named = named_registration(pipeline_argv)
         return _PreparedRun(key=key, run_id=run_id, remote_input=remote_input,
                             remote_output=remote_output, paths=own)
 

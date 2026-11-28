@@ -35,7 +35,7 @@ from services.remote_config import (
 )
 from util.channel_roles import LABELFREE_METHODS, quantified_channel_tokens
 from util.aw_safe import swallow, swallowed
-from services.remote_registration import send_registration
+from services.remote_registration import named_registration, send_registration
 from services.remote_run_state import (
     OutputFilter,
     _RemoteRun,
@@ -512,6 +512,7 @@ class _BatchedRemoteProcess:
         _run_prepared(runner._cache, runner._run, zipped, self._log, **self._journal_keys)
         runner._run.registration_dir = send_registration(
             runner._cache, own.run_dir, pipeline_argv, [z.stem for z in zipped.well_zips], self._log)
+        runner._run.registration_named = named_registration(pipeline_argv)
 
         # One Fetcher persisting across batches. Pre-set the total well
         # count: each batch's pipeline banner reports just THAT

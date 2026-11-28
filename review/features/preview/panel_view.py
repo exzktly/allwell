@@ -225,7 +225,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # ── Display — how the image is drawn: overlays, brightness, colours ──
     from widgets.segmented_control import SegmentedControl as _SegmentedControl
     view_btn, view_panel, view_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
-    view_btn.setToolTip("Overlay toggles, brightness and overlay colours")
+    view_btn.setToolTip("Overlay toggles, brightness and overlay colors")
 
     # Image-stage selector: Raw / Flat-field (recomputed) / Corrected (final). It chooses *which* image is shown
     # — like the Channel, FOV and Timepoint beside it — not how it is drawn, so it is a row of the Data tab

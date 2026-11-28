@@ -35,6 +35,8 @@ EXEMPT: dict[tuple[str, str], str] = {
     ("widgets/well_plate_selector.py", "_paint_visit_number"): "paints a well's visit number, sized to the well",
     ("widgets/stage_path_view.py", "_paint_numbers"): "paints the acquisition order numbers along the stage path",
     ("widgets/notice_badge.py", "__init__"): "the badge's pip glyph, sized to the pip it is drawn in",
+    ("widgets/color_mark.py", "__init__"): "the glyph a ColorMark paints inside its dot (a legend's marker), "
+                                           "sized to the dot: a painted mark, not a label the roles reach",
     ("analyze/nanowell_preview.py", "render_montage"): "labels burnt into a rendered montage image",
     ("ui/phone_shell.py", "_rescale_font"): "phone layout restoring a font it scaled, to the half point",
     ("widgets/empty_state.py", "_pin_text_heights"): "a font built only to measure two lines of the title's height",

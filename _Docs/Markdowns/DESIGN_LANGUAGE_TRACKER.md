@@ -676,6 +676,20 @@ Step log (newest last):
 34. The user settled D31's two entries: both sheets move to the application sheet through a new
     `ui.component_qss.register_pane_sheet`; see row D31. 768 tests of Labels, the Image Table, the style guard and the
     layering contracts green.
+35. **Per-widget style sheets, the user's request to follow best practice** (one application sheet; state as a
+    property it selects on; a data colour painted, not styled): `widgets/color_mark.py` (new) — `ColorMark` paints a
+    dot, swatch, chip, word or ramp in a data colour, `ColorButton` a swatch button; the menu-indicator hide is one
+    theme rule on `menuIndicator`; text roles gain a success tone, `set_tone`, `set_small`; the notice badge paints
+    its tone. Converted: the run dashboards' and plate progress's dots, legends and outcome line; Batch Export's group
+    card (selection a property on `ExportGroupCard`, a pane sheet); Home's legend swatches and marker and health dots
+    (`legend_swatch`, `legend_marker`); Stats' group dot; the Image Table's swatches and colour-map ramps; Cell
+    Browser's and Segmentation's colour buttons; the background map's swatches. Style-sheet roster 36 → 12 entries
+    after this and D28. Tests that read colours from sheet strings read the painted colour or the property.
+36. D28 merged (agent branch, `95e0889`): reviewed the 29-file diff; one roster conflict resolved (every side's
+    entry obsolete). Guard family + D28's tests 882 passed (after exempting ColorMark's painted glyph font with a
+    reason), remote lane 1,853 passed. **Open, from D28:** Test detection on a phone now starts its picture 556 px down
+    a 932 px window (title + two cards), and the agent relaxed `test_phone_figures_come_first` to the controls'
+    flow; the picture-first goal there is for D29 / the user.
 
 ## 10. Rows
 

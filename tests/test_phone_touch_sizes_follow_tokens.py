@@ -84,8 +84,9 @@ def test_a_menu_item_is_a_touch_row_tall():
     try:
         assert menu.actionGeometry(menu.actions()[0]).height() >= phone_layout.TOUCH_ROW_PT, app
     finally:
+        # Not deleteLater(): the lane's widget reaper deletes top-level widgets a test leaves, and a second
+        # delete from here crashes the worker a few tests later.
         menu.close()
-        menu.deleteLater()
 
 
 def _assigned_values(path) -> dict[str, ast.expr]:

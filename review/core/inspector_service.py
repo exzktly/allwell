@@ -81,6 +81,16 @@ def add_root_finder(fn: RootFinder) -> None:
         _root_finders.append(fn)
 
 
+#: ``fn(ctx) -> band | None``: the band of the page on screen whose fixed buttons sit above the inspector while it is
+#: open at a desk, and the predicate naming those buttons (``band_fixed_actions`` registers both at import).
+_page_actions: tuple[Callable[[Any], Any], Callable[[QWidget], bool]] | None = None
+
+
+def set_page_actions(find: Callable[[Any], Any], lend: Callable[[QWidget], bool]) -> None:
+    global _page_actions
+    _page_actions = (find, lend)
+
+
 class InspectorHost(QObject):
     """A window's inspector, the desk column it docks in, and which page it
     is serving."""
@@ -99,6 +109,8 @@ class InspectorHost(QObject):
         self.dock = None
         #: The phone's Controls sheet, as the shell registered it.
         self.phone = None
+        #: The band whose fixed buttons the inspector holds above itself (``_sync_page_actions``), or ``None``.
+        self.lent_band = None
         self._listener = self._on_layout
         phone_layout.add_listener(self._listener)
         self.destroyed.connect(lambda *_: phone_layout.remove_listener(self._listener))
@@ -107,6 +119,7 @@ class InspectorHost(QObject):
         """The layout switched: everything lent goes home before the rescale
         pass walks the widgets, and the desk column leaves the splitter."""
         try:
+            _return_page_actions(self)
             self.inspector.giveBackAll()
             self.leaf = ""
             if self.dock is not None and self.dock.isOpen():
@@ -238,10 +251,12 @@ def sync(ctx) -> None:
         h.leaf = ""
         return
     if not (is_open(ctx) or h.wanted):
+        _return_page_actions(h)
         h.inspector.giveBackAll()
         h.leaf = ""
         return
     _fill_roots(ctx, h)
+    _sync_page_actions(h)
     if _first_usable(h.inspector) is None:
         _close_desk(h)                    # nothing to show here; ``wanted`` holds
     elif h.wanted and not is_open(ctx):
@@ -265,12 +280,45 @@ def _open_desk(h: InspectorHost) -> bool:
         dock.setContentWidget(h.inspector)     # first use, or back from the phone's sheet
     h.inspector.show()
     dock.open()
+    _sync_page_actions(h)
     return True
 
 
 def _close_desk(h: InspectorHost) -> None:
+    _return_page_actions(h)
     if h.dock is not None and shiboken6.isValid(h.dock) and h.dock.isOpen():
         h.dock.close()
+
+
+# ── the page's fixed buttons, above the inspector ───────────────────────────
+
+def _return_page_actions(h: InspectorHost) -> None:
+    """Give the band whose buttons the inspector holds its buttons back."""
+    band, h.lent_band = h.lent_band, None
+    held = h.inspector.takeHeaderActions()
+    if band is not None and shiboken6.isValid(band):
+        band.reclaimActions()
+    elif held:
+        for w in held:                        # their band went with its page: they go with it
+            w.setParent(None)
+            w.deleteLater()
+
+
+def _sync_page_actions(h: InspectorHost) -> None:
+    """While the inspector is open at a desk, hold the page on screen's Display, Style and Share above it: it
+    stands beside the page, they are the buttons that open it, and the page's row gets their width. Anywhere else —
+    closed, in phone layout, on a page with no band — they are in their row."""
+    if _page_actions is None:
+        return
+    find, lend = _page_actions
+    open_at_desk = (not _on_phone(h) and h.dock is not None and shiboken6.isValid(h.dock) and h.dock.isOpen())
+    band = find(h._ctx) if open_at_desk else None
+    if band is h.lent_band:
+        return
+    _return_page_actions(h)
+    if band is not None:
+        h.inspector.setHeaderActions(band.lendActions(lend))
+        h.lent_band = band
 
 
 def _open_host(ctx, h: InspectorHost) -> bool:

@@ -30,6 +30,12 @@ its host — a column beside the page, a sheet over it — decides what closing 
 A page pushed with ``large=True`` asks the host for its full height through
 :attr:`sizeWanted`.
 
+A host may also hand it **a page's own buttons** to hold above the header while it is open
+(:meth:`setHeaderActions`): at a desk the inspector stands beside the page, and the buttons that open it —
+the page's Display, Style and Share — sit over it rather than in the page's row, which gets their width.
+They are not lent like a page: the host takes them back with :meth:`takeHeaderActions` and returns them
+itself. Each keeps the visibility its page gives it meanwhile.
+
 Qt-only, no All-Well knowledge. It declares itself to
 :mod:`widgets.form_registry` as kind ``"inspector"`` so a shell can find it
 without recognising its class.
@@ -186,10 +192,21 @@ class Inspector(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
+        s = theme.Spacing
+        # The page's own buttons, held above the header while a host lends them (``setHeaderActions``); hidden
+        # while it holds none.
+        self._actions_row = QWidget(self)
+        self._actions_row.setObjectName("InspectorPageActions")
+        self._actions_lay = QHBoxLayout(self._actions_row)
+        self._actions_lay.setContentsMargins(s.sm, s.sm, s.sm, 0)
+        self._actions_lay.setSpacing(s.sm)
+        self._actions_lay.addStretch(1)
+        self._actions_row.hide()
+        outer.addWidget(self._actions_row)
+
         head = QWidget(self)
         head.setObjectName("InspectorHeader")
         row = QHBoxLayout(head)
-        s = theme.Spacing
         row.setContentsMargins(s.sm, s.sm, s.sm, s.sm)
         row.setSpacing(s.sm)
         self.back_button = QToolButton(head)
@@ -424,6 +441,30 @@ class Inspector(QWidget):
 
     def wantedSize(self) -> str:
         return self._size
+
+    # ── a page's own buttons, above the header ───────────────────────────
+    def setHeaderActions(self, widgets: list[QWidget]) -> None:
+        """Hold *widgets* — a page's own buttons — in a row above the header, right-aligned, in their order,
+        replacing any held before (take those back first with :meth:`takeHeaderActions`). Each keeps whether it
+        was hidden."""
+        for w in widgets:
+            hidden = w.isHidden()
+            self._actions_lay.addWidget(w)
+            w.setHidden(hidden)
+        self._actions_row.setVisible(bool(self.headerActions()))
+
+    def headerActions(self) -> list[QWidget]:
+        """The widgets held above the header, in order."""
+        lay = self._actions_lay
+        return [lay.itemAt(i).widget() for i in range(lay.count()) if lay.itemAt(i).widget() is not None]
+
+    def takeHeaderActions(self) -> list[QWidget]:
+        """Let go of the widgets held above the header and return them, in order, for their owner to put back."""
+        held = self.headerActions()
+        for w in held:
+            self._actions_lay.removeWidget(w)
+        self._actions_row.hide()
+        return held
 
     # ── giving back ──────────────────────────────────────────────────────
     def giveBackAll(self) -> None:

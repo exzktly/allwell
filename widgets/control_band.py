@@ -187,6 +187,8 @@ class ControlBand(QWidget):
         #: The form the band is laid out as (``setForm``), or ``None``.
         self._form = None
         self._action_rank = None
+        #: Actions lent to another host (``lendActions``), with the visibility each had: ``(widget, hidden)``.
+        self._lent_actions: list[tuple[QWidget, bool]] = []
         self._form_items: tuple[list, list] = ([], [])
         #: Which leaf's controls the row is showing. ``_NO_SLOT`` until the page
         #: first selects one, which is what lets a band with no leaves at all
@@ -348,6 +350,37 @@ class ControlBand(QWidget):
             hidden = w.isHidden()
             self._actions.addWidget(w)
             w.setHidden(hidden)
+
+    def lendActions(self, lend) -> list[QWidget]:
+        """Take the action-zone widgets *lend(widget)* is true for out of the row, in their order, for another host to
+        lay out — the window's inspector holds a page's fixed buttons above itself while it is open, and the row gets
+        their width. Each keeps the visibility the page gives it meanwhile. :meth:`reclaimActions` puts them back.
+        Returns ``[]`` while the band is a form or has already lent its actions."""
+        if self._form is not None or self._lent_actions:
+            return []
+        for w in [w for w in self.actions() if lend(w)]:
+            hidden = w.isHidden()
+            self._actions.removeWidget(w)
+            self._lent_actions.append((w, hidden))
+        self.updateGeometry()
+        return [w for w, _hidden in self._lent_actions]
+
+    def lentActions(self) -> list[QWidget]:
+        """The widgets :meth:`lendActions` has lent, in order."""
+        return [w for w, _hidden in self._lent_actions]
+
+    def reclaimActions(self) -> None:
+        """Put the lent actions back at the end of the action zone, in their order, each with the visibility it has
+        now (the page may have shown or hidden one while it was away)."""
+        lent, self._lent_actions = self._lent_actions, []
+        for w, _was_hidden in lent:
+            hidden = w.isHidden()
+            w.setParent(self)
+            self._actions.addWidget(w)
+            w.setHidden(hidden)
+        if lent and self._action_rank is not None:
+            self.order_actions(self._action_rank)
+        self.updateGeometry()
 
     def setStacked(self, on: bool) -> None:
         """Flow the right-hand actions in with the scope controls.

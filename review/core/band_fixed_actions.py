@@ -22,15 +22,28 @@ row has one shape — and moves the three to the end of the row.
 On a band shared by several leaves (the Plotting page's), each leaf finishes
 its own slot, so each leaf has its own three and the band shows one leaf's at
 a time.
+
+**While the inspector is open at a desk, the three sit above it** rather than
+at the end of the row: the inspector stands beside the page, they are the
+buttons that open its tabs (and Share), and the row gets their width back.
+:func:`page_actions` tells the inspector which band's buttons are the page's
+on screen and which of them to take (``inspector_service``, which lends them
+with ``ControlBand.lendActions`` and returns them when it closes, when the page
+changes, and when phone layout comes on).
 """
 
 from __future__ import annotations
+
+import weakref
+
+import shiboken6
 
 from ui import buttons
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QToolButton, QWidget
 
+from review.core import inspector_service
 from widgets.control_band import ControlBand, ControlBandSlot
 from widgets.control_band_form import ROLE_PROPERTY
 
@@ -61,14 +74,16 @@ def _rank(widget: QWidget) -> int:
 
 
 def _owned(target) -> list[QWidget]:
-    """The actions *target* — a band or one leaf's slot of a band — owns."""
+    """The actions *target* — a band or one leaf's slot of a band — owns, in the row or lent above the inspector."""
+    band = target.band if isinstance(target, ControlBandSlot) else target
+    every = [*band.actions(), *band.lentActions()]
     if isinstance(target, ControlBandSlot):
         mine = set(map(id, target.items()))
-        return [w for w in target.band.actions() if id(w) in mine]
+        return [w for w in every if id(w) in mine]
     claimed: set[int] = set()
     for name in target.slot_names():
         claimed |= set(map(id, target.slot(name).items()))
-    return [w for w in target.actions() if id(w) not in claimed]
+    return [w for w in every if id(w) not in claimed]
 
 
 def _placeholder(parent: QWidget, role: str) -> QToolButton:
@@ -96,7 +111,32 @@ def finish_band(target) -> dict[str, QWidget]:
         if role not in have:
             have[role] = target.add_action(_placeholder(band, role))
     band.order_actions(_rank)
+    _finished.add(band)
     return {role: have[role] for role in FIXED_ROLES}
+
+
+#: Every band :func:`finish_band` has ended, weakly: the ones whose buttons can sit above the inspector.
+_finished: weakref.WeakSet = weakref.WeakSet()
+
+
+def is_fixed(widget: QWidget) -> bool:
+    """Whether *widget* is one of a band's three fixed buttons."""
+    return role_of(widget) in FIXED_ROLES
+
+
+def page_actions(ctx) -> ControlBand | None:
+    """The band of the page *ctx*'s window shows — in Split View, the focused pane's — whose fixed buttons sit
+    above the inspector while it is open at a desk; ``None`` on a page with no band."""
+    window = ctx.window
+    bands = [b for b in list(_finished)
+             if shiboken6.isValid(b) and b.window() is window and b.isVisibleTo(window)]
+    if len(bands) > 1 and ctx.runtime.split.active:
+        from review.core import split_view
+        bands = [b for b in bands if split_view._resolve_focused_pane(ctx, b) == ctx.runtime.split.focused]
+    return bands[0] if bands else None
+
+
+inspector_service.set_page_actions(page_actions, is_fixed)
 
 
 def fixed_actions(target) -> list[QWidget]:

@@ -314,3 +314,61 @@ def test_a_widget_from_a_nested_row_goes_back_to_its_row_shown(insp, qtbot):
     insp.pushPage("p", "Page", b)
     insp.popPage()
     assert row.indexOf(b) == 1 and not b.isHidden()
+
+
+def test_a_widget_from_a_flow_layout_goes_back_into_it(insp, qtbot):
+    """The search for a lent widget's place asked box layouts only, so one from a ``FlowLayout`` came back hidden
+    and outside it (review row G2)."""
+    from PySide6.QtWidgets import QLabel, QWidget
+
+    from widgets.flow_layout import FlowLayout
+
+    home = QWidget()
+    qtbot.addWidget(home)
+    flow = FlowLayout(home)
+    a, b = QLabel("a", home), QLabel("b", home)
+    flow.addWidget(a)
+    flow.addWidget(b)
+    home.show()
+    insp.pushPage("p", "Page", b)
+    insp.popPage()
+    assert flow.indexOf(b) == 1 and not b.isHidden()
+
+
+def test_a_page_lent_with_no_home_survives_its_return_and_another_home_s_death(insp, qtbot):
+    """A page with no parent belongs to whoever holds it: it was deleted on its way back, and when any other
+    loan's home was deleted (review row G3)."""
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    orphan = QLabel("held by its owner")
+    insp.pushPage("orphan", "Orphan", orphan, tab="data")
+    gear = QPushButton("⚙")
+    insp.pushPage("child", "Child", QLabel("child", gear), tab="data")
+    gear.deleteLater()
+    for _ in range(3):
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert shiboken6.isValid(orphan), "another home's death took the orphan with it"
+    insp.popToRoot()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert shiboken6.isValid(orphan) and orphan.parentWidget() is None
+    orphan.deleteLater()
+
+
+def test_a_home_is_watched_once_however_many_loans_it_has(insp, qtbot):
+    """Each loan from one home connected another ``destroyed`` receiver, and only one was taken away (row G4)."""
+    from PySide6.QtCore import SIGNAL
+    from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+    home = QWidget()
+    qtbot.addWidget(home)
+    lay = QVBoxLayout(home)
+    a, b = QLabel("a", home), QLabel("b", home)
+    lay.addWidget(a)
+    lay.addWidget(b)
+    for _ in range(4):
+        insp.pushPage("a", "A", a, tab="data")
+        insp.pushPage("b", "B", b, tab="data")
+        insp.popToRoot()
+    assert home.receivers(SIGNAL("destroyed(QObject*)")) <= 1

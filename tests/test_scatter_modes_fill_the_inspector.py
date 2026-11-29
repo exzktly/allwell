@@ -95,3 +95,29 @@ def test_arriving_in_one_per_well_mode_shows_that_mode_s_appearance(loaded_app, 
     _show(app, "Scatter Plot")
     assert asked and not any(asked), "the Cells page's style answered for the page in One-per-well mode"
     assert _styled(ctx) == ["scatter_agg"], "arriving in One-per-well mode showed the Cells page's Appearance"
+
+
+def test_a_mode_change_drops_the_other_mode_s_pages_from_the_data_tab(loaded_app):
+    """A page the Cells mode pushed on the Data tab (its Timepoints) stayed under Points after a switch to One per
+    well, so Back landed on it and its ticks edited a plot not on screen (review row G1)."""
+    from review.core import inspector_service as svc
+
+    app = loaded_app
+    ctx = app._ctx
+    app.resize(1600, 1000)
+    app.show()
+    _show(app, "Scatter Plot")
+    ctx.runtime.scatter.set_mode("cells")
+    svc.close(ctx)
+    _pump()
+    ctx.widgets.get("_scatter_tp_button").click()
+    _pump()
+    ctx.widgets.get("_plotting_scatter_points_btn").click()
+    _pump()
+    insp = svc.inspector(ctx)
+    assert [insp.currentTab(), insp.currentKey(), insp.depth()] == ["data", "Points", 2]
+    view = ctx.widgets.get("_plotting_scatter_view")
+    view.setCurrentIndex(1 - max(0, view.currentIndex()))
+    _pump()
+    assert ctx.state.scatter.mode == "aggregate"
+    assert (insp.currentKey(), insp.depth()) == ("Points", 1), "the Cells mode's Timepoints page is still under Points"

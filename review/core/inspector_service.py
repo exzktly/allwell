@@ -39,6 +39,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import weakref
+
 import shiboken6
 from PySide6.QtCore import QObject, QPoint, QTimer
 from PySide6.QtWidgets import QWidget
@@ -290,6 +292,10 @@ def sync(ctx) -> None:
     _notify(ctx)
 
 
+#: The control that pushed each page (``push``'s *anchor*), so a mode change can tell the modes' pages apart.
+_pushed_by: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
 def page_mode_changed(ctx) -> None:
     """The page on screen changed mode without changing page — Scatter between one point per cell and one per
     well, each with its own controls and figure. Refill the inspector as a page change would: kept, it held the
@@ -306,6 +312,16 @@ def page_mode_changed(ctx) -> None:
     for key in ("appearance", "detail"):
         insp.popToRoot(key)
         insp.setTabWidget(key, None)
+    # A Data page pushed by the other mode's control goes too, wherever it is in the stack (review row G1: Back
+    # from Points landed on the Cells Timepoints page in One-per-well mode, editing a plot not on screen). A page
+    # pushed from a control the modes share — Points itself — stays.
+    from review.core import inspector_panels
+
+    def _other_mode_s(widget) -> bool:
+        anchor = _pushed_by.get(widget)
+        return anchor is not None and shiboken6.isValid(anchor) and not inspector_panels._is_current(
+            ctx, anchor, hidden_ok=True)
+    insp.dropPages("data", _other_mode_s)
     _fill_roots(ctx, h)
     if not _on_phone(h):
         _sync_page_actions(h)
@@ -484,6 +500,8 @@ def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "appearance",
         return False
     h.wanted = True
     insp.pushPage(key, title, widget, tab=tab, large=large)
+    if anchor is not None:
+        _pushed_by[widget] = anchor
     return True
 
 

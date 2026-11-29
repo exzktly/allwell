@@ -114,7 +114,9 @@ def _place_in(home: QWidget | None, widget: QWidget) -> tuple[QLayout | None, in
         return None, -1
     top = home.layout()
     for layout in (top, *top.findChildren(QLayout)):
-        if isinstance(layout, QBoxLayout):
+        # Any layout that can put the widget back where it was: a box layout, or one of the app's own that offers
+        # the same insert (``FlowLayout``). A grid or a form places by cell, which an index does not say.
+        if isinstance(layout, QBoxLayout) or callable(getattr(layout, "insertWidget", None)):
             index = layout.indexOf(widget)
             if index >= 0:
                 return layout, index
@@ -432,6 +434,16 @@ class Inspector(QWidget):
                 self._drop(key, page)
         self._show_top()
 
+    def dropPages(self, tab: str, drop) -> None:  # noqa: N802 — Qt naming
+        """Give back every page pushed on *tab* whose widget *drop* answers true for, wherever it is in the stack."""
+        for page in [p for p in self._pages.get(tab, []) if drop(p.widget)]:
+            self._drop(tab, page)
+        self._show_top()
+
+    def pushedWidgets(self, tab: str) -> list[QWidget]:  # noqa: N802 — Qt naming
+        """The widgets pushed on *tab*, bottom first."""
+        return [p.widget for p in self._pages.get(tab, [])]
+
     def depth(self) -> int:
         """How many pages are pushed on the tab on show: 0 on its first page."""
         return len(self._pages.get(self._current or "", []))
@@ -612,8 +624,8 @@ class Inspector(QWidget):
             w.setMaximumWidth(_QWIDGETSIZE_MAX)
         widget.show()
         widget.destroyed.connect(self._on_lent_destroyed)
-        if home is not None:
-            home.destroyed.connect(self._on_home_destroyed)
+        if home is not None and not any(o.home is home for o in self._loans[:-1]):
+            home.destroyed.connect(self._on_home_destroyed)     # once per home, however many loans it has out
 
     def _give_back(self, widget: QWidget) -> None:
         loan = next((o for o in self._loans if o.widget is widget), None)
@@ -645,9 +657,11 @@ class Inspector(QWidget):
                 loan.layout.insertWidget(max(0, loan.index - still_out), widget)
             elif _alive(loan.home):
                 widget.setParent(loan.home)
-            else:
-                widget.deleteLater()          # no home to go back to: never a window of its own
+            elif loan.home is not None:
+                widget.deleteLater()          # its home was deleted: never a window of its own
                 return
+            else:
+                widget.setParent(None)        # lent with no home: its owner holds it, and may lend it again
             widget.setVisible(not loan.hidden and loan.layout is not None)
         except RuntimeError:
             pass  # the owner went while its widget was out
@@ -666,7 +680,7 @@ class Inspector(QWidget):
 
     def _on_home_destroyed(self, obj=None) -> None:
         """The widget a page was lent from was deleted: the page goes with it, as it would have as its child."""
-        for loan in [o for o in self._loans if o.home is obj or not _alive(o.home)]:
+        for loan in [o for o in self._loans if o.home is not None and (o.home is obj or not _alive(o.home))]:
             if _alive(loan.widget):
                 loan.widget.deleteLater()     # its ``destroyed`` drops the page (``_on_lent_destroyed``)
 

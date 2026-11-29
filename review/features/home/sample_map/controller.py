@@ -163,7 +163,8 @@ def set_layer(ctx, layer: str) -> None:
 
     1. **Record the layer first**, so everything after it — the commit guard on
        the Groups plate included — is asked about the layer being shown.
-    2. **Move the switch with its signals blocked.** Left live, setting it
+    2. **Move the switch through its binder** (``controls.SPEC``), which holds its change handler off. Left live,
+       setting it
        re-enters this function for the same layer, and the inner call published
        an empty selection that the outer call then had to undo: two full redraw
        fan-outs per switch, the first of them with nothing selected.
@@ -182,13 +183,9 @@ def set_layer(ctx, layer: str) -> None:
     stack = ctx.widgets.get_or_none(STACK_KEY)
     if stack is not None:
         stack.setCurrentIndex(LAYERS.index(layer))
-    switch = ctx.widgets.get_or_none(SWITCH_KEY)
-    if switch is not None and switch.currentData() != layer:
-        blocked = switch.blockSignals(True)
-        try:
-            switch.setCurrentByData(layer)
-        finally:
-            switch.blockSignals(blocked)
+    binder = ctx.widgets.get_or_none("_sample_map_binder")
+    if binder is not None:
+        binder.refresh()        # the switch is a spec: the binder moves it, its own change handler held off
 
     _paint_strip(ctx, layer)
     refresh_layer(ctx, layer)

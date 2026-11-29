@@ -396,6 +396,140 @@ def _playground_views(ctx):
     return [(m, (lambda x=m: show(x))) for m in ("robust_mesh", "fft_bandpass", "empty_well")]
 
 
+def _sample_map_page(qtbot, tmp_path):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QWidget
+
+    from review.features.home.sample_map.tab_view import build_sample_map_subtab
+    from tests.test_one_plate_on_the_sample_map import _ctx
+
+    ctx = _ctx()
+    frame = QWidget()
+    qtbot.addWidget(frame)
+    frame.resize(900, 700)
+    build_sample_map_subtab(ctx, frame)
+    frame.show()
+    # The walk measures its window; the stub context's window is a namespace, so the frame stands in for it.
+    return SimpleNamespace(**{**vars(ctx), "window": frame, "_frame": frame})
+
+
+def _sample_map_views(ctx):
+    from review.features.home.sample_map.controller import LAYERS, set_layer
+    return [(layer, (lambda v=layer: set_layer(ctx, v))) for layer in LAYERS]
+
+
+def _ome_page(qtbot, tmp_path):
+    from datasets.ome_import.controller import OmeImportController
+    return _datasets_page(OmeImportController, on_open_in_analyze=lambda *_a: None)(qtbot, tmp_path)
+
+
+def _converter_views(c):
+    """Idle, and with the grid typed in; the running state greys everything, with its reason."""
+    def grid():
+        c.window._put("rows", "2")
+        c.window._put("cols", "3")
+    return [("idle", lambda: c.binder.refresh()), ("grid typed", grid)]
+
+
+def _ome_views(c):
+    """The converter's views, and a single packed image, for which Frame order is offered."""
+    def packed():
+        c.window._state.frame_order_offered = True
+        c.binder.refresh()
+    return [*_converter_views(c), ("a single packed image", packed)]
+
+
+def _czi_page(qtbot, tmp_path):
+    from datasets.czi_import.controller import CziImportController
+    return _datasets_page(CziImportController, on_open_in_analyze=lambda *_a: None,
+                          on_add_to_queue=lambda *_a: None)(qtbot, tmp_path)
+
+
+def _import_loose_page(qtbot, tmp_path):
+    from datasets.import_loose.controller import ImportLooseController
+    return _datasets_page(ImportLooseController, on_open_in_analyze=lambda *_a: None,
+                          on_add_to_queue=lambda *_a: None)(qtbot, tmp_path)
+
+
+def _import_loose_views(c):
+    return [("a new folder", lambda: c.window.set_in_place(False)), ("in place", lambda: c.window.set_in_place(True)),
+            ("a new folder again", lambda: c.window.set_in_place(False))]
+
+
+def _job_queue_page(qtbot, tmp_path):
+    from types import SimpleNamespace
+
+    from datasets.job_queue.view import JobQueuePage
+
+    page = JobQueuePage()
+    qtbot.addWidget(page)
+    page.resize(900, 700)
+    page.show()
+    return SimpleNamespace(window=page, binder=page._binder)
+
+
+def _job_queue_views(c):
+    from services.job_queue import JobState
+
+    def summary():
+        c.window.set_summary({JobState.PENDING: 1})
+    return [("idle", lambda: c.binder.refresh()), ("one pending", summary),
+            ("one running", lambda: c.window.set_job_running(1))]
+
+
+def _saved_cells_page(qtbot, tmp_path):
+    from PySide6.QtWidgets import QWidget
+
+    from review.core.cell_sets import add_set
+    from review.features.saved_cells.tab_view import build_saved_cells_tab
+    from tests._minimal_shell import load_dataset, minimal_shell
+    from tests.fixtures.mini_dataset import build_mini_dataset
+    from tests.test_saved_cells_page import _CELLS
+
+    ctx, window = minimal_shell(qtbot)
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+    data = build_mini_dataset(tmp_path / "mini", with_shape=True)
+    load_dataset(ctx, data)
+    ctx.state.dataset.data_dir = data
+    add_set(ctx, _CELLS, source="lasso")
+    host = QWidget(window)
+    window.setCentralWidget(host)
+    build_saved_cells_tab(ctx, host)
+    window.show()
+    return ctx
+
+
+def _saved_cells_views(ctx):
+    page = ctx.widgets.get("_saved_cells_page")
+
+    def selected():
+        page.sets.selectRow(0)
+        page._binder.refresh()
+    return [("a set selected", selected)]
+
+
+#: Modules defining ``SPECS`` that the walk does not build, each with why — an exemption is a row with a reason.
+WALK_EXEMPT = {
+    "review.features.home.cell_gating.controls": "two action specs, on a page that only a full app builds (its test "
+                                                 "uses loaded_app); tests/test_cell_gating_controls_are_specs.py "
+                                                 "presses both through the real page",
+    "review.features.home.controls": "two action specs (Reload, Check this dataset now) and no value; "
+                                     "tests/test_home_controls_are_specs.py presses both through the real Overview",
+    "review.features.home.ratios.controls": "two action specs and no value; tests/test_ratios_controls_are_specs.py "
+                                            "holds Remove selected's reason through the real panel",
+    "review.features.review_csv.controls": "two action specs and no value; "
+                                           "tests/test_review_csv_controls_are_specs.py presses both",
+    "review.features.saved_plots.controls": "one action spec (Clear all) and no value; "
+                                            "tests/test_saved_plots_controls_are_specs.py holds its reason",
+    "review.features.batch_export.controls": "three action specs and no value; "
+                                             "tests/test_batch_export_controls_are_specs.py presses them",
+    "review.features.home.triage.controls": "six action specs and no value, each offered by the selected findings; "
+                                            "tests/test_triage_controls_are_specs.py drives every one through the real "
+                                            "page",
+}
+
+
 #: ``module defining SPECS -> (build, views, binder_of)``.
 SPEC_PAGES = {
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder),
@@ -427,6 +561,16 @@ SPEC_PAGES = {
     "datasets.merge_plates.controls": (_merge_plates_page, _merge_plates_views, lambda c: c.binder),
     "datasets.subset.controls": (_subset_page, _subset_views, lambda c: c.binder),
     "datasets.concatenate.controls": (_concatenate_page, _concatenate_views, lambda c: c.binder),
+    "review.features.home.sample_map.controls": (_sample_map_page, _sample_map_views,
+                                                 lambda ctx: ctx.widgets.get_or_none("_sample_map_binder")),
+    "datasets.ome_import.controls": (_ome_page, _ome_views, lambda c: c.binder),
+    # CZI's and ND2's forms are this one module's specs; the walk builds CZI's page, and ND2's is held by
+    # tests/test_packed_converter_controls_are_specs.py, parametrised over both.
+    "datasets.core.packed_form": (_czi_page, _converter_views, lambda c: c.binder),
+    "datasets.import_loose.controls": (_import_loose_page, _import_loose_views, lambda c: c.binder),
+    "datasets.job_queue.controls": (_job_queue_page, _job_queue_views, lambda c: c.binder),
+    "review.features.saved_cells.controls": (_saved_cells_page, _saved_cells_views,
+                                             lambda ctx: ctx.widgets.get("_saved_cells_page")._binder),
     "datasets.watch_folder.controls": (_watch_folder_page, _watch_folder_views, lambda c: c.binder),
     "datasets.validate.controls": (_validate_page, _validate_views, lambda c: c.binder),
 }

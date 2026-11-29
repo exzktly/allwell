@@ -9,7 +9,9 @@ The eight axis pickers (each page's X and Y channel and property) are specs too,
 ``ScatterState``'s ``ch_x`` … ``agg_metric_y``, hidden while Observations: Nanowells swaps in the nanowell metric
 pair. That pair, and the Subset and Baseline beside it, are specs too (``_nanowell_specs``): they are shown under
 Observations: Nanowells only, and offer what the last nanowell table the page drew offered (:class:`NanowellChoices`).
-Still built by hand: the timepoint pickers, and *Highlight saved cells*.
+*Highlight saved cells* is a choice over the saved sets (``core/cell_sets``), a spec on the Display page that follows
+every change of the sets through the binder's ``refresh`` (``cell_sets.REFRESH_KEYS``). Still built by hand: the
+timepoint pickers.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from review.core.multi_pickers import set_ticks, ticked, timepoint_options
 from dataclasses import dataclass, field
 from typing import Any
 
+from review.core import cell_sets
 from review.core import channel_state_controller as csc
 from review.core.observation_band import effective_observations
 from review.domain.observation import NANOWELLS
@@ -41,6 +44,9 @@ GATED_TIP = ("All: the full cloud, with the gate boxes drawn over it, so you can
              "\"gate-filtered\".\n"
              "This filters the view only — it does not change which cells any other tab counts. That is the Cell "
              "Gating tab's job.")
+NO_HIGHLIGHT = "— none —"
+HIGHLIGHT_TIP = ("Draw one saved set's cells solid over the faded cloud. Changes no number; "
+                 "the plot's title and a note under it say which set and how many are shown.")
 COLOR_BY_TIME_TIP = "Color each point by its timepoint. With multiple wells selected, wells are shown as stacked panels."
 
 
@@ -196,7 +202,14 @@ class ScatterStore:
     def in_mode(self, mode: str) -> bool:
         return (self.st.mode or CELLS) == mode
 
+    def highlight_options(self) -> list[Option]:
+        """*— none —*, then every saved set by name."""
+        return [Option(None, NO_HIGHLIGHT)] + [Option(s.name, s.name) for s in cell_sets.sets(self.ctx)]
+
     def read(self, path: str) -> Any | None:
+        if path == "scatter.highlight":
+            chosen = self.ctx.state.cell_sets.highlight
+            return chosen if chosen and cell_sets.find(self.ctx, chosen) is not None else None
         if path in NW_PATHS:
             page, picker = NW_PATHS[path]
             if picker in ("x", "y"):
@@ -224,6 +237,9 @@ class ScatterStore:
         return (scatter.agg_tp_selections if path == "scatter.agg_tp" else scatter.tp_selections) or {}
 
     def write(self, path: str, value) -> None:
+        if path == "scatter.highlight":
+            cell_sets.set_highlighted(self.ctx, value)     # one saved set drawn solid over the faded cloud
+            return
         if path in NW_PATHS:
             from review.features.scatter import _observations
 
@@ -273,6 +289,9 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="color_by_tp", kind=k.SWITCH, label="Color by time", place=k.appearance("Display"),
                 bind="scatter.color_by_tp", visible=lambda s: s.in_mode(CELLS), tooltip=COLOR_BY_TIME_TIP,
                 registry="_scatter_color_by_tp_btn"),
+    ControlSpec(id="highlight", kind=k.CHOICE, label="Highlight saved cells", place=k.appearance("Display"),
+                bind="scatter.highlight", options=lambda s: s.highlight_options(), visible=lambda s: s.in_mode(CELLS),
+                tooltip=HIGHLIGHT_TIP, registry="_scatter_highlight_cb"),
 )
 
 SPECS = SPECS + _axis_specs() + _nanowell_specs()

@@ -6,7 +6,7 @@ from review.core.multi_pickers import plain_picker
 from review.core.ui_helpers import multiselect_button_text
 
 from PySide6.QtWidgets import (
-    QComboBox, QLabel, QVBoxLayout,
+    QComboBox, QVBoxLayout,
     QWidget,
 )
 
@@ -17,7 +17,6 @@ from review.core.ui_helpers import (
     make_plot_area,
     build_plot_save_menu, make_style_button,
     plotting_band_slot)
-from review.core.saved_set_combo import SavedSetHighlightCombo
 from review.features.scatter._cell_rings import paint_focus_ring
 from review.features.scatter.controller import redraw_scatter_orchestrate
 from review.features.scatter.tp_selector_view import open_timepoint_selector
@@ -117,9 +116,8 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     # the switch it was: a switch lives only in an inspector row (ARCHITECTURE.md §8, *Choosing a control*).
     render_band(ctrl, [s for s in scatter_controls.SPECS if s.place.home == "band"], binder, registry=reg)
 
-    # One saved set drawn solid over the faded cloud (``_cell_rings``).
-    _disp_lay.addWidget(QLabel("Highlight saved cells", _disp_panel))
-    _disp_lay.addWidget(reg.register("_scatter_highlight_cb", SavedSetHighlightCombo(ctx, _disp_panel)))
+    # *Highlight saved cells* (one saved set drawn solid over the faded cloud, ``_cell_rings``) is the last of the Display
+    # page's specs above.
     # Rectangular-gate state (drawn via the Properties sidebar's Gates section):
     # a list of {x0,y0,x1,y1} data-space boxes, the arm flag, and the live
     # matplotlib RectangleSelector (rebuilt after each redraw).

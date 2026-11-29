@@ -86,6 +86,10 @@ class Colors:
     accent          = "#6B8AFD"
     accent_hover    = "#84A0FF"
     accent_pressed  = "#5772E6"   # darkened accent for :pressed
+    #: The accent as the colour of text — a link, a kicker, a selected value: the accent itself where it reads at
+    #: 4.5 : 1 on a card and a control, lighter where it does not (grey's accent measured 4.33 and 3.77; review
+    #: row D7). Fills, edges and marks keep ``accent``.
+    accent_text     = "#6B8AFD"
     on_accent       = "#0B0F17"   # the label drawn on an accent fill
     selected        = "#24315C"   # a selected item's fill
     selected_fg     = "#C9D4FF"   # a selected item's text
@@ -859,7 +863,7 @@ QLabel#VariablesHeaderValue {{
     color: {c.text_secondary};
 }}
 QLabel#VariablesMessage {{
-    color: {c.accent};
+    color: {c.accent_text};
     font-size: {t.small_size}px;
     padding: {s.xs}px 0px;
 }}
@@ -876,7 +880,7 @@ QLabel#VariablesSelection {{
 QPushButton#VariablesLink {{
     background-color: transparent;
     border: 1px solid transparent;
-    color: {c.accent};
+    color: {c.accent_text};
     font-size: {t.small_size}px;
     padding: {s.xs}px {s.sm}px;
 }}
@@ -1005,7 +1009,7 @@ QLabel#FormSubheading {{
     color: {c.text_primary};
 }}
 QLabel#Accent, QLabel[accent="true"] {{
-    color: {c.accent};
+    color: {c.accent_text};
 }}
 QLabel#PlotCardTitle {{
     font-size: {t.h3_size}px;
@@ -1085,7 +1089,7 @@ QLabel#HomeWellChips {{
 QPushButton#HomeWellChip {{
     font-family: {t.family_mono};
     font-size: {t.small_size}px;
-    color: {c.accent};
+    color: {c.accent_text};
     background: transparent;
     border: none;
     text-decoration: underline;
@@ -1638,7 +1642,7 @@ QWidget#PreflightBanner {{
    are colour-only and these need their own size and weight ramp — one that
    has to stay legible against `card` rather than against the app canvas. */
 QLabel#AnalyzeBannerKicker {{
-    color: {c.accent};
+    color: {c.accent_text};
     font-size: {t.caption_size}px;
     font-weight: {t.semibold};
 }}
@@ -1667,7 +1671,7 @@ QWidget#NanowellResolveGuide {{
     border-radius: {r.md}px;
 }}
 QLabel#NanowellResolveKicker {{
-    color: {c.accent};
+    color: {c.accent_text};
     font-size: {t.caption_size}px;
     font-weight: {t.semibold};
 }}

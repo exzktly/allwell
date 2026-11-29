@@ -33,11 +33,11 @@ def _labels_qss() -> str:
         border-radius: {r.xs}px;
     }}
     QLabel#LabelGridHeader:hover {{
-        color: {c.accent};
+        color: {c.accent_text};
         background-color: {c.control};
     }}
     QLabel#LabelGridHeader[active="true"] {{
-        color: {c.accent};
+        color: {c.accent_text};
         background-color: {c.selected};
     }}
     QLineEdit#LabelCell {{
@@ -49,10 +49,10 @@ def _labels_qss() -> str:
         font-size: {t.caption_size}px;
     }}
     QLineEdit#LabelCell:focus {{
-        border-color: {c.accent};
+        border-color: {c.accent_text};
     }}
     QLineEdit#LabelCell[selected="true"] {{
-        border-color: {c.accent};
+        border-color: {c.accent_text};
         background-color: {c.selected};
     }}
     QLineEdit#LabelCell:disabled {{

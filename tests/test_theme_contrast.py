@@ -29,7 +29,8 @@ FLOORS = (
     ("primary text", "text_primary", SURFACES, 4.5),
     ("secondary text", "text_secondary", SURFACES, 4.5),
     ("disabled ink (placeholder, not set)", "text_disabled", SURFACES, 3.5),
-    ("label on the primary button", "on_accent", ("accent",), 4.5),
+    ("label on the primary button", "on_accent", ("accent", "accent_hover", "accent_pressed"), 4.5),
+    ("accent as text (a link, a kicker, a selected value)", "accent_text", SURFACES, 4.5),
     ("selected item's text", "selected_fg", ("selected",), 4.5),
     ("destructive button's label", "danger", ("control",), 4.5),
     ("field edge", "field_edge", ("card", "canvas"), 3.0),
@@ -87,4 +88,5 @@ def test_a_failing_palette_is_named_with_the_pair_it_fails(monkeypatch):
     monkeypatch.setitem(theme.THEMES, "probe", {"Colors": {**theme.THEMES["grey"]["Colors"],
                                                            "on_accent": "#FFFFFF"}})
     bad = failures("probe")
-    assert bad == ["label on the primary button (on_accent #FFFFFF) on accent #2D8CEB: 3.46 : 1, floor 4.5"]
+    assert bad[0] == "label on the primary button (on_accent #FFFFFF) on accent #2D8CEB: 3.46 : 1, floor 4.5"
+    assert [line.split(" on ")[2].split(" ")[0] for line in bad] == ["accent", "accent_hover", "accent_pressed"]

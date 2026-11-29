@@ -22697,7 +22697,10 @@ inks — `text_primary`, `text_secondary` (labels, help and anything quieter) an
 *not set*); three edges — `hairline` (a card's outline, dividers inside one,
 painted outlines), `button_edge` (a button's, a menu's and a popover's resting
 edge) and `field_edge` (a field's edge, and a button's edge under the pointer);
-`accent` with `on_accent`, the label drawn on an accent fill; and `selected` /
+`accent` with `on_accent`, the label drawn on an accent fill (and on its hover
+and pressed fills), and `accent_text`, the accent as the colour of text — the
+accent itself where it reads at 4.5 : 1 on every surface, lighter where it does
+not (grey); and `selected` /
 `selected_fg`, a selected item's fill and text. `hover` and `active` are the
 states a control passes through, `titlebar` and `rail` the shell's regions, and
 `border_subtle` the seams between those regions. There is one quieter ink, not

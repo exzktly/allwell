@@ -201,9 +201,9 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         widget, adapter = build_control(SEG_METHOD, None, store=self._form_binder.store)
         self._form_binder.attach(SEG_METHOD, widget, adapter, home=SEG_METHOD.place.home)
         self._seg_method_cb = widget
-        self._form_binder.refresh()          # fills the methods and shows the state's
         self._seg_method_cb.currentIndexChanged.connect(self._follow_seg_method)
         seg_row.layout().addWidget(self._seg_method_cb, 1)
+        self._form_binder.refresh()          # fills the methods and shows the state's, now that it is in its row
         # The method's "use when…" line sits under the picker it describes. It
         # turns into the segmentation error, in the error style, while the
         # method cannot run.

@@ -27,12 +27,14 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QWidget,
 )
 
+from analyze import dialog_controls as dc
 from analyze.remote_dialog import poll_queue_on
 from services import remote_storage as rs
 from services.remote_cache_gc import IN_USE_WINDOW_S
 from services.remote_config import STORAGE_EXPIRY_DAYS_RANGE, RemoteHost, write_remote
-from widgets.spin_box import SpinBox
-from ui import buttons, dialog_chrome, text_roles, theme
+from ui.controls.binding import Binder
+from ui.controls.build import build_control, render_actions
+from ui import dialog_chrome, text_roles, theme
 from widgets.card import Card
 from widgets.form_grid import FormGrid
 
@@ -144,13 +146,18 @@ class RemoteStorageDialog(QDialog):
         self._host = host
         self._cache = cache
         self._listing: rs.Listing | None = None
-        self._busy = False
+        self._state = dc.StorageState(host_days=host.storage_expiry_days, saved_days=host.storage_expiry_days)
+        self._binder = Binder(dc.DialogStore(self._state, "storage", {
+            "keep": lambda: self._apply_expiry(rs.expiry_value(keep=True), "kept"),
+            "expire": self._on_expire,
+            "clear": lambda: self._apply_expiry(rs.expiry_value(), "reset to the host rule"),
+            "delete": self._on_delete, "refresh": lambda: self.refresh(), "save": self._on_save_rule,
+            "sweep": self._on_sweep, "close": self.accept}))
         self.setWindowTitle(f"Remote storage — {host.name}")
         self.setModal(True)
         self.resize(1000, 560)
 
-        self._refresh_btn = buttons.quiet("Refresh", self)
-        self._refresh_btn.clicked.connect(lambda: self.refresh())
+        (self._refresh_btn,) = render_actions([dc.STORAGE_REFRESH], self._binder)
         layout = dialog_chrome.frame(self, "Remote storage", detail=host.name, commands=(self._refresh_btn,))
         self._summary = text_roles.help_text(f"{host.ssh_alias}:{host.remote_staging_dir}", self)
         layout.addWidget(self._summary)
@@ -170,46 +177,26 @@ class RemoteStorageDialog(QDialog):
 
         actions = QHBoxLayout()
         actions.setSpacing(theme.Spacing.sm)
-        self._keep_btn = buttons.default("Keep forever", folders)
-        self._keep_btn.setToolTip("The expiry rule, the cache clean-up, the earlier-attempt clean-up and a run's "
-                                  "own Auto-delete never remove the selected folders. Delete still can.")
-        self._keep_btn.clicked.connect(lambda: self._apply_expiry(rs.expiry_value(keep=True), "kept"))
+        self._keep_btn, self._expire_btn, self._clear_btn, self._delete_btn = render_actions(
+            [dc.STORAGE_KEEP, dc.STORAGE_EXPIRE, dc.STORAGE_CLEAR, dc.STORAGE_DELETE], self._binder)
         actions.addWidget(self._keep_btn)
-        self._expire_btn = buttons.default("Expire in", folders)
-        self._expire_btn.setToolTip("Remove the selected folders automatically after this many days.")
-        self._expire_btn.clicked.connect(self._on_expire)
         actions.addWidget(self._expire_btn)
-        self._expire_days = SpinBox(folders)
-        self._expire_days.setRange(1, STORAGE_EXPIRY_DAYS_RANGE[1])
-        self._expire_days.setValue(14)
+        self._expire_days = self._number(dc.STORAGE_EXPIRE_DAYS)
         actions.addWidget(self._expire_days)
         actions.addWidget(text_roles.field_label("days", folders))
-        self._clear_btn = buttons.default("Use host rule", folders)
-        self._clear_btn.setToolTip("Drop the selected folders' own setting; the host-wide rule applies again.")
-        self._clear_btn.clicked.connect(lambda: self._apply_expiry(rs.expiry_value(), "reset to the host rule"))
         actions.addWidget(self._clear_btn)
         actions.addStretch(1)
-        self._delete_btn = buttons.destructive("Delete", folders)
-        self._delete_btn.clicked.connect(self._on_delete)
         actions.addWidget(self._delete_btn)
         folders.body().addLayout(actions)
         layout.addWidget(folders, 1)
 
         rule_card = Card("Automatic clean-up", self)
         rule = FormGrid(rule_card)
-        self._host_days = SpinBox(rule_card)
-        self._host_days.setRange(*STORAGE_EXPIRY_DAYS_RANGE)
-        self._host_days.setValue(host.storage_expiry_days)
-        self._host_days.valueChanged.connect(self._refresh_buttons)
-        self._save_rule_btn = buttons.default("Save", rule_card)
-        self._save_rule_btn.setToolTip(
-            "Applied at the start of every run on this host. Folders in use, kept folders, and "
-            f"datasets a run used in the last {IN_USE_WINDOW_S // _DAY} days are never removed.")
-        self._save_rule_btn.clicked.connect(self._on_save_rule)
+        self._host_days = self._number(dc.STORAGE_HOST_DAYS)
+        (self._save_rule_btn,) = render_actions([dc.STORAGE_SAVE], self._binder)
         rule.add_row("Remove folders left untouched for", self._host_days,
                      text_roles.field_label("days (0 = never)", rule_card), self._save_rule_btn)
-        self._sweep_btn = buttons.default("Remove expired now", rule_card)
-        self._sweep_btn.clicked.connect(self._on_sweep)
+        (self._sweep_btn,) = render_actions([dc.STORAGE_SWEEP], self._binder)
         rule.add_row("Right now", self._sweep_btn)
         rule_card.body().addWidget(rule)
         layout.addWidget(rule_card)
@@ -217,14 +204,29 @@ class RemoteStorageDialog(QDialog):
         self._status = text_roles.help_text("", self)
         layout.addWidget(self._status)
 
-        self._close_btn = buttons.default("Close", self)
-        self._close_btn.clicked.connect(self.accept)
+        (self._close_btn,) = render_actions([dc.STORAGE_CLOSE], self._binder)
         layout.addWidget(dialog_chrome.footer(self, None, self._close_btn))
 
         self._refresh_buttons()
         self.refresh()
 
     # ── async plumbing ──────────────────────────────────────────────────
+
+    def _number(self, spec):
+        """The spin box for the number spec *spec*, bound to this window's binder (the host rule's range is the
+        config's own)."""
+        widget, adapter = build_control(spec, None, store=self._binder.store)
+        widget.setRange(spec.minimum, STORAGE_EXPIRY_DAYS_RANGE[1])
+        self._binder.attach(spec, widget, adapter, home=spec.place.home)
+        return widget
+
+    @property
+    def _busy(self) -> bool:
+        return self._state.busy
+
+    @_busy.setter
+    def _busy(self, value: bool) -> None:
+        self._state.busy = bool(value)
 
     def _run_async(self, work, on_done, busy_text: str) -> bool:
         """Run *work()* on a worker thread; call ``on_done(result, error)`` on the GUI thread."""
@@ -278,7 +280,7 @@ class RemoteStorageDialog(QDialog):
         listing = self._listing
         if listing is None:
             return
-        days = self._host_days.value()
+        days = self._state.host_days
         self._tree.setSortingEnabled(False)
         self._tree.clear()
         for item in listing.items:
@@ -313,12 +315,10 @@ class RemoteStorageDialog(QDialog):
         return [row.data(0, Qt.UserRole) for row in self._tree.selectedItems()]
 
     def _refresh_buttons(self) -> None:
-        has = bool(self._tree.selectedItems()) and not self._busy
-        for btn in (self._delete_btn, self._keep_btn, self._expire_btn, self._clear_btn):
-            btn.setEnabled(has)
-        self._refresh_btn.setEnabled(not self._busy)
-        self._sweep_btn.setEnabled(not self._busy and self._listing is not None)
-        self._save_rule_btn.setEnabled(not self._busy and self._host_days.value() != self._host.storage_expiry_days)
+        self._state.selected = bool(self._tree.selectedItems())
+        self._state.listed = self._listing is not None
+        self._state.saved_days = self._host.storage_expiry_days
+        self._binder.refresh()          # which buttons can be pressed, and why not, are the specs' predicates
 
     # ── delete ──────────────────────────────────────────────────────────
 
@@ -387,7 +387,7 @@ class RemoteStorageDialog(QDialog):
 
     def _on_expire(self) -> None:
         now = self._listing.now if self._listing else None
-        days = self._expire_days.value()
+        days = self._state.expire_days
         self._apply_expiry(rs.expiry_value(days=days, now=now), f"set to expire in {days} days")
 
     def _apply_expiry(self, value: str, verb: str) -> None:
@@ -398,7 +398,7 @@ class RemoteStorageDialog(QDialog):
                             f"Updating {len(items)} folder(s)…")
 
     def _on_save_rule(self) -> None:
-        new_host = replace(self._host, storage_expiry_days=self._host_days.value())
+        new_host = replace(self._host, storage_expiry_days=self._state.host_days)
         try:
             write_remote(new_host)
         except OSError as exc:
@@ -417,7 +417,7 @@ class RemoteStorageDialog(QDialog):
         listing = self._listing
         if listing is None:
             return
-        days = self._host_days.value()
+        days = self._state.host_days
         due = rs.plan_expired(listing.items, listing.now, days)
         if not due:
             self._status.setText("Nothing has expired.")

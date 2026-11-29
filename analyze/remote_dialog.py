@@ -50,10 +50,13 @@ from services import ssh_key_setup
 from services.subprocess_kill import signal_subprocess
 from services.remote_srun_retry import redirect_words_message, stray_words_message
 from services.scheduler_probe import ProbeRun
+from analyze import dialog_controls as dc
 from analyze.granted_node_panel import GrantedNodePanel
 from analyze.scheduler_test_dialog import SchedulerTestDialog
 from services.subprocess_text import TEXT_UTF8
 from ui import theme
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions, render_foot
 from widgets.spin_box import SpinBox
 from ui import buttons, dialog_chrome, text_roles
 from widgets.card import Card
@@ -221,6 +224,8 @@ class RemoteFormDialog(QDialog):
         # What ``result_host`` starts from, so a setting this form does not show
         # (auto_gc, the measured bandwidth, the storage expiry) survives an Edit.
         self._base_host = host
+        self._state = dc.RemoteFormState(editing=self._editing)
+        self._binder = Binder(dc.DialogStore(self._state, "remote", {"ok": self._on_ok, "cancel": self.reject}))
 
         self.setWindowTitle("Edit remote server" if self._editing else "Add remote server")
         self.setModal(True)
@@ -537,14 +542,14 @@ class RemoteFormDialog(QDialog):
         cards.addStretch(1)
 
         # ── Foot: Save is the one primary action ────────────────────────
-        self._ok_btn = buttons.primary("Save" if self._editing else "Add", form_page)
-        self._ok_btn.clicked.connect(self._on_ok)
-        self._cancel_btn = buttons.default("Cancel", form_page)
-        self._cancel_btn.clicked.connect(self.reject)
-        self._footer = dialog_chrome.footer(form_page, self._ok_btn, self._cancel_btn)
+        # The state follows every box from here on (connected before the handlers below, which read it); the foot is
+        # action specs, the primary the default so Enter saves, and its reason is the form's own (``_refresh_ok_state``).
+        dc.follow_form_fields(self)
+        self._footer, foot = render_foot(form_page, [dc.FORM_OK, dc.FORM_CANCEL], self._binder)
+        self._ok_btn, self._cancel_btn = foot["remote_form_ok"].widget, foot["remote_form_cancel"].widget
+        self._binder.after_refresh(lambda: self._footer.setDisabledReason(self._state.ok_reason))
         layout.addWidget(self._footer)
 
-        # Live validation: disable the primary action until the form is fillable.
         self._name_edit.textChanged.connect(self._refresh_ok_state)
         self._ssh_alias_edit.textChanged.connect(self._refresh_ok_state)
         self._refresh_ok_state()
@@ -554,8 +559,8 @@ class RemoteFormDialog(QDialog):
     # ── validation ────────────────────────────────────────────────────────
 
     def _refresh_ok_state(self) -> None:
-        name = self._name_edit.text().strip()
-        ssh_alias = self._ssh_alias_edit.text().strip()
+        name = self._state.name.strip()
+        ssh_alias = self._state.ssh_alias.strip()
         ok = bool(name) and bool(ssh_alias) and _ALIAS_RE.match(name) is not None
         if ok and not self._editing and name in self._existing_names:
             ok = False
@@ -569,11 +574,11 @@ class RemoteFormDialog(QDialog):
             reason = "Give the SSH alias to connect with."
         else:
             reason = f"A server called “{name}” already exists; pick another alias."
-        self._ok_btn.setEnabled(ok)
-        self._footer.setDisabledReason(reason)
+        self._state.ok_reason = "" if ok else reason
+        self._binder.refresh()          # the primary's enabled state and the foot's reason follow the state
 
     def _on_ok(self) -> None:
-        name = self._name_edit.text().strip()
+        name = self._state.name.strip()
         if not _ALIAS_RE.match(name):
             QMessageBox.critical(
                 self, "Invalid alias",
@@ -616,8 +621,8 @@ class RemoteFormDialog(QDialog):
         meaning to paste their own therefore ran a multi-hour segmentation on an
         HPC login node, the exact thing this control exists to prevent.
         """
-        if (self._compute_loc_combo.currentData() == "scheduled"
-                and not self._compute_launcher_edit.text().strip()):
+        if (self._state.compute_loc == "scheduled"
+                and not self._state.compute_launcher.strip()):
             return (
                 "“Run compute: on a node it schedules” needs a scheduler "
                 "command — the line that asks your batch system for a compute "
@@ -627,15 +632,15 @@ class RemoteFormDialog(QDialog):
                 "Fill it in, or switch Run compute back to “On the remote "
                 "machine itself”."
             )
-        if self._compute_loc_combo.currentData() == "scheduled":
-            launcher = self._compute_launcher_edit.text()
+        if self._state.compute_loc == "scheduled":
+            launcher = self._state.compute_launcher
             return stray_words_message(launcher) or redirect_words_message(launcher)
         return None
 
     def _open_scheduler_test(self) -> None:
         """Run the scheduler command as it stands in the form, saved or not."""
         error = self.form_error()
-        if not error and not self._ssh_alias_edit.text().strip():
+        if not error and not self._state.ssh_alias.strip():
             error = "Set an SSH alias first."
         if error:
             _say(self._test_result_lbl, error, text_roles.FAILURE)
@@ -707,12 +712,12 @@ class RemoteFormDialog(QDialog):
         ``storage_expiry_days`` — keep their saved values. Built from scratch,
         every Edit… → OK silently reset them to their defaults.
         """
-        raw_extras = self._extra_args_edit.text().strip()
+        raw_extras = self._state.extra_args.strip()
         extras: tuple[str, ...] = tuple(raw_extras.split()) if raw_extras else ()
         defaults = RemoteHost(name="_", ssh_alias="_")
         base = self._base_host
-        alias = self._ssh_alias_edit.text().strip()
-        staging = self._staging_dir_edit.text().strip() or defaults.remote_staging_dir
+        alias = self._state.ssh_alias.strip()
+        staging = self._state.remote_staging_dir.strip() or defaults.remote_staging_dir
         # The carried-over settings describe one server and one folder: pointed
         # somewhere else, the measured bandwidth and the storage expiry rule no
         # longer apply, and an expiry rule silently carried to another folder
@@ -724,28 +729,28 @@ class RemoteFormDialog(QDialog):
             base = replace(base, storage_expiry_days=defaults.storage_expiry_days)
         return replace(
             base,
-            name=self._name_edit.text().strip(),
-            ssh_alias=self._ssh_alias_edit.text().strip(),
-            remote_project_dir=(self._project_dir_edit.text().strip()
+            name=self._state.name.strip(),
+            ssh_alias=self._state.ssh_alias.strip(),
+            remote_project_dir=(self._state.remote_project_dir.strip()
                                 or defaults.remote_project_dir),
-            remote_staging_dir=(self._staging_dir_edit.text().strip()
+            remote_staging_dir=(self._state.remote_staging_dir.strip()
                                 or defaults.remote_staging_dir),
-            remote_scratch_dir=self._scratch_dir_edit.text().strip(),
-            remote_python=self._python_edit.text().strip() or defaults.remote_python,
-            cpu_only=self._cpu_only_cb.isChecked(),
+            remote_scratch_dir=self._state.remote_scratch_dir.strip(),
+            remote_python=self._state.remote_python.strip() or defaults.remote_python,
+            cpu_only=self._state.cpu_only,
             extra_args=extras,
-            cache_budget_gb=self._cache_budget_spin.value(),
-            ssh_key_path=self._ssh_key_edit.text().strip(),
+            cache_budget_gb=self._state.cache_budget_gb,
+            ssh_key_path=self._state.ssh_key_path.strip(),
             compute_launcher=(
-                self._compute_launcher_edit.text().strip()
-                if self._compute_loc_combo.currentData() == "scheduled"
+                self._state.compute_launcher.strip()
+                if self._state.compute_loc == "scheduled"
                 else ""
             ),
-            exclusive_node=self._exclusive_cb.isChecked(),
-            jupyterhub_config_path=self._jhub_path_edit.text().strip(),
-            queue_wait_timeout_min=self._queue_wait_spin.value(),
-            granted_time_limit_h=self._granted_limit_spin.value(),
-            granted_idle_release_min=self._granted_idle_spin.value(),
+            exclusive_node=self._state.exclusive_node,
+            jupyterhub_config_path=self._state.jupyterhub_config_path.strip(),
+            queue_wait_timeout_min=self._state.queue_wait_timeout_min,
+            granted_time_limit_h=self._state.granted_time_limit_h,
+            granted_idle_release_min=self._state.granted_idle_release_min,
         )
 
     # ── compute-location toggle ────────────────────────────────────────────
@@ -755,15 +760,17 @@ class RemoteFormDialog(QDialog):
         running compute on the SSH host vs. a scheduled node. On the first
         switch to scheduled, seed a working ``srun`` default so the user
         edits rather than starts from a blank box."""
-        scheduled = self._compute_loc_combo.currentData() == "scheduled"
+        # This handler was connected before the state's own follower, so it brings the state up to the choice itself.
+        self._state.compute_loc = self._compute_loc_combo.currentData()
+        scheduled = self._state.compute_loc == "scheduled"
         self._scheduled_box.setVisible(scheduled)
-        if scheduled and not self._compute_launcher_edit.text().strip():
+        if scheduled and not self._state.compute_launcher.strip():
             self._compute_launcher_edit.setText(_DEFAULT_COMPUTE_LAUNCHER)
         if scheduled:
             # Refresh the profile match/status for the now-visible command
             # (setText above doesn't fire textEdited).
             self._select_profile_for_launcher(
-                self._compute_launcher_edit.text(), saved=True,
+                self._state.compute_launcher, saved=True,
             )
         # Grow/shrink the dialog to fit the controls appearing/disappearing.
         self.adjustSize()
@@ -787,7 +794,7 @@ class RemoteFormDialog(QDialog):
         command: re-select a matching profile if the text still equals one, or
         drop to the placeholder + "custom command" otherwise."""
         self._select_profile_for_launcher(
-            self._compute_launcher_edit.text(), saved=False,
+            self._state.compute_launcher, saved=False,
         )
 
     # ── profile cache + selection ──────────────────────────────────────────
@@ -796,7 +803,7 @@ class RemoteFormDialog(QDialog):
         """QSettings key for this host's last-fetched profiles. Keyed by the
         remote name (falling back to the ssh alias) so reopening the same host
         restores its list; empty when neither is known yet."""
-        name = self._name_edit.text().strip() or self._ssh_alias_edit.text().strip()
+        name = self._state.name.strip() or self._state.ssh_alias.strip()
         return f"remote_profiles/{name}" if name else ""
 
     def _load_cached_profiles(self) -> list[tuple[str, str]]:
@@ -858,7 +865,7 @@ class RemoteFormDialog(QDialog):
             text = f"Saved profile “{name}”."
         elif name:
             text = f"Profile “{name}” selected — click OK to save."
-        elif not self._compute_launcher_edit.text().strip():
+        elif not self._state.compute_launcher.strip():
             text = "No profile selected."
         elif self._profile_combo.count() <= 1:
             # A command is set but the profile list hasn't been loaded yet, so
@@ -873,7 +880,7 @@ class RemoteFormDialog(QDialog):
         the profile dropdown with the cluster's discrete compute options — same
         queue + QTimer pattern as Test SSH so the dialog stays responsive. The
         result is cached locally so reopening the host doesn't re-Fetch."""
-        alias = self._ssh_alias_edit.text().strip()
+        alias = self._state.ssh_alias.strip()
         if not alias:
             _say(self._test_result_lbl, "Set an SSH alias first to fetch profiles.", text_roles.ATTENTION)
             return
@@ -903,7 +910,7 @@ class RemoteFormDialog(QDialog):
             # profile selected if it's still in the freshly-fetched list.
             self._save_cached_profiles(profiles)
             self._populate_profile_combo(
-                profiles, select_launcher=self._compute_launcher_edit.text(),
+                profiles, select_launcher=self._state.compute_launcher,
             )
             # On success *detail* names anything a profile's launcher had to
             # leave out — a word attached to no option, a line it could not fill.
@@ -928,7 +935,7 @@ class RemoteFormDialog(QDialog):
         purpose is to install a key on that alias's remote, so an
         empty alias means there's nothing useful for it to do.
         """
-        alias = self._ssh_alias_edit.text().strip()
+        alias = self._state.ssh_alias.strip()
         if not alias:
             QMessageBox.information(
                 self, "SSH alias required",
@@ -960,12 +967,12 @@ class RemoteFormDialog(QDialog):
         poll time: editing the alias while the probe was in flight made the
         dialog report "✓ newalias reachable" about a host it never contacted.
         """
-        alias = self._ssh_alias_edit.text().strip()
+        alias = self._state.ssh_alias.strip()
         if not alias:
             _say(self._test_result_lbl, "Set an SSH alias first.", text_roles.ATTENTION)
             return
 
-        key_path = self._ssh_key_edit.text().strip()
+        key_path = self._state.ssh_key_path.strip()
 
         def _done(ok: bool, detail: str) -> None:
             self._test_btn.setEnabled(True)
@@ -1034,6 +1041,10 @@ class SSHKeyWizardDialog(QDialog):
         self.resize(640, 520)
 
         self._ssh_alias = ssh_alias
+        self._state = dc.KeyWizardState()
+        self._binder = Binder(dc.DialogStore(self._state, "keywizard", {
+            "generate": self._on_generate, "copy": self._on_copy_command, "verify": self._on_verify,
+            "use": self.accept, "close": self.reject}))
         self._key_path: Path = ssh_key_setup.default_key_path(ssh_alias)
         self.installed_key_path: Path | None = None
 
@@ -1052,8 +1063,7 @@ class SSHKeyWizardDialog(QDialog):
         step1 = Card("Step 1 — generate the key locally", self)
         self._key_path_lbl = text_roles.number(f"{self._key_path}", step1)
         step1.body().addWidget(self._key_path_lbl)
-        self._generate_btn = buttons.default("Generate key", step1)
-        self._generate_btn.clicked.connect(self._on_generate)
+        (self._generate_btn,) = render_actions([dc.KEY_GENERATE], self._binder)
         step1.body().addWidget(self._generate_btn, 0, Qt.AlignLeft)
         self._generate_status_lbl = text_roles.help_text("", step1)
         step1.body().addWidget(self._generate_status_lbl)
@@ -1074,16 +1084,14 @@ class SSHKeyWizardDialog(QDialog):
         mono.setStyleHint(QFont.TypeWriter)
         self._command_edit.setFont(mono)
         cmd_row.addWidget(self._command_edit, 1)
-        self._copy_btn = buttons.default("Copy", step2)
-        self._copy_btn.clicked.connect(self._on_copy_command)
+        (self._copy_btn,) = render_actions([dc.KEY_COPY], self._binder)
         cmd_row.addWidget(self._copy_btn)
         step2.body().addLayout(cmd_row)
         layout.addWidget(step2)
 
         # Step 3: verify ──────────────────────────────────────────────────
         step3 = Card("Step 3 — verify", self)
-        self._verify_btn = buttons.default("I ran the command — verify now", step3)
-        self._verify_btn.clicked.connect(self._on_verify)
+        (self._verify_btn,) = render_actions([dc.KEY_VERIFY], self._binder)
         step3.body().addWidget(self._verify_btn, 0, Qt.AlignLeft)
         self._verify_status_lbl = QLabel("", step3)
         self._verify_status_lbl.setWordWrap(True)
@@ -1094,13 +1102,11 @@ class SSHKeyWizardDialog(QDialog):
 
         # The one primary action is the end of the wizard: it takes the key just verified back to the form, and
         # stays disabled until a verify has passed. Close leaves without a key.
-        self._use_btn = buttons.primary("Use this key", self)
-        self._use_btn.clicked.connect(self.accept)
-        self._use_btn.setEnabled(False)
-        self._close_btn = buttons.default("Close", self)
-        self._close_btn.clicked.connect(self.reject)
-        self._footer = dialog_chrome.footer(self, self._use_btn, self._close_btn)
-        self._footer.setDisabledReason("Verify the key first.")
+        self._footer, foot = render_foot(self, [dc.KEY_USE, dc.KEY_CLOSE], self._binder)
+        self._use_btn, self._close_btn = foot["keywizard_use"].widget, foot["keywizard_close"].widget
+        self._binder.after_refresh(
+            lambda: self._footer.setDisabledReason("" if self._state.verified else "Verify the key first."))
+        self._binder.refresh()
         layout.addWidget(self._footer)
 
         dialog_chrome.fit_to_content(self, width=640, grow_only=True)
@@ -1111,10 +1117,8 @@ class SSHKeyWizardDialog(QDialog):
             if button is not self._use_btn:
                 button.setAutoDefault(False)
 
-        # Disable the later steps until the earlier ones progress.
-        self._copy_btn.setEnabled(False)
+        # The later steps are greyed, with their reasons, until the earlier ones progress (the state's step2).
         self._command_edit.setEnabled(False)
-        self._verify_btn.setEnabled(False)
 
         # If the key already exists from a previous run, surface its
         # state up front. v5.2.6 distinguishes a passphrase-less key
@@ -1139,7 +1143,7 @@ class SSHKeyWizardDialog(QDialog):
 
     def _on_generate(self) -> None:
         replacing = False
-        self._generate_btn.setEnabled(False)
+        self._set(generating=True)
         _say(self._generate_status_lbl, "Checking key…")
         QApplication.processEvents()
 
@@ -1163,7 +1167,7 @@ class SSHKeyWizardDialog(QDialog):
                 QMessageBox.Yes,
             )
             if ans != QMessageBox.Yes:
-                self._generate_btn.setEnabled(True)
+                self._set(generating=False)
                 _say(self._generate_status_lbl,
                      "The existing key has a passphrase, so the wizard cannot go on. "
                      "Delete or rename the key file by hand, then click "
@@ -1180,7 +1184,7 @@ class SSHKeyWizardDialog(QDialog):
             pub = self._key_path.with_suffix(self._key_path.suffix + ".pub")
             failed = self._unlink_key_halves(self._key_path, pub)
             if failed:
-                self._generate_btn.setEnabled(True)
+                self._set(generating=False)
                 _say(self._generate_status_lbl,
                      f"Could not remove the existing key: {failed}. The "
                      "passphrase-protected key is still in place and All-Well "
@@ -1193,7 +1197,7 @@ class SSHKeyWizardDialog(QDialog):
         _say(self._generate_status_lbl, "Generating…")
         QApplication.processEvents()
         created, err = ssh_key_setup.generate_keypair(self._key_path)
-        self._generate_btn.setEnabled(True)
+        self._set(generating=False)
         if err:
             _say(self._generate_status_lbl, str(err), text_roles.FAILURE)
             QMessageBox.critical(
@@ -1237,18 +1241,23 @@ class SSHKeyWizardDialog(QDialog):
         cmd = ssh_key_setup.build_copy_command(self._ssh_alias, self._key_path)
         self._command_edit.setText(cmd)
         self._command_edit.setEnabled(True)
-        self._copy_btn.setEnabled(True)
-        self._verify_btn.setEnabled(not probe_in_flight(self))
+        self._set(step2=True, verifying=probe_in_flight(self))
+
+    def _set(self, **fields) -> None:
+        """Change the wizard's state and show it: each step button's enabled state and label follow."""
+        for name, value in fields.items():
+            setattr(self._state, name, value)
+        self._binder.refresh()
 
     def _on_copy_command(self) -> None:
         cb = QGuiApplication.clipboard()
         if cb is not None:
             cb.setText(self._command_edit.text())
-            self._copy_btn.setText("Copied")
+            self._set(copied=True)
             # Bound to the button, so closing the wizard inside those two
             # seconds cannot fire it at a deleted widget.
             QTimer.singleShot(2000, self._copy_btn,
-                              lambda: self._copy_btn.setText("Copy"))
+                              lambda: self._set(copied=False))
 
     def _on_verify(self) -> None:
         """Check the remote now accepts the key, without freezing the window.
@@ -1262,17 +1271,17 @@ class SSHKeyWizardDialog(QDialog):
         if not probe_ssh_async(self, self._ssh_alias, str(self._key_path),
                                self._on_verified):
             return          # one already in flight; it owns the button
-        self._verify_btn.setEnabled(False)
+        self._set(verifying=True)
         _say(self._verify_status_lbl, "Verifying…")
 
     def _on_verified(self, ok: bool, detail: str) -> None:
-        self._verify_btn.setEnabled(True)
+        self._set(verifying=False)
         if ok:
             _say(self._verify_status_lbl,
                  f"Key accepted by {self._ssh_alias}. All-Well will use this key from now on.")
             self.installed_key_path = self._key_path
             # The key is in place: the primary action now takes it back to the form.
-            self._use_btn.setEnabled(True)
+            self._set(verified=True)
             self._use_btn.setDefault(True)
         else:
             _say(self._verify_status_lbl,
@@ -1347,12 +1356,12 @@ class BootstrapLogDialog(QDialog):
         card.body().addWidget(self._log, 1)
         layout.addWidget(card, 1)
 
-        self._cancel_btn = buttons.destructive("Cancel", self)
-        self._cancel_btn.clicked.connect(self._on_cancel)
-        self._close_btn = buttons.default("Close", self)
-        self._close_btn.setEnabled(False)
-        self._close_btn.clicked.connect(self.accept)
+        self._state = dc.BootstrapState()
+        self._binder = Binder(dc.DialogStore(self._state, "bootstrap", {"cancel": self._on_cancel,
+                                                                        "close": self.accept}))
+        self._cancel_btn, self._close_btn = render_actions([dc.BOOTSTRAP_CANCEL, dc.BOOTSTRAP_CLOSE], self._binder)
         layout.addWidget(dialog_chrome.footer(self, None, self._cancel_btn, self._close_btn))
+        self._binder.refresh()          # after the buttons are in their row: a shown parentless widget is a window
 
         self._restore_geometry()
         # Both bound to this dialog, so neither survives it: the dialog is
@@ -1488,8 +1497,8 @@ class BootstrapLogDialog(QDialog):
             self._title_lbl.setText(
                 f"Bootstrap of {self._alias} failed (exit {code})."
             )
-        self._cancel_btn.setEnabled(False)
-        self._close_btn.setEnabled(True)
+        self._state.running = False
+        self._binder.refresh()          # Cancel gives way to Close, each with its reason
         self._close_btn.setDefault(True)
         self.finished_ok.emit(code)
 
@@ -1499,7 +1508,8 @@ class BootstrapLogDialog(QDialog):
             return
         self._append("\n[cancel] sending SIGTERM to bootstrap subprocess group…\n")
         signal_subprocess(self._proc)
-        self._cancel_btn.setEnabled(False)
+        self._state.cancelling = True
+        self._binder.refresh()
 
     # ── log helpers ──────────────────────────────────────────────────────
 
@@ -1552,6 +1562,10 @@ class ManageRemotesDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._hosts: dict[str, RemoteHost] = {}       # as last read from remotes.toml; the granted-node panel shows one
+        self._state = dc.ManageState()
+        self._binder = Binder(dc.DialogStore(self._state, "manage", {
+            "edit": self._on_edit, "test": self._on_test, "bootstrap": self._on_bootstrap,
+            "storage": self._on_storage, "delete": self._on_delete, "add": self._on_add, "close": self.accept}))
         self.setWindowTitle("Manage remote servers")
         self.setModal(True)
         self.resize(680, 560)
@@ -1570,24 +1584,11 @@ class ManageRemotesDialog(QDialog):
 
         commands = QHBoxLayout()
         commands.setSpacing(theme.Spacing.sm)
-        self._edit_btn = buttons.default("Edit…", servers)
-        self._edit_btn.clicked.connect(self._on_edit)
-        commands.addWidget(self._edit_btn)
-        self._test_btn = buttons.default("Test", servers)
-        self._test_btn.clicked.connect(self._on_test)
-        commands.addWidget(self._test_btn)
-        self._bootstrap_btn = buttons.default("Bootstrap…", servers)
-        self._bootstrap_btn.clicked.connect(self._on_bootstrap)
-        commands.addWidget(self._bootstrap_btn)
-        self._storage_btn = buttons.default("Storage…", servers)
-        self._storage_btn.setToolTip(
-            "See the run and dataset folders this host holds, what project each came from, "
-            "and delete them or set them to expire.")
-        self._storage_btn.clicked.connect(self._on_storage)
-        commands.addWidget(self._storage_btn)
+        self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn, self._delete_btn = render_actions(
+            [dc.MANAGE_EDIT, dc.MANAGE_TEST, dc.MANAGE_BOOTSTRAP, dc.MANAGE_STORAGE, dc.MANAGE_DELETE], self._binder)
+        for button in (self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn):
+            commands.addWidget(button)
         commands.addStretch(1)
-        self._delete_btn = buttons.destructive("Delete", servers)
-        self._delete_btn.clicked.connect(self._on_delete)
         commands.addWidget(self._delete_btn)
         servers.body().addLayout(commands)
         layout.addWidget(servers, 1)
@@ -1599,11 +1600,9 @@ class ManageRemotesDialog(QDialog):
         layout.addWidget(node_card)
 
         # ── Foot: Add… is the one primary action ────────────────────────
-        self._add_btn = buttons.primary("Add…", self)
-        self._add_btn.clicked.connect(self._on_add)
-        self._close_btn = buttons.default("Close", self)
-        self._close_btn.clicked.connect(self.accept)
-        layout.addWidget(dialog_chrome.footer(self, self._add_btn, self._close_btn))
+        foot, bound = render_foot(self, [dc.MANAGE_ADD, dc.MANAGE_CLOSE], self._binder)
+        self._add_btn, self._close_btn = bound["manage_add"].widget, bound["manage_close"].widget
+        layout.addWidget(foot)
 
         self._reload()
         self._restore_geometry()
@@ -1663,15 +1662,12 @@ class ManageRemotesDialog(QDialog):
         return items[0].data(Qt.UserRole)
 
     def _refresh_button_state(self) -> None:
-        has_sel = self._selected_name() is not None
-        self._edit_btn.setEnabled(has_sel)
-        self._delete_btn.setEnabled(has_sel)
+        self._state.selected = self._selected_name() is not None
         # Test is the one button this can be asked to re-enable while it is in
         # use: the probe runs off the GUI thread, and a selection change is the
         # commonest thing a user does while waiting for one.
-        self._test_btn.setEnabled(has_sel and not probe_in_flight(self))
-        self._bootstrap_btn.setEnabled(has_sel)
-        self._storage_btn.setEnabled(has_sel)
+        self._state.testing = probe_in_flight(self)
+        self._binder.refresh()          # each button's enabled state, and why not, are its spec's predicate
         self._node_panel.set_host(self._hosts.get(self._selected_name() or ""))
 
     # ── actions ─────────────────────────────────────────────────────────
@@ -1769,8 +1765,7 @@ class ManageRemotesDialog(QDialog):
             self._reload()
             return
         def _done(ok: bool, detail: str) -> None:
-            self._test_btn.setText("Test")
-            self._refresh_button_state()
+            self._refresh_button_state()          # also clears "Testing…": the state asks whether a probe is in flight
             if ok:
                 extras = (
                     f" (using key {Path(host.ssh_key_path).name})"
@@ -1788,8 +1783,8 @@ class ManageRemotesDialog(QDialog):
 
         if not probe_ssh_async(self, host.ssh_alias, host.ssh_key_path, _done):
             return          # one already in flight; it owns the button
-        self._test_btn.setEnabled(False)
-        self._test_btn.setText("Testing…")
+        self._state.testing = True
+        self._binder.refresh()
 
     def _on_bootstrap(self) -> None:
         name = self._selected_name()

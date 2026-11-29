@@ -29,6 +29,14 @@ So, for every control the panel binds, on the figures whose panels differ:
 
 The panel is decomposed by row C2 of that plan; this file is what says the
 decomposition kept every binding.
+
+**What it measures now.** A figure-style preference is a spec bound to ``pref.<key>``
+(``review/features/export/pref_controls.py``) and only the profile, the two log bases,
+Density and the Heat Map value format are still registered in ``_getters``. The roster is
+every key either way (``tests/_properties_access.keys``). A spec-built control is measured
+on the widget on screen — what it shows (rule 2) and what its write reaches (rule 3) —
+and a hand-built one through its getter and setter, as before; "no key is bound twice"
+counts both the hand-built bindings and the binder's records.
 """
 
 from __future__ import annotations

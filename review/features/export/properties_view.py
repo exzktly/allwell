@@ -27,7 +27,7 @@ from review.features.export.style import (
 )
 from review.core.plot_style import DEFAULT_EXPORT_STYLE_PREFS, apply_export_style_to_current
 from review.core.plot_style import (
-    AXIS_LIMIT_PREF_KEYS, FIGURE_SCOPED_PREF_KEYS, LOG_BASE_CHOICES,
+    FIGURE_SCOPED_PREF_KEYS, LOG_BASE_CHOICES,
     figure_pref_is_set, figure_prefs,
 )
 
@@ -51,7 +51,7 @@ rename_gate = _lazy("review.features.scatter.gating", "rename_gate")
 set_gate_draw_mode = _lazy("review.features.scatter.gating", "set_gate_draw_mode")
 from review.data.metric_labels import gate_axes_label
 from review.features.export import controls as style_controls
-from review.features.export.pref_controls import AXIS_KEYS, PER_AXIS_STYLE_KEYS
+from review.features.export.pref_controls import AXIS_KEYS, PER_AXIS_STYLE_KEYS, PHONE_LAYOUT_REASON
 from review.domain.style_facets import FACETS, SHARED, FigureFacets
 from core.safe import swallow, swallowed
 from ui import buttons
@@ -976,26 +976,19 @@ class ExportStyleSidebar(QWidget):
         sp = theme.Spacing
         # ── Layout (+ draw order) ───────────────────────────────────────────
         s_layout = kit.section("Layout", facet="layout_engine", expanded=False)
-        tight_cb = ToggleSwitch("Tight")
-        tight_cb.setChecked(bool(self._prefs["layout_tight"]))
-        cons_cb = ToggleSwitch("Constrained")
-        cons_cb.setChecked(bool(self._prefs["layout_constrained"]))
-        self._bind_getter_setter("layout_tight", tight_cb)
-        self._bind_getter_setter("layout_constrained", cons_cb)
         # Stacked: "Figure layout" + "Tight + Constrained" toggle pair exceeded
         # the panel width as a single row, so the trailing "ed" of Constrained
         # was getting clipped. Label-above-widgets layout matches Stats rows.
-        kit.add_stacked(s_layout, "Figure layout", kit.hrow(tight_cb, cons_cb))
         # One engine at a time. Both on drew Constrained (``_apply_layout_engine``
         # checks it first), so Tight looked on and did nothing; turning one on
-        # now turns the other off. Both off is the renderer's own layout.
-        tight_cb.toggled.connect(lambda on: on and cons_cb.isChecked() and cons_cb.setChecked(False))
-        cons_cb.toggled.connect(lambda on: on and tight_cb.isChecked() and tight_cb.setChecked(False))
+        # turns the other off (``PrefStore.write``). Both off is the renderer's own layout.
+        bounds = self._render(self._rows(s_layout, caption="Figure layout", stacked=True),
+                              "layout_tight", "layout_constrained")
         # Phone layout fits every plot to the phone itself and ignores both
-        # (``plot_style._apply_layout_engine``): say so rather than offer two
-        # switches that move nothing there (``_refresh_layout_engine``).
-        self._layout_engine_toggles = (tight_cb, cons_cb)
-        self._layout_phone_note = QLabel("Phone layout fits each plot itself; these apply on the desktop layout.")
+        # (``plot_style._apply_layout_engine``): the two switches are greyed with that
+        # sentence as their reason, and it is said beside them too (``_refresh_layout_engine``).
+        self._layout_engine_toggles = (bounds["layout_tight"].widget, bounds["layout_constrained"].widget)
+        self._layout_phone_note = QLabel(PHONE_LAYOUT_REASON)
         self._layout_phone_note.setProperty("textRole", "help")
         self._layout_phone_note.setWordWrap(True)
         kit.add_full(s_layout, self._layout_phone_note)
@@ -1258,35 +1251,13 @@ class ExportStyleSidebar(QWidget):
             swallowed()  # was: pass (silent except)
 
     def _on_axis_target_changed(self, new_axis: str) -> None:
+        """Move the Axis # target. Nothing is written: every control that is bound to a preference of an axis
+        (``pref_controls.AXIS_KEYS``) is a spec, so the binder re-reads them for the new axis — its bucket, or for a
+        style key without an override the baseline, or for a limit the default (``PrefStore.read``) — and a fresh axis
+        cannot inherit the previous axis's values and push them into its bucket on the next edit."""
         if self._updating:
             return
-        # Snapshot the hand-built widgets' values into the previous axis's bucket before loading the new axis's stored
-        # values (the spec-built controls write their bucket as they change).
-        prev_bucket = self._axis_buckets.setdefault(self._current_axis, {})
-        for k in AXIS_KEYS:
-            getter = self._getters.get(k)
-            if getter is not None:
-                prev_bucket[k] = getter()
         self._store.prefs.retarget(str(new_axis))
-        new_bucket = self._axis_buckets[self._current_axis]
-        self._updating = True
-        try:
-            # Always set every bucketed hand-built widget — fall back to defaults for keys the new axis hasn't
-            # customised yet. Without this, a fresh axis inherits the previous axis's values, and the next _persist
-            # would silently push those stale values into the new axis's bucket. (The spec-built controls read the
-            # same rule from ``PrefStore.read``.)
-            for k in AXIS_KEYS:
-                setter = self._setters.get(k)
-                if setter is None:
-                    continue
-                if k in new_bucket and new_bucket[k] is not None:
-                    setter(new_bucket[k])
-                elif k in PER_AXIS_STYLE_KEYS:
-                    setter(self._prefs.get(k, DEFAULT_EXPORT_STYLE_PREFS[k]))
-                else:
-                    setter(DEFAULT_EXPORT_STYLE_PREFS[k])
-        finally:
-            self._updating = False
         self._binder.refresh()
 
     def _on_fields_changed(self) -> None:
@@ -1361,10 +1332,6 @@ class ExportStyleSidebar(QWidget):
         """
         self._updating = True
         try:
-            for key in AXIS_LIMIT_PREF_KEYS:
-                setter = self._setters.get(key)
-                if setter is not None:
-                    setter(DEFAULT_EXPORT_STYLE_PREFS[key])
             self._store.prefs.clear_limits()
         finally:
             self._updating = False

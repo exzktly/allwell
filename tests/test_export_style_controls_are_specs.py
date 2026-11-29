@@ -48,12 +48,13 @@ def test_every_spec_the_figure_offers_is_a_bound_control(qtbot, monkeypatch):
     """A spec is on a panel as a widget the binder holds, not as a hand-built one beside it: ``bound_of`` answers for
     each, and the widget carries its spec's id. The Bar figure is offered everything but Show gates, which is the
     per-cell scatter's; the scatter is offered that one."""
-    from review.features.export.controls import SPECS
+    from review.features.export.controls import BY_ID
     from ui.controls.binding import bound_of
 
     _a, _f, bar, _c = _build(qtbot, monkeypatch, "_bar_fig")
     ids = {b.spec.id for b in bar._binder.controls()}
-    assert ids == {s.id for s in SPECS} - {"show_gates"}
+    # Not offered on the Bar figure: the per-cell scatter's gates and log pair, and the colour scale's limits.
+    assert ids == set(BY_ID) - {"show_gates", "scatter_x_log", "scatter_y_log", "c_lim_min", "c_lim_max"}
     for bound in bar._binder.controls():
         assert bound_of(bound.widget) is bound and bound.widget.property("specId") == bound.spec.id
     _a, _f, scatter, _c = _build(qtbot, monkeypatch, "_scatter_fig")
@@ -592,3 +593,30 @@ def test_auto_scale_blanks_every_limit_field_and_every_bucket(qtbot, monkeypatch
     assert sb._axis_buckets["2"].get("y_lim_max", "") in ("", None) and sb._prefs["y_lim_max"] == ""
     sb._axis_cb.setCurrentText("2")
     assert field.text() == ""
+
+
+def test_turning_one_layout_engine_on_writes_the_other_off_whatever_axis_is_targeted(qtbot, monkeypatch):
+    """Both on drew Constrained, so Tight looked on and did nothing: the write of one is also the write of the other.
+    The layout is the figure's, not an axis's, so it reaches the flat key and no bucket even with one panel targeted
+    (a store routing every key through the bucket would file it under "2")."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    sb._axis_cb.setCurrentText("2")
+    _w(sb, "layout_constrained").setChecked(True)
+    assert sb._prefs["layout_constrained"] is True
+    _w(sb, "layout_tight").setChecked(True)
+    assert sb._prefs["layout_tight"] is True and sb._prefs["layout_constrained"] is False
+    assert not _w(sb, "layout_constrained").isChecked()
+    assert "layout_tight" not in sb._axis_buckets["2"]
+
+
+def test_phone_layout_greys_the_layout_switches_with_the_reason(qtbot, monkeypatch):
+    from core import phone_layout
+    from review.core.plot_style import regate_properties
+    from review.features.export.pref_controls import PHONE_LAYOUT_REASON
+
+    app, fig, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    assert all(t.isEnabled() for t in sb._layout_engine_toggles)
+    monkeypatch.setattr(phone_layout, "is_on", lambda: True)
+    regate_properties(app._ctx, fig)
+    for toggle in sb._layout_engine_toggles:
+        assert not toggle.isEnabled() and PHONE_LAYOUT_REASON in toggle.toolTip()

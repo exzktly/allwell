@@ -224,6 +224,18 @@ keys.
 
 The probe stopped after Heat Map; the other plot pages are measured as their blockers are worked.
 
+**I4, the phone sheet's Data tab.** Today the sheet lends the page's whole band as the inspector's Data tab
+(`PhoneShell.open_controls`: `insp.setTabWidget("data", band)`) and re-lays it in place as a form
+(`band.setForm(True)` → `widgets/control_band_form.py`), moving each item into a labelled row and undoing it all on
+close. Owning it takes three steps, each measured by `tests/test_phone_layout_app.py` and
+`tests/test_every_page_renders.py` (every page, every phone screen):
+1. The form's host is the sheet's own widget, an owned Data page, and the band stays where it is; items still move.
+2. An item the band rendered from a spec (it carries its `Bound` record: the spec and the page's binder) is rendered
+   fresh into its row on the same binder instead of moved — the shell needs no page import, since the record names
+   both. The band's own copy stays in the band.
+3. What is left moving is the hand-built items (panel rows, actions, a page's own block of controls); I6 lists them.
+The form's rules — label column, Data / Display / Actions sections, value-only painting, hints — are unchanged.
+
 **Order.** I5 step 1 (owned pages in the inspector, with a machinery test that the page is deleted, not returned),
 step 2 (`make_spec_panel`), step 3 (Distribution), then each all-spec panel; then I4 on the same mechanism; I6 last.
 

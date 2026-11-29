@@ -17,7 +17,14 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from review.features.nanowell import _rare_controller as rc
 from review.domain import nanowell_rim_focus as rfc
+from review.features.nanowell import _anchor_queue as aq
+from review.features.nanowell import _qc_controller as qcc
 from review.features.nanowell import controller as nwc
+from review.features.nanowell import full_montage_compute as fmc
+from review.features.nanowell import qc_compute as qc
+from review.features.nanowell import qc_view as qv
+from review.features.nanowell import resolve_compute as rc_walk
+from review.features.nanowell.anchor_queue_view import PER_WELL_TIP, QUEUE_TIP
 from review.features.nanowell import exclude_view as ev
 from review.features.nanowell import rim_focus_view as rv
 from review.features.nanowell import distribution_style_compute as dsc
@@ -236,7 +243,61 @@ RIM_AND_WELLS_SPECS: tuple[ControlSpec, ...] = (
 SECTION_SPECS = SECTION_SPECS + RIM_AND_WELLS_SPECS
 
 
+# ── QC: which wells get a row, and the walk's settings and command ──────────
+
+def _qc(s) -> bool:
+    return s.st is not None and s.view == "qc"
+
+
+def _walk(s):
+    """``(matrix, the classes Resolve walks)`` for the plate as the QC view reads it."""
+    matrix = qcc.matrix(s.ctx)
+    return matrix, rc_walk.walk_states(matrix, s.st.anchor_queue_states)
+
+
+def _queue_label(s) -> str:
+    matrix, states = _walk(s)
+    return qc.queue_label(matrix, s.st.anchor_queue_per_well, states)
+
+
+def _queue_reason(s) -> str | None:
+    why = qc.queue_tip(*_walk(s))
+    if why:
+        return why
+    return "A walk is already running." if aq.active_queue(s.ctx) is not None else None
+
+
+def _rerun_reason(s) -> str | None:
+    anchored = bool(fmc.wells_to_rerun(s.st.data)) if s.st.data is not None else False
+    return None if anchored else qv.RERUN_NONE
+
+
+QC_SPECS: tuple[ControlSpec, ...] = (
+    # "Show", not "Wells": it filters the list the view draws, and "Wells" read as the Well control beside it.
+    ControlSpec(id="qc_wells", kind=k.SEGMENTED, label="Show", place=k.appearance("QC"), bind="nanowell.qc_wells",
+                options=tuple(Option(key, label) for key, label in qv._WELLS), visible=_qc, tooltip=qv.WELLS_TIP,
+                registry="_nw_qc_wells_seg"),
+    # An option of the walk, not an action: a checkbox, which no one presses expecting a walk to start.
+    ControlSpec(id="qc_per_well", kind=k.CHECKBOX, label="One per well", place=k.appearance("QC", "walk"),
+                bind="nanowell.anchor_queue_per_well", visible=_qc, tooltip=PER_WELL_TIP,
+                registry="_nw_qc_per_well_btn"),
+    ControlSpec(id="qc_rerun", kind=k.ACTION, label="Re-run anchored wells…", place=k.appearance("QC", "walk"),
+                button=k.DEFAULT, visible=_qc, disabled=_rerun_reason, tooltip=qv.RERUN_TIP,
+                on_press=lambda s: nwc.rerun_anchored(s.ctx), registry="_nw_qc_rerun_btn"),
+    # The page's one action: primary, and saying what it walks, so the option beside it visibly changes something.
+    ControlSpec(id="queue", kind=k.ACTION, label=_queue_label, place=k.band(), button=k.PRIMARY, visible=_qc,
+                disabled=_queue_reason, tooltip=QUEUE_TIP, on_press=lambda s: aq.start(s.ctx),
+                registry="_nw_queue_btn"),
+)
+SECTION_SPECS = SECTION_SPECS + QC_SPECS
+
+
 # ── the store's half ─────────────────────────────────────────────────────────
+
+def _set_per_well(ctx, on: bool) -> None:
+    aq.set_per_well(ctx, on)
+    nwc._call(ctx, "_nw_refresh_controls")             # the button's count follows the choice
+
 
 def read(store, path: str) -> Any:
     st = store.st
@@ -256,6 +317,10 @@ def read(store, path: str) -> Any:
         return donors.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_donor) or donors.OFF
     if path == "nanowell.control":
         return st.control
+    if path == "nanowell.qc_wells":
+        return st.qc_wells
+    if path == "nanowell.anchor_queue_per_well":
+        return bool(st.anchor_queue_per_well)
     if path == "nanowell.rim_focus":
         return bool(nwc.focus_rule(store.ctx).enabled)
     if path == "nanowell.rim_focus_pct":
@@ -274,6 +339,8 @@ def write(store, path: str, value) -> None:
         "nanowell.rare_direction": lambda v: nwc.set_rare_direction(ctx, v or "higher"),
         "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
         "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
+        "nanowell.qc_wells": lambda v: qcc.set_wells(ctx, v),
+        "nanowell.anchor_queue_per_well": lambda v: _set_per_well(ctx, bool(v)),
         "nanowell.rim_focus": lambda v: nwc.set_rim_focus(ctx, on=bool(v)),
         "nanowell.rim_focus_pct": lambda v: nwc.set_rim_focus(ctx, fraction=v / 100.0),
     }[path](value)

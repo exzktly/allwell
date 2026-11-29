@@ -324,7 +324,15 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     on_rows(sec_stats, "stats_unit", "stats_test", "rare_direction", "rare_flagged")
     on_rows(sec_stats, "rare_donor")
     on_rows(sec_stats, "control")
-    qc_controls = build_qc_controls(ctx, band, sec_qc)
+    on_rows(sec_qc, "qc_wells")
+    qc_controls = build_qc_controls(ctx, sec_qc)
+    # The Problem popover, *One per well* and *Re-run anchored wells…* are one row of the QC section, with no caption.
+    class _Lead:
+        def add_row(self, caption, *widgets):
+            return sec_qc.add_row(caption, qc_controls.walk_btn, *widgets)
+
+    render_rows(_Lead(), [s for s in specs if s.id in ("qc_per_well", "qc_rerun")], binder, registry=reg)
+    on_band("queue")
 
 
     extremes_spin = SpinBox()

@@ -16,9 +16,11 @@ from PySide6.QtWidgets import (
 from ui import theme
 from widgets.button_row import ButtonRow
 
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
+
 from . import collect as tc
-from . import controller as tcc
-from ui import buttons
+from . import controls
 
 #: Column headings, in order.
 COLUMNS = ("Stage", "Well", "Field", "Time", "Problem", "Decision")
@@ -64,28 +66,14 @@ def build_triage_subtab(ctx, parent: QWidget) -> None:
         COLUMNS.index("Problem"), QHeaderView.Stretch)
     layout.addWidget(table, 1)
 
-    # A flow row: six buttons are wider than a phone, and in a plain row each
-    # was squeezed until its caption read as a fragment. Wrapped, every one
-    # keeps its whole caption and the row grows taller instead.
+    # The six commands are specs (``controls.SPECS``) kept on the table's selection by one binder: each is offered
+    # only when a selected finding supports it, and a greyed one says what to select. A flow row: six buttons are
+    # wider than a phone, and in a plain row each was squeezed until its caption read as a fragment. Wrapped, every
+    # one keeps its whole caption and the row grows taller instead.
+    store = controls.TriageStore(ctx)
+    binder = ctx.widgets.register("_triage_binder", Binder(store))
     button_row = ButtonRow(parent)
-    open_btn = buttons.default("Open in Segmentation", button_row)
-    exclude_btn = buttons.default("Exclude field…", button_row)
-    accept_btn = buttons.default("Accept", button_row)
-    reopen_btn = buttons.default("Reopen", button_row)
-    rerun_btn = buttons.default("Re-run wells…", button_row)
-    anchor_btn = buttons.default("Set anchor…", button_row)
-    for btn, tip in (
-        (open_btn, "Show this field in Image Browser → Segmentation."),
-        (exclude_btn, "Leave the selected fields out of every plot, statistic "
-                      "and export, with a reason. Reversible with Reopen."),
-        (accept_btn, "Mark the selected findings as seen and acceptable."),
-        (reopen_btn, "Undo Accept, and put excluded fields back."),
-        (rerun_btn, "Open Analyze set up to re-segment the selected wells "
-                    "from scratch, leaving every other well alone."),
-        (anchor_btn, "Open this well's timepoint in Nanowells → Array with Set "
-                     "anchor on: click its central square, then re-run the well."),
-    ):
-        btn.setToolTip(tip)
+    for btn in render_actions(controls.SPECS, binder):
         button_row.add(btn)
     layout.addWidget(button_row)
 
@@ -94,17 +82,6 @@ def build_triage_subtab(ctx, parent: QWidget) -> None:
     def _selected():
         picked = sorted({i.row() for i in table.selectedIndexes()})
         return [rows_by_index[i] for i in picked if i < len(rows_by_index)]
-
-    def _sync_buttons() -> None:
-        sel = _selected()
-        states = [tc.row_state(ctx, r) for r in sel]
-        open_btn.setEnabled(len(sel) == 1 and bool(sel[0].well))
-        exclude_btn.setEnabled(any(r.can_exclude and s != tc.STATE_EXCLUDED
-                                   for r, s in zip(sel, states, strict=True)))
-        accept_btn.setEnabled(tc.STATE_OPEN in states)
-        reopen_btn.setEnabled(any(s != tc.STATE_OPEN for s in states))
-        rerun_btn.setEnabled(bool(tc.rerun_wells(sel)))
-        anchor_btn.setEnabled(len(sel) == 1 and sel[0].can_anchor)
 
     def refresh() -> None:
         rows = tc.triage_rows(ctx)
@@ -120,67 +97,18 @@ def build_triage_subtab(ctx, parent: QWidget) -> None:
                 if j == COLUMNS.index("Problem"):
                     item.setToolTip(str(text))
                 table.setItem(i, j, item)
-        _sync_buttons()
-
-    def _ask_reason() -> str | None:
-        from review.core.ui_helpers import ask_name_dialog
-        return ask_name_dialog(ctx.window, title="Exclude field",
-                               prompt="Why are these fields being excluded?",
-                               default="")
-
-    def _on_exclude() -> None:
-        reason = _ask_reason()
-        if not reason:
-            return
-        n = tcc.exclude_fields(ctx, _selected(), reason)
-        ctx.notify.set_status(f"Excluded {n} field(s): {reason}.")
-        refresh()
-
-    def _on_accept() -> None:
-        n = tcc.accept(ctx, _selected())
-        ctx.notify.set_status(f"Accepted {n} finding(s).")
-        refresh()
-
-    def _on_reopen() -> None:
-        n = tcc.reopen(ctx, _selected())
-        ctx.notify.set_status(f"Reopened {n} finding(s).")
-        refresh()
-
-    def _on_rerun() -> None:
-        wells = tcc.rerun_wells(ctx, _selected())
-        if wells:
-            ctx.notify.set_status(
-                f"Analyze is set up to re-run {', '.join(wells)} — press Run there.")
-        else:
-            ctx.notify.set_status(
-                "Could not open Analyze for a rerun: this build has no Analyze "
-                "pane, or this folder is not a dataset Analyze can open.")
-
-    def _on_open() -> None:
-        sel = _selected()
-        if sel and not tcc.open_field(ctx, sel[0]):
-            ctx.notify.set_status("Image Browser is not part of this build.")
-
-    def _on_anchor() -> None:
-        sel = _selected()
-        if sel and not tcc.open_anchor(ctx, sel[0]):
-            ctx.notify.set_status("Could not open Nanowells → Array: this build "
-                                  "has no Nanowells page.")
+        binder.refresh()
 
     def _on_double_click(item) -> None:
         # A row an anchor can fix opens straight onto it: the action the row exists to offer.
         row = rows_by_index[item.row()] if item is not None and item.row() < len(rows_by_index) else None
         if row is not None and row.can_anchor:
-            _on_anchor()
+            store.anchor()
 
-    table.itemSelectionChanged.connect(_sync_buttons)
+    store.selected = _selected
+    store.refresh_table = refresh
+    table.itemSelectionChanged.connect(binder.refresh)
     table.itemDoubleClicked.connect(_on_double_click)
-    anchor_btn.clicked.connect(_on_anchor)
-    open_btn.clicked.connect(_on_open)
-    exclude_btn.clicked.connect(_on_exclude)
-    accept_btn.clicked.connect(_on_accept)
-    reopen_btn.clicked.connect(_on_reopen)
-    rerun_btn.clicked.connect(_on_rerun)
 
     ctx.widgets.register("_triage_table", table)
     ctx.runtime.triage.refresh = refresh

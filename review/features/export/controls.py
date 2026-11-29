@@ -99,6 +99,9 @@ class StyleStore:
     def __init__(self, sidebar) -> None:
         self._ref = weakref.ref(sidebar)
         self.colour: ColourTarget | None = colour_target(sidebar)
+        #: Whether this figure reads None and 95% CI (``error_bar_settings``: the bar plot and the heat map), set by
+        #: the panel from the figure's style facets before the Statistics controls are built.
+        self.error_kinds = False
         self._memory = {"bar_width": BAR_WIDTH_DEFAULT, "swarm_spacing": SWARM_SPACING_DEFAULT}
         self._read = {
             "style.colour_mode": self._read_colour, "style.err_kind": self._read_err,
@@ -170,7 +173,7 @@ class StyleStore:
         return [Option(target.default, COLOUR_LABELS[target.default]), Option("grey", COLOUR_LABELS["grey"])]
 
     def error_options(self) -> list[Option]:
-        return list(ERROR_KINDS if self.sidebar._supports("error_kinds") else SPREAD_KINDS)
+        return list(ERROR_KINDS if self.error_kinds else SPREAD_KINDS)
 
     def forget(self) -> None:
         """Forget the widths the steppers remembered, as reopening the panel always did: with Auto on they read the
@@ -243,7 +246,7 @@ class StyleStore:
 
     def _read_err(self) -> str:
         derived = self._derived_spread()
-        if not self.sidebar._supports("error_kinds"):
+        if not self.error_kinds:
             return derived
         return str(getattr(self.plot, "bar_err_kind", "") or derived)
 
@@ -315,7 +318,7 @@ class StyleStore:
         under a label that reads SD. "None" is a choice about whether to draw error bars at all, not about which, so
         it is left alone. No redraw: the caller that flipped ``use_sem`` redraws."""
         target = "sem" if use_sem else "sd"
-        if self.sidebar._supports("error_kinds"):
+        if self.error_kinds:
             current = self._read_err()
             if current == "none" or current == target:
                 return

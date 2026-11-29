@@ -755,6 +755,7 @@ class ExportStyleSidebar(QWidget):
         if self._supports("error_bars"):
             # None and 95% CI only where the figure reads them (``error_bar_settings``: the bar plot and the heat
             # map); a figure that reads ``use_sem`` alone is offered SEM and SD, opened on the one it draws.
+            self._store.error_kinds = self._supports("error_kinds")
             self._render(self._rows(s_stats), "err_kind")
             self._render(self._rows(s_stats), "across")
             style_controls.follow_the_app(self, self._binder, self._store)

@@ -547,7 +547,7 @@ def _saved_cells_views(ctx):
 
 #: Modules defining ``SPECS`` that the walk does not build, each with why — an exemption is a row with a reason.
 def _dialog(make):
-    """A dialog of specs on a :class:`ui.dialog_state.DialogState`: the walk is handed the dialog as the window and
+    """A dialog of specs on a :class:`ui.dialog_store.DialogState`: the walk is handed the dialog as the window and
     its body's binder (each foot is ``render_foot``'s, held by ``dialog_primary_is_default``)."""
     from types import SimpleNamespace
 

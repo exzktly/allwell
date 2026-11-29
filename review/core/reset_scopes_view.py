@@ -22,7 +22,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import render_actions, render_rows
 from ui.controls.spec import ControlSpec, Placement
 from ui.dialog_checklist import Entry, OptionRows, initial_values, specs_for, ticked
-from ui.dialog_state import DialogState
+from ui.dialog_store import DialogState
 from widgets.card import Card
 
 _logger = logging.getLogger("review")
@@ -104,7 +104,7 @@ class ResetAnalysisDialog(QDialog):
         layout.addWidget(self._footer)
         footer = self._footer
         self.binder.after_refresh(lambda: footer.setDisabledReason(NOTHING_TICKED))
-        self._reset_btn = reset
+        self._reset_btn, self._cancel_btn = reset, cancel
         self.binder.refresh()
         dialog_chrome.fit_to_content(self, width=520)
 

@@ -1,6 +1,6 @@
 """A checklist card for a dialog whose body is a list of ticked scopes (Copy analysis, Reset analysis, Local storage).
 
-Each entry is a checkbox spec bound to ``<prefix>.<key>`` on the dialog's :class:`ui.dialog_state.DialogState`, with
+Each entry is a checkbox spec bound to ``<prefix>.<key>`` on the dialog's :class:`ui.dialog_store.DialogState`, with
 a sentence under it (``dialog_chrome.option_row``). An entry that cannot be chosen carries its reason: it is greyed
 and says why, never left out. What the dialog returns is read from the state (:func:`ticked`).
 """

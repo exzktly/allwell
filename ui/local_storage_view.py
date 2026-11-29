@@ -29,7 +29,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import render_actions, render_rows
 from ui.controls.spec import ControlSpec, Placement
 from ui.dialog_checklist import OptionRows
-from ui.dialog_state import DialogState
+from ui.dialog_store import DialogState
 from util.state_dir import gui_state_dir
 from widgets.card import Card
 

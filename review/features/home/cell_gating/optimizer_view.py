@@ -39,7 +39,7 @@ from ui.controls import spec as k
 from ui.controls.binding import Binder
 from ui.controls.build import render_foot, render_rows
 from ui.controls.spec import ControlSpec, Option, Placement
-from ui.dialog_state import DialogState
+from ui.dialog_store import DialogState
 
 # Pixel geometry for this module's controls (ARCHITECTURE §8: named once, never
 # written inline at a call site).

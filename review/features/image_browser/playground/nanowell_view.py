@@ -30,7 +30,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import render_foot
 from ui.controls.spec import ControlSpec, Placement
 from ui import buttons as ui_buttons
-from ui.dialog_state import DialogState
+from ui.dialog_store import DialogState
 from ui.theme import Colors, Spacing
 
 #: Mark kind -> colour token. Found and dark sites are told apart at a glance; the origin and the square are the

@@ -606,6 +606,10 @@ WALK_EXEMPT = {
     "analyze.dialog_controls": "the remote dialogs' specs (G1-G7), each dialog driven through its real window, its "
                                "primary the default and its reasons asserted, by "
                                "tests/test_remote_dialogs_controls_are_specs.py in the remote lane",
+    "analyze.bg_map_controls": "the Background map (G8): its Pair blanks… button is on the Analyze form, which is "
+                               "mid-conversion and not yet walked, and its editor window's mode, foot and Undo's reason "
+                               "are driven through the real AnalyzeTab and window by "
+                               "tests/test_bg_map_and_curve_windows_are_specs.py",
     "analyze.form_controls": "the Analyze form is mid-conversion (rows A1-A8); tests/test_analyze_form_controls_are_specs.py "
                              "drives the converted cards through the real AnalyzeTab until the form joins the walk",
     "ui.dialog_checklist": "the checkbox specs a checklist dialog makes for each of its scopes; walked through the "

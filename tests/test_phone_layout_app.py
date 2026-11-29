@@ -558,10 +558,12 @@ def test_the_image_table_opens_on_its_grid_in_phone_layout(qapp, win, tmp_path):
 
 
 def test_style_is_the_tab_beside_data_in_the_controls_sheet(qapp, win, mini_dataset):
-    """Bar Plots → ⚙ Controls → Style: the figure's style panel is a tab of
-    the same sheet — not a second sheet opened over the first, and not the
+    """Bar Plots → ⚙ Controls → Appearance: the figure's style panel is a tab
+    of the same sheet — not a second sheet opened over the first, and not the
     plot's side dock under it — its sections are rows, a row opens a page of
-    the sheet, and closing the sheet gives every piece back."""
+    the sheet, and closing the sheet gives every piece back. The style is the
+    Appearance tab, with the page's display options at its top
+    (``review/core/appearance_tab``): there is no separate Style tab."""
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QToolButton
 
@@ -591,15 +593,15 @@ def test_style_is_the_tab_beside_data_in_the_controls_sheet(qapp, win, mini_data
         assert not [b for b in shell._sheet_band.findChildren(QToolButton)
                     if b.property("bandRole") == "style" and b.isVisible()], \
             "a Style button is shown inside the sheet whose Style tab is one tap away"
-        assert insp.isTabEnabled("style"), "the sheet's Style tab has nothing in it"
-        insp.showTab("style")
+        assert insp.isTabEnabled("appearance"), "the sheet's Appearance tab has nothing in it"
+        insp.showTab("appearance")
         QTest.qWait(300)
         _pump(qapp)
-        panel = insp.tabWidget("style")
+        panel = insp.tabWidget("appearance")
         assert isinstance(panel, ExportStyleSidebar) and panel.isVisibleTo(win)
         assert shell._sheet.isOpen() and surf.depth(win) == 1, \
             "Style opened a second surface: " + surf.describe(surf.open_transients(win))
-        assert panel.width() <= win.width(), "the Style tab is wider than the phone"
+        assert panel.width() <= win.width(), "the Appearance tab is wider than the phone"
         grid = next(sec for sec in panel.findChildren(CollapsibleSection) if sec.titleText() == "Grid")
         # The header's own signal: a synthetic mouse click on a drag-scrolled
         # viewport is held by the scroller as the start of a drag. The click
@@ -790,16 +792,17 @@ def test_the_controls_sheet_reads_as_one_column_of_labelled_rows(qapp, win, mini
         fold = labels["Fold change"]
         assert fold.mapTo(band, fold.rect().topRight()).x() < min(lefts)
         # The sheet is the inspector: Data is the tab on show, the page's
-        # Display panel is the tab beside it, and no button in the form leads
-        # to a tab that is one tap away already.
-        assert insp.currentTab() == "data" and insp.isTabEnabled("display")
+        # display options are the Appearance tab beside it (with the figure's
+        # style, ``review/core/appearance_tab``), and no button in the form
+        # leads to a tab that is one tap away already.
+        assert insp.currentTab() == "data" and insp.isTabEnabled("appearance")
         assert "DISPLAY" not in labels and "DATA" not in labels
         assert not [b for b in shown(QToolButton) if b.text() == "Display"], \
-            "the Display tab's own button is shown inside the Data tab"
-        insp.showTab("display")
+            "the Appearance tab's own button is shown inside the Data tab"
+        insp.showTab("appearance")
         _pump(qapp)
         grouping = review._ctx.widgets.get("_bar_group_mode_btn")
-        assert grouping.isVisibleTo(win), "the Display tab does not show the page's display options"
+        assert grouping.isVisibleTo(win), "the Appearance tab does not show the page's display options"
         insp.showTab("data")
         _pump(qapp)
         assert sheet_scroll.widget().width() <= sheet_scroll.viewport().width(), \
@@ -809,9 +812,17 @@ def test_the_controls_sheet_reads_as_one_column_of_labelled_rows(qapp, win, mini
         QTest.qWait(400)
         _pump(qapp)
         assert not insp.holds(band) and not shell._sheet.isAncestorOf(band)
-        assert not insp.holds(grouping), "the Display panel was not given back with the sheet"
+        assert not insp.holds(grouping), "the display options were not given back with the sheet"
+        # The band labels its Channel with a caption above the combo (the spec band, ``ui.controls.build.render_band``),
+        # which the form moved into its label column: it is back in the band, shown with the combo.
+        from ui.controls.binding import bound_of
+
         channel = review._plotting_channel_cb
-        assert channel._painted_text().startswith("Channel: ")
+        caption = bound_of(channel).label
+        assert caption is not None and caption.text() == "Channel"
+        # Phone layout is still on, which keeps the desk band off screen: the caption is back in its row, not hidden there.
+        assert not shell._sheet.isAncestorOf(caption) and not caption.isHidden(), "the band's caption did not come back"
+        assert caption.parentWidget() is channel.parentWidget()
     finally:
         shell.set_on(False)
         QTest.qWait(600)

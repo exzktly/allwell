@@ -329,6 +329,10 @@ class BandForm:
         into the label column (returned as the label itself), a combo's painted
         prefix dropped, a button painted as its value only. ``""`` for an item
         that describes itself."""
+        face = getattr(item, "faceButton", None)
+        if callable(face):
+            # A widget round one face button (a multi-select picker): the face reads "Label: value", as a button does.
+            return self._label_from_button(face())
         lay = item.layout()
         if isinstance(lay, QBoxLayout):
             first = lay.itemAt(0).widget() if lay.count() else None
@@ -348,35 +352,45 @@ class BandForm:
             self._undo.append(lambda i=item: i.setLabelShown(True))
             return item.label()
         if isinstance(item, QAbstractButton) and not isinstance(item, QCheckBox):
-            parts = split_labelled_text(item.text())
-            if parts is None and item.property(PANEL_PROPERTY) == PANEL_ROW:
-                # "Fit ›": the title is the label, the chevron the value.
-                bare = item.text().rstrip(_CHEVRON).strip()
-                parts = (bare, _CHEVRON) if bare else None
-            if parts is not None:
-                painter = _ValueOnly(item, parts[0])
-                item.installEventFilter(painter)
-                item.setProperty("sheetValue", True)
-                self._repolish(item)
-                item.update()
-                self._undo.append(lambda i=item, f=painter: (
-                    i.removeEventFilter(f), f.deleteLater(),
-                    i.setProperty("sheetValue", None), self._repolish(i), i.update()))
-                # A button's text doubles a literal "&" (a lone one marks a shortcut letter); the form's label is a
-                # QLabel, which would show both.
-                return parts[0].replace("&&", "&")
+            return self._label_from_button(item)
+        return ""
+
+    def _label_from_button(self, item: QAbstractButton) -> str:
+        """A "Label: value" button's label, the button painted as its value only (``""`` when it has none)."""
+        parts = split_labelled_text(item.text())
+        if parts is None and item.property(PANEL_PROPERTY) == PANEL_ROW:
+            # "Fit ›": the title is the label, the chevron the value.
+            bare = item.text().rstrip(_CHEVRON).strip()
+            parts = (bare, _CHEVRON) if bare else None
+        if parts is not None:
+            painter = _ValueOnly(item, parts[0])
+            item.installEventFilter(painter)
+            item.setProperty("sheetValue", True)
+            self._repolish(item)
+            item.update()
+            self._undo.append(lambda i=item, f=painter: (
+                i.removeEventFilter(f), f.deleteLater(),
+                i.setProperty("sheetValue", None), self._repolish(i), i.update()))
+            # A button's text doubles a literal "&" (a lone one marks a shortcut letter); the form's label is a
+            # QLabel, which would show both.
+            return parts[0].replace("&&", "&")
         return ""
 
     def _stretch(self, w: QWidget) -> None:
-        """Let *w* fill the row's control column: expanding, and with a width
-        pin lifted (a touch stepper pins its width), both given back after."""
+        """Let *w* fill the row's control column: expanding, and with any width
+        limit lifted — a pin (a touch stepper pins its width) or a ceiling the
+        desk band keeps a field under — every one given back after. Every
+        control of the form starts and ends where the column does."""
         policy = w.sizePolicy()
         w.setSizePolicy(QSizePolicy.Expanding, policy.verticalPolicy())
         self._undo.append(lambda i=w, p=policy: i.setSizePolicy(p))
         hi = w.maximumWidth()
-        if 0 < w.minimumWidth() == hi:
+        if hi < _QWIDGETSIZE_MAX:
+            lo = w.minimumWidth()
+            if lo == hi:
+                w.setMinimumWidth(0)
             w.setMaximumWidth(_QWIDGETSIZE_MAX)
-            self._undo.append(lambda i=w, m=hi: i.setMaximumWidth(m))
+            self._undo.append(lambda i=w, a=lo, b=hi: (i.setMaximumWidth(b), i.setMinimumWidth(a)))
 
     def _let_combos_shrink(self, item: QWidget) -> None:
         """A combo sized to its longest entry holds a narrow row wider than the

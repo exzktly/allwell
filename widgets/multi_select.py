@@ -270,6 +270,11 @@ class MultiSelectButton(QWidget):
         """What the button reads now."""
         return self._button.text()
 
+    def faceButton(self) -> QPushButton:  # noqa: N802 — Qt naming
+        """The button the picker is drawn as: a form that lays controls out as labelled rows reads its "Label: value"
+        face, puts the label in its label column and paints the face as the value."""
+        return self._button
+
     def checkedIndices(self) -> list[int]:
         return [i for i, on in enumerate(self._checked) if on]
 

@@ -127,55 +127,6 @@ def row_choice(spec_id: str, label: str, bind: str, place, choices, *, tooltip="
                        tooltip=tooltip, label_hidden=hidden, **_only(visible=visible, disabled=disabled))
 
 
-def follow_text(page, field: str, edit) -> None:
-    """Keep ``page._form_state.<field>`` equal to a text box on every change, typed or set (a preset, a sidecar, a
-    queued job): connected before anything reacts to the box, so a reader finds the state already current."""
-    edit.textChanged.connect(lambda text, st=page._form_state: setattr(st, field, text))
-
-
-def follow_value(page, field: str, combo) -> None:
-    """The same for a ``widgets.value_combo.ValueCombo``: the state holds its value."""
-    combo.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, field, combo.value()))
-
-
-def follow_value_data(page, field: str, combo) -> None:
-    """The same for a plain pop-up: the state holds the chosen entry's data."""
-    combo.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, field, combo.currentData()))
-
-
-def follow_checked(page, field: str, box) -> None:
-    """The same for a check box."""
-    box.toggled.connect(lambda on, st=page._form_state: setattr(st, field, bool(on)))
-
-
-#: ``(state field, the form's attribute holding the widget, how it is read)`` for the boxes of the Output, Performance,
-#: Scratch, Run scope, Remote options and run-time detection cards.
-_FOLLOWED = (
-    ("remote_batch_size", "_remote_batch_size_edit", "text"),
-    ("remote_upload_ahead", "_remote_upload_ahead_cb", "value"),
-    ("cleanup_remote", "_cleanup_remote_cb", "checked"),
-    ("dry_run_cleanup", "_dry_run_cleanup_cb", "checked"),
-)
-
-
-def follow_form(page) -> None:
-    """Keep the form state equal to the rest of the form's boxes (``_FOLLOWED``) from now on, after bringing it up
-    to what each shows now (a box's build default is not always the dataclass's)."""
-    for field_name, attr, how in _FOLLOWED:
-        widget = getattr(page, attr, None)
-        if widget is None:
-            continue
-        if how == "text":
-            setattr(page._form_state, field_name, widget.text())
-            follow_text(page, field_name, widget)
-        elif how == "checked":
-            setattr(page._form_state, field_name, bool(widget.isChecked()))
-            follow_checked(page, field_name, widget)
-        else:
-            setattr(page._form_state, field_name, widget.value())
-            follow_value(page, field_name, widget)
-
-
 def follow_nanowell_text(page, key: str, edit) -> None:
     """Keep ``page._form_state.nanowell[key]`` equal to a Nanowells box, typed or set."""
     page._form_state.nanowell[key] = edit.text()
@@ -188,17 +139,12 @@ def follow_nanowell_choice(page, key: str, combo) -> None:
     combo.currentIndexChanged.connect(lambda _i, st=page._form_state: st.nanowell.__setitem__(key, combo.currentData()))
 
 
-def follow_shape_features(page, chips) -> None:
-    """Keep ``page._form_state.shape_features`` equal to the shape-metric picker's ticked metrics."""
-    page._form_state.shape_features = list(chips.checkedData())
-    chips.changed.connect(lambda st=page._form_state: setattr(st, "shape_features", list(chips.checkedData())))
-
-
 def follow_remote(page) -> None:
-    """The same for the run footer's *Run on* picker (built after the form)."""
+    """Keep ``page._form_state.remote_name`` equal to the run footer's *Run on* picker (built after the form), and the
+    spec-rendered controls that read it (Dry-run cleanup) on it: the state is written through the binder."""
     box = page._remote_cb
     page._form_state.remote_name = box.currentData()
-    box.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, "remote_name", box.currentData()))
+    box.currentIndexChanged.connect(lambda _i, binder=page._form_binder: binder.write("analyze.remote_name", box.currentData()))
 
 
 COPY_FROM_RUN = ControlSpec(

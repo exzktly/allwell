@@ -31,7 +31,6 @@ from analyze.form_state import DEFAULT_SEG_METHOD
 from analyze.form_controls import AUTO_THRESHOLD_METHODS as _AUTO_THRESHOLD_METHODS
 from analyze.form_controls import COPY_FROM_RUN, INPUT_BROWSE, SEG_METHOD
 from analyze import advanced_controls as adv
-from analyze.form_controls import follow_form
 from ui.controls.build import build_control, render_actions
 from analyze.storage_options import storage_options
 from analyze.well_scope import AnalyzeRunScopeMixin, well_scope_options
@@ -98,7 +97,6 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         # Shown only while a remote is chosen in the run footer.
         self._build_remote_options_section(parent)
         parent.layout().addStretch(1)
-        follow_form(self)
         self._form_binder.refresh()
         self._normalise_field_widths(parent)
         self._snapshot_form_defaults()

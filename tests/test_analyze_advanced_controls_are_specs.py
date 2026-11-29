@@ -37,7 +37,9 @@ def _boxes(tab):
         (tab._skip_wells_edit, adv.SKIP_WELLS), (tab._force_wells_edit, adv.FORCE_WELLS),
         (tab._auto_threshold_cb, adv.AUTO_THRESHOLD), (tab._auto_threshold_method_cb, adv.AUTO_THRESHOLD_METHOD),
         (tab._pos_control_well_edit, adv.POS_CONTROL_WELL), (tab._neg_control_well_edit, adv.NEG_CONTROL_WELL),
-        (tab._auto_detect_cb, adv.AUTO_DETECT), (tab._add_detected_channels_cb, adv.ADD_DETECTED_CHANNELS)]
+        (tab._auto_detect_cb, adv.AUTO_DETECT), (tab._add_detected_channels_cb, adv.ADD_DETECTED_CHANNELS),
+        (tab._remote_batch_size_edit, adv.BATCH_SIZE), (tab._remote_upload_ahead_cb, adv.UPLOAD_AHEAD),
+        (tab._cleanup_remote_cb, adv.CLEANUP_REMOTE), (tab._dry_run_cleanup_cb, adv.DRY_RUN_CLEANUP)]
 
 
 def test_every_box_of_the_sections_is_rendered_from_its_spec(tab):
@@ -151,3 +153,33 @@ def test_a_refresh_leaves_each_boxs_tooltip_placeholder_and_choices_as_the_spec_
         "Skip it", "Fill in what's missing", "Redo it"]
     assert [tab._auto_threshold_method_cb.itemText(i) for i in range(tab._auto_threshold_method_cb.count())] == [
         "Otsu (whole dataset)", "Positive / negative controls"]
+
+
+def test_the_remote_options_are_specs_and_the_run_reads_their_state(tab):
+    from services.remote_batch_step import DEFAULT_UPLOAD_AHEAD
+
+    assert tab._form_state.remote_upload_ahead == DEFAULT_UPLOAD_AHEAD == tab._remote_upload_ahead_cb.value()
+    tab._form_binder.write("analyze.remote_upload_ahead", "none")
+    assert tab._remote_upload_ahead_cb.value() == "none"
+    assert tab._collect_run_spec().opts["remote_upload_ahead"] == "none"
+    tab._form_binder.write("analyze.remote_batch_size", "12")
+    tab._form_binder.write("analyze.cleanup_remote", False)
+    tab._form_binder.write("analyze.dry_run_cleanup", True)
+    assert tab._remote_batch_size_edit.text() == "12" and not tab._cleanup_remote_cb.isChecked()
+    assert tab._dry_run_cleanup_cb.isChecked()
+    spec = tab._collect_run_spec()
+    assert spec.opts["remote_batch_size"] == "12" and spec.cleanup_remote == "none" and spec.dry_run_cleanup is True
+
+
+def test_dry_run_cleanup_is_greyed_until_a_remote_is_chosen_with_auto_delete_on(tab):
+    """Both halves of the rule are the state's: the run-on choice (written through the binder by the picker) and the
+    auto-delete box."""
+    assert not tab._dry_run_cleanup_cb.isEnabled()                               # Local
+    tab._remote_cb.addItem("cluster", userData="cluster")
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.count() - 1)
+    assert tab._form_state.remote_name == "cluster" and tab._dry_run_cleanup_cb.isEnabled()
+    tab._form_binder.write("analyze.cleanup_remote", False)
+    assert not tab._dry_run_cleanup_cb.isEnabled()
+    tab._remote_cb.setCurrentIndex(0)
+    tab._form_binder.write("analyze.cleanup_remote", True)
+    assert not tab._dry_run_cleanup_cb.isEnabled()

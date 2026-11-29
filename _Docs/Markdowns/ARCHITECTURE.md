@@ -23514,7 +23514,11 @@ binder with the same predicates. **Advanced, Run scope, Auto-threshold and the r
 completeness check, the two image-storage boxes, the thread, worker and tile boxes, the scratch folder and its
 *Browse…*, the existing-output choice and the three well lists, the auto-threshold switch with its method and control
 wells (each row offered by its spec's `visible` rule), and *Detect schema & channels at run time* and *Also add
-channels found in the input at run time*. The page's `_spec_control` / `_spec_entry` / `_adopt_control` bind a box and
+channels found in the input at run time*; and the **Remote options** (batch size, upload ahead, auto-delete, and
+dry-run cleanup, greyed by the state's `remote_name` and `cleanup_remote`). Hand-built in the footer, each for a stated
+reason: the *Run on* pop-up (its entries are the remotes in `remotes.toml`, filled when the form is built and after
+*Manage…*, and `form_controls.follow_remote` writes the state's `remote_name` through the binder) and the *Presets* menu
+(a menu of commands whose entries are the presets on disk; the specs have no menu-button kind). The page's `_spec_control` / `_spec_entry` / `_adopt_control` bind a box and
 show its state at once, so a reader that runs before the first refresh finds the choices in place. The background map's controls are
 `analyze/bg_map_controls.py` (§6, *The editor's controls*).
 

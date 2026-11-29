@@ -11,6 +11,11 @@ The menu is rebuilt each time it opens (``aboutToShow``), so a preset saved or
 deleted by another window — or by hand in the file — is what the next opening
 lists, and a presets file that cannot be read is said so in the menu itself
 rather than shown as an empty list the next save would overwrite.
+
+**Hand-built, and why:** the control is a menu of commands whose entries are the presets on disk, rebuilt each time it
+opens, and the control specs have no menu-button kind (a *Presets* spec would be an action that pops this menu, which
+is the same hand-built menu behind a spec). The menu's own actions are commands, not settings, so nothing here holds a
+value to bind; the state a preset fills is filled through ``hydrate_options``, which sets the form's specs.
 """
 
 from __future__ import annotations

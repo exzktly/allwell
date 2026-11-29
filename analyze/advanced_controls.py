@@ -1,19 +1,21 @@
-"""The Analyze form's Advanced, Run scope, Auto-threshold and run-time detection boxes, as control specs.
+"""The Analyze form's Advanced, Run scope, Auto-threshold, run-time detection and Remote options boxes, as control specs.
 
 Each box is a spec over :class:`~analyze.form_state.AnalyzeFormState` and is rendered into the row its section builds
 (``analyze.advanced_section``, ``analyze.well_scope``, ``analyze.storage_options``, ``analyze.form``,
 ``analyze.schema_section``, ``analyze.channel_rows``): the CSV prefix and the completeness check, the two image-storage
 boxes, the thread, worker and tile boxes, the CPU and disk boxes, the scratch folder and its *Browse…*, the existing-output
-choice and the three well lists, the auto-threshold switch with its method and control wells, and the two run-time
-detection boxes. A run reads the state; a restore that sets a box from code (a sidecar, a preset, a queued job) reaches
+choice and the three well lists, the auto-threshold switch with its method and control wells, the two run-time
+detection boxes and the four Remote options boxes. A run reads the state; a restore that sets a box from code (a sidecar, a preset, a queued job) reaches
 the state through the same change signal it always raised, and the binder shows a state it was handed.
 
-Hand-built and why: nothing in these sections.
+Hand-built and why: nothing in these sections. (The footer's *Run on* pop-up and the Presets menu are the footer's own and
+are explained in :mod:`analyze.run_footer` and :mod:`analyze.presets`.)
 """
 
 from __future__ import annotations
 
 from analyze.form_controls import AUTO_THRESHOLD_METHODS, options, row_check, row_choice, row_text
+from services.remote_batch_step import UPLOAD_AHEAD_CHOICES
 from ui import text_roles
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
@@ -216,7 +218,45 @@ ADD_DETECTED_CHANNELS = row_check(
     "analyze_add_detected_channels", "Also add channels found in the input at run time",
     "analyze.add_detected_channels", k.card("Channels"), tooltip=ADD_DETECTED_TIP)
 
+# ── Remote options ───────────────────────────────────────────────────────────
+
+_REMOTE = k.card("Remote options")
+
+#: Why Dry-run cleanup is greyed: it is read only for a remote run with auto-delete on. Empty: it is hidden with its
+#: section for a local run, and with auto-delete off the box has never carried a reason beside its own tooltip.
+DRY_RUN_UNUSED = ""
+
+
+def dry_run_unused(store) -> str | None:
+    """Greyed while no remote is chosen or auto-delete is off (the state's ``remote_name`` and ``cleanup_remote``)."""
+    on = store.read("analyze.remote_name") is not None and bool(store.read("analyze.cleanup_remote"))
+    return None if on else DRY_RUN_UNUSED
+
+
+BATCH_SIZE = row_text("analyze_remote_batch_size", "Batch size", "analyze.remote_batch_size", _REMOTE, width=40,
+                      hidden="the row's own label names it, and carries the tooltip")
+UPLOAD_AHEAD = row_choice(
+    "analyze_remote_upload_ahead", "Upload ahead", "analyze.remote_upload_ahead", _REMOTE,
+    options(UPLOAD_AHEAD_CHOICES), hidden="the row's own label names it, and carries the tooltip")
+
+# ON by default: a remote that accumulates every run fills up, and a full volume is how a run silently loses
+# FOV-groups. Only deletes after a verified-successful run, never failed work.
+CLEANUP_REMOTE = row_check(
+    "analyze_cleanup_remote", "Auto-delete remote files when done", "analyze.cleanup_remote", _REMOTE,
+    tooltip=("Checked (default) = after a verified-successful run, delete both the "
+             "per-run output dir AND the cached input on the remote, so a shared "
+             "machine does not fill up. Unchecked = leave it untouched."))
+# Log what auto-delete WOULD remove without removing it. Only enabled when auto-delete is checked.
+DRY_RUN_CLEANUP = row_check(
+    "analyze_dry_run_cleanup", "Dry-run cleanup (show what would be deleted, don't delete)", "analyze.dry_run_cleanup",
+    _REMOTE, disabled=dry_run_unused,
+    tooltip=("With auto-delete enabled, log path + file count + total bytes for "
+             "each remote directory that WOULD be removed at end-of-run, without "
+             "removing anything. Useful for confirming what auto-delete will do "
+             "on a shared remote before committing to it."))
+
 SPECS: tuple[ControlSpec, ...] = (
     CSV_PREFIX, RUN_CHECK, PHASE_REFERENCE, TOPHAT_SOURCE_DTYPE, TF_THREADS, WORKERS, STARDIST_TILE_PX, CPU_ONLY,
     ALLOW_LOW_DISK, SCRATCH_BROWSE, EXISTING_OUTPUT, ONLY_WELLS, SKIP_WELLS, FORCE_WELLS, AUTO_THRESHOLD,
-    AUTO_THRESHOLD_METHOD, POS_CONTROL_WELL, NEG_CONTROL_WELL, AUTO_DETECT, ADD_DETECTED_CHANNELS)
+    AUTO_THRESHOLD_METHOD, POS_CONTROL_WELL, NEG_CONTROL_WELL, AUTO_DETECT, ADD_DETECTED_CHANNELS, BATCH_SIZE,
+    UPLOAD_AHEAD, CLEANUP_REMOTE, DRY_RUN_CLEANUP)

@@ -522,7 +522,6 @@ def build_centre(win, parent: QWidget) -> None:
             View toggle stays scatter-only — that one really is about scatter
             and not about owning a channel.
             """
-            global_cb = getattr(win, "_plotting_channel_cb", None)
             from review.core.ui_helpers import OWN_CHANNEL_LEAVES
             is_scatter = title in ("Scatter Plot", "Scatter Cells", "Scatter Agg")
             owns_channel = title in OWN_CHANNEL_LEAVES
@@ -569,44 +568,13 @@ def build_centre(win, parent: QWidget) -> None:
             # Keep the quick-edit showing the active channel's value on every
             # sub-tab switch (guarded; no-op before the stepper is built).
             win._refresh_thresh_frac_quick_edit()
-            if global_cb is None:
-                return
-            real_labels = [str(ch).upper() for ch in
-                           (win._app_state.channel.fluor_channels or [])]
-            ratio_labels = list(getattr(win, "_ratio_dropdown_labels",
-                                        lambda: [])() or [])
-            # Shape features are channel-independent virtual channels shown
-            # under their own section — mirror ``_update_channel_selector`` so a
-            # lazily-built sub-tab switch doesn't clobber the Shape Features
-            # group out of the global combo. Rebuilding with the plain
-            # fluor+ratio list (as this did before) dropped the section every
-            # time the user changed plot sub-tabs, so shape metrics only
-            # reappeared after a channel "wiggle" forced ``_update_channel_selector``.
-            from review.domain.size_classes import shape_column_label
-            from review.core.ui_helpers import (
-                set_combo_values as _scv,
-                set_combo_values_sectioned as _scv_sectioned,
-            )
-            shape_cols = list(win._app_state.channel.shape_features or [])
-            shape_labels = [shape_column_label(c) for c in shape_cols]
-            plot_sections = [("", real_labels + ratio_labels)]
-            if shape_labels:
-                plot_sections.append(("Shape Features", shape_labels))
-            inline_labels = real_labels + ratio_labels + shape_labels
-            try:
-                active_label = win._active_channel_label()
-            except Exception:
-                active_label = ""
-            if inline_labels:
-                _scv_sectioned(global_cb, plot_sections)
-            else:
-                _scv(global_cb, ["—"])
-            if active_label and global_cb.findText(active_label) >= 0:
-                blocked = global_cb.blockSignals(True)
-                try:
-                    global_cb.setCurrentIndex(global_cb.findText(active_label))
-                finally:
-                    global_cb.blockSignals(blocked)
+            # The band's Channel and Property are specs on the channel state (``review/core/plotting_band.py``): one
+            # refresh re-reads their entries and choices, so a sub-tab built after the dataset loaded never shows a
+            # stale list. Refilling the combo by hand here (texts only) left its entries without their values, so the
+            # control showed no choice.
+            from review.core.channel_state_controller import refresh_plotting_band
+
+            refresh_plotting_band(win._ctx)
 
         # Configure-subplots / Edit-axes handlers live on ``win`` (kept here
         # as helpers for tab toolbars and the per-plot Export Style sidebar's

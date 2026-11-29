@@ -207,6 +207,7 @@ def _bound(name: str, label: str, tip: str) -> ControlSpec:
     return ControlSpec(
         id=f"qc_{name}", kind=k.TEXT, label=label, place=k.card("QC debris gate"), bind=f"qc.{name}", tooltip=tip,
         placeholder=text_roles.NOT_SET, commit="set", disabled=lambda s: s.bound_reason(),
+        label_hidden="a cell of the gate's grid, named by its row (the quantity) and its column (min / max)",
         extra={"fixed_width": theme.Metrics.num_field_w})
 
 
@@ -234,6 +235,7 @@ def specs() -> tuple[ControlSpec, ...]:
         _bound("max_circularity", "Maximum circularity", CIRC_TIP),
         ControlSpec(id="qc_focus_min", kind=k.TEXT, label="Out-of-focus cut", place=card, bind="qc.focus_min",
                     tooltip=CUT_TIP, placeholder=text_roles.NOT_SET, commit="set",
+                    label_hidden="the operand of the out-of-focus checkbox beside it, read with it as '… below <cut>'",
                     extra={"fixed_width": FOCUS_EDIT_W}),
         ControlSpec(id="qc_focus_curve", kind=k.ACTION, label="Distribution…", place=card, button=k.DEFAULT,
                     tooltip=CURVE_TIP, on_press=lambda s: s.show_curve()),

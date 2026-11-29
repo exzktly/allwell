@@ -36,7 +36,7 @@ from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QWidget
 
 from core.safe import swallow
-from ui.controls.spec import ControlSpec
+from ui.controls.spec import ControlSpec, _always
 
 #: The attribute a rendered control carries its :class:`Bound` in.
 BOUND_ATTR = "_aw_bound_control"
@@ -251,8 +251,12 @@ class Binder:
         widget.setProperty("specWanted", visible)
         target = bound.item if bound.item is not None else widget
         # A control not yet placed in its home is left as it is: shown with no parent, a widget becomes a window of
-        # its own (sized as one), which is how a picker refreshed before its row took it came out too wide.
-        if target.isHidden() == visible and target.parentWidget() is not None:
+        # its own (sized as one), which is how a picker refreshed before its row took it came out too wide. And a spec
+        # with no ``visible`` rule leaves its widget's visibility to its home: the shared Plotting band shows only
+        # the page on screen's slot by hiding the others' items, and re-showing them on every refresh put Bar's and
+        # Scatter's Timepoints pickers on the Heat Map page.
+        if (spec.visible is not _always and target.isHidden() == visible
+                and target.parentWidget() is not None):
             target.setVisible(visible)
         reason = spec.disabled(store) if visible else None
         widget.setEnabled(reason is None)

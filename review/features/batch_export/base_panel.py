@@ -265,13 +265,13 @@ class _FormRows:
         self.extra: QWidget | None = None
 
     def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        """The row's caption, which ``render_rows`` records as its first control's label and shows and hides with
+        the row's controls."""
         parts = list(widgets) + ([self.extra] if self.extra is not None else [])
         label = self.label or caption
         if self.hugged:
-            form_row(self._form, label, hug(*parts))
-        else:
-            form_row(self._form, label, *parts)
-        return widgets[0]
+            return form_row(self._form, label, hug(*parts))
+        return form_row(self._form, label, *parts)
 
 
 class _Destination(NamedTuple):

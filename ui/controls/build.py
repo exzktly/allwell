@@ -46,7 +46,10 @@ class _ComboAdapter:
         self._options: list[Option] | None = None
 
     def set_options(self, options: list[Option]) -> None:
-        if options == self._options and self.w.count() == len(options):
+        # Skipped only when the combo holds these very entries, values and all: a writer outside the binder that refills
+        # it (texts only) leaves the same count and no values, and the control would show no choice until rebuilt.
+        if options == self._options and self.w.count() == len(options) and all(
+                self.w.itemData(i) == o.value and self.w.itemText(i) == o.label for i, o in enumerate(options)):
             return
         self._options = list(options)
         self.w.clear()
@@ -535,8 +538,9 @@ def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=
         caption = ("" if first.label_hidden or first.kind in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW)
                    else first.label_for(binder.store))
         row = host.add_row(caption, *[w for _s, w, _a in built])
-        # The row's caption, kept on the first member's record: a label read from the store re-captions the row.
-        caption_label = _caption_of(row, caption) if caption and callable(first.label) else None
+        # The row's caption, kept on the first member's record: the measured checks read it, and a label read from the
+        # store re-captions the row.
+        caption_label = _caption_of(row, caption) if caption else None
         members = []
         for spec, widget, adapter in built:
             label = caption_label if spec is first else None

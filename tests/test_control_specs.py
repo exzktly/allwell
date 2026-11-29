@@ -373,13 +373,32 @@ def test_a_control_refreshed_before_its_home_takes_it_does_not_become_a_window(q
     binder = Binder(MappingStore({"page.metric": "a"}))
     widget, adapter = build_control(spec, None, store=binder.store)
     binder.attach(spec, widget, adapter)
-    widget.hide()
     binder.refresh()
-    assert not widget.isWindow() or widget.isHidden(), "a parentless control was shown as a window of its own"
+    assert not widget.isVisible(), "a parentless control was shown as a window of its own"
     host = QWidget()
     QVBoxLayout(host).addWidget(widget)
+    host.show()
     binder.refresh()
-    assert not widget.isHidden()
+    assert widget.isVisible()
+
+
+def test_a_spec_with_no_visible_rule_leaves_its_widget_s_visibility_to_its_home(qapp):
+    """The shared Plotting band shows the page on screen's slot by hiding the other pages' items. A binder that showed
+    every spec it holds whose ``visible`` says yes undid that on each refresh, and put Bar's Timepoints picker on the
+    Heat Map page. A spec with a ``visible`` rule is still shown and hidden by it."""
+    shown_by_home = _choice(id="a", bind="page.a")
+    ruled = _choice(id="b", bind="page.b", visible=lambda s: s.read("page.on"))
+    binder = Binder(MappingStore({"page.a": "a", "page.b": "a", "page.on": True}))
+    host = _Rows()
+    built = render_rows(host, [shown_by_home, ruled], binder)
+    host.show()
+    built["a"].widget.hide()                # the home hides it: another page's slot
+    binder.refresh()
+    assert built["a"].widget.isHidden(), "the binder re-showed what its home hid"
+    binder.write("page.on", False)
+    assert built["b"].widget.isHidden(), "a visible rule still hides its control"
+    binder.write("page.on", True)
+    assert not built["b"].widget.isHidden()
 
 
 def test_text_being_typed_survives_a_refresh_another_control_sets_off(qapp):
@@ -446,3 +465,20 @@ def test_adopt_lists_a_spec_s_options_on_a_widget_that_offers_them(qapp):
     assert button.checkedData() == ["b"]                    # the state's value, shown once the option exists
     button.setCheckedData(["a", "b"])                       # a person's ticks reach the store
     assert store.read("p.picked") == ["a", "b"]
+
+
+def test_a_choice_refilled_outside_the_binder_gets_its_values_back(qapp):
+    """A combo the builder filled, refilled by other code with the same texts and no values, showed no choice: the
+    adapter skipped its own refill because the count still matched. It now refills unless the entries match exactly."""
+    host = _Rows()
+    binder = Binder(MappingStore({"page.metric": "b"}))
+    built = render_rows(host, [_choice()], binder)
+    combo = built["metric"].widget
+    binder.refresh()                                     # the binder fills it first
+    assert combo.currentData() == "b"
+    blocked = combo.blockSignals(True)                   # a texts-only refill elsewhere, as ui_helpers' fills do
+    combo.clear()
+    combo.addItems(["Alpha", "Beta", "Gamma"])
+    combo.blockSignals(blocked)
+    binder.refresh()
+    assert combo.currentData() == "b" and built["metric"].adapter.shown() == "b"

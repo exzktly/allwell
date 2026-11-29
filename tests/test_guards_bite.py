@@ -6546,6 +6546,35 @@ def test_spec_label_check_catches_a_hidden_or_cut_label(qtbot):
     assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
 
 
+def test_spec_label_check_reads_a_form_s_buddy_label_and_only_one_naming_the_control(qtbot):
+    """A control placed in a ``FormGrid`` by a host that records no caption is named by the label whose Qt buddy is
+    its field — counted when its text is the spec's label, and only then."""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from tests import _layout_checks as lc
+    from ui.controls.binding import Binder, MappingStore
+    from ui.controls.build import build_control
+    from widgets.form_grid import FormGrid
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    form = FormGrid(win)
+    spec = _metric_spec()
+    binder = Binder(MappingStore({"p.metric": "n"}))
+    widget, adapter = build_control(spec, None, store=binder.store)
+    binder.attach(spec, widget, adapter, home="card")                 # no label recorded
+    from PySide6.QtWidgets import QLabel
+
+    caption = form.add_row(spec.label, widget, QLabel("units"))    # two controls: the form holds them in a field
+    binder.refresh()
+    win.resize(500, 200)
+    win.show()
+    QApplication.processEvents()
+    assert lc.spec_labels_clipped(win) == []
+    caption.setText("Something else")                                 # a buddy that names another thing
+    assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
+
+
 def test_dialog_default_check_catches_enter_going_elsewhere(qtbot):
     from tests import _layout_checks as lc
     from ui.controls import spec as k

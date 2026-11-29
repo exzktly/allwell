@@ -416,12 +416,24 @@ def _caption_of(widget: QWidget, bound) -> QLabel | None:
     is the spec's label (a band item, an inspector row)."""
     if isinstance(bound.label, QLabel):
         return bound.label
+    want = bound.label_text()
     for host in (bound.item, widget.parentWidget()):
         if host is None:
             continue
         for label in host.findChildren(QLabel):
-            if _plain(label.text()) == bound.label_text():
+            if _plain(label.text()) == want:
                 return label
+    # A form's label column (``widgets.form_grid.FormGrid``): the caption is the label whose buddy — Qt's own link from
+    # a label to the field it names — is the control or the field holding it, wherever the form placed it.
+    node = widget.parentWidget()
+    for _ in range(6):
+        if node is None:
+            break
+        for label in node.findChildren(QLabel):
+            buddy = label.buddy()
+            if buddy is not None and (buddy is widget or buddy.isAncestorOf(widget)) and _plain(label.text()) == want:
+                return label
+        node = node.parentWidget()
     return None
 
 

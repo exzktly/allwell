@@ -219,7 +219,9 @@ class NanowellStore:
         if path == "nanowell.channel":
             return nwc.page_channel(ctx)
         if path == "nanowell.well":
-            return nwc.page_well(ctx)
+            # No well is chosen while the page has none to offer (a dataset with no nanowell run): the page's remembered
+            # well is not a choice the control could show.
+            return nwc.page_well(ctx) if self.loaded else None
         if path == "nanowell.timepoint":
             return nwc.shown_timepoint(ctx)[1]
         if path == "nanowell.axis":

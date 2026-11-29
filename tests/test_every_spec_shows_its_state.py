@@ -24,7 +24,7 @@ from tests._spec_pages import SPEC_PAGES  # noqa: E402
 from ui.controls import spec as k  # noqa: E402
 
 
-def _another_value(spec, store):
+def _another_value(spec, store, tmp_path):
     """A value of *spec*'s state other than the current one that a user could choose, or ``None`` when there is
     none (a choice with one entry)."""
     current = store.read(spec.bind)
@@ -37,10 +37,20 @@ def _another_value(spec, store):
         step = spec.step_for(store)
         up = (current or spec.minimum) + step
         return up if up <= spec.maximum else (current or spec.minimum) - step
+    if spec.kind == k.PATH:
+        return str(tmp_path) if current != str(tmp_path) else str(tmp_path.parent)
     if spec.kind == k.TEXT:
         sample = spec.extra.get("sample")
-        assert sample is not None, f"{spec.id}: a text spec walked here names a sample value (extra['sample'])"
-        return sample
+        if sample is not None:
+            return sample
+        # A field that holds a number, as a number or as its text: the next one up.
+        if isinstance(current, (int, float)) and not isinstance(current, bool) and current == current:
+            return type(current)(current + 1)
+        try:
+            return f"{float(current) + 1:g}"
+        except (TypeError, ValueError):
+            pass
+        raise AssertionError(f"{spec.id}: a text spec holding {current!r} names a sample value (extra['sample'])")
     raise AssertionError(f"{spec.id}: no walk for a {spec.kind} yet — add one here when a page first uses it")
 
 
@@ -52,12 +62,15 @@ def _settle():
 @pytest.mark.parametrize("module", sorted(SPEC_PAGES))
 def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
     build, views_of, binder_of = SPEC_PAGES[module]
-    specs = importlib.import_module(module).SPECS
+    declared = importlib.import_module(module).SPECS
     ctx = build(qtbot, tmp_path)
     binder = binder_of(ctx)
     store = binder.store
-    rendered = {b.spec.id for b in binder.controls()}
-    assert rendered == {s.id for s in specs}, "a spec the page declares was never rendered, or one was rendered twice"
+    rendered = {b.spec.id: b.spec for b in binder.controls()}
+    missing = {s.id for s in declared} - set(rendered)
+    assert not missing, f"specs the page declares that it never rendered: {sorted(missing)}"
+    # Every spec the binder holds is walked — the module's SPECS and any the page keeps beside them.
+    specs = list(rendered.values())
     walked: set[str] = set()
     offered_once: set[str] = set()      # offered on some view, though perhaps with nothing else to choose
     for view, show in views_of(ctx):
@@ -73,7 +86,7 @@ def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
             if not spec.valued or not offered:
                 continue
             offered_once.add(spec.id)
-            value = _another_value(spec, store)
+            value = _another_value(spec, store, tmp_path)
             if value is None:
                 continue
             binder.write(spec.bind, value)

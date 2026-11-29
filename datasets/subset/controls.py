@@ -93,10 +93,10 @@ SCHEMA = ControlSpec(
     disabled=_locked, label_hidden="the schema row's own label is drawn beside it",
     placeholder="from the acquisition record, or e.g. experiment:channel:well:fov:timepoint",
     tooltip=("Which part of each image name is which field, colon-separated. Leave empty to use the dataset's "
-             "acquisition record (in/acquisition.json), or a reading of the names when it has none."))
+             "acquisition record (in/acquisition.json), or a reading of the names when it has none."), extra={"sample": "plate_well_fov"})
 SEPARATOR = ControlSpec(
     id="subset_separator", kind=k.TEXT, label="Separator", place=k.card("Folders"), bind="subset.separator",
-    disabled=_locked, label_hidden="the schema row's own label is drawn beside it")
+    disabled=_locked, label_hidden="the schema row's own label is drawn beside it", extra={"sample": "-"})
 IN_PLACE = ControlSpec(
     id="subset_in_place", kind=k.CHECKBOX, label="Edit in place — remove what is unticked from this dataset",
     place=k.card("Folders"), bind="subset.in_place", disabled=_locked)

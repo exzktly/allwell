@@ -107,6 +107,11 @@ class Bound:
     def alive(self) -> bool:
         return shiboken6.isValid(self.widget)
 
+    def label_text(self) -> str:
+        """The label the control should carry now (a function of the store, or the spec's own)."""
+        binder = self.binder
+        return self.spec.label_for(binder.store if binder is not None else None)
+
     def expected(self) -> Any:
         """What the control should show for the state as it is now: the bound value, or a page row's summary."""
         binder = self.binder
@@ -248,6 +253,23 @@ class Binder:
         widget.setProperty(REASON_PROPERTY, reason or "")
         tip = spec.tooltip_for(store)
         widget.setToolTip(tip if not reason else (f"{tip}\n\n{reason}" if tip else reason))
+        if callable(spec.label):
+            self._relabel(bound, spec.label_for(store))
+
+    @staticmethod
+    def _relabel(bound: Bound, text: str) -> None:
+        """A label read from the store, written wherever the control's home drew it."""
+        label, widget = bound.label, bound.widget
+        if label is not None and hasattr(label, "setText") and label.text() != text:
+            label.setText(text)
+        if bound.spec.kind in ("checkbox", "switch", "action") and widget.text() != text:
+            widget.setText(text)
+        elif bound.spec.kind == "page_row" and hasattr(bound.adapter, "_label"):
+            bound.adapter._label = text
+            bound.adapter.set_value(bound.adapter.value())
+        if hasattr(widget, "setLabel"):
+            widget.setLabel(text)                    # a LabeledComboBox keeps its name
+        widget.setAccessibleName(text)
 
 
 def _wanted(bound: Bound) -> bool:

@@ -87,7 +87,8 @@ SPECS: tuple[ControlSpec, ...] = (
                 visible=lambda s: "control" in s.needs(), compact=True, registry="_stats_control_cb"),
     # "Pair by" for a paired test and "Factor" for a two-way one: the caption is renamed with the test
     # (``controller.refresh_stats_test_inputs``), since a spec's label is fixed.
-    ControlSpec(id="var_a", kind=k.CHOICE, label="Pair by", place=k.band(), bind="stats.var_a",
+    ControlSpec(id="var_a", kind=k.CHOICE, label=lambda s: "Factor" if "factor_a" in s.needs() else "Pair by",
+                place=k.band(), bind="stats.var_a",
                 options=lambda s: [Option(v, label) for label, v in sc._variable_choices(s.ctx)],
                 visible=lambda s: any(n in s.needs() for n in ("pairing", "factor_a")), compact=True,
                 registry="_stats_var_a_cb"),

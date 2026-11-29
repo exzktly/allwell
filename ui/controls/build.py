@@ -366,10 +366,11 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     state are the binder's to fill. A segmented control's segments are made here, from *store*, because they are
     fixed once built and a home sizes the control as it is added (a band makes it compact)."""
     kind = spec.kind
+    label = spec.label_for(store)
     if kind == k.CHOICE:
         if spec.compact:
             from widgets.labeled_combo import unlabelled
-            w = unlabelled(spec.label, parent)
+            w = unlabelled(label, parent)
         else:
             w = QComboBox(parent)
         adapter = _ComboAdapter(w)
@@ -380,11 +381,11 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         if store is not None:
             adapter.set_options(spec.options_for(store))
     elif kind == k.CHECKBOX:
-        w = QCheckBox(spec.label, parent)
+        w = QCheckBox(label, parent)
         adapter = _CheckAdapter(w)
     elif kind == k.SWITCH:
         from widgets.toggle_switch import ToggleSwitch
-        w = ToggleSwitch(spec.label, parent)
+        w = ToggleSwitch(label, parent)
         adapter = _CheckAdapter(w)
     elif kind == k.NUMBER:
         from widgets.spin_box import DoubleSpinBox, SpinBox
@@ -403,7 +404,7 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         adapter = _TextAdapter(w, spec)
     elif kind == k.PATH:
         from widgets.path_field import PathField, folder_picker
-        w = PathField(spec.label, pick=spec.extra.get("pick") or folder_picker(spec.label),
+        w = PathField(label, pick=spec.extra.get("pick") or folder_picker(label),
                       validator=spec.extra.get("validator"), parent=parent)
         adapter = _PathAdapter(w)
     elif kind == k.RANGE:
@@ -419,10 +420,10 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         if in_inspector:
             w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             w.setProperty("inspectorRow", True)
-        adapter = _PageRowAdapter(w, spec.label)
+        adapter = _PageRowAdapter(w, label)
         adapter.set_value("")
     elif kind == k.ACTION:
-        w = buttons.button(spec.label, spec.button, parent)
+        w = buttons.button(label, spec.button, parent)
         adapter = _ActionAdapter(w)
     else:  # spec validation makes this unreachable
         raise ValueError(f"no builder for {kind!r}")
@@ -430,7 +431,7 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     # ``#ToggleSwitch``), and a renamed one loses its look (a segmented control two pixels taller than a band row).
     w.setProperty("specId", spec.id)
     if kind not in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW, k.PATH):
-        w.setAccessibleName(spec.label)
+        w.setAccessibleName(label)
     if spec.max_width:
         w.setMaximumWidth(spec.max_width)
     tip = spec.tooltip if isinstance(spec.tooltip, str) else ""
@@ -502,16 +503,26 @@ def render_band(band, specs: Sequence[ControlSpec], binder: Binder, *, registry=
             spec = run[0]
             widget, adapter = build_control(spec, None, store=binder.store)
             _register(registry, spec, widget)
-            label = "" if spec.label_hidden or spec.kind in (k.CHECKBOX, k.ACTION, k.PAGE_ROW) else spec.label
-            item = band.add_scope(label, widget)
+            if spec.kind == k.ACTION:                        # a command goes in the band's action zone
+                band.add_action(widget)
+                out[spec.id] = binder.attach(spec, widget, adapter, home=k.BAND)
+                continue
+            label = ("" if spec.label_hidden or spec.kind in (k.CHECKBOX, k.PAGE_ROW)
+                     else spec.label_for(binder.store))
+            item = (band.add_scope(label, widget, trailing=True) if spec.trailing    # a band slot takes no pin
+                    else band.add_scope(label, widget))
+            caption = None
+            if item is not widget:
+                from PySide6.QtWidgets import QLabel
+                caption = next((c for c in item.findChildren(QLabel) if c.text() == label), None) if label else None
             out[spec.id] = binder.attach(spec, widget, adapter, item=item if item is not widget else None,
-                                         home=k.BAND)
+                                         label=caption, home=k.BAND)
             continue
         parts, members = [], []
         for spec in run:
             widget, adapter = build_control(spec, None, store=binder.store)
             _register(registry, spec, widget)
-            part = LabelledField(spec.label, widget)
+            part = LabelledField(spec.label_for(binder.store), widget)
             parts.append(part)
             bound = binder.attach(spec, widget, adapter, item=part, label=part.label(), home=k.BAND)
             members.append(bound)
@@ -533,7 +544,7 @@ def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=
             built.append((spec, widget, adapter))
         first = run[0]
         caption = ("" if first.label_hidden or first.kind in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW)
-                   else first.label)
+                   else first.label_for(binder.store))
         row = host.add_row(caption, *[w for _s, w, _a in built])
         members = []
         for spec, widget, adapter in built:
@@ -558,7 +569,7 @@ def render_form(grid, specs: Sequence[ControlSpec], binder: Binder, *, registry=
             grid.add_wide(built[0][1])
             out[first.id] = binder.attach(first, built[0][1], built[0][2], home=k.CARD)
             continue
-        label = grid.add_row(first.label, *[w for _s, w, _a in built], help=first.help)
+        label = grid.add_row(first.label_for(binder.store), *[w for _s, w, _a in built], help=first.help)
         members = []
         for spec, widget, adapter in built:
             bound = binder.attach(spec, widget, adapter, label=label, home=first.place.home)

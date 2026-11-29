@@ -105,7 +105,7 @@ GAP = ControlSpec(
     label_hidden="the sentence around it names it: “Dataset 2's first timepoint comes … after dataset 1's last”",
     tooltip=("The time from dataset 1's last timepoint to dataset 2's first, as 6, 24h, 1d or 1d2h30m. Pre-filled "
              "from the two datasets' recorded acquisition times, else from dataset 1's usual interval; type your "
-             "own to override it."))
+             "own to override it."), extra={"sample": "24h"})
 UNDO = ControlSpec(
     id="concat_undo_append", kind=k.ACTION, label="Undo the unfinished addition", button=k.DEFAULT,
     place=k.Placement(k.DIALOG_FOOT),

@@ -99,7 +99,7 @@ REMAP_ORIGIN = ControlSpec(
     id="merge_remap_origin", kind=k.TEXT, label="Starting well", place=k.card(CARD_PLACEMENT),
     bind="merge.remap_origin", commit="change", max_width=60, disabled=_origin_reason,
     label_hidden="the check box beside it names it: “Place dataset 2 starting at well”",
-    tooltip="The well dataset 2's first well moves to, such as E01.")
+    tooltip="The well dataset 2's first well moves to, such as E01.", extra={"sample": "B02"})
 OPEN = ControlSpec(
     id="merge_open", kind=k.ACTION, label="Open merged dataset in Review", button=k.DEFAULT,
     place=k.Placement(k.DIALOG_FOOT), visible=lambda store: bool(store.read("merge.dest_root")),

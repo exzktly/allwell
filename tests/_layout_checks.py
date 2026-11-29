@@ -420,7 +420,7 @@ def _caption_of(widget: QWidget, bound) -> QLabel | None:
         if host is None:
             continue
         for label in host.findChildren(QLabel):
-            if _plain(label.text()) == bound.spec.label:
+            if _plain(label.text()) == bound.label_text():
                 return label
     return None
 
@@ -434,31 +434,35 @@ def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
         spec = bound.spec
         if spec.label_hidden:
             continue
+        want = bound.label_text()
         if isinstance(w, QAbstractButton):
             text = _plain(w.text())
-            if spec.label not in text:
-                found.append(Finding("spec label", _name(w), f"{spec.label!r} is not in its text {text!r}"))
+            if want not in text:
+                found.append(Finding("spec label", _name(w), f"{want!r} is not in its text {text!r}"))
             continue
         label = _caption_of(w, bound)
         if label is None or not label.isVisibleTo(window):
-            found.append(Finding("spec label", _name(w), f"no label {spec.label!r} is shown with it"))
+            found.append(Finding("spec label", _name(w), f"no label {want!r} is shown with it"))
             continue
         need = _widest_line(label.fontMetrics(), _plain(label.text()))
         if not label.wordWrap() and need > label.contentsRect().width() + TEXT_SLACK_PX:
             found.append(Finding("spec label", _name(w),
-                                 f"its label {spec.label!r} needs {need} px, has {label.contentsRect().width()}"))
+                                 f"its label {want!r} needs {need} px, has {label.contentsRect().width()}"))
     return found
 
 
 def spec_values_wrong(window: QWidget, binder=None) -> list[Finding]:
     """Every spec-rendered control shows its bound state's value: a switch's knob (not its checked flag), a choice's
-    entry, a number, a page row's summary. A value of ``None`` is "nothing chosen" and is not compared."""
+    entry, a number, a page row's summary. A value of ``None`` — or ``""`` on a choice with nothing on offer — is
+    "nothing chosen" and is not compared."""
     found = []
     for w, bound in _spec_controls(window, binder):
         expected = bound.expected()
         if expected is None:
             continue
         shown = bound.adapter.shown()
+        if shown is None and expected == "":
+            continue                    # a choice with nothing on offer, and nothing chosen
         if shown != expected:
             found.append(Finding("spec value", _name(w), f"shows {shown!r}, its state {bound.spec.bind or 'summary'} "
                                                           f"is {expected!r}"))

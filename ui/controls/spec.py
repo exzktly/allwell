@@ -150,7 +150,8 @@ class ControlSpec:
     * *id* — unique on its page; the rendered widget carries it as its ``specId`` property.
     * *kind* — one of :data:`KINDS`.
     * *label* — what the control is called, shown outside it (above it on a band, in the label column of a form,
-      in the text of a checkbox or switch). Sentence case, no colon.
+      in the text of a checkbox or switch). Sentence case, no colon. A function of the store when what the control
+      means changes with the page's state; the binder re-reads it on every refresh.
     * *bind* — the state path the control reads and writes (``"nanowell.metric"``), resolved by the page's store.
       Empty only for an action and a page row.
     * *place* — :class:`Placement`.
@@ -175,13 +176,14 @@ class ControlSpec:
     * *max_width* — a ceiling on the control's width at the desk (a ceiling, so it yields on a phone).
     * *registry* — the name the page has always registered the widget under (``ctx.widgets``), kept while other
       code still reaches the widget by name.
+    * *trailing* — on a band, pin the item to the end of the scope zone (``ControlBand.add_scope(trailing=True)``).
     * *label_hidden* — the written reason a control's label is not drawn beside it (its value names it, as the
       moving average's kind does: "Moving average" / "Centred average"); empty means the label is shown.
     """
 
     id: str
     kind: str
-    label: str
+    label: Text
     place: Placement
     bind: str = ""
     options: Options | None = None
@@ -204,6 +206,7 @@ class ControlSpec:
     max_width: int = 0
     registry: str = ""
     label_hidden: str = ""
+    trailing: bool = False
     extra: dict = field(default_factory=dict, compare=False, hash=False)
 
     def __post_init__(self) -> None:
@@ -214,6 +217,13 @@ class ControlSpec:
     @property
     def valued(self) -> bool:
         return self.kind in VALUED
+
+    def label_for(self, store: Store | None = None) -> str:
+        """The label as it reads now: a label that names what a control means in the page's present state (a
+        picker that is *Pair by* for a paired test and *Factor* for a two-way one) is a function of the store."""
+        if callable(self.label):
+            return str(self.label(store)) if store is not None else ""
+        return self.label
 
     def tooltip_for(self, store: Store) -> str:
         return self.tooltip(store) if callable(self.tooltip) else self.tooltip
@@ -261,6 +271,8 @@ def spec_problems(spec: ControlSpec) -> list[str]:
         out.append(f"a {spec.kind} needs options")
     if spec.commit not in ("finish", "change"):
         out.append(f"commit is 'finish' or 'change', not {spec.commit!r}")
+    if callable(spec.label):
+        return out              # a label read from the store is checked where it is drawn (``spec_labels_clipped``)
     label = spec.label.strip()
     if not label:
         out.append("has no label (an unlabelled control still has a name: give it one and say why it is hidden)")

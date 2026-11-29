@@ -269,7 +269,7 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="bgwell", kind=k.TEXT, label="Bg well", place=k.card("Correction"),
                 bind="playground.background_well", placeholder="e.g. H12",
                 visible=lambda s: s.st.flatfield_mode in ("empty_well", "basic") or s.background_takes("empty_well"),
-                disabled=_stage_disabled("background_well", NOT_AT_RAW), registry="_playground_bgwell_edit"),
+                disabled=_stage_disabled("background_well", NOT_AT_RAW), registry="_playground_bgwell_edit", extra={"sample": "H12"}),
 
     # ── the live segmentation ───────────────────────────────────────────────
     ControlSpec(id="seg_live", kind=k.CHECKBOX, label="Live StarDist", place=k.card("Segmentation"),
@@ -277,18 +277,18 @@ SPECS: tuple[ControlSpec, ...] = (
     # One help text per threshold, defined in pipeline.stardist and shown by both panels that expose these numbers.
     ControlSpec(id="seg_prob", kind=k.TEXT, label="Probability", place=k.card("Segmentation"),
                 bind="playground.seg_prob_text", placeholder="auto", max_width=70, tooltip=PROB_THRESH_HELP,
-                registry="_playground_seg_prob_edit"),
+                registry="_playground_seg_prob_edit", extra={"sample": "0.4"}),
     ControlSpec(id="seg_nms", kind=k.TEXT, label="Overlap (NMS)", place=k.card("Segmentation"),
                 bind="playground.seg_nms_text", placeholder="auto", max_width=70, tooltip=NMS_THRESH_HELP,
-                registry="_playground_seg_nms_edit"),
+                registry="_playground_seg_nms_edit", extra={"sample": "0.3"}),
 
     # ── the display ─────────────────────────────────────────────────────────
     ControlSpec(id="lut_min", kind=k.TEXT, label="LUT min/max", place=k.card("LUT", "range"),
                 bind="playground.lut_min_text", max_width=LUT_FIELD_W, tooltip=LUT_TIP,
-                registry="_playground_lmin_entry"),
+                registry="_playground_lmin_entry", extra={"sample": "100"}),
     ControlSpec(id="lut_max", kind=k.TEXT, label="LUT max", place=k.card("LUT", "range"),
                 bind="playground.lut_max_text", max_width=LUT_FIELD_W, tooltip=LUT_TIP,
-                registry="_playground_lmax_entry"),
+                registry="_playground_lmax_entry", extra={"sample": "4000"}),
     ControlSpec(id="lut_auto", kind=k.ACTION, label="Auto", place=k.card("LUT", "range"), button=k.DEFAULT,
                 on_press=lambda s: s.lut_auto(), tooltip=AUTO_TIP, max_width=LUT_AUTO_W),
     # Frame-local binary threshold — drives binary mode; defaults to the channel's app-wide ThreshFracOn but editing

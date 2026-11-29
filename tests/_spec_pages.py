@@ -200,7 +200,12 @@ def _barplot_views(ctx):
         ctx.state.plot.show_significance = True
         ctx.state.bar.histogram, ctx.state.bar.swarm, ctx.state.bar.violin = True, False, False
         ctx.widgets.get("_bar_binder").refresh()
-    return [("bars, significance on", show)]
+
+    def violin():
+        show()
+        ctx.state.bar.histogram, ctx.state.bar.violin = False, True     # Smooth acts only on the violins
+        ctx.widgets.get("_bar_binder").refresh()
+    return [("bars, significance on", show), ("violins", violin)]
 
 
 def _spatial_page(qtbot, tmp_path):
@@ -243,6 +248,154 @@ def _multivariate_views(ctx):
     return [(m, (lambda x=m: show(x))) for m in mv.MODES]
 
 
+def _merge_plates_page(qtbot, tmp_path):
+    from datasets.merge_plates.controller import MergePlatesController
+    return _datasets_page(MergePlatesController)(qtbot, tmp_path)
+
+
+def _merge_plates_views(c):
+    return [("idle", lambda: c.window.set_remap_enabled(False)), ("remap on", lambda: c.window.set_remap_enabled(True))]
+
+
+def _subset_page(qtbot, tmp_path):
+    from datasets.subset.controller import SubsetController
+    return _datasets_page(SubsetController, on_open_in_review=lambda _p: None)(qtbot, tmp_path)
+
+
+def _subset_views(c):
+    return [("a new folder", lambda: c.window.set_in_place(False)), ("in place", lambda: c.window.set_in_place(True)),
+            ("a new folder again", lambda: c.window.set_in_place(False))]
+
+
+def _concatenate_page(qtbot, tmp_path):
+    from datasets.concatenate.controller import ConcatenateController
+    return _datasets_page(ConcatenateController)(qtbot, tmp_path)
+
+
+def _concatenate_views(c):
+    return [("idle", lambda: c.binder.refresh()), ("gap typed", lambda: c.window.set_gap_text("24h"))]
+
+
+def _stats_page(qtbot, tmp_path):
+    from review.domain import sample_variables as sv
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _w, _f, _b = build_page(qtbot, "Statistics", build_mini_dataset(tmp_path / "mini"))
+    wells = ["A01", "A02", "B01", "B02"]
+
+    def text(vid, name, vals):
+        return sv.Variable(id=vid, name=name, kind=sv.TEXT, unit="",
+                           values=tuple(sv.VariableValue(f"{vid}{i}", v, None) for i, v in enumerate(vals)))
+    ctx.state.selection.variables = sv.VariableSet(
+        variables=(text("cl", "Cell line", ("HeLa", "U2OS")), text("tr", "Treatment", ("DMSO", "Drug"))),
+        assignments={"cl": dict(zip(wells, ("cl0", "cl0", "cl1", "cl1"))),
+                     "tr": dict(zip(wells, ("tr0", "tr1", "tr0", "tr1")))})
+    return ctx
+
+
+def _stats_views(ctx):
+    """One view per kind of picker a test offers."""
+    from review.domain.batch_models import BarGroup
+    from review.features.stats import controller as sc
+
+    def show(test):
+        def go():
+            st = ctx.state.stats
+            st.groups = [BarGroup("Ctrl", solo_wells=["A01", "A02"]), BarGroup("Drug", solo_wells=["B01", "B02"])]
+            st.test = test
+            sc.stats_refresh_group_list(ctx)
+        return go
+    return [("pairwise", show("Mann-Whitney U")), ("Dunnett", show("Dunnett (vs control group)")),
+            ("paired", show("Paired t-test")), ("two-way", show("Two-way ANOVA"))]
+
+
+def _smfish_page(qtbot, tmp_path):
+    from review.features.smfish import tab_view
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _w, _f, _b = build_page(qtbot, "smFISH", build_mini_dataset(tmp_path / "mini", with_smfish=True))
+    tab_view.smfish_sync_from_app(ctx)
+    return ctx
+
+
+def _smfish_views(ctx):
+    def show():
+        sm = ctx.state.smfish
+        sm.channel_options = ["mcherry", "gfp"]
+        sm.fov_options, sm.tp_options = ["1", "2"], ["0", "24"]
+        sm.fov, sm.timepoint = "1", "0"
+        ctx.widgets.get("_smfish_binder").refresh()
+    return [("as loaded", show)]
+
+
+def _shell_with(builder_path, layout="v"):
+    """A Review page built by its own builder into a frame the minimal shell's window holds."""
+    def build(qtbot, tmp_path):
+        import importlib
+
+        from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+
+        from tests._minimal_shell import load_dataset, minimal_shell
+        from tests.fixtures.mini_dataset import build_mini_dataset
+
+        module, name = builder_path.rsplit(".", 1)
+        ctx, window = minimal_shell(qtbot)
+        window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+        load_dataset(ctx, build_mini_dataset(tmp_path / "mini"))
+        frame = QWidget()
+        (QVBoxLayout if layout == "v" else QHBoxLayout)(frame)
+        window.setCentralWidget(frame)
+        getattr(importlib.import_module(module), name)(ctx, frame)
+        window.resize(1400, 900)
+        window.show()
+        return ctx
+    return build
+
+
+def _as_built(name):
+    return lambda ctx: [("as built", lambda: ctx.widgets.get(name).refresh())]
+
+
+def _cell_browser_views(ctx):
+    st = lambda: ctx.runtime.cell_browser.state                      # noqa: E731
+
+    def put(cells):
+        def show():
+            st().cells, st().loaded = cells, 0
+            ctx.widgets.get("_cell_browser_binder").refresh()
+        return show
+    return [("nothing left", put([])), ("cells left", put(list(range(10))))]
+
+
+def _image_table_page(qtbot, tmp_path):
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.features.image_browser.image_table.tab_view import _build_style_panel
+    from tests._minimal_shell import minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    panel = QWidget()
+    layout = QVBoxLayout(panel)
+    window.setCentralWidget(panel)
+    _build_style_panel(ctx, panel, layout)
+    window.show()
+    return ctx
+
+
+def _playground_views(ctx):
+    def show(method):
+        from review.features.image_browser.playground.controls import STAGES
+
+        st = ctx.state.playground
+        st.source = STAGES[-1][0]                   # every correction stage on, so its parameters act
+        st.background_method = method
+        st.flatfield_mode = "empty_well" if method == "empty_well" else "none"
+        ctx.widgets.get("_playground_binder").refresh()
+    return [(m, (lambda x=m: show(x))) for m in ("robust_mesh", "fft_bandpass", "empty_well")]
+
+
 #: ``module defining SPECS -> (build, views, binder_of)``.
 SPEC_PAGES = {
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder),
@@ -259,6 +412,21 @@ SPEC_PAGES = {
     "review.features.spatial.controls": (_spatial_page, _spatial_views, lambda ctx: ctx.widgets.get("_sp_binder")),
     "review.features.multivariate.controls": (_multivariate_page, _multivariate_views,
                                               lambda ctx: ctx.widgets.get("_mv_binder")),
+    "review.features.stats.controls": (_stats_page, _stats_views, lambda ctx: ctx.widgets.get("_stats_binder")),
+    "review.features.smfish.controls": (_smfish_page, _smfish_views, lambda ctx: ctx.widgets.get("_smfish_binder")),
+    "review.features.preview.controls": (_shell_with("review.features.preview.panel_view.build_review_image_panel"),
+                                         _as_built("_review_image_binder"), lambda ctx: ctx.widgets.get("_review_image_binder")),
+    "review.features.image_browser.cell_browser.controls": (
+        _shell_with("review.features.image_browser.cell_browser.tab_view.build_cell_browser_tab", "h"),
+        _cell_browser_views, lambda ctx: ctx.widgets.get("_cell_browser_binder")),
+    "review.features.image_browser.image_table.controls": (_image_table_page, _as_built("_image_table_binder"),
+                                                           lambda ctx: ctx.widgets.get("_image_table_binder")),
+    "review.features.image_browser.playground.controls": (
+        _shell_with("review.features.image_browser.playground.tab_view.build_playground_tab", "h"),
+        _playground_views, lambda ctx: ctx.widgets.get("_playground_binder")),
+    "datasets.merge_plates.controls": (_merge_plates_page, _merge_plates_views, lambda c: c.binder),
+    "datasets.subset.controls": (_subset_page, _subset_views, lambda c: c.binder),
+    "datasets.concatenate.controls": (_concatenate_page, _concatenate_views, lambda c: c.binder),
     "datasets.watch_folder.controls": (_watch_folder_page, _watch_folder_views, lambda c: c.binder),
     "datasets.validate.controls": (_validate_page, _validate_views, lambda c: c.binder),
 }

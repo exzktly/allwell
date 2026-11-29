@@ -25,6 +25,7 @@ from review.features.nanowell.identity_focus_compute import FOCUS_MODES
 from review.features.nanowell import _qc_controller as qcc
 from review.features.nanowell import _window_controller as wnc
 from review.features.nanowell import controller as nwc
+from review.features.nanowell import display_range_view as drv
 from review.features.nanowell.state import IDENTITY_COLOURS, IDENTITY_MODES, POPOUT_LAYOUTS
 from review.features.nanowell import identity_view as iv
 from review.features.nanowell import full_montage_compute as fmc
@@ -470,6 +471,17 @@ def render_setting(ctx, spec_id: str, name: str):
     bound = render_rows(_Capture(), [spec], ctx.widgets.get("_nw_binder"))[spec_id]
     ctx.widgets.register(name, bound.widget)
     return bound.widget
+
+
+# ── Pictures: the one Display range row ───────────────────────────────────────────────────────────────────────
+
+DISPLAY_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="display_range", kind=k.PAGE_ROW, label=drv.RANGE_TITLE, place=k.appearance("Pictures"),
+                summary=lambda s: drv.summary(s.ctx), tooltip=drv.RANGE_TIP,
+                on_press=lambda s: drv.open_display_range(s.ctx, s.ctx.widgets.get("_nw_display_range_btn")),
+                registry="_nw_display_range_btn"),
+)
+SECTION_SPECS = SECTION_SPECS + DISPLAY_SPECS
 
 
 # ── Array: how the picture is drawn, and the commands on the anchor ──────────────────────────────────────────

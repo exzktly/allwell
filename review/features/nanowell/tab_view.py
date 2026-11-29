@@ -47,11 +47,6 @@ from review.features.nanowell import _goto_controller as gtc
 from review.features.nanowell.identity_view import build_blink_timer
 from review.features.nanowell.popout_view import build_popout_view_controls
 from review.features.nanowell.qc_view import build_qc_controls, refresh_qc_controls
-from review.features.nanowell.display_range_view import (
-    DISPLAY_RANGE_BUTTONS,
-    build_display_range_button,
-    refresh_display_range_buttons,
-)
 from review.features.nanowell.subset_view import build_subset_control
 from review.core.inspector_panels import as_display_row, make_data_page, make_popover_button
 from review.features.nanowell import controls
@@ -332,7 +327,9 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     band.add_action(export_btn)
     # Pictures: how the page's pictures are drawn. One row, the Display range, for every picture of the image channel
     # the page draws — the crops, the pop-out, the Extremes montage and the Array view's full-resolution image.
-    sec_pictures.add_scope("", as_display_row(build_display_range_button(ctx, DISPLAY_RANGE_BUTTONS[0])))
+    display_range = render_setting(ctx, "display_range", "_nw_display_range_btn")
+    display_range.setObjectName("_nw_display_range_btn")     # the page's "same button again leaves it" check reads it
+    sec_pictures.add_scope("", as_display_row(display_range))
     display_lay.addStretch(1)
     data_lay.addStretch(1)
     band.add_action(display_btn)
@@ -475,7 +472,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
         try:
             view = store.view
             view_bar.setCurrentIndex(view_index(view))
-            refresh_display_range_buttons(ctx)
             # Shown on every view that draws values (greyed where these settings leave them unused, saying why);
             # not shown where no value is drawn at all (``controls.NO_VALUE_VIEWS``).
             values = store.draws_values

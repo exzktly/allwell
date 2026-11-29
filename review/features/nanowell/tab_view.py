@@ -31,8 +31,8 @@ from review.features.nanowell.anchor_queue_view import (
 )
 from review.features.nanowell.resolve_view import build_resolve_guide, refresh_resolve_guide
 from review.features.nanowell.exclude_view import build_exclude_controls
+from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import section_controls
-from review.features.nanowell.rim_focus_view import build_rim_focus_controls
 from review.features.nanowell.details_view import build_details_panel
 from review.features.nanowell.variables_view import build_variable_controls
 from review.features.nanowell.window_view import build_popout_chrome, build_popout_window_controls, build_window_strip
@@ -297,23 +297,22 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # hours, labelled above the box rather than inside it. One control for every view that draws one timepoint —
     # the Array view's included, which had a slider of its own.
     where = on_band("well", "timepoint")
-    well_cb = where["well"].widget
     grp_where = where["well"].item.parentWidget()
     reg.register("_nw_where_group", grp_where)
-    exclusion = build_exclude_controls(ctx, well_cb)
+    exclusion = build_exclude_controls(ctx)
     positions_seg, grp_positions = _build_positions_control(ctx, sec_array)
 
-    rim_focus = build_rim_focus_controls(ctx)
-
-    # Exclude takes the chosen well out of the page: a narrowing like the Subset.
-    grp_exclude = sec_wells.add_scope("", exclusion.exclude)
-    reg.register("_nw_exclude_group", grp_exclude)
+    # Exclude takes the chosen well out of the page: a narrowing like the Subset. A spec (``section_controls``).
+    exclude = on_rows(sec_wells, "exclude")["exclude"]
+    reg.register("_nw_exclude_group", exclude.widget.parentWidget())
     # Shown only while a well is excluded.
     exclusion.excluded_group = sec_wells.add_scope("", exclusion.excluded)
 
     on_rows(sec_baseline, "baseline")
     on_rows(sec_baseline, "baseline_moving")
-    grp_rim = sec_cohort.add_row("", rim_focus.box, rim_focus.spin)
+    rim = on_rows(sec_cohort, "rim_focus", "rim_pct")
+    rim["rim_pct"].widget.refused.connect(lambda typed: ctx.notify.set_status(
+        rfc.refused_percentage(rim["rim_pct"].widget.range_text(), typed, rim["rim_pct"].widget.value())))
     on_rows(sec_cohort, "cohort")
     on_rows(sec_smoothing, "moving_kind", "moving")
     on_rows(sec_smoothing, "responding")
@@ -496,7 +495,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # owns their suppression (``ui.controls.binding``).
     signalling = (view_bar, extremes_spin, extremes_cells, extremes_numbers, *identity.signalling,
                   *goto.signalling, *start.signalling, *array_controls.signalling,
-                  *rim_focus.signalling, *qc_controls.signalling)
+                  *qc_controls.signalling)
     store = binder.store
 
     def refresh_controls() -> None:
@@ -511,9 +510,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             # Shown on every view that draws values (greyed where these settings leave them unused, saying why);
             # not shown where no value is drawn at all (``controls.NO_VALUE_VIEWS``).
             values = store.draws_values
-            grp_rim.setVisible(values)
             start.shown_on(values)
-            rim_focus.refresh(ctx)
             start.refresh(st)
             _refresh_array_controls(ctx, st, view == "array", array_controls)
             refresh_identity_controls(st, identity, view == "identity")
@@ -522,9 +519,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             walking = store.walking()
             refresh_queue_controls(ctx, walking, queue)
             refresh_resolve_guide(ctx, view, guide)
-            # Exclude acts on the Well's well, so it is shown exactly when the Well is.
-            grp_exclude.setVisible(store.shows_well() and not walking)
-            exclusion.refresh(st, well_cb)
+            exclusion.refresh(st)
             extremes_spin.setValue(st.extremes_n)
             extremes_cells.setChecked(st.crop_cells)
             extremes_numbers.setChecked(st.crop_metrics)

@@ -1,6 +1,6 @@
 """The Nanowells page's section controls as specs: the Display page's Plot section (**Show**, **Smoothing**, **Bins**)
-and the Data page's Statistics section (**Compare**, **Test**, the Rare responders tail, donor and flagged crops, and
-**vs**).
+the Data page's Statistics section (**Compare**, **Test**, the Rare responders tail, donor and flagged crops, and
+**vs**), its Cohort section's **Rim focus** and its Wells section's **Exclude**.
 
 Written in the same shape as ``controls.py`` — whose :data:`SPECS` this module's :data:`SECTION_SPECS` joins, and whose
 :class:`NanowellStore` reads and writes them through :func:`read` and :func:`write` — and kept apart only to keep each
@@ -16,7 +16,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from review.features.nanowell import _rare_controller as rc
+from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import controller as nwc
+from review.features.nanowell import exclude_view as ev
+from review.features.nanowell import rim_focus_view as rv
 from review.features.nanowell import distribution_style_compute as dsc
 from review.features.nanowell import rare_donor_compute as donors
 from review.features.nanowell import statistics_compute as sc
@@ -193,6 +196,46 @@ STATISTICS_SPECS: tuple[ControlSpec, ...] = (
 SECTION_SPECS = SECTION_SPECS + STATISTICS_SPECS
 
 
+# ── Cohort: the rim focus rule; Wells: leaving a well out ────────────────────
+
+NO_WELL = "No well is chosen to leave out."
+RIM_OFF = "Turn on Rim focus first: the percentage is how sharp a rim must be to stay in."
+
+
+def _draws_values(s) -> bool:
+    return s.st is not None and s.draws_values
+
+
+def _rim_pct_disabled(s) -> str | None:
+    return None if nwc.focus_rule(s.ctx).enabled else RIM_OFF
+
+
+def _exclude_visible(s) -> bool:
+    return s.st is not None and s.shows_well() and not s.walking()
+
+
+RIM_AND_WELLS_SPECS: tuple[ControlSpec, ...] = (
+    # A mirror of the Cell Gating panel's nanowell focus switch, never a setting of its own: both write the dataset's QC
+    # parameters, so the cells of an out-of-focus nanowell leave every tab. Shown on every view that draws values.
+    ControlSpec(id="rim_focus", kind=k.CHECKBOX, label="Rim focus", place=k.data("Cohort", "rim"),
+                bind="nanowell.rim_focus", visible=_draws_values, tooltip=rv.RIM_FOCUS_TIP,
+                registry="_nw_rim_focus_box"),
+    # A bare number, no suffix: Qt's spin box refuses typing and Backspace while the cursor sits in a suffix.
+    ControlSpec(id="rim_pct", kind=k.NUMBER, label="Rim focus percentage", place=k.data("Cohort", "rim"),
+                bind="nanowell.rim_focus_pct", minimum=int(round(100 * rfc.MIN_FRACTION)),
+                maximum=int(round(100 * rfc.MAX_FRACTION)), visible=_draws_values, disabled=_rim_pct_disabled,
+                tooltip=rv.RIM_FOCUS_TIP, registry="_nw_rim_focus_spin",
+                label_hidden="a bare number beside the Rim focus box, which names it"),
+    # Exclude takes the chosen well out of the page: a narrowing like the Subset. Shown exactly when the Well is.
+    ControlSpec(id="exclude", kind=k.ACTION, label="Exclude", place=k.data("Wells"), button=k.DEFAULT,
+                visible=_exclude_visible, disabled=lambda s: None if s.read("nanowell.well") else NO_WELL,
+                tooltip=ev.EXCLUDE_TIP,
+                on_press=lambda s: nwc.set_well_excluded(s.ctx, s.read("nanowell.well") or "", True),
+                registry="_nw_exclude_well_btn"),
+)
+SECTION_SPECS = SECTION_SPECS + RIM_AND_WELLS_SPECS
+
+
 # ── the store's half ─────────────────────────────────────────────────────────
 
 def read(store, path: str) -> Any:
@@ -213,6 +256,10 @@ def read(store, path: str) -> Any:
         return donors.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_donor) or donors.OFF
     if path == "nanowell.control":
         return st.control
+    if path == "nanowell.rim_focus":
+        return bool(nwc.focus_rule(store.ctx).enabled)
+    if path == "nanowell.rim_focus_pct":
+        return int(round(100 * nwc.focus_rule(store.ctx).fraction))
     raise KeyError(path)
 
 
@@ -227,4 +274,6 @@ def write(store, path: str, value) -> None:
         "nanowell.rare_direction": lambda v: nwc.set_rare_direction(ctx, v or "higher"),
         "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
         "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
+        "nanowell.rim_focus": lambda v: nwc.set_rim_focus(ctx, on=bool(v)),
+        "nanowell.rim_focus_pct": lambda v: nwc.set_rim_focus(ctx, fraction=v / 100.0),
     }[path](value)

@@ -90,3 +90,22 @@ def test_a_failing_palette_is_named_with_the_pair_it_fails(monkeypatch):
     bad = failures("probe")
     assert bad[0] == "label on the primary button (on_accent #FFFFFF) on accent #2D8CEB: 3.46 : 1, floor 4.5"
     assert [line.split(" on ")[2].split(" ")[0] for line in bad] == ["accent", "accent_hover", "accent_pressed"]
+
+
+@pytest.mark.parametrize("name", theme.available_themes())
+def test_a_selected_well_s_edge_stands_off_its_fill(name):
+    """The selected well's edge is a non-text mark on the accent fill: at least 3 : 1 against it. It was the accent's
+    pressed shade, which a pressed-state contrast fix brought to 1.2 : 1 in grey (review row G9)."""
+    import re
+
+    theme.apply_theme(name)
+    try:
+        sheet, c = theme.qss(), theme.Colors
+        for state in ("selected", "active"):
+            rule = re.search(r'QPushButton#WellButton\[state="%s"\]\s*\{[^}]*\}' % state, sheet).group(0)
+            fill = re.search(r"background-color:\s*(#[0-9A-Fa-f]{6})", rule).group(1)
+            edge = re.search(r"border:\s*1px solid\s*(#[0-9A-Fa-f]{6})", rule).group(1)
+            assert fill.upper() == c.accent.upper()
+            assert contrast(edge, fill) >= 3.0, f"{name}: the {state} well's edge {edge} on {fill}: {contrast(edge, fill):.2f}"
+    finally:
+        theme.apply_theme("blue")

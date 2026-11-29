@@ -1270,8 +1270,10 @@ QPushButton#WellButton {{
 }}
 QPushButton#WellButton[state="empty"]      {{ background-color: {c.card};         border: 1px solid transparent; }}
 QPushButton#WellButton[state="available"]  {{ background-color: {c.control}; border: 1px solid {c.hairline}; }}
-QPushButton#WellButton[state="selected"]   {{ background-color: {c.accent};         border: 1px solid {c.accent_pressed}; }}
-QPushButton#WellButton[state="active"]     {{ background-color: {c.accent};         border: 1px solid {c.accent_pressed}; }}
+/* A selected well's edge is the label ink on the accent (5.6 : 1 in grey), not the accent's pressed shade, which a
+   pressed-state contrast fix brought to 1.2 : 1 against the fill (review row G9). */
+QPushButton#WellButton[state="selected"]   {{ background-color: {c.accent};         border: 1px solid {c.on_accent}; }}
+QPushButton#WellButton[state="active"]     {{ background-color: {c.accent};         border: 1px solid {c.on_accent}; }}
 QPushButton#WellButton[state="rep_hidden"] {{ background-color: {c.card};          border: 1px solid {c.border_subtle}; }}
 QPushButton#WellButton[state="group"]      {{ background-color: {c.success};        border: 1px solid {c.success}; }}
 QPushButton#WellButton[state="warn"]       {{ background-color: {c.warn};           border: 1px solid {c.warn}; }}

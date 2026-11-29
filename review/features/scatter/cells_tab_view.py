@@ -265,7 +265,7 @@ def _open_timepoint_selector(ctx) -> None:
     """Pop up the per-cell scatter's multi-timepoint picker."""
     open_timepoint_selector(
         ctx,
-        selections=ctx.runtime.scatter.tp_selections,
+        selections=lambda: ctx.runtime.scatter.tp_selections,
         button_name="_scatter_tp_button",
         refresh_display=update_scatter_tp_selection_display,
         redraw=redraw_scatter_orchestrate,

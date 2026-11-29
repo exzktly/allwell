@@ -156,7 +156,7 @@ def _open_timepoint_selector(ctx) -> None:
     """Pop up the aggregate scatter's multi-timepoint picker."""
     open_timepoint_selector(
         ctx,
-        selections=ctx.runtime.scatter.agg_tp_selections,
+        selections=lambda: ctx.runtime.scatter.agg_tp_selections,
         button_name="_scatter_agg_tp_button",
         refresh_display=update_tp_selection_display,
         redraw=redraw_scatter_agg_orchestrate,

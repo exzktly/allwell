@@ -105,17 +105,32 @@ def mv_on_channel_changed(ctx) -> None:
 
 
 def mv_refresh_inputs(ctx) -> None:
-    """Rebuild the feature picker + timepoint menu from the live dataset."""
+    """Rebuild the feature picker + the page's pickers (the loaded timepoints, the feature columns a facet can take as
+    its Value) from the live dataset, then re-read the controls."""
     if ctx.runtime.multivariate.refresh_feature_picker is not None:
         try:
             ctx.runtime.multivariate.refresh_feature_picker()
         except Exception:
             swallowed()
-    if ctx.runtime.multivariate.refresh_timepoints is not None:
+    binder = ctx.widgets.get_or_none("_mv_binder")
+    st = _state(ctx)
+    if binder is not None and st is not None:
         try:
-            ctx.runtime.multivariate.refresh_timepoints()
+            binder.store.reload()
         except Exception:
             swallowed()
+        # A facet has a Value once there is one to take: the first column, until the user picks another.
+        if not st.facet_value_col and binder.store.feature_columns:
+            st.facet_value_col = binder.store.feature_columns[0][0]
+    refresh_controls(ctx)
+
+
+def refresh_controls(ctx) -> None:
+    """Re-read every control of the page from the state (``ui.controls.binding.Binder``): which of them the mode
+    offers, the choice each shows — a restored view or a mode change included — and the mode tab."""
+    binder = ctx.widgets.get_or_none("_mv_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 # ── recompute pipeline ───────────────────────────────────────────────────────
@@ -326,11 +341,7 @@ def _apply(ctx, **changes) -> None:
         ctx.persistence.schedule_save("multivariate")
     except Exception:
         swallowed()
-    if ctx.runtime.multivariate.sync_controls is not None:
-        try:
-            ctx.runtime.multivariate.sync_controls()
-        except Exception:
-            swallowed()
+    refresh_controls(ctx)
     mv_recompute(ctx)
 
 

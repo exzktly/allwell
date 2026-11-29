@@ -322,6 +322,16 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     reg.register("_review_lmax_entry", range_page.high_edit)
     range_page.changed.connect(
         lambda low, _high: review_image_auto_lut(ctx) if low is None else review_image_commit_lut(ctx))
+
+    def _one_bound() -> None:
+        # The range page speaks only for a whole range, but this image takes one bound alone — a blank or "auto"
+        # field falls back to the data's own (``review_image_resolve_lut``) — so a field edited with the other
+        # left open is committed here (review row B2: it applied nothing).
+        low_text, high_text = range_page.low_edit.text().strip(), range_page.high_edit.text().strip()
+        if (low_text or high_text) and range_page.range() == (None, None):
+            review_image_commit_lut(ctx)
+    range_page.low_edit.editingFinished.connect(_one_bound)
+    range_page.high_edit.editingFinished.connect(_one_bound)
     lut_lay.addWidget(range_page)
 
     def _seed_reset() -> None:

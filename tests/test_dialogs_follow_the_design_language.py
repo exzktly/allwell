@@ -83,7 +83,7 @@ def test_reset_analysis_pressing_reset_accepts_with_what_is_ticked(qtbot):
     qtbot.addWidget(dialog)
     keys = dialog.selected_keys()
     assert keys, "nothing is ticked by default"
-    dialog._boxes[keys[0]].setChecked(False)
+    dialog.binder.bound(f"reset_{keys[0]}").widget.setChecked(False)
     dialog._reset_btn.click()
     assert dialog.result() == QDialog.Accepted and dialog.selected_keys() == keys[1:]
 
@@ -93,8 +93,8 @@ def test_reset_analysis_says_why_reset_is_off_when_nothing_is_ticked(qtbot):
 
     dialog = ResetAnalysisDialog()
     qtbot.addWidget(dialog)
-    for box in dialog._boxes.values():
-        box.setChecked(False)
+    for key in dialog.selected_keys():
+        dialog.binder.bound(f"reset_{key}").widget.setChecked(False)
     assert not dialog._reset_btn.isEnabled()
     assert foot(dialog).reason() == "Tick at least one item to discard."
     dialog._cancel_btn.click()
@@ -130,14 +130,15 @@ def test_copy_analysis_has_one_primary_and_it_is_the_last_thing_in_the_foot(qtbo
 
 def test_copy_analysis_pressing_copy_accepts_and_an_unusable_row_is_not_copied(qtbot):
     dialog = _copy_dialog(qtbot)
-    assert not dialog._boxes["ratios"].isEnabled() and not dialog._boxes["ratios"].isChecked()
+    ratios = dialog.binder.bound("copy_ratios").widget
+    assert not ratios.isEnabled() and not ratios.isChecked()
     dialog._copy_btn.click()
     assert dialog.result() == QDialog.Accepted and dialog.selected_keys() == ["gating"]
 
 
 def test_copy_analysis_says_why_copy_is_off_when_nothing_is_ticked(qtbot):
     dialog = _copy_dialog(qtbot)
-    dialog._boxes["gating"].setChecked(False)
+    dialog.binder.bound("copy_gating").widget.setChecked(False)
     assert not dialog._copy_btn.isEnabled()
     assert foot(dialog).reason() == "Tick at least one item to copy."
 

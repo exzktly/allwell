@@ -13,14 +13,21 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtWidgets import QCheckBox, QDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from review.persistence.reset_scopes import ANALYSIS_SCOPES, clear_analysis, reset_view
-from ui import buttons as ui_buttons
 from ui import dialog_chrome, text_roles
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions, render_rows
+from ui.controls.spec import ControlSpec, Placement
+from ui.dialog_checklist import Entry, OptionRows, initial_values, specs_for, ticked
+from ui.dialog_state import DialogState
 from widgets.card import Card
 
 _logger = logging.getLogger("review")
+
+NOTHING_TICKED = "Tick at least one item to discard."
 
 
 def prompt_reset_view(ctx) -> bool:
@@ -63,6 +70,9 @@ class ResetAnalysisDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Reset analysis")
         self.setModal(True)
+        self._entries = [Entry(scope.key, scope.title, scope.detail) for scope in ANALYSIS_SCOPES]
+        self.state = DialogState(initial_values(self._entries, "reset")).attach(self)
+        self.binder = Binder(self.state)
         layout = dialog_chrome.frame(self, "Reset analysis")
 
         intro = text_roles.help_text(
@@ -74,38 +84,31 @@ class ResetAnalysisDialog(QDialog):
         layout.addWidget(intro)
 
         card = Card("What to discard", self)
-        self._boxes: dict[str, QCheckBox] = {}
-        for scope in ANALYSIS_SCOPES:
-            box = QCheckBox(scope.title)
-            box.setChecked(True)
-            card.body().addWidget(dialog_chrome.option_row(card, box, scope.detail))
-            self._boxes[scope.key] = box
+        render_rows(OptionRows(card, card.body(), [e.detail for e in self._entries]),
+                    specs_for(self._entries, "reset", "What to discard"), self.binder)
         layout.addWidget(card)
         layout.addStretch(1)
 
-        # Reset discards what cannot be got back, so it is the destructive kind and the dialog has no accent-filled
-        # button; it still ends the row, where the primary action goes.
-        self._reset_btn = ui_buttons.destructive("Reset", self)
-        self._reset_btn.clicked.connect(self.accept)
-        self._cancel_btn = ui_buttons.default("Cancel", self)
-        self._cancel_btn.clicked.connect(self.reject)
-        self._footer = dialog_chrome.footer(self, self._reset_btn, self._cancel_btn)
+        # Reset discards what cannot be got back, so it is the destructive kind (red text) and never the default: Enter
+        # does not discard. It still ends the row, where the primary goes. Greyed, with its reason, when nothing is
+        # ticked: an empty reset that reports success is indistinguishable from one that silently failed.
+        reset, cancel = render_actions([
+            ControlSpec(id="reset", kind=k.ACTION, label="Reset", place=Placement(k.DIALOG_FOOT),
+                        button=k.DESTRUCTIVE, disabled=lambda s: None if self.selected_keys() else NOTHING_TICKED,
+                        on_press=lambda s: s.accept()),
+            ControlSpec(id="cancel", kind=k.ACTION, label="Cancel", place=Placement(k.DIALOG_FOOT),
+                        button=k.DEFAULT, on_press=lambda s: s.reject())], self.binder)
+        self._footer = dialog_chrome.footer(self, reset, cancel)
+        reset.setDefault(False)
         layout.addWidget(self._footer)
-
-        for box in self._boxes.values():
-            box.toggled.connect(lambda _on: self._sync_ok())
-        self._sync_ok()
+        self.binder.after_refresh(lambda: self._footer.setDisabledReason(NOTHING_TICKED))
+        self._reset_btn = reset
+        self.binder.refresh()
         dialog_chrome.fit_to_content(self, width=520)
-
-    def _sync_ok(self) -> None:
-        """Disable Reset when nothing is ticked — an empty reset that reports
-        success is indistinguishable from one that silently failed."""
-        self._reset_btn.setEnabled(bool(self.selected_keys()))
-        self._footer.setDisabledReason("Tick at least one item to discard.")
 
     def selected_keys(self) -> list[str]:
         """Keys of the ticked scopes, in table order."""
-        return [key for key, box in self._boxes.items() if box.isChecked()]
+        return ticked(self.state, self._entries, "reset")
 
 
 def prompt_reset_analysis(ctx, *, reload_after=None) -> list[str]:

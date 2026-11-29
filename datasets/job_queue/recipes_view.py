@@ -22,7 +22,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from datasets.core.import_form import FormStore
 from datasets.core.tool_page import tool_page
+from datasets.job_queue.controls import OPEN_RESULT
+from datasets.job_queue.state import RecipePageState
+from ui.controls.binding import Binder
+from ui.controls.build import build_control
 from ui import theme
 from datasets.core.log_panel import hrule as _hrule
 from widgets.flow_layout import FlowLayout
@@ -136,16 +141,14 @@ class RecipesPage(QWidget):
         self._notes.setWordWrap(True)
         dl.addWidget(self._notes)
 
-        self._open_result = QCheckBox(
-            "Open the result in Review when the last Analyze step finishes", self._detail)
+        self._state = RecipePageState()
+        self._binder = Binder(FormStore(
+            self._state, "recipe",
+            on_write=lambda _path, on: self.openResultToggled.emit(self._current, bool(on))))
+        widget, adapter = build_control(OPEN_RESULT, None, store=self._binder.store)
+        self._binder.attach(OPEN_RESULT, widget, adapter, home=OPEN_RESULT.place.home)
+        self._open_result = widget
         self._open_result.setObjectName("RecipeOpenResult")
-        self._open_result.setToolTip(
-            "Switches to Review only if nobody is using the app at that moment. "
-            "If you are working in another pane, the result loads in Review behind "
-            "you; if you are reading another dataset in Review, it is left alone and "
-            "the run says the result is ready. Applies to runs applied from now on.")
-        self._open_result.toggled.connect(
-            lambda on: self.openResultToggled.emit(self._current, on))
         dl.addWidget(self._open_result)
         self._open_result_note = QLabel(
             "This recipe has no Analyze step, so there is no result to open.", self._detail)
@@ -164,6 +167,7 @@ class RecipesPage(QWidget):
         dl.addWidget(self._runs_btn, 0, Qt.AlignLeft)
         outer.addWidget(self._detail)
         outer.addStretch(1)
+        self._binder.refresh()
 
     # ── public API used by the controller ──────────────────────────────
     def set_recipes(self, recipes: list[tuple[str, str]], select: str = "") -> None:
@@ -202,10 +206,9 @@ class RecipesPage(QWidget):
     def set_open_result(self, on: bool, available: bool) -> None:
         """The checkbox's state for the selected recipe, without echoing it
         back as a toggle; *available* is whether it has an Analyze step."""
-        self._open_result.blockSignals(True)
-        self._open_result.setChecked(bool(on) and available)
-        self._open_result.blockSignals(False)
-        self._open_result.setEnabled(available)
+        self._state.open_available = bool(available)
+        self._state.open_result = bool(on) and bool(available)
+        self._binder.refresh()          # shown, never echoed back as a toggle: the binder does not report it
         self._open_result_note.setVisible(not available)
 
     def open_result_box(self) -> QCheckBox:

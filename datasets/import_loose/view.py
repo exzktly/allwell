@@ -23,7 +23,6 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QLabel,
     QVBoxLayout,
     QWidget,
@@ -35,19 +34,23 @@ from core.safe import swallowed
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP
 from util.schema_infer import infer_from_dir
 from widgets._support import set_variant
-from widgets.path_field import PathField, folder_picker
 from widgets.schema_picker import SchemaPicker
 from datasets.core.dataset_fields import is_free_destination
 from datasets.core.dataset_paths import (
     destination_has_unrecognized_content,
     destination_is_complete_dataset,
 )
+from datasets.core.import_form import FormStore, follow
+from datasets.import_loose.controls import build_specs
 from datasets.import_loose.dashboard import ImportLooseDashboard
+from datasets.import_loose.state import ImportLooseState
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import build_control, render_actions
 from datasets.import_loose.import_loose_compute import (
     detection_for_grouping, scan_folder,
 )
 from ui import text_roles
-from ui import buttons
 
 
 #: A marker this tool never writes. The shared destination rule exempts a folder
@@ -87,7 +90,11 @@ class ImportLoosePage(LogPanelMixin, QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._dest_root = ""
+        self._state = ImportLooseState()
+        self._binder = Binder(FormStore(
+            self._state, "loose",
+            intents={"open": lambda: self.openInAnalyzeRequested.emit(self._state.dest_root)}))
+        self._specs = build_specs(destination_rule=_is_destination)
         #: The last scan, so the run gate can refuse what it can already see
         #: will produce nothing. ``None`` means "not scanned yet", which is not
         #: the same as "scanned and found nothing" and must not gate the run.
@@ -106,6 +113,19 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         self._build_ui()
         self.refresh_readout()
 
+    def _spec_widget(self, spec_id: str, *, after=None):
+        """The widget for the spec *spec_id*, bound to the page's binder and followed into the state on every
+        change (a path field reports its own through ``stateChanged``)."""
+        spec = self._specs[spec_id]
+        widget, adapter = build_control(spec, None, store=self._binder.store)
+        bound = self._binder.attach(spec, widget, adapter, home=spec.place.home)
+        name = spec.bind.split(".", 1)[1]
+        if spec.kind == k.PATH:
+            widget.stateChanged.connect(lambda: setattr(self._state, name, widget.path()))
+        else:
+            follow(bound, self._binder.store, after)
+        return widget
+
     def _build_ui(self) -> None:
         # Wrap in a scroll area — see datasets/concatenate/view.py's
         # _build_ui for why (the dashboard's plate map used to render
@@ -120,8 +140,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
             "place and without asking, so use this page when you want to check "
             "the split first or keep the originals.", rich=True)
 
-        self._src_field = PathField(
-            "Loose-TIF folder", pick=folder_picker("Select folder of loose TIFs"))
+        self._src_field = self._spec_widget("loose_source")
         self._src_field.changed.connect(self._on_source_changed)
         outer.addWidget(self._src_field)
 
@@ -167,9 +186,8 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         self._readout.setWordWrap(True)
         outer.addWidget(self._readout)
 
-        self._in_place_cb = QCheckBox(
-            "Group in place (delete loose TIFs on success)", self)
-        self._in_place_cb.toggled.connect(self._on_in_place_toggled)
+        self._in_place_cb = self._spec_widget(
+            "loose_in_place", after=lambda: self._on_in_place_toggled(self._state.in_place))
         outer.addWidget(self._in_place_cb)
 
         self._in_place_warning = QLabel(
@@ -181,9 +199,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         self._in_place_warning.setVisible(False)
         outer.addWidget(self._in_place_warning)
 
-        self._dest_field = PathField(
-            "Destination folder", pick=folder_picker("Select destination folder"),
-            validator=_is_destination)
+        self._dest_field = self._spec_widget("loose_destination")
         self._dest_field.changed.connect(self._refresh_run_enabled)
         outer.addWidget(self._dest_field)
 
@@ -197,10 +213,9 @@ class ImportLoosePage(LogPanelMixin, QWidget):
 
         self._build_status_section(outer)
 
-        self._open_btn = buttons.default("Open dataset in Analyze", self)
-        self._open_btn.setVisible(False)
-        self._open_btn.clicked.connect(lambda: self.openInAnalyzeRequested.emit(self._dest_root))
+        (self._open_btn,) = render_actions([self._specs["loose_open"]], self._binder)
         outer.addWidget(self._open_btn, 0, Qt.AlignLeft)
+        self._binder.refresh()
 
         # A trailing stretch outranks every 0-stretch item above it for any
         # leftover space the QScrollArea's content widget picks up filling
@@ -225,10 +240,10 @@ class ImportLoosePage(LogPanelMixin, QWidget):
 
     # ── public API used by the controller ──────────────────────────────
     def source_path(self) -> str:
-        return self._src_field.path()
+        return self._state.source
 
     def destination_path(self) -> str:
-        return self._dest_field.path()
+        return self._state.destination
 
     def filename_schema(self) -> str:
         return self._schema_picker.schema() or DEFAULT_SCHEMA
@@ -237,16 +252,19 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         return self._schema_picker.separator()
 
     def in_place(self) -> bool:
-        return self._in_place_cb.isChecked()
+        return self._state.in_place
 
     def set_source_path(self, path: str) -> None:
-        self._src_field.set_path(path)
+        self._binder.write("loose.source", path)
 
     def set_destination_path(self, path: str) -> None:
-        self._dest_field.set_path(path)
+        self._binder.write("loose.destination", path)
 
     def set_in_place(self, in_place: bool) -> None:
-        self._in_place_cb.setChecked(bool(in_place))
+        changed = self._state.in_place != bool(in_place)
+        self._binder.write("loose.in_place", bool(in_place))
+        if changed:
+            self._on_in_place_toggled(self._state.in_place)
 
     def set_filename_schema(self, schema: str) -> None:
         self._schema_picker.setSchema(schema or DEFAULT_SCHEMA)
@@ -262,7 +280,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
             # The run changes the folder; whatever scan the page holds is about
             # to describe a tree that no longer exists.
             self._forget_scan()
-            self._open_btn.setVisible(False)
+            self._state.dest_root = ""
             set_variant(self._run_btn, "primary")
         # Locked alongside the run (ImportLooseController._launch captures
         # source_path() once at launch and never re-reads it afterward, but
@@ -272,11 +290,12 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         self._src_field.setLocked(running)
         self._dest_field.setLocked(running)
         self._schema_picker.setEnabled(not running)
-        self._in_place_cb.setEnabled(not running)
+        self._state.running = bool(running)
+        self._binder.refresh()          # Group in place is locked by its spec
 
     def show_open_in_analyze(self, dest_root: str) -> None:
-        self._dest_root = dest_root
-        self._open_btn.setVisible(bool(dest_root))
+        self._state.dest_root = dest_root
+        self._binder.refresh()
         if dest_root:
             # Promoted to the primary action on success, demoting Convert —
             # see ConcatenatePage.show_open_in_review for the reasoning.
@@ -528,7 +547,7 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         # is easy to miss, especially since nothing else on the page changes
         # at the same moment. Kept visible-but-inert instead, right beside
         # an explicit inline warning that states what checking the box does.
-        self._dest_field.setEnabled(not checked)
+        self._binder.refresh()          # the destination is greyed by its spec while grouping in place
         self._in_place_warning.setVisible(checked)
         # The destination's validator message goes with the field. Left behind
         # it is a red "choose an empty folder" under a greyed-out box, beside a

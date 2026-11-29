@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -21,11 +20,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from datasets.core.import_form import FormStore
 from datasets.core.tool_page import tool_page
+from datasets.job_queue.controls import ALL_RECIPES, RUNS_FILTER
+from datasets.job_queue.state import RunsPageState
+from ui.controls.binding import Binder
+from ui.controls.build import build_control
 from ui import theme
 
 #: The filter entry that shows every recipe's runs.
-ALL_RECIPES = "All recipes"
 
 #: The run list's ceiling, so the log below it stays on screen.
 _RUN_LIST_MAX_H = 200
@@ -54,9 +57,13 @@ class RunsPage(QWidget):
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(theme.Spacing.sm)
         rl.addWidget(QLabel("Recipe", row))
-        self._filter = QComboBox(row)
+        self._state = RunsPageState()
+        self._binder = Binder(FormStore(
+            self._state, "runs", on_write=lambda _path, name: self.filterChanged.emit(str(name))))
+        widget, adapter = build_control(RUNS_FILTER, None, store=self._binder.store)
+        self._binder.attach(RUNS_FILTER, widget, adapter, home=RUNS_FILTER.place.home)
+        self._filter = widget
         self._filter.setObjectName("RunsRecipeFilter")
-        self._filter.currentTextChanged.connect(self.filterChanged)
         rl.addWidget(self._filter, 1)
         outer.addWidget(row)
 
@@ -73,24 +80,26 @@ class RunsPage(QWidget):
         self._log.setReadOnly(True)
         self._log.setVisible(False)
         outer.addWidget(self._log, 1)
+        self._binder.refresh()
 
     # ── public API used by the controller ──────────────────────────────
     def set_filters(self, names: list[str], select: str = "") -> None:
         """The recipes to filter by; *select* (or the current filter) stays."""
         keep = select or self.current_filter()
-        self._filter.blockSignals(True)
-        self._filter.clear()
-        self._filter.addItems([ALL_RECIPES, *names])
-        index = self._filter.findText(keep)
-        self._filter.setCurrentIndex(index if index >= 0 else 0)
-        self._filter.blockSignals(False)
+        self._state.names = list(names)
+        self._state.filter = keep if keep in (ALL_RECIPES, *names) else ALL_RECIPES
+        self._binder.refresh()          # shown, never echoed back as a change of filter
 
     def current_filter(self) -> str:
-        return self._filter.currentText() or ALL_RECIPES
+        return self._state.filter or ALL_RECIPES
 
     def set_filter(self, name: str) -> None:
-        index = self._filter.findText(name)
-        self._filter.setCurrentIndex(index if index >= 0 else 0)
+        chosen = name if name in (ALL_RECIPES, *self._state.names) else ALL_RECIPES
+        changed = chosen != self._state.filter
+        self._state.filter = chosen
+        self._binder.refresh()
+        if changed:
+            self.filterChanged.emit(chosen)
 
     def set_runs(self, runs: list[tuple[str, str]], select: str = "") -> None:
         """Show (run id, one line) per run, newest first."""

@@ -678,7 +678,8 @@ def test_a_run_locks_every_input_that_would_redraw_the_plate(qapp, tmp_path):
         "these edit the run's inputs and stayed live: "
         + ", ".join(sorted(w.text() or w.objectName() or type(w).__name__
                            for w in unlocked)))
-    for w in (page._grid_row, page._fovs_edit, page._seed_btn,
+    for w in (page._rows_edit, page._cols_edit, page._origin_edit, page._direction_cb, page._snake_cb,
+              page._fovs_edit, page._seed_btn,
               page._clear_path_btn, page._workers_edit, page._plate,
               page._suggest_btn):
         assert not w.isEnabled(), w

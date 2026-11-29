@@ -464,8 +464,8 @@ class Inspector(QWidget):
         the band's controls)."""
         s = theme.Spacing
         self._head.layout().setContentsMargins(s.sm, 0, s.sm, 0)       # the row of tabs it lines up with is short
-        self._head.setFixedHeight(max(1, int(header)))
-        self._actions_row.setFixedHeight(max(1, int(cap)))
+        self._head.setFixedHeight(max(0, int(header)))
+        self._actions_row.setFixedHeight(max(0, int(cap)))
         self._actions_lay.setContentsMargins(s.sm, max(0, int(top)), s.sm, 0)
 
     def headerActions(self) -> list[QWidget]:

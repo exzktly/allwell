@@ -92,39 +92,39 @@ def test_a_page_change_gives_the_last_page_its_widgets_and_fills_from_the_new_on
     other = QLabel("line display")
     other.setParent(page)
     roots = {"Bar Plots": labels["a"], "Line Graphs": other}
-    finder = lambda _ctx, name: {"display": roots.get(name)}   # noqa: E731
+    finder = lambda _ctx, name: {"appearance": roots.get(name)}   # noqa: E731
     svc.add_root_finder(finder)
     try:
-        assert svc.open_tab(ctx, "display")
+        assert svc.open_tab(ctx, "appearance")
         insp = svc.inspector(ctx)
-        assert insp.title() == "Bar Plots" and insp.tabWidget("display") is labels["a"]
-        svc.push(ctx, "fc", "Fold change", labels["b"], tab="display")
+        assert insp.title() == "Bar Plots" and insp.tabWidget("appearance") is labels["a"]
+        svc.push(ctx, "fc", "Fold change", labels["b"], tab="appearance")
         leaf["name"] = "Line Graphs"
         svc.sync(ctx)
         assert _order(page) == ["a", "b", "c"]            # both went home
         assert svc.is_open(ctx)                           # the column stays
-        assert insp.title() == "Line Graphs" and insp.tabWidget("display") is other
+        assert insp.title() == "Line Graphs" and insp.tabWidget("appearance") is other
         assert insp.depth() == 0
         leaf["name"] = "Home"                             # a page with nothing to show
         svc.sync(ctx)
         assert not svc.is_open(ctx)
         leaf["name"] = "Bar Plots"                        # and it returns with the next that has
         svc.sync(ctx)
-        assert svc.is_open(ctx) and insp.tabWidget("display") is labels["a"]
+        assert svc.is_open(ctx) and insp.tabWidget("appearance") is labels["a"]
     finally:
         svc._root_finders.remove(finder)
 
 
 def test_the_fixed_button_toggles_its_tab(desk):
     ctx, _win, _split, _rail, page, labels, _leaf = desk
-    finder = lambda _ctx, _name: {"display": labels["a"], "style": labels["c"]}   # noqa: E731
+    finder = lambda _ctx, _name: {"appearance": labels["a"], "detail": labels["c"]}   # noqa: E731
     svc.add_root_finder(finder)
     try:
-        assert svc.toggle_tab(ctx, "display") is True
-        assert svc.inspector(ctx).currentTab() == "display"
-        assert svc.toggle_tab(ctx, "style") is True        # another tab: switches, stays open
-        assert svc.is_open(ctx) and svc.inspector(ctx).currentTab() == "style"
-        assert svc.toggle_tab(ctx, "style") is False       # the same tab: closes
+        assert svc.toggle_tab(ctx, "appearance") is True
+        assert svc.inspector(ctx).currentTab() == "appearance"
+        assert svc.toggle_tab(ctx, "detail") is True        # another tab: switches, stays open
+        assert svc.is_open(ctx) and svc.inspector(ctx).currentTab() == "detail"
+        assert svc.toggle_tab(ctx, "detail") is False       # the same tab: closes
         assert not svc.is_open(ctx)
         assert _order(page) == ["a", "b", "c"]
     finally:
@@ -133,7 +133,7 @@ def test_the_fixed_button_toggles_its_tab(desk):
 
 def test_a_tab_the_page_has_nothing_for_does_not_open(desk):
     ctx, *_ = desk
-    assert svc.open_tab(ctx, "style") is False
+    assert svc.open_tab(ctx, "detail") is False
     assert not svc.is_open(ctx)
 
 

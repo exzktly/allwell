@@ -2238,7 +2238,7 @@ def test_the_controls_sheet_holds_the_inspector_with_the_band_as_its_data_tab(qa
     insp = shell._inspector()
     assert isinstance(insp, Inspector) and sheet.isAncestorOf(insp)
     assert insp.tabWidget("data") is band and insp.currentTab() == "data"
-    assert [t for _k, t in insp.tabs()] == ["Data", "Display", "Style", "Detail"]
+    assert [t for _k, t in insp.tabs()] == ["Data", "Appearance", "Detail"]
     assert not insp.isTabEnabled("display"), "a tab the page has nothing for is disabled, not gone"
     assert insp.close_button.isVisibleTo(win) and insp.close_button.accessibleName() == "Close"
     insp.close_button.click()

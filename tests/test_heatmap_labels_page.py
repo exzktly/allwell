@@ -38,7 +38,7 @@ def test_the_display_tab_has_a_labels_row_that_opens_a_field_per_row_and_column(
     assert button.text() == "Labels ›"
     button.click()
     assert svc.is_showing(ctx, _panels.content(button))
-    assert svc.inspector(ctx).currentTab() == "display"
+    assert svc.inspector(ctx).currentTab() == "appearance"
     host = ctx.widgets.get("_heatmap_labels_form")
     names = sorted(e.objectName() for e in host.findChildren(QLineEdit))
     assert names == ["HeatmapLabel_col_0", "HeatmapLabel_col_1", "HeatmapLabel_col_2",

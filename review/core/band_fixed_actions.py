@@ -26,7 +26,7 @@ import shiboken6
 
 from ui import buttons
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QToolButton, QWidget
 
 from review.core import inspector_service
@@ -111,8 +111,25 @@ def _sources(band: ControlBand) -> QWidget:
     return holder
 
 
+class _RefreshOnShow(QObject):
+    """Refresh a group when it is shown: which tabs a page has anything for is only known once the page is built and
+    on screen, which is after ``finish_band`` ran."""
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802 — Qt naming
+        if ev.type() == QEvent.Show:
+            band = obj.parentWidget()
+            while band is not None and not isinstance(band, ControlBand):
+                band = band.parentWidget()
+            refresh(getattr(band, "_aw_ctx", None) if band is not None else None)
+        return False
+
+
+_REFRESH_ON_SHOW = _RefreshOnShow()
+
+
 def _make_group(band: ControlBand) -> PageTabs:
     group = PageTabs(list(TABS), band)
+    group.installEventFilter(_REFRESH_ON_SHOW)
     group.setProperty(ROLE_PROPERTY, GROUP_ROLE)
     for key, title in TABS:
         group.segment(key).setToolTip(f"Open the inspector on its {title} tab; press again to close it.")

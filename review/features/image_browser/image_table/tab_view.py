@@ -7,7 +7,7 @@ frames the shelf, the action strip, and the rendered grid:
 
 - Builder shelf (root + nested channels)
 - Action strip: Generate · Table▾ · Crop▾ · ON-threshold · Share▾ · zoom
-  · Cell › · Style (the inspector's Style tab)
+  · Cell › · Appearance (the inspector's Appearance tab)
 - Rendered image-table area (built by the controller's Generate)
 
 Per-cell tweaks are the **Cell** page of the inspector (``grid_ops``; a
@@ -138,7 +138,7 @@ class _TableControls(QWidget):
 
 def toggle_style_panel(ctx) -> None:
     """What the page's **Style** button does: open the inspector on the table's
-    Style tab (spacing, label fonts, scale bar, cell labels), or close it."""
+    Appearance tab (spacing, label fonts, scale bar, cell labels), or close it."""
     from review.core import inspector_panels
     button = ctx.widgets.get_or_none("_image_table_style_btn")
     if button is not None:
@@ -146,7 +146,7 @@ def toggle_style_panel(ctx) -> None:
 
 
 def _build_style_panel(ctx, panel: QWidget, pl) -> None:
-    """Fill the page's Style tab: the grouped-view spacing gaps, label font
+    """Fill the page's Appearance tab: the grouped-view spacing gaps, label font
     sizes, scale bar and cell labels, as ``Label: [Stepper]`` rows that
     re-render live. The inspector's header carries the title and Close."""
     grid = QGridLayout()
@@ -531,11 +531,11 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     # One cell's own Well / Channel / Timepoint / FOV: a page of the Data tab.
     tr.addWidget(build_cell_row(ctx, action_row))
 
-    # Style (spacing, label fonts, scale bar, cell labels) is the first page
-    # of the inspector's Style tab; the button sits at the action strip's end.
+    # The table's style (spacing, label fonts, scale bar, cell labels) is the first page of the inspector's
+    # Appearance tab; the button sits at the action strip's end.
     from review.core.inspector_panels import make_popover_button
     style_btn, style_panel, style_l = make_popover_button(
-        "Style", action_row, ctx=ctx, tab="style", root=True)
+        "Appearance", action_row, ctx=ctx, tab="appearance", root=True)
     style_btn.setToolTip("Show / hide the table's style: spacing, label fonts, "
                          "scale bar and cell labels")
     _build_style_panel(ctx, style_panel, style_l)

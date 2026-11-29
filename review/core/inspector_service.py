@@ -254,6 +254,7 @@ def sync(ctx) -> None:
     """Follow a page change: give the last page its widgets back, and — while
     the inspector is open, or wanted at the desk — fill it from the new one."""
     if not ctx.widgets.has(KEY):
+        _notify(ctx)                      # no inspector yet: the page's group still learns what its page has
         return
     h = host(ctx)
     leaf = current_leaf(ctx)
@@ -269,7 +270,7 @@ def sync(ctx) -> None:
         h.leaf = ""
         return
     # The last page's buttons go home first: lent, they sit in the inspector, where they read as the page on screen's
-    # to every finder that asks whether a button is current — the Style tab filled from the last page's Style button.
+    # to every finder that asks whether a button is current — the Appearance tab filled from the last page's style.
     _return_page_actions(h)
     if not (is_open(ctx) or h.wanted):
         h.inspector.giveBackAll()

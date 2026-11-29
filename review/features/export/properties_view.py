@@ -297,7 +297,7 @@ class ExportStyleSidebar(QWidget):
         self._fig_attr, self._facets = self._declared_facets()
         self._kit: _SectionGrid | None = None
 
-        # No width of its own: the panel is the inspector's Style tab and is
+        # No width of its own: the panel is the inspector's Appearance tab and is
         # as wide as the inspector — a column at the desk, the sheet on a phone.
         self._build_ui()
         for section in (self._kit.section_facets if self._kit is not None else ()):
@@ -1814,14 +1814,14 @@ class ExportStyleSidebar(QWidget):
 
     def _open_section(self, section) -> None:
         """A section's header is a row: pressing it shows the section's rows
-        as a page of the inspector, so the Style tab's first page is a list
+        as a page of the inspector, so the Appearance tab's first page is a list
         that fits one screen."""
         from review.core import inspector_service
         ctx = getattr(self._app, "_ctx", None)
         if ctx is None:
             return
         title = section.titleText()
-        inspector_service.push(ctx, f"style/{title}", title, section.freeBody(), tab="style")
+        inspector_service.push(ctx, f"style/{title}", title, section.freeBody(), tab="appearance")
 
     def _reset_defaults(self) -> None:
         self._updating = True

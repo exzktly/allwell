@@ -345,7 +345,7 @@ def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
     return inspector_service.inspector(ctx).holds(host)
 
 
-def current_root(ctx, tab: str):
+def current_root(ctx, tab: str) -> tuple[QWidget, Panel] | None:
     """``(button, panel)`` of the page on screen's root panel for *tab*, or ``None``."""
     for button, panel in _items():
         if not panel.root or panel.tab != tab:

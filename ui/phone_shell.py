@@ -131,7 +131,7 @@ class PhoneHandles:
     #: The window's inspector (``widgets.inspector.Inspector``), which the
     #: Controls sheet hosts; ``None`` for a window with no Review pane, whose
     #: shell then keeps one of its own. And what fills it from the page on
-    #: screen just before the sheet opens (the page's Display and Style tabs).
+    #: screen just before the sheet opens (the page's Appearance tab).
     inspector: Callable[[], object] | None = None
     fill_inspector: Callable[[], None] | None = None
     #: The commands about the open dataset (``ui.dataset_tools.Tool``), which

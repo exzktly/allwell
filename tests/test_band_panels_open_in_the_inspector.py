@@ -20,23 +20,22 @@ from review.core import inspector_service as svc
 from tests import _surface_checks as surf
 from tests._minimal_shell import build_page
 
-#: page -> the titles of the panel buttons its band shows, in row order, with
-#: the tab each belongs to. A root panel is the tab's first page.
+#: page -> the titles of the panel buttons its band shows, with the tab each belongs to. A page's display options
+#: are no button of the band: they are the top of its Appearance tab, opened by the band's tab group
+#: (``band_fixed_actions``), which the tests below press.
 #: The error band's statistic and replicate unit are the Data tab's
 #: Statistics row (``review/core/statistics_panel.py``), so a page whose
 #: Display held only those has no Display panel of its own.
 PANELS = {
-    "Bar Plots": [("Fold change", "data", False), ("Statistics", "data", False),
-                  ("Display", "display", True)],
+    "Bar Plots": [("Fold change", "data", False), ("Statistics", "data", False)],
     "Line Graphs": [("Fold change", "data", False), ("Statistics", "data", False)],
     "Response Curves": [("Curves", "data", False), ("Fit", "data", False), ("Fold change", "data", False),
                         ("Statistics", "data", False)],
-    "Heat Map": [("Layout", "data", False), ("Statistics", "data", False),
-                 ("Display", "display", True)],
-    "Distribution": [("Replicates", "data", False), ("Display", "display", True)],
+    "Heat Map": [("Layout", "data", False), ("Statistics", "data", False)],
+    "Distribution": [("Replicates", "data", False)],
     "Multivariate": [("Features", "data", False)],
-    "Spatial": [("Display", "display", True)],
-    "smFISH": [("Display", "display", True)],
+    "Spatial": [],
+    "smFISH": [],
 }
 
 
@@ -125,11 +124,16 @@ def test_multivariate_features_is_the_one_multi_select_and_a_tick_reaches_the_ma
 
 # ── a control inside the page reaches the state the plot is drawn from ────────
 
+def _appearance(bands):
+    """The band's tab group's Appearance segment: what opens the page's display options and its figure's style."""
+    from review.core.band_fixed_actions import group_of
+    return group_of(bands[0]).segment("appearance")
+
+
 def test_bar_display_s_grouping_toggle_inside_the_inspector_changes_the_bar_state(qtbot, mini_dataset):
-    """The Display tab's own control, pressed where the user now finds it."""
-    ctx, window, _frame, _bands = build_page(qtbot, "Bar Plots", mini_dataset)
-    display = next(b for b in _buttons(ctx, window) if panels.panel_of(b).root)
-    display.click()
+    """The page's own display control, pressed where the user now finds it: the top of the Appearance tab."""
+    ctx, window, _frame, bands = build_page(qtbot, "Bar Plots", mini_dataset)
+    _appearance(bands).click()
     QApplication.processEvents()
     insp = svc.inspector(ctx)
     grouping = ctx.widgets.get("_bar_group_mode_btn")
@@ -162,74 +166,75 @@ def test_line_fold_change_inside_the_inspector_writes_the_shared_fold_change_sta
     assert svc.inspector(ctx).currentWidget() is content, "changing a control left the page"
 
 
-def test_a_page_change_gives_the_panel_back_to_its_button(qtbot, mini_dataset, monkeypatch):
-    ctx, window, _frame, _bands = build_page(qtbot, "Heat Map", mini_dataset)
-    (display,) = [b for b in _buttons(ctx, window) if panels.panel_of(b).root]
-    display.click()
-    content = panels.panel_of(display).content
-    assert svc.inspector(ctx).holds(content)
+def test_a_page_change_gives_the_appearance_page_back(qtbot, mini_dataset, monkeypatch):
+    ctx, _window, _frame, bands = build_page(qtbot, "Heat Map", mini_dataset)
+    _appearance(bands).click()
+    insp = svc.inspector(ctx)
+    page = insp.tabWidget("appearance")
+    assert page is not None and insp.holds(page)
     monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Bar Plots")
-    display.hide()                      # the leaf's slot is no longer the one on show
+    bands[0].hide()                     # another page is on screen
     svc.sync(ctx)
-    assert not svc.inspector(ctx).holds(content)
-    assert content.parentWidget() is display and content.isHidden()
+    assert not insp.holds(page)
 
 
-# ── Style: the figure's export look, as the inspector's Style tab ─────────────
+# ── Appearance: the page's display options and its figure's style, one page ─
 
-def _style_button(window):
-    return next(b for b in window.findChildren(QToolButton)
-                if b.property("bandRole") == "style" and b.isVisibleTo(window) and b.isEnabled())
-
-
-def test_style_opens_the_figure_s_panel_as_the_style_tab_and_a_second_press_closes_it(qtbot, mini_dataset):
+def test_appearance_is_one_page_of_the_display_options_and_the_style_and_the_lit_segment_closes_it(
+        qtbot, mini_dataset):
+    """Wrong implementations: two pages (the display options on one tab, the style on another), the display options
+    missing from the style panel, a segment that does not light, or a lit segment that does not close."""
+    from review.core.band_fixed_actions import group_of
     from review.features.export.properties_view import ExportStyleSidebar
-    ctx, window, _frame, _bands = build_page(qtbot, "Bar Plots", mini_dataset)
-    style = _style_button(window)
-    style.click()
+    ctx, window, _frame, bands = build_page(qtbot, "Bar Plots", mini_dataset)
+    appearance = _appearance(bands)
+    appearance.click()
     QApplication.processEvents()
     insp = svc.inspector(ctx)
-    panel = insp.tabWidget("style")
-    assert svc.is_open(ctx) and insp.currentTab() == "style"
+    panel = insp.tabWidget("appearance")
+    assert svc.is_open(ctx) and insp.currentTab() == "appearance"
+    assert [k for k, _t in insp.tabs()] == ["data", "appearance", "detail"]
     assert isinstance(panel, ExportStyleSidebar) and panel.isVisibleTo(window)
+    assert panel.isAncestorOf(ctx.widgets.get("_bar_group_mode_btn")), "the display options are not on the page"
     assert panel.width() <= insp.width(), "the panel is wider than the inspector that shows it"
+    assert group_of(bands[0]).current() == "appearance"
     assert surf.depth(window) == 0
-    style.click()
+    appearance.click()
     QApplication.processEvents()
-    assert not svc.is_open(ctx)
+    assert not svc.is_open(ctx) and group_of(bands[0]).current() is None
     assert not insp.holds(panel) and panel.isHidden()
 
 
 def test_a_style_control_changed_on_its_page_restyles_the_figure(qtbot, mini_dataset):
-    """Style › Grid › Show grid, pressed through the real rows: the assertion
+    """Appearance › Grid › Show grid, pressed through the real rows: the assertion
     is on the figure's own grid lines, not on the switch."""
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
 
     from widgets.collapsible_section import CollapsibleSection
     from widgets.toggle_switch import ToggleSwitch
-    ctx, window, _frame, _bands = build_page(qtbot, "Bar Plots", mini_dataset)
+    ctx, window, _frame, bands = build_page(qtbot, "Bar Plots", mini_dataset)
     fig = ctx.widgets.get("_bar_fig")
 
     def grid_on() -> bool:
         return any(line.get_visible() for ax in fig.axes for line in ax.get_xgridlines() + ax.get_ygridlines())
 
-    _style_button(window).click()
+    _appearance(bands).click()
     QApplication.processEvents()
     insp = svc.inspector(ctx)
-    panel = insp.tabWidget("style")
+    panel = insp.tabWidget("appearance")
     grid = next(sec for sec in panel.findChildren(CollapsibleSection) if sec.titleText() == "Grid")
     assert grid.isVisibleTo(window) and not grid.body().isVisibleTo(window)
     QTest.mouseClick(grid._header, Qt.LeftButton, pos=QPoint(8, 8))
     QApplication.processEvents()
     assert insp.currentWidget() is grid.body() and insp.depth() == 1
-    assert insp.title_label.text() == "Grid" and insp.crumb_label.text() == "Style"
+    assert insp.title_label.text() == "Grid" and insp.crumb_label.text() == "Appearance"
     switch = next(t for t in grid.body().findChildren(ToggleSwitch) if t.text() == "Show grid")
     assert switch.isVisibleTo(window)
     before = grid_on()
     switch.setChecked(not switch.isChecked())
     QApplication.processEvents()
-    assert grid_on() is (not before), "the figure did not restyle while the Style page was open"
+    assert grid_on() is (not before), "the figure did not restyle while the Grid page was open"
     insp.back_button.click()
     assert insp.currentWidget() is panel and grid.body().isHidden()
     svc.close(ctx)
@@ -305,12 +310,12 @@ def test_per_sample_control_is_a_row_of_fold_change_and_opens_a_page_over_it(qtb
 
 def test_smfish_display_holds_the_frame_s_drawing_controls_and_the_overlay_switch_reaches_the_state(qtbot, mini_dataset):
     """smFISH's band keeps what is shown on one row; the LUT range, the overlays and the frame's CDF are on its
-    Display page (design language §6, row D17). Pressed where the user now finds them."""
-    ctx, window, _frame, _bands = build_page(qtbot, "smFISH", mini_dataset)
-    (display,) = _buttons(ctx, window)
-    display.click()
+    Appearance page (design language §6, row D17). Pressed where the user now finds them."""
+    ctx, window, _frame, bands = build_page(qtbot, "smFISH", mini_dataset)
+    _appearance(bands).click()
     QApplication.processEvents()
     insp = svc.inspector(ctx)
+    display = ctx.widgets.get("_smfish_display_btn")
     for name in ("_smfish_lut_min_edit", "_smfish_lut_max_edit", "_smfish_overlay_btn"):
         widget = ctx.widgets.get(name)
         assert insp.isAncestorOf(widget) and widget.isVisibleTo(window), f"{name} is not on the Display page"
@@ -327,15 +332,14 @@ def test_smfish_display_holds_the_frame_s_drawing_controls_and_the_overlay_switc
 def test_a_map_page_s_display_page_holds_what_left_its_band(qtbot, mini_dataset, name, moved):
     """Spatial's Recompute left the band for the Display page (the user's decision, tracker §9.1 step 15); pressed
     where the user now finds it."""
-    ctx, window, _frame, _bands = build_page(qtbot, name, mini_dataset)
-    (display,) = [b for b in _buttons(ctx, window) if panels.panel_of(b).root]
-    display.click()
+    ctx, window, _frame, bands = build_page(qtbot, name, mini_dataset)
+    _appearance(bands).click()
     QApplication.processEvents()
     widget = ctx.widgets.get(moved)
-    assert svc.inspector(ctx).isAncestorOf(widget) and widget.isVisibleTo(window), f"{moved} is not on Display"
-    display.click()
+    assert svc.inspector(ctx).isAncestorOf(widget) and widget.isVisibleTo(window), f"{moved} is not on Appearance"
+    _appearance(bands).click()
     QApplication.processEvents()
-    svc.close(ctx)
+    assert not svc.is_open(ctx)
 
 
 def test_an_ampersand_in_a_panel_s_title_is_drawn_as_written(qtbot):

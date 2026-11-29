@@ -264,6 +264,9 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     cdf_btn.clicked.connect(lambda _=False: _smfish_open_cdf_popup(ctx))
     display_lay.addWidget(cdf_btn)
     ctrl.add_action(display_btn)
+    # The band ends in the tab group, Data | Appearance | Detail | Share, like every page's.
+    from review.core.band_fixed_actions import finish_band
+    finish_band(ctrl)
 
     # Status row. Starts blank: an empty selection is the shared placeholder's
     # message now, and this label sits *outside* the empty-state stack, so any

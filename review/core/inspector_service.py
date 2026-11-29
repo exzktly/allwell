@@ -479,6 +479,10 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
     Detail tab's without the inspector being opened or brought to that tab:
     for an owner redrawing the thing already picked, which must not re-open an
     inspector the user closed."""
+    if not reveal and anchor is not None and not anchor.isVisible():
+        # A redraw of a page no longer on screen — a worker's crops arriving after the user moved on — leaves the
+        # Detail tab to the page that is (review row A3: it took over another page's Detail).
+        return False
     serve_widget(ctx, anchor)
     h = host(ctx)
     _fill_roots(ctx, h)

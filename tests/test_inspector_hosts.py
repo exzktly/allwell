@@ -219,3 +219,16 @@ def test_in_split_view_a_control_pressed_in_the_other_pane_makes_that_pane_the_o
     finally:
         split.active = False
         split.pane_widgets = {}
+
+
+def test_a_redraw_of_a_page_off_screen_leaves_the_detail_tab_to_the_page_on_screen(desk):
+    """A worker finishing for a page the user has left redraws that page's detail with ``reveal=False``; it took
+    over the Detail tab of the page on screen (review row A3). Its anchor is hidden, so the tab stays."""
+    ctx, _win, _split, _rail, _page, labels, _leaf = desk
+    assert svc.show_detail(ctx, labels["c"], "Cell 14")
+    elsewhere = QLabel("a page off screen")              # never shown: the page the user left
+    assert not svc.show_detail(ctx, labels["a"], "Nanowell", anchor=elsewhere, reveal=False)
+    assert svc.inspector(ctx).tabWidget("detail") is labels["c"]
+    assert svc.show_detail(ctx, labels["a"], "Nanowell", anchor=labels["b"], reveal=False), \
+        "a redraw of the page on screen is still shown"
+    assert svc.inspector(ctx).tabWidget("detail") is labels["a"]

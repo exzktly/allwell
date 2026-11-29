@@ -241,7 +241,7 @@ class AnalyzeQCSectionMixin:
             # Tile-ratio / sigma-clip tuning is robust_mesh-only.
             for w in self._mesh_param_rows:
                 w.setVisible(bg_method == "robust_mesh")
-            self._sync_background_map_enabled()
+            self._form_binder.refresh()          # shows the Pair blanks… row while a correction reads a blank
         self._flatfield_cb.currentIndexChanged.connect(_sync_bg)
         self._background_cb.currentIndexChanged.connect(_sync_bg)
         self._background_well_edit.textChanged.connect(_sync_bg)

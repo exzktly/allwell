@@ -208,7 +208,7 @@ def make_form_binder(page):
         "browse_input": call("_browse_input"), "add_channel": call("_fluor_add_row"),
         "copy_from_run": call("_open_pipeline_info"), "manage_remotes": call("open_manage_remotes"),
         "queue": call("_on_queue_requested"), "suspend": call("_suspend"), "stop": call("_stop"),
-        "run": call("_run")}))
+        "run": call("_run"), "pair_blanks": call("_open_background_map_editor")}))
 
 
 PENDING_INPUT = ("The input folder is the output of a queued job that hasn't run yet — add this to the queue to run it "

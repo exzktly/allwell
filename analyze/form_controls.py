@@ -94,6 +94,39 @@ SEG_METHOD = ControlSpec(
 AUTO_THRESHOLD_METHODS = {"otsu": "Otsu (whole dataset)", "controls": "Positive / negative controls"}
 
 
+def options(pairs) -> tuple[Option, ...]:
+    """``(value, label)`` pairs as a spec's options."""
+    return tuple(Option(value, label) for value, label in pairs)
+
+
+def _only(**given) -> dict:
+    """The keyword arguments a spec factory was given a value for, so the spec's own defaults stand for the rest."""
+    return {name: value for name, value in given.items() if value is not None}
+
+
+def row_text(spec_id: str, label: str, bind: str, place, *, width: int = 0, tooltip="", placeholder: str = "",
+             visible=None, disabled=None, hidden: str = "the row's own label names it") -> ControlSpec:
+    """A text box in one of the form's rows: its state follows every change, typed or set from code (a restore), and
+    its width, when it has one, is fixed (the form's width pass reads it)."""
+    return ControlSpec(
+        id=spec_id, kind=k.TEXT, label=label, place=place, bind=bind, commit="set", placeholder=placeholder,
+        tooltip=tooltip, label_hidden=hidden, extra={"fixed_width": width} if width else {},
+        **_only(visible=visible, disabled=disabled))
+
+
+def row_check(spec_id: str, label: str, bind: str, place, *, tooltip="", visible=None, disabled=None) -> ControlSpec:
+    """A check box in one of the form's rows (it labels itself)."""
+    return ControlSpec(id=spec_id, kind=k.CHECKBOX, label=label, place=place, bind=bind, tooltip=tooltip,
+                       **_only(visible=visible, disabled=disabled))
+
+
+def row_choice(spec_id: str, label: str, bind: str, place, choices, *, tooltip="", visible=None, disabled=None,
+               hidden: str = "the row's own label names it") -> ControlSpec:
+    """A pop-up in one of the form's rows, over *choices* (options)."""
+    return ControlSpec(id=spec_id, kind=k.CHOICE, label=label, place=place, bind=bind, options=choices,
+                       tooltip=tooltip, label_hidden=hidden, **_only(visible=visible, disabled=disabled))
+
+
 def follow_text(page, field: str, edit) -> None:
     """Keep ``page._form_state.<field>`` equal to a text box on every change, typed or set (a preset, a sidecar, a
     queued job): connected before anything reacts to the box, so a reader finds the state already current."""

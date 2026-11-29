@@ -164,12 +164,15 @@ def set_combo_values_sectioned(combo: object, sections: list[tuple[str, list[str
                 continue
             if header:
                 combo.addItem(f"— {header} —")
-                model = combo.model() if hasattr(combo, "model") else None
-                item = model.item(combo.count() - 1) if model is not None else None
-                if item is not None:
-                    # Disabled → not selectable / skipped on keyboard navigation.
-                    item.setEnabled(False)
-                    item.setData("header", Qt.UserRole + 1)
+                row = combo.count() - 1
+                # Disabled → not selectable / skipped on keyboard navigation. Written through the combo's own
+                # item data — the flags a QStandardItemModel keeps at ``Qt.UserRole - 1`` — rather than through a
+                # ``model.item()`` wrapper: a QStandardItem is no QObject, so the binding is never told it was
+                # freed, and a stale wrapper can come back for whatever Qt puts at its address next (CLAUDE.md
+                # §7.10 #7; the suspected cause of review row G8's one-off ``QWidget.event(QStandardItem)``).
+                if hasattr(combo, "setItemData"):
+                    combo.setItemData(row, int(Qt.ItemFlag.NoItemFlags.value), Qt.UserRole - 1)
+                    combo.setItemData(row, "header", Qt.UserRole + 1)
             for v in vals:
                 combo.addItem(v)
                 selectable.append(v)

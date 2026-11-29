@@ -24239,7 +24239,7 @@ member is not currently plotted collect under an unused line rather than
 disappearing. Edits live-apply and the footer carries `Close` alone, because a
 Cancel that cannot un-draw the plot behind it is a lie.
 
-The Control dropdown reaches it. `Per-sample control…` sits directly under `—`,
+The Control dropdown reaches it. `Per-sample control…` sits directly under `No control`,
 above a separator, so the member list below stays exactly as it was; once
 active it reads `Per-sample control (22/24)` — resolved out of plotted, not
 entries out of entries. `currentIndexChanged` does not fire when the user

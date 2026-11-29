@@ -3,11 +3,11 @@
 Used by the Bar Plots and Line Graphs tabs. Two parallel dropdowns:
 
 * Control — divides each bar / curve by the picked well or replicate set's
-  mean at the matching timepoint. ``—`` disables this axis.
+  mean at the matching timepoint. *No control* turns this axis off.
 * Baseline — divides each bar / curve by its own value at the chosen
   reference timepoint. Pick any available timepoint, or "earliest" to
   mean "each member's first finite point" (the legacy ``vs t0``
-  behaviour); ``—`` disables this axis.
+  behaviour); *No baseline* turns this axis off.
 
 Both dropdowns are independent and may be combined. They mirror the
 shared ``ctx._fc_*`` state so the same selection applies to both tabs.
@@ -227,7 +227,7 @@ def _repopulate_control_combo(ctx, combo: QComboBox, *, scope: str = "bar") -> N
         *entries,
     ]
     # A stored control that matches nothing on offer is **not** dropped back to
-    # "—". It stays selected, under a label saying so. Silently resetting the
+    # "No control". It stays selected, under a label saying so. Silently resetting the
     # combo left the panel claiming no control while the plot went on dividing
     # by one — the control panel misreporting live state, which is worse than
     # an entry the user has to deal with. This happens whenever the thing the
@@ -557,7 +557,7 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) ->
     ctrl_combo.setMinimumWidth(theme.Metrics.combo_min_w)
     ctrl_combo.setToolTip(
         "Divide each bar / curve by the picked well or replicate set's "
-        "mean at the same timepoint. — disables this axis."
+        "mean at the same timepoint. No control turns this axis off."
     )
     _repopulate_control_combo(ctx, ctrl_combo, scope=scope)
     layout.addWidget(ctrl_combo)
@@ -602,7 +602,7 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) ->
     baseline_combo.setMinimumWidth(theme.Metrics.combo_min_w)
     baseline_combo.setToolTip(
         "Normalise each bar / curve against its own value at the "
-        "reference timepoint. — disables this axis."
+        "reference timepoint. No baseline turns this axis off."
     )
     _repopulate_baseline_combo(ctx, baseline_combo)
     layout.addWidget(baseline_combo)

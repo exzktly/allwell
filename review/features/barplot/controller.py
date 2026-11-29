@@ -332,10 +332,6 @@ def update_bar_tp_menu(ctx) -> None:
     update_bar_tp_selection_display(ctx)
 
 
-
-
-
-
 def toggle_swarm(ctx) -> None:
     """Beeswarm on, or back to bars when it already is (``_per_cell_mode``: the modes are exclusive)."""
     from review.features.barplot.renderer import redraw_bars
@@ -403,9 +399,7 @@ def sync_hidden_bar_tp_combo(ctx) -> None:
     text to the first checked tp here.
     """
     sels = ctx.state.bar.tp_selections
-    if not (ctx.runtime.barplot.tp_cb is not None):
-        return
-    if not sels:
+    if ctx.runtime.barplot.tp_cb is None or not sels:
         return
     for tp_str in sorted(sels.keys(), key=float):
         if sels[tp_str]:
@@ -414,8 +408,7 @@ def sync_hidden_bar_tp_combo(ctx) -> None:
 
 
 def apply_bar_timepoints(ctx, chosen) -> None:
-    """A change in the Timepoints list: the ticks onto the state, the legacy combo and the button's face, one repaint
-    (All and None arrive here once, not once per timepoint)."""
+    """A Timepoints change: ticks, legacy combo and face, one repaint (All and None arrive once, not per timepoint)."""
     from review.features.barplot.renderer import redraw_bars
 
     set_ticks(ctx.state.bar.tp_selections, chosen)

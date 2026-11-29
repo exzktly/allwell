@@ -425,6 +425,12 @@ def _caption_of(widget: QWidget, bound) -> QLabel | None:
     return None
 
 
+def _is_multi_select_button(w) -> bool:
+    from widgets.multi_select import MultiSelectButton
+
+    return isinstance(w, MultiSelectButton)
+
+
 def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
     """Every spec-rendered control's label is on screen and whole: a checkbox's and a switch's in its own text, a
     button's and a page row's as its text, every other kind's in a label beside or above it — unless the spec writes
@@ -435,7 +441,8 @@ def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
         if spec.label_hidden:
             continue
         want = bound.label_text()
-        if isinstance(w, QAbstractButton):
+        # A button names itself in its face; so does a multi-select button, a widget round one ("Timepoints: 2 of 5").
+        if isinstance(w, QAbstractButton) or _is_multi_select_button(w):
             text = _plain(w.text())
             if want not in text:
                 found.append(Finding("spec label", _name(w), f"{want!r} is not in its text {text!r}"))

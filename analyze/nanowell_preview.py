@@ -27,6 +27,7 @@ from widgets.card import Card
 from widgets.flow_layout import FlowLayout, flow_group, sync_flow_height
 from ui.nanowell_sites import FUSED_COLOUR, MIN_LABEL_DIAMETER_PX, STATE_COLOURS, gray_qimage, paint_site
 from util.nanowell_anchors import origin_phrase
+from widgets import form_registry
 from ui import buttons, dialog_chrome, theme
 
 #: Zoom steps offered. Addresses are written only where there is room (``ui.nanowell_sites.MIN_LABEL_DIAMETER_PX``).
@@ -192,6 +193,7 @@ class NanowellPreviewWindow(QWidget):
             top.addWidget(item)
         setup.body().addWidget(controls)
         layout.addWidget(setup)
+        self._setup_card = setup
         result = Card("Result", self)
         self._summary = QLabel("Choose a well and a timepoint, then press “Run”.", result)
         self._summary.setWordWrap(True)
@@ -210,10 +212,33 @@ class NanowellPreviewWindow(QWidget):
         self._crops = QHBoxLayout()
         result.body().addLayout(self._crops)
         layout.addWidget(result, 1)
+        self._result_card, self._outer = result, layout
+        # On a phone the picture comes first: the Result card above the controls, and in it the montage above the
+        # summary and the legend. Under a title, the setup card and the two text lines it started 556 px down a 932 px
+        # window, more than half the screen before the thing the window exists to show.
+        form_registry.register(self, self._arrange_for_phone)
         self._well_cb.currentTextChanged.connect(self._fill_timepoints)
         self._zoom_cb.currentIndexChanged.connect(lambda _i: self._draw())
         self._sites_cb.toggled.connect(lambda _on: self._draw())
         self._fill_timepoints(self._well_cb.currentText())
+
+    def _arrange_for_phone(self, on: bool) -> None:
+        """Picture first on a phone (the Result card, then the controls; in the card, the montage, then its summary and
+        legend); the reading order of a form at the desk."""
+        outer, setup, result = self._outer, self._setup_card, self._result_card
+        outer.removeWidget(setup)
+        outer.removeWidget(result)
+        body = result.body()
+        body.removeWidget(self._scroll)
+        # The title stays first; the two cards follow it in the order the layout wants.
+        if on:
+            outer.addWidget(result, 1)
+            outer.addWidget(setup)
+            body.insertWidget(0, self._scroll, 1)
+        else:
+            outer.addWidget(setup)
+            outer.addWidget(result, 1)
+            body.insertWidget(body.indexOf(self._legend) + 1, self._scroll, 1)
 
     def reload(self, wells: dict[str, Path], timepoints: dict[str, list[str]]) -> None:
         """Take the current input folder's wells and timepoints (the form may have changed since the window opened)."""

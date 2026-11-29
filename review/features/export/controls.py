@@ -1,13 +1,11 @@
 """The Properties sidebar's controls that write ``PlotState`` directly, as specs (``ui.controls``).
 
 The Properties panel (``properties_view.ExportStyleSidebar``, the inspector's Appearance tab) holds two kinds of
-control, and only one of them is here:
+control, both specs on one binder:
 
-* **Figure-style preferences** — fonts, ticks, limits, legend, grid, lines and markers, layout, the profile — are keys
-  of the figure's own preference dictionary, read and written as one batch by ``ExportStyleSidebar._persist`` through
-  the ``_getters`` / ``_setters`` maps (per-axis buckets, facet hiding and profile presets all go through them). They
-  stay hand-built: a spec binds one state path to one control, and these share a persistence contract that is not
-  one path per control.
+* **Figure-style preferences** — fonts, ticks, limits, legend, grid, lines and markers, layout — are keys of the
+  figure's own preference dictionary, bound to ``pref.<key>`` and routed under the axis target by
+  :class:`pref_controls.PrefStore` (``StyleStore.prefs``), whose docstring also says which few stay hand-built.
 * **Controls that write a typed field of ``PlotState``** — the colour mode, the Statistics segments, the Bars and
   Beeswarm geometry, the two Overlays switches and the value-label format, the Time-axis correction, Show gates — and
   the footer's three commands. Each is a spec below, kept on its state by one :class:`ui.controls.binding.Binder`

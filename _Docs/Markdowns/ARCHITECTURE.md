@@ -7336,16 +7336,27 @@ one binder (`ExportStyleSidebar._binder`) over `StyleStore`, which holds the
 sidebar weakly. `_SectionRows` is the rows host that puts a spec-built row into
 a section's grid and records it with the kit under its facet, so facet gating
 hides it with its label; the `Stepper`s are the panel's own and are adopted.
-The figure-style preferences (fonts, ticks, limits, legend, grid, lines and
-markers, layout, the profile, Density and the gate buttons) stay hand-built: they
-are keys of the per-figure preference dictionary read and written as one batch by
-`_persist` through `_getters` / `_setters`, with per-axis buckets and profile
-presets on the same maps.
+The figure-style preferences — Axes (Axis #, sizes, tick angle, ticks), Legend, Grid,
+Lines & markers, Limits & scale (the limit fields, Auto scale, the log switches) and
+Layout — are specs bound to `pref.<key>` (`features/export/pref_controls.py`), over
+the per-figure preference dictionary under the **axis target**. `PrefStore.route` is
+the one rule for where a value goes: a control hidden by its facet writes nothing; a
+per-axis style key edited with one axis targeted lives in that axis's bucket alone
+and an "All" edit writes the baseline and drops every panel's override; an axis key
+(limits, log toggles, the style keys) is mirrored into the targeted axis's bucket.
+`_persist` calls it for the controls that remain hand-built, and `PrefStore.read` is
+the same rule backwards (the bucket, else the baseline for a style key or the
+default for a limit, so a fresh axis does not inherit another's). Hand-built, with
+the reasons in `pref_controls`' docstring: the Profile combo (a preset that writes a
+bundle of other keys), the two editable log-base combos, Density, the heat map's
+value format, the draw-order lists and the gate buttons and list; those are the
+only keys left in `_getters` / `_setters`.
 `tests/test_properties_control_contract.py` holds every binding,
 `tests/test_properties_hides_what_it_cannot_do.py` which sections each figure
 gets, and `tests/test_properties_panel_frame.py` the header and footer buttons
 (pressed, not looked for) and the grid's geometry. The widget binds to the
-prefs view via `_bind_getter_setter`, so changes flow:
+prefs view (a spec's write through `PrefStore`, a hand-built control's through
+`_bind_getter_setter`), so changes flow:
 
 ```
 Properties widget → figure_prefs(ctx, fig)  ── every write ──→ export_prefs.axis_prefs[fig_key(:scope)]
@@ -7446,7 +7457,7 @@ to the view, the other says which controls the view offers), and the stamp
 re-gates any panel bound to the figure; `launch_export_editor` re-gates on open
 too. Those controls are **built and hidden**, not left unbuilt, so a value set
 in one view is still there when a view that draws it returns. While hidden, a
-key is skipped by `_persist` (`_hidden_keys`) — it shows the value it was seeded
+key is skipped by `PrefStore.route` (`_hidden_keys`) — it shows the value it was seeded
 with, which the user cannot see to have meant — while `_resync_pref_fields`
 still re-seeds it. Only rows of a facet some view withholds are ever shown or
 hidden by this, so a control another part of the panel shows and hides for its
@@ -7501,16 +7512,16 @@ that way, each only for a figure with something drawn on it, since an empty one
   dimensionality reduction alone, Spatial not on its maps, the bar plot only in
   plate colours. A legend switched off is still drawn, hidden, so the section
   stays to switch it back on.
-- **Axis #** (`_refresh_axis_targets`): re-listed for the panels the figure has
-  now, leaving out colour bars and image panels, which the pass skips; hidden
-  when there is one panel and so nothing to choose. A target that no longer
-  exists falls back to All through the ordinary change handler. A click on a
-  subplot missing from the list re-lists it first.
-- **X log / Y log** (`_refresh_log_axes`): each offered only while some target
-  axes draws values rather than positions on it, so the bar plot shows Y log
-  alone.
-- **Layout** (`_refresh_layout_engine`): Tight and Constrained are disabled,
-  with a note, in phone layout, which fits every plot itself. On the desktop
+- **Axis #** (`PrefStore.axis_options` / `axis_row_offered`, `_refresh_axis_targets`): re-listed
+  by the binder for the panels the figure has now, leaving out colour bars and image
+  panels, which the pass skips; hidden when there is one panel and so nothing to choose.
+  A target that no longer exists falls back to All through the ordinary change
+  handler. A click on a subplot missing from the list re-lists it first.
+- **X log / Y log** (`PrefStore.log_offered`; `_refresh_log_axes` for the base combos):
+  each offered only while some target axes draws values rather than positions on it,
+  so the bar plot shows Y log alone.
+- **Layout** (`PrefStore.layout_reason`, `_refresh_layout_engine`): Tight and Constrained are
+  greyed, with a reason and a note, in phone layout, which fits every plot itself. On the desktop
   they are one choice, not two: turning either on turns the other off, since
   both on drew Constrained while Tight still read as on.
 
@@ -23424,7 +23435,7 @@ predicate; and, of the Datasets tools, **Watch folder** (on `WatchFolderState`) 
 on `ValidateState`, built into the row `tool_page.foot_row` owns). Line Graphs builds no
 control of its own. **Scatter Plot** — the per-cell mode's *Cells: All | In gates* on the band and Layout
 and Color by time on its Appearance page, each offered by the mode predicate `ScatterStore.in_mode`, re-read when
-`_set_mode` changes the mode and on every redraw (`controller.refresh_controls`). **Properties panel** (`features/export/controls.py`) — the controls that write `PlotState` (Colours, Statistics' Error bars, Across and Show, Bars, Beeswarm, the Overlays switches and value format, Time, Show gates) and its footer commands, with the panel's own `Stepper`s adopted. `ColumnRows` renders rows into a panel that is a plain column.
+`_set_mode` changes the mode and on every redraw (`controller.refresh_controls`). **Properties panel** (`features/export/controls.py`, and `pref_controls.py` for the figure-style preferences under the axis target) — the controls that write `PlotState` (Colours, Statistics' Error bars, Across and Show, Bars, Beeswarm, the Overlays switches and value format, Time, Show gates) and its footer commands, with the panel's own `Stepper`s adopted. `ColumnRows` renders rows into a panel that is a plain column.
 **The Nanowells page** is converted in full: its band, its Data, Appearance and Detail pages' rows and the
 pop-out's controls are specs, in `controls.py` (the band's, and `POPOUT_PICKER_SPECS`) and `_section_controls.py`
 (`SECTION_SPECS`: Plot, Statistics, Rim focus, Exclude, QC, Identity, Go to, the crop settings, the Array view's,
@@ -23617,9 +23628,9 @@ its figure.
 The panel's fields need the same catch-up its `PlotState` segments already get.
 `_resync_pref_fields`, called from `launch_export_editor` beside
 `_resync_plot_state_segments`, re-seeds every figure-scoped field from the store
-when the panel is reopened. Without it the fields keep the previous plate's
-answers, and since `_persist` writes *every* field on any edit, changing the
-title size would put the limits a dataset switch had just dropped back onto the
+when the panel is reopened (the hand-built ones by setter, the specs by a binder
+refresh). Without it the fields keep the previous plate's answers, and an edit of
+any of them would put the limits a dataset switch had just dropped back onto the
 new plate — the defect the drop exists to prevent, arriving through the panel
 instead. The two shared log toggles go back through `_log_toggle_seed`, so a
 figure with no stored answer still reads its answer off the axis.

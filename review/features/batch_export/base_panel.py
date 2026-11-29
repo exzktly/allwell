@@ -1862,21 +1862,29 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
         Line & bar only. Previously a separate top button row above the panels;
         moved here so the spread controls sit with the rest of the export config,
-        aligned like Folder / Format. The buttons still register into the shared
-        ``ctx.runtime.sem.btns`` / ``fov.btns`` banks so they stay in sync with
-        the plot toolbars."""
-        # Hand-built on purpose, and not specs: Error band and Points are the shared ``sem`` / ``fov`` toggle banks that
-        # every plotting tab's toolbar also holds (tracked under R28), not batch state. A batch-owned spec bound to
-        # panel state would stop them staying in step with the plots they mirror.
-        from review.core.plot_toggles import make_fov_switch, make_spread_choice
-        ctx = self._ctx
+        aligned like Folder / Format. They are the shared Statistics specs
+        (``review.core.statistics_specs``) over the app's plot state, not batch state, on this panel's binder: the
+        binder follows the state (``statistics_specs.follow``), so the rows stay in sync with the plots' own."""
+        import dataclasses
 
-        sem_choice = make_spread_choice(ctx, None)
-        sem_choice.setToolTip(
-            "The spread used by line/bar batch exports: SEM (standard error of the\n"
-            "mean) or SD (standard deviation). The same choice as the plots' own.")
-        form_row(form, "Error band", hug(sem_choice))
-        form_row(form, "Points", hug(make_fov_switch(ctx, None)))
+        from review.core import statistics_specs
+        from ui.controls.build import render_rows
+
+        class _SpreadRows:
+            """A row of the Plot form per spec; the switch has no caption of its own, and this form calls it Points."""
+
+            def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+                form_row(form, caption or "Points", hug(*widgets))
+                return widgets[0]
+
+        spread, fov = statistics_specs.specs(grouped=False)
+        # This form words the segmented control's tooltip for what a batch export draws.
+        spread = dataclasses.replace(
+            spread, tooltip="The spread used by line/bar batch exports: SEM (standard error of the\n"
+                            "mean) or SD (standard deviation). The same choice as the plots' own.")
+        render_rows(_SpreadRows(), [spread, fov], self._cmd_binder)
+        statistics_specs.follow(self._ctx, self._cmd_binder)
+        self._cmd_binder.refresh()
 
     def _build_foot(self, layout: QVBoxLayout) -> None:
         """Under the forms: what each export group produces (re-derived as the controls change), and the run's

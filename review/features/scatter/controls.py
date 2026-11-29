@@ -19,7 +19,7 @@ from __future__ import annotations
 from review.core.multi_pickers import set_ticks, ticked, timepoint_options
 from typing import Any
 
-from review.core import cell_sets
+from review.core import cell_sets, statistics_specs
 from review.core import channel_state_controller as csc
 from review.core.observation_band import effective_observations
 from review.domain.observation import NANOWELLS
@@ -197,6 +197,8 @@ class ScatterStore:
         return [Option(None, NO_HIGHLIGHT)] + [Option(s.name, s.name) for s in cell_sets.sets(self.ctx)]
 
     def read(self, path: str) -> Any | None:
+        if path in statistics_specs.PATHS:
+            return statistics_specs.read(self.ctx, path)
         if path == "scatter.highlight":
             chosen = self.ctx.state.cell_sets.highlight
             return chosen if chosen and cell_sets.find(self.ctx, chosen) is not None else None
@@ -227,6 +229,9 @@ class ScatterStore:
         return (scatter.agg_tp_selections if path == "scatter.agg_tp" else scatter.tp_selections) or {}
 
     def write(self, path: str, value) -> None:
+        if path in statistics_specs.PATHS:
+            statistics_specs.write(self.ctx, path, value)
+            return
         if path == "scatter.highlight":
             cell_sets.set_highlighted(self.ctx, value)     # one saved set drawn solid over the faded cloud
             return

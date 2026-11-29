@@ -303,21 +303,16 @@ class ReviewApp(QWidget):
         # _on_tab_change → view_state.apply_pending_tab_state).
         self._runtime.view_state.pending = None
 
-        # Plot controls — widgets are assigned in _build_ui; keep placeholders
-        # until then so callers can inspect default state. Plot options
-        # (SEM/SD, per-FOV replicates, legend visibility, draw order,
-        # fold-change) live in ``self._app_state.plot`` — see the shims below.
-        # The button/observer lists below stay here: they are widget handles,
-        # not state. attach_plot_toolbar() registers each SEM button in
-        # _sem_btns, so these must exist BEFORE any plot tab is built.
-        self._runtime.sem.btns = []
-        self._runtime.sem.btn = None
-        # Observers notified after _toggle_sem flips the state — for v2 widgets
-        # (e.g. the Statistics SegmentedControl in ExportStyleSidebar) that don't
-        # share the QPushButton API _sem_btns assumes.
+        # Plot controls. Plot options (SEM/SD, per-FOV replicates, legend
+        # visibility, draw order, fold-change) live in ``self._app_state.plot``
+        # — see the shims below. The SEM/SD and per-FOV controls are specs held
+        # by each page's binder (``review.core.statistics_specs``), so there is
+        # no list of buttons here. The observer lists stay: callables notified
+        # after ``toggle_sem`` / ``toggle_fov_replicates`` change the state, for
+        # a listener that is not one of those specs (the Properties sidebar's own
+        # Statistics segment in ExportStyleSidebar). They must exist BEFORE any
+        # plot tab is built.
         self._runtime.sem.observers = []   # callables (use_sem: bool) -> None
-        self._runtime.fov.btns = []
-        self._runtime.fov.btn = None
         self._runtime.fov.observers = []   # callables (use_fov: bool) -> None
         # Channel / timepoint / edit widget handles (_plot_chan_cb,
         # _review_image_chan_cb, _bar_tp_cb, _bar_swarm_cb, _bar_violin_cb,

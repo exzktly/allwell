@@ -137,8 +137,7 @@ def test_the_sem_button_itself_reaches_the_visible_scope(ctx, monkeypatch):
 
 
 class _Bank:
-    btns = None
-    btn = None
+    binders = None
     observers = None
 
 

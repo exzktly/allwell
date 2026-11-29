@@ -116,8 +116,7 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # Error bars (SEM/SD) and their replicate unit are the Data tab's Statistics row, as on the Bar and Line
     # tabs (``review/core/statistics_panel.py``); the page has no display options of its own.
     from review.core.statistics_panel import make_statistics_panel
-    stats_btn, _stats_panel, _stats_lay = make_statistics_panel(ctx, band)
-    band.add_action(stats_btn)
+    band.add_action(make_statistics_panel(ctx, band, binder))
 
     band.add_action(_build_fit_popover(ctx, band))
 

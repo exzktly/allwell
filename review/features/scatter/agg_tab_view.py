@@ -87,8 +87,7 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     # the Statistics row (``review/core/statistics_panel.py``), as on the Bar and Line tabs. Nothing is left for
     # Display on this view, so its Display slot is the disabled placeholder.
     from review.core.statistics_panel import make_statistics_panel
-    _stats_btn, _stats_panel, _stats_lay = make_statistics_panel(ctx, ctrl, with_fov=False)
-    ctrl.add_action(_stats_btn)
+    ctrl.add_action(make_statistics_panel(ctx, ctrl, binder, with_fov=False))
 
     # Export / copy / save collapse into one "Export ▾" menu (mirrors the
     # per-cell scatter tab).

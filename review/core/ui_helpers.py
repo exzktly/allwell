@@ -849,37 +849,6 @@ def _themed_nav_toolbar_class():
     return _ThemedNavToolbar
 
 
-def make_band_controls(ctx, parent: QWidget, *, with_fov: bool = False) -> QWidget:
-    """Build the shared "Error Band: SEM/SD" (+ optional "Spread: FOV") toggle
-    widget. The SEM button is wired through ``app._toggle_sem`` and registered in
-    ``app._sem_btns`` so ``_toggle_sem`` can update every instance; the FOV button
-    (``with_fov=True``) goes through ``app._toggle_fov_replicates`` /
-    ``app._fov_btns`` and is auto-disabled whenever replicate groups are active
-    (``_refresh_fov_btn_state``). Used both by :func:`attach_plot_toolbar` (legacy
-    toolbar) and by the v2 ``PlotCard`` controls row.
-
-    A8: fully ctx-native — reads the SEM flag off ``ctx.state.plot``, wires the
-    ctx-native ``core.plot_toggles`` handlers, and registers the buttons on the
-    ``ctx.runtime.sem`` / ``ctx.runtime.fov`` banks (mirrors the batch-export
-    controls row)."""
-    from review.core.plot_toggles import make_fov_switch, make_spread_choice
-    w = QWidget(parent)
-    h = QHBoxLayout(w)
-    h.setContentsMargins(0, 0, 0, 0)
-    h.setSpacing(theme.Spacing.sm)
-
-    eb_lbl = QLabel("Error band", w)
-    eb_lbl.setProperty("textRole", "help")
-    h.addWidget(eb_lbl)
-    h.addWidget(make_spread_choice(ctx, w))
-
-    if with_fov:
-        h.addWidget(make_fov_switch(ctx, w))
-
-    h.addStretch(1)
-    return w
-
-
 def multiselect_button_text(prefix: str, selections: dict) -> str:
     """Self-describing text for a checkbox-menu multi-select button.
 
@@ -927,23 +896,11 @@ def apply_plot_card_decorators(ctx, card, tab_name: str, *, part: str = "") -> N
                 "plot-card decorator from %r failed", descriptor.name)
 
 
-def attach_plot_toolbar(
-    layout,
-    canvas,
-    parent: QWidget,
-    app: Any = None,
-    *,
-    with_sem: bool = True,
-    with_fov: bool = False,
-) -> Any:
-    """Create a themed matplotlib nav toolbar, append it to *layout* (at bottom),
-    and optionally embed the shared :func:`make_band_controls` widget."""
+def attach_plot_toolbar(layout, canvas, parent: QWidget) -> Any:
+    """Create a themed matplotlib nav toolbar and append it to *layout* (at bottom)."""
     cls = _themed_nav_toolbar_class()
     toolbar = cls(canvas, parent)
     toolbar.setObjectName("PlotToolbar")
-    if with_sem and app is not None:
-        toolbar.addSeparator()
-        toolbar.addWidget(make_band_controls(app._ctx, toolbar, with_fov=with_fov))
     layout.addWidget(toolbar)
     return toolbar
 

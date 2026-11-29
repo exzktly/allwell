@@ -23,7 +23,7 @@ from ui.controls.binding import Binder
 from ui.controls.spec import ControlSpec, Option
 
 from review.core import channel_state_controller as csc
-from review.core import fold_change_specs
+from review.core import fold_change_specs, statistics_specs
 from review.features.response import controller as rc
 from review.features.response.controller import fit_model_labels
 from review.features.response.response_compute import FIT_NONE
@@ -80,6 +80,8 @@ class ResponseStore:
     def read(self, path: str) -> Any | None:
         if path.startswith("fc."):
             return fold_change_specs.read(self.ctx, path)
+        if path in statistics_specs.PATHS:
+            return statistics_specs.read(self.ctx, path)
         st = self.st
         if st is None:
             return None
@@ -109,6 +111,8 @@ class ResponseStore:
         ctx = self.ctx
         if path.startswith("fc."):
             fold_change_specs.write(ctx, path, value)
+        elif path in statistics_specs.PATHS:
+            statistics_specs.write(ctx, path, value)
         elif path == "response.series":
             rc.apply_series_choice(ctx, value or [])
         elif path == "response.timepoints":

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from review.core import fold_change_specs
+from review.core import fold_change_specs, statistics_specs
 from review.domain.column_histogram import BINS_MAX, BINS_MIN
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.significance import SIGNIFICANCE_LABEL_MODE_NAMES, SIGNIFICANCE_LABEL_MODES
@@ -75,6 +75,8 @@ class BarStore:
         plot = self.plot
         if path.startswith("fc."):
             return fold_change_specs.read(self.ctx, path)
+        if path in statistics_specs.PATHS:
+            return statistics_specs.read(self.ctx, path)
         if path == "bar.timepoints":
             return ticked(self.bar.tp_selections)
         if path == "bar.group_mode":
@@ -98,6 +100,8 @@ class BarStore:
         ctx = self.ctx
         if path.startswith("fc."):
             fold_change_specs.write(ctx, path, value)
+        elif path in statistics_specs.PATHS:
+            statistics_specs.write(ctx, path, value)
         elif path == "bar.timepoints":
             apply_bar_timepoints(ctx, value or [])
         elif path == "bar.group_mode":

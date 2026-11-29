@@ -5476,23 +5476,38 @@ def test_hold_literal_guard_catches_a_bare_reason(tmp_path, monkeypatch, shape):
     assert exc is not None and f"bad_hold_{shape}.py" in str(exc), shape
 
 
-def test_fov_bank_guard_catches_a_direct_append(tmp_path, monkeypatch):
-    # The shape both registrants had: append straight onto the bank.
-    bad = _write(tmp_path, "bad_fov_bank.py",
-                 "def wire(ctx, btn):\n    ctx.runtime.fov.btns.append(btn)\n")
-    exc = _run_scan(monkeypatch, "tests.test_fov_button_bank_is_typed",
-                    "test_nothing_outside_plot_toggles_appends_to_the_fov_bank", [bad])
-    assert exc is not None and "bad_fov_bank.py" in str(exc)
+STATISTICS_BANK_VIOLATIONS = {
+    # The shape both registrants had: append straight onto the bank of buttons.
+    "fov_append": "def wire(ctx, btn):\n    ctx.runtime.fov.btns.append(btn)\n",
+    "sem_append": "def wire(ctx, seg):\n    ctx.runtime.sem.btns.append(seg)\n",
+    # Reading the bank to set each member by hand.
+    "sem_read": "def sync(ctx):\n    return [b for b in ctx.runtime.sem.btns]\n",
+}
 
 
-def test_fov_bank_guard_clears_the_register_call_and_other_banks(tmp_path, monkeypatch):
-    good = _write(tmp_path, "good_fov_bank.py",
-                  "def wire(ctx, btn, sem_btn):\n"
-                  "    register_fov_button(ctx, btn)\n"
-                  "    ctx.runtime.sem.btns.append(sem_btn)\n")
-    assert _run_scan(monkeypatch, "tests.test_fov_button_bank_is_typed",
-                     "test_nothing_outside_plot_toggles_appends_to_the_fov_bank",
-                     [good]) is None
+@pytest.mark.parametrize("shape", sorted(STATISTICS_BANK_VIOLATIONS))
+def test_statistics_bank_guard_catches_a_bank_of_buttons(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, f"bad_{shape}.py", STATISTICS_BANK_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_the_statistics_controls_are_specs",
+                    "test_nothing_keeps_a_bank_of_statistics_buttons", [bad])
+    assert exc is not None and f"bad_{shape}.py" in str(exc), shape
+
+
+def test_statistics_bank_guard_clears_the_observer_banks(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_observers.py",
+                  "def wire(ctx, f):\n    ctx.runtime.sem.observers.append(f)\n"
+                  "    ctx.runtime.fov.observers.append(f)\n")
+    assert _run_scan(monkeypatch, "tests.test_the_statistics_controls_are_specs",
+                     "test_nothing_keeps_a_bank_of_statistics_buttons", [good]) is None
+
+
+def test_statistics_switch_guard_catches_a_second_switch_by_hand(tmp_path, monkeypatch):
+    bad = _write(tmp_path, "bad_switch.py",
+                 "from widgets.toggle_switch import ToggleSwitch\n\n\n"
+                 "def make(parent):\n    return ToggleSwitch('Spread across FOVs', parent)\n")
+    exc = _run_scan(monkeypatch, "tests.test_the_statistics_controls_are_specs",
+                    "test_nothing_builds_the_per_fov_switch_by_hand", [bad])
+    assert exc is not None and "bad_switch.py" in str(exc)
 
 
 def test_hold_literal_guard_clears_the_constant_and_the_empty_default(tmp_path, monkeypatch):

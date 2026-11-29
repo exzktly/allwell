@@ -155,10 +155,11 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # Statistics, on the Data tab: what changes the numbers the columns stand for — pooling a replicate set's
     # wells, the error band's statistic and the replicate unit its spread is taken over
     # (``review/core/statistics_panel.py``). Display keeps only how those numbers are drawn.
-    from review.core.statistics_panel import make_statistics_panel
-    _stats_btn, _stats_panel, _stats_lay = make_statistics_panel(
-        ctx, bar_ctrl, tooltip="How the columns' numbers are computed: pooling a replicate set's wells, the error "
-                               "band's statistic (SEM or SD) and whether its spread is taken per well or per FOV")
+    from review.core.statistics_panel import make_kept_statistics_panel
+    _stats_btn, _stats_panel, _stats_lay = make_kept_statistics_panel(
+        ctx, bar_ctrl, controls.binder_for(ctx),
+        tooltip="How the columns' numbers are computed: pooling a replicate set's wells, the error "
+                "band's statistic (SEM or SD) and whether its spread is taken per well or per FOV")
 
     # The page's controls are specs (``controls.SPECS``), rendered into their homes here and kept on the state by one
     # binder (``controller.refresh_controls``); the Smooth slider is adopted into its spec, the timepoint picker is hand-built.

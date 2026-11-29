@@ -58,16 +58,6 @@ def tab(qtbot, monkeypatch):
 
     from PySide6.QtWidgets import QPushButton
 
-    combo = LabeledComboBox("X")
-    qtbot.addWidget(combo)
-    # Connected the way ``build_response_tab`` connects it. An unconnected combo
-    # makes every test that changes X a test of ``refresh_x_combo`` alone: the
-    # signal that carries the change to the figure is exactly the part this
-    # repository has shipped dead, and a fixture that leaves it out cannot see
-    # it. It is also what made the restore's ``blockSignals`` untestable — the
-    # mutation that removed it left the whole file green.
-    combo.currentIndexChanged.connect(
-        lambda *_: rctl.on_x_variable_changed(ctx))
     # The Series control is a button over a checkbox menu, registered under the
     # name the builder uses and connected the way the builder connects it — so
     # ``_pick_series`` below can open the real menu and tick the real box
@@ -113,7 +103,7 @@ def tab(qtbot, monkeypatch):
     ctx = SimpleNamespace(
         # ``_response_fig`` too: ``figure_pref_key`` looks the figure up by its
         # registry name, and without it the prefs get an unstable key and warn.
-        widgets=_Registry(_response_x_cb=combo, _response_ax=ax,
+        widgets=_Registry(_response_ax=ax,
                           _response_fig=fig, _response_canvas=canvas,
                           _response_tp_button=tp_button,
                           _response_series_btn=series_btn,
@@ -176,6 +166,21 @@ def tab(qtbot, monkeypatch):
         ),
         runtime=SimpleNamespace(barplot=SimpleNamespace(current_keys=lambda: [])),
     )
+    # The X control is the page's own spec, rendered the way ``build_response_tab`` renders it and kept on the slice
+    # by the real binder. Nothing here connects it: an unconnected combo makes every test that changes X a test of
+    # ``refresh_x_combo`` alone, and the binder's write-and-redraw is exactly the part this repository has shipped
+    # dead. It is also what made the restore's signal suppression untestable — the mutation that removed it left the
+    # whole file green.
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.features.response import controls as rcontrols
+    from ui.controls.build import ColumnRows, render_rows
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    render_rows(ColumnRows(host, QVBoxLayout(host)), rcontrols.placed("data", "Curves"),
+                rcontrols.binder_for(ctx), registry=ctx.widgets)
+    combo = ctx.widgets.get_or_none("_response_x_cb")
     return SimpleNamespace(ctx=ctx, combo=combo, ax=ax, statuses=statuses,
                            series=series_btn, y=y_combo,
                            channel=ch_combo,
@@ -1560,10 +1565,8 @@ def test_moving_x_onto_the_series_variable_drops_the_series(tab):
     _pick_series(tab, "cl")
     assert rctl.selected_series_ids(tab.ctx) == ["cl"]
 
-    tab.combo.blockSignals(True)
-    tab.combo.clear()
-    tab.combo.addItem("Cell line", "cl")
-    tab.combo.blockSignals(False)
+    # X moves onto the series variable: the slice is where X lives (the X control is bound to it).
+    tab.ctx.state.feature_slice("response").x_variable_id = "cl"
     rctl.refresh_series_control(tab.ctx)
 
     assert rctl.selected_series_ids(tab.ctx) == []

@@ -30,13 +30,15 @@ from review.features.export.service import export_cell_data_from
 from review.features.response.cell_scope_compute import cell_scope
 from review.features.response.controller import (
     series_button_text,
-    export_response_csv, fit_model_labels, fit_settings,
+    export_response_csv,
     on_response_channel_changed, on_response_metric_changed,
-    on_x_variable_changed, open_series_selector, open_timepoint_selector,
-    redraw_response, refresh_response_metric_combo, response_channel,
-    set_compare_series, set_fit_bound, set_fit_model, update_timepoint_button,
+    open_series_selector, open_timepoint_selector,
+    redraw_response, refresh_response_metric_combo, reconcile_x_variable, response_channel, selected_x_text,
+    update_timepoint_button,
 )
+from review.features.response import controls
 from ui import buttons, theme
+from ui.controls.build import ColumnRows, render_form, render_rows
 
 #: The figure. One axes, wide rather than tall — a dose–response is read across.
 _FIG_W, _FIG_H, _DPI = 7.2, 4.6, 100
@@ -44,8 +46,7 @@ _FIG_W, _FIG_H, _DPI = 7.2, 4.6, 100
 
 def _curves_summary(ctx) -> str:
     """What the Curves row reads: the X variable and the series split ("Dose · none")."""
-    x_combo = ctx.widgets.get_or_none("_response_x_cb")
-    x_text = (x_combo.currentText() if x_combo is not None else "") or "—"
+    x_text = selected_x_text(ctx) or "—"
     series = series_button_text(ctx).split(": ", 1)[-1]
     # Nothing splitting the curves is the usual case and says nothing worth the band's room; a split is named.
     if series.strip().lower() in ("none", "—", ""):
@@ -74,6 +75,7 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # keeps Channel, Property, Timepoints and Fold change on one row.
     from widgets.form_grid import FormGrid
 
+    binder = controls.binder_for(ctx)
     curves_btn, curves_panel, curves_lay = make_popover_button(
         "Curves", band, ctx=ctx, tab="data",
         summary=lambda: _curves_summary(ctx))
@@ -81,10 +83,10 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     reg.register("_response_curves_btn", curves_btn)
     curves_form = FormGrid(curves_panel)
     curves_lay.addWidget(curves_form)
-    x_combo = reg.register("_response_x_cb", unlabelled("X", curves_panel))
-    x_combo.currentIndexChanged.connect(lambda *_: on_x_variable_changed(ctx))
-    x_combo.currentIndexChanged.connect(lambda *_: _panels.refresh(curves_btn))
-    curves_form.add_row("X", x_combo)
+    # X is a spec (``controls.SPECS``): the binder fills it, writes the user's pick to the slice and redraws, and
+    # the Curves row's summary follows it after every refresh.
+    render_form(curves_form, controls.placed("data", "Curves"), binder, registry=reg)
+    binder.after_refresh(lambda: _panels.refresh(curves_btn))
 
     # This tab's **own** Channel and Property, as the aggregate Scatter tab has
     # its own: only a tab that owns the pair can offer `Fraction above
@@ -210,6 +212,9 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     _seed_channel_combo(ctx, ch_combo)
     refresh_response_metric_combo(ctx)
     update_timepoint_button(ctx)
+    # Shown even when the redraw below is held by a load in flight: the controls read the state, not the figure.
+    reconcile_x_variable(ctx)
+    binder.refresh()
     redraw_response(ctx)
 
 
@@ -222,46 +227,27 @@ def _build_fit_popover(ctx, band):
 
     An action rather than scope: it does not change what the figure is *of*.
     """
-    from PySide6.QtWidgets import QLabel, QLineEdit
+    from PySide6.QtWidgets import QLabel
 
-    from widgets.labeled_combo import LabeledComboBox
-
+    binder = controls.binder_for(ctx)
     button, panel, layout = make_popover_button("Fit", band, ctx=ctx, tab="data")
     button.setToolTip("Fit a response curve and report its half-maximal value")
 
-    model, top, bottom = fit_settings(ctx)
-    combo = ctx.widgets.register("_response_fit_cb", LabeledComboBox("Model"))
-    for label, model_id in fit_model_labels():
-        combo.addItem(label, model_id)
-    index = combo.findData(model)
-    combo.setCurrentIndex(index if index >= 0 else 0)
-    combo.currentIndexChanged.connect(
-        lambda *_: set_fit_model(ctx, combo.currentData() or ""))
-    layout.addWidget(combo)
+    rows = ColumnRows(panel, layout)
+    fit = controls.placed("data", "Fit")
+    by_id = {s.id: s for s in fit}
+    render_rows(rows, [by_id["fit_model"]], binder, registry=ctx.widgets)
 
-    hint = QLabel("Leave a plateau blank to fit it.", panel)
+    hint = QLabel(controls.PLATEAU_HINT, panel)
     hint.setProperty("textRole", "help")
     hint.setWordWrap(True)
     layout.addWidget(hint)
 
-    for which, value in (("top", top), ("bottom", bottom)):
-        edit = ctx.widgets.register(f"_response_fit_{which}",
-                                    QLineEdit(panel))
-        edit.setPlaceholderText(f"{which.title()} — free")
-        edit.setText("" if value is None else f"{value:g}")
-        edit.editingFinished.connect(
-            lambda w=which, e=edit: set_fit_bound(ctx, w, e.text()))
-        layout.addWidget(edit)
-
-    # Which series every other curve's EC50 is compared with. Filled on each
-    # redraw from the curves actually drawn (``refresh_compare_combo``).
-    compare = ctx.widgets.register("_response_compare_cb",
-                                   LabeledComboBox("Compare EC50 to"))
-    compare.setToolTip("Report each curve's EC50 as a ratio of this series' "
-                       "EC50 at the same timepoint, with a 95% interval")
-    compare.currentIndexChanged.connect(
-        lambda *_: set_compare_series(ctx, compare.currentData() or ""))
-    layout.addWidget(compare)
+    render_rows(rows, [by_id["fit_top"], by_id["fit_bottom"]], binder, registry=ctx.widgets)
+    # Which series every other curve's EC50 is compared with. Offered from the curves actually drawn
+    # (``controller.remember_compare_choices``), on each redraw.
+    render_rows(rows, [by_id["compare"]], binder, registry=ctx.widgets)
+    binder.refresh()
 
     return button
 

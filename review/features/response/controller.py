@@ -51,8 +51,24 @@ def numeric_variables(ctx) -> list:
 
 
 def selected_variable_id(ctx) -> str:
-    combo = _widget(ctx, "_response_x_cb")
-    return (combo.currentData() or "") if combo is not None else ""
+    """The variable on the x axis: the slice's, kept in step with what the plate offers by
+    :func:`reconcile_x_variable`. State, not the X control, so a headless path (an export, a restore) reads it too."""
+    slice_ = ctx.state.feature_slice("response")
+    return str(getattr(slice_, "x_variable_id", "") or "") if slice_ is not None else ""
+
+
+def x_variable_label(variable) -> str:
+    """How the X list names a Number variable: ``Dose (µM)``, or the bare name without a unit."""
+    return f"{variable.name} ({variable.unit})" if variable.unit else variable.name
+
+
+def selected_x_text(ctx) -> str:
+    """What the X control reads now: the chosen variable's label, or the hint when the plate has none to offer."""
+    chosen = selected_variable_id(ctx)
+    for variable in numeric_variables(ctx):
+        if variable.id == chosen:
+            return x_variable_label(variable)
+    return NO_VARIABLE_HINT if not numeric_variables(ctx) else ""
 
 
 #: What the Series combo says when no split is wanted. Kept first in the list so
@@ -344,48 +360,33 @@ def refresh_response_metric_combo(ctx) -> None:
                           smfish_channel=channel, include_fraction=True)
 
 
-def refresh_x_combo(ctx) -> None:
-    """List the Number variables, keeping the user's pick where it survives."""
-    combo = _widget(ctx, "_response_x_cb")
-    if combo is None:
-        return
-    variables = numeric_variables(ctx)
-    keep = combo.currentData()
+def reconcile_x_variable(ctx) -> None:
+    """Keep the user's pick of X where it survives, else the first Number variable, else none.
 
-    combo.blockSignals(True)
-    combo.clear()
-    if not variables:
-        # A disabled combo carrying the reason, rather than an empty one: an
-        # empty dropdown says the app is broken, and this state is ordinary on
-        # a plate whose variables are all text.
-        combo.addItem(NO_VARIABLE_HINT, "")
-        combo.setEnabled(False)
-    else:
-        combo.setEnabled(True)
-        for variable in variables:
-            label = (f"{variable.name} ({variable.unit})" if variable.unit
-                     else variable.name)
-            combo.addItem(label, variable.id)
-    index = combo.findData(keep)
-    combo.setCurrentIndex(index if index >= 0 else 0)
-    combo.blockSignals(False)
-    _store_x_variable(ctx)
-
-
-def _store_x_variable(ctx) -> None:
-    """Mirror the X combo's pick onto the slice.
-
-    ``domain/plot_members`` needs the axis variable — under a *Group by* this
-    tab pools into the cross of the axis with what splits its curves — and it
-    cannot read a widget. Written here as well as in the change handler because
-    this function decides the selection too: it re-lists the variables on every
-    redraw and falls back to the first when the user's pick has gone, with
-    signals blocked, so the handler does not fire for the fall-back and the
-    slice would keep naming a variable the combo no longer shows.
+    ``domain/plot_members`` needs the axis variable — under a *Group by* this tab pools into the cross of the axis
+    with what splits its curves — and reads it off the slice. The slice is where the choice lives (the X control is
+    a spec bound to it), and this is the one place that decides it falls back: it runs on every redraw and after a
+    restore, because the plate's variables can change under a stored pick.
     """
     slice_ = ctx.state.feature_slice("response")
-    if slice_ is not None:
-        slice_.x_variable_id = selected_variable_id(ctx)
+    if slice_ is None:
+        return
+    offered = [v.id for v in numeric_variables(ctx)]
+    keep = str(slice_.x_variable_id or "")
+    slice_.x_variable_id = keep if keep in offered else (offered[0] if offered else "")
+
+
+def refresh_controls(ctx) -> None:
+    """Re-read every spec-built control of the page from the state (``ui.controls.binding.Binder``)."""
+    binder = _widget(ctx, "_response_binder")
+    if binder is not None:
+        binder.refresh()
+
+
+def refresh_x_combo(ctx) -> None:
+    """List the Number variables, keeping the user's pick where it survives: reconcile the slice, show it."""
+    reconcile_x_variable(ctx)
+    refresh_controls(ctx)
 
 
 def _tp_state(ctx) -> dict:
@@ -566,7 +567,7 @@ def redraw_response(ctx) -> None:
     canvas = _widget(ctx, "_response_canvas")
     if ax is None or canvas is None:
         return
-    refresh_x_combo(ctx)
+    reconcile_x_variable(ctx)
     refresh_series_control(ctx)
     data = response_data(ctx)
     update_timepoint_button(ctx)
@@ -577,7 +578,9 @@ def redraw_response(ctx) -> None:
             f"in use — set it in Properties to override")
 
     fits = response_fits(ctx, data)
-    refresh_compare_combo(ctx, data)
+    # The controls follow what is about to be drawn: the series on offer to compare against, the X the plate still has.
+    remember_compare_choices(ctx, data)
+    refresh_controls(ctx)
     draw_response(ctx, ax, data,
                   log_x=log_x,
                   log_base=resolved_log_base(ctx, ax.figure),
@@ -596,7 +599,7 @@ def redraw_response(ctx) -> None:
 
 
 def on_x_variable_changed(ctx) -> None:
-    _store_x_variable(ctx)
+    reconcile_x_variable(ctx)
     redraw_response(ctx)
 
 
@@ -701,10 +704,6 @@ def response_shift_rows(data, shifts: dict) -> list[list[str]]:
 
 # ── comparing curves ─────────────────────────────────────────────────────────
 
-#: What the comparison combo says when nothing is compared.
-NO_COMPARE_LABEL = "None"
-
-
 def compare_series_id(ctx) -> str:
     """The reference series id from this tab's slice, or ``""``."""
     slice_ = ctx.state.feature_slice("response")
@@ -716,7 +715,7 @@ def response_shifts(ctx, data, fits: dict) -> dict:
 
     Empty when the reference series is not among the curves drawn: a saved
     reference whose value has since been hidden or unassigned compares nothing,
-    and the combo then reads ``None`` (``refresh_compare_combo``) so the
+    and the control then reads ``None`` (``controls.ResponseStore``) so the
     control and the figure agree.
     """
     reference = compare_series_id(ctx)
@@ -742,30 +741,16 @@ def set_compare_series(ctx, series_id: str) -> None:
     redraw_response(ctx)
 
 
-def refresh_compare_combo(ctx, data) -> None:
-    """Offer the series being drawn; disable the combo when there is no fit.
+def remember_compare_choices(ctx, data) -> None:
+    """Record the series being drawn as the ones the Compare EC50 to control offers.
 
-    Enabled only with a fit model and at least two series, because an EC50
-    shift needs two fitted curves. The stored choice is left alone when it is
-    not on offer (the series may come back on the next redraw); the combo shows
-    ``None`` meanwhile, which is what :func:`response_shifts` draws.
+    The control (``controls.py``) is disabled — and says why — without a fit model and at least two series, because
+    an EC50 shift needs two fitted curves. The stored choice is left alone when it is not on offer (the series may
+    come back on the next redraw); the control shows ``None`` meanwhile, which is what :func:`response_shifts` draws.
     """
-    combo = _widget(ctx, "_response_compare_cb")
-    if combo is None:
-        return
-    choices = compare_choices(data)
-    model, _top, _bottom = fit_settings(ctx)
-    combo.blockSignals(True)
-    try:
-        combo.clear()
-        combo.addItem(NO_COMPARE_LABEL, "")
-        for label, sid in choices:
-            combo.addItem(label, sid)
-        index = combo.findData(compare_series_id(ctx))
-        combo.setCurrentIndex(index if index >= 0 else 0)
-    finally:
-        combo.blockSignals(False)
-    combo.setEnabled(model != FIT_NONE and len(choices) >= 2)
+    slice_ = ctx.state.feature_slice("response")
+    if slice_ is not None:
+        slice_.compare_offered = compare_choices(data)
 
 
 def response_fit_rows(data, fits: dict) -> list[list[str]]:

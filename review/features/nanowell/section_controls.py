@@ -1,4 +1,6 @@
-"""The Nanowells page's section controls as specs: the Display page's Plot section (**Show**, **Smoothing**, **Bins**).
+"""The Nanowells page's section controls as specs: the Display page's Plot section (**Show**, **Smoothing**, **Bins**)
+and the Data page's Statistics section (**Compare**, **Test**, the Rare responders tail, donor and flagged crops, and
+**vs**).
 
 Written in the same shape as ``controls.py`` — whose :data:`SPECS` this module's :data:`SECTION_SPECS` joins, and whose
 :class:`NanowellStore` reads and writes them through :func:`read` and :func:`write` — and kept apart only to keep each
@@ -13,8 +15,12 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
+from review.features.nanowell import _rare_controller as rc
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import distribution_style_compute as dsc
+from review.features.nanowell import rare_donor_compute as donors
+from review.features.nanowell import statistics_compute as sc
+from review.features.nanowell import statistics_view as sv
 from ui import theme
 from ui.controls import spec as k
 from ui.controls.build import adopt
@@ -99,6 +105,94 @@ def build_smoothing_row(ctx, section, binder) -> None:
     binder.after_refresh(follow)
 
 
+# ── Statistics: what the Statistics view compares, and how ───────────────────
+
+#: The control combo's caption: "vs" beside a comparison of samples, **Control** for the Rare responders test, whose
+#: every message asks for "the control group" — a two-letter "vs" was easy to miss and named it differently.
+CONTROL_CAPTION = "Control"
+VS_CAPTION = "vs"
+CONTROL_TIP = ("The group every other group is tested against on the Statistics view, with wells as the replicate "
+               "unit.")
+DIRECTIONS, DIRECTION_TIP, DONOR_TIP, DONOR_NONE = sv.DIRECTIONS, sv._DIRECTION_TIP, sv._DONOR_TIP, sv.DONOR_NONE
+
+
+def _statistics_view(s) -> bool:
+    return s.st is not None and s.view == "statistics"
+
+
+def _rare(s) -> bool:
+    return sc.test_spec(s.st.stats_test)["kind"] == "rare"
+
+
+def _on_statistics(s) -> bool:
+    return _statistics_view(s) and not _rare(s)
+
+
+def _on_rare(s) -> bool:
+    return _statistics_view(s) and _rare(s)
+
+
+def _donor_variables(s):
+    return donors.donor_variables(getattr(s.ctx.state.selection, "variables", None))
+
+
+def _donor_options(s) -> list[Option]:
+    return [Option(donors.OFF, DONOR_NONE)] + [Option(v.id, v.name) for v in _donor_variables(s)]
+
+
+def _control_options(s) -> list[Option]:
+    """The *vs* list: none, then the groups (the Distribution view's comparison with a control) or, on the Statistics
+    view, the samples of its unit."""
+    names = ([] if s.st.data is None else control_choices(s.ctx, s.st) if s.view == "statistics"
+             else list(nwc.page_groups(s.ctx)))
+    return [Option("", "— none")] + [Option(name, name) for name in names]
+
+
+def control_choices(ctx, st) -> list[str]:
+    """What the *vs* list offers on the Statistics view: the samples of its unit — the wells drawn, or the groups."""
+    if st.stats_unit == sc.NANOWELLS and sc.test_spec(st.stats_test)["kind"] != "rare":
+        return nwc.page_wells(ctx)
+    return list(nwc.page_groups(ctx))
+
+
+def _flagged_reason(s) -> str | None:
+    if s.st.rare_flagged:
+        return None
+    return (sv.FLAGGED_NONE_TIP if s.st.rare_footer is not None else
+            sv.FLAGGED_RUNNING_TIP if s.st.control else sv.FLAGGED_NOT_RUN_TIP)
+
+
+STATISTICS_SPECS: tuple[ControlSpec, ...] = (
+    # One row, "Compare": what one value of a sample is, the test, and — for Rare responders — the tail, the donor and the
+    # review of the flagged nanowells. Each control appears only where it applies, hidden rather than greyed.
+    ControlSpec(id="stats_unit", kind=k.CHOICE, label="Compare", place=k.data("Statistics", "compare"),
+                bind="nanowell.stats_unit", options=tuple(Option(key, sc.UNIT_LABELS[key]) for key in sc.UNITS),
+                visible=_on_statistics, tooltip=sv._UNIT_TIP, registry="_nw_stats_unit_cb"),
+    ControlSpec(id="stats_test", kind=k.CHOICE, label="Test", place=k.data("Statistics", "compare"),
+                bind="nanowell.stats_test", options=tuple(Option(e["key"], e["label"]) for e in sc.TESTS),
+                visible=_statistics_view, tooltip=sv._TEST_TIP, registry="_nw_stats_test_cb",
+                label_hidden="it shares the Compare row's caption"),
+    ControlSpec(id="rare_direction", kind=k.CHOICE, label="Responders", place=k.data("Statistics", "compare"),
+                bind="nanowell.rare_direction", options=tuple(Option(key, label) for label, key in DIRECTIONS),
+                visible=_on_rare, tooltip=DIRECTION_TIP, registry="_nw_rare_direction_cb",
+                label_hidden="its entries name it: Responders higher or lower"),
+    ControlSpec(id="rare_flagged", kind=k.ACTION, label="Review flagged crops", place=k.data("Statistics", "compare"),
+                button=k.DEFAULT, visible=_on_rare, disabled=_flagged_reason,
+                tooltip=lambda s: sv._FLAGGED_TIP if s.st.rare_flagged else "",
+                on_press=lambda s: rc.open_flagged_popout(s.ctx), registry="_nw_stats_flagged_btn"),
+    ControlSpec(id="rare_donor", kind=k.CHOICE, label="Donor", place=k.data("Statistics"), bind="nanowell.rare_donor",
+                options=_donor_options, visible=lambda s: _on_rare(s) and bool(_donor_variables(s)),
+                tooltip=DONOR_TIP, compact=True, registry="_nw_rare_donor_cb"),
+    # "vs" beside a comparison of samples, "Control" for the Rare responders test: a label that follows the state.
+    ControlSpec(id="control", kind=k.CHOICE, label=lambda s: CONTROL_CAPTION if _on_rare(s) else VS_CAPTION,
+                place=k.data("Statistics"), bind="nanowell.control", options=_control_options,
+                visible=_statistics_view,
+                tooltip=lambda s: sv.STATS_CONTROL_TIP if s.view == "statistics" else CONTROL_TIP,
+                registry="_nw_control_cb"),
+)
+SECTION_SPECS = SECTION_SPECS + STATISTICS_SPECS
+
+
 # ── the store's half ─────────────────────────────────────────────────────────
 
 def read(store, path: str) -> Any:
@@ -109,6 +203,16 @@ def read(store, path: str) -> Any:
         return dsc.clamp_smooth(st.violin_smooth)
     if path == "nanowell.hist_bins":
         return dsc.clamp_bins(st.hist_bins)
+    if path == "nanowell.stats_unit":
+        return st.stats_unit
+    if path == "nanowell.stats_test":
+        return st.stats_test
+    if path == "nanowell.rare_direction":
+        return st.rare_direction
+    if path == "nanowell.rare_donor":
+        return donors.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_donor) or donors.OFF
+    if path == "nanowell.control":
+        return st.control
     raise KeyError(path)
 
 
@@ -118,4 +222,9 @@ def write(store, path: str, value) -> None:
         "nanowell.dist_style": lambda v: nwc.set_dist_style(ctx, v),
         "nanowell.violin_smooth": lambda v: nwc.set_violin_smooth(ctx, v),
         "nanowell.hist_bins": lambda v: nwc.set_hist_bins(ctx, v),
+        "nanowell.stats_unit": lambda v: nwc.set_stats_unit(ctx, v or sc.NANOWELLS),
+        "nanowell.stats_test": lambda v: nwc.set_stats_test(ctx, v or sc.TEST_KEYS[0]),
+        "nanowell.rare_direction": lambda v: nwc.set_rare_direction(ctx, v or "higher"),
+        "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
+        "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
     }[path](value)

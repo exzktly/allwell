@@ -47,9 +47,6 @@ from review.features.nanowell.display_range_view import (
 )
 from review.features.nanowell.subset_view import build_subset_control
 from review.features.nanowell.state import EXTREMES_MAX_N
-from review.features.nanowell.statistics_view import (
-    build_statistics_controls, fill_control_combo, refresh_statistics_controls,
-)
 from review.core.inspector_panels import as_display_row, make_data_page, make_popover_button
 from review.features.nanowell import controls
 from review.features.nanowell.controls import (  # noqa: F401 — re-exported: callers and tests import them from here
@@ -162,10 +159,6 @@ _ZOOM_OUT_TIP = "Zoom out, about the centre of the view."
 _ZOOM_IN_TIP = "Zoom in, about the centre of the view."
 _ONE_TIP = "One image pixel per screen pixel, about the centre of the view."
 _LATTICE_REASON = "Lattice positions have no image under them: choose Positions ▸ Measured."
-_CONTROL_TIP = ("The group every other group is tested against on the Statistics view, with wells as the replicate "
-                "unit.")
-
-
 def _combo(items, tip: str) -> QComboBox:
     cb = QComboBox()
     for data, label in items:
@@ -329,7 +322,9 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     goto = build_goto_controls(ctx, sec_goto)
     array_controls = _build_array_controls(ctx, sec_array, positions_seg, grp_positions)
     identity = build_identity_controls(ctx, sec_identity)
-    statistics = build_statistics_controls(ctx, sec_stats)
+    on_rows(sec_stats, "stats_unit", "stats_test", "rare_direction", "rare_flagged")
+    on_rows(sec_stats, "rare_donor")
+    on_rows(sec_stats, "control")
     qc_controls = build_qc_controls(ctx, band, sec_qc)
 
 
@@ -352,11 +347,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
     on_band("axis")
 
-    control_cb = QComboBox()
-    control_cb.setToolTip(_CONTROL_TIP)
-    control_cb.currentIndexChanged.connect(lambda _i: nwc.set_control(ctx, control_cb.currentData() or ""))
-    reg.register("_nw_control_cb", control_cb)
-    grp_control = sec_stats.add_scope("vs", control_cb)
     on_rows(sec_plot, "dist_show")
     section_controls.build_smoothing_row(ctx, sec_plot, binder)
     on_rows(sec_plot, "dist_bins")
@@ -504,8 +494,8 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
     # The hand-built controls' signals are blocked while they are filled; the spec-built ones are the binder's, which
     # owns their suppression (``ui.controls.binding``).
-    signalling = (view_bar, control_cb, extremes_spin, extremes_cells, extremes_numbers, *identity.signalling,
-                  *goto.signalling, *start.signalling, *array_controls.signalling, *statistics.signalling,
+    signalling = (view_bar, extremes_spin, extremes_cells, extremes_numbers, *identity.signalling,
+                  *goto.signalling, *start.signalling, *array_controls.signalling,
                   *rim_focus.signalling, *qc_controls.signalling)
     store = binder.store
 
@@ -518,9 +508,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             view_bar.setCurrentIndex(view_index(view))
             _refresh_image_channels(ctx, st)
             refresh_display_range_buttons(ctx)
-            stats_view = view == "statistics"
-            fill_control_combo(ctx, st, control_cb, on_statistics=stats_view, tip=_CONTROL_TIP)
-            refresh_statistics_controls(st, statistics, stats_view, getattr(ctx.state.selection, "variables", None))
             # Shown on every view that draws values (greyed where these settings leave them unused, saying why);
             # not shown where no value is drawn at all (``controls.NO_VALUE_VIEWS``).
             values = store.draws_values
@@ -535,10 +522,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             walking = store.walking()
             refresh_queue_controls(ctx, walking, queue)
             refresh_resolve_guide(ctx, view, guide)
-            # Only the Statistics view compares groups with a control: Distribution draws nothing beside a swarm,
-            # so a *vs* there would change no figure.
-            grp_control.setVisible(stats_view)
-            _label_control(grp_control, st, stats_view)
             # Exclude acts on the Well's well, so it is shown exactly when the Well is.
             grp_exclude.setVisible(store.shows_well() and not walking)
             exclusion.refresh(st, well_cb)
@@ -570,24 +553,11 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     refresh_controls()
 
 
-#: The control combo's caption: "vs" beside a comparison of samples, **Control** for the Rare responders test, whose
-#: every message asks for "the control group" — a two-letter "vs" was easy to miss and named it differently.
-CONTROL_CAPTION = "Control"
-VS_CAPTION = "vs"
+from review.features.nanowell.section_controls import CONTROL_CAPTION, VS_CAPTION  # noqa: E402,F401
 
 
 def sc_test_is_rare(st) -> bool:
     return stats_compute.test_spec(st.stats_test)["kind"] == "rare"
-
-
-def _label_control(group, st, stats_view: bool) -> None:
-    """Caption the control combo's group for the test on screen: :data:`CONTROL_CAPTION` on the Statistics view with
-    the Rare responders test, :data:`VS_CAPTION` otherwise. Its own function so the page's refresh keeps one branch."""
-    from PySide6.QtWidgets import QLabel
-
-    caption = group.findChild(QLabel)
-    if caption is not None:
-        caption.setText(CONTROL_CAPTION if stats_view and sc_test_is_rare(st) else VS_CAPTION)
 
 
 #: The image-channel controls, one setting (``NanowellState.image_channel``) offered beside the crop strip, on the

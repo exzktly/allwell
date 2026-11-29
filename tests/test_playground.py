@@ -212,6 +212,7 @@ def test_on_change_corrects_and_renders(playground_app, monkeypatch):
 
     app._playground_bg_cb.setCurrentText("sliding_disk")
     app._playground_radius_edit.setText("12")
+    app._playground_radius_edit.editingFinished.emit()
     st.source = "corrected"
     C.playground_on_change(app._ctx)
     assert st.base_rgb is not None
@@ -298,8 +299,9 @@ def test_qc_size_filter_drops_out_of_range_cells(playground_app, monkeypatch):
     # own colour, so "is this pixel white" no longer means "is this cell in".
     drawn = (st.base_rgb > 0).any(axis=2)
     assert int(drawn.sum()) == 109                              # both cells
-    # qc_min_area is read from the widget each change — drive the widget.
+    # qc_min_area is a spec: the field writes it when its edit finishes — drive the field.
     app._playground_qc_min_area_edit.setText("20")
+    app._playground_qc_min_area_edit.editingFinished.emit()
     C.playground_on_change(app._ctx)
     drawn = (st.base_rgb > 0).any(axis=2)
     assert int(drawn.sum()) == 100                              # small one dropped
@@ -314,8 +316,9 @@ def test_per_source_lut_memory(playground_app, monkeypatch):
     seg = app._playground_source_seg
     seg.setCurrentByData("raw")
     app._playground_lmin_entry.setText("10")
-    app._playground_lmax_entry.setText("800")
     app._playground_lmin_entry.editingFinished.emit()
+    app._playground_lmax_entry.setText("800")
+    app._playground_lmax_entry.editingFinished.emit()
     seg.setCurrentByData("corrected")
     assert app._playground_lmin_entry.text() == "auto"      # corrected: own (auto)
     seg.setCurrentByData("raw")
@@ -381,9 +384,12 @@ def test_auto_lut_stays_live_and_reflects_param_changes(playground_app, monkeypa
     monkeypatch.setattr(C, "_load_mask_array", lambda *a, **k: None)
     app._playground_bg_cb.setCurrentText("robust_mesh")
     app._playground_radius_edit.setText("100")
+    app._playground_radius_edit.editingFinished.emit()
     st.source = "corrected"
 
     app._playground_mesh_sigma_edit.setText("1.0")
+
+    app._playground_mesh_sigma_edit.editingFinished.emit()
     C.playground_on_change(app._ctx)
     a = st.base_rgb.copy()
     # The LUT entries are left as "auto" (live), not clobbered with numbers.
@@ -391,6 +397,8 @@ def test_auto_lut_stays_live_and_reflects_param_changes(playground_app, monkeypa
     assert app._playground_lmax_entry.text() == "auto"
 
     app._playground_mesh_sigma_edit.setText("5.0")
+
+    app._playground_mesh_sigma_edit.editingFinished.emit()
     C.playground_on_change(app._ctx)
     assert not np.array_equal(a, st.base_rgb)
 
@@ -473,6 +481,7 @@ def test_repeat_on_change_with_unchanged_frame_and_params_skips_correction(
 
     # A real change (radius) invokes it again.
     app._playground_radius_edit.setText("99")
+    app._playground_radius_edit.editingFinished.emit()
     C.playground_on_change(app._ctx)
     assert len(calls) == 1
 

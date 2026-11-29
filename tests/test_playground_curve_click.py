@@ -271,6 +271,7 @@ def test_a_curve_from_other_settings_is_not_picked_from(swept):
     ctx, requests = swept
     popup = ctx.runtime.playground.sweep_curve_popup
     ctx.window._playground_seg_nms_edit.setText("0.1")
+    ctx.window._playground_seg_nms_edit.editingFinished.emit()
     pc.playground_on_change(ctx)
     _press_point(popup, 0.2)
     assert requests == []

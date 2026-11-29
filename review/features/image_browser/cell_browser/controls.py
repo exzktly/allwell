@@ -35,7 +35,7 @@ def page_size_text(value) -> str:
     return "" if value is None else str(int(value))
 
 
-def page_size_from_text(text: str):
+def page_size_from_text(text: str) -> int | None:
     """The page size a field's text names (``50``, ``50.0``), or ``None`` for text that names none, which leaves the
     staged size as it was."""
     try:

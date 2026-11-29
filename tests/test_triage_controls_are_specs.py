@@ -54,8 +54,11 @@ def _button(ctx, text):
 def _select(ctx, *indexes):
     table = ctx.widgets.get("_triage_table")
     table.clearSelection()
-    for i in indexes:
-        table.selectRow(i)
+    from PySide6.QtCore import QItemSelectionModel as Sel
+
+    flags = Sel.SelectionFlag.Select | Sel.SelectionFlag.Rows
+    for i in indexes:                                  # ``selectRow`` replaces the selection; this adds to it
+        table.selectionModel().select(table.model().index(i, 0), flags)
 
 
 def test_with_nothing_selected_every_command_is_greyed_and_says_what_to_select(tab):

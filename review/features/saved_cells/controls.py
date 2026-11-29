@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from review.features.saved_cells import collect
 from review.features.saved_cells import controller as ctl
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
@@ -131,5 +132,6 @@ SPECS: tuple[ControlSpec, ...] = (
                 tooltip="Go to Home → Cell Gating, where gates are applied to the Included or ON cells."),
     ControlSpec(id="use_subset", kind=k.ACTION, label="Use on Nanowells page", place=k.card("Subsets"),
                 button=k.DEFAULT, on_press=lambda s: s.use_subset(), disabled=_needs("subset_name", NO_SUBSET),
+                visible=lambda s: collect.subset_rows(s.page.ctx) is not None,
                 tooltip="Make this the Nanowells page's Subset and go to that page."),
 )

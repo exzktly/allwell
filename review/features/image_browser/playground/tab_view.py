@@ -24,6 +24,7 @@ from ui import theme
 from widgets.form_grid import FormGrid
 from widgets.page_body import build_bandless_body
 from widgets.separator import build_hline_separator
+from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP  # noqa: F401  (the dock's help strings, reached as tab_view.*)
 from review.features.image_browser.playground import controls
 from review.features.image_browser.playground.controller import (
     playground_on_change, playground_repopulate_dropdowns,
@@ -367,8 +368,8 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     focus_btn.clicked.connect(lambda _=False: playground_focus_now(ctx))
     sbl.addWidget(focus_btn)
     app._playground_focus_btn = focus_btn
-    app._playground_sweep_btn = sweep_btn
-    app._playground_sweep_stop_btn = sweep_stop_btn
+    ctx.widgets.register("_playground_sweep_btn", sweep_btn)
+    ctx.widgets.register("_playground_sweep_stop_btn", sweep_stop_btn)
     # Registered so ``_set_sweep_buttons`` can grey it out for the length of a
     # sweep. Segment and the sweep reach the session's one StarDist model, and
     # nothing about either looked at the other's running flag — so a Segment

@@ -28,5 +28,6 @@ def test_remove_is_greyed_with_its_reason_until_there_is_a_row(qtbot):
     assert not remove.isEnabled() and remove.toolTip().endswith(NOTHING_TO_REMOVE)
     _button(panel, "Add ratio").click()
     assert panel._table.rowCount() == 1 and remove.isEnabled()
+    panel._table.selectRow(0)
     remove.click()
     assert panel._table.rowCount() == 0 and not remove.isEnabled()

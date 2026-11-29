@@ -7338,7 +7338,7 @@ a section's grid and records it with the kit under its facet, so facet gating
 hides it with its label; the `Stepper`s are the panel's own and are adopted.
 The figure-style preferences — Axes (Axis #, sizes, tick angle, ticks), Legend, Grid,
 Lines & markers, Limits & scale (the limit fields, Auto scale, the log switches) and
-Layout — are specs bound to `pref.<key>` (`features/export/pref_controls.py`), over
+Layout — are specs bound to `pref.<key>` (`features/export/_pref_controls.py`), over
 the per-figure preference dictionary under the **axis target**. `PrefStore.route` is
 the one rule for where a value goes: a control hidden by its facet writes nothing; a
 per-axis style key edited with one axis targeted lives in that axis's bucket alone

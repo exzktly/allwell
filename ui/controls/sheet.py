@@ -15,7 +15,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QWidget
 
 from ui.controls import spec as k
-from ui.controls.binding import bound_of
+from ui.controls.binding import Bound, bound_of
 from ui.controls.build import _WidgetAdapter, build_control
 
 #: The kinds the sheet builds anew: the settings a band holds. An action or a page row is a button the form lays out
@@ -23,7 +23,7 @@ from ui.controls.build import _WidgetAdapter, build_control
 _REBUILT = frozenset({k.CHOICE, k.SEGMENTED, k.NUMBER, k.TEXT, k.CHECKBOX, k.SWITCH, k.PATH})
 
 
-def _band_record(item: QWidget):
+def _band_record(item: QWidget) -> "Bound | None":
     """The record of the spec control *item* is, or holds as its one control: the item the band laid out for it."""
     for w in (item, *item.findChildren(QWidget)):
         bound = bound_of(w)

@@ -51,7 +51,7 @@ rename_gate = _lazy("review.features.scatter.gating", "rename_gate")
 set_gate_draw_mode = _lazy("review.features.scatter.gating", "set_gate_draw_mode")
 from review.data.metric_labels import gate_axes_label
 from review.features.export import controls as style_controls
-from review.features.export.pref_controls import AXIS_KEYS, PER_AXIS_STYLE_KEYS, PHONE_LAYOUT_REASON
+from review.features.export._pref_controls import AXIS_KEYS, PER_AXIS_STYLE_KEYS, PHONE_LAYOUT_REASON
 from review.domain.style_facets import FACETS, SHARED, FigureFacets
 from core.safe import swallow, swallowed
 from ui import buttons
@@ -665,7 +665,7 @@ class ExportStyleSidebar(QWidget):
         # flat ``_prefs`` keys reflect whatever axis is currently selected.
         # Everything under the "Axis #" selector is per-axis: the limits, the log toggles and the Axes section's sizes,
         # tick rotation, length, direction and visibility, and group-label size, stored in per-axis buckets
-        # (``pref_controls.AXIS_KEYS``).
+        # (``_pref_controls.AXIS_KEYS``).
         self._axis_keys = AXIS_KEYS
         self._axis_buckets: dict[str, dict] = dict(self._prefs.get("axis_buckets") or {})
         # The panel opens targeting "All" (``_open_on_all_axes``).
@@ -840,7 +840,7 @@ class ExportStyleSidebar(QWidget):
         # a line they reach, the marker rows where it draws a marker they reach,
         # and a figure with neither shows none of it — see its style facets.
         # The styles are pairs of a glyphic label and the matplotlib token the
-        # preference stores (``pref_controls.LINE_STYLES`` / ``MARKER_STYLES``).
+        # preference stores (``_pref_controls.LINE_STYLES`` / ``MARKER_STYLES``).
         offers_lines = self._supports("line_marks")
         offers_points = self._supports("point_marks")
         if offers_lines or offers_points:
@@ -907,7 +907,7 @@ class ExportStyleSidebar(QWidget):
             # to linear — can't silently turn it off. Toggling triggers a redraw so
             # the axis re-tags itself; other figures keep the shared keys.
             _pair = (("scatter_x_log", "scatter_y_log") if self._is_scatter_cells_fig() else ("x_log", "y_log"))
-            # **A redraw, not a restyle** (``pref_controls.REDRAW_KEYS``). The restyle path can only set the scale
+            # **A redraw, not a restyle** (``_pref_controls.REDRAW_KEYS``). The restyle path can only set the scale
             # of an axis that is already drawn; it cannot re-decide anything the renderer chose from the data, and
             # on a tab that pins its own log state (``_aw_force_xlog`` — Response Curves, the scatter) it is
             # overruled outright, which is how the Response tab's X log toggle came to do nothing at all.
@@ -1098,7 +1098,7 @@ class ExportStyleSidebar(QWidget):
         self._binder.refresh()
 
     def _persist(self) -> None:
-        """Write what the hand-built controls hold; the routing rule is the store's (``pref_controls.PrefStore.route``),
+        """Write what the hand-built controls hold; the routing rule is the store's (``_pref_controls.PrefStore.route``),
         the same one a spec-built control's write goes through."""
         self._store.prefs.route({k: getter() for k, getter in self._getters.items()})
 
@@ -1252,7 +1252,7 @@ class ExportStyleSidebar(QWidget):
 
     def _on_axis_target_changed(self, new_axis: str) -> None:
         """Move the Axis # target. Nothing is written: every control that is bound to a preference of an axis
-        (``pref_controls.AXIS_KEYS``) is a spec, so the binder re-reads them for the new axis — its bucket, or for a
+        (``_pref_controls.AXIS_KEYS``) is a spec, so the binder re-reads them for the new axis — its bucket, or for a
         style key without an override the baseline, or for a limit the default (``PrefStore.read``) — and a fresh axis
         cannot inherit the previous axis's values and push them into its bucket on the next edit."""
         if self._updating:
@@ -1335,6 +1335,7 @@ class ExportStyleSidebar(QWidget):
             self._store.prefs.clear_limits()
         finally:
             self._updating = False
+        self._binder.refresh()          # the limit fields show the cleared state, not what was last typed
         self._persist()
         # The redraw is this button's only visible effect, so a failure nobody
         # reported would read as a button that does nothing at all — which is

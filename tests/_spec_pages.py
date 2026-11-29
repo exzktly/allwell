@@ -715,7 +715,7 @@ WALK_EXEMPT = {
                                        "tests/test_export_style_controls_are_specs.py builds the real sidebar on the "
                                        "Bar, Line, Response and scatter figures and drives each control through its "
                                        "widget, then writes the state elsewhere and checks the widget shows it",
-    "review.features.export.pref_controls": "the Properties sidebar's figure-style preferences, one set per figure and "
+    "review.features.export._pref_controls": "the Properties sidebar's figure-style preferences, one set per figure and "
                                             "each offered by the figure's style facets; "
                                             "tests/test_export_style_controls_are_specs.py drives one control of each "
                                             "section through the real sidebar for \"All\" and for one axis, and "

@@ -5,7 +5,7 @@ control, both specs on one binder:
 
 * **Figure-style preferences** — fonts, ticks, limits, legend, grid, lines and markers, layout — are keys of the
   figure's own preference dictionary, bound to ``pref.<key>`` and routed under the axis target by
-  :class:`pref_controls.PrefStore` (``StyleStore.prefs``), whose docstring also says which few stay hand-built.
+  :class:`_pref_controls.PrefStore` (``StyleStore.prefs``), whose docstring also says which few stay hand-built.
 * **Controls that write a typed field of ``PlotState``** — the colour mode, the Statistics segments, the Bars and
   Beeswarm geometry, the two Overlays switches and the value-label format, the Time-axis correction, Show gates — and
   the footer's three commands. Each is a spec below, kept on its state by one :class:`ui.controls.binding.Binder`
@@ -45,8 +45,8 @@ from review.domain.time_rescale import (
     factor_for_interval as _factor_for_interval,
     rescale_for as _rescale_for,
 )
-from review.features.export import pref_controls
-from review.features.export.pref_controls import PrefStore
+from review.features.export import _pref_controls as pref_controls
+from review.features.export._pref_controls import PrefStore
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -98,7 +98,7 @@ class StyleStore:
 
     def __init__(self, sidebar) -> None:
         self._ref = weakref.ref(sidebar)
-        #: The figure-style preferences (``pref.<key>``), which ``pref_controls`` routes through the axis target.
+        #: The figure-style preferences (``pref.<key>``), which ``_pref_controls`` routes through the axis target.
         self.prefs = PrefStore(sidebar)
         self.colour: ColourTarget | None = colour_target(sidebar)
         #: Whether this figure reads None and 95% CI (``error_bar_settings``: the bar plot and the heat map), set by
@@ -521,5 +521,5 @@ SPECS: tuple[ControlSpec, ...] = (
                 on_press=lambda s: s.export()),
 )
 
-#: Every spec of the panel: the ``PlotState`` ones above and ``pref_controls``' figure-style preferences.
+#: Every spec of the panel: the ``PlotState`` ones above and ``_pref_controls``' figure-style preferences.
 BY_ID: dict[str, ControlSpec] = k.by_id((*SPECS, *pref_controls.SPECS))

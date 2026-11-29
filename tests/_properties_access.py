@@ -1,6 +1,6 @@
 """How a test reads and writes one control of the Properties sidebar by its preference key.
 
-The sidebar's figure-style preferences are specs bound to ``pref.<key>`` (``review/features/export/pref_controls.py``);
+The sidebar's figure-style preferences are specs bound to ``pref.<key>`` (``review/features/export/_pref_controls.py``);
 the few that stay hand-built are still registered in its ``_getters`` / ``_setters``. A test names the key, and this
 module goes through whichever the panel holds, so a test does not change when a control converts:
 

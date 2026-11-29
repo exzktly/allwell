@@ -612,7 +612,7 @@ def test_turning_one_layout_engine_on_writes_the_other_off_whatever_axis_is_targ
 def test_phone_layout_greys_the_layout_switches_with_the_reason(qtbot, monkeypatch):
     from core import phone_layout
     from review.core.plot_style import regate_properties
-    from review.features.export.pref_controls import PHONE_LAYOUT_REASON
+    from review.features.export._pref_controls import PHONE_LAYOUT_REASON
 
     app, fig, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
     assert all(t.isEnabled() for t in sb._layout_engine_toggles)

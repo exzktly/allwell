@@ -44,7 +44,6 @@ from review.features.batch_export._common import (
     _PLATE_ROWS,
     apply_ax_style,
     ask_name_dialog,
-    btn_secondary,
     _clear_layout_helper,
     _logger,
     unique_export_stem,
@@ -72,9 +71,10 @@ _capture_params = _lazy("review.features.saved_plots.collect",
                         "capture_params")
 from widgets.form_grid import FormGrid
 from review.features.batch_export import controls
+from review.features.batch_export.state import FORMAT_HINTS, FORMATS, OutputState
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.binding import Binder
-from ui.controls.build import render_actions
+from ui.controls.build import render_actions, render_rows
 from review.core.channel_state_controller import (
     get_all_fluor_gates as _get_all_fluor_gates,
     on_cutoff_for_column as _on_cutoff_for_column,
@@ -255,6 +255,40 @@ def _scroll_into_view(widget) -> None:
         g.ensureWidgetVisible(widget)
 
 
+class _AttrRegistry:
+    """What ``ui.controls.build`` calls ``registry``: names a built widget on the panel, as its builders always did."""
+
+    def __init__(self, panel) -> None:
+        self._panel = panel
+
+    def register(self, name: str, widget):
+        setattr(self._panel, name, widget)
+        return widget
+
+
+class _FormRows:
+    """A form's rows as a host for ``render_rows``: the control (or the controls of one group) under its label.
+
+    *label* overrides a row's own caption (a row of checkboxes is captioned by what they are, "Write to"); *hugged*
+    puts the controls at their own widths from the left (a pick, a row of boxes) rather than the first taking the
+    slack (a folder field beside its Browse); *extra* is one more widget, a description, after the controls."""
+
+    def __init__(self, form: FormGrid) -> None:
+        self._form = form
+        self.label = ""
+        self.hugged = False
+        self.extra: QWidget | None = None
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        parts = list(widgets) + ([self.extra] if self.extra is not None else [])
+        label = self.label or caption
+        if self.hugged:
+            form_row(self._form, label, hug(*parts))
+        else:
+            form_row(self._form, label, *parts)
+        return widgets[0]
+
+
 class _Destination(NamedTuple):
     """The "→ …" clause in two lengths: the progress label, and the status bar."""
 
@@ -391,9 +425,10 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         #: The Style Preset chosen here, as the preferences it overrides: laid over the source plot's style for this
         #: panel's figures only, never written into any plot's settings.
         self._profile_overrides: dict = {}
-        self._out_dir_value: str = default_out
-        self._fmt_value: str = default_fmt
-        self._export_profile_value: str = default_profile
+        #: What the Output form holds (``state.OutputState``): the folder, the format, the style preset and the
+        #: destinations. The form's controls are bound to it (``controls.py``) and a run reads it.
+        self._out = OutputState(out_dir=default_out, fmt=default_fmt, profile=default_profile)
+        self._summary_key: tuple | None = None
 
         # Panel-local fold-change normalization state. Independent of the
         # plot-tab state so a batch run isn't tied to whatever the on-screen
@@ -1100,16 +1135,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
                     return text
         return str(self._ctx.state.channel.active_channel or "")
 
-    def _build_export_profile_row(self, form: FormGrid) -> None:
-        self._profile_combo = QComboBox()
-        self._profile_combo.addItems(self._export_profile_names())
-        if self._export_profile_value not in self._export_profile_names():
-            self._export_profile_value = "Custom"
-        self._profile_combo.setCurrentText(self._export_profile_value)
-        self._profile_combo.currentTextChanged.connect(self._on_export_profile_selected)
-        form_row(form, "Style preset", hug(self._profile_combo))
-        self._apply_export_profile_to_prefs(self._export_profile_value)
-
     def _export_profile_names(self) -> list[str]:
         names = _get_all_profile_names(self._ctx)
         return names or ["Custom"]
@@ -1126,10 +1151,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         custom_profiles = _ensure_custom_export_profiles(self._ctx)
         overrides = EXPORT_PROFILES.get(name) or custom_profiles.get(name) or {}
         self._profile_overrides = {**overrides, "export_profile": name}
-        fmt = str(self._batch_style().get("format", self._fmt_cb.currentText() or "png")).lower()
-        if fmt in {"png", "svg", "eps", "pdf"}:
-            self._fmt_cb.setCurrentText(fmt)
-            self._on_fmt_change(fmt)
+        fmt = str(self._batch_style().get("format", self._out.fmt or "png")).lower()
+        if fmt in FORMATS:
+            self._out.fmt = fmt
 
     def _batch_style(self) -> dict:
         """The style this panel's figures are drawn with: the source plot's Properties style, and the Style Preset
@@ -1137,164 +1161,88 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         return {**plot_style_of(self._ctx, self._mode_key()), **self._profile_overrides}
 
     def _on_export_profile_selected(self, text: str) -> None:
-        self._export_profile_value = text
+        self._out.profile = text
         self._apply_export_profile_to_prefs(text)
 
-    def _on_fmt_change(self, text: str = None) -> None:
-        if text is None:
-            text = self._fmt_cb.currentText()
-        hints = {"png": "300 DPI raster", "svg": "vector \u2014 text editable",
-                 "eps": "vector \u2014 text editable", "pdf": "vector"}
-        self._fmt_hint.setText(hints.get(text, ""))
-
     def _browse_out_dir(self) -> None:
-        current = self._out_dir_edit.text() or ""
+        current = self._out.out_dir or ""
         chosen = QFileDialog.getExistingDirectory(self, "Select output directory", current)
         if chosen:
-            self._out_dir_edit.setText(chosen)
+            self._cmd_binder.write("batch.out_dir", chosen)
 
     #: Whether the mode offers the raw per-cell CSV (*Also write*). Nanowells does not: a nanowell's cells are in
     #: the run's own cell table, and the figure's numbers are the summary CSV the mode always writes.
     _WRITES_CELL_ROWS = True
 
     def _build_output_header_and_io(self, form: FormGrid) -> None:
-        """The Output form: Write to, Folder, Format, Style preset, Also write."""
-        self._build_write_to_row(form)
+        """The Output form: Write to, Folder, Format, Style preset, Also write.
 
-        self._out_dir_edit = QLineEdit(self._out_dir_value)
-        self._out_dir_edit.setMinimumWidth(_OUT_DIR_EDIT_MIN_W)
-        self._out_dir_browse_btn = btn_secondary(None, "Browse\u2026",
-                                                 self._browse_out_dir)
-        form_row(form, "Folder", self._out_dir_edit, self._out_dir_browse_btn)
-
-        self._fmt_cb = QComboBox()
-        self._fmt_cb.addItems(["png", "svg", "eps", "pdf"])
-        self._fmt_cb.setCurrentText(self._fmt_value)
-        self._fmt_cb.currentTextChanged.connect(self._on_fmt_change)
-        self._fmt_hint = QLabel("300 DPI raster")
-        self._fmt_hint.setProperty("textRole", "help")
-        form_row(form, "Format", hug(self._fmt_cb, self._fmt_hint))
-
-        self._build_export_profile_row(form)
-        if self._WRITES_CELL_ROWS:
-            self._build_also_write_row(form)
-        else:
-            self._cell_rows_cb = None
-        self._sync_destination_widgets()
-
-    def _build_write_to_row(self, form: FormGrid) -> None:
-        """Where this run's figures go — the first question, asked first.
-
-        Three destinations, none of them privileged. A folder of image files
-        used to be the base every run paid for, with the deck and the gallery
-        as switches beneath **Format:** that could only *add* to it; so a user
-        who wanted a deck got a folder of PNGs they had not asked for, and a
-        user who wanted the gallery got the same. Nothing forced that. The
-        deck and the gallery each render their own copy straight from the
-        figure in memory (``DestinationSpool.capture``) and never open the
-        file the folder write produces, so no destination depends on another.
-
-        **Folder:** and **Format:** are consequences of this row rather than
-        settings above it, and are disabled when nothing needs them — Format
-        describes the image files alone, and the folder is needed by those and
-        by the deck, but not by the gallery, whose records live in the
-        dataset's own ``saved_plots/``.
-
-        The image-files box is what the per-group summary CSVs follow: they
-        are files in that folder like the figures are. A run without it saves
-        no numbers, which the run summary says in as many words rather than
-        leaving it to be discovered afterwards.
+        Each row is a spec (``controls.SPECS``) bound to ``self._out`` and rendered here under its label, the widgets
+        registered under the names the panel has always given them. **Write to** is where this run's figures go —
+        the first question, asked first — and three destinations, none of them privileged: a folder of image files
+        used to be the base every run paid for, with the deck and the gallery as switches that could only *add* to
+        it. The deck and the gallery each render their own copy straight from the figure in memory
+        (``DestinationSpool.capture``) and never open the file the folder write produces, so no destination depends
+        on another. **Folder** and **Format** are consequences of that row rather than settings above it, and are
+        greyed — with the reason — when nothing needs them: Format describes the image files alone, and the folder is
+        needed by those and by the deck, but not by the gallery, whose records live in the dataset's own
+        ``saved_plots/``. The image-files box is what the per-group summary CSVs follow: they are files in that folder
+        like the figures are, so a run without it saves no numbers, which the run summary says in as many words.
         """
-        row = QHBoxLayout()
-        row.setSpacing(theme.Spacing.md)
-        self._to_files_cb = QCheckBox("Image files")
-        self._to_files_cb.setChecked(True)
-        self._to_files_cb.setToolTip(
-            "One figure per export group in the folder below, in the chosen "
-            "format, with the summary CSV of its plotted numbers beside it.\n"
-            "Untick for a run that produces only a deck or only gallery "
-            "records \u2014 no images, and no CSVs.")
-        row.addWidget(self._to_files_cb)
+        specs = {spec.id: spec for spec in controls.SPECS}
+        binder = self._cmd_binder
+        registry = _AttrRegistry(self)
         self._to_deck_cb = None
         self._to_gallery_cb = None
-        if self._has_saved_plots():
-            self._to_deck_cb = QCheckBox("PowerPoint deck")
-            self._to_deck_cb.setToolTip(
-                "One deck in the folder below \u2014 a slide per group, each "
-                "figure as editable PowerPoint shapes rather than a "
-                "picture.\n"
-                "Named per mode (batch_export_line.pptx and so on), not per "
-                "run, so a later run into the same folder replaces it.\n"
-                "A figure whose vector capture fails is placed as a picture "
-                "and the slide says so.")
-            row.addWidget(self._to_deck_cb)
-            self._to_gallery_cb = QCheckBox("Saved Plots gallery")
-            self._to_gallery_cb.setToolTip(
-                "File each exported figure in the Saved Plots gallery, with "
-                "the export group's own settings, so it can be restored, "
-                "reordered and included in the gallery's PDF report.\n"
-                "A record, not a file: it stays with the dataset rather than "
-                "with the output folder, so a gallery-only run writes nothing "
-                "to disk at all.\n"
-                "Records are added only if the whole run succeeds.")
-            row.addWidget(self._to_gallery_cb)
-        row.addStretch(1)
-        form_row(form, "Write to", row)
-        for box in (self._to_files_cb, self._to_deck_cb, self._to_gallery_cb):
-            if box is not None:
-                box.toggled.connect(
-                    lambda _on: self._sync_destination_widgets())
+        self._cell_rows_cb = None
+        names = self._export_profile_names()
+        if self._out.profile not in names:
+            self._out.profile = "Custom"
+        self._apply_export_profile_to_prefs(self._out.profile)
+        self._fmt_hint = QLabel(FORMAT_HINTS.get(self._out.fmt, ""))
+        self._fmt_hint.setProperty("textRole", "help")
+
+        rows = _FormRows(form)
+        destinations = ["to_files"] + (["to_deck", "to_gallery"] if self._has_saved_plots() else [])
+        rows.label, rows.hugged = "Write to", True
+        render_rows(rows, [specs[i] for i in destinations], binder, registry=registry)
+        rows.label, rows.hugged = "", False
+        render_rows(rows, [specs["out_dir"], specs["out_dir_browse"]], binder, registry=registry)
+        self._out_dir_edit.setMinimumWidth(_OUT_DIR_EDIT_MIN_W)
+        rows.hugged, rows.extra = True, self._fmt_hint
+        render_rows(rows, [specs["fmt"]], binder, registry=registry)
+        rows.extra = None
+        render_rows(rows, [specs["profile"]], binder, registry=registry)
+        if self._WRITES_CELL_ROWS:
+            rows.label = "Also write"
+            render_rows(rows, [specs["cell_rows"]], binder, registry=registry)
+        binder.after_refresh(self._on_output_refreshed)
+        binder.refresh()
+
+    def _on_output_refreshed(self) -> None:
+        """What follows the Output state: the format's description, and the run summary once a destination changed."""
+        hint = getattr(self, "_fmt_hint", None)
+        if hint is not None:
+            hint.setText(FORMAT_HINTS.get(self._out.fmt, ""))
+            hint.setEnabled(bool(self._out.to_files))
+        o = self._out
+        key = (o.to_files, o.to_deck, o.to_gallery, o.cell_rows)
+        if key != self._summary_key:
+            self._summary_key = key
+            self._refresh_run_summary()
 
     def _set_destination_row_enabled(self, on: bool) -> None:
-        """Lock the Write to: row (and the per-cell box) for a run's duration.
+        """Lock the Write to row (and the per-cell box) for a run's duration.
 
-        The snapshot in :meth:`_destinations` is what makes a mid-run click
-        harmless; this is what makes it *look* harmless, so the panel never
-        shows a destination that is not the one the run is using.
+        The snapshot in :meth:`_destinations` is what makes a mid-run click harmless; this is what makes it *look*
+        harmless, so the panel never shows a destination that is not the one the run is using. The locked controls
+        say why (``controls.RUNNING``); re-enabling hands back only what the state allows, because greying is a
+        predicate of the state and not a flag set on a widget.
         """
-        for name in ("_to_files_cb", "_to_deck_cb", "_to_gallery_cb",
-                     "_cell_rows_cb"):
-            box = getattr(self, name, None)
-            if box is not None:
-                box.setEnabled(on and (name == "_to_files_cb"
-                                       or self._enabled_when_idle(name)))
-
-    def _enabled_when_idle(self, name: str) -> bool:
-        """Whether *name* would be enabled with no run in flight.
-
-        Re-derived rather than remembered, so re-enabling after a run cannot
-        hand back a control that ``_sync_destination_widgets`` had greyed for
-        a reason that still holds.
-        """
-        if name == "_cell_rows_cb":
-            return "files" in self._ticked_destinations()
-        return True
-
-    def _sync_destination_widgets(self) -> None:
-        """Grey out what the chosen destinations do not use, and re-summarise.
-
-        A control that cannot affect the run it sits above is worse than an
-        absent one: **Format:** over a gallery-only run offers four answers to
-        a question nobody asked, and the per-cell CSV is a file in a folder
-        this run is not filling. Disabled rather than hidden, because these
-        come back the moment the box above is re-ticked and a row that
-        appears and vanishes under the cursor is harder to read than one that
-        greys.
-        """
-        files = self._wants_image_files()
-        for name in ("_fmt_cb", "_fmt_hint"):
-            widget = getattr(self, name, None)
-            if widget is not None:
-                widget.setEnabled(files)
-        disk = self._wants_disk_output()
-        for name in ("_out_dir_edit", "_out_dir_browse_btn"):
-            widget = getattr(self, name, None)
-            if widget is not None:
-                widget.setEnabled(disk)
-        box = getattr(self, "_cell_rows_cb", None)
-        if box is not None:
-            box.setEnabled(files)
-        self._refresh_run_summary()
+        self._out.running = not on
+        binder = getattr(self, "_cmd_binder", None)
+        if binder is not None:
+            binder.refresh()
 
     def _build_output_tail(self, form: FormGrid) -> None:
         """The spread rows and the Axes block, at the end of the Plot form.
@@ -1597,29 +1545,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """
         return self._ctx.features.get("Saved Plots") is not None
 
-    def _build_also_write_row(self, form: FormGrid) -> None:
-        """The opt-in for the raw per-cell CSV beside each figure.
-
-        Its own row rather than a fourth box on **Write to:**, because it is
-        not a destination: it does not choose where the figures go, it adds a
-        file next to them. It is also the only control here that can add
-        hundreds of megabytes to a run, which is worth a row of its own to
-        say.
-
-        Off by default. The summary CSV every run already writes is the file
-        most runs want; this one is every cell of every well, and a user who
-        did not ask for it should not find their export ten times the size.
-        Greyed out when **Image files** is off, since there is then no folder
-        of files for it to sit beside.
-        """
-        self._cell_rows_cb = QCheckBox("Raw per-cell CSV")
-        self._cell_rows_cb.setToolTip(
-            "Beside each group's figure, write every cell row the figure was "
-            "computed from — the same file the plot tabs' “Save cell data…” "
-            "produces, with its scope block and marker columns.\n"
-            "Large: one row per cell per well, not one per group.")
-        form_row(form, "Also write", hug(self._cell_rows_cb))
-
     def _refresh_run_summary(self) -> None:
         """Rewrite what a run produces, from the controls as they are.
 
@@ -1759,10 +1684,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
     def _wire_run_summary(self) -> None:
         """Recompute the summary whenever something it states can change."""
-        widgets = [self._cell_rows_cb, self._to_gallery_cb, self._to_deck_cb]
-        for box in widgets:
-            if box is not None:
-                box.toggled.connect(lambda _on: self._refresh_run_summary())
         for box, _lo, _hi, _scale in (getattr(self, "_panel_rows", None)
                                       or {}).values():
             if box is not None:
@@ -1772,16 +1693,13 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._refresh_run_summary()
 
     def _ticked_destinations(self) -> frozenset:
-        """What the checkboxes say **right now**. See :meth:`_destinations`."""
+        """What the Output state says **right now**. See :meth:`_destinations`."""
+        o = self._out
         out = set()
-        box = getattr(self, "_to_files_cb", None)
-        if box is None or box.isChecked():
+        if o.to_files:
             out.add("files")
-        for name, key in (("_to_deck_cb", "deck"),
-                          ("_to_gallery_cb", "gallery"),
-                          ("_cell_rows_cb", "cells")):
-            box = getattr(self, name, None)
-            if box is not None and box.isChecked():
+        for on, key in ((o.to_deck, "deck"), (o.to_gallery, "gallery"), (o.cell_rows, "cells")):
+            if on:
                 out.add(key)
         return frozenset(out)
 
@@ -2657,7 +2575,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         own care not to create it (staging elsewhere, discarding rather than
         committing) was measured at a seam one step past this call.
         """
-        val = self._out_dir_edit.text().strip()
+        val = self._out.out_dir.strip()
         writing = self._wants_disk_output()
         if val:
             p = Path(val)
@@ -3146,7 +3064,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         )
         use_sem = self._ctx.state.plot.use_sem
         band_lbl = spread_label(use_sem)
-        fmt = self._fmt_cb.currentText()
+        fmt = self._out.fmt
 
         def _progress(grp: BarGroup, step: int, total: int) -> str:
             return f"Exporting '{grp.name}' ({step}/{total})\u2026"

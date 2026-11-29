@@ -269,7 +269,7 @@ class BarBatchExportPanel(BatchExportPanel):
         )
         use_sem = self._ctx.state.plot.use_sem
         band_lbl = spread_label(use_sem)
-        fmt = self._fmt_cb.currentText()
+        fmt = self._out.fmt
         _panel_fc = self._fc_state()
         fc_vs_ctrl = _panel_fc.vs_control_on
         fc_vs_t0 = _panel_fc.vs_t0_on

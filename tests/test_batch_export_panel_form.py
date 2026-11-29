@@ -85,15 +85,14 @@ class _FormStub:
     def __init__(self, spec, *, panels=None, cells=False, gallery=False,
                  deck=False, sidebar=False, files=True):
         self._spec = spec
-        self._to_files_cb = _Box(files)
         if panels is not None:
             self._PANELS = panels
-        self._cell_rows_cb = _Box(cells)
-        # ``None`` where the build has no Saved Plots: that is the shape the
-        # real ``_build_write_to_row`` produces there, and a stub that always
-        # made two checkboxes could never take it.
-        self._to_gallery_cb = None if gallery is None else _Box(gallery)
-        self._to_deck_cb = None if deck is None else _Box(deck)
+        # The Output form's state, which the destinations are read from. ``gallery=None`` / ``deck=None`` is a build
+        # with no Saved Plots: those two destinations are then off, as the real form leaves them.
+        from review.features.batch_export.state import OutputState
+
+        self._out = OutputState(to_files=files, to_deck=bool(deck), to_gallery=bool(gallery),
+                                cell_rows=bool(cells))
         self._use_sidebar_groups = sidebar
         self._summary_lbl = _Label()
 
@@ -587,15 +586,13 @@ def test_the_bullets_come_back_with_the_image_files():
 # ── the folder is created only by a run that writes into it ────────────────
 
 class _OutDirStub(_FormStub):
-    """``_resolve_out_dir`` off the real class, with a real line edit."""
+    """``_resolve_out_dir`` off the real class, with the Output state it reads."""
 
     _resolve_out_dir = BatchExportPanel._resolve_out_dir
 
     def __init__(self, text, data_dir, **kw):
-        from PySide6.QtWidgets import QLineEdit
-
         super().__init__(_spec(), **kw)
-        self._out_dir_edit = QLineEdit(str(text))
+        self._out.out_dir = str(text)
         self._ctx = SimpleNamespace(
             state=SimpleNamespace(dataset=SimpleNamespace(data_dir=data_dir)))
 
@@ -633,86 +630,60 @@ def test_a_deck_only_run_creates_the_folder_because_the_deck_goes_in_it(
     assert target.is_dir()
 
 
-# ── the greying is wired, not merely written ───────────────────────────────
+# ── the greying is a predicate of the state, with its reason ──────────────
 
-class _SyncStub(_FormStub):
-    """``_sync_destination_widgets`` with the real widgets it greys.
+def _disabled(out, spec_id):
+    """The reason the spec *spec_id* is greyed for Output state *out*, or ``None`` — through the real spec."""
+    from review.features.batch_export import controls
 
-    Real ``QCheckBox`` / ``QComboBox`` / ``QLineEdit`` rather than fakes,
-    because ``setEnabled`` is the thing under test and a fake that records the
-    call would pass against a method that called it on the wrong widget.
-    """
+    from review.features.batch_export.controls import PanelStore
 
-    _sync_destination_widgets = BatchExportPanel._sync_destination_widgets
-    _set_destination_row_enabled = BatchExportPanel._set_destination_row_enabled
-    _enabled_when_idle = BatchExportPanel._enabled_when_idle
-
-    def __init__(self, **kw):
-        from PySide6.QtWidgets import (
-            QCheckBox, QComboBox, QLabel, QLineEdit, QPushButton,
-        )
-
-        super().__init__(_spec(), **kw)
-        self._to_files_cb = QCheckBox()
-        self._to_files_cb.setChecked(kw.get("files", True))
-        self._to_deck_cb = QCheckBox()
-        self._to_deck_cb.setChecked(kw.get("deck", False))
-        self._to_gallery_cb = QCheckBox()
-        self._to_gallery_cb.setChecked(kw.get("gallery", False))
-        self._cell_rows_cb = QCheckBox()
-        self._fmt_cb = QComboBox()
-        self._fmt_hint = QLabel()
-        self._out_dir_edit = QLineEdit()
-        self._out_dir_browse_btn = QPushButton()
-        self._summary_lbl = _Label()
+    store = PanelStore(SimpleNamespace(_out=out, _groups=[]))
+    spec = next(sp for sp in controls.SPECS if sp.id == spec_id)
+    return spec.disabled(store)
 
 
-def test_format_is_greyed_when_no_image_files_are_written(qapp):
+def _state(**kw):
+    from review.features.batch_export.state import OutputState
+
+    return OutputState(**kw)
+
+
+def test_format_is_greyed_when_no_image_files_are_written():
     """Four answers to a question this run does not ask."""
-    stub = _SyncStub(files=False, gallery=True)
-    stub._sync_destination_widgets()
-    assert not stub._fmt_cb.isEnabled()
-    assert not stub._fmt_hint.isEnabled()
-    stub._to_files_cb.setChecked(True)
-    stub._sync_destination_widgets()
-    assert stub._fmt_cb.isEnabled(), "and it comes back"
+    from review.features.batch_export.controls import NO_FILES_FOR_FORMAT
+
+    assert _disabled(_state(to_files=False, to_gallery=True), "fmt") == NO_FILES_FOR_FORMAT
+    assert _disabled(_state(to_files=True), "fmt") is None, "and it comes back"
 
 
-def test_the_folder_is_greyed_only_when_nothing_lands_in_it(qapp):
+def test_the_folder_is_greyed_only_when_nothing_lands_in_it():
     """The deck is a file, so it keeps the folder alive."""
-    gallery_only = _SyncStub(files=False, gallery=True)
-    gallery_only._sync_destination_widgets()
-    assert not gallery_only._out_dir_edit.isEnabled()
-    assert not gallery_only._out_dir_browse_btn.isEnabled()
+    from review.features.batch_export.controls import NO_FOLDER
 
-    with_deck = _SyncStub(files=False, deck=True)
-    with_deck._sync_destination_widgets()
-    assert with_deck._out_dir_edit.isEnabled()
-    assert with_deck._out_dir_browse_btn.isEnabled()
+    for spec_id in ("out_dir", "out_dir_browse"):
+        assert _disabled(_state(to_files=False, to_gallery=True), spec_id) == NO_FOLDER
+        assert _disabled(_state(to_files=False, to_deck=True), spec_id) is None
 
 
-def test_the_per_cell_checkbox_is_greyed_with_the_folder_it_writes_into(qapp):
-    stub = _SyncStub(files=False, gallery=True)
-    stub._sync_destination_widgets()
-    assert not stub._cell_rows_cb.isEnabled()
-    stub._to_files_cb.setChecked(True)
-    stub._sync_destination_widgets()
-    assert stub._cell_rows_cb.isEnabled()
+def test_the_per_cell_checkbox_is_greyed_with_the_folder_it_writes_into():
+    from review.features.batch_export.controls import NO_FILES_FOR_CELLS
+
+    assert _disabled(_state(to_files=False, to_gallery=True), "cell_rows") == NO_FILES_FOR_CELLS
+    assert _disabled(_state(to_files=True), "cell_rows") is None
 
 
-def test_re_enabling_after_a_run_does_not_hand_back_a_greyed_control(qapp):
+def test_re_enabling_after_a_run_does_not_hand_back_a_greyed_control():
     """The row is locked for a run and unlocked after it.
 
-    Unlocking must not undo the greying that ``_sync_destination_widgets``
-    applied for a reason that still holds — the per-cell checkbox belongs to
-    a folder this run is still not writing.
+    Unlocking must not undo the greying that still holds for another reason — the per-cell checkbox belongs to
+    a folder this run is still not writing. Greying is a predicate of the state, so it cannot.
     """
-    stub = _SyncStub(files=False, gallery=True)
-    stub._sync_destination_widgets()
-    stub._set_destination_row_enabled(False)
-    assert not stub._to_files_cb.isEnabled()
-    stub._set_destination_row_enabled(True)
-    assert stub._to_files_cb.isEnabled()
-    assert stub._to_gallery_cb.isEnabled()
-    assert not stub._cell_rows_cb.isEnabled(), \
-        "still no folder for it to write into"
+    from review.features.batch_export.controls import NO_FILES_FOR_CELLS, RUNNING
+
+    out = _state(to_files=False, to_gallery=True, running=True)
+    assert _disabled(out, "to_files") == RUNNING
+    assert _disabled(out, "cell_rows") == RUNNING
+    out.running = False
+    assert _disabled(out, "to_files") is None and _disabled(out, "to_gallery") is None
+    assert _disabled(out, "cell_rows") == NO_FILES_FOR_CELLS, "still no folder for it to write into"

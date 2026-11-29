@@ -1,46 +1,103 @@
-"""Batch Export's page-level commands as specs (``ui.controls``), shared by every mode: *Sync from app* in the page's
-title, and *Clear all* and *Add group* in the Groups card's heading.
+"""Batch Export's shared controls as specs (``ui.controls``), kept on the panel by one binder.
 
-Clear all is greyed, saying why, while there is no group to clear. The commands hold no value, so
-:class:`PanelStore` — the panel seen as a store — has no state paths.
+*Page and Groups commands* — *Sync from app* in the page's title, and *Clear all* and *Add group* in the Groups card's
+heading; Clear all is greyed, saying why, while there is no group to clear.
 
-What stays hand-built, and why this is not yet the whole of R25:
+*The Output form* — where this run's files go: **Write to** (Image files, PowerPoint deck, Saved Plots gallery),
+**Folder** with Browse, **Format**, **Style preset** and **Also write** (the raw per-cell CSV). Each is bound to the
+panel's :class:`state.OutputState`, which the runner reads (``base_panel._resolve_out_dir``, ``_ticked_destinations``,
+the run's format), never a widget. What a destination makes unnecessary is greyed, with the reason: Format describes
+the image files alone, the folder is needed by those and by the deck but not by the gallery, and the per-cell CSV is a
+file beside the image files. While a run is in flight the destination boxes and the per-cell box are locked, saying so.
 
-* **Export**, the title's one primary: ``render_actions`` leaves a primary to its own row.
-* **Quick setup**, the Groups heading's menu button.
-* **The Output and Plot forms.** Each control there (Folder and Browse, Format, Style preset, Also write, the Write to
-  destinations, the Channel, Property and Fold change rows, the axes block, the timepoint list, and each mode's own
-  rows) holds its value in its widget, which a run reads when Export is pressed (``self._out_dir_edit.text()``,
-  ``self._fmt_cb.currentText()``, …) and which some two dozen tests drive by attribute. Converting them is moving each
-  value onto a typed panel state first — the rest of the work, and the part that needs the batch lane run between
-  steps.
+The widgets keep the registry names the panel has always given them (``_to_files_cb``, ``_to_deck_cb``,
+``_to_gallery_cb``, ``_out_dir_edit``, ``_out_dir_browse_btn``, ``_fmt_cb``, ``_profile_combo``, ``_cell_rows_cb``).
+
+What stays hand-built: **Export**, the title's one primary (``render_actions`` leaves a primary to its own row);
+**Quick setup**, the Groups heading's menu button; and the Plot form (each mode's Channel, Property, Fold change,
+Axes and timepoint rows), whose values are still read off their widgets.
 """
 
 from __future__ import annotations
 
+from typing import Any
+
+from review.features.batch_export.state import FORMATS
 from ui.controls import spec as k
-from ui.controls.spec import ControlSpec
+from ui.controls.spec import ControlSpec, Option
 
 NO_GROUPS = "There are no export groups to clear."
+RUNNING = "An export is running."
+NO_FILES_FOR_FORMAT = "Format describes the image files, and this run writes none."
+NO_FILES_FOR_CELLS = "The raw per-cell CSV is a file beside the image files, and this run writes none."
+NO_FOLDER = "Nothing this run writes goes in a folder: the gallery's records stay with the dataset."
+
+_PATHS = {"batch.out_dir": "out_dir", "batch.fmt": "fmt", "batch.profile": "profile", "batch.to_files": "to_files",
+          "batch.to_deck": "to_deck", "batch.to_gallery": "to_gallery", "batch.cell_rows": "cell_rows"}
 
 
 class PanelStore:
-    """What the three commands do to the panel."""
+    """The panel seen as a store: its Output state as paths, and what the commands do to it."""
 
     def __init__(self, panel) -> None:
         self.panel = panel
 
-    def read(self, path: str):
-        raise KeyError(path)
-
-    def write(self, path: str, value) -> None:
-        raise KeyError(path)
+    @property
+    def out(self):
+        return self.panel._out
 
     def has_groups(self) -> bool:
         return bool(self.panel._groups)
 
+    # ── paths ───────────────────────────────────────────────────────────────
+    def read(self, path: str) -> Any | None:
+        field = _PATHS.get(path)
+        if field is None:
+            raise KeyError(path)
+        return getattr(self.out, field)
 
-SPECS: tuple[ControlSpec, ...] = (
+    def write(self, path: str, value) -> None:
+        field = _PATHS.get(path)
+        if field is None:
+            raise KeyError(path)
+        if field == "profile":
+            self.panel._on_export_profile_selected(str(value))     # sets the preset, and the format it implies
+        elif field in ("out_dir", "fmt"):
+            setattr(self.out, field, str(value or ""))
+        else:
+            setattr(self.out, field, bool(value))
+
+    # ── what a destination makes unnecessary ────────────────────────────────
+    def writes_files(self) -> bool:
+        return bool(self.out.to_files)
+
+    def writes_to_a_folder(self) -> bool:
+        return bool(self.out.to_files or self.out.to_deck)
+
+
+def _locked(s: PanelStore) -> str | None:
+    return RUNNING if s.out.running else None
+
+
+def _cell_rows_disabled(s: PanelStore) -> str | None:
+    if s.out.running:
+        return RUNNING
+    return None if s.writes_files() else NO_FILES_FOR_CELLS
+
+
+def _fmt_disabled(s: PanelStore) -> str | None:
+    return None if s.writes_files() else NO_FILES_FOR_FORMAT
+
+
+def _folder_disabled(s: PanelStore) -> str | None:
+    return None if s.writes_to_a_folder() else NO_FOLDER
+
+
+def _profile_options(s: PanelStore) -> list[Option]:
+    return [Option(name, name) for name in s.panel._export_profile_names()]
+
+
+_SPECS_COMMANDS: tuple[ControlSpec, ...] = (
     ControlSpec(id="sync", kind=k.ACTION, label="Sync from app", place=k.card("Title"), button=k.QUIET,
                 on_press=lambda s: s.panel._sync_from_app(),
                 tooltip="Replace the export groups with the app's replicate sets."),
@@ -50,3 +107,47 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="add_group", kind=k.ACTION, label="Add group", place=k.card("Groups"), button=k.DEFAULT,
                 on_press=lambda s: s.panel._grp_add()),
 )
+
+_SPECS_OUTPUT: tuple[ControlSpec, ...] = (
+    ControlSpec(id="to_files", kind=k.CHECKBOX, label="Image files", place=k.card("Output", "write_to"),
+                bind="batch.to_files", disabled=_locked, registry="_to_files_cb",
+                tooltip="One figure per export group in the folder below, in the chosen "
+                        "format, with the summary CSV of its plotted numbers beside it.\n"
+                        "Untick for a run that produces only a deck or only gallery "
+                        "records — no images, and no CSVs."),
+    ControlSpec(id="to_deck", kind=k.CHECKBOX, label="PowerPoint deck", place=k.card("Output", "write_to"),
+                bind="batch.to_deck", disabled=_locked, registry="_to_deck_cb",
+                tooltip="One deck in the folder below — a slide per group, each "
+                        "figure as editable PowerPoint shapes rather than a "
+                        "picture.\n"
+                        "Named per mode (batch_export_line.pptx and so on), not per "
+                        "run, so a later run into the same folder replaces it.\n"
+                        "A figure whose vector capture fails is placed as a picture "
+                        "and the slide says so."),
+    ControlSpec(id="to_gallery", kind=k.CHECKBOX, label="Saved Plots gallery", place=k.card("Output", "write_to"),
+                bind="batch.to_gallery", disabled=_locked, registry="_to_gallery_cb",
+                tooltip="File each exported figure in the Saved Plots gallery, with "
+                        "the export group's own settings, so it can be restored, "
+                        "reordered and included in the gallery's PDF report.\n"
+                        "A record, not a file: it stays with the dataset rather than "
+                        "with the output folder, so a gallery-only run writes nothing "
+                        "to disk at all.\n"
+                        "Records are added only if the whole run succeeds."),
+    ControlSpec(id="out_dir", kind=k.TEXT, label="Folder", place=k.card("Output", "folder"), bind="batch.out_dir",
+                disabled=_folder_disabled, registry="_out_dir_edit"),
+    ControlSpec(id="out_dir_browse", kind=k.ACTION, label="Browse…", place=k.card("Output", "folder"),
+                button=k.DEFAULT, on_press=lambda s: s.panel._browse_out_dir(), disabled=_folder_disabled,
+                registry="_out_dir_browse_btn"),
+    ControlSpec(id="fmt", kind=k.CHOICE, label="Format", place=k.card("Output"), bind="batch.fmt",
+                options=tuple(Option(f, f) for f in FORMATS), disabled=_fmt_disabled, registry="_fmt_cb"),
+    ControlSpec(id="profile", kind=k.CHOICE, label="Style preset", place=k.card("Output"), bind="batch.profile",
+                options=_profile_options, registry="_profile_combo"),
+    ControlSpec(id="cell_rows", kind=k.CHECKBOX, label="Raw per-cell CSV", place=k.card("Output"),
+                bind="batch.cell_rows", disabled=_cell_rows_disabled, registry="_cell_rows_cb",
+                tooltip="Beside each group's figure, write every cell row the figure was "
+                        "computed from — the same file the plot tabs' “Save cell data…” "
+                        "produces, with its scope block and marker columns.\n"
+                        "Large: one row per cell per well, not one per group."),
+)
+
+SPECS: tuple[ControlSpec, ...] = _SPECS_COMMANDS + _SPECS_OUTPUT

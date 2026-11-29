@@ -158,6 +158,7 @@ def panel(qtbot, tmp_path):
     p = NanowellBatchExportPanel(ctx, window)
     p._groups = [BarGroup("G", solo_wells=["A01", "B01"])]
     p._out_dir_edit.setText(str(tmp_path / "export"))
+    p._out_dir_edit.editingFinished.emit()
 
     def tick(*keys):
         for i in range(p._metric_list.count()):

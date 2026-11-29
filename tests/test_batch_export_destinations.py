@@ -786,8 +786,6 @@ class _RunStub:
     _destinations = BatchExportPanel._destinations
     _where_it_went = BatchExportPanel._where_it_went
     _set_destination_row_enabled = BatchExportPanel._set_destination_row_enabled
-    _enabled_when_idle = BatchExportPanel._enabled_when_idle
-    _sync_destination_widgets = BatchExportPanel._sync_destination_widgets
     _wants_image_files = BatchExportPanel._wants_image_files
     _wants_deck = BatchExportPanel._wants_deck
     _wants_gallery = BatchExportPanel._wants_gallery
@@ -800,18 +798,15 @@ class _RunStub:
 
     def __init__(self, data_dir, *, to_gallery=False, to_deck=False,
                  to_files=True):
-        from PySide6.QtWidgets import QCheckBox, QLabel, QProgressBar, QPushButton
+        from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton
 
-        self._to_files_cb = QCheckBox()
-        self._to_files_cb.setChecked(to_files)
+        from review.features.batch_export.state import OutputState
 
+        # The Output state the destinations are read from (the real form's controls are bound to it).
+        self._out = OutputState(to_files=to_files, to_deck=to_deck, to_gallery=to_gallery)
         self._prog_bar = QProgressBar()
         self._prog_lbl = QLabel()
         self._run_btn = QPushButton()
-        self._to_gallery_cb = QCheckBox()
-        self._to_gallery_cb.setChecked(to_gallery)
-        self._to_deck_cb = QCheckBox()
-        self._to_deck_cb.setChecked(to_deck)
         self.statuses = []
         # No AXES rows built, which is the neutral case: ``_snapshot_axes``
         # returns an empty spec and nothing about the run's axes changes.
@@ -1078,7 +1073,7 @@ def test_unticking_image_files_mid_run_cannot_discard_what_was_written(
         if path is not None:
             path.write_text("x")
         # The user clicks the box while job one is finishing.
-        panel._to_files_cb.setChecked(False)
+        panel._out.to_files = False
         return None
 
     _run(panel, out, ["Drug A", "Drug B"], _job)
@@ -1103,7 +1098,7 @@ def test_ticking_image_files_mid_run_cannot_move_staging_across_devices(
     panel = _RunStub(tmp_path, to_gallery=True, to_files=False)
 
     def _job(name, write_dir):
-        panel._to_files_cb.setChecked(True)
+        panel._out.to_files = True
         assert panel._out_path(write_dir, f"{name}.csv") is None
         return None
 
@@ -1119,12 +1114,9 @@ def test_the_destination_row_is_locked_while_a_run_is_in_flight(tmp_path):
     during = []
 
     def _job(name, write_dir):
-        during.append((panel._to_files_cb.isEnabled(),
-                       panel._to_deck_cb.isEnabled(),
-                       panel._to_gallery_cb.isEnabled()))
+        during.append(panel._out.running)
         return None
 
     _run(panel, out, ["Drug A"], _job)
-    assert during == [(False, False, False)]
-    assert panel._to_files_cb.isEnabled()
-    assert panel._to_gallery_cb.isEnabled()
+    assert during == [True], "the destination row is locked (greyed, saying so) for the length of the run"
+    assert not panel._out.running, "and unlocked after it"

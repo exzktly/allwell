@@ -589,6 +589,7 @@ class _OutDirStub(_FormStub):
     """``_resolve_out_dir`` off the real class, with the Output state it reads."""
 
     _resolve_out_dir = BatchExportPanel._resolve_out_dir
+    _flush_text_fields = BatchExportPanel._flush_text_fields
 
     def __init__(self, text, data_dir, **kw):
         super().__init__(_spec(), **kw)

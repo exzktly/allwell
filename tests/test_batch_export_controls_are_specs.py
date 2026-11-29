@@ -145,3 +145,28 @@ def test_picking_a_control_drops_an_inherited_per_sample_mapping_and_its_entry(q
     texts = [panel._fc_ctrl_combo.itemText(i) for i in range(panel._fc_ctrl_combo.count())]
     assert panel._FC_PER_SAMPLE_LABEL not in texts
     assert panel._fc_control_mode == "single" and not panel._fc_control_map
+
+
+def test_the_axes_block_writes_the_fields_the_run_parses_once(qtbot):
+    from review.features.batch_export.controls import NOT_DRAWN
+
+    panel = _panel(qtbot)
+    keys = [p.key for p in panel._PANELS]
+    assert len(keys) > 1 and panel._x_min_edit is not None
+    first, last = panel._panel_rows[keys[0]], panel._panel_rows[keys[-1]]
+    box, lo, hi, scale = first
+    panel._x_min_edit.setText("0")
+    panel._x_min_edit.editingFinished.emit()
+    lo.setText("1")
+    lo.editingFinished.emit()
+    hi.setText("2500")              # typed and not finished: the run still sees it
+    scale.setCurrentIndex(2)
+    assert panel._axes.x.low == "0" and panel._axes.panels[keys[0]].low == "1" and panel._axes.panels[keys[0]].scale == 2
+    spec = panel._snapshot_axes()
+    axis = spec.for_panel(keys[0])
+    assert (spec.x_min, axis.y_min, axis.y_max, axis.y_log) == (0.0, 1.0, 2500.0, True)
+    last[0].setChecked(False)
+    assert not panel._axes.panels[keys[-1]].included
+    assert not last[1].isEnabled() and last[1].toolTip().endswith(NOT_DRAWN)
+    assert not panel._snapshot_axes().for_panel(keys[-1]).included
+    assert box.isEnabled() and lo.isEnabled()

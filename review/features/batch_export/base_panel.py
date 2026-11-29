@@ -18,13 +18,10 @@ from typing import NamedTuple
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
-    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QListWidget,
     QMenu,
     QToolButton,
@@ -71,7 +68,7 @@ _capture_params = _lazy("review.features.saved_plots.collect",
                         "capture_params")
 from widgets.form_grid import FormGrid
 from review.features.batch_export import controls
-from review.features.batch_export.state import FORMAT_HINTS, FORMATS, ChannelPick, OutputState
+from review.features.batch_export.state import FORMAT_HINTS, FORMATS, AxesState, AxisFields, ChannelPick, OutputState
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.binding import Binder
 from ui.controls.build import render_actions, render_rows
@@ -130,16 +127,6 @@ def _parse_limit(text: str) -> float | None:
         return float(text)
     except ValueError:
         return None
-
-
-def _scale_choice(combo) -> bool | None:
-    """The scale a combo is on — ``None`` for Auto. See :data:`_SCALE_CHOICES`."""
-    if combo is None:
-        return None
-    index = combo.currentIndex()
-    if 0 <= index < len(_SCALE_CHOICES):
-        return _SCALE_CHOICES[index][1]
-    return None
 
 
 def _summarise_notes(notes) -> str:
@@ -430,6 +417,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._out = OutputState(out_dir=default_out, fmt=default_fmt, profile=default_profile)
         #: The Plot form's Channel / Property pairs, keyed by the attribute their widgets are registered under.
         self._picks: dict[str, ChannelPick] = {}
+        #: The Axes block's fields (``state.AxesState``); the run's ``AxesSpec`` is parsed from it once, at the start.
+        self._axes = AxesState()
         self._summary_key: tuple | None = None
 
         # Panel-local fold-change normalization state. Independent of the
@@ -1253,30 +1242,49 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         layout.addLayout(head)
 
         self._x_min_edit = self._x_max_edit = self._x_scale_cb = None
-        if not self._X_IS_NUMERIC:
-            # No X row at all on a categorical axis — see ``_X_IS_NUMERIC``.
-            self._build_panel_rows(layout)
-            form_wide(form, layout)
-            return
-        x_row = QHBoxLayout()
-        # ``setFixedWidth``, not a minimum: a minimum let the widest row's
-        # label push its own fields right, so a five-row grid meant to be
-        # scanned down a column started its fields at three different x
-        # positions.
-        x_label = text_roles.field_label(self._x_row_label())
-        x_label.setFixedWidth(self._axes_label_w())
-        x_row.addWidget(x_label)
-        self._x_min_edit = self._limit_edit("min")
-        x_row.addWidget(self._x_min_edit)
-        self._x_max_edit = self._limit_edit("max")
-        x_row.addWidget(self._x_max_edit)
-        if self._AXES_SCALE_OFFERED:
-            self._x_scale_cb = self._scale_combo()
-            x_row.addWidget(self._x_scale_cb)
-        x_row.addStretch(1)
-        layout.addLayout(x_row)
+        self._axes = AxesState()
+        if self._X_IS_NUMERIC:
+            # The x row is shared, and the bar stack's categorical x has none — see ``_X_IS_NUMERIC``.
+            x_row = QHBoxLayout()
+            # ``setFixedWidth``, not a minimum: a minimum let the widest row's label push its own fields right, so a
+            # five-row grid meant to be scanned down a column started its fields at three different x positions.
+            x_label = text_roles.field_label(self._x_row_label())
+            x_label.setFixedWidth(self._axes_label_w())
+            x_row.addWidget(x_label)
+            self._render_axes_row(x_row, "x", self._x_row_label(), ticked=False)
+            self._x_min_edit, self._x_max_edit = self._axes_x_low, self._axes_x_high
+            self._x_scale_cb = getattr(self, "_axes_x_scale", None)
+            x_row.addStretch(1)
+            layout.addLayout(x_row)
         self._build_panel_rows(layout)
         form_wide(form, layout)
+        self._cmd_binder.refresh()
+
+    def _axes_fields(self, key: str) -> AxisFields:
+        """The fields of the Axes row *key* (``x`` or a panel's key), made on first use."""
+        if key == "x":
+            return self._axes.x
+        return self._axes.panels.setdefault(key, AxisFields())
+
+    def _render_axes_row(self, row: QHBoxLayout, key: str, label: str, *, ticked: bool,
+                         lead: QWidget | None = None) -> None:
+        """Render the Axes row *key* into *row*: the specs bound to ``self._axes``, widgets after any *lead*."""
+        class _Row:
+            def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
+                for w in widgets:
+                    row.addWidget(w)
+                return widgets[0]
+
+        self._axes_fields(key)
+        specs = controls.axes_row_specs(
+            key, label=label, ticked=ticked,
+            scale_labels=self._scale_combo_labels() if self._AXES_SCALE_OFFERED else None,
+            limit_width=_LIMIT_EDIT_W)
+        render_rows(_Row(), specs, self._cmd_binder, registry=_AttrRegistry(self))
+        for name in ("low", "high"):
+            getattr(self, f"_axes_{key}_{name}").setFixedWidth(_LIMIT_EDIT_W)
+        if ticked:
+            getattr(self, f"_axes_{key}_included").setFixedWidth(self._axes_label_w())
 
     def _axes_label_w(self) -> int:
         """Width of the Axes block's first column, measured not guessed.
@@ -1313,54 +1321,28 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
     def _build_panel_rows(self, layout: QVBoxLayout) -> None:
         """One row per panel this mode declares. See ``_build_axes_rows``."""
-        #: ``{panel key: (include checkbox, min edit, max edit, scale combo)}``.
-        #: Built from ``_PANELS`` rather than written out, so a mode that
-        #: declares a panel gets its row by declaring it.
+        #: ``{panel key: (include checkbox, min edit, max edit, scale combo)}``, the widgets of each row's controls.
+        #: Built from ``_PANELS`` rather than written out, so a mode that declares a panel gets its row by declaring it.
         self._panel_rows: dict = {}
         single = len(self._PANELS) == 1
         for panel in self._PANELS:
             row = QHBoxLayout()
-            # A single-panel mode has nothing to select between, so the
-            # checkbox would be one that can only be wrong: unticking it asks
-            # for a figure with no panels. Its label still names the row, so
-            # the layout matches the stacked modes'.
+            # A single-panel mode has nothing to select between, so a tick would be one that can only be wrong:
+            # unticking it asks for a figure with no panels. Its label still names the row, so the layout matches the
+            # stacked modes'. "Y:", not the panel's own name — under a row called "X:" the only reading that makes
+            # the pairing obvious is "Y:", and calling it "Plot:" actively obstructed it.
             if single:
-                box = None
-                # "Y:", not the panel's own name. Under a row called "X:" the
-                # only reading that makes the pairing obvious is "Y:", and
-                # calling it "Plot:" actively obstructed it — nothing else in
-                # the block said these were the *y* limits.
                 label = text_roles.field_label(self._Y_ROW_LABEL)
                 label.setFixedWidth(self._axes_label_w())
                 row.addWidget(label)
-            else:
-                box = QCheckBox(panel.label)
-                box.setChecked(True)
-                box.setFixedWidth(self._axes_label_w())
-                box.setToolTip(
-                    f"Draw the {panel.label} panel, and set its y range.\n"
-                    "Unticked, the figure comes out with one fewer row rather "
-                    "than with an empty frame where it was.")
-                row.addWidget(box)
-            lo = self._limit_edit("min")
-            hi = self._limit_edit("max")
-            scale = self._scale_combo() if self._AXES_SCALE_OFFERED else None
-            for widget in (lo, hi, scale):
-                if widget is not None:
-                    row.addWidget(widget)
-            if box is not None:
-                # F6: an unticked panel is not drawn, so its three fields mean
-                # nothing. Left enabled they were visually identical to a
-                # ticked row's, which is the one cue that says what unticking
-                # did.
-                def _sync(on, _widgets=tuple(
-                        w for w in (lo, hi, scale) if w is not None)):
-                    for w in _widgets:
-                        w.setEnabled(bool(on))
-                box.toggled.connect(_sync)
+            self._render_axes_row(row, panel.key, panel.label, ticked=not single)
+            key = panel.key
+            self._panel_rows[key] = (
+                None if single else getattr(self, f"_axes_{key}_included"),
+                getattr(self, f"_axes_{key}_low"), getattr(self, f"_axes_{key}_high"),
+                getattr(self, f"_axes_{key}_scale", None))
             row.addStretch(1)
             layout.addLayout(row)
-            self._panel_rows[panel.key] = (box, lo, hi, scale)
 
     #: What this mode's x axis actually is, for the X row's label. Named per
     #: mode because "X:" over a row of numbers says nothing about what unit to
@@ -1392,14 +1374,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         return self._X_ROW_LABEL
 
     @staticmethod
-    def _limit_edit(which: str) -> QLineEdit:
-        edit = QLineEdit()
-        edit.setFixedWidth(_LIMIT_EDIT_W)
-        edit.setPlaceholderText(which)
-        edit.setToolTip("Leave blank to autoscale this bound.")
-        return edit
-
-    @staticmethod
     def _scale_combo_labels() -> tuple[str, ...]:
         """What this mode's scale entries are called.
 
@@ -1410,16 +1384,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """
         return tuple(label for label, _value in _SCALE_CHOICES)
 
-    def _scale_combo(self) -> QComboBox:
-        combo = QComboBox()
-        for label in self._scale_combo_labels():
-            combo.addItem(label)
-        combo.setToolTip(
-            "Auto leaves the scale to the figure — which for a dose axis means "
-            "the one it derives from the doses, and elsewhere the app-wide "
-            "Export Style setting.")
-        return combo
-
     def _snapshot_axes(self) -> AxesSpec:
         """Read the Axes block once, for the whole of one run.
 
@@ -1429,29 +1393,48 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         directory, one manifest, two different sets of axes and nothing in
         either file saying which it got.
         """
-        rows = getattr(self, "_panel_rows", None)
-        if not rows:
+        axes = getattr(self, "_axes", None)
+        if axes is None or not axes.panels:
             return AxesSpec()
+        self._flush_text_fields()
+
+        def scale(fields: AxisFields) -> bool | None:
+            # ``None`` where the mode declined the column — its own control owns the scale, and Auto is what leaves
+            # that alone.
+            if not self._AXES_SCALE_OFFERED or not 0 <= fields.scale < len(_SCALE_CHOICES):
+                return None
+            return _SCALE_CHOICES[fields.scale][1]
+
         panels = tuple(
             (panel.key, PanelAxis(
-                included=(rows[panel.key][0] is None
-                          or rows[panel.key][0].isChecked()),
-                y_min=_parse_limit(rows[panel.key][1].text()),
-                y_max=_parse_limit(rows[panel.key][2].text()),
-                # ``None`` where the mode declined the column — its own control
-                # owns the scale, and Auto is what leaves that alone.
-                y_log=_scale_choice(rows[panel.key][3]),
+                included=axes.panels[panel.key].included,
+                y_min=_parse_limit(axes.panels[panel.key].low),
+                y_max=_parse_limit(axes.panels[panel.key].high),
+                y_log=scale(axes.panels[panel.key]),
             ))
-            for panel in self._PANELS if panel.key in rows
+            for panel in self._PANELS if panel.key in axes.panels
         )
+        x = axes.x if self._X_IS_NUMERIC else None
         return AxesSpec(
-            x_min=(_parse_limit(self._x_min_edit.text())
-                   if self._x_min_edit is not None else None),
-            x_max=(_parse_limit(self._x_max_edit.text())
-                   if self._x_max_edit is not None else None),
-            x_log=_scale_choice(self._x_scale_cb),
+            x_min=_parse_limit(x.low) if x is not None else None,
+            x_max=_parse_limit(x.high) if x is not None else None,
+            x_log=scale(x) if x is not None else None,
             panels=panels,
         )
+
+    def _flush_text_fields(self) -> None:
+        """Write what the text fields show into the state, for a run that starts before a field has finished.
+
+        A field commits on Enter or on leaving it, and a button press does not always take the focus off a field (a
+        macOS push button does not take focus when clicked), so a figure's limit typed last would otherwise be one the
+        run never saw."""
+        binder = getattr(self, "_cmd_binder", None)
+        if binder is None:
+            return
+        for bound in binder.controls():
+            spec = bound.spec
+            if spec.kind == "text" and spec.bind and binder.store.read(spec.bind) != bound.adapter.value():
+                binder.write(spec.bind, bound.adapter.value())
 
     def _axes_spec(self) -> AxesSpec:
         """This run's axes answer, or a neutral one outside a run.
@@ -2475,6 +2458,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         own care not to create it (staging elsewhere, discarding rather than
         committing) was measured at a seam one step past this call.
         """
+        self._flush_text_fields()
         val = self._out.out_dir.strip()
         writing = self._wants_disk_output()
         if val:

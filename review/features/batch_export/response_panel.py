@@ -55,7 +55,7 @@ from review.features.batch_export._common import (
 )
 from review.features.batch_export._panels import Panel
 from review.features.batch_export.base_panel import (
-    BatchExportPanel, SkippedJob, _scale_choice,
+    BatchExportPanel, SkippedJob,
 )
 
 # Response Curves is a removable feature, so every symbol comes through a lazy
@@ -366,7 +366,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
 
     def _selected_log_x(self) -> bool | None:
         """The x scale this run asked for, from the AXES row."""
-        return _scale_choice(self._x_scale_cb)
+        return self._snapshot_axes().x_log
 
     def _selected_fit(self) -> tuple[str, float | None, float | None]:
         """``(model, fixed_top, fixed_bottom)`` from this panel's own controls.

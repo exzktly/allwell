@@ -366,7 +366,7 @@ def test_a_run_converts_the_plate_and_offers_it_to_analyze(controller,
     assert sorted(p.name for p in (dest / "in").glob("*.zip")) == [
         "A02.zip", "C07.zip"]
     assert page._dashboard.outcome() == "done"
-    assert page._open_btn.isVisible() or page._dest_root == str(dest)
+    assert page._open_btn.isVisible() or page._state.dest_root == str(dest)
     assert not (dest / ".aw_czi_in_progress").exists()
 
 

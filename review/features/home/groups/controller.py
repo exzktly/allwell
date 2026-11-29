@@ -43,7 +43,7 @@ from ui.controls import spec as k  # noqa: E402
 from ui.controls.binding import Binder  # noqa: E402
 from ui.controls.build import render_foot, render_rows  # noqa: E402
 from ui.controls.spec import ControlSpec, Placement  # noqa: E402
-from ui.dialog_state import DialogState  # noqa: E402
+from ui.dialog_store import DialogState  # noqa: E402
 
 
 def make_replicate_pairs(toks, size=2):

@@ -7,7 +7,7 @@ slider to scrub through time and click-to-select wells.
 from __future__ import annotations
 
 from review.features.heatmap.controller import (  # module level: the controller imports no view
-    heatmap_empty_reason, on_heatmap_click, on_heatmap_label_drag_motion, on_heatmap_label_drag_press, on_heatmap_label_drag_release, persist_settings, redraw_heatmap, refresh_controls,
+    heatmap_empty_reason, on_heatmap_click, on_heatmap_label_drag_motion, on_heatmap_label_drag_press, on_heatmap_label_drag_release, redraw_heatmap, refresh_controls,
 )
 from review.features.heatmap import controls
 from review.core.channel_state_controller import on_plot_channel_selected
@@ -41,8 +41,6 @@ from core.safe import swallowed
 _CHAN_CB_MIN_W = 220
 _CMAP_CB_MAX_W = 220
 
-
-_CMAP_OPTIONS = ["viridis", "magma", "coolwarm", "RdYlBu_r", "Greys"]
 
 
 
@@ -113,23 +111,20 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     display_btn.setToolTip(
         "Color map, scale, transpose, log scale, per-cell error and tick labels")
 
-    disp_l.addWidget(QLabel("Color map", disp))
-    # v2: LutSelector (gradient strip + name + searchable popover + reverse-LUT
-    # button) in place of the legacy QComboBox of mpl colormap names.
+    # The colour-map picker is the spec ``controls.SPECS['cmap']``: a ``LutSelector`` (gradient strip, searchable list,
+    # reverse toggle and its own reset), built here and bound by ``adopt`` through its ``bindingAdapter()``.
     from widgets.lut_selector import LutSelector
-    cmap_cb = reg.register("_heatmap_cmap_cb", LutSelector(disp))
+    from ui.controls.build import adopt
     from review.core.inspector_pages import wire_lut_selector
+    cmap_spec = next(s for s in specs if s.id == "cmap")
+    disp_l.addWidget(QLabel(cmap_spec.label, disp))
+    cmap_cb = LutSelector(disp)
     wire_lut_selector(ctx, cmap_cb, key="heatmap/colour_map")
-    # Seed with the first option (matches the legacy default).
-    _initial_cmap = _CMAP_OPTIONS[0] if _CMAP_OPTIONS else "viridis"
-    _initial_rev = _initial_cmap.endswith("_r")
-    cmap_cb.setLut(_initial_cmap[:-2] if _initial_rev else _initial_cmap,
-                   reversed=_initial_rev)
     cmap_cb.setMaximumWidth(_CMAP_CB_MAX_W)
-    cmap_cb.lutChanged.connect(lambda *_a: _on_cmap_changed(ctx))
     disp_l.addWidget(cmap_cb)
+    adopt(cmap_spec, cmap_cb, binder, registry=reg)
 
-    render_rows(ColumnRows(disp, disp_l), placed("appearance"), binder, registry=reg)
+    render_rows(ColumnRows(disp, disp_l), [s for s in placed("appearance") if s.id != "cmap"], binder, registry=reg)
 
     # Statistics, on the Data tab: the replicate-set average changes the number each cell of the grid holds, and
     # the error statistic and its replicate unit decide the ``±`` that Show ± error prints — all three change
@@ -293,20 +288,6 @@ def refresh_heatmap_timepoints(ctx, *, redraw: bool = True) -> None:
     # ``redraw=False`` from the tab's own activation, which draws right after.
     if redraw:
         _redraw(ctx)
-
-
-def _on_cmap_changed(ctx) -> None:
-    cb = ctx.widgets.get_or_none("_heatmap_cmap_cb")
-    if cb is not None:
-        if hasattr(cb, "lut"):
-            name = cb.lut() or ""
-            if hasattr(cb, "isReversed") and cb.isReversed():
-                name = f"{name}_r"
-        else:
-            name = str(cb.currentText() or "")
-        ctx.state.heatmap.cmap_name = name
-    persist_settings(ctx)
-    _redraw(ctx)
 
 
 def _on_label_double_click(ctx, evt) -> None:

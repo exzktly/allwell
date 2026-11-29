@@ -223,3 +223,37 @@ def test_transpose_swaps_the_grid(page):
     page.widgets.get("_heatmap_binder").widget("transpose").click()
     assert (layout.rows, layout.cols) == (3, 2)
     assert layout.cells[(2, 0)] == ["B02"]
+
+
+def test_the_grid_size_boxes_are_specs_on_the_layout_s_own_size(page, saved):
+    from review.features.heatmap.layout_view import _ensure_sidebar_layout
+
+    layout = _ensure_sidebar_layout(page)
+    rows, cols = page.widgets.get("_heatmap_layout_rows_spin"), page.widgets.get("_heatmap_layout_cols_spin")
+    binder = page.widgets.get("_heatmap_binder")
+    assert binder.widget("grid_rows") is rows and binder.widget("grid_cols") is cols
+    assert (rows.value(), cols.value()) == (2, 2), "they show the layout's size, not a default of their own"
+    assert (rows.minimum(), rows.maximum(), cols.minimum(), cols.maximum()) == (1, 32, 1, 32)
+    rows.setValue(3)
+    cols.setValue(4)
+    assert (layout.rows, layout.cols) == (3, 4) and "heatmap_layouts" in saved
+    layout.resize(5, 6)                       # a layout changed elsewhere (auto-populate, a restore)
+    from review.features.heatmap.layout_view import refresh_heatmap_layout_panel
+
+    refresh_heatmap_layout_panel(page)
+    assert (rows.value(), cols.value()) == (5, 6)
+
+
+def test_the_colour_map_picker_is_bound_to_the_state_through_its_adapter(page, saved):
+    from review.features.heatmap.controller import selected_cmap
+
+    picker = page.widgets.get("_heatmap_cmap_cb")
+    assert page.widgets.get("_heatmap_binder").widget("cmap") is picker
+    assert page.state.heatmap.cmap_name == "" and selected_cmap(page) == "viridis" and picker.lut() == "viridis"
+    saved.clear()
+    picker.setLut("magma", True)              # the user's pick (or its reverse toggle)
+    assert page.state.heatmap.cmap_name == "magma_r" and selected_cmap(page) == "magma_r"
+    assert saved, "the pick is saved with the page's settings"
+    page.state.heatmap.cmap_name = "Greys"    # set elsewhere: the picker follows on the next refresh
+    page.widgets.get("_heatmap_binder").refresh()
+    assert picker.lut() == "Greys" and not picker.isReversed()

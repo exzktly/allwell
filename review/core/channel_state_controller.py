@@ -43,6 +43,7 @@ from pipeline.shape_features import is_shape_column
 from review.domain.size_classes import shape_column_label
 from core.safe import swallowed
 from ui import theme
+from ui.controls.spec import Option
 
 _logger = logging.getLogger("review")
 
@@ -636,7 +637,7 @@ def sync_metric_combos(ctx, metric: str) -> None:
     from review.data.metric_labels import METRIC_KEY_TO_LABEL
     label = METRIC_KEY_TO_LABEL.get(metric, "Mean Intensity")
     for attr in ("_metric_var", "_metric_cb", "_metric_cb_bar",
-                 "_plotting_metric_cb", "_stats_property_cb"):
+                 "_plotting_metric_cb"):
         cb = ctx.widgets.get_or_none(attr)
         if cb is None:
             continue
@@ -655,6 +656,8 @@ def sync_metric_combos(ctx, metric: str) -> None:
             cb.setCurrentIndex(idx)
         finally:
             cb.blockSignals(blocked)
+    # The Statistics Property is a spec whose value is the active metric: it re-reads rather than being set.
+    refresh_stats_property_combo(ctx)
 
 
 def set_active_metric(ctx, metric: str) -> None:
@@ -805,6 +808,81 @@ def populate_metric_combo(
 
 
 
+#: A section header in an :class:`Option` list: shown, never chosen (its value cannot match a state value).
+HEADER_PREFIX = "header:"
+NO_CHANNEL = "—"
+SHAPE_HEADER = "Shape Features"
+NO_SMFISH_TIP = "This channel has no smFISH count column."
+NO_PROPERTY_CHOICE = "A calculated value has one property, so there is nothing to choose."
+
+
+def plot_channel_options(ctx) -> list[Option]:
+    """The Channel list of a plot tab as :class:`Option` entries — what :func:`update_channel_selector` puts in the
+    plot combos: the fluorescence channels and the ratios inline (upper-case, as the rest of the app shows them), the
+    shape features under a ``— Shape Features —`` header that cannot be chosen; ``—`` when the dataset has none."""
+    real = [ch.upper() for ch in (ctx.state.channel.fluor_channels or [])]
+    ratios = [ratio_label_for(ctx, r) for r in (ctx.state.channel.ratio_metrics or [])]
+    shapes = [shape_column_label(c) for c in (ctx.state.channel.shape_features or [])]
+    out = [Option(label, label) for label in real + ratios]
+    if shapes:
+        out.append(Option(HEADER_PREFIX + SHAPE_HEADER, f"— {SHAPE_HEADER} —", enabled=False))
+        out += [Option(label, label) for label in shapes]
+    return out or [Option(NO_CHANNEL, NO_CHANNEL)]
+
+
+def stats_channel_options(ctx) -> list[Option]:
+    """The Statistics Channel list: every measurement column, so any value can be compared — the channels, an smFISH
+    channel's ``(spots)`` entry, the ratios, and the shape features (no header: the list is flat)."""
+    out: list[str] = []
+    for ch in list(ctx.state.channel.fluor_channels or []):
+        out.append(ch.upper())
+        if ch in ctx.state.channel.smfish_channels:
+            out.append(f"{ch.upper()} (spots)")
+    out.extend(ratio_label_for(ctx, r) for r in (ctx.state.channel.ratio_metrics or []))
+    out.extend(shape_column_label(c) for c in (ctx.state.channel.shape_features or []))
+    return [Option(label, label) for label in (out or [NO_CHANNEL])]
+
+
+def metric_options(ctx, *, channel_entry: str, smfish_channel: str | None = None,
+                   include_fraction: bool = False) -> list[Option]:
+    """The Property list for *channel_entry* as :class:`Option` entries — what :func:`populate_metric_combo` puts in
+    a Property combo. A ratio or shape feature has one computed value per cell, so its list is the single
+    ``Calculated Val`` entry; a real channel gets every metric (and, with *include_fraction*, the fraction and the
+    count of cells above the ON cutoff), with ``smFISH Count`` greyed — and saying why — for a channel that carries no
+    count column."""
+    from review.data.metric_labels import CALCULATED_VAL_LABEL, EVENTS_LABEL, FRACTION_LABEL, METRIC_ORDER
+
+    channel = ctx.state.channel
+    mapped = channel.label_to_channel_key.get(channel_entry)
+    if mapped and (is_ratio_key(mapped) or is_shape_column(mapped)):
+        return [Option(CALCULATED_VAL_LABEL, CALCULATED_VAL_LABEL)]
+    supports = channel_supports_smfish(smfish_channel or "", channel.smfish_channels)
+    labels = list(METRIC_ORDER) + ([FRACTION_LABEL, EVENTS_LABEL] if include_fraction else [])
+    return [Option(label, label, enabled=(supports or label != "smFISH Count"),
+                   tip=("" if (supports or label != "smFISH Count") else NO_SMFISH_TIP)) for label in labels]
+
+
+def metric_disabled_reason(ctx, *, channel_entry: str) -> str | None:
+    """Why the Property list is inert for *channel_entry*, or ``None``: a shape feature has no property choice at
+    all, so the control is greyed rather than a one-entry list."""
+    mapped = ctx.state.channel.label_to_channel_key.get(channel_entry)
+    return NO_PROPERTY_CHOICE if mapped and is_shape_column(mapped) else None
+
+
+def metric_choice(ctx, current: str, options: list[Option]) -> str:
+    """The Property label to show over *options*: *current* while it is on offer (and enabled), else the label of the
+    active metric, else the first entry — the fallback :func:`populate_metric_combo` applies."""
+    from review.data.metric_labels import METRIC_KEY_TO_LABEL
+
+    usable = [o.value for o in options if o.enabled]
+    if current in usable:
+        return current
+    fallback = METRIC_KEY_TO_LABEL.get(ctx.state.channel.active_metric, "Mean Intensity")
+    if fallback in usable:
+        return fallback
+    return usable[0] if usable else ""
+
+
 def refresh_heatmap_aggregation_options(ctx) -> None:
     """Grey out the threshold-based heatmap aggregations for metrics that have
     no cutoff of their own.
@@ -849,20 +927,11 @@ def refresh_heatmap_aggregation_options(ctx) -> None:
 
 
 def refresh_stats_property_combo(ctx) -> None:
-    """Reshape the stats Property combo to match the stats channel combo.
-
-    A8 teardown: takes ``ctx`` — both combos come from ``ctx.widgets`` and the
-    channel fallback from typed state, so it names no god-object."""
-    ch_cb = ctx.widgets.get_or_none("_stats_channel_cb")
-    m_cb = ctx.widgets.get_or_none("_stats_property_cb")
-    if m_cb is None:
-        return
-    channel = str(ch_cb.currentText() or "") if ch_cb is not None else ""
-    # Strip the " (spots)" suffix so smfish-enable matching works.
-    smf_base = channel.split(" ")[0] if channel else ctx.state.channel.active_channel
-    populate_metric_combo(ctx,
-        m_cb, channel_entry=channel, smfish_channel=smf_base,
-    )
+    """Re-read the Statistics page's controls: its Property list follows its Channel, and its value is the app's
+    active metric (``features/stats/controls.py``). A no-op while the tab is unbuilt."""
+    binder = ctx.widgets.get_or_none("_stats_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 

@@ -622,7 +622,7 @@ class ReviewApp(QWidget):
     # stats results-panel builder can wire the Property combo through the
     # ``ctx.runtime.stats`` namespace (prefix ``_stats_``) without naming the
     # god-object; the body stays fully app-side.
-    def _stats_property_change(self) -> None: return on_stats_property_change(self._ctx)
+    def _stats_property_change(self, label: str = "") -> None: return on_stats_property_change(self._ctx, label)
         # Stats display refreshes on its own when run; nothing to redraw here.
 
     def _toggle_sem(self) -> None: return toggle_sem(self._ctx)

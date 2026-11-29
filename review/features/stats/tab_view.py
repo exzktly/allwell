@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QLabel, QScrollArea, QTextEdit,
+    QFrame, QLabel, QScrollArea, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
@@ -318,22 +318,11 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     reg.register("_stats_page_body", page)
     stats_ctrl = reg.register("_stats_ctrl", band)
 
-    # Channel, Statistic, Timepoint, Test and the pickers a test may ask for are specs (``controls.SPECS``), rendered into
-    # the band and kept on ``StatsState`` by one binder (``controller.refresh_controls``). Property sits among them, built
-    # by hand: the shared ``populate_metric_combo`` fills it and it follows the app's active metric.
+    # Channel, Property, Statistic, Timepoint, Test and the pickers a test may ask for are specs (``controls.SPECS``),
+    # rendered into the band and kept on ``StatsState`` (and the app's active metric) by one binder
+    # (``controller.refresh_controls``).
     binder = controls.binder_for(ctx)
-    render_band(stats_ctrl, controls.placed("channel"), binder, registry=reg)
-
-    # Per-tab Property combo — picks which CSV column drives the test.
-    # Mirrors the Plotting band's Property combo's state, kept local so it
-    # appears next to the channel/statistic selectors.
-    from review.data.metric_labels import METRIC_ORDER as _ST_METRIC_ORDER
-    property_cb = reg.register("_stats_property_cb", QComboBox())
-    property_cb.addItems(_ST_METRIC_ORDER)
-    property_cb.currentIndexChanged.connect(
-        lambda _i: ctx.runtime.stats.property_change()
-    )
-    stats_ctrl.add_scope("Property", property_cb)
+    render_band(stats_ctrl, controls.placed("channel", "property"), binder, registry=reg)
 
     rendered = render_band(stats_ctrl, controls.placed("statistic", "timepoint", "test", "control", "var_a", "var_b"),
                            binder, registry=reg)
@@ -431,22 +420,10 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
 
     stats_update_tp_menu(ctx)
 
-    # Reshape the per-tab Property combo to match the currently-selected
-    # stats channel (ratio channels collapse to ``Calculated Val``); then
-    # sync the selection to the canonical ``_active_metric``.
+    # The Property list follows the Statistics channel (ratio channels collapse to ``Calculated Val``), and its value is
+    # the canonical active metric: both are the property spec's, re-read by the binder.
     try:
         refresh_stats_property_combo(ctx)
-        from review.data.metric_labels import METRIC_KEY_TO_LABEL
-        label = METRIC_KEY_TO_LABEL.get(
-            ctx.state.channel.active_metric, "Mean Intensity"
-        )
-        idx = property_cb.findText(label)
-        if idx >= 0:
-            blocked = property_cb.blockSignals(True)
-            try:
-                property_cb.setCurrentIndex(idx)
-            finally:
-                property_cb.blockSignals(blocked)
     except Exception:
         swallowed()  # was: pass (silent except)
 

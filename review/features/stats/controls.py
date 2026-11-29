@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from review.core import channel_state_controller as csc
+from review.data.metric_labels import METRIC_KEY_TO_LABEL
 from review.features.stats import controller as sc
 from ui.controls import spec as k
 from ui.controls.binding import Binder
@@ -41,6 +43,9 @@ class StatsStore:
         ctx = self.ctx
         if path == "stats.channel":
             return sc.selected_channel(ctx)
+        if path == "stats.property":
+            return csc.metric_choice(ctx, METRIC_KEY_TO_LABEL.get(ctx.state.channel.active_metric, "Mean Intensity"),
+                                     self.property_options())
         if path == "stats.statistic":
             return sc.selected_statistic(ctx)
         if path == "stats.timepoint":
@@ -53,9 +58,25 @@ class StatsStore:
             return sc.selected_variable(ctx, path[-1])
         raise KeyError(path)
 
+    def property_entry(self) -> tuple[str, str]:
+        """``(channel entry, its smFISH base)`` the Property list is shaped for: the Statistics channel, with the
+        ``(spots)`` suffix stripped so the smFISH match works."""
+        channel = sc.selected_channel(self.ctx)
+        base = channel.split(" ")[0] if channel else self.ctx.state.channel.active_channel
+        return channel, base
+
+    def property_options(self) -> list[Option]:
+        channel, base = self.property_entry()
+        return csc.metric_options(self.ctx, channel_entry=channel, smfish_channel=base)
+
     def write(self, path: str, value) -> None:
         st = self.st
         if st is None:
+            return
+        if path == "stats.property":
+            # The active metric is the app's, shared with the plot tabs: the handler retires the previous run,
+            # validates an smFISH count against the channel and sets it.
+            sc.on_stats_property_change(self.ctx, str(value or ""))
             return
         setattr(st, path.split(".", 1)[1], str(value if value is not None else ""))
         # Each of these decides what would be tested: the previous run no longer describes it, and the Property list
@@ -69,7 +90,14 @@ def _options(values) -> list[Option]:
 
 SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="channel", kind=k.CHOICE, label="Channel", place=k.band(), bind="stats.channel",
-                options=lambda s: _options(sc.channel_options(s.ctx)), registry="_stats_channel_cb"),
+                options=lambda s: [Option(o.value, o.label, o.enabled, o.tip) for o in csc.stats_channel_options(s.ctx)], registry="_stats_channel_cb"),
+    # Which column drives the test. Its value is the app's active metric (a change here moves the plot tabs' Property too,
+    # and one made there shows here); its list follows the Statistics channel, with a calculated value's single entry
+    # and a greyed smFISH Count that says why (``channel_state_controller.metric_options``).
+    ControlSpec(id="property", kind=k.CHOICE, label="Property", place=k.band(), bind="stats.property",
+                options=lambda s: s.property_options(),
+                disabled=lambda s: csc.metric_disabled_reason(s.ctx, channel_entry=s.property_entry()[0]),
+                registry="_stats_property_cb"),
     ControlSpec(id="statistic", kind=k.CHOICE, label="Statistic", place=k.band(), bind="stats.statistic",
                 options=tuple(Option(v, v) for v in sc.STATISTIC_LABELS), registry="_stats_statistic_cb"),
     # The timepoint is a test parameter like any other: it invalidates what had been run, as the rest do.

@@ -203,6 +203,39 @@ own row (R28's SEM/SD bank, the nanowell combos), or a decline with its reason.
 Distribution's Display and Data panels 7 bound / 0 hand-built; Scatter's Display 2 / 1 (the saved-set highlight
 combo), its Data panels 4 / 4 and 0 / 2 (the SEM/SD bank). Re-run it per page as each is converted.
 
+**The Appearance tab is the style panel.** A page's display options (its Appearance root) are placed once into the
+figure's `ExportStyleSidebar` (`setLeading`, which keeps them for the panel's life), and the sidebar is the page the
+inspector lends. Building the display options for each opening buys nothing while the sidebar around them is lent,
+so the Appearance tab becomes an owned page only once the sidebar is specs throughout — R26's per-figure preference
+keys.
+
+**Probed, per panel** (bound spec controls / hand-built interactive widgets, on the minimal shell):
+
+| Page | Panel | Bound | Hand-built | What blocks it |
+|---|---|---|---|---|
+| Distribution | Display (Appearance root) | 6 | 0 | the sidebar (R26) |
+| Distribution | Replicates (Data) | 1 | 0 | — converted |
+| Scatter | Display (Appearance root) | 2 | 1 | the saved-set highlight combo; the sidebar (R26) |
+| Scatter | Axes (Data, cells and aggregate) | 4 | 4 | the nanowell X/Y and Subset/Baseline combos (R3b) |
+| Scatter | Statistics (Data) | 0 | 2 | the SEM/SD bank (R28) |
+| Heat Map | Layout (Data) | 3 | 5 | the grid-size spins and a button |
+| Heat Map | Statistics (Data) | 2 | 3 | the SEM/SD bank and the FOV switch (R28) |
+| Heat Map | Display (Appearance root) | 7 | 4 | the colour-map picker, Reset, Labels ›; the sidebar (R26) |
+
+The probe stopped after Heat Map; the other plot pages are measured as their blockers are worked.
+
+**I4, the phone sheet's Data tab.** Today the sheet lends the page's whole band as the inspector's Data tab
+(`PhoneShell.open_controls`: `insp.setTabWidget("data", band)`) and re-lays it in place as a form
+(`band.setForm(True)` → `widgets/control_band_form.py`), moving each item into a labelled row and undoing it all on
+close. Owning it takes three steps, each measured by `tests/test_phone_layout_app.py` and
+`tests/test_every_page_renders.py` (every page, every phone screen):
+1. The form's host is the sheet's own widget, an owned Data page, and the band stays where it is; items still move.
+2. An item the band rendered from a spec (it carries its `Bound` record: the spec and the page's binder) is rendered
+   fresh into its row on the same binder instead of moved — the shell needs no page import, since the record names
+   both. The band's own copy stays in the band.
+3. What is left moving is the hand-built items (panel rows, actions, a page's own block of controls); I6 lists them.
+The form's rules — label column, Data / Display / Actions sections, value-only painting, hints — are unchanged.
+
 **Order.** I5 step 1 (owned pages in the inspector, with a machinery test that the page is deleted, not returned),
 step 2 (`make_spec_panel`), step 3 (Distribution), then each all-spec panel; then I4 on the same mechanism; I6 last.
 

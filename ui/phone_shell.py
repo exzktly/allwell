@@ -2506,9 +2506,13 @@ class PhoneShell(QObject):
         # column, Data / Display / Actions; a page's own block of controls
         # (declared as ``controls``) takes its own stacked form.
         if hasattr(band, "setForm"):
+            # A control the band rendered from a spec is built again for the sheet, on the page's binder, rather
+            # than moved out of the band and back (``ui/controls/sheet``); the rest move as they always did.
+            from ui.controls.sheet import rebuild_for_sheet
+
             band.setForm(True, label_width=self.pt(phone_layout.SHEET_LABEL_PT),
                          row_height=self.pt(phone_layout.TOUCH_ROW_PT),
-                         gap=self.pt(phone_layout.TOUCH_GAP_PT))
+                         gap=self.pt(phone_layout.TOUCH_GAP_PT), rebuild=rebuild_for_sheet)
         else:
             band.setStacked(True)
         band.show()

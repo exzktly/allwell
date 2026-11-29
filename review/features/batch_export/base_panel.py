@@ -71,7 +71,10 @@ from review.core.lazy import lazy as _lazy
 _capture_params = _lazy("review.features.saved_plots.collect",
                         "capture_params")
 from widgets.form_grid import FormGrid
+from review.features.batch_export import controls
 from review.features.batch_export._page import form_row, form_wide, hug
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
 from review.core.channel_state_controller import (
     get_all_fluor_gates as _get_all_fluor_gates,
     on_cutoff_for_column as _on_cutoff_for_column,
@@ -465,6 +468,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         from widgets.card import Card
         from widgets.form_grid import FormGrid
 
+        # Sync from app, Clear all and Add group are specs (``controls.SPECS``) kept on the panel by one binder.
+        self._cmd_binder = Binder(controls.PanelStore(self))
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(theme.Spacing.md)
@@ -508,8 +513,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """"Batch Export · <mode>", with a quiet Sync from app and the primary Export."""
         from ui.page_chrome import PageHeader
 
-        sync = buttons.quiet("Sync from app", on_click=self._sync_from_app)
-        sync.setToolTip("Replace the export groups with the app's replicate sets.")
+        (sync,) = render_actions([spec for spec in controls.SPECS if spec.id == "sync"], self._cmd_binder)
         self._run_btn = buttons.primary("Export")
         self._run_btn.clicked.connect(self._run_batch)
         return PageHeader(f"Batch Export \u00b7 {self._mode_title()}", self, commands=(sync, self._run_btn))
@@ -581,7 +585,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """The Groups card's heading: a quiet Clear all, a quiet Quick setup menu, and Add group. Clear all is kept
         apart from Add group by the menu between them, so it is not pressed for its neighbour. Groups autosave to
         the dataset's persistence.json, so there is no Save or Load."""
-        clear = buttons.quiet("Clear all", on_click=self._grp_clear_all)
+        clear, add = render_actions([spec for spec in controls.SPECS if spec.id in ("clear_all", "add_group")],
+                                    self._cmd_binder)
         # A menu button draws one arrow: the theme's shared chevron, through ``hasMenu`` (CLAUDE.md §7.12).
         qs_btn = buttons.tool_button(self, buttons.QUIET)
         qs_btn.setText("Quick setup")
@@ -592,7 +597,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         qs_menu.addAction("One group per row  (row A = all A wells, \u2026)", self._quick_by_row)
         qs_menu.addAction("One group per column  (column 01 = all column-01 wells, \u2026)", self._quick_by_col)
         self._vsel_add_quick_setup_menu(qs_menu)
-        add = buttons.default("Add group", on_click=self._grp_add)
         return clear, qs_btn, add
 
     def _build_group_editor(self, layout: QVBoxLayout) -> None:
@@ -2326,6 +2330,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         # Groups changed → mirror them into persistence.json (no-op while the
         # panel is still building or hydrating from disk).
         self._persist_groups()
+        binder = getattr(self, "_cmd_binder", None)
+        if binder is not None:
+            binder.refresh()        # Clear all is offered while there is a group
         # Remove everything except the trailing stretch
         while self._grp_inner_layout.count() > 1:
             item = self._grp_inner_layout.takeAt(0)

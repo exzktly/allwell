@@ -34,6 +34,9 @@ from widgets.page_body import build_page_body
 from core.safe import swallow, swallowed
 from review.core.ui_helpers import clear_layout
 from review.features.saved_plots import controller as C
+from review.features.saved_plots import controls
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
 from review.features.saved_plots.state import get_store
 from ui import buttons
 from ui import theme
@@ -200,8 +203,12 @@ def build_saved_plots_tab(ctx, parent: QWidget) -> None:
     band.add_scope("", count_lbl)
     band.add_action(reg.register("_saved_plots_export_btn",
                                  _build_export_button(ctx, band)))
-    clear_btn = buttons.default("Clear all", band)
-    clear_btn.clicked.connect(lambda: _confirm_clear(ctx))
+    # Clear all is a spec (``controls.SPECS``), greyed while nothing is saved; the gallery tells its binder how many
+    # plots it holds each time it is rebuilt.
+    store = controls.SavedPlotsStore()
+    store.on_clear = lambda: _confirm_clear(ctx)
+    binder = reg.register("_saved_plots_binder", Binder(store))
+    (clear_btn,) = render_actions(controls.SPECS, binder, registry=reg)
     band.add_action(clear_btn)
 
     # Empty-state ↔ gallery stack, toggled by the saved-plot count (NOT by
@@ -323,6 +330,10 @@ def populate_saved_plots_grid(ctx) -> None:
     if lbl is not None:
         n = len(records)
         lbl.setText(f"{n} saved plot{'' if n == 1 else 's'}")
+    binder = ctx.widgets.get_or_none("_saved_plots_binder")
+    if binder is not None:
+        binder.store.count = len(records)
+        binder.refresh()
 
     stack = ctx.widgets.get_or_none("_saved_plots_stack")
     if stack is not None:

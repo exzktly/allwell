@@ -8,6 +8,7 @@ matplotlib rendering, click handling, and combo wiring.
 
 from __future__ import annotations
 
+from review.core.multi_pickers import refresh_face
 import logging
 
 _logger = logging.getLogger(__name__)
@@ -717,7 +718,7 @@ def update_scatter_tp_selection_display(ctx) -> None:
     """
     tp_button = ctx.widgets.get_or_none("_scatter_tp_button")
     if tp_button is not None:
-        tp_button.setText(multiselect_button_text(
+        refresh_face(tp_button, multiselect_button_text(
             "Timepoints", ctx.runtime.scatter.tp_selections or {}))
 
 
@@ -733,5 +734,5 @@ def update_tp_selection_display(ctx) -> None:
     """Update the aggregate scatter picker button's "Timepoints: …" readout."""
     tp_button = ctx.widgets.get_or_none("_scatter_agg_tp_button")
     if tp_button is not None:
-        tp_button.setText(multiselect_button_text(
+        refresh_face(tp_button, multiselect_button_text(
             "Timepoints", ctx.runtime.scatter.agg_tp_selections or {}))

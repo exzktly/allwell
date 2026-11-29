@@ -8,6 +8,7 @@ tests.
 
 from __future__ import annotations
 
+from review.core.multi_pickers import refresh_face as _face
 from review.domain.fold_change_scopes import plots_held
 import logging
 
@@ -137,16 +138,6 @@ def series_button_text(ctx) -> str:
     by_id = {v.id: v.name for v in series_variables(ctx)}
     names = [by_id[vid] for vid in sorted(order, key=order.get) if vid in by_id]
     return f"Series: {NAME_JOIN.join(names)}" if names else f"Series: {NO_SERIES_LABEL.lower()}"
-
-
-def _face(button, text: str) -> None:
-    """Put *text* on a picker's face: a ``MultiSelectButton`` words its own face from the formatter the tab gave it,
-    so it is asked to read again; a plain button is written."""
-    refresh = getattr(button, "refreshFace", None)
-    if callable(refresh):
-        refresh()
-    else:
-        button.setText(text)
 
 
 def set_series_variables(ctx, chosen) -> None:

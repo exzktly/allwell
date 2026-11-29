@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from review.core.multi_pickers import plain_picker
+from review.core.ui_helpers import multiselect_button_text
 
 from PySide6.QtWidgets import (
     QComboBox, QVBoxLayout,
@@ -20,7 +22,6 @@ from review.features.export.service import (
     export_cell_data_from, export_scatter_agg_data)
 from review.features.scatter.cell_scope_compute import agg_cell_scope
 from review.features.scatter._observations import build_axis_controls
-from ui import buttons
 
 
 #: The aggregate page's four axis specs, in the order its Axes page lists them.
@@ -78,9 +79,10 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     # Self-describing — the button's own text carries the "Timepoints: …
     # selected" readout (see update_tp_selection_display), so it needs no
     # separate caption or count label beside it.
-    agg_tp_button = reg.register("_scatter_agg_tp_button", buttons.default("Timepoints: none"))
-    agg_tp_button.setProperty("variant", "default")
-    agg_tp_button.clicked.connect(lambda _=False: _open_timepoint_selector(ctx))
+    agg_tp_button = plain_picker(
+        ctx, binder, next(s for s in scatter_controls.SPECS if s.id == "agg_timepoints"), None,
+        lambda: multiselect_button_text("Timepoints", ctx.runtime.scatter.agg_tp_selections or {}),
+        lambda: _open_timepoint_selector(ctx))
     ctrl.add_scope("", agg_tp_button)
     ctx.runtime.scatter.agg_tp_selections = {}
     # Stash the aggregate tp-selection summary refresher so view_state restore can

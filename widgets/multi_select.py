@@ -343,6 +343,10 @@ class MultiSelectButton(QWidget):
     def _set_face(self, text: str) -> None:
         self._button.setText(text if self._plain else f"{text} {CHEVRON}")
 
+    def click(self) -> None:
+        """Press the button: show the list (a person's click, for a caller that drives it as one)."""
+        self._button.click()
+
     def refreshFace(self) -> None:
         """Word the face again: for a formatter that reads state this widget does not hold."""
         self._refresh_summary()

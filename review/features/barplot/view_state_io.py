@@ -12,6 +12,7 @@ the authoritative selection is ``tp_selections``.
 
 from __future__ import annotations
 
+from review.core.multi_pickers import refresh_face
 import logging
 from typing import Any
 
@@ -140,7 +141,7 @@ def apply_bar(ctx, state: dict) -> None:
                         break
             btn = ctx.widgets.get_or_none("_bar_tp_button")
             if btn is not None:
-                btn.setText(multiselect_button_text("Timepoints", sels))
+                refresh_face(btn, multiselect_button_text("Timepoints", sels))
         except Exception:
             _logger.debug("view_state: bar tp post-restore sync failed", exc_info=True)
     _bar = ctx.state.feature_slice("bar")

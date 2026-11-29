@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from review.core.multi_pickers import plain_picker
+from review.core.ui_helpers import multiselect_button_text
 from review.core.channel_state_controller import (
     on_metric_selected, on_plot_channel_selected,
 )
@@ -35,7 +37,6 @@ from review.features.export.service import (
     export_bar_plot_data, export_cell_data_from)
 from review.features.barplot.cell_scope_compute import cell_scope
 from ui import theme
-from ui import buttons
 from ui.controls.build import ColumnRows, render_rows
 
 # The Bar Plots figure: three stacked subplots (mean / fraction / n).
@@ -129,11 +130,10 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # Self-describing — the button's own text carries the "Timepoints: …
     # selected" readout (see ``update_bar_tp_selection_display``), so it needs
     # no separate caption or count label beside it.
-    tp_button = reg.register("_bar_tp_button", buttons.default("Timepoints: none"))
-    tp_button.setProperty("variant", "default")
-    tp_button.clicked.connect(
-        lambda _=False: open_bar_timepoint_selector(ctx)
-    )
+    tp_button = plain_picker(
+        ctx, controls.binder_for(ctx), next(s for s in controls.SPECS if s.id == "timepoints"), bar_ctrl,
+        lambda: multiselect_button_text("Timepoints", ctx.state.bar.tp_selections),
+        lambda: open_bar_timepoint_selector(ctx))
     bar_ctrl.add_scope("", tp_button)
     # Hidden legacy single-tp combo — kept so export / save-figure code that
     # reads ``_bar_tp_cb.currentText()`` (export/service.py, view_state.py,

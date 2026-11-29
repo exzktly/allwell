@@ -35,7 +35,7 @@ from review.features.response.controller import (
     update_timepoint_button,
 )
 from review.features.response import controls
-from ui.controls.build import ColumnRows, adopt, render_band, render_form, render_rows
+from ui.controls.build import ColumnRows, render_band, render_form, render_rows
 
 #: The figure. One axes, wide rather than tall — a dose–response is read across.
 _FIG_W, _FIG_H, _DPI = 7.2, 4.6, 100
@@ -190,18 +190,10 @@ def build_response_tab(ctx, parent: QWidget) -> None:
 
 
 def _picker(ctx, binder, spec_id: str, parent, face, opener):
-    """One of the two multi-select pickers: a plain ``MultiSelectButton`` (its face reads exactly what *face* says),
-    opening the controller's own checkbox page, adopted by the page's binder so it lists its options and keeps its ticks
-    on the state."""
-    from widgets.multi_select import MultiSelectButton
+    """One of the two multi-select pickers (``review.core.multi_pickers.plain_picker``)."""
+    from review.core.multi_pickers import plain_picker
 
-    spec = next(s for s in controls.SPECS if s.id == spec_id)
-    button = MultiSelectButton(parent, noun=spec.label, title=spec.label, plain=True)
-    button._button.setProperty("variant", "default")
-    button.setFaceFormatter(lambda _checked, _every: face())
-    button.setOpener(lambda _b: opener())
-    adopt(spec, button, binder, registry=ctx.widgets)
-    return button
+    return plain_picker(ctx, binder, next(s for s in controls.SPECS if s.id == spec_id), parent, face, opener)
 
 
 def _build_fit_popover(ctx, band):

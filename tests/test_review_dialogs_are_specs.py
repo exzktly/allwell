@@ -246,3 +246,21 @@ def test_response_series_write_keeps_the_pick_order_the_list_does_not(tab):  # n
     store.write("response.series", ["cl", "rna"])              # the list's order: cl before rna
     assert rctl.selected_series_ids(tab.ctx) == ["rna", "cl"]  # rna keeps its place, cl goes to the end
     assert store.read("response.series") == ["rna", "cl"]
+
+
+def test_bar_timepoint_picker_is_bound_and_keeps_its_face(qtbot, mini_dataset):
+    """A plain button: it reads exactly the words the page gives it, and a tick reaches the page's own dict."""
+    from review.features.barplot import controls as bar_controls
+    from tests._minimal_shell import build_page
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "Bar Plots", mini_dataset)
+    button = ctx.widgets.get("_bar_tp_button")
+    sels = ctx.state.bar.tp_selections
+    sels.clear()
+    sels.update({"0": True, "6": False, "24": True})
+    bar_controls.binder_for(ctx).refresh()
+    assert [d for d, _t in button.items()] == ["0", "6", "24"]
+    assert button.checkedData() == ["0", "24"]
+    button.setCheckedData(["6"])                            # a tick reaches the dict, through the store
+    assert sels == {"0": False, "6": True, "24": False}
+    assert button.text() == "Timepoints: 1 of 3"            # no chevron: the page words the whole face

@@ -96,3 +96,9 @@ class ResponseState:
     #: label is renamed, and a comparison restored against a different curve
     #: would look exactly like the one that was saved.
     compare_series_id: str = ""
+
+    #: The series the Compare EC50 to control offers, as ``(label, series id)`` in legend order — the curves of the
+    #: last figure drawn (``controller.remember_compare_choices``). **Not saved**: it is what the figure drew, not
+    #: something the user chose, and the next redraw rebuilds it. It is state rather than a read of the control's
+    #: list so that the control (a spec, ``controls.py``) offers what the figure drew without being asked to hold it.
+    compare_offered: list[tuple[str, str]] = field(default_factory=list)

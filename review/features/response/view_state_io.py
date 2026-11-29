@@ -20,9 +20,8 @@ from typing import Any
 # and a deferred feature import that is not breaking a cycle is one the budget
 # guard counts for nothing.
 from review.features.response.controller import (
-    FRACTION_LABEL, refresh_response_metric_combo, refresh_series_control,
-    refresh_x_combo,
-    update_timepoint_button,
+    FRACTION_LABEL, numeric_variables, reconcile_x_variable, refresh_controls,
+    refresh_response_metric_combo, refresh_series_control, update_timepoint_button,
 )
 from review.features.response.response_compute import FIT_MODELS, FIT_NONE
 
@@ -75,14 +74,16 @@ def snapshot_response(ctx) -> dict:
 
 
 def apply_response(ctx, state: dict) -> None:
-    """Restore *state*, then push it onto the controls.
+    """Restore *state* into the slice, then have the controls re-read it.
 
-    Writing the slice alone is half the job: the Fit popover's combo and its two
-    line edits are seeded when the popover is built and never read the slice
-    again, so a restore that skipped them left a figure drawn with a 4PL above a
-    control reading ``None``. That is the defect the bar tab's significance
-    picker had, recorded in ARCHITECTURE — the control the user would reach for
-    is exactly the one showing the wrong thing.
+    Writing the slice alone is half the job: a control that is not told the
+    state changed keeps showing the old one, so a restore that skipped it left a
+    figure drawn with a 4PL above a control reading ``None``. That is the
+    defect the bar tab's significance picker had, recorded in ARCHITECTURE —
+    the control the user would reach for is exactly the one showing the wrong
+    thing. The X, Fit and Compare controls are specs bound to the slice, so one
+    refresh of their binder shows them; Channel and Property are still hand-built
+    combos and are set here.
     """
     slice_ = ctx.state.feature_slice("response")
     if slice_ is None or not isinstance(state, dict):
@@ -114,8 +115,8 @@ def apply_response(ctx, state: dict) -> None:
         # complete restore.
         one = str(state.get("series_variable_id", "") or "")
         slice_.series_variable_ids = [one] if one else []
-    # The combo is filled from the drawn curves on the next redraw
-    # (``controller.refresh_compare_combo``), which is what pushes this onto it.
+    # The Compare list is offered from the drawn curves on the next redraw
+    # (``controller.remember_compare_choices``); until then it reads None.
     slice_.compare_series_id = str(state.get("compare_series_id", "") or "")
     slice_.channel = str(state.get("channel", "") or "")
     metric_label = str(state.get("metric_label", "") or "")
@@ -130,28 +131,22 @@ def apply_response(ctx, state: dict) -> None:
 
 
 def _sync_controls(ctx, slice_, x_variable_id) -> None:
-    """Push the restored state onto the widgets, signals blocked.
+    """Show the restored state on the controls, with no redraw.
 
-    Blocked because each of these emits a redraw, and a redraw part-way through
-    a restore draws a figure from half the state — which then looks like the
-    restore itself was wrong.
+    Nothing here redraws: a redraw part-way through a restore draws a figure
+    from half the state — which then looks like the restore itself was wrong.
+    The spec-built controls re-read the slice under the binder's own signal
+    suppression; the two hand-built combos are set with their signals blocked.
     """
-    combo = ctx.widgets.get_or_none("_response_x_cb")
-    if combo is not None and x_variable_id:
-        refresh_x_combo(ctx)
-        index = combo.findData(str(x_variable_id))
-        if index >= 0:
-            combo.blockSignals(True)
-            combo.setCurrentIndex(index)
-            combo.blockSignals(False)
-            # The slice mirrors the combo, and the signals that normally keep
-            # it in step are blocked here. Left unwritten, the axis the member
-            # seam reads would be whatever the combo had settled on before the
-            # restore — so a saved plot grouped by Cell line would come back
-            # crossed against the wrong variable, or not crossed at all.
-            slice_.x_variable_id = str(x_variable_id)
+    # Only a variable this plate offers: a saved X the plate no longer has leaves the pick as it was, which
+    # ``reconcile_x_variable`` then keeps or replaces by the first.
+    if x_variable_id and str(x_variable_id) in {v.id for v in numeric_variables(ctx)}:
+        # The slice is what the member seam reads, so a saved plot grouped by Cell line comes back crossed against
+        # the right variable rather than the one the axis had settled on before the restore.
+        slice_.x_variable_id = str(x_variable_id)
+    reconcile_x_variable(ctx)
 
-    # After the x combo, never before: ``refresh_series_control`` drops whichever
+    # After the x variable, never before: ``refresh_series_control`` drops whichever
     # variable is on X, so reconciling the series against a stale x would drop
     # the wrong one.
     refresh_series_control(ctx)
@@ -176,21 +171,5 @@ def _sync_controls(ctx, slice_, x_variable_id) -> None:
                 metric_combo.setCurrentIndex(index)
                 metric_combo.blockSignals(False)
 
-    fit_combo = ctx.widgets.get_or_none("_response_fit_cb")
-    if fit_combo is not None:
-        index = fit_combo.findData(slice_.fit_model)
-        if index >= 0:
-            fit_combo.blockSignals(True)
-            fit_combo.setCurrentIndex(index)
-            fit_combo.blockSignals(False)
-
-    for which in ("top", "bottom"):
-        edit = ctx.widgets.get_or_none(f"_response_fit_{which}")
-        if edit is None:
-            continue
-        value = getattr(slice_, f"fit_{which}", None)
-        edit.blockSignals(True)
-        edit.setText("" if value is None else f"{value:g}")
-        edit.blockSignals(False)
-
+    refresh_controls(ctx)
     update_timepoint_button(ctx)

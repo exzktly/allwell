@@ -532,3 +532,63 @@ def test_a_line_style_choice_writes_the_token_not_the_label(qtbot, monkeypatch):
     sb._prefs["line_style"] = ":"
     sb._resync_pref_fields()
     assert choice.currentData() == ":"
+
+
+def test_a_limit_typed_with_all_targeted_reaches_the_flat_key_and_the_all_bucket(qtbot, monkeypatch):
+    """The exact text, committed as a user commits it (Enter). A field that kept its text in the widget alone leaves the
+    style pass, which reads the key, on the old limit."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    field = _w(sb, "y_lim_max")
+    field.setText("4.5")
+    field.editingFinished.emit()
+    assert sb._prefs["y_lim_max"] == "4.5" and sb._axis_buckets["All"]["y_lim_max"] == "4.5"
+    assert sb._prefs["y_lim_min"] == "" and _w(sb, "x_lim_max").text() == ""
+
+
+def test_a_limit_typed_for_one_axis_is_that_axis_s_and_the_others_show_none(qtbot, monkeypatch):
+    """The limit is in the bucket of the targeted axis (and the flat key, which the style pass applies to a targeted
+    axis). A panel with no limit of its own shows none — not the one typed for its neighbour."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    sb._axis_cb.setCurrentText("1")
+    field = _w(sb, "y_lim_min")
+    field.setText("0.5")
+    field.editingFinished.emit()
+    assert sb._axis_buckets["1"]["y_lim_min"] == "0.5" and "All" not in sb._axis_buckets or (
+        sb._axis_buckets["All"].get("y_lim_min") in ("", None))
+    sb._axis_cb.setCurrentText("2")
+    assert field.text() == ""
+    sb._axis_cb.setCurrentText("1")
+    assert field.text() == "0.5"
+
+
+def test_the_log_switch_writes_its_key_and_redraws_the_figure(qtbot, monkeypatch):
+    """A redraw, not only a restyle: a tab that pins its own log state overrules a restyle outright. The base combo
+    that stays hand-built is read into the summary beside it."""
+    _a, _f, sb, calls = _two_panel(qtbot, monkeypatch)
+    _w(sb, "y_log").setChecked(True)
+    assert sb._prefs["y_log"] is True and sb._axis_buckets["All"]["y_log"] is True
+    assert "bound" in calls and _summary(sb, "Limits & scale") == "Y log"
+    sb._log_axis_widgets["y"][2].setCurrentText("2")
+    assert _summary(sb, "Limits & scale") == "Y log base 2"
+
+
+def test_the_per_cell_scatter_s_log_switches_write_the_scatter_keys(qtbot, monkeypatch):
+    """The scatter pins its log state to preferences of its own (default on); writing the shared key would turn a
+    switch that reads ``scatter_x_log`` into one that does nothing."""
+    _a, _f, sb, _c = _build(qtbot, monkeypatch, "_scatter_fig")
+    assert _w(sb, "scatter_x_log").isChecked() and "x_log" not in {b.spec.id for b in sb._binder.controls()}
+    _w(sb, "scatter_x_log").setChecked(False)
+    assert sb._prefs["scatter_x_log"] is False and sb._prefs["x_log"] is False
+
+
+def test_auto_scale_blanks_every_limit_field_and_every_bucket(qtbot, monkeypatch):
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    sb._axis_cb.setCurrentText("2")
+    field = _w(sb, "y_lim_max")
+    field.setText("9")
+    field.editingFinished.emit()
+    sb._axis_cb.setCurrentText("All")
+    _w(sb, "auto_scale").click()
+    assert sb._axis_buckets["2"].get("y_lim_max", "") in ("", None) and sb._prefs["y_lim_max"] == ""
+    sb._axis_cb.setCurrentText("2")
+    assert field.text() == ""

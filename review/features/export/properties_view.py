@@ -88,9 +88,7 @@ _FEATURES_THAT_REDRAW_THEMSELVES = tuple(
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
-_HI_EDIT_MAX_W = 76
 _LIST_WIDGET_MAX_H = 140
-_LO_EDIT_MAX_W = 76
 
 
 #: Single source of truth for the style-panel width — read by both the
@@ -881,45 +879,22 @@ class ExportStyleSidebar(QWidget):
                             facet="axis_limits" if typed_limits else
                             "colour_limits" if self._supports("colour_limits") else "log_axes",
                             expanded=False)
-        for lim_key, label in ([("x_lim", "X limits"), ("y_lim", "Y limits")] if typed_limits else []):
-            lo_edit = QLineEdit(str(self._prefs[f"{lim_key}_min"]))
-            lo_edit.setMaximumWidth(_LO_EDIT_MAX_W)
-            hi_edit = QLineEdit(str(self._prefs[f"{lim_key}_max"]))
-            hi_edit.setMaximumWidth(_HI_EDIT_MAX_W)
-            self._bind_getter_setter(f"{lim_key}_min", lo_edit)
-            self._bind_getter_setter(f"{lim_key}_max", hi_edit)
-            kit.add_row(s_lim, label, kit.hrow(lo_edit, QLabel("…"), hi_edit, spacing=sp.xs))
+        # The limits are text fields (a blank is "autoscale"), a low and a high end in one row with "…" between.
+        for lim_key in (["x_lim", "y_lim"] if typed_limits else []):
+            self._render(self._rows(s_lim, joiner="…"), f"{lim_key}_min", f"{lim_key}_max")
         if self._supports("colour_limits"):
             # MATLAB's ``clim``: the range of the figure's colour scale — the Array view's filled nanowells, the
             # Spatial and Multivariate maps — wherever a colour bar keys it (``plot_style._apply_colour_limits``).
             # A restyle, not a redraw: ``set_clim`` recolours the drawn artists and their colour bar follows.
-            c_lo = QLineEdit(str(self._prefs.get("c_lim_min", "")))
-            c_lo.setMaximumWidth(_LO_EDIT_MAX_W)
-            c_hi = QLineEdit(str(self._prefs.get("c_lim_max", "")))
-            c_hi.setMaximumWidth(_HI_EDIT_MAX_W)
-            c_lo.setAccessibleName("Colour limit, low end")
-            c_hi.setAccessibleName("Colour limit, high end")
-            for edit in (c_lo, c_hi):
-                edit.setPlaceholderText("auto")
-                edit.setToolTip("The color scale's range, as MATLAB's clim: values below the low end take the "
-                                "first color, above the high end the last. Blank keeps the plot's own end. "
-                                "Applies to every plot on this figure with a color bar.")
-            self._bind_getter_setter("c_lim_min", c_lo)
-            self._bind_getter_setter("c_lim_max", c_hi)
-            kit.add_row(s_lim, "Color limits", kit.hrow(c_lo, QLabel("…"), c_hi, spacing=sp.xs),
-                        facet="colour_limits")
+            self._render(self._rows(s_lim, "colour_limits", caption="Color limits", joiner="…"),
+                         "c_lim_min", "c_lim_max")
         # Give the limits back to the plot. Typing a limit is easy and undoing
         # it was not: blanking the four fields by hand leaves the axes exactly
         # where they were, because the style pass only ever *sets* limits and
         # has no way to re-enable autoscale (the same reason the Reset button
         # redraws). ``_autoscale_axes`` does the three things that together
         # amount to "forget them".
-        auto_btn = buttons.default("Auto scale")
-        auto_btn.setToolTip(
-            "Clear the typed limits — X, Y and color — on every panel of this "
-            "figure and let the plot scale its own axes again.")
-        auto_btn.clicked.connect(lambda _=False: self._autoscale_axes())
-        kit.add_full(s_lim, kit.hrow(auto_btn))
+        self._render(self._rows(s_lim, full=True), "auto_scale")
         # The log toggles, their bases, and the section summary that
         # reports them. A figure whose axes carry positions rather than
         # values shows none of the three — see the facet table. The
@@ -931,28 +906,13 @@ class ExportStyleSidebar(QWidget):
             # (default on) so the shared x_log/y_log — which other plot types reset
             # to linear — can't silently turn it off. Toggling triggers a redraw so
             # the axis re-tags itself; other figures keep the shared keys.
-            _is_scatter = self._is_scatter_cells_fig()
-            _xkey = "scatter_x_log" if _is_scatter else "x_log"
-            _ykey = "scatter_y_log" if _is_scatter else "y_log"
-            _xdef = True if _is_scatter else False
-            xlog_cb = ToggleSwitch("X log")
-            xlog_cb.setChecked(self._log_toggle_seed(_xkey, "x", _xdef))
-            ylog_cb = ToggleSwitch("Y log")
-            ylog_cb.setChecked(self._log_toggle_seed(_ykey, "y", _xdef))
-            self._bind_getter_setter(_xkey, xlog_cb)
-            self._bind_getter_setter(_ykey, ylog_cb)
-            # **A redraw, not a restyle.** The restyle path can only set the scale
-            # of an axis that is already drawn; it cannot re-decide anything the
-            # renderer chose from the data, and on a tab that pins its own log state
-            # (``_aw_force_xlog`` — Response Curves, the scatter) it is overruled
-            # outright, which is how the Response tab's X log toggle came to do
-            # nothing at all. Every figure redraws here for the same reason, and
-            # each redraw ends in a restyle anyway, so the lightweight path is not
-            # lost — it is merely no longer the only thing that runs.
-            xlog_cb.toggled.connect(lambda _=False: self._redraw_for_a_user_edit())
-            ylog_cb.toggled.connect(lambda _=False: self._redraw_for_a_user_edit())
-            kit.add_stacked(s_lim, "Log scale", kit.hrow(xlog_cb, ylog_cb), facet="log_axes")
-            _log_rows = [kit.rows[-1][2]]
+            _pair = (("scatter_x_log", "scatter_y_log") if self._is_scatter_cells_fig() else ("x_log", "y_log"))
+            # **A redraw, not a restyle** (``pref_controls.REDRAW_KEYS``). The restyle path can only set the scale
+            # of an axis that is already drawn; it cannot re-decide anything the renderer chose from the data, and
+            # on a tab that pins its own log state (``_aw_force_xlog`` — Response Curves, the scatter) it is
+            # overruled outright, which is how the Response tab's X log toggle came to do nothing at all.
+            bounds = self._render(self._rows(s_lim, "log_axes", caption="Log scale", stacked=True), *_pair)
+            xlog_cb, ylog_cb = (bounds[i].widget for i in _pair)
 
             # The base each log axis is drawn in. Editable rather than a fixed list:
             # ``LOG_BASE_CHOICES`` are what almost everyone wants and are one click
@@ -960,7 +920,7 @@ class ExportStyleSidebar(QWidget):
             # refusing to type it would be a control that answers a narrower
             # question than the one asked. Anything at or below 1 is not a base at
             # all and falls back to 10 (``plot_style.log_base_value``) rather than
-            # taking the axis down.
+            # taking the axis down. Hand-built: an editable combo is no kind the builder has.
             _xbase_cb = QComboBox()
             _xbase_cb.setEditable(True)
             _xbase_cb.addItems(list(LOG_BASE_CHOICES))
@@ -987,27 +947,26 @@ class ExportStyleSidebar(QWidget):
                                                 _ybase_lbl, _ybase_cb,
                                                 spacing=sp.xs),
                               facet="log_axes")
-            _log_rows.append(kit.rows[-1][2])
             # Which of the two a figure is offered is read off it as drawn
             # (``_refresh_log_axes``): an axis of positions takes no log scale.
             self._log_axis_widgets = {"x": (xlog_cb, _xbase_lbl, _xbase_cb),
                                       "y": (ylog_cb, _ybase_lbl, _ybase_cb)}
-            self._log_rows = _log_rows
+            self._log_rows = [kit.rows[-1][2]]
+
+            store = self._store
 
             def _lim_preview_text() -> str:
                 tags = []
-                if xlog_cb.isChecked():
+                if store.prefs.read(_pair[0]):
                     tags.append(f"X log{_base_suffix(_xbase_cb.currentText())}")
-                if ylog_cb.isChecked():
+                if store.prefs.read(_pair[1]):
                     tags.append(f"Y log{_base_suffix(_ybase_cb.currentText())}")
                 return ", ".join(tags) if tags else "linear"
 
             _lim_preview = QLabel(_lim_preview_text())
             _lim_preview.setProperty("textRole", "help")
             s_lim.setValueWidget(_lim_preview)
-            for _w in (xlog_cb, ylog_cb):
-                _w.toggled.connect(
-                    lambda *_a, _l=_lim_preview: _l.setText(_lim_preview_text()))
+            self._binder.after_refresh(lambda lab=_lim_preview: lab.setText(_lim_preview_text()))
             for _w in (_xbase_cb, _ybase_cb):
                 _w.currentTextChanged.connect(
                     lambda *_a, _l=_lim_preview: _l.setText(_lim_preview_text()))

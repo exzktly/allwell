@@ -591,7 +591,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         set_variant(self._run_btn, "primary")
         # Auto-fill the destination the first time (unless the user set one).
         if self._state.source and not self._dest_user_set:
-            self._binder.write("ome.destination", str(default_dest(self._state.source)))
+            self._dest_field.set_path(str(default_dest(self._state.source)))
         self.refresh_readout()
         # Then, once, whatever the file itself answers — here rather than inside
         # ``refresh_readout``, which is re-entrant: applying a suggestion edits
@@ -619,12 +619,12 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         """Programmatic set (job-queue ``show_job``) — unlike ``_browse()``,
         does not flip ``_dest_user_set``, so a later change still auto-fills
         the destination exactly as an interactive pick would."""
-        self._binder.write("ome.source", path)
+        self._src_field.set_path(path)
         self.refresh_readout()
 
     def set_destination_path(self, path: str) -> None:
         self._dest_user_set = True
-        self._binder.write("ome.destination", path)
+        self._dest_field.set_path(path)
         self.refresh_readout()
 
     def raw_fields(self) -> RawFields:

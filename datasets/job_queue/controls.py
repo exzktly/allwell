@@ -18,7 +18,6 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
 NOTHING_TO_CLEAR = "Nothing to remove: a running job is left alone, so stop it first."
-NO_JOB_RUNNING = "No job is running."
 NO_ANALYZE_STEP = "This recipe has no Analyze step, so there is no result to open."
 
 _HEADER = k.Placement(k.DIALOG_FOOT)
@@ -26,10 +25,6 @@ _HEADER = k.Placement(k.DIALOG_FOOT)
 
 def _clear_all_reason(store) -> str | None:
     return None if store.read("queue.clearable") else NOTHING_TO_CLEAR
-
-
-def _stop_reason(store) -> str | None:
-    return None if int(store.read("queue.running_jobs") or 0) > 0 else NO_JOB_RUNNING
 
 
 QUEUE_SPECS: dict[str, ControlSpec] = {s.id: s for s in (
@@ -51,7 +46,7 @@ QUEUE_SPECS: dict[str, ControlSpec] = {s.id: s for s in (
     # Only while a job runs (ARCHITECTURE.md §8, *The pages*).
     ControlSpec(id="queue_stop", kind=k.ACTION, label=lambda store: "Stop both jobs" if int(store.read("queue.running_jobs") or 0) > 1 else "Stop job",
                 button=k.DESTRUCTIVE, place=_HEADER,
-                visible=lambda store: int(store.read("queue.running_jobs") or 0) > 0, disabled=_stop_reason,
+                visible=lambda store: int(store.read("queue.running_jobs") or 0) > 0,
                 on_press=lambda store: store.press("stop"),
                 tooltip=("Cancel the running job outright, discarding whatever it has in flight. Pause queue winds "
                          "it down instead, keeping its progress.")),
@@ -83,4 +78,4 @@ RUNS_FILTER = ControlSpec(
     id="runs_recipe_filter", kind=k.CHOICE, label="Recipe", place=k.card("Runs"), bind="runs.filter",
     options=_filter_options, label_hidden="the row's own caption reads “Recipe”")
 
-__all__ = ["ALL_RECIPES", "NO_ANALYZE_STEP", "NO_JOB_RUNNING", "NOTHING_TO_CLEAR", "OPEN_RESULT", "QUEUE_SPECS", "RUNS_FILTER"]
+__all__ = ["ALL_RECIPES", "NO_ANALYZE_STEP", "NOTHING_TO_CLEAR", "OPEN_RESULT", "QUEUE_SPECS", "RUNS_FILTER"]

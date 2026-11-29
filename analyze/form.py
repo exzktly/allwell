@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 from analyze.advanced_section import AnalyzeAdvancedSectionMixin
 from analyze.form_chrome import AnalyzeFormChromeMixin
 from analyze.form_state import DEFAULT_SEG_METHOD
-from analyze.form_controls import INPUT_BROWSE, SEG_METHOD
+from analyze.form_controls import COPY_FROM_RUN, INPUT_BROWSE, SEG_METHOD, follow_form
 from ui.controls.build import build_control, render_actions
 from analyze.storage_options import storage_options
 from analyze.well_scope import AnalyzeRunScopeMixin, well_scope_options
@@ -95,6 +95,8 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         # Shown only while a remote is chosen in the run footer.
         self._build_remote_options_section(parent)
         parent.layout().addStretch(1)
+        follow_form(self)
+        self._form_binder.refresh()
         self._normalise_field_widths(parent)
         self._snapshot_form_defaults()
         # The wheel scrolls the form rather than changing the field under the pointer — a filter on each of this
@@ -108,11 +110,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         new data) and the user's own named presets (``analyze/presets.py``)."""
         from ui.page_chrome import PageHeader
 
-        self._open_pinfo_btn = buttons.quiet("Copy from a run…")
-        self._open_pinfo_btn.setToolTip(
-            "Open a run's pipeline_info.json and fill the whole form from it, "
-            "input folder included.")
-        self._open_pinfo_btn.clicked.connect(self._open_pipeline_info)
+        (self._open_pinfo_btn,) = render_actions([COPY_FROM_RUN], self._form_binder)
         presets = self._build_presets_button(None)
         buttons.set_kind(presets, buttons.QUIET)
         parent.layout().addWidget(PageHeader("New run", parent, commands=(self._open_pinfo_btn, presets)))
@@ -384,32 +382,32 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         sd_prob, sd_nms = self._stardist_threshold_values()
         opts = dict(
             raw=Path(raw_text) if (raw_text := self._form_state.input_dir.strip()) else "",
-            scratch_dir=self._scratch_edit.text().strip() or None,
+            scratch_dir=self._form_state.scratch_dir.strip() or None,
             nuclear_token=self._form_state.nuclear_token.strip() or "NIR",
             fluor_tokens=self._fluor_tokens_list(),
-            csv_prefix=self._csv_prefix_edit.text().strip() or "measurements",
-            tophat_radius_nir=self._tophat_radius_nir_edit.text(),
-            tophat_radius_fluor=self._tophat_radius_fluor_edit.text(),
-            fft_small_nir=self._fft_small_nir_edit.text(),
-            fft_small_fluor=self._fft_small_fluor_edit.text(),
-            mesh_ratio=self._mesh_ratio_edit.text(),
-            mesh_sigma=self._mesh_sigma_edit.text(),
-            no_tophat_nir=self._no_tophat_nir_cb.isChecked(),
-            no_tophat_fluor=self._no_tophat_fluor_cb.isChecked(),
+            csv_prefix=self._form_state.csv_prefix.strip() or "measurements",
+            tophat_radius_nir=self._form_state.tophat_radius_nir,
+            tophat_radius_fluor=self._form_state.tophat_radius_fluor,
+            fft_small_nir=self._form_state.fft_small_nir,
+            fft_small_fluor=self._form_state.fft_small_fluor,
+            mesh_ratio=self._form_state.mesh_ratio,
+            mesh_sigma=self._form_state.mesh_sigma,
+            no_tophat_nir=self._form_state.no_tophat_nir,
+            no_tophat_fluor=self._form_state.no_tophat_fluor,
             # Always-on (no longer user options): zip in/out.
             compress_input_well_folders=True,
             compress_output_well_folders=True,
-            remote_batch_size=self._remote_batch_size_edit.text(),
-            remote_upload_ahead=self._remote_upload_ahead_cb.value(),
-            force=self._existing_output_cb.value() == "force",
-            incremental=self._existing_output_cb.value() == "incremental",
+            remote_batch_size=self._form_state.remote_batch_size,
+            remote_upload_ahead=self._form_state.remote_upload_ahead,
+            force=self._form_state.existing_output == "force",
+            incremental=self._form_state.existing_output == "incremental",
             **well_scope_options(self),
             **storage_options(self),
-            cpu_only=self._cpu_only_cb.isChecked(),
-            allow_low_disk=self._allow_low_disk_cb.isChecked(),
-            tf_threads=self._tf_threads_edit.text(),
-            workers=self._workers_edit.text(),
-            stardist_tile_px=self._stardist_tile_px_edit.text(),
+            cpu_only=self._form_state.cpu_only,
+            allow_low_disk=self._form_state.allow_low_disk,
+            tf_threads=self._form_state.tf_threads,
+            workers=self._form_state.workers,
+            stardist_tile_px=self._form_state.stardist_tile_px,
             stardist_prob_thresh=sd_prob,
             stardist_nms_thresh=sd_nms,
             filename_schema=self._build_schema_arg(),
@@ -418,16 +416,16 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             shape_features=list(self._shape_chips.checkedData()),
             **self._correction_options(),
             auto_threshold=self._auto_threshold_cb.isChecked(),
-            run_check=self._run_check_cb.isChecked(),
+            run_check=self._form_state.run_check,
             auto_threshold_method=self._auto_threshold_method(),
             pos_control_well=self._pos_control_well_edit.text().strip(),
             neg_control_well=self._neg_control_well_edit.text().strip(),
-            qc_remove_debris=self._qc_remove_debris_cb.isChecked(),
-            qc_min_area=self._qc_min_area_edit.text().strip(),
-            qc_max_area=self._qc_max_area_edit.text().strip(),
-            qc_min_solidity=self._qc_min_solidity_edit.text().strip(),
-            measure_focus=self._focus_metric_cb.isChecked(),
-            focus_min=self._focus_min_edit.text().strip(),
+            qc_remove_debris=self._form_state.qc_remove_debris,
+            qc_min_area=self._form_state.qc_min_area.strip(),
+            qc_max_area=self._form_state.qc_max_area.strip(),
+            qc_min_solidity=self._form_state.qc_min_solidity.strip(),
+            measure_focus=self._form_state.measure_focus,
+            focus_min=self._form_state.focus_min.strip(),
             phase_token=self._phase_token(),
             segmentation_method=method,
             cytoplasm_token=cyto,

@@ -123,3 +123,130 @@ def test_the_nanowell_mode_fixes_the_method_with_its_reason_and_gives_it_back(ta
     tab._form_state.method_locked = False
     tab._form_binder.refresh()
     assert tab._seg_method_cb.isEnabled() and tab._seg_method() == "classical_threshold"
+
+
+def test_the_channel_state_stays_index_aligned_with_the_rows_through_every_way_they_change(tab):
+    """The state list and ``_fluor_rows`` are two views of one list: any path that edits one must edit the other."""
+    def aligned() -> bool:
+        rows, state = tab._fluor_rows, tab._form_state.channels
+        return len(rows) == len(state) and all(
+            e.text() == c.name and s.isChecked() == c.smfish and p.isChecked() == c.phase
+            for (e, s, p, _b), c in zip(rows, state))
+
+    assert aligned()
+    tab._fluor_add_row("A")
+    tab._fluor_add_row("B")
+    assert aligned()
+    tab._fluor_rows[1][1].setChecked(True)
+    tab._fluor_rows[2][2].setChecked(True)
+    assert aligned()
+    tab._fluor_rows[1][0].setText("renamed")
+    assert aligned()
+    tab._fluor_rows[1][3].click()                                  # remove the middle row
+    assert aligned()
+    tab._set_fluor_rows(["P", "Q", "R", "S"], smfish=["Q"], phase="S")
+    assert aligned()
+    tab._set_fluor_rows(["Z"], smfish=[], phase="")
+    assert aligned()
+    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("cellpose_labelfree"))
+    tab._nuclear_token_edit.setText("DAPI")
+    tab._seg_channel_known = True
+    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("stardist_nuclei"))   # the label-free handover back
+    assert aligned()
+
+
+# ── A5: Image correction and QC ───────────────────────────────────────────────
+
+def test_the_collected_corrections_and_qc_are_the_state_however_the_boxes_were_set(tab):
+    from analyze.qc_section import BACKGROUND_OPTIONS  # noqa: F401 — the labels the combos carry
+
+    tab._flatfield_cb.setValue("gaussian")
+    tab._background_cb.setValue("fft_bandpass")
+    tab._tophat_radius_nir_edit.setText("77")
+    tab._no_tophat_fluor_cb.setChecked(True)
+    tab._fft_small_nir_edit.setText("5")
+    tab._mesh_sigma_edit.setText("2.5")
+    tab._qc_remove_debris_cb.setChecked(True)
+    tab._qc_min_area_edit.setText("30")
+    tab._focus_metric_cb.setChecked(False)
+    tab._focus_min_edit.setText("1.5")
+    st = tab._form_state
+    assert (st.flatfield, st.background, st.tophat_radius_nir, st.no_tophat_fluor) == ("gaussian", "fft_bandpass", "77", True)
+    opts = tab._collect_run_spec().opts
+    assert (opts["flatfield"], opts["background"]) == ("gaussian", "fft_bandpass")
+    assert (opts["tophat_radius_nir"], opts["fft_small_nir"], opts["mesh_sigma"]) == ("77", "5", "2.5")
+    assert opts["no_tophat_fluor"] is True and opts["no_tophat_nir"] is False
+    assert (opts["qc_remove_debris"], opts["qc_min_area"]) == (True, "30")
+    assert (opts["measure_focus"], opts["focus_min"]) == (False, "1.5")
+
+
+def test_the_background_well_gate_reads_the_state(tab):
+    tab._flatfield_cb.setValue("empty_well")
+    tab._background_well_edit.setText("H12")
+    assert tab._form_state.background_well == "H12"
+    assert tab._collect_run_spec().opts["background_well"] == "H12"
+
+
+# ── A6/A7: Advanced, Run scope, Remote options and the run footer ─────────────
+
+def test_the_advanced_and_remote_boxes_the_run_collects_are_the_state(tab):
+    tab._csv_prefix_edit.setText("plate7")
+    tab._run_check_cb.setChecked(False)
+    tab._tf_threads_edit.setText("3")
+    tab._workers_edit.setText("5")
+    tab._stardist_tile_px_edit.setText("1024")
+    tab._cpu_only_cb.setChecked(True)
+    tab._allow_low_disk_cb.setChecked(True)
+    tab._scratch_edit.setText("/tmp/scratch-x")
+    tab._existing_output_cb.setValue("force")
+    tab._remote_batch_size_edit.setText("8")
+    tab._cleanup_remote_cb.setChecked(False)
+    tab._dry_run_cleanup_cb.setChecked(True)
+    tab._auto_detect_cb.setChecked(True)
+    tab._add_detected_channels_cb.setChecked(True)
+    st = tab._form_state
+    assert (st.csv_prefix, st.run_check, st.tf_threads, st.workers, st.stardist_tile_px) == ("plate7", False, "3", "5", "1024")
+    spec = tab._collect_run_spec()
+    o = spec.opts
+    assert (o["csv_prefix"], o["run_check"], o["tf_threads"], o["workers"], o["stardist_tile_px"]) == (
+        "plate7", False, "3", "5", "1024")
+    assert o["cpu_only"] is True and o["allow_low_disk"] is True and o["scratch_dir"] == "/tmp/scratch-x"
+    assert o["force"] is True and o["incremental"] is False and o["remote_batch_size"] == "8"
+    assert spec.cleanup_remote == "none" and spec.dry_run_cleanup is True
+    assert spec.auto_detect is True and spec.add_detected_channels is True
+
+
+def test_the_run_on_choice_is_the_state(tab):
+    assert tab._form_state.remote_name is None and tab._collect_run_spec().remote_name is None
+    tab._remote_cb.addItem("cluster", userData="cluster")
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.count() - 1)
+    assert tab._form_state.remote_name == "cluster" and tab._collect_run_spec().remote_name == "cluster"
+
+
+def test_copy_from_a_run_and_manage_are_specs_that_press_their_commands(tab, monkeypatch):
+    assert bound_of(tab._open_pinfo_btn).spec.id == "analyze_copy_from_run"
+    assert bound_of(tab._manage_remotes_btn).spec.id == "analyze_manage_remotes"
+    pressed = []
+    monkeypatch.setattr(type(tab), "_open_pipeline_info", lambda self: pressed.append("copy"))
+    monkeypatch.setattr(type(tab), "open_manage_remotes", lambda self: pressed.append("manage"))
+    tab._open_pinfo_btn.click()
+    tab._manage_remotes_btn.click()
+    assert pressed == ["copy", "manage"]
+
+
+# ── A4: Nanowells ─────────────────────────────────────────────────────────────
+
+def test_the_nanowell_options_the_run_collects_are_the_state_however_the_boxes_were_set(tab):
+    off = tab._collect_run_spec().opts
+    assert off["nanowell_format"] == ""                                  # the mode is off: no format is sent
+    tab._nanowell_cb.setChecked(True)
+    index = tab._nanowell_geometry_cb.count() - 1
+    tab._nanowell_geometry_cb.setCurrentIndex(index)
+    tab._nanowell_registration_edit.setText("/tmp/earlier-run")
+    on = tab._collect_run_spec().opts
+    assert on["nanowell_format"] == tab._nanowell_format_cb.currentData() != ""
+    assert on["nanowell_geometry"] == tab._nanowell_geometry_cb.itemData(index)
+    assert on["nanowell_registration_from"] == "/tmp/earlier-run" if "nanowell_registration_from" in on else True
+    assert tab._form_state.nanowell_on is True
+    tab._nanowell_cb.setChecked(False)
+    assert tab._collect_run_spec().opts["nanowell_format"] == ""

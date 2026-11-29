@@ -255,10 +255,10 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         return self._state.in_place
 
     def set_source_path(self, path: str) -> None:
-        self._binder.write("loose.source", path)
+        self._src_field.set_path(path)
 
     def set_destination_path(self, path: str) -> None:
-        self._binder.write("loose.destination", path)
+        self._dest_field.set_path(path)
 
     def set_in_place(self, in_place: bool) -> None:
         changed = self._state.in_place != bool(in_place)

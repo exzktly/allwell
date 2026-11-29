@@ -33,6 +33,7 @@ from PySide6.QtWidgets import QCheckBox, QLabel, QWidget
 
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
+from analyze.form_controls import follow_checked, follow_text, follow_value
 from ui import text_roles
 
 #: Flat-field choices, ``(pipeline value, label)``. The value is the
@@ -205,16 +206,29 @@ class AnalyzeQCSectionMixin:
         sec.layout().addWidget(self._background_well_needed_lbl)
         self._build_background_map_row(sec)
 
+        # The state follows each correction box on every change, before the handlers below react to it.
+        follow_value(self, "flatfield", self._flatfield_cb)
+        follow_value(self, "background", self._background_cb)
+        follow_text(self, "background_well", self._background_well_edit)
+        follow_text(self, "tophat_radius_nir", self._tophat_radius_nir_edit)
+        follow_text(self, "tophat_radius_fluor", self._tophat_radius_fluor_edit)
+        follow_checked(self, "no_tophat_nir", self._no_tophat_nir_cb)
+        follow_checked(self, "no_tophat_fluor", self._no_tophat_fluor_cb)
+        follow_text(self, "fft_small_nir", self._fft_small_nir_edit)
+        follow_text(self, "fft_small_fluor", self._fft_small_fluor_edit)
+        follow_text(self, "mesh_ratio", self._mesh_ratio_edit)
+        follow_text(self, "mesh_sigma", self._mesh_sigma_edit)
+
         def _sync_bg(_=None) -> None:
-            bg_method = self._background_cb.value()
+            bg_method = self._form_state.background
             # Background well feeds empty_well flat-field and/or empty_well bg,
             # and is hidden — not greyed — when neither reads it, so a field that
             # cannot change the run does not sit on screen looking like one.
-            uses_blank = "empty_well" in (self._flatfield_cb.value(), bg_method)
+            uses_blank = "empty_well" in (self._form_state.flatfield, bg_method)
             self._background_well_edit.setEnabled(uses_blank)
             self._background_well_row.setVisible(uses_blank)
             self._background_well_needed_lbl.setVisible(
-                uses_blank and not self._background_well_edit.text().strip())
+                uses_blank and not self._form_state.background_well.strip())
             # Radius is the background scale for the morphological / sliding-disk
             # methods, the tile size for robust_mesh, and the large-structure
             # cutoff for fft_bandpass — shown for all of them.
@@ -239,8 +253,7 @@ class AnalyzeQCSectionMixin:
         """Whether this run applies no Image correction: a nanowell run, whose fluorescence background is the
         Nanowell section's own (``--nanowell_fluor_background``) and which never reads the flat-field or the
         background method."""
-        box = getattr(self, "_nanowell_cb", None)
-        return box is not None and box.isChecked()
+        return bool(self._form_state.nanowell_on)
 
     def _correction_options(self) -> dict:
         """The run options of the Image correction section. A nanowell run sends none of them: it would not apply
@@ -248,8 +261,8 @@ class AnalyzeQCSectionMixin:
         Background well before the run could start."""
         if self._corrections_unused():
             return {"flatfield": "none", "background": "none", "background_well": "", "background_well_map": ""}
-        return {"flatfield": self._flatfield_cb.value(), "background": self._background_cb.value(),
-                "background_well": self._background_well_edit.text().strip(),
+        return {"flatfield": self._form_state.flatfield, "background": self._form_state.background,
+                "background_well": self._form_state.background_well.strip(),
                 "background_well_map": self._background_map_value()}
 
     def _hide_corrections_for_nanowells(self, on: bool) -> None:
@@ -303,8 +316,13 @@ class AnalyzeQCSectionMixin:
         # exactly as the _bg_radius_rows / _fft_small_rows / _mesh_param_rows fixes above.
         self._qc_debris_rows = (ra.parentWidget(), rs.parentWidget())
 
+        follow_checked(self, "qc_remove_debris", self._qc_remove_debris_cb)
+        follow_text(self, "qc_min_area", self._qc_min_area_edit)
+        follow_text(self, "qc_max_area", self._qc_max_area_edit)
+        follow_text(self, "qc_min_solidity", self._qc_min_solidity_edit)
+
         def _sync_debris(_=None) -> None:
-            on = self._qc_remove_debris_cb.isChecked()
+            on = self._form_state.qc_remove_debris
             for row in self._qc_debris_rows:
                 row.setVisible(on)
         self._qc_remove_debris_cb.toggled.connect(_sync_debris)
@@ -425,12 +443,15 @@ class AnalyzeQCSectionMixin:
         self._focus_dropped_hint.setVisible(False)
         sec.layout().addWidget(self._focus_dropped_hint)
 
+        follow_checked(self, "measure_focus", self._focus_metric_cb)
+        follow_text(self, "focus_min", self._focus_min_edit)
+
         def _sync_focus(_=None) -> None:
-            on = self._focus_metric_cb.isChecked()
+            on = self._form_state.measure_focus
             for row in self._focus_rows:
                 row.setVisible(on)
             self._focus_dropped_hint.setVisible(
-                not on and bool(self._focus_min_edit.text().strip()))
+                not on and bool(self._form_state.focus_min.strip()))
         self._focus_metric_cb.toggled.connect(_sync_focus)
         self._focus_min_edit.textChanged.connect(_sync_focus)
 
@@ -458,7 +479,7 @@ class AnalyzeQCSectionMixin:
         from core.app_settings import app_settings
         from core.safe import swallow
 
-        text = self._focus_min_edit.text().strip()
+        text = self._form_state.focus_min.strip()
         with swallow("remembering the focus cut"):
             settings = app_settings()
             if text:
@@ -472,7 +493,7 @@ class AnalyzeQCSectionMixin:
         from core.app_settings import app_settings
         from core.safe import swallow
 
-        if self._focus_min_edit.text().strip():
+        if self._form_state.focus_min.strip():
             return
         with swallow("reading the remembered focus cut"):
             value = app_settings().value(self.FOCUS_MIN_SETTING, "")

@@ -197,8 +197,8 @@ class AnalyzeBackgroundMapMixin:
 
     def _sync_background_map_enabled(self) -> None:
         """Enabled on the same condition as the Background well field itself."""
-        on = "empty_well" in (self._flatfield_cb.value(),
-                              self._background_cb.value())
+        on = "empty_well" in (self._form_state.flatfield,
+                              self._form_state.background)
         for widget in (self._bg_map_btn, self._bg_map_summary):
             widget.setEnabled(on)
         # Hidden with the field, for the field's reason: a pairing nothing reads
@@ -772,7 +772,7 @@ class AnalyzeBackgroundMapMixin:
         """The canonical blanks the Background well field names, in its order."""
         seen: list[str] = []
         for candidate in split_background_wells(
-                self._background_well_edit.text()):
+                self._form_state.background_well):
             well = canonical_well_label(candidate)
             if well and well not in seen:
                 seen.append(well)
@@ -1044,9 +1044,9 @@ class AnalyzeBackgroundMapMixin:
         if self._corrections_unused():
             return None                     # a nanowell run applies neither, so its blank is not asked for
         uses = []
-        if self._flatfield_cb.value() == "empty_well":
+        if self._form_state.flatfield == "empty_well":
             uses.append("flat-field correction")
-        if self._background_cb.value() == "empty_well":
+        if self._form_state.background == "empty_well":
             uses.append("background subtraction")
         if not uses:
             return None
@@ -1056,7 +1056,7 @@ class AnalyzeBackgroundMapMixin:
         from util.well_token import blank_wells_for_run
 
         mapping = self._background_map_value()
-        wells = blank_wells_for_run(self._background_well_edit.text().strip(),
+        wells = blank_wells_for_run(self._form_state.background_well.strip(),
                                     mapping)
         if not wells:
             return (f"Empty-well {which} requires a Background well.\n\n"
@@ -1078,7 +1078,7 @@ class AnalyzeBackgroundMapMixin:
                     f"\n\nEmpty-well {which} reads its reference images from the "
                     f"named well(s) — confirm they exist in:\n{input_dir}")
         return self._background_map_coverage_error(
-            mapping, self._background_well_edit.text().strip())
+            mapping, self._form_state.background_well.strip())
 
     def _background_map_coverage_error(self, mapping: str,
                                        named: str = "") -> str | None:

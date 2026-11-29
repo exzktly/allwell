@@ -54,9 +54,9 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
     def _collect_run_spec(self) -> RunSpec:
         return RunSpec(
             opts=self._collect_run_options(),
-            remote_name=self._remote_cb.currentData(),
-            cleanup_remote="all" if self._cleanup_remote_cb.isChecked() else "none",
-            dry_run_cleanup=self._dry_run_cleanup_cb.isChecked(),
+            remote_name=self._form_state.remote_name,
+            cleanup_remote="all" if self._form_state.cleanup_remote else "none",
+            dry_run_cleanup=self._form_state.dry_run_cleanup,
             output_filter="full",
             selective_channels=True,
             auto_detect=self._auto_detect_on(),
@@ -410,8 +410,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         self._form_before_borrow = None
 
     def _auto_detect_on(self) -> bool:
-        box = getattr(self, "_auto_detect_cb", None)
-        return bool(box is not None and box.isChecked())
+        return bool(self._form_state.auto_detect)
 
     def _validate_run_request(self, *, for_queue: bool = False) -> Path | None:
         """Refuse a form that cannot run, saying every reason where Run is.

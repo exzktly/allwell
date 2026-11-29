@@ -366,7 +366,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # already chosen one — a default that overwrote their answer would be
         # worse than no default at all.
         if src and not self._dest_user_set:
-            self._binder.write("packed.destination", str(default_dest(src)))
+            self._dest_field.set_path(str(default_dest(src)))
         self.refresh_readout()
 
     def _on_dest_changed(self) -> None:
@@ -415,13 +415,13 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         return self._state.destination.strip()
 
     def set_source_path(self, path: str) -> None:
-        self._binder.write("packed.source", path or "")
+        self._src_field.set_path(path or "")
         self._scan_key = None
         self._refresh_source_facts()
         self.refresh_readout()
 
     def set_destination_path(self, path: str) -> None:
-        self._binder.write("packed.destination", path or "")
+        self._dest_field.set_path(path or "")
         self._dest_user_set = bool((path or "").strip())
         self.refresh_readout()
 

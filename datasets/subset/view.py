@@ -419,12 +419,12 @@ class SubsetPage(LogPanelMixin, QWidget):
 
     def set_source_path(self, path: str) -> None:
         self._requested = {}
-        self._binder.write("subset.source", path)
+        self._src_field.set_path(path)
         self._reload_source_metadata()
         self._refresh_run_enabled()
 
     def set_destination_path(self, path: str) -> None:
-        self._binder.write("subset.destination", path)
+        self._dest_field.set_path(path)
 
     def set_selected_wells(self, wells: list[str] | None) -> None:
         """``None`` keeps whatever _reload_source_metadata already selected

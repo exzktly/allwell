@@ -79,8 +79,7 @@ class AnalyzeChannelRowsMixin:
         sec.layout().addWidget(self._add_detected_channels_cb)
 
     def _add_detected_channels_on(self) -> bool:
-        box = getattr(self, "_add_detected_channels_cb", None)
-        return bool(box is not None and box.isChecked())
+        return bool(self._form_state.add_detected_channels)
 
     def _channels_settled_at_run(self) -> bool:
         """Whether the channel list the run uses is decided when it starts —

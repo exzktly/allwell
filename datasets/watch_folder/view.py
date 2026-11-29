@@ -90,7 +90,7 @@ class WatchFolderPage(LogPanelMixin, QWidget):
         return self._state.folder
 
     def set_folder_path(self, path: str) -> None:
-        self._binder.write("watch.folder", path)
+        self._folder_field.set_path(path)
         self._on_inputs_changed()
 
     def quiet_minutes(self) -> float:

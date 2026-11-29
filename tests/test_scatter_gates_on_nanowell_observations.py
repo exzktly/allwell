@@ -58,8 +58,11 @@ def test_a_gate_drawn_on_the_nanowell_scatter_stays_drawn(scatter_ctx):
     r = rects[0]
     assert (r.get_x(), r.get_y(), r.get_x() + r.get_width(), r.get_y() + r.get_height()) == pytest.approx(box)
     # Stamped with the axes it was drawn on — the nanowell metrics, as the per-cell "Nanowell ▸" pickers name them.
-    x_key = ctx.widgets.get("_scatter_cells_nw_x_cb").currentData()
-    y_key = ctx.widgets.get("_scatter_cells_nw_y_cb").currentData()
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(ctx)                      # the Axes page holds the pickers only while it is open
+    x_key = reg.get("_scatter_cells_nw_x_cb").currentData()
+    y_key = reg.get("_scatter_cells_nw_y_cb").currentData()
     (gate,) = ctx.state.cell_gating.scatter_gates
     assert (gate["x_col"], gate["y_col"]) == (f"nw::{x_key}", f"nw::{y_key}")
 
@@ -92,8 +95,11 @@ def test_the_nanowell_gate_shows_on_the_matching_cell_axes_and_no_other(scatter_
     _draw_gate(ctx, _box_around_half(_points(ctx.widgets.get("_ax_scatter"))))
 
     ctx.state.plot.observations = "cells"
-    ctx.widgets.get("_scatter_ch_x_cb").setCurrentText("GFP")
-    ctx.widgets.get("_scatter_ch_y_cb").setCurrentText("GFP")
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(ctx)
+    reg.get("_scatter_ch_x_cb").setCurrentText("GFP")
+    reg.get("_scatter_ch_y_cb").setCurrentText("GFP")
     redraw_scatter_orchestrate(ctx)
     assert _gate_rects(ctx.widgets.get("_ax_scatter")) == []       # another pair: the box means nothing here
 

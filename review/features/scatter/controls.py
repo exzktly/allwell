@@ -17,14 +17,14 @@ timepoint pickers.
 from __future__ import annotations
 
 from review.core.multi_pickers import set_ticks, ticked, timepoint_options
-from dataclasses import dataclass, field
 from typing import Any
 
 from review.core import cell_sets
 from review.core import channel_state_controller as csc
 from review.core.observation_band import effective_observations
 from review.domain.observation import NANOWELLS
-from review.features.scatter import _axes
+from review.features.scatter import _axes, _observations
+from review.features.scatter._observations import NanowellChoices
 from review.features.scatter.controller import (
     on_scatter_agg_axis_change, on_scatter_axis_change, redraw_scatter_agg_orchestrate, redraw_scatter_orchestrate,
     update_scatter_tp_selection_display, update_tp_selection_display,
@@ -108,16 +108,6 @@ _NW_REGISTRY = {
 SUBSET_TIP = ("Which nanowells are drawn: the Nanowells page's Subset. Choosing one here makes it that page's Subset.")
 BASELINE_TIP = ("What every fold change is measured from: the Nanowells page's Baseline. Choosing one here sets it "
                 "there.")
-
-
-@dataclass
-class NanowellChoices:
-    """What the last nanowell table a page drew offers its pickers: its metrics as ``Option``s, the pair to open on, and
-    the Nanowells page's Subset and Baseline choices (``nanowell.scope_choices``; ``None`` in a build without that page)."""
-
-    metrics: list = field(default_factory=list)
-    defaults: tuple = ("", "")
-    scope: dict | None = None
 
 
 #: ``path -> (page, picker)`` of the nanowell pickers.
@@ -241,8 +231,6 @@ class ScatterStore:
             cell_sets.set_highlighted(self.ctx, value)     # one saved set drawn solid over the faded cloud
             return
         if path in NW_PATHS:
-            from review.features.scatter import _observations
-
             page, picker = NW_PATHS[path]
             if picker in ("x", "y"):
                 setattr(self.st, path.split(".", 1)[1], value)

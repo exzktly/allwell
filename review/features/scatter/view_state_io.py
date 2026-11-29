@@ -31,7 +31,9 @@ _AXIS_ORDER = ("ch_x", "metric_x", "ch_y", "metric_y", "agg_ch_x", "agg_metric_x
 
 
 def _built(ctx, agg: bool) -> bool:
-    return ctx.widgets.get_or_none("_scatter_agg_ch_x_cb" if agg else "_scatter_ch_x_cb") is not None
+    """Whether the page is built: its axis pickers are specs of an inspector page that exists only while open, so the
+    page's own canvas says it."""
+    return ctx.widgets.get_or_none("_scatter_agg_canvas" if agg else "_scatter_canvas") is not None
 
 
 def _combo_text(ctx, attr: str) -> str | None:

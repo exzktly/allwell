@@ -56,7 +56,9 @@ def test_the_subset_picker_lists_the_page_s_subsets_and_choosing_one_sets_the_pa
     _save(ctx, "Two+", 2)
     _page(ctx).subset = ss.Subset()                    # the page draws every nanowell
     every = _draw(ctx)
-    combo = ctx.widgets.get("_scatter_cells_nw_subset_cb")
+    from tests._scatter_axes import open_axes
+
+    combo = open_axes(ctx).get("_scatter_cells_nw_subset_cb")
     # On the band's Axes page (#1375), which the inspector shows when the row is pressed: shown on
     # that page, not hidden by ``sync_controls``.
     assert not combo.parentWidget().isHidden()
@@ -67,7 +69,7 @@ def test_the_subset_picker_lists_the_page_s_subsets_and_choosing_one_sets_the_pa
     kept = sorted(map(tuple, _points(ctx.widgets.get("_ax_scatter"))))
     # Starting cells ≥ 2: A01's (1,0) and (-1,1), B01's (0,0), at both timepoints.
     assert kept == sorted([(2.0, 20.0), (2.0, 20.0), (4.0, 40.0), (4.0, 40.0), (2.0, 5.0), (2.0, 5.0)])
-    _choose(ctx.widgets.get("_scatter_cells_nw_subset_cb"), "")
+    _choose(ctx.widgets.get("_scatter_cells_nw_subset_cb"), "")   # the page is still open
     assert not _page(ctx).subset.is_active()
     assert sorted(map(tuple, _points(ctx.widgets.get("_ax_scatter")))) == every
 
@@ -78,14 +80,18 @@ def test_an_unsaved_subset_on_the_page_is_named_rather_than_shown_as_all(scatter
     ctx = scatter_ctx
     _page(ctx).subset = ss.Subset((ss.Condition("n0", "ge", 3),)).validated()
     _draw(ctx)
-    combo = ctx.widgets.get("_scatter_cells_nw_subset_cb")
+    from tests._scatter_axes import open_axes
+
+    combo = open_axes(ctx).get("_scatter_cells_nw_subset_cb")
     assert combo.currentText() == f"{_page(ctx).subset.label()} (not saved)"
 
 
 def test_the_baseline_picker_sets_the_page_s_baseline_and_the_fold_changes_follow(scatter_ctx):
     ctx = scatter_ctx
     _draw(ctx)
-    y = ctx.widgets.get("_scatter_cells_nw_y_cb")
+    from tests._scatter_axes import open_axes
+
+    y = open_axes(ctx).get("_scatter_cells_nw_y_cb")
     _choose(y, "count_fc")
     x = ctx.widgets.get("_scatter_cells_nw_x_cb")
     _choose(x, "n")

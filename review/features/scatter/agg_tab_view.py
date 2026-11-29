@@ -47,28 +47,18 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     parent = plot_area
 
     ctrl = plotting_band_slot(ctx, "Scatter Plot", "aggregate")
-    axes = AxesPage(ctx, ctrl)
-
     # Per-axis channel + property selectors mirror the cells scatter tab: specs (``controls.SPECS``) on the Axes page,
     # kept on ``ScatterState`` (``agg_ch_x`` …) by the page's binder. The canonical (channel, metric) pair drives column
     # resolution and aggregation downstream; the legacy hidden ``_scatter_agg_stat_x/y_cb`` combos stay as compatibility
     # shims, synced from it (``controller.sync_scatter_agg_stat_combos``) for the exporters that still read them.
-    from PySide6.QtWidgets import QComboBox as _QComboBox
     from review.core import inspector_panels
-    from ui.controls.build import render_rows
 
     binder = scatter_controls.binder_for(ctx)
-    axis_bound = render_rows(axes, [s for s in scatter_controls.SPECS if s.id in _AGG_AXIS_IDS], binder, registry=reg)
-    for spec_id, bound in axis_bound.items():
-        if "nw_" in spec_id:
-            if spec_id.endswith(("_x", "_y")):
-                bound.widget.setFitsWidest(True)                          # one width whatever metric is chosen
-            continue
-        bound.widget.setSizeAdjustPolicy(_QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
+    axes = AxesPage(ctx, ctrl, binder, [s for s in scatter_controls.SPECS if s.id in _AGG_AXIS_IDS], "aggregate")
+    reg.register("_scatter_agg_axes_btn", axes.button)
     binder.after_refresh(lambda: inspector_panels.refresh(axes.button))
     # Under Observations: Nanowells the four give way to the X / Y nanowell-metric pair (well medians), Subset and
     # Baseline (also specs).
-    axes.finish()
     ctrl.add_scope("", axes.button)
 
     # Legacy stat combos — hidden, kept in sync for back-compat. Export

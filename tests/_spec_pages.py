@@ -110,12 +110,27 @@ def _scatter_page(qtbot, tmp_path):
 
     ctx, _window, _frame, _bands = build_page(qtbot, "Scatter Plot", build_mini_dataset(tmp_path / "mini"))
     ctx.state.selection.selected_wells = set(sorted(ctx.state.dataset.well_paths)[:2])
+    _open_scatter_axes(ctx, "cells")
     return ctx
 
 
+def _open_scatter_axes(ctx, mode):
+    """Press the mode's Axes row, as a user does: its page holds only specs, so it is built for the inspector when it
+    opens (``inspector_panels.make_spec_panel``) and its pickers exist only while it is on show. Whatever page was
+    open is left first, so the one shown is the mode's."""
+    from review.core import inspector_panels, inspector_service
+
+    inspector_service.pop(ctx)
+    inspector_panels.press(ctx.widgets.get("_scatter_axes_btn" if mode == "cells" else "_scatter_agg_axes_btn"))
+
+
 def _scatter_views(ctx):
-    """Both modes: a control's mode is a predicate of the page's state, so each is walked in each."""
-    return [(mode, (lambda m=mode: ctx.runtime.scatter.set_mode(m))) for mode in ("cells", "aggregate")]
+    """Both modes: a control's mode is a predicate of the page's state, so each is walked in each, with that mode's
+    Axes page open."""
+    def show(mode):
+        ctx.runtime.scatter.set_mode(mode)
+        _open_scatter_axes(ctx, mode)
+    return [(mode, (lambda m=mode: show(m))) for mode in ("cells", "aggregate")]
 
 
 def _response_page(qtbot, tmp_path):

@@ -55,26 +55,19 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     parent = plot_area
 
     ctrl = plotting_band_slot(ctx, "Scatter Plot", "cells")
-    axes = AxesPage(ctx, ctrl)
+    binder = scatter_controls.binder_for(ctx)
 
     # Per-axis channel + property selectors, on the Axes page. The scatter tab overrides Plotting's band channel/property
     # combos (those are hidden when Scatter Plot is the active plotting subtab) because each axis needs to render an
-    # independent column. They are specs (``controls.SPECS``) kept on ``ScatterState`` by the page's binder.
-    from PySide6.QtWidgets import QComboBox as _QComboBox
+    # independent column. They are specs (``controls.SPECS``) kept on ``ScatterState`` by the page's binder, and the page
+    # holds nothing else, so it is built for the inspector when its row is pressed (``AxesPage``): its combos exist only
+    # while it is on show, and everything reads the state instead.
     from ui.controls.build import render_rows
     from review.core import inspector_panels
 
-    binder = scatter_controls.binder_for(ctx)
-    axis_bound = render_rows(axes, [s for s in scatter_controls.SPECS if s.id in _CELLS_AXIS_IDS], binder, registry=reg)
-    for spec_id, alias in (("ch_x", "_scatter_ch_x_var"), ("metric_x", "_scatter_metric_x_var"),
-                           ("ch_y", "_scatter_ch_y_var"), ("metric_y", "_scatter_metric_y_var")):
-        axis_bound[spec_id].widget.setSizeAdjustPolicy(_QComboBox.AdjustToContents)   # widest entry, refitted
-        reg.register(alias, axis_bound[spec_id].widget)                              # legacy alias → same widget
-    for spec_id in ("nw_x", "nw_y"):
-        axis_bound[spec_id].widget.setFitsWidest(True)                               # one width whatever metric is chosen
+    axes = AxesPage(ctx, ctrl, binder, [s for s in scatter_controls.SPECS if s.id in _CELLS_AXIS_IDS], "cells")
+    reg.register("_scatter_axes_btn", axes.button)
     binder.after_refresh(lambda: inspector_panels.refresh(axes.button))
-    # Under Observations: Nanowells the four give way to the X / Y nanowell-metric pair, Subset and Baseline (also specs).
-    axes.finish()
     ctrl.add_scope("", axes.button)
 
     # Self-describing — the button's own text carries the "Timepoints: …

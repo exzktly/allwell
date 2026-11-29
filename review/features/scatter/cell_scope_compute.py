@@ -124,7 +124,7 @@ def cell_scope(ctx, *, entry_x: str | None = None, entry_y: str | None = None,
     from review.core.channel_state_controller import get_fluor_gate
 
     if entry_x is None or entry_y is None:
-        if ctx.widgets.get_or_none("_scatter_ch_x_cb") is None or ctx.widgets.get_or_none("_scatter_ch_y_cb") is None:
+        if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built
             return None
         entry_x = entry_x if entry_x is not None else scatter_axis_channel(ctx, "x")
         entry_y = entry_y if entry_y is not None else scatter_axis_channel(ctx, "y")
@@ -231,7 +231,7 @@ def agg_cell_scope(ctx, *, entry_x: str | None = None,
     defaults to what this tab says, so the tab's call is unchanged.
     """
     if entry_x is None:
-        if ctx.widgets.get_or_none("_scatter_agg_ch_x_cb") is None:
+        if ctx.widgets.get_or_none("_scatter_agg_canvas") is None:     # the tab is not built
             return None
         entry_x = scatter_axis_channel(ctx, "x", agg=True)
     if not entry_x:

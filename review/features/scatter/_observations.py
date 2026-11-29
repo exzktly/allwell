@@ -11,6 +11,8 @@ imports that feature (``review/data/observations``).
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from widgets.plot_card import follows_theme
 
 from review.domain.observation import NANOWELLS
@@ -50,19 +52,31 @@ def _stamp_subset(ctx, fig, muted) -> None:
                                gid=SUBSET_LABEL_GID), muted=True)
 
 
+@dataclass
+class NanowellChoices:
+    """What the last nanowell table a page drew offers its pickers: its metrics as ``Option``s, the pair to open on, and
+    the Nanowells page's Subset and Baseline choices (``nanowell.scope_choices``; ``None`` in a build without that page)."""
+
+    metrics: list = field(default_factory=list)
+    defaults: tuple = ("", "")
+    scope: dict | None = None
+
+
 def remember_table(ctx, page: str, table) -> tuple[str, str]:
     """Tell the page's nanowell pickers what *table* offers — its metrics, the pair to open on, and the Nanowells page's
     Subset and Baseline (the Baseline lists the timepoints of *table*'s rows in time order; nothing in a build without
     that page) — and return the two metric keys in force."""
-    from review.features.scatter.controls import NanowellChoices, binder_for
     from ui.controls.spec import Option
 
     order = (table.frame.drop_duplicates("timepoint").sort_values("timepoint_hours")["timepoint"].tolist()
              if "timepoint_hours" in table.frame.columns and len(table.frame) else [])
-    binder = binder_for(ctx)
-    binder.store.nanowell[page] = NanowellChoices(
+    choices = NanowellChoices(
         metrics=[Option(m.key, m.label) for m in table.metrics], defaults=default_axes(table),
         scope=ctx.features.query("nanowell.scope_choices", ctx, [t for t in order if t != ""], default=None))
+    binder = ctx.widgets.get_or_none("_scatter_binder")      # the page's pickers read these through its store
+    if binder is None:
+        return choices.defaults
+    binder.store.nanowell[page] = choices
     binder.refresh()
     return binder.store.nw_axes(page)
 

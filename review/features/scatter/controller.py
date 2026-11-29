@@ -386,7 +386,7 @@ def redraw_scatter_orchestrate(ctx) -> None:
         return
     # Scatter Plot: Cells tab body is built lazily -- bail out if the
     # user triggers a redraw before that builder has run.
-    if ctx.widgets.get_or_none("_scatter_ch_x_var") is None or ctx.widgets.get_or_none("_scatter_ch_y_var") is None:
+    if ctx.widgets.get_or_none("_scatter_canvas") is None:
         return
     ch_x_entry = _axes.axis_channel(ctx, "x")
     ch_y_entry = _axes.axis_channel(ctx, "y")

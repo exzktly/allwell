@@ -35,8 +35,11 @@ def ctx(qtbot, mini_dataset_shape):
     build_scatter_tab(ctx, frame)
     update_scatter_menus(ctx)
     ctx.state.selection.selected_wells = {"A01"}
-    ctx.widgets.get("_scatter_ch_x_cb").setCurrentText("GFP")
-    ctx.widgets.get("_scatter_ch_y_cb").setCurrentText("MCHERRY")
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(ctx)
+    reg.get("_scatter_ch_x_cb").setCurrentText("GFP")
+    reg.get("_scatter_ch_y_cb").setCurrentText("MCHERRY")
     return ctx
 
 

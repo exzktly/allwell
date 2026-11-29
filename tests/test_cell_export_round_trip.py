@@ -655,14 +655,20 @@ def test_the_aggregate_scatter_exports_its_own_axes_not_the_cells_tabs(
     )
 
     ctx = two_wells._ctx
-    agg_x = ctx.widgets.get_or_none("_scatter_agg_ch_x_cb")
-    cells_x = ctx.widgets.get_or_none("_scatter_ch_x_cb")
-    if agg_x is None or cells_x is None or agg_x.count() < 2:
+    from review.features.scatter import _axes
+
+    # The axis pickers are specs of an Axes page that exists only while open: the two tabs' channels are put on the
+    # state they are bound to (``ScatterState.ch_x`` / ``agg_ch_x``).
+    cells_options = [o.value for o in _axes.channel_options(ctx, False) if o.enabled]
+    agg_options = [o.value for o in _axes.channel_options(ctx, True) if o.enabled]
+    if ctx.widgets.get_or_none("_scatter_canvas") is None or ctx.widgets.get_or_none("_scatter_agg_canvas") is None \
+            or len(agg_options) < 2:
         pytest.skip("the scatter tabs have fewer than two channels")
 
     # Put the two tabs on different channels — the whole point.
-    cells_x.setCurrentIndex(0)
-    agg_x.setCurrentIndex(1)
+    ctx.state.scatter.ch_x = cells_options[0]
+    ctx.state.scatter.agg_ch_x = agg_options[1]
+    ctx.widgets.get("_scatter_binder").refresh()
     redraw_scatter_agg_orchestrate(ctx)
 
     agg = agg_cell_scope(ctx)

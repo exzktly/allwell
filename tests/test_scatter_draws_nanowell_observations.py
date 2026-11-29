@@ -75,8 +75,11 @@ def test_each_nanowell_is_a_point_with_its_count_against_its_brightness(scatter_
     assert _footer(scatter_ctx.widgets.get("_scatter_fig")).startswith(
         f"Observations: nanowells · {total - empty} of {total} used · excluded: no cells {empty}")
     # The per-cell axis pickers give way to the nanowell pair while nanowells are drawn.
-    assert scatter_ctx.widgets.get("_scatter_ch_x_cb").parentWidget().isHidden()
-    assert not scatter_ctx.widgets.get("_scatter_cells_nw_x_cb").parentWidget().isHidden()
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(scatter_ctx)            # the Axes page holds the pickers only while it is open
+    assert reg.get("_scatter_ch_x_cb").parentWidget().isHidden()
+    assert not reg.get("_scatter_cells_nw_x_cb").parentWidget().isHidden()
 
 
 def test_any_two_metrics_can_be_set_against_each_other(scatter_ctx):
@@ -84,7 +87,9 @@ def test_any_two_metrics_can_be_set_against_each_other(scatter_ctx):
 
     scatter_ctx.state.plot.observations = NANOWELLS
     redraw_scatter_orchestrate(scatter_ctx)
-    y = scatter_ctx.widgets.get("_scatter_cells_nw_y_cb")
+    from tests._scatter_axes import open_axes
+
+    y = open_axes(scatter_ctx).get("_scatter_cells_nw_y_cb")
     y.setCurrentIndex(y.findData("c"))                     # confluence: the fixture's 0.1 × count
     got = sorted(map(tuple, _points(scatter_ctx.widgets.get("_ax_scatter"))))
     want = sorted((float(n), round(0.1 * n, 3)) for by_tp in COUNTS.values() for counts in by_tp.values()
@@ -114,7 +119,9 @@ def test_under_cells_the_scatter_draws_cells_as_before(scatter_ctx):
     fig = scatter_ctx.widgets.get("_scatter_fig")
     # Cells, and the footer says they are a nanowell plate's cells, pooled from its occupied nanowells.
     assert _footer(fig) == "Observations: cells · pooled from 3–4 occupied nanowells per well"
-    assert not scatter_ctx.widgets.get("_scatter_ch_x_cb").parentWidget().isHidden()
+    from tests._scatter_axes import open_axes
+
+    assert not open_axes(scatter_ctx).get("_scatter_ch_x_cb").parentWidget().isHidden()
 
 
 def test_a_cell_can_be_set_against_its_own_nanowell_s_metric(scatter_ctx):
@@ -122,11 +129,14 @@ def test_a_cell_can_be_set_against_its_own_nanowell_s_metric(scatter_ctx):
     from review.features.scatter.controller import redraw_scatter_orchestrate, update_scatter_menus
 
     update_scatter_menus(scatter_ctx)
-    y = scatter_ctx.widgets.get("_scatter_ch_y_cb")
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(scatter_ctx)
+    y = reg.get("_scatter_ch_y_cb")
     entry = "Nanowell ▸ Cell count"
     assert y.findText(entry) >= 0
     y.setCurrentText(entry)
-    x = scatter_ctx.widgets.get("_scatter_ch_x_cb")
+    x = reg.get("_scatter_ch_x_cb")
     x.setCurrentText("GFP")
     scatter_ctx.runtime.scatter.tp_selections = {k: float(k) == 24.0 for k in scatter_ctx.runtime.scatter.tp_selections}
     redraw_scatter_orchestrate(scatter_ctx)
@@ -156,8 +166,11 @@ def test_every_scatter_axis_picker_keeps_one_width_whatever_is_chosen(scatter_ct
     _observations.redraw(scatter_ctx, "aggregate")          # … and the Wells page's, on its own redraw
     from PySide6.QtCore import QSignalBlocker
 
+    from tests._scatter_axes import open_axes
+
     for name in _AXIS_PICKERS:
-        combo = scatter_ctx.widgets.get(name)
+        # Each page's pickers exist while that page's Axes row is open (a nanowell picker belongs to the page it names).
+        combo = open_axes(scatter_ctx, "aggregate" if ("_agg_" in name or "_aggregate_" in name) else "cells").get(name)
         assert combo.count() > 1, name
         widths = set()
         # Signals blocked: the width is the box's own (``setFitsWidest`` / ``AdjustToContents``), and each choice
@@ -175,7 +188,9 @@ def test_every_scatter_axis_picker_keeps_one_width_whatever_is_chosen(scatter_ct
 def test_a_scatter_property_picker_refits_when_its_entries_change(scatter_ctx):
     """A picker sized once at first show would keep that width when a channel change refills it with longer
     entries, cutting them off: it is sized to the entries it holds now."""
-    combo = scatter_ctx.widgets.get("_scatter_metric_x_cb")
+    from tests._scatter_axes import open_axes
+
+    combo = open_axes(scatter_ctx).get("_scatter_metric_x_cb")
     before = combo.sizeHint().width()
     combo.addItem("A property label far longer than any of the entries it was first given")
     assert combo.sizeHint().width() > before

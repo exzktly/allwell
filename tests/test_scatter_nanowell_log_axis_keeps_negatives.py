@@ -20,7 +20,9 @@ from tests.test_scatter_nanowells_obeys_properties import scatter  # noqa: E402,
 
 
 def _choose(ctx, combo_name: str, key: str) -> None:
-    combo = ctx.widgets.get(combo_name)
+    from tests._scatter_axes import open_axes
+
+    combo = open_axes(ctx).get(combo_name)          # the Axes page holds the pickers only while it is open
     index = next(i for i in range(combo.count()) if combo.itemData(i) == key)
     combo.setCurrentIndex(index)
 

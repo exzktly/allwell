@@ -80,7 +80,9 @@ def test_the_fixed_cohort_judges_both_axes(scatter_ctx):
 def test_a_fold_change_axis_says_which_baseline_it_is_over(scatter_ctx):
     ctx = scatter_ctx
     _drawn(ctx)
-    combo = ctx.widgets.get("_scatter_cells_nw_y_cb")
+    from tests._scatter_axes import open_axes
+
+    combo = open_axes(ctx).get("_scatter_cells_nw_y_cb")
     combo.setCurrentIndex(combo.findData("count_fc"))
     _page(ctx).baseline = "tp:24h"
     _got, footer = _drawn(ctx)

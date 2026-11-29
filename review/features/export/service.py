@@ -852,7 +852,7 @@ def _axis_column_names(name_x: str, name_y: str) -> tuple[str, str]:
 def export_scatter_data(ctx) -> None:
     """Export scatter plot data to CSV."""
     from review.core.channel_state_controller import get_fluor_gate
-    if ctx.widgets.get_or_none("_scatter_ch_x_cb") is None or ctx.widgets.get_or_none("_scatter_ch_y_cb") is None:
+    if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built
         _warn(ctx.window, "Export", "Select channels and timepoint first.")
         return
     ch_x_entry = _scatter_axis_channel(ctx, "x")

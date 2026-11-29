@@ -610,9 +610,13 @@ def _as_shown(c):
 
 
 WALK_EXEMPT = {
-    "review.features.home.cell_gating.controls": "two action specs, on a page that only a full app builds (its test "
-                                                 "uses loaded_app); tests/test_cell_gating_controls_are_specs.py "
-                                                 "presses both through the real page",
+    "review.features.home.cell_gating.controls": "three action specs (Jump to the CDFs, Optimize ON cutoff…, "
+                                                 "Auto-threshold with its busy label), on a page only a full app "
+                                                 "builds; tests/test_cell_gating_controls_are_specs.py (slow lane) "
+                                                 "presses each through the real page",
+    "review.features.qc.controls": "the QC gate's specs are built per panel by specs(), their field widths read from "
+                                   "the theme at build time; tests/test_qc_gate_controls_are_specs.py drives each "
+                                   "through the real build_qc_gate_controls",
     "review.features.home.controls": "two action specs (Reload, Check this dataset now) and no value; "
                                      "tests/test_home_controls_are_specs.py presses both through the real Overview",
     "review.features.home.ratios.controls": "two action specs and no value; tests/test_ratios_controls_are_specs.py "

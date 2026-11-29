@@ -92,16 +92,18 @@ class ResetAnalysisDialog(QDialog):
         # Reset discards what cannot be got back, so it is the destructive kind (red text) and never the default: Enter
         # does not discard. It still ends the row, where the primary goes. Greyed, with its reason, when nothing is
         # ticked: an empty reset that reports success is indistinguishable from one that silently failed.
+        entries = self._entries
         reset, cancel = render_actions([
             ControlSpec(id="reset", kind=k.ACTION, label="Reset", place=Placement(k.DIALOG_FOOT),
-                        button=k.DESTRUCTIVE, disabled=lambda s: None if self.selected_keys() else NOTHING_TICKED,
+                        button=k.DESTRUCTIVE, disabled=lambda s: None if ticked(s, entries, "reset") else NOTHING_TICKED,
                         on_press=lambda s: s.accept()),
             ControlSpec(id="cancel", kind=k.ACTION, label="Cancel", place=Placement(k.DIALOG_FOOT),
                         button=k.DEFAULT, on_press=lambda s: s.reject())], self.binder)
         self._footer = dialog_chrome.footer(self, reset, cancel)
         reset.setDefault(False)
         layout.addWidget(self._footer)
-        self.binder.after_refresh(lambda: self._footer.setDisabledReason(NOTHING_TICKED))
+        footer = self._footer
+        self.binder.after_refresh(lambda: footer.setDisabledReason(NOTHING_TICKED))
         self._reset_btn = reset
         self.binder.refresh()
         dialog_chrome.fit_to_content(self, width=520)

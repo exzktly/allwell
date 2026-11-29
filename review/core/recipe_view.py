@@ -80,7 +80,8 @@ class CopyAnalysisDialog(QDialog):
         layout.addWidget(card)
         layout.addStretch(1)
 
-        none_ticked = lambda s: None if self.selected_keys() else NOTHING_TICKED  # noqa: E731
+        entries = self._entries
+        none_ticked = lambda s: None if ticked(s, entries, "copy") else NOTHING_TICKED  # noqa: E731
         self._footer, self.foot = render_foot(self, [
             ControlSpec(id="copy", kind=k.ACTION, label="Copy", place=Placement(k.DIALOG_FOOT), button=k.PRIMARY,
                         disabled=none_ticked, on_press=lambda s: s.accept()),
@@ -88,7 +89,8 @@ class CopyAnalysisDialog(QDialog):
                         button=k.DEFAULT, on_press=lambda s: s.reject())], self.binder)
         layout.addWidget(self._footer)
         self._copy_btn = self.foot["copy"].widget
-        self.binder.after_refresh(lambda: self._footer.setDisabledReason(NOTHING_TICKED))
+        footer = self._footer
+        self.binder.after_refresh(lambda: footer.setDisabledReason(NOTHING_TICKED))
         self.binder.refresh()
         dialog_chrome.fit_to_content(self, width=520)
 

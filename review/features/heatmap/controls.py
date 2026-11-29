@@ -19,6 +19,8 @@ from typing import Any
 
 from review.domain.heatmap_metrics import METRIC_MEAN, METRIC_OPTIONS, METRICS_NEEDING_CUTOFF
 from ui import theme
+from review.features.heatmap import controller as hc
+from review.features.heatmap import layout_view as lv
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -68,8 +70,6 @@ class HeatmapStore:
         return self.ctx.state.heatmap
 
     def read(self, path: str) -> Any | None:
-        from review.features.heatmap import controller as hc
-
         if path == "heatmap.timepoint":
             return hc.shown_timepoint(self.ctx)
         field = path.split(".", 1)[1]
@@ -85,8 +85,6 @@ class HeatmapStore:
         raise KeyError(path)
 
     def write(self, path: str, value) -> None:
-        from review.features.heatmap import controller as hc
-
         ctx, st = self.ctx, self.st
         if path == "heatmap.timepoint":
             hc.set_timepoint(ctx, value)
@@ -122,29 +120,19 @@ class HeatmapStore:
                 setattr(st, field, float(drawn))
 
     def transpose(self) -> None:
-        from review.features.heatmap import controller as hc
-
         hc.transpose_layout(self.ctx)
 
     # The Layout page's three commands: what they do is the layout editor's (``layout_view``).
     def autopopulate(self) -> None:
-        from review.features.heatmap import layout_view as lv
-
         lv._on_autopopulate(self.ctx)
 
     def clear_all(self) -> None:
-        from review.features.heatmap import layout_view as lv
-
         lv._on_clear_all(self.ctx)
 
     def empty_selected_cell(self) -> None:
-        from review.features.heatmap import layout_view as lv
-
         lv._empty_selected_cell(self.ctx)
 
     def has_selected_well(self) -> bool:
-        from review.features.heatmap import layout_view as lv
-
         return lv._selected_cell(self.ctx) is not None
 
 
@@ -186,10 +174,10 @@ SPECS: tuple[ControlSpec, ...] = (
                 options=tuple(Option(m, m) for m in SCALES), registry="_heatmap_scale_cb"),
     ControlSpec(id="vmin", kind=k.TEXT, label="vmin", place=k.appearance("Colour"), bind="heatmap.vmin",
                 to_text=limit_text, from_text=limit_from_text, max_width=theme.Metrics.num_field_w,
-                registry="_heatmap_vmin_edit"),
+                registry="_heatmap_vmin_edit", extra={"sample": 1.0}),
     ControlSpec(id="vmax", kind=k.TEXT, label="vmax", place=k.appearance("Colour"), bind="heatmap.vmax",
                 to_text=limit_text, from_text=limit_from_text, max_width=theme.Metrics.num_field_w,
-                registry="_heatmap_vmax_edit"),
+                registry="_heatmap_vmax_edit", extra={"sample": 1000.0}),
     # The Layout page (the editor beside the figure): the grid itself, and the grid's size row, are hand-built.
     ControlSpec(id="autopopulate", kind=k.ACTION, label="Auto-populate from selection",
                 place=k.data("Layout", "bulk"), button=k.DEFAULT, on_press=lambda s: s.autopopulate(),

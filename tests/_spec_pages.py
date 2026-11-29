@@ -157,6 +157,31 @@ def _validate_views(c):
             ("completion offered", put(needs_completion=True))]
 
 
+def _heatmap_page(qtbot, tmp_path):
+    from review.features.heatmap.layout_view import _ensure_sidebar_layout
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _w, _f, _b = build_page(qtbot, "Heat Map", build_mini_dataset(tmp_path / "mini"))
+    _ensure_sidebar_layout(ctx).assign(0, 0, ["A01"])
+    return ctx
+
+
+def _heatmap_views(ctx):
+    """Aggregation's options follow the active Property, and Empty cell's offer the grid's selected cell."""
+    def prop(metric):
+        def show():
+            ctx.state.channel.active_metric = metric
+            ctx.widgets.get("_heatmap_binder").refresh()
+        return show
+
+    def cell():
+        ctx.widgets.get("_heatmap_layout_table").setCurrentCell(0, 0)
+        ctx.widgets.get("_heatmap_binder").refresh()
+    return [("mean intensity", prop("mean_intensity")), ("total intensity", prop("total_intensity")),
+            ("a well selected in the grid", cell)]
+
+
 #: ``module defining SPECS -> (build, views, binder_of)``.
 SPEC_PAGES = {
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder),
@@ -166,6 +191,8 @@ SPEC_PAGES = {
                                          lambda ctx: ctx.widgets.get("_scatter_binder")),
     "review.features.response.controls": (_response_page, _response_views,
                                           lambda ctx: ctx.widgets.get("_response_binder")),
+    "review.features.heatmap.controls": (_heatmap_page, _heatmap_views,
+                                         lambda ctx: ctx.widgets.get("_heatmap_binder")),
     "datasets.watch_folder.controls": (_watch_folder_page, _watch_folder_views, lambda c: c.binder),
     "datasets.validate.controls": (_validate_page, _validate_views, lambda c: c.binder),
 }

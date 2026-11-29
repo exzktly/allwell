@@ -6,6 +6,10 @@ slider to scrub through time and click-to-select wells.
 
 from __future__ import annotations
 
+from review.features.heatmap.controller import (  # module level: the controller imports no view
+    heatmap_empty_reason, on_heatmap_click, on_heatmap_label_drag_motion, on_heatmap_label_drag_press, on_heatmap_label_drag_release, persist_settings, redraw_heatmap, refresh_controls,
+)
+from review.features.heatmap import controls
 from review.core.channel_state_controller import on_plot_channel_selected
 
 
@@ -47,7 +51,6 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # builds. heatmap_controller pulls in matplotlib.patches and numpy at
     # module load, so importing it lazily keeps utility entry points like
     # ``refresh_heatmap_timepoints`` cheap.
-    from review.features.heatmap.controller import heatmap_empty_reason
     # A8 burn-down: widget handles go through the WidgetRegistry (``ctx.widgets``),
     # which also stamps ``app._<name>`` so legacy ``app._heatmap_*`` readers in the
     # heatmap controller keep resolving. Non-widget state (scale mode / flags /
@@ -90,7 +93,6 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # which CSV column drives the heatmap — the per-tab Property combo that used to live here was confusing — so only
     # the Aggregation stays local. The Timepoint is a band control like every other Review page's: the shared focus
     # timepoint, which this page and Distribution agree on.
-    from review.features.heatmap import controls
     from ui.controls.binding import Binder
     from ui.controls.build import ColumnRows, render_band, render_rows
 
@@ -287,7 +289,6 @@ def refresh_heatmap_timepoints(ctx, *, redraw: bool = True) -> None:
     except Exception:
         tps = []
     ctx.state.heatmap.tp_values = tps
-    from review.features.heatmap.controller import refresh_controls
     refresh_controls(ctx)
     # ``redraw=False`` from the tab's own activation, which draws right after.
     if redraw:
@@ -304,7 +305,6 @@ def _on_cmap_changed(ctx) -> None:
         else:
             name = str(cb.currentText() or "")
         ctx.state.heatmap.cmap_name = name
-    from review.features.heatmap.controller import persist_settings
     persist_settings(ctx)
     _redraw(ctx)
 
@@ -355,7 +355,6 @@ def _on_label_double_click(ctx, evt) -> None:
 
 
 def _on_canvas_press(ctx, evt) -> None:
-    from review.features.heatmap.controller import on_heatmap_label_drag_press, on_heatmap_click
     # Label drag takes priority; double-click rename is next; cell select last.
     if on_heatmap_label_drag_press(ctx, evt):
         return
@@ -370,15 +369,12 @@ def _on_canvas_motion(ctx, evt) -> None:
     # Hovering a cell deliberately writes no readout: the control band is a row
     # of persistent controls, and a per-cell well/value string appearing in it
     # resized the row and pushed the threshold control out of reach.
-    from review.features.heatmap.controller import on_heatmap_label_drag_motion
     on_heatmap_label_drag_motion(ctx, evt)
 
 
 def _on_canvas_release(ctx, evt) -> None:
-    from review.features.heatmap.controller import on_heatmap_label_drag_release
     on_heatmap_label_drag_release(ctx, evt)
 
 
 def _redraw(ctx) -> None:
-    from review.features.heatmap.controller import redraw_heatmap
     redraw_heatmap(ctx)

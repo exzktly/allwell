@@ -32,7 +32,9 @@ def page(qtbot, mini_dataset, monkeypatch, saved):
     layout.resize(2, 2)
     for rc, well in (((0, 0), "A01"), ((0, 1), "A02"), ((1, 0), "B01"), ((1, 1), "B02")):
         layout.assign(*rc, [well])
-    monkeypatch.setattr(ctx.persistence, "schedule_save", lambda name: saved.append(name))
+    # The minimal shell has no persistence registry; the page's saves are recorded here instead.
+    from types import SimpleNamespace
+    object.__setattr__(ctx, "persistence", SimpleNamespace(schedule_save=saved.append))   # a frozen context, discarded after
     from review.features.heatmap.controller import redraw_heatmap
     redraw_heatmap(ctx)
     return ctx
@@ -198,7 +200,10 @@ def test_clear_and_empty_cell_act_on_the_grid_and_empty_cell_says_why_it_is_grey
     from review.features.heatmap.controls import NO_SELECTED_WELL
     from review.features.heatmap.layout_view import _ensure_sidebar_layout
 
+    from review.features.heatmap.layout_view import refresh_heatmap_layout_panel
+
     layout = _ensure_sidebar_layout(page)
+    refresh_heatmap_layout_panel(page)          # the grid as the panel shows it once opened
     empty = page.widgets.get("_heatmap_layout_empty_cell_btn")
     assert not empty.isEnabled() and empty.toolTip().endswith(NO_SELECTED_WELL)
     page.widgets.get("_heatmap_layout_table").setCurrentCell(0, 1)

@@ -19,6 +19,8 @@ that file sits at its line budget.
 
 from __future__ import annotations
 
+from analyze.form_controls import follow_checked
+
 from PySide6.QtWidgets import QWidget
 
 from pipeline.output_policy import (
@@ -51,11 +53,13 @@ def build_storage_rows(form, sec: QWidget) -> None:
     form._phase_reference_cb = WrapCheckBox(
         "Reference the phase input image instead of resaving it", sec)
     form._phase_reference_cb.setChecked(True)
+    follow_checked(form, "phase_reference", form._phase_reference_cb)
     form._phase_reference_cb.setToolTip(PHASE_REFERENCE_TIP)
     sec.layout().addWidget(form._phase_reference_cb)
     form._tophat_source_dtype_cb = WrapCheckBox(
         "Store corrected images at the input's bit depth", sec)
     form._tophat_source_dtype_cb.setChecked(True)
+    follow_checked(form, "tophat_source_dtype", form._tophat_source_dtype_cb)
     form._tophat_source_dtype_cb.setToolTip(SOURCE_DTYPE_TIP)
     sec.layout().addWidget(form._tophat_source_dtype_cb)
 
@@ -63,9 +67,9 @@ def build_storage_rows(form, sec: QWidget) -> None:
 def storage_options(form) -> dict:
     """The run options the two checkboxes contribute, in the pipeline's spelling."""
     return {
-        "phase_output": (PHASE_OUTPUT_REFERENCE if form._phase_reference_cb.isChecked()
+        "phase_output": (PHASE_OUTPUT_REFERENCE if form._form_state.phase_reference
                          else PHASE_OUTPUT_COPY),
-        "tophat_dtype": (TOPHAT_DTYPE_SOURCE if form._tophat_source_dtype_cb.isChecked()
+        "tophat_dtype": (TOPHAT_DTYPE_SOURCE if form._form_state.tophat_source_dtype
                          else TOPHAT_DTYPE_FLOAT32),
     }
 

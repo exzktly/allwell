@@ -23,7 +23,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from analyze.domain.job_edit import AnalyzeJobEditMixin
 from analyze.run_problems import AnalyzeRunProblemsMixin, RunProblem
@@ -37,8 +37,10 @@ from services.run_detect import (
     resolve_detection,
 )
 from services.run_spec import RunSpec, RunSpecError
-from ui import buttons
-from ui import theme
+from analyze.form_controls import RUN_PIPELINE, RUN_QUEUE, RUN_STOP, RUN_SUSPEND
+from ui import buttons, theme
+from ui.controls.binding import Binder
+from ui.controls.build import build_control, render_actions
 
 
 class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
@@ -175,9 +177,8 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         never imports ``analyze.tab``. Left unset when the pane is not in the
         build, and the button hides itself rather than failing on click."""
         self._queue_sink = sink
-        btn = getattr(self, "_queue_btn", None)
-        if btn is not None:
-            btn.setVisible(sink is not None)
+        if hasattr(self, "_run_binder"):
+            self._refresh_run_state()
 
     def _build_run_row(self, parent: QWidget) -> QWidget:
         """The whole run-controls row: Add to queue and Run pipeline at idle, Suspend and Stop while a run goes.
@@ -200,42 +201,38 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         layout.addWidget(self._build_queue_button(row))
         layout.addWidget(self._build_suspend_button(row))
 
-        self._stop_btn = buttons.destructive("Stop", row)
-        self._stop_btn.setEnabled(False)
-        self._stop_btn.clicked.connect(self._stop)
-        layout.addWidget(self._stop_btn)
-
-        self._run_btn = buttons.primary("Run pipeline", row)
-        self._run_btn.clicked.connect(self._run)
-        layout.addWidget(self._run_btn)
+        # The row's buttons are specs on a binder of their own, refreshed only here (``_refresh_run_state``): the page
+        # decides which of them is on screen (Run while idle; Suspend and Stop while a run goes), and the binder
+        # decides which can be pressed, and why not, from the state.
+        self._run_binder = Binder(self._form_binder.store)
+        self._queue_btn, self._suspend_btn, self._stop_btn = render_actions(
+            [RUN_QUEUE, RUN_SUSPEND, RUN_STOP], self._run_binder)
+        run_widget, adapter = build_control(RUN_PIPELINE, None, store=self._run_binder.store)
+        self._run_binder.attach(RUN_PIPELINE, run_widget, adapter, home=RUN_PIPELINE.place.home)
+        self._run_btn = run_widget
+        for button in (self._queue_btn, self._suspend_btn, self._stop_btn, self._run_btn):
+            layout.addWidget(button)
         self._show_run_buttons(running=False)
         return row
 
     def _show_run_buttons(self, *, running: bool) -> None:
-        """Run while idle; Suspend and Stop while a run is going.
+        """Run while idle; Suspend and Stop while a run is going."""
+        self._refresh_run_state(running)
 
-        Sets each button's enabled state, as the run's start and end always
-        did, and its visibility: at idle the two run-only buttons used to sit
-        beside Run disabled, and Stop's red label drew the eye before anything
-        had started. Enabling comes first, so Stop turning enabled — the one
-        signal the phone view's run-start watcher reads — still fires while
-        the button is on its way onto the screen.
-        """
-        self._run_btn.setEnabled(not running and not self.has_pending_inputs())
-        self._stop_btn.setEnabled(running)
-        self._suspend_btn.setEnabled(running)
-        self._run_btn.setVisible(not running)
-        self._suspend_btn.setVisible(running)
-        self._stop_btn.setVisible(running)
-
-    def _build_queue_button(self, parent) -> QPushButton:
-        self._queue_btn = buttons.default("Add to queue", parent)
-        self._queue_btn.setToolTip(
-            "Add this run to the Job Queue instead of running it now. It waits "
-            "its turn in Datasets → Job Queue, which runs one job at a time.")
-        self._queue_btn.clicked.connect(self._on_queue_requested)
-        self._queue_btn.setVisible(getattr(self, "_queue_sink", None) is not None)
-        return self._queue_btn
+    def _refresh_run_state(self, running: bool | None = None) -> None:
+        """Show the run row for the state: which buttons can be pressed, and why not, are the specs' predicates; which
+        are on screen is the page's. Enabling comes first, so Stop turning enabled — the one signal the phone view's
+        run-start watcher reads — still fires while the button is on its way onto the screen."""
+        state = self._form_state
+        if running is not None:
+            state.running = bool(running)
+        state.input_pending = bool(self.has_pending_inputs())
+        state.queue_sink = getattr(self, "_queue_sink", None) is not None
+        self._run_binder.refresh()
+        self._run_btn.setVisible(not state.running)
+        self._suspend_btn.setVisible(state.running)
+        self._stop_btn.setVisible(state.running)
+        self._queue_btn.setVisible(state.queue_sink)
 
     def _on_queue_requested(self) -> None:
         """Queue the current form, through the same gate as Run.
@@ -374,15 +371,8 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         that stays lit and then refuses reads as a broken button, and the
         reason belongs on the button before it is pressed.
         """
-        btn = getattr(self, "_run_btn", None)
-        if btn is None:
-            return
-        pending = self.has_pending_inputs()
-        btn.setEnabled(not getattr(self, "_running", False) and not pending)
-        btn.setToolTip(
-            "The input folder is the output of a queued job that hasn't run "
-            "yet — add this to the queue to run it after that job."
-            if pending else "")
+        if hasattr(self, "_run_btn"):
+            self._refresh_run_state()
 
     #: The whole form as it was before the Job Queue borrowed it
     #: (:meth:`remember_form`), put back by :meth:`restore_form` when a setup

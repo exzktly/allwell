@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -324,24 +323,6 @@ class AnalyzeSuspendMixin:
                 "checked will pick up where it left off.\n",
                 "WARNING",
             )
-
-    def _build_suspend_button(self, parent: QWidget) -> QPushButton:
-        """The Suspend button, built here rather than in the form monolith.
-
-        It sits *before* Stop in the run-controls row because it is the one you
-        want in the common case — the run is fine, you just need the machine
-        back — and Stop is the escape hatch beside it. Disabled until a run is
-        going, in step with Stop.
-        """
-        self._suspend_btn = buttons.default("Suspend", parent)
-        self._suspend_btn.setEnabled(False)
-        self._suspend_btn.setToolTip(
-            "Wind the run down at the next field boundary and remember where it "
-            "got to. Every well that has done any work keeps its results, and "
-            "All-Well offers to carry on — after a restart if you like. Stop, by "
-            "contrast, discards whatever is in flight.")
-        self._suspend_btn.clicked.connect(self._suspend)
-        return self._suspend_btn
 
     # ── the banner ───────────────────────────────────────────────────────
     def _build_resume_banner(self, parent: QWidget) -> QWidget:

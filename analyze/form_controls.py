@@ -102,7 +102,6 @@ _FOLLOWED = (
     ("scratch_dir", "_scratch_edit", "text"),
     ("auto_detect", "_auto_detect_cb", "checked"),
     ("add_detected_channels", "_add_detected_channels_cb", "checked"),
-    ("existing_output", "_existing_output_cb", "value"),
     ("remote_batch_size", "_remote_batch_size_edit", "text"),
     ("remote_upload_ahead", "_remote_upload_ahead_cb", "value"),
     ("cleanup_remote", "_cleanup_remote_cb", "checked"),
@@ -164,8 +163,42 @@ def make_form_binder(page):
 
     return Binder(AnalyzeFormStore(page._form_state, intents={
         "browse_input": lambda: page._browse_input(), "add_channel": lambda: page._fluor_add_row(),
-        "copy_from_run": lambda: page._open_pipeline_info(), "manage_remotes": lambda: page.open_manage_remotes()}))
+        "copy_from_run": lambda: page._open_pipeline_info(), "manage_remotes": lambda: page.open_manage_remotes(),
+        "queue": lambda: page._on_queue_requested(), "suspend": lambda: page._suspend(), "stop": lambda: page._stop(),
+        "run": lambda: page._run()}))
 
+
+PENDING_INPUT = ("The input folder is the output of a queued job that hasn't run yet — add this to the queue to run it "
+                 "after that job.")
+NO_RUN = "No run is going."
+
+
+def _run_reason(store) -> str | None:
+    if store.read("analyze.running"):
+        return "A run is going."
+    return PENDING_INPUT if store.read("analyze.input_pending") else None
+
+
+def _while_running(store) -> str | None:
+    return None if store.read("analyze.running") else NO_RUN
+
+
+_RUN_ROW = k.Placement(k.DIALOG_FOOT)
+RUN_QUEUE = ControlSpec(
+    id="analyze_queue", kind=k.ACTION, label="Add to queue", button=k.DEFAULT, place=_RUN_ROW,
+    on_press=lambda store: store.press("queue"),
+    tooltip="Add this run to the Job Queue instead of running it now. It waits its turn in Datasets → Job Queue, which "
+            "runs one job at a time.")
+RUN_SUSPEND = ControlSpec(
+    id="analyze_suspend", kind=k.ACTION, label="Suspend", button=k.DEFAULT, place=_RUN_ROW, disabled=_while_running,
+    on_press=lambda store: store.press("suspend"),
+    tooltip="Wind the run down at the next field boundary and remember where it got to. Every well that has done any "
+            "work keeps its results, and All-Well offers to carry on — after a restart if you like. Stop, by contrast, "
+            "discards whatever is in flight.")
+RUN_STOP = ControlSpec(id="analyze_stop", kind=k.ACTION, label="Stop", button=k.DESTRUCTIVE, place=_RUN_ROW,
+                       disabled=_while_running, on_press=lambda store: store.press("stop"))
+RUN_PIPELINE = ControlSpec(id="analyze_run", kind=k.ACTION, label="Run pipeline", button=k.PRIMARY, place=_RUN_ROW,
+                           disabled=_run_reason, on_press=lambda store: store.press("run"))
 
 ADD_CHANNEL = ControlSpec(
     id="analyze_add_channel", kind=k.ACTION, label="Add channel", button=k.DEFAULT, place=k.card("Channels"),

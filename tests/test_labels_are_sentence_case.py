@@ -1,6 +1,6 @@
 """What a user reads on a control is written one way: sentence case, no colon, a real ellipsis, no text glyphs.
 
-The design language's seventh rule (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.2, §3.6): sentence-style
+The design language's seventh rule (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*): sentence-style
 capitals (Microsoft's Windows guidance, which the user chose over Apple's title style), no colon after a label
 (the position says it labels the field), "…" rather than "...", icons from the drawn set rather than ✎ ✕ ▶ ⇄ ■ ⏸ ＋,
 and no "+ " or "▶ " in front of a command. Measured: 135 labels in sentence case, 24 in Title Case and 15 mixed.

@@ -339,7 +339,7 @@ def double_carets(window: QWidget) -> list[Finding]:
     return found
 
 
-# ── the design language's measured checks (DESIGN_LANGUAGE_TRACKER.md §5.2) ──
+# ── the design language's measured checks (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*) ──
 
 def one_primary(window: QWidget) -> list[Finding]:
     """At most one visible primary button on the page: the one action that produces its result."""

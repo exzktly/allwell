@@ -1,6 +1,6 @@
 """The four kinds of button. Every button in the interface is one of them.
 
-The design language (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.4):
+The design language (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*):
 
 - **primary** — the accent fill with a dark, semibold label. The action that produces the page's result
   (Run, Export, Create, Apply); one per view.

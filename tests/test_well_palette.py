@@ -2,7 +2,7 @@
 
 Two halves:
 
-1. **The table of ``DESIGN_LANGUAGE_TRACKER.md`` §3.4, recomputed from the palette** — WCAG contrast on the grey
+1. **The table of ``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*, recomputed from the palette** — WCAG contrast on the grey
    and blue plot backgrounds and on white, and OKLab distances (×100) for normal vision and for deuteranopia and
    protanopia simulated at full severity (Machado, Oliveira & Fernandes 2009), with the same arithmetic as
    ``_Docs/design/well_palette_build.py``. On the palette it replaced it fails, naming the 19 colours under 3 : 1 on

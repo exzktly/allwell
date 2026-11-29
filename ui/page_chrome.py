@@ -1,6 +1,6 @@
 """A page's head and foot: its title with any quiet commands, and the one row of actions at its end.
 
-The design language (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.7) gives a form page one skeleton: a page
+The design language (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*) gives a form page one skeleton: a page
 title at the top left, cards, and one row of actions at the foot.
 
 - :class:`PageHeader` — the page title, an optional detail line under it (a path, in the number role), and quiet

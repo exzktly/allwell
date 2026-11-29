@@ -6100,7 +6100,7 @@ def test_button_kind_guard_clears_the_four(tmp_path, monkeypatch):
                      "test_every_button_is_given_one_of_the_four_kinds", [good]) is None
 
 
-# ── the design-language guards (DESIGN_LANGUAGE_TRACKER.md §5.2) ────────────
+# ── the design-language guards (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*) ────────────
 
 DESIGN_GUARD_CASES = {
     # (module, test, a violating file, a clean file)

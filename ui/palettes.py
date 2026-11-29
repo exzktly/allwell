@@ -7,7 +7,7 @@ so a palette can be read, compared and measured without the stylesheet builder b
 language sets.
 
 **Roles.** Every colour the interface chrome draws is one of a small set of roles
-(``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.9):
+(``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*):
 
 - three surfaces — ``canvas`` (the page), ``card`` (a card on it) and ``control`` (a button's fill);
 - three inks — ``text_primary``, ``text_secondary`` (labels, help, anything quieter) and ``text_disabled``

@@ -1,6 +1,6 @@
 """The rosters of the design-language guards: per file, how many sites of each rule's breach existed when the
 guard was written. Each only shrinks (``tests/_design_scan.py``); the rows that empty them are in
-``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` (D10 text roles, D11 buttons, D12 spacing and style sheets, D13
+``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language* (D10 text roles, D11 buttons, D12 spacing and style sheets, D13
 wording). Generated once from the tree and edited down by hand from then on — never regenerated upward.
 """
 

@@ -23154,6 +23154,103 @@ succeeds (§6b).
 
 ---
 
+### The design language
+
+Every page is drawn in one language, with `_Docs/design/design_language_prototype.html` as its reference. These
+are its rules; the guards below hold the half the source can show, and the page tour measures the rest.
+
+**Seven rules.**
+
+1. *One role, one look.* Every piece of text is one of six roles; every button one of four kinds; every on/off
+   setting a checkbox or a switch.
+2. *Weight means rank.* Semibold is for headings and the selected item. Labels are regular, buttons medium, the
+   primary button semibold.
+3. *Colour means one thing.* Accent: actionable or selected. Amber: needs attention. Red: destructive or failed.
+   Green: done. Information is never coloured.
+4. *One accent-filled button per view* — the action that produces the page's result (Run, Generate, Export,
+   Apply).
+5. *Three surfaces, visible edges.* Canvas, card, control. A field has an edge of at least 3 : 1; a card has a
+   hairline; nothing else draws a box.
+6. *A four-point grid.* Gaps of 4, 8, 12, 16 or 24. A band is one row; what does not fit lives in the inspector.
+7. *Plain words, one spelling.* Sentence case (Microsoft's Windows guidance, "Capitalize the start of every string
+   of text in your app"). No colon after a label. "…" only on a command that opens another window or needs more
+   input before it acts. Icons from the drawn set, never a text glyph. An unset value reads **not set**, in the
+   disabled ink. The interface spells "Color".
+
+**The six text roles** (`ui/text_roles.py`): page title (17 semibold, primary ink, one per page, top left); section
+heading (15 semibold, a card's title); eyebrow (12 semibold, capitals, tracked, secondary ink — a group inside a card
+or the inspector, the rail's and the tool list's groups); body / value (13 regular, primary); label / help (12
+regular, secondary — a field's label, outside the control and with no colon, and help text); number (12 monospace,
+tabular — counts, readouts, paths).
+
+**The four button kinds** are above. A disabled button says why, in help text beside it, when the reason is not
+obvious.
+
+**Choosing a control.** A **switch** (`widgets/toggle_switch.py`) only where the change takes effect at once and only
+in an inspector row; a **checkbox** wherever the page has a button that applies it (Run, Export, Create). A switch's
+label names what is true when it is on ("Show significance"); a checkbox's label is positive and says what will
+happen. A **segmented control** (`widgets/segmented_control.py`) for two to about five closely related choices,
+labelled with nouns; a pop-up for more. Views of a page are **tabs**, never a segmented control. No button carries its
+state in its label, and no toggle looks like a command (Nielsen Norman Group, *Toggle-Switch Guidelines*; Apple HIG,
+*Toggles* and *Segmented controls*).
+
+**One notice component** (`widgets/notice.py`), three severities (information, attention, failure): a coloured left
+rule and dot, a bold lead, plain text, at most one button. Amber is never plain information, and never "in progress":
+a running job is the accent colour, done is green, each with its word beside the dot.
+
+**The page skeleton.** Tabs; a one-row band of the page's most-used Data controls, each with its label above it,
+ending in the tab group Data · Appearance · Detail · Share ▾ (`band_fixed_actions`, §2); then the content in cards;
+conditions that apply shown as neutral chips, amber only for an alert. A form page is a title, cards with a label
+column, and one row of actions at the foot (`ui/page_chrome.py`); a dialog is a form page in a window of its own
+(`ui/dialog_chrome.py`). A band holds only what fits one row with the sidebar and the inspector both open.
+
+**The window** is style W1, *Panels*: the sidebar and the top bar sit directly on a window ground darker than the
+canvas (`Colors.frame`), with no dividing lines; the page and the inspector are separate panels in the canvas colour
+with 12-pixel corners and an 8-pixel gap between them and the window's edge (`ui/shell_frame.py`). The window keeps
+the application's name, and the dataset's name is the button at the head of the sidebar.
+
+**Palettes.** Grey is the one the application starts in and blue is offered; the choice is the user's, in the
+application, and remembered (`ui/palette_setting.py`). Every rule and role is palette-independent, and both palettes
+pass the contrast test. Grey's values: canvas / card / control `#141618` / `#24272C` / `#2D3137`; text primary /
+secondary / disabled `#EAECEE` / `#A1A7AF` / `#7F858D` (12.7 / 6.2 / 4.0 : 1 on a card); hairline / button edge /
+field edge `#3F444B` / `#60666E` / `#787E86` (1.5 / 2.6 / 3.7 : 1); accent `#2D8CEB` with a `#0B0D10` label (5.6 : 1);
+selected `#22415E` with `#D6E6F8` text (8.3 : 1). Radii 4 for controls, 6 for cards, 10 for overlays; spacing 4, 8,
+12, 16, 24; type sizes 12, 13, 15 and 17 (and a large numeral for Home's stat tiles).
+
+**The well colours** (`domain/well_palette.py`, 96 in rank order). The first eight were approved by the user; the
+other 88 were chosen and placed by `_Docs/design/well_palette_build.py`, which reproduces every figure here. None is
+under 3 : 1 on the grey plot background (lowest 3.34); three are just under on the blue one (lowest 2.99), and 18 on
+white (2.75–3.0, the approved yellow `#D28E05` setting that floor); no two plate neighbours are closer than 10.1
+(OKLab × 100) under simulated deuteranopia or protanopia (Machado et al. 2009). A colour already saved in a dataset's
+sample definitions is kept as it is — there is no migration — so a dataset can show old and new colours side by side.
+`tests/test_well_palette.py` recomputes the figures and holds the no-migration rule.
+
+**Revised against the published guidance:** Close and Back are symbols with tooltips, always visible; a chip does a job
+or is not a chip (a pressable filter chip, a removable input chip with ✕; what only reports is plain text); an alert
+only for an uncommon action that cannot be undone, its title a full question in sentence style, its buttons "Cancel"
+and a verb, the destructive one red text and not the default, and a destructive menu item red and set apart by a
+divider.
+
+**The tests that hold it.** Guards read the source through `tests/_repo_scan`; each has a per-site roster in
+`tests/_design_rosters.py` that only shrinks, a liveness check and a case in `tests/test_guards_bite.py`
+(`tests/_design_scan.py` is their shared machinery):
+
+| Test | Rule |
+|---|---|
+| `tests/test_theme_contrast.py` | For every palette, from the tokens: primary and secondary text at least 4.5 : 1 on canvas, card and control; the primary button's label at least 4.5; the field edge at least 3.0 on a card |
+| `tests/test_the_render_harness_shows_the_shipped_theme.py` | A page rendered by the harness has the default palette's colours, not the baseline's |
+| `tests/test_text_has_a_role.py` | No retired text object name; no `QLabel` given an inline font size or weight |
+| `tests/test_buttons_have_one_of_four_kinds.py` | No `variant` outside the four; no button in a pane that bypasses `ui/buttons.py` |
+| `tests/test_no_style_sheet_outside_the_theme.py` | `setStyleSheet(` only in the theme and a reasoned roster |
+| `tests/test_spacing_comes_from_tokens.py` | No integer other than 0 in `setSpacing` or `setContentsMargins` |
+| `tests/test_labels_are_sentence_case.py` | Button, checkbox, heading, label and window-title literals: no Title Case, no trailing colon, no "..." for "…", none of the retired glyphs |
+| `tests/test_no_state_in_a_button_label.py` | No ": Off" / ": On" in a button's text; no checkable push button |
+| `tests/test_unset_reads_not_set.py` | "(not set)", "none" as a placeholder and "—" as a value appear only through `NOT_SET` |
+
+Measured on the built application by the page tour, on every page and screen (`tests/_layout_checks.py`, run by
+`tests/test_every_page_renders.py`): at most one visible primary button per page; a band one row high at the desk; no
+combo box whose own text begins with a label and a colon; no band strip on a page with no band controls.
+
 ## 9. Key data flows
 
 ### 9.1 Opening a dataset

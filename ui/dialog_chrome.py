@@ -1,6 +1,6 @@
 """A dialog's skeleton in the design language: a title, cards, and one row of actions at the foot.
 
-The design language (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.7) gives a form page one shape, and a dialog
+The design language (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*) gives a form page one shape, and a dialog
 is a form page in a window of its own, so it takes the same shape:
 
 * :func:`frame` — the dialog's outer column: the margins and gap from :class:`ui.theme.Spacing`, and the title as

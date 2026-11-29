@@ -2,7 +2,7 @@
 
 Pure arithmetic on the tokens (WCAG 2 relative luminance), for every theme in ``ui.theme.THEMES``: apply it,
 read the role tokens, compute each pair. The floors are the design language's
-(``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.9 and §5.2):
+(``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*):
 
 - primary and secondary text at least 4.5 : 1 on the canvas, a card and a control — the WCAG AA floor for
   body text, which a label or a line of help is;

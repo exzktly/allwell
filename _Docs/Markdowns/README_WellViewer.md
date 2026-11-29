@@ -10349,9 +10349,10 @@ How it works:
 4. Once both folders are picked, a status panel appears below showing a
    "Ready — N well(s)" plate preview of what the merge will actually touch —
    before you've pressed anything. Press **Concatenate** and that same plate
-   starts colouring per well as the merge progresses (grey → amber "merging"
-   → green "merged" with a checkmark, or blue with a "!" if a well's images
-   survived without a matching measurements file on one side), alongside a
+   starts colouring per well as the merge progresses (grey → the accent
+   colour while "merging" → green "merged" with a checkmark, or amber with a
+   "!" if a well's images survived without a matching measurements file on one
+   side), alongside a
    phase rail (Validate → Merge → Verify → Finalize) and an overall progress
    bar. The full text log is still there if you want it — tick **Show raw
    log** to reveal it below the plate.

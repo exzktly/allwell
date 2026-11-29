@@ -127,10 +127,9 @@ def _smfish_ctx(text, last=None):
     import types
 
     return types.SimpleNamespace(
-        runtime=types.SimpleNamespace(smfish=types.SimpleNamespace(
-            threshold_edit=types.SimpleNamespace(text=lambda: text),
-            last_valid_threshold=last,
-        )),
+        # The Threshold box is a spec bound to ``SmfishState.threshold``: its text is state, not a widget's.
+        state=types.SimpleNamespace(smfish=types.SimpleNamespace(threshold=text)),
+        runtime=types.SimpleNamespace(smfish=types.SimpleNamespace(last_valid_threshold=last)),
     )
 
 

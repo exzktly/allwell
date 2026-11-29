@@ -43,6 +43,8 @@ def _with_tab(app, channel: str, threshold: str = "1500") -> _Binder:
     from review.features.smfish.state import SmfishState
 
     app._app_state.smfish = SmfishState(channel=channel, threshold=threshold)
+    state = app._app_state
+    state.feature_slice = lambda name: getattr(state, name, None)
     app._ctx.state = app._app_state
     binder = _Binder()
     app._ctx.widgets = _Widgets(_smfish_binder=binder)

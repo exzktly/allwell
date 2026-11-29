@@ -166,6 +166,7 @@ def tab(qtbot, monkeypatch):
     render_rows(ColumnRows(host, QVBoxLayout(host)),
                 [spec for spec in rcontrols.SPECS if spec.id in ("x", "channel", "metric")],
                 rcontrols.binder_for(ctx), registry=ctx.widgets)
+    rcontrols.binder_for(ctx).refresh()          # the lists are the binder's to fill, as the build's last step does
     combo = ctx.widgets.get_or_none("_response_x_cb")
     ch_combo = ctx.widgets.get_or_none("_response_ch_cb")
     y_combo = ctx.widgets.get_or_none("_response_metric_cb")

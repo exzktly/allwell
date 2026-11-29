@@ -182,6 +182,8 @@ class _TextAdapter:
     def connect(self, on_user_change) -> None:
         if self._commit == "change":
             self.w.textEdited.connect(lambda _t: on_user_change(self.value()))
+        elif self._commit == "enter":
+            self.w.returnPressed.connect(lambda: on_user_change(self.value()))
         else:
             self.w.editingFinished.connect(lambda: on_user_change(self.value()))
 

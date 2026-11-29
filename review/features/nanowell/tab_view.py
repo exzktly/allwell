@@ -36,7 +36,7 @@ from review.features.nanowell import section_controls
 from review.features.nanowell.details_view import build_details_panel
 from review.features.nanowell.variables_view import build_variable_controls
 from review.features.nanowell.window_view import build_popout_chrome, build_popout_window_controls, build_window_strip
-from review.features.nanowell.goto_view import build_goto_controls, refresh_goto_controls
+from review.features.nanowell import _goto_controller as gtc
 from review.features.nanowell.identity_view import build_blink_timer
 from review.features.nanowell.popout_view import build_popout_view_controls
 from review.features.nanowell.qc_view import build_qc_controls, refresh_qc_controls
@@ -318,7 +318,12 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     on_rows(sec_smoothing, "responding")
 
     # The Nanowell box is one control in one place on every view, so going to one nanowell is found in one place.
-    goto = build_goto_controls(ctx, sec_goto)
+    goto = on_rows(sec_goto, "goto", "goto_origin")["goto"].widget
+    goto.setClearButtonEnabled(True)
+    goto.setMaxLength(32)
+    goto.setFixedWidth(goto.fontMetrics().horizontalAdvance("M" * 9))
+    # Clearing the box takes the Identity view back to its whole view, as it always did (typing is never a command).
+    goto.textChanged.connect(lambda text: gtc.go_to_nanowell(ctx, "") if not text.strip() else None)
     array_controls = _build_array_controls(ctx, sec_array, positions_seg, grp_positions)
     on_rows(sec_identity, "identity_mode", "identity_colour", "identity_reset")
     build_blink_timer(ctx, band)
@@ -503,7 +508,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # The hand-built controls' signals are blocked while they are filled; the spec-built ones are the binder's, which
     # owns their suppression (``ui.controls.binding``).
     signalling = (view_bar, extremes_spin, extremes_cells, extremes_numbers,
-                  *goto.signalling, *start.signalling, *array_controls.signalling,
+                  *start.signalling, *array_controls.signalling,
                   *qc_controls.signalling)
     store = binder.store
 
@@ -522,7 +527,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             start.shown_on(values)
             start.refresh(st)
             _refresh_array_controls(ctx, st, view == "array", array_controls)
-            refresh_goto_controls(st, goto, view)
             refresh_qc_controls(ctx, st, view == "qc", qc_controls)
             walking = store.walking()
             refresh_queue_controls(ctx, walking, queue)
@@ -929,6 +933,17 @@ def _button(text: str, tip: str, on_click) -> QPushButton:
     return button
 
 
+def _icon_button(icon: str, name: str, tip: str, on_click) -> QPushButton:
+    """A command drawn as an icon from ``widgets/icons.py`` (the design language's rule for a lone sign), named by *name*
+    for a screen reader."""
+    from widgets import icons
+
+    button = _button("", tip, on_click)
+    button.setIcon(icons.make_icon(icon, 14))
+    button.setAccessibleName(name)
+    return button
+
+
 def _layers_button(ctx, parent) -> tuple[QToolButton, dict, dict]:
     """The Array view's *Layers* row: a page of the inspector with a box per switchable layer, the nanowells'
     colouring as a choice of two, and the presets as buttons — not a menu of ticks and a submenu."""
@@ -1107,11 +1122,11 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     reg.register("_nw_notes_btn", notes_btn)
     grp_layers = band.add_scope("", layers_btn)
 
-    out_btn = _button("−", _ZOOM_OUT_TIP, lambda: nwc.array_zoom(ctx, 1 / nwc.BUTTON_STEP))
+    out_btn = _icon_button("minus", "Zoom out", _ZOOM_OUT_TIP, lambda: nwc.array_zoom(ctx, 1 / nwc.BUTTON_STEP))
     zoom_lbl = QLabel("")
     zoom_lbl.setObjectName("NanowellZoomLabel")
     zoom_lbl.setToolTip(_ZOOM_TIP)
-    in_btn = _button("+", _ZOOM_IN_TIP, lambda: nwc.array_zoom(ctx, nwc.BUTTON_STEP))
+    in_btn = _icon_button("plus", "Zoom in", _ZOOM_IN_TIP, lambda: nwc.array_zoom(ctx, nwc.BUTTON_STEP))
     fit_btn = _button("Fit", "Show the whole well (everything drawn).", lambda: nwc.array_fit(ctx))
     one_btn = _button("1:1", _ONE_TIP, lambda: nwc.array_one_to_one(ctx))
     reg.register("_nw_zoom_out_btn", out_btn)

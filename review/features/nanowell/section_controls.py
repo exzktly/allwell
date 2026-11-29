@@ -18,6 +18,9 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 from review.features.nanowell import _rare_controller as rc
 from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import _anchor_queue as aq
+from review.features.nanowell import _goto_controller as gtc
+from review.features.nanowell import goto_view as gv
+from review.features.nanowell.identity_focus_compute import FOCUS_MODES
 from review.features.nanowell import _qc_controller as qcc
 from review.features.nanowell import controller as nwc
 from review.features.nanowell.state import IDENTITY_COLOURS, IDENTITY_MODES
@@ -321,6 +324,35 @@ IDENTITY_SPECS: tuple[ControlSpec, ...] = (
 SECTION_SPECS = SECTION_SPECS + IDENTITY_SPECS
 
 
+# ── Go to a nanowell: one box, one place, on every view that draws single nanowells ──────────────────────────
+
+def _goes(s) -> bool:
+    return s.st is not None and s.view not in gtc.NO_GOTO_VIEWS
+
+
+def _goto_tip(s) -> str:
+    zooms = s.view != "identity" or s.st.identity_mode in FOCUS_MODES
+    return gv.TIP if zooms else gv.DIAGNOSTICS_TIP
+
+
+GOTO_SPECS: tuple[ControlSpec, ...] = (
+    # Enter goes, leaving the box does not: a command, not a setting (``commit="enter"``). The box shows the address last
+    # gone to, unless the reader is typing in it (``read``).
+    ControlSpec(id="goto", kind=k.TEXT, label="Nanowell", place=k.appearance("Go to a nanowell", "goto"),
+                bind="nanowell.goto", placeholder="q,r", commit="enter", visible=_goes, tooltip=_goto_tip,
+                registry="_nw_goto_edit", extra={"sample": "0,0"}),
+    ControlSpec(id="goto_origin", kind=k.ACTION, label="Origin", place=k.appearance("Go to a nanowell", "goto"),
+                button=k.DEFAULT, visible=_goes, tooltip=gv.ORIGIN_TIP, on_press=lambda s: _go_to_origin(s.ctx),
+                registry="_nw_goto_origin_btn"),
+)
+SECTION_SPECS = SECTION_SPECS + GOTO_SPECS
+
+
+def _go_to_origin(ctx) -> None:
+    gtc.go_to_nanowell(ctx, "0,0")
+    nwc._call(ctx, "_nw_refresh_controls")             # the box shows the address gone to
+
+
 # ── the store's half ─────────────────────────────────────────────────────────
 
 def _set_per_well(ctx, on: bool) -> None:
@@ -346,6 +378,10 @@ def read(store, path: str) -> Any:
         return donors.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_donor) or donors.OFF
     if path == "nanowell.control":
         return st.control
+    if path == "nanowell.goto":
+        # The reader's typing is never overwritten: while the box has focus it shows what it holds.
+        edit = store.ctx.widgets.get_or_none("_nw_goto_edit")
+        return edit.text() if edit is not None and edit.hasFocus() else st.identity_focus
     if path == "nanowell.identity_mode":
         return _identity_mode(store)
     if path == "nanowell.identity_colour":
@@ -372,6 +408,7 @@ def write(store, path: str, value) -> None:
         "nanowell.rare_direction": lambda v: nwc.set_rare_direction(ctx, v or "higher"),
         "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
         "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
+        "nanowell.goto": lambda v: gtc.go_to_nanowell(ctx, v),
         "nanowell.identity_mode": lambda v: nwc.set_identity_mode(ctx, v),
         "nanowell.identity_colour": lambda v: nwc.set_identity_colour(ctx, v),
         "nanowell.qc_wells": lambda v: qcc.set_wells(ctx, v),

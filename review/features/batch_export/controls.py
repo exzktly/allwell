@@ -30,6 +30,7 @@ NO_GROUPS = "There are no export groups to clear."
 RUNNING = "An export is running."
 NO_FILES_FOR_FORMAT = "Format describes the image files, and this run writes none."
 NO_FILES_FOR_CELLS = "The raw per-cell CSV is a file beside the image files, and this run writes none."
+NO_SMFISH = "This channel has no smFISH spot count."
 NO_FOLDER = "Nothing this run writes goes in a folder: the gallery's records stay with the dataset."
 
 _PATHS = {"batch.out_dir": "out_dir", "batch.fmt": "fmt", "batch.profile": "profile", "batch.to_files": "to_files",
@@ -51,12 +52,19 @@ class PanelStore:
 
     # ── paths ───────────────────────────────────────────────────────────────
     def read(self, path: str) -> Any | None:
+        if path.startswith("pick."):
+            _, attr, field = path.split(".")
+            return getattr(self.panel._picks[attr], field)
         field = _PATHS.get(path)
         if field is None:
             raise KeyError(path)
         return getattr(self.out, field)
 
     def write(self, path: str, value) -> None:
+        if path.startswith("pick."):
+            _, attr, field = path.split(".")
+            self.panel._set_pick(attr, field, str(value or ""))
+            return
         field = _PATHS.get(path)
         if field is None:
             raise KeyError(path)
@@ -149,5 +157,28 @@ _SPECS_OUTPUT: tuple[ControlSpec, ...] = (
                         "produces, with its scope block and marker columns.\n"
                         "Large: one row per cell per well, not one per group."),
 )
+
+def _channel_options(s: PanelStore) -> list[Option]:
+    return [Option(name, name) for name in s.panel._all_export_channels()]
+
+
+def _property_options(attr: str):
+    def options(s: PanelStore) -> list[Option]:
+        return [Option(label, label, enabled, "" if enabled else NO_SMFISH)
+                for label, enabled in s.panel._property_items(attr)]
+    return options
+
+
+def channel_specs(attr: str) -> tuple[ControlSpec, ControlSpec]:
+    """The Channel and Property rows of a Plot form, for the pair kept under *attr* (``_line_channel_cb``, ...).
+
+    The widgets are registered under *attr* and ``<attr>_metric``, the names the panel has always given them."""
+    return (
+        ControlSpec(id=attr, kind=k.CHOICE, label="Channel", place=k.card("Plot"), bind=f"pick.{attr}.channel",
+                    options=_channel_options, registry=attr),
+        ControlSpec(id=f"{attr}_metric", kind=k.CHOICE, label="Property", place=k.card("Plot"),
+                    bind=f"pick.{attr}.metric", options=_property_options(attr), registry=f"{attr}_metric"),
+    )
+
 
 SPECS: tuple[ControlSpec, ...] = _SPECS_COMMANDS + _SPECS_OUTPUT

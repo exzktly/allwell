@@ -109,7 +109,9 @@ def _channel_row_stub(cls):
     class _Stub:
         _build_channel_row = cls._build_channel_row
         _build_fold_change_widgets = cls._build_fold_change_widgets
-        _refresh_property_combo_for = cls._refresh_property_combo_for
+        _property_items = cls._property_items
+        _reconcile_metric = cls._reconcile_metric
+        _set_pick = cls._set_pick
         _refresh_channel_combos = cls._refresh_channel_combos
         _selected_export_metric_key = cls._selected_export_metric_key
         _all_export_channels = cls._all_export_channels
@@ -127,6 +129,7 @@ def _channel_row_stub(cls):
         _FC_PER_SAMPLE_LABEL = cls._FC_PER_SAMPLE_LABEL
 
     stub = _Stub()
+    stub._picks = {}
     stub._groups = []
     stub._use_sidebar_groups = False
     stub._fc_control = None
@@ -147,6 +150,11 @@ def _channel_row_stub(cls):
             dataset=SimpleNamespace(well_paths={}),
         ),
     )
+    # The Plot form's controls are bound to the panel's state through its binder, as in the real panel.
+    from review.features.batch_export.controls import PanelStore
+    from ui.controls.binding import Binder
+
+    stub._cmd_binder = Binder(PanelStore(stub))
     return stub
 
 

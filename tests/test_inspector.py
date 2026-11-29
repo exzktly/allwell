@@ -372,3 +372,28 @@ def test_a_home_is_watched_once_however_many_loans_it_has(insp, qtbot):
         insp.pushPage("b", "B", b, tab="data")
         insp.popToRoot()
     assert home.receivers(SIGNAL("destroyed(QObject*)")) <= 1
+
+
+def test_an_owned_page_is_deleted_when_it_leaves_and_a_lent_one_goes_home(insp, qtbot):
+    """A page built for the inspector (``owned=True``) has no home to go back to: popping it, and replacing a tab's
+    owned widget, delete it. A lent widget still goes back to its home. Giving an owned page back as if lent would
+    leave it a parentless widget, which a later ``show`` turns into a window of its own."""
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    home, lay, labels = _home(qtbot)
+    insp.show()
+    owned_page = QLabel("built for the inspector")
+    insp.pushPage("fc", "Fold change", owned_page, owned=True)
+    assert insp.isAncestorOf(owned_page) and owned_page.isVisible()
+    insp.popPage()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not shiboken6.isValid(owned_page), "an owned page outlived its leaving"
+
+    owned_root = QLabel("owned root")
+    insp.setTabWidget("data", owned_root, owned=True)
+    insp.setTabWidget("data", labels["a"])                  # replaced by a lent widget
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not shiboken6.isValid(owned_root)
+    insp.setTabWidget("data", None)
+    assert labels["a"].parentWidget() is home and _order(lay) == ["a", "b", "c", "d"], "the lent one went home"

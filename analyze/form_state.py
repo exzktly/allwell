@@ -13,6 +13,7 @@ channel; the per-method parameter pages are not yet), *Image correction* and *QC
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,6 +23,9 @@ DEFAULT_SEG_METHOD = "stardist_nuclei"
 DEFAULT_NUCLEAR_TOKEN = "NIR"
 
 
+_CHANNEL_IDS = itertools.count(1)
+
+
 @dataclass
 class ChannelState:
     """One channel row: the name as typed and its role (Quantify is neither flag; smFISH and Phase never both)."""
@@ -29,6 +33,17 @@ class ChannelState:
     name: str = ""
     smfish: bool = False
     phase: bool = False
+    #: Names the row for the specs bound to it (``analyze.channel.<uid>.name``): an index moves when a row is removed.
+    uid: int = field(default_factory=lambda: next(_CHANNEL_IDS), compare=False)
+
+    @property
+    def role(self) -> str:
+        return "phase" if self.phase else "smfish" if self.smfish else "quantify"
+
+    @role.setter
+    def role(self, value: str) -> None:
+        self.phase = value == "phase"
+        self.smfish = value == "smfish"
 
 
 @dataclass
@@ -106,6 +121,12 @@ class AnalyzeFormState:
     force_wells: str = ""
     phase_reference: bool = True
     tophat_source_dtype: bool = True
+    #: Auto-threshold (``analyze.form``) and the shape metrics (``analyze.qc_section``).
+    auto_threshold: bool = True
+    auto_threshold_method: str = "otsu"
+    pos_control_well: str = ""
+    neg_control_well: str = ""
+    shape_features: list[str] = field(default_factory=list)
     #: The run row (``analyze.run_spec``): a run is going, the input is a queued job's output, and the Datasets pane has
     #: given the form a queue to add to.
     running: bool = False

@@ -33,7 +33,7 @@ from PySide6.QtWidgets import QCheckBox, QLabel, QWidget
 
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
-from analyze.form_controls import follow_checked, follow_text, follow_value
+from analyze.form_controls import follow_checked, follow_shape_features, follow_text, follow_value
 from ui import text_roles
 
 #: Flat-field choices, ``(pipeline value, label)``. The value is the
@@ -346,6 +346,7 @@ class AnalyzeQCSectionMixin:
         for key in _sfc.SELECTABLE_KEYS:
             self._shape_chips.addItem(_sfc.BY_KEY[key].label, data=key)
         self._shape_chips.setCheckedData(list(self._SHAPE_DEFAULTS))
+        follow_shape_features(self, self._shape_chips)
         row.layout().addWidget(self._shape_chips, 1)
 
     def _build_focus_rows(self, sec: QWidget) -> None:

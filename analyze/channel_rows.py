@@ -20,29 +20,15 @@ Moved out of ``analyze/tab.py``, which was at its line budget.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QPushButton, QWidget
 
-from analyze.form_controls import ADD_CHANNEL
+from analyze.form_controls import ADD_CHANNEL, CHANNEL_ROLES, channel_specs
 from analyze.form_state import ChannelState
-from ui.controls.build import render_actions
+from ui.controls.build import adopt, build_control, render_actions
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
 from ui import buttons
 from ui import theme
-
-#: A channel's roles, ``(value, label)``.
-CHANNEL_ROLES = (
-    ("quantify", "Quantify"),
-    ("smfish", "smFISH"),
-    ("phase", "Phase"),
-)
-
-ROLE_TIP = (
-    "Quantify: measure the channel's intensities (every channel is measured).\n"
-    "smFISH: also count spots in it.\n"
-    "Phase: the brightfield / phase-contrast image. It skips all background "
-    "correction, and the Label-free method segments it. At most one channel.")
-
 
 #: The run-time channel option's tooltip.
 ADD_DETECTED_TIP = (
@@ -93,17 +79,20 @@ class AnalyzeChannelRowsMixin:
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(theme.Spacing.xs)
 
-        edit = QLineEdit(default_token, row)
-        edit.setPlaceholderText("channel name")
-        edit.setMinimumWidth(0)
-        # The state follows the row on every change (typed, or set by a restore), before anything reacts to it.
+        # The row is the state's: a ChannelState, and the name box and Role dropdown are specs over it. The state follows
+        # every change (typed, or set by a restore) before anything reacts to it.
         chan = ChannelState(name=default_token)
-        edit.textChanged.connect(lambda text, c=chan: setattr(c, "name", text))
+        self._form_state.channels.append(chan)
+        name_spec, role_spec = channel_specs(chan.uid)
+        edit, name_adapter = build_control(name_spec, None, store=self._form_binder.store)
+        edit.setText(default_token)
+        edit.setMinimumWidth(0)
+        self._form_binder.attach(name_spec, edit, name_adapter, home=name_spec.place.home)
         edit.textChanged.connect(lambda _: self._refresh_channel_dependents())
         rl.addWidget(edit, 1)
 
         role = ValueCombo(CHANNEL_ROLES, row)
-        role.setToolTip(ROLE_TIP)
+        adopt(role_spec, role, self._form_binder)
         rl.addWidget(role)
 
         remove_btn = buttons.icon_button("x", "Remove this channel", row)
@@ -120,7 +109,6 @@ class AnalyzeChannelRowsMixin:
         phase_cb.toggled.connect(lambda on, c=chan: setattr(c, "phase", bool(on)))
 
         self._fluor_rows.append((edit, smfish_cb, phase_cb, remove_btn))
-        self._form_state.channels.append(chan)
 
         # Phase is single across the experiment (mutually exclusive across rows)
         # and cannot coexist with smFISH on the same channel.

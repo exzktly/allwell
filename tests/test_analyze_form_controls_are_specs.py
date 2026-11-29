@@ -388,3 +388,71 @@ def test_a_restore_that_sets_a_method_box_from_code_reaches_the_state(tab):
     tab._cellpose_model_cb.setValue("cyto3")
     assert tab._form_state.cellpose_diameter == "45" and tab._form_state.cellpose_model == "cyto3"
     assert tab._collect_run_spec().opts["cellpose_diameter"] == "45"
+
+
+def test_the_model_spec_s_options_are_the_combo_s_items(tab):
+    """The spec says what the model combo offers; the ``ValueCombo`` holds the same list. If the two drift, a restore
+    would set a value the combo does not hold."""
+    from analyze.form_controls import CELLPOSE_MODEL
+
+    combo = tab._cellpose_model_cb
+    items = [(combo.itemData(i), combo.itemText(i)) for i in range(combo.count())]
+    assert [(o.value, o.label) for o in CELLPOSE_MODEL.options] == items
+
+
+# ── the channel rows: a name box and a Role dropdown per row, specs over the state ──
+
+def test_each_channel_row_is_two_specs_over_its_own_state(tab):
+    tab._fluor_rows[0][0].setText("GFP")
+    tab._fluor_add_row("RFP")
+    (name0, _s0, _p0, _b0), (name1, _s1, _p1, _b1) = tab._fluor_rows
+    chans = tab._form_state.channels
+    assert bound_of(name0).spec.bind == f"analyze.channel.{chans[0].uid}.name"
+    assert bound_of(name1).spec.bind == f"analyze.channel.{chans[1].uid}.name"
+    assert bound_of(name1).spec.placeholder == "channel name" and name1.placeholderText() == "channel name"
+    from widgets.value_combo import ValueCombo
+
+    role1 = name1.parentWidget().findChild(ValueCombo)
+    assert bound_of(role1).spec.bind == f"analyze.channel.{chans[1].uid}.role" and "Phase:" in role1.toolTip()
+
+
+def test_picking_a_role_reaches_the_state_and_keeps_one_phase_row(tab):
+    from widgets.value_combo import ValueCombo
+
+    tab._fluor_rows[0][0].setText("GFP")
+    tab._fluor_add_row("BF")
+    roles = [row[0].parentWidget().findChild(ValueCombo) for row in tab._fluor_rows]
+    roles[1].setValue("phase")
+    assert tab._form_state.channels[1].role == "phase" and tab._form_state.phase_token() == "BF"
+    roles[0].setValue("phase")                                              # at most one Phase row
+    assert tab._form_state.channels[0].role == "phase" and tab._form_state.channels[1].role == "quantify"
+    assert roles[1].value() == "quantify"
+    roles[0].setValue("smfish")
+    assert tab._form_state.smfish_tokens() == ["GFP"] and tab._form_state.phase_token() == ""
+
+
+def test_a_removed_row_s_specs_no_longer_read_the_state(tab):
+    tab._fluor_add_row("RFP")
+    gone = tab._form_state.channels[1].uid
+    tab._fluor_rows[1][3].click()
+    assert all(c.uid != gone for c in tab._form_state.channels)
+    tab._form_binder.refresh()                                              # a stale row's spec reads nothing, quietly
+    assert tab._form_binder.store.read(f"analyze.channel.{gone}.name") is None
+
+
+def test_the_auto_threshold_boxes_and_shape_metrics_the_run_collects_are_the_state(tab):
+    tab._auto_threshold_cb.setChecked(False)
+    tab._auto_threshold_cb.setChecked(True)
+    tab._auto_threshold_method_cb.setCurrentIndex(tab._auto_threshold_method_cb.findData("controls"))
+    tab._pos_control_well_edit.setText("B02")
+    tab._neg_control_well_edit.setText("B11")
+    tab._shape_chips.setCheckedData(["area", "perimeter"])
+    st = tab._form_state
+    assert (st.auto_threshold, st.auto_threshold_method, st.pos_control_well, st.neg_control_well) == (
+        True, "controls", "B02", "B11")
+    o = tab._collect_run_spec().opts
+    assert (o["auto_threshold"], o["auto_threshold_method"], o["pos_control_well"], o["neg_control_well"]) == (
+        True, "controls", "B02", "B11")
+    assert o["shape_features"] == ["area", "perimeter"]
+    tab._auto_threshold_cb.setChecked(False)
+    assert tab._collect_run_spec().opts["auto_threshold"] is False

@@ -31,11 +31,26 @@ class AnalyzeFormStore:
             raise KeyError(path)
         return name
 
+    def _channel(self, name: str):
+        """``(the row, its field)`` for ``channel.<uid>.<field>``; the row is ``None`` once it has been removed."""
+        _word, uid, field = name.split(".")
+        return next((c for c in self.state.channels if c.uid == int(uid)), None), field
+
     def read(self, path: str) -> Any | None:
-        return getattr(self.state, self._name(path))
+        name = self._name(path)
+        if name.startswith("channel."):
+            row, field = self._channel(name)
+            return getattr(row, field) if row is not None else None
+        return getattr(self.state, name)
 
     def write(self, path: str, value) -> None:
-        setattr(self.state, self._name(path), value)
+        name = self._name(path)
+        if name.startswith("channel."):
+            row, field = self._channel(name)
+            if row is not None:
+                setattr(row, field, value)
+            return
+        setattr(self.state, name, value)
 
     def press(self, name: str) -> None:
         self._intents[name]()
@@ -84,6 +99,11 @@ def follow_text(page, field: str, edit) -> None:
 def follow_value(page, field: str, combo) -> None:
     """The same for a ``widgets.value_combo.ValueCombo``: the state holds its value."""
     combo.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, field, combo.value()))
+
+
+def follow_value_data(page, field: str, combo) -> None:
+    """The same for a plain pop-up: the state holds the chosen entry's data."""
+    combo.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, field, combo.currentData()))
 
 
 def follow_checked(page, field: str, box) -> None:
@@ -139,6 +159,12 @@ def follow_nanowell_choice(page, key: str, combo) -> None:
     """The same for a Nanowells pop-up: the state holds the chosen entry's data."""
     page._form_state.nanowell[key] = combo.currentData()
     combo.currentIndexChanged.connect(lambda _i, st=page._form_state: st.nanowell.__setitem__(key, combo.currentData()))
+
+
+def follow_shape_features(page, chips) -> None:
+    """Keep ``page._form_state.shape_features`` equal to the shape-metric picker's ticked metrics."""
+    page._form_state.shape_features = list(chips.checkedData())
+    chips.changed.connect(lambda st=page._form_state: setattr(st, "shape_features", list(chips.checkedData())))
 
 
 def follow_remote(page) -> None:
@@ -286,6 +312,34 @@ CELLPOSE_MODEL = ControlSpec(
     options=tuple(Option(v, label) for v, label in CELLPOSE_MODEL_OPTIONS), label_hidden=_PARAM_CAPTION,
     tooltip=("cpsam: Cellpose-SAM, Cellpose 4's model, which the app installs. cyto3, cyto2, cyto and nuclei are "
              "Cellpose 3's and run only where Cellpose 3 is installed; on Cellpose 4 a run refuses them by name."))
+
+#: A channel's roles, ``(value, label)``.
+CHANNEL_ROLES = (
+    ("quantify", "Quantify"),
+    ("smfish", "smFISH"),
+    ("phase", "Phase"),
+)
+
+ROLE_TIP = (
+    "Quantify: measure the channel's intensities (every channel is measured).\n"
+    "smFISH: also count spots in it.\n"
+    "Phase: the brightfield / phase-contrast image. It skips all background "
+    "correction, and the Label-free method segments it. At most one channel.")
+
+
+def channel_specs(uid: int) -> tuple[ControlSpec, ControlSpec]:
+    """The name box and the Role dropdown of channel row *uid*, over ``AnalyzeFormState.channels``."""
+    where = k.card("Channels")
+    name = ControlSpec(
+        id=f"analyze_channel_{uid}_name", kind=k.TEXT, label="Channel name", place=where,
+        bind=f"analyze.channel.{uid}.name", commit="set", placeholder="channel name",
+        label_hidden="a channel row has no caption: its name box and Role dropdown are the row")
+    role = ControlSpec(
+        id=f"analyze_channel_{uid}_role", kind=k.CHOICE, label="Channel role", place=where,
+        bind=f"analyze.channel.{uid}.role", options=tuple(Option(v, label) for v, label in CHANNEL_ROLES),
+        tooltip=ROLE_TIP, label_hidden="a channel row has no caption: its name box and Role dropdown are the row")
+    return name, role
+
 
 ADD_CHANNEL = ControlSpec(
     id="analyze_add_channel", kind=k.ACTION, label="Add channel", button=k.DEFAULT, place=k.card("Channels"),

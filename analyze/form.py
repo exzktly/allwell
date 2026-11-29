@@ -28,7 +28,15 @@ from PySide6.QtWidgets import (
 from analyze.advanced_section import AnalyzeAdvancedSectionMixin
 from analyze.form_chrome import AnalyzeFormChromeMixin
 from analyze.form_state import DEFAULT_SEG_METHOD
-from analyze.form_controls import COPY_FROM_RUN, INPUT_BROWSE, SEG_METHOD, follow_form
+from analyze.form_controls import (
+    COPY_FROM_RUN,
+    INPUT_BROWSE,
+    SEG_METHOD,
+    follow_checked,
+    follow_form,
+    follow_text,
+    follow_value_data,
+)
 from ui.controls.build import build_control, render_actions
 from analyze.storage_options import storage_options
 from analyze.well_scope import AnalyzeRunScopeMixin, well_scope_options
@@ -61,6 +69,10 @@ from ui.text_roles import NOT_SET
 
 #: The nanowell section, or a stand-in that is nothing, by the build's profile (``analyze.nanowell_hook``).
 AnalyzeNanowellSectionMixin = nanowell_section_mixin()
+
+
+#: The auto-threshold methods, ``{value: label}``, in the order the picker lists them.
+_AUTO_THRESHOLD_METHODS = {"otsu": "Otsu (whole dataset)", "controls": "Positive / negative controls"}
 
 
 class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
@@ -265,9 +277,8 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
 
         rmethod = self._row(sec, "Method")
         self._auto_threshold_method_cb = QComboBox(rmethod)
-        self._auto_threshold_method_cb.addItem("Otsu (whole dataset)", "otsu")
-        self._auto_threshold_method_cb.addItem("Positive / negative controls",
-                                               "controls")
+        for _value, _label in _AUTO_THRESHOLD_METHODS.items():
+            self._auto_threshold_method_cb.addItem(_label, _value)
         self._auto_threshold_method_cb.setToolTip(
             "Otsu: split each channel's per-cell signal from image background, "
             "pooled across the dataset — no controls needed, but it cannot tell "
@@ -302,8 +313,14 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         # so hide the parents or the labels stay behind on their own.
         self._auto_threshold_rows = (rpos.parentWidget(), rneg.parentWidget())
 
+        # The state follows the three boxes (before the handlers below react to it).
+        follow_checked(self, "auto_threshold", self._auto_threshold_cb)
+        follow_value_data(self, "auto_threshold_method", self._auto_threshold_method_cb)
+        follow_text(self, "pos_control_well", self._pos_control_well_edit)
+        follow_text(self, "neg_control_well", self._neg_control_well_edit)
+
         def _sync_auto_threshold(_=None) -> None:
-            on = self._auto_threshold_cb.isChecked()
+            on = self._form_state.auto_threshold
             self._auto_threshold_method_row.setVisible(on)
             self._refresh_section_summary("Auto-threshold")
             # Text is left alone — switching to Otsu and back must not cost the
@@ -318,13 +335,13 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
 
     def _auto_threshold_summary(self) -> str:
         """The folded header's line: what the pass will do."""
-        if not self._auto_threshold_cb.isChecked():
+        if not self._form_state.auto_threshold:
             return ""
-        return self._auto_threshold_method_cb.currentText()
+        return _AUTO_THRESHOLD_METHODS.get(self._form_state.auto_threshold_method, "")
 
     def _auto_threshold_method(self) -> str:
         """``"otsu"`` or ``"controls"`` — the selected estimator."""
-        return str(self._auto_threshold_method_cb.currentData() or "otsu")
+        return str(self._form_state.auto_threshold_method or "otsu")
 
     def _auto_threshold_validation_error(self, *, check_input: bool = True) -> str | None:
         """Block the run when the control wells are half-given or unusable.
@@ -332,12 +349,12 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         ``None`` when valid — including the pass being off or Otsu selected,
         neither of which reads the well fields.
         """
-        if not self._auto_threshold_cb.isChecked():
+        if not self._form_state.auto_threshold:
             return None
         if self._auto_threshold_method() != "controls":
             return None       # Otsu needs no wells; any text is dormant
-        pos = self._pos_control_well_edit.text().strip()
-        neg = self._neg_control_well_edit.text().strip()
+        pos = self._form_state.pos_control_well.strip()
+        neg = self._form_state.neg_control_well.strip()
         if not pos or not neg:
             missing = "positive" if not pos else "negative"
             return (
@@ -413,13 +430,13 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             filename_schema=self._build_schema_arg(),
             filename_sep=self._form_state.filename_sep,
             smfish_tokens=self._smfish_tokens_list(),
-            shape_features=list(self._shape_chips.checkedData()),
+            shape_features=list(self._form_state.shape_features),
             **self._correction_options(),
-            auto_threshold=self._auto_threshold_cb.isChecked(),
+            auto_threshold=self._form_state.auto_threshold,
             run_check=self._form_state.run_check,
             auto_threshold_method=self._auto_threshold_method(),
-            pos_control_well=self._pos_control_well_edit.text().strip(),
-            neg_control_well=self._neg_control_well_edit.text().strip(),
+            pos_control_well=self._form_state.pos_control_well.strip(),
+            neg_control_well=self._form_state.neg_control_well.strip(),
             qc_remove_debris=self._form_state.qc_remove_debris,
             qc_min_area=self._form_state.qc_min_area.strip(),
             qc_max_area=self._form_state.qc_max_area.strip(),

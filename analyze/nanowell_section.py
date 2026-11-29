@@ -654,10 +654,10 @@ class AnalyzeNanowellSectionMixin:
             return None
         problems = nanowell_option_errors(opts, need_phase=not self._auto_detect_on())
         # Only for a run: Test detection runs on this computer whatever host the run would go to (X30).
-        remote = for_run and self._remote_cb.currentData() is not None
+        remote = for_run and self._form_state.remote_name is not None
         # Not when every well the run touches is forced: Incremental then changes nothing, and the run drops it
         # before the remote sees it (``run_spec._nanowell_remote_resume_by_well``).
-        if (remote and self._existing_output_cb.value() == "incremental"
+        if (remote and self._form_state.existing_output == "incremental"
                 and not incremental_is_moot(opts)):
             from services.remote_run_state import NANOWELL_REMOTE_INCREMENTAL_REFUSAL
 

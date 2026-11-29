@@ -987,8 +987,6 @@ def _reap_widgets_the_test_created(request):
 
     yield
 
-    import shiboken6
-
     # Let a background thread the test started finish before deleting the
     # widgets it reports to. The Analyze pane's pre-run coverage scan
     # (`aw-preflight-scan`) emits its answer from a daemon thread; a delete on

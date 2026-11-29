@@ -118,7 +118,8 @@ SPECS: tuple[ControlSpec, ...] = (
                 tooltip="Leave this set's cells out of every plot, statistic and export. One set at a time; "
                         "untick to bring them back."),
     ControlSpec(id="rename", kind=k.TEXT, label="Rename", place=k.card("Sets", "edit"), bind="saved_cells.rename",
-                placeholder="Rename the selected set", disabled=_needs("set_name", NO_SET)),
+                placeholder="Rename the selected set", disabled=_needs("set_name", NO_SET),
+                label_hidden="a field in the row of the set's commands, named by its placeholder as it always was"),
     ControlSpec(id="delete", kind=k.ACTION, label="Delete", place=k.card("Sets", "edit"), button=k.DEFAULT,
                 on_press=lambda s: s.delete_set(), disabled=_needs("set_name", NO_SET),
                 tooltip="Delete the selected set. Its cells are not changed."),

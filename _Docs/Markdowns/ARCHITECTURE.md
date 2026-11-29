@@ -7298,6 +7298,21 @@ order the panel shows them. A builder behind a facet (`_supports`, or one of the
 grid (a fixed 96 px label column and an expanding control column) and applies
 the pref binding when a row names its key. Builders keep on `self` exactly the
 controls the rest of the class reads, and nothing else.
+
+The controls that write `PlotState` directly — the Colours segment, the
+Statistics segments (Error bars, Across, Show), Bars, Beeswarm, the two Overlays
+switches and the value format, the Time interval and offset, Show gates — and the
+footer's Reset, Save preset and Export… are control specs
+(`features/export/controls.py`, §8 *The control specs*), kept on `PlotState` by
+one binder (`ExportStyleSidebar._binder`) over `StyleStore`, which holds the
+sidebar weakly. `_SectionRows` is the rows host that puts a spec-built row into
+a section's grid and records it with the kit under its facet, so facet gating
+hides it with its label; the `Stepper`s are the panel's own and are adopted.
+The figure-style preferences (fonts, ticks, limits, legend, grid, lines and
+markers, layout, the profile, Density and the gate buttons) stay hand-built: they
+are keys of the per-figure preference dictionary read and written as one batch by
+`_persist` through `_getters` / `_setters`, with per-axis buckets and profile
+presets on the same maps.
 `tests/test_properties_control_contract.py` holds every binding,
 `tests/test_properties_hides_what_it_cannot_do.py` which sections each figure
 gets, and `tests/test_properties_panel_frame.py` the header and footer buttons
@@ -7688,8 +7703,8 @@ The Bar figure also gets a **Bars** section (`_build_bars_section`, gated on
 stepper never shows a number that is not the width being drawn — and a *Group
 spacing* stepper. They write `PlotState.bar_width` (0.0 = automatic) and
 `PlotState.bar_group_spacing` and redraw, for the colour mode's reason: bar
-positions and widths are decided while the bars are built. `_resync_bar_geometry`
-re-seeds them on every panel open from `_resync_plot_state_segments`, and both
+positions and widths are decided while the bars are built. The binder re-seeds
+them on every panel open (`_resync_plot_state_segments` refreshes it), and both
 are persisted in the bar view state (`barplot/view_state_io.snapshot_bar`; `apply_bar` →
 `_restore_bar_geometry`, which drops an out-of-range value on its own).
 
@@ -7736,7 +7751,7 @@ through `nanowell.controller.swarm_spacing_of`, which both `draw_view` callers
 `render_distribution(spacing=…)` lays the Distribution view's dots out at that
 multiple of `DOT_PT` while drawing them at `DOT_PT`, so less than 1.0 overlaps
 them and fits more in a slot before the "+N" overflow count. It is persisted
-and restored beside the bar geometry, and `_resync_swarm_spacing` re-seeds the
+and restored beside the bar geometry, and the binder re-seeds the
 row on every panel open. `tests/test_beeswarm_point_spacing.py` pins the
 positions, the renderer → packing boundary, and that both `draw_view` calls
 pass the setting.
@@ -7746,9 +7761,10 @@ The Line and Response figures carry the same control over their own fields
 value is *Colour* rather than *Plate* — its curves are palette-coloured values
 of a sample variable, never plate-coloured wells. Because the three tabs no
 longer share a default, the panel records the default beside the field it built
-the segment for (`_color_seg_default`) and the re-seed reads it there: one
-hardcoded `"plate"` would move the Response segment, signals blocked, to a
-value it does not offer, and then swallow the click that would correct it.
+the segment for (`controls.ColourTarget.default`) and the store reads the mode
+through that tab's own resolver: one hardcoded `"plate"` would move the Response
+segment, signals blocked, to a value it does not offer, and then swallow the
+click that would correct it.
 
 The section is figure-gated (`_is_bar_fig` / `_is_line_fig` / `_is_response_fig`,
 beside `_is_heatmap_fig` and the scatter predicates) for the same reason the
@@ -7766,12 +7782,15 @@ because the plot cards write `use_sem` / `use_fov_replicates` too and the two
 were seen drifting, so both carry observers on `ctx.runtime.sem` /
 `ctx.runtime.fov`. *Show* and *Bar colours* have no other UI writer and therefore
 no observer, so `launch_export_editor` calls `_resync_plot_state_segments`
-alongside `_refresh_line_order_lists` on every open. This is not cosmetic:
+(a binder refresh) alongside `_refresh_line_order_lists` on every open. This is not cosmetic:
 re-selecting the option a `SegmentedControl` already believes is current emits
 nothing, so a segment left showing the previous dataset's mode makes the click
 that would correct it a no-op until the user picks the other option first. The
-re-seed blocks signals — the widget is catching up with the state, not a user
-changing it — and moves the collapsed section's summary label with it.
+binder blocks signals while it writes — the widget is catching up with the
+state, not a user changing it — and its `after_refresh` hooks move the collapsed
+section's summary label with it. Error bars and Across now follow the app through
+`controls.follow_the_app`, which registers weakly held observers on the same two
+banks.
 
 Both surfaces that draw these panels honour the mode, and they reach it two
 different ways. Three of the four draw paths resolve it themselves from their own
@@ -23356,7 +23375,7 @@ predicate; and, of the Datasets tools, **Watch folder** (on `WatchFolderState`) 
 on `ValidateState`, built into the row `tool_page.foot_row` owns). Line Graphs builds no
 control of its own. **Scatter Plot** — the per-cell mode's *Cells: All | In gates* on the band and Layout
 and Color by time on its Appearance page, each offered by the mode predicate `ScatterStore.in_mode`, re-read when
-`_set_mode` changes the mode and on every redraw (`controller.refresh_controls`). `ColumnRows` renders rows into a panel that is a plain column. A converted page's
+`_set_mode` changes the mode and on every redraw (`controller.refresh_controls`). **Properties panel** (`features/export/controls.py`) — the controls that write `PlotState` (Colours, Statistics' Error bars, Across and Show, Bars, Beeswarm, the Overlays switches and value format, Time, Show gates) and its footer commands, with the panel's own `Stepper`s adopted. `ColumnRows` renders rows into a panel that is a plain column. A converted page's
 state is the state its renderer, export and saved view read — a value that lived only in a combo box (Distribution's
 Mode and Layout) becomes a state field when its control becomes a spec.
 

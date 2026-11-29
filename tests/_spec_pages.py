@@ -665,6 +665,12 @@ WALK_EXEMPT = {
     "review.features.home.groups.controls": "Quick replicates, on the Groups tab whose builder needs a sample map "
                                             "context; tests/test_review_dialogs_are_specs.py drives two settings into "
                                             "the session state and holds Apply as the primary",
+    "review.features.export.controls": "the Properties sidebar is built once per figure, not once per page, and a "
+                                       "spec it does not offer a figure is never rendered (Show gates is the per-cell "
+                                       "scatter's alone, the colour segment three tabs' own); "
+                                       "tests/test_export_style_controls_are_specs.py builds the real sidebar on the "
+                                       "Bar, Line, Response and scatter figures and drives each control through its "
+                                       "widget, then writes the state elsewhere and checks the widget shows it",
     "review.features.home.triage.controls": "six action specs and no value, each offered by the selected findings; "
                                             "tests/test_triage_controls_are_specs.py drives every one through the real "
                                             "page",

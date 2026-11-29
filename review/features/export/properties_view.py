@@ -9,6 +9,7 @@ matplotlib export pipeline live in ``review.figure_export_editor``.
 from __future__ import annotations
 
 import logging
+import weakref
 from pathlib import Path
 from collections.abc import Callable
 
@@ -49,14 +50,12 @@ clear_gates = _lazy("review.features.scatter.gating", "clear_gates")
 rename_gate = _lazy("review.features.scatter.gating", "rename_gate")
 set_gate_draw_mode = _lazy("review.features.scatter.gating", "set_gate_draw_mode")
 from review.data.metric_labels import gate_axes_label
+from review.features.export import controls as style_controls
 from review.domain.style_facets import FACETS, SHARED, FigureFacets
 from core.safe import swallow, swallowed
-from review.domain.time_rescale import (
-    displayed_interval as _displayed_interval,
-    factor_for_interval as _factor_for_interval,
-    rescale_for as _rescale_for,
-)
 from ui import buttons
+from ui.controls.binding import Binder
+from ui.controls.build import adopt, render_actions, render_rows
 
 _logger = logging.getLogger("review")
 
@@ -146,19 +145,6 @@ def _base_suffix(text: str) -> str:
     """
     cleaned = str(text or "").strip()
     return "" if cleaned in ("", "10") else f" base {cleaned}"
-
-
-#: Human-readable text for the segment values that are re-seeded from
-#: ``PlotState`` on every panel open. Stated once so the initial label, the
-#: click handler and the re-seed cannot spell the same mode three ways.
-_SEGMENT_LABELS = {
-    "plate": "Plate",
-    "series": "Series",
-    "grey": "Grey",
-    "mean": "Mean",
-    "mean_spread": "Mean+spread",
-    "all_pts": "All points",
-}
 
 
 class _SectionGrid:
@@ -273,6 +259,66 @@ class _SectionGrid:
         return host
 
 
+class _AttrRegistry:
+    """What a spec's ``registry`` name registers a widget under here: an attribute of the sidebar, which is where
+    the panel's own code and its tests have always reached these widgets (``_bars_auto_tog``, ``_show_seg``…).
+    Held weakly, and used only while the panel builds."""
+
+    def __init__(self, owner: QWidget) -> None:
+        self._owner = weakref.ref(owner)
+
+    def register(self, name: str, widget: QWidget) -> QWidget:
+        owner = self._owner()
+        if owner is not None:
+            setattr(owner, name, widget)
+        return widget
+
+
+class _SectionRows:
+    """A rows host (``add_row(caption, *widgets)``, what ``ui.controls.build.render_rows`` fills) over one section of
+    the Properties panel's grid, so a spec-built control sits exactly where the hand-built one did: a segmented control
+    under its label, a switch alone across the row, a field beside its label, a group of controls in one row.
+
+    The row is recorded with the section's kit under *facet*, so the panel's facet gating hides it with its label.
+    *caption* names a row whose first control carries no caption of its own (Width: an Auto switch and a stepper),
+    and *extra* are widgets the page built itself (a ``Stepper`` the binder adopts) that join the same row."""
+
+    def __init__(self, kit: _SectionGrid, section: CollapsibleSection, facet: str | None = None, *,
+                 caption: str = "", extra: tuple[QWidget, ...] = ()) -> None:
+        self._kit, self._section, self._facet = kit, section, facet
+        self._caption, self._extra = caption, extra
+        #: The label the row drew, once :meth:`add_row` has run (``None`` for a row with no caption).
+        self.label: QWidget | None = None
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        from widgets.segmented_control import SegmentedControl
+
+        caption = caption or self._caption
+        widgets = (*widgets, *self._extra)
+        kit, section, facet = self._kit, self._section, self._facet
+        if len(widgets) == 1 and isinstance(widgets[0], SegmentedControl):
+            kit.add_stacked(section, caption, widgets[0], facet=facet)
+            row = widgets[0]
+        elif len(widgets) == 1:
+            kit.add_row(section, caption, widgets[0], facet=facet)
+            row = widgets[0]
+        else:
+            row = kit.hrow(*widgets)
+            kit.add_row(section, caption, row, facet=facet)
+        recorded = kit.rows[-1][2]
+        self.label = recorded[0] if caption else None
+        return row
+
+    def caption_bounds(self, bounds) -> None:
+        """Point each control of this row that is drawn beside a label (not a switch or a button, which carry their
+        own text) at the label the row drew, so a measured check can find it."""
+        from PySide6.QtWidgets import QAbstractButton
+
+        for bound in bounds.values():
+            if bound.label is None and self.label is not None and not isinstance(bound.widget, QAbstractButton):
+                bound.label = self.label
+
+
 class ExportStyleSidebar(QWidget):
     def __init__(self, app, parent, fig, canvas, default_name: str):
         super().__init__(parent)
@@ -296,6 +342,10 @@ class ExportStyleSidebar(QWidget):
         # and hidden while another view is shown (``_apply_facets``).
         self._fig_attr, self._facets = self._declared_facets()
         self._kit: _SectionGrid | None = None
+        # The controls that write ``PlotState`` directly are specs (``controls.py``): one binder keeps every one of
+        # them on its state, and a refresh is how the panel catches up with a state something else moved.
+        self._store = style_controls.StyleStore(self)
+        self._binder = Binder(self._store)
 
         # No width of its own: the panel is the inspector's Appearance tab and is
         # as wide as the inspector — a column at the desk, the sheet on a phone.
@@ -386,13 +436,13 @@ class ExportStyleSidebar(QWidget):
         # draw at the same geometry. Only on the Bar plot: no other figure
         # reads them.
         if self._supports("bar_geometry"):
-            self._build_bars_section(kit.section, kit.add_row, kit.hrow)
+            self._build_bars_section(kit)
         # ── Beeswarm ───────────────────────────────────────────────────────
         # Point spacing, on the two figures that draw a beeswarm: the Bar
         # plot (Beeswarm and All points modes) and the Nanowells page
         # (Distribution view). Global PlotState, like Bars above.
         if self._supports("beeswarm"):
-            self._build_beeswarm_section(kit.section, kit.add_row, kit.hrow)
+            self._build_beeswarm_section(kit)
 
         # File format selector intentionally omitted — the Save As… dialog
         # offers PDF / SVG / EPS / PNG via the file filter, so picking the
@@ -414,6 +464,7 @@ class ExportStyleSidebar(QWidget):
         body_layout.addStretch(1)
 
         self._build_footer(root)
+        self._binder.refresh()
 
     def setLeading(self, widget: QWidget) -> None:
         """Put *widget* — the page's own display options — at the top of the panel's column, above the figure's
@@ -431,6 +482,32 @@ class ExportStyleSidebar(QWidget):
     def leading(self) -> QWidget | None:
         """The page's display options at the top of the column (:meth:`setLeading`), or ``None``."""
         return self._leading
+
+    def _rows(self, section: CollapsibleSection, facet: str | None = None, *, caption: str = "",
+              extra: tuple[QWidget, ...] = ()) -> _SectionRows:
+        """A rows host over *section* for a spec-built row (see :class:`_SectionRows`)."""
+        return _SectionRows(self._kit, section, facet, caption=caption, extra=extra)
+
+    def _render(self, host: _SectionRows, *spec_ids: str) -> dict:
+        """Render the named specs into *host* through the builder, kept on this panel's binder."""
+        bounds = render_rows(host, [style_controls.BY_ID[i] for i in spec_ids], self._binder,
+                             registry=_AttrRegistry(self))
+        host.caption_bounds(bounds)
+        return bounds
+
+    def _stepper(self, spec_id: str) -> QWidget:
+        """The panel's number field (``widgets.stepper.Stepper``: a spin box's own arrows render natively on some
+        platforms) over the range, step and decimals its number spec states; the binder fills in the value."""
+        from widgets.stepper import Stepper
+
+        spec = style_controls.BY_ID[spec_id]
+        return Stepper(minimum=spec.minimum, maximum=spec.maximum, single_step=spec.step, value=spec.minimum,
+                       decimals=spec.decimals)
+
+    def _adopt(self, host: _SectionRows, spec_id: str, widget: QWidget) -> None:
+        """Bind a ``Stepper`` the panel built (the builder has no widget of that look) to its spec, in *host*'s row."""
+        bound = adopt(style_controls.BY_ID[spec_id], widget, self._binder, registry=_AttrRegistry(self))
+        host.caption_bounds({spec_id: bound})
 
     def _build_header(self, root: QVBoxLayout) -> None:
         """Nothing: the inspector's header names the page and holds the one
@@ -470,10 +547,7 @@ class ExportStyleSidebar(QWidget):
             )
 
             s_gates = kit.section("Gates", facet="scatter_density", expanded=True)
-            show_tog = ToggleSwitch("Show gates")
-            show_tog.setChecked(not bool(self._app._app_state.scatter.gates_hidden))
-            show_tog.toggled.connect(lambda on: self._on_show_gates_toggled(on))
-            kit.add_row(s_gates, "", show_tog)
+            self._render(self._rows(s_gates), "show_gates")
             # One-shot "Draw gate" button (not a toggle): clicking arms a
             # single drag-to-draw on the plot; gating.py disarms after the gate
             # is drawn and calls _scatter_gate_draw_sync(False) to restore the
@@ -560,76 +634,17 @@ class ExportStyleSidebar(QWidget):
         # however many wells hold that value, so it has no plate colour to
         # take; calling its mode "Plate" would name a thing the figure does
         # not do.
-        _color_target = None
-        _offers_colours = self._supports("colour_mode")
-        if _offers_colours and self._is_bar_fig():
-            from review.domain.bar_colors import bar_color_mode as _mode_of
-            _color_target = ("bar_color_mode", "Bar colours", _mode_of, "plate")
-        elif _offers_colours and self._is_line_fig():
-            from review.domain.line_colors import line_color_mode as _mode_of
-            _color_target = ("line_color_mode", "Line colours", _mode_of, "plate")
-        elif _offers_colours and self._is_response_fig():
-            from review.domain.response_colors import (
-                response_color_mode as _mode_of,
-            )
-            _color_target = ("response_color_mode", "Curve colours", _mode_of,
-                             "series")
-        if _color_target is not None:
-            from widgets.plot_card import _make_segmented as _seg_color
-            (_color_field, _color_label, _color_resolver,
-             _color_default) = _color_target
+        # The control is a spec (``controls.colour_target`` says which field this figure's segment writes, and the
+        # figure it is offered on: Bar, Line and Response Curves). Which mode a segment *means* differs per tab, which
+        # is why each tab has its own field rather than sharing one.
+        if self._supports("colour_mode") and self._store.colour is not None:
             s_colors = kit.section("Colours", facet="colour_mode", expanded=True)
-            _color_init = _color_resolver(self._app._app_state.plot)
-            color_sc = _seg_color(
-                [(_SEGMENT_LABELS[_color_default], _color_default),
-                 ("Grey", "grey")], current=_color_init,
-            )
-            if color_sc is not None:
-                self._color_seg = color_sc
-                # Which field this segment writes. The re-seed below reads it
-                # rather than assuming the bar one: one attribute now holds
-                # whichever of the two tabs' segments this panel was built for,
-                # and re-seeding a Line segment from ``bar_color_mode`` would
-                # move it with signals blocked — the widget then shows a mode
-                # the figure is not drawn in, and clicking the mode the user
-                # actually wants emits nothing because the control already
-                # believes it is current. That is the exact failure this
-                # function's own docstring was written about.
-                self._color_seg_field = _color_field
-                # …and what that field's absence means. Three tabs now, and
-                # only two of them default to "plate"; re-seeding a Response
-                # segment to "plate" would move it to a value its own segment
-                # does not offer, leaving ``setCurrentByData`` with nothing to
-                # select and the control showing whatever it showed before.
-                self._color_seg_default = _color_default
-                _color_preview = QLabel(_SEGMENT_LABELS[_color_init])
-                _color_preview.setProperty("textRole", "help")
-                self._color_seg_preview = _color_preview
-                s_colors.setValueWidget(_color_preview)
-
-                def _on_color_mode_change(*_a) -> None:
-                    v = str(color_sc.currentData() or _color_default)
-                    setattr(self._app._app_state.plot, _color_field, v)
-                    _color_preview.setText(_SEGMENT_LABELS[v])
-                    # A full redraw, not a restyle: the colour and the marker
-                    # are chosen per column / per trace while the artists are
-                    # built, and the auto-wire restyle path never revisits an
-                    # existing artist's facecolor.
-                    #
-                    # The redraw is this control's *only* visible effect, so a
-                    # swallowed failure would leave the segment and its summary
-                    # both reading "Grey" over a figure still drawn in plate
-                    # colours, with nothing on screen saying so. Say so.
-                    if not self._redraw_bound_figure():
-                        with swallow():
-                            self._app._set_status(
-                                f"{_color_label} set to {_SEGMENT_LABELS[v]}, but "
-                                "the plot could not be redrawn — switch tabs and "
-                                "back to refresh it."
-                            )
-
-                color_sc.currentChanged.connect(_on_color_mode_change)
-                kit.add_stacked(s_colors, _color_label, color_sc)
+            self._color_seg_preview = QLabel("")
+            self._color_seg_preview.setProperty("textRole", "help")
+            s_colors.setValueWidget(self._color_seg_preview)
+            self._render(self._rows(s_colors), "colour_mode")
+            self._binder.after_refresh(
+                lambda p=self._color_seg_preview, st=self._store: p.setText(st.colour_summary()))
 
     def _init_axis_targets(self) -> None:
         """The per-axis pref buckets and the axis the panel opens targeting."""
@@ -725,174 +740,32 @@ class ExportStyleSidebar(QWidget):
 
     def _build_statistics_section(self, kit: _SectionGrid) -> None:
         """Properties → Statistics: error bars, the replicate unit, and the bar show mode."""
-        # ── Statistics (v2 §6.2) ────────────────────────────────────────────
-        # Writes through to app state (_use_sem / _toggle_fov_replicates) so the
-        # error band / spread on the *plots* updates immediately. NOTE: the
-        # plot cards' band-controls row writes to the same state, so changes
-        # there don't auto-refresh this section's segments until the sidebar
-        # is reopened — sync is one-way (sidebar → app).
-        from widgets.plot_card import _make_segmented as _seg
-        # Error bars and Across only where the figure draws a spread they choose,
-        # Show only on the bar plot — see each figure's style facets. A figure
-        # with none of the three gets no section at all.
+        # ── Statistics ──────────────────────────────────────────────────────
+        # Error bars, Across and Show are specs (``controls.py``). Error bars and Across write through to the app
+        # (``_toggle_sem`` / ``_toggle_fov_replicates``) so the spread on the plots updates at once, and follow the
+        # same flags when a plot card's band control flips them (``controls.follow_the_app``). Error bars and Across
+        # only where the figure draws a spread they choose, Show only on the bar plot — see each figure's style
+        # facets. A figure with none of the three gets no section at all.
         if not (self._supports("error_bars") or self._supports("bar_show_mode")):
             return
         s_stats = kit.section("Statistics", facet="error_bars", expanded=False)
         self._stats_preview = QLabel("")
         self._stats_preview.setProperty("textRole", "help")
         s_stats.setValueWidget(self._stats_preview)
-
-        _stats_state = {"err": None, "across": None, "show": None}
-
-        def _update_stats_preview() -> None:
-            err = _stats_state["err"] or "—"
-            acr = _stats_state["across"] or "—"
-            self._stats_preview.setText(f"{err.upper()} · {acr}")
-
-        # Error bars: None / SEM / SD / 95% CI all drive the bar error bars via
-        # PlotState.bar_err_kind; SEM/SD also keep ``use_sem`` (the per-card band
-        # toggle + line plots) in sync. 95% CI = 1.96 × SEM (normal approx),
-        # computed at draw time.
-        _err_init = str(getattr(self._app._app_state.plot, "bar_err_kind", "")
-                        or ("sem" if bool(self._app._app_state.plot.use_sem) else "sd"))
-        # None and 95% CI only where the figure reads them (``error_bar_settings``:
-        # the bar plot and the heat map). A figure that reads ``use_sem`` alone
-        # draws SEM or SD whatever is picked, so it is offered those two, opened
-        # on the one it draws.
-        _err_options = [("None", "none"), ("SEM", "sem"), ("SD", "sd"), ("95% CI", "ci95")]
-        if not self._supports("error_kinds"):
-            _err_options = [("SEM", "sem"), ("SD", "sd")]
-            _err_init = "sem" if bool(self._app._app_state.plot.use_sem) else "sd"
-        err_sc = _seg(_err_options, current=_err_init) if self._supports("error_bars") else None
-        if err_sc is not None:
-            _stats_state["err"] = err_sc.currentData()
-
-            def _on_err_change(*_a) -> None:
-                v = err_sc.currentData()
-                _stats_state["err"] = v
-                _update_stats_preview()
-                self._app._app_state.plot.bar_err_kind = v
-                # SEM/SD keep use_sem in sync (ci95 is SEM-based; none hides).
-                want_sem = (v in ("sem", "ci95"))
-                if v in ("sem", "sd", "ci95") and bool(self._app._app_state.plot.use_sem) != want_sem:
-                    try:
-                        self._app._toggle_sem()
-                    except Exception:
-                        swallowed()  # was: pass (silent except)
-                try:
-                    self._redraw_active_plot()
-                except Exception:
-                    swallowed()
-
-            err_sc.currentChanged.connect(_on_err_change)
-            kit.add_stacked(s_stats, "Error bars", err_sc)
-
-            # Auto-sync: when _use_sem flips elsewhere (the band-controls row on
-            # any plot card), update this segment too.
-            def _sync_err_from_app(use_sem: bool, _sc=err_sc) -> None:
-                try:
-                    target = "sem" if use_sem else "sd"
-                    # "None" is a choice about whether to draw error bars at
-                    # all, not about which one — a SEM/SD flip made from a plot
-                    # card must not turn bars back on that the user switched
-                    # off here.
-                    if _sc.currentData() == "none":
-                        return
-                    if _sc.currentData() != target:
-                        _sc.blockSignals(True)
-                        try:
-                            _sc.setCurrentByData(target)
-                        finally:
-                            _sc.blockSignals(False)
-                        _stats_state["err"] = target
-                        # The renderer reads ``bar_err_kind``, not the combo.
-                        # Moving the widget and leaving the state behind meant
-                        # a "95% CI" selection survived a SEM→SD flip made from
-                        # a plot card: the bars kept drawing 1.96 × SD under a
-                        # label that read SD. The widget and the state say the
-                        # same thing or the figure lies about itself.
-                        self._app._app_state.plot.bar_err_kind = target
-                        _update_stats_preview()
-                        # No redraw here: this observer runs *because* something
-                        # else flipped ``use_sem``, and that caller redraws. A
-                        # second one would double every such toggle.
-                except Exception:
-                    swallowed()  # was: pass (silent except)
-
-            if not self._app._ctx.runtime.sem.observers:
-                self._app._ctx.runtime.sem.observers = []
-            self._app._ctx.runtime.sem.observers.append(_sync_err_from_app)
-
-        # Across: Replicates vs FOV (single-well-mode FOV-spread toggle).
-        _across_init = "fov" if bool(getattr(self._app, "_use_fov_spread_active", lambda: False)()) else "rep"
-        across_sc = _seg(
-            [("Replicates", "rep"), ("FOV", "fov")],
-            current=_across_init,
-        ) if self._supports("error_bars") else None
-        if across_sc is not None:
-            _stats_state["across"] = "FOV" if _across_init == "fov" else "Replicates"
-
-            def _on_across_change(*_a) -> None:
-                v = across_sc.currentData()
-                _stats_state["across"] = "FOV" if v == "fov" else "Replicates"
-                _update_stats_preview()
-                want_fov = (v == "fov")
-                if bool(getattr(self._app, "_use_fov_spread_active", lambda: False)()) != want_fov:
-                    try:
-                        self._app._toggle_fov_replicates()
-                    except Exception:
-                        swallowed()  # was: pass (silent except)
-
-            across_sc.currentChanged.connect(_on_across_change)
-            kit.add_stacked(s_stats, "Across", across_sc)
-
-            def _sync_across_from_app(use_fov: bool, _sc=across_sc) -> None:
-                try:
-                    target = "fov" if use_fov else "rep"
-                    if _sc.currentData() != target:
-                        _sc.blockSignals(True)
-                        try:
-                            _sc.setCurrentByData(target)
-                        finally:
-                            _sc.blockSignals(False)
-                        _stats_state["across"] = "FOV" if use_fov else "Replicates"
-                        _update_stats_preview()
-                except Exception:
-                    swallowed()  # was: pass (silent except)
-
-            if not self._app._ctx.runtime.fov.observers:
-                self._app._ctx.runtime.fov.observers = []
-            self._app._ctx.runtime.fov.observers.append(_sync_across_from_app)
-
-        # Show: Mean (bars only) / Mean+spread (bars + error bars) / All points
-        # (overlay per-cell dots via the beeswarm path). Drives
-        # PlotState.bar_show_mode, consumed by the bar renderer.
-        _show_init = str(getattr(self._app._app_state.plot, "bar_show_mode", "mean_spread")
-                         or "mean_spread")
-        # Only where there is a bar to draw one of the three ways — see the
-        # figure's style facets. Skipping the build rather than hiding the widget is what
-        # keeps ``_show_seg`` unset, so the re-seed in
-        # ``_resync_plot_state_segments`` steps over it too.
-        show_sc = _seg(
-            [("Mean", "mean"), ("Mean+spread", "mean_spread"), ("All points", "all_pts")],
-            current=_show_init,
-        ) if self._supports("bar_show_mode") else None
-        if show_sc is not None:
-            _stats_state["show"] = show_sc.currentData() or "mean_spread"
-
-            def _on_show_change(*_a) -> None:
-                v = show_sc.currentData() or "mean_spread"
-                _stats_state["show"] = v
-                self._app._app_state.plot.bar_show_mode = v
-                try:
-                    self._redraw_active_plot()
-                except Exception:
-                    swallowed()
-            show_sc.currentChanged.connect(_on_show_change)
-            kit.add_stacked(s_stats, "Show", show_sc, facet="bar_show_mode")
-            self._show_seg = show_sc
-
-        _update_stats_preview()
+        if self._supports("error_bars"):
+            # None and 95% CI only where the figure reads them (``error_bar_settings``: the bar plot and the heat
+            # map); a figure that reads ``use_sem`` alone is offered SEM and SD, opened on the one it draws.
+            self._store.error_kinds = self._supports("error_kinds")
+            self._render(self._rows(s_stats), "err_kind")
+            self._render(self._rows(s_stats), "across")
+            style_controls.follow_the_app(self, self._binder, self._store)
+        if self._supports("bar_show_mode"):
+            # Mean (bars only) / Mean+spread (bars + error bars) / All points (per-cell dots through the beeswarm
+            # path): ``PlotState.bar_show_mode``, read by the bar renderer. Not built where there is no bar to draw
+            # one of the three ways, which is also what keeps ``_show_seg`` unset there.
+            self._render(self._rows(s_stats, "bar_show_mode"), "show_mode")
+        self._binder.after_refresh(
+            lambda p=self._stats_preview, st=self._store: p.setText(st.stats_summary()))
 
     def _build_legend_section(self, kit: _SectionGrid) -> None:
         """Properties → Legend, where the figure draws one this panel can reach."""
@@ -934,23 +807,7 @@ class ExportStyleSidebar(QWidget):
                                  facet="threshold_line" if offers_threshold else "value_labels",
                                  expanded=False)
         if offers_threshold:
-            thr_tog = ToggleSwitch("Show threshold line")
-            thr_tog.setChecked(bool(getattr(
-                self._app._app_state.plot, "show_threshold_line", False)))
-            thr_tog.setToolTip(
-                "Overlay the ON/OFF threshold marker on plots — the line/band at "
-                "ThreshFracOn on the Distribution, line-plot CDF and smFISH plots, "
-                "and the 0.5 reference + 'threshold=' label on the bar Fraction "
-                "panel.")
-
-            def _on_threshold_line_toggle(on: bool) -> None:
-                self._app._app_state.plot.show_threshold_line = bool(on)
-                try:
-                    self._redraw_active_plot()
-                except Exception:
-                    swallowed()
-            thr_tog.toggled.connect(_on_threshold_line_toggle)
-            kit.add_row(s_over, "", thr_tog, facet="threshold_line")
+            self._render(self._rows(s_over, "threshold_line"), "threshold_line")
 
         if offers_values:
             # Value labels: the "12.34 ± 1.20" text above each bar / marker. Drives
@@ -961,53 +818,11 @@ class ExportStyleSidebar(QWidget):
             # is the same statistic on whichever tab is showing it. The per-cell
             # Scatter view has no statistic under a point and says so on the figure
             # rather than drawing nothing.
-            val_tog = ToggleSwitch("Show value labels")
-            val_tog.setChecked(bool(getattr(
-                self._app._app_state.plot, "show_value_labels", False)))
-            val_tog.setToolTip(
-                "Print each point's value beside it on the Bar, Line and "
-                "Scatter → Aggregate plots — the mean, and ± the spread whenever "
-                "an error bar is drawn for it; an aggregate scatter point states "
-                "both of its coordinates. A bar whose spread could not be computed "
-                "is labelled with its mean alone (the 'n/a' mark already says the "
-                "spread is missing). The per-cell scatter takes none: one point "
-                "there is one cell, not a statistic.")
-
-            def _on_value_labels_toggle(on: bool) -> None:
-                self._app._app_state.plot.show_value_labels = bool(on)
-                try:
-                    self._redraw_active_plot()
-                except Exception:
-                    swallowed()
-            val_tog.toggled.connect(_on_value_labels_toggle)
-            kit.add_row(s_over, "", val_tog, facet="value_labels")
-
-            val_fmt = QLineEdit(str(getattr(
-                self._app._app_state.plot, "value_label_format", "") or ""))
-            val_fmt.setPlaceholderText("auto")
-            val_fmt.setToolTip(
-                "printf-style format for the value labels — %.2f for two decimals, "
-                "%.1e for scientific notation, %d for a whole number. Leave blank "
-                "to pick a format from each value's magnitude. Both halves of a "
-                "label share the format, except a spread it would round to zero — "
-                "that keeps its own precision rather than reading as a measured "
-                "zero.")
-
-            def _on_value_label_format() -> None:
-                self._app._app_state.plot.value_label_format = val_fmt.text().strip()
-                if not bool(getattr(self._app._app_state.plot,
-                                    "show_value_labels", False)):
-                    return
-                try:
-                    self._redraw_active_plot()
-                except Exception:
-                    swallowed()
-            val_fmt.editingFinished.connect(_on_value_label_format)
-            kit.add_row(s_over, "Value format", val_fmt, facet="value_labels")
+            self._render(self._rows(s_over, "value_labels"), "value_labels")
+            self._render(self._rows(s_over, "value_labels"), "value_format")
 
     def _build_time_section(self, kit: _SectionGrid) -> None:
         """Properties → Time: the time-axis label correction."""
-        from widgets.stepper import Stepper as _Stepper
         # ── Time ─────────────────────────────────────────────────────
         # The time-axis label correction: an interval multiplier and a fixed
         # offset, together the map ``filename hours × scale + offset``. Drives
@@ -1023,141 +838,31 @@ class ExportStyleSidebar(QWidget):
         # questions about the plate — how far apart the images are, and where
         # the first one sits — and a plate can need either without the other.
         # Only where the figure's renderer reads the rescale — see its style
-        # facets. ``_time_scale_stepper`` stays unset elsewhere, which is what
-        # ``_resync_time_interval`` already steps over.
+        # facets. ``_time_scale_stepper`` stays unset elsewhere.
         if not self._supports("time_axis"):
             return
         s_time = kit.section("Time", facet="time_axis", expanded=False)
         _time_preview = QLabel("")
         _time_preview.setProperty("textRole", "help")
         s_time.setValueWidget(_time_preview)
+        self._binder.after_refresh(lambda p=_time_preview, st=self._store: p.setText(st.time_summary()))
 
-        def _time_preview_text() -> str:
-            """The collapsed section's one-glance summary of both controls.
-
-            Built from the live state rather than from the value that just
-            changed, so editing either control redraws a summary that describes
-            both — a preview showing only the half last touched would say "Off"
-            on an axis that is still being shifted.
-
-            The interval half reads as an interval when the plate has one, so
-            the summary agrees with the row beneath it. On a plate whose
-            spacing is uneven there is no interval to state and the row is a
-            multiplier again, so the summary says "uneven" rather than printing
-            a number that is true of no pair of ticks.
-            """
-            plot = self._app._app_state.plot
-            factor = float(getattr(plot, "time_scale", 1.0))
-            offset = float(getattr(plot, "time_offset", 0.0))
-            timepoints = self._dataset_timepoints()
-            shown = _displayed_interval(timepoints, _rescale_for(plot))
-            bits = []
-            if shown is not None:
-                bits.append(f"{shown:g}h/tp")
-            elif factor != 1.0:
-                bits.append(f"×{factor:g}")
-            if offset != 0.0:
-                bits.append(f"{'−' if offset < 0 else '+'}{abs(offset):g}")
-            # "uneven" is said only when it is *true*: gaps that disagree. A
-            # plate with one timepoint has no gap at all, and calling that
-            # uneven names a defect in a dataset that has none — the first
-            # version did exactly that, and only driving the control on a
-            # one-timepoint plate showed it.
-            if shown is None and len(timepoints) >= 2:
-                bits.append("(uneven)")
-            text = " ".join(b for b in bits if b)
-            return text or "Off"
-
-        # Opens at the plate's **own** interval, not at the multiplier's neutral
-        # 1. The field is labelled "Interval per timepoint" and it now holds
-        # one: the measured spacing between this dataset's timepoints, put
-        # through whatever correction is in force. On a plate imaged at 0, 4, 8,
-        # 12 it reads 4, where it used to read 1 — a number that described the
-        # identity map rather than the data, which is what was reported.
+        # Opens at the plate's **own** interval, not at the multiplier's neutral 1. The field is labelled
+        # "Interval per timepoint" and it holds one: the measured spacing between this dataset's timepoints, put
+        # through whatever correction is in force. On a plate imaged at 0, 4, 8, 12 it reads 4. ``PlotState.time_scale``
+        # goes on storing the *multiplier*, and ``factor_for_interval`` is the conversion (``controls.StyleStore``), so
+        # nothing downstream learns a second spelling of the correction and a settings file written by an older build
+        # still means what it said. Typing 4 on a plate that already carries real hours leaves the axis alone; on the
+        # T01…T12 plates this was built for the measured interval is 1, so a typed number is its own multiplier.
         #
-        # ``PlotState.time_scale`` goes on storing the *multiplier*, and
-        # ``factor_for_interval`` is the conversion. Nothing downstream learns a
-        # second spelling of the correction, and a settings file written by an
-        # older build still means what it said.
+        # The offset is applied *after* the multiplier: the interval turns a filename index into hours, so a shift
+        # typed in hours has to land on the result rather than on the index.
         #
-        # The consequence worth stating: typing 4 on a plate that already
-        # carries real hours now leaves the axis alone, where before it drew
-        # 0, 16, 32. On the T01…T12 plates this feature was built for the
-        # measured interval is 1, so a typed number is its own multiplier and
-        # the behaviour is unchanged.
-        _tp_interval = _displayed_interval(
-            self._dataset_timepoints(),
-            _rescale_for(self._app._app_state.plot))
-        time_scale = _Stepper(
-            minimum=0.001, maximum=100000.0, single_step=0.5,
-            value=float(_tp_interval if _tp_interval is not None
-                        else getattr(self._app._app_state.plot, "time_scale", 1.0)),
-            decimals=3)
-        self._time_scale_stepper = time_scale
-        time_scale.setToolTip(
-            "How far apart the timepoints really are, in hours.\n\n"
-            "Opens at this dataset's own spacing, measured from the hours the "
-            "pipeline read out of the filenames — so a plate imaged every four "
-            "hours reads 4 before you touch anything. Type a different number "
-            "and the time axes are relabelled to that interval: a run numbered "
-            "T01…T12 but imaged every 4 hours reads 4, 8, 12 … once you set 4.\n\n"
-            "When a plate's timepoints are unevenly spaced there is no single "
-            "interval, so the row falls back to a plain multiplier on the "
-            "filename hours (1 = off) and the section summary says so.\n\n"
-            "Labels only — the timepoint menus, the Statistics tab and every "
-            "exported CSV keep the hours read from the filenames, so a rescaled "
-            "axis names the correction to say why the numbers differ.")
-
-        def _on_time_scale(value: float) -> None:
-            # A typed interval becomes the stored multiplier here, and only
-            # here. With no measurable interval ``factor_for_interval`` returns
-            # the value unchanged, which is the old multiplier behaviour — so
-            # the uneven-spacing plate keeps working rather than dividing by a
-            # number that does not exist.
-            self._app._app_state.plot.time_scale = _factor_for_interval(
-                self._dataset_timepoints(), value,
-                fallback=float(getattr(self._app._app_state.plot,
-                                       "time_scale", 1.0)))
-            _time_preview.setText(_time_preview_text())
-            try:
-                self._redraw_active_plot()
-            except Exception:
-                swallowed()
-        time_scale.valueChanged.connect(_on_time_scale)
-        kit.add_row(s_time, "Interval per timepoint", time_scale)
-
-        # Applied *after* the multiplier, and stated that way in the tooltip:
-        # the interval turns a filename index into hours, so a shift typed in
-        # hours has to land on the result rather than on the index.
-        time_offset = _Stepper(minimum=-100000.0, maximum=100000.0,
-                               single_step=1.0,
-                               value=float(getattr(
-                                   self._app._app_state.plot, "time_offset", 0.0)),
-                               decimals=3)
-        time_offset.setToolTip(
-            "A fixed amount added to every time label, applied after the "
-            "interval above — the axis reads (filename value × interval) + "
-            "offset.\n\n"
-            "For a plate imaged every 4 hours whose first image was taken 2 "
-            "hours after treatment rather than at it, set an interval of 4 and "
-            "an offset of −2, and the axis reads 2, 6, 10 … Negative values are "
-            "ordinary; 0 = off.\n\n"
-            "Labels only, on the same terms as the interval — the timepoint "
-            "menus, the Statistics tab and every exported CSV keep the hours "
-            "read from the filenames, and every axis it shifts names the "
-            "correction in its label.")
-
-        def _on_time_offset(value: float) -> None:
-            self._app._app_state.plot.time_offset = float(value)
-            _time_preview.setText(_time_preview_text())
-            try:
-                self._redraw_active_plot()
-            except Exception:
-                swallowed()
-        time_offset.valueChanged.connect(_on_time_offset)
-        kit.add_row(s_time, "Offset", time_offset)
-
-        _time_preview.setText(_time_preview_text())
+        for spec_id, caption in (("time_interval", "Interval per timepoint"), ("time_shift", "Offset")):
+            stepper = self._stepper(spec_id)
+            host = self._rows(s_time)
+            host.add_row(caption, stepper)
+            self._adopt(host, spec_id, stepper)
 
     def _build_lines_markers_section(self, kit: _SectionGrid) -> None:
         """Properties → Lines & markers."""
@@ -1507,16 +1212,11 @@ class ExportStyleSidebar(QWidget):
         act_row = QHBoxLayout()
         act_row.setContentsMargins(0, 0, 0, 0)
         act_row.setSpacing(sp.xs)
-        reset_btn = buttons.default("Reset")
-        reset_btn.clicked.connect(lambda _=False: self._reset_defaults())
-        save_btn = buttons.default("Save preset")
-        save_btn.clicked.connect(lambda _=False: self._save_preset())
-        exp_btn = buttons.default("Export…")
-        exp_btn.clicked.connect(lambda _=False: self._export())
         # Equal flex on the three action buttons so they share the row
         # cleanly inside the panel's width; without this the QPushButton
         # default minimum-width can push Export… off the right edge.
-        for btn in (reset_btn, save_btn, exp_btn):
+        for btn in render_actions([style_controls.BY_ID[i] for i in ("reset", "save_preset", "export")],
+                                  self._binder):
             btn.setSizePolicy(btn.sizePolicy().horizontalPolicy(),
                               btn.sizePolicy().verticalPolicy())
             act_row.addWidget(btn, 1)
@@ -2017,39 +1717,6 @@ class ExportStyleSidebar(QWidget):
         dataset = getattr(state, "dataset", None)
         return list(getattr(dataset, "all_timepoints_cache", None) or [])
 
-    def _resync_time_interval(self) -> None:
-        """Re-seed the interval row from the current dataset.
-
-        The row shows a number measured from the plate, and the panel outlives
-        the plate. Without this, opening Properties on a plate imaged every four
-        hours after having opened it on an hourly one shows the hourly figure —
-        and worse than a stale label, the number is then wrong about the data it
-        claims to describe, which is the whole defect this row was changed to
-        fix.
-
-        Signals are blocked around the write: this is the widget catching up
-        with the dataset, not the user setting an interval, and letting it fire
-        would convert the *old* plate's number into a factor against the new
-        plate's spacing.
-        """
-        stepper = getattr(self, "_time_scale_stepper", None)
-        if stepper is None:
-            return
-        plot = getattr(self._app._app_state, "plot", None)
-        if plot is None:
-            return
-        shown = _displayed_interval(self._dataset_timepoints(),
-                                    _rescale_for(plot))
-        want = float(shown if shown is not None
-                     else getattr(plot, "time_scale", 1.0))
-        if abs(float(stepper.value()) - want) < 1e-9:
-            return
-        stepper.blockSignals(True)
-        try:
-            stepper.setValue(want)
-        finally:
-            stepper.blockSignals(False)
-
     def _is_line_fig(self) -> bool:
         return getattr(self._app, "_line_fig", None) is self._fig
 
@@ -2209,6 +1876,9 @@ class ExportStyleSidebar(QWidget):
             shown[sec] = shown[sec] or visible
         for sec, any_row in shown.items():
             sec.setVisible(any_row)
+        # The spec-built controls are offered by the same facets (``controls._live``); the binder shows each control
+        # inside a row this pass has just shown again, which it hid itself while the row was withheld.
+        self._binder.refresh()
         self._refresh_not_offered_note()
 
     def _not_offered(self) -> dict[str, str]:
@@ -2236,7 +1906,7 @@ class ExportStyleSidebar(QWidget):
         note.setToolTip("\n".join(f"• {name}: {reason}" for name, reason in absent.items()))
         note.setVisible(True)
 
-    def _build_bars_section(self, section, add_row, hrow) -> None:
+    def _build_bars_section(self, kit: _SectionGrid) -> None:
         """Properties → Bars: the bar width and the timepoint-group spacing.
 
         Both write ``PlotState`` and redraw, the way the Overlays toggles do:
@@ -2246,76 +1916,27 @@ class ExportStyleSidebar(QWidget):
         *Width* is either **Auto** — narrower as bars multiply, the layout the
         plot has always had — or a fixed fraction of one x slot. An explicit
         toggle rather than a magic ``0`` in the stepper, so the control never
-        shows a number that is not the width being drawn.
+        shows a number that is not the width being drawn. The controls are
+        specs (``controls.py``): the Auto switch is built by the builder, the
+        two steppers are the panel's own and adopted.
         """
-        from widgets.stepper import Stepper as _Stepper
-
-        plot = self._app._app_state.plot
-        s_bars = section("Bars", facet="bar_geometry", expanded=False)
+        s_bars = kit.section("Bars", facet="bar_geometry", expanded=False)
         preview = QLabel("")
         preview.setProperty("textRole", "help")
         s_bars.setValueWidget(preview)
+        self._binder.after_refresh(lambda p=preview, st=self._store: p.setText(st.bars_summary()))
 
-        width = float(getattr(plot, "bar_width", 0.0) or 0.0)
-        auto_tog = ToggleSwitch("Auto")
-        auto_tog.setChecked(width <= 0)
-        auto_tog.setToolTip(
-            "Automatic width: bars narrow as more of them share the plot. "
-            "Switch off to set the width yourself.")
-        width_step = _Stepper(minimum=0.05, maximum=1.0, single_step=0.05,
-                              value=width if width > 0 else 0.6, decimals=2)
-        width_step.setEnabled(width > 0)
-        width_step.setToolTip(
-            "Bar width as a fraction of one bar's slot — 1.0 makes neighbouring "
-            "bars touch.")
-        spacing_step = _Stepper(
-            minimum=0.0, maximum=2.0, single_step=0.05, decimals=2,
-            value=float(getattr(plot, "bar_group_spacing", 0.2)))
-        spacing_step.setToolTip(
-            "With more than one timepoint selected: the gap between the bars of "
-            "one timepoint group, as a fraction of the bar width — 0 makes them "
-            "touch. The groups themselves stay a full slot apart.")
+        width_step = self._stepper("bar_width")
+        host = self._rows(s_bars, caption="Width", extra=(width_step,))
+        self._render(host, "bar_auto")
+        self._adopt(host, "bar_width", width_step)
 
-        def _refresh_preview() -> None:
-            w = float(getattr(plot, "bar_width", 0.0) or 0.0)
-            preview.setText(
-                f"{'Auto' if w <= 0 else f'{w:.2f}'} · "
-                f"{float(getattr(plot, 'bar_group_spacing', 0.2)):.2f}")
+        spacing_step = self._stepper("bar_spacing")
+        host = self._rows(s_bars)
+        host.add_row("Group spacing", spacing_step)
+        self._adopt(host, "bar_spacing", spacing_step)
 
-        def _redraw() -> None:
-            _refresh_preview()
-            try:
-                self._redraw_active_plot()
-            except Exception:
-                swallowed()
-
-        def _on_auto(on: bool) -> None:
-            plot.bar_width = 0.0 if on else float(width_step.value())
-            width_step.setEnabled(not on)
-            _redraw()
-
-        def _on_width(v: float) -> None:
-            if auto_tog.isChecked():
-                return
-            plot.bar_width = float(v)
-            _redraw()
-
-        def _on_spacing(v: float) -> None:
-            plot.bar_group_spacing = float(v)
-            _redraw()
-
-        auto_tog.toggled.connect(_on_auto)
-        width_step.valueChanged.connect(_on_width)
-        spacing_step.valueChanged.connect(_on_spacing)
-        add_row(s_bars, "Width", hrow(auto_tog, width_step))
-        add_row(s_bars, "Group spacing", spacing_step)
-        self._bars_auto_tog = auto_tog
-        self._bars_width_step = width_step
-        self._bars_spacing_step = spacing_step
-        self._bars_refresh_preview = _refresh_preview
-        _refresh_preview()
-
-    def _build_beeswarm_section(self, section, add_row, hrow) -> None:
+    def _build_beeswarm_section(self, kit: _SectionGrid) -> None:
         """Properties → Beeswarm: how far apart the beeswarm's dots are drawn.
 
         **Auto** is each plot's own layout — the Bar plot's dots stretch to
@@ -2326,107 +1947,16 @@ class ExportStyleSidebar(QWidget):
         there. Writes ``PlotState.swarm_spacing`` and redraws, since where the
         dots go is decided by the layout, not by a restyle.
         """
-        from widgets.stepper import Stepper as _Stepper
-
-        plot = self._app._app_state.plot
-        s_swarm = section("Beeswarm", facet="beeswarm", expanded=False)
+        s_swarm = kit.section("Beeswarm", facet="beeswarm", expanded=False)
         preview = QLabel("")
         preview.setProperty("textRole", "help")
         s_swarm.setValueWidget(preview)
+        self._binder.after_refresh(lambda p=preview, st=self._store: p.setText(st.swarm_summary()))
 
-        spacing = float(getattr(plot, "swarm_spacing", 0.0) or 0.0)
-        auto_tog = ToggleSwitch("Auto")
-        auto_tog.setChecked(spacing <= 0)
-        auto_tog.setToolTip(
-            "Automatic spacing: the Bar plot's beeswarm fills each column, the "
-            "Nanowells Distribution view packs dots edge to edge. Switch off to "
-            "set the spacing yourself.")
-        step = _Stepper(minimum=0.1, maximum=5.0, single_step=0.1,
-                        value=spacing if spacing > 0 else 1.0, decimals=1)
-        step.setEnabled(spacing > 0)
-        step.setToolTip(
-            "Distance between neighbouring dots, as a multiple of a dot's width "
-            "— 1.0 makes them touch, lower packs them tighter (overlapping), "
-            "higher spreads them out.")
-
-        def _refresh_preview() -> None:
-            v = float(getattr(plot, "swarm_spacing", 0.0) or 0.0)
-            preview.setText("Auto" if v <= 0 else f"{v:.1f}×")
-
-        def _redraw() -> None:
-            _refresh_preview()
-            try:
-                self._redraw_active_plot()
-            except Exception:
-                swallowed()
-
-        def _on_auto(on: bool) -> None:
-            plot.swarm_spacing = 0.0 if on else float(step.value())
-            step.setEnabled(not on)
-            _redraw()
-
-        def _on_step(v: float) -> None:
-            if auto_tog.isChecked():
-                return
-            plot.swarm_spacing = float(v)
-            _redraw()
-
-        auto_tog.toggled.connect(_on_auto)
-        step.valueChanged.connect(_on_step)
-        add_row(s_swarm, "Point spacing", hrow(auto_tog, step))
-        self._swarm_auto_tog = auto_tog
-        self._swarm_spacing_step = step
-        self._swarm_refresh_preview = _refresh_preview
-        _refresh_preview()
-
-    def _resync_swarm_spacing(self) -> None:
-        """Re-seed the Beeswarm controls from ``PlotState`` on a panel open,
-        for the reason ``_resync_bar_geometry`` gives."""
-        tog = getattr(self, "_swarm_auto_tog", None)
-        if tog is None:
-            return
-        spacing = float(getattr(self._app._app_state.plot, "swarm_spacing", 0.0) or 0.0)
-        for widget, apply in (
-            (tog, lambda: tog.setChecked(spacing <= 0)),
-            (self._swarm_spacing_step,
-             lambda: self._swarm_spacing_step.setValue(spacing if spacing > 0 else 1.0)),
-        ):
-            widget.blockSignals(True)
-            try:
-                apply()
-            finally:
-                widget.blockSignals(False)
-        self._swarm_spacing_step.setEnabled(spacing > 0)
-        self._swarm_refresh_preview()
-
-    def _resync_bar_geometry(self) -> None:
-        """Re-seed the Bars controls from ``PlotState`` on a panel open.
-
-        The panel is cached per figure, and a view restore or a reset can move
-        these fields without going through it; a control left showing the old
-        width would then write that width back the moment it was touched.
-        Signals blocked for the reason ``_resync_plot_state_segments`` gives.
-        """
-        tog = getattr(self, "_bars_auto_tog", None)
-        if tog is None:
-            return
-        plot = self._app._app_state.plot
-        width = float(getattr(plot, "bar_width", 0.0) or 0.0)
-        for widget, apply in (
-            (tog, lambda: tog.setChecked(width <= 0)),
-            (self._bars_width_step,
-             lambda: self._bars_width_step.setValue(width if width > 0 else 0.6)),
-            (self._bars_spacing_step,
-             lambda: self._bars_spacing_step.setValue(
-                 float(getattr(plot, "bar_group_spacing", 0.2)))),
-        ):
-            widget.blockSignals(True)
-            try:
-                apply()
-            finally:
-                widget.blockSignals(False)
-        self._bars_width_step.setEnabled(width > 0)
-        self._bars_refresh_preview()
+        step = self._stepper("swarm_spacing")
+        host = self._rows(s_swarm, caption="Point spacing", extra=(step,))
+        self._render(host, "swarm_auto")
+        self._adopt(host, "swarm_spacing", step)
 
     def _is_bar_fig(self) -> bool:
         """True only for the Bar plot figure (the colour mode applies there)."""
@@ -2474,14 +2004,6 @@ class ExportStyleSidebar(QWidget):
                     canvas.draw_idle()
         except Exception:
             swallowed()  # was: pass (silent except)
-
-    def _on_show_gates_toggled(self, on: bool) -> None:
-        """Show/hide stored gates without discarding them."""
-        self._app._app_state.scatter.gates_hidden = not bool(on)
-        try:
-            self._redraw_bound_figure()
-        except Exception:
-            swallowed()
 
     def _refresh_gate_count(self) -> None:
         """Update the 'N gate(s)' label + name list — called when a gate is
@@ -2689,61 +2211,22 @@ class ExportStyleSidebar(QWidget):
             self._updating = False
 
     def _resync_plot_state_segments(self) -> None:
-        """Re-seed the segments that write straight to ``PlotState``.
+        """Make every spec-built control show the state it finds now.
 
-        The *Error bars* and *Across* segments do not need this — they carry
-        observers on ``ctx.runtime.sem`` / ``ctx.runtime.fov`` because the plot
-        cards write those same flags and the two were seen drifting. *Show* and
-        *Bar colours* have no such observer: nothing else in the UI writes them,
-        so the only other writer is ``persistence.view_state``, which sets them
-        on a dataset load (``_apply_bar`` for the bar mode, the top-level plot
-        block for the line one) and on a reset (``restore_defaults``).
+        The sibling of :meth:`_resync_pref_fields`, one layer over, and it exists for the same reason: this panel is
+        built once per figure and cached for the life of the process, while ``PlotState`` is rewritten by things the
+        panel never hears about — ``persistence.view_state`` on a dataset load (``_apply_bar`` for the bar mode, the
+        top-level plot block for the line one) and on a reset (``restore_defaults``), and a dataset change, which moves
+        the plate's own timepoint spacing the Time row measures. A control left showing the previous dataset's answer
+        is worse than a stale label: re-selecting the segment a ``SegmentedControl`` already believes is current emits
+        no signal, so clicking the mode the user wants would do nothing until they clicked the other one first.
 
-        ``_color_seg`` is whichever of the three Colours segments this panel was
-        built for, so the field it re-seeds from — and that field's default,
-        which is not "plate" on all three — is recorded when it is built rather
-        than assumed here.
-
-        This panel is built once per figure and cached for the life of the
-        process, so without a re-seed here the widget keeps showing the previous
-        dataset's choice. That is worse than a stale label: re-selecting the
-        segment a ``SegmentedControl`` already believes is current emits no
-        signal, so clicking the mode the user wants does nothing until they
-        click the other one first.
-
-        Signals are blocked around the write — this is the widget catching up
-        with the state, not a user changing it, and letting it fire would run
-        the handler and redraw on every panel open.
+        The binder owns the signal suppression: this is the widget catching up with the state, not a user changing
+        it, so nothing is written back and nothing is redrawn. The Auto widths are forgotten first, so a stepper left
+        reading a width the user once typed reads the default again, as it does on a fresh panel.
         """
-        self._resync_time_interval()
-        self._resync_bar_geometry()
-        self._resync_swarm_spacing()
-        plot = getattr(self._app._app_state, "plot", None)
-        if plot is None:
-            return
-        for attr, field, default in (
-            ("_color_seg", getattr(self, "_color_seg_field", "bar_color_mode"),
-             getattr(self, "_color_seg_default", "plate")),
-            ("_show_seg", "bar_show_mode", "mean_spread"),
-        ):
-            seg = getattr(self, attr, None)
-            if seg is None:
-                continue
-            want = str(getattr(plot, field, default) or default)
-            if seg.currentData() == want:
-                continue
-            seg.blockSignals(True)
-            try:
-                seg.setCurrentByData(want)
-            finally:
-                seg.blockSignals(False)
-            preview = getattr(self, f"{attr}_preview", None)
-            if preview is not None:
-                # Moving the widget and leaving its collapsed-section summary
-                # behind is the failure the *Error bars* observer already
-                # documents: the header reads one mode while the figure draws
-                # another, and nothing on screen says which is live.
-                preview.setText(_SEGMENT_LABELS.get(want, want))
+        self._store.forget()
+        self._binder.refresh()
 
     def _refresh_line_order_lists(self) -> None:
         """Repopulate the rep-set / well order lists from current app state.

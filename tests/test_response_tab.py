@@ -181,7 +181,8 @@ def tab(qtbot, monkeypatch):
     render_rows(ColumnRows(host, QVBoxLayout(host)), rcontrols.placed("data", "Curves"),
                 rcontrols.binder_for(ctx), registry=ctx.widgets)
     combo = ctx.widgets.get_or_none("_response_x_cb")
-    return SimpleNamespace(ctx=ctx, combo=combo, ax=ax, statuses=statuses,
+    # ``host`` is held here: qtbot keeps only a weak reference, and the X combo dies with its host.
+    return SimpleNamespace(ctx=ctx, combo=combo, host=host, ax=ax, statuses=statuses,
                            series=series_btn, y=y_combo,
                            channel=ch_combo,
                            monkeypatch=monkeypatch,

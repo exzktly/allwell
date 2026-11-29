@@ -55,7 +55,9 @@ def test_apply_repairs_tooltip_explains_why_when_findings_cant_be_repaired(qapp,
 
     clean = DatasetReport(root=tmp_path)
     page.show_report(clean)
-    assert page._repair_btn.toolTip() == ""
+    # Greyed with nothing found, and it says so: a disabled control states its reason (ARCHITECTURE.md §8).
+    from datasets.validate.controls import NOTHING_TO_REPAIR
+    assert not page._repair_btn.isEnabled() and page._repair_btn.toolTip() == NOTHING_TO_REPAIR
     ctrl.shutdown()
 
 

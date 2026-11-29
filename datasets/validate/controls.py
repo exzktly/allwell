@@ -20,7 +20,7 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
 
 NOT_REPAIRABLE = "These findings can't be repaired automatically."
-NOTHING_TO_REPAIR = "Nothing to repair yet: a check offers repairs when it finds metadata it can fix."
+NOTHING_TO_REPAIR = "Nothing to repair: a check offers repairs when it finds metadata it can fix."
 
 
 class ValidateStore:

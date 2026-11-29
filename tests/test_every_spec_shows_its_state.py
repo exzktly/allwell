@@ -4,7 +4,7 @@ The specs are data, so one walk covers every converted control in the app withou
 (``tests/_spec_pages.py`` lists the pages). For each page, in each of its views, for each control the view offers
 and the user could change: its bound state is set to another value through the page's store — the path a restore,
 another page or a linked plot takes — and every widget rendered from that spec, in each home, must then show what
-the store reads back. After each change the window is measured with the spec checks
+the store reads back. The write goes through ``Binder.write``, the one write path a page's own code uses. After each change the window is measured with the spec checks
 (``tests/_layout_checks.SPEC_CHECKS``): labels shown and whole, values right, greyed controls saying why.
 """
 
@@ -63,6 +63,8 @@ def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
     for view, show in views_of(ctx):
         show()
         _settle()
+        findings = [f for check in lc.SPEC_CHECKS for f in check(ctx.window, binder)]
+        assert not findings, (view, "as shown", [str(f) for f in findings])
         for spec in specs:
             show()              # each control from the scenario itself, not from the change the last one made
             _settle()
@@ -74,7 +76,7 @@ def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
             value = _another_value(spec, store)
             if value is None:
                 continue
-            store.write(spec.bind, value)
+            binder.write(spec.bind, value)
             _settle()
             walked.add(spec.id)
             expected = store.read(spec.bind)
@@ -84,7 +86,8 @@ def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
             assert not findings, (view, spec.id, [str(f) for f in findings])
     never = sorted({s.id for s in specs if s.valued} - offered_once)
     assert not never, f"no view offered these controls, so the walk measured nothing of them: {never}"
-    assert walked, "the walk changed no control's state at all"
+    if any(s.valued for s in specs):
+        assert walked, "the walk changed no control's state at all"
 
 
 def test_every_spec_module_is_walked():

@@ -25,6 +25,8 @@ from ui.controls import spec as k
 from ui.controls.binding import Binder
 from ui.controls.spec import ControlSpec, Option
 
+from review.features.response import controller as rc
+from review.features.response.controller import fit_model_labels
 from review.features.response.response_compute import FIT_NONE
 
 #: What the Compare EC50 to list says when nothing is compared.
@@ -51,8 +53,6 @@ class ResponseStore:
         return self.ctx.state.feature_slice("response")
 
     def x_options(self) -> list[Option]:
-        from review.features.response import controller as rc
-
         variables = rc.numeric_variables(self.ctx)
         if not variables:
             return [Option("", rc.NO_VARIABLE_HINT)]
@@ -63,8 +63,6 @@ class ResponseStore:
         return [Option("", NO_COMPARE_LABEL)] + [Option(sid, label) for label, sid in offered]
 
     def read(self, path: str) -> Any | None:
-        from review.features.response import controller as rc
-
         st = self.st
         if st is None:
             return None
@@ -82,8 +80,6 @@ class ResponseStore:
         raise KeyError(path)
 
     def write(self, path: str, value) -> None:
-        from review.features.response import controller as rc
-
         ctx = self.ctx
         if path == "response.x":
             st = self.st
@@ -101,22 +97,16 @@ class ResponseStore:
 
 
 def _x_disabled(s: ResponseStore) -> str | None:
-    from review.features.response import controller as rc
-
     return None if rc.numeric_variables(s.ctx) else rc.NO_VARIABLE_HINT
 
 
 def _compare_disabled(s: ResponseStore) -> str | None:
-    from review.features.response import controller as rc
-
     if rc.fit_settings(s.ctx)[0] == FIT_NONE:
         return NO_FIT_REASON
     return None if len(s.compare_options()) > 2 else ONE_SERIES_REASON
 
 
 def fit_model_options() -> tuple[Option, ...]:
-    from review.features.response.controller import fit_model_labels
-
     return tuple(Option(model_id, label) for label, model_id in fit_model_labels())
 
 

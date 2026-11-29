@@ -77,6 +77,86 @@ def _scatter_views(ctx):
     return [(mode, (lambda m=mode: ctx.runtime.scatter.set_mode(m))) for mode in ("cells", "aggregate")]
 
 
+def _response_page(qtbot, tmp_path):
+    from domain.selections_format import make_selection
+    from review.domain import sample_variables as sv
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _w, _f, _b = build_page(qtbot, "Response Curves", build_mini_dataset(tmp_path / "mini"))
+    wells = ["A01", "A02", "B01", "B02"]
+
+    def num(vid, name, unit, vals):
+        return sv.Variable(id=vid, name=name, kind=sv.NUMBER, unit=unit,
+                           values=tuple(sv.VariableValue(f"{vid}{i}", f"{v:g}", v) for i, v in enumerate(vals)))
+
+    line = sv.Variable(id="cl", name="Cell line", kind=sv.TEXT, unit="",
+                       values=(sv.VariableValue("hela", "HeLa", None), sv.VariableValue("u2os", "U2OS", None)))
+    ctx.state.selection.variables = sv.VariableSet(
+        variables=(num("dose", "Dose", "µM", (1.0, 10.0)), num("dens", "Density", "cells/well", (100.0, 200.0)), line),
+        assignments={"dose": dict(zip(wells, ("dose0", "dose1", "dose0", "dose1"))),
+                     "dens": dict(zip(wells, ("dens0", "dens1", "dens0", "dens1"))),
+                     "cl": dict(zip(wells, ("hela", "hela", "u2os", "u2os")))})
+    ctx.state.selection.selections = [make_selection(name=w, wells=[w]) for w in wells]
+    ctx.state.selection.selected_wells = set(wells)
+    return ctx
+
+
+def _response_views(ctx):
+    """One state that offers every control: two Number variables (X has a choice), a fit model, two series."""
+    from review.features.response import controller as rc
+
+    def show():
+        st = ctx.state.feature_slice("response")
+        st.fit_model, st.series_variable_ids = "4pl", ["cl"]
+        rc.redraw_response(ctx)
+
+    return [("fit on, two series", show)]
+
+
+def _datasets_page(controller_cls, **kw):
+    """A Datasets tool page has no Review context: the walk is handed its page as the window, its binder beside it."""
+    from types import SimpleNamespace
+
+    def build(qtbot, tmp_path):
+        controller = controller_cls(**kw)
+        qtbot.addWidget(controller.page)
+        controller.page.resize(900, 700)
+        controller.page.show()
+        return SimpleNamespace(window=controller.page, controller=controller, binder=controller.page._binder)
+    return build
+
+
+def _watch_folder_page(qtbot, tmp_path):
+    from datasets.watch_folder.controller import WatchFolderController
+    return _datasets_page(WatchFolderController)(qtbot, tmp_path)
+
+
+def _watch_folder_views(c):
+    return [("idle", lambda: c.window.set_running(False)), ("running", lambda: c.window.set_running(True)),
+            ("idle again", lambda: c.window.set_running(False))]
+
+
+def _validate_page(qtbot, tmp_path):
+    from datasets.validate.controller import ValidateController
+    return _datasets_page(ValidateController, on_open_in_analyze=lambda *_a, **_k: None)(qtbot, tmp_path)
+
+
+def _validate_views(c):
+    st = c.binder.store.state
+
+    def put(**fields):
+        def show():
+            for name, value in fields.items():
+                setattr(st, name, value)
+            c.binder.refresh()
+        return show
+    return [("before a check", put(repairable=False, has_findings=False, needs_completion=False)),
+            ("repairable", put(repairable=True, has_findings=True)),
+            ("unrepairable findings", put(repairable=False, has_findings=True)),
+            ("completion offered", put(needs_completion=True))]
+
+
 #: ``module defining SPECS -> (build, views, binder_of)``.
 SPEC_PAGES = {
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder),
@@ -84,4 +164,8 @@ SPEC_PAGES = {
                                               lambda ctx: ctx.widgets.get("_distribution_binder")),
     "review.features.scatter.controls": (_scatter_page, _scatter_views,
                                          lambda ctx: ctx.widgets.get("_scatter_binder")),
+    "review.features.response.controls": (_response_page, _response_views,
+                                          lambda ctx: ctx.widgets.get("_response_binder")),
+    "datasets.watch_folder.controls": (_watch_folder_page, _watch_folder_views, lambda c: c.binder),
+    "datasets.validate.controls": (_validate_page, _validate_views, lambda c: c.binder),
 }

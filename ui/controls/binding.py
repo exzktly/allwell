@@ -180,6 +180,14 @@ class Binder:
 
     # ── the two directions ─────────────────────────────────────────────────
 
+    def write(self, path: str, value) -> None:
+        """Write *path* through the store as the page's own code would (a restore, another page, a test), then make
+        sure every control shows it: a store whose write starts no refresh gets one here."""
+        before = self._refreshes
+        self.store.write(path, value)
+        if self._refreshes == before:
+            self.refresh()
+
     def _user_changed(self, bound: Bound, value) -> None:
         if self._quiet:
             return                  # a value the binder is putting in, not a user's choice
@@ -188,10 +196,7 @@ class Binder:
             if spec.on_press is not None:
                 spec.on_press(self.store)
         elif spec.valued:
-            before = self._refreshes
-            self.store.write(spec.bind, value)
-            if self._refreshes == before:
-                self.refresh()      # a store whose write starts no refresh still gets its derived state redrawn
+            self.write(spec.bind, value)    # a store whose write starts no refresh still gets one
             return
         self.refresh()
 

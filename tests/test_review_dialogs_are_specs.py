@@ -193,3 +193,20 @@ def test_playground_nanowell_window_copy_is_the_default_and_follows_the_suggesti
     assert popup._copy.isEnabled()
     popup._copy.click()
     assert QApplication.clipboard().text() == "Array geometry: Infer from the image"
+
+
+def test_optimizer_pickers_are_listed_by_the_controller_on_the_window_state(loaded_app, qtbot):
+    from tests.test_cell_gating_layout import _build
+
+    ctx = loaded_app._ctx
+    _build(ctx, qtbot)
+    state = ctx.widgets.get("_cell_gating_opt_state")
+    wells = [o.value for o in state.context["well_options"]]
+    assert len(wells) >= 2
+    well_a, well_b = ctx.widgets.get("_cell_gating_opt_well_a_combo"), ctx.widgets.get("_cell_gating_opt_well_b_combo")
+    assert [well_a.itemText(i) for i in range(well_a.count())] == wells      # the binder shows what the state lists
+    assert state.read("opt.well_a") == wells[0] and state.read("opt.well_b") == wells[1]
+    well_b.setCurrentIndex(0)                                              # a person's choice reaches the state
+    assert state.read("opt.well_b") == wells[0]
+    ctx.widgets.get("_cell_gating_opt_min_edit").setText("7")
+    assert state.read("opt.min") == "7"

@@ -14,18 +14,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QHBoxLayout,
-    QLabel,
-    QWidget,
-)
+from PySide6.QtCore import QSignalBlocker, Signal
+from PySide6.QtWidgets import QLabel, QWidget
 
-from datasets.core.tool_page import cards, foot_row, tool_page
-from ui import theme
 from datasets.core.log_panel import LogPanelMixin
-from datasets.watch_folder.watch_folder_compute import DEFAULT_QUIET_MINUTES, WatchStatus
+from datasets.core.tool_page import cards, foot_row, tool_page
+from datasets.watch_folder.controls import CARD, GIVE_UP_TIP, QUIET_TIP, SPECS, WatchFolderStore
+from datasets.watch_folder.state import DECIMALS, GIVE_UP_RANGE, QUIET_RANGE, WatchFolderState
+from datasets.watch_folder.watch_folder_compute import WatchStatus
+from ui.controls.binding import Binder
+from ui.controls.build import render_form
+from widgets.card import Card
+from widgets.form_grid import FormGrid
 from widgets.path_field import PathField, folder_picker
 from widgets.spin_box import DoubleSpinBox
 
@@ -67,60 +67,42 @@ class WatchFolderPage(LogPanelMixin, QWidget):
         self._folder_field.changed.connect(self._on_inputs_changed)
         outer.addWidget(self._folder_field)
 
-        quiet_row = QWidget(self)
-        ql = QHBoxLayout(quiet_row)
-        ql.setContentsMargins(0, 0, 0, 0)
-        ql.setSpacing(theme.Spacing.sm)
-        ql.addWidget(QLabel("Settled after no change for (minutes)", quiet_row))
-        self._quiet_spin = DoubleSpinBox(quiet_row)
+        # The settled card: one form grid, its check box rendered from a spec and kept on the state by the binder;
+        # the two decimal boxes are hand-built (``datasets.watch_folder.controls``'s docstring says why).
+        self._state = WatchFolderState()
+        self._binder = Binder(WatchFolderStore(self._state))
+        self._settled_card = Card(CARD, self)
+        grid = FormGrid(self._settled_card)
+        self._settled_card.body().addWidget(grid)
+        self._quiet_spin = DoubleSpinBox(self)
         self._quiet_spin.setObjectName("WatchQuietMinutes")
-        self._quiet_spin.setDecimals(1)
-        self._quiet_spin.setRange(0.1, 24 * 60.0)
+        self._quiet_spin.setDecimals(DECIMALS)
+        self._quiet_spin.setRange(*QUIET_RANGE)
         self._quiet_spin.setSingleStep(1.0)
-        self._quiet_spin.setValue(DEFAULT_QUIET_MINUTES)
-        self._quiet_spin.setToolTip(
-            "How long the folder must go with no file added, removed, growing "
-            "or being modified before the watch counts it as finished. Make it "
-            "longer than the longest pause the acquisition takes between "
-            "writes — between timepoints, for example.")
-        ql.addWidget(self._quiet_spin)
-        ql.addStretch(1)
-        outer.addWidget(quiet_row)
-
-        self._require_change_cb = QCheckBox(
-            "Wait for new files before counting", self)
-        self._require_change_cb.setChecked(True)
-        self._require_change_cb.setToolTip(
-            "On: the countdown starts only once something in the folder "
-            "changes, so a watch set up before an acquisition does not fire on "
-            "what is already there. Off: a folder that is already complete "
-            "settles after one quiet period.")
-        outer.addWidget(self._require_change_cb)
-
-        give_up_row = QWidget(self)
-        gl = QHBoxLayout(give_up_row)
-        gl.setContentsMargins(0, 0, 0, 0)
-        gl.setSpacing(theme.Spacing.sm)
-        gl.addWidget(QLabel("Give up after (hours, 0 = never)", give_up_row))
-        self._give_up_spin = DoubleSpinBox(give_up_row)
+        self._quiet_spin.setToolTip(QUIET_TIP)
+        self._quiet_spin.valueChanged.connect(lambda v: self._on_spin("watch.quiet_minutes", v))
+        grid.add_row("Settled after no change for (minutes)", self._quiet_spin)
+        bound = render_form(grid, SPECS, self._binder)
+        self._require_change_cb = bound["watch_require_change"].widget
+        self._give_up_spin = DoubleSpinBox(self)
         self._give_up_spin.setObjectName("WatchGiveUpHours")
-        self._give_up_spin.setDecimals(1)
-        self._give_up_spin.setRange(0.0, 24 * 14.0)
+        self._give_up_spin.setDecimals(DECIMALS)
+        self._give_up_spin.setRange(*GIVE_UP_RANGE)
         self._give_up_spin.setSingleStep(1.0)
-        self._give_up_spin.setToolTip(
-            "Fail the watch, and block the jobs after it, if the folder has not "
-            "settled in this many hours. 0 waits indefinitely.")
-        gl.addWidget(self._give_up_spin)
-        gl.addStretch(1)
-        outer.addWidget(give_up_row)
+        self._give_up_spin.setToolTip(GIVE_UP_TIP)
+        self._give_up_spin.valueChanged.connect(lambda v: self._on_spin("watch.give_up_hours", v))
+        grid.add_row("Give up after (hours, 0 = never)", self._give_up_spin)
+        outer.addWidget(self._settled_card)
+        self._binder.after_refresh(self._show_spins)
 
         # The foot row (datasets/core/tool_page.py): why it cannot run yet, Add to queue, the primary last.
         self._action_row = foot_row(
             self, "Start watching", on_run=self.runRequested, on_queue=self.queueRequested,
             queue_tip="Add this watch to the Job Queue, to run ahead of the jobs that should wait for the folder.")
         outer.addWidget(self._action_row)
-        # The page's rows in cards, as the design language's tool page has them (datasets/core/tool_page.py).
-        cards(outer, ("Folder", 1, 1), ("When the folder has settled", 2, 4))
+        # The folder in its card, as the design language's tool page has it (datasets/core/tool_page.py).
+        cards(outer, ("Folder", 1, 1))
+        self._binder.refresh()
 
         self.build_log_header(outer, "Status")
         self._status_label = QLabel("", self)
@@ -140,22 +122,25 @@ class WatchFolderPage(LogPanelMixin, QWidget):
         self._on_inputs_changed()
 
     def quiet_minutes(self) -> float:
-        return float(self._quiet_spin.value())
+        return self._state.quiet_minutes
 
     def set_quiet_minutes(self, minutes: float) -> None:
-        self._quiet_spin.setValue(float(minutes))
+        self._state.set_quiet_minutes(minutes)
+        self._binder.refresh()
 
     def require_change(self) -> bool:
-        return self._require_change_cb.isChecked()
+        return self._state.require_change
 
     def set_require_change(self, on: bool) -> None:
-        self._require_change_cb.setChecked(bool(on))
+        self._state.require_change = bool(on)
+        self._binder.refresh()
 
     def give_up_hours(self) -> float:
-        return float(self._give_up_spin.value())
+        return self._state.give_up_hours
 
     def set_give_up_hours(self, hours: float) -> None:
-        self._give_up_spin.setValue(float(hours))
+        self._state.set_give_up_hours(hours)
+        self._binder.refresh()
 
     def show_status(self, status: WatchStatus) -> None:
         self.set_status_text(status.sentence())
@@ -174,11 +159,30 @@ class WatchFolderPage(LogPanelMixin, QWidget):
         self._running = running
         self._run_btn.setText("Watching…" if running else "Start watching")
         self._folder_field.setLocked(running)
-        for widget in (self._quiet_spin, self._require_change_cb, self._give_up_spin):
-            widget.setEnabled(not running)
+        self._state.running = running
+        self._binder.refresh()
         self._on_inputs_changed()
 
     # ── internals ────────────────────────────────────────────────────────────
+    def _on_spin(self, path: str, value: float) -> None:
+        """A person changed a decimal box: write the state, as the binder does for a spec's control."""
+        if self._binder.refreshing:
+            return
+        self._binder.store.write(path, value)
+        self._binder.refresh()
+
+    def _show_spins(self) -> None:
+        """The two hand-built boxes show the state (the binder refreshes only what it rendered)."""
+        for spin, value in ((self._quiet_spin, self._state.quiet_minutes),
+                            (self._give_up_spin, self._state.give_up_hours)):
+            blocker = QSignalBlocker(spin)
+            try:
+                if spin.value() != value:
+                    spin.setValue(value)
+                spin.setEnabled(not self._state.running)
+            finally:
+                blocker.unblock()
+
     def _inputs_ready(self) -> bool:
         return self._folder_field.is_valid()
 

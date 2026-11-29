@@ -101,26 +101,30 @@ def _load_cell_array(ctx, cache, well, chan, tp, fov, *, use_tophat):
 
 
 def _export_opts(ctx) -> dict[str, Any]:
-    """Return the image-table export option dict, seeding defaults on demand."""
+    """Return the image-table export option dict, seeding any default it lacks.
+
+    The state starts with an empty dict, so every key is seeded on first read (the Export controls read these to show
+    what an export will do, and an unseeded key would show a switch off that the exporter treats as on); a key a saved
+    dict already has is never overwritten."""
     opts = getattr(ctx.state.image_table, "export_opts", None)
     if not isinstance(opts, dict):
-        opts = {
-            "pad_inches": 0.10,    # outer margin around the saved figure
-            "cell_pad": 0.50,      # gap between adjacent grid slots
-            # Off by default: the exported figure carries the same row/column axis
-            # labels the grid shows, which identify every cell already.
-            "show_titles": False,
-            "title_fontsize": 7,
-            "dpi": 300,
-            "transparent_bg": True,
-            # "Save to Saved Plots" resolution/speed trade-off -- see
-            # GALLERY_QUALITY_PRESETS. Only the gallery-save path reads this;
-            # Save figure / Copy figure as PNG / as SVG always render full-res.
-            "gallery_quality": DEFAULT_GALLERY_QUALITY,
-        }
+        opts = {}
         ctx.state.image_table.export_opts = opts
-    elif "gallery_quality" not in opts:
-        opts["gallery_quality"] = DEFAULT_GALLERY_QUALITY  # older saved opts dict
+    for key, default in (
+        ("pad_inches", 0.10),    # outer margin around the saved figure
+        ("cell_pad", 0.50),      # gap between adjacent grid slots
+        # Off by default: the exported figure carries the same row/column axis
+        # labels the grid shows, which identify every cell already.
+        ("show_titles", False),
+        ("title_fontsize", 7),
+        ("dpi", 300),
+        ("transparent_bg", True),
+        # "Save to Saved Plots" resolution/speed trade-off -- see
+        # GALLERY_QUALITY_PRESETS. Only the gallery-save path reads this;
+        # Save figure / Copy figure as PNG / as SVG always render full-res.
+        ("gallery_quality", DEFAULT_GALLERY_QUALITY),
+    ):
+        opts.setdefault(key, default)
     return opts
 
 

@@ -86,7 +86,7 @@ def number_text(value) -> str:
     return "" if value is None else f"{float(value):g}"
 
 
-def number_from_text(text: str):
+def number_from_text(text: str) -> float | None:
     """The number a parameter field names, or ``None`` for text that names none, which leaves the field's value as it
     was (and the field re-reads it)."""
     try:
@@ -189,7 +189,7 @@ class PlaygroundStore:
         from PySide6.QtWidgets import QFileDialog
 
         path, _filt = QFileDialog.getOpenFileName(
-            None, "Open an image to work on", "", "Images (*.tif *.tiff *.png *.jpg *.jpeg);;All files (*)")
+            self.ctx.window, "Open an image to work on", "", "Images (*.tif *.tiff *.png *.jpg *.jpeg);;All files (*)")
         if path:
             ctl.playground_open_loose_image(self.ctx, path)
             ctl.refresh_controls(self.ctx)

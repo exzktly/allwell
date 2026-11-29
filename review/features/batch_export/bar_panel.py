@@ -126,7 +126,8 @@ class BarBatchExportPanel(BatchExportPanel):
 
         _update_bar_tp_menu(self._ctx)
         _tp_cb = self._ctx.runtime.barplot.tp_cb
-        tp_vals = [_tp_cb.itemText(i) for i in range(_tp_cb.count())]
+        # ``None`` until the Bar tab is built (a shell without it): no timepoint to list yet.
+        tp_vals = [] if _tp_cb is None else [_tp_cb.itemText(i) for i in range(_tp_cb.count())]
         for tp in tp_vals:
             if tp and tp != "\u2014":
                 self._tp_lb.addItem(QListWidgetItem(tp))

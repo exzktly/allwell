@@ -398,7 +398,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         chosen = folder_picker("Select a folder of CZI files")(
             self.source_path(), self)
         if chosen:
-            self._binder.write("packed.source", chosen)
+            self._src_field.set_path(chosen)
             self._on_source_changed()
 
     # ── field plumbing ───────────────────────────────────────────────────────
@@ -421,7 +421,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # already chosen one — a default that overwrote their answer would be
         # worse than no default at all.
         if src and not self._dest_user_set:
-            self._binder.write("packed.destination", str(default_dest(src, self.params())))
+            self._dest_field.set_path(str(default_dest(src, self.params())))
         self.refresh_readout()
 
     def _on_dest_changed(self) -> None:
@@ -518,7 +518,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         return self._state.destination.strip()
 
     def set_source_path(self, path: str) -> None:
-        self._binder.write("packed.source", path or "")
+        self._src_field.set_path(path or "")
         self._scan_key = None
         # What the source *is* can only change here and in the browse handler,
         # which is why the readout no longer asks.
@@ -526,7 +526,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self.refresh_readout()
 
     def set_destination_path(self, path: str) -> None:
-        self._binder.write("packed.destination", path or "")
+        self._dest_field.set_path(path or "")
         self._dest_user_set = bool((path or "").strip())
         self.refresh_readout()
 

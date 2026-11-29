@@ -257,13 +257,13 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         return self._state.destination
 
     def set_dataset1_path(self, path: str) -> None:
-        self._binder.write("concat.dataset1", path)
+        self._ds1_field.set_path(path)
 
     def set_dataset2_path(self, path: str) -> None:
-        self._binder.write("concat.dataset2", path)
+        self._ds2_field.set_path(path)
 
     def set_destination_path(self, path: str) -> None:
-        self._binder.write("concat.destination", path)
+        self._dest_field.set_path(path)
 
     def input_fields(self) -> dict:
         """The dataset fields an earlier queued job's output can fill, by

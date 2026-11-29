@@ -123,3 +123,33 @@ def test_the_nanowell_mode_fixes_the_method_with_its_reason_and_gives_it_back(ta
     tab._form_state.method_locked = False
     tab._form_binder.refresh()
     assert tab._seg_method_cb.isEnabled() and tab._seg_method() == "classical_threshold"
+
+
+def test_the_channel_state_stays_index_aligned_with_the_rows_through_every_way_they_change(tab):
+    """The state list and ``_fluor_rows`` are two views of one list: any path that edits one must edit the other."""
+    def aligned() -> bool:
+        rows, state = tab._fluor_rows, tab._form_state.channels
+        return len(rows) == len(state) and all(
+            e.text() == c.name and s.isChecked() == c.smfish and p.isChecked() == c.phase
+            for (e, s, p, _b), c in zip(rows, state))
+
+    assert aligned()
+    tab._fluor_add_row("A")
+    tab._fluor_add_row("B")
+    assert aligned()
+    tab._fluor_rows[1][1].setChecked(True)
+    tab._fluor_rows[2][2].setChecked(True)
+    assert aligned()
+    tab._fluor_rows[1][0].setText("renamed")
+    assert aligned()
+    tab._fluor_rows[1][3].click()                                  # remove the middle row
+    assert aligned()
+    tab._set_fluor_rows(["P", "Q", "R", "S"], smfish=["Q"], phase="S")
+    assert aligned()
+    tab._set_fluor_rows(["Z"], smfish=[], phase="")
+    assert aligned()
+    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("cellpose_labelfree"))
+    tab._nuclear_token_edit.setText("DAPI")
+    tab._seg_channel_known = True
+    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("stardist_nuclei"))   # the label-free handover back
+    assert aligned()

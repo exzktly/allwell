@@ -71,7 +71,11 @@ def test_a_running_concatenation_locks_the_gap_and_says_why(ctrl):
     assert p._gap_edit.isEnabled()
 
 
-def test_the_undo_offer_names_the_root_it_undoes_and_greys_while_it_runs(ctrl, tmp_path):
+def test_the_undo_offer_names_the_root_it_undoes_and_greys_while_it_runs(ctrl, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    # The controller asks before undoing anything; the answer a person would give here is No.
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.No)
     p = ctrl.page
     seen = []
     p.undoAppendRequested.connect(seen.append)

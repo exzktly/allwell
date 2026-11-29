@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from datasets.job_queue.controls import NO_ANALYZE_STEP, NO_JOB_RUNNING, NOTHING_TO_CLEAR, QUEUE_SPECS
+from datasets.job_queue.controls import NO_ANALYZE_STEP, NOTHING_TO_CLEAR, QUEUE_SPECS
 from datasets.job_queue.recipes_view import RecipesPage
 from datasets.job_queue.runs_view import ALL_RECIPES, RunsPage
 from datasets.job_queue.view import JobQueuePage
@@ -45,14 +45,14 @@ def test_each_header_button_raises_its_own_intent(qapp):
     assert seen == ["startToggled", "stopRequested", "clearCompletedRequested", "clearAllRequested"]
 
 
-def test_clear_all_and_stop_say_why_they_are_greyed(qapp):
+def test_clear_all_says_why_it_is_greyed_and_stop_is_shown_only_while_a_job_runs(qapp):
     page = JobQueuePage()
     assert not page._clear_all_btn.isEnabled() and NOTHING_TO_CLEAR in page._clear_all_btn.toolTip()
     page.set_summary({JobState.RUNNING: 1})
     assert not page._clear_all_btn.isEnabled()                     # only a running job: it is left alone
     page.set_summary({JobState.RUNNING: 1, JobState.PENDING: 1})
     assert page._clear_all_btn.isEnabled()
-    assert page._stop_btn.isHidden() and not page._stop_btn.isEnabled() and NO_JOB_RUNNING in page._stop_btn.toolTip()
+    assert page._stop_btn.isHidden()
     page.set_job_running(2)
     assert not page._stop_btn.isHidden() and page._stop_btn.isEnabled() and page._stop_btn.text() == "Stop both jobs"
 

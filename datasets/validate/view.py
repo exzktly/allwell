@@ -157,7 +157,7 @@ class ValidatePage(LogPanelMixin, QWidget):
         # and left the page inert: a disabled Check button that did nothing at
         # all when pressed, above a blank plate. Run the same handler an
         # interactive pick runs.
-        self._binder.write("validate.dataset", path)
+        self._dataset_field.set_path(path)
         self._on_dataset_changed()
 
     def clear_findings(self) -> None:

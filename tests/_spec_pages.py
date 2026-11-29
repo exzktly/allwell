@@ -636,6 +636,10 @@ WALK_EXEMPT = {
     "review.core.fold_change_specs": "the plain Fold change controls, held by the binders of the pages that carry the "
                                      "panel (Bar and Response), so those pages' walks reach them; "
                                      "tests/test_fold_change_specs.py drives them through the real installer",
+    "review.features.home.variables.controls": "the Variables layer's definition rail, on a stub context the Sample Map "
+                                               "walk does not build a variable into; "
+                                               "tests/test_sample_map_controls_are_specs.py and "
+                                               "tests/test_variables_tab.py drive every one through the real tab",
     "review.features.nanowell._section_controls": "its specs are the Nanowells page's, joined to "
                                                  "review.features.nanowell.controls.SPECS and walked there",
     "analyze.dialog_controls": "the remote dialogs' specs (G1-G7), each dialog driven through its real window, its "

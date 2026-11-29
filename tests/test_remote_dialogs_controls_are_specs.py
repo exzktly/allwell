@@ -12,6 +12,8 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from tests.test_remote_dialog import isolated_config  # noqa: E402,F401
+from tests.test_remote_storage_dialog import _LocalCache, staged  # noqa: E402,F401
 from ui.controls.binding import bound_of  # noqa: E402
 
 
@@ -65,3 +67,48 @@ def test_the_granted_node_log_buttons_are_specs_that_press_their_commands(qtbot)
     assert "sent" in QApplication.clipboard().text()
     dlg._close_btn.click()
     assert not dlg.isVisible()
+
+
+# ── Remote storage ────────────────────────────────────────────────────────────
+
+def test_remote_storage_buttons_are_specs_that_say_why_they_are_greyed(qtbot, staged):  # noqa: F811
+    from analyze import dialog_controls as dc
+    from analyze import remote_storage_dialog as rsd
+
+    host, _ = staged
+    dlg = rsd.RemoteStorageDialog(None, host, cache=_LocalCache(host))
+    qtbot.addWidget(dlg)
+    qtbot.waitUntil(lambda: dlg._tree.topLevelItemCount() == 2 and not dlg._busy, timeout=10_000)
+    ids = {b.property("specId") for b in (dlg._keep_btn, dlg._expire_btn, dlg._clear_btn, dlg._delete_btn,
+                                          dlg._refresh_btn, dlg._save_rule_btn, dlg._sweep_btn, dlg._close_btn)}
+    assert ids == {"storage_keep", "storage_expire", "storage_clear", "storage_delete", "storage_refresh",
+                   "storage_save", "storage_sweep", "storage_close"}
+    # Nothing selected: the four folder actions are greyed and say so; the listing is read, so sweep is offered.
+    for btn in (dlg._keep_btn, dlg._expire_btn, dlg._clear_btn, dlg._delete_btn):
+        assert not btn.isEnabled() and dc.SELECT_FOLDERS in btn.toolTip()
+    assert dlg._sweep_btn.isEnabled() and not dlg._save_rule_btn.isEnabled()
+    assert dc.UNCHANGED in dlg._save_rule_btn.toolTip()
+    dlg._tree.topLevelItem(0).setSelected(True)
+    assert dlg._keep_btn.isEnabled() and dlg._delete_btn.isEnabled()
+    # Changing the host rule's days is what offers Save, from the state the spin box writes.
+    dlg._host_days.setValue(dlg._host_days.value() + 3)
+    assert dlg._state.host_days == dlg._host_days.value() and dlg._save_rule_btn.isEnabled()
+    dlg._busy = True
+    dlg._refresh_buttons()
+    assert not dlg._refresh_btn.isEnabled() and dc.WAIT in dlg._refresh_btn.toolTip()
+
+
+def test_remote_storage_expire_in_uses_the_days_the_box_shows(qtbot, staged, monkeypatch):  # noqa: F811
+    from analyze import remote_storage_dialog as rsd
+
+    host, _ = staged
+    dlg = rsd.RemoteStorageDialog(None, host, cache=_LocalCache(host))
+    qtbot.addWidget(dlg)
+    qtbot.waitUntil(lambda: dlg._tree.topLevelItemCount() == 2 and not dlg._busy, timeout=10_000)
+    dlg._tree.topLevelItem(0).setSelected(True)
+    seen = []
+    monkeypatch.setattr(dlg, "_apply_expiry", lambda value, verb: seen.append(verb))
+    dlg._expire_days.setValue(30)
+    assert dlg._state.expire_days == 30
+    dlg._expire_btn.click()
+    assert seen == ["set to expire in 30 days"]

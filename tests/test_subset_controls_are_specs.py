@@ -72,7 +72,7 @@ def test_a_running_subset_locks_the_schema_and_says_why(qapp, tmp_path):
 
 def test_an_interrupted_edit_locks_edit_in_place_with_its_reason(qapp, tmp_path):
     ctrl, page = _page_for(_raw(tmp_path / "src"))
-    page._state.interrupted = {"filter": {}}
+    page._state.interrupted = {}               # a marker that cannot be read: still an interrupted edit
     page._apply_interrupted_state()
     assert page._state.in_place and not page._in_place_cb.isEnabled()
     assert FINISHING in page._in_place_cb.toolTip()

@@ -8,6 +8,7 @@ control); the state follows it. Each spec says what it is and when it is offered
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Callable
 from typing import Any
 
@@ -76,17 +77,17 @@ SEG_METHOD = ControlSpec(
 def follow_text(page, field: str, edit) -> None:
     """Keep ``page._form_state.<field>`` equal to a text box on every change, typed or set (a preset, a sidecar, a
     queued job): connected before anything reacts to the box, so a reader finds the state already current."""
-    edit.textChanged.connect(lambda text: setattr(page._form_state, field, text))
+    edit.textChanged.connect(lambda text, st=page._form_state: setattr(st, field, text))
 
 
 def follow_value(page, field: str, combo) -> None:
     """The same for a ``widgets.value_combo.ValueCombo``: the state holds its value."""
-    combo.currentIndexChanged.connect(lambda _i: setattr(page._form_state, field, combo.value()))
+    combo.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, field, combo.value()))
 
 
 def follow_checked(page, field: str, box) -> None:
     """The same for a check box."""
-    box.toggled.connect(lambda on: setattr(page._form_state, field, bool(on)))
+    box.toggled.connect(lambda on, st=page._form_state: setattr(st, field, bool(on)))
 
 
 #: ``(state field, the form's attribute holding the widget, how it is read)`` for the boxes of the Output, Performance,
@@ -102,7 +103,6 @@ _FOLLOWED = (
     ("scratch_dir", "_scratch_edit", "text"),
     ("auto_detect", "_auto_detect_cb", "checked"),
     ("add_detected_channels", "_add_detected_channels_cb", "checked"),
-    ("existing_output", "_existing_output_cb", "value"),
     ("remote_batch_size", "_remote_batch_size_edit", "text"),
     ("remote_upload_ahead", "_remote_upload_ahead_cb", "value"),
     ("cleanup_remote", "_cleanup_remote_cb", "checked"),
@@ -131,20 +131,20 @@ def follow_form(page) -> None:
 def follow_nanowell_text(page, key: str, edit) -> None:
     """Keep ``page._form_state.nanowell[key]`` equal to a Nanowells box, typed or set."""
     page._form_state.nanowell[key] = edit.text()
-    edit.textChanged.connect(lambda text: page._form_state.nanowell.__setitem__(key, text))
+    edit.textChanged.connect(lambda text, st=page._form_state: st.nanowell.__setitem__(key, text))
 
 
 def follow_nanowell_choice(page, key: str, combo) -> None:
     """The same for a Nanowells pop-up: the state holds the chosen entry's data."""
     page._form_state.nanowell[key] = combo.currentData()
-    combo.currentIndexChanged.connect(lambda _i: page._form_state.nanowell.__setitem__(key, combo.currentData()))
+    combo.currentIndexChanged.connect(lambda _i, st=page._form_state: st.nanowell.__setitem__(key, combo.currentData()))
 
 
 def follow_remote(page) -> None:
     """The same for the run footer's *Run on* picker (built after the form)."""
     box = page._remote_cb
     page._form_state.remote_name = box.currentData()
-    box.currentIndexChanged.connect(lambda _i: setattr(page._form_state, "remote_name", box.currentData()))
+    box.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, "remote_name", box.currentData()))
 
 
 COPY_FROM_RUN = ControlSpec(
@@ -162,10 +162,55 @@ def make_form_binder(page):
     own commands when pressed."""
     from ui.controls.binding import Binder
 
-    return Binder(AnalyzeFormStore(page._form_state, intents={
-        "browse_input": lambda: page._browse_input(), "add_channel": lambda: page._fluor_add_row(),
-        "copy_from_run": lambda: page._open_pipeline_info(), "manage_remotes": lambda: page.open_manage_remotes()}))
+    # The page holds its binder, so the binder holds the page only weakly (a strong reference back would keep the page's
+    # Python wrapper alive after Qt has deleted it).
+    ref = weakref.ref(page)
 
+    def call(name: str):
+        def press() -> None:
+            owner = ref()
+            if owner is not None:
+                getattr(owner, name)()
+        return press
+
+    return Binder(AnalyzeFormStore(page._form_state, intents={
+        "browse_input": call("_browse_input"), "add_channel": call("_fluor_add_row"),
+        "copy_from_run": call("_open_pipeline_info"), "manage_remotes": call("open_manage_remotes"),
+        "queue": call("_on_queue_requested"), "suspend": call("_suspend"), "stop": call("_stop"),
+        "run": call("_run")}))
+
+
+PENDING_INPUT = ("The input folder is the output of a queued job that hasn't run yet — add this to the queue to run it "
+                 "after that job.")
+NO_RUN = "No run is going."
+
+
+def _run_reason(store) -> str | None:
+    if store.read("analyze.running"):
+        return "A run is going."
+    return PENDING_INPUT if store.read("analyze.input_pending") else None
+
+
+def _while_running(store) -> str | None:
+    return None if store.read("analyze.running") else NO_RUN
+
+
+_RUN_ROW = k.Placement(k.DIALOG_FOOT)
+RUN_QUEUE = ControlSpec(
+    id="analyze_queue", kind=k.ACTION, label="Add to queue", button=k.DEFAULT, place=_RUN_ROW,
+    on_press=lambda store: store.press("queue"),
+    tooltip="Add this run to the Job Queue instead of running it now. It waits its turn in Datasets → Job Queue, which "
+            "runs one job at a time.")
+RUN_SUSPEND = ControlSpec(
+    id="analyze_suspend", kind=k.ACTION, label="Suspend", button=k.DEFAULT, place=_RUN_ROW, disabled=_while_running,
+    on_press=lambda store: store.press("suspend"),
+    tooltip="Wind the run down at the next field boundary and remember where it got to. Every well that has done any "
+            "work keeps its results, and All-Well offers to carry on — after a restart if you like. Stop, by contrast, "
+            "discards whatever is in flight.")
+RUN_STOP = ControlSpec(id="analyze_stop", kind=k.ACTION, label="Stop", button=k.DESTRUCTIVE, place=_RUN_ROW,
+                       disabled=_while_running, on_press=lambda store: store.press("stop"))
+RUN_PIPELINE = ControlSpec(id="analyze_run", kind=k.ACTION, label="Run pipeline", button=k.PRIMARY, place=_RUN_ROW,
+                           disabled=_run_reason, on_press=lambda store: store.press("run"))
 
 ADD_CHANNEL = ControlSpec(
     id="analyze_add_channel", kind=k.ACTION, label="Add channel", button=k.DEFAULT, place=k.card("Channels"),

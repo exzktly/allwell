@@ -230,10 +230,9 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         ``verify_and_cleanup`` returns before touching anything for
         ``cleanup_mode="none"`` — so resetting them bought nothing.
         """
-        is_remote = self._remote_cb.currentData() is not None
+        is_remote = self._form_state.remote_name is not None
         self._remote_params_widget.setVisible(is_remote)
-        self._dry_run_cleanup_cb.setEnabled(
-            is_remote and self._cleanup_remote_cb.isChecked())
+        self._dry_run_cleanup_cb.setEnabled(is_remote and self._form_state.cleanup_remote)
 
     def open_manage_remotes(self) -> None:
         """Open the Manage Remotes dialog and rebuild "Run on" from disk after.

@@ -85,6 +85,18 @@ class AnalyzeFormState:
     #: boxes as typed; the choices by their data).
     nanowell_on: bool = False
     nanowell: dict[str, Any] = field(default_factory=dict)
+    #: Run scope (``analyze.well_scope``) and storage (``analyze.storage_options``): the three well lists as typed, and the
+    #: two storage boxes.
+    only_wells: str = ""
+    skip_wells: str = ""
+    force_wells: str = ""
+    phase_reference: bool = True
+    tophat_source_dtype: bool = True
+    #: The run row (``analyze.run_spec``): a run is going, the input is a queued job's output, and the Datasets pane has
+    #: given the form a queue to add to.
+    running: bool = False
+    input_pending: bool = False
+    queue_sink: bool = False
     #: Channels: one entry per row, in the rows' order (``analyze.channel_rows`` adds and removes them with the rows).
     channels: list[ChannelState] = field(default_factory=list)
 

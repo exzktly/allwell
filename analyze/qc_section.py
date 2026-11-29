@@ -273,8 +273,9 @@ class AnalyzeQCSectionMixin:
 
     def _image_correction_summary(self) -> str:
         """The folded header's line: the two corrections, by their labels."""
-        return (f"{self._flatfield_cb.currentText()} · "
-                f"{self._background_cb.currentText()}")
+        state = self._form_state
+        return (f"{dict(FLATFIELD_OPTIONS).get(state.flatfield, state.flatfield)} · "
+                f"{dict(BACKGROUND_OPTIONS).get(state.background, state.background)}")
 
     def _build_measurements_section(self, parent: QWidget) -> None:
         """What is measured beyond intensity, and what is filtered out: shape

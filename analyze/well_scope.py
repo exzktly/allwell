@@ -26,6 +26,8 @@ is: that file sits at its line budget.
 
 from __future__ import annotations
 
+from analyze.form_controls import follow_text, follow_value
+
 from PySide6.QtWidgets import QLineEdit, QWidget
 
 from analyze.domain.well_list import parse_well_list, well_scope_error
@@ -86,6 +88,8 @@ class AnalyzeRunScopeMixin:
         row = self._row(sec, "If a well already has output", tooltip=EXISTING_OUTPUT_TIP)
         self._existing_output_cb = ValueCombo(EXISTING_OUTPUT_OPTIONS, row)
         self._existing_output_cb.setToolTip(EXISTING_OUTPUT_TIP)
+        self._form_state.existing_output = self._existing_output_cb.value()
+        follow_value(self, "existing_output", self._existing_output_cb)
         row.layout().addWidget(self._existing_output_cb, 1)
         build_well_scope_rows(self, sec)
 
@@ -93,16 +97,16 @@ class AnalyzeRunScopeMixin:
         """The folded header's line: anything that is not "every well, skip
         what is done"."""
         parts = []
-        choice = self._existing_output_cb.value()
+        choice = self._form_state.existing_output
         if choice != "skip":
             parts.append(self._existing_output_cb.currentText())
-        only = self._only_wells_edit.text().strip()
+        only = self._form_state.only_wells.strip()
         if only:
             parts.append(f"only {only}")
-        skipped = self._skip_wells_edit.text().strip()
+        skipped = self._form_state.skip_wells.strip()
         if skipped:
             parts.append(f"skip {skipped}")
-        forced = self._force_wells_edit.text().strip()
+        forced = self._form_state.force_wells.strip()
         if forced:
             parts.append(f"redo {forced}")
         return " · ".join(parts)
@@ -114,12 +118,13 @@ class AnalyzeRunScopeMixin:
         about the text alone.
         """
         del check_input
+        state = self._form_state
         fields = {}
-        for label, attr in (("Only these wells", "_only_wells_edit"), ("Skip these wells", "_skip_wells_edit"),
-                            ("Force these wells", "_force_wells_edit")):
-            edit = getattr(self, attr, None)
-            if edit is not None:
-                fields[label] = edit.text()
+        for label, attr, value in (("Only these wells", "_only_wells_edit", state.only_wells),
+                                   ("Skip these wells", "_skip_wells_edit", state.skip_wells),
+                                   ("Force these wells", "_force_wells_edit", state.force_wells)):
+            if getattr(self, attr, None) is not None:
+                fields[label] = value
         return well_scope_error(fields)
 
     def _set_existing_output(self, *, force=None, incremental=None) -> None:
@@ -148,10 +153,11 @@ def build_well_scope_rows(form, sec: QWidget) -> None:
         edit.setToolTip(tip)
         row.layout().addWidget(edit, 1)
         setattr(form, attr, edit)
+        follow_text(form, attr.strip("_").replace("_edit", ""), edit)
 
 
 def well_scope_options(form) -> dict:
     """The run options the three fields contribute."""
-    return {"only_wells": parse_well_list(form._only_wells_edit.text()),
-            "skip_wells": parse_well_list(form._skip_wells_edit.text()),
-            "force_wells": parse_well_list(form._force_wells_edit.text())}
+    state = form._form_state
+    return {"only_wells": parse_well_list(state.only_wells), "skip_wells": parse_well_list(state.skip_wells),
+            "force_wells": parse_well_list(state.force_wells)}

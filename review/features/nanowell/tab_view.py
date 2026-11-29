@@ -31,13 +31,13 @@ from review.features.nanowell.anchor_queue_view import (
 )
 from review.features.nanowell.resolve_view import build_resolve_guide, refresh_resolve_guide
 from review.features.nanowell.exclude_view import build_exclude_controls
-from review.features.nanowell.distribution_style_view import build_distribution_style_controls
-from review.features.nanowell.rim_focus_view import build_rim_focus_controls
+from review.domain import nanowell_rim_focus as rfc
+from review.features.nanowell import section_controls
 from review.features.nanowell.details_view import build_details_panel
 from review.features.nanowell.variables_view import build_variable_controls
 from review.features.nanowell.window_view import build_popout_chrome, build_popout_window_controls, build_window_strip
 from review.features.nanowell.goto_view import build_goto_controls, refresh_goto_controls
-from review.features.nanowell.identity_view import build_identity_controls, refresh_identity_controls
+from review.features.nanowell.identity_view import build_blink_timer
 from review.features.nanowell.popout_view import build_popout_view_controls
 from review.features.nanowell.qc_view import build_qc_controls, refresh_qc_controls
 from review.features.nanowell.display_range_view import (
@@ -47,9 +47,6 @@ from review.features.nanowell.display_range_view import (
 )
 from review.features.nanowell.subset_view import build_subset_control
 from review.features.nanowell.state import EXTREMES_MAX_N
-from review.features.nanowell.statistics_view import (
-    build_statistics_controls, fill_control_combo, refresh_statistics_controls,
-)
 from review.core.inspector_panels import as_display_row, make_data_page, make_popover_button
 from review.features.nanowell import controls
 from review.features.nanowell.controls import (  # noqa: F401 — re-exported: callers and tests import them from here
@@ -162,10 +159,6 @@ _ZOOM_OUT_TIP = "Zoom out, about the centre of the view."
 _ZOOM_IN_TIP = "Zoom in, about the centre of the view."
 _ONE_TIP = "One image pixel per screen pixel, about the centre of the view."
 _LATTICE_REASON = "Lattice positions have no image under them: choose Positions ▸ Measured."
-_CONTROL_TIP = ("The group every other group is tested against on the Statistics view, with wells as the replicate "
-                "unit.")
-
-
 def _combo(items, tip: str) -> QComboBox:
     cb = QComboBox()
     for data, label in items:
@@ -304,23 +297,22 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # hours, labelled above the box rather than inside it. One control for every view that draws one timepoint —
     # the Array view's included, which had a slider of its own.
     where = on_band("well", "timepoint")
-    well_cb = where["well"].widget
     grp_where = where["well"].item.parentWidget()
     reg.register("_nw_where_group", grp_where)
-    exclusion = build_exclude_controls(ctx, well_cb)
+    exclusion = build_exclude_controls(ctx)
     positions_seg, grp_positions = _build_positions_control(ctx, sec_array)
 
-    rim_focus = build_rim_focus_controls(ctx)
-
-    # Exclude takes the chosen well out of the page: a narrowing like the Subset.
-    grp_exclude = sec_wells.add_scope("", exclusion.exclude)
-    reg.register("_nw_exclude_group", grp_exclude)
+    # Exclude takes the chosen well out of the page: a narrowing like the Subset. A spec (``section_controls``).
+    exclude = on_rows(sec_wells, "exclude")["exclude"]
+    reg.register("_nw_exclude_group", exclude.widget.parentWidget())
     # Shown only while a well is excluded.
     exclusion.excluded_group = sec_wells.add_scope("", exclusion.excluded)
 
     on_rows(sec_baseline, "baseline")
     on_rows(sec_baseline, "baseline_moving")
-    grp_rim = sec_cohort.add_row("", rim_focus.box, rim_focus.spin)
+    rim = on_rows(sec_cohort, "rim_focus", "rim_pct")
+    rim["rim_pct"].widget.refused.connect(lambda typed: ctx.notify.set_status(
+        rfc.refused_percentage(rim["rim_pct"].widget.range_text(), typed, rim["rim_pct"].widget.value())))
     on_rows(sec_cohort, "cohort")
     on_rows(sec_smoothing, "moving_kind", "moving")
     on_rows(sec_smoothing, "responding")
@@ -328,9 +320,20 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # The Nanowell box is one control in one place on every view, so going to one nanowell is found in one place.
     goto = build_goto_controls(ctx, sec_goto)
     array_controls = _build_array_controls(ctx, sec_array, positions_seg, grp_positions)
-    identity = build_identity_controls(ctx, sec_identity)
-    statistics = build_statistics_controls(ctx, sec_stats)
-    qc_controls = build_qc_controls(ctx, band, sec_qc)
+    on_rows(sec_identity, "identity_mode", "identity_colour", "identity_reset")
+    build_blink_timer(ctx, band)
+    on_rows(sec_stats, "stats_unit", "stats_test", "rare_direction", "rare_flagged")
+    on_rows(sec_stats, "rare_donor")
+    on_rows(sec_stats, "control")
+    on_rows(sec_qc, "qc_wells")
+    qc_controls = build_qc_controls(ctx, sec_qc)
+    # The Problem popover, *One per well* and *Re-run anchored wells…* are one row of the QC section, with no caption.
+    class _Lead:
+        def add_row(self, caption, *widgets):
+            return sec_qc.add_row(caption, qc_controls.walk_btn, *widgets)
+
+    render_rows(_Lead(), [s for s in specs if s.id in ("qc_per_well", "qc_rerun")], binder, registry=reg)
+    on_band("queue")
 
 
     extremes_spin = SpinBox()
@@ -352,12 +355,9 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
     on_band("axis")
 
-    control_cb = QComboBox()
-    control_cb.setToolTip(_CONTROL_TIP)
-    control_cb.currentIndexChanged.connect(lambda _i: nwc.set_control(ctx, control_cb.currentData() or ""))
-    reg.register("_nw_control_cb", control_cb)
-    grp_control = sec_stats.add_scope("vs", control_cb)
-    dist_style = build_distribution_style_controls(ctx, sec_plot)
+    on_rows(sec_plot, "dist_show")
+    section_controls.build_smoothing_row(ctx, sec_plot, binder)
+    on_rows(sec_plot, "dist_bins")
 
     variables = build_variable_controls(ctx, sec_plot)
 
@@ -502,9 +502,9 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
     # The hand-built controls' signals are blocked while they are filled; the spec-built ones are the binder's, which
     # owns their suppression (``ui.controls.binding``).
-    signalling = (view_bar, control_cb, extremes_spin, extremes_cells, extremes_numbers, *identity.signalling,
-                  *goto.signalling, *start.signalling, *array_controls.signalling, *statistics.signalling,
-                  *rim_focus.signalling, *qc_controls.signalling, *dist_style.signalling)
+    signalling = (view_bar, extremes_spin, extremes_cells, extremes_numbers,
+                  *goto.signalling, *start.signalling, *array_controls.signalling,
+                  *qc_controls.signalling)
     store = binder.store
 
     def refresh_controls() -> None:
@@ -516,32 +516,18 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             view_bar.setCurrentIndex(view_index(view))
             _refresh_image_channels(ctx, st)
             refresh_display_range_buttons(ctx)
-            stats_view = view == "statistics"
-            fill_control_combo(ctx, st, control_cb, on_statistics=stats_view, tip=_CONTROL_TIP)
-            refresh_statistics_controls(st, statistics, stats_view, getattr(ctx.state.selection, "variables", None))
-            distribution = view == "distribution"
             # Shown on every view that draws values (greyed where these settings leave them unused, saying why);
             # not shown where no value is drawn at all (``controls.NO_VALUE_VIEWS``).
             values = store.draws_values
-            grp_rim.setVisible(values)
             start.shown_on(values)
-            dist_style.refresh(st, distribution)
-            rim_focus.refresh(ctx)
             start.refresh(st)
             _refresh_array_controls(ctx, st, view == "array", array_controls)
-            refresh_identity_controls(st, identity, view == "identity")
             refresh_goto_controls(st, goto, view)
             refresh_qc_controls(ctx, st, view == "qc", qc_controls)
             walking = store.walking()
             refresh_queue_controls(ctx, walking, queue)
             refresh_resolve_guide(ctx, view, guide)
-            # Only the Statistics view compares groups with a control: Distribution draws nothing beside a swarm,
-            # so a *vs* there would change no figure.
-            grp_control.setVisible(stats_view)
-            _label_control(grp_control, st, stats_view)
-            # Exclude acts on the Well's well, so it is shown exactly when the Well is.
-            grp_exclude.setVisible(store.shows_well() and not walking)
-            exclusion.refresh(st, well_cb)
+            exclusion.refresh(st)
             extremes_spin.setValue(st.extremes_n)
             extremes_cells.setChecked(st.crop_cells)
             extremes_numbers.setChecked(st.crop_metrics)
@@ -570,24 +556,11 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     refresh_controls()
 
 
-#: The control combo's caption: "vs" beside a comparison of samples, **Control** for the Rare responders test, whose
-#: every message asks for "the control group" — a two-letter "vs" was easy to miss and named it differently.
-CONTROL_CAPTION = "Control"
-VS_CAPTION = "vs"
+from review.features.nanowell.section_controls import CONTROL_CAPTION, VS_CAPTION  # noqa: E402,F401
 
 
 def sc_test_is_rare(st) -> bool:
     return stats_compute.test_spec(st.stats_test)["kind"] == "rare"
-
-
-def _label_control(group, st, stats_view: bool) -> None:
-    """Caption the control combo's group for the test on screen: :data:`CONTROL_CAPTION` on the Statistics view with
-    the Rare responders test, :data:`VS_CAPTION` otherwise. Its own function so the page's refresh keeps one branch."""
-    from PySide6.QtWidgets import QLabel
-
-    caption = group.findChild(QLabel)
-    if caption is not None:
-        caption.setText(CONTROL_CAPTION if stats_view and sc_test_is_rare(st) else VS_CAPTION)
 
 
 #: The image-channel controls, one setting (``NanowellState.image_channel``) offered beside the crop strip, on the

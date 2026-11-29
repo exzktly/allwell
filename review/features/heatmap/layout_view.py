@@ -47,7 +47,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QSizePolicy,
-    QSpinBox,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
@@ -64,7 +63,6 @@ from core.safe import swallowed
 
 from review.core.dnd import WELL_MIME  # shared drag/drop token
 from ui import theme
-from widgets.spin_box import SpinBox
 
 #: The one layout this editor owns. Persisted under this name, so it stays
 #: ``"Sidebar"`` although the editor is drawn in the inspector.
@@ -453,12 +451,6 @@ class _LayoutPanel(QWidget):
         body_l.setSpacing(sp.md)
         root.addWidget(body, 1)
 
-        body_l.addWidget(self._build_size_row(ctx, body))
-
-        # Auto-populate first: it is the one way in that works by touch too. Then Clear, and — what double-clicking
-        # a cell does, as a control that can be seen (and pressed where there is no double click) — Empty cell, which
-        # empties the cell selected in the grid and says why it is greyed until one holding a well is. All three are
-        # specs (``controls.SPECS``, the Layout section of the Data page), kept on the grid by the page's binder.
         from review.features.heatmap import controls
         from ui.controls.binding import Binder
         from ui.controls.build import ColumnRows, render_rows
@@ -466,8 +458,15 @@ class _LayoutPanel(QWidget):
         binder = ctx.widgets.get_or_none("_heatmap_binder")
         if binder is None:          # the panel built on its own, without the page it belongs to
             binder = ctx.widgets.register("_heatmap_binder", Binder(controls.HeatmapStore(ctx)))
+        body_l.addWidget(self._build_size_row(ctx, body, binder))
+
+        # Auto-populate first: it is the one way in that works by touch too. Then Clear, and — what double-clicking
+        # a cell does, as a control that can be seen (and pressed where there is no double click) — Empty cell, which
+        # empties the cell selected in the grid and says why it is greyed until one holding a well is. All three are
+        # specs (``controls.SPECS``, the Layout section of the Data page), kept on the grid by the page's binder.
         render_rows(ColumnRows(body, body_l),
-                    [s for s in controls.SPECS if s.place.section == "Layout"], binder, registry=ctx.widgets)
+                    [s for s in controls.SPECS if s.place.section == "Layout" and s.id not in ("grid_rows", "grid_cols")],
+                    binder, registry=ctx.widgets)
 
         table = _LayoutTable(
             on_drop=lambda kind, rc, tok: _on_drop_event(ctx, kind, rc, tok),
@@ -499,38 +498,36 @@ class _LayoutPanel(QWidget):
         reg.register("_heatmap_layout_panel", self)
         reg.register("_heatmap_layout_table", table)
 
-    def _build_size_row(self, ctx, body: QWidget) -> QWidget:
-        """``Grid  [rows] × [columns]`` — the grid's size, on one line."""
+    def _build_size_row(self, ctx, body: QWidget, binder) -> QWidget:
+        """``Grid  [rows] × [columns]`` — the grid's size, on one line: two number specs (``controls.SPECS``, the
+        ``grid`` group of the Layout section) on the sidebar layout's own size."""
+        from review.features.heatmap import controls
+        from ui.controls.build import render_rows
+
         row = QWidget(body)
         row.setObjectName("HeatmapLayoutRow")
         lay = QHBoxLayout(row)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.sm)
-        cap = QLabel("Grid", row)
-        cap.setProperty("textRole", "label")
-        lay.addWidget(cap)
-        rows_spin = SpinBox(row)
-        rows_spin.setRange(1, _MAX_GRID)
-        rows_spin.setValue(8)
-        rows_spin.setToolTip("Rows in the heat-map grid")
-        lay.addWidget(rows_spin)
-        times = QLabel("×", row)
-        times.setProperty("textRole", "label")
-        lay.addWidget(times)
-        cols_spin = SpinBox(row)
-        cols_spin.setRange(1, _MAX_GRID)
-        cols_spin.setValue(12)
-        cols_spin.setToolTip("Columns in the heat-map grid")
-        lay.addWidget(cols_spin)
-        unit = QLabel("rows × columns", row)
-        unit.setProperty("textRole", "help")
-        lay.addWidget(unit)
-        lay.addStretch(1)
-        reg = ctx.widgets
-        reg.register("_heatmap_layout_rows_spin", rows_spin)
-        reg.register("_heatmap_layout_cols_spin", cols_spin)
-        rows_spin.valueChanged.connect(lambda _v: _on_size_changed(ctx))
-        cols_spin.valueChanged.connect(lambda _v: _on_size_changed(ctx))
+
+        class _Grid:
+            def add_row(self, _caption, rows_spin, cols_spin) -> QWidget:
+                cap = QLabel("Grid", row)
+                cap.setProperty("textRole", "label")
+                lay.addWidget(cap)
+                lay.addWidget(rows_spin)
+                times = QLabel("×", row)
+                times.setProperty("textRole", "label")
+                lay.addWidget(times)
+                lay.addWidget(cols_spin)
+                unit = QLabel("rows × columns", row)
+                unit.setProperty("textRole", "help")
+                lay.addWidget(unit)
+                lay.addStretch(1)
+                return rows_spin
+
+        render_rows(_Grid(), [s for s in controls.SPECS if s.id in ("grid_rows", "grid_cols")], binder,
+                    registry=ctx.widgets)
         return row
 
 
@@ -633,26 +630,12 @@ def refresh_heatmap_layout_panel(ctx) -> None:
     tab, lazily, and every caller may run before that.
     """
     table: _LayoutTable = ctx.widgets.get_or_none("_heatmap_layout_table")
-    rows_spin: QSpinBox = ctx.widgets.get_or_none("_heatmap_layout_rows_spin")
-    cols_spin: QSpinBox = ctx.widgets.get_or_none("_heatmap_layout_cols_spin")
     if table is None:
         return
 
     layout = _ensure_sidebar_layout(ctx)
 
-    if rows_spin is not None and rows_spin.value() != layout.rows:
-        rows_spin.blockSignals(True)
-        try:
-            rows_spin.setValue(layout.rows)
-        finally:
-            rows_spin.blockSignals(False)
-    if cols_spin is not None and cols_spin.value() != layout.cols:
-        cols_spin.blockSignals(True)
-        try:
-            cols_spin.setValue(layout.cols)
-        finally:
-            cols_spin.blockSignals(False)
-
+    # The grid-size boxes are specs and follow the layout through ``_refresh_controls`` below.
     table.blockSignals(True)
     try:
         table.clear()
@@ -692,14 +675,10 @@ def refresh_heatmap_layout_panel(ctx) -> None:
         inspector_panels.refresh(button)
 
 
-def _on_size_changed(ctx) -> None:
-    rows_spin: QSpinBox = ctx.widgets.get_or_none("_heatmap_layout_rows_spin")
-    cols_spin: QSpinBox = ctx.widgets.get_or_none("_heatmap_layout_cols_spin")
-    if rows_spin is None or cols_spin is None:
-        return
+def resize_grid(ctx, new_rows: int, new_cols: int) -> None:
+    """Resize the sidebar layout to *new_rows* × *new_cols* (what the grid-size boxes write)."""
     layout = _ensure_sidebar_layout(ctx)
-    new_rows = int(rows_spin.value())
-    new_cols = int(cols_spin.value())
+    new_rows, new_cols = int(new_rows), int(new_cols)
     if new_rows == layout.rows and new_cols == layout.cols:
         return
     # Drop labels when shrinking past their length so resize stays clean.

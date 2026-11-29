@@ -1,15 +1,29 @@
 """The Heat Map page's controls as specs (``ui.controls``): Timepoint on the band; Aggregation and Rep-set avg on its
 Statistics page (Data); Scale, vmin, vmax, Transpose, Log scale, Show ± error and Label ticks from sample map on its
-Display page (Appearance); Auto-populate from selection, Clear and Empty cell on its Layout page (Data).
+Display page (Appearance), with the Colour map; the grid size, Auto-populate from selection, Clear and Empty cell on its
+Layout page (Data).
 
 What each control is is written here once; ``tab_view.build_heatmap_tab`` renders the specs into their homes and one
 :class:`ui.controls.binding.Binder` keeps them on the state. :class:`HeatmapStore` is the only place that knows how a
 path maps onto ``HeatmapState`` and the shared focus timepoint, and the controller, the export, the cell export scope
 and the saved view read the same state — never a widget.
 
-Not specs, because no kind is made for them: the Colour map (a ``LutSelector``: gradient strip, searchable list and
-reverse toggle) and the Labels page's rows (``labels_view.py``), which are text fields bound to a layout's labels, not
-to a state path.
+The Colour map is a spec too, though its widget is the page's own: a ``LutSelector`` (gradient strip, searchable list,
+reverse toggle and its own *Reset* to the default map) paints swatches no option label carries, so it is built by the
+page and bound with ``adopt`` through the selector's ``bindingAdapter()``; its value is the map's name, with ``_r`` for a
+reversed one, on ``HeatmapState.cmap_name``. Its three buttons (the trigger, the reverse toggle and *Reset*) are parts of
+that one control, not controls of the page: *Reset* sets the map back through the same change signal, so it reaches the
+state like a pick.
+
+Not specs: the Layout page's grid (a plate-shaped table of wells that are dragged and dropped, whose corner button is the
+table's own select-all) and the Labels page's rows (``labels_view.py``), text fields bound to a layout's labels, not to a
+state path; and the Labels row itself (declined): a popover row of the inspector
+(``inspector_panels.make_popover_button``) with a summary and an ``on_open`` hook that fills its page, which is lent. The
+button carries the panel record the inspector and the phone sheet read, and a page-row spec's tool button has neither the
+record nor the lending, so it could not open the same page.
+
+The colour-map selector's *Reset* is kept as part of the shared ``LutSelector`` (declined as a page action: the Cell
+Browser and the Playground use the same widget); it reaches the state through ``lutChanged``.
 """
 
 from __future__ import annotations
@@ -23,6 +37,7 @@ from review.features.heatmap import controller as hc
 from review.features.heatmap import layout_view as lv
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
+from widgets.lut_selector import LutSelector
 
 #: How the colour range is chosen: fitted to the data each draw, or typed.
 SCALES = ("Auto", "Fixed")
@@ -72,6 +87,11 @@ class HeatmapStore:
     def read(self, path: str) -> Any | None:
         if path == "heatmap.timepoint":
             return hc.shown_timepoint(self.ctx)
+        if path in ("heatmap.grid_rows", "heatmap.grid_cols"):
+            layout = lv._ensure_sidebar_layout(self.ctx)
+            return layout.rows if path.endswith("rows") else layout.cols
+        if path == "heatmap.cmap":
+            return hc.selected_cmap(self.ctx)
         field = path.split(".", 1)[1]
         if path.startswith("heatmap.") and field in self._FIELDS:
             value = getattr(self.st, field)
@@ -88,6 +108,16 @@ class HeatmapStore:
         ctx, st = self.ctx, self.st
         if path == "heatmap.timepoint":
             hc.set_timepoint(ctx, value)
+            return
+        if path in ("heatmap.grid_rows", "heatmap.grid_cols"):
+            layout = lv._ensure_sidebar_layout(ctx)
+            lv.resize_grid(ctx, int(value) if path.endswith("rows") else layout.rows,
+                           int(value) if path.endswith("cols") else layout.cols)
+            return
+        if path == "heatmap.cmap":
+            st.cmap_name = str(value or "")
+            hc.persist_settings(ctx)
+            hc.redraw_heatmap(ctx)
             return
         field = path.split(".", 1)[1]
         if not path.startswith("heatmap.") or field not in self._FIELDS:
@@ -172,13 +202,29 @@ SPECS: tuple[ControlSpec, ...] = (
                         "instead of the single well."),
     ControlSpec(id="scale", kind=k.CHOICE, label="Scale", place=k.appearance("Colour"), bind="heatmap.scale_mode",
                 options=tuple(Option(m, m) for m in SCALES), registry="_heatmap_scale_cb"),
+    # The colour-map picker (a ``LutSelector``: gradient strip, searchable list, reverse toggle and its own reset to the
+    # default map) paints swatches no option label carries, so the page builds it and ``adopt`` binds it through its
+    # ``bindingAdapter()``; the value is the map's name, ``_r`` for a reversed one.
+    ControlSpec(id="cmap", kind=k.CHOICE, label="Color map", place=k.appearance("Colour"), bind="heatmap.cmap",
+                options=lambda s: [Option(name, name) for names in LutSelector.availableLuts().values()
+                                   for name in names],
+                registry="_heatmap_cmap_cb"),
     ControlSpec(id="vmin", kind=k.TEXT, label="vmin", place=k.appearance("Colour"), bind="heatmap.vmin",
                 to_text=limit_text, from_text=limit_from_text, max_width=theme.Metrics.num_field_w,
                 registry="_heatmap_vmin_edit", extra={"sample": 1.0}),
     ControlSpec(id="vmax", kind=k.TEXT, label="vmax", place=k.appearance("Colour"), bind="heatmap.vmax",
                 to_text=limit_text, from_text=limit_from_text, max_width=theme.Metrics.num_field_w,
                 registry="_heatmap_vmax_edit", extra={"sample": 1000.0}),
-    # The Layout page (the editor beside the figure): the grid itself, and the grid's size row, are hand-built.
+    # The Layout page (the editor beside the figure): the grid's size, then the bulk commands. The grid itself (a
+    # plate-shaped table of wells, dragged and dropped) is hand-built.
+    ControlSpec(id="grid_rows", kind=k.NUMBER, label="Rows", place=k.data("Layout", "grid"), bind="heatmap.grid_rows",
+                minimum=1, maximum=lv._MAX_GRID, registry="_heatmap_layout_rows_spin",
+                tooltip="Rows in the heat-map grid",
+                label_hidden="one of the two boxes of the Grid row, named by the row and its unit"),
+    ControlSpec(id="grid_cols", kind=k.NUMBER, label="Columns", place=k.data("Layout", "grid"),
+                bind="heatmap.grid_cols", minimum=1, maximum=lv._MAX_GRID, registry="_heatmap_layout_cols_spin",
+                tooltip="Columns in the heat-map grid",
+                label_hidden="one of the two boxes of the Grid row, named by the row and its unit"),
     ControlSpec(id="autopopulate", kind=k.ACTION, label="Auto-populate from selection",
                 place=k.data("Layout", "bulk"), button=k.DEFAULT, on_press=lambda s: s.autopopulate(),
                 registry="_heatmap_layout_autopop_btn",

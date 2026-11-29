@@ -231,6 +231,19 @@ class LutSelector(QWidget):
     def lut(self) -> str:
         return self._lut
 
+    def bindingAdapter(self):  # Qt naming
+        """``(getter, setter, signal)`` for ``ui.controls.build.adopt``: the map as its name with the trailing ``_r`` of
+        a reversed one (``viridis_r``), set by that name, and the selector's own change of map."""
+        def get() -> str:
+            return f"{self._lut}_r" if self._reversed else self._lut
+
+        def set_(value) -> None:
+            name = str(value or "")
+            reverse = name.endswith("_r")
+            self.setLut(name[:-2] if reverse else name, reverse)
+
+        return get, set_, self.lutChanged
+
     def isReversed(self) -> bool:
         return self._reversed
 

@@ -217,17 +217,10 @@ def _selected_metric(ctx) -> str:
     return str(ctx.state.heatmap.aggregation or METRIC_MEAN)
 
 
-def _selected_cmap(ctx) -> str:
-    cb = ctx.widgets.get_or_none("_heatmap_cmap_cb")
-    if cb is None:
-        return "viridis"
-    # v2 LutSelector exposes lut() + isReversed() rather than currentText().
-    if hasattr(cb, "lut"):
-        name = cb.lut() or "viridis"
-        if hasattr(cb, "isReversed") and cb.isReversed():
-            name = f"{name}_r"
-        return name
-    return str(cb.currentText() or "viridis")
+def selected_cmap(ctx) -> str:
+    """The colour map the grid draws, ``name`` or ``name_r`` for a reversed one: ``HeatmapState.cmap_name`` (its control
+    is ``controls.SPECS['cmap']``), viridis until one is set."""
+    return str(ctx.state.heatmap.cmap_name or "viridis")
 
 
 def shown_timepoint(ctx) -> float | None:
@@ -777,7 +770,7 @@ def _draw_heatmap(ctx) -> None:
         ctx, val_col, channel=ctx.state.channel.active_channel)
     fluor_gates = get_all_fluor_gates(ctx)
     ratios = ctx.state.channel.ratio_index
-    cmap_name = _selected_cmap(ctx)
+    cmap_name = selected_cmap(ctx)
 
     nw = nanowell_grid(ctx, layout, tp, lambda ws: _expand_repset_wells(ctx, ws))
     arr, err, cell_well_index = _grid_values(ctx, layout, tp, metric, val_col, threshold, fluor_gates, nw)

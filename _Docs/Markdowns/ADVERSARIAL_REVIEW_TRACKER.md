@@ -42,7 +42,7 @@ with the reason. This file is deleted by the pull request that closes its last r
 | F7 | low | 38 citations | Citations of the tracker's per-page redraws now point at *The page skeleton*, which states none of them; leftover row ids | todo | |
 | F8 | low | ARCHITECTURE, README, 13 tab comments, tests | Still say a band ends in Display · Style · Share | todo | |
 | F9 | low | `widgets/run_dashboard.py` | The run plate's Processing (plum) and Uploaded (gold) colours do not follow the accent-for-progress rule: needs the user's decision | todo | |
-| F10 | low | `datasets/{ome,nd2,czi}_import/view.py` | The converters' "auto" placeholder is elided from UI scale 1.25 up (fixed width 48) | todo | |
+| F10 | low | `datasets/{ome,nd2,czi}_import/view.py` | The converters' "auto" placeholder is elided from UI scale 1.25 up (fixed width 48) | done | `widgets/field_fit.fit_field_width` widens a short field to what its placeholder and text need; the three converters' fields go through it. `test_short_fields_fit_what_they_show.py` fails at scales 1.25 and 1.5 without it (6 of 9) |
 | F11a | low | `review/features/multivariate/tab_view.py` | Mode is a segmented control for views, where the rules say tabs; "Dim. Reduction" is not sentence case: needs the user's decision for the tabs | todo | |
 | F11b | low | `review/features/batch_export/base_panel.py` | Fold change Control and Baseline offer "—" for "no fold change": needs the user's decision on the words | todo | |
 | F11c | low | `review/features/image_browser/review_image/renderer.py` | Segmentation FOV and Timepoint show "—" for nothing available, read back as a sentinel | todo | |

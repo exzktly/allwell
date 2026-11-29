@@ -10,7 +10,7 @@ top left exactly one way to pick: clicking wells one at a time.
 On a 96-well plate, converting all but three wells was ninety-three clicks.
 Nothing said the plate could be clicked at all, the selection drew as a thin
 inset rim so that it would not fight the run's progress colours, and the box
-around it is captioned "Convert Progress".
+around it is captioned "Conversion progress".
 
 So this asserts the affordances rather than the API underneath them: a
 control reachable only through a method call is not a control (CLAUDE.md

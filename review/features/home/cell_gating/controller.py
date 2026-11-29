@@ -1774,7 +1774,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
     # ``ratio:gfp_over_mcherry``) in the edits dicts, distinct from the
     # plain fluor channel keys.
     ratios = list(ctx.state.channel.ratio_metrics or [])
-    row_specs: list[tuple[str, str]] = [(ch, ch.upper() + " Channel:") for ch in channels]
+    row_specs: list[tuple[str, str]] = [(ch, ch.upper() + " channel") for ch in channels]
     for r in ratios:
         try:
             label = ratio_label_for(ctx, r)

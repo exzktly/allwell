@@ -1,4 +1,4 @@
-"""Properties → Limits & Scale → Colour limits: MATLAB's ``clim`` for every colour-mapped plot with a colour bar.
+"""Properties → Limits & scale → Colour limits: MATLAB's ``clim`` for every colour-mapped plot with a colour bar.
 
 Asked: the colours of the Array view's nanowells are scaled automatically, and the Properties bar should let the
 range be set, as ``clim`` does. ``plot_style._apply_colour_limits`` sets it in the style pass every redraw ends in, so
@@ -114,7 +114,7 @@ def test_the_array_view_s_filled_nanowells_take_the_range():
 
 
 def test_typing_in_the_properties_bar_recolours_the_figure(qtbot, monkeypatch):
-    """Through the real panel: the two fields under Limits & Scale, committed as a user commits them (Enter), reach
+    """Through the real panel: the two fields under Limits & scale, committed as a user commits them (Enter), reach
     the figure; Auto scale blanks them."""
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QLineEdit
@@ -167,5 +167,5 @@ def test_a_figure_without_a_colour_scale_is_not_offered_the_row(qtbot, monkeypat
     from tests.test_properties_hides_what_it_cannot_do import _row_labels, _sidebar
 
     _app, sb = _sidebar(qtbot, monkeypatch, kind=kind)
-    assert "Color limits" not in _row_labels(sb, "Limits & Scale")
+    assert "Color limits" not in _row_labels(sb, "Limits & scale")
     assert not {"c_lim_min", "c_lim_max"} & set(sb._getters)

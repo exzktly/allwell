@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 #: Every facet, with the Properties rows it gates. The sidebar names one of these for every row it builds, and the
 #: guard holds both directions: no row outside the vocabulary, no word in it that gates nothing.
 FACETS: dict[str, str] = {
-    "profile": "Profile & Format — the export profile",
+    "profile": "Profile & format — the export profile",
     "typography": "Axes — the axis target, label / tick / title sizes and the tick marks",
     "scatter_density": "Density and Gates — the per-cell scatter's density colouring and its gates",
     "cell_values": "Cell values — the number format printed in each heat-map cell",
@@ -42,12 +42,12 @@ FACETS: dict[str, str] = {
     "threshold_line": "Overlays → Show threshold line (PlotState)",
     "value_labels": "Overlays → Show value labels and their format (PlotState)",
     "time_axis": "Time — the interval per timepoint and the offset (PlotState)",
-    "line_marks": "Lines & Markers → Line style and line width",
-    "point_marks": "Lines & Markers → Marker style, size and edge",
+    "line_marks": "Lines & markers → Line style and line width",
+    "point_marks": "Lines & markers → Marker style, size and edge",
     "grid": "Grid — show, opacity, line style",
-    "axis_limits": "Limits & Scale → X / Y limits and Autoscale",
-    "colour_limits": "Limits & Scale → Colour limits of a colour bar the style pass may set",
-    "log_axes": "Limits & Scale → Log scale and log base",
+    "axis_limits": "Limits & scale → X / Y limits and Autoscale",
+    "colour_limits": "Limits & scale → Colour limits of a colour bar the style pass may set",
+    "log_axes": "Limits & scale → Log scale and log base",
     "layout_engine": "Layout → Tight / Constrained",
     "draw_order": "Layout → the replicate-set and well draw-order lists",
 }

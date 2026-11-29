@@ -22,7 +22,7 @@ def style_facets() -> dict[str, FigureFacets]:
                     "the plate or pads it with empty space, which no one asks a plate map for. The axes are marked "
                     "``_aw_no_typed_limits``, so the style pass applies none — a limit typed before this row was hidden "
                     "cannot go on cropping the grid with nothing left to clear it. With Colour limits Display ▾'s and "
-                    "no log axes, Limits & Scale has nothing left and is not built."
+                    "no log axes, Limits & scale has nothing left and is not built."
                 ),
                 "bar_geometry": (
                     "Bar width and group spacing are read by the bar renderer alone (``barplot/collect.py``)."

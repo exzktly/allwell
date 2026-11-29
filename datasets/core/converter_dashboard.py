@@ -59,7 +59,7 @@ class ConverterDashboard(PlateProgress):
                  object_name: str = "ConverterDashboard") -> None:
         self._wells: list[str] = []
         self._fraction: dict[str, float] = {}
-        super().__init__("Convert Progress", parent)
+        super().__init__("Conversion progress", parent)
         # A rim rather than a fill, because the same cells carry the run's
         # progress colours: a selection drawn as a fill would be repainted by
         # the first well that started converting.

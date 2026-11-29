@@ -139,7 +139,7 @@ _PER_AXIS_STYLE_KEYS = (
 
 
 def _base_suffix(text: str) -> str:
-    """What the Limits & Scale summary adds after "X log" for a non-default base.
+    """What the Limits & scale summary adds after "X log" for a non-default base.
 
     Empty for base 10, so the common case reads as it always has and only a
     figure actually drawn in another base carries the extra words.
@@ -437,9 +437,9 @@ class ExportStyleSidebar(QWidget):
         Close, so the panel carries neither a title nor a close of its own."""
 
     def _build_profile_section(self, kit: _SectionGrid) -> None:
-        """Properties → Profile & Format."""
-        # ── Profile & Format ────────────────────────────────────────────────
-        s_profile = kit.section("Profile & Format", facet="profile", expanded=True)
+        """Properties → Profile & format."""
+        # ── Profile & format ────────────────────────────────────────────────
+        s_profile = kit.section("Profile & format", facet="profile", expanded=True)
         self._profile_combo = QComboBox()
         self._profile_combo.addItems(_get_all_profile_names(self._app))
         self._profile_combo.setCurrentText(str(self._prefs.get("export_profile", "Custom")))
@@ -1160,9 +1160,9 @@ class ExportStyleSidebar(QWidget):
         _time_preview.setText(_time_preview_text())
 
     def _build_lines_markers_section(self, kit: _SectionGrid) -> None:
-        """Properties → Lines & Markers."""
+        """Properties → Lines & markers."""
         from widgets.stepper import Stepper as _Stepper
-        # ── Lines & Markers ─────────────────────────────────────────────────
+        # ── Lines & markers ─────────────────────────────────────────────────
         # Everything here styles ``ax.lines`` and the marker collections
         # tagged for it. Line style / width are offered where the figure draws
         # a line they reach, the marker rows where it draws a marker they reach,
@@ -1170,7 +1170,7 @@ class ExportStyleSidebar(QWidget):
         offers_lines = self._supports("line_marks")
         offers_points = self._supports("point_marks")
         if offers_lines or offers_points:
-            s_lm = kit.section("Lines & Markers",
+            s_lm = kit.section("Lines & markers",
                                facet="line_marks" if offers_lines else "point_marks",
                                expanded=False)
         if offers_lines:
@@ -1266,13 +1266,13 @@ class ExportStyleSidebar(QWidget):
         g_show.toggled.connect(lambda on, _l=_grid_preview: _l.setText("On" if on else "Off"))
 
     def _build_limits_section(self, kit: _SectionGrid) -> None:
-        """Properties → Limits & Scale: typed limits, Auto scale, and the log axes."""
+        """Properties → Limits & scale: typed limits, Auto scale, and the log axes."""
         sp = theme.Spacing
         typed_limits = self._supports("axis_limits")
         if not (typed_limits or self._supports("colour_limits") or self._supports("log_axes")):
             return                          # nothing here would move this figure — see its style facets
-        # ── Limits & Scale ──────────────────────────────────────────────────
-        s_lim = kit.section("Limits & Scale",
+        # ── Limits & scale ──────────────────────────────────────────────────
+        s_lim = kit.section("Limits & scale",
                             facet="axis_limits" if typed_limits else
                             "colour_limits" if self._supports("colour_limits") else "log_axes",
                             expanded=False)

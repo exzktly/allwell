@@ -4800,7 +4800,7 @@ row, holding five actions:
   ticks that are something else the marks fall unevenly between one label and
   the next and say nothing about either. **The panel shows only the settings the
   plot can use.** A per-cell scatter has no Error bars or Time section, a heat map
-  has no Legend or Lines & Markers, and *Statistics → Show* and *Group label
+  has no Legend or Lines & markers, and *Statistics → Show* and *Group label
   size* appear on Bar Plots alone, since no other plot reads them. On the
   Nanowells page the Beeswarm section appears on the Distribution view only; a
   spacing you set there is kept while you look at the other views. A line at the
@@ -4817,7 +4817,7 @@ row, holding five actions:
   the other off — and in phone layout, which fits each plot itself, both are
   greyed with a note saying so. Statistics, Overlays, Time, Colours, Bars and
   Beeswarm are shared, and each says so at its top: a change there reaches every
-  plot that uses it. **Lines & Markers** styles the data: a threshold or
+  plot that uses it. **Lines & markers** styles the data: a threshold or
   reference line keeps its own dash, a curve drawn without points (a density
   curve, a CDF, a fitted response) gets no markers, and marks that carry a
   meaning keep it — the bar plot's *n/a* cap stays a cap, and hollow markers for
@@ -4840,10 +4840,10 @@ row, holding five actions:
   on screen. On the Bar Plots tab (a Value /
   Fraction / Events panel stack) axis limits are stored **per panel**, so a
   limit set on the Fraction or Events panel sticks instead of that panel
-  auto-scaling. **Auto scale**, in the same Limits & Scale section, gives the
+  auto-scaling. **Auto scale**, in the same Limits & scale section, gives the
   limits back to the plot: it clears what you typed on *every* panel of that
   figure and redraws it, so the axes fit their data again. The Heat Map has no
-  Limits & Scale section: its axes are the plate's rows and columns, which a
+  Limits & scale section: its axes are the plate's rows and columns, which a
   typed limit could only crop, and its colour range is set under Display. Clearing the four
   boxes by hand does not do this — an axis keeps the bounds it was last given
   until the plot is drawn again — which is what the button is for. It leaves
@@ -4877,7 +4877,7 @@ row, holding five actions:
   than offered and left inert — the same rule the **Colours**, **Density**,
   **Gates** and **Cell values** sections already followed. On the Heat Map that
   means no **Legend** (the colour bar is the key, and it is not a legend this
-  panel reaches), no **Lines & Markers** (there are no lines or markers in a
+  panel reaches), no **Lines & markers** (there are no lines or markers in a
   grid of cells), no **Overlays** (the threshold marker and the value labels
   are drawn by the bar, line and distribution renderers; the number in a cell
   is formatted under **Cell values**), no **Group label size** (that sizes the
@@ -4971,7 +4971,7 @@ one setting, **Point spacing**:
   narrow and a column of near-identical values spreads sideways rather than
   piling its dots on top of each other; a swarm too wide for
   its column at that spacing is still squeezed to fit it. The spacing follows
-  **Lines & Markers → Marker size**. On the Nanowells page a lower spacing fits
+  **Lines & markers → Marker size**. On the Nanowells page a lower spacing fits
   more dots in each slot before the "+N" count of dots that did not fit.
 
 It applies to the matching Batch Export figures too, and is saved with the view
@@ -6061,7 +6061,7 @@ log drawer says so. Type a small positive floor instead (`0.01`, say), turn
 the log scale off for that axis, or press **Auto scale** to hand the range back
 to the plot.
 
-**Style → Limits & Scale → Log base** sets what that axis is logarithmic
+**Style → Limits & scale → Log base** sets what that axis is logarithmic
 in. **10** is the default, with **2**, **3** and **e** on the list, and you can
 type any other number above 1. The base does not move the points relative to one another
 — every base is the same axis stretched by a constant — so what it changes is

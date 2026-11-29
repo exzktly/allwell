@@ -1360,7 +1360,7 @@ def colour_mapped(fig) -> list:
 
 
 def _apply_colour_limits(fig, prefs) -> None:
-    """Properties → Limits & Scale → Colour limits: the range of every colour-mapped plot on *fig*
+    """Properties → Limits & scale → Colour limits: the range of every colour-mapped plot on *fig*
     (:func:`colour_mapped`), like MATLAB's ``clim``. A blank end keeps the range the plot chose itself, remembered
     on the artist the first time this pass meets it so that blanking a typed end gives the plot's own back without
     a redraw. A pair that is no range (low at or above high), or a non-positive low on a log colour scale, is left
@@ -1573,7 +1573,7 @@ def is_annotation_line(ax, ln) -> bool:
     threshold, a no-change level, a band divider, an axis break), and the
     transform says so without a tag, so a reference line added later is
     covered by being drawn the way reference lines are drawn. Neither takes
-    the Lines & Markers prefs: a dashed threshold restyled solid with a dot at
+    the Lines & markers prefs: a dashed threshold restyled solid with a dot at
     each end reads as a data series, and Line style "None" erased them all.
     """
     if getattr(ln, "_aw_no_style_override", False):

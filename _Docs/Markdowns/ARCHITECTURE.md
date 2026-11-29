@@ -7347,7 +7347,7 @@ Two key families carry extra rules:
 
 **A figure is shown only the sections it can change.** The panel is built once
 per figure and offered nearly all of itself to every plot, so on a figure that
-draws no lines the five Lines & Markers rows styled artists that were not
+draws no lines the five Lines & markers rows styled artists that were not
 there, the three Legend rows styled a legend that did not exist, and the two Log
 scale rows acted on axes carrying row and column *positions*. Each moved the
 widget, wrote the pref, redrew the figure and changed nothing — the
@@ -7369,7 +7369,7 @@ has (profile, typography, grid, layout engine); a facet added to the vocabulary
 is in no declaration until each figure has answered for it. Typed axis limits
 are not universal: the Heat Map lacks `axis_limits`, because its axes are row
 and column positions that a limit can only crop, and with no colour limits or
-log axes either its Limits & Scale section is not built at all. Its axes also
+log axes either its Limits & scale section is not built at all. Its axes also
 carry `_aw_no_typed_limits`, so the style pass applies no limit typed before
 that section went, which would otherwise go on cropping the grid with nothing
 left to clear it.
@@ -11427,7 +11427,7 @@ a status map — `apply_plate_geometry(role="status")` makes it report-only and
 the constructor turns off drag-select and the row/column headers — because for
 most of its life that is what it is. Turning the selection *mode* on over the
 top of that left exactly one way to pick: clicking wells one at a time, on a
-plate whose selection is a thin rim inside a box captioned "Convert Progress".
+plate whose selection is a thin rim inside a box captioned "Conversion progress".
 Taking all but three wells of ninety-six was ninety-three clicks, and nothing
 said the plate could be clicked at all. `ConverterDashboard.set_selection_enabled`
 therefore also restores the corner select-all and the pointing-hand cursor, the
@@ -15635,7 +15635,7 @@ deleted since. *Save nanowell data…* writes `long_format` for the wells the pa
 other wells may be loaded from an earlier selection), and is refused with a status while the metrics on hand
 were computed for another baseline than the one chosen (`loaded_for[1] != baseline`, or a load in flight) or before a gating, curation or QC edit moved `population_version` (`gated_for != gate_version`, which also starts the recompute); *Save cell data…* exports the per-cell rows of the drawn
 wells that carry a nanowell address (`cell_scope_compute`), filtered by `df_included_mask` with the scatter gates applied — the same rule `gate_tally` takes out of each count — so the file holds exactly the cells the counts count (`test_nanowell_counts_follow_cell_gating.py::test_save_cell_data_exports_exactly_the_cells_the_page_s_counts_count`). Its rail glyph is the descriptor's
-`icon` (§5.4). The Properties panel's Lines & Markers controls restyle the median line and
+`icon` (§5.4). The Properties panel's Lines & markers controls restyle the median line and
 the statistic marks; the beeswarm dots are deliberately not tagged `_aw_marker_collection`, because a dot's
 size is the unit the layout packs by, and a larger dot from the panel would overlap its neighbours.
 

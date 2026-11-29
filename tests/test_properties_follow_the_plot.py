@@ -94,28 +94,28 @@ def _shown_labels(sb, title: str) -> list[str]:
     return out
 
 
-_ALWAYS = ["Profile & Format", "Axes", "Grid", "Layout"]
+_ALWAYS = ["Profile & format", "Axes", "Grid", "Layout"]
 
 #: What each figure shows, in panel order — written out, not derived, so the panel is measured against a claim.
 _EXPECTED_SECTIONS = {
-    "_line_fig": ["Profile & Format", "Colours", "Axes", "Statistics", "Legend", "Overlays", "Time",
-                  "Lines & Markers", "Grid", "Limits & Scale", "Layout"],
-    "_bar_fig": ["Profile & Format", "Colours", "Bars", "Beeswarm", "Axes", "Statistics", "Legend", "Overlays",
-                 "Time", "Lines & Markers", "Grid", "Limits & Scale", "Layout"],
-    "_scatter_fig": ["Profile & Format", "Density", "Gates", "Axes", "Legend", "Overlays", "Lines & Markers",
-                     "Grid", "Limits & Scale", "Layout"],
-    "_scatter_agg_fig": ["Profile & Format", "Axes", "Statistics", "Legend", "Overlays", "Lines & Markers",
-                         "Grid", "Limits & Scale", "Layout"],
-    "_heatmap_fig": ["Profile & Format", "Cell values", "Axes", "Statistics", "Time", "Grid", "Layout"],
-    "_distribution_fig": ["Profile & Format", "Axes", "Legend", "Overlays", "Time", "Lines & Markers", "Grid",
-                          "Limits & Scale", "Layout"],
-    "_response_fig": ["Profile & Format", "Colours", "Axes", "Statistics", "Legend", "Time", "Lines & Markers",
-                      "Grid", "Limits & Scale", "Layout"],
-    "_sp_fig": ["Profile & Format", "Axes", "Legend", "Time", "Lines & Markers", "Grid", "Limits & Scale",
+    "_line_fig": ["Profile & format", "Colours", "Axes", "Statistics", "Legend", "Overlays", "Time",
+                  "Lines & markers", "Grid", "Limits & scale", "Layout"],
+    "_bar_fig": ["Profile & format", "Colours", "Bars", "Beeswarm", "Axes", "Statistics", "Legend", "Overlays",
+                 "Time", "Lines & markers", "Grid", "Limits & scale", "Layout"],
+    "_scatter_fig": ["Profile & format", "Density", "Gates", "Axes", "Legend", "Overlays", "Lines & markers",
+                     "Grid", "Limits & scale", "Layout"],
+    "_scatter_agg_fig": ["Profile & format", "Axes", "Statistics", "Legend", "Overlays", "Lines & markers",
+                         "Grid", "Limits & scale", "Layout"],
+    "_heatmap_fig": ["Profile & format", "Cell values", "Axes", "Statistics", "Time", "Grid", "Layout"],
+    "_distribution_fig": ["Profile & format", "Axes", "Legend", "Overlays", "Time", "Lines & markers", "Grid",
+                          "Limits & scale", "Layout"],
+    "_response_fig": ["Profile & format", "Colours", "Axes", "Statistics", "Legend", "Time", "Lines & markers",
+                      "Grid", "Limits & scale", "Layout"],
+    "_sp_fig": ["Profile & format", "Axes", "Legend", "Time", "Lines & markers", "Grid", "Limits & scale",
                 "Layout"],
-    "_nw_fig": ["Profile & Format", "Beeswarm", "Axes", "Legend", "Lines & Markers", "Grid", "Limits & Scale",
+    "_nw_fig": ["Profile & format", "Beeswarm", "Axes", "Legend", "Lines & markers", "Grid", "Limits & scale",
                 "Layout"],
-    "_mv_fig": ["Profile & Format", "Axes", "Legend", "Grid", "Limits & Scale", "Layout"],
+    "_mv_fig": ["Profile & format", "Axes", "Legend", "Grid", "Limits & scale", "Layout"],
 }
 
 
@@ -159,7 +159,7 @@ def test_group_label_size_is_offered_on_the_bar_plot_alone(qtbot, monkeypatch):
 
 def test_the_scatters_keep_their_marker_rows_and_lose_the_line_rows(qtbot, monkeypatch):
     _a, _f, sb = _sidebar(qtbot, monkeypatch, "_scatter_agg_fig")
-    assert _shown_labels(sb, "Lines & Markers") == ["Marker style", "Marker size", "Marker edge width"]
+    assert _shown_labels(sb, "Lines & markers") == ["Marker style", "Marker size", "Marker edge width"]
 
 
 def test_the_beeswarm_follows_the_nanowells_view(qtbot, monkeypatch):

@@ -547,7 +547,7 @@ def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=
     return out
 
 
-def _caption_of(row, caption: str):
+def _caption_of(row, caption: str) -> QWidget | None:
     """The label a rows host drew *caption* in: the row itself when it is that label, else its child of that text."""
     from PySide6.QtWidgets import QLabel
 

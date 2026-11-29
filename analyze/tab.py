@@ -112,7 +112,6 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         # Every line the log pane is given, written to the run's output folder too (analyze.domain.run_log).
         self._run_log = RunLogFile()
         self._progress_tracker = ProgressTracker()
-        self._running = False
         # Cleared on app close so the self-rescheduling log poller stops
         # re-arming its QTimer (audit L2) — AnalyzeTab is a child widget whose
         # own closeEvent never fires.

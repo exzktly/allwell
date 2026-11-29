@@ -113,6 +113,8 @@ def _channel_row_stub(cls):
         _reconcile_metric = cls._reconcile_metric
         _set_pick = cls._set_pick
         _refresh_channel_combos = cls._refresh_channel_combos
+        _refresh_pick_channels = cls._refresh_pick_channels
+        _channel_options_for = cls._channel_options_for
         _selected_export_metric_key = cls._selected_export_metric_key
         _all_export_channels = cls._all_export_channels
         _fold_change_control_refs = cls._fold_change_control_refs

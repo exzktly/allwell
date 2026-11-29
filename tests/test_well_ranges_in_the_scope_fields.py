@@ -67,6 +67,10 @@ def form():
     QApplication.instance() or QApplication([])
 
     class _Form(AnalyzeRunScopeMixin):
+        def __init__(self):
+            from analyze.form_state import AnalyzeFormState
+            self._form_state = AnalyzeFormState()   # the run reads the fields' state
+
         def _row(self, sec, label, tooltip=None):
             row = QWidget(sec)
             QHBoxLayout(row)

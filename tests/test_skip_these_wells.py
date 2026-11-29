@@ -171,6 +171,10 @@ def test_the_field_is_on_the_run_scope_section_and_reaches_the_run_options(qapp)
     rows: list[str] = []
 
     class _Form(AnalyzeRunScopeMixin):
+        def __init__(self):
+            from analyze.form_state import AnalyzeFormState
+            self._form_state = AnalyzeFormState()   # the run reads the fields' state
+
         def _row(self, sec, label, tooltip=None):
             from PySide6.QtWidgets import QHBoxLayout
             row = QWidget(sec)

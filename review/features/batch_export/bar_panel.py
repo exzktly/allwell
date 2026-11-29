@@ -11,15 +11,10 @@ from ui import theme
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QCheckBox,
-    QComboBox,
     QHBoxLayout,
     QLabel,
-    QListWidgetItem,
     QMessageBox,
-    QRadioButton,
-    QSlider,
     QWidget,
 )
 
@@ -40,8 +35,12 @@ from core.safe import swallow
 from review.core.lazy import lazy as _lazy
 from widgets.form_grid import FormGrid
 from review.features.batch_export._page import form_row, form_wide, hug
-from widgets.spin_box import SpinBox
-from review.domain.column_histogram import BINS_DEFAULT, BINS_MAX, BINS_MIN, clamp_bins
+from ui.controls.build import adopt, render_rows
+from review.features.batch_export import controls
+from review.features.batch_export.base_panel import _AttrRegistry
+from review.features.batch_export.state import BarOptions
+from widgets.styled_slider import StyledSlider
+from review.domain.column_histogram import BINS_DEFAULT, clamp_bins
 from review.core.plot_annotations import (
     value_label_settings as _value_label_settings,
 )
@@ -128,76 +127,49 @@ class BarBatchExportPanel(BatchExportPanel):
         _tp_cb = self._ctx.runtime.barplot.tp_cb
         # ``None`` until the Bar tab is built (a shell without it): no timepoint to list yet.
         tp_vals = [] if _tp_cb is None else [_tp_cb.itemText(i) for i in range(_tp_cb.count())]
-        for tp in tp_vals:
-            if tp and tp != "\u2014":
-                self._tp_lb.addItem(QListWidgetItem(tp))
-        self._tp_select_all()
+        self._set_timepoints(tp for tp in tp_vals if tp and tp != "\u2014")
 
-        # \u2500\u2500 Layout options (multi-tp figure + group-by + pool-replicates) \u2500\u2500
-        # These mirror the on-tab toggles; defaults preserve the legacy
-        # batch behaviour (one figure per (group, tp), rsets pooled).
-        self._multi_tp_cb = QCheckBox("Single figure spans selected timepoints")
-        self._multi_tp_cb.setChecked(False)
-        form_wide(plot, hug(self._multi_tp_cb))
+        # Layout options (multi-tp figure, group-by, pool-replicates) mirror the on-tab toggles, and the mean panel's
+        # display mode with its violin smoothing and histogram bins: all of them are specs (``controls.BAR_SPECS``)
+        # bound to ``self._bar``, which a run reads once. Defaults preserve the legacy batch behaviour (one figure per
+        # (group, tp), rsets pooled, bars).
+        self._bar = BarOptions(hist_bins=BINS_DEFAULT)
+        specs = {spec.id: spec for spec in controls.BAR_SPECS}
+        binder, registry = self._cmd_binder, _AttrRegistry(self)
 
-        self._group_mode_cb = QComboBox()
-        self._group_mode_cb.addItem("Well")
-        self._group_mode_cb.addItem("Timepoint")
-        form_row(plot, "Cluster by", hug(self._group_mode_cb), help="When one figure spans the timepoints.")
+        class _Rows:
+            """Each control on the form: a checkbox across both columns, anything else beside its label."""
 
-        self._pool_reps_cb = QCheckBox("Pool replicate-set wells into one bar")
-        self._pool_reps_cb.setChecked(True)
-        form_wide(plot, hug(self._pool_reps_cb))
+            def add_row(self, caption: str, *widgets) -> QWidget:
+                if isinstance(widgets[0], QCheckBox):
+                    form_wide(plot, hug(*widgets))
+                else:
+                    form_row(plot, caption, hug(*widgets))
+                return widgets[0]
 
-        # ── Display mode (bars / beeswarm / violin / histogram) ────────
-        mode_row = QHBoxLayout()
-        self._display_mode_grp = QButtonGroup(self)
-        self._mode_bar_rb = QRadioButton("Bars")
-        self._mode_bar_rb.setChecked(True)
-        self._mode_swarm_rb = QRadioButton("Beeswarm")
-        self._mode_violin_rb = QRadioButton("Violin")
-        self._mode_hist_rb = QRadioButton("Histogram")
-        self._mode_hist_rb.setToolTip(
-            "Each column's cells binned, mirrored about the column. Every column's bars sum to 1 and all columns share "
-            "one set of bins and one width scale, so widths compare across columns.")
-        for rb in (self._mode_bar_rb, self._mode_swarm_rb, self._mode_violin_rb, self._mode_hist_rb):
-            self._display_mode_grp.addButton(rb)
-            mode_row.addWidget(rb)
-        mode_row.addStretch(1)
-        form_row(plot, "Mean panel display", mode_row)
+        render_rows(_Rows(), [specs["multi_tp"], specs["cluster"], specs["pool_reps"], specs["display"]],
+                    binder, registry=registry)
+        self._build_violin_smoothing_row(plot, specs["violin_smooth"])
+        render_rows(_Rows(), [specs["hist_bins"]], binder, registry=registry)
+        binder.refresh()
 
-        # ── Violin smoothing slider (5–200, default 100; matches on-tab) ─
-        self._violin_smooth_slider = QSlider(Qt.Horizontal)
-        self._violin_smooth_slider.setRange(5, 200)
-        self._violin_smooth_slider.setValue(100)
-        self._violin_smooth_slider.setFixedWidth(_VIOLIN_SMOOTH_SLIDER_W)
-        self._violin_smooth_label = QLabel("1.00")
-        form_row(plot, "Violin smoothing", hug(self._violin_smooth_slider, self._violin_smooth_label))
-        self._violin_smooth_slider.valueChanged.connect(
-            lambda v: self._violin_smooth_label.setText(f"{v/100.0:.2f}")
-        )
-
-        # ── Histogram bins (the tab's range and default) ───────────────
-        self._hist_bins_spin = SpinBox()
-        self._hist_bins_spin.setRange(BINS_MIN, BINS_MAX)
-        self._hist_bins_spin.setValue(BINS_DEFAULT)
-        self._hist_bins_spin.setToolTip(
-            "How many bins each figure's range is split into. A count metric bins on whole numbers, one bin per value "
-            "when the range fits.")
-        form_row(plot, "Histogram bins", hug(self._hist_bins_spin))
-
-        # Gate the cluster-by combo on multi-tp mode; gate the smoothing
-        # slider on whether the violin mode is selected.
-        def _refresh_layout_widgets() -> None:
-            multi = self._multi_tp_cb.isChecked()
-            self._group_mode_cb.setEnabled(multi)
-            in_violin = self._mode_violin_rb.isChecked()
-            self._violin_smooth_slider.setEnabled(in_violin)
-            self._violin_smooth_label.setEnabled(in_violin)
-            self._hist_bins_spin.setEnabled(self._mode_hist_rb.isChecked())
-        self._multi_tp_cb.toggled.connect(lambda _=False: _refresh_layout_widgets())
-        self._display_mode_grp.buttonToggled.connect(lambda *_: _refresh_layout_widgets())
-        _refresh_layout_widgets()
+    def _build_violin_smoothing_row(self, plot: FormGrid, spec) -> None:
+        """The Violin smoothing slider and its readout, the slider bound to its spec (the specs have no slider kind,
+        so the panel builds it and ``adopt`` binds it)."""
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        slider = StyledSlider(Qt.Horizontal, holder)
+        slider.setRange(int(spec.minimum), int(spec.maximum))
+        slider.setFixedWidth(_VIOLIN_SMOOTH_SLIDER_W)
+        readout = QLabel("1.00", holder)
+        slider.valueChanged.connect(lambda v: readout.setText(f"{v / 100.0:.2f}"))
+        row.addWidget(slider)
+        row.addWidget(readout)
+        form_row(plot, spec.label_for(self._cmd_binder.store), hug(holder))
+        adopt(spec, slider, self._cmd_binder, registry=_AttrRegistry(self))
+        self._violin_smooth_label = readout
+        self._cmd_binder.after_refresh(lambda: readout.setEnabled(slider.isEnabled()))
 
     # \u2500\u2500 the run summary \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
     _SUMMARY_CSV_LINE = "One CSV row per member at each timepoint"
@@ -210,7 +182,7 @@ class BarBatchExportPanel(BatchExportPanel):
         files, and the block said "One bar figure per timepoint" whichever way
         the toggle was set.
         """
-        if self._multi_tp_cb.isChecked():
+        if self._bar.multi_tp:
             return "One figure spanning every selected timepoint"
         return "One figure per selected timepoint"
 
@@ -277,9 +249,9 @@ class BarBatchExportPanel(BatchExportPanel):
         fc_active = fc_vs_ctrl or fc_vs_t0
         # Layout options collected once here so each job sees a stable
         # snapshot of the panel state.
-        multi_tp_figure = bool(self._multi_tp_cb.isChecked())
-        group_mode = "well" if self._group_mode_cb.currentText() == "Well" else "timepoint"
-        pool_replicates = bool(self._pool_reps_cb.isChecked())
+        multi_tp_figure = bool(self._bar.multi_tp)
+        group_mode = "well" if self._bar.cluster == "well" else "timepoint"
+        pool_replicates = bool(self._bar.pool_reps)
         display_mode, violin_bw, hist_bins = self._display_choice()
 
         # Each job is either (group, [tp_str]) for a single-tp figure (the
@@ -754,15 +726,8 @@ class BarBatchExportPanel(BatchExportPanel):
         """The mean panel's display as the panel's controls set it: ``(mode, violin bandwidth, histogram bins)``, the
         mode one of ``bar`` / ``beeswarm`` / ``violin`` / ``histogram``. Read once per run, so every job of it draws
         the same way whatever is clicked while it runs."""
-        if self._mode_hist_rb.isChecked():
-            mode = "histogram"
-        elif self._mode_violin_rb.isChecked():
-            mode = "violin"
-        elif self._mode_swarm_rb.isChecked():
-            mode = "beeswarm"
-        else:
-            mode = "bar"
-        return mode, float(self._violin_smooth_slider.value()) / 100.0, clamp_bins(self._hist_bins_spin.value())
+        bar = self._bar
+        return bar.display, float(bar.violin_smooth) / 100.0, clamp_bins(bar.hist_bins)
 
     def _finish_cell_figure(self, fig, ax_frac, ax_n, grp) -> None:
         """The unset-cutoff sentence and the nanowell plate's cells footer, as the Bar Plots tab draws them."""

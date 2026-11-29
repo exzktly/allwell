@@ -173,3 +173,76 @@ def test_the_axes_block_writes_the_fields_the_run_parses_once(qtbot):
     assert not last[1].isEnabled() and last[1].toolTip().endswith(NOT_DRAWN)
     assert not panel._snapshot_axes().for_panel(keys[-1]).included
     assert box.isEnabled() and lo.isEnabled()
+
+
+def test_the_timepoints_list_writes_the_state_the_run_reads_in_the_list_s_order(qtbot):
+    panel = _panel(qtbot, "BarBatchExportPanel")
+    panel._set_timepoints(["0", "24", "48"])
+    assert panel._tp_lb.keys() == ["0", "24", "48"] and panel._selected_tps() == ["0", "24", "48"], "all by default"
+    panel._tp_lb.setAll(False)
+    assert panel._selected_tps() == []
+    boxes = panel._tp_lb.boxes()
+    boxes[2].setChecked(True)
+    boxes[0].setChecked(True)
+    assert panel._tps.chosen == frozenset({"0", "48"}) and panel._selected_tps() == ["0", "48"]
+    panel._set_timepoints(["12"])
+    assert panel._tp_lb.keys() == ["12"] and panel._selected_tps() == ["12"], "a new dataset re-offers all of its own"
+
+
+def test_the_bar_layout_and_display_rows_write_the_options_a_run_reads(qtbot):
+    from review.features.batch_export.controls import NOT_SPANNING
+
+    panel = _panel(qtbot, "BarBatchExportPanel")
+    bar = panel._bar
+    assert (bar.multi_tp, bar.cluster, bar.pool_reps, bar.display) == (False, "well", True, "bar")
+    assert not panel._group_mode_cb.isEnabled() and panel._group_mode_cb.toolTip().endswith(NOT_SPANNING)
+    panel._multi_tp_cb.setChecked(True)
+    assert bar.multi_tp and panel._group_mode_cb.isEnabled()
+    panel._group_mode_cb.setCurrentIndex(panel._group_mode_cb.findData("timepoint"))
+    panel._pool_reps_cb.setChecked(False)
+    assert (bar.cluster, bar.pool_reps) == ("timepoint", False)
+    assert panel._summary_figure_lead() == "One figure spanning every selected timepoint"
+
+
+def test_the_scatter_axis_rows_write_the_pairs_the_run_snapshots(qtbot):
+    from review.features.batch_export import ScatterBatchExportPanel
+
+    panel = _scatter(qtbot, "aggregate")
+    panel._ctx.state.channel.fluor_channels = ["gfp", "mcherry"]
+    panel._refresh_pick_channels(panel._axis_attrs)
+    x, y = panel._axis_attrs
+    panel._sc_agg_x_cb.setCurrentText("mcherry")
+    panel._sc_agg_metric_x_cb.setCurrentText("Total Intensity")
+    assert panel._picks[x].channel == "mcherry" and panel._picks[x].metric == "Total Intensity"
+    assert panel._scatter_metric_key(x) == "total_intensity"
+    assert "Fraction above threshold" in [panel._sc_agg_metric_y_cb.itemText(i) for i in range(panel._sc_agg_metric_y_cb.count())]
+    axes = panel._snapshot_scatter_axes()
+    assert axes.mode == "aggregate" and "mcherry" in axes.stat_x.lower() and "total" in axes.stat_x.lower()
+    assert isinstance(panel, ScatterBatchExportPanel) and panel._picks[y].include_fraction
+
+
+def _scatter(qtbot, mode):
+    from review.features.batch_export import ScatterBatchExportPanel
+    from tests._minimal_shell import minimal_shell
+
+    ctx, _window = minimal_shell(qtbot)
+    panel = ScatterBatchExportPanel(ctx, None, scatter_mode=mode, use_sidebar_groups=False)
+    qtbot.addWidget(panel)
+    return panel
+
+
+def test_the_scatter_display_rows_write_the_options_a_job_reads(qtbot):
+    cells = _scatter(qtbot, "cells")
+    opts = cells._scat
+    assert (opts.split_tp, opts.density, opts.xlog, opts.ylog, opts.color_tp, opts.gates, opts.layout) == (
+        True, False, True, True, False, True, "overlay")
+    cells._sc_density_cb.setChecked(True)
+    cells._sc_ylog_cb.setChecked(False)
+    cells._sc_layout_cb.setCurrentText("Separate axes")
+    cells._scatter_split_tp_cb.setChecked(False)
+    assert (opts.density, opts.ylog, opts.layout, opts.split_tp) == (True, False, "separate", False)
+    assert cells._summary_figure_lead() == "One scatter figure spanning every selected timepoint"
+    agg = _scatter(qtbot, "aggregate")
+    assert not hasattr(agg, "_sc_density_cb") and not agg._scat.agg_xlog
+    agg._sc_agg_xlog_cb.setChecked(True)
+    assert agg._scat.agg_xlog and agg._agg_axis_labels("a", "b")[0] != "a"

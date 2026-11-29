@@ -71,3 +71,49 @@ class AxesState:
 
     x: AxisFields = field(default_factory=AxisFields)
     panels: dict = field(default_factory=dict)
+
+
+@dataclass
+class TimepointsState:
+    """The Timepoints list of a Plot form: what the plate offers, and which of it this run exports.
+
+    ``options`` are the entries as the mode spells them (``24.0`` on a scatter, ``24`` on a bar); ``chosen`` is the
+    subset ticked. A run reads the ticked options in the options' own order (``base_panel._selected_tps``), never the list widget."""
+
+    options: list = field(default_factory=list)
+    chosen: frozenset = frozenset()
+
+
+@dataclass
+class BarOptions:
+    """The Bar mode's own rows: its layout options and how the mean panel is drawn.
+
+    The defaults are the legacy batch behaviour — one figure per (group, timepoint), replicate sets pooled, bars.
+    ``display`` is one of ``bar`` / ``beeswarm`` / ``violin`` / ``histogram``; ``violin_smooth`` is the bandwidth in
+    hundredths (100 reads 1.00) and ``hist_bins`` the histogram's bin count. A run reads them once, at its start."""
+
+    multi_tp: bool = False
+    cluster: str = "well"
+    pool_reps: bool = True
+    display: str = "bar"
+    violin_smooth: int = 100
+    hist_bins: int = 30
+
+
+@dataclass
+class ScatterOptions:
+    """The Scatter modes' own rows: the split toggle and the display options of the cells and aggregate figures.
+
+    Defaults match the on-tab scatter (log axes on and gates shown on the cells figure, overlay layout) and, for the
+    aggregate figure, linear axes. ``layout`` is ``overlay`` or ``separate``; the cells figure also goes separate
+    whenever ``color_tp`` is on."""
+
+    split_tp: bool = True
+    density: bool = False
+    xlog: bool = True
+    ylog: bool = True
+    color_tp: bool = False
+    gates: bool = True
+    layout: str = "overlay"
+    agg_xlog: bool = False
+    agg_ylog: bool = False

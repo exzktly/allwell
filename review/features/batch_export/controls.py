@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from review.domain.column_histogram import BINS_MAX, BINS_MIN
 from review.features.batch_export.state import FORMATS
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
@@ -58,6 +59,12 @@ class PanelStore:
         if path.startswith("axes."):
             _, key, name = path.split(".")
             return getattr(self.panel._axes_fields(key), name)
+        if path.startswith("bar."):
+            return getattr(self.panel._bar, path.split(".", 1)[1])
+        if path.startswith("scatter."):
+            return getattr(self.panel._scat, path.split(".", 1)[1])
+        if path == "tp.chosen":
+            return self.panel._tps.chosen
         if path == "fc.control":
             return self.panel._fc_control_value()
         if path == "fc.baseline_t0":
@@ -75,6 +82,18 @@ class PanelStore:
         if path.startswith("axes."):
             _, key, name = path.split(".")
             setattr(self.panel._axes_fields(key), name, value if name in ("included", "scale") else str(value or ""))
+            return
+        if path.startswith("scatter."):
+            name = path.split(".", 1)[1]
+            setattr(self.panel._scat, name, type(getattr(self.panel._scat, name))(value))
+            return
+        if path.startswith("bar."):
+            name = path.split(".", 1)[1]
+            current = getattr(self.panel._bar, name)
+            setattr(self.panel._bar, name, type(current)(value))
+            return
+        if path == "tp.chosen":
+            self.panel._tps.chosen = frozenset(value or ())
             return
         if path == "fc.control":
             self.panel._set_fc_control(value)
@@ -175,8 +194,10 @@ _SPECS_OUTPUT: tuple[ControlSpec, ...] = (
                         "Large: one row per cell per well, not one per group."),
 )
 
-def _channel_options(s: PanelStore) -> list[Option]:
-    return [Option(name, name) for name in s.panel._all_export_channels()]
+def _channel_options(attr: str):
+    def options(s: PanelStore) -> list[Option]:
+        return [Option(name, name) for name in s.panel._channel_options_for(attr)]
+    return options
 
 
 def _property_options(attr: str):
@@ -209,6 +230,80 @@ FOLD_CHANGE_SPECS: tuple[ControlSpec, ControlSpec] = (
                         "No baseline turns this axis off."),
 )
 
+
+#: The Timepoints list of the modes that export per timepoint (Bar, Scatter, Response): check rows under All / None.
+TIMEPOINTS_SPEC = ControlSpec(
+    id="timepoints", kind=k.MULTI, label="Timepoints", place=k.card("Timepoints"), bind="tp.chosen",
+    options=lambda s: [Option(t, t) for t in s.panel._tps.options], registry="_tp_lb",
+    tooltip="One figure (or one file) per ticked timepoint, per export group.")
+
+def _scatter_box(field_: str, label: str) -> ControlSpec:
+    return ControlSpec(id=f"sc_{field_}", kind=k.CHECKBOX, label=label, place=k.card("Display", "sc_display"),
+                       bind=f"scatter.{field_}", registry=f"_sc_{field_}_cb")
+
+
+#: The Scatter modes' split toggle (a row of its own) and the Display row of each: the cells figure's five boxes and
+#: its Layout, the aggregate figure's two log boxes. Registered under the names the panel has always given them.
+SCATTER_SPLIT_SPEC = ControlSpec(
+    id="sc_split_tp", kind=k.CHECKBOX,
+    label="Separate file per selected timepoint (otherwise combine all selected timepoints per group)",
+    place=k.card("Display"), bind="scatter.split_tp", registry="_scatter_split_tp_cb")
+SCATTER_CELLS_DISPLAY_SPECS: tuple[ControlSpec, ...] = (
+    _scatter_box("density", "Color by density"),
+    _scatter_box("xlog", "X log"),
+    _scatter_box("ylog", "Y log"),
+    ControlSpec(id="sc_color_tp", kind=k.CHECKBOX, label="Color by time", place=k.card("Display", "sc_display"),
+                bind="scatter.color_tp", registry="_sc_color_tp_cb"),
+    ControlSpec(id="sc_gates", kind=k.CHECKBOX, label="Show gates", place=k.card("Display", "sc_display"),
+                bind="scatter.gates", registry="_sc_gates_cb"),
+    ControlSpec(id="sc_layout", kind=k.CHOICE, label="Layout", place=k.card("Display", "sc_display"),
+                bind="scatter.layout", options=(Option("overlay", "Overlay"), Option("separate", "Separate axes")),
+                registry="_sc_layout_cb",
+                tooltip="Overlay draws every group on one axis; Separate axes stacks one panel per group (also forced "
+                        "when Color by time is on)."),
+)
+SCATTER_AGG_DISPLAY_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="sc_agg_xlog", kind=k.CHECKBOX, label="X log", place=k.card("Display", "sc_display"),
+                bind="scatter.agg_xlog", registry="_sc_agg_xlog_cb"),
+    ControlSpec(id="sc_agg_ylog", kind=k.CHECKBOX, label="Y log", place=k.card("Display", "sc_display"),
+                bind="scatter.agg_ylog", registry="_sc_agg_ylog_cb"),
+)
+
+NOT_SPANNING = "Cluster by applies when one figure spans the timepoints."
+NOT_VIOLIN = "Smoothing applies to the Violin display."
+NOT_HISTOGRAM = "Bins apply to the Histogram display."
+
+
+#: The Bar mode's Layout and Mean-panel-display rows (``state.BarOptions``).
+BAR_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="multi_tp", kind=k.CHECKBOX, label="Single figure spans selected timepoints",
+                place=k.card("Layout"), bind="bar.multi_tp", registry="_multi_tp_cb"),
+    ControlSpec(id="cluster", kind=k.CHOICE, label="Cluster by", place=k.card("Layout"), bind="bar.cluster",
+                options=(Option("well", "Well"), Option("timepoint", "Timepoint")),
+                disabled=lambda s: None if s.panel._bar.multi_tp else NOT_SPANNING, registry="_group_mode_cb",
+                tooltip="When one figure spans the timepoints."),
+    ControlSpec(id="pool_reps", kind=k.CHECKBOX, label="Pool replicate-set wells into one bar",
+                place=k.card("Layout"), bind="bar.pool_reps", registry="_pool_reps_cb"),
+    ControlSpec(id="display", kind=k.SEGMENTED, label="Mean panel display", place=k.card("Display"),
+                bind="bar.display",
+                options=(Option("bar", "Bars"), Option("beeswarm", "Beeswarm"), Option("violin", "Violin"),
+                         Option("histogram", "Histogram", tip=(
+                             "Each column's cells binned, mirrored about the column. Every column's bars sum to 1 "
+                             "and all columns share one set of bins and one width scale, so widths compare across "
+                             "columns."))),
+                registry="_display_mode_seg"),
+    # A slider, which the specs have no kind for: the panel builds it (with its readout) and ``adopt`` binds it.
+    ControlSpec(id="violin_smooth", kind=k.NUMBER, label="Violin smoothing", place=k.card("Display"),
+                bind="bar.violin_smooth", minimum=5, maximum=200,
+                disabled=lambda s: None if s.panel._bar.display == "violin" else NOT_VIOLIN,
+                registry="_violin_smooth_slider"),
+    ControlSpec(id="hist_bins", kind=k.NUMBER, label="Histogram bins", place=k.card("Display"),
+                bind="bar.hist_bins", minimum=BINS_MIN, maximum=BINS_MAX,
+                disabled=lambda s: None if s.panel._bar.display == "histogram" else NOT_HISTOGRAM,
+                tooltip="How many bins each figure's range is split into. A count metric bins on whole numbers, one "
+                        "bin per value when the range fits.",
+                registry="_hist_bins_spin"),
+)
 
 NOT_DRAWN = "This panel is unticked, so it is not drawn."
 _LIMIT_TIP = "Leave blank to autoscale this bound."
@@ -250,15 +345,17 @@ def axes_row_specs(key: str, *, label: str, ticked: bool, scale_labels: tuple[st
     return specs
 
 
-def channel_specs(attr: str) -> tuple[ControlSpec, ControlSpec]:
+def channel_specs(attr: str, metric_attr: str = "") -> tuple[ControlSpec, ControlSpec]:
     """The Channel and Property rows of a Plot form, for the pair kept under *attr* (``_line_channel_cb``, ...).
 
-    The widgets are registered under *attr* and ``<attr>_metric``, the names the panel has always given them."""
+    The widgets are registered under *attr* and *metric_attr* (``<attr>_metric`` unless the mode names its Property list
+    otherwise), the names the panel has always given them."""
+    metric_attr = metric_attr or f"{attr}_metric"
     return (
         ControlSpec(id=attr, kind=k.CHOICE, label="Channel", place=k.card("Plot"), bind=f"pick.{attr}.channel",
-                    options=_channel_options, registry=attr),
-        ControlSpec(id=f"{attr}_metric", kind=k.CHOICE, label="Property", place=k.card("Plot"),
-                    bind=f"pick.{attr}.metric", options=_property_options(attr), registry=f"{attr}_metric"),
+                    options=_channel_options(attr), registry=attr),
+        ControlSpec(id=metric_attr, kind=k.CHOICE, label="Property", place=k.card("Plot"),
+                    bind=f"pick.{attr}.metric", options=_property_options(attr), registry=metric_attr),
     )
 
 

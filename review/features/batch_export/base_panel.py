@@ -17,12 +17,10 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QListWidget,
     QMenu,
     QToolButton,
     QMessageBox,
@@ -68,7 +66,7 @@ _capture_params = _lazy("review.features.saved_plots.collect",
                         "capture_params")
 from widgets.form_grid import FormGrid
 from review.features.batch_export import controls
-from review.features.batch_export.state import FORMAT_HINTS, FORMATS, AxesState, AxisFields, ChannelPick, OutputState
+from review.features.batch_export.state import FORMAT_HINTS, FORMATS, AxesState, AxisFields, ChannelPick, OutputState, TimepointsState
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.binding import Binder
 from ui.controls.build import render_actions, render_rows
@@ -419,6 +417,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._picks: dict[str, ChannelPick] = {}
         #: The Axes block's fields (``state.AxesState``); the run's ``AxesSpec`` is parsed from it once, at the start.
         self._axes = AxesState()
+        #: The Timepoints list (``state.TimepointsState``): what the plate offers and which of it this run exports.
+        self._tps = TimepointsState()
         self._summary_key: tuple | None = None
 
         # Panel-local fold-change normalization state. Independent of the
@@ -769,6 +769,11 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         fc_row.addStretch(1)
         form_row(form, "Fold change", fc_row)
 
+    def _channel_options_for(self, attr: str) -> list[str]:
+        """What the Channel list of the pair kept under *attr* offers: every export channel, unless the mode's own
+        axis rows list another set (Scatter's)."""
+        return self._all_export_channels()
+
     def _all_export_channels(self) -> list[str]:
         """Fluorescence channels + ratio metrics available for batch export."""
         channels = list(self._ctx.state.channel.fluor_channels or [])
@@ -1050,11 +1055,16 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         first constructed (e.g. after the user opens a data directory) appear
         without requiring a restart.
         """
-        channels = self._all_export_channels()
-        for attr in self._CHANNEL_COMBO_ATTRS:
+        self._refresh_pick_channels(self._CHANNEL_COMBO_ATTRS)
+
+    def _refresh_pick_channels(self, attrs) -> None:
+        """Keep each pair in *attrs* on a channel its list still offers, and its Property inside what that channel
+        offers, then refresh the controls."""
+        for attr in attrs:
             pick = self._picks.get(attr)
             if pick is None:
                 continue
+            channels = self._channel_options_for(attr)
             if pick.channel not in channels and channels:
                 pick.channel = channels[0]
             # The channel may now resolve to a ratio key: the Property list follows.
@@ -1879,15 +1889,17 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         row.addWidget(self._prog_bar)
         layout.addLayout(row)
 
-    def _tp_select_all(self) -> None:
-        for i in range(self._tp_lb.count()):
-            self._tp_lb.item(i).setSelected(True)
-
-    def _tp_clear_all(self) -> None:
-        self._tp_lb.clearSelection()
+    def _set_timepoints(self, texts) -> None:
+        """Offer *texts* as the Timepoints list, all of them ticked: a batch run writes one file per group and the
+        reader is choosing what to export rather than what to look at, so the default that loses least is all of
+        them; the list's All / None are one click either way."""
+        self._tps.options = [str(t) for t in texts]
+        self._tps.chosen = frozenset(self._tps.options)
+        self._cmd_binder.refresh()
 
     def _selected_tps(self) -> list[str]:
-        return [it.text() for it in self._tp_lb.selectedItems()]
+        """The ticked timepoints, in the list's own order."""
+        return [t for t in self._tps.options if t in self._tps.chosen]
 
     #: The entry that turns fold change off on its axis, named for what it means (review row F11b: it read "—").
     #: Read back by its data (``None``) and by its index, never by these words.
@@ -2007,16 +2019,15 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """The Timepoints block: a multi-select list under an eyebrow, with quiet All and None above it (Bar,
         Scatter, Response). Under an eyebrow across the form, like the Axes block, rather than beside a label: a
         label beside a list this tall would sit at its middle."""
-        col = QVBoxLayout()
-        col.setSpacing(theme.Spacing.xs)
-        col.addLayout(hug(buttons.quiet("All", on_click=self._tp_select_all),
-                          buttons.quiet("None", on_click=self._tp_clear_all)))
-        self._tp_lb = QListWidget()
-        self._tp_lb.setSelectionMode(QAbstractItemView.MultiSelection)
-        self._tp_lb.setMinimumHeight(_TP_LB_MIN_H)
-        col.addWidget(self._tp_lb, 1)
         form.add_eyebrow("Timepoints")
-        form_wide(form, col)
+
+        class _Wide:
+            def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
+                return form_wide(form, *widgets)
+
+        render_rows(_Wide(), [controls.TIMEPOINTS_SPEC], self._cmd_binder, registry=_AttrRegistry(self))
+        self._tp_lb.setMinimumHeight(_TP_LB_MIN_H)
+        self._cmd_binder.refresh()
 
     def _active_group(self) -> BarGroup | None:
         if 0 <= self._active_grp < len(self._groups):

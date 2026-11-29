@@ -458,7 +458,8 @@ class _LayoutPanel(QWidget):
         binder = ctx.widgets.get_or_none("_heatmap_binder")
         if binder is None:          # the panel built on its own, without the page it belongs to
             binder = ctx.widgets.register("_heatmap_binder", Binder(controls.HeatmapStore(ctx)))
-        body_l.addWidget(self._build_size_row(ctx, body, binder))
+        body_l.addWidget(self._build_size_row(
+            ctx, body, binder, [s for s in controls.SPECS if s.id in ("grid_rows", "grid_cols")]))
 
         # Auto-populate first: it is the one way in that works by touch too. Then Clear, and — what double-clicking
         # a cell does, as a control that can be seen (and pressed where there is no double click) — Empty cell, which
@@ -498,10 +499,10 @@ class _LayoutPanel(QWidget):
         reg.register("_heatmap_layout_panel", self)
         reg.register("_heatmap_layout_table", table)
 
-    def _build_size_row(self, ctx, body: QWidget, binder) -> QWidget:
-        """``Grid  [rows] × [columns]`` — the grid's size, on one line: two number specs (``controls.SPECS``, the
-        ``grid`` group of the Layout section) on the sidebar layout's own size."""
-        from review.features.heatmap import controls
+    def _build_size_row(self, ctx, body: QWidget, binder, size_specs: list) -> QWidget:
+        """``Grid  [rows] × [columns]`` — the grid's size, on one line: *size_specs*, the two number specs of
+        ``controls.SPECS``'s ``grid`` group, on the sidebar layout's own size. The caller passes them: it holds the
+        specs module already, which imports this one."""
         from ui.controls.build import render_rows
 
         row = QWidget(body)
@@ -526,8 +527,7 @@ class _LayoutPanel(QWidget):
                 lay.addStretch(1)
                 return rows_spin
 
-        render_rows(_Grid(), [s for s in controls.SPECS if s.id in ("grid_rows", "grid_cols")], binder,
-                    registry=ctx.widgets)
+        render_rows(_Grid(), size_specs, binder, registry=ctx.widgets)
         return row
 
 

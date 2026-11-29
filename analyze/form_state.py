@@ -37,6 +37,17 @@ class AnalyzeFormState:
 
     #: Data: the input folder as shown (the raw text; readers strip it).
     input_dir: str = ""
+    #: Segmentation parameter pages (``analyze.seg_params``): the StarDist thresholds, the watershed's cytoplasm channel and
+    #: minimum nucleus area, and the Cellpose model, nucleus channel, diameter and thresholds, as typed.
+    cytoplasm_token: str = ""
+    min_nucleus_area: str = "50"
+    cellpose_model: Any = None
+    cellpose_nuclei_channel: str = ""
+    cellpose_diameter: str = "0"
+    cellpose_flow_threshold: str = "0.4"
+    cellpose_cellprob_threshold: str = "0.0"
+    stardist_prob_thresh: str = "0.2"
+    stardist_nms_thresh: str = ""
     #: Filename schema (``analyze.schema_section``): the schema string the picker writes, and its separator.
     filename_schema: str = ""
     filename_sep: str = "_"

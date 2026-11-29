@@ -920,6 +920,7 @@ class RemoteFormDialog(QDialog):
     # ── advanced expander ──────────────────────────────────────────────────
 
     def _on_advanced_toggled(self, checked: bool) -> None:
+        self._state.advanced_open = bool(checked)
         self._advanced_btn.setArrowType(Qt.DownArrow if checked else Qt.RightArrow)
         self._advanced_frame.setVisible(checked)
 

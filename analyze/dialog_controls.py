@@ -226,6 +226,8 @@ class RemoteFormState:
     #: An ssh probe (Test SSH) or a profile fetch is in flight: its button waits for the answer.
     testing_ssh: bool = False
     fetching: bool = False
+    #: The *Remote paths* disclosure is open.
+    advanced_open: bool = False
 
 
 def _form_action(spec_id: str, label: str, intent: str, tooltip: str = "", *, disabled=None) -> ControlSpec:

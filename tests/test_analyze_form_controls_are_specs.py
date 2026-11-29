@@ -335,3 +335,28 @@ def test_a_typed_segmentation_channel_is_the_state(tab):
     tab._nuclear_token_edit.setText("DAPI")
     assert tab._form_state.nuclear_token == "DAPI"
     assert tab._collect_run_spec().opts["nuclear_token"] == "DAPI"
+
+
+# ── the per-method parameter pages ────────────────────────────────────────────
+
+def test_the_method_parameters_the_run_collects_are_the_state_however_the_boxes_were_set(tab):
+    tab._cytoplasm_edit.setText("CYTO")
+    tab._min_nucleus_area_edit.setText("75")
+    tab._cellpose_model_cb.setValue(tab._cellpose_model_cb.itemData(tab._cellpose_model_cb.count() - 1))
+    tab._cellpose_nuclei_channel_edit.setText("DAPI")
+    tab._cellpose_diameter_edit.setText("30")
+    tab._cellpose_flow_thr_edit.setText("0.5")
+    tab._cellpose_cellprob_thr_edit.setText("-1")
+    tab._stardist_prob_thresh_edit.setText("0.3")
+    tab._stardist_nms_thresh_edit.setText("0.4")
+    st = tab._form_state
+    assert (st.cytoplasm_token, st.min_nucleus_area, st.cellpose_diameter) == ("CYTO", "75", "30")
+    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("stardist_seeded_watershed_cell"))
+    o = tab._collect_run_spec().opts
+    assert (o["cytoplasm_token"], o["min_nucleus_area_px"]) == ("CYTO", "75")
+    assert o["cellpose_model"] == tab._cellpose_model_cb.value() == st.cellpose_model
+    assert (o["cellpose_nuclei_channel"], o["cellpose_diameter"]) == ("DAPI", "30")
+    assert (o["cellpose_flow_threshold"], o["cellpose_cellprob_threshold"]) == ("0.5", "-1")
+    assert (o["stardist_prob_thresh"], o["stardist_nms_thresh"]) == ("0.3", "0.4")
+    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("stardist_nuclei"))
+    assert tab._collect_run_spec().opts["cytoplasm_token"] == ""         # only the watershed method sends it

@@ -376,7 +376,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         ``build_pipeline_args`` coerces once, after validation has had its say.
         """
         method = self._seg_method()
-        cyto = self._cytoplasm_edit.text().strip()
+        cyto = self._form_state.cytoplasm_token.strip()
         if method != "stardist_seeded_watershed_cell":
             cyto = ""
         sd_prob, sd_nms = self._stardist_threshold_values()
@@ -429,12 +429,12 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             phase_token=self._phase_token(),
             segmentation_method=method,
             cytoplasm_token=cyto,
-            min_nucleus_area_px=self._min_nucleus_area_edit.text().strip(),
-            cellpose_model=self._cellpose_model_cb.value(),
-            cellpose_diameter=self._cellpose_diameter_edit.text().strip(),
-            cellpose_flow_threshold=self._cellpose_flow_thr_edit.text().strip(),
-            cellpose_cellprob_threshold=self._cellpose_cellprob_thr_edit.text().strip(),
-            cellpose_nuclei_channel=self._cellpose_nuclei_channel_edit.text().strip(),
+            min_nucleus_area_px=self._form_state.min_nucleus_area.strip(),
+            cellpose_model=self._form_state.cellpose_model,
+            cellpose_diameter=self._form_state.cellpose_diameter.strip(),
+            cellpose_flow_threshold=self._form_state.cellpose_flow_threshold.strip(),
+            cellpose_cellprob_threshold=self._form_state.cellpose_cellprob_threshold.strip(),
+            cellpose_nuclei_channel=self._form_state.cellpose_nuclei_channel.strip(),
             **self._nanowell_option_values(),
         )
         return opts

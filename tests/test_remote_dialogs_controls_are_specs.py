@@ -246,3 +246,15 @@ def test_the_form_s_probe_and_fetch_buttons_are_specs_that_wait_for_their_answer
     # Test SSH with no alias answers on the form, and takes nothing.
     dlg._test_btn.click()
     assert dlg._test_btn.isEnabled() and "Set an SSH alias" in dlg._test_result_lbl.text()
+
+
+def test_the_remote_paths_disclosure_keeps_its_state(qtbot, isolated_config):  # noqa: F811
+    import analyze.remote_dialog as ard
+
+    dlg = ard.RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    assert dlg._state.advanced_open is False and "▾" not in dlg._advanced_btn.text()
+    dlg._advanced_btn.setChecked(True)
+    assert dlg._state.advanced_open is True and not dlg._advanced_frame.isHidden()
+    dlg._advanced_btn.setChecked(False)
+    assert dlg._state.advanced_open is False

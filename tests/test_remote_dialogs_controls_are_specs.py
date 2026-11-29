@@ -112,3 +112,21 @@ def test_remote_storage_expire_in_uses_the_days_the_box_shows(qtbot, staged, mon
     assert dlg._state.expire_days == 30
     dlg._expire_btn.click()
     assert seen == ["set to expire in 30 days"]
+
+
+# ── Bootstrap log ─────────────────────────────────────────────────────────────
+
+def test_the_bootstrap_buttons_are_specs_and_take_turns_with_their_reasons(qtbot, monkeypatch):
+    import analyze.remote_dialog as ard
+    from analyze import dialog_controls as dc
+
+    monkeypatch.setattr(ard.BootstrapLogDialog, "_spawn", lambda self: None)       # no subprocess in this test
+    dlg = ard.BootstrapLogDialog(None, alias="hpc")
+    qtbot.addWidget(dlg)
+    assert (bound_of(dlg._cancel_btn).spec.id, bound_of(dlg._close_btn).spec.id) == ("bootstrap_cancel", "bootstrap_close")
+    assert dlg._cancel_btn.isEnabled() and not dlg._close_btn.isEnabled()
+    assert "Cancel stops it" in dlg._close_btn.toolTip()
+    dlg._mark_finished(0)
+    assert not dlg._cancel_btn.isEnabled() and dc.BootstrapState().running is True
+    assert "already ended" in dlg._cancel_btn.toolTip() and dlg._close_btn.isEnabled()
+    assert dlg._close_btn.isDefault()

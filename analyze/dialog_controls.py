@@ -146,3 +146,29 @@ STORAGE_HOST_DAYS = ControlSpec(
 STORAGE_EXPIRE_DAYS = ControlSpec(
     id="storage_expire_days", kind=k.NUMBER, label="Expire after days", place=k.card("Folders on the server"),
     bind="storage.expire_days", minimum=1, label_hidden="the row's own caption reads “Expire in … days”")
+
+
+# ── Bootstrap log ────────────────────────────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class BootstrapState:
+    """The Bootstrap log window: the bootstrap is running until it ends, and Cancel and Close take turns."""
+
+    running: bool = True
+    #: Cancel was pressed: the signal is sent, and the process is on its way out.
+    cancelling: bool = False
+
+
+def _cancel_reason(store) -> str | None:
+    if not store.read("bootstrap.running"):
+        return "The bootstrap has already ended."
+    return "Cancel was sent; waiting for the bootstrap to stop." if store.read("bootstrap.cancelling") else None
+
+
+BOOTSTRAP_CANCEL = ControlSpec(
+    id="bootstrap_cancel", kind=k.ACTION, label="Cancel", button=k.DESTRUCTIVE, place=_FOOT,
+    disabled=_cancel_reason, on_press=lambda store: store.press("cancel"))
+BOOTSTRAP_CLOSE = ControlSpec(
+    id="bootstrap_close", kind=k.ACTION, label="Close", button=k.DEFAULT, place=_FOOT,
+    disabled=lambda store: "The bootstrap is still running: Cancel stops it." if store.read("bootstrap.running") else None,
+    on_press=lambda store: store.press("close"))

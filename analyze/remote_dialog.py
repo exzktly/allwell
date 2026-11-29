@@ -50,10 +50,13 @@ from services import ssh_key_setup
 from services.subprocess_kill import signal_subprocess
 from services.remote_srun_retry import redirect_words_message, stray_words_message
 from services.scheduler_probe import ProbeRun
+from analyze import dialog_controls as dc
 from analyze.granted_node_panel import GrantedNodePanel
 from analyze.scheduler_test_dialog import SchedulerTestDialog
 from services.subprocess_text import TEXT_UTF8
 from ui import theme
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
 from widgets.spin_box import SpinBox
 from ui import buttons, dialog_chrome, text_roles
 from widgets.card import Card
@@ -1347,11 +1350,11 @@ class BootstrapLogDialog(QDialog):
         card.body().addWidget(self._log, 1)
         layout.addWidget(card, 1)
 
-        self._cancel_btn = buttons.destructive("Cancel", self)
-        self._cancel_btn.clicked.connect(self._on_cancel)
-        self._close_btn = buttons.default("Close", self)
-        self._close_btn.setEnabled(False)
-        self._close_btn.clicked.connect(self.accept)
+        self._state = dc.BootstrapState()
+        self._binder = Binder(dc.DialogStore(self._state, "bootstrap", {"cancel": self._on_cancel,
+                                                                        "close": self.accept}))
+        self._cancel_btn, self._close_btn = render_actions([dc.BOOTSTRAP_CANCEL, dc.BOOTSTRAP_CLOSE], self._binder)
+        self._binder.refresh()
         layout.addWidget(dialog_chrome.footer(self, None, self._cancel_btn, self._close_btn))
 
         self._restore_geometry()
@@ -1488,8 +1491,8 @@ class BootstrapLogDialog(QDialog):
             self._title_lbl.setText(
                 f"Bootstrap of {self._alias} failed (exit {code})."
             )
-        self._cancel_btn.setEnabled(False)
-        self._close_btn.setEnabled(True)
+        self._state.running = False
+        self._binder.refresh()          # Cancel gives way to Close, each with its reason
         self._close_btn.setDefault(True)
         self.finished_ok.emit(code)
 
@@ -1499,7 +1502,8 @@ class BootstrapLogDialog(QDialog):
             return
         self._append("\n[cancel] sending SIGTERM to bootstrap subprocess group…\n")
         signal_subprocess(self._proc)
-        self._cancel_btn.setEnabled(False)
+        self._state.cancelling = True
+        self._binder.refresh()
 
     # ── log helpers ──────────────────────────────────────────────────────
 

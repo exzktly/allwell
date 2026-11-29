@@ -360,3 +360,31 @@ def test_the_method_parameters_the_run_collects_are_the_state_however_the_boxes_
     assert (o["stardist_prob_thresh"], o["stardist_nms_thresh"]) == ("0.3", "0.4")
     tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("stardist_nuclei"))
     assert tab._collect_run_spec().opts["cytoplasm_token"] == ""         # only the watershed method sends it
+
+
+def test_the_method_page_boxes_are_specs_with_their_widths_tooltips_and_defaults(tab):
+    boxes = {
+        "analyze_min_nucleus_area": (tab._min_nucleus_area_edit, 60, "50"),
+        "analyze_cellpose_nuclei_channel": (tab._cellpose_nuclei_channel_edit, 80, ""),
+        "analyze_cellpose_diameter": (tab._cellpose_diameter_edit, 70, "0"),
+        "analyze_cellpose_flow": (tab._cellpose_flow_thr_edit, 70, "0.4"),
+        "analyze_cellpose_cellprob": (tab._cellpose_cellprob_thr_edit, 70, "0.0"),
+        "analyze_stardist_prob": (tab._stardist_prob_thresh_edit, 70, "0.2"),
+        "analyze_stardist_nms": (tab._stardist_nms_thresh_edit, 70, ""),
+    }
+    for spec_id, (widget, width, default) in boxes.items():
+        assert bound_of(widget).spec.id == spec_id
+        assert widget.minimumWidth() == widget.maximumWidth() == width      # fixed, as the entry helper made them
+        assert widget.text() == default, spec_id
+    assert tab._stardist_prob_thresh_edit.placeholderText() == "auto" and tab._stardist_prob_thresh_edit.toolTip()
+    assert "Typical cell diameter" in tab._cellpose_diameter_edit.toolTip()
+    assert bound_of(tab._cytoplasm_edit).spec.id == "analyze_cytoplasm" and tab._cytoplasm_edit.toolTip()
+    assert bound_of(tab._cellpose_model_cb).spec.id == "analyze_cellpose_model"
+    assert tab._cellpose_model_cb.values()[0] == "cpsam" and "Cellpose-SAM" in tab._cellpose_model_cb.toolTip()
+
+
+def test_a_restore_that_sets_a_method_box_from_code_reaches_the_state(tab):
+    tab._cellpose_diameter_edit.setText("45")                              # what a sidecar restore does
+    tab._cellpose_model_cb.setValue("cyto3")
+    assert tab._form_state.cellpose_diameter == "45" and tab._form_state.cellpose_model == "cyto3"
+    assert tab._collect_run_spec().opts["cellpose_diameter"] == "45"

@@ -16,6 +16,7 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
 
+
 class AnalyzeFormStore:
     """The form's state as ``"analyze.<field>"`` paths, and the named intents its action specs raise."""
 
@@ -225,6 +226,66 @@ SEG_CHANNEL = ControlSpec(
     tooltip=("The channel the cells are found in. Type its name as it appears in the filenames, or pick one of the "
              "channels listed above. A name that is not listed above is a separate channel, used only to find the "
              "cells."))
+
+#: General-Cellpose models, ``(--cellpose_model value, label)``. The label says which Cellpose each model needs, which the
+#: old bare list left to a tooltip: the app installs Cellpose 4, and a run refuses the Cellpose 3 models by name.
+CELLPOSE_MODEL_OPTIONS = (
+    ("cpsam", "cpsam (Cellpose-SAM)"),
+    ("cyto3", "cyto3 (needs Cellpose 3)"),
+    ("cyto2", "cyto2 (needs Cellpose 3)"),
+    ("cyto", "cyto (needs Cellpose 3)"),
+    ("nuclei", "nuclei (needs Cellpose 3)"),
+)
+
+_PARAM_CAPTION = "the row's own caption names it"
+_SEG = k.card("Segmentation")
+
+
+def _param(spec_id: str, label: str, bind: str, width: int, *, tooltip="", placeholder: str = "") -> ControlSpec:
+    """A parameter page's text box: its state follows every change (typed or set by a restore), its width is fixed."""
+    return ControlSpec(id=spec_id, kind=k.TEXT, label=label, place=_SEG, bind=bind, commit="set",
+                       placeholder=placeholder, tooltip=tooltip, label_hidden=_PARAM_CAPTION,
+                       extra={"fixed_width": width})
+
+
+def _stardist_help(which: int):
+    def text(_store) -> str:
+        # Read from the pipeline's single definition, when the page is built: importing it at module scope would pull
+        # scipy and scikit-image into the form's import cost.
+        from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP
+        return (PROB_THRESH_HELP, NMS_THRESH_HELP)[which]
+    return text
+
+
+MIN_NUCLEUS_AREA = _param("analyze_min_nucleus_area", "Min nucleus area", "analyze.min_nucleus_area", 60)
+CELLPOSE_NUCLEI_CHANNEL = _param("analyze_cellpose_nuclei_channel", "Nucleus channel (optional)",
+                                 "analyze.cellpose_nuclei_channel", 80)
+CELLPOSE_DIAMETER = _param(
+    "analyze_cellpose_diameter", "Cell diameter", "analyze.cellpose_diameter", 70,
+    tooltip=("Typical cell diameter in pixels. Cellpose resizes each image so cells this size become the 30 px its "
+             "model was trained on, so smaller values are slower (15 px: about 4x) and larger ones faster. 0 skips the "
+             "resize and segments as if cells were 30 px."))
+CELLPOSE_FLOW = _param(
+    "analyze_cellpose_flow", "Flow threshold", "analyze.cellpose_flow_threshold", 70,
+    tooltip=("How far a mask's shape may disagree with the flows Cellpose predicted before the mask is thrown away. "
+             "Higher keeps more, and more irregular, cells. Cellpose's default is 0.4."))
+CELLPOSE_CELLPROB = _param(
+    "analyze_cellpose_cellprob", "Cell-prob threshold", "analyze.cellpose_cellprob_threshold", 70,
+    tooltip=("The cell-probability floor for calling a pixel part of a cell. Lower (-1, -2) finds faint or "
+             "low-contrast cells the default misses, at the risk of more background objects. Cellpose's default is 0."))
+STARDIST_PROB = _param("analyze_stardist_prob", "Nucleus probability", "analyze.stardist_prob_thresh", 70,
+                       tooltip=_stardist_help(0), placeholder="auto")
+STARDIST_NMS = _param("analyze_stardist_nms", "Overlap (NMS)", "analyze.stardist_nms_thresh", 70,
+                      tooltip=_stardist_help(1), placeholder="auto")
+CYTOPLASM = ControlSpec(
+    id="analyze_cytoplasm", kind=k.TEXT, label="Cytoplasm channel", place=_SEG, bind="analyze.cytoplasm_token",
+    commit="set", label_hidden=_PARAM_CAPTION,
+    tooltip="The cytoplasm stain as it appears in the filenames: type it, or pick one of the channels listed above.")
+CELLPOSE_MODEL = ControlSpec(
+    id="analyze_cellpose_model", kind=k.CHOICE, label="Model", place=_SEG, bind="analyze.cellpose_model",
+    options=tuple(Option(v, label) for v, label in CELLPOSE_MODEL_OPTIONS), label_hidden=_PARAM_CAPTION,
+    tooltip=("cpsam: Cellpose-SAM, Cellpose 4's model, which the app installs. cyto3, cyto2, cyto and nuclei are "
+             "Cellpose 3's and run only where Cellpose 3 is installed; on Cellpose 4 a run refuses them by name."))
 
 ADD_CHANNEL = ControlSpec(
     id="analyze_add_channel", kind=k.ACTION, label="Add channel", button=k.DEFAULT, place=k.card("Channels"),

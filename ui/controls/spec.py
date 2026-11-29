@@ -169,7 +169,7 @@ class ControlSpec:
     * *placeholder* — what an empty text field reads.
     * *summary* — a page row's value (``"3 of 12"``), a function of the store.
     * *on_press* — what an action or a page row does, a function of the store.
-    * *commit* — when a text field writes: ``"finish"`` (Enter or leaving the field), ``"change"`` (each edit) or ``"enter"`` (Enter only: a field
+    * *commit* — when a text field writes: ``"finish"`` (Enter or leaving the field), ``"change"`` (each edit) ``"set"`` (every change of the text, typed or set from code: a field a restore also writes) or ``"enter"`` (Enter only: a field
       whose value is a command, such as an address to go to, that must not fire when focus merely moves on).
     * *to_text* / *from_text* — a text field's conversion between its state value and what it shows.
     * *compact* — a choice that sizes to its current entry (``widgets.labeled_combo.unlabelled``) rather than to
@@ -270,8 +270,8 @@ def spec_problems(spec: ControlSpec) -> list[str]:
                        "pop-up (choice)")
     if spec.kind in (CHOICE, SEGMENTED, MULTI) and spec.options is None:
         out.append(f"a {spec.kind} needs options")
-    if spec.commit not in ("finish", "change", "enter"):
-        out.append(f"commit is 'finish', 'change' or 'enter', not {spec.commit!r}")
+    if spec.commit not in ("finish", "change", "set", "enter"):
+        out.append(f"commit is 'finish', 'change', 'set' or 'enter', not {spec.commit!r}")
     if callable(spec.label):
         return out              # a label read from the store is checked where it is drawn (``spec_labels_clipped``)
     label = spec.label.strip()

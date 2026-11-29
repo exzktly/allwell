@@ -415,6 +415,15 @@ class AnalyzeFormChromeMixin:
         cell.layout().addWidget(note)
         return note
 
+    def _spec_entry(self, parent: QWidget, spec) -> QLineEdit:
+        """The text box of *spec*, bound to the form's binder and added to *parent*'s layout (a row's cell)."""
+        from ui.controls.build import build_control
+
+        widget, adapter = build_control(spec, None, store=self._form_binder.store)
+        self._form_binder.attach(spec, widget, adapter, home=spec.place.home)
+        parent.layout().addWidget(widget)
+        return widget
+
     def _entry(self, parent: QWidget, default: str = "", width: int = 80) -> QLineEdit:
         """Create a QLineEdit, add it to *parent*'s layout, and return it."""
         e = QLineEdit(default, parent)

@@ -12,7 +12,19 @@ pipeline-info restore in ``analyze/pinfo.py`` and the option collection in
 
 from __future__ import annotations
 
-from analyze.form_controls import SEG_CHANNEL, follow_text, follow_value
+from analyze.form_controls import (
+    CELLPOSE_CELLPROB,
+    CELLPOSE_DIAMETER,
+    CELLPOSE_FLOW,
+    CELLPOSE_MODEL,
+    CELLPOSE_MODEL_OPTIONS,
+    CELLPOSE_NUCLEI_CHANNEL,
+    CYTOPLASM,
+    MIN_NUCLEUS_AREA,
+    SEG_CHANNEL,
+    STARDIST_NMS,
+    STARDIST_PROB,
+)
 from ui.controls.build import adopt
 
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
@@ -25,17 +37,6 @@ from ui import theme
 #: The widths of the Segmentation channel and Cytoplasm channel fields, in pixels.
 _SEG_CHANNEL_FIELD_W = 160
 _CYTOPLASM_FIELD_W = 120
-
-#: General-Cellpose models, ``(--cellpose_model value, label)``. The label says
-#: which Cellpose each model needs, which the old bare list left to a tooltip:
-#: the app installs Cellpose 4, and a run refuses the Cellpose 3 models by name.
-CELLPOSE_MODEL_OPTIONS = (
-    ("cpsam", "cpsam (Cellpose-SAM)"),
-    ("cyto3", "cyto3 (needs Cellpose 3)"),
-    ("cyto2", "cyto2 (needs Cellpose 3)"),
-    ("cyto", "cyto (needs Cellpose 3)"),
-    ("nuclei", "nuclei (needs Cellpose 3)"),
-)
 
 # The two routines that run StarDist, and therefore take its thresholds. Kept
 # next to the controls that depend on it rather than imported from the pipeline:
@@ -127,15 +128,12 @@ class AnalyzeSegParamsMixin:
         cyto_cell = self._row(ws, "Cytoplasm channel")
         self._cytoplasm_edit = TextCombo(cyto_cell)
         self._cytoplasm_edit.setFixedWidth(_CYTOPLASM_FIELD_W)
-        follow_text(self, "cytoplasm_token", self._cytoplasm_edit)
-        self._cytoplasm_edit.setToolTip("The cytoplasm stain as it appears in the filenames: type it, or pick one of the "
-                                        "channels listed above.")
+        adopt(CYTOPLASM, self._cytoplasm_edit, self._form_binder)
         cyto_cell.layout().addWidget(self._cytoplasm_edit)
         cyto_cell.layout().addStretch(1)
         self._cytoplasm_edit.textChanged.connect(lambda _: self._refresh_segmentation_hints())
         area_cell = self._row(ws, "Min nucleus area")
-        self._min_nucleus_area_edit = self._entry(area_cell, "50", width=60)
-        follow_text(self, "min_nucleus_area", self._min_nucleus_area_edit)
+        self._min_nucleus_area_edit = self._spec_entry(area_cell, MIN_NUCLEUS_AREA)
         _px = QLabel("pixels", area_cell)
         _px.setProperty("textRole", "help")
         area_cell.layout().addWidget(_px)
@@ -152,15 +150,11 @@ class AnalyzeSegParamsMixin:
         self._cellpose_model_cb = ValueCombo(CELLPOSE_MODEL_OPTIONS, cp)
         self._cellpose_model_cb.setFixedWidth(self._SEG_METHOD_CB_W)
         self._form_state.cellpose_model = self._cellpose_model_cb.value()
-        follow_value(self, "cellpose_model", self._cellpose_model_cb)
-        self._cellpose_model_cb.setToolTip(
-            "cpsam: Cellpose-SAM, Cellpose 4's model, which the app installs. cyto3, cyto2, cyto and nuclei are "
-            "Cellpose 3's and run only where Cellpose 3 is installed; on Cellpose 4 a run refuses them by name.")
+        adopt(CELLPOSE_MODEL, self._cellpose_model_cb, self._form_binder)
         m_cell.layout().addWidget(self._cellpose_model_cb)
         m_cell.layout().addStretch(1)
         n_cell = self._row(cp, "Nucleus channel (optional)")
-        self._cellpose_nuclei_channel_edit = self._entry(n_cell, "", width=80)
-        follow_text(self, "cellpose_nuclei_channel", self._cellpose_nuclei_channel_edit)
+        self._cellpose_nuclei_channel_edit = self._spec_entry(n_cell, CELLPOSE_NUCLEI_CHANNEL)
         n_cell.layout().addStretch(1)
         self._seg_param_stack.addPage("cellpose", cp)
 
@@ -307,9 +301,7 @@ class AnalyzeSegParamsMixin:
                "smaller values are slower (15 px: about 4x) and larger ones "
                "faster. 0 skips the resize and segments as if cells were 30 px.")
         d_cell = self._row(sec, "Cell diameter", tooltip=tip)
-        self._cellpose_diameter_edit = self._entry(d_cell, "0", width=70)
-        follow_text(self, "cellpose_diameter", self._cellpose_diameter_edit)
-        self._cellpose_diameter_edit.setToolTip(tip)
+        self._cellpose_diameter_edit = self._spec_entry(d_cell, CELLPOSE_DIAMETER)
         self._field_note(d_cell, "px · 0 = 30")
         d_cell.layout().addStretch(1)
         # _row() returns the right-hand cell; the label is in its parent, so the
@@ -329,17 +321,13 @@ class AnalyzeSegParamsMixin:
         flow_tip = ("How far a mask's shape may disagree with the flows Cellpose predicted before the mask is "
                     "thrown away. Higher keeps more, and more irregular, cells. Cellpose's default is 0.4.")
         f_cell = self._row(sec, "Flow threshold", tooltip=flow_tip)
-        self._cellpose_flow_thr_edit = self._entry(f_cell, "0.4", width=70)
-        follow_text(self, "cellpose_flow_threshold", self._cellpose_flow_thr_edit)
-        self._cellpose_flow_thr_edit.setToolTip(flow_tip)
+        self._cellpose_flow_thr_edit = self._spec_entry(f_cell, CELLPOSE_FLOW)
         f_cell.layout().addStretch(1)
         prob_tip = ("The cell-probability floor for calling a pixel part of a cell. Lower (-1, -2) finds faint or "
                     "low-contrast cells the default misses, at the risk of more background objects. Cellpose's "
                     "default is 0.")
         c_cell = self._row(sec, "Cell-prob threshold", tooltip=prob_tip)
-        self._cellpose_cellprob_thr_edit = self._entry(c_cell, "0.0", width=70)
-        follow_text(self, "cellpose_cellprob_threshold", self._cellpose_cellprob_thr_edit)
-        self._cellpose_cellprob_thr_edit.setToolTip(prob_tip)
+        self._cellpose_cellprob_thr_edit = self._spec_entry(c_cell, CELLPOSE_CELLPROB)
         c_cell.layout().addStretch(1)
         # As with the diameter, the label sits in the parent of the cell _row() returns.
         self._cellpose_threshold_rows = (f_cell.parentWidget(), c_cell.parentWidget())
@@ -374,19 +362,12 @@ class AnalyzeSegParamsMixin:
         # The help goes on the row too, so hovering the words "Nucleus
         # probability" answers — not only hovering the narrow entry box.
         prob_cell = self._row(sec, "Nucleus probability", tooltip=prob_help)
-        self._stardist_prob_thresh_edit = self._entry(
-            prob_cell, DEFAULT_PROB_THRESH_TEXT, width=70)
-        self._stardist_prob_thresh_edit.setPlaceholderText("auto")
-        follow_text(self, "stardist_prob_thresh", self._stardist_prob_thresh_edit)
-        self._stardist_prob_thresh_edit.setToolTip(prob_help)
+        self._stardist_prob_thresh_edit = self._spec_entry(prob_cell, STARDIST_PROB)
         prob_cell.layout().addWidget(self._info_icon(prob_cell, prob_help))
         prob_cell.layout().addStretch(1)
 
         nms_cell = self._row(sec, "Overlap (NMS)", tooltip=nms_help)
-        self._stardist_nms_thresh_edit = self._entry(nms_cell, "", width=70)
-        self._stardist_nms_thresh_edit.setPlaceholderText("auto")
-        follow_text(self, "stardist_nms_thresh", self._stardist_nms_thresh_edit)
-        self._stardist_nms_thresh_edit.setToolTip(nms_help)
+        self._stardist_nms_thresh_edit = self._spec_entry(nms_cell, STARDIST_NMS)
         nms_cell.layout().addWidget(self._info_icon(nms_cell, nms_help))
         nms_cell.layout().addStretch(1)
 

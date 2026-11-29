@@ -174,7 +174,7 @@ class _TextAdapter:
     def set_value(self, value) -> None:
         # Text a person is typing and has not committed yet wins over a refresh another control's change set off:
         # re-reading the state into the field would erase it mid-word (Qt sets ``isModified`` on typing only).
-        if self.w.isModified() and self._commit != "change":
+        if self.w.isModified() and self._commit not in ("change", "set"):
             return
         text = self._to(value)
         if self.w.text() != text:
@@ -189,6 +189,8 @@ class _TextAdapter:
             on_user_change(self.value())
         if self._commit == "change":
             self.w.textEdited.connect(lambda _t: on_user_change(self.value()))
+        elif self._commit == "set":
+            self.w.textChanged.connect(lambda _t: on_user_change(self.value()))
         elif self._commit == "enter":
             self.w.returnPressed.connect(committed)
         else:
@@ -417,6 +419,8 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     w.setProperty("specId", spec.id)
     if kind not in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW, k.PATH):
         w.setAccessibleName(label)
+    if spec.extra.get("fixed_width"):
+        w.setFixedWidth(int(spec.extra["fixed_width"]))
     if spec.max_width:
         w.setMaximumWidth(spec.max_width)
     tip = spec.tooltip if isinstance(spec.tooltip, str) else ""

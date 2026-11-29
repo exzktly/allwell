@@ -44,6 +44,11 @@ class ValueCombo(QComboBox):
         self.setCurrentIndex(index)
         return True
 
+    def bindingAdapter(self):  # Qt naming
+        """``(getter, setter, signal)`` for ``ui.controls.build.adopt``: the current value, set by value, and the
+        combo's own change of selection."""
+        return self.value, self.setValue, self.currentIndexChanged
+
     def values(self) -> list[str]:
         """Every item's value, in order."""
         return [str(self.itemData(i)) for i in range(self.count())]

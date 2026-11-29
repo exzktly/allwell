@@ -338,13 +338,10 @@ def _setup_axes(ctx, n_axes: int):
 def shown_timepoint(ctx) -> float | None:
     """The timepoint the page draws: the loaded timepoint nearest the shared focus timepoint (N5), or the first when
     none is set — what its Timepoint control shows (``controls.DistributionStore``), the export writes and the cell
-    export scopes. ``None`` with no timepoint loaded."""
+    export scopes. ``None`` with no timepoint loaded. Offered from ``tp_options`` (``refresh_timepoints``)."""
     from review.core.timepoint_sync import current_focus_tp, nearest_index
 
-    try:
-        tps = [float(t) for t in get_all_timepoints(ctx)]
-    except (KeyError, AttributeError, TypeError, ValueError):
-        tps = []
+    tps = list(ctx.state.distribution.tp_options or ())
     if not tps:
         return None
     i = nearest_index(tps, current_focus_tp(ctx))
@@ -362,6 +359,16 @@ def set_timepoint(ctx, tp) -> None:
     else:
         set_focus_tp(ctx, tp, emit=False)
         redraw_distribution(ctx)
+
+
+def refresh_timepoints(ctx) -> None:
+    """Read the plate's timepoints into the state the Timepoint control offers (``DistributionState.tp_options``):
+    on show and on a channel change, never per redraw, because the read touches every well."""
+    try:
+        ctx.state.distribution.tp_options = [float(t) for t in get_all_timepoints(ctx)]
+    except (KeyError, AttributeError, TypeError, ValueError):
+        ctx.state.distribution.tp_options = []
+    refresh_controls(ctx)
 
 
 def refresh_controls(ctx) -> None:

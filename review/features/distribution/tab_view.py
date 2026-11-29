@@ -19,7 +19,7 @@ from review.features.export.service import (
     export_cell_data_from, export_distribution_data)
 from review.features.distribution.cell_scope_compute import cell_scope
 from review.features.distribution import controls
-from review.features.distribution.controller import LEFT_MARGIN, refresh_controls
+from review.features.distribution.controller import LEFT_MARGIN, refresh_timepoints
 
 
 def build_distribution_tab(ctx, parent: QWidget) -> None:
@@ -135,10 +135,10 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
         reason=no_selection_reason(),
     ), 1)
 
-    binder.refresh()
+    refresh_timepoints(ctx)     # the plate's timepoints, once, and every control from the state
 
 
 def refresh_distribution_timepoints(ctx) -> None:
     """The timepoints of a newly loaded dataset: the page's controls re-read from the state, its Timepoint list
-    among them (``controller.refresh_controls``)."""
-    refresh_controls(ctx)
+    among them (``controller.refresh_timepoints``)."""
+    refresh_timepoints(ctx)

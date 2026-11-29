@@ -78,12 +78,7 @@ class DistributionStore:
 
 
 def _timepoint_options(s: DistributionStore) -> list[Option]:
-    from review.data.data_loading import get_all_timepoints
-
-    try:
-        tps = get_all_timepoints(s.ctx)
-    except (KeyError, AttributeError, TypeError, ValueError):
-        tps = []
+    tps = list(s.st.tp_options or ())
     if not tps:
         return [Option(None, NOT_SET)]
     return [Option(float(tp), f"{tp:g}") for tp in tps]

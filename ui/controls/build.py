@@ -625,14 +625,19 @@ def render_actions(specs: Sequence[ControlSpec], binder: Binder, *, registry=Non
 
 class _WidgetAdapter:
     """A hand-built widget that offers ``bindingAdapter() -> (getter, setter, change_signal)`` (``StyledSlider``,
-    ``ChipGroup``, ``Stepper``, ``RailNav``…), driven by the binder like any spec-built control."""
+    ``ChipGroup``, ``Stepper``, ``RailNav``, ``MultiSelectButton``…), driven by the binder like any spec-built control;
+    when the spec has ``options`` and the widget offers ``bindingSetOptions``, the binder lists them too."""
 
     def __init__(self, widget) -> None:
         self.w = widget
         self._get, self._set, self._signal = widget.bindingAdapter()
 
-    def set_options(self, _options) -> None:
-        return
+    def set_options(self, options) -> None:
+        """A widget that lists entries offers ``bindingSetOptions(options)``; one that does not has no options to
+        manage (a slider), and the page keeps filling it."""
+        setter = getattr(self.w, "bindingSetOptions", None)
+        if callable(setter):
+            setter(options)
 
     def value(self):
         return self._get()

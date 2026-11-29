@@ -402,3 +402,26 @@ def test_text_being_typed_survives_a_refresh_another_control_sets_off(qapp):
     store.values["p.lo"] = "7"                   # set elsewhere after the commit
     binder.refresh()
     assert edit.text() == "7"
+
+
+def test_adopt_lists_a_spec_s_options_on_a_widget_that_offers_them(qapp):
+    """A widget with ``bindingSetOptions`` is filled from the spec's options on every refresh, as a spec-built choice is
+    (the pop-out's Timepoints and Channels buttons); without it the page would have to refill the list by hand."""
+    from widgets.multi_select import MultiSelectButton
+    from ui.controls.build import adopt
+
+    chosen = {"all": ["a"]}
+    store = MappingStore({"p.picked": ["b"]})
+    binder = Binder(store)
+    spec = ControlSpec(id="picker", kind=k.MULTI, label="Pick", place=k.band(), bind="p.picked",
+                       options=lambda s: [Option(v, v.upper()) for v in chosen["all"]])
+    button = MultiSelectButton(noun="picker")
+    adopt(spec, button, binder)
+    binder.refresh()
+    assert [(d, t) for d, t in button.items()] == [("a", "A")]
+    chosen["all"] = ["a", "b"]
+    binder.refresh()
+    assert [(d, t) for d, t in button.items()] == [("a", "A"), ("b", "B")]
+    assert button.checkedData() == ["b"]                    # the state's value, shown once the option exists
+    button.setCheckedData(["a", "b"])                       # a person's ticks reach the store
+    assert store.read("p.picked") == ["a", "b"]

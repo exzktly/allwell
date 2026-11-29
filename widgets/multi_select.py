@@ -294,6 +294,26 @@ class MultiSelectButton(QWidget):
         self._locked = list(keys or [])
         self._sync_page()
 
+    # ── binding (``ui.controls.build.adopt``) ────────────────────────────────
+    def bindingAdapter(self):
+        """``(getter, setter, change_signal)``: the value is the list of ticked data, in option order. A bare widget:
+        it knows nothing of the app that binds it."""
+        return self.checkedData, self.setCheckedData, self.changed
+
+    def bindingSetOptions(self, options) -> None:
+        """Make *options* (objects with ``.value`` and ``.label``) the entries, keeping the ticks of those still listed.
+        Never emits ``changed``: the list is not the selection."""
+        entries = [(o.value, o.label) for o in options]
+        if entries == [(d, t) for d, t in zip(self._data, self._labels)]:
+            return
+        kept = set(self.checkedData())
+        self.clear()
+        for value, label in entries:
+            self.addItem(label, value)
+        self._checked = [value in kept for value, _label in entries]
+        self._refresh_summary()
+        self._sync_page()
+
     def setOpener(self, opener: Callable[[MultiSelectButton], None] | None) -> None:
         """Show the page through *opener* (an inspector's push) instead of in
         a window of this button's own."""

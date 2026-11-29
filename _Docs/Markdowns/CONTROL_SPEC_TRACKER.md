@@ -80,63 +80,64 @@ reason in the row and at the site.
 | # | Page | State | Evidence / note |
 |---|---|---|---|
 | R1 | Nanowells — band (Metric, Channel, Well, Timepoint, Along x) and the Data page's Baseline, Cohort and Smoothing rows | done | `tests/test_nanowell_controls_are_specs.py` through `build_nanowell_tab`, and the page's walk in `tests/test_every_spec_shows_its_state.py`. Greyed Metric, Channel, Baseline and Timepoint now say why in their tooltip (the manual already said they did). The views' other controls are R1b |
-| R1b | Nanowells — every other control on its band and on its Data and Appearance pages | todo | |
+| R1b | Nanowells — every other control on its band and on its Data and Appearance pages | doing | `nanowell/section_controls.py` (joined to `controls.SPECS`): Plot (Show, Smoothing, Bins), Statistics (Compare, Test, the Rare responders tail, donor, flagged crops, vs), Rim focus, Exclude, QC (Show, One per well, Re-run, Resolve), Identity (Compare, Color, Reset zoom), Go to (an Enter-only text), the crop and image-channel settings rendered once per home (strip, Extremes, Array, pop-out; `_sync_crop_boxes` and `_refresh_image_channels` deleted), the Array section, and the anchor walk's Skip, Stop and One per well. Remaining: Subset (its preset combo next; the draft editor stays hand-built), Display range, the Excluded (n) menu, Set anchor, the Layers menu |
 | R2 | Plotting › Distribution | done | `tests/test_distribution_controls_are_specs.py` through the registry's builder, and the page's walk in `tests/test_every_spec_shows_its_state.py`. Mode and Layout became `DistributionState` fields (they lived only in their combos); the renderer, the export (through the `distribution.shown_timepoint` service), the cell export and the saved view (`features/distribution/view_state_io.py`) read state, never the controls; `sync_pool_checkbox`, `_sync_log_checkbox` and `_sync_distribution_tp_to_focus` are deleted. A greyed Pool replicates says why; Timepoint with nothing loaded reads *not set* |
 | R3 | Plotting › Scatter Plot (two modes sharing a page: a mode is a predicate) | done | `tests/test_scatter_controls_are_specs.py` and the page's walk in `tests/test_every_spec_shows_its_state.py` (both modes). Layout (now `ScatterState.layout`), Color by time and *Cells: All \| In gates* are specs offered by the mode predicate `ScatterStore.in_mode`; every redraw re-reads them. *Apply gates* was a switch on the band, which the design language allows only in an inspector row; decided (on the user's instruction to make the most informed choice): it narrows the cloud, so it stays on the band as a segmented control, *Cells: All \| In gates*. Hand-built: the axis pickers, timepoint pickers and Highlight saved cells — row R3b |
+| R3b | Scatter Plot — its axis pickers | done | `tests/test_scatter_controls_are_specs.py`. The eight per-cell and per-well pickers are specs over `ScatterState.ch_x` … `agg_metric_y` (`scatter/_axes.py`); every reader reads state; the saved view is behind `view_state_io` (`scatter/view_state_io.py`). Hand-built: the nanowell X/Y pair and Subset/Baseline, the timepoint pickers, Highlight saved cells |
 | R4 | Plotting › Heat Map | done | `tests/test_heatmap_controls_are_specs.py` and the page's walk. Timepoint (band), Aggregation and Rep-set avg (Data › Statistics), Scale, vmin, vmax, Transpose, Log scale, Show ± error, Label ticks from sample map (Appearance), Auto-populate, Clear, Empty cell (Layout) are specs; `HeatmapState.aggregation` is new state; the timepoint is the shared focus timepoint (`controller.shown_timepoint`, the `heatmap.shown_timepoint` service). Checkboxes in popovers became switches (they act at once in an inspector row). Reset now resets the aggregation; the grid-size spins, the colour-map picker and the labels page are hand-built |
 | R5 | Plotting › Bar Plots | done | `tests/test_barplot_controls_are_specs.py` and the page's walk. Group by, Show, Bins, Show significance, Bracket label, Reset order (Display) and Pool replicates (Statistics) are specs; the violin's Smooth value became `BarPlotState.violin_smooth`; the saved view moved to `barplot/view_state_io.py` behind the hook (`barplot.reset_view`, `barplot.refresh_controls`). Hand-built: the Timepoints picker, the Smooth slider (can now be adopted), Then relative to |
 | R6 | Plotting › Line Graphs | declined | The page builds no control of its own: Fold change, Statistics, Save and Style are shared code (rows R27–R29 when those are converted), and its two hidden combos are legacy shims other code reads by name. Nothing to convert here |
 | R7 | Plotting › Response Curves | done | `tests/test_response_controls_are_specs.py` and the page's walk. X and the Fit page's Model, Top, Bottom and Compare EC50 to are specs; X is read from the slice (`reconcile_x_variable`), the Compare series are `ResponseState.compare_offered`; Compare says why it is greyed. Hand-built: Channel and Property (filled by shared `channel_state_controller`), Series and Timepoints (multi-select pages with All/None and pick order) |
-| R8 | Statistics | todo | |
+| R8 | Statistics | done | `tests/test_stats_controls_are_specs.py` and the page's walk. Channel, Property, Statistic, Timepoint, Test, Control, Pair by / Factor (a callable label) and *and*, and Run test (a band action) are specs on `StatsState`; the hand relabel is deleted. Hand-built: the comparison-group editor |
 | R9 | Multivariate | done | `tests/test_multivariate_controls_are_specs.py` and the page's walk (each mode). Each mode's controls are `visible` predicates of `state.mode`; `_sync_controls`, `_refresh_timepoints`, `_refresh_facet_values` deleted; Standardize became a switch and says why it is greyed in Correlation. Hand-built: the mode tabs (page tabs), the Features picker |
 | R10 | Spatial | done | `tests/test_spatial_controls_are_specs.py` and the page's walk (each level). Level, Viz, Metric, Timepoint, the colony method, Min. samples, the Summary metric and Summary as, and Recompute are specs; five refresh closures deleted; greyed Metric and Timepoint say why. ε × median NND and Boundary % are being converted with the new decimal number (in progress on a worker) |
-| R11 | smFISH | todo | |
-| R12 | Image Browser › Segmentation | todo | |
-| R13 | Image Browser › Image Table | todo | |
-| R14 | Image Browser › Cell Browser | todo | |
-| R15 | Image Browser › Playground | todo | |
-| R16 | Home › Overview | todo | |
-| R17 | Home › Cell Gating | todo | |
-| R18 | Home › Sample Map | todo | |
-| R19 | Home › Ratios | todo | |
-| R20 | Home › Pipeline Info | todo | |
-| R21 | Home › QC Triage | todo | |
-| R22 | Review CSV | todo | |
-| R23 | Saved Cells | todo | |
-| R24 | Saved Plots | todo | |
-| R25 | Batch Export | todo | |
+| R11 | smFISH | done | `tests/test_smfish_controls_are_specs.py` and the page's walk. Channel, FOV, Timepoint, Threshold (trailing), LUT min / max, Show overlays, Apply global threshold and Refresh are specs on `SmfishState`; persistence writes state. Hand-built: This frame CDF, the status row |
+| R12 | Image Browser › Segmentation | done | `tests/test_segmentation_controls_are_specs.py` and the page's walk. Stage and the three overlay switches are specs. Hand-built: the Channel, FOV and Timepoint pickers (read by text by shared `core/frame_scope`), the ON-threshold stepper, brightness, swatches, the image tools |
+| R13 | Image Browser › Image Table | done | `tests/test_image_table_controls_are_specs.py` and the page's walk. The Appearance page's 28 rows are specs; `build_export_settings` deleted; a restored view refreshes them. Hand-built: the builder shelf (its band by a stated exception), Generate, the Cell page, the ON threshold |
+| R14 | Image Browser › Cell Browser | done | `tests/test_cell_browser_controls_are_specs.py` and the page's walk. Image, Per page, Boundaries, Spot counts (staged `want_*` fields Generate applies) and Load next (says why it is greyed). Hand-built: the channel chips, brightness rows, Generate, the sidebar |
+| R15 | Image Browser › Playground | done | `tests/test_playground_controls_are_specs.py` and the page's walk. Frame selectors, Open image / Use dataset, the stage, every correction parameter, StarDist and LUT fields, the threshold and QC fields are specs; the controller reads no widget but the colormap picker |
+| R16 | Home › Overview | done | `tests/test_home_controls_are_specs.py`. Reload and Check this dataset now are action specs; the rest of the page is a report (exempt from the walk with that reason) |
+| R17 | Home › Cell Gating | doing | `tests/test_cell_gating_controls_are_specs.py` (full app). Jump to the CDFs and Optimize ON cutoff… are specs. Hand-built: the two source radios (no radio kind), Auto-threshold (busy label — a callable label can now say it), the per-channel tables, the QC gate controls |
+| R18 | Home › Sample Map | doing | `tests/test_sample_map_controls_are_specs.py` and the page's walk. The layer switch is a spec bound by `adopt`; `set_layer` moves it through the binder. Hand-built: Quick Replicates (re-homed by the phone form by widget), the Variables rows, the Well Labels grid |
+| R19 | Home › Ratios | done | `tests/test_ratios_controls_are_specs.py`. Add ratio and Remove selected are specs (Remove says why it is greyed). Hand-built: the ratio table (rows of cell widgets) and Apply |
+| R20 | Home › Pipeline Info | declined | The page builds no control: a title, labels, rows of values and a table |
+| R21 | Home › QC Triage | done | `tests/test_triage_controls_are_specs.py`. Its six commands are action specs, each offered by the selected findings and saying what to select |
+| R22 | Review CSV | done | `tests/test_review_csv_controls_are_specs.py`. Refresh and Open in Segmentation are specs. Hand-built: the Well label and the FOV and Timepoint pickers (read by text, as on Segmentation), the table |
+| R23 | Saved Cells | done | `tests/test_saved_cells_controls_are_specs.py` and the page's walk. Every command and the Highlight / Exclude checkboxes (were checkable buttons) and Rename are specs saying what to select |
+| R24 | Saved Plots | done | `tests/test_saved_plots_controls_are_specs.py`. Clear all is a spec, greyed while the gallery is empty. Each card's buttons belong to the card |
+| R25 | Batch Export | doing | `tests/test_batch_export_controls_are_specs.py`. Sync from app, Clear all, Add group, the Output form (`OutputState`), the Channel / Property rows (`ChannelPick`) and the Fold change row are specs the runner reads. Remaining: Spread, Axes, the per-mode rows, Export (the primary), Quick setup |
 | R26 | Export style sidebar (the Appearance tab's figure style) | todo | |
-| R27 | Shared: the Plotting band's channel and property, and the per-page channel/property pairs filled by `review/core/channel_state_controller.py` | todo | Blocks Scatter's and Response's pickers (R3b, R7): needs helpers returning `Option` lists |
+| R27 | Shared: the Plotting band's channel and property, and the per-page channel/property pairs filled by `review/core/channel_state_controller.py` | doing | `channel_state_controller.plot_channel_options` / `stats_channel_options` / `metric_options` return `Option` lists; Statistics' Property, Response's Channel and Property and Scatter's axis pickers use them. The Plotting band's own pair is hand-built (it is every plot page's) |
 | R28 | Shared: Fold change and Statistics panels (`install_fold_change_controls`, `make_statistics_panel`) | todo | On every plot page |
-| R29 | Shared: the multi-select pickers (`open_multi_select`: Timepoints, Series) | todo | The `multi` kind lacks All/None, pick order and the page's readout |
+| R29 | Shared: the multi-select pickers (`open_multi_select`: Timepoints, Series) | todo | The `multi` kind is a `widgets.multi_select.MultiSelect` now (All / None); pick order and a readout remain |
 
 ### 4.4 Analyze (step 6.2)
 
 | # | Page | State | Evidence / note |
 |---|---|---|---|
-| A1 | Analyze form — Input card | todo | `analyze/run_spec._collect_run_spec` reads the bound state, not the widgets |
-| A2 | Analyze form — Channels | todo | |
-| A3 | Analyze form — Segmentation | todo | |
-| A4 | Analyze form — Nanowells section | todo | |
-| A5 | Analyze form — QC section | todo | |
-| A6 | Analyze form — Advanced, schema and storage options | todo | |
-| A7 | Analyze form — foot (Run pipeline, its reason) and Presets / Copy from a run | todo | Preflight and validation read the same state |
+| A1 | Analyze form — Input card | doing | `tests/test_analyze_form_controls_are_specs.py`. `AnalyzeFormState.input_dir` is read everywhere the folder was; Browse… is a spec. The full-path display stays a read-only field (the user-facing text must not change) |
+| A2 | Analyze form — Channels | doing | `AnalyzeFormState.channels`, index-aligned with the rows (a guard test holds it); Add channel is a spec. Hand-built: the rows |
+| A3 | Analyze form — Segmentation | doing | The method picker is a spec on `seg_method`, greyed with a reason while the nanowell mode fixes it. Hand-built: the channel TextCombo, the per-method pages |
+| A4 | Analyze form — Nanowells section | doing | The section's values are `AnalyzeFormState.nanowell`, mirrored from its widgets; `_nanowell_option_values` reads state |
+| A5 | Analyze form — QC section | doing | Image correction and QC values are state the run reads |
+| A6 | Analyze form — Advanced, schema and storage options | doing | Advanced, schema and run-time detection are state; well scope and storage options still read widgets |
+| A7 | Analyze form — foot (Run pipeline, its reason) and Presets / Copy from a run | doing | Remote options and Run on are state; Copy from a run… and Manage… are specs; the Run row and Presets are next (with A8) |
 | A8 | Analyze Run card | todo | |
 
 ### 4.5 Datasets (step 6.3)
 
 | # | Page | State | Evidence / note |
 |---|---|---|---|
-| D1 | Concatenate | todo | |
-| D2 | Subset | todo | |
-| D3 | Merge plates | todo | |
-| D4 | Validate | done | `tests/test_validate_controls_are_specs.py` and the page's walk. Apply repairs and Complete this run are action specs on `ValidateState`, placed in `tool_page`'s foot row; Apply repairs says why it is greyed. The dataset PathField is being converted now that PATH is a PathField |
-| D5 | OME import | todo | |
-| D6 | CZI import | todo | |
-| D7 | ND2 import | todo | |
-| D8 | Import loose files | todo | |
-| D9 | Watch folder | doing | `tests/test_watch_folder_controls_are_specs.py` and the page's walk. Settings are `WatchFolderState`; the checkbox is a spec, greyed with a reason while a watch runs. The two decimal spin boxes and the folder field are being converted with the new decimal NUMBER and PathField PATH |
-| D10 | Job Queue | todo | |
+| D1 | Concatenate | done | `tests/test_concatenate_controls_are_specs.py` and the page's walk. Folders, gap, Undo and Open are specs on `ConcatenateState`. Hand-built: the mode radios, the equation row's Swap |
+| D2 | Subset | done | `tests/test_subset_controls_are_specs.py` and the page's walk. Source, schema, separator, Edit in place, destination and Open are specs on `SubsetState`. Hand-built: the plate and the timepoint / FOV / channel checkbox flows, which follow the source |
+| D3 | Merge plates | done | `tests/test_merge_plates_controls_are_specs.py` and the page's walk. The three folders, remap, origin and Open are specs on `MergePlatesState`. Hand-built: the Swap button |
+| D4 | Validate | done | `tests/test_validate_controls_are_specs.py` and the page's walk. The dataset folder (a PathField spec) and the follow-up actions (`render_actions`) on `ValidateState` |
+| D5 | OME import | done | `tests/test_ome_import_controls_are_specs.py` and the page's walk. 14 specs on `OmeImportState`. Hand-built: the timepoint picker, the acquisition plate, the stage path view, the well picker and the channel roles, which follow the file |
+| D6 | CZI import | done | `tests/test_packed_converter_controls_are_specs.py` and the page's walk (`datasets/core/packed_form.py`). Hand-built: Convert the whole folder, the timepoint and well pickers |
+| D7 | ND2 import | done | `tests/test_packed_converter_controls_are_specs.py`, parametrised over CZI and ND2 (one shared spec module) |
+| D8 | Import loose files | done | `tests/test_import_loose_controls_are_specs.py` and the page's walk. Hand-built: the schema picker (no `bindingAdapter` yet) |
+| D9 | Watch folder | done | `tests/test_watch_folder_controls_are_specs.py` and the page's walk. The folder, the two decimal fields and the checkbox are specs on `WatchFolderState` |
+| D10 | Job Queue | done | `tests/test_job_queue_controls_are_specs.py` and the page's walk. The header's commands (Start/Pause and Stop job/Stop both jobs as callable labels), the Recipes checkbox and the Runs filter are specs. Hand-built: the per-job rows |
 
 ### 4.6 Dialogs (step 6.4)
 
@@ -189,8 +190,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 16
-doing: 3
-todo: 66
-declined: 1
+done: 38
+doing: 14
+todo: 33
+declined: 2
 <!-- /counts -->

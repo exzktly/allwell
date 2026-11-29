@@ -7,8 +7,11 @@ sections (``ui.controls.build``) and one :class:`ui.controls.binding.Binder` kee
 The state is read and written through :class:`NanowellStore`, the only place that knows how a path maps onto
 ``NanowellState`` and the controller's setters (which save, refresh and redraw).
 
-The page's other controls — Subset, Rim focus, Statistics, Wells, the views' own sections, the anchor walk — are
-still built by hand in their ``*_view`` modules (``_Docs/Markdowns/CONTROL_SPEC_TRACKER.md``, row R1b).
+The section controls — the Plot section's Show, Smoothing and Bins, the Statistics section, Rim focus, Exclude, the QC
+view's Show, One per well, Re-run and Resolve, and the Identity view's Compare, Color and Reset zoom — are in
+``section_controls.py``, whose ``SECTION_SPECS`` join :data:`SPECS` below. The page's other controls — Subset, Go to, the
+Array and Extremes sections, Pictures, the pop-out, the window strip and the anchor walk — are still built by hand in
+their ``*_view`` modules (``_Docs/Markdowns/CONTROL_SPEC_TRACKER.md``, row R1b).
 """
 
 from __future__ import annotations

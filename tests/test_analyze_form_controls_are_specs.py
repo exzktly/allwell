@@ -250,3 +250,53 @@ def test_the_nanowell_options_the_run_collects_are_the_state_however_the_boxes_w
     assert tab._form_state.nanowell_on is True
     tab._nanowell_cb.setChecked(False)
     assert tab._collect_run_spec().opts["nanowell_format"] == ""
+
+
+# ── A8: the run row and the handlers that read the state ──────────────────────
+
+def test_the_run_row_is_specs_that_say_when_each_can_be_pressed(tab):
+    from analyze.form_controls import NO_RUN, PENDING_INPUT
+
+    ids = [bound_of(b).spec.id for b in (tab._queue_btn, tab._suspend_btn, tab._stop_btn, tab._run_btn)]
+    assert ids == ["analyze_queue", "analyze_suspend", "analyze_stop", "analyze_run"]
+    # Idle: Run is on screen and can be pressed; Suspend and Stop are not on screen and cannot be pressed.
+    assert not tab._run_btn.isHidden() and tab._run_btn.isEnabled()
+    assert tab._suspend_btn.isHidden() and tab._stop_btn.isHidden()
+    assert not tab._stop_btn.isEnabled() and NO_RUN in tab._stop_btn.toolTip()
+    tab._show_run_buttons(running=True)
+    assert tab._run_btn.isHidden() and not tab._run_btn.isEnabled()
+    assert not tab._stop_btn.isHidden() and tab._stop_btn.isEnabled() and tab._suspend_btn.isEnabled()
+    tab._show_run_buttons(running=False)
+    assert not tab._stop_btn.isEnabled() and tab._run_btn.isEnabled()
+    # A queued job's output as the input greys Run with its reason, and the queue button follows the sink.
+    tab._pending_input = ("/not/yet", "written by a queued job")
+    tab._sync_run_for_pending()
+    assert not tab._run_btn.isEnabled() and PENDING_INPUT in tab._run_btn.toolTip()
+    assert tab._queue_btn.isHidden()
+    tab.set_queue_sink(lambda *_a: None)
+    assert not tab._queue_btn.isHidden()
+
+
+def test_the_run_scope_and_storage_the_run_collects_are_the_state(tab):
+    tab._only_wells_edit.setText("A01, B02")
+    tab._skip_wells_edit.setText("C03")
+    tab._force_wells_edit.setText("D04")
+    tab._phase_reference_cb.setChecked(False)
+    tab._tophat_source_dtype_cb.setChecked(False)
+    opts = tab._collect_run_spec().opts
+    assert opts["only_wells"] == ["A01", "B02"] and opts["skip_wells"] == ["C03"] and opts["force_wells"] == ["D04"]
+    assert opts["phase_output"] != "reference" and opts["tophat_dtype"] != "source"
+    assert tab._form_state.only_wells == "A01, B02"
+    assert "only A01, B02" in tab._run_scope_summary() and "skip C03" in tab._run_scope_summary()
+
+
+def test_the_remote_group_follows_the_run_on_state(tab):
+    tab._remote_cb.addItem("cluster", userData="cluster")
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.count() - 1)
+    assert not tab._remote_params_widget.isHidden()
+    tab._cleanup_remote_cb.setChecked(False)
+    assert not tab._dry_run_cleanup_cb.isEnabled()
+    tab._cleanup_remote_cb.setChecked(True)
+    assert tab._dry_run_cleanup_cb.isEnabled()
+    tab._remote_cb.setCurrentIndex(0)
+    assert tab._remote_params_widget.isHidden()

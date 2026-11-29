@@ -207,6 +207,10 @@ class Binder:
 
     def refresh(self) -> None:
         """Re-read every control from the state, then run the derived refreshes."""
+        # A page that adds and removes controls (a channel row, a dialog page) leaves records of widgets Qt has deleted;
+        # dropped here, so the binder holds the controls that exist, not every one that ever did.
+        self._bound = [b for b in self._bound if b.alive()]
+        self._groups = [g for g in self._groups if shiboken6.isValid(g.item)]
         self._refreshes += 1
         self._quiet += 1
         try:

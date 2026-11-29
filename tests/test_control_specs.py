@@ -402,3 +402,24 @@ def test_text_being_typed_survives_a_refresh_another_control_sets_off(qapp):
     store.values["p.lo"] = "7"                   # set elsewhere after the commit
     binder.refresh()
     assert edit.text() == "7"
+
+
+def test_a_refresh_drops_the_records_of_widgets_that_were_deleted(qapp):
+    """A page that adds and removes controls would otherwise keep one record per control it ever built."""
+    import shiboken6
+
+    from ui.controls.build import build_control
+
+    binder = Binder(MappingStore({"p.a": "x", "p.b": "y"}))
+    host = QWidget()
+    widgets = []
+    for name in ("a", "b"):
+        spec = ControlSpec(id=name, kind=k.TEXT, label=name.upper(), place=k.data("S"), bind=f"p.{name}")
+        widget, adapter = build_control(spec, host, store=binder.store)
+        binder.attach(spec, widget, adapter)
+        widgets.append(widget)
+    binder.refresh()
+    assert len(binder._bound) == 2
+    shiboken6.delete(widgets[0])
+    binder.refresh()
+    assert [b.spec.id for b in binder._bound] == ["b"]

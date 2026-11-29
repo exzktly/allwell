@@ -1,0 +1,108 @@
+"""The Segmentation page's (Review image's) controls as specs (``ui.controls``): the image *Stage* on its Data page and
+the three overlay switches on its Display page.
+
+What each control is is written here once; ``panel_view.build_review_image_panel`` renders the specs into their homes
+and one :class:`ui.controls.binding.Binder` keeps them on ``ReviewImageState``. :class:`ReviewImageStore` maps a path
+onto that state; a write redraws the image through the renderer's own entry points.
+
+Not specs, because the value is no state path or no kind is made for it: the Channel, FOV and Timepoint pickers (the
+renderer offers their values from the plate and reads them back by text), the ON threshold stepper, the brightness
+range page, the three colour swatches, and the zoom and editing tools under the image.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from review.core.lazy import lazy as _lazy
+from ui.controls import spec as k
+from ui.controls.spec import ControlSpec, Option
+
+# Bound lazily: this module is only ever imported by the Segmentation panel, which keeps ``image_browser`` deletable.
+_RI_RENDER = "review.features.image_browser.review_image.renderer"
+set_review_image_source = _lazy(_RI_RENDER, "set_review_image_source")
+refresh_review_image_ctx = _lazy(_RI_RENDER, "refresh_review_image_ctx")
+
+#: ``image_source`` value → what the Stage control and its row read.
+STAGES = {"raw": "Raw", "flatfield": "Flat-field", "corrected": "Corrected"}
+
+STAGE_TIP = (
+    "Image stage shown:\n"
+    "• Raw — unprocessed fluorescence.\n"
+    "• Flat-field — raw with only the selected flat-field applied "
+    "(recomputed live), before any background/top-hat. 'basic' flat-field "
+    "is approximated from the current well.\n"
+    "• Corrected — the saved final image (flat-field + background)."
+)
+BINARY_TIP = (
+    "Binary mask: cells above the active threshold are drawn white,\n"
+    "cells below are drawn black, on a black background.\n"
+    "Uses the same gating as the bar plots, filtered to the\n"
+    "displayed FOV/timepoint."
+)
+LAYERS_TIP = (
+    "Color each excluded cell by the layer that removed it — you\n"
+    "deleted it, the debris gate, the crop, the scatter gates, the\n"
+    "run's field verdict, or the focus cut. The color key appears\n"
+    "under the picture, listing only the layers this field actually\n"
+    "has cells for.\n"
+    "\n"
+    "Inclusion is the AND of all six, so a cell can fail more than one.\n"
+    "An outline can only be one color, so it shows the first — hover a\n"
+    "cell to read every layer that dropped it. That also means clicking\n"
+    "a cell back in CANNOT restore one a verdict column removed —\n"
+    "raise the threshold, or turn that layer off, instead.\n"
+    "\n"
+    "Works in Binary mask mode too."
+)
+
+_FIELDS = ("image_source", "show_outline", "binary_mask", "show_exclusion_layers")
+
+
+class ReviewImageStore:
+    """The Segmentation page's state as paths."""
+
+    def __init__(self, ctx) -> None:
+        self.ctx = ctx
+
+    @property
+    def st(self):
+        return self.ctx.state.review_image
+
+    def read(self, path: str) -> Any | None:
+        field = path.split(".", 1)[1]
+        if not path.startswith("review_image.") or field not in _FIELDS:
+            raise KeyError(path)
+        value = getattr(self.st, field)
+        return str(value) if field == "image_source" else bool(value)
+
+    def write(self, path: str, value) -> None:
+        field = path.split(".", 1)[1]
+        if not path.startswith("review_image.") or field not in _FIELDS:
+            raise KeyError(path)
+        if field == "image_source":
+            set_review_image_source(self.ctx, value)       # also drops the stage's stale brightness and redraws
+            return
+        setattr(self.st, field, bool(value))
+        self.st.preserve_view_on_refresh = True
+        refresh_review_image_ctx(self.ctx)
+
+    def stage_summary(self) -> str:
+        return STAGES.get(str(self.st.image_source), "")
+
+
+SPECS: tuple[ControlSpec, ...] = (
+    # Which image is shown — like the Channel, FOV and Timepoint beside it — not how it is drawn, so it is a Data page
+    # (``Stage: Corrected ›``). The page is titled for it, so the control carries no caption of its own.
+    ControlSpec(id="stage", kind=k.SEGMENTED, label="Stage", place=k.data("Stage"), bind="review_image.image_source",
+                options=tuple(Option(key, label) for key, label in STAGES.items()), tooltip=STAGE_TIP,
+                label_hidden="the page is titled Stage"),
+    # Three settings of the picture, each acting at once: switches named for what is true when on.
+    ControlSpec(id="outline", kind=k.SWITCH, label="Show outlines", place=k.appearance("Overlays"),
+                bind="review_image.show_outline"),
+    ControlSpec(id="binary", kind=k.SWITCH, label="Show as a binary mask", place=k.appearance("Overlays"),
+                bind="review_image.binary_mask", tooltip=BINARY_TIP),
+    # "Why was this cell removed" — the one surface in the app that answers it.
+    ControlSpec(id="layers", kind=k.SWITCH, label="Show why cells were removed", place=k.appearance("Overlays"),
+                bind="review_image.show_exclusion_layers", tooltip=LAYERS_TIP),
+)

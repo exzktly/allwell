@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.inspector_panels import as_display_row, make_popover_button, on_open
+from review.core.inspector_panels import refresh as _refresh_panel_button
 from widgets.range_page import parse_number
 from review.core.ui_helpers import (
     add_menu_action, btn_secondary,
@@ -31,6 +32,9 @@ from review.features.preview.delete_scope_view import (
 from review.features.crop.controller import (
     clear_crop_region, reset_crop_and_overrides, toggle_crop_edit_mode,
 )
+from review.features.preview import controls
+from ui.controls.binding import Binder
+from ui.controls.build import ColumnRows, render_rows
 from widgets.color_mark import ColorButton
 from widgets.stepper import Stepper
 from widgets.labeled_combo import unlabelled
@@ -66,14 +70,6 @@ review_image_refresh_color_swatch = _lazy(_RI_RENDER, "review_image_refresh_colo
 review_image_zoom_fit = _lazy(_RI_RENDER, "review_image_zoom_fit")
 review_image_zoom_step = _lazy(_RI_RENDER, "review_image_zoom_step")
 reset_review_image_colors = _lazy(_RI_RENDER, "reset_review_image_colors")
-set_review_image_source = _lazy(_RI_RENDER, "set_review_image_source")
-toggle_review_image_binary_mask = _lazy(_RI_RENDER, "toggle_review_image_binary_mask")
-refresh_review_image_binary_btn = _lazy(_RI_RENDER, "refresh_review_image_binary_btn")
-toggle_review_image_outline = _lazy(_RI_RENDER, "toggle_review_image_outline")
-refresh_review_image_outline_btn = _lazy(_RI_RENDER, "refresh_review_image_outline_btn")
-toggle_review_image_exclusion_layers = _lazy(
-    _RI_RENDER, "toggle_review_image_exclusion_layers")
-refresh_review_image_layers_btn = _lazy(_RI_RENDER, "refresh_review_image_layers_btn")
 toggle_selected_review_cell = _lazy(_RI_RENDER, "toggle_selected_review_cell")
 set_on_cutoff = _lazy("review.core.channel_state_controller", "set_on_cutoff")
 
@@ -227,76 +223,37 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     tools_lay.addWidget(edit_btn)
 
     # ── Display — how the image is drawn: overlays, brightness, colours ──
-    from widgets.segmented_control import SegmentedControl as _SegmentedControl
+    # The Stage and the three overlay switches are specs (``controls.SPECS``) kept on ``ReviewImageState`` by one
+    # binder; the rest of the page is hand-built (see ``controls``).
+    store = controls.ReviewImageStore(ctx)
+    binder = reg.register("_review_image_binder", Binder(store))
+
+    def placed(home):
+        return [spec for spec in controls.SPECS if spec.place.home == home]
+
     view_btn, view_panel, view_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
     view_btn.setToolTip("Overlay toggles, brightness and overlay colors")
 
     # Image-stage selector: Raw / Flat-field (recomputed) / Corrected (final). It chooses *which* image is shown
     # — like the Channel, FOV and Timepoint beside it — not how it is drawn, so it is a row of the Data tab
     # (``Stage: Corrected ›``) rather than a row of Display. Lets the user validate each correction stage in
-    # isolation. Defaults to Corrected (the saved final image). Signal wired AFTER initial setup so building the
-    # control doesn't fire the handler.
-    stage_names = {"raw": "Raw", "flatfield": "Flat-field", "corrected": "Corrected"}
+    # isolation. Defaults to Corrected (the saved final image).
     stage_btn, stage_panel, stage_lay = make_popover_button(
-        "Stage", ctrl, ctx=ctx, tab="data",
-        summary=lambda: stage_names.get(str(ctx.state.review_image.image_source), ""))
+        "Stage", ctrl, ctx=ctx, tab="data", summary=store.stage_summary)
     stage_btn.setToolTip("Which stage of the image is shown: raw, flat-field only, or the corrected final image")
     reg.register("_review_image_stage_btn", stage_btn)
-    source_seg = _SegmentedControl(stage_panel)
-    rt.source_seg = source_seg
-    for _data, _lbl in stage_names.items():
-        source_seg.addSegment(_lbl, data=_data)
-    source_seg.setCurrentByData(ctx.state.review_image.image_source)
-    source_seg.setToolTip(
-        "Image stage shown:\n"
-        "• Raw — unprocessed fluorescence.\n"
-        "• Flat-field — raw with only the selected flat-field applied "
-        "(recomputed live), before any background/top-hat. 'basic' flat-field "
-        "is approximated from the current well.\n"
-        "• Corrected — the saved final image (flat-field + background)."
-    )
-    source_seg.currentChanged.connect(
-        lambda _i: set_review_image_source(ctx, source_seg.currentData())
-    )
-    from review.core.inspector_panels import refresh as _refresh_panel_button
-    source_seg.currentChanged.connect(lambda _i: _refresh_panel_button(stage_btn))
-    stage_lay.addWidget(source_seg)
+    render_rows(ColumnRows(stage_panel, stage_lay), placed("data"), binder)
     stage_lay.addStretch(1)
+    binder.after_refresh(lambda: _refresh_panel_button(stage_btn))
 
     # Zoom lives in the tool row under the image, not here — it is used far too
     # often to sit two clicks deep inside a popover.
-
-    # Three settings of the picture, each acting at once: switches named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
-    from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
-    outline_btn = _ToggleSwitch("Show outlines", view_panel)
-    rt.outline_btn = outline_btn
-    outline_btn.setChecked(bool(ctx.state.review_image.show_outline))
-    outline_btn.clicked.connect(
-        lambda _=False: toggle_review_image_outline(ctx)
-    )
-    view_lay.addWidget(outline_btn)
-    refresh_review_image_outline_btn(ctx)
-
-    binary_btn = _ToggleSwitch("Show as a binary mask", view_panel)
-    rt.binary_btn = binary_btn
-    binary_btn.setChecked(bool(ctx.state.review_image.binary_mask))
-    binary_btn.clicked.connect(
-        lambda _=False: toggle_review_image_binary_mask(ctx)
-    )
-    view_lay.addWidget(binary_btn)
-    refresh_review_image_binary_btn(ctx)
-
-    # "Why was this cell removed" -- the one surface in the app that answers
-    # it. Beside the other two overlay toggles because it is the same kind of
-    # control: it changes what the picture says, not what is included.
-    layers_btn = _ToggleSwitch("Show why cells were removed", view_panel)
-    rt.layers_btn = layers_btn
-    layers_btn.setChecked(bool(ctx.state.review_image.show_exclusion_layers))
-    layers_btn.clicked.connect(
-        lambda _=False: toggle_review_image_exclusion_layers(ctx)
-    )
-    view_lay.addWidget(layers_btn)
-    refresh_review_image_layers_btn(ctx)
+    render_rows(ColumnRows(view_panel, view_lay), placed("appearance"), binder)
+    # The renderer's own refreshers (and tests that drive them) reach these through the runtime record.
+    rt.source_seg = binder.widget("stage")
+    rt.outline_btn = binder.widget("outline")
+    rt.binary_btn = binder.widget("binary")
+    rt.layers_btn = binder.widget("layers")
     ctrl.add_action(stage_btn)
     ctrl.add_action(view_btn)
     il.addWidget(ctrl)
@@ -472,6 +429,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # Default cursor reflects the initial Include-edit-mode state
     # (ForbiddenCursor when remove-cell mode is active).
     apply_review_image_cursor(ctx)
+    binder.refresh()
 
 # ``refresh_fov_btn_state`` moved to ``review.core.plot_toggles`` (A8
 # enabler E3) alongside the SEM/FOV toggles it pairs with, so any feature can

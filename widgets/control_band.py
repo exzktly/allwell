@@ -378,6 +378,11 @@ class ControlBand(QWidget):
         to(lent)
         return lent
 
+    def actionsTop(self) -> int:
+        """Where the action zone's buttons stand, in the band's coordinates: below the caption line, level with the
+        controls (a host holding lent actions stands them there too)."""
+        return self._actions.contentsMargins().top() + self.layout().contentsMargins().top()
+
     def lentActions(self) -> list[QWidget]:
         """The widgets :meth:`lendActions` has lent, in order."""
         return [w for w, _hidden in self._lent_actions]

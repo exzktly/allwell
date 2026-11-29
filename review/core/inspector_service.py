@@ -40,7 +40,7 @@ from collections.abc import Callable
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QPoint, QTimer
 from PySide6.QtWidgets import QWidget
 
 from core import phone_layout
@@ -319,8 +319,24 @@ def _sync_page_actions(h: InspectorHost) -> None:
         return
     _return_page_actions(h)
     if band is not None:
+        # Level with the controls beside them: where the first of them stood in the row, measured before it leaves.
+        anchor = next((w for w in band.actions() if lend(w) and not w.isHidden()), None)
         band.lendActions(lend, h.inspector.setHeaderActions)
         h.lent_band = band
+        if anchor is not None:
+            _level_page_actions(h, anchor)
+            QTimer.singleShot(0, lambda: _level_page_actions(h, anchor))   # once the column has its geometry
+
+
+def _level_page_actions(h: InspectorHost, anchor: QWidget) -> None:
+    """Set the held buttons' top so they stand level with the page's row: the band's action zone top, in the
+    inspector's coordinates."""
+    band = h.lent_band
+    if band is None or not (shiboken6.isValid(band) and shiboken6.isValid(h.inspector)):
+        return
+    win = h.inspector.window()
+    row_top = band.mapTo(win, QPoint(0, band.actionsTop())).y()
+    h.inspector.setHeaderActionsTop(row_top - h.inspector.mapTo(win, QPoint(0, 0)).y())
 
 
 def _open_host(ctx, h: InspectorHost) -> bool:

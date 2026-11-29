@@ -30,7 +30,7 @@ its host — a column beside the page, a sheet over it — decides what closing 
 A page pushed with ``large=True`` asks the host for its full height through
 :attr:`sizeWanted`.
 
-A host may also hand it **a page's own buttons** to hold above the header while it is open
+A host may also hand it **a page's own buttons** to hold under the header while it is open
 (:meth:`setHeaderActions`): at a desk the inspector stands beside the page, and the buttons that open it —
 the page's Display, Style and Share — sit over it rather than in the page's row, which gets their width.
 They are not lent like a page: the host takes them back with :meth:`takeHeaderActions` and returns them
@@ -193,16 +193,16 @@ class Inspector(QWidget):
         outer.setSpacing(0)
 
         s = theme.Spacing
-        # The page's own buttons, held above the header while a host lends them (``setHeaderActions``); hidden
+        # The page's own buttons, held under the header while a host lends them (``setHeaderActions``); hidden
         # while it holds none.
         self._actions_row = QWidget(self)
         self._actions_row.setObjectName("InspectorPageActions")
         self._actions_lay = QHBoxLayout(self._actions_row)
         self._actions_lay.setContentsMargins(s.sm, s.sm, s.sm, 0)
-        self._actions_lay.setSpacing(s.sm)
+        # One connected group: no gap between the buttons (``qss``).
+        self._actions_lay.setSpacing(0)
         self._actions_lay.addStretch(1)
         self._actions_row.hide()
-        outer.addWidget(self._actions_row)
 
         head = QWidget(self)
         head.setObjectName("InspectorHeader")
@@ -241,6 +241,7 @@ class Inspector(QWidget):
         row.addWidget(self.close_button)
         outer.addWidget(head)
         self._head = head
+        outer.addWidget(self._actions_row)
 
         self._tab_row = QWidget(self)
         tab_lay = QHBoxLayout(self._tab_row)
@@ -254,6 +255,7 @@ class Inspector(QWidget):
         outer.addWidget(self._stack, 1)
 
         self._sync_header()
+        self.tabChanged.connect(lambda _key: self._style_actions())
         form_registry.declare(self, FORM_KIND)
 
     # ── tabs ─────────────────────────────────────────────────────────────
@@ -444,14 +446,45 @@ class Inspector(QWidget):
 
     # ── a page's own buttons, above the header ───────────────────────────
     def setHeaderActions(self, widgets: list[QWidget]) -> None:
-        """Hold *widgets* — a page's own buttons — in a row above the header, right-aligned, in their order,
+        """Hold *widgets* — a page's own buttons — in a row under the header, right-aligned, in their order,
         replacing any held before (take those back first with :meth:`takeHeaderActions`). Each keeps whether it
         was hidden."""
         for w in widgets:
             hidden = w.isHidden()
             self._actions_lay.addWidget(w)
             w.setHidden(hidden)
+            w.installEventFilter(self)       # a page showing or hiding one re-joins the group
         self._actions_row.setVisible(bool(self.headerActions()))
+        self._style_actions()
+
+    def setHeaderActionsTop(self, top: int) -> None:
+        """Put the held buttons *top* pixels below the inspector's top edge, or as near as the header above them
+        allows — the host passes where they stood in the page's row, so they stay level with the controls beside
+        them."""
+        s = theme.Spacing
+        self._actions_lay.setContentsMargins(s.sm, max(0, int(top) - self._head.sizeHint().height()), s.sm, s.sm)
+
+    def _style_actions(self) -> None:
+        """Draw the held buttons as one connected group: each shown one's place in it (``segment``: ``only``,
+        ``first``, ``middle``, ``last``) rounds its outer corners, and the one whose ``bandRole`` names the tab on
+        show is selected (``segmentSelected``) — the page's Display while the Display tab is open, its Style while the
+        Style tab is."""
+        from widgets.control_band_form import ROLE_PROPERTY
+
+        shown = [w for w in self.headerActions() if not w.isHidden()]
+        for w in self.headerActions():
+            if w in shown:
+                i, n = shown.index(w), len(shown)
+                place = "only" if n == 1 else "first" if i == 0 else "last" if i == n - 1 else "middle"
+            else:
+                place = ""
+            _set_style_property(w, "segment", place)
+            _set_style_property(w, "segmentSelected", bool(self._current) and w.property(ROLE_PROPERTY) == self._current)
+
+    def eventFilter(self, obj, ev) -> bool:  # Qt naming
+        if ev.type() in (QEvent.Show, QEvent.Hide) and obj in self.headerActions():
+            self._style_actions()
+        return False
 
     def headerActions(self) -> list[QWidget]:
         """The widgets held above the header, in order."""
@@ -462,7 +495,10 @@ class Inspector(QWidget):
         """Let go of the widgets held above the header and return them, in order, for their owner to put back."""
         held = self.headerActions()
         for w in held:
+            w.removeEventFilter(self)
             self._actions_lay.removeWidget(w)
+            _set_style_property(w, "segment", "")
+            _set_style_property(w, "segmentSelected", False)
         self._actions_row.hide()
         return held
 
@@ -688,3 +724,32 @@ class Inspector(QWidget):
             self.crumb_label.setText("")
             self.title_label.setText(self._title)
         self.crumb_label.setVisible(bool(self.crumb_label.text()))
+
+
+def _set_style_property(widget: QWidget, name: str, value) -> None:
+    """Set a property the style sheet reads and re-polish, only when it changes."""
+    if widget.property(name) == value:
+        return
+    widget.setProperty(name, value)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def qss() -> str:
+    """The rules of the group the inspector holds a page's buttons in (``setHeaderActions``), carried in the
+    application sheet (``ui.component_qss.WIDGET_SHEETS``): one connected button — square inner corners, one shared
+    edge between neighbours — and the selected segment in the selected pair, as the segmented control draws it."""
+    c, r = theme.Colors, theme.Radii
+    group = "QWidget#InspectorPageActions"
+    return (
+        f"{group} QToolButton[segment=\"first\"], {group} QToolButton[segment=\"middle\"] {{"
+        f" border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-right-width: 0px; }}"
+        f"{group} QToolButton[segment=\"middle\"], {group} QToolButton[segment=\"last\"] {{"
+        f" border-top-left-radius: 0px; border-bottom-left-radius: 0px; }}"
+        f"{group} QToolButton[segment=\"first\"] {{ border-top-left-radius: {r.sm}px;"
+        f" border-bottom-left-radius: {r.sm}px; }}"
+        f"{group} QToolButton[segment=\"last\"] {{ border-top-right-radius: {r.sm}px;"
+        f" border-bottom-right-radius: {r.sm}px; }}"
+        f"{group} QToolButton[segmentSelected=\"true\"] {{ background-color: {c.selected};"
+        f" color: {c.selected_fg}; }}"
+    )

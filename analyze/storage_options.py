@@ -19,10 +19,10 @@ that file sits at its line budget.
 
 from __future__ import annotations
 
-from analyze.form_controls import follow_checked
-
 from PySide6.QtWidgets import QWidget
 
+from analyze import advanced_controls as adv
+from analyze.advanced_controls import PHASE_REFERENCE_TIP, SOURCE_DTYPE_TIP  # noqa: F401 — the tips other code reads from here
 from pipeline.output_policy import (
     PHASE_OUTPUT_COPY,
     PHASE_OUTPUT_REFERENCE,
@@ -31,36 +31,14 @@ from pipeline.output_policy import (
 )
 from widgets.wrap_checkbox import WrapCheckBox
 
-PHASE_REFERENCE_TIP = (
-    "The phase / brightfield channel is never background-corrected, so its "
-    "corrected image is the input image unchanged. Ticked, the run does not "
-    "save it a second time into <WELL>_out.zip — Review shows the phase frame "
-    "from the input archive in/<WELL>.zip instead, so keep the in/ folder with "
-    "the dataset. Unticked, the phase image is resaved into the output archive "
-    "as before. Measurements are identical either way.")
-
-SOURCE_DTYPE_TIP = (
-    "Ticked, corrected images are saved at the input's bit depth (8- or "
-    "16-bit) instead of 32-bit float — about half the size. A frame whose "
-    "values do not fit, or a floating-point input, stays 32-bit. Measurements "
-    "are identical either way; images viewed in Review differ by at most half "
-    "a count.")
-
 
 def build_storage_rows(form, sec: QWidget) -> None:
     """Add the two checkboxes to *sec*, both ticked, as ``_phase_reference_cb``
-    and ``_tophat_source_dtype_cb`` on *form*."""
-    form._phase_reference_cb = WrapCheckBox(
-        "Reference the phase input image instead of resaving it", sec)
-    form._phase_reference_cb.setChecked(True)
-    follow_checked(form, "phase_reference", form._phase_reference_cb)
-    form._phase_reference_cb.setToolTip(PHASE_REFERENCE_TIP)
+    and ``_tophat_source_dtype_cb`` on *form*: specs on the form's state (``analyze.advanced_controls``)."""
+    form._phase_reference_cb = form._adopt_control(adv.PHASE_REFERENCE, WrapCheckBox(adv.PHASE_REFERENCE.label, sec))
     sec.layout().addWidget(form._phase_reference_cb)
-    form._tophat_source_dtype_cb = WrapCheckBox(
-        "Store corrected images at the input's bit depth", sec)
-    form._tophat_source_dtype_cb.setChecked(True)
-    follow_checked(form, "tophat_source_dtype", form._tophat_source_dtype_cb)
-    form._tophat_source_dtype_cb.setToolTip(SOURCE_DTYPE_TIP)
+    form._tophat_source_dtype_cb = form._adopt_control(
+        adv.TOPHAT_SOURCE_DTYPE, WrapCheckBox(adv.TOPHAT_SOURCE_DTYPE.label, sec))
     sec.layout().addWidget(form._tophat_source_dtype_cb)
 
 

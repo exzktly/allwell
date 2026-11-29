@@ -214,8 +214,10 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
 
 
     def _refresh_remote_controls(self) -> None:
-        """Show the remote-only parameter group only while a remote is selected,
-        and enable the dry-run-cleanup checkbox only while auto-delete is on.
+        """Show the remote-only parameter group only while a remote is selected. The
+        dry-run-cleanup checkbox is enabled only while auto-delete is on and a remote
+        is chosen: its spec says so, and the binder (refreshed by the state's write)
+        keeps it.
 
         It changes what is *reachable* and never what is *set*. Forcing
         auto-delete back on for Local, and clearing dry-run whenever it was
@@ -231,7 +233,7 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         """
         is_remote = self._form_state.remote_name is not None
         self._remote_params_widget.setVisible(is_remote)
-        self._dry_run_cleanup_cb.setEnabled(is_remote and self._form_state.cleanup_remote)
+        self._form_binder.refresh()
 
     def open_manage_remotes(self) -> None:
         """Open the Manage Remotes dialog and rebuild "Run on" from disk after.

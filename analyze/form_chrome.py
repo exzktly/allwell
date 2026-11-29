@@ -416,14 +416,64 @@ class AnalyzeFormChromeMixin:
         cell.layout().addWidget(note)
         return note
 
-    def _spec_entry(self, parent: QWidget, spec) -> QLineEdit:
-        """The text box of *spec*, bound to the form's binder and added to *parent*'s layout (a row's cell)."""
+    def _spec_entry(self, parent: QWidget, spec, *, item: QWidget | None = None) -> QLineEdit:
+        """The text box of *spec*, bound to the form's binder and added to *parent*'s layout (a row's cell). *item*
+        is the row the binder shows and hides with the spec's ``visible`` rule, when the control is not alone in
+        its row's cell."""
         from ui.controls.build import build_control
 
         widget, adapter = build_control(spec, None, store=self._form_binder.store)
-        self._form_binder.attach(spec, widget, adapter, home=spec.place.home)
+        self._fill_now(self._form_binder.attach(spec, widget, adapter, item=item, home=spec.place.home))
         parent.layout().addWidget(widget)
         return widget
+
+    def _spec_control(self, parent: QWidget | None, spec, *, item: QWidget | None = None, stretch: int = 0) -> QWidget:
+        """Any spec-built control (a check box, a pop-up, a text box), bound and added to *parent*'s layout, showing
+        its options and its state at once: a restore or a reader that runs before the form's first refresh finds
+        the choices in place."""
+        from ui.controls.build import build_control
+
+        widget, adapter = build_control(spec, None, store=self._form_binder.store)
+        bound = self._form_binder.attach(spec, widget, adapter, item=item, home=spec.place.home)
+        self._fill_now(bound)
+        if parent is not None:                  # a control that is placed elsewhere (a section's header)
+            parent.layout().addWidget(widget, stretch)
+        return widget
+
+    def _adopt_control(self, spec, widget: QWidget, *, item: QWidget | None = None) -> QWidget:
+        """Bind a widget the page built itself (it offers ``bindingAdapter()``) to *spec*, showing its state at once."""
+        from ui.controls.build import adopt
+
+        self._fill_now(adopt(spec, widget, self._form_binder, item=item))
+        return widget
+
+    def _after_form_refresh(self, fn) -> None:
+        """Run ``fn(page)`` after every refresh of the form's binder: what a row shows that no spec owns (a help note,
+        a count). The binder is held by the page, so it holds the page only weakly."""
+        import weakref
+
+        ref = weakref.ref(self)
+
+        def run() -> None:
+            page = ref()
+            if page is not None:
+                fn(page)
+
+        self._form_binder.after_refresh(run)
+
+    def _fill_now(self, bound) -> None:
+        """Put *bound*'s options and state into its widget, with its signals blocked: nothing reads this as a change."""
+        from PySide6.QtCore import QSignalBlocker
+
+        spec, store = bound.spec, self._form_binder.store
+        blocker = QSignalBlocker(bound.widget)
+        try:
+            if spec.options is not None:
+                bound.adapter.set_options(spec.options_for(store))
+            if spec.valued:
+                bound.adapter.set_value(store.read(spec.bind))
+        finally:
+            blocker.unblock()
 
     def _entry(self, parent: QWidget, default: str = "", width: int = 80) -> QLineEdit:
         """Create a QLineEdit, add it to *parent*'s layout, and return it."""

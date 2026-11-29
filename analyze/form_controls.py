@@ -18,7 +18,8 @@ from ui.controls.spec import ControlSpec, Option
 
 
 class AnalyzeFormStore:
-    """The form's state as ``"analyze.<field>"`` paths, and the named intents its action specs raise."""
+    """The form's state as ``"analyze.<field>"`` paths (``analyze.nanowell.<key>`` for the Nanowells section's values,
+    ``analyze.channel.<uid>.<field>`` for a channel row's), and the named intents its action specs raise."""
 
     def __init__(self, state, *, intents: dict[str, Callable[[], object]] | None = None) -> None:
         self.state = state
@@ -38,6 +39,8 @@ class AnalyzeFormStore:
 
     def read(self, path: str) -> Any | None:
         name = self._name(path)
+        if name.startswith("nanowell."):
+            return self.state.nanowell.get(name.partition(".")[2])
         if name.startswith("channel."):
             row, field = self._channel(name)
             return getattr(row, field) if row is not None else None
@@ -45,6 +48,9 @@ class AnalyzeFormStore:
 
     def write(self, path: str, value) -> None:
         name = self._name(path)
+        if name.startswith("nanowell."):
+            self.state.nanowell[name.partition(".")[2]] = value
+            return
         if name.startswith("channel."):
             row, field = self._channel(name)
             if row is not None:
@@ -94,88 +100,45 @@ SEG_METHOD = ControlSpec(
 AUTO_THRESHOLD_METHODS = {"otsu": "Otsu (whole dataset)", "controls": "Positive / negative controls"}
 
 
-def follow_text(page, field: str, edit) -> None:
-    """Keep ``page._form_state.<field>`` equal to a text box on every change, typed or set (a preset, a sidecar, a
-    queued job): connected before anything reacts to the box, so a reader finds the state already current."""
-    edit.textChanged.connect(lambda text, st=page._form_state: setattr(st, field, text))
+def options(pairs) -> tuple[Option, ...]:
+    """``(value, label)`` pairs as a spec's options."""
+    return tuple(Option(value, label) for value, label in pairs)
 
 
-def follow_value(page, field: str, combo) -> None:
-    """The same for a ``widgets.value_combo.ValueCombo``: the state holds its value."""
-    combo.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, field, combo.value()))
+def _only(**given) -> dict:
+    """The keyword arguments a spec factory was given a value for, so the spec's own defaults stand for the rest."""
+    return {name: value for name, value in given.items() if value is not None}
 
 
-def follow_value_data(page, field: str, combo) -> None:
-    """The same for a plain pop-up: the state holds the chosen entry's data."""
-    combo.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, field, combo.currentData()))
+def row_text(spec_id: str, label: str, bind: str, place, *, width: int = 0, tooltip="", placeholder: str = "",
+             visible=None, disabled=None, hidden: str = "the row's own label names it") -> ControlSpec:
+    """A text box in one of the form's rows: its state follows every change, typed or set from code (a restore), and
+    its width, when it has one, is fixed (the form's width pass reads it)."""
+    return ControlSpec(
+        id=spec_id, kind=k.TEXT, label=label, place=place, bind=bind, commit="set", placeholder=placeholder,
+        tooltip=tooltip, label_hidden=hidden, extra={"fixed_width": width} if width else {},
+        **_only(visible=visible, disabled=disabled))
 
 
-def follow_checked(page, field: str, box) -> None:
-    """The same for a check box."""
-    box.toggled.connect(lambda on, st=page._form_state: setattr(st, field, bool(on)))
+def row_check(spec_id: str, label: str, bind: str, place, *, tooltip="", visible=None, disabled=None) -> ControlSpec:
+    """A check box in one of the form's rows (it labels itself)."""
+    return ControlSpec(id=spec_id, kind=k.CHECKBOX, label=label, place=place, bind=bind, tooltip=tooltip,
+                       **_only(visible=visible, disabled=disabled))
 
 
-#: ``(state field, the form's attribute holding the widget, how it is read)`` for the boxes of the Output, Performance,
-#: Scratch, Run scope, Remote options and run-time detection cards.
-_FOLLOWED = (
-    ("csv_prefix", "_csv_prefix_edit", "text"),
-    ("run_check", "_run_check_cb", "checked"),
-    ("tf_threads", "_tf_threads_edit", "text"),
-    ("workers", "_workers_edit", "text"),
-    ("stardist_tile_px", "_stardist_tile_px_edit", "text"),
-    ("cpu_only", "_cpu_only_cb", "checked"),
-    ("allow_low_disk", "_allow_low_disk_cb", "checked"),
-    ("scratch_dir", "_scratch_edit", "text"),
-    ("auto_detect", "_auto_detect_cb", "checked"),
-    ("add_detected_channels", "_add_detected_channels_cb", "checked"),
-    ("remote_batch_size", "_remote_batch_size_edit", "text"),
-    ("remote_upload_ahead", "_remote_upload_ahead_cb", "value"),
-    ("cleanup_remote", "_cleanup_remote_cb", "checked"),
-    ("dry_run_cleanup", "_dry_run_cleanup_cb", "checked"),
-)
-
-
-def follow_form(page) -> None:
-    """Keep the form state equal to the rest of the form's boxes (``_FOLLOWED``) from now on, after bringing it up
-    to what each shows now (a box's build default is not always the dataclass's)."""
-    for field_name, attr, how in _FOLLOWED:
-        widget = getattr(page, attr, None)
-        if widget is None:
-            continue
-        if how == "text":
-            setattr(page._form_state, field_name, widget.text())
-            follow_text(page, field_name, widget)
-        elif how == "checked":
-            setattr(page._form_state, field_name, bool(widget.isChecked()))
-            follow_checked(page, field_name, widget)
-        else:
-            setattr(page._form_state, field_name, widget.value())
-            follow_value(page, field_name, widget)
-
-
-def follow_nanowell_text(page, key: str, edit) -> None:
-    """Keep ``page._form_state.nanowell[key]`` equal to a Nanowells box, typed or set."""
-    page._form_state.nanowell[key] = edit.text()
-    edit.textChanged.connect(lambda text, st=page._form_state: st.nanowell.__setitem__(key, text))
-
-
-def follow_nanowell_choice(page, key: str, combo) -> None:
-    """The same for a Nanowells pop-up: the state holds the chosen entry's data."""
-    page._form_state.nanowell[key] = combo.currentData()
-    combo.currentIndexChanged.connect(lambda _i, st=page._form_state: st.nanowell.__setitem__(key, combo.currentData()))
-
-
-def follow_shape_features(page, chips) -> None:
-    """Keep ``page._form_state.shape_features`` equal to the shape-metric picker's ticked metrics."""
-    page._form_state.shape_features = list(chips.checkedData())
-    chips.changed.connect(lambda st=page._form_state: setattr(st, "shape_features", list(chips.checkedData())))
+def row_choice(spec_id: str, label: str, bind: str, place, choices, *, tooltip="", visible=None, disabled=None,
+               hidden: str = "the row's own label names it") -> ControlSpec:
+    """A pop-up in one of the form's rows, over *choices* (options)."""
+    return ControlSpec(id=spec_id, kind=k.CHOICE, label=label, place=place, bind=bind, options=choices,
+                       tooltip=tooltip, label_hidden=hidden, **_only(visible=visible, disabled=disabled))
 
 
 def follow_remote(page) -> None:
-    """The same for the run footer's *Run on* picker (built after the form)."""
+    """Keep ``page._form_state.remote_name`` equal to the run footer's *Run on* picker (built after the form), and the
+    spec-rendered controls that read it (Dry-run cleanup) on it: the state is written through the binder."""
     box = page._remote_cb
     page._form_state.remote_name = box.currentData()
-    box.currentIndexChanged.connect(lambda _i, st=page._form_state: setattr(st, "remote_name", box.currentData()))
+    box.currentIndexChanged.connect(lambda _i, binder=page._form_binder: binder.write("analyze.remote_name", box.currentData()))
 
 
 COPY_FROM_RUN = ControlSpec(
@@ -208,7 +171,10 @@ def make_form_binder(page):
         "browse_input": call("_browse_input"), "add_channel": call("_fluor_add_row"),
         "copy_from_run": call("_open_pipeline_info"), "manage_remotes": call("open_manage_remotes"),
         "queue": call("_on_queue_requested"), "suspend": call("_suspend"), "stop": call("_stop"),
-        "run": call("_run"), "pair_blanks": call("_open_background_map_editor")}))
+        "run": call("_run"), "pair_blanks": call("_open_background_map_editor"),
+        "browse_scratch": call("_browse_scratch"),
+        "browse_nanowell_registration": call("_browse_nanowell_registration"),
+        "nanowell_preview": call("_on_nanowell_preview")}))
 
 
 PENDING_INPUT = ("The input folder is the output of a queued job that hasn't run yet — add this to the queue to run it "

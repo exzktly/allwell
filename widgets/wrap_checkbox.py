@@ -92,6 +92,11 @@ class WrapCheckBox(QWidget):
     def setChecked(self, value: bool) -> None:
         self._cb.setChecked(bool(value))
 
+    def bindingAdapter(self):  # Qt naming
+        """``(getter, setter, change_signal)`` for ``ui.controls.build.adopt``: whether it is ticked, set by value, and
+        the box's own ``toggled``. A bare widget: it knows nothing of the app that binds it."""
+        return self.isChecked, self.setChecked, self.toggled
+
     def text(self) -> str:
         return self._lbl.text()
 

@@ -1535,13 +1535,20 @@ allwell/
 │   │                              fields, Reuse registration, Test detection, and the run
 │   │                              validation; builds the count's model, input and cell
 │   │                              size into the Segmentation section's label-free page
+│   ├── nanowell_controls.py    ← the section's boxes as control specs on the typed state, and the
+│   │                              field tables (labels, tooltips) they are made from
 │   ├── nanowell_preflight.py   ← what is checkable before a nanowell run without reading an
 │   │                              image: record, archives, grids, overlap and seam estimate
 │   ├── nanowell_preview.py     ← the Test detection window and the marks drawn on the montage
 │   ├── qc_section.py           ← the Image correction section (the pixel
 │   │                              corrections) and Measurements & filters
 │   │                              (shape metrics, debris gate, per-cell focus)
+│   ├── qc_controls.py          ← those two sections' boxes as control specs, the
+│   │                              rule for each row's visibility, and the help notes
+│   │                              the binder's refresh keeps in step
 │   ├── advanced_section.py     ← the Advanced section: output, performance, scratch folder
+│   ├── advanced_controls.py    ← the boxes of Advanced, Run scope, Auto-threshold and
+│   │                              run-time detection as control specs (and their tips)
 │   ├── channel_rows.py         ← the channel rows: name, Role dropdown, ✕
 │   ├── run_problems.py         ← every reason the form cannot run, listed under Run
 │   ├── section_summaries.py    ← a folded section's summary line and "N changed"
@@ -8702,7 +8709,7 @@ now the footer.
 
 **A fresh form corrects as the command line does.** Flat-field defaults to
 `none` and background subtraction to `sliding_disk`
-(`analyze.qc_section.DEFAULT_FLATFIELD` / `DEFAULT_BACKGROUND`), the defaults in
+(`analyze.qc_controls.DEFAULT_FLATFIELD` / `DEFAULT_BACKGROUND`), the defaults in
 `pipeline/cli_args.py`, so a run from the form and one from
 `process_microscopy.py` with no flags correct the same way; neither needs a blank
 well. The two correction combos, the general-Cellpose model combo, the Run scope
@@ -23509,7 +23516,34 @@ read the fields; a restore that sets a widget from code reaches the state becaus
 `_run_binder`, greyed with their reasons from the state's `running` (the one flag of a run; `AnalyzeTab._running` is a
 view of it), `input_pending` and `queue_sink`; the page decides which are on screen, because the binder evaluates
 `disabled` only for a shown control. Hand-built widgets that offer a `bindingAdapter()` — `ValueCombo`, `TextCombo`,
-`SchemaPicker`, `MultiSelectButton` — are bound with `adopt`. The background map's controls are
+`SchemaPicker`, `MultiSelectButton`, `WrapCheckBox` — are bound with `adopt`. **The Nanowells section**
+(`analyze/nanowell_controls.py`, which ships with the Nanowells feature) is specs over `AnalyzeFormState.nanowell` (the
+section's values by run-option key, read and written as `analyze.nanowell.<key>`) and `nanowell_on`: Plate type (a
+segmented spec) and the mode's hidden check box (a second spec on the same state, so the two cannot disagree), the
+pop-ups, every numeric box, Reuse registration with its Browse… and Test detection…. Every one is greyed while the mode is
+off by its spec's `disabled` rule, and *Cell diameter* says why it is greyed with Resize: None; whether the build can
+run the mode at all is `nanowell_available`, decided when the section is built. What the mode shows, hides and pins
+(the section, the Image correction section, the count's rows on the label-free page, the locked method picker) is
+`_refresh_nanowell_enabled`, run by an after-refresh hook of the form's binder when `nanowell_on` has changed. **Image correction and Measurements &
+filters** (`analyze/qc_controls.py`) are specs in rows the section builds: the flat-field and background pop-ups, the
+Background well, the radii and their *Disable* boxes, the FFT and mesh settings, the shape metrics, the debris gate
+and the focus measurement. Which rows a correction method offers is each spec's `visible` rule with the row as its
+item (a radius for the methods that take one, the FFT cut-offs for FFT band-pass, the mesh settings for Robust local
+mesh, the debris bounds while debris removal is ticked, the focus cut while the measurement is on); the Background
+well greys instead, with its reason, because a box no run reads is not enabled either way. The help paragraphs and
+notes under those rows are labels with no value, so `qc_controls.sync_hints` shows them after every refresh of the
+binder with the same predicates. **Advanced, Run scope, Auto-threshold and the run-time detection boxes**
+(`analyze/advanced_controls.py`) are specs rendered into the rows `analyze.advanced_section`, `analyze.well_scope`,
+`analyze.storage_options`, `analyze.form`, `analyze.schema_section` and `analyze.channel_rows` build: the CSV prefix and
+completeness check, the two image-storage boxes, the thread, worker and tile boxes, the scratch folder and its
+*Browse…*, the existing-output choice and the three well lists, the auto-threshold switch with its method and control
+wells (each row offered by its spec's `visible` rule), and *Detect schema & channels at run time* and *Also add
+channels found in the input at run time*; and the **Remote options** (batch size, upload ahead, auto-delete, and
+dry-run cleanup, greyed by the state's `remote_name` and `cleanup_remote`). Hand-built in the footer, each for a stated
+reason: the *Run on* pop-up (its entries are the remotes in `remotes.toml`, filled when the form is built and after
+*Manage…*, and `form_controls.follow_remote` writes the state's `remote_name` through the binder) and the *Presets* menu
+(a menu of commands whose entries are the presets on disk; the specs have no menu-button kind). The page's `_spec_control` / `_spec_entry` / `_adopt_control` bind a box and
+show its state at once, so a reader that runs before the first refresh finds the choices in place. The background map's controls are
 `analyze/bg_map_controls.py` (§6, *The editor's controls*).
 
 **Batch Export.** Each mode's *Plot* form is specs bound to typed state in `batch_export/state.py`: the Output form's

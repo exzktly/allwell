@@ -728,6 +728,21 @@ WALK_EXEMPT = {
                                "tests/test_bg_map_and_curve_windows_are_specs.py",
     "analyze.form_controls": "the Analyze form is mid-conversion (rows A1-A8); tests/test_analyze_form_controls_are_specs.py "
                              "drives the converted cards through the real AnalyzeTab until the form joins the walk",
+    "analyze.qc_controls": "the Analyze form's Image correction and Measurements & filters boxes (A5), on a form that is "
+                           "mid-conversion and not yet walked; tests/test_analyze_qc_controls_are_specs.py drives "
+                           "every one through the real AnalyzeTab, in both directions (a box set from code reaches "
+                           "the state, the state written through the binder reaches the box), and holds the rows "
+                           "each correction method offers, the Background well's reason and the focus cut's note",
+    "analyze.advanced_controls": "the Analyze form's Advanced, Run scope, Auto-threshold and run-time detection boxes (A6), "
+                                 "on a form that is mid-conversion and not yet walked; "
+                                 "tests/test_analyze_advanced_controls_are_specs.py drives every one through the real "
+                                 "AnalyzeTab, in both directions, and holds the Auto-threshold rows' rules, the "
+                                 "schema picker's greying and the scratch Browse…",
+    "analyze.nanowell_controls": "the Analyze form's Nanowells section (A4), on a form that is mid-conversion and not yet "
+                                 "walked, in the Nanowells feature's files; "
+                                 "tests/test_nanowell_form_controls_are_specs.py drives every one through the real "
+                                 "AnalyzeTab in both directions and holds the mode, the greying and the cell diameter's "
+                                 "reason",
     "ui.dialog_checklist": "the checkbox specs a checklist dialog makes for each of its scopes; walked through the "
                            "dialogs that use it, review.core.recipe_view and review.core.reset_scopes_view",
     "ui.dataset_tools": "one action spec per tool and no value; tests/test_review_dialogs_are_specs.py presses one "

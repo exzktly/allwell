@@ -46,7 +46,8 @@ name = "Nanowells"
 # nanowell tables whole when a build without the page copies it. ui/nanowell_sites.py is how Test detection and the
 # Array view draw a nanowell over a montage; nothing outside this feature imports it.
 paths = ["review/features/nanowell", "review/persistence/nanowell.py",
-         "analyze/nanowell_section.py", "analyze/nanowell_preview.py", "analyze/nanowell_preflight.py",
+         "analyze/nanowell_section.py", "analyze/nanowell_controls.py", "analyze/nanowell_preview.py",
+         "analyze/nanowell_preflight.py",
          "analyze/domain/nanowell_fields.py", "ui/nanowell_sites.py"]
 tests = ["tests/test_nanowell_review_*.py", "tests/test_nanowell_page*.py", "tests/test_nanowell_form*.py",
          "tests/test_nanowell_sites_*.py"]

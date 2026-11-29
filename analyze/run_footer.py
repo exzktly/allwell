@@ -16,16 +16,23 @@ time a remote was picked would take that height from the form above it.
 Mixed into ``AnalyzeTabFormMixin``; every widget lands on the ``AnalyzeTab``
 under the name the rest of the pane reaches for (``_remote_cb``,
 ``_remote_params_widget``, ``_run_btn``, …).
+
+The Remote options boxes are control specs (``analyze.advanced_controls``). **The *Run on* pop-up is hand-built**: its
+entries are the remotes in ``remotes.toml`` and the form fills them from the file when it is built and after *Manage…*
+(``AnalyzeTab._reload_remotes_combo``), where a spec's options would be a list the state holds and the binder
+re-applies on each refresh, which the tests that add a remote to the pop-up by hand would lose; the state's
+``remote_name`` follows it (``form_controls.follow_remote``), and what reads that name reads the state.
 """
 
 from __future__ import annotations
 
+from analyze import advanced_controls as adv
 from analyze.form_controls import MANAGE_REMOTES, follow_remote
 from ui.controls.build import render_actions
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
 from services.remote_batch_step import DEFAULT_UPLOAD_AHEAD, UPLOAD_AHEAD_CHOICES
@@ -65,7 +72,7 @@ class AnalyzeRunFooterMixin:
                     "0 sends one well per worker, worked out from the Workers "
                     "field or the CPUs and GPUs in the scheduler command; the "
                     "run log says what it chose.")
-        self._remote_batch_size_edit = self._entry(bs_row, "0", width=40)
+        self._remote_batch_size_edit = self._spec_entry(bs_row, adv.BATCH_SIZE)
         self._field_note(bs_row, "wells · 0 = one per worker")
         bs_row.layout().addStretch(1)
 
@@ -84,29 +91,14 @@ class AnalyzeRunFooterMixin:
                     "has finished.")
         self._remote_upload_ahead_cb = ValueCombo(UPLOAD_AHEAD_CHOICES, ua_row)
         self._remote_upload_ahead_cb.setValue(DEFAULT_UPLOAD_AHEAD)
+        self._form_state.remote_upload_ahead = self._remote_upload_ahead_cb.value()    # the state starts on the default
+        self._adopt_control(adv.UPLOAD_AHEAD, self._remote_upload_ahead_cb)
         ua_row.layout().addWidget(self._remote_upload_ahead_cb)
         ua_row.layout().addStretch(1)
 
-        # ON by default: a remote that accumulates every run fills up, and a full
-        # volume is how a run silently loses FOV-groups. Only deletes after a
-        # verified-successful run, never failed work.
-        self._cleanup_remote_cb = QCheckBox("Auto-delete remote files when done", sec)
-        self._cleanup_remote_cb.setChecked(True)
-        self._cleanup_remote_cb.setToolTip(
-            "Checked (default) = after a verified-successful run, delete both the "
-            "per-run output dir AND the cached input on the remote, so a shared "
-            "machine does not fill up. Unchecked = leave it untouched.")
-        sec.layout().addWidget(self._cleanup_remote_cb)
-
-        # Log what auto-delete WOULD remove without removing it. Only enabled
-        # when auto-delete is checked.
-        self._dry_run_cleanup_cb = WrapCheckBox(
-            "Dry-run cleanup (show what would be deleted, don't delete)", sec)
-        self._dry_run_cleanup_cb.setToolTip(
-            "With auto-delete enabled, log path + file count + total bytes for "
-            "each remote directory that WOULD be removed at end-of-run, without "
-            "removing anything. Useful for confirming what auto-delete will do "
-            "on a shared remote before committing to it.")
+        # ON by default, and dry-run only while auto-delete is on and a remote is chosen: both in the specs.
+        self._cleanup_remote_cb = self._spec_control(sec, adv.CLEANUP_REMOTE)
+        self._dry_run_cleanup_cb = self._adopt_control(adv.DRY_RUN_CLEANUP, WrapCheckBox(adv.DRY_RUN_CLEANUP.label, sec))
         sec.layout().addWidget(self._dry_run_cleanup_cb)
 
     def _mount_run_footer(self, scroll) -> None:
@@ -174,7 +166,6 @@ class AnalyzeRunFooterMixin:
         # Show the remote-only section only when a remote is selected; dry-run
         # only makes sense when auto-delete is on.
         self._remote_cb.currentIndexChanged.connect(self._refresh_remote_controls)
-        self._cleanup_remote_cb.toggled.connect(self._refresh_remote_controls)
         self._refresh_remote_controls()
 
         layout.addWidget(self._build_run_row(card))

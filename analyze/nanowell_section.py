@@ -15,110 +15,27 @@ thread, and shows the addresses land before anyone starts a plate.
 
 from __future__ import annotations
 
-from analyze.form_controls import follow_nanowell_choice, follow_nanowell_text
-
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFileDialog, QLabel, QLineEdit, QSizePolicy, QWidget,
+    QComboBox, QFileDialog, QLabel, QSizePolicy, QWidget,
 )
 
 from analyze.domain.nanowell_fields import (
-    CELLPOSE_MODEL_CHOICES, CUSTOM_FORMAT, DEFAULTS, PLACEHOLDERS, PREFILLED, GEOMETRY_CHOICES, LEGACY_CELLPOSE_MODEL,
-    FLUOR_BACKGROUND_CHOICES, PLATE_FORMAT_CHOICES, LEGACY_SEGMENT_ON, LEGACY_SEGMENT_SCOPE, REGISTRATION_FROM_KEY, RESIZE_CHOICES, SEGMENT_ON_CHOICES,
+    CELLPOSE_MODEL_CHOICES, CUSTOM_FORMAT, PREFILLED, GEOMETRY_CHOICES, LEGACY_CELLPOSE_MODEL,
+    FLUOR_BACKGROUND_CHOICES, LEGACY_SEGMENT_ON, LEGACY_SEGMENT_SCOPE, REGISTRATION_FROM_KEY, RESIZE_CHOICES, SEGMENT_ON_CHOICES,
     SEGMENT_SCOPE_CHOICES, SCAN_CHOICES,
     nanowell_enabled, nanowell_option_errors,
 )
+from analyze import nanowell_controls as nc
 from analyze.domain.well_list import incremental_is_moot
-from ui import buttons
-
-_FLUOR_BACKGROUND_TIP = (
-    "What every fluorescence number of a nanowell is measured above — cell fluorescence (mean per cell) and nanowell fluorescence "
-    "alike.\n"
-    "This well's nanowell floor: the bare floor between and under the cells of the same tile. It needs nothing "
-    "else, but nanowells crowded with cells leave little bare floor to read it from.\n"
-    "Empty reference well: the floor of the Empty reference well's nanowells at the same timepoint, which no cell "
-    "of the measured well can raise. Where that well has no level for a channel (no image in it, or it was not "
-    "measured), that channel's fluorescence is left blank with the reason, never measured above something else.\n"
-    "A nanowell run applies no Image correction (flat-field or background subtraction); that section is hidden "
-    "while Nanowell array is chosen.")
-_REGISTRATION_TIP = (
-    "An earlier nanowell run's output folder whose result this run takes as it is: every timepoint's tile "
-    "positions, lattice, central square and nanowell addresses, so a second analysis with other segmentation or "
-    "measurement settings goes straight to counting cells.\n"
-    "Choose the folder that holds the nanowells folder: for a dataset laid out as in and out, that is its out "
-    "folder (<dataset>/out). Not the dataset folder above it, and not nanowells itself. It must hold "
-    "nanowells/<well>_located.npz for every well this run analyses, which every nanowell run writes.\n"
-    "The run stops before any well starts unless that file has a result for every timepoint of every well, over "
-    "the same tiles. Blank: the output folder's own earlier registration (its nanowells/<well>_grid.json) is "
-    "reused only where it was made from exactly this run's images and settings.")
-
-#: field key -> (row label, edit attribute, tooltip). The edits' placeholders are the pipeline's defaults.
-_FIELDS = (
-    ("nanowell_cell_diameter_um", "Cell diameter (µm)", "_nanowell_cell_diameter_edit",
-     "The scale the cell count looks for cells at: Cellpose resizes each image so a cell of this diameter becomes its "
-     "own 30 px. 30 × the pixel size (19.5 µm at 0.65 µm/px, the starting value) means no resize, the fastest; the "
-     "cells' real diameter has them enlarged to that scale, which is slower. Resize: None skips the resize at any "
-     "pixel size. Blank: 15 µm."),
-    ("nanowell_flow_threshold", "Flow threshold", "_nanowell_flow_thr_edit",
-     "How far a cell's outline may disagree with the flows Cellpose predicted before the cell count throws it "
-     "away. Turn it up (0.8 to 1.0) to keep irregular cells that are found and then rejected; 0 keeps every mask. "
-     "Blank: Cellpose's 0.4."),
-    ("nanowell_cellprob_threshold", "Cell-prob threshold", "_nanowell_cellprob_thr_edit",
-     "How confident Cellpose must be that a pixel belongs to a cell, from -6 to 6. Turn it down (-1, then -2) when "
-     "the count misses real cells outright: faint or low-contrast ones, such as large dendritic cells in brightfield "
-     "beside well-counted T cells. Too low and background comes back as cells, so compare counts on one well. "
-     "Blank: Cellpose's 0."),
-    ("nanowell_margin_um", "Margin (µm)", "_nanowell_margin_edit",
-     "How far inside a tile a nanowell must lie for that tile to own it, and so for its cells to be counted "
-     "from that tile. Blank: a tenth of the nanowell diameter."),
-    ("nanowell_square_edge_deg", "Square edge angle (°)", "_nanowell_square_edit",
-     "Angle of the central square nanowell's edges to a lattice row. It is how a lattice fitted a sixth of a "
-     "turn off is caught. 0 is assumed: the square is cut parallel to a row."),
-    ("nanowell_occluded_below", "Occlusion threshold", "_nanowell_occluded_edit",
-     "A nanowell visible in less than this share (0 to 1) is occluded, and carries its state but no cell count."),
-    ("nanowell_clipped_below", "Clipping threshold", "_nanowell_clipped_edit",
-     "A nanowell imaged in less than this share (0 to 1) of its disk, because the edge of the tiles cuts it, is "
-     "clipped, and carries its state but no cell count."),
-    ("nanowell_empty_well", "Empty reference well", "_nanowell_empty_well_edit",
-     "A plate well that holds no cells (e.g. H12). Confluence is texture against an empty nanowell, so it is read, "
-     "at every timepoint, against this well's empty nanowells imaged at that timepoint; it is measured before the "
-     "other wells. It is believed empty whatever the cell count finds in it: debris counted as cells is noted, "
-     "never a reason to drop it. Blank: no well has a confluence (blank, never 0)."),
+from ui.controls.build import render_actions
+from analyze.nanowell_controls import (  # the fields' tables live beside their specs
+    COUNT_FIELDS as _COUNT_FIELDS,
+    CUSTOM_FIELDS as _CUSTOM_FIELDS,
+    FIELDS as _FIELDS,
+    FLUOR_BACKGROUND_TIP as _FLUOR_BACKGROUND_TIP,
+    GRID_FIELDS as _GRID_FIELDS,
+    REGISTRATION_TIP as _REGISTRATION_TIP,
 )
-
-
-#: The fields of :data:`_FIELDS` that set the cell count, built with the count's other settings in the Segmentation
-#: section (:meth:`AnalyzeNanowellSectionMixin._build_nanowell_count_rows`) rather than here.
-_COUNT_FIELDS = ("nanowell_cell_diameter_um", "nanowell_flow_threshold", "nanowell_cellprob_threshold")
-
-
-#: A custom format's geometry (tracker A7), shown only while the format is Custom.
-_CUSTOM_FIELDS = (
-    ("nanowell_diameter_um", "Nanowell diameter (µm)", "_nanowell_diameter_edit",
-     "The nanowells' diameter on this plate."),
-    ("nanowell_pitch_um", "Lattice pitch (µm)", "_nanowell_pitch_edit",
-     "Centre-to-centre distance between neighbouring nanowells. A starting value: the run measures the pitch on "
-     "the tiles, from half to twice this."),
-)
-
-#: The tile grid for a dataset with no acquisition record (tracker P15, A8). The scan order is a combo, apart.
-_GRID_FIELDS = (
-    ("nanowell_grid", "Tile grid", "_nanowell_grid_edit",
-     "Only for a dataset with no acquisition record: the tiles of a well as ROWSxCOLUMNS (e.g. 5x5). Fields are "
-     "taken in the order of their names, numerically, along the scan order. A record, when there is one, wins."),
-    ("nanowell_overlap_percent", "Tile overlap (%)", "_nanowell_overlap_edit",
-     "Only with a tile grid: the overlap set in the acquisition software."),
-    ("nanowell_pixel_size_um", "Pixel size (µm)", "_nanowell_pixel_edit",
-     "Only with a tile grid: the images' pixel size."),
-)
-
-
-def _scan_label(value: str) -> str:
-    """``"top-left-row-serpentine"`` as a person reads it: ``"Top-left corner, by row, serpentine"``."""
-    parts = value.split("-")
-    corner, major = f"{parts[0]}-{parts[1]}", parts[2]
-    serpentine = ", serpentine" if len(parts) > 3 else ""
-    return f"{corner.capitalize()} corner, by {major}{serpentine}"
-
 
 def settings_from_opts(opts: dict):
     """The pipeline's ``NanowellSettings`` for the form's run options (blank numeric fields take the defaults)."""
@@ -159,24 +76,21 @@ class AnalyzeNanowellSectionMixin:
         away. ``_nanowell_cb`` stays the mode's one state (a checkbox nothing
         shows), so everything that reads or sets the mode — the sidecar
         restore, the job-edit round trip, the run options — is unchanged; the
-        segmented control is a view of it, kept in step both ways.
+        segmented control and the check box are two specs on the one state
+        (``analyze.nanowell_on``), so the binder keeps them in step both ways.
         """
-        from widgets.segmented_control import SegmentedControl
-
+        self._seed_nanowell_state()
         row = self._row(sec, "Plate type")
-        self._plate_type_seg = SegmentedControl(row)
-        self._plate_type_seg.addSegment("Standard plate", data=False)
-        self._plate_type_seg.addSegment("Nanowell array", data=True)
-        row.layout().addWidget(self._plate_type_seg, 1)
-        self._nanowell_cb = QCheckBox("Nanowell array", row)
-        self._nanowell_cb.setToolTip("Process each well at each timepoint as a tiled array of nanowells.")
+        self._plate_type_seg = self._spec_control(row, nc.PLATE_TYPE, stretch=1)
+        # The mode's one widget everything that sets it reaches (the sidecar restore, the job edit): hidden, and a spec
+        # on the same state as the segmented control, so the two show one value.
+        self._nanowell_cb = self._spec_control(row, nc.NANOWELL_MODE)
         self._nanowell_cb.hide()
-        self._nanowell_cb.toggled.connect(lambda on: setattr(self._form_state, "nanowell_on", bool(on)))
-        self._plate_type_seg.currentChanged.connect(
-            lambda _i: self._nanowell_cb.setChecked(bool(self._plate_type_seg.currentData())))
-        self._nanowell_cb.toggled.connect(
-            lambda on: self._plate_type_seg.setCurrentIndex(1 if on else 0))
-        self._nanowell_cb.toggled.connect(lambda _on: self._refresh_section_summary("Channels"))
+
+    def _seed_nanowell_state(self) -> None:
+        """The state starts on the fresh form's: every pop-up on its first choice, every box as the form prefills it."""
+        for key, value in nc.default_values().items():
+            self._form_state.nanowell.setdefault(key, value)
 
     def _build_nanowell_section(self, parent: QWidget) -> None:
         sec = self._section(
@@ -186,21 +100,14 @@ class AnalyzeNanowellSectionMixin:
                  "fluorescence where present. Needs the dataset's acquisition record (written by the converters) "
                  "and a Phase channel. Use Test detection before a plate-wide run.")
         self._nanowell_section = sec.parentWidget()
+        self._seed_nanowell_state()
         if not hasattr(self, "_nanowell_cb"):
             # A form without a Channels plate-type row (none today) still gets
             # the mode's state, as the checkbox it always was.
-            self._nanowell_cb = QCheckBox("Nanowell array", sec)
-            self._nanowell_cb.toggled.connect(lambda on: setattr(self._form_state, "nanowell_on", bool(on)))
-            sec.layout().addWidget(self._nanowell_cb)
+            self._nanowell_cb = self._spec_control(sec, nc.NANOWELL_MODE)
 
         row = self._row(sec, "Plate format")
-        self._nanowell_format_cb = QComboBox(row)
-        follow_nanowell_choice(self, "nanowell_format", self._nanowell_format_cb)
-        for value, label in PLATE_FORMAT_CHOICES:
-            self._nanowell_format_cb.addItem(label, userData=value)
-        self._nanowell_format_cb.setToolTip("Fixes the lattice pitch and the nanowell diameter the array is found with "
-                                            "(with an inferred array geometry, what is measured is compared with).")
-        row.layout().addWidget(self._nanowell_format_cb)
+        self._nanowell_format_cb = self._spec_control(row, nc.PLATE_FORMAT)
         row.layout().addStretch(1)
 
         self._nanowell_field_rows = [row.parentWidget()]
@@ -210,14 +117,10 @@ class AnalyzeNanowellSectionMixin:
             "(light wells on a dark lattice) and the lattice kind (hexagonal or square), pitch, orientation and the "
             "array's outline are read from where they are; the format's pitch and diameter are only compared with "
             "what is measured, and a disagreement is reported."))
-        self._nanowell_geometry_cb = QComboBox(row)
-        follow_nanowell_choice(self, "nanowell_geometry", self._nanowell_geometry_cb)
-        for value, label in GEOMETRY_CHOICES:
-            self._nanowell_geometry_cb.addItem(label, userData=value)
+        self._nanowell_geometry_cb = self._spec_control(row, nc.GEOMETRY)
         # As the scan combo: sized to a short prefix, so the longest label does not widen the narrow sidebar.
         self._nanowell_geometry_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_geometry_cb.setMinimumContentsLength(12)
-        row.layout().addWidget(self._nanowell_geometry_cb)
         row.layout().addStretch(1)
         self._nanowell_field_rows.append(row.parentWidget())
         self._build_nanowell_count_rows(sec)
@@ -229,30 +132,19 @@ class AnalyzeNanowellSectionMixin:
                 self._nanowell_field_rows.append(self._nanowell_edit_row(sec, key, label, attr, tip))
         self._nanowell_field_rows.append(self._build_nanowell_fluor_background_row(sec))
         row = self._row(sec, "Scan order", tooltip="Only with a tile grid: where the stage started and how it ran.")
-        self._nanowell_scan_cb = QComboBox(row)
-        follow_nanowell_choice(self, "nanowell_scan", self._nanowell_scan_cb)
-        for value in SCAN_CHOICES:
-            self._nanowell_scan_cb.addItem(_scan_label(value), userData=value)
+        self._nanowell_scan_cb = self._spec_control(row, nc.SCAN_ORDER, stretch=1)
         # "bottom right column serpentine" is wider than the sidebar's field column: the closed combo elides
         # it, the list shows it whole, and the tooltip names the current choice.
         self._nanowell_scan_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_scan_cb.setMinimumContentsLength(12)
-        self._nanowell_scan_cb.currentIndexChanged.connect(
-            lambda _i: self._nanowell_scan_cb.setToolTip(self._nanowell_scan_cb.currentText()))
-        row.layout().addWidget(self._nanowell_scan_cb, 1)
         grid_rows = [self._nanowell_edit_row(sec, *spec) for spec in _GRID_FIELDS[:1]]
         grid_rows.append(row.parentWidget())
         grid_rows += [self._nanowell_edit_row(sec, *spec) for spec in _GRID_FIELDS[1:]]
         self._nanowell_field_rows += grid_rows
         self._nanowell_field_rows.append(self._build_nanowell_registration_row(sec))
-        self._nanowell_format_cb.currentIndexChanged.connect(lambda _i: self._refresh_nanowell_custom())
 
         row = self._row(sec, "Check")
-        self._nanowell_preview_btn = buttons.default("Test detection…", row)
-        self._nanowell_preview_btn.setToolTip(
-            "Run registration and detection on one well at one timepoint and show the montage with every nanowell "
-            "labelled, before starting a plate-wide run.")
-        self._nanowell_preview_btn.clicked.connect(lambda _=False: self._on_nanowell_preview())
+        (self._nanowell_preview_btn,) = render_actions([nc.TEST_DETECTION], self._form_binder)
         row.layout().addWidget(self._nanowell_preview_btn)
         row.layout().addStretch(1)
         self._nanowell_status = QLabel("", sec)
@@ -264,38 +156,46 @@ class AnalyzeNanowellSectionMixin:
         self._nanowell_logged: set[str] = set()
         if self._nanowell_label_free_index() < 0:
             # A build without Cellpose (a profile that leaves it out) cannot segment label-free, which is the
-            # only segmentation nanowell mode has: say so instead of offering a mode that cannot run.
-            self._nanowell_cb.setEnabled(False)
-            reason = "Nanowell mode needs label-free (Cellpose) segmentation, which this build does not include."
-            self._nanowell_status.setText(reason)
-            seg = getattr(self, "_plate_type_seg", None)
-            if seg is not None:
-                seg.setSegmentEnabled(1, False)
-                seg.setToolTip(reason)
-        self._nanowell_cb.toggled.connect(self._refresh_nanowell_enabled)
+            # only segmentation nanowell mode has: say so instead of offering a mode that cannot run. The mode's
+            # check box and the Plate type's second segment grey themselves, from the state
+            # (``nanowell_controls.label_free_available``).
+            self._form_state.nanowell_available = False
+            self._nanowell_status.setText(nc.NO_LABEL_FREE)
+            self._form_binder.refresh()
+        self._refresh_nanowell_enabled()
+        # From here the mode follows the state: every refresh of the form's binder re-applies it when it changed.
+        self._nanowell_applied = bool(self._form_state.nanowell_on)
+        self._after_form_refresh(lambda page: page._after_nanowell_refresh())
+
+    def _after_nanowell_refresh(self) -> None:
+        """What follows the state after each refresh: the custom-format rows, and, once the mode has changed (a click
+        on Plate type, a restore, a job being edited), everything the mode shows, hides and pins."""
+        self._refresh_nanowell_custom()
+        on = bool(self._form_state.nanowell_on)
+        if on == self._nanowell_applied:
+            return
+        self._nanowell_applied = on             # first: applying the mode refreshes the binder again
+        self._refresh_section_summary("Channels")
         self._refresh_nanowell_enabled()
 
     def _build_nanowell_registration_row(self, sec) -> QWidget:
         """The folder an earlier run's registration is reused from: a path and a Browse button."""
         row = self._row(sec, "Reuse registration", tooltip=_REGISTRATION_TIP)
-        layout = row.layout()
-        self._nanowell_registration_edit = QLineEdit(row)
-        follow_nanowell_text(self, REGISTRATION_FROM_KEY, self._nanowell_registration_edit)
-        self._nanowell_registration_edit.setPlaceholderText("(the output folder's own)")
+        self._nanowell_registration_edit = self._spec_control(row, nc.REGISTRATION, stretch=1)
         self._nanowell_registration_edit.setMinimumWidth(0)
         self._nanowell_registration_edit.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        layout.addWidget(self._nanowell_registration_edit, 1)
-        self._nanowell_registration_btn = buttons.default("Browse…", row)
-        self._nanowell_registration_btn.clicked.connect(lambda _=False: self._browse_nanowell_registration())
-        layout.addWidget(self._nanowell_registration_btn)
+        (self._nanowell_registration_btn,) = render_actions([nc.REGISTRATION_BROWSE], self._form_binder)
+        row.layout().addWidget(self._nanowell_registration_btn)
         return row.parentWidget()
 
     def _browse_nanowell_registration(self) -> None:
+        key = nc.nanowell_path(REGISTRATION_FROM_KEY)
         folder = QFileDialog.getExistingDirectory(
-            self, "Select an earlier nanowell run's output folder (the one holding nanowells/)", self._nanowell_registration_edit.text().strip(),
+            self, "Select an earlier nanowell run's output folder (the one holding nanowells/)",
+            str(self._form_binder.store.read(key) or "").strip(),
             QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks)
         if folder:
-            self._nanowell_registration_edit.setText(folder)
+            self._form_binder.write(key, folder)
 
     def _build_nanowell_count_rows(self, sec: QWidget) -> None:
         """The cell count's own settings — its Cellpose model, what that model is given, and the cell size — in the
@@ -318,13 +218,9 @@ class AnalyzeNanowellSectionMixin:
             "on Cellpose 4 the run refuses them by name rather than segmenting with another model. Compare them on "
             "your plate with Test detection, whose crops show the run's own segmentation. Weights download on first "
             "use."))
-        self._nanowell_model_cb = QComboBox(row)
-        follow_nanowell_choice(self, "nanowell_cellpose_model", self._nanowell_model_cb)
-        for value, label in CELLPOSE_MODEL_CHOICES:
-            self._nanowell_model_cb.addItem(label, userData=value)
+        self._nanowell_model_cb = self._spec_control(row, nc.CELLPOSE_MODEL)
         self._nanowell_model_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_model_cb.setMinimumContentsLength(12)
-        row.layout().addWidget(self._nanowell_model_cb)
         row.layout().addStretch(1)
         self._nanowell_field_rows.append(row.parentWidget())
         row = self._row(box, "Segment on", tooltip=(
@@ -332,14 +228,10 @@ class AnalyzeNanowellSectionMixin:
             "trained on; only a cell centred inside a nanowell is counted. Rim-removed: each nanowell divided by the "
             "empty-nanowell picture, which removes the rim but is a ratio image no model was trained on. Compare the "
             "two on one well with Test detection."))
-        self._nanowell_segment_on_cb = QComboBox(row)
-        follow_nanowell_choice(self, "nanowell_segment_on", self._nanowell_segment_on_cb)
-        for value, label in SEGMENT_ON_CHOICES:
-            self._nanowell_segment_on_cb.addItem(label, userData=value)
+        self._nanowell_segment_on_cb = self._spec_control(row, nc.SEGMENT_ON)
         self._nanowell_segment_on_cb.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_segment_on_cb.setMinimumContentsLength(12)
-        row.layout().addWidget(self._nanowell_segment_on_cb)
         row.layout().addStretch(1)
         self._nanowell_field_rows.append(row.parentWidget())
         row = self._row(box, "Segment", tooltip=(
@@ -348,14 +240,10 @@ class AnalyzeNanowellSectionMixin:
             "segmented — much faster with Cellpose-SAM. Whole tile: one call on the whole tile, which is how earlier "
             "runs counted. Only a cell whose centre lies inside a nanowell is counted either way. Compare the two on "
             "one well with Test detection."))
-        self._nanowell_segment_scope_cb = QComboBox(row)
-        follow_nanowell_choice(self, "nanowell_segment_scope", self._nanowell_segment_scope_cb)
-        for value, label in SEGMENT_SCOPE_CHOICES:
-            self._nanowell_segment_scope_cb.addItem(label, userData=value)
+        self._nanowell_segment_scope_cb = self._spec_control(row, nc.SEGMENT_SCOPE)
         self._nanowell_segment_scope_cb.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_segment_scope_cb.setMinimumContentsLength(12)
-        row.layout().addWidget(self._nanowell_segment_scope_cb)
         row.layout().addStretch(1)
         self._nanowell_field_rows.append(row.parentWidget())
         row = self._row(box, "Resize", tooltip=(
@@ -364,13 +252,9 @@ class AnalyzeNanowellSectionMixin:
             "that, an enlargement that multiplies the pixels the network runs on (x2 is four times the work). "
             "None: each image is segmented as imaged, much faster for small cells, at whatever the model makes of "
             "cells at that size. Compare the two counts on one well before a plate-wide run."))
-        self._nanowell_resize_cb = QComboBox(row)
-        follow_nanowell_choice(self, "nanowell_resize", self._nanowell_resize_cb)
-        for value, label in RESIZE_CHOICES:
-            self._nanowell_resize_cb.addItem(label, userData=value)
+        self._nanowell_resize_cb = self._spec_control(row, nc.RESIZE)
         self._nanowell_resize_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._nanowell_resize_cb.setMinimumContentsLength(12)
-        row.layout().addWidget(self._nanowell_resize_cb)
         row.layout().addStretch(1)
         self._nanowell_field_rows.append(row.parentWidget())
         for key, label, attr, tip in _FIELDS:
@@ -389,14 +273,10 @@ class AnalyzeNanowellSectionMixin:
         size_edit.textEdited.connect(lambda _t: setattr(self, "_nanowell_size_typed", True))
         # A note about where the size came from stops being true once anything else sets it.
         size_edit.textChanged.connect(lambda _t: self._nanowell_size_note.setVisible(False))
-        self._nanowell_resize_cb.currentIndexChanged.connect(lambda _i: self._sync_cell_diameter_to_resize())
 
     def _nanowell_edit_row(self, sec, key, label, attr, tip):
         r = self._row(sec, label, tooltip=tip)
-        edit = self._entry(r, PREFILLED.get(key, ""), width=70)
-        edit.setPlaceholderText(PLACEHOLDERS.get(key) or DEFAULTS[key] or "default")
-        setattr(self, attr, edit)
-        follow_nanowell_text(self, key, edit)
+        setattr(self, attr, self._spec_entry(r, nc.FIELD_SPECS[key]))
         r.layout().addStretch(1)
         return r.parentWidget()
 
@@ -406,35 +286,25 @@ class AnalyzeNanowellSectionMixin:
         apply, is hidden in nanowell mode (``form._hide_corrections_for_nanowells``), so this is the only background
         the form offers for one."""
         row = self._row(sec, "Fluorescence background", tooltip=_FLUOR_BACKGROUND_TIP)
-        self._nanowell_fluor_background_cb = QComboBox(row)
-        follow_nanowell_choice(self, "nanowell_fluor_background", self._nanowell_fluor_background_cb)
-        for value, label in FLUOR_BACKGROUND_CHOICES:
-            self._nanowell_fluor_background_cb.addItem(label, userData=value)
-        row.layout().addWidget(self._nanowell_fluor_background_cb)
+        self._nanowell_fluor_background_cb = self._spec_control(row, nc.FLUOR_BACKGROUND)
         row.layout().addStretch(1)
         return row.parentWidget()
 
     def _refresh_nanowell_custom(self) -> None:
         """The diameter and pitch rows belong to a custom format only: shown for it, hidden otherwise."""
-        custom = self._nanowell_format_cb.currentData() == CUSTOM_FORMAT
+        custom = self._form_state.nanowell.get("nanowell_format") == CUSTOM_FORMAT
         for row in self._nanowell_custom_rows:
             row.setVisible(custom)
 
     def _refresh_nanowell_enabled(self, *_: object) -> None:
         """The section is shown only for a nanowell plate: its controls mean nothing on a standard one, and greyed
-        out they were all but indistinguishable from live ones. They are also disabled while hidden, so nothing that
-        reads ``isEnabled`` treats a standard plate's form as carrying nanowell settings."""
+        out they were all but indistinguishable from live ones. They are also disabled while hidden (each spec's
+        ``disabled`` rule, applied by the binder), so nothing that reads ``isEnabled`` treats a standard plate's form
+        as carrying nanowell settings."""
         on = self._form_state.nanowell_on
         section = getattr(self, "_nanowell_section", None)
         if section is not None:
             section.setVisible(on)
-        self._nanowell_format_cb.setEnabled(on)
-        self._nanowell_geometry_cb.setEnabled(on)
-        self._nanowell_model_cb.setEnabled(on)
-        self._nanowell_segment_on_cb.setEnabled(on)
-        self._nanowell_segment_scope_cb.setEnabled(on)
-        self._nanowell_resize_cb.setEnabled(on)
-        self._nanowell_fluor_background_cb.setEnabled(on)
         self._hide_corrections_for_nanowells(on)
         # The count's rows live on the Segmentation section's label-free page: shown in nanowell mode, and the
         # page's own note (and its pixel diameter, which the count does not read) hidden then.
@@ -444,28 +314,9 @@ class AnalyzeNanowellSectionMixin:
             self._labelfree_note.setVisible(not on)
             self._sync_cellpose_diameter_row()
             self._collapse_seg_param_stack()
-        for _key, _label, attr, _tip in _FIELDS + _CUSTOM_FIELDS + _GRID_FIELDS:
-            getattr(self, attr).setEnabled(on)
-        self._nanowell_scan_cb.setEnabled(on)
-        self._nanowell_registration_edit.setEnabled(on)
-        self._nanowell_registration_btn.setEnabled(on)
-        self._nanowell_preview_btn.setEnabled(on)
         self._nanowell_pin_segmentation(on)
         self._refresh_nanowell_custom()
         self._carry_cellpose_diameter()
-        self._sync_cell_diameter_to_resize()
-
-    def _sync_cell_diameter_to_resize(self) -> None:
-        """With Resize: None the count tells Cellpose no diameter (``NanowellSettings.segmenter_diameter_px`` is 0),
-        so the cell diameter changes nothing: the field is disabled then, and its tooltip says why, rather than
-        asking for a value it does not use."""
-        edit = getattr(self, "_nanowell_cell_diameter_edit", None)
-        if edit is None:
-            return
-        unused = self._nanowell_resize_cb.currentData() == "none"
-        edit.setEnabled(self._form_state.nanowell_on and not unused)
-        edit.setToolTip("Not used with Resize: None — Cellpose segments each image as imaged, at any pixel size."
-                        if unused else "")
 
     def _carry_cellpose_diameter(self) -> None:
         """Turning nanowell mode on with a cell diameter in pixels set above and none set in µm here: convert it.
@@ -479,13 +330,13 @@ class AnalyzeNanowellSectionMixin:
         note = getattr(self, "_nanowell_size_note", None)
         top = getattr(self, "_cellpose_diameter_edit", None)
         size_edit = self._nanowell_cell_diameter_edit
-        current = size_edit.text().strip()
+        current = str(self._form_state.nanowell.get("nanowell_cell_diameter_um", "")).strip()
         untouched = not current or (current == PREFILLED["nanowell_cell_diameter_um"]
                                     and not getattr(self, "_nanowell_size_typed", False))
         if note is None or top is None or not self._form_state.nanowell_on or not untouched:
             return
         try:
-            px = float(top.text().strip() or 0)
+            px = float(self._form_state.cellpose_diameter.strip() or 0)
         except ValueError:
             return
         if not (px > 0):

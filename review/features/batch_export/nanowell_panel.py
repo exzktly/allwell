@@ -27,17 +27,12 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QFormLayout,
     QLabel,
     QHBoxLayout,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QMessageBox,
     QWidget,
 )
-from PySide6.QtCore import Qt
 
 from review.core.lazy import lazy as _lazy
 from review.features.batch_export._common import (
@@ -46,11 +41,16 @@ from review.features.batch_export._common import (
     unique_export_stem,
 )
 from review.features.batch_export._panels import Panel
-from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
+from review.features.batch_export import controls
+from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob, _AttrRegistry
+from review.features.batch_export.state import (
+    BASELINES, EARLIEST, LATEST, NanowellOptions,
+)
+from ui.controls import build as ui_build
+from ui.controls.build import render_rows
 from ui import theme
 from widgets.form_grid import FormGrid
 from review.features.batch_export._page import form_row, form_wide, hug
-from widgets.spin_box import SpinBox
 
 # Nanowells is a removable feature: every symbol comes through a lazy proxy, so a build without it still imports
 # this module (the tab does not offer the mode there — ``tab_view._offered_modes``).
@@ -95,20 +95,14 @@ _METRIC_ROWS = 6
 #: The list's frame is drawn above its first row and below its last.
 _FRAME_EDGES = 2
 
-#: The views a batch run can draw, as the page names them. The Array view is drawn as its lattice map — the
-#: nanowells at their lattice places, filled by the metric (``ArrayLayers.preset("map")``): its image layers read a
-#: montage or the raw tiles per (well, timepoint) and are a check of one acquisition, not a figure for a folder.
-#: The page's Extremes and Identity views are not offered. Identity draws no metric — every figure here is one per
-#: ticked metric — and it is one figure per (well, timepoint) against that well's reference; two of its four modes
-#: (Blink, Side by side) exist only as interaction. ``draw_view(view="identity")`` draws its Distance map from the
-#: sidecar on disk when asked without the page's inputs, so offering it later is a roster entry and a per-timepoint
-#: loop, not a second implementation.
-VIEWS = (("distribution", "Distribution"), ("array", "Array map"), ("trajectories", "Trajectories"),
-         ("position", "Position"))
-AXES = (("time", "Time"), ("wells", "Wells"))
-BASELINES = (("earliest", "Earliest timepoint"), ("first_measurable", "First measurable"))
-#: The timepoint Position, *Along x: Wells* and the Array map are drawn at, when no one timepoint is chosen.
-LATEST, EARLIEST = "__latest__", "__earliest__"
+# The views a batch run can draw, as the page names them — the Array view as its lattice map (``ArrayLayers.preset
+# ("map")``): its image layers read a montage or the raw tiles per (well, timepoint) and are a check of one
+# acquisition, not a figure for a folder. The page's Extremes and Identity views are not offered. Identity draws no
+# metric — every figure here is one per ticked metric — and it is one figure per (well, timepoint) against that
+# well's reference; two of its four modes (Blink, Side by side) exist only as interaction.
+# ``draw_view(view="identity")`` draws its Distance map from the sidecar on disk when asked without the page's inputs,
+# so offering it later is a roster entry and a per-timepoint loop, not a second implementation. The rosters
+# (``VIEWS``, ``AXES``, ``BASELINES``, ``LATEST``, ``EARLIEST``) are in ``state``.
 
 
 class NanowellBatchExportPanel(BatchExportPanel):
@@ -137,117 +131,140 @@ class NanowellBatchExportPanel(BatchExportPanel):
         self._x_min_edit = self._x_max_edit = self._x_scale_cb = None
         self._build_output_header_and_io(output)
 
-        self._view_cb = self._combo_row(plot, "View", VIEWS,
-                                        "The Nanowells view each figure draws, as the page draws it.")
-        self._axis_cb = self._combo_row(plot, "Along x", AXES,
-                                        "Distribution only: timepoints along the axis, or wells at one timepoint.")
-        self._baseline_cb = self._combo_row(
-            plot, "Baseline", BASELINES,
-            "What a fold change is measured from: the well's earliest timepoint, each nanowell's first "
-            "measurable one, or one timepoint of the dataset for every nanowell (a well without it has no fold "
-            "change).")
-        self._tp_cb = self._combo_row(
-            plot, "Timepoint", (),
-            "Position, Along x: Wells and the Array map draw one timepoint. Latest and Earliest are each well's.")
-        self._refresh_timepoints()
-        self._cohort_box = QCheckBox("Fixed cohort")
-        self._cohort_box.setToolTip("Distribution and Trajectories: only the nanowells with a value at every "
-                                    "timepoint of their well, as the page's Fixed cohort box.")
-        form_wide(plot, hug(self._cohort_box))
-        # The fields hold the bare number; the label beside each says what it counts (no text inside the box,
-        # which Qt's spin box refuses to type over).
-        self._moving_spin = SpinBox()
-        self._moving_spin.setRange(1, _moving_max())       # 1 is off, as on the page
-        self._moving_spin.setToolTip("Distribution and Trajectories: each nanowell's value as the mean over this "
-                                     "many timepoints ending at it, as the page's Moving average control. The "
-                                     "summary CSV's moving_average column says the window each row used.")
-        self._moving_kind_cb = QComboBox()
-        self._moving_kind_cb.addItem("Trailing", False)
-        self._moving_kind_cb.addItem("Centred", True)
-        self._moving_kind_cb.setToolTip(
-            "The moving average's window ending at each timepoint (Trailing) or centred on it (Centred: an odd "
-            "window, as many timepoints after it as before), as the page's Window control. The summary CSV's "
-            "moving_average_window column says which each row used.")
-        self._moving_kind_cb.currentIndexChanged.connect(
-            lambda _i: self._moving_spin.setSingleStep(2 if self._moving_kind_cb.currentData() else 1))
-        form_row(plot, "Moving average", hug(self._moving_spin, self._moving_kind_cb),
-                 help="Timepoints; 1 is off.")
-        self._baseline_moving_spin = SpinBox()
-        self._baseline_moving_spin.setRange(1, _moving_max())
-        self._baseline_moving_spin.setToolTip(
-            "With the moving average on, a fold change's baseline as the mean over this many timepoints ending at "
-            "the baseline timepoint, as the page's Baseline average control. Not used with the Earliest or First "
-            "measurable baseline, which have no measured timepoint before them. The summary CSV's baseline_moving_average column says the window each "
-            "row used.")
-        form_row(plot, "Baseline average", hug(self._baseline_moving_spin), help="Timepoints; 1 is off.")
+        # The rows are specs (``controls.NANOWELL_SPECS``) bound to ``self._nw``, which a run reads once at its start.
+        self._nw = NanowellOptions()
+        specs = {spec.id: spec for spec in controls.NANOWELL_SPECS}
+        binder, registry = self._cmd_binder, _AttrRegistry(self)
 
-        row = QHBoxLayout()
-        self._subset_box = QCheckBox("Use the page's subset")
-        self._subset_box.setChecked(True)
-        self._subset_box.setToolTip("Draw and summarise only the nanowells in the Nanowells page's Subset — its "
-                                    "starting cells, metric, position and imaging-field conditions — as the page "
-                                    "does. Off: every nanowell. Build the subset on the page.")
+        class _Rows:
+            """Each control on the form: a checkbox across both columns, anything else beside its label."""
+
+            help = ""
+
+            def add_row(self, caption: str, *widgets) -> QWidget:
+                if isinstance(widgets[0], QCheckBox):
+                    form_wide(plot, hug(*widgets))
+                else:
+                    form_row(plot, caption, hug(*widgets), help=self.help)
+                return widgets[0]
+
+        rows = _Rows()
+        render_rows(rows, [specs[i] for i in ("nw_view", "nw_axis", "nw_baseline", "nw_timepoint", "nw_cohort")],
+                    binder, registry=registry)
+        # The fields hold the bare number; the label beside each says what it counts (no text inside the box, which
+        # Qt's spin box refuses to type over).
+        rows.help = "Timepoints; 1 is off."
+        render_rows(rows, [specs["nw_moving"], specs["nw_moving_kind"], specs["nw_baseline_moving"]], binder,
+                    registry=registry)
+        rows.help = ""
+        self._moving_spin.setRange(1, _moving_max())       # 1 is off, as on the page
+        self._baseline_moving_spin.setRange(1, _moving_max())
+        self._build_subset_row(plot, specs["nw_subset"])
+
+        self._metric_list_box(plot, specs["nw_metrics"])
+        self._build_threshold_rows(plot)
+        binder.refresh()
+
+    def _build_subset_row(self, plot: FormGrid, spec) -> None:
+        """The Subset row: the box, and the sentence saying which subset a run will use."""
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        box = ui_build.build_control(spec, holder, store=self._cmd_binder.store)
+        widget, adapter = box
         self._subset_label = QLabel("")
         self._subset_label.setProperty("textRole", "help")
         self._subset_label.setWordWrap(True)
-        self._subset_box.toggled.connect(lambda _on: self._seed_subset())
-        row.addWidget(self._subset_box)
+        row.addWidget(widget)
         row.addWidget(self._subset_label, 1)
-        form_row(plot, "Subset", row)
+        form_row(plot, "Subset", holder)
+        self._cmd_binder.attach(spec, widget, adapter, home="card")
+        _AttrRegistry(self).register(spec.registry, widget)
+        # The sentence follows the box, closing over what it reads rather than over the panel.
+        ctx, nw, label = self._ctx, self._nw, self._subset_label
+        self._cmd_binder.after_refresh(lambda: _say_subset(ctx, nw, label))
 
-        self._metric_list = QListWidget()
-        self._metric_list.setToolTip("One figure per ticked metric. Cell fluorescence and nanowell fluorescence use the channel "
-                                     "chosen in the app's channel selector; each figure's axis names the "
-                                     "background they were measured above.")
-        for key, label in _metric_labels(_size_rule(self._ctx)).items():
-            item = QListWidgetItem(label)
-            item.setData(Qt.UserRole, key)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if key == "n" else Qt.Unchecked)
-            self._metric_list.addItem(item)
-        self._metric_list.setMaximumHeight(self._metric_list.sizeHintForRow(0) * _METRIC_ROWS
-                                           + _FRAME_EDGES * self._metric_list.frameWidth())
-        # Under an eyebrow across the form, as the Timepoints list is: a label beside a list sits at its middle.
+    def _metric_list_box(self, plot: FormGrid, spec) -> None:
+        """The Metrics list under an eyebrow across the form, as the Timepoints list is: a label beside a list sits at
+        its middle."""
         plot.add_eyebrow("Metrics")
-        form_wide(plot, self._metric_list)
 
-        # One "responding above" cut per ticked metric, and every ticked metric must have one (tracker I9): the
-        # summary CSV's fraction responding is computed at it, and there is no default cut to fall back on.
-        self._threshold_host = QWidget()
-        self._threshold_form = QFormLayout(self._threshold_host)
-        self._threshold_form.setContentsMargins(0, 0, 0, 0)
-        form_row(plot, "Responding above", self._threshold_host)
-        self._threshold_edits: dict = {}
-        self._threshold_text: dict = {}
-        self._metric_list.itemChanged.connect(lambda _item: self._rebuild_thresholds())
-        self._rebuild_thresholds()
-        self._view_cb.currentIndexChanged.connect(lambda _i: self._refresh_view_controls())
-        self._refresh_view_controls()
+        class _Wide:
+            def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
+                return form_wide(plot, *widgets)
 
-    def _combo_row(self, form: FormGrid, label: str, choices, tip: str) -> QComboBox:
-        combo = QComboBox()
-        for key, text in choices:
-            combo.addItem(text, key)
-        combo.setToolTip(tip)
-        form_row(form, label, hug(combo))
-        return combo
+        render_rows(_Wide(), [spec], self._cmd_binder, registry=_AttrRegistry(self))
 
-    def _rebuild_thresholds(self) -> None:
-        """A cut field for each ticked metric. One left empty is seeded from the page's cut for it on the shared
-        channel — again each time the panel is shown, since the page's cut may be set after the panel is built —
-        and what was typed survives a metric being unticked and ticked again."""
-        for key, edit in self._threshold_edits.items():
-            self._threshold_text[key] = edit.text()
-        while self._threshold_form.rowCount():
-            self._threshold_form.removeRow(0)
+    def _build_threshold_rows(self, plot: FormGrid) -> None:
+        """One "responding above" cut per metric, shown while its metric is ticked, and every ticked metric must have
+        one (tracker I9): the summary CSV's fraction responding is computed at it, and there is no default cut to
+        fall back on. A field left empty is seeded from the page's cut for it on the shared channel — again each time
+        the panel is shown, since the page's cut may be set after the panel is built — and what was typed survives its
+        metric being unticked."""
+        host = QWidget()
+        form = QFormLayout(host)
+        form.setContentsMargins(0, 0, 0, 0)
+        form_row(plot, "Responding above", host)
         self._threshold_edits = {}
-        labels = _metric_labels(_size_rule(self._ctx))
-        for key in self._selected_metrics():
-            edit = QLineEdit(self._threshold_text.get(key) or self._page_threshold(key))
-            edit.setPlaceholderText("required")
-            edit.setToolTip(f"A nanowell counts as responding on {labels[key]} when its value is above this.")
-            self._threshold_edits[key] = edit
-            self._threshold_form.addRow(labels[key], edit)
+
+        class _CutRows:
+            def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+                label = QLabel(caption)
+                form.addRow(label, widgets[0])
+                widgets[0]._cut_label = label
+                return widgets[0]
+
+        for key in self._metric_offer():
+            spec = controls.threshold_spec(key)
+            render_rows(_CutRows(), [spec], self._cmd_binder)
+            self._threshold_edits[key] = self._cmd_binder.widget(spec.id)
+        edits = dict(self._threshold_edits)
+        ctx = self._ctx
+
+        def follow() -> None:
+            """The labels follow the page's size-class names, and a row hides with its metric."""
+            labels = _metric_labels(_size_rule(ctx))
+            for key, edit in edits.items():
+                label = edit._cut_label
+                label.setText(labels.get(key, key))
+                label.setVisible(not edit.isHidden())
+
+        self._cmd_binder.after_refresh(follow)
+        self._seed_thresholds()
+
+    def _metric_offer(self) -> dict:
+        """``{metric key: label}`` for every metric the page offers, the size classes named by the rule in force on
+        Cell Gating (the rule may have been set or renamed since the panel was built)."""
+        return dict(_metric_labels(_size_rule(self._ctx)))
+
+    def _timepoint_offer(self) -> list[tuple[str, str]]:
+        """Latest and Earliest, then the dataset's own timepoints when the Nanowells page has read them."""
+        out = [(LATEST, "Latest"), (EARLIEST, "Earliest")]
+        data = getattr(self._ctx.state.feature_slice("nanowell"), "data", None)
+        return out + [(str(tp), str(tp)) for tp in (data.timepoints() if data is not None else [])]
+
+    def _baseline_offer(self) -> list[tuple[str, str]]:
+        """The two rules, then one timepoint of the dataset for every nanowell, after the page's own timepoints."""
+        data = getattr(self._ctx.state.feature_slice("nanowell"), "data", None)
+        return list(BASELINES) + [(_baseline_at(tp), f"Timepoint {tp}")
+                                  for tp in (data.timepoints() if data is not None else [])]
+
+    def _set_nanowell_option(self, name: str, value) -> None:
+        """The state half of the Nanowells rows. Ticking a metric seeds its cut, once, from the page's."""
+        nw = self._nw
+        if name.startswith("threshold."):
+            nw.thresholds[name.split(".", 1)[1]] = str(value or "")
+            return
+        current = getattr(nw, name)
+        setattr(nw, name, frozenset(value or ()) if name == "metrics" else type(current)(value))
+        if name == "metrics":
+            self._seed_thresholds()
+
+    def _seed_thresholds(self) -> None:
+        """A cut left empty for a ticked metric takes the page's cut for it on the shared channel."""
+        for key in self._nw.metrics:
+            if not self._nw.thresholds.get(key):
+                self._nw.thresholds[key] = self._page_threshold(key)
 
     def _page_threshold(self, metric: str) -> str:
         """The Nanowells page's cut for *metric* on the shared channel, as text, or ``""``."""
@@ -262,78 +279,26 @@ class NanowellBatchExportPanel(BatchExportPanel):
 
     def _thresholds(self) -> tuple[dict, list]:
         """``(metric -> cut, the ticked metrics without a readable cut)``."""
+        self._flush_text_fields()
         cuts, missing = {}, []
-        for key, edit in self._threshold_edits.items():
-            value = _parse_threshold(edit.text())
+        for key in self._selected_metrics():
+            value = _parse_threshold(self._nw.thresholds.get(key, ""))
             if value is None:
                 missing.append(key)
             else:
                 cuts[key] = value
         return cuts, missing
 
-    def _refresh_view_controls(self) -> None:
-        """Each view's controls enabled only where they reach its figure, as on the page."""
-        view = self._view_cb.currentData()
-        self._axis_cb.setEnabled(view == "distribution")
-        self._cohort_box.setEnabled(view in ("distribution", "trajectories"))
-        self._moving_spin.setEnabled(view in ("distribution", "trajectories"))
-        self._moving_kind_cb.setEnabled(view in ("distribution", "trajectories"))
-        self._baseline_moving_spin.setEnabled(view in ("distribution", "trajectories"))
-        self._tp_cb.setEnabled(view in ("distribution", "array", "position"))
-
-    def _refresh_timepoints(self) -> None:
-        """Latest and Earliest, then the dataset's own timepoints when the Nanowells page has read them — for the
-        Timepoint control and, after its two rules, for the Baseline control."""
-        previous = self._tp_cb.currentData()
-        previous_baseline = self._baseline_cb.currentData()
-        self._tp_cb.clear()
-        self._tp_cb.addItem("Latest", LATEST)
-        self._tp_cb.addItem("Earliest", EARLIEST)
-        self._baseline_cb.clear()
-        for key, text in BASELINES:
-            self._baseline_cb.addItem(text, key)
-        st = self._ctx.state.feature_slice("nanowell")
-        data = getattr(st, "data", None)
-        for tp in (data.timepoints() if data is not None else []):
-            self._tp_cb.addItem(str(tp), str(tp))
-            self._baseline_cb.addItem(f"Timepoint {tp}", _baseline_at(tp))
-        index = self._tp_cb.findData(previous) if previous else -1
-        self._tp_cb.setCurrentIndex(max(index, 0))
-        index = self._baseline_cb.findData(previous_baseline) if previous_baseline else -1
-        self._baseline_cb.setCurrentIndex(max(index, 0))
-
     def showEvent(self, event) -> None:  # type: ignore[override]
         super().showEvent(event)
-        self._name_metrics()
-        self._refresh_timepoints()
-        self._rebuild_thresholds()
-        self._seed_subset()
-
-    def _name_metrics(self) -> None:
-        """Name the metric list's size-class entries by the labels in force on Cell Gating: the list is built once,
-        and the classes may have been set or renamed since."""
-        labels = _metric_labels(_size_rule(self._ctx))
-        for i in range(self._metric_list.count()):
-            item = self._metric_list.item(i)
-            text = labels.get(item.data(Qt.UserRole))
-            if text and item.text() != text:
-                item.setText(text)
-
-    def _seed_subset(self) -> None:
-        """Say which subset a run will use: the page's, read each time the panel is shown and again at the run."""
-        subset = self._subset()
-        st = self._ctx.state.feature_slice("nanowell")
-        name = _saved_name_of(getattr(st, "saved_subsets", None) or {}, subset)
-        self._subset_label.setText(f"\u201c{name}\u201d: {subset.label()}" if name else
-                                   subset.label() if subset.is_active() else
-                                   "every nanowell" if self._subset_box.isChecked() else
-                                   "every nanowell (the page's subset is not used)")
+        self._seed_thresholds()
+        self._cmd_binder.refresh()
 
     def _subset(self):
         """The subset the run draws with: the page's while the box is ticked, otherwise none."""
         st = self._ctx.state.feature_slice("nanowell")
         subset = getattr(st, "subset", None)
-        return subset if self._subset_box.isChecked() and subset is not None else _no_subset()
+        return subset if self._nw.subset and subset is not None else _no_subset()
 
     def _subset_name(self, subset) -> str:
         """What a figure drawn under *subset* writes at its top left: the name the page saved it under, else its
@@ -349,7 +314,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
                          "fraction responding above each metric's cut, nanowells used and excluded by reason")
 
     def _extra_summary_signals(self) -> list:
-        return [self._view_cb.currentIndexChanged, self._metric_list.itemChanged]
+        return [self._view_cb.currentIndexChanged, self._metric_list.changed]
 
     def _summary_footnotes(self) -> list[str]:
         return ["Wells are the replicate unit: a replicate set's wells are drawn side by side, as on the page.",
@@ -358,19 +323,17 @@ class NanowellBatchExportPanel(BatchExportPanel):
 
     # ── the run ──────────────────────────────────────────────────────────
     def _selected_metrics(self) -> list[str]:
-        return [self._metric_list.item(i).data(Qt.UserRole) for i in range(self._metric_list.count())
-                if self._metric_list.item(i).checkState() == Qt.Checked]
+        """The ticked metrics, in the list's own order."""
+        return [key for key in self._metric_offer() if key in self._nw.metrics]
 
     def _run_settings(self) -> dict:
         """Every control, read once."""
-        return {"view": self._view_cb.currentData(), "axis": self._axis_cb.currentData(),
-                "baseline": self._baseline_cb.currentData(), "timepoint": self._tp_cb.currentData(),
-                "cohort": self._cohort_box.isChecked(), "metrics": self._selected_metrics(),
+        nw = self._nw
+        return {"view": nw.view, "axis": nw.axis, "baseline": nw.baseline, "timepoint": nw.timepoint,
+                "cohort": nw.cohort, "metrics": self._selected_metrics(),
                 # Centred, an even window has no middle and is taken one down, as on the page.
-                "moving": _clamp_window(self._moving_spin.value(), bool(self._moving_kind_cb.currentData())),
-                "moving_centred": bool(self._moving_kind_cb.currentData()),
-                "baseline_moving": (self._baseline_moving_spin.value()
-                                    if self._baseline_moving_spin.value() >= 2 else 0),
+                "moving": _clamp_window(nw.moving, nw.centred), "moving_centred": nw.centred,
+                "baseline_moving": nw.baseline_moving if nw.baseline_moving >= 2 else 0,
                 "fmt": self._out.fmt, "channel": self._ctx.state.channel.active_channel,
                 "thresholds": self._thresholds()[0], "subset": (subset := self._subset()),
                 "subset_label": self._subset_name(subset)}
@@ -620,3 +583,15 @@ class NanowellBatchExportPanel(BatchExportPanel):
 def build_nanowell_batch_panel(ctx, parent: QWidget | None = None):
     """Construct the panel. A function so the tab builder needs no import."""
     return NanowellBatchExportPanel(ctx, parent, use_sidebar_groups=False)
+
+
+def _say_subset(ctx, nw, label) -> None:
+    """Say which subset a run will use: the page's, read each time the controls refresh and again at the run."""
+    st = ctx.state.feature_slice("nanowell")
+    subset = getattr(st, "subset", None) if nw.subset else None
+    subset = subset if subset is not None else _no_subset()
+    name = _saved_name_of(getattr(st, "saved_subsets", None) or {}, subset)
+    label.setText(f"\u201c{name}\u201d: {subset.label()}" if name else
+                  subset.label() if subset.is_active() else
+                  "every nanowell" if nw.subset else
+                  "every nanowell (the page's subset is not used)")

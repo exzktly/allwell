@@ -114,7 +114,7 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     from review.core.inspector_panels import make_popover_button
     _fc_btn, _fc_panel, _fc_lay = make_popover_button("Fold change", bar_ctrl, ctx=ctx, tab="data")
     _fc_btn.setToolTip("Fold-change normalization (vs a control well/set or a baseline timepoint)")
-    install_fold_change_controls(ctx, _fc_panel, _fc_lay, scope="bar")
+    install_fold_change_controls(ctx, _fc_panel, _fc_lay, scope="bar", binder=controls.binder_for(ctx))
     # The Bar tab's own second stage, below the shared controls; refreshed
     # each time the page is shown so a variable defined since is offered.
     _rel_row = build_relative_to_row(ctx, _fc_panel, _fc_lay)

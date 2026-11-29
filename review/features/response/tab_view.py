@@ -141,7 +141,7 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     fc_button.setToolTip(
         "Fold-change normalization (vs a control well/set or a baseline "
         "timepoint). vs t0 needs more than one timepoint drawn.")
-    install_fold_change_controls(ctx, fc_panel, fc_layout, scope="response")
+    install_fold_change_controls(ctx, fc_panel, fc_layout, scope="response", binder=binder)
     band.add_action(fc_button)
 
     # ``cells_cb`` is required rather than optional, deliberately: a tab cannot

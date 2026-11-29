@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from review.core import fold_change_specs
 from review.domain.column_histogram import BINS_MAX, BINS_MIN
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.significance import SIGNIFICANCE_LABEL_MODE_NAMES, SIGNIFICANCE_LABEL_MODES
@@ -71,6 +72,8 @@ class BarStore:
 
     def read(self, path: str) -> Any | None:
         plot = self.plot
+        if path.startswith("fc."):
+            return fold_change_specs.read(self.ctx, path)
         if path == "bar.group_mode":
             return str(plot.bar_group_mode or "well")
         if path == "bar.pool_replicates":
@@ -90,7 +93,9 @@ class BarStore:
 
     def write(self, path: str, value) -> None:
         ctx = self.ctx
-        if path == "bar.group_mode":
+        if path.startswith("fc."):
+            fold_change_specs.write(ctx, path, value)
+        elif path == "bar.group_mode":
             set_bar_group_mode(ctx, value)
         elif path == "bar.pool_replicates":
             set_bar_pool_replicates(ctx, bool(value))

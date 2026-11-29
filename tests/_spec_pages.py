@@ -599,8 +599,21 @@ WALK_EXEMPT = {
                                            "tests/test_review_csv_controls_are_specs.py presses both",
     "review.features.saved_plots.controls": "one action spec (Clear all) and no value; "
                                             "tests/test_saved_plots_controls_are_specs.py holds its reason",
-    "review.features.batch_export.controls": "three action specs and no value; "
-                                             "tests/test_batch_export_controls_are_specs.py presses them",
+    "review.features.batch_export.controls": "one module, five panels: the Output, Plot and fold-change rows of the "
+                                             "line, bar, scatter (cells and aggregate), response and nanowell "
+                                             "panels, each panel with its own binder (panel._cmd_binder) and its "
+                                             "own rows, so no single built page offers every spec and the walk's "
+                                             "'every spec rendered' check cannot hold for one of them; its text "
+                                             "specs hold folders, limits and cuts with no number to step, which "
+                                             "the walk's value chooser has no sample for. Each panel's rows are "
+                                             "driven through the real panel, writing state and reading it back "
+                                             "(and the greying reasons asserted), by "
+                                             "tests/test_batch_export_controls_are_specs.py, "
+                                             "test_batch_export_nanowell_mode.py and "
+                                             "test_batch_export_bar_histogram.py",
+    "review.core.fold_change_specs": "the plain Fold change controls, held by the binders of the pages that carry the "
+                                     "panel (Bar and Response), so those pages' walks reach them; "
+                                     "tests/test_fold_change_specs.py drives them through the real installer",
     "review.features.nanowell._section_controls": "its specs are the Nanowells page's, joined to "
                                                  "review.features.nanowell.controls.SPECS and walked there",
     "analyze.dialog_controls": "the remote dialogs' specs (G1-G7), each dialog driven through its real window, its "

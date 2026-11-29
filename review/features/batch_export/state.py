@@ -117,3 +117,51 @@ class ScatterOptions:
     layout: str = "overlay"
     agg_xlog: bool = False
     agg_ylog: bool = False
+
+
+@dataclass
+class ResponseOptions:
+    """The Response mode's own rows: the x variable, the series split and the fit.
+
+    ``x_var`` and ``series`` are variable **ids** (a name is renamed and an index moves the moment another variable is
+    defined); ``series`` is ``""`` for no series. ``fit_model`` is the tab's model key (``""`` until the offer is read,
+    when it becomes the first, "no fit") and ``top`` / ``bottom`` are the pinned plateaus as typed, blank meaning free
+    (parsed once, at the start of a run)."""
+
+    x_var: str = ""
+    series: str = ""
+    fit_model: str = ""
+    top: str = ""
+    bottom: str = ""
+
+
+#: The Nanowells views a batch run can draw, as the page names them (see ``nanowell_panel`` for why the page's
+#: Extremes and Identity views are not offered), the Distribution's x axis, and what a fold change is measured from.
+VIEWS = (("distribution", "Distribution"), ("array", "Array map"), ("trajectories", "Trajectories"),
+         ("position", "Position"))
+AXES = (("time", "Time"), ("wells", "Wells"))
+BASELINES = (("earliest", "Earliest timepoint"), ("first_measurable", "First measurable"))
+#: The timepoint Position, *Along x: Wells* and the Array map are drawn at, when no one timepoint is chosen.
+LATEST, EARLIEST = "__latest__", "__earliest__"
+
+
+@dataclass
+class NanowellOptions:
+    """The Nanowells mode's rows: view, axis, baseline, timepoint, cohort, moving averages, subset, metrics and cuts.
+
+    The defaults are the page's: the Distribution view along time, from each well's earliest timepoint, at the latest
+    one, no moving average (1 is off), the page's subset, and the cell count metric. ``metrics`` is the set of ticked
+    metric keys and ``thresholds`` each metric's "responding above" cut **as typed** (blank until seeded from the
+    page's; a typed one survives its metric being unticked). A run reads them once, at its start."""
+
+    view: str = "distribution"
+    axis: str = "time"
+    baseline: str = "earliest"
+    timepoint: str = LATEST
+    cohort: bool = False
+    moving: int = 1
+    centred: bool = False
+    baseline_moving: int = 1
+    subset: bool = True
+    metrics: frozenset = frozenset({"n"})
+    thresholds: dict = field(default_factory=dict)

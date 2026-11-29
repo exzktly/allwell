@@ -275,42 +275,6 @@ def _repopulate_control_combo(ctx, combo: QComboBox, *, scope: str = "bar") -> N
         combo.blockSignals(blocked)
 
 
-_OP_LABEL_RATIO = "Ratio (÷)"
-_OP_LABEL_SUBTRACT = "Subtract (−)"
-
-_ORDER_LABEL_CTRL_FIRST = "Control first"
-_ORDER_LABEL_T0_FIRST = "Baseline first"
-
-
-def _repopulate_op_combo(ctx, combo: QComboBox, *, attr: str) -> None:
-    """Populate an Operator combo with the two FC operators and set the
-    current selection from ``PlotState.<attr>``. ``attr`` is one of
-    ``"fc_op_ctrl"`` / ``"fc_op_t0"`` — each axis has its own combo."""
-    chosen = str(getattr(ctx.state.plot, attr, "ratio") or "ratio")
-    blocked = combo.blockSignals(True)
-    try:
-        combo.clear()
-        combo.addItem(_OP_LABEL_RATIO)
-        combo.addItem(_OP_LABEL_SUBTRACT)
-        combo.setCurrentIndex(1 if chosen == "subtract" else 0)
-    finally:
-        combo.blockSignals(blocked)
-
-
-def _repopulate_order_combo(ctx, combo: QComboBox) -> None:
-    """Populate the Order combo with the two FC application orders and
-    set the current selection from ``PlotState.fc_order``."""
-    chosen = str(getattr(ctx.state.plot, "fc_order", "ctrl_first") or "ctrl_first")
-    blocked = combo.blockSignals(True)
-    try:
-        combo.clear()
-        combo.addItem(_ORDER_LABEL_CTRL_FIRST)
-        combo.addItem(_ORDER_LABEL_T0_FIRST)
-        combo.setCurrentIndex(1 if chosen == "t0_first" else 0)
-    finally:
-        combo.blockSignals(blocked)
-
-
 def _available_timepoint_strs(ctx) -> list[str]:
     """Return the dataset's timepoints formatted as the bar tp-strings
     (``f"{t:.4g}"``), so the baseline picker matches the rest of the UI."""
@@ -383,16 +347,16 @@ class _BaselineCombo(QComboBox):
         super().showPopup()
 
 
-def _refresh_per_sample_row(ctx, scope: str, summary, render_combo) -> None:
-    """Show or hide the per-sample summary + render toggle, and fill them in.
+def _refresh_per_sample_row(ctx, scope: str, summary) -> None:
+    """Show or hide the per-sample summary, and fill it in.
 
     The summary carries an ``Edit…`` link because ``currentIndexChanged`` does
     not fire when a user re-selects the item already showing, so the combo
     cannot be the only way back into the editor.
     """
-    plot = ctx.state.plot
-    on = (str(getattr(plot, "fc_control_mode", "single")) == "per_member"
-          and bool(getattr(plot, "fc_vs_control_on", False)))
+    from review.core.fold_change_specs import per_sample_on
+
+    on = per_sample_on(ctx)
     if summary is not None:
         if on:
             from review.domain.fold_change_pairing import shortfall_text
@@ -401,17 +365,6 @@ def _refresh_per_sample_row(ctx, scope: str, summary, render_combo) -> None:
                 (f"{short} &nbsp; " if short else "")
                 + '<a href="#edit">Edit…</a>')
         summary.setVisible(on)
-    if render_combo is not None:
-        blocked = render_combo.blockSignals(True)
-        try:
-            want = str(getattr(plot, "fc_control_render", "self") or "self")
-            for i in range(render_combo.count()):
-                if render_combo.itemData(i) == want:
-                    render_combo.setCurrentIndex(i)
-                    break
-        finally:
-            render_combo.blockSignals(blocked)
-        render_combo.setVisible(on)
 
 
 def _sync_widgets_to_state(ctx, *, skip_scope: str = "") -> None:
@@ -420,34 +373,30 @@ def _sync_widgets_to_state(ctx, *, skip_scope: str = "") -> None:
     Called after a state mutation so the other tab's widgets reflect the
     new state — the per-tab combos are independent QWidget instances, so
     without this sync the inactive tab's UI would go stale. Iterates the
-    scope registry, so adding a third tab only requires registering it.
-    Op combos use the standard naming convention ``_fc_op_ctrl_combo_<scope>``
-    / ``_fc_op_t0_combo_<scope>``.
+    scope registry, so adding a third tab only requires registering it. The
+    operators, the order and the render choice are specs on each page's binder
+    (``fold_change_specs``), registered as ``_fc_binder_<scope>``, and the
+    sync refreshes it.
     """
     for scope in registered_scopes():
-        if scope.name == skip_scope:
-            continue
         reg = ctx.widgets
+        if scope.name == skip_scope:
+            # Its own combos already hold what was just picked (and a popup must not be yanked), but the render
+            # choice appears with per-sample mode, which the pick may have just turned on.
+            own = reg.get_or_none(f"_fc_binder_{scope.name}")
+            if own is not None:
+                own.refresh()
+            continue
         ctrl = reg.get_or_none(scope.ctrl_combo_attr)
         base = reg.get_or_none(scope.baseline_combo_attr)
         if ctrl is not None:
             _repopulate_control_combo(ctx, ctrl, scope=scope.name)
         if base is not None:
             _repopulate_baseline_combo(ctx, base)
-        op_ctrl_combo = reg.get_or_none(f"_fc_op_ctrl_combo_{scope.name}")
-        if op_ctrl_combo is not None:
-            _repopulate_op_combo(ctx, op_ctrl_combo, attr="fc_op_ctrl")
-        op_t0_combo = reg.get_or_none(f"_fc_op_t0_combo_{scope.name}")
-        if op_t0_combo is not None:
-            _repopulate_op_combo(ctx, op_t0_combo, attr="fc_op_t0")
-        order_combo = reg.get_or_none(f"_fc_order_combo_{scope.name}")
-        if order_combo is not None:
-            _repopulate_order_combo(ctx, order_combo)
-        _refresh_per_sample_row(
-            ctx, scope.name,
-            reg.get_or_none(f"_fc_summary_label_{scope.name}"),
-            reg.get_or_none(f"_fc_render_combo_{scope.name}"),
-        )
+        binder = reg.get_or_none(f"_fc_binder_{scope.name}")
+        if binder is not None:
+            binder.refresh()        # the operators, the order and the render choice follow the state
+        _refresh_per_sample_row(ctx, scope.name, reg.get_or_none(f"_fc_summary_label_{scope.name}"))
         from review.core.fold_change_pairing_view import (
             refresh_pairing_window,
         )
@@ -538,7 +487,7 @@ def set_fold_change_state(
     ctx.bus.plot_options_changed.emit(ctx.state.plot)
 
 
-def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) -> None:
+def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str, binder=None) -> None:
     """Insert the Fold-change Control + Baseline dropdowns into *layout*.
 
     ``scope`` is "bar" or "line" — used to namespace the per-tab widget
@@ -547,7 +496,34 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) ->
 
     A8: takes ``ctx``; the combos stash per-tab handles on the ctx and write the
     shared fold-change state, so it unwraps the handle once at this boundary.
+
+    The operators, the Order and the render choice are specs (``fold_change_specs``) rendered into *layout* and held
+    by *binder*, the host page's own, whose store resolves their ``fc.<scope>.<field>`` paths; a page without one
+    (Line Graphs) gets a binder of just these.
     """
+    from review.core import fold_change_specs as fcs
+    from ui.controls.binding import Binder
+    from ui.controls.build import render_rows
+
+    if binder is None:
+        binder = Binder(fcs.FoldChangeStore(ctx))
+    ctx.widgets.register(f"_fc_binder_{scope}", binder)
+    fc_specs = fcs.specs_for(scope)
+
+    class _Inline:
+        """The panel's column as a host for ``render_rows``: the caption of a labelled control above it, then it."""
+
+        def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+            if caption:
+                layout.addWidget(QLabel(caption, parent))
+            for w in widgets:
+                layout.addWidget(w)
+            return widgets[0]
+
+    def _spec_widget(field_name: str, min_width: int) -> None:
+        render_rows(_Inline(), [fc_specs[field_name]], binder, registry=ctx.widgets)
+        binder.widget(fc_specs[field_name].id).setMinimumWidth(min_width)
+
     title = QLabel("Fold change", parent)
     title.setProperty("textRole", "label")
     layout.addWidget(title)
@@ -573,29 +549,11 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) ->
 
     # What a member that is itself somebody's control draws as. There is no
     # "raw" option: a raw control beside ratio bars puts two units on one axis.
-    render_combo = QComboBox(parent)
-    render_combo.setMinimumWidth(_RENDER_COMBO_MIN_W)
-    render_combo.setToolTip(
-        "What a sample that is itself another sample's control draws as. "
-        "'Normalize to itself' gives a flat 1.0 bar (0 for subtract) with a "
-        "propagated error bar; 'Hide from plot' leaves it out."
-    )
-    render_combo.addItem("Controls: normalize to self", "self")
-    render_combo.addItem("Controls: hide from plot", "hidden")
-    render_combo.setVisible(False)
-    layout.addWidget(render_combo)
+    # Hidden unless per-sample mode is on (the spec's ``visible``).
+    _spec_widget("render", _RENDER_COMBO_MIN_W)
 
     # Per-axis operator selector for the control axis.
-    op_ctrl_combo = QComboBox(parent)
-    op_ctrl_combo.setMinimumWidth(_OP_CTRL_COMBO_MIN_W)
-    op_ctrl_combo.setToolTip(
-        "How the control denominator is applied. 'Ratio' divides each "
-        "value by the control; 'Subtract' subtracts it. Independent of "
-        "the baseline operator — you can subtract the control and divide "
-        "by t0 (or vice-versa)."
-    )
-    _repopulate_op_combo(ctx, op_ctrl_combo, attr="fc_op_ctrl")
-    layout.addWidget(op_ctrl_combo)
+    _spec_widget("op_ctrl", _OP_CTRL_COMBO_MIN_W)
 
     layout.addWidget(QLabel("Baseline", parent))
     baseline_combo = _BaselineCombo(ctx, parent)
@@ -608,31 +566,11 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) ->
     layout.addWidget(baseline_combo)
 
     # Per-axis operator selector for the baseline-tp axis.
-    op_t0_combo = QComboBox(parent)
-    op_t0_combo.setMinimumWidth(_OP_T0_COMBO_MIN_W)
-    op_t0_combo.setToolTip(
-        "How the baseline-tp denominator is applied. 'Ratio' divides "
-        "each value by its own baseline; 'Subtract' subtracts it. "
-        "Independent of the control operator."
-    )
-    _repopulate_op_combo(ctx, op_t0_combo, attr="fc_op_t0")
-    layout.addWidget(op_t0_combo)
+    _spec_widget("op_t0", _OP_T0_COMBO_MIN_W)
 
     # Order selector — which axis applies first. Matters only with mixed
     # ops (same-op cases commute mathematically).
-    layout.addWidget(QLabel("Order", parent))
-    order_combo = QComboBox(parent)
-    order_combo.setMinimumWidth(_ORDER_COMBO_MIN_W)
-    order_combo.setToolTip(
-        "Which fold-change axis applies first. ‘Control first’ "
-        "(ΔΔCt-style): control is applied, then baseline normalises the "
-        "result against its own post-control baseline. ‘Baseline first’: "
-        "baseline is applied, then control is divided/subtracted against "
-        "its own post-baseline control. Commutes when both axes use the "
-        "same operator; matters with mixed ops."
-    )
-    _repopulate_order_combo(ctx, order_combo)
-    layout.addWidget(order_combo)
+    _spec_widget("order", _ORDER_COMBO_MIN_W)
 
     # Per-sample control is a row you can see, not only the last entry of the
     # Control combo: pressing it turns the mode on and opens its page.
@@ -678,12 +616,6 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) ->
         with swallow("open the per-sample control editor"):
             open_pairing_editor(ctx, scope)
 
-    def _on_render_changed(_idx: int) -> None:
-        set_fold_change_state(
-            ctx, control_render=render_combo.currentData() or "self",
-            initiating_scope=scope,
-        )
-
     def _on_baseline_changed(_idx: int) -> None:
         text = baseline_combo.currentText()
         if text == _NO_BASELINE_LABEL or not text:
@@ -703,28 +635,9 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) ->
                 initiating_scope=scope,
             )
 
-    def _on_op_ctrl_changed(_idx: int) -> None:
-        text = op_ctrl_combo.currentText()
-        op_v = "subtract" if text == _OP_LABEL_SUBTRACT else "ratio"
-        set_fold_change_state(ctx, op_ctrl=op_v, initiating_scope=scope)
-
-    def _on_op_t0_changed(_idx: int) -> None:
-        text = op_t0_combo.currentText()
-        op_v = "subtract" if text == _OP_LABEL_SUBTRACT else "ratio"
-        set_fold_change_state(ctx, op_t0=op_v, initiating_scope=scope)
-
-    def _on_order_changed(_idx: int) -> None:
-        text = order_combo.currentText()
-        order_v = "t0_first" if text == _ORDER_LABEL_T0_FIRST else "ctrl_first"
-        set_fold_change_state(ctx, order=order_v, initiating_scope=scope)
-
     ctrl_combo.currentIndexChanged.connect(_on_ctrl_changed)
-    render_combo.currentIndexChanged.connect(_on_render_changed)
     summary.linkActivated.connect(lambda _href: _open_editor())
     baseline_combo.currentIndexChanged.connect(_on_baseline_changed)
-    op_ctrl_combo.currentIndexChanged.connect(_on_op_ctrl_changed)
-    op_t0_combo.currentIndexChanged.connect(_on_op_t0_changed)
-    order_combo.currentIndexChanged.connect(_on_order_changed)
 
     # Stash references using the scope descriptor's attribute names so
     # the cross-tab sync helper picks them up via the registry. Falls
@@ -741,11 +654,6 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) ->
     # stamps ``app.<name>`` so any legacy attribute reader still resolves.
     ctx.widgets.register(ctrl_attr, ctrl_combo)
     ctx.widgets.register(baseline_attr, baseline_combo)
-    # Per-axis op combos stash under the standard naming convention the
-    # cross-tab sync helper looks up.
-    ctx.widgets.register(f"_fc_op_ctrl_combo_{scope}", op_ctrl_combo)
-    ctx.widgets.register(f"_fc_op_t0_combo_{scope}", op_t0_combo)
-    ctx.widgets.register(f"_fc_order_combo_{scope}", order_combo)
     ctx.widgets.register(f"_fc_summary_label_{scope}", summary)
-    ctx.widgets.register(f"_fc_render_combo_{scope}", render_combo)
-    _refresh_per_sample_row(ctx, scope, summary, render_combo)
+    _refresh_per_sample_row(ctx, scope, summary)
+    binder.refresh()

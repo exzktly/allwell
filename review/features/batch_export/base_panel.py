@@ -1861,6 +1861,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         aligned like Folder / Format. The buttons still register into the shared
         ``ctx.runtime.sem.btns`` / ``fov.btns`` banks so they stay in sync with
         the plot toolbars."""
+        # Hand-built on purpose, and not specs: Error band and Points are the shared ``sem`` / ``fov`` toggle banks that
+        # every plotting tab's toolbar also holds (tracked under R28), not batch state. A batch-owned spec bound to
+        # panel state would stop them staying in step with the plots they mirror.
         from review.core.plot_toggles import make_fov_switch, make_spread_choice
         ctx = self._ctx
 

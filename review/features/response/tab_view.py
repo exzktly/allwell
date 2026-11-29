@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QFrame, QScrollArea, QWidget,
 )
 
-from core.safe import swallow
 from review.core.fold_change_controls_view import (
     install_fold_change_controls,
 )
@@ -31,14 +30,13 @@ from review.features.response.cell_scope_compute import cell_scope
 from review.features.response.controller import (
     series_button_text,
     export_response_csv,
-    on_response_channel_changed, on_response_metric_changed,
     open_series_selector, open_timepoint_selector,
-    redraw_response, refresh_response_metric_combo, reconcile_x_variable, response_channel, selected_x_text,
+    redraw_response, reconcile_x_variable, selected_x_text,
     update_timepoint_button,
 )
 from review.features.response import controls
-from ui import buttons, theme
-from ui.controls.build import ColumnRows, render_form, render_rows
+from ui import buttons
+from ui.controls.build import ColumnRows, render_band, render_form, render_rows
 
 #: The figure. One axes, wide rather than tall — a dose–response is read across.
 _FIG_W, _FIG_H, _DPI = 7.2, 4.6, 100
@@ -55,7 +53,6 @@ def _curves_summary(ctx) -> str:
 
 
 def build_response_tab(ctx, parent: QWidget) -> None:
-    from widgets.labeled_combo import unlabelled
     from widgets.plot_card import PlotCard
 
     from review.core.ui_helpers import (
@@ -95,24 +92,9 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # fail to read. They fall back to the shared choice until the user touches
     # them, so a tab nobody has configured still follows the plate they picked
     # on the band.
-    ch_combo = reg.register("_response_ch_cb", unlabelled("Channel"))
-    ch_combo.setToolTip("The channel this tab measures — its own, not the band's")
-    ch_combo.currentIndexChanged.connect(
-        lambda *_: on_response_channel_changed(ctx))
-    # A ceiling, as on Property: a long channel name ("ratio: GFP / RFP") elides rather than widening the band.
-    ch_combo.setMaximumWidth(theme.Metrics.form_label_w)
-    band.add_scope("Channel", ch_combo)
-
-    metric_combo = reg.register("_response_metric_cb", unlabelled("Property"))
-    metric_combo.setToolTip(
-        "What the curves measure, including the fraction and the number of "
-        "cells above the ON cutoff — which is set on Home → Cell Gating, since this tab "
-        "measures its own channel rather than the band's")
-    metric_combo.currentIndexChanged.connect(
-        lambda *_: on_response_metric_changed(ctx))
-    # A ceiling, so a long property ("Fraction above threshold") elides rather than widening the band past one row.
-    metric_combo.setMaximumWidth(theme.Metrics.form_label_w)
-    band.add_scope("Property", metric_combo)
+    # Channel and Property are specs (``controls.SPECS``) like X: their lists are the shared plot-tab entries, the
+    # selection is this tab's own (``ResponseState.channel`` / ``metric_label``).
+    render_band(band, controls.placed("band"), binder, registry=reg)
 
     # Scope, beside X and for the same reason: it says what the figure is *of*.
     # One curve per combination of the chosen variables' values per timepoint,
@@ -209,8 +191,6 @@ def build_response_tab(ctx, parent: QWidget) -> None:
         ),
     ), 1)
 
-    _seed_channel_combo(ctx, ch_combo)
-    refresh_response_metric_combo(ctx)
     update_timepoint_button(ctx)
     # Shown even when the redraw below is held by a load in flight: the controls read the state, not the figure.
     reconcile_x_variable(ctx)
@@ -254,32 +234,3 @@ def _build_fit_popover(ctx, band):
 
 def _export_response_data(ctx) -> None:
     export_response_csv(ctx)
-
-
-def _seed_channel_combo(ctx, combo) -> None:
-    """Fill the tab's Channel list and select what it is currently measuring.
-
-    The entries are the same ones the shared band offers, read off
-    ``ChannelState`` rather than rebuilt, so a ratio or an smFISH channel
-    appears here exactly as it does there. Signals are blocked: seeding emits
-    ``currentIndexChanged``, and letting that run would write the tab's own
-    channel on first build — turning a tab that should follow the shared
-    choice into one that has silently diverged from it before the user has
-    touched anything.
-    """
-    from review.core.channel_state_controller import update_channel_selector
-
-    # The **entries** come from the shared refresher, which now carries this
-    # combo in its roster — so a ratio, a shape feature and the section headers
-    # appear here exactly as on every other plot tab, from one definition. Only
-    # the *selection* is this tab's.
-    with swallow("fill the response channel list"):
-        update_channel_selector(ctx)
-    blocked = combo.blockSignals(True)
-    try:
-        current = response_channel(ctx)
-        index = combo.findText(current) if current else -1
-        if index >= 0:
-            combo.setCurrentIndex(index)
-    finally:
-        combo.blockSignals(blocked)

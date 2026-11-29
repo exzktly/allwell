@@ -429,14 +429,10 @@ def update_channel_selector(ctx) -> None:
     if shape_labels:
         plot_sections.append(("Shape Features", shape_labels))
     have_any = bool(real_labels or ratio_labels or shape_labels)
-    # ``_response_ch_cb`` is here and **deliberately not** in the
-    # sync-to-active roster in ``set_active_channel``. Response owns its
-    # channel the way the aggregate Scatter tab does, so it takes the same
-    # *entries* as every other plot combo and keeps its own *selection*; adding
-    # it above would drag the tab back onto the shared channel on every switch,
-    # which is precisely what a tab-local control exists not to do.
+    # Response's Channel is not here: it is a spec whose options are :func:`plot_channel_options` (the same entries as
+    # every plot combo) and whose selection is the tab's own, re-read by its binder on the redraw this refresh leads to.
     for attr in ("_chan_cb_line", "_chan_cb_bar", "_chan_cb_distribution",
-                 "_chan_cb_heatmap", "_plotting_channel_cb", "_response_ch_cb"):
+                 "_chan_cb_heatmap", "_plotting_channel_cb"):
         cb = ctx.widgets.get_or_none(attr)
         if cb is not None:
             if have_any:

@@ -448,14 +448,16 @@ class ControlBand(QWidget):
         self.updateGeometry()
 
     def setForm(self, on: bool, *, label_width: int = 0, row_height: int = 0,
-                gap: int = 0) -> None:
+                gap: int = 0, rebuild=None) -> None:
         """Lay the band out as a one-column form, grouped into Data, Display
         and Actions (:mod:`widgets.control_band_form`) — or put the row back.
 
         For a narrow host that shows the controls as a list to read down —
         phone layout's Controls sheet. The same widgets move; nothing is
         rebuilt, and they go back to the row in their order, trailing items
-        last, with whatever visibility the page gave them meanwhile.
+        last, with whatever visibility the page gave them meanwhile. *rebuild*
+        (``BandForm``'s) gives the form a control of its own for an item it
+        would otherwise move; that item waits in the band, out of sight.
         """
         from widgets.control_band_form import BandForm
         on = bool(on)
@@ -483,7 +485,7 @@ class ControlBand(QWidget):
             self._scope_host.hide()
             root.addWidget(host, 1)
             self._form = BandForm(host, scope, actions, label_width=label_width,
-                                  row_height=row_height, gap=gap)
+                                  row_height=row_height, gap=gap, rebuild=rebuild)
             self._sync_form_floor()
         else:
             form, self._form = self._form, None

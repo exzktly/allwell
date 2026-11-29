@@ -181,8 +181,12 @@ class BandForm:
     ``ControlBand.setForm(True)``, undone by :meth:`undo`."""
 
     def __init__(self, host: QWidget, scope: list[QWidget], actions: list[QWidget], *,
-                 label_width: int, row_height: int, gap: int) -> None:
+                 label_width: int, row_height: int, gap: int, rebuild=None) -> None:
         self.host = host
+        #: ``rebuild(item) -> (widget, label) | None``: a fresh control for *item*, made for the form, or ``None`` to
+        #: move *item* itself. The host passes it (phone layout's sheet builds a control rendered from a spec anew on
+        #: its page's binder); this module knows nothing of what it builds.
+        self._rebuild = rebuild
         self._label_width = label_width
         self._row_height = row_height
         self._gap = gap
@@ -267,6 +271,10 @@ class BandForm:
                 i.setWordWrap(w), i.setProperty("sheetHint", None), self._repolish(i)))
             self._watch(item)
             return
+        fresh = self._rebuild(item) if self._rebuild is not None else None
+        if fresh is not None:
+            self._add_rebuilt(item, *fresh)
+            return
         label = self._take_label(item)
         row = QWidget(sec["box"])
         row.setObjectName("ControlSheetRow")
@@ -290,6 +298,33 @@ class BandForm:
         self._let_combos_shrink(item)
         rl.addWidget(item, 1)
         item.setHidden(hidden)
+        sec["body"].addWidget(row)
+        sec["rows"].append((row, item))
+        self._watch(item)
+
+    def _add_rebuilt(self, item: QWidget, widget: QWidget, label: str) -> None:
+        """A row holding a control built for the form: *item* stays the band's, parked out of sight, and the row
+        follows its visibility (the page shows and hides *item* as before, and :meth:`sync` mirrors it)."""
+        sec = self._sections["Data"]
+        hidden = item.isHidden()
+        item.setParent(self._park)
+        item.setHidden(hidden)          # setParent hides; the page's choice is kept
+        row = QWidget(sec["box"])
+        row.setObjectName("ControlSheetRow")
+        row.setMinimumHeight(self._row_height)
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(self._gap)
+        if label:
+            cap = QLabel(label, row)
+            cap.setObjectName("ControlSheetLabel")
+            cap.setWordWrap(True)
+            cap.setFixedWidth(self._label_width)
+            rl.addWidget(cap, 0, Qt.AlignVCenter)
+        widget.setParent(row)
+        self._stretch(widget)
+        self._let_combos_shrink(widget)
+        rl.addWidget(widget, 1)
         sec["body"].addWidget(row)
         sec["rows"].append((row, item))
         self._watch(item)

@@ -13,8 +13,10 @@ plain ``python -m pytest`` with just numpy + pandas in the venv.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
+import sys
 
 # Qt + matplotlib must run headless. Set before any Qt / matplotlib import —
 # this conftest is an initial conftest, loaded before plugin pytest_configure.
@@ -1001,6 +1003,22 @@ def _reap_widgets_the_test_created(request):
     app = QApplication.instance()
     if app is None:
         return
+    # A figure made through pyplot under the Qt backend is a top-level window
+    # that pyplot's own registry (``Gcf``) still holds. Deleting the window under
+    # it leaves the registry a manager whose toolbar is gone, and the next
+    # ``plt.close("all")`` in the same worker — any later test's, or
+    # ``matplotlib.use`` switching backend — raises "Internal C++ object
+    # (NavigationToolbar2QT) already deleted". Which test pays depends on which
+    # files a worker happens to be given, so the failure moves between runs.
+    # Let pyplot destroy the managers whose windows this test created first.
+    pyplot_helpers = sys.modules.get("matplotlib._pylab_helpers")
+    if pyplot_helpers is not None:
+        for manager in list(pyplot_helpers.Gcf.get_all_fig_managers()):
+            window = getattr(manager, "window", None)
+            addr = _cpp_id(window) if window is not None else None
+            if addr is not None and addr not in before:
+                with contextlib.suppress(RuntimeError):
+                    pyplot_helpers.Gcf.destroy(manager)
     for widget in list(app.topLevelWidgets()):
         addr = _cpp_id(widget)
         if addr is None or addr in before:

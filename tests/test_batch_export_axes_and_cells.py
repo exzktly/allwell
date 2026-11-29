@@ -674,6 +674,9 @@ class _RowsStub:
 
     def __init__(self, wanted=True):
         self._wanted = wanted
+        from review.features.batch_export.state import OutputState
+
+        self._out = OutputState(to_files=True, cell_rows=wanted)
         self._fc_control = None
         self._fc_control_map = {}
         self._run_notes = []

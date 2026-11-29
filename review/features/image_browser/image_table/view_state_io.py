@@ -323,6 +323,9 @@ def apply_image_table(ctx, state: dict) -> None:
 
     _restore_spacing(ctx, state)
     _restore_display(ctx, state)
+    binder = ctx.widgets.get_or_none("_image_table_binder")
+    if binder is not None:          # the style page shows what was just restored
+        binder.refresh()
     # What the table is *of* — before the shelf refresh below, which reads these
     # through ``spec_from_state``'s filters.
     _restore_scope(ctx, state)

@@ -47,6 +47,8 @@ from review.domain.time_rescale import (
     factor_for_interval as _factor_for_interval,
     rescale_for as _rescale_for,
 )
+from review.features.export import pref_controls
+from review.features.export.pref_controls import PrefStore
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -98,6 +100,8 @@ class StyleStore:
 
     def __init__(self, sidebar) -> None:
         self._ref = weakref.ref(sidebar)
+        #: The figure-style preferences (``pref.<key>``), which ``pref_controls`` routes through the axis target.
+        self.prefs = PrefStore(sidebar)
         self.colour: ColourTarget | None = colour_target(sidebar)
         #: Whether this figure reads None and 95% CI (``error_bar_settings``: the bar plot and the heat map), set by
         #: the panel from the figure's style facets before the Statistics controls are built.
@@ -145,17 +149,21 @@ class StyleStore:
         return self.sidebar._app._app_state.plot
 
     def read(self, path: str) -> Any:
+        if path.startswith("pref."):
+            return self.prefs.read(path[len("pref."):])
         return self._read[path]()
 
     def write(self, path: str, value) -> None:
+        if path.startswith("pref."):
+            self.prefs.write(path[len("pref."):], value)
+            return
         self._write[path](value)
 
     # ── what predicates ask ───────────────────────────────────────────────
 
     def facet_live(self, facet: str) -> bool:
         """Whether the view on screen draws *facet* (the panel hides the rows of one it does not)."""
-        sidebar = self.sidebar
-        return facet in sidebar._facets.live(sidebar._style_view())
+        return facet in self.sidebar._live_facets()
 
     def bar_is_auto(self) -> bool:
         return self.read("style.bar_auto")
@@ -515,4 +523,5 @@ SPECS: tuple[ControlSpec, ...] = (
                 on_press=lambda s: s.export()),
 )
 
-BY_ID: dict[str, ControlSpec] = k.by_id(SPECS)
+#: Every spec of the panel: the ``PlotState`` ones above and ``pref_controls``' figure-style preferences.
+BY_ID: dict[str, ControlSpec] = k.by_id((*SPECS, *pref_controls.SPECS))

@@ -31,6 +31,8 @@ import hashlib
 import io
 import types
 
+from tests._properties_access import keys
+
 import pytest
 
 from review.core.cell_gating_state import CellGatingState
@@ -205,7 +207,7 @@ def test_the_group_label_size_row_is_still_offered_on_a_bar_plot(
 def test_no_axis_limits_or_log_rows_are_offered(qtbot, monkeypatch):
     _app, sb = _sidebar(qtbot, monkeypatch, kind="_heatmap_fig")
     assert _row_labels(sb, "Limits & scale") == []
-    assert not {"x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max", "x_log", "y_log"} & set(sb._getters), sb._getters
+    assert not {"x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max", "x_log", "y_log"} & keys(sb), keys(sb)
 
 
 def test_the_axis_limit_rows_are_still_offered_on_a_line_plot(qtbot, monkeypatch):
@@ -217,7 +219,7 @@ def test_the_axis_limit_rows_are_still_offered_on_a_line_plot(qtbot, monkeypatch
 def test_the_colour_limits_row_is_offered_on_the_nanowells_figure(qtbot, monkeypatch):
     _app, sb = _sidebar(qtbot, monkeypatch, kind="_nw_fig")
     assert "Color limits" in _row_labels(sb, "Limits & scale")
-    assert {"c_lim_min", "c_lim_max"} <= set(sb._getters)
+    assert {"c_lim_min", "c_lim_max"} <= keys(sb)
 
 
 def test_the_log_scale_rows_are_still_offered_on_a_line_plot(

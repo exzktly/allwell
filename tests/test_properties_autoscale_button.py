@@ -25,6 +25,8 @@ than the preferences.
 
 from __future__ import annotations
 
+from tests._properties_access import get, put  # noqa: F401
+
 from types import SimpleNamespace
 
 import pytest
@@ -153,8 +155,8 @@ def _type_limits_everywhere(sidebar):
     user can see passes on panel 1 and fails on panel 2.
     """
     lo, hi = _TYPED_LIMITS
-    sidebar._setters["y_lim_min"](lo)
-    sidebar._setters["y_lim_max"](hi)
+    put(sidebar, "y_lim_min", lo)
+    put(sidebar, "y_lim_max", hi)
     for idx in ("1", "2"):
         bucket = sidebar._axis_buckets.setdefault(idx, {})
         bucket["y_lim_min"] = lo
@@ -163,7 +165,7 @@ def _type_limits_everywhere(sidebar):
 
 
 def _limit_fields(sidebar):
-    return {k: sidebar._getters[k]()
+    return {k: get(sidebar, k)
             for k in ("x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max")}
 
 
@@ -266,10 +268,10 @@ def test_it_leaves_the_log_scaling_alone(qtbot, monkeypatch):
     """Auto scale is about bounds, not about the scale they are drawn on. An
     axis in log stays in log — it just picks its own bounds again."""
     _app, sb, _fig, _r = _build_sidebar(qtbot, monkeypatch)
-    sb._setters["y_log"](True)
-    sb._setters["y_log_base"]("2")
+    put(sb, "y_log", True)
+    put(sb, "y_log_base", "2")
     _type_limits_everywhere(sb)
     _auto_button(sb).click()
-    assert sb._getters["y_log"]() is True
-    assert sb._getters["y_log_base"]() == "2"
+    assert get(sb, "y_log") is True
+    assert get(sb, "y_log_base") == "2"
     assert sb._prefs.get("y_log") is True

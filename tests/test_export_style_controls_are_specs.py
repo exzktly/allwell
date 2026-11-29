@@ -399,3 +399,78 @@ def test_a_row_withheld_by_a_view_comes_back_whole(qtbot, monkeypatch):
     assert auto.isHidden() and step.isHidden() and auto.parentWidget().isHidden()
     mark_style_view(app._ctx, fig, "")
     assert not auto.isHidden() and not step.isHidden() and not auto.parentWidget().isHidden()
+
+
+# ── the figure-style preferences: pref.<key> under the axis target ───────────
+
+def _two_panel(qtbot, monkeypatch, attr: str = "_line_fig"):
+    """The sidebar on a figure with two panels, so "Axis #" has a choice, re-gated as the app does."""
+    from review.core.plot_style import regate_properties
+
+    app, fig, sb, calls = _build(qtbot, monkeypatch, attr)
+    fig.add_subplot(2, 1, 2)
+    regate_properties(app._ctx, fig)
+    return app, fig, sb, calls
+
+
+def test_the_axis_target_is_a_choice_that_offers_the_panels_the_figure_has(qtbot, monkeypatch):
+    """The picker is a spec: its options are the figure's panels and its row appears only when there is a choice."""
+    _app, _fig, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    assert all(w.isHidden() for w in sb._axis_row), "one panel: no choice, no row"
+    _app, _fig, sb, _c = _two_panel(qtbot, monkeypatch)
+    cb = sb._axis_cb
+    assert [cb.itemText(i) for i in range(cb.count())] == ["All", "1", "2"]
+    assert not any(w.isHidden() for w in sb._axis_row)
+    cb.setCurrentText("2")
+    assert sb._current_axis == "2" and sb._prefs["axis_target"] == "2"
+    assert sb._store.prefs.read("axis_target") == "2"
+
+
+def test_a_font_size_edited_with_all_targeted_writes_the_baseline_and_the_all_bucket(qtbot, monkeypatch):
+    """The exact value reaches ``prefs`` and the "All" bucket. A control writing only its widget's value, or only
+    the bucket, leaves the style pass (which reads the flat key for "All") on the old size."""
+    _a, _f, sb, _calls = _two_panel(qtbot, monkeypatch)
+    _w(sb, "title_size").setValue(30)
+    assert sb._prefs["title_size"] == 30 and sb._axis_buckets["All"]["title_size"] == 30
+    assert sb._prefs["axis_label_size"] == 18, "only its own key"
+
+
+def test_a_font_size_edited_with_one_axis_targeted_stays_in_that_axis_s_bucket(qtbot, monkeypatch):
+    """The leak this rule exists for: a single-axis edit that also wrote the baseline would resize every panel.
+    Another panel keeps showing the baseline, and an "All" edit afterwards drops the override."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    _w(sb, "title_size").setValue(30)                         # the baseline, from "All"
+    sb._axis_cb.setCurrentText("1")
+    assert _w(sb, "title_size").value() == 30, "an axis with no override shows the baseline"
+    _w(sb, "title_size").setValue(12)
+    assert sb._prefs["title_size"] == 30, "the baseline must not move"
+    assert sb._axis_buckets["1"]["title_size"] == 12
+    sb._axis_cb.setCurrentText("2")
+    assert _w(sb, "title_size").value() == 30
+    sb._axis_cb.setCurrentText("1")
+    assert _w(sb, "title_size").value() == 12
+    sb._axis_cb.setCurrentText("All")
+    _w(sb, "title_size").setValue(25)
+    assert sb._prefs["title_size"] == 25 and "title_size" not in sb._axis_buckets["1"], (
+        "an All edit resets every panel to the new baseline")
+
+
+def test_the_tick_switches_and_choice_route_like_the_sizes(qtbot, monkeypatch):
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    _w(sb, "tick_minor").setChecked(True)
+    assert sb._prefs["tick_minor"] is True
+    sb._axis_cb.setCurrentText("2")
+    _w(sb, "tick_direction").setCurrentIndex(1)               # "in"
+    assert sb._axis_buckets["2"]["tick_direction"] == "in" and sb._prefs["tick_direction"] == "out"
+    sb._axis_cb.setCurrentText("All")
+    assert _w(sb, "tick_direction").currentData() == "out"
+
+
+def test_a_preference_written_elsewhere_is_shown_for_the_targeted_axis(qtbot, monkeypatch):
+    """A dataset load rewrites the figure's preferences behind the cached panel: after the re-seed the control shows
+    them, for the axis the panel is on. A control read once at build shows the old size."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    sb._prefs["title_size"] = 41
+    sb._axis_buckets["All"]["title_size"] = 41
+    sb._resync_pref_fields()
+    assert _w(sb, "title_size").value() == 41

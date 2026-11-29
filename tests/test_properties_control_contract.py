@@ -36,6 +36,7 @@ from __future__ import annotations
 import pytest
 
 from review.core.plot_style import figure_prefs
+from tests._properties_access import bound_of_key, keys, put, shown
 from tests.test_properties_hides_what_it_cannot_do import _sidebar
 
 pytestmark = pytest.mark.qt
@@ -113,27 +114,40 @@ def _alternatives(value):
 def _different_value(sidebar, key):
     """A value the control accepts and that differs from what it shows now.
 
-    Found through the control's own setter, so a stepper's range and a combo's
-    items decide what is acceptable rather than this test.
+    Found through the control itself, so a stepper's range and a combo's items decide what is acceptable rather than
+    this test: a hand-built control through its setter, a spec-built one by putting the candidate into its widget
+    (signals blocked, so nothing is written) and reading back what the widget kept.
     """
+    from PySide6.QtCore import QSignalBlocker
     from PySide6.QtWidgets import QComboBox
 
-    getter, setter = sidebar._getters[key], sidebar._setters[key]
-    current = getter()
+    bound = bound_of_key(sidebar, key)
+    current = shown(sidebar, key)
     candidates = _alternatives(current)
+    if bound is not None:
+        spec_options = [o.value for o in bound.spec.options_for(sidebar._store)] if bound.spec.options is not None else None
+        if spec_options is not None:
+            candidates = [v for v in spec_options if v != current]
+        elif candidates is None:
+            candidates = ["7", "3"] if current != "7" else ["3"]
+        blocker = QSignalBlocker(bound.widget)
+        try:
+            for candidate in candidates:
+                bound.adapter.set_value(candidate)
+                got = bound.adapter.shown()
+                if got != current:
+                    bound.adapter.set_value(current)
+                    return got
+        finally:
+            blocker.unblock()
+        return None
+    getter, setter = sidebar._getters[key], sidebar._setters[key]
     if candidates is None:
         combos = [w for w in sidebar.findChildren(QComboBox)
                   if sidebar._getters.get(key) == w.currentText]
-        # A combo that shows a label and stores a code (Line style "Solid" → "-"): its getter reads ``currentData``,
-        # so it is found by the data it holds. Without this, line_style and marker_style were never exercised.
-        coded = [w for w in sidebar.findChildren(QComboBox)
-                 if w.currentData() is not None and w.currentData() == current
-                 and current in [w.itemData(i) for i in range(w.count())]]
         if combos:
             items = [combos[0].itemText(i) for i in range(combos[0].count())]
             candidates = [t for t in items if t != current]
-        elif coded:
-            candidates = [d for d in (coded[0].itemData(i) for i in range(coded[0].count())) if d != current]
         else:
             candidates = ["7", "3"] if current != "7" else ["3"]
     sidebar._updating = True
@@ -160,7 +174,9 @@ def _bound_keys(qtbot, monkeypatch, kind):
         return original(self, key, widget)
 
     monkeypatch.setattr(ExportStyleSidebar, "_bind_getter_setter", recording)
-    _sidebar(qtbot, monkeypatch, kind=kind)
+    _app, sb = _sidebar(qtbot, monkeypatch, kind=kind)
+    # The spec-built controls: one binder record per control, each naming the preference it is bound to.
+    seen += [b.spec.bind[len("pref."):] for b in sb._binder.controls() if b.spec.bind.startswith("pref.")]
     return seen
 
 
@@ -180,7 +196,7 @@ def test_a_rebuilt_panel_shows_every_stored_value(qtbot, monkeypatch, kind):
     fig = getattr(app, kind)
     prefs = figure_prefs(app._ctx, fig)
     stored = {}
-    for key in sorted(first._getters):
+    for key in sorted(keys(first)):
         if key in _NOT_SEEDED_FROM_STORE:
             continue
         alt = _different_value(first, key)
@@ -193,8 +209,8 @@ def test_a_rebuilt_panel_shows_every_stored_value(qtbot, monkeypatch, kind):
 
     second = ExportStyleSidebar(app, None, fig, None, default_name=kind)
     qtbot.addWidget(second)
-    wrong = {k: (v, second._getters[k]()) for k, v in stored.items()
-             if k in second._getters and second._getters[k]() != v}
+    wrong = {k: (v, shown(second, k)) for k, v in stored.items()
+             if k in keys(second) and shown(second, k) != v}
     assert not wrong, "\n".join(
         f"{k}: stored {v!r}, panel shows {got!r}" for k, (v, got) in sorted(wrong.items()))
 
@@ -209,13 +225,10 @@ def test_moving_a_control_writes_its_own_key_only(qtbot, monkeypatch, kind):
     # On a multi-panel figure the picker starts on one panel, and the per-axis
     # Axes-section keys then go to that panel's bucket rather than the flat
     # store (by design). "All" is the target whose writes land in the store.
-    if "axis_target" in sb._setters:
-        sb._updating = True
-        sb._setters["axis_target"]("All")
-        sb._updating = False
+    put(sb, "axis_target", "All")
     wrong: list[str] = []
     exercised = 0
-    for key in sorted(sb._getters):
+    for key in sorted(keys(sb)):
         if key == "axis_target":
             continue
         alt = _different_value(sb, key)
@@ -223,7 +236,7 @@ def test_moving_a_control_writes_its_own_key_only(qtbot, monkeypatch, kind):
             continue
         exercised += 1
         before = {k: v for k, v in prefs.items() if k != "axis_buckets"}
-        sb._setters[key](alt)
+        put(sb, key, alt)
         sb._on_fields_changed()
         after = {k: v for k, v in prefs.items() if k != "axis_buckets"}
         changed = {k for k in set(before) | set(after) if before.get(k) != after.get(k)}
@@ -238,7 +251,7 @@ def test_moving_a_control_writes_its_own_key_only(qtbot, monkeypatch, kind):
 @pytest.mark.parametrize("kind", _KINDS)
 def test_each_panel_binds_its_measured_roster(qtbot, monkeypatch, kind):
     _app, sb = _sidebar(qtbot, monkeypatch, kind=kind)
-    bound = set(sb._getters)
+    bound = keys(sb)
     expected = set(_BOUND_ROSTER[kind])
     assert bound == expected, (
         f"{kind}: lost {sorted(expected - bound)}, gained {sorted(bound - expected)}")

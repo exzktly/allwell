@@ -24,6 +24,8 @@ the user changed anything at all.
 
 from __future__ import annotations
 
+from tests._properties_access import get, put  # noqa: F401
+
 from types import SimpleNamespace
 
 import pytest
@@ -177,8 +179,8 @@ def test_a_limit_typed_after_a_load_reaches_the_store_the_redraw_reads(
     app, sb, fig, ax = _build_sidebar(qtbot, monkeypatch)
     _a_dataset_load(app._ctx, {"line": {}})
 
-    sb._setters["y_lim_min"]("2")
-    sb._setters["y_lim_max"]("4")
+    put(sb, "y_lim_min", "2")
+    put(sb, "y_lim_max", "4")
 
     assert figure_prefs(app._ctx, fig).get("y_lim_max") == "4", (
         "the typed limit never reached the store the next redraw reads")
@@ -190,7 +192,7 @@ def test_the_log_toggle_reaches_the_store_after_a_load(qtbot, monkeypatch):
     app, sb, fig, ax = _build_sidebar(qtbot, monkeypatch)
     _a_dataset_load(app._ctx, {"line": {}})
 
-    sb._setters["y_log"](True)
+    put(sb, "y_log", True)
 
     assert figure_prefs(app._ctx, fig).get("y_log") is True
     assert ax.get_yscale() == "log"
@@ -206,17 +208,17 @@ def test_reopening_the_panel_forgets_the_previous_plate_s_limits(
     panel instead.
     """
     app, sb, fig, _ax = _build_sidebar(qtbot, monkeypatch)
-    sb._setters["y_lim_min"]("2")
-    sb._setters["y_lim_max"]("4")
+    put(sb, "y_lim_min", "2")
+    put(sb, "y_lim_max", "4")
     assert figure_prefs(app._ctx, fig).get("y_lim_max") == "4"
 
     # The switch: the limits are dropped from the store, the panel is not told.
     app._app_state.export_prefs.reset_for_new_dataset()
     sb._resync_pref_fields()
 
-    assert sb._getters["y_lim_max"]() == "", (
+    assert get(sb, "y_lim_max") == "", (
         "the field still shows the previous plate's limit")
-    sb._setters["title_size"](22)  # an edit about something else entirely
+    put(sb, "title_size", 22)  # an edit about something else entirely
     assert figure_prefs(app._ctx, fig).get("y_lim_max", "") == "", (
         "an unrelated edit put the previous plate's limit back")
     assert not any(
@@ -230,10 +232,10 @@ def test_the_reseed_keeps_a_limit_the_store_still_holds(qtbot, monkeypatch):
     to survive it — an implementation that simply blanked the fields would pass
     the test above and quietly discard every setting on every panel open."""
     app, sb, fig, _ax = _build_sidebar(qtbot, monkeypatch)
-    sb._setters["y_lim_min"]("2")
-    sb._setters["y_lim_max"]("4")
+    put(sb, "y_lim_min", "2")
+    put(sb, "y_lim_max", "4")
 
     sb._resync_pref_fields()
 
-    assert sb._getters["y_lim_min"]() == "2"
-    assert sb._getters["y_lim_max"]() == "4"
+    assert get(sb, "y_lim_min") == "2"
+    assert get(sb, "y_lim_max") == "4"

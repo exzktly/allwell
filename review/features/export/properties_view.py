@@ -28,7 +28,7 @@ from review.features.export.style import (
 from review.core.plot_style import DEFAULT_EXPORT_STYLE_PREFS, apply_export_style_to_current
 from review.core.plot_style import (
     AXIS_LIMIT_PREF_KEYS, FIGURE_SCOPED_PREF_KEYS, LOG_BASE_CHOICES,
-    drop_bucket_limits, figure_pref_is_set, figure_prefs,
+    figure_pref_is_set, figure_prefs,
 )
 
 # v2 chrome: this panel is composed from the custom widgets in ``widgets/``
@@ -51,6 +51,7 @@ rename_gate = _lazy("review.features.scatter.gating", "rename_gate")
 set_gate_draw_mode = _lazy("review.features.scatter.gating", "set_gate_draw_mode")
 from review.data.metric_labels import gate_axes_label
 from review.features.export import controls as style_controls
+from review.features.export.pref_controls import AXIS_KEYS, PER_AXIS_STYLE_KEYS
 from review.domain.style_facets import FACETS, SHARED, FigureFacets
 from core.safe import swallow, swallowed
 from ui import buttons
@@ -116,26 +117,6 @@ _EXPORT_FILTERS: dict[str, str] = {
     "pdf": "Vector PDF (*.pdf)",
 }
 _EXPORT_FILTER_ORDER = ("png", "tiff", "svg", "eps", "pdf")
-
-# Font-size keys scoped per-axis by the "Axis #" selector. They live in the same
-# per-axis ``axis_buckets`` as the axis limits, but (unlike limits) fall back to
-# the shared global size when a panel has no override, and an "All" edit resets
-# them. See ``review.core.plot_style.apply_export_style_prefs``.
-_PER_AXIS_FONT_KEYS = ("tick_label_size", "axis_label_size", "title_size")
-
-# Every OTHER control under the "Axis #" selector in the Axes section — tick
-# rotation, tick length / direction / visibility, and the bar group-label size.
-# These share the font keys' semantics (per-axis bucket overriding a shared
-# global baseline, "All" resets), so the whole Axes section is scoped by "Axis #"
-# instead of a subset silently applying to every panel. ``apply_export_style_prefs``
-# reads each of these per-axis (via ``_axis_style``), ``group_label_size``
-# included: it sizes the labels the bar renderer marks with ``mark_group_label``.
-_PER_AXIS_STYLE_KEYS = (
-    *_PER_AXIS_FONT_KEYS,
-    "x_tick_angle", "group_label_size",
-    "tick_major", "tick_minor", "tick_length", "tick_direction",
-)
-
 
 def _base_suffix(text: str) -> str:
     """What the Limits & scale summary adds after "X log" for a non-default base.
@@ -280,43 +261,70 @@ class _SectionRows:
     under its label, a switch alone across the row, a field beside its label, a group of controls in one row.
 
     The row is recorded with the section's kit under *facet*, so the panel's facet gating hides it with its label.
-    *caption* names a row whose first control carries no caption of its own (Width: an Auto switch and a stepper),
-    and *extra* are widgets the page built itself (a ``Stepper`` the binder adopts) that join the same row."""
+    *caption* names a row whose first control carries no caption of its own (Width: an Auto switch and a stepper), and
+    wins over the first control's label; *extra* are widgets the page built itself (a ``Stepper`` the binder adopts)
+    that join the same row. *joiner* puts a small text between the two controls of a pair ("…" between a low and a high
+    limit); *stacked* puts the caption above a group rather than beside it; *full* spans the row (a button)."""
 
     def __init__(self, kit: _SectionGrid, section: CollapsibleSection, facet: str | None = None, *,
-                 caption: str = "", extra: tuple[QWidget, ...] = ()) -> None:
+                 caption: str = "", extra: tuple[QWidget, ...] = (), joiner: str = "", stacked: bool = False,
+                 full: bool = False) -> None:
         self._kit, self._section, self._facet = kit, section, facet
         self._caption, self._extra = caption, extra
+        self._joiner, self._stacked, self._full = joiner, stacked, full
         #: The label the row drew, once :meth:`add_row` has run (``None`` for a row with no caption).
         self.label: QWidget | None = None
+        self._members: list[QWidget] = []
+        self._following = False
 
     def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
         from widgets.segmented_control import SegmentedControl
 
-        caption = caption or self._caption
+        caption = self._caption or caption
         widgets = (*widgets, *self._extra)
+        if self._joiner and len(widgets) == 2:
+            widgets = (widgets[0], QLabel(self._joiner), widgets[1])
         kit, section, facet = self._kit, self._section, self._facet
-        if len(widgets) == 1 and isinstance(widgets[0], SegmentedControl):
-            kit.add_stacked(section, caption, widgets[0], facet=facet)
+        if len(widgets) == 1 and self._full:
+            row = kit.hrow(widgets[0])
+            kit.add_full(section, row, facet=facet)
+        elif len(widgets) == 1 and (self._stacked or isinstance(widgets[0], SegmentedControl)):
             row = widgets[0]
+            kit.add_stacked(section, caption, row, facet=facet)
         elif len(widgets) == 1:
-            kit.add_row(section, caption, widgets[0], facet=facet)
             row = widgets[0]
-        else:
-            row = kit.hrow(*widgets)
             kit.add_row(section, caption, row, facet=facet)
+        else:
+            row = kit.hrow(*widgets, spacing=theme.Spacing.xs if self._joiner else None)
+            if self._stacked:
+                kit.add_stacked(section, caption, row, facet=facet)
+            else:
+                kit.add_row(section, caption, row, facet=facet)
         recorded = kit.rows[-1][2]
-        self.label = recorded[0] if caption else None
+        self.label = recorded[0] if caption and len(recorded) == 2 else None
         return row
 
-    def caption_bounds(self, bounds) -> None:
-        """Point each control of this row that is drawn beside a label (not a switch or a button, which carry their
-        own text) at the label the row drew, so a measured check can find it."""
+    def finish(self, bounds, binder, prefs) -> None:
+        """After the controls are rendered: point each one drawn beside a label (not a switch or a button, which
+        carry their own text) at the label the row drew, so a measured check finds it; have the label follow the
+        controls' visibility (it is not a spec widget, so the binder does not reach it); and tell the panel which
+        preference keys these are, and the facet that withholds them (``_hidden_keys``)."""
         from PySide6.QtWidgets import QAbstractButton
 
+        kit = self._kit
+        facet = self._facet or kit.section_facets[self._section]
         for bound in bounds.values():
             if bound.label is None and self.label is not None and not isinstance(bound.widget, QAbstractButton):
                 bound.label = self.label
+            if bound.spec.bind.startswith("pref."):
+                key = bound.spec.bind[len("pref."):]
+                kit.key_facets[key] = facet
+                prefs.keys.add(key)
+            self._members.append(bound.widget)
+        if self.label is not None and not self._following:
+            self._following = True
+            binder.after_refresh(lambda lab=self.label, ws=self._members: lab.setVisible(
+                any(bool(w.property("specWanted")) for w in ws)))
 
 
 class ExportStyleSidebar(QWidget):
@@ -483,16 +491,15 @@ class ExportStyleSidebar(QWidget):
         """The page's display options at the top of the column (:meth:`setLeading`), or ``None``."""
         return self._leading
 
-    def _rows(self, section: CollapsibleSection, facet: str | None = None, *, caption: str = "",
-              extra: tuple[QWidget, ...] = ()) -> _SectionRows:
+    def _rows(self, section: CollapsibleSection, facet: str | None = None, **options) -> _SectionRows:
         """A rows host over *section* for a spec-built row (see :class:`_SectionRows`)."""
-        return _SectionRows(self._kit, section, facet, caption=caption, extra=extra)
+        return _SectionRows(self._kit, section, facet, **options)
 
     def _render(self, host: _SectionRows, *spec_ids: str) -> dict:
         """Render the named specs into *host* through the builder, kept on this panel's binder."""
         bounds = render_rows(host, [style_controls.BY_ID[i] for i in spec_ids], self._binder,
                              registry=_AttrRegistry(self))
-        host.caption_bounds(bounds)
+        host.finish(bounds, self._binder, self._store.prefs)
         return bounds
 
     def _stepper(self, spec_id: str) -> QWidget:
@@ -507,7 +514,14 @@ class ExportStyleSidebar(QWidget):
     def _adopt(self, host: _SectionRows, spec_id: str, widget: QWidget) -> None:
         """Bind a ``Stepper`` the panel built (the builder has no widget of that look) to its spec, in *host*'s row."""
         bound = adopt(style_controls.BY_ID[spec_id], widget, self._binder, registry=_AttrRegistry(self))
-        host.caption_bounds({spec_id: bound})
+        host.finish({spec_id: bound}, self._binder, self._store.prefs)
+
+    def _number_row(self, section: CollapsibleSection, spec_id: str, facet: str | None = None) -> None:
+        """A labelled stepper row for a number spec: the label is the spec's."""
+        stepper = self._stepper(spec_id)
+        host = self._rows(section, facet)
+        host.add_row(style_controls.BY_ID[spec_id].label_for(self._store), stepper)
+        self._adopt(host, spec_id, stepper)
 
     def _build_header(self, root: QVBoxLayout) -> None:
         """Nothing: the inspector's header names the page and holds the one
@@ -651,16 +665,10 @@ class ExportStyleSidebar(QWidget):
         # Per-axis xlim/ylim/log buckets so each axis keeps its own values when
         # the Axis # dropdown is flipped. Unchanged from the legacy panel — the
         # flat ``_prefs`` keys reflect whatever axis is currently selected.
-        self._axis_keys = (
-            "x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max",
-            "x_log", "y_log",
-            # Everything else under the "Axis #" selector is per-axis too: an
-            # "Axis #" selection scopes the tick sizes, tick rotation, tick
-            # length / direction / visibility, and group-label size to that one
-            # panel; "All" applies to every panel. Stored in the same per-axis
-            # buckets as the limits.
-            *_PER_AXIS_STYLE_KEYS,
-        )
+        # Everything under the "Axis #" selector is per-axis: the limits, the log toggles and the Axes section's sizes,
+        # tick rotation, length, direction and visibility, and group-label size, stored in per-axis buckets
+        # (``pref_controls.AXIS_KEYS``).
+        self._axis_keys = AXIS_KEYS
         self._axis_buckets: dict[str, dict] = dict(self._prefs.get("axis_buckets") or {})
         # The panel opens targeting "All" (``_open_on_all_axes``).
         self._current_axis = self._open_on_all_axes()
@@ -672,24 +680,14 @@ class ExportStyleSidebar(QWidget):
         """Properties → Axes: the Axis # target, sizes, tick angle and ticks."""
         # ── Axes (incl. ticks) ──────────────────────────────────────────────
         s_axes = kit.section("Axes", facet="typography", expanded=True)
-        axis_cb = QComboBox()
-        # **The colour bar is not a panel to target.** ``fig.axes`` includes it,
-        # so the Heat Map offered an "Axis 2" that selected the bar — and every
-        # per-axis pass in ``apply_export_style_prefs`` skips a ``_aw_colorbar``
-        # axis by design, so choosing it moved nothing at all. Its numbering is
-        # still the figure's, not a renumbering of what is left: axis 1 is the
-        # first axes of the figure whether or not a colour bar sits at 2, which
-        # is what every stored ``axis_buckets`` key already means.
-        axis_cb.addItems(["All", *self._targetable_axis_numbers()])
-        axis_cb.setCurrentText(self._current_axis)
-        # Getter/setter only (no auto-apply): switching the target axis must
-        # not push the currently displayed limits onto the new one.
-        kit.add_row(s_axes, "Axis #", axis_cb)
+        # **The colour bar is not a panel to target.** ``fig.axes`` includes it, so the Heat Map offered an "Axis 2"
+        # that selected the bar — and every per-axis pass in ``apply_export_style_prefs`` skips a ``_aw_colorbar`` axis
+        # by design, so choosing it moved nothing at all. Its numbering is still the figure's, not a renumbering of what
+        # is left: axis 1 is the first axes of the figure whether or not a colour bar sits at 2, which is what every
+        # stored ``axis_buckets`` key already means (``PrefStore.axis_options``). Switching the target moves what the
+        # fields show and must not push the displayed limits onto the new axis (``_on_axis_target_changed``).
+        self._render(self._rows(s_axes), "axis_target")
         self._axis_row = kit.rows[-1][2]
-        self._axis_cb = axis_cb
-        self._getters["axis_target"] = axis_cb.currentText
-        self._setters["axis_target"] = lambda v, w=axis_cb: w.setCurrentText(str(v))
-        axis_cb.currentTextChanged.connect(lambda t: self._on_axis_target_changed(t))
         # Click a subplot in the figure to target it: the Axis # field tracks the
         # axis currently being viewed. Connected once (the sidebar is cached per
         # figure); the handler no-ops while the sidebar is hidden.
@@ -701,42 +699,21 @@ class ExportStyleSidebar(QWidget):
                 )
             except Exception:
                 self._axis_pick_cid = None
-        from widgets.stepper import Stepper as _Stepper
-        _axis_size_rows = [
-            ("axis_label_size", "Axis label size", 1, 96),
-            ("tick_label_size", "Tick label size", 1, 96),
-            ("title_size", "Title size", 1, 128),
-            ("x_tick_angle", "X tick angle°", 0, 90),
-        ]
+        for spec_id in ("axis_label_size", "tick_label_size", "title_size", "x_tick_angle"):
+            self._number_row(s_axes, spec_id)
         # Group labels are the bar plot's second tier of x ticks. A figure that
         # draws none has nothing for this to size — see its style facets.
         if self._supports("group_labels"):
-            _axis_size_rows.append(("group_label_size", "Group label size", 1, 96))
-        for key, label, lo, hi in _axis_size_rows:
-            spin = _Stepper(minimum=lo, maximum=hi, single_step=1,
-                            value=float(self._prefs[key]), decimals=0)
-            kit.add_row(s_axes, label, spin, key,
-                        facet="group_labels" if key == "group_label_size" else None)
-        maj_cb = ToggleSwitch("Major")
-        maj_cb.setChecked(bool(self._prefs["tick_major"]))
-        min_cb = ToggleSwitch("Minor")
-        min_cb.setChecked(bool(self._prefs["tick_minor"]))
-        self._bind_getter_setter("tick_major", maj_cb)
-        self._bind_getter_setter("tick_minor", min_cb)
-        kit.add_row(s_axes, "Tick visibility", kit.hrow(maj_cb, min_cb))
-        tlen = _Stepper(minimum=0.0, maximum=20.0, single_step=0.5,
-                        value=float(self._prefs["tick_length"]), decimals=1)
-        kit.add_row(s_axes, "Tick length", tlen, "tick_length")
-        tdir = QComboBox()
-        tdir.addItems(["out", "in", "inout"])
-        tdir.setCurrentText(str(self._prefs["tick_direction"]))
-        kit.add_row(s_axes, "Tick direction", tdir, "tick_direction")
+            self._number_row(s_axes, "group_label_size", "group_labels")
+        self._render(self._rows(s_axes, caption="Tick visibility"), "tick_major", "tick_minor")
+        self._number_row(s_axes, "tick_length")
+        self._render(self._rows(s_axes), "tick_direction")
 
         # Axes preview: shows the current axis target on the section header.
         _axes_preview = QLabel(self._current_axis)
         _axes_preview.setProperty("textRole", "help")
         s_axes.setValueWidget(_axes_preview)
-        axis_cb.currentTextChanged.connect(lambda t, _l=_axes_preview: _l.setText(t))
+        self._binder.after_refresh(lambda p=_axes_preview, st=self._store: p.setText(st.prefs.target))
 
     def _build_statistics_section(self, kit: _SectionGrid) -> None:
         """Properties → Statistics: error bars, the replicate unit, and the bar show mode."""
@@ -1239,44 +1216,16 @@ class ExportStyleSidebar(QWidget):
             for k, v in overrides.items():
                 if k in self._setters:
                     self._setters[k](v)
+            self._store.prefs.apply_values(overrides)
         finally:
             self._updating = False
         self._on_fields_changed()
+        self._binder.refresh()
 
     def _persist(self) -> None:
-        _t_getter = self._getters.get("axis_target")
-        target = str(_t_getter()) if _t_getter is not None else "All"
-        # A control hidden because the view on screen does not draw its facet
-        # writes nothing: it is showing the value it was seeded with, and the
-        # user cannot see it to have meant that value for this view.
-        hidden = self._hidden_keys()
-        for k, getter in self._getters.items():
-            if k in hidden:
-                continue
-            # Per-axis Axes-section controls (font sizes, tick rotation / length /
-            # direction / visibility, group-label size) must not leak into the
-            # shared global style when a single axis is targeted — they live only
-            # in that axis's bucket. (When "All" is selected they *do* write the
-            # global baseline.)
-            if k in _PER_AXIS_STYLE_KEYS and target != "All":
-                continue
-            self._prefs[k] = getter()
-        # Mirror the axis-specific keys into the bucket for the currently
-        # selected axis so each axis retains its own xlim/ylim/scale + font sizes.
-        self._current_axis = target
-        bucket = self._axis_buckets.setdefault(self._current_axis, {})
-        for k in self._axis_keys:
-            g = None if k in hidden else self._getters.get(k)
-            bucket[k] = g() if g is not None else self._prefs.get(k)
-        # An "All" edit resets every panel: drop the per-axis overrides for the
-        # Axes-section style keys so they fall back to the freshly-set global value.
-        if target == "All":
-            for i in range(1, len(self._fig.axes) + 1):
-                b = self._axis_buckets.get(str(i))
-                if b:
-                    for k in _PER_AXIS_STYLE_KEYS:
-                        b.pop(k, None)
-        self._prefs["axis_buckets"] = self._axis_buckets
+        """Write what the hand-built controls hold; the routing rule is the store's (``pref_controls.PrefStore.route``),
+        the same one a spec-built control's write goes through."""
+        self._store.prefs.route({k: getter() for k, getter in self._getters.items()})
 
     def _hidden_keys(self) -> frozenset[str]:
         """The pref keys of the controls hidden because the view on screen does not draw their facet."""
@@ -1306,72 +1255,44 @@ class ExportStyleSidebar(QWidget):
         ]
 
     def _refresh_log_axes(self) -> None:
-        """Offer X log and Y log only for an axis some panel draws values on, not positions.
+        """Offer the log base only for an axis some panel draws values on, not positions (``PrefStore.log_offered``
+        says which; the X and Y log switches are specs and follow the same predicate through the binder).
 
-        The bar plot's x carries one slot per bar, a matrix's rows and columns
-        are indices, a violin's x is its group's position: each is marked
-        ``_categorical_*axis`` by its renderer, and the log pass skips it, so its
-        toggle moved nothing. Read off the figure as drawn because one figure can
-        be either (Multivariate's matrices against its scatter views); an empty
-        figure, which says nothing yet, keeps both. Visibility only — a value
-        set where the axis takes a log scale is kept.
+        Visibility only — a value set where the axis takes a log scale is kept.
         """
         widgets = getattr(self, "_log_axis_widgets", None)
         if not widgets:
             return
-        axes = [self._fig.axes[int(n) - 1] for n in self._targetable_axis_numbers()]
-        drawn = any(ax.lines or ax.collections or ax.patches or ax.images for ax in axes)
-        offered = {}
+        prefs = self._store.prefs
+        offered = {which: prefs.log_offered(which) for which in ("x", "y")}
         for which in ("x", "y"):
-            offered[which] = not drawn or any(
-                not getattr(ax, f"_categorical_{which}axis", False) for ax in axes)
-            for widget in widgets[which]:
+            for widget in widgets[which][1:]:           # the base's label and combo; the switch is the binder's
                 widget.setVisible(offered[which])
         for row in getattr(self, "_log_rows", ()):
             for widget in row:
                 widget.setVisible(offered["x"] or offered["y"])
 
     def _refresh_layout_engine(self) -> None:
-        """Disable Tight / Constrained, and show why, while phone layout is on."""
-        toggles = getattr(self, "_layout_engine_toggles", ())
+        """Say, while phone layout is on, why Tight and Constrained are greyed (the two switches are specs, greyed
+        with the same sentence as their reason)."""
         note = getattr(self, "_layout_phone_note", None)
-        if not toggles or note is None:
+        if note is None:
             return
-        from review.core.plot_style import layout_engine_is_the_phone_s
-
-        phone = layout_engine_is_the_phone_s()
-        for toggle in toggles:
-            toggle.setEnabled(not phone)
-        note.setVisible(phone)
+        note.setVisible(self._store.prefs.layout_reason() is not None)
 
     def _refresh_axis_targets(self) -> None:
         """Re-list the Axis # targets for the axes the figure has now, and show the row only when there is a choice.
 
-        The figure's panels change with its view or split (a Scatter split, a
-        Distribution facet, a Nanowells view), and a list filled once at build
-        kept the old numbers: a click on a subplot whose number was missing did
-        nothing. A target that no longer exists falls back to All through the
-        ordinary change handler, so the fields show what All holds. With one
-        targetable axes there is nothing to choose, and the row is hidden.
+        The figure's panels change with its view or split (a Scatter split, a Distribution facet, a Nanowells view),
+        and a list filled once at build kept the old numbers: a click on a subplot whose number was missing did
+        nothing. The binder re-lists the options and offers the row (``PrefStore.axis_options`` /
+        ``axis_row_offered``). A target that no longer exists falls back to All through the ordinary change handler, so
+        the fields show what All holds.
         """
-        cb = getattr(self, "_axis_cb", None)
-        if cb is None:
-            return
-        targets = self._targetable_axis_numbers()
-        wanted = ["All", *targets]
-        current = cb.currentText()
-        if [cb.itemText(i) for i in range(cb.count())] != wanted:
-            cb.blockSignals(True)
-            try:
-                cb.clear()
-                cb.addItems(wanted)
-                cb.setCurrentText(current if current in wanted else "All")
-            finally:
-                cb.blockSignals(False)
-            if current not in wanted:
-                self._on_axis_target_changed("All")
-        for widget in getattr(self, "_axis_row", ()):
-            widget.setVisible(len(targets) > 1)
+        prefs = self._store.prefs
+        if prefs.target not in ("All", *prefs.axis_targets()):
+            self._on_axis_target_changed("All")
+        self._binder.refresh()
 
     def _open_on_all_axes(self) -> str:
         """Target "All" when the panel opens, and make the stored prefs agree.
@@ -1400,7 +1321,7 @@ class ExportStyleSidebar(QWidget):
                 saved, {k: self._prefs.get(k) for k in self._axis_keys})
             all_bucket = self._axis_buckets.get("All") or {}
             for k in self._axis_keys:
-                if k in _PER_AXIS_STYLE_KEYS:
+                if k in PER_AXIS_STYLE_KEYS:
                     continue   # never written flat while one axis was targeted
                 v = all_bucket.get(k)
                 self._prefs[k] = v if v is not None else DEFAULT_EXPORT_STYLE_PREFS[k]
@@ -1457,42 +1378,34 @@ class ExportStyleSidebar(QWidget):
     def _on_axis_target_changed(self, new_axis: str) -> None:
         if self._updating:
             return
-        # Snapshot widget values into the previous axis's bucket before
-        # loading the new axis's stored values.
+        # Snapshot the hand-built widgets' values into the previous axis's bucket before loading the new axis's stored
+        # values (the spec-built controls write their bucket as they change).
         prev_bucket = self._axis_buckets.setdefault(self._current_axis, {})
-        for k in self._axis_keys:
+        for k in AXIS_KEYS:
             getter = self._getters.get(k)
             if getter is not None:
                 prev_bucket[k] = getter()
-        self._current_axis = str(new_axis)
-        new_bucket = self._axis_buckets.setdefault(self._current_axis, {})
+        self._store.prefs.retarget(str(new_axis))
+        new_bucket = self._axis_buckets[self._current_axis]
         self._updating = True
         try:
-            # Always set every bucketed widget — fall back to defaults for
-            # keys the new axis hasn't customised yet. Without this, a fresh
-            # axis inherits the previous axis's widget values, and the next
-            # _persist call would silently push those stale values into the
-            # new axis's bucket.
-            for k in self._axis_keys:
+            # Always set every bucketed hand-built widget — fall back to defaults for keys the new axis hasn't
+            # customised yet. Without this, a fresh axis inherits the previous axis's values, and the next _persist
+            # would silently push those stale values into the new axis's bucket. (The spec-built controls read the
+            # same rule from ``PrefStore.read``.)
+            for k in AXIS_KEYS:
                 setter = self._setters.get(k)
                 if setter is None:
                     continue
                 if k in new_bucket and new_bucket[k] is not None:
                     setter(new_bucket[k])
-                elif k in _PER_AXIS_STYLE_KEYS:
-                    # A panel with no override for an Axes-section style key shows
-                    # the current global value (not the neutral default), so
-                    # switching axes doesn't make the field misreport what's
-                    # actually rendered.
+                elif k in PER_AXIS_STYLE_KEYS:
                     setter(self._prefs.get(k, DEFAULT_EXPORT_STYLE_PREFS[k]))
                 else:
                     setter(DEFAULT_EXPORT_STYLE_PREFS[k])
         finally:
             self._updating = False
-        # Persist the new axis_target selection without re-applying the
-        # previously displayed settings to the newly selected axis.
-        self._prefs["axis_target"] = self._current_axis
-        self._prefs["axis_buckets"] = self._axis_buckets
+        self._binder.refresh()
 
     def _on_fields_changed(self) -> None:
         if self._updating:
@@ -1532,6 +1445,7 @@ class ExportStyleSidebar(QWidget):
             # Drop every per-axis override bucket so *all* axes reset, not just
             # the one currently shown in the axis picker.
             self._axis_buckets = {}
+            self._store.prefs.reset_to_defaults()
         finally:
             self._updating = False
         self._persist()
@@ -1569,7 +1483,7 @@ class ExportStyleSidebar(QWidget):
                 setter = self._setters.get(key)
                 if setter is not None:
                     setter(DEFAULT_EXPORT_STYLE_PREFS[key])
-            drop_bucket_limits(self._axis_buckets)
+            self._store.prefs.clear_limits()
         finally:
             self._updating = False
         self._persist()
@@ -2193,9 +2107,7 @@ class ExportStyleSidebar(QWidget):
             for key, setter in self._setters.items():
                 if key not in FIGURE_SCOPED_PREF_KEYS or key == "axis_buckets":
                     continue
-                if key == "axis_target":
-                    value = self._current_axis
-                elif key in ("x_log", "y_log"):
+                if key in ("x_log", "y_log"):
                     value = self._log_toggle_seed(
                         key, key[0], bool(DEFAULT_EXPORT_STYLE_PREFS.get(key)))
                 elif key in bucket and bucket[key] is not None:
@@ -2209,6 +2121,7 @@ class ExportStyleSidebar(QWidget):
                     setter(value)
         finally:
             self._updating = False
+        self._binder.refresh()
 
     def _resync_plot_state_segments(self) -> None:
         """Make every spec-built control show the state it finds now.

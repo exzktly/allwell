@@ -9,6 +9,8 @@ the declaration (offering everything, as it did before) fails here even though t
 
 from __future__ import annotations
 
+from tests._properties_access import get, put  # noqa: F401
+
 import types
 
 import pytest
@@ -213,7 +215,7 @@ def test_a_hidden_control_never_writes_its_setting(qtbot, monkeypatch):
     sb._prefs["legend_font_size"] = 9
     mark_style_view(app._ctx, fig, "quiet")
     assert "Legend" not in _shown_sections(sb)
-    sb._setters["legend_font_size"](17)
+    put(sb, "legend_font_size", 17)
     sb._persist()
     assert sb._prefs["legend_font_size"] == 9
     mark_style_view(app._ctx, fig, "")

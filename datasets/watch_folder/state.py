@@ -3,8 +3,8 @@
 The page used to keep these in its widgets (a spin box, a check box, a spin box), and its controller read them back
 by asking the widgets. They are fields here, so the controller, the queue's job spec and the controls that show them
 all read the same values (``datasets.watch_folder.controls`` renders the controls from specs and maps them onto
-this). The folder path is not a field: it lives in the page's ``widgets.path_field.PathField``, which also owns what
-the field says about the path (its hint, its pending state while a queued job has still to create the folder).
+this). The folder is a field too, kept equal to the page's ``widgets.path_field.PathField`` (which also owns what the field
+says about the path: its hint, and its pending state while a queued job has still to create the folder).
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ def _held(value: float, lo: float, hi: float) -> float:
 class WatchFolderState:
     """The Watch folder page's settings."""
 
+    folder: str = ""
     quiet_minutes: float = DEFAULT_QUIET_MINUTES
     require_change: bool = True
     give_up_hours: float = 0.0

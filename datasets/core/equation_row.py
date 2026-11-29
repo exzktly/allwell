@@ -65,10 +65,11 @@ def build_equation_row(
     parent: QWidget,
     outer: QVBoxLayout,
     *,
-    ds1_label: str,
-    ds2_label: str,
-    is_dataset: Callable[[Path], str],
-    is_destination: Callable[[Path], str],
+    ds1_label: str = "",
+    ds2_label: str = "",
+    is_dataset: Callable[[Path], str] | None = None,
+    is_destination: Callable[[Path], str] | None = None,
+    fields: tuple[PathField, PathField, PathField] | None = None,
     on_changed: Callable[[], None],
     on_swap: Callable[[], None] | None = None,
     swap_note: str = "",
@@ -76,20 +77,25 @@ def build_equation_row(
     """Build the equation row into *outer* and return its four widgets.
 
     *is_dataset* and *is_destination* are the page's own validators, called on
-    every keystroke; *on_changed* is the slot all three fields report to.
+    every keystroke; *on_changed* is the slot all three fields report to. A page whose fields are control specs
+    (``ui.controls``) hands them in as *fields* — dataset 1, dataset 2, destination, already built and bound — and
+    the labels and validators are theirs; the row then only lays them out.
     """
     row = QWidget(parent)
     hl = QHBoxLayout(row)
     hl.setContentsMargins(0, 0, 0, 0)
     hl.setSpacing(theme.Spacing.sm)
 
-    ds1 = PathField(ds1_label, pick=folder_picker("Select dataset 1 folder"),
-                    validator=is_dataset)
-    ds2 = PathField(ds2_label, pick=folder_picker("Select dataset 2 folder"),
-                    validator=is_dataset)
-    dest = PathField("Destination",
-                     pick=folder_picker("Select destination folder"),
-                     validator=is_destination)
+    if fields is not None:
+        ds1, ds2, dest = fields
+    else:
+        ds1 = PathField(ds1_label, pick=folder_picker("Select dataset 1 folder"),
+                        validator=is_dataset)
+        ds2 = PathField(ds2_label, pick=folder_picker("Select dataset 2 folder"),
+                        validator=is_dataset)
+        dest = PathField("Destination",
+                         pick=folder_picker("Select destination folder"),
+                         validator=is_destination)
 
     def _operator(text: str) -> QLabel:
         lbl = QLabel(text, row)

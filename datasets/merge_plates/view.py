@@ -15,20 +15,20 @@ Pure view: it owns widgets and emits intent (``runRequested``,
 
 from __future__ import annotations
 
-from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from datasets.core.tool_page import cards, foot_row, tool_page
 from ui import theme
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import build_control, render_actions
 from datasets.core.log_panel import LogPanelMixin
 from util.well_token import canonical_well_label
 from widgets._support import set_variant
@@ -36,34 +36,19 @@ from datasets.core.dataset_paths import preview_wells
 from datasets.core.equation_row import build_equation_row
 from datasets.core.pending_inputs import RUN_WAITS, any_pending, apply_pending
 from datasets.merge_plates.dashboard import MergePlatesDashboard
-from datasets.merge_plates.merge_plates_compute import (
-    MergePlatesError,
-    block_shift_well_map,
-    destination_has_unrecognized_content,
-    destination_is_complete_dataset,
-)
-from datasets.core.dataset_fields import is_dataset, is_free_destination
+from datasets.merge_plates.merge_plates_compute import MergePlatesError, block_shift_well_map
 from datasets.core.dataset_fields import promote_open_button
+from datasets.merge_plates.controls import (
+    DATASET1,
+    DATASET2,
+    DESTINATION,
+    OPEN,
+    REMAP,
+    REMAP_ORIGIN,
+    MergePlatesStore,
+)
+from datasets.merge_plates.state import MergePlatesState
 from ui import text_roles
-from ui import buttons
-
-# Well-token field for the remap origin (e.g. `A01`).
-_ORIGIN_EDIT_W = 60
-
-
-
-
-_is_dataset = is_dataset
-
-
-def _is_destination(root: Path) -> str:
-    """This page's destination rule: the shared one, bound to this tool's
-    own in-progress marker through its compute module's predicates."""
-    return is_free_destination(
-        root,
-        is_complete=destination_is_complete_dataset,
-        has_unrecognized=destination_has_unrecognized_content,
-    )
 
 
 class MergePlatesPage(LogPanelMixin, QWidget):
@@ -75,8 +60,11 @@ class MergePlatesPage(LogPanelMixin, QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._dest_root = ""
         self._running = False
+        self._state = MergePlatesState()
+        self._binder = Binder(MergePlatesStore(
+            self._state, on_input_changed=self._on_input_changed,
+            open_in_review=self.openInReviewRequested.emit))
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -102,10 +90,9 @@ class MergePlatesPage(LogPanelMixin, QWidget):
 
         self._build_status_section(outer)
 
-        self._open_btn = buttons.default("Open merged dataset in Review", self)
-        self._open_btn.setVisible(False)
-        self._open_btn.clicked.connect(lambda: self.openInReviewRequested.emit(self._dest_root))
+        (self._open_btn,) = render_actions([OPEN], self._binder)
         outer.addWidget(self._open_btn, 0, Qt.AlignLeft)
+        self._binder.refresh()
 
         # A trailing stretch outranks every 0-stretch item above it for any
         # leftover space the QScrollArea's content widget picks up filling
@@ -115,11 +102,19 @@ class MergePlatesPage(LogPanelMixin, QWidget):
         # hidden by default there was nothing else to absorb the growth).
         outer.addStretch(1)
 
+    def _spec_field(self, spec, state_attr: str):
+        """A path field rendered from *spec* and bound to the page's binder. The field owns what a path is (pending,
+        refused); the state follows it, whoever set it (a Browse, a swap, a queued job)."""
+        widget, adapter = build_control(spec, None, store=self._binder.store)
+        self._binder.attach(spec, widget, adapter, home=k.CARD)
+        widget.stateChanged.connect(lambda: setattr(self._state, state_attr, widget.path()))
+        return widget
+
     def _build_equation_row(self, outer: QVBoxLayout) -> None:
+        fields = (self._spec_field(DATASET1, "dataset1"), self._spec_field(DATASET2, "dataset2"),
+                  self._spec_field(DESTINATION, "destination"))
         eq = build_equation_row(
-            self, outer,
-            ds1_label="Dataset 1", ds2_label="Dataset 2",
-            is_dataset=_is_dataset, is_destination=_is_destination,
+            self, outer, fields=fields,
             on_changed=self._on_input_changed,
             on_swap=self.swap_datasets,
             swap_note="Dataset 2 is the one moved by “Place dataset 2 starting at well”.",
@@ -133,15 +128,13 @@ class MergePlatesPage(LogPanelMixin, QWidget):
         hl = QHBoxLayout(row)
         hl.setContentsMargins(0, 0, 0, 0)
         hl.setSpacing(theme.Spacing.sm)
-        self._remap_cb = QCheckBox("Place dataset 2 starting at well", row)
-        self._remap_cb.toggled.connect(self._on_input_changed)
-        hl.addWidget(self._remap_cb)
-        self._remap_origin_edit = QLineEdit("E01", row)
-        self._remap_origin_edit.setFixedWidth(_ORIGIN_EDIT_W)
-        self._remap_origin_edit.setEnabled(False)
-        self._remap_cb.toggled.connect(self._remap_origin_edit.setEnabled)
-        self._remap_origin_edit.textChanged.connect(self._on_input_changed)
-        hl.addWidget(self._remap_origin_edit)
+        built = []
+        for spec in (REMAP, REMAP_ORIGIN):
+            widget, adapter = build_control(spec, None, store=self._binder.store)
+            self._binder.attach(spec, widget, adapter, home=k.CARD)
+            hl.addWidget(widget)
+            built.append(widget)
+        self._remap_cb, self._remap_origin_edit = built
         hl.addStretch(1)
         outer.addWidget(row)
 
@@ -166,28 +159,28 @@ class MergePlatesPage(LogPanelMixin, QWidget):
 
     # ── public API used by the controller ──────────────────────────────
     def dataset1_path(self) -> str:
-        return self._ds1_field.path()
+        return self._state.dataset1
 
     def dataset2_path(self) -> str:
-        return self._ds2_field.path()
+        return self._state.dataset2
 
     def destination_path(self) -> str:
-        return self._dest_field.path()
+        return self._state.destination
 
     def remap_enabled(self) -> bool:
-        return self._remap_cb.isChecked()
+        return self._state.remap_enabled
 
     def remap_origin(self) -> str:
-        return self._remap_origin_edit.text().strip()
+        return self._state.remap_origin.strip()
 
     def set_dataset1_path(self, path: str) -> None:
-        self._ds1_field.set_path(path)
+        self._binder.write("merge.dataset1", path)
 
     def set_dataset2_path(self, path: str) -> None:
-        self._ds2_field.set_path(path)
+        self._binder.write("merge.dataset2", path)
 
     def set_destination_path(self, path: str) -> None:
-        self._dest_field.set_path(path)
+        self._binder.write("merge.destination", path)
 
     def input_fields(self) -> dict:
         """The dataset fields an earlier queued job's output can fill, by
@@ -216,10 +209,10 @@ class MergePlatesPage(LogPanelMixin, QWidget):
         self._on_input_changed()
 
     def set_remap_enabled(self, enabled: bool) -> None:
-        self._remap_cb.setChecked(bool(enabled))
+        self._binder.write("merge.remap_enabled", bool(enabled))
 
     def set_remap_origin(self, origin: str) -> None:
-        self._remap_origin_edit.setText(origin or "")
+        self._binder.write("merge.remap_origin", origin or "")
 
     def set_running(self, running: bool) -> None:
         self._running = running
@@ -229,8 +222,9 @@ class MergePlatesPage(LogPanelMixin, QWidget):
         if self._swap_btn is not None:
             self._swap_btn.setEnabled(not running)
         self._run_btn.setText("Merging…" if running else "Merge")
+        self._state.running = running
         if running:
-            self._open_btn.setVisible(False)
+            self._state.dest_root = ""
             set_variant(self._run_btn, "primary")
         # Locked for the run's duration — MergePlatesController._on_wells_planned
         # re-resolves dataset1_path()/dataset2_path() live to colour the
@@ -240,11 +234,11 @@ class MergePlatesPage(LogPanelMixin, QWidget):
         self._ds1_field.setLocked(running)
         self._ds2_field.setLocked(running)
         self._dest_field.setLocked(running)
-        self._remap_cb.setEnabled(not running)
-        self._remap_origin_edit.setEnabled(not running and self._remap_cb.isChecked())
+        self._binder.refresh()
 
     def show_open_in_review(self, dest_root: str) -> None:
-        self._dest_root = dest_root
+        self._state.dest_root = dest_root
+        self._binder.refresh()
         promote_open_button(self._open_btn, self._run_btn)
 
     def revalidate_fields(self, *, ok: bool = False) -> None:

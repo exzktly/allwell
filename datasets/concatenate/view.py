@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QRadioButton,
     QVBoxLayout,
     QWidget,
@@ -37,23 +36,17 @@ from datasets.core.dataset_paths import preview_wells
 from datasets.core.equation_row import build_equation_row
 from datasets.core.pending_inputs import RUN_WAITS, any_pending, apply_pending
 from datasets.core.log_panel import LogPanelMixin
-from datasets.concatenate.concatenate_compute import (
-    GapPreview,
-    destination_has_unrecognized_content,
-    destination_is_complete_dataset,
-    gap_preview,
-)
+from datasets.concatenate.concatenate_compute import GapPreview, gap_preview
+from datasets.concatenate.controls import DATASET1, DATASET2, DESTINATION, GAP, OPEN, UNDO, ConcatenateStore
+from datasets.concatenate.state import ConcatenateState
 from datasets.concatenate.dashboard import ConcatDashboard
 from datasets.concatenate.in_place import in_place_refusal
 from util.zip_append import pending_journals
-from datasets.core.raw_dataset import unusable_reason
-from datasets.core.dataset_fields import is_free_destination
 from datasets.core.dataset_fields import promote_open_button
 from ui import text_roles
-from ui import buttons
-
-# Wide enough for "1d 6h 30m"; the gap is a short duration, not a path.
-_GAP_FIELD_W = 140
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import build_control, render_actions
 
 _PICK_BOTH = "Pick dataset 1 and dataset 2 first."
 _GAP_WHEN_IT_RUNS = (
@@ -72,23 +65,6 @@ _IN_PLACE_NOTE = (
 
 
 
-def _is_dataset(root: Path) -> str:
-    """This page's dataset rule: an analysed dataset or a raw one (``in/`` only),
-    with a reason that names whichever is closest, rather than the shared rule's
-    "needs an 'in' and an 'out' folder", which reads as if raw sets were refused."""
-    return unusable_reason(root)
-
-
-def _is_destination(root: Path) -> str:
-    """This page's destination rule: the shared one, bound to this tool's
-    own in-progress marker through its compute module's predicates."""
-    return is_free_destination(
-        root,
-        is_complete=destination_is_complete_dataset,
-        has_unrecognized=destination_has_unrecognized_content,
-    )
-
-
 class ConcatenatePage(LogPanelMixin, QWidget):
     """The Concatenate Datasets feature body."""
 
@@ -100,9 +76,12 @@ class ConcatenatePage(LogPanelMixin, QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._dest_root = ""
         self._running = False
-        # What the gap field was last pre-filled with. Text equal to it is the
+        self._state = ConcatenateState()
+        self._binder = Binder(ConcatenateStore(
+            self._state, open_in_review=self.openInReviewRequested.emit,
+            undo_append=self.undoAppendRequested.emit))
+        # What the gap box (``self._state.gap_text``) was last pre-filled with. Text equal to it is the
         # default untouched, and is sent as "no entry" so a run takes whatever
         # the default is when it runs; anything else is the user's own gap.
         self._gap_default_text = ""
@@ -144,10 +123,9 @@ class ConcatenatePage(LogPanelMixin, QWidget):
 
         self._build_status_section(outer)
 
-        self._open_btn = buttons.default("Open merged dataset in Review", self)
-        self._open_btn.setVisible(False)
-        self._open_btn.clicked.connect(lambda: self.openInReviewRequested.emit(self._dest_root))
+        (self._open_btn,) = render_actions([OPEN], self._binder)
         outer.addWidget(self._open_btn, 0, Qt.AlignLeft)
+        self._binder.refresh()
 
         # A trailing stretch outranks every 0-stretch item above it for any
         # leftover space the QScrollArea's content widget picks up filling
@@ -157,11 +135,21 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         # hidden by default there was nothing else to absorb the growth).
         outer.addStretch(1)
 
+    def _spec_widget(self, spec, *, path_state: str = "", item=None):
+        """The widget for *spec*, bound to the page's binder. A path field owns what a path is (pending, refused);
+        the state follows it, whoever set it (a Browse, a swap, a queued job)."""
+        widget, adapter = build_control(spec, None, store=self._binder.store)
+        self._binder.attach(spec, widget, adapter, item=item, home=k.CARD)
+        if path_state:
+            widget.stateChanged.connect(lambda: setattr(self._state, path_state, widget.path()))
+        return widget
+
     def _build_equation_row(self, outer: QVBoxLayout) -> None:
+        fields = (self._spec_widget(DATASET1, path_state="dataset1"),
+                  self._spec_widget(DATASET2, path_state="dataset2"),
+                  self._spec_widget(DESTINATION, path_state="destination"))
         eq = build_equation_row(
-            self, outer,
-            ds1_label="Dataset 1 (base)", ds2_label="Dataset 2 (appended)",
-            is_dataset=_is_dataset, is_destination=_is_destination,
+            self, outer, fields=fields,
             on_changed=self._on_field_changed,
             on_swap=self.swap_datasets,
             swap_note="Dataset 1 supplies the earlier timepoints.",
@@ -185,7 +173,7 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         self._mode_group.addButton(self._mode_in_place)
         self._mode_new.setChecked(True)
         self._mode_in_place.setEnabled(False)
-        self._mode_in_place.toggled.connect(lambda _checked: self._on_mode_changed())
+        self._mode_in_place.toggled.connect(lambda checked: self._on_mode_changed(checked))
         self._mode_hint = QLabel("", box_widget)
         self._mode_hint.setProperty("textRole", "help")
         self._mode_hint.setWordWrap(True)
@@ -200,13 +188,12 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         self._undo_note = QLabel("", self._undo_row)
         text_roles.set_role(self._undo_note, text_roles.HELP, tone=text_roles.ATTENTION)
         self._undo_note.setWordWrap(True)
-        self._undo_btn = buttons.default("Undo the unfinished addition", self._undo_row)
+        self._undo_btn = self._spec_widget(UNDO, item=self._undo_row)
+        self._undo_btn.setParent(self._undo_row)
         self._undo_btn.setObjectName("ConcatUndoAppend")
         self._undo_btn.setProperty("variant", "default")
-        self._undo_btn.clicked.connect(lambda: self.undoAppendRequested.emit(self._undo_root))
         undo.addWidget(self._undo_note, 1)
         undo.addWidget(self._undo_btn)
-        self._undo_root = ""
         self._undo_row.setVisible(False)
         box.addWidget(self._undo_row)
         outer.addWidget(box_widget)
@@ -222,16 +209,10 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         row.setSpacing(theme.Spacing.sm)
         caption = QLabel("Dataset 2's first timepoint comes", self._gap_box)
         row.addWidget(caption)
-        self._gap_edit = QLineEdit(self._gap_box)
+        self._gap_edit = self._spec_widget(GAP)
         self._gap_edit.setObjectName("ConcatGapField")
-        self._gap_edit.setPlaceholderText("e.g. 24h")
-        self._gap_edit.setMaximumWidth(_GAP_FIELD_W)
-        self._gap_edit.setToolTip(
-            "The time from dataset 1's last timepoint to dataset 2's first, as "
-            "6, 24h, 1d or 1d2h30m. Pre-filled from the two datasets' recorded "
-            "acquisition times, else from dataset 1's usual interval; type your "
-            "own to override it.")
-        self._gap_edit.textChanged.connect(lambda _text: self._on_gap_changed())
+        # The box reports every change, typed or set, as it always has; the state follows it.
+        self._gap_edit.textChanged.connect(self._on_gap_text)
         row.addWidget(self._gap_edit)
         row.addWidget(QLabel("after dataset 1's last", self._gap_box))
         row.addStretch(1)
@@ -267,22 +248,22 @@ class ConcatenatePage(LogPanelMixin, QWidget):
 
     # ── public API used by the controller ──────────────────────────────
     def dataset1_path(self) -> str:
-        return self._ds1_field.path()
+        return self._state.dataset1
 
     def dataset2_path(self) -> str:
-        return self._ds2_field.path()
+        return self._state.dataset2
 
     def destination_path(self) -> str:
-        return self._dest_field.path()
+        return self._state.destination
 
     def set_dataset1_path(self, path: str) -> None:
-        self._ds1_field.set_path(path)
+        self._binder.write("concat.dataset1", path)
 
     def set_dataset2_path(self, path: str) -> None:
-        self._ds2_field.set_path(path)
+        self._binder.write("concat.dataset2", path)
 
     def set_destination_path(self, path: str) -> None:
-        self._dest_field.set_path(path)
+        self._binder.write("concat.destination", path)
 
     def input_fields(self) -> dict:
         """The dataset fields an earlier queued job's output can fill, by
@@ -320,19 +301,20 @@ class ConcatenatePage(LogPanelMixin, QWidget):
 
     def gap_text_if_entered(self) -> str:
         """The gap field's text when the user chose it, else ``""`` (use the default)."""
-        text = self._gap_edit.text().strip()
+        text = self._state.gap_text.strip()
         return "" if text == self._gap_default_text else text
 
     def set_gap_text(self, text: str) -> None:
         """Show *text* as the user's own gap; ``""`` puts the default back."""
-        self._gap_edit.setText(text or self._gap_default_text)
+        self._binder.write("concat.gap_text", text or self._gap_default_text)
+        self._on_gap_changed()
 
     def gap_preview(self) -> GapPreview:
         return self._gap_preview
 
     def in_place(self) -> bool:
         """Whether the run adds dataset 2 to dataset 1 in place rather than writing a new dataset."""
-        return self._mode_in_place.isChecked()
+        return self._state.in_place
 
     def set_in_place(self, on: bool) -> None:
         """Choose the mode, as a queued job asks for it.
@@ -379,9 +361,11 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         if self._swap_btn is not None:
             self._swap_btn.setEnabled(not running)
         self._run_btn.setText("Concatenating…" if running else "Concatenate")
+        self._state.running = running
         if running:
-            self._open_btn.setVisible(False)
+            self._state.dest_root = ""
             set_variant(self._run_btn, "primary")
+        self._binder.refresh()          # the gap, the destination, the undo offer and Open follow the state
         # Locked for the run's duration — Concatenate used to lock none of
         # its fields at all, the one Datasets tool where a mid-run pick
         # could silently change what a subsequent Run press would act on.
@@ -391,14 +375,12 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         self._ds1_field.setLocked(running)
         self._ds2_field.setLocked(running)
         self._dest_field.setLocked(running)
-        self._gap_edit.setEnabled(not running)
         self._mode_new.setEnabled(not running)
         self._mode_in_place.setEnabled(not running and not self._in_place_reason)
-        if running:
-            self._undo_row.setVisible(False)
 
     def show_open_in_review(self, dest_root: str) -> None:
-        self._dest_root = dest_root
+        self._state.dest_root = dest_root
+        self._binder.refresh()
         promote_open_button(self._open_btn, self._run_btn)
 
     # ── internals ────────────────────────────────────────────────────────────
@@ -421,7 +403,7 @@ class ConcatenatePage(LogPanelMixin, QWidget):
     def _cross_message(self) -> str:
         if self.in_place():
             return ""
-        d1, d2, dest = self._ds1_field.path(), self._ds2_field.path(), self._dest_field.path()
+        d1, d2, dest = self.dataset1_path(), self.dataset2_path(), self.destination_path()
         if dest and (dest == d1 or dest == d2):
             return "Destination must be a different folder from both datasets."
         return ""
@@ -447,7 +429,8 @@ class ConcatenatePage(LogPanelMixin, QWidget):
 
     def set_undo_busy(self, busy: bool) -> None:
         """While an undo runs, its button is a status rather than a control."""
-        self._undo_btn.setEnabled(not busy)
+        self._state.undo_busy = busy
+        self._binder.refresh()
         self._undo_btn.setText("Undoing…" if busy else "Undo the unfinished addition")
 
     def datasets_changed_on_disk(self) -> None:
@@ -458,12 +441,12 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         """Offer the undo for the first picked dataset holding an unfinished addition."""
         root = next((path for path in (self.dataset1_path(), self.dataset2_path())
                      if path and pending_journals(Path(path) / "in")), "")
-        self._undo_root = root
+        self._state.undo_root = root
         if root:
             self._undo_note.setText(
                 f"{Path(root).name} holds an in-place addition that did not finish. It is "
                 "undone the next time the dataset is opened or analysed, or now:")
-        self._undo_row.setVisible(bool(root) and not self._running)
+        self._binder.refresh()
 
     def _refresh_in_place_gate(self) -> None:
         """Offer "in place" only for a pair that can be appended, and say why not otherwise."""
@@ -483,10 +466,11 @@ class ConcatenatePage(LogPanelMixin, QWidget):
             self._mode_new.setChecked(True)
         self._refresh_mode_hint()
 
-    def _on_mode_changed(self) -> None:
+    def _on_mode_changed(self, in_place: bool) -> None:
         set_variant(self._run_btn, "primary")
-        # In place, dataset 1 is the target: the destination field means nothing.
-        self._dest_field.setEnabled(not self.in_place())
+        self._state.in_place = bool(in_place)
+        # In place, dataset 1 is the target: the destination field means nothing (its spec says so).
+        self._binder.refresh()
         self._refresh_mode_hint()
         self._revalidate_cross()
 
@@ -501,6 +485,10 @@ class ConcatenatePage(LogPanelMixin, QWidget):
             text = ""
         self._mode_hint.setText(text)
         self._mode_hint.setVisible(bool(text))
+
+    def _on_gap_text(self, text: str) -> None:
+        self._state.gap_text = text
+        self._on_gap_changed()
 
     def _on_gap_changed(self) -> None:
         set_variant(self._run_btn, "primary")
@@ -534,12 +522,10 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         d1, d2 = self.dataset1_path(), self.dataset2_path()
         base = gap_preview(d1, d2, "")
         if datasets_changed:
-            typed = self._gap_edit.text().strip()
+            typed = self._state.gap_text.strip()
             if not typed or typed == self._gap_default_text:
                 self._gap_default_text = base.default_text
-                blocked = self._gap_edit.blockSignals(True)
-                self._gap_edit.setText(base.default_text)
-                self._gap_edit.blockSignals(blocked)
+                self._binder.write("concat.gap_text", base.default_text)      # shown without a change report
             else:
                 self._gap_default_text = base.default_text
         entered = self.gap_text_if_entered()

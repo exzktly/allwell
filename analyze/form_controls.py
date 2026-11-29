@@ -73,6 +73,22 @@ SEG_METHOD = ControlSpec(
     options=seg_method_options, tooltip=lambda store: dict(SEG_METHODS).get(store.read("analyze.seg_method"), ""),
     disabled=lambda store: METHOD_LOCKED if store.read("analyze.method_locked") else None)
 
+def follow_text(page, field: str, edit) -> None:
+    """Keep ``page._form_state.<field>`` equal to a text box on every change, typed or set (a preset, a sidecar, a
+    queued job): connected before anything reacts to the box, so a reader finds the state already current."""
+    edit.textChanged.connect(lambda text: setattr(page._form_state, field, text))
+
+
+def follow_value(page, field: str, combo) -> None:
+    """The same for a ``widgets.value_combo.ValueCombo``: the state holds its value."""
+    combo.currentIndexChanged.connect(lambda _i: setattr(page._form_state, field, combo.value()))
+
+
+def follow_checked(page, field: str, box) -> None:
+    """The same for a check box."""
+    box.toggled.connect(lambda on: setattr(page._form_state, field, bool(on)))
+
+
 ADD_CHANNEL = ControlSpec(
     id="analyze_add_channel", kind=k.ACTION, label="Add channel", button=k.DEFAULT, place=k.card("Channels"),
     on_press=lambda store: store.press("add_channel"))

@@ -8,7 +8,7 @@ the same signal it always raised. The on-disk keys of a preset, a saved run and 
 written from these values by the same code as before.
 
 Cards converted so far: *Data* (the input folder), *Channels* (the rows) and *Segmentation* (the method and its
-channel; the per-method parameter pages are not yet).
+channel; the per-method parameter pages are not yet), *Image correction* and *QC* (the debris gate and focus).
 """
 
 from __future__ import annotations
@@ -41,6 +41,26 @@ class AnalyzeFormState:
     nuclear_token: str = DEFAULT_NUCLEAR_TOKEN
     #: Segmentation: the method is fixed (a nanowell array is always segmented label-free).
     method_locked: bool = False
+    #: Image correction (``analyze.qc_section``): the flat-field and background methods (pipeline values), the blank
+    #: well(s) they read, the radii and their Disable boxes, the FFT and mesh settings. The boxes hold what was typed.
+    flatfield: str = "none"
+    background: str = "sliding_disk"
+    background_well: str = ""
+    tophat_radius_nir: str = "100"
+    tophat_radius_fluor: str = "100"
+    no_tophat_nir: bool = False
+    no_tophat_fluor: bool = False
+    fft_small_nir: str = "0"
+    fft_small_fluor: str = "0"
+    mesh_ratio: str = "3.0"
+    mesh_sigma: str = "3.0"
+    #: QC: the debris gate and the focus measurement.
+    qc_remove_debris: bool = False
+    qc_min_area: str = "0"
+    qc_max_area: str = "0"
+    qc_min_solidity: str = "0"
+    measure_focus: bool = True
+    focus_min: str = ""
     #: Channels: one entry per row, in the rows' order (``analyze.channel_rows`` adds and removes them with the rows).
     channels: list[ChannelState] = field(default_factory=list)
 

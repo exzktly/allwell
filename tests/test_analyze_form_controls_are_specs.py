@@ -153,3 +153,35 @@ def test_the_channel_state_stays_index_aligned_with_the_rows_through_every_way_t
     tab._seg_channel_known = True
     tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("stardist_nuclei"))   # the label-free handover back
     assert aligned()
+
+
+# ── A5: Image correction and QC ───────────────────────────────────────────────
+
+def test_the_collected_corrections_and_qc_are_the_state_however_the_boxes_were_set(tab):
+    from analyze.qc_section import BACKGROUND_OPTIONS  # noqa: F401 — the labels the combos carry
+
+    tab._flatfield_cb.setValue("gaussian")
+    tab._background_cb.setValue("fft_bandpass")
+    tab._tophat_radius_nir_edit.setText("77")
+    tab._no_tophat_fluor_cb.setChecked(True)
+    tab._fft_small_nir_edit.setText("5")
+    tab._mesh_sigma_edit.setText("2.5")
+    tab._qc_remove_debris_cb.setChecked(True)
+    tab._qc_min_area_edit.setText("30")
+    tab._focus_metric_cb.setChecked(False)
+    tab._focus_min_edit.setText("1.5")
+    st = tab._form_state
+    assert (st.flatfield, st.background, st.tophat_radius_nir, st.no_tophat_fluor) == ("gaussian", "fft_bandpass", "77", True)
+    opts = tab._collect_run_spec().opts
+    assert (opts["flatfield"], opts["background"]) == ("gaussian", "fft_bandpass")
+    assert (opts["tophat_radius_nir"], opts["fft_small_nir"], opts["mesh_sigma"]) == ("77", "5", "2.5")
+    assert opts["no_tophat_fluor"] is True and opts["no_tophat_nir"] is False
+    assert (opts["qc_remove_debris"], opts["qc_min_area"]) == (True, "30")
+    assert (opts["measure_focus"], opts["focus_min"]) == (False, "1.5")
+
+
+def test_the_background_well_gate_reads_the_state(tab):
+    tab._flatfield_cb.setValue("empty_well")
+    tab._background_well_edit.setText("H12")
+    assert tab._form_state.background_well == "H12"
+    assert tab._collect_run_spec().opts["background_well"] == "H12"

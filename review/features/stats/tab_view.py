@@ -379,14 +379,17 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     control_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
     # The caption and its picker are one group: the test that has no use for the picker hides the group, caption too.
     reg.register("_stats_control_group", stats_ctrl.add_scope("Control", control_cb))
+    _register_caption(reg, "control")
 
     var_a_cb = reg.register("_stats_var_a_cb", unlabelled("Pair by"))
     var_a_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
     reg.register("_stats_var_a_group", stats_ctrl.add_scope("Pair by", var_a_cb))
+    _register_caption(reg, "var_a")
 
     var_b_cb = reg.register("_stats_var_b_cb", unlabelled("and"))
     var_b_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
     reg.register("_stats_var_b_group", stats_ctrl.add_scope("and", var_b_cb))
+    _register_caption(reg, "var_b")
 
     refresh_stats_test_inputs(ctx)
 
@@ -493,3 +496,13 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
                 property_cb.blockSignals(blocked)
     except Exception:
         swallowed()  # was: pass (silent except)
+
+def _register_caption(reg, key: str) -> None:
+    """Hold a picker group's caption label by name. Phone layout's Controls sheet moves the caption out of the
+    group into its form row, so a caption found by searching the group is gone there and its rename is lost
+    (review row F3); the label itself moves, so a held reference follows it."""
+    from PySide6.QtWidgets import QLabel
+
+    label = reg.get(f"_stats_{key}_group").findChild(QLabel)
+    if label is not None:
+        reg.register(f"_stats_{key}_caption", label)

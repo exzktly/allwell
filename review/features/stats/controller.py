@@ -1334,17 +1334,16 @@ def _show_picker(ctx, key: str, shown: bool, caption: str | None = None) -> None
     """Show or hide a test's picker *with its caption* — the band builds the two as one group, and hiding the picker
     alone left "Control", "Pair by" and "and" standing over nothing — and, given *caption*, rename the group's caption
     (the same picker reads "Pair by" for a paired test and "Factor" for a two-way one)."""
-    from PySide6.QtWidgets import QLabel
-
     widget = ctx.widgets.get_or_none(f"_stats_{key}_cb")
     group = ctx.widgets.get_or_none(f"_stats_{key}_group")
     if widget is not None:
         widget.setVisible(shown)
     if group is not None and group is not widget:
         group.setVisible(shown)
-        label = group.findChild(QLabel)
-        if caption is not None and label is not None:
-            label.setText(caption)
+    # The caption by name, not searched for in the group: in phone layout's form it is not in the group (row F3).
+    label = ctx.widgets.get_or_none(f"_stats_{key}_caption")
+    if caption is not None and label is not None:
+        label.setText(caption)
 
 
 def _stats_groups(ctx):

@@ -6563,8 +6563,8 @@ tab, then:
    (intensity/count metrics per channel, `shape_*` morphology features, and any
    ratio channels). This feature set is the matrix every mode operates on.
 2. **Timepoint** — restrict to one or more timepoints, or leave as *all*.
-3. Pick a **mode** (segmented control): **Correlation**, **Dim-reduction**,
-   **Clustering**, or **Faceting**.
+3. Pick a **mode** from the page's tabs: **Correlation**, **Dimension
+   reduction**, **Clustering**, or **Faceting**.
 4. **Export** / **Copy** / **Save** (row-1 buttons) write the data / figure out
    (see below).
 

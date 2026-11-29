@@ -25,7 +25,7 @@ _LINE = (
 )
 
 _MV = (
-    "_mv_mode_seg", "_mv_standardize_cb", "_mv_corr_frame", "_mv_method_cb",
+    "_mv_mode_bar", "_mv_standardize_cb", "_mv_corr_frame", "_mv_method_cb",
     "_mv_color_cb", "_mv_dimred_frame", "_mv_cmethod_cb", "_mv_kspin",
     "_mv_linkage_cb", "_mv_cluster_frame", "_mv_facet_value_cb", "_mv_facet_frame",
     "_mv_tp_cb", "_mv_card", "_mv_fig", "_mv_canvas",

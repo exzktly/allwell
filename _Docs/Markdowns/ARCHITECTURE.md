@@ -814,7 +814,7 @@ Image Table's builder) keeps its `setStacked` form. The sheet's scroll area is t
 fitted to its width like a Datasets page (`ui/phone_fit`, through the same
 `_FitOnShow` watcher): a form row keeps its label beside a group of controls on
 one line, and a group of several (Nanowells QC's four *Problem:* filters,
-Multivariate's mode segments, the Image Table's LUT rows) is wider than the
+the Image Table's LUT rows) is wider than the
 sheet, so the row is stacked until it fits — refitted when a control shown later
 widens it, undone before the band goes back to its page. What is fitted is the
 form's host, never the `ControlBand` itself (fitting the band gave it a phone
@@ -3416,7 +3416,7 @@ so an override on the class is never consulted.
 
 A band still *grows*: it wraps to a second row when its controls do not fit the
 window's width, and one holding a control taller than a row (the
-`SegmentedControl` on Multivariate, Spatial and Scatter) is taller than 44px.
+`SegmentedControl` on Spatial and Scatter) is taller than 44px.
 Both move only the content below the band, never its top edge.
 
 `tests/test_page_alignment.py` measures the rule against a real window with
@@ -23230,6 +23230,9 @@ column, and one row of actions at the foot (`ui/page_chrome.py`); a dialog is a 
   disabled ink — and each editor carries its own commands, Import beside Sample Map's layer switch.
 - *Batch Export* has no band either: each mode's title row carries a quiet *Sync from app* and the primary *Export*,
   over a *Groups* card and one card of two form grids, *Output* and *Plot* (`review/features/batch_export/_page.py`).
+- *Multivariate*'s four modes — Correlation, Dimension reduction, Clustering, Faceting — are views of one page, so
+  they are its tabs in the page-tab strip (`_mv_mode_bar`, mounted through `register_page_tabs` as the Nanowells
+  views are), not a segmented control on the band; a tab writes only the mode.
 - *Nanowells* is a plot page whose band is one row on every view: Metric, Channel, the Where controls the view
   draws and Along x where it has one; what changes the numbers is its Data page, how a view draws its Appearance
   page, and QC keeps *Resolve*, its one action, on the band.

@@ -32,7 +32,7 @@ _FIG_W, _FIG_H, _DPI = 7.6, 6.6, 100
 
 _MODE_ORDER = (
     (mv_state.MODE_CORRELATION, "Correlation"),
-    (mv_state.MODE_DIMRED, "Dim. Reduction"),
+    (mv_state.MODE_DIMRED, "Dimension reduction"),
     (mv_state.MODE_CLUSTERING, "Clustering"),
     (mv_state.MODE_FACET, "Faceting"),
 )
@@ -98,14 +98,10 @@ def build_multivariate_tab(ctx, parent: QWidget) -> None:
     # more.
     band = ControlBand(parent)
 
-    mode_seg = SegmentedControl()
-    for key, label in _MODE_ORDER:
-        mode_seg.addSegment(text=label, data=key)
-    mode_seg.setCurrentByData(st.mode)
-    mode_seg.currentChanged.connect(
-        lambda idx: mv_ctrl.mv_set_mode(ctx, _MODE_ORDER[idx][0]))
-    reg.register("_mv_mode_seg", mode_seg)
-    band.add_scope("Mode", mode_seg)
+    # The four modes are views of the page, so they are its tabs, in the page-tab strip beside the window's
+    # selector as the Nanowells views are — not a segmented control on the band (review row F11a, the user's
+    # choice). One page, one state (``st.mode``): a tab click only writes the mode.
+    mode_bar = _build_mode_tabs(ctx, st.mode)
 
     feat_btn, _feat_panel, feat_lay = make_popover_button(
         "Features", band, ctx=ctx, tab="data", summary=lambda: features_summary(ctx))
@@ -349,7 +345,13 @@ def build_multivariate_tab(ctx, parent: QWidget) -> None:
         linkage_cb.setVisible(st.cluster_method == "hierarchical")
         # Standardization does not apply to correlation (scale-invariant).
         std_cb.setEnabled(mode != mv_state.MODE_CORRELATION)
-        mode_seg.setCurrentByData(mode)
+        index = next((i for i, (key, _l) in enumerate(_MODE_ORDER) if key == mode), 0)
+        if mode_bar.currentIndex() != index:
+            blocked = mode_bar.blockSignals(True)
+            try:
+                mode_bar.setCurrentIndex(index)
+            finally:
+                mode_bar.blockSignals(blocked)
         # Reflect the authoritative state onto the persisted input widgets. Without
         # this, a programmatic state change (view-state restore on dataset load, or
         # any non-combo mutation) recomputes the figure with the new value while the
@@ -386,3 +388,25 @@ def _select_combo_by_data(combo, value) -> None:
             return
 
 
+def _build_mode_tabs(ctx, mode: str):
+    """The page's four modes as its tabs (``_mv_mode_bar``), styled and mounted as every page's view tabs are."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QTabBar
+
+    from review.core.app_shell_view import register_page_tabs
+
+    bar = QTabBar()
+    bar.setObjectName("PlottingSubTabs")
+    bar.setExpanding(False)
+    bar.setElideMode(Qt.ElideNone)
+    bar.setUsesScrollButtons(True)
+    bar.setDrawBase(False)
+    for i, (key, label) in enumerate(_MODE_ORDER):
+        bar.addTab(label)
+        bar.setTabData(i, key)
+    bar.setCurrentIndex(next((i for i, (key, _l) in enumerate(_MODE_ORDER) if key == mode), 0))
+    bar.currentChanged.connect(
+        lambda idx: mv_ctrl.mv_set_mode(ctx, _MODE_ORDER[idx][0]) if 0 <= idx < len(_MODE_ORDER) else None)
+    ctx.widgets.register("_mv_mode_bar", bar)
+    register_page_tabs(ctx.window, "Multivariate", bar)
+    return bar

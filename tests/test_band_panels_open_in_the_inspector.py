@@ -369,7 +369,8 @@ def test_multivariate_s_standardize_is_on_its_features_page(qtbot, mini_dataset)
     ctx, window, _frame, _bands = build_page(qtbot, "Multivariate", mini_dataset)
     from review.features.multivariate import state as mv_state
 
-    ctx.widgets.get("_mv_mode_seg").setCurrentByData(mv_state.MODE_DIMRED)   # Correlation does not standardize
+    bar = ctx.widgets.get("_mv_mode_bar")                                      # Correlation does not standardize
+    bar.setCurrentIndex(next(i for i in range(bar.count()) if bar.tabData(i) == mv_state.MODE_DIMRED))
     QApplication.processEvents()
     (features,) = [b for b in _buttons(ctx, window) if panels.panel_of(b).title == "Features"]
     features.click()
@@ -383,3 +384,22 @@ def test_multivariate_s_standardize_is_on_its_features_page(qtbot, mini_dataset)
     QApplication.processEvents()
     assert bool(ctx.state.feature_slice("multivariate").standardize) is (not before)
     svc.close(ctx)
+
+
+def test_multivariate_s_modes_are_its_tabs(qtbot, mini_dataset):
+    """The four modes are views of the page, so they are tabs, not a segmented control on the band, and the mode is
+    written by a tab (review row F11a, the user's choice; "Dim. Reduction" now reads in sentence case)."""
+    from review.features.multivariate import state as mv_state
+    from widgets.segmented_control import SegmentedControl
+
+    ctx, window, _frame, bands = build_page(qtbot, "Multivariate", mini_dataset)
+    bar = ctx.widgets.get("_mv_mode_bar")
+    assert [bar.tabText(i) for i in range(bar.count())] == ["Correlation", "Dimension reduction", "Clustering",
+                                                           "Faceting"]
+    assert not any(isinstance(w, SegmentedControl) and w.count() == 4
+                   for band in bands for w in band.findChildren(SegmentedControl)), "the modes are still on the band"
+    bar.setCurrentIndex(2)
+    assert ctx.state.feature_slice("multivariate").mode == mv_state.MODE_CLUSTERING
+    ctx.state.feature_slice("multivariate").mode = mv_state.MODE_FACET
+    ctx.runtime.multivariate.sync_controls()                # a restore writes the state, then syncs
+    assert bar.tabData(bar.currentIndex()) == mv_state.MODE_FACET

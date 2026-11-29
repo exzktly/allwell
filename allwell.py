@@ -371,6 +371,9 @@ class AllWellApp(QMainWindow):
         # active theme's tokens are already applied by ``main`` (via
         # ``theme.select_theme_from_env``) before this runs, so ``qss()`` here
         # reflects the selected theme (ALLWELL_THEME); default is grey.
+        # Every page's own rules join the sheet first: one that joins later re-applies the whole sheet (review D1).
+        from review import register_pane_sheets
+        register_pane_sheets()
         theme_v2.apply_app_stylesheet(QApplication.instance(), theme_v2.qss())
 
     def _build_ui(self) -> None:

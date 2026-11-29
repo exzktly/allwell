@@ -1150,6 +1150,7 @@ def _features() -> list[FeatureDescriptor]:
         # calls `setCurrentIndex(0)`. No special case anywhere.
         FeatureDescriptor(
             name="Home", group="Home", on_phone=True, icon="home", build=_build_home,
+            sheet="review.features.home.labels._labels_qss",
             states=(StateSpec("home", _state_home),),
             # ``home.sync_sidebar``: the Sample Map tab's layer switch
             # repaints Home's chrome through this — **Import** writes
@@ -1312,6 +1313,7 @@ def _features() -> list[FeatureDescriptor]:
         FeatureDescriptor(
             name="Batch Export", group="Output", on_phone=False, icon="boxes",
             rail_sections=_MAIN, build=_build_batch_export,
+            sheet="review.features.batch_export._group_card_qss",
             on_activate=_activate_batch_export,
         ),
 
@@ -1407,6 +1409,7 @@ def _features() -> list[FeatureDescriptor]:
                           }),
         FeatureDescriptor(name="Image Table", parent="Image Browser",
                           build=_build_image_table_subtab,
+                          sheet="review.features.image_browser.image_table._shelf_qss",
                           rail_sections=_IMAGE_TABLE,
                           on_activate=_activate_image_table,
                           on_dataset_loaded=_loaded_image_table,
@@ -1747,3 +1750,12 @@ def attach_feature_state(state, registry: FeatureRegistry | None = None) -> None
     for descriptor in registry.all():
         for spec in descriptor.states:
             setattr(state, spec.attr, spec.factory())
+
+
+def register_pane_sheets(registry: FeatureRegistry | None = None) -> None:
+    """Import every present page's sheet module (``FeatureDescriptor.sheet``), so its rules are in the application
+    sheet from the first time it is applied. Called before the sheet is built; a page a profile strips is not in
+    the registry, so its module is never named."""
+    for descriptor in (registry or build_feature_registry()).all():
+        if descriptor.sheet:
+            importlib.import_module(descriptor.sheet)

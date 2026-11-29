@@ -9,7 +9,7 @@ import re
 import tempfile
 
 from widgets.color_mark import ColorMark
-from ui import component_qss
+from review.features.batch_export import _group_card_qss  # noqa: F401 — registers the group card's rule
 from ui import theme
 from contextlib import contextmanager
 from pathlib import Path
@@ -3482,13 +3482,3 @@ def _class_ratio_cdf_msg(val_col) -> str | None:
     from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
 
     return class_ratio_not_per_cell(val_col) if is_class_ratio_column(val_col) else None
-
-
-def _group_card_qss() -> str:
-    """The selected export group's card: the accent edge on the control fill (``ui.component_qss``)."""
-    c = theme.Colors
-    return (f'QFrame#ExportGroupCard[selected="true"] {{ border: {2 * theme.Metrics.hairline}px solid {c.accent};'
-            f' background: {c.control}; }}')
-
-
-component_qss.register_pane_sheet("batch_export.group_card", _group_card_qss)

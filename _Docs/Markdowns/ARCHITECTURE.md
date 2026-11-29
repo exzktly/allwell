@@ -22788,8 +22788,14 @@ manual, app log, the Properties and Playground docks, phone layout's docked shee
 and busy overlay) and every reusable widget in its `WIDGET_SHEETS` whose module
 exposes a `qss()` (chip group, collapsible section, empty state, icon button,
 LUT selector, plot card, popover, rail nav, segmented control, stepper and the
-rest). Placed last, a component's own rule wins a tie of specificity as it did
-when it set its own sheet. Gaps and margins come from `Spacing` only
+rest). A page's own rules — the Image Table shelf, Batch Export's group card, Home's
+Well Labels grid — are carried the same way through `register_pane_sheet`, since `ui/`
+may not import a pane: each sits in a small module beside its page that its descriptor
+names (`FeatureDescriptor.sheet`), and `registry.register_pane_sheets` imports every
+present page's before the sheet is first applied (`allwell.py`), because a rule that
+joins later re-applies the whole sheet, which re-polishes every widget in the window
+(`tests/test_pane_sheets_join_before_the_first_sheet.py`). Placed last, a component's
+own rule wins a tie of specificity as it did when it set its own sheet. Gaps and margins come from `Spacing` only
 (`tests/test_spacing_comes_from_tokens.py`); a style sheet set on a widget is the
 exception, each held with its reason by
 `tests/test_no_style_sheet_outside_the_theme.py`.

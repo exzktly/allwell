@@ -611,6 +611,9 @@ WALK_EXEMPT = {
                                              "tests/test_batch_export_controls_are_specs.py, "
                                              "test_batch_export_nanowell_mode.py and "
                                              "test_batch_export_bar_histogram.py",
+    "review.core.fold_change_specs": "the plain Fold change controls, held by the binders of the pages that carry the "
+                                     "panel (Bar and Response), so those pages' walks reach them; "
+                                     "tests/test_fold_change_specs.py drives them through the real installer",
     "review.features.nanowell._section_controls": "its specs are the Nanowells page's, joined to "
                                                  "review.features.nanowell.controls.SPECS and walked there",
     "analyze.dialog_controls": "the remote dialogs' specs (G1-G7), each dialog driven through its real window, its "

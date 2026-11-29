@@ -87,16 +87,29 @@ def _rerender_only(ctx) -> None:
     _sync_empty_state(ctx)
 
 
-def _run_registered(ctx, name: str) -> None:
-    """Call the closure registered under *name* (metric picker / timepoint /
-    viz-menu refresh), swallowing failures — some may not exist yet on first
-    activation, or if the tab body hasn't been built."""
-    fn = ctx.widgets.get_or_none(name)
-    if callable(fn):
-        try:
-            fn()
-        except Exception:
-            swallowed()
+def refresh_controls(ctx) -> None:
+    """Re-read every control of the page from the state (``ui.controls.binding.Binder``): which of them the current
+    level and visualisation offer, the visualisations the level lists, the Metric and Timepoint greyed where they do
+    not apply. A visualisation the level does not list is replaced by its first."""
+    st = _state(ctx)
+    binder = ctx.widgets.get_or_none("_sp_binder")
+    if st is None or binder is None:
+        return
+    viable = sp_state.VIZ_BY_LEVEL.get(st.level, ())
+    if viable and st.viz not in viable:
+        st.viz = viable[0]
+    binder.refresh()
+
+
+def refresh_pickers(ctx, *, timepoints: bool = True) -> None:
+    """Scan the plate again for the Metric picker's columns and the Timepoint picker's hours, then re-read the controls.
+    The scans are not repeated on every control refresh: the page is shown, or the channel changes (which leaves the
+    hours alone: they do not follow the channel)."""
+    binder = ctx.widgets.get_or_none("_sp_binder")
+    if binder is None:
+        return
+    binder.store.reload(timepoints=timepoints)
+    refresh_controls(ctx)
 
 
 # ── lifecycle hooks ──────────────────────────────────────────────────────────
@@ -106,9 +119,7 @@ def sp_on_activate(ctx) -> None:
     st = _state(ctx)
     if st is None:
         return
-    _run_registered(ctx, "_sp_refresh_metric_picker")
-    _run_registered(ctx, "_sp_refresh_timepoints")
-    _run_registered(ctx, "_sp_refresh_viz_menu")
+    refresh_pickers(ctx)
     if ctx.widgets.get_or_none("_sp_canvas") is not None:
         sp_recompute(ctx)
 
@@ -119,7 +130,7 @@ def sp_on_selection_changed(ctx) -> None:
 
 
 def sp_on_channel_changed(ctx) -> None:
-    _run_registered(ctx, "_sp_refresh_metric_picker")
+    refresh_pickers(ctx, timepoints=False)
     if ctx.widgets.get_or_none("_sp_canvas") is not None:
         sp_recompute(ctx)
 
@@ -134,8 +145,7 @@ def sp_set_level(ctx, level: str) -> None:
     viable = sp_state.VIZ_BY_LEVEL.get(level, ())
     if viable and st.viz not in viable:
         st.viz = viable[0]
-    _run_registered(ctx, "_sp_refresh_viz_menu")
-    _run_registered(ctx, "_sp_sync_summary_visibility")
+    refresh_controls(ctx)
     sp_recompute(ctx)
 
 
@@ -144,7 +154,7 @@ def sp_set_viz(ctx, viz: str) -> None:
     if st is None or not viz:
         return
     st.viz = viz
-    _run_registered(ctx, "_sp_sync_summary_visibility")
+    refresh_controls(ctx)
     sp_recompute(ctx)
 
 

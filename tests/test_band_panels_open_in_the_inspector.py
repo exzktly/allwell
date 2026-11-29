@@ -401,5 +401,6 @@ def test_multivariate_s_modes_are_its_tabs(qtbot, mini_dataset):
     bar.setCurrentIndex(2)
     assert ctx.state.feature_slice("multivariate").mode == mv_state.MODE_CLUSTERING
     ctx.state.feature_slice("multivariate").mode = mv_state.MODE_FACET
-    ctx.runtime.multivariate.sync_controls()                # a restore writes the state, then syncs
+    from review.features.multivariate.controller import refresh_controls
+    refresh_controls(ctx)                                   # a restore writes the state, then re-reads the controls
     assert bar.tabData(bar.currentIndex()) == mv_state.MODE_FACET

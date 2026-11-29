@@ -589,12 +589,12 @@ the same page watcher.
 
 **The inspector.** Anything that changes what a Review page shows is in one
 place: the window's **inspector** (`widgets/inspector.Inspector`), of which
-there is one per Review window. It has four tabs — **Data**, **Display**,
-**Style**, **Detail** — and under each tab a stack of pages: a tab's first page
-is the tab's own widget, and a sub-option (Fold change, Fit, Colour & split,
-Brightness) is a page pushed on top of it, reached with one press and left with
+there is one per Review window. It has three tabs — **Data**, **Appearance**,
+**Detail** — and under each tab a stack of pages: a tab's first page is the tab's
+own widget, and a sub-option (Fold change, Fit, Colour & split, Brightness, a
+style section) is a page pushed on top of it, reached with one press and left with
 the back arrow. Its header is the same on every page: ‹ (hidden on a tab's first
-page), a breadcrumb above the page's title, and a button reading **Close**. A
+page), a breadcrumb above the page's title, and ✕. A
 tab the page has nothing for is disabled, never removed, so the inspector has
 one shape everywhere. Nothing it shows is built for it: every widget is *lent*
 — its parent, its index in that parent's layout, its width limits and its
@@ -626,17 +626,30 @@ A page's panels of live options are pages of the inspector
 (`review/core/inspector_panels.make_popover_button`, which returns the
 `(button, content, content_layout)` every page builds against). A panel is one
 of four kinds. The **root of a tab** (`root=True`) is the page's one panel of
-display options: its button reads **Display**, and its content is the
-inspector's Display tab. A **Data panel** (`tab="data"`) keeps a button in the
+display options, the top of the inspector's **Appearance** tab; its button is
+kept out of the band's row (the band's tab group opens the tab) as the handle
+the tab is found by. A **Data panel** (`tab="data"`) keeps a button in the
 band that reads its current value and ends in a chevron — `Fold change: vs DMSO
-›` — and shows its panel as a page; pressing it again leaves the page. A
-**Display panel that is not the root** (Brightness, Colours) is a row of the
-Display tab, which the page adds to its root panel's layout with
+›` — and shows its panel as a page; pressing it again leaves the page. An
+**Appearance panel that is not the root** (Brightness, Colours) is a row of the
+Appearance tab, which the page adds to its root panel's layout with
 `as_display_row`. A **Data page** (`make_data_page`) is for a page whose band
 holds only what is plotted and whose settings that change the numbers are too
 many for rows of their own (Nanowells): at the desk it is the inspector's Data
 tab, with no button on the band; in phone layout its button is the band's
 *Settings ›* row, because there the sheet's Data tab is the band itself.
+
+**The Appearance tab is one page** (`review/core/appearance_tab.py`, its root
+finder): the page's display options at the top of the figure's style panel's
+column (`ExportStyleSidebar.setLeading`), the figure's style sections under a
+*Figure style* heading, all scrolling as one, with the style panel's footer
+(Reset, Save preset, Export…) under it. A page with display options and no
+figure shows its options alone; a figure with no display options shows its
+style alone. The style panel is the feature layer's (`export_style.sidebar`),
+asked of the feature registry, since core may not import it; a page registers
+its figure with `ui_helpers.make_style_button`, whose button, like the display
+root's, is a handle and not a button of the row. `inspector_panels.find_roots`
+leaves the tab to `appearance_tab.find_roots`, which composes the page.
 
 Which tab a control belongs on is decided by what it changes, not by how often
 it is used. **Data** is the band and its `tab="data"` panels: what is plotted
@@ -645,7 +658,7 @@ are counted (Subset, Exclude, gates such as the cell scatter's *Apply gates*),
 how replicates are pooled and summarised, and which image is read (the
 Segmentation page's *Stage*, the Cell Browser's *Image*). **Display** is how the
 computed values are shown — layout, axes and scale, colour encoding, ranges,
-overlays, highlighting, brightness. **Style** is the figure's export look. The
+overlays, highlighting, brightness, and the figure's export look. The
 error band's statistic and its replicate unit are Data on every page that draws
 a band: `review/core/statistics_panel.make_statistics_panel` builds the one
 **Statistics** row (`Statistics: SEM · per well ›`) holding
@@ -653,36 +666,57 @@ a band: `review/core/statistics_panel.make_statistics_panel` builds the one
 `ctx.runtime.sem` / `ctx.runtime.fov` observer banks, since either toggle can be
 pressed on another page's row. A page adds its own statistical choices above the
 shared toggles — the Bar tab's *Pooled*, the Heat Map's *Rep-set avg*. A page
-whose Display held nothing but those (Line Graphs, Response Curves, the
-aggregate scatter) has no Display panel, and `finish_band` gives it the
-disabled placeholder. `tests/test_data_controls_are_not_on_display.py` builds
+whose display options held nothing but those (Line Graphs, Response Curves, the
+aggregate scatter) has no display panel, and its Appearance tab is its figure's
+style alone. `tests/test_data_controls_are_not_on_display.py` builds
 each page through the registry and holds every such control, each with its
-written reason, off the Display tab. A panel refreshes itself through `on_open` (run before it is
+written reason, off the Appearance tab. A panel refreshes itself through `on_open` (run before it is
 shown) and settles a deferred update through `on_close` (run when its page is
-left), which are what a popover's `aboutToShow` and `aboutToHide` were. The
-band's action row ends in three fixed buttons on every page, in one order —
-**Display · Style · Share** — from one factory
-(`review/core/band_fixed_actions.finish_band`): it finds the page's three by
-the `bandRole` each builder declares, adds a *disabled* button for any the page
-has no use for, and keeps the three last however late another action is added.
-`tests/test_a_page_has_the_three_fixed_actions.py` holds both halves: every
-function that builds a band or claims a Plotting slot calls the factory, and
-the rows of pages built through their real builders end in the three.
-**While the inspector is open at a desk the three sit above it**, in a row over
-its header, and the band gets their width back (a page's band at 916 px, its
-width with the inspector open, otherwise wrapped to two rows). The band lends
-them (`ControlBand.lendActions`, which takes the action-zone widgets a predicate
-names out of the row in order and keeps each one's visibility; `reclaimActions`
-puts them back last and re-ranks the zone), the inspector holds them
-(`Inspector.setHeaderActions` / `takeHeaderActions`), and `inspector_service`
-decides when: `_sync_page_actions` lends the band `band_fixed_actions.page_actions`
-names — the page on screen's, in Split View the focused pane's — when the desk
-column opens and when the page changes, and `_return_page_actions` gives it back
-when the column closes, when a page has nothing to show and when phone layout
-comes on. `band_fixed_actions._owned` counts lent buttons as the band's, so
-`fixed_actions` answers the same either way.
-`tests/test_the_inspector_holds_the_page_s_buttons.py` holds the widget halves
-and the round trip through a real page's Display button.
+left), which are what a popover's `aboutToShow` and `aboutToHide` were.
+
+**Every band ends in one tab group**, `Data | Appearance | Detail | Share ▾`
+(`widgets/page_tabs.PageTabs`, made by `review/core/band_fixed_actions.finish_band`,
+one per band and shared by a band's leaves). It is one connected button whose
+value is the inspector's tab, or none while the inspector is closed: pressing a
+segment opens the inspector on that tab, another switches to it, the lit one
+closes it. A tab the page has nothing for is greyed, never removed
+(`band_fixed_actions.refresh`, run on every change the service reports through
+`inspector_service.add_listener` and whenever the group is shown, since which
+tabs a page has is only known once it is built and on screen). The page's Share
+menu is the group's last part — a disabled one for a page with nothing to share —
+and is never lit. `finish_band` keeps the page's display root and Style button
+out of the row, in a hidden holder on the band, where a leaf's slot still shows
+and hides them with its other controls. `tests/test_a_page_has_the_three_fixed_actions.py`
+holds both halves: every function that builds a band or claims a Plotting slot
+calls the factory, and the rows of pages built through their real builders end
+in the group, each tab enabled only where the page has something for it.
+
+**While the inspector is open at a desk the group sits in a cap across the
+inspector's top**, stretched to its width, and the band gets its width back. The
+cap is the band's colour and edge (`QWidget#InspectorCap`, `ui/shell_frame.py`),
+as tall as the band, with the inspector's header above it as tall as the page's
+row of tabs, so the band reads as one strip broken only by the gap between the
+panels; the inspector's own tab row is hidden while the cap holds the group
+(`Inspector.setHeaderActions` / `setCapGeometry` / `takeHeaderActions`). The band
+lends the group (`ControlBand.lendActions(lend, to)`, which keeps lending until
+`reclaimActions`, so a lazily built leaf's matching action goes to the same host),
+and `inspector_service` decides when: `_sync_page_actions` lends the band
+`band_fixed_actions.page_actions` names — the page on screen's, in Split View the
+focused pane's — when the desk column opens and when the page changes, after
+giving the last page's group back (lent, it sits in the inspector, where a finder
+asking whether a button is on screen would answer yes for the last page), and
+`_return_page_actions` gives it back when the column closes, when a page has
+nothing to show and when phone layout comes on. In phone layout the Controls
+sheet keeps its own tab row and the group is parked (`control_band_form.TAB_ROLES`).
+`tests/test_the_inspector_holds_the_page_s_buttons.py` holds the widget halves and
+the round trip through a real page's group.
+
+**A shared band answers for the page on screen.** On a page change the inspector
+is filled before the Plotting band shows the new leaf's slot, so a leaf's control
+is judged by its slot's page (`"<title>"`, or `"<title>/<mode>"` for Scatter's two
+modes, told apart by the one shown) whenever the page on screen is one of the
+band's leaves (`inspector_panels._is_current`); asked by visibility alone, Line
+Graphs' Appearance tab showed Bar Plots'. `tests/test_a_shared_band_answers_for_the_page_on_screen.py`.
 
 **The Controls sheet.** A Review page's own controls — its `ControlBand`
 (channel, property, threshold, …) — are hidden in phone layout so the
@@ -690,7 +724,7 @@ plot gets the screen, and **⚙ Controls** opens the window's inspector in a she
 with the current page's band lent to it as the **Data** tab
 (`ui/phone_inspector.py`; the inspector is the window's own, handed to the
 shell through `PhoneHandles.inspector`, and it outlives a sheet that is rebuilt
-when the phone turns). The page's Display panel is the tab beside it, and a
+when the phone turns). The page's Appearance page is the tab beside it, and a
 panel that opens a page — at the desk a value button in the band — is a row of
 the Data tab, so nothing opens on top of the sheet. The sheet is
 a bottom `Drawer` upright, as tall as its content up to 60 % of the window — or
@@ -832,14 +866,14 @@ layout is on (`ui_helpers.phone_wording`, applied in `_apply_reason`, the one
 writer of a placeholder's hint, and re-applied on every switch by a
 `phone_layout` listener `follow_phone_layout` adds per window).
 
-**Style, Detail and Share.** The figure's export-style panel
+**Appearance, Detail and Share.** The figure's export-style panel
 (`features/export/properties_view.ExportStyleSidebar`) is the inspector's
-**Style** tab in both layouts. The band's Style button
-(`ui_helpers.make_style_button`) is built with the key of the figure it
-styles; `review/core/style_tab.py` opens the tab on that figure's panel, closes
-it on a second press, and — as the inspector service's root finder — supplies
-the panel of the page on screen when no Style button was pressed (a page change
-with the column open; the phone's Controls sheet). The panel is the feature
+**Appearance** tab in both layouts, with the page's display options at its top.
+A page registers its figure with `ui_helpers.make_style_button`, built with the
+key of the figure it styles; `review/core/appearance_tab.py` — the inspector
+service's root finder for the tab — supplies the page on screen's Appearance
+page whenever the tab is filled (the band's group pressed, a page change with
+the column open, the phone's Controls sheet). The panel is the feature
 layer's, so core asks the feature registry for it (`export_style.sidebar`). It
 is built once per figure in a hidden park on the window and lent from there;
 it has no title, close or width of its own; and its sections are **rows**: a
@@ -895,7 +929,7 @@ whole page at the desk and is the Controls sheet in phone layout. The Heat
 Map's **Layout** editor is a full-height page of the Data tab, opened by the
 band's `Layout: 8 × 12 ›` row (`heatmap/layout_view.build_heatmap_layout_editor`);
 the Image Table's spacing, label fonts, scale bar and cell labels are the first
-page of its Style tab, opened by the action strip's **Style** button
+page of its Appearance tab, opened by the action strip's **Appearance** button
 (`image_table/tab_view._build_style_panel`); the Nanowells Subset's conditions
 are a full-height page of the Data tab, opened by the band's **Conditions** row
 or by choosing *Custom subset…* (`nanowell/subset_view.build_subset_control`).
@@ -1943,9 +1977,9 @@ review/
 │   │                                    make_data_page, a page that is the Data tab at the desk (§2)
 │   ├── statistics_panel.py           ← make_statistics_panel: the Data tab's Statistics row (error band's
 │   │                                    SEM/SD and per-FOV spread) every error-band page builds (§2)
-│   ├── band_fixed_actions.py         ← finish_band: the one factory that ends every band's action
-│   │                                    row in Display · Style · Share (§2)
-│   ├── style_tab.py                  ← which figure's style panel the inspector's Style tab shows (§2)
+│   ├── band_fixed_actions.py         ← finish_band: the one factory that ends every band in its tab
+│   │                                    group, Data | Appearance | Detail | Share (§2)
+│   ├── appearance_tab.py             ← the Appearance tab's one page: display options over the style (§2)
 │   ├── inspector_pages.py            ← open_multi_select: the one multi-select page, with settled
 │   │                                    application for an expensive choice (§2)
 │   │                                    (Heat Map Layout, the Image Table's Properties): lends the dock
@@ -2724,7 +2758,7 @@ the scope zone, and `Display ▾` / `Save ▾` / Properties in the action zone.
 Everything about how the grid is *drawn* — colour map, scale, vmin/vmax,
 transpose, rep-set averaging, log scale, the per-cell `± error`, and whether
 the row and column ticks are named from the sample map — is appearance rather
-than scope and is the page's Display tab, as are the row and column names
+than scope and is the page's Appearance tab, as are the row and column names
 (**Labels**, a page of one field per row and column; a double click on a tick
 label is a shortcut to the same rename, `heatmap/labels_view.rename_label`).
 
@@ -7232,11 +7266,12 @@ and read the pre-reset value back.
 
 ### 5.8 The Export Style sidebar
 
-Each plot page's band has a **Style** button (`ui_helpers.make_style_button`).
-Pressing it opens the window's inspector on its Style tab with that figure's
-`ExportStyleSidebar` (from `features/export/properties_view.py`) as the tab's
-first page (`review/core/style_tab.py`); pressing it again closes the
-inspector. The panel is backed by a `plot_style.figure_prefs(ctx, fig)` view.
+Each plot page registers its figure's style with `ui_helpers.make_style_button`.
+The band's tab group's **Appearance** segment opens the window's inspector on
+its Appearance tab, whose first page is that figure's `ExportStyleSidebar`
+(from `features/export/properties_view.py`) with the page's display options at
+its top (`review/core/appearance_tab.py`); pressing the lit segment again
+closes the inspector. The panel is backed by a `plot_style.figure_prefs(ctx, fig)` view.
 `_build_ui` assembles
 the panel from one builder per section — `_build_header`, then
 `_build_profile_section`, `_build_scatter_sections`, `_build_cell_values_section`,
@@ -7461,8 +7496,8 @@ panel: <key>` to the status bar and opens nothing. So the two drifted — a tab
 shipped with an inert Properties button, past a full fast lane and a real app
 construction, because building a button is not pressing it.
 **There is one roster.** `open_export_style_panel` maps the key to its figure,
-and the figure's panel is shown as the inspector's Style tab
-(`review/core/style_tab.py`), so there is no second mapping from a figure to a
+and the figure's panel is shown as the inspector's Appearance tab
+(`review/core/appearance_tab.py`), so there is no second mapping from a figure to a
 place to put its panel for the first to drift from.
 
 `tests/test_properties_panel_keys.py` closes the seam: it reads every key any
@@ -8171,9 +8206,9 @@ one-file-per-role package that mirrors Multivariate (see §5.3 recipe): a
 `SpatialState` slice, a Qt-free `collect.py` walker, a `controller.py`
 that owns state mutation + the compute→render pipeline, a `renderer.py`
 that draws the six MVP visualisations, and a `tab_view.py` builder. Its
-per-tab controls live in the shared band; its **Style** button calls
+per-tab controls live in the shared band; its style handle calls
 `ctx.figures.open_style_panel("spatial")`, which shows the shared export-style
-panel as the inspector's Style tab, so the Spatial figure styles
+panel as the inspector's Appearance tab, so the Spatial figure styles
 identically to every other plotting tab (`render_spatial` re-applies the
 export-style prefs at the end of each recompute so edits survive it).
 
@@ -15180,7 +15215,7 @@ composite's `tile_card` passes the same rule), the occupancy
   never wrap apart; `tab_view._show_where` shows either part per view and measures the item again; the anchor walk's
   controls stand in its place while one runs, and may add a line), *Along x* where the view has one, and on the QC view
   *Resolve*, its one action (`qc_view.build_qc_controls` takes the band for it and a section for the walk's settings),
-  ending in Display · Style · Share. On Distribution that is Metric, Channel, Timepoint (drawn at one timepoint) and
+  ending in the tab group, Data | Appearance | Detail | Share. On Distribution that is Metric, Channel, Timepoint (drawn at one timepoint) and
   Along x. The Metric box has a ceiling (`_METRIC_CB_MAX_W`) and elides a long name. Every other control is a line of
   a section of one of two inspector pages (`sections_panel.SectionedPage`):
   - the **Data page** (`_nw_data_panel`), what changes the numbers: *Subset* (its list of presets and the row that opens
@@ -15191,7 +15226,7 @@ composite's `tile_card` passes the same rule), the occupancy
     in phone layout, where the Controls sheet's Data tab is the band itself, its button is the band's first row,
     *Settings ›*, shown by the form `form_registry.register` gives it and opening the page in the sheet. The page's
     content is parented to the band, not to that button, so its controls are not the band's.
-  - the **Display page** (`_nw_display_panel`, the root panel of the Display tab), how the open view draws what was
+  - the **Display page** (`_nw_display_panel`, the page's display options, the top of the Appearance tab), how the open view draws what was
     computed: *Plot* (Show, Bins, Group by, Colour & split), *Array*, *QC*, *Identity* and *Extremes* (each view's own
     controls), *Go to a nanowell* and *Pictures* (the Display range).
 
@@ -15519,7 +15554,7 @@ is not two finite numbers with the high above the low). It is deliberately not t
 the Image Table and the Cell Browser share (`AppState.image_view`): Review Image writes its automatic window into that
 store whenever it draws, which would change the page's range with nobody touching it, and the request was that a
 range set on the page holds for every render until it is changed there. It is one setting offered in one place,
-the **Display range** row of the page's Display tab (`display_range_view.DISPLAY_RANGE_BUTTONS`, the one name
+the **Display range** row of the page's Appearance tab (`display_range_view.DISPLAY_RANGE_BUTTONS`, the one name
 `_nw_display_range_btn`, in the root panel `_nw_display_btn` that `build_nanowell_tab` gives the band's Display
 button), reading the range in force (*Display range: auto ›*) and opening the one range page (`widgets.range_page.RangePage`: minimum, maximum, **Auto**,
 **Reset**) in the inspector; `refresh_display_range_buttons` runs from
@@ -25894,7 +25929,7 @@ writing into the repository.
 | **Sidebar** | The left rail in the Review pane. Hosts the rail nav + the well picker + per-tab control panels. |
 | **Ctxbar** | The horizontal contextual control row above each plot card. Hosts channel / metric / timepoint combos + action buttons. |
 | **PlotCard** | The framed container around each matplotlib figure. Provides the screen↔publication toggle, the custom toolbar, and the stats chip slot. |
-| **Style panel / Export Style sidebar** | The inspector's Style tab, opened by a plot page's **Style** button. Backed by `plot_style.figure_prefs(ctx, fig)` — that figure's own prefs. |
+| **Style panel / Export Style sidebar** | The figure-style part of the inspector's Appearance tab, under the page's display options, opened by the band's tab group. Backed by `plot_style.figure_prefs(ctx, fig)` — that figure's own prefs. |
 | **Selection** | A named, persisted subset of wells. Lives in `ctx.state.selection.selections` (schema v2). Surfaced in the UI as a **group** on Home → Sample Map → Replicates. |
 | **Group** | *Which wells are replicates of one condition?* A `Selection` as the user meets it on Home → Sample Map → Replicates: a named well set with a colour, a hidden flag and a place in the plot order. **It pools.** Every plot, Statistics and Batch Export draw one member per visible group, and a saved fold-change `ControlRef` is keyed on its name. |
 | **Replicate set** | The `ReplicateSet` a group becomes when a plot asks what to pool. On Home → Sample Map → Groups a group **is** exactly one replicate set — its `wells` are its replicate members (or a single well); there is no `replicates` sub-partition (the field is reserved/`None`). "Quick Replicates" auto-builds groups of a chosen size N (spinbox) along rows/columns, naming each one from the sample variables its wells hold (`HeLa · 10 µM`) and falling back to the well tokens where the variables cannot say. `domain/plot_members.plot_replicate_sets` is the one place the sets a plot pools into are decided, and a sample variable chosen as *Group by* substitutes for the user's groups there. (The separate batch-export `BarGroup` can still hold multiple member sets + solo wells; that is a distinct feature.) |

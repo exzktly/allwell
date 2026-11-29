@@ -4432,9 +4432,9 @@ offered yet.
 - **Controls band** — the row directly above the plot canvas: what is shown on
   the left (channel, property, timepoint, threshold, and buttons such as
   `Fold change: vs DMSO ›` that read a choice and open its options), and on the
-  right the same three buttons on every page: **Display**, **Style**, **Share**.
+  right the same group on every page: **Data | Appearance | Detail | Share**.
 - **Inspector** — the column that opens at the right of the page when you press
-  **Display**, **Style** or one of the band's `›` buttons. Everything that
+  **Data**, **Appearance** or **Detail**, or one of the band's `›` buttons. Everything that
   changes what the page shows is in it, on one of its tabs; see
   [The inspector](#the-inspector) below.
 - **Status bar** — a live status dot on the left, keyboard-shortcut chips on
@@ -4653,12 +4653,14 @@ room for them.
 Every tab in the Review pane states its controls the same way, in one row above
 the content: **what is shown** on the left — channel, property, timepoint,
 threshold, and whatever else scopes the data — and **what to do with it** on the
-right, flush to the edge: **Display**, **Style** and **Share**, in that order on
-every page. A page with nothing for one of the three shows that button greyed
-out rather than leaving a gap, so each is always in the same place. While the
-Inspector is open beside the page, the three sit above it instead — they are the
-buttons that open its tabs — and the row gets their width; closing the Inspector
-puts them back at the end of the row.
+right, flush to the edge: one connected button, **Data | Appearance | Detail |
+Share ▾**, the same on every page. Its first three parts are the Inspector's tabs:
+press one to open the Inspector on it, another to switch, and the lit one to close
+the Inspector. A tab the page has nothing for is greyed out rather than missing, so
+the group always has the same shape; **Share ▾** is a menu and never lights. While
+the Inspector is open beside the page, the group moves to the top of the
+Inspector, as wide as it and level with the row, and the row gets its width;
+closing the Inspector puts it back at the end of the row.
 Nothing is centred; which view you are looking at is the tab bar's job. When the
 pane is too narrow the left side wraps onto a second line rather than squeezing
 its controls, so nothing ever becomes unreachable.
@@ -4670,13 +4672,13 @@ a column at the right of the page. It stays open while you work — the plot is
 beside it, not under it — and you can drag its left edge to make it wider or
 narrower; the width is remembered. Its tabs are the same on every page:
 
-- **Display** — how the computed values are shown: layout, axes and scale,
-  colour maps, ranges, overlays, highlighting, image brightness. The band's
-  **Display** button opens it. A page with nothing of that kind (Line Graphs,
-  Response Curves) shows **Display** greyed out.
-- **Style** — the export look of the figure: fonts, axes, legend, limits,
-  layout. The band's **Style** button opens it. Its sections are a list; press
-  one to open its settings, and **‹** to come back.
+- **Appearance** — how the computed values are shown and how the figure looks,
+  on one page: the page's own display options first (layout, axes and scale,
+  colour maps, ranges, overlays, highlighting, image brightness), then the
+  figure's style under *Figure style* (fonts, axes, legend, limits, layout) as a
+  list of sections; press one to open its settings, and **‹** to come back. A page
+  with no display options of its own (Line Graphs, Response Curves) shows its
+  figure's style alone.
 - **Detail** — the one thing you last picked: the cell behind a point on the
   Scatter plot, for instance. Picking another updates it in place.
 - **Data** — what is plotted, and the choices that change its numbers: which
@@ -4692,11 +4694,11 @@ page of the inspector. Press it again, or **‹**, to leave the page. Picking
 several of a list (timepoints, series, fields of view, gates) is always the same
 page: a tick beside each item under **All** and **None**, applied as you tick.
 
-**Close**, at the inspector's top right, closes it; so does pressing **Display**
-or **Style** again. A tab the page has nothing for is greyed out, never missing.
+**✕**, at the inspector's top right, closes it; so does pressing the lit part of
+the group again. A tab the page has nothing for is greyed out, never missing.
 Nothing in the inspector opens another panel on top of it.
 
-**Share**, the band's last button, is a menu of commands — save the figure, copy
+**Share ▾**, the group's last part, is a menu of commands — save the figure, copy
 it, save its data, send it to Saved Plots.
 
 The Image Table is the one deliberate exception. Its crop and ON-threshold
@@ -4778,7 +4780,8 @@ row, holding five actions:
   figure is captured twice — once as a high-resolution image, once as vector —
   which is what later lets the gallery export it to PowerPoint as shapes you can
   edit rather than as a picture.
-- **Style** — opens a slide-out sidebar that styles the active figure:
+- **Appearance** — opens the Inspector's Appearance tab: the page's display
+  options, then *Figure style*, which styles the active figure:
   axis label / tick / title sizes, grid on/off + alpha + linestyle, legend,
   line / marker widths, axis limits + log-scale (with the **log base** each
   logarithmic axis is drawn in — 10, 2, 3, e, or anything else above 1), layout
@@ -4896,7 +4899,7 @@ make room for a larger size.
 
 #### Bar colours — Plate or Grey
 
-The Bar Plots tab's Style tab carries a **Colours** section with two
+The Bar Plots tab's Appearance tab carries a **Colours** section with two
 modes for the bars themselves.
 
 **Plate** is the default and is what the tab has always drawn: each column takes
@@ -4936,7 +4939,7 @@ close together, a sliver apart, so each group reads as one block:
 Groups themselves stay a full bar apart, and bands from **Split by** and
 **Then by** keep their wider gaps. With one timepoint nothing changes.
 
-The Bar Plots tab's Style tab has a **Bars** section with two
+The Bar Plots tab's Appearance tab has a **Bars** section with two
 settings for this:
 
 - **Width** — **Auto** (the default) narrows the bars as more of them share the
@@ -4950,7 +4953,7 @@ state.
 
 #### Beeswarm point spacing
 
-The Style tab of the **Bar Plots** tab (Beeswarm and All points) and
+The Appearance tab of the **Bar Plots** tab (Beeswarm and All points) and
 of the **Nanowells** page (Distribution view) has a **Beeswarm** section with
 one setting, **Point spacing**:
 
@@ -6137,7 +6140,7 @@ cells it kept.
   wells → auto-stacked one panel per well so the time-coloured clouds don't
   overlap) together under **Display**; **Apply gates** (below) is on the
   band, beside the timepoints, because it changes which cells are plotted. **Show
-  gates** is in the Style tab; **draw rectangular gates** by dragging
+  gates** is in the Appearance tab; **draw rectangular gates** by dragging
   on the canvas.
 - **Click a point to see that cell.** The cell opens in a panel on the right:
   one channel at a time, with the cell's boundary drawn in red, its well,
@@ -6763,7 +6766,7 @@ time, and how wells and replicate groups compare. A dataset without nanowell tab
 
 The band across the top of the page is **one row on every view** and holds what is plotted: **Metric**, **Channel**,
 the **Well** and **Timepoint** on the views that draw one, and **Along x** where the view has one, ending in
-**Display**, **Style** and **Share**; the QC view adds **Resolve**. On *Distribution* that is Metric, Channel,
+the group **Data | Appearance | Detail | Share**; the QC view adds **Resolve**. On *Distribution* that is Metric, Channel,
 Timepoint (shown while *Along x* is *Wells*, a single timepoint) and Along x. Everything else is in the Inspector
 beside the figure, in sections, each shown only on the views that use it:
 
@@ -6778,7 +6781,7 @@ beside the figure, in sections, each shown only on the views that use it:
 In phone layout the ⚙ Controls sheet's Data tab is the band itself; its first row, **Settings ›**, opens the Data
 tab's sections.
 
-**Display** opens the Inspector's Display tab, whose
+**Appearance** opens the Inspector's Appearance tab, whose
 **Display range** row in *Pictures* sets the brightness window of every picture of the image channel on the page (see *Display
 range* below).
 
@@ -6834,7 +6837,7 @@ A nanowell dataset also opens in every other Review tab, which read it like this
     **Subset** and **Baseline** pickers are this page's own two settings: pick a saved subset (or *All
     nanowells*) or the timepoint fold changes are measured from, and this page changes with it. Click a nanowell's
     point to open it here, selected, at that point's timepoint; hovering names it. Its
-    Style tab works as on the cell scatter: **X log** / **Y log** (on by default for each nanowell, as for
+    Appearance tab works as on the cell scatter: **X log** / **Y log** (on by default for each nanowell, as for
     each cell, drawn as log(value + 1) so an empty nanowell's zero stays on the axis), the **Log base**, and the
     marker size and shape. Density shading and error bars are not offered, because nanowell points are drawn solid
     and a per-well median draws no spread. The other plots below draw every nanowell of the selected wells;
@@ -7256,7 +7259,7 @@ inspector's Data tab, in its *Cohort*, *Baseline* and *Smoothing* sections:
   at no change (1×, or 0 on log₂).
 - Text on this page is drawn at a share of the **Style** font sizes, scaled to the size of a panel, so a
   grid of wells stays legible; raising a size in Style still raises it here.
-- **Show** (Auto / Beeswarm / Violin / Histogram), in the Display tab's *Plot* section, chooses how each well's nanowells are
+- **Show** (Auto / Beeswarm / Violin / Histogram), in the Appearance tab's *Plot* section, chooses how each well's nanowells are
   drawn. **Auto** draws dots while a column holds four wells or fewer, and past that one violin per well, with its
   median (or mean, for a metric averaged per well), since a slot shared by many wells is too narrow for readable
   dots. **Beeswarm** always draws dots — a crowded slot draws what fits and writes "+N" under it for the rest —
@@ -7706,8 +7709,8 @@ It is one setting for every picture on the page: the strip, the pop-out, the Ext
 Full resolution, and is offered on each and kept with the page's settings. Each caption names the channel. A
 fluorescence crop is never cut from the run montage, which is phase only: a timepoint whose archive holds no image
 of that channel, or whose archive is not beside the dataset, says so in its place.
-**Display range** — the one row of the page's Display tab (**Display** at the end of the band; in phone layout, the
-Controls sheet's Display tab) — sets the display range the pictures of the page's image channel are drawn with — a *min* and *max* in the image's own intensity units,
+**Display range** — the one row of the page's Appearance tab (**Appearance** in the band's group; in phone layout, the
+Controls sheet's Appearance tab) — sets the display range the pictures of the page's image channel are drawn with — a *min* and *max* in the image's own intensity units,
 as in Review Image, the Image Table and the Cell Browser — or **Auto**, which leaves each picture stretched from
 the 1st to the 99th percentile of its own pixels. The row names the range in force (*Display range: auto ›*,
 *Display range: 200–4000 ›*) and opens the *min* / *max* / **Auto** page. It holds for every picture of that channel — the strip,
@@ -8293,11 +8296,11 @@ channel for every well).
   Property says · **Share ▾** (to file ·
   to PowerPoint · Copy PNG / SVG · Save to Saved Plots) · **zoom** (− · the current % · +; click the
   % to reset to 100) · **Cell ›** (one cell's own well / channel / timepoint / FOV) ·
-  a **Style** button that opens the inspector's Style tab with the grouped
+  an **Appearance** button that opens the inspector's Appearance tab with the grouped
   view's **spacing gaps** and **label font sizes**,
   plus the **Scale bar** and **Cell labels** options below.
 - **Scale bar** — **on by default**: enter the **pixel size (µm/px)** and a **bar
-  length (µm)** in the Style tab to burn a scale bar into the images (pixel
+  length (µm)** in the Appearance tab to burn a scale bar into the images (pixel
   size isn't stored by the pipeline, so you supply it). Choose which cell(s) show it
   (**every cell**, or a single grid corner), where in the image it sits, its
   **thickness**, and its colour (**Auto** picks black or white for contrast against
@@ -8775,7 +8778,7 @@ rather than a single panel.
   it match. A plot placed as a picture (see below) cannot be aligned either.
 
   One thing does still pull two plots apart, and it is upstream of the export:
-  the Style tab's **Layout › Tight** and **Layout › Constrained**
+  the Appearance tab's **Layout › Tight** and **Layout › Constrained**
   switches move the plotting area *inside* the figure to fit whatever the labels
   need, so two plots of the same size genuinely end up with plotting areas of
   different sizes and no export can reconcile them. Measured on a pair of plots
@@ -8892,7 +8895,7 @@ display** chooses how the top panel draws each column — **Bars**, **Beeswarm**
 and the whole run uses the choice made when it started. A histogram is the
 tab's: every column's bars sum to 1, on one set of bins and one width scale per
 figure, log-spaced when the run's Value row sets a log scale (or the plot's
-Style tab does).
+Appearance tab does).
 
 **Response** exports the [Response Curves](#response-curves) figure one group at
 a time: a curve per timepoint (and per series value, if you pick a series
@@ -11421,7 +11424,7 @@ selections, and the extra panels some pages add under the plate, stay in
 **Layout** row in **⚙ Controls**.
 
 The **Style** button among those controls (the sliders icon) puts the
-controls away and opens the figure's Style tab across the whole screen.
+controls away and opens the figure's Appearance tab across the whole screen.
 Its **✕** closes it and returns you to the plot.
 
 In Datasets the bottom bar holds **‹tool› ▾** — the tool on screen (Convert CZI,
@@ -11465,7 +11468,7 @@ readable height and the page scrolls, rather than squashing several plots into
 the screen's height.
 
 Everything that scrolls scrolls by dragging it with a finger — pages, the
-sidebar, the controls, the Style tab, Home, logs, lists, a drop-down's
+sidebar, the controls, the Appearance tab, Home, logs, lists, a drop-down's
 list, and any window that opens on top. A drag that starts on a well plate
 still selects wells, one on a slider still moves it, one on a colour picker
 still picks, and one on an Image Table chip still carries the chip. A drag on a

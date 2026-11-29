@@ -48,6 +48,14 @@ class CellBrowserState:
     #: The saved-cell set the gallery shows instead (``core/cell_sets``), or None.
     saved_cells: str | None = None
     page_size: int = DEFAULT_PAGE_SIZE
+    # What the display controls hold now — staged: none of it reaches the gallery until Generate copies it to the
+    # settings above (``controller.apply_filters``), so a page loaded by "Load next" is drawn as the gallery was.
+    want_boundaries: bool = True
+    want_tophat: bool = False
+    want_spot_counts: bool = False
+    want_page_size: int = DEFAULT_PAGE_SIZE
+    #: A page is being composed by the worker; "Load next" is greyed meanwhile.
+    loading_page: bool = False
     cells: list[CellDescriptor] = field(default_factory=list)
     loaded: int = 0
 

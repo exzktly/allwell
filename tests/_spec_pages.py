@@ -182,6 +182,27 @@ def _heatmap_views(ctx):
             ("a well selected in the grid", cell)]
 
 
+def _barplot_page(qtbot, tmp_path):
+    from domain.selections_format import make_selection
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _w, _f, _b = build_page(qtbot, "Bar Plots", build_mini_dataset(tmp_path / "mini"))
+    wells = sorted(ctx.state.dataset.well_paths)[:2]
+    ctx.state.selection.selections = [make_selection(name="Treated", wells=wells)]     # a set, so Pool can act
+    return ctx
+
+
+def _barplot_views(ctx):
+    """A custom order (so Reset order acts), significance on (so Bracket label does), Histogram (so Bins does)."""
+    def show():
+        ctx.state.plot.bar_order = ["A02", "A01"]
+        ctx.state.plot.show_significance = True
+        ctx.state.bar.histogram, ctx.state.bar.swarm, ctx.state.bar.violin = True, False, False
+        ctx.widgets.get("_bar_binder").refresh()
+    return [("bars, significance on", show)]
+
+
 #: ``module defining SPECS -> (build, views, binder_of)``.
 SPEC_PAGES = {
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder),
@@ -193,6 +214,8 @@ SPEC_PAGES = {
                                           lambda ctx: ctx.widgets.get("_response_binder")),
     "review.features.heatmap.controls": (_heatmap_page, _heatmap_views,
                                          lambda ctx: ctx.widgets.get("_heatmap_binder")),
+    "review.features.barplot.controls": (_barplot_page, _barplot_views,
+                                         lambda ctx: ctx.widgets.get("_bar_binder")),
     "datasets.watch_folder.controls": (_watch_folder_page, _watch_folder_views, lambda c: c.binder),
     "datasets.validate.controls": (_validate_page, _validate_views, lambda c: c.binder),
 }

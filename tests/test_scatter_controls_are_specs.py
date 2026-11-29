@@ -176,3 +176,19 @@ def test_reset_puts_the_axes_back_to_the_defaults(page):
     ch_x.setCurrentIndex(ch_x.findText(channels[-1]))
     assert page.features.call("scatter.reset_view", page) is True
     assert page.state.scatter.ch_x == "" and ch_x.currentText() == channels[0]
+
+
+def test_highlight_saved_cells_lists_the_sets_and_choosing_one_highlights_it(page):
+    """A choice over the saved sets: it re-lists when a set is saved elsewhere (``cell_sets.REFRESH_KEYS`` names the
+    binder), and picking one reaches ``cell_sets`` — the state the figure's rings and its title read."""
+    from review.core.cell_sets import add_set
+    from review.features.scatter.controls import NO_HIGHLIGHT
+
+    combo = page.widgets.get("_scatter_highlight_cb")
+    assert [combo.itemText(i) for i in range(combo.count())] == [NO_HIGHLIGHT]
+    saved = add_set(page, [("A01", "1", "24h", 2)])
+    assert [combo.itemText(i) for i in range(combo.count())] == [NO_HIGHLIGHT, saved.name]
+    combo.setCurrentIndex(1)
+    assert page.state.cell_sets.highlight == saved.name
+    combo.setCurrentIndex(0)
+    assert page.state.cell_sets.highlight is None

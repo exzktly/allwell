@@ -25,6 +25,7 @@ from ui.controls.binding import Binder
 from ui.controls.spec import ControlSpec, Option
 
 from review.core import channel_state_controller as csc
+from review.core import fold_change_specs
 from review.features.response import controller as rc
 from review.features.response.controller import fit_model_labels
 from review.features.response.response_compute import FIT_NONE
@@ -71,6 +72,8 @@ class ResponseStore:
         return [Option("", NO_COMPARE_LABEL)] + [Option(sid, label) for label, sid in offered]
 
     def read(self, path: str) -> Any | None:
+        if path.startswith("fc."):
+            return fold_change_specs.read(self.ctx, path)
         st = self.st
         if st is None:
             return None
@@ -93,7 +96,9 @@ class ResponseStore:
 
     def write(self, path: str, value) -> None:
         ctx = self.ctx
-        if path == "response.channel":
+        if path.startswith("fc."):
+            fold_change_specs.write(ctx, path, value)
+        elif path == "response.channel":
             rc.on_response_channel_changed(ctx, str(value or ""))
         elif path == "response.metric":
             rc.on_response_metric_changed(ctx, str(value or ""))

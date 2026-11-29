@@ -34,7 +34,7 @@ from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMessageBox, QPlainTextEdit, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from services.remote_config import (
@@ -653,15 +653,23 @@ class RemoteFormDialog(QDialog):
         """Show *page* — a dialog's content — as a page of this window, and
         come back to the form when it finishes (its Close, Cancel or OK).
         *on_done* is called with the page's result code first."""
+        # The page's own primary was its window's default; reparented into the stack its buttons answer to this
+        # window, whose default is the form's hidden primary — so it is handed over while the page is shown, and
+        # back after (review row G5: Enter on the key wizard did nothing, or clicked Generate key).
+        page_default = next((b for b in page.findChildren(QPushButton) if b.isDefault()), None)
         self._pages.addWidget(page)          # reparenting into the stack makes it a child widget, not a window
         self._pages.setCurrentWidget(page)
         page.show()
+        if page_default is not None:
+            self._ok_btn.setDefault(False)
+            page_default.setDefault(True)
 
         def back(code: int) -> None:
             if on_done is not None:
                 on_done(code)
             self._pages.removeWidget(page)        # the form, page 0, is shown again
             page.deleteLater()
+            self._ok_btn.setDefault(True)
 
         page.finished.connect(back)
 
@@ -1096,6 +1104,12 @@ class SSHKeyWizardDialog(QDialog):
         layout.addWidget(self._footer)
 
         dialog_chrome.fit_to_content(self, width=640, grow_only=True)
+        # Enter does the primary, Use this key, once a verify has enabled it. The step buttons (Generate key, Copy,
+        # Verify) are not auto-default: one that had focus took Enter from the primary, so Enter in the wizard
+        # clicked Generate key even after Verify had passed (review row G5).
+        for button in self.findChildren(QPushButton):
+            if button is not self._use_btn:
+                button.setAutoDefault(False)
 
         # Disable the later steps until the earlier ones progress.
         self._copy_btn.setEnabled(False)

@@ -20,7 +20,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QPushButton  # noqa: E402
 
 from analyze import remote_dialog as ard  # noqa: E402
 from services.remote_config import RemoteHost, load_remotes, write_remote  # noqa: E402
@@ -133,6 +133,34 @@ def test_enter_in_the_form_adds_the_server_and_tests_nothing(qtbot, isolated_con
     qtbot.keyClick(dlg._ssh_alias_edit, Qt.Key_Return)
     assert probes == [], "Enter ran Test SSH"
     assert dlg.result() == QDialog.Accepted and load_remotes()["hpc"].ssh_alias == "me@hpc.example"
+
+
+@pytest.mark.parametrize("visit_a_step_first", [False, True])
+def test_enter_on_the_key_wizard_page_uses_the_key(qtbot, isolated_config, monkeypatch, tmp_path,  # noqa: F811
+                                                   visit_a_step_first):
+    """Shown as a page of the form, the wizard's buttons answer to the form's window, whose default was the form's
+    hidden Add: Enter did nothing, or clicked Generate key once a step button had had focus (review row G5)."""
+    from PySide6.QtCore import Qt
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    generated = []
+    monkeypatch.setattr(ard.SSHKeyWizardDialog, "_on_generate", lambda self, *a: generated.append(1))
+    dlg = ard.RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    dlg.show()
+    dlg._ssh_alias_edit.setText("me@hpc.example")
+    dlg._open_ssh_key_wizard()
+    wizard = dlg.current_page()
+    assert isinstance(wizard, ard.SSHKeyWizardDialog)
+    wizard._use_btn.setEnabled(True)                    # what a passed verify does
+    if visit_a_step_first:
+        wizard._verify_btn.setFocus()
+        QApplication.processEvents()
+    wizard._command_edit.setFocus()
+    qtbot.keyClick(wizard._command_edit, Qt.Key_Return)
+    assert generated == [], "Enter clicked Generate key"
+    assert wizard.result() == QDialog.Accepted, "Enter did not use the key"
+    assert dlg._ok_btn.isDefault(), "the form's primary was not given its Enter back"
 
 
 def test_the_forms_scheduled_rows_are_form_rows_and_appear_with_the_choice(qtbot, isolated_config):  # noqa: F811

@@ -5,9 +5,9 @@
 written here as predicates of the page's :class:`~datasets.validate.state.ValidateState`, which the page's one
 binder keeps on the buttons.
 
-Not here, and why: the dataset folder is a ``widgets.path_field.PathField`` (its dataset check, its pending state for
-a queued job's output and its lock during a run have no spec kind), and *Check* and *Add to queue* are the foot row's
-own (``tool_page.foot_row``), whose reason line reads the path fields.
+The dataset folder is a spec too (a ``widgets.path_field.PathField``, which keeps the dataset check, the pending
+state for a queued job's output and the lock during a run). *Check* and *Add to queue* are the foot row's own
+(``tool_page.foot_row``), whose reason line reads the path fields.
 """
 
 from __future__ import annotations
@@ -15,10 +15,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from datasets.core.dataset_fields import is_dataset
 from datasets.validate.state import ValidateState
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
+from widgets.path_field import folder_picker
 
+CARD = "Dataset"
 NOT_REPAIRABLE = "These findings can't be repaired automatically."
 NOTHING_TO_REPAIR = "Nothing to repair: a check offers repairs when it finds metadata it can fix."
 
@@ -38,7 +41,9 @@ class ValidateStore:
         raise KeyError(path)
 
     def write(self, path: str, value) -> None:
-        raise KeyError(path)        # the page's actions hold no value
+        if path != "validate.dataset":
+            raise KeyError(path)        # the follow-up actions hold no value
+        self.state.dataset = str(value or "")
 
     def apply_repairs(self) -> None:
         self._apply_repairs()
@@ -53,6 +58,11 @@ def _repair_reason(store) -> str | None:
     return NOT_REPAIRABLE if store.read("validate.has_findings") else NOTHING_TO_REPAIR
 
 
+DATASET = ControlSpec(
+    id="validate_dataset", kind=k.PATH, label="Dataset folder", place=k.card(CARD), bind="validate.dataset",
+    extra={"pick": folder_picker("Select dataset folder"), "validator": is_dataset})
+
+#: The foot row's follow-up actions, left of the primary.
 SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(
         id="validate_apply_repairs", kind=k.ACTION, label="Apply repairs", button=k.DEFAULT,

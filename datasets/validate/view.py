@@ -22,24 +22,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from datasets.core.tool_page import cards, foot_row, tool_page
+from datasets.core.tool_page import foot_row, tool_page
 from datasets.core.log_panel import LogPanelMixin
-from widgets.path_field import PathField, folder_picker
+from widgets.card import Card
+from widgets.form_grid import FormGrid
 from datasets.core.pending_inputs import RUN_WAITS, any_pending, apply_pending
 from datasets.core.dataset_paths import preview_wells
 from datasets.validate.dashboard import ValidateDashboard
 from datasets.validate.validate_compute import DatasetReport, wells_needing_force
-from datasets.core.dataset_fields import is_dataset
-from datasets.validate.controls import SPECS, ValidateStore
+from datasets.validate.controls import CARD, DATASET, SPECS, ValidateStore
 from datasets.validate.state import ValidateState
-from ui.controls import spec as k
 from ui.controls.binding import Binder
-from ui.controls.build import build_control
+from ui.controls.build import render_actions, render_form
 
 
 
 
-_is_dataset = is_dataset
 
 
 #: Each finding's severity as an icon from the drawn set and the ink it is drawn in — not a ✗ / ⚠ / ℹ glyph in
@@ -86,27 +84,24 @@ class ValidatePage(LogPanelMixin, QWidget):
                      "availability lists, stale cell overrides, and leftover staging "
                      "files.")
 
-        self._dataset_field = PathField(
-            "Dataset folder", pick=folder_picker("Select dataset folder"),
-            validator=_is_dataset)
+        card = Card(CARD, self)
+        grid = FormGrid(card)
+        card.body().addWidget(grid)
+        outer.addWidget(card)
+        self._dataset_field = render_form(grid, [DATASET], self._binder)["validate_dataset"].widget
+        # The field owns what a path is (pending, refused); the state follows it, whoever set it.
+        self._dataset_field.stateChanged.connect(lambda: setattr(self._state, "dataset", self._dataset_field.path()))
         self._dataset_field.changed.connect(self._on_dataset_changed)
-        outer.addWidget(self._dataset_field)
 
         # The two follow-ups a check can offer sit between Add to queue and the primary Check, which is last
         # (the foot row, datasets/core/tool_page.py).
-        follow_ups = []
-        for spec in SPECS:
-            widget, adapter = build_control(spec, self, store=self._binder.store)
-            widget.setAutoDefault(False)        # Enter is the primary's (``ui.controls.build.render_foot``)
-            self._binder.attach(spec, widget, adapter, home=k.DIALOG_FOOT)
-            follow_ups.append(widget)
+        follow_ups = render_actions(SPECS, self._binder)
         self._repair_btn, self._complete_btn = follow_ups
         self._action_row = foot_row(self, "Check", on_run=self.checkRequested, on_queue=self.queueRequested,
                                     queue_tip="Add this check to the Job Queue instead of running it now.",
                                     after=tuple(follow_ups))
         outer.addWidget(self._action_row)
         # The page's rows in cards, as the design language's tool page has them (datasets/core/tool_page.py).
-        cards(outer, ("Dataset", 1, 1))
         self._binder.refresh()
 
         self._build_status_section(outer)
@@ -162,7 +157,7 @@ class ValidatePage(LogPanelMixin, QWidget):
         # and left the page inert: a disabled Check button that did nothing at
         # all when pressed, above a blank plate. Run the same handler an
         # interactive pick runs.
-        self._dataset_field.set_path(path)
+        self._binder.write("validate.dataset", path)
         self._on_dataset_changed()
 
     def clear_findings(self) -> None:

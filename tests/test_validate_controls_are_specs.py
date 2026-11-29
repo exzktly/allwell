@@ -88,3 +88,13 @@ def test_starting_a_run_greys_apply_repairs_but_keeps_the_completion_offer(page)
     page.set_running(True)
     assert not page._repair_btn.isEnabled()
     assert not page._complete_btn.isHidden()
+
+
+def test_the_dataset_folder_is_a_spec_and_follows_the_field(page, tmp_path):
+    from datasets.validate.controls import DATASET
+    assert bound_of(page._dataset_field).spec is DATASET
+    page.set_dataset_path(str(tmp_path))
+    assert page._state.dataset == str(tmp_path) and page.dataset_path() == str(tmp_path)
+    page._dataset_field.set_path(str(tmp_path / "x"))        # set on the field, as Browse does
+    assert page._state.dataset == str(tmp_path / "x")
+    assert page._dataset_field.message() == "Needs an 'in' and an 'out' folder."

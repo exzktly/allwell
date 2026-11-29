@@ -18,8 +18,9 @@ anyway.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QPoint, Signal
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QLabel,
     QMenu,
     QVBoxLayout,
@@ -234,8 +235,13 @@ class JobQueuePage(QWidget):
 
     def _open_add_menu(self) -> None:
         menu = self.build_add_menu()
-        menu_exec.exec_transient_menu(
-            menu, self._add_btn.mapToGlobal(self._add_btn.rect().bottomLeft()))
+        menu_exec.exec_transient_menu(menu, self.add_menu_anchor(self.sender()))
+
+    def add_menu_anchor(self, pressed) -> QPoint:
+        """Where the Add job menu opens: under the button pressed — the header's, or the empty state's in the
+        middle of the page (review row E4: it opened under the header's whichever was pressed)."""
+        button = pressed if isinstance(pressed, QAbstractButton) else self._add_btn
+        return button.mapToGlobal(button.rect().bottomLeft())
 
     def build_add_menu(self) -> QMenu:
         """The "Add job" menu, returned rather than opened.

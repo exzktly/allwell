@@ -357,3 +357,20 @@ def test_a_plain_click_still_opens_the_job(qapp):
                         Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
     row.mouseReleaseEvent(event)
     assert clicks == ["j-1"]
+
+
+def test_the_empty_state_s_add_job_opens_its_menu_under_itself(qapp, monkeypatch):
+    """Each Add job opens the menu under itself; the empty state's opened it under the header's (review row E4)."""
+    import datasets.job_queue.view as view
+
+    opened = []
+    monkeypatch.setattr(view.menu_exec, "exec_transient_menu", lambda menu, pos: opened.append(pos))
+    page = JobQueuePage()
+    page.resize(900, 700)
+    page.show()
+    qapp.processEvents()
+    for button in (page._empty_add_btn, page._add_btn):
+        button.click()
+        assert opened[-1] == button.mapToGlobal(button.rect().bottomLeft())
+    assert opened[0] != opened[1], "the two buttons are in one place, so this measures nothing"
+    page.close()

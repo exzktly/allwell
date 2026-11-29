@@ -117,6 +117,24 @@ def test_pressing_the_forms_primary_writes_the_host_and_accepts(qtbot, isolated_
     assert load_remotes()["hpc"].ssh_alias == "me@hpc.example"
 
 
+def test_enter_in_the_form_adds_the_server_and_tests_nothing(qtbot, isolated_config, monkeypatch):  # noqa: F811
+    """Enter in a field does what the primary does. It ran *Test SSH*, the first auto-default button in the form,
+    because the footer's primary was not the dialog's default (review row E2)."""
+    from PySide6.QtCore import Qt
+
+    probes = []
+    monkeypatch.setattr(ard.RemoteFormDialog, "_test_ssh", lambda self, *a: probes.append(1))
+    dlg = ard.RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    dlg.show()
+    dlg._name_edit.setText("hpc")
+    dlg._ssh_alias_edit.setText("me@hpc.example")
+    dlg._ssh_alias_edit.setFocus()
+    qtbot.keyClick(dlg._ssh_alias_edit, Qt.Key_Return)
+    assert probes == [], "Enter ran Test SSH"
+    assert dlg.result() == QDialog.Accepted and load_remotes()["hpc"].ssh_alias == "me@hpc.example"
+
+
 def test_the_forms_scheduled_rows_are_form_rows_and_appear_with_the_choice(qtbot, isolated_config):  # noqa: F811
     dlg = ard.RemoteFormDialog()
     qtbot.addWidget(dlg)

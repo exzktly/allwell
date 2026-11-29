@@ -70,6 +70,9 @@ def footer(parent: QWidget, primary: QPushButton | None = None, *others: QWidget
     ``setDisabledReason``), else a plain right-aligned row of *others*.
     """
     if primary is not None:
+        # The primary is what Enter does (review row E2). Without a default, Qt gives Enter to the first
+        # auto-default button in the focus chain — in Add remote server, *Test SSH* inside the form.
+        primary.setDefault(True)
         return ActionRow(primary, parent, others=others)
     row = QWidget(parent)
     row.setObjectName("ActionRow")

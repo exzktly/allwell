@@ -217,26 +217,7 @@ def _paint_rail(ctx, listing, vset, wells, keep) -> None:
 def _paint_definition(ctx, variable) -> None:
     from .editor_view import value_item
 
-    name = _widget(ctx, "_var_name")
-    kind = _widget(ctx, "_var_kind")
-    unit = _widget(ctx, "_var_unit")
-    for widget in (name, kind, unit):
-        if widget is not None:
-            widget.blockSignals(True)
-    if name is not None:
-        name.setText(variable.name)
-    if kind is not None:
-        kind.setCurrentIndex(max(0, kind.findData(variable.kind)))
-    if unit is not None:
-        unit.setText(variable.unit)
-        # Disabled rather than hidden: a field that vanishes reads as a bug,
-        # one that greys out reads as a rule.
-        unit.setEnabled(variable.is_numeric())
-        unit.setToolTip("" if variable.is_numeric()
-                        else "Only a Number variable takes a unit.")
-    for widget in (name, kind, unit):
-        if widget is not None:
-            widget.blockSignals(False)
+    # Name, Type and Unit are specs (``controls``), refreshed with the binder at the end.
 
     values = _widget(ctx, "_var_values")
     if values is not None:
@@ -255,31 +236,17 @@ def _paint_definition(ctx, variable) -> None:
     if note is not None:
         note.setText(_note_for(variable))
 
-    _sync_value_buttons(ctx, variable)
+    refresh_definition_controls(ctx)
     _paint_shortfall(ctx, variable)
 
 
-def _sync_value_buttons(ctx, variable) -> None:
-    """Grey the three value buttons when there is no value for them to act on.
-
-    Always-enabled controls that return at their first guard are the failure
-    this tab's own code names — *"a chip that appears inert is indistinguishable
-    from one that is broken"* — and it was applying that standard to its chips
-    and not to its own buttons. The move buttons additionally go dead at the
-    end they cannot move towards, so the clamp is visible rather than being a
-    press that does nothing.
-    """
-    values = list(getattr(variable, "values", ()) or ())
-    value_id = selected_value_id(ctx)
-    index = next((i for i, v in enumerate(values) if v.id == value_id), None)
-    for name, on in (
-        ("_var_value_remove", index is not None),
-        ("_var_value_up", index is not None and index > 0),
-        ("_var_value_down", index is not None and index < len(values) - 1),
-    ):
-        button = _widget(ctx, name)
-        if button is not None:
-            button.setEnabled(bool(on))
+def refresh_definition_controls(ctx) -> None:
+    """Show the selected variable's definition and the value commands' reasons: refresh the binder of specs
+    (``controls``). The value commands follow the row the user is on, so they are refreshed on a value selection too, not
+    only when the whole tab repaints."""
+    binder = _widget(ctx, "_variables_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 def _paint_shortfall(ctx, variable) -> None:
@@ -346,28 +313,17 @@ def wire_variables(ctx) -> None:
     listing._aw_wired = True
 
     listing.currentItemChanged.connect(lambda *_: refresh_variables(ctx))
-    _widget(ctx, "_var_add").clicked.connect(lambda: add_variable(ctx))
     _widget(ctx, "_var_undo").clicked.connect(lambda: undo(ctx))
-
-    _widget(ctx, "_var_name").editingFinished.connect(lambda: commit_name(ctx))
-    _widget(ctx, "_var_kind").currentIndexChanged.connect(
-        lambda *_: commit_kind(ctx))
-    _widget(ctx, "_var_unit").editingFinished.connect(lambda: commit_unit(ctx))
 
     entry = _widget(ctx, "_var_value_entry")
     entry.returnPressed.connect(lambda: add_value(ctx))
     _widget(ctx, "_var_value_add").clicked.connect(lambda: add_value(ctx))
-    _widget(ctx, "_var_value_remove").clicked.connect(lambda: remove_value(ctx))
-    _widget(ctx, "_var_value_up").clicked.connect(lambda: move_value(ctx, -1))
-    _widget(ctx, "_var_value_down").clicked.connect(lambda: move_value(ctx, +1))
     values = _widget(ctx, "_var_values")
     values.itemChanged.connect(lambda item: rename_value(ctx, item))
     # The three value buttons follow the row the user is on, so "disabled"
     # tracks what is actually selectable rather than only being recomputed when
     # the whole tab repaints.
-    values.currentItemChanged.connect(lambda *_: _sync_value_buttons(
-        ctx, _vset(ctx).by_id(selected_variable_id(ctx) or "")
-        or sv.Variable(id="", name="")))
+    values.currentItemChanged.connect(lambda *_: refresh_definition_controls(ctx))
 
     _widget(ctx, "_var_fill_apply").clicked.connect(lambda: apply_fill(ctx))
     _widget(ctx, "_var_fill_preview").clicked.connect(lambda: preview_fill(ctx))
@@ -504,7 +460,7 @@ def undo(ctx) -> None:
     refresh_variables(ctx, note="Undone.")
 
 
-def commit_name(ctx) -> None:
+def commit_name(ctx, typed: str) -> None:
     """Rename, and say so when the name that lands is not the one typed.
 
     ``unique_name`` turns a second ``Dose`` into ``Dose 2`` — renaming beats
@@ -512,10 +468,9 @@ def commit_name(ctx) -> None:
     from the model and their word was rewritten with nothing said about it.
     """
     variable_id = selected_variable_id(ctx)
-    name = _widget(ctx, "_var_name")
-    if not variable_id or name is None:
+    if not variable_id:
         return
-    typed = name.text().strip()
+    typed = typed.strip()
     after = sv.rename_variable(_vset(ctx), variable_id, typed)
     landed = after.by_id(variable_id)
     note = ""
@@ -525,20 +480,17 @@ def commit_name(ctx) -> None:
     _commit(ctx, after, note=note)
 
 
-def commit_kind(ctx) -> None:
+def commit_kind(ctx, kind: str) -> None:
     variable_id = selected_variable_id(ctx)
-    kind = _widget(ctx, "_var_kind")
-    unit = _widget(ctx, "_var_unit")
-    if variable_id and kind is not None:
-        _commit(ctx, sv.set_kind(_vset(ctx), variable_id, kind.currentData(),
-                                 unit.text() if unit is not None else ""))
+    if variable_id:
+        variable = _vset(ctx).by_id(variable_id)
+        _commit(ctx, sv.set_kind(_vset(ctx), variable_id, kind, variable.unit if variable is not None else ""))
 
 
-def commit_unit(ctx) -> None:
+def commit_unit(ctx, unit: str) -> None:
     variable_id = selected_variable_id(ctx)
-    unit = _widget(ctx, "_var_unit")
-    if variable_id and unit is not None:
-        _commit(ctx, sv.set_unit(_vset(ctx), variable_id, unit.text()))
+    if variable_id:
+        _commit(ctx, sv.set_unit(_vset(ctx), variable_id, unit))
 
 
 def add_value(ctx) -> None:

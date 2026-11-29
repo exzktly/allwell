@@ -836,12 +836,13 @@ class ExportStyleSidebar(QWidget):
 
     def _build_lines_markers_section(self, kit: _SectionGrid) -> None:
         """Properties → Lines & markers."""
-        from widgets.stepper import Stepper as _Stepper
         # ── Lines & markers ─────────────────────────────────────────────────
         # Everything here styles ``ax.lines`` and the marker collections
         # tagged for it. Line style / width are offered where the figure draws
         # a line they reach, the marker rows where it draws a marker they reach,
         # and a figure with neither shows none of it — see its style facets.
+        # The styles are pairs of a glyphic label and the matplotlib token the
+        # preference stores (``pref_controls.LINE_STYLES`` / ``MARKER_STYLES``).
         offers_lines = self._supports("line_marks")
         offers_points = self._supports("point_marks")
         if offers_lines or offers_points:
@@ -849,96 +850,25 @@ class ExportStyleSidebar(QWidget):
                                facet="line_marks" if offers_lines else "point_marks",
                                expanded=False)
         if offers_lines:
-            ls_cb = QComboBox()
-            # Pair each matplotlib value with a glyphic preview so the combo
-            # doesn't show bare punctuation. Items carry the mpl token in
-            # ``Qt.UserRole`` and a human-facing label.
-            _LINE_STYLES = [
-                ("Solid (—)",       "-"),
-                ("Dashed (––)",     "--"),
-                ("Dotted (·)",      ":"),
-                ("Dash-dot (-·)",   "-."),
-                ("None",            "none"),
-            ]
-            for label, val in _LINE_STYLES:
-                ls_cb.addItem(label, val)
-            _ls_cur = str(self._prefs.get("line_style", "-"))
-            _ls_idx = next(
-                (i for i, (_, v) in enumerate(_LINE_STYLES) if v == _ls_cur), 0,
-            )
-            ls_cb.setCurrentIndex(_ls_idx)
-            kit.add_row(s_lm, "Line style", ls_cb, facet="line_marks")
-            self._getters["line_style"] = lambda cb=ls_cb: cb.currentData() or "-"
-            self._setters["line_style"] = lambda v, cb=ls_cb: cb.setCurrentIndex(
-                next((i for i in range(cb.count()) if cb.itemData(i) == v), 0)
-            )
-            ls_cb.currentIndexChanged.connect(lambda _i: self._on_fields_changed())
-
-            for key, label, lo, hi, step in [
-                ("line_width", "Line width", 0.1, 8.0, 0.1),
-            ]:
-                dsp = _Stepper(minimum=lo, maximum=hi, single_step=step,
-                               value=float(self._prefs[key]), decimals=1)
-                kit.add_row(s_lm, label, dsp, key, facet="line_marks")
-
+            self._render(self._rows(s_lm, "line_marks"), "line_style")
+            self._number_row(s_lm, "line_width", "line_marks")
         if offers_points:
-            ms_cb = QComboBox()
-            _MARKER_STYLES = [
-                ("Circle (●)",        "o"),
-                ("Open circle (○)",   "o_open"),
-                ("Square (■)",        "s"),
-                ("Triangle ▲",        "^"),
-                ("Triangle ▼",        "v"),
-                ("Diamond (◆)",       "D"),
-                ("Plus (+)",          "+"),
-                ("Cross (×)",         "x"),
-                ("Star (★)",          "*"),
-                ("Point (·)",         "."),
-                ("Pentagon",          "p"),
-                ("Hexagon",           "h"),
-                ("None",              "none"),
-            ]
-            for label, val in _MARKER_STYLES:
-                ms_cb.addItem(label, val)
-            _ms_cur = str(self._prefs.get("marker_style", "o"))
-            _ms_idx = next(
-                (i for i, (_, v) in enumerate(_MARKER_STYLES) if v == _ms_cur), 0,
-            )
-            ms_cb.setCurrentIndex(_ms_idx)
-            kit.add_row(s_lm, "Marker style", ms_cb, facet="point_marks")
-            self._getters["marker_style"] = lambda cb=ms_cb: cb.currentData() or "o"
-            self._setters["marker_style"] = lambda v, cb=ms_cb: cb.setCurrentIndex(
-                next((i for i in range(cb.count()) if cb.itemData(i) == v), 0)
-            )
-            ms_cb.currentIndexChanged.connect(lambda _i: self._on_fields_changed())
-
-            for key, label, lo, hi, step in [
-                ("marker_size", "Marker size", 0.0, 20.0, 0.5),
-                ("marker_edge_width", "Marker edge width", 0.0, 5.0, 0.1),
-            ]:
-                dsp = _Stepper(minimum=lo, maximum=hi, single_step=step,
-                               value=float(self._prefs[key]), decimals=1)
-                kit.add_row(s_lm, label, dsp, key, facet="point_marks")
+            self._render(self._rows(s_lm, "point_marks"), "marker_style")
+            self._number_row(s_lm, "marker_size", "point_marks")
+            self._number_row(s_lm, "marker_edge_width", "point_marks")
 
     def _build_grid_section(self, kit: _SectionGrid) -> None:
         """Properties → Grid."""
-        from widgets.stepper import Stepper as _Stepper
         # ── Grid ────────────────────────────────────────────────────────────
         s_grid = kit.section("Grid", facet="grid", expanded=False)
-        g_show = ToggleSwitch("Show grid")
-        g_show.setChecked(bool(self._prefs["grid_show"]))
-        kit.add_row(s_grid, "", g_show, "grid_show")
-        g_alpha = _Stepper(minimum=0.0, maximum=1.0, single_step=0.05,
-                           value=float(self._prefs["grid_alpha"]), decimals=2)
-        kit.add_row(s_grid, "Opacity", g_alpha, "grid_alpha")
-        g_style = QComboBox()
-        g_style.addItems(["-", "--", ":", "-."])
-        g_style.setCurrentText(str(self._prefs["grid_style"]))
-        kit.add_row(s_grid, "Line style", g_style, "grid_style")
-        _grid_preview = QLabel("On" if g_show.isChecked() else "Off")
+        _grid_preview = QLabel("")
         _grid_preview.setProperty("textRole", "help")
         s_grid.setValueWidget(_grid_preview)
-        g_show.toggled.connect(lambda on, _l=_grid_preview: _l.setText("On" if on else "Off"))
+        self._binder.after_refresh(lambda p=_grid_preview, st=self._store: p.setText(
+            "On" if st.prefs.read("grid_show") else "Off"))
+        self._render(self._rows(s_grid), "grid_show")
+        self._number_row(s_grid, "grid_alpha")
+        self._render(self._rows(s_grid), "grid_style")
 
     def _build_limits_section(self, kit: _SectionGrid) -> None:
         """Properties → Limits & scale: typed limits, Auto scale, and the log axes."""

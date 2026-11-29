@@ -503,3 +503,32 @@ def test_the_legend_controls_write_their_own_keys_and_the_summary_follows(qtbot,
     sb._prefs["legend_loc"] = "lower right"
     sb._resync_pref_fields()
     assert _w(sb, "legend_loc").currentData() == "lower right"
+
+
+def test_the_grid_controls_write_their_keys_and_the_summary_follows(qtbot, monkeypatch):
+    """The opacity is a stepper (the exact fraction), the style a choice whose data is the matplotlib token."""
+    _a, _f, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    assert _summary(sb, "Grid") == "On"
+    _w(sb, "grid_alpha").setValue(0.35)
+    assert sb._prefs["grid_alpha"] == pytest.approx(0.35)
+    _w(sb, "grid_style").setCurrentIndex(2)
+    assert sb._prefs["grid_style"] == ":" and sb._prefs["grid_alpha"] == pytest.approx(0.35)
+    _w(sb, "grid_show").setChecked(False)
+    assert sb._prefs["grid_show"] is False and _summary(sb, "Grid") == "Off"
+
+
+def test_a_line_style_choice_writes_the_token_not_the_label(qtbot, monkeypatch):
+    """"Dashed (––)" is what a reader sees and "--" is what matplotlib takes; a choice writing its text stores a style
+    that draws nothing. The marker size and width steppers write their own keys."""
+    _a, _f, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    choice = _w(sb, "line_style")
+    assert [choice.itemText(i) for i in range(choice.count())][:2] == ["Solid (—)", "Dashed (––)"]
+    choice.setCurrentIndex(1)
+    assert sb._prefs["line_style"] == "--"
+    _w(sb, "line_width").setValue(2.5)
+    _w(sb, "marker_size").setValue(7.5)
+    assert sb._prefs["line_width"] == pytest.approx(2.5) and sb._prefs["marker_size"] == pytest.approx(7.5)
+    assert sb._prefs["marker_edge_width"] == 0.8
+    sb._prefs["line_style"] = ":"
+    sb._resync_pref_fields()
+    assert choice.currentData() == ":"

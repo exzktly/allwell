@@ -1077,7 +1077,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._refresh_channel_combos()
         # Variables arrive with a dataset, often opened after this panel was built.
         self._vsel_refresh_variables()
-        if hasattr(self, "_fc_ctrl_combo"):
+        if getattr(self, "_fc_ctrl_combo", None) is not None:
             self._repopulate_fc_control_combo()
 
     def _selected_export_channel(self) -> str:
@@ -1924,90 +1924,36 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
     def _build_fold_change_widgets(self, row: QHBoxLayout) -> None:
         """Append the Control + Baseline dropdowns to *row*.
 
-        Two parallel combos — Control selects the well / rep-set whose
-        mean each bar is divided by, Baseline picks a per-member
-        reference timepoint. ``—`` in either combo disables that axis.
+        Two specs (``controls.FOLD_CHANGE_SPECS``) over the panel's own fold-change state — Control selects the
+        well / replicate set whose mean each bar is divided by, Baseline picks a per-member reference timepoint, and
+        *No control* / *No baseline* turns that axis off. The widgets are ``_fc_ctrl_combo`` and
+        ``_fc_baseline_combo``; the run reads ``_fc_state()``, which is the same fields the controls write.
         """
-        row.addWidget(QLabel("Control"))
-        self._fc_ctrl_combo = QComboBox()
+        class _Inline:
+            """A row of the form as a host for ``render_rows``: each control after its caption, in one line."""
+
+            def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+                row.addWidget(QLabel(caption))
+                for w in widgets:
+                    row.addWidget(w)
+                return widgets[0]
+
+        ctrl, baseline = controls.FOLD_CHANGE_SPECS
+        render_rows(_Inline(), [ctrl], self._cmd_binder, registry=_AttrRegistry(self))
         self._fc_ctrl_combo.setMinimumWidth(_FC_CTRL_COMBO_MIN_W)
-        self._fc_ctrl_combo.setToolTip(
-            "Divide each bar / curve by the picked well or replicate "
-            "set's mean at the same timepoint. No control turns this axis off. "
-            "\"Per-sample\" means the panel inherited a different control per "
-            "member from the plot tab; picking any single entry here replaces "
-            "that mapping for this export."
-        )
-        self._repopulate_fc_control_combo()
-        row.addWidget(self._fc_ctrl_combo)
-
-        row.addWidget(QLabel("Baseline"))
-        self._fc_baseline_combo = QComboBox()
+        render_rows(_Inline(), [baseline], self._cmd_binder, registry=_AttrRegistry(self))
         self._fc_baseline_combo.setMinimumWidth(_FC_BASELINE_COMBO_MIN_W)
-        self._fc_baseline_combo.setToolTip(
-            "Divide each bar / curve by its own value at the reference "
-            "timepoint. No baseline turns this axis off."
-        )
-        self._fc_baseline_combo.addItem(self._FC_NO_BASELINE_LABEL)
-        self._fc_baseline_combo.addItem(self._FC_T0_LABEL)
-        self._fc_baseline_combo.setCurrentIndex(1 if self._fc_vs_t0_on else 0)
-        row.addWidget(self._fc_baseline_combo)
+        self._cmd_binder.refresh()
 
-        def _on_ctrl_change(_i: int) -> None:
-            # Read the reference the item carries, not its text.
-            ref = self._fc_ctrl_combo.currentData()
-            if ref is self._FC_PER_SAMPLE:
-                # Re-selecting the inherited mapping is not a control pick — it
-                # leaves the panel exactly as it was seeded.
-                return
-            self._fc_vs_control_on = ref is not None
-            self._fc_control = ref
-            # Naming one control here is a request for one control. Leaving the
-            # inherited per-sample mapping on would ignore the pick silently.
-            self._fc_control_mode = "single"
-            self._fc_control_map = {}
-            # The inherited mapping is gone, so the entry that named it must go
-            # too — leaving it listed would let the user re-select a mode the
-            # panel is no longer in. Removed in place rather than by a full
-            # repopulate: this runs inside the combo's own currentIndexChanged,
-            # and clearing a combo from its own signal handler is re-entrant.
-            self._drop_per_sample_entry()
-
-        def _on_baseline_change(_i: int) -> None:
-            self._fc_vs_t0_on = (
-                self._fc_baseline_combo.currentText() == self._FC_T0_LABEL
-            )
-
-        self._fc_ctrl_combo.currentIndexChanged.connect(_on_ctrl_change)
-        self._fc_baseline_combo.currentIndexChanged.connect(_on_baseline_change)
-
-    def _drop_per_sample_entry(self) -> None:
-        """Remove the inherited per-sample entry from the Control combo, if listed.
-
-        Signals stay blocked: the caller is the combo's own change handler, and
-        the removal must not look like a second pick."""
-        combo = getattr(self, "_fc_ctrl_combo", None)
-        if combo is None:
-            return
-        for i in range(combo.count()):
-            if combo.itemData(i) is self._FC_PER_SAMPLE:
-                blocked = combo.blockSignals(True)
-                try:
-                    combo.removeItem(i)
-                finally:
-                    combo.blockSignals(blocked)
-                return
-
-    def _repopulate_fc_control_combo(self) -> None:
-        combo = getattr(self, "_fc_ctrl_combo", None)
-        if combo is None:
-            return
+    def _fc_control_entries(self) -> list[tuple[str, object]]:
+        """What the Control list offers beyond *No control*: ``(label, ControlRef)`` for each replicate set and solo
+        well of the export groups (plate wells until there are groups), and the inherited per-sample entry first when
+        that mode is in force — a statement about the panel's inherited state, not a mode the user can switch into."""
         from review.domain.control_ref import ControlRef
 
-        # Replicate-set names and well tokens are tracked apart. One shared
-        # "seen" set made a solo well whose token equalled a group name look
-        # like a duplicate of it, so the well vanished from the list entirely —
-        # the same collision the plot tab's combo had.
+        # Replicate-set names and well tokens are tracked apart. One shared "seen" set made a solo well whose token
+        # equalled a group name look like a duplicate of it, so the well vanished from the list entirely — the same
+        # collision the plot tab's combo had.
         entries: list[tuple[str, object]] = []
         set_names: set = set()
         seen_wells: set = set()
@@ -2021,37 +1967,37 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
                     ref = ControlRef.for_well(w)
                     entries.append((ref.combo_text(disambiguate=w in set_names), ref))
                     seen_wells.add(w)
-        # Fall back to plate-loaded wells when no groups are defined yet —
-        # users may want to pick a control before they've finished building
-        # the group editor.
+        # Fall back to plate-loaded wells when no groups are defined yet — users may want to pick a control before
+        # they've finished building the group editor.
         if not entries:
             for w in sorted((self._ctx.state.dataset.well_paths or {})):
                 entries.append((w, ControlRef.for_well(w)))
-        saved = self._fc_control
-        # A per-sample mapping inherited from the plot tab is a real control
-        # setting that no concrete entry in this list can stand for, so it gets
-        # its own entry and the combo selects it. Offered ONLY while that mode is
-        # actually in force: it is a statement about the panel's inherited state,
-        # not a mode the user can switch into from here.
-        per_sample = (str(self._fc_control_mode or "single") == "per_sample"
-                      and bool(self._fc_control_map))
-        blocked = combo.blockSignals(True)
-        try:
-            combo.clear()
-            combo.addItem(self._FC_NO_CONTROL_LABEL, None)
-            if per_sample:
-                combo.addItem(self._FC_PER_SAMPLE_LABEL, self._FC_PER_SAMPLE)
-            for text, ref in entries:
-                combo.addItem(text, ref)
-            if per_sample:
-                combo.setCurrentIndex(1)
-            elif saved is not None:
-                for i in range(combo.count()):
-                    if combo.itemData(i) == saved:
-                        combo.setCurrentIndex(i)
-                        break
-        finally:
-            combo.blockSignals(blocked)
+        return entries
+
+    def _fc_per_sample_in_force(self) -> bool:
+        return str(self._fc_control_mode or "single") == "per_sample" and bool(self._fc_control_map)
+
+    def _fc_control_value(self):
+        """The Control list's value: the inherited per-sample sentinel while that mapping is in force, else the one
+        control (``None`` for no control)."""
+        return self._FC_PER_SAMPLE if self._fc_per_sample_in_force() else self._fc_control
+
+    def _set_fc_control(self, ref) -> None:
+        """The state half of the Control list."""
+        if ref is self._FC_PER_SAMPLE:
+            # Re-selecting the inherited mapping is not a control pick — it leaves the panel exactly as it was seeded.
+            return
+        self._fc_vs_control_on = ref is not None
+        self._fc_control = ref
+        # Naming one control here is a request for one control. Leaving the inherited per-sample mapping on would
+        # ignore the pick silently — and clearing it also takes the per-sample entry out of the list.
+        self._fc_control_mode = "single"
+        self._fc_control_map = {}
+
+    def _repopulate_fc_control_combo(self) -> None:
+        """Re-read the Control list (the groups changed, or a dataset opened after the panel was built)."""
+        if getattr(self, "_fc_ctrl_combo", None) is not None:
+            self._cmd_binder.refresh()
 
     def _fc_state(self):
         """This panel's own fold-change request.

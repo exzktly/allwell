@@ -113,3 +113,35 @@ def test_a_ratio_channel_leaves_the_property_one_entry_and_a_real_one_gets_the_l
     panel._cmd_binder.write(f"pick.{attr}.channel", "GFP/MCHERRY")
     assert [combo.itemText(i) for i in range(combo.count())] == [CALCULATED_VAL_LABEL]
     assert panel._picks[attr].metric == CALCULATED_VAL_LABEL
+
+
+def test_the_fold_change_row_writes_the_state_the_run_normalises_by(qtbot):
+    from review.domain.control_ref import ControlRef
+
+    panel = _panel(qtbot)
+    panel._ctx.state.dataset.well_paths = {"A01": "/x", "B01": "/y"}
+    panel._cmd_binder.refresh()
+    ctrl, baseline = panel._fc_ctrl_combo, panel._fc_baseline_combo
+    assert ctrl.currentText() == panel._FC_NO_CONTROL_LABEL and panel._fc_state().control is None
+    ctrl.setCurrentText("B01")
+    assert panel._fc_control == ControlRef.for_well("B01") and panel._fc_state().vs_control_on is True
+    baseline.setCurrentText(panel._FC_T0_LABEL)
+    assert panel._fc_state().vs_t0_on is True
+    baseline.setCurrentText(panel._FC_NO_BASELINE_LABEL)
+    assert panel._fc_state().vs_t0_on is False
+    ctrl.setCurrentIndex(0)
+    assert panel._fc_control is None and panel._fc_state().vs_control_on is False
+
+
+def test_picking_a_control_drops_an_inherited_per_sample_mapping_and_its_entry(qtbot):
+    from review.domain.control_ref import ControlRef
+
+    panel = _panel(qtbot)
+    panel._ctx.state.dataset.well_paths = {"A01": "/x", "B01": "/y"}
+    panel._fc_control_mode, panel._fc_control_map = "per_sample", {"S1": ControlRef.for_well("A01")}
+    panel._cmd_binder.refresh()
+    assert panel._fc_ctrl_combo.currentText() == panel._FC_PER_SAMPLE_LABEL
+    panel._fc_ctrl_combo.setCurrentText("B01")
+    texts = [panel._fc_ctrl_combo.itemText(i) for i in range(panel._fc_ctrl_combo.count())]
+    assert panel._FC_PER_SAMPLE_LABEL not in texts
+    assert panel._fc_control_mode == "single" and not panel._fc_control_map

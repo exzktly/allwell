@@ -55,6 +55,10 @@ class PanelStore:
         if path.startswith("pick."):
             _, attr, field = path.split(".")
             return getattr(self.panel._picks[attr], field)
+        if path == "fc.control":
+            return self.panel._fc_control_value()
+        if path == "fc.baseline_t0":
+            return bool(self.panel._fc_vs_t0_on)
         field = _PATHS.get(path)
         if field is None:
             raise KeyError(path)
@@ -64,6 +68,12 @@ class PanelStore:
         if path.startswith("pick."):
             _, attr, field = path.split(".")
             self.panel._set_pick(attr, field, str(value or ""))
+            return
+        if path == "fc.control":
+            self.panel._set_fc_control(value)
+            return
+        if path == "fc.baseline_t0":
+            self.panel._fc_vs_t0_on = bool(value)
             return
         field = _PATHS.get(path)
         if field is None:
@@ -167,6 +177,30 @@ def _property_options(attr: str):
         return [Option(label, label, enabled, "" if enabled else NO_SMFISH)
                 for label, enabled in s.panel._property_items(attr)]
     return options
+
+
+def _control_options(s: PanelStore) -> list[Option]:
+    panel = s.panel
+    options = [Option(None, panel._FC_NO_CONTROL_LABEL)]
+    if panel._fc_per_sample_in_force():
+        options.append(Option(panel._FC_PER_SAMPLE, panel._FC_PER_SAMPLE_LABEL))
+    return options + [Option(ref, text) for text, ref in panel._fc_control_entries()]
+
+
+#: The Fold change row of the line, bar and scatter modes (Response normalises inside its collector and has none).
+FOLD_CHANGE_SPECS: tuple[ControlSpec, ControlSpec] = (
+    ControlSpec(id="fc_control", kind=k.CHOICE, label="Control", place=k.card("Plot"), bind="fc.control",
+                options=_control_options, registry="_fc_ctrl_combo",
+                tooltip="Divide each bar / curve by the picked well or replicate set's mean at the same timepoint. "
+                        "No control turns this axis off. \"Per-sample\" means the panel inherited a different control "
+                        "per member from the plot tab; picking any single entry here replaces that mapping for this "
+                        "export."),
+    ControlSpec(id="fc_baseline", kind=k.CHOICE, label="Baseline", place=k.card("Plot"), bind="fc.baseline_t0",
+                options=(Option(False, "No baseline"), Option(True, "t0 (first timepoint)")),
+                registry="_fc_baseline_combo",
+                tooltip="Divide each bar / curve by its own value at the reference timepoint. "
+                        "No baseline turns this axis off."),
+)
 
 
 def channel_specs(attr: str) -> tuple[ControlSpec, ControlSpec]:

@@ -275,3 +275,42 @@ def test_a_key_pushed_again_with_a_rebuilt_widget_replaces_its_page(insp, qtbot)
     insp.pushPage("chan", "Channel", second, tab="data")
     assert insp.depth() == 1 and insp.currentWidget() is second
     assert not insp.holds(first)
+
+
+def test_a_page_goes_with_the_widget_it_was_lent_from(insp, qtbot):
+    """Image Table's channel page is a child of its pill's ⚙; removing the channel deletes the pill. Lent, the page
+    is the inspector's child, so it stayed on show editing a channel no longer there, and on its way back, with no
+    home, became a window of its own (review row A4). It goes with its home, as it would have as its child."""
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    gear = QPushButton("⚙")
+    page = QLabel("GFP channel", gear)
+    insp.pushPage("image_table/channel", "GFP", page, tab="data")
+    assert insp.currentWidget() is page
+    gear.deleteLater()
+    for _ in range(3):
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        QCoreApplication.processEvents()
+    assert not shiboken6.isValid(page), "the page outlived the widget it was lent from"
+    assert insp.currentKey() != "image_table/channel"
+
+
+def test_a_widget_from_a_nested_row_goes_back_to_its_row_shown(insp, qtbot):
+    """Only the home's top layout was asked for the widget's place, so one in a row of it came back hidden and
+    outside any layout (review row A5)."""
+    from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+    home = QWidget()
+    qtbot.addWidget(home)
+    outer = QVBoxLayout(home)
+    row = QHBoxLayout()
+    outer.addLayout(row)
+    a, b = QLabel("a", home), QLabel("b", home)
+    row.addWidget(a)
+    row.addWidget(b)
+    home.show()
+    insp.pushPage("p", "Page", b)
+    insp.popPage()
+    assert row.indexOf(b) == 1 and not b.isHidden()

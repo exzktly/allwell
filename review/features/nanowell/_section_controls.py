@@ -36,6 +36,8 @@ from review.features.nanowell import distribution_style_compute as dsc
 from review.features.nanowell import rare_donor_compute as donors
 from review.features.nanowell import statistics_compute as sc
 from review.features.nanowell import statistics_view as sv
+from review.features.nanowell import subset_compute as ss
+from review.features.nanowell import subset_view as sbv
 from ui import theme
 from ui.controls import spec as k
 from ui.controls.build import adopt
@@ -556,6 +558,52 @@ QUEUE_SPECS: tuple[ControlSpec, ...] = (
 SECTION_SPECS = SECTION_SPECS + QUEUE_SPECS
 
 
+# ── Subset: the list of presets, saved subsets and Custom subset… (the conditions' editor stays hand-built) ──
+
+
+def _subset_options(s) -> list[Option]:
+    """The Starting cells presets, the subsets saved in this dataset by name, then Custom subset…."""
+    saved = list(s.st.saved_subsets) if s.st is not None else []
+    return ([Option(key, sbv._PRESET_LABELS[key]) for key, _label, _lo, _hi in sc.PRESETS]
+            + [Option(sbv.SAVED_PREFIX + name, name) for name in saved]
+            + [Option(sc.CUSTOM, sbv.CUSTOM_LABEL)])
+
+
+def _subset_tip(s) -> str:
+    subset = s.st.subset if s.st is not None else None
+    now = "" if subset is None or not subset.is_active() else f"\n\nNow: {subset.label()}"
+    return sbv._SUBSET_TIP + now
+
+
+def _subset_choice(ctx, st) -> str:
+    """The list's entry for the subset in force. *Custom subset…* stays chosen while its editor is open on no subset
+    yet (choosing it changes nothing but shows the editor)."""
+    name = ss.saved_name_of(st.saved_subsets, st.subset)
+    preset = sbv.SAVED_PREFIX + name if name else sbv.preset_of(st.subset)
+    combo = ctx.widgets.get_or_none("_nw_subset_cb")
+    if combo is not None and combo.currentData() == sc.CUSTOM and preset == "any" and not st.subset.is_active():
+        return sc.CUSTOM
+    return preset
+
+
+def _choose_subset(ctx, key) -> None:
+    if isinstance(key, str) and key.startswith(sbv.SAVED_PREFIX):
+        nwc.apply_saved_subset(ctx, key[len(sbv.SAVED_PREFIX):])
+    elif key == sc.CUSTOM:
+        ctx.widgets.get("_nw_subset_show_editor")(True)     # shows the subset that is set, changing nothing
+    else:
+        _key, _label, lo, hi = next(p for p in sc.PRESETS if p[0] == key)
+        nwc.set_starting_cells(ctx, lo, hi)
+
+
+SUBSET_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="subset_choice", kind=k.CHOICE, label="Subset", place=k.data("Subset"),
+                bind="nanowell.subset_choice", options=_subset_options, tooltip=_subset_tip,
+                registry="_nw_subset_cb"),
+)
+SECTION_SPECS = SECTION_SPECS + SUBSET_SPECS
+
+
 # ── the store's half ─────────────────────────────────────────────────────────
 
 def _set_per_well(ctx, on: bool) -> None:
@@ -581,6 +629,8 @@ def read(store, path: str) -> Any:
         return donors.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_donor) or donors.OFF
     if path == "nanowell.control":
         return st.control
+    if path == "nanowell.subset_choice":
+        return _subset_choice(store.ctx, st)
     if path == "nanowell.layer_positions":
         return st.layers.positions
     if path == "nanowell.layer_image":
@@ -629,6 +679,7 @@ def write(store, path: str, value) -> None:
         "nanowell.rare_direction": lambda v: nwc.set_rare_direction(ctx, v or "higher"),
         "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
         "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
+        "nanowell.subset_choice": lambda v: _choose_subset(ctx, v),
         "nanowell.layer_positions": lambda v: nwc.set_layer(ctx, "positions", v),
         "nanowell.layer_image": lambda v: nwc.set_layer(ctx, "image", v or "off"),
         "nanowell.overlays_shown": lambda v: nwc.set_overlays(ctx, bool(v)),

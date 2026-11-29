@@ -1,5 +1,5 @@
 """The Identity view's texts and its Blink timer (the *Compare* mode switch, the Distance map's *Colour* switch and
-*Reset zoom* are specs, ``section_controls``). The *Nanowell* box that goes to one nanowell is the whole page's (``goto_view``).
+*Reset zoom* are specs, ``_section_controls``). The *Nanowell* box that goes to one nanowell is the whole page's (``goto_view``).
 
 Every control writes through the controller, which redraws; the timer belongs to the band, so it is deleted with the
 page, and the controller starts it only while Blink frames are on screen and stops it on the first tick after they
@@ -39,7 +39,7 @@ RESET_ZOOM_TEXT = "Reset zoom"
 
 def build_blink_timer(ctx, band) -> QTimer:
     """The Blink timer. It belongs to the band, so it is deleted with the page; the controller starts it only while
-    Blink frames are on screen. (The *Compare* and *Color* switches and *Reset zoom* are specs: ``section_controls``.)"""
+    Blink frames are on screen. (The *Compare* and *Color* switches and *Reset zoom* are specs: ``_section_controls``.)"""
     timer = QTimer(band)
     timer.setInterval(idc.BLINK_MS)
     timer.timeout.connect(lambda: idc.blink_tick(ctx))

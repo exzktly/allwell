@@ -337,7 +337,8 @@ def test_a_text_that_commits_on_enter_does_not_write_when_focus_moves_on(qapp):
     store = MappingStore({"page.addr": ""})
     binder = Binder(store)
     spec = ControlSpec(id="addr", kind=k.TEXT, label="Nanowell", place=k.band(), bind="page.addr", commit="enter")
-    built = render_band(_band(qapp), [spec], binder)
+    band = _band(qapp)                               # held: the widget dies with its host
+    built = render_band(band, [spec], binder)
     edit = built["addr"].widget
     edit.setText("-2,3")
     edit.editingFinished.emit()                      # focus left the box

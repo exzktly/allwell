@@ -13,7 +13,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QLabel
 
 from review.features.nanowell import _anchor_queue as aq
-from review.features.nanowell.section_controls import render_setting
+from review.features.nanowell._section_controls import render_setting
 from ui import buttons
 
 

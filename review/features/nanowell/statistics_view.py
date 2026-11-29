@@ -1,5 +1,5 @@
 """The Statistics view's control texts: the tooltips and the reasons a greyed control gives. The controls are specs
-(``section_controls``).
+(``_section_controls``).
 
 The Statistics view's controls on the Nanowells page: *Compare* (what one value is) and *Test*.
 

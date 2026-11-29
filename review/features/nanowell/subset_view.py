@@ -698,35 +698,13 @@ class SubsetEditor(QFrame):
         text_roles.set_role(self.status, text_roles.HELP, tone=text_roles.ATTENTION if warn else None)
 
 
-def _fill_combo(combo, names: list, listed: list) -> None:
-    """The Subset combo's entries: the Starting cells presets, the subsets saved in this dataset by name, then
-    *Custom subset…*. *listed* is the names the combo lists now, kept by the control: the entries are rebuilt only
-    when the saved names change, so a refresh never empties the open list."""
-    if listed == names and combo.count():
-        return
-    listed[:] = names
-    combo.clear()
-    for key, _label, _lo, _hi in sc.PRESETS:
-        combo.addItem(_PRESET_LABELS[key], key)
-    if names:
-        combo.insertSeparator(combo.count())
-        for name in names:
-            combo.addItem(name, SAVED_PREFIX + name)
-        combo.insertSeparator(combo.count())
-    combo.addItem(CUSTOM_LABEL, sc.CUSTOM)
-
-
-def build_subset_control(ctx, tp_text, section) -> SimpleNamespace:
+def build_subset_control(ctx, tp_text, section, combo: QComboBox) -> SimpleNamespace:
     """*Subset*, in *section* (the Data page's first): the list of presets, saved subsets and *Custom subset…*, and
     under it the row that opens the conditions' editor — a full-height page of the inspector. The list is outlined in
     the accent while a subset is set, so one restored with the page's settings is never forgotten. *tp_text* names a
-    timepoint as the page's Timepoint control does."""
+    timepoint as the page's Timepoint control does. *combo* is the list, a spec (``subset_choice`` in
+    ``_section_controls``) rendered by the page; this keeps the outline, the editor and the row beside it."""
     reg = ctx.widgets
-    combo = QComboBox()
-    combo.setToolTip(_SUBSET_TIP)
-    #: The saved names the combo lists now (``_fill_combo``).
-    listed: list = []
-    _fill_combo(combo, [], listed)
     edit_btn, content, content_layout = inspector_panels.make_popover_button(
         CONDITIONS_TITLE, section, ctx=ctx, tab="data", large=True,
         summary=lambda: conditions_summary(ctx))
@@ -741,38 +719,22 @@ def build_subset_control(ctx, tp_text, section) -> SimpleNamespace:
         if bool(on) != showing():
             inspector_panels.press(edit_btn)
 
-    def chosen(_index=None) -> None:
-        key = combo.currentData()
-        if isinstance(key, str) and key.startswith(SAVED_PREFIX):
-            nwc.apply_saved_subset(ctx, key[len(SAVED_PREFIX):])
-            return
-        if key == sc.CUSTOM:
-            show_editor(True)                            # shows the subset that is set, changing nothing
-            return
-        _key, _label, lo, hi = next(p for p in sc.PRESETS if p[0] == key)
-        nwc.set_starting_cells(ctx, lo, hi)
+    reg.register("_nw_subset_show_editor", show_editor)
+
+    def outline() -> None:
+        """The list is outlined in the accent while a subset is set."""
+        active = ctx.state.feature_slice("nanowell").subset.is_active()
+        if combo.property("filterActive") != active:
+            combo.setProperty("filterActive", active)
+            combo.style().unpolish(combo)
+            combo.style().polish(combo)
+
+    ctx.widgets.get("_nw_binder").after_refresh(outline)
 
     def refresh(st) -> None:
-        blocked = combo.blockSignals(True)
-        try:
-            _fill_combo(combo, list(st.saved_subsets), listed)
-            name = ss.saved_name_of(st.saved_subsets, st.subset)
-            preset = SAVED_PREFIX + name if name else preset_of(st.subset)
-            if combo.currentData() != sc.CUSTOM or preset != "any" or st.subset.is_active():
-                _select(combo, preset)
-            combo.setToolTip(_SUBSET_TIP + ("" if not st.subset.is_active() else f"\n\nNow: {st.subset.label()}"))
-            active = st.subset.is_active()
-            if combo.property("filterActive") != active:
-                combo.setProperty("filterActive", active)
-                combo.style().unpolish(combo)
-                combo.style().polish(combo)
-        finally:
-            combo.blockSignals(blocked)
         editor.refresh(st)
         inspector_panels.refresh(edit_btn)
 
-    combo.currentIndexChanged.connect(chosen)
-    reg.register("_nw_subset_cb", combo)
     reg.register("_nw_subset_edit_btn", edit_btn)
     reg.register("_nw_subset_editor", editor)
     group = section.add_scope("Subset", combo)

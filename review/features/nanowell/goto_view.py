@@ -1,4 +1,4 @@
-"""The texts of the Nanowells page's **Nanowell** box and **Origin** button (specs, ``section_controls``): go to one
+"""The texts of the Nanowells page's **Nanowell** box and **Origin** button (specs, ``_section_controls``): go to one
 nanowell on any view (``_goto_controller``).
 
 One control in one place on every view — the first of the band's viewing controls — so the same address goes to the same

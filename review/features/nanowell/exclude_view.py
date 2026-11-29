@@ -21,7 +21,7 @@ EXCLUDED_TIP = "The wells left out of this page's figures. Choose one to bring i
 
 @dataclass
 class ExcludeControls:
-    """The *Excluded* menu with its own scope (the **Exclude** command is a spec: ``section_controls``)."""
+    """The *Excluded* menu with its own scope (the **Exclude** command is a spec: ``_section_controls``)."""
     ctx: object
     excluded: object
     excluded_group: object = None

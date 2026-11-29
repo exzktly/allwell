@@ -65,10 +65,14 @@ def _settle(qtbot, ctx, width: int) -> None:
 
 def _place_of(ctx, name: str) -> tuple[int, int]:
     """Where the control *name* is read on the band: its line (``_row_of``), then how far along it."""
-    host = _band(ctx)._scope_host
+    band = _band(ctx)
+    host = band._scope_host
     widget = ctx.widgets.get(name)
-    while widget.parentWidget() is not host:
+    while widget.parentWidget() not in (host, band):
         widget = widget.parentWidget()
+    if widget.parentWidget() is band:
+        # In the band's action zone (QC's *Resolve*, a band action spec): the band is one row, asserted by the caller.
+        return 0, widget.x()
     return _row_of(ctx, name), widget.x()
 
 

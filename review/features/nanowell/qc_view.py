@@ -1,4 +1,4 @@
-"""The QC view's Problem popover and its texts (the other controls are specs, ``section_controls``). The QC view's controls on the band: *Wells* (a row for each well needing a look, or for every well) and the
+"""The QC view's Problem popover and its texts (the other controls are specs, ``_section_controls``). The QC view's controls on the band: *Wells* (a row for each well needing a look, or for every well) and the
 *Resolve* group — **Problem ›** (which class of problem to resolve, each with its count), **Resolve** (the walk of
 that class), **One per well** and **Re-run anchored wells…** — which is where the walk starts and where it comes back
 to (``_anchor_queue``). The walk's own controls (where it is, Back, Skip, Stop) are ``anchor_queue_view``'s band
@@ -25,7 +25,7 @@ RERUN_NONE = ("No well has an anchor that no run has used yet: set or move one f
 
 def build_qc_controls(ctx, section) -> SimpleNamespace:
     """The QC view's *Problem* popover, which the page places with the walk's settings. *Show*, **Resolve**, **One per
-    well** and **Re-run anchored wells…** are specs (``section_controls``); the Problem popover is a radio page of
+    well** and **Re-run anchored wells…** are specs (``_section_controls``); the Problem popover is a radio page of
     classes, each with its count, and stays hand-built."""
     walk_btn, walk_actions = _walk_button(ctx, section)
     ctx.widgets.register("_nw_qc_walk_btn", walk_btn)

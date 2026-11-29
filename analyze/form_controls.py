@@ -151,16 +151,6 @@ def follow_checked(page, field: str, box) -> None:
 #: ``(state field, the form's attribute holding the widget, how it is read)`` for the boxes of the Output, Performance,
 #: Scratch, Run scope, Remote options and run-time detection cards.
 _FOLLOWED = (
-    ("csv_prefix", "_csv_prefix_edit", "text"),
-    ("run_check", "_run_check_cb", "checked"),
-    ("tf_threads", "_tf_threads_edit", "text"),
-    ("workers", "_workers_edit", "text"),
-    ("stardist_tile_px", "_stardist_tile_px_edit", "text"),
-    ("cpu_only", "_cpu_only_cb", "checked"),
-    ("allow_low_disk", "_allow_low_disk_cb", "checked"),
-    ("scratch_dir", "_scratch_edit", "text"),
-    ("auto_detect", "_auto_detect_cb", "checked"),
-    ("add_detected_channels", "_add_detected_channels_cb", "checked"),
     ("remote_batch_size", "_remote_batch_size_edit", "text"),
     ("remote_upload_ahead", "_remote_upload_ahead_cb", "value"),
     ("cleanup_remote", "_cleanup_remote_cb", "checked"),
@@ -241,7 +231,8 @@ def make_form_binder(page):
         "browse_input": call("_browse_input"), "add_channel": call("_fluor_add_row"),
         "copy_from_run": call("_open_pipeline_info"), "manage_remotes": call("open_manage_remotes"),
         "queue": call("_on_queue_requested"), "suspend": call("_suspend"), "stop": call("_stop"),
-        "run": call("_run"), "pair_blanks": call("_open_background_map_editor")}))
+        "run": call("_run"), "pair_blanks": call("_open_background_map_editor"),
+        "browse_scratch": call("_browse_scratch")}))
 
 
 PENDING_INPUT = ("The input folder is the output of a queued job that hasn't run yet — add this to the queue to run it "

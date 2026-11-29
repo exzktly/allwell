@@ -1532,6 +1532,8 @@ allwell/
 │   │                              rule for each row's visibility, and the help notes
 │   │                              the binder's refresh keeps in step
 │   ├── advanced_section.py     ← the Advanced section: output, performance, scratch folder
+│   ├── advanced_controls.py    ← the boxes of Advanced, Run scope, Auto-threshold and
+│   │                              run-time detection as control specs (and their tips)
 │   ├── channel_rows.py         ← the channel rows: name, Role dropdown, ✕
 │   ├── run_problems.py         ← every reason the form cannot run, listed under Run
 │   ├── section_summaries.py    ← a folded section's summary line and "N changed"
@@ -23506,7 +23508,14 @@ item (a radius for the methods that take one, the FFT cut-offs for FFT band-pass
 mesh, the debris bounds while debris removal is ticked, the focus cut while the measurement is on); the Background
 well greys instead, with its reason, because a box no run reads is not enabled either way. The help paragraphs and
 notes under those rows are labels with no value, so `qc_controls.sync_hints` shows them after every refresh of the
-binder with the same predicates. The background map's controls are
+binder with the same predicates. **Advanced, Run scope, Auto-threshold and the run-time detection boxes**
+(`analyze/advanced_controls.py`) are specs rendered into the rows `analyze.advanced_section`, `analyze.well_scope`,
+`analyze.storage_options`, `analyze.form`, `analyze.schema_section` and `analyze.channel_rows` build: the CSV prefix and
+completeness check, the two image-storage boxes, the thread, worker and tile boxes, the scratch folder and its
+*Browse…*, the existing-output choice and the three well lists, the auto-threshold switch with its method and control
+wells (each row offered by its spec's `visible` rule), and *Detect schema & channels at run time* and *Also add
+channels found in the input at run time*. The page's `_spec_control` / `_spec_entry` / `_adopt_control` bind a box and
+show its state at once, so a reader that runs before the first refresh finds the choices in place. The background map's controls are
 `analyze/bg_map_controls.py` (§6, *The editor's controls*).
 
 **Batch Export.** Each mode's *Plot* form is specs bound to typed state in `batch_export/state.py`: the Output form's

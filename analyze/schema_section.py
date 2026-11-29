@@ -23,6 +23,7 @@ widget still lands on the ``AnalyzeTab`` instance under the same
 
 from __future__ import annotations
 
+from analyze import advanced_controls as adv
 from analyze.form_controls import SCHEMA
 from ui.controls.build import adopt
 
@@ -94,18 +95,7 @@ class AnalyzeSchemaSectionMixin:
         # A WrapCheckBox: a plain QCheckBox reports its whole label as its
         # minimum width, which pinned the form wider than phone layout's
         # drawer, so every section was cut off at its right edge.
-        self._auto_detect_cb = WrapCheckBox(
-            "Detect schema & channels at run time", sec)
-        self._auto_detect_cb.setToolTip(
-            "For a queued run whose input does not exist yet. When the run "
-            "starts, the filename schema and the channels are read from the "
-            "input's filenames — or taken from the converter this job runs "
-            "after — replacing what this form shows. The Segmentation channel "
-            "below is segmented if the input carries it; otherwise one is "
-            "chosen from the channel names (label-free runs segment the phase "
-            "channel). If any of this cannot be decided, the run fails and "
-            "says why. smFISH marks, the cytoplasm channel and the Cellpose "
-            "nuclei channel are kept, and must name channels the input carries.")
+        self._auto_detect_cb = self._adopt_control(adv.AUTO_DETECT, WrapCheckBox(adv.AUTO_DETECT.label, sec))
         self._auto_detect_cb.toggled.connect(self._on_auto_detect_toggled)
         sec.layout().addWidget(self._auto_detect_cb)
 
@@ -138,8 +128,7 @@ class AnalyzeSchemaSectionMixin:
         both are checked against the detected channels when the run starts
         rather than replaced outright.
         """
-        self._form_state.auto_detect = bool(on)
-        self._form_binder.refresh()          # the picker greys itself, with its reason
+        del on                               # the state holds it, and the binder has already greyed the picker with its reason
         self._refresh_schema_preview()
         # The readout under the input field counts loose files to fold with the
         # form's schema; with detection on it counts by suffix instead

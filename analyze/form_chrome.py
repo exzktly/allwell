@@ -423,11 +423,11 @@ class AnalyzeFormChromeMixin:
         from ui.controls.build import build_control
 
         widget, adapter = build_control(spec, None, store=self._form_binder.store)
-        self._form_binder.attach(spec, widget, adapter, item=item, home=spec.place.home)
+        self._fill_now(self._form_binder.attach(spec, widget, adapter, item=item, home=spec.place.home))
         parent.layout().addWidget(widget)
         return widget
 
-    def _spec_control(self, parent: QWidget, spec, *, item: QWidget | None = None, stretch: int = 0) -> QWidget:
+    def _spec_control(self, parent: QWidget | None, spec, *, item: QWidget | None = None, stretch: int = 0) -> QWidget:
         """Any spec-built control (a check box, a pop-up, a text box), bound and added to *parent*'s layout, showing
         its options and its state at once: a restore or a reader that runs before the form's first refresh finds
         the choices in place."""
@@ -436,7 +436,8 @@ class AnalyzeFormChromeMixin:
         widget, adapter = build_control(spec, None, store=self._form_binder.store)
         bound = self._form_binder.attach(spec, widget, adapter, item=item, home=spec.place.home)
         self._fill_now(bound)
-        parent.layout().addWidget(widget, stretch)
+        if parent is not None:                  # a control that is placed elsewhere (a section's header)
+            parent.layout().addWidget(widget, stretch)
         return widget
 
     def _adopt_control(self, spec, widget: QWidget, *, item: QWidget | None = None) -> QWidget:

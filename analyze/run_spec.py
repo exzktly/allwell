@@ -312,7 +312,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             if callable(settle):
                 settle(hand_over=True)
         box = getattr(self, "_auto_detect_cb", None)
-        if box is not None and not box.isChecked():
+        if box is not None and not self._form_state.auto_detect:
             box.setChecked(True)
         self._refresh_output()
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QPushButton, QWidget
 
+from analyze import advanced_controls as adv
 from analyze.form_controls import ADD_CHANNEL, CHANNEL_ROLES, channel_specs
 from analyze.form_state import ChannelState
 from ui.controls.build import adopt, build_control, render_actions
@@ -29,16 +30,6 @@ from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
 from ui import buttons
 from ui import theme
-
-#: The run-time channel option's tooltip.
-ADD_DETECTED_TIP = (
-    "When the run starts, read every filename in the input and add each channel "
-    "it carries that is not listed above, using the filename schema the run "
-    "uses. The channels listed above are always kept, in their order and with "
-    "their roles; a channel added this way is quantified only. Use it when "
-    "some plates carry extra channels, or when the input does not exist yet. "
-    "If the filenames cannot be read for channels, the run fails and says why.")
-
 
 class AnalyzeChannelRowsMixin:
     """The channel rows' builders and readers. Binds to the ``AnalyzeTab``."""
@@ -55,9 +46,8 @@ class AnalyzeChannelRowsMixin:
         # A WrapCheckBox for the reason the schema section's run-time box is
         # one: a plain QCheckBox's minimum width is its whole label, which
         # holds the form wider than phone layout's drawer.
-        self._add_detected_channels_cb = WrapCheckBox(
-            "Also add channels found in the input at run time", sec)
-        self._add_detected_channels_cb.setToolTip(ADD_DETECTED_TIP)
+        self._add_detected_channels_cb = self._adopt_control(
+            adv.ADD_DETECTED_CHANNELS, WrapCheckBox(adv.ADD_DETECTED_CHANNELS.label, sec))
         # The rows may be left blank with this on, and the channel-naming
         # options are checked against the merged list at run time instead.
         self._add_detected_channels_cb.toggled.connect(

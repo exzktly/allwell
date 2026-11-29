@@ -166,14 +166,17 @@ def qapp():
 def test_the_field_is_on_the_run_scope_section_and_reaches_the_run_options(qapp):
     from PySide6.QtWidgets import QWidget
 
+    from analyze.form_chrome import AnalyzeFormChromeMixin
+    from analyze.form_controls import make_form_binder
     from analyze.well_scope import AnalyzeRunScopeMixin, build_well_scope_rows, well_scope_options
 
     rows: list[str] = []
 
-    class _Form(AnalyzeRunScopeMixin):
+    class _Form(AnalyzeRunScopeMixin, AnalyzeFormChromeMixin):
         def __init__(self):
             from analyze.form_state import AnalyzeFormState
             self._form_state = AnalyzeFormState()   # the run reads the fields' state
+            self._form_binder = make_form_binder(self)   # the fields are specs, kept on it
 
         def _row(self, sec, label, tooltip=None):
             from PySide6.QtWidgets import QHBoxLayout

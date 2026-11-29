@@ -21,7 +21,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
+    QHBoxLayout, QLabel, QLineEdit,
     QSizePolicy, QVBoxLayout, QWidget,
 )
 
@@ -30,7 +30,8 @@ from analyze.form_chrome import AnalyzeFormChromeMixin
 from analyze.form_state import DEFAULT_SEG_METHOD
 from analyze.form_controls import AUTO_THRESHOLD_METHODS as _AUTO_THRESHOLD_METHODS
 from analyze.form_controls import COPY_FROM_RUN, INPUT_BROWSE, SEG_METHOD
-from analyze.form_controls import follow_checked, follow_form, follow_text, follow_value_data
+from analyze import advanced_controls as adv
+from analyze.form_controls import follow_form
 from ui.controls.build import build_control, render_actions
 from analyze.storage_options import storage_options
 from analyze.well_scope import AnalyzeRunScopeMixin, well_scope_options
@@ -242,12 +243,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         """
         # The switch sits in the section header, so whether thresholds will be
         # calculated can be read — and changed — with the section folded.
-        self._auto_threshold_cb = QCheckBox("On")
-        self._auto_threshold_cb.setChecked(True)
-        self._auto_threshold_cb.setToolTip(
-            "Calculate cell-gating thresholds when the run finishes. On "
-            "(default): a per-channel threshold is written with the dataset. "
-            "Off: none are written and Cell Gating starts from its own defaults.")
+        self._auto_threshold_cb = self._spec_control(None, adv.AUTO_THRESHOLD)
         sec = self._section(
             parent, "Auto-threshold",
             collapsible=True, collapsed=True,
@@ -266,62 +262,27 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         )
 
         rmethod = self._row(sec, "Method")
-        self._auto_threshold_method_cb = QComboBox(rmethod)
-        for _value, _label in _AUTO_THRESHOLD_METHODS.items():
-            self._auto_threshold_method_cb.addItem(_label, _value)
-        self._auto_threshold_method_cb.setToolTip(
-            "Otsu: split each channel's per-cell signal from image background, "
-            "pooled across the dataset — no controls needed, but it cannot tell "
-            "which cells are biologically positive.\n"
-            "Positive / negative controls: sweep for the cut that best separates "
-            "the two named wells."
-        )
-        rmethod.layout().addWidget(self._auto_threshold_method_cb)
-        rmethod.layout().addStretch(1)
         self._auto_threshold_method_row = rmethod.parentWidget()
+        self._auto_threshold_method_cb = self._spec_control(rmethod, adv.AUTO_THRESHOLD_METHOD,
+                                                            item=self._auto_threshold_method_row)
+        rmethod.layout().addStretch(1)
 
+        # Each row's spec says when it is offered (the method while the pass is on, the wells while it compares
+        # controls). The text is left alone when they hide — switching to Otsu and back must not cost the user
+        # their wells.
         rpos = self._row(sec, "Positive control well")
-        self._pos_control_well_edit = self._entry(rpos, "", width=160)
-        self._pos_control_well_edit.setPlaceholderText("e.g. B02")
-        self._pos_control_well_edit.setToolTip(
-            "A well where the signal is known to be ON. Optional — but if you "
-            "give one you must give the negative control too."
-        )
+        self._pos_control_well_edit = self._spec_entry(rpos, adv.POS_CONTROL_WELL, item=rpos.parentWidget())
         rpos.layout().addStretch(1)
 
         rneg = self._row(sec, "Negative control well")
-        self._neg_control_well_edit = self._entry(rneg, "", width=160)
-        self._neg_control_well_edit.setPlaceholderText("e.g. B11")
-        self._neg_control_well_edit.setToolTip(
-            "A well where the signal is known to be OFF. The threshold chosen "
-            "for each channel is the one that best separates this well from the "
-            "positive control."
-        )
+        self._neg_control_well_edit = self._spec_entry(rneg, adv.NEG_CONTROL_WELL, item=rneg.parentWidget())
         rneg.layout().addStretch(1)
 
         # ``_row`` returns the right-hand cell; the labels live in its parent,
-        # so hide the parents or the labels stay behind on their own.
+        # so the rows are the parents or the labels stay behind on their own.
         self._auto_threshold_rows = (rpos.parentWidget(), rneg.parentWidget())
-
-        # The state follows the three boxes (before the handlers below react to it).
-        follow_checked(self, "auto_threshold", self._auto_threshold_cb)
-        follow_value_data(self, "auto_threshold_method", self._auto_threshold_method_cb)
-        follow_text(self, "pos_control_well", self._pos_control_well_edit)
-        follow_text(self, "neg_control_well", self._neg_control_well_edit)
-
-        def _sync_auto_threshold(_=None) -> None:
-            on = self._form_state.auto_threshold
-            self._auto_threshold_method_row.setVisible(on)
-            self._refresh_section_summary("Auto-threshold")
-            # Text is left alone — switching to Otsu and back must not cost the
-            # user their wells.
-            wells = on and self._auto_threshold_method() == "controls"
-            for row in self._auto_threshold_rows:
-                row.setVisible(wells)
-
-        self._auto_threshold_cb.toggled.connect(_sync_auto_threshold)
-        self._auto_threshold_method_cb.currentIndexChanged.connect(_sync_auto_threshold)
-        _sync_auto_threshold()
+        # The folded header says what the pass will do; it follows the binder's state.
+        self._after_form_refresh(lambda page: page._refresh_section_summary("Auto-threshold"))
 
     def _auto_threshold_summary(self) -> str:
         """The folded header's line: what the pass will do."""

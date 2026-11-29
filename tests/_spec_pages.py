@@ -726,6 +726,11 @@ WALK_EXEMPT = {
                            "every one through the real AnalyzeTab, in both directions (a box set from code reaches "
                            "the state, the state written through the binder reaches the box), and holds the rows "
                            "each correction method offers, the Background well's reason and the focus cut's note",
+    "analyze.advanced_controls": "the Analyze form's Advanced, Run scope, Auto-threshold and run-time detection boxes (A6), "
+                                 "on a form that is mid-conversion and not yet walked; "
+                                 "tests/test_analyze_advanced_controls_are_specs.py drives every one through the real "
+                                 "AnalyzeTab, in both directions, and holds the Auto-threshold rows' rules, the "
+                                 "schema picker's greying and the scratch Browse…",
     "ui.dialog_checklist": "the checkbox specs a checklist dialog makes for each of its scopes; walked through the "
                            "dialogs that use it, review.core.recipe_view and review.core.reset_scopes_view",
     "ui.dataset_tools": "one action spec per tool and no value; tests/test_review_dialogs_are_specs.py presses one "

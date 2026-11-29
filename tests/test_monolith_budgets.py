@@ -338,7 +338,9 @@ ANALYZE_TAB_BUDGET = 583
 # analyze.advanced_section.AnalyzeAdvancedSectionMixin, the run controls to
 # analyze.run_footer, and Run scope to analyze.well_scope, when the form was
 # re-sectioned. Genuine extraction -- whole builders moved.
-ANALYZE_TAB_FORM_BUDGET = 447
+# 447 -> 408: the Auto-threshold section's boxes became control specs
+# (analyze/advanced_controls.py) and the handlers that mirrored them went.
+ANALYZE_TAB_FORM_BUDGET = 408
 
 
 def _line_count(rel: str) -> int:

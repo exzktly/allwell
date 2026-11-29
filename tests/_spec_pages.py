@@ -526,6 +526,9 @@ WALK_EXEMPT = {
                                              "tests/test_batch_export_controls_are_specs.py presses them",
     "review.features.nanowell._section_controls": "its specs are the Nanowells page's, joined to "
                                                  "review.features.nanowell.controls.SPECS and walked there",
+    "analyze.dialog_controls": "the remote dialogs' specs (G1-G7), each dialog driven through its real window, its "
+                               "primary the default and its reasons asserted, by "
+                               "tests/test_remote_dialogs_controls_are_specs.py in the remote lane",
     "analyze.form_controls": "the Analyze form is mid-conversion (rows A1-A8); tests/test_analyze_form_controls_are_specs.py "
                              "drives the converted cards through the real AnalyzeTab until the form joins the walk",
     "review.features.home.triage.controls": "six action specs and no value, each offered by the selected findings; "

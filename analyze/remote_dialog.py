@@ -547,7 +547,10 @@ class RemoteFormDialog(QDialog):
         dc.follow_form_fields(self)
         self._footer, foot = render_foot(form_page, [dc.FORM_OK, dc.FORM_CANCEL], self._binder)
         self._ok_btn, self._cancel_btn = foot["remote_form_ok"].widget, foot["remote_form_cancel"].widget
-        self._binder.after_refresh(lambda: self._footer.setDisabledReason(self._state.ok_reason))
+        # Closes over the footer and the state, not the dialog: a hook holding the dialog keeps its wrapper alive after
+        # Qt deletes it on close.
+        footer, state = self._footer, self._state
+        self._binder.after_refresh(lambda: footer.setDisabledReason(state.ok_reason))
         layout.addWidget(self._footer)
 
         self._name_edit.textChanged.connect(self._refresh_ok_state)
@@ -1104,8 +1107,9 @@ class SSHKeyWizardDialog(QDialog):
         # stays disabled until a verify has passed. Close leaves without a key.
         self._footer, foot = render_foot(self, [dc.KEY_USE, dc.KEY_CLOSE], self._binder)
         self._use_btn, self._close_btn = foot["keywizard_use"].widget, foot["keywizard_close"].widget
+        footer, state = self._footer, self._state      # not the dialog: see RemoteFormDialog's foot
         self._binder.after_refresh(
-            lambda: self._footer.setDisabledReason("" if self._state.verified else "Verify the key first."))
+            lambda: footer.setDisabledReason("" if state.verified else "Verify the key first."))
         self._binder.refresh()
         layout.addWidget(self._footer)
 

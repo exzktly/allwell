@@ -10,6 +10,9 @@ is the one all of them share: ``"<prefix>.<field>"`` paths over a state dataclas
 
 from __future__ import annotations
 
+import inspect
+import weakref
+
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -19,13 +22,27 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
 
 
+def _weakly(fn: Callable[[], object]) -> Callable[[], Callable[[], object] | None]:
+    """A getter for *fn* that does not keep its object alive: a bound method — Python's or Qt's own (``reject``) —
+    held through a weak reference to its object; a plain function as it is."""
+    owner = getattr(fn, "__self__", None)
+    if owner is None:
+        return lambda: fn
+    if inspect.ismethod(fn):
+        return weakref.WeakMethod(fn)
+    ref, name = weakref.ref(owner), fn.__name__
+    return lambda: getattr(ref(), name, None) if ref() is not None else None
+
+
 class DialogStore:
     """A dialog's state as ``"<prefix>.<field>"`` paths, and the named intents its action specs raise."""
 
     def __init__(self, state, prefix: str, intents: dict[str, Callable[[], object]] | None = None) -> None:
         self.state = state
         self._prefix = prefix + "."
-        self._intents = intents or {}
+        # A dialog's own methods are held weakly: the dialog holds its binder, the binder this store, and a strong
+        # reference back would keep the dialog's Python wrapper alive after Qt has deleted it on close.
+        self._intents = {name: _weakly(fn) for name, fn in (intents or {}).items()}
 
     def _name(self, path: str) -> str:
         if not path.startswith(self._prefix):
@@ -39,7 +56,9 @@ class DialogStore:
         setattr(self.state, self._name(path), value)
 
     def press(self, name: str) -> None:
-        self._intents[name]()
+        fn = self._intents[name]()
+        if fn is not None:
+            fn()
 
 
 _FOOT = k.Placement(k.DIALOG_FOOT)
@@ -227,21 +246,26 @@ FORM_FIELDS = (
 
 
 def follow_form_fields(dialog) -> None:
-    """Bring ``dialog._state`` to what each box of the form shows and keep it equal on every change, typed or set."""
+    """Bring ``dialog._state`` to what each box of the form shows and keep it equal on every change, typed or set.
+
+    The followers hold the state, never the dialog: a slot that closes over the dialog keeps its Python wrapper alive
+    after Qt deletes it on close (``tests/test_remote_dialog_defects.py``)."""
+    state = dialog._state
     for field, attr, how in FORM_FIELDS:
         widget = getattr(dialog, attr)
         if how == "text":
-            setattr(dialog._state, field, widget.text())
-            widget.textChanged.connect(lambda text, f=field: setattr(dialog._state, f, text))
+            setattr(state, field, widget.text())
+            widget.textChanged.connect(lambda text, f=field, s=state: setattr(s, f, text))
         elif how == "checked":
-            setattr(dialog._state, field, bool(widget.isChecked()))
-            widget.toggled.connect(lambda on, f=field: setattr(dialog._state, f, bool(on)))
+            setattr(state, field, bool(widget.isChecked()))
+            widget.toggled.connect(lambda on, f=field, s=state: setattr(s, f, bool(on)))
         elif how == "value":
-            setattr(dialog._state, field, widget.value())
-            widget.valueChanged.connect(lambda v, f=field: setattr(dialog._state, f, v))
+            setattr(state, field, widget.value())
+            widget.valueChanged.connect(lambda v, f=field, s=state: setattr(s, f, v))
         else:
-            setattr(dialog._state, field, widget.currentData())
-            widget.currentIndexChanged.connect(lambda _i, f=field, w=widget: setattr(dialog._state, f, w.currentData()))
+            setattr(state, field, widget.currentData())
+            widget.currentIndexChanged.connect(
+                lambda _i, f=field, w=widget, s=state: setattr(s, f, w.currentData()))
 
 
 # ── Manage remote servers ────────────────────────────────────────────────────────────────────────────────────────

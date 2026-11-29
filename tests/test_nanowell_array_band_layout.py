@@ -145,7 +145,9 @@ def test_the_band_holds_no_control_of_a_view_but_its_central_ones(qc_page, theme
     extra = [f"{type(w).__name__} {getattr(w, 'text', lambda: '')()!r}" for w in shown
              if not any(w is e or e.isAncestorOf(w) for e in expected)]
     assert not extra, f"{view}: controls on the band that belong on the Display page: {extra}"
-    assert all(any(w is e or e.isAncestorOf(w) for w in shown) for e in expected), (view, shown)
+    # A command the view keeps on the band (QC's Resolve, the user's decision in #1375) is in its action zone.
+    actions = [w for w in _band(ctx).actions() if w.isVisibleTo(_band(ctx))]
+    assert all(any(w is e or e.isAncestorOf(w) for w in shown + actions) for e in expected), (view, shown)
     for name in _BAND_BY_VIEW[view]:
         assert is_offered(ctx, ctx.widgets.get(name)), (view, name)
 

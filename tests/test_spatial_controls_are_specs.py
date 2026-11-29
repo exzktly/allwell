@@ -121,3 +121,24 @@ def test_recompute_is_on_the_display_page_and_recomputes(page, monkeypatch):
     monkeypatch.setattr(spc, "sp_recompute", lambda c: calls.append(c))
     ctx.widgets.get("_sp_recompute_btn").click()
     assert calls == [ctx]
+
+
+def test_the_decimal_fields_are_specs_that_write_their_state_and_follow_the_level(page):
+    from review.features.spatial import state as sp_state
+
+    ctx, window = page
+    w, st = ctx.widgets.get, ctx.state.feature_slice("spatial")
+    assert not w("_sp_eps_spin").isVisibleTo(window)
+    w("_sp_level_seg").setCurrentByData(sp_state.LEVEL_COLONY)
+    assert w("_sp_eps_spin").isVisibleTo(window)
+    w("_sp_eps_spin").setValue(4.5)
+    assert st.colony_eps_mult == 4.5
+    w("_sp_level_seg").setCurrentByData(sp_state.LEVEL_INTRA)
+    viz = w("_sp_viz_cb")
+    viz.setCurrentIndex(viz.findData(sp_state.VIZ_BOUNDARY_INTERIOR))
+    w("_sp_boundary_spin").setValue(30.0)
+    assert st.boundary_pct == 30.0
+    st.boundary_pct = 12.5                       # a restored view
+    from review.features.spatial import controller as spc
+    spc.refresh_controls(ctx)
+    assert w("_sp_boundary_spin").value() == 12.5

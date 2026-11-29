@@ -27,7 +27,6 @@ from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
 from widgets.icons import make_icon
-from widgets.spin_box import DoubleSpinBox
 
 _FIG_W, _FIG_H = 7.6, 6.6
 
@@ -39,7 +38,6 @@ _REGRID_MS = 250
 def build_spatial_tab(ctx, parent: QWidget) -> None:
     from widgets.plot_card import PlotCard
 
-    st = ctx.state.feature_slice("spatial")
     reg = ctx.widgets
 
     # The tab body builds inside the plot area (left of the Properties dock).
@@ -98,57 +96,16 @@ def build_spatial_tab(ctx, parent: QWidget) -> None:
     finish_band(band)
 
     # ── parameters: colony detection, boundary, summary display ─────────────
-    # Each group is shown only when the current (level, viz) actually consumes it (the specs' ``visible``, and
-    # ``controls.SpatialStore.show_colonies`` / ``show_boundary`` for the two decimal fields no spec kind covers), and
-    # the band's flow skips a hidden group, so the row never carries an irrelevant knob.
-    render_band(band, band_specs("method"), binder, registry=reg)
-
-    eps_spin = DoubleSpinBox()
-    eps_spin.setRange(0.5, 20.0)
-    eps_spin.setSingleStep(0.5)
-    eps_spin.setDecimals(2)
-    eps_spin.setValue(float(st.colony_eps_mult))
-    eps_spin.setToolTip(
-        "Colony-membership radius ε as a multiple of the median "
-        "nearest-neighbour distance in this frame. Self-scales to the "
-        "well's density — the same multiplier gives roughly the same "
-        "'grain' of clustering whether cells are packed or sparse.\n"
-        "Larger ε → fewer, bigger colonies. Smaller ε → more, tighter "
-        "colonies (and more noise cells under DBSCAN)."
-    )
-    eps_spin.valueChanged.connect(lambda v: sp_ctrl.sp_set_colony_eps_mult(ctx, v))
-    reg.register("_sp_eps_spin", eps_spin)
-    grp_eps = band.add_scope("ε ×median NND", eps_spin)
-
-    render_band(band, band_specs("min_samples"), binder, registry=reg)
-
-    bnd_spin = DoubleSpinBox()
-    bnd_spin.setRange(1.0, 50.0)
-    bnd_spin.setSingleStep(1.0)
-    bnd_spin.setDecimals(1)
-    bnd_spin.setValue(float(st.boundary_pct))
-    bnd_spin.setToolTip(
-        "Fraction of each colony's cells (per colony, by percentile of "
-        "distance-to-hull-edge) tagged 'boundary'. Drives the "
-        "Boundary-vs-Interior violin split; 20 % is a sensible default."
-    )
-    bnd_spin.valueChanged.connect(lambda v: sp_ctrl.sp_set_boundary_pct(ctx, v))
-    reg.register("_sp_boundary_spin", bnd_spin)
-    grp_bnd = band.add_scope("Boundary %", bnd_spin)
-
-    # Summary-only controls: which FrameSummary field to project + heatmap / line-plot toggle. Shown only at Summary
+    # Each is offered only when the current (level, viz) actually consumes it (the specs' ``visible``), and the band's
+    # flow skips a hidden group, so the row never carries an irrelevant knob. The Summary pair shows only at Summary
     # level, alongside the colony detection params (which still matter — one DBSCAN per frame).
-    render_band(band, band_specs("summary_metric", "summary_display"), binder, registry=reg)
+    render_band(band, band_specs("method", "eps", "min_samples", "boundary", "summary_metric", "summary_display"),
+                binder, registry=reg)
 
     layout.addWidget(band)
 
-    def _follow_state() -> None:
-        """What the two hand-built fields and the shared export menu take from the level and visualisation."""
-        grp_eps.setVisible(store.show_colonies())
-        grp_bnd.setVisible(store.show_boundary())
-        export_csv_act.setEnabled(store.at_summary())
-
-    binder.after_refresh(_follow_state)
+    # The shared export menu's "Save summary data" is offered at Summary level only.
+    binder.after_refresh(lambda: export_csv_act.setEnabled(store.at_summary()))
 
     # ── the figure ───────────────────────────────────────────────────────────
     card = PlotCard(parent, figsize=(_FIG_W, _FIG_H), constrained=False,

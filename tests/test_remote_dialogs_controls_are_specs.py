@@ -130,3 +130,45 @@ def test_the_bootstrap_buttons_are_specs_and_take_turns_with_their_reasons(qtbot
     assert not dlg._cancel_btn.isEnabled() and dc.BootstrapState().running is True
     assert "already ended" in dlg._cancel_btn.toolTip() and dlg._close_btn.isEnabled()
     assert dlg._close_btn.isDefault()
+
+
+# ── Add / edit remote server ──────────────────────────────────────────────────
+
+def test_the_form_s_foot_is_specs_and_the_primary_says_why_it_is_greyed(qtbot, isolated_config):  # noqa: F811
+    import analyze.remote_dialog as ard
+
+    dlg = ard.RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    assert (bound_of(dlg._ok_btn).spec.id, bound_of(dlg._cancel_btn).spec.id) == ("remote_form_ok", "remote_form_cancel")
+    assert dlg._ok_btn.text() == "Add" and dlg._ok_btn.property("variant") == "primary" and dlg._ok_btn.isDefault()
+    assert not dlg._ok_btn.isEnabled() and dlg._footer.reason() == "Give the server an alias."
+    dlg._name_edit.setText("bad name!")
+    assert dlg._footer.reason() == "The alias may hold only letters, digits, dashes and underscores."
+    dlg._name_edit.setText("bigbox")
+    assert dlg._footer.reason() == "Give the SSH alias to connect with."
+    dlg._ssh_alias_edit.setText("me@big")
+    assert dlg._ok_btn.isEnabled() and dlg._footer.reason() == ""
+    assert not dlg._cancel_btn.isDefault()
+
+
+def test_the_saved_remote_is_written_from_the_state_with_its_keys_unchanged(qtbot, isolated_config):  # noqa: F811
+    import analyze.remote_dialog as ard
+    from services.remote_config import RemoteHost
+
+    host = RemoteHost(name="hpc", ssh_alias="me@hpc", compute_launcher="srun --cpus-per-task=4", cache_budget_gb=20,
+                      exclusive_node=False, extra_args=("--workers", "4"))
+    dlg = ard.RemoteFormDialog(host=host)
+    qtbot.addWidget(dlg)
+    assert dlg._ok_btn.text() == "Save"
+    assert dlg.result_host() == host                               # the form, untouched, round-trips every key
+    dlg._exclusive_cb.setChecked(True)
+    dlg._cache_budget_spin.setValue(33)
+    dlg._extra_args_edit.setText("--workers 8 --tf_threads 2")
+    dlg._cpu_only_cb.setChecked(True)
+    dlg._queue_wait_spin.setValue(90)
+    got = dlg.result_host()
+    assert (got.exclusive_node, got.cache_budget_gb, got.extra_args, got.cpu_only, got.queue_wait_timeout_min) == (
+        True, 33, ("--workers", "8", "--tf_threads", "2"), True, 90)
+    assert (got.name, got.ssh_alias, got.compute_launcher) == ("hpc", "me@hpc", "srun --cpus-per-task=4")
+    dlg._compute_loc_combo.setCurrentIndex(0)                       # back to the SSH host itself: no launcher saved
+    assert dlg.result_host().compute_launcher == ""

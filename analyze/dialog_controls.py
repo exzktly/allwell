@@ -172,3 +172,73 @@ BOOTSTRAP_CLOSE = ControlSpec(
     id="bootstrap_close", kind=k.ACTION, label="Close", button=k.DEFAULT, place=_FOOT,
     disabled=lambda store: "The bootstrap is still running: Cancel stops it." if store.read("bootstrap.running") else None,
     on_press=lambda store: store.press("close"))
+
+
+# ── Add / edit remote server ─────────────────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class RemoteFormState:
+    """The Add / Edit remote server form, as typed. ``result_host`` writes the saved remote from it, so a field is here
+    under the name of the ``RemoteHost`` field it becomes (the boxes the form shows only as text: the extra arguments as
+    one line, the three default-able paths as typed, blank meaning the default)."""
+
+    name: str = ""
+    ssh_alias: str = ""
+    ssh_key_path: str = ""
+    #: ``"local"`` (run on the SSH host) or ``"scheduled"`` (on a node the scheduler command asks for).
+    compute_loc: str = "local"
+    compute_launcher: str = ""
+    exclusive_node: bool = False
+    jupyterhub_config_path: str = ""
+    queue_wait_timeout_min: int = 0
+    granted_time_limit_h: int = 0
+    granted_idle_release_min: int = 0
+    cache_budget_gb: int = 1
+    extra_args: str = ""
+    cpu_only: bool = False
+    remote_project_dir: str = ""
+    remote_staging_dir: str = ""
+    remote_scratch_dir: str = ""
+    remote_python: str = ""
+    #: Editing a saved server rather than adding one (its alias is fixed, and *Save* replaces *Add*).
+    editing: bool = False
+    #: Why the form cannot be saved yet ("" when it can): the alias, the SSH alias, a duplicate.
+    ok_reason: str = ""
+
+
+FORM_OK = ControlSpec(
+    id="remote_form_ok", kind=k.ACTION, button=k.PRIMARY, place=_FOOT,
+    label=lambda store: "Save" if store.read("remote.editing") else "Add",
+    disabled=lambda store: store.read("remote.ok_reason") or None, on_press=lambda store: store.press("ok"))
+FORM_CANCEL = ControlSpec(id="remote_form_cancel", kind=k.ACTION, label="Cancel", button=k.DEFAULT, place=_FOOT,
+                          on_press=lambda store: store.press("cancel"))
+
+#: ``(state field, the dialog's attribute holding the box, how it is read)``.
+FORM_FIELDS = (
+    ("name", "_name_edit", "text"), ("ssh_alias", "_ssh_alias_edit", "text"), ("ssh_key_path", "_ssh_key_edit", "text"),
+    ("compute_loc", "_compute_loc_combo", "data"), ("compute_launcher", "_compute_launcher_edit", "text"),
+    ("exclusive_node", "_exclusive_cb", "checked"), ("jupyterhub_config_path", "_jhub_path_edit", "text"),
+    ("queue_wait_timeout_min", "_queue_wait_spin", "value"), ("granted_time_limit_h", "_granted_limit_spin", "value"),
+    ("granted_idle_release_min", "_granted_idle_spin", "value"), ("cache_budget_gb", "_cache_budget_spin", "value"),
+    ("extra_args", "_extra_args_edit", "text"), ("cpu_only", "_cpu_only_cb", "checked"),
+    ("remote_project_dir", "_project_dir_edit", "text"), ("remote_staging_dir", "_staging_dir_edit", "text"),
+    ("remote_scratch_dir", "_scratch_dir_edit", "text"), ("remote_python", "_python_edit", "text"),
+)
+
+
+def follow_form_fields(dialog) -> None:
+    """Bring ``dialog._state`` to what each box of the form shows and keep it equal on every change, typed or set."""
+    for field, attr, how in FORM_FIELDS:
+        widget = getattr(dialog, attr)
+        if how == "text":
+            setattr(dialog._state, field, widget.text())
+            widget.textChanged.connect(lambda text, f=field: setattr(dialog._state, f, text))
+        elif how == "checked":
+            setattr(dialog._state, field, bool(widget.isChecked()))
+            widget.toggled.connect(lambda on, f=field: setattr(dialog._state, f, bool(on)))
+        elif how == "value":
+            setattr(dialog._state, field, widget.value())
+            widget.valueChanged.connect(lambda v, f=field: setattr(dialog._state, f, v))
+        else:
+            setattr(dialog._state, field, widget.currentData())
+            widget.currentIndexChanged.connect(lambda _i, f=field, w=widget: setattr(dialog._state, f, w.currentData()))

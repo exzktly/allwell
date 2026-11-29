@@ -22,7 +22,7 @@ No All-Well coupling — a plain reusable widget.
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 
 from ui import theme
@@ -60,12 +60,17 @@ class ColorMark(QWidget):
         self._edged = bool(edged)
         #: A ramp painted left to right instead of one colour (a colour map's swatch); empty for a flat fill.
         self._ramp: list[QColor] = []
+        #: The face asked for (``bold`` / ``point_size``), kept and painted with rather than set on the widget: the
+        #: application sheet's ``* { font-size }`` replaces a widget's own font when it is polished, so a set font
+        #: was a size asked for and never drawn (review row D6: a 12 px glyph drew at 13, and at 22 px in a
+        #: 16 px dot under a larger UI scale).
+        self._glyph_font: QFont | None = None
         if bold or point_size:
             font = QFont(self.font())
             font.setBold(bool(bold))
             if point_size:
                 font.setPixelSize(max(1, round(point_size)))
-            self.setFont(font)
+            self._glyph_font = font
 
     # ── API ──────────────────────────────────────────────────────────────
     def color(self) -> QColor:
@@ -117,8 +122,12 @@ class ColorMark(QWidget):
         return self._shape
 
     # ── geometry ─────────────────────────────────────────────────────────
+    def glyphFont(self) -> QFont:  # noqa: N802 — Qt naming
+        """The font the text is drawn in: the one asked for, else the widget's."""
+        return QFont(self._glyph_font) if self._glyph_font is not None else self.font()
+
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
-        fm = self.fontMetrics()
+        fm = QFontMetrics(self.glyphFont())
         if self._shape in ("chip", "text"):
             pad = theme.Spacing.xs if self._shape == "chip" else 0
             return QSize(fm.horizontalAdvance(self._text) + 2 * pad, fm.height() + (2 if self._shape == "chip" else 0))
@@ -157,6 +166,7 @@ class ColorMark(QWidget):
                 radius = theme.Radii.xs if self._shape == "swatch" else min(rect.height() / 2, theme.Radii.sm)
                 p.drawRoundedRect(rect, radius, radius)
         if self._text:
+            p.setFont(self.glyphFont())
             p.setPen(self.ink())
             align = Qt.AlignCenter if self._shape != "text" else (Qt.AlignLeft | Qt.AlignVCenter)
             p.drawText(rect, align, self._text)

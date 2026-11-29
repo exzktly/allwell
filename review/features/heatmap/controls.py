@@ -17,8 +17,13 @@ state like a pick.
 
 Not specs: the Layout page's grid (a plate-shaped table of wells that are dragged and dropped, whose corner button is the
 table's own select-all) and the Labels page's rows (``labels_view.py``), text fields bound to a layout's labels, not to a
-state path; and the Labels row itself, a popover row of the inspector (``inspector_panels.make_popover_button``) whose
-page is lent, which a page-row spec cannot make.
+state path; and the Labels row itself (declined): a popover row of the inspector
+(``inspector_panels.make_popover_button``) with a summary and an ``on_open`` hook that fills its page, which is lent. The
+button carries the panel record the inspector and the phone sheet read, and a page-row spec's tool button has neither the
+record nor the lending, so it could not open the same page.
+
+The colour-map selector's *Reset* is kept as part of the shared ``LutSelector`` (declined as a page action: the Cell
+Browser and the Playground use the same widget); it reaches the state through ``lutChanged``.
 """
 
 from __future__ import annotations

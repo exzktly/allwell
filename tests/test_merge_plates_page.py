@@ -210,6 +210,7 @@ def test_interactive_input_reveals_a_preview_seeded_with_real_wells(qapp, tmp_pa
     # eventual run's.
     page._remap_cb.setChecked(True)
     page._remap_origin_edit.setText("C03")
+    page._remap_origin_edit.textEdited.emit("C03")  # typed: what a person does reaches the state
     page._remap_origin_edit.textChanged.emit("C03")
     assert page.dashboard._wells == ["A01", "C03"]
     assert page.dashboard._well_origin == {"A01": "ds1", "C03": "ds2"}
@@ -275,6 +276,7 @@ def test_dashboard_shown_even_when_remap_fails_before_the_worker_starts(qapp, tm
     page._dest_field.set_path(str(dest))
     page._remap_cb.setChecked(True)
     page._remap_origin_edit.setText("A11")  # shifts A03 to column 13 — out of range
+    page._remap_origin_edit.textEdited.emit("A11")  # typed: what a person does reaches the state
     page._refresh_run_enabled()
     assert page._run_btn.isEnabled()  # _remap_message() doesn't catch this
 
@@ -300,10 +302,12 @@ def test_remap_field_validates_well_token(qapp, tmp_path):
     page._dest_field.set_path(str(tmp_path / "dest"))
     page._remap_cb.setChecked(True)
     page._remap_origin_edit.setText("Z99")
+    page._remap_origin_edit.textEdited.emit("Z99")  # typed: what a person does reaches the state
     page._refresh_run_enabled()
     assert not page._run_btn.isEnabled()
 
     page._remap_origin_edit.setText("E01")
+    page._remap_origin_edit.textEdited.emit("E01")  # typed: what a person does reaches the state
     page._refresh_run_enabled()
     assert page._run_btn.isEnabled()
     ctrl.shutdown()
@@ -325,6 +329,7 @@ def test_remap_run_places_dataset_two_at_origin(qapp, tmp_path):
     page._dest_field.set_path(str(dest))
     page._remap_cb.setChecked(True)
     page._remap_origin_edit.setText("E01")
+    page._remap_origin_edit.textEdited.emit("E01")  # typed: what a person does reaches the state
     page._refresh_run_enabled()
 
     page.runRequested.emit()

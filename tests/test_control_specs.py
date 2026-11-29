@@ -205,6 +205,23 @@ class _Rows(QWidget):
         return row
 
 
+def test_a_row_label_read_from_the_store_recaptions_the_row(qapp):
+    """A callable label is the row's caption in an inspector home too: a refresh after its state changes re-captions
+    the row (the Nanowells Statistics *Control* / *vs* caption is the case it came from)."""
+    from PySide6.QtWidgets import QLabel
+
+    store = MappingStore({"s.test": "welch", "s.vs": "a"})
+    specs = [ControlSpec(id="vs", kind=k.CHOICE, label=lambda st: "Control" if st.read("s.test") == "rare" else "vs",
+                         place=k.data("Statistics"), bind="s.vs", options=(Option("a", "A"), Option("b", "B")))]
+    host, binder = _Rows(), Binder(store)
+    built = render_rows(host, specs, binder)
+    binder.refresh()
+    captions = lambda: [lab.text() for lab in host.findChildren(QLabel) if lab.text() in ("vs", "Control")]  # noqa: E731
+    assert captions() == ["vs"] and built["vs"].label is not None
+    binder.write("s.test", "rare")
+    assert captions() == ["Control"]
+
+
 def test_a_form_card_puts_the_label_in_its_column_and_a_checkbox_across(qapp):
     from widgets.form_grid import FormGrid
 

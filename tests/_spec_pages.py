@@ -20,6 +20,11 @@ def _nanowell_page(qtbot, tmp_path):
     ctx = _page(qtbot, _write_nanowell_dataset(tmp_path))
     ctx.state.selection.selected_wells = {"A01", "B01"}
     _loaded(qtbot, ctx)
+    # The pop-out crops window renders its own specs (POPOUT_WINDOW_SPECS) when it is first opened; open it, so the
+    # walk reaches them too.
+    from review.features.nanowell.tab_view import _popout_window
+
+    _popout_window(ctx)
     return ctx
 
 
@@ -31,19 +36,50 @@ def _nanowell_views(ctx):
     from review.features.nanowell.controls import VIEWS
     from review.features.nanowell.series_compute import baseline_at
 
+    from dataclasses import replace
+
+    from review.domain.sample_variables import Variable, VariableSet, VariableValue
+    from review.features.nanowell import distribution_style_compute as dsc
+
     st = ctx.state.feature_slice("nanowell")
     tps = list(st.data.timepoints())
+    layers, variables = st.layers, getattr(ctx.state.selection, "variables", None)
+    donor = VariableSet((Variable("v_donor", "Donor", values=(VariableValue("d1", "1"), VariableValue("d2", "2"))),),
+                        {"v_donor": {"A01": "d1", "B01": "d2"}})
 
-    def show(view):
+    def show(view, **variant):
         st.view, st.metric, st.moving, st.moving_centred = view, "brightness_fc", 3, False
         st.baseline, st.baseline_moving, st.axis = baseline_at(tps[-1]), 1, "time"
+        st.dist_style = variant.get("dist_style", dsc.AUTO)
+        st.identity_mode = variant.get("identity_mode", "blink")
+        st.layers = variant.get("layers", layers)
+        st.stats_test = variant.get("stats_test", "welch")
+        ctx.state.selection.variables = variant.get("variables", variables)
         nwc._call(ctx, "_nw_refresh_controls")
 
-    return [(view, (lambda v=view: show(v))) for view, _label in VIEWS]
+    views = [(view, (lambda v=view: show(v))) for view, _label in VIEWS]
+    # The controls one view offers only in one of its own states: the violin's Smoothing, the histogram's Bins, the
+    # distance colouring,
+    # the Array's image over measured positions, and a rare-responders test on a plate with a donor variable.
+    return views + [
+        ("distribution, violins", lambda: show("distribution", dist_style=dsc.VIOLIN)),
+        ("distribution, histograms", lambda: show("distribution", dist_style=dsc.HISTOGRAM)),
+        ("identity, distance", lambda: show("identity", identity_mode="distance")),
+        ("array, full resolution", lambda: show("array", layers=replace(layers, image="tiles", positions="measured"))),
+        ("statistics, rare responders", lambda: show("statistics", stats_test="rare", variables=donor)),
+    ]
 
 
 def _nanowell_binder(ctx):
     return ctx.widgets.get("_nw_binder")
+
+
+def _nanowell_quiet(monkeypatch):
+    """Each write redraws the page's figures, which is nine tenths of the walk's time and none of what it measures."""
+    from review.features.nanowell import controller as nwc
+
+    monkeypatch.setattr(nwc, "redraw", lambda *a, **k: None)
+    monkeypatch.setattr(nwc, "redraw_detail", lambda *a, **k: None)
 
 
 def _distribution_page(qtbot, tmp_path):
@@ -510,6 +546,47 @@ def _saved_cells_views(ctx):
 
 
 #: Modules defining ``SPECS`` that the walk does not build, each with why — an exemption is a row with a reason.
+def _dialog(make):
+    """A dialog of specs on a :class:`ui.dialog_state.DialogState`: the walk is handed the dialog as the window and
+    its body's binder (each foot is ``render_foot``'s, held by ``dialog_primary_is_default``)."""
+    from types import SimpleNamespace
+
+    def build(qtbot, tmp_path):
+        dialog = make()
+        qtbot.addWidget(dialog)
+        dialog.show()
+        return SimpleNamespace(window=dialog, binder=dialog.binder)
+    return build
+
+
+class _Fit:
+    """One analysis the Copy dialog offers, as ``review.core.recipe`` describes it."""
+
+    def __init__(self, key, title, status):
+        self.key, self.title, self.status = key, title, status
+
+    def describe(self):
+        return f"{self.title}: {self.status}"
+
+
+def _copy_analysis_page(qtbot, tmp_path):
+    from review.core.recipe_view import CopyAnalysisDialog
+
+    return _dialog(lambda: CopyAnalysisDialog([_Fit("gating", "Gating", "clean"), _Fit("ratios", "Ratios", "clean"),
+                                               _Fit("plots", "Plots", "clean")], "plateA"))(qtbot, tmp_path)
+
+
+def _reset_analysis_page(qtbot, tmp_path):
+    from review.core.reset_scopes_view import ResetAnalysisDialog
+
+    return _dialog(ResetAnalysisDialog)(qtbot, tmp_path)
+
+
+def _as_shown(c):
+    """A dialog has one state, the one it opens in."""
+    return [("as shown", lambda: None)]
+
+
 WALK_EXEMPT = {
     "review.features.home.cell_gating.controls": "two action specs, on a page that only a full app builds (its test "
                                                  "uses loaded_app); tests/test_cell_gating_controls_are_specs.py "
@@ -531,15 +608,33 @@ WALK_EXEMPT = {
                                "tests/test_remote_dialogs_controls_are_specs.py in the remote lane",
     "analyze.form_controls": "the Analyze form is mid-conversion (rows A1-A8); tests/test_analyze_form_controls_are_specs.py "
                              "drives the converted cards through the real AnalyzeTab until the form joins the walk",
+    "ui.dialog_checklist": "the checkbox specs a checklist dialog makes for each of its scopes; walked through the "
+                           "dialogs that use it, review.core.recipe_view and review.core.reset_scopes_view",
+    "ui.dataset_tools": "one action spec per tool and no value; tests/test_review_dialogs_are_specs.py presses one "
+                        "and holds that none is the default",
+    "ui.local_storage_view": "its area checkboxes are built after an asynchronous survey of the disk; "
+                             "tests/test_review_dialogs_are_specs.py waits for it and drives a tick into the state",
+    "review.features.home.cell_gating.optimizer_view": "a window only a full app opens (its test uses loaded_app); "
+                                                       "tests/test_review_dialogs_are_specs.py types into its fields "
+                                                       "and holds that Optimize is the default",
+    "review.features.image_browser.playground.nanowell_view": "one action spec (Copy settings) and no value; "
+                                                              "tests/test_review_dialogs_are_specs.py holds its reason "
+                                                              "and presses it",
+    "review.features.home.groups.controls": "Quick replicates, on the Groups tab whose builder needs a sample map "
+                                            "context; tests/test_review_dialogs_are_specs.py drives two settings into "
+                                            "the session state and holds Apply as the primary",
     "review.features.home.triage.controls": "six action specs and no value, each offered by the selected findings; "
                                             "tests/test_triage_controls_are_specs.py drives every one through the real "
                                             "page",
 }
 
 
-#: ``module defining SPECS -> (build, views, binder_of)``.
+#: ``module defining SPECS -> (build, views, binder_of[, quiet])``; *quiet*, given a ``monkeypatch``, silences what
+#: a page's writes set off that the walk does not measure (a figure's redraw).
 SPEC_PAGES = {
-    "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder),
+    "review.core.recipe_view": (_copy_analysis_page, _as_shown, lambda c: c.binder),
+    "review.core.reset_scopes_view": (_reset_analysis_page, _as_shown, lambda c: c.binder),
+    "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder, _nanowell_quiet),
     "review.features.distribution.controls": (_distribution_page, _distribution_views,
                                               lambda ctx: ctx.widgets.get("_distribution_binder")),
     "review.features.scatter.controls": (_scatter_page, _scatter_views,

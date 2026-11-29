@@ -139,9 +139,13 @@ def test_resolve_is_on_the_qc_band_and_nowhere_else(page, qtbot):  # noqa: F811
     on the Display page (the user's decision in #1375); it is offered on QC only."""
     _loaded(qtbot, page)
     nwc.set_view(page, "qc")
-    band, panel = _band_of(page), page.widgets.get("_nw_display_panel")
+    panel = page.widgets.get("_nw_display_panel")
+    band = _band_of(page).parentWidget()
+    while type(band).__name__ != "ControlBand":
+        band = band.parentWidget()
     resolve = page.widgets.get("_nw_queue_btn")
-    assert band.isAncestorOf(resolve) and not panel.isAncestorOf(resolve)
+    # An action spec on the band sits in the band's action zone, beside its scope zone.
+    assert any(w is resolve or w.isAncestorOf(resolve) for w in band.actions()) and not panel.isAncestorOf(resolve)
     assert resolve.isVisibleTo(page.widgets.get("_nw_metric_cb").window())
     nwc.set_view(page, "distribution")
     assert not is_offered(page, resolve)

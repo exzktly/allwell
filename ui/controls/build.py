@@ -531,13 +531,27 @@ def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=
         caption = ("" if first.label_hidden or first.kind in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW)
                    else first.label_for(binder.store))
         row = host.add_row(caption, *[w for _s, w, _a in built])
+        # The row's caption, kept on the first member's record: a label read from the store re-captions the row.
+        caption_label = _caption_of(row, caption) if caption and callable(first.label) else None
         members = []
         for spec, widget, adapter in built:
-            bound = binder.attach(spec, widget, adapter, home=home or spec.place.home)
+            label = caption_label if spec is first else None
+            bound = binder.attach(spec, widget, adapter, label=label, home=home or spec.place.home)
             members.append(bound)
             out[spec.id] = bound
         binder.attach_group(row, members)
     return out
+
+
+def _caption_of(row, caption: str):
+    """The label a rows host drew *caption* in: the row itself when it is that label, else its child of that text."""
+    from PySide6.QtWidgets import QLabel
+
+    if isinstance(row, QLabel) and row.text() == caption:
+        return row
+    if not isinstance(row, QWidget):
+        return None
+    return next((lab for lab in row.findChildren(QLabel) if lab.text() == caption), None)
 
 
 def render_form(grid, specs: Sequence[ControlSpec], binder: Binder, *, registry=None) -> dict[str, Bound]:

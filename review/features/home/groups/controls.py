@@ -9,6 +9,7 @@ state and never a widget. The button is the page's one primary command, built as
 from __future__ import annotations
 
 from review.domain.plate_layout import PLATE_COLS
+from review.features.home.groups.controller import rep_quick_pairs
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -46,8 +47,6 @@ class GroupsStore:
 
 
 def _apply(store: GroupsStore) -> None:
-    from review.features.home.groups.controller import rep_quick_pairs
-
     rep_quick_pairs(store.ctx)
 
 

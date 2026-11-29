@@ -35,7 +35,9 @@ def _another_value(spec, store, tmp_path):
     if spec.kind == k.NUMBER:
         step = spec.step_for(store)
         up = (current or spec.minimum) + step
-        return up if up <= spec.maximum else (current or spec.minimum) - step
+        value = up if up <= spec.maximum else (current or spec.minimum) - step
+        # A value a user could choose: a spin box with two decimals offers 0.15, never 0.15000000000000002.
+        return round(value, spec.decimals) if spec.decimals else value
     if spec.kind == k.PATH:
         return str(tmp_path) if current != str(tmp_path) else str(tmp_path.parent)
     if spec.kind == k.TEXT:
@@ -59,8 +61,10 @@ def _settle():
 
 
 @pytest.mark.parametrize("module", sorted(SPEC_PAGES))
-def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
-    build, views_of, binder_of = SPEC_PAGES[module]
+def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path, monkeypatch):
+    build, views_of, binder_of, *quiet = SPEC_PAGES[module]
+    if quiet:
+        quiet[0](monkeypatch)       # a page whose writes redraw a figure: the walk measures controls, not plots
     # A module's ``SPECS`` when it has one; a page that builds its specs from a function (a Datasets converter whose
     # pickers take the page's own callables) declares them by rendering them, which the binder records.
     declared = getattr(importlib.import_module(module), "SPECS", ())
@@ -79,9 +83,12 @@ def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
         _settle()
         findings = [f for check in lc.SPEC_CHECKS for f in check(ctx.window, binder)]
         assert not findings, (view, "as shown", [str(f) for f in findings])
+        dirty = False
         for spec in specs:
-            show()              # each control from the scenario itself, not from the change the last one made
-            _settle()
+            if dirty:           # each control from the scenario itself, not from the change the last one made
+                show()
+                _settle()
+                dirty = False
             homes = [b for b in binder.controls() if b.spec.id == spec.id]
             offered = [b for b in homes if b.widget.property("specWanted") and b.widget.isEnabled()]
             if not spec.valued or not offered:
@@ -91,6 +98,7 @@ def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
             if value is None:
                 continue
             binder.write(spec.bind, value)
+            dirty = True
             _settle()
             walked.add(spec.id)
             expected = store.read(spec.bind)

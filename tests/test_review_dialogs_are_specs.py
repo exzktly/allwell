@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QDialog  # noqa: E402
 
 from tests.test_local_storage import home, populated  # noqa: E402,F401
+from tests.test_nanowell_full_montage import montage_page  # noqa: E402,F401
 from tests.test_nanowell_page_array_layers import qc_page  # noqa: E402,F401
 
 

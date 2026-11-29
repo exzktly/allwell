@@ -93,6 +93,8 @@ class DatasetToolsList(QDialog):
                  for tool_id, tool in self._tools.items()]
         built = render_rows(_ToolRows(self, lay, [t.about for t in tools]), specs, self.binder)
         self.buttons: dict[str, QPushButton] = {t.label: built[i].widget for i, t in self._tools.items()}
+        for button in self.buttons.values():
+            button.setAutoDefault(False)        # a list of commands has no primary: Enter runs none of them
         self.binder.refresh()
         lay.addStretch(1)
 

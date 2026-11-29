@@ -30,13 +30,24 @@ def page(qtbot, tmp_path):
     return ctx
 
 
-def test_every_spec_is_rendered_once_under_the_name_the_page_always_used(page):
+def test_every_spec_is_rendered_under_the_name_the_page_always_used(page):
+    """Each spec is rendered, and its registry name holds a widget bound to it. A setting shared by several homes —
+    the crop settings beside the strip, in Extremes, in the pop-out and on the Array view — is rendered once per home
+    (``_section_controls.render_setting``), each widget on the one binder; every other spec is rendered once."""
+    from review.features.nanowell.tab_view import _popout_window
+
+    _popout_window(page)                     # the pop-out renders its own specs when it is first opened
     binder = page.widgets.get("_nw_binder")
+    rendered = [b.spec.id for b in binder.controls()]
+    shared = {"crop_cells", "image_channel"}
     for spec in nwcontrols.SPECS:
         widget = page.widgets.get(spec.registry)
         bound = bound_of(widget)
         assert bound is not None and bound.spec is spec, spec.id
-        assert [b.spec.id for b in binder.controls()].count(spec.id) == 1, spec.id
+        if spec.id in shared:
+            assert rendered.count(spec.id) >= 2, spec.id
+        else:
+            assert rendered.count(spec.id) == 1, (spec.id, rendered.count(spec.id))
 
 
 def test_the_metric_combo_writes_the_state_and_follows_a_change_made_elsewhere(page):

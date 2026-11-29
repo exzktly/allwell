@@ -65,9 +65,9 @@ reason in the row and at the site.
 | I1 | `ui/controls/spec.py`: `ControlSpec`, `Option`, `Placement`, the eleven kinds, the four button kinds; validation of the design language's control-choice rules at construction | done | `tests/test_control_specs.py` |
 | I2 | `ui/controls/binding.py`: `Binder` over a page `Store`; writes on user change, re-reads every bound value, option list, enabled state and reason, visibility and summary on any state change; owns signal suppression | done | `tests/test_control_specs.py` (switch knob after a quiet sync; no write-back during refresh) |
 | I3 | `ui/controls/build.py`: one builder per kind, and the homes — band, inspector page section, form card (`FormGrid`), dialog body and foot | done | `tests/test_control_specs.py` (every kind built and bound; a foot row's Enter goes to its primary; decimal numbers; `render_actions` for a foot row a page owns; `adopt` for a hand-built widget with a `bindingAdapter`) |
-| I4 | Phone Controls sheet builds its own widgets from a spec-driven page's specs instead of borrowing the band | todo | The pilot keeps the band lent to the sheet as every other page does (`ui/phone_inspector.py`); the band's spec-built controls are not individually lent. Needs a page-level spec roster the shell can ask for |
-| I5 | Inspector pages of spec-driven pages are built for the inspector (owned, deleted on leave) instead of lent | todo | The pilot's Data page is still a `make_data_page` panel lent to the inspector; only the controls in it are spec-built |
-| I6 | Retire lending (`widgets/inspector.py` `_lend` / `_give_back`) once no page lends | todo | Blocked on I4, I5 and every page row |
+| I4 | Phone Controls sheet builds its own widgets from a spec-driven page's specs instead of borrowing the band | todo | After I5 (§4.9): the sheet's Data tab is rendered from the band's specs as inspector rows on the page's binder, with the band's hand-built buttons (panel rows, actions) lent as they are now; a band with hand-built controls keeps lending those alone |
+| I5 | Inspector pages of spec-driven pages are built for the inspector (owned, deleted on leave) instead of lent | doing | Design in §4.9. Step 1: `widgets.inspector.Inspector` takes an *owned* page (`setTabWidget` / `pushPage` with `owned=True`), which it deletes on leave instead of giving back; step 2: `inspector_panels.make_spec_panel` declares a panel by a builder, and pressing its button pushes a page built fresh from the page's specs on the page's binder; step 3: the pilot, Distribution's two panels (measured all-spec: 7 bound controls, 0 hand-built); step 4: every other panel the probe finds all-spec |
+| I6 | Retire lending (`widgets/inspector.py` `_lend` / `_give_back`) once no page lends | todo | Lending stays for hand-built content until that content is a spec or declined. Measured by the probe in §4.9: Scatter's panels still hold the shared SEM/SD bank (R28) and the nanowell combos. The row closes as `declined` for whatever is declined hand-built at the end, with the list |
 
 ### 4.2 Measured checks (step 5)
 
@@ -181,6 +181,31 @@ reason in the row and at the site.
 |---|---|---|---|
 | X1 | Lower `test_monolith_budgets` / `test_complexity_ratchet` entries as hand-written builders go | todo | Lowered per page row; never raised |
 
+### 4.9 Design: owned inspector pages (I4–I6)
+
+**What exists.** A page builds each inspector panel once, at page build, through
+`review/core/inspector_panels.make_popover_button` / `make_data_page`: a hidden `content` widget parented to its
+button, filled by the page (spec rows through `render_rows`, and hand-built widgets beside them). The inspector
+*lends* it: `widgets/inspector.Inspector._lend` re-parents it into a page and `_give_back` returns it to its home
+on leave. On a phone the sheet's Data tab is the page's band itself, lent and laid out as a form.
+
+**What changes.** A panel whose content is only specs is declared by a *builder* instead
+(`make_spec_panel(text, parent, *, ctx, tab, specs, binder, registry)`). Pressing its button builds a fresh content
+widget — `render_rows` of the specs on the page's own binder — and pushes it as an **owned** page: the inspector
+deletes it when it leaves, instead of giving it back. The binder holds a record for each home a spec is rendered
+in and prunes the dead ones on refresh, so building per open costs a render and leaks nothing; the state lives on
+the store, so a fresh page shows exactly what a kept one would.
+
+**What does not change.** A panel with hand-built content keeps lending. Converting it is the hand-built control's
+own row (R28's SEM/SD bank, the nanowell combos), or a decline with its reason.
+
+**Measured.** A probe over the plot pages' panels (bound spec controls against hand-built interactive widgets):
+Distribution's Display and Data panels 7 bound / 0 hand-built; Scatter's Display 2 / 1 (the saved-set highlight
+combo), its Data panels 4 / 4 and 0 / 2 (the SEM/SD bank). Re-run it per page as each is converted.
+
+**Order.** I5 step 1 (owned pages in the inspector, with a machinery test that the page is deleted, not returned),
+step 2 (`make_spec_panel`), step 3 (Distribution), then each all-spec panel; then I4 on the same mechanism; I6 last.
+
 ## 5. Phase 2 — QML (after phase 1, and only on the spike's go)
 
 | # | Item | State | Evidence / note |
@@ -197,7 +222,7 @@ with them. Written as `state: n` per state.
 
 <!-- counts -->
 done: 64
-doing: 8
-todo: 11
+doing: 9
+todo: 10
 declined: 4
 <!-- /counts -->

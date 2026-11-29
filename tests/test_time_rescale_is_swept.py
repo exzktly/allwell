@@ -38,8 +38,8 @@ ALLOWED = {
     "review/core/plot_state.py",
     # The single door: turns the two fields into one ``TimeRescale``.
     "review/domain/time_rescale.py",
-    # Writes them, one control each, and reads them back for the preview.
-    "review/features/export/properties_view.py",
+    # Writes them, one control each, and reads them back for the preview (the Properties panel's specs).
+    "review/features/export/controls.py",
     # Saves and restores them, under one key each.
     "review/persistence/view_state.py",
 }

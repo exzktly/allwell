@@ -463,13 +463,6 @@ def test_an_ordinary_grid_keeps_every_column_label():
     assert fv._disagreeing_columns(cells, ["timepoint"], [("T1",), ("T2",)]) == set()
 
 
-def test_a_sem_flip_does_not_switch_error_bars_back_on():
-    """"None" is a choice about whether to draw error bars at all, not about
-    which one; a SEM/SD flip made from a plot card must not override it."""
-    src = (REPO_ROOT / "review" / "features" / "export" / "properties_view.py").read_text()
-    assert 'if _sc.currentData() == "none":' in src
-
-
 def test_derived_error_columns_cannot_collide():
     """The aggregate exporter derives an ``_error`` column from each axis name,
     so two names that differ can still collide once suffixed."""

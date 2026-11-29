@@ -41,5 +41,6 @@ class SampleMapStore:
 
 
 SPEC = ControlSpec(id="layer", kind=k.SEGMENTED, label="Layer", place=k.band(), bind=PATH,
+                   label_hidden="a view switch: its three segments name the layers it shows",
                    options=tuple(Option(layer, layer) for layer in LAYERS))
 SPECS: tuple[ControlSpec, ...] = (SPEC,)

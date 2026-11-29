@@ -46,12 +46,12 @@ def build_specs(*, pick_source: Callable, pick_dest: Callable, dest_rule: Callab
         ControlSpec(id="ome_destination", kind=k.PATH, label="Destination folder", place=folders,
                     bind="ome.destination", extra={"pick": pick_dest, "validator": dest_rule}),
         ControlSpec(id="ome_rows", kind=k.TEXT, label="Rows", place=plate, bind="ome.rows", disabled=_grid_locked,
-                    label_hidden="the row's own caption reads “Grid (rows × cols)”"),
+                    label_hidden="the row's own caption reads “Grid (rows × cols)”", extra={"sample": "2"}),
         ControlSpec(id="ome_cols", kind=k.TEXT, label="Columns", place=plate, bind="ome.cols", disabled=_grid_locked,
-                    label_hidden="the row's own caption reads “Grid (rows × cols)”"),
+                    label_hidden="the row's own caption reads “Grid (rows × cols)”", extra={"sample": "3"}),
         ControlSpec(id="ome_origin", kind=k.TEXT, label="Origin", place=plate, bind="ome.origin",
                     placeholder="A01", disabled=_grid_locked,
-                    label_hidden="the row's own caption names it"),
+                    label_hidden="the row's own caption names it", extra={"sample": "B02"}),
         ControlSpec(id="ome_direction", kind=k.CHOICE, label="Sweep", place=plate, bind="ome.direction",
                     options=DIRECTIONS, disabled=_grid_locked, label_hidden="the row's own caption names it"),
         ControlSpec(id="ome_snake", kind=k.CHECKBOX, label="Snake (alternate lines run backwards)", place=plate,
@@ -59,13 +59,13 @@ def build_specs(*, pick_source: Callable, pick_dest: Callable, dest_rule: Callab
         ControlSpec(id="ome_fovs", kind=k.TEXT, label="FOVs/well", place=how, bind="ome.fovs", placeholder="auto",
                     disabled=_locked,
                     tooltip="Fields of view per well (blank = derive it from the file's position count and the "
-                            "wells above)."),
+                            "wells above).", extra={"sample": "4"}),
         ControlSpec(id="ome_stride", kind=k.TEXT, label="Keep every nth timepoint", place=how, bind="ome.stride",
                     placeholder="all", disabled=_locked,
                     tooltip=("Leave blank to convert every timepoint. Set 3 to convert the first and then every "
                              "third one after it, which is how a densely-sampled timelapse is converted at a coarser "
                              "resolution without re-exporting it. The kept timepoints keep their own names, so a "
-                             "four-hourly run gives 0h, 12h, 24h.")),
+                             "four-hourly run gives 0h, 12h, 24h."), extra={"sample": "2"}),
         ControlSpec(id="ome_frame_order", kind=k.CHOICE, label="Frame order", place=how, bind="ome.frame_order",
                     options=FRAME_ORDERS, disabled=_locked,
                     visible=lambda store: bool(store.read("ome.frame_order_offered")),
@@ -80,7 +80,7 @@ def build_specs(*, pick_source: Callable, pick_dest: Callable, dest_rule: Callab
                     bind="ome.workers", placeholder="auto", disabled=_locked,
                     label_hidden="the foot row's own caption reads “Workers”",
                     tooltip=("Parallel conversion threads (blank = auto). Wells are converted in parallel, so this "
-                             "is capped at the number of wells; lower it if a single spinning disk thrashes.")),
+                             "is capped at the number of wells; lower it if a single spinning disk thrashes."), extra={"sample": "2"}),
         ControlSpec(id="ome_open", kind=k.ACTION, label="Open dataset in Analyze", button=k.DEFAULT,
                     place=k.Placement(k.DIALOG_FOOT), visible=lambda store: bool(store.read("ome.dest_root")),
                     on_press=lambda store: store.press("open")),

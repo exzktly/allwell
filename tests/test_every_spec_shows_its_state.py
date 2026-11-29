@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from tests import _layout_checks as lc  # noqa: E402
 from tests._repo_scan import PACKAGE_ROOTS, REPO_ROOT, parse_source, python_sources  # noqa: E402
-from tests._spec_pages import SPEC_PAGES  # noqa: E402
+from tests._spec_pages import SPEC_PAGES, WALK_EXEMPT  # noqa: E402
 from ui.controls import spec as k  # noqa: E402
 
 
@@ -62,7 +62,9 @@ def _settle():
 @pytest.mark.parametrize("module", sorted(SPEC_PAGES))
 def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
     build, views_of, binder_of = SPEC_PAGES[module]
-    declared = importlib.import_module(module).SPECS
+    # A module's ``SPECS`` when it has one; a page that builds its specs from a function (a Datasets converter whose
+    # pickers take the page's own callables) declares them by rendering them, which the binder records.
+    declared = getattr(importlib.import_module(module), "SPECS", ())
     ctx = build(qtbot, tmp_path)
     binder = binder_of(ctx)
     store = binder.store
@@ -104,17 +106,22 @@ def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path):
 
 
 def test_every_spec_module_is_walked():
-    """A module that defines ``SPECS`` of ``ControlSpec`` is a converted page: it is in ``tests/_spec_pages.py``."""
+    """A module that makes a ``ControlSpec`` is a converted page's: it is walked in ``tests/_spec_pages.py``, or
+    exempt there with its reason. Found by the call, not by a ``SPECS`` name, so a page whose specs are built by a
+    function is found too."""
     import ast
 
     found = set()
     for path in python_sources(roots=PACKAGE_ROOTS):
+        rel = path.relative_to(REPO_ROOT)
+        if rel.parts[0] == "ui" and rel.parts[1:2] == ("controls",):
+            continue                    # the machinery itself
         tree = parse_source(path)
-        for node in tree.body:
-            target = node.target if isinstance(node, ast.AnnAssign) else (
-                node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None)
-            if isinstance(target, ast.Name) and target.id == "SPECS" and "ControlSpec" in ast.unparse(node):
-                found.add(".".join(path.relative_to(REPO_ROOT).with_suffix("").parts))
+        if any(isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) == "ControlSpec"
+               for n in ast.walk(tree)):
+            found.add(".".join(rel.with_suffix("").parts))
     assert found, "the scan found no spec module at all: it is not reading what it should"
-    assert found == set(SPEC_PAGES), {"not walked": sorted(found - set(SPEC_PAGES)),
-                                      "walked but gone": sorted(set(SPEC_PAGES) - found)}
+    covered = set(SPEC_PAGES) | set(WALK_EXEMPT)
+    assert not set(SPEC_PAGES) & set(WALK_EXEMPT), "a module is both walked and exempt"
+    assert found == covered, {"neither walked nor exempt": sorted(found - covered),
+                              "listed but gone": sorted(covered - found)}

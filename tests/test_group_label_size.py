@@ -13,6 +13,8 @@ a number, at a setting (20) no default produces.
 
 from __future__ import annotations
 
+from tests._properties_access import get, put  # noqa: F401
+
 from types import SimpleNamespace
 
 import matplotlib
@@ -120,6 +122,6 @@ def test_the_properties_control_resizes_the_labels_on_screen(qtbot, monkeypatch)
                         lambda self: redraws.append(1), raising=False)
     sb = ExportStyleSidebar(app, None, fig, canvas, default_name="bar")
     qtbot.addWidget(sb)
-    sb._setters["group_label_size"](20)
+    put(sb, "group_label_size", 20)
     assert _footers(fig.axes[0]) == [("CTRL", 20.0), ("TREAT", 20.0)]
     assert redraws == []

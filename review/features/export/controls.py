@@ -1,13 +1,11 @@
 """The Properties sidebar's controls that write ``PlotState`` directly, as specs (``ui.controls``).
 
 The Properties panel (``properties_view.ExportStyleSidebar``, the inspector's Appearance tab) holds two kinds of
-control, and only one of them is here:
+control, both specs on one binder:
 
-* **Figure-style preferences** — fonts, ticks, limits, legend, grid, lines and markers, layout, the profile — are keys
-  of the figure's own preference dictionary, read and written as one batch by ``ExportStyleSidebar._persist`` through
-  the ``_getters`` / ``_setters`` maps (per-axis buckets, facet hiding and profile presets all go through them). They
-  stay hand-built: a spec binds one state path to one control, and these share a persistence contract that is not
-  one path per control.
+* **Figure-style preferences** — fonts, ticks, limits, legend, grid, lines and markers, layout — are keys of the
+  figure's own preference dictionary, bound to ``pref.<key>`` and routed under the axis target by
+  :class:`pref_controls.PrefStore` (``StyleStore.prefs``), whose docstring also says which few stay hand-built.
 * **Controls that write a typed field of ``PlotState``** — the colour mode, the Statistics segments, the Bars and
   Beeswarm geometry, the two Overlays switches and the value-label format, the Time-axis correction, Show gates — and
   the footer's three commands. Each is a spec below, kept on its state by one :class:`ui.controls.binding.Binder`
@@ -47,6 +45,8 @@ from review.domain.time_rescale import (
     factor_for_interval as _factor_for_interval,
     rescale_for as _rescale_for,
 )
+from review.features.export import pref_controls
+from review.features.export.pref_controls import PrefStore
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -98,6 +98,8 @@ class StyleStore:
 
     def __init__(self, sidebar) -> None:
         self._ref = weakref.ref(sidebar)
+        #: The figure-style preferences (``pref.<key>``), which ``pref_controls`` routes through the axis target.
+        self.prefs = PrefStore(sidebar)
         self.colour: ColourTarget | None = colour_target(sidebar)
         #: Whether this figure reads None and 95% CI (``error_bar_settings``: the bar plot and the heat map), set by
         #: the panel from the figure's style facets before the Statistics controls are built.
@@ -145,17 +147,21 @@ class StyleStore:
         return self.sidebar._app._app_state.plot
 
     def read(self, path: str) -> Any:
+        if path.startswith("pref."):
+            return self.prefs.read(path[len("pref."):])
         return self._read[path]()
 
     def write(self, path: str, value) -> None:
+        if path.startswith("pref."):
+            self.prefs.write(path[len("pref."):], value)
+            return
         self._write[path](value)
 
     # ── what predicates ask ───────────────────────────────────────────────
 
     def facet_live(self, facet: str) -> bool:
         """Whether the view on screen draws *facet* (the panel hides the rows of one it does not)."""
-        sidebar = self.sidebar
-        return facet in sidebar._facets.live(sidebar._style_view())
+        return facet in self.sidebar._live_facets()
 
     def bar_is_auto(self) -> bool:
         return self.read("style.bar_auto")
@@ -515,4 +521,5 @@ SPECS: tuple[ControlSpec, ...] = (
                 on_press=lambda s: s.export()),
 )
 
-BY_ID: dict[str, ControlSpec] = k.by_id(SPECS)
+#: Every spec of the panel: the ``PlotState`` ones above and ``pref_controls``' figure-style preferences.
+BY_ID: dict[str, ControlSpec] = k.by_id((*SPECS, *pref_controls.SPECS))

@@ -48,12 +48,13 @@ def test_every_spec_the_figure_offers_is_a_bound_control(qtbot, monkeypatch):
     """A spec is on a panel as a widget the binder holds, not as a hand-built one beside it: ``bound_of`` answers for
     each, and the widget carries its spec's id. The Bar figure is offered everything but Show gates, which is the
     per-cell scatter's; the scatter is offered that one."""
-    from review.features.export.controls import SPECS
+    from review.features.export.controls import BY_ID
     from ui.controls.binding import bound_of
 
     _a, _f, bar, _c = _build(qtbot, monkeypatch, "_bar_fig")
     ids = {b.spec.id for b in bar._binder.controls()}
-    assert ids == {s.id for s in SPECS} - {"show_gates"}
+    # Not offered on the Bar figure: the per-cell scatter's gates and log pair, and the colour scale's limits.
+    assert ids == set(BY_ID) - {"show_gates", "scatter_x_log", "scatter_y_log", "c_lim_min", "c_lim_max"}
     for bound in bar._binder.controls():
         assert bound_of(bound.widget) is bound and bound.widget.property("specId") == bound.spec.id
     _a, _f, scatter, _c = _build(qtbot, monkeypatch, "_scatter_fig")
@@ -399,3 +400,223 @@ def test_a_row_withheld_by_a_view_comes_back_whole(qtbot, monkeypatch):
     assert auto.isHidden() and step.isHidden() and auto.parentWidget().isHidden()
     mark_style_view(app._ctx, fig, "")
     assert not auto.isHidden() and not step.isHidden() and not auto.parentWidget().isHidden()
+
+
+# ── the figure-style preferences: pref.<key> under the axis target ───────────
+
+def _two_panel(qtbot, monkeypatch, attr: str = "_line_fig"):
+    """The sidebar on a figure with two panels, so "Axis #" has a choice, re-gated as the app does."""
+    from review.core.plot_style import regate_properties
+
+    app, fig, sb, calls = _build(qtbot, monkeypatch, attr)
+    fig.add_subplot(2, 1, 2)
+    regate_properties(app._ctx, fig)
+    return app, fig, sb, calls
+
+
+def test_the_axis_target_is_a_choice_that_offers_the_panels_the_figure_has(qtbot, monkeypatch):
+    """The picker is a spec: its options are the figure's panels and its row appears only when there is a choice."""
+    _app, _fig, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    assert all(w.isHidden() for w in sb._axis_row), "one panel: no choice, no row"
+    _app, _fig, sb, _c = _two_panel(qtbot, monkeypatch)
+    cb = sb._axis_cb
+    assert [cb.itemText(i) for i in range(cb.count())] == ["All", "1", "2"]
+    assert not any(w.isHidden() for w in sb._axis_row)
+    cb.setCurrentText("2")
+    assert sb._current_axis == "2" and sb._prefs["axis_target"] == "2"
+    assert sb._store.prefs.read("axis_target") == "2"
+
+
+def test_a_font_size_edited_with_all_targeted_writes_the_baseline_and_the_all_bucket(qtbot, monkeypatch):
+    """The exact value reaches ``prefs`` and the "All" bucket. A control writing only its widget's value, or only
+    the bucket, leaves the style pass (which reads the flat key for "All") on the old size."""
+    _a, _f, sb, _calls = _two_panel(qtbot, monkeypatch)
+    _w(sb, "title_size").setValue(30)
+    assert sb._prefs["title_size"] == 30 and sb._axis_buckets["All"]["title_size"] == 30
+    assert sb._prefs["axis_label_size"] == 18, "only its own key"
+
+
+def test_a_font_size_edited_with_one_axis_targeted_stays_in_that_axis_s_bucket(qtbot, monkeypatch):
+    """The leak this rule exists for: a single-axis edit that also wrote the baseline would resize every panel.
+    Another panel keeps showing the baseline, and an "All" edit afterwards drops the override."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    _w(sb, "title_size").setValue(30)                         # the baseline, from "All"
+    sb._axis_cb.setCurrentText("1")
+    assert _w(sb, "title_size").value() == 30, "an axis with no override shows the baseline"
+    _w(sb, "title_size").setValue(12)
+    assert sb._prefs["title_size"] == 30, "the baseline must not move"
+    assert sb._axis_buckets["1"]["title_size"] == 12
+    sb._axis_cb.setCurrentText("2")
+    assert _w(sb, "title_size").value() == 30
+    sb._axis_cb.setCurrentText("1")
+    assert _w(sb, "title_size").value() == 12
+    sb._axis_cb.setCurrentText("All")
+    _w(sb, "title_size").setValue(25)
+    assert sb._prefs["title_size"] == 25 and "title_size" not in sb._axis_buckets["1"], (
+        "an All edit resets every panel to the new baseline")
+
+
+def test_the_tick_switches_and_choice_route_like_the_sizes(qtbot, monkeypatch):
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    _w(sb, "tick_minor").setChecked(True)
+    assert sb._prefs["tick_minor"] is True
+    sb._axis_cb.setCurrentText("2")
+    _w(sb, "tick_direction").setCurrentIndex(1)               # "in"
+    assert sb._axis_buckets["2"]["tick_direction"] == "in" and sb._prefs["tick_direction"] == "out"
+    sb._axis_cb.setCurrentText("All")
+    assert _w(sb, "tick_direction").currentData() == "out"
+
+
+def test_a_preference_written_elsewhere_is_shown_for_the_targeted_axis(qtbot, monkeypatch):
+    """A dataset load rewrites the figure's preferences behind the cached panel: after the re-seed the control shows
+    them, for the axis the panel is on. A control read once at build shows the old size."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    sb._prefs["title_size"] = 41
+    sb._axis_buckets["All"]["title_size"] = 41
+    sb._resync_pref_fields()
+    assert _w(sb, "title_size").value() == 41
+
+
+def _summary(sb, title: str) -> str:
+    """The one-glance text a folded section shows (the help-role label set as its value widget)."""
+    from PySide6.QtWidgets import QLabel
+    from widgets.collapsible_section import CollapsibleSection
+
+    for sec in sb.findChildren(CollapsibleSection):
+        if sec.titleText() == title:
+            for label in sec.findChildren(QLabel):
+                if label.property("textRole") == "help" and not label.property("textTone") and not label.wordWrap():
+                    return label.text()
+    return ""
+
+
+def test_the_legend_controls_write_their_own_keys_and_the_summary_follows(qtbot, monkeypatch):
+    """A switch, a stepper and a choice, each writing one key with the exact value. The summary is read off the
+    switch's state, so one that was set once at build keeps saying On."""
+    _a, _f, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    assert _summary(sb, "Legend") == "On"
+    _w(sb, "legend_show").setChecked(False)
+    assert sb._prefs["legend_show"] is False and _summary(sb, "Legend") == "Off"
+    _w(sb, "legend_font_size").setValue(17)
+    assert sb._prefs["legend_font_size"] == 17
+    _w(sb, "legend_loc").setCurrentIndex(2)
+    assert sb._prefs["legend_loc"] == "upper left" and sb._prefs["legend_show"] is False
+    sb._prefs["legend_loc"] = "lower right"
+    sb._resync_pref_fields()
+    assert _w(sb, "legend_loc").currentData() == "lower right"
+
+
+def test_the_grid_controls_write_their_keys_and_the_summary_follows(qtbot, monkeypatch):
+    """The opacity is a stepper (the exact fraction), the style a choice whose data is the matplotlib token."""
+    _a, _f, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    assert _summary(sb, "Grid") == "On"
+    _w(sb, "grid_alpha").setValue(0.35)
+    assert sb._prefs["grid_alpha"] == pytest.approx(0.35)
+    _w(sb, "grid_style").setCurrentIndex(2)
+    assert sb._prefs["grid_style"] == ":" and sb._prefs["grid_alpha"] == pytest.approx(0.35)
+    _w(sb, "grid_show").setChecked(False)
+    assert sb._prefs["grid_show"] is False and _summary(sb, "Grid") == "Off"
+
+
+def test_a_line_style_choice_writes_the_token_not_the_label(qtbot, monkeypatch):
+    """"Dashed (––)" is what a reader sees and "--" is what matplotlib takes; a choice writing its text stores a style
+    that draws nothing. The marker size and width steppers write their own keys."""
+    _a, _f, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    choice = _w(sb, "line_style")
+    assert [choice.itemText(i) for i in range(choice.count())][:2] == ["Solid (—)", "Dashed (––)"]
+    choice.setCurrentIndex(1)
+    assert sb._prefs["line_style"] == "--"
+    _w(sb, "line_width").setValue(2.5)
+    _w(sb, "marker_size").setValue(7.5)
+    assert sb._prefs["line_width"] == pytest.approx(2.5) and sb._prefs["marker_size"] == pytest.approx(7.5)
+    assert sb._prefs["marker_edge_width"] == 0.8
+    sb._prefs["line_style"] = ":"
+    sb._resync_pref_fields()
+    assert choice.currentData() == ":"
+
+
+def test_a_limit_typed_with_all_targeted_reaches_the_flat_key_and_the_all_bucket(qtbot, monkeypatch):
+    """The exact text, committed as a user commits it (Enter). A field that kept its text in the widget alone leaves the
+    style pass, which reads the key, on the old limit."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    field = _w(sb, "y_lim_max")
+    field.setText("4.5")
+    field.editingFinished.emit()
+    assert sb._prefs["y_lim_max"] == "4.5" and sb._axis_buckets["All"]["y_lim_max"] == "4.5"
+    assert sb._prefs["y_lim_min"] == "" and _w(sb, "x_lim_max").text() == ""
+
+
+def test_a_limit_typed_for_one_axis_is_that_axis_s_and_the_others_show_none(qtbot, monkeypatch):
+    """The limit is in the bucket of the targeted axis (and the flat key, which the style pass applies to a targeted
+    axis). A panel with no limit of its own shows none — not the one typed for its neighbour."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    sb._axis_cb.setCurrentText("1")
+    field = _w(sb, "y_lim_min")
+    field.setText("0.5")
+    field.editingFinished.emit()
+    assert sb._axis_buckets["1"]["y_lim_min"] == "0.5" and "All" not in sb._axis_buckets or (
+        sb._axis_buckets["All"].get("y_lim_min") in ("", None))
+    sb._axis_cb.setCurrentText("2")
+    assert field.text() == ""
+    sb._axis_cb.setCurrentText("1")
+    assert field.text() == "0.5"
+
+
+def test_the_log_switch_writes_its_key_and_redraws_the_figure(qtbot, monkeypatch):
+    """A redraw, not only a restyle: a tab that pins its own log state overrules a restyle outright. The base combo
+    that stays hand-built is read into the summary beside it."""
+    _a, _f, sb, calls = _two_panel(qtbot, monkeypatch)
+    _w(sb, "y_log").setChecked(True)
+    assert sb._prefs["y_log"] is True and sb._axis_buckets["All"]["y_log"] is True
+    assert "bound" in calls and _summary(sb, "Limits & scale") == "Y log"
+    sb._log_axis_widgets["y"][2].setCurrentText("2")
+    assert _summary(sb, "Limits & scale") == "Y log base 2"
+
+
+def test_the_per_cell_scatter_s_log_switches_write_the_scatter_keys(qtbot, monkeypatch):
+    """The scatter pins its log state to preferences of its own (default on); writing the shared key would turn a
+    switch that reads ``scatter_x_log`` into one that does nothing."""
+    _a, _f, sb, _c = _build(qtbot, monkeypatch, "_scatter_fig")
+    assert _w(sb, "scatter_x_log").isChecked() and "x_log" not in {b.spec.id for b in sb._binder.controls()}
+    _w(sb, "scatter_x_log").setChecked(False)
+    assert sb._prefs["scatter_x_log"] is False and sb._prefs["x_log"] is False
+
+
+def test_auto_scale_blanks_every_limit_field_and_every_bucket(qtbot, monkeypatch):
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    sb._axis_cb.setCurrentText("2")
+    field = _w(sb, "y_lim_max")
+    field.setText("9")
+    field.editingFinished.emit()
+    sb._axis_cb.setCurrentText("All")
+    _w(sb, "auto_scale").click()
+    assert sb._axis_buckets["2"].get("y_lim_max", "") in ("", None) and sb._prefs["y_lim_max"] == ""
+    sb._axis_cb.setCurrentText("2")
+    assert field.text() == ""
+
+
+def test_turning_one_layout_engine_on_writes_the_other_off_whatever_axis_is_targeted(qtbot, monkeypatch):
+    """Both on drew Constrained, so Tight looked on and did nothing: the write of one is also the write of the other.
+    The layout is the figure's, not an axis's, so it reaches the flat key and no bucket even with one panel targeted
+    (a store routing every key through the bucket would file it under "2")."""
+    _a, _f, sb, _c = _two_panel(qtbot, monkeypatch)
+    sb._axis_cb.setCurrentText("2")
+    _w(sb, "layout_constrained").setChecked(True)
+    assert sb._prefs["layout_constrained"] is True
+    _w(sb, "layout_tight").setChecked(True)
+    assert sb._prefs["layout_tight"] is True and sb._prefs["layout_constrained"] is False
+    assert not _w(sb, "layout_constrained").isChecked()
+    assert "layout_tight" not in sb._axis_buckets["2"]
+
+
+def test_phone_layout_greys_the_layout_switches_with_the_reason(qtbot, monkeypatch):
+    from core import phone_layout
+    from review.core.plot_style import regate_properties
+    from review.features.export.pref_controls import PHONE_LAYOUT_REASON
+
+    app, fig, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    assert all(t.isEnabled() for t in sb._layout_engine_toggles)
+    monkeypatch.setattr(phone_layout, "is_on", lambda: True)
+    regate_properties(app._ctx, fig)
+    for toggle in sb._layout_engine_toggles:
+        assert not toggle.isEnabled() and PHONE_LAYOUT_REASON in toggle.toolTip()

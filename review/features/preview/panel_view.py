@@ -331,7 +331,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     on_open(lut_btn, _seed_reset)
     reg.register("_review_lut_btn", lut_btn)
 
-    view_lay.addWidget(as_display_row(lut_btn))      # a row of the Display tab
+    view_lay.addWidget(as_display_row(lut_btn))      # a row of the Appearance tab
 
     # ON-cutoff quick-edit — inline on the control row (its original home), not
     # tucked inside the LUT ▾ popover. Edits the active channel's cutoff for the
@@ -400,7 +400,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
                 "channel by the chosen RGB.")
     colors_lay.addWidget(btn_secondary(colors_panel, "Reset colors",
                                        lambda: reset_review_image_colors(ctx)))
-    view_lay.addWidget(as_display_row(colors_btn))   # a row of the Display tab
+    view_lay.addWidget(as_display_row(colors_btn))   # a row of the Appearance tab
     # The row ends in Display · Style · Share on every page; this page has no
     # figure to style or to save, so those two are disabled buttons, not gaps.
     from review.core.band_fixed_actions import finish_band

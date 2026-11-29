@@ -1,8 +1,8 @@
-"""The Heat Map's row and column names: the **Labels** page of the Display tab.
+"""The Heat Map's row and column names: the **Labels** page of the Appearance tab.
 
 A tick label on the heat map can be renamed by double-clicking it. A double
 click is a shortcut nobody finds by looking, and phone layout has none, so the
-same rename is a row of the Display tab: **Labels** opens a page with one field
+same rename is a row of the Appearance tab: **Labels** opens a page with one field
 per row and per column of the grid, and a field left empty puts the grid's own
 label back. Both routes end in :func:`rename_label`.
 """
@@ -106,7 +106,7 @@ def _commit(ctx, kind: str, idx: int, edit: QLineEdit) -> None:
 
 
 def build_labels_row(ctx, parent: QWidget) -> QWidget:
-    """The Display tab's **Labels** row; pressing it shows the page of fields."""
+    """The Appearance tab's **Labels** row; pressing it shows the page of fields."""
     button, content, content_layout = inspector_panels.make_popover_button(
         LABELS_TITLE, parent, ctx=ctx, tab="appearance", summary=lambda: summary(ctx))
     button.setToolTip("Name the heat map's rows and columns")

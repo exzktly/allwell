@@ -502,7 +502,7 @@ class _LayoutPanel(QWidget):
             "from the plate map into a cell. Drag a cell to move it. To empty "
             "a cell, select it and press “Empty cell” — or double-click it, or "
             "drag it back onto the plate. Row and column names are under "
-            "“Display” › “Labels”.",
+            "“Appearance” › “Labels”.",
             body,
         )
         hint.setProperty("textRole", "help")

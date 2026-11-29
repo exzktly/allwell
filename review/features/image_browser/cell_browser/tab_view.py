@@ -85,13 +85,13 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     reg.register("_cell_browser_lut_layout", lut_lay)
     ctx.runtime.cell_browser.lut_rows = {}
 
-    # How the crops are drawn (Brightness / Boundaries / Spot counts) is the Display tab, so the row stays
+    # How the crops are drawn (Brightness / Boundaries / Spot counts) is the Appearance tab, so the row stays
     # readable at narrow (Split View) widths. Which image is cropped — Image, below — is a choice of what is
     # shown, like Channels, and stays in the band.
     disp_btn, disp_panel, disp_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
     disp_btn.setToolTip("Cell display options: brightness, boundaries, spot counts")
     ctrl.add_action(disp_btn)
-    # Brightness is a row of the Display tab, opening its own page.
+    # Brightness is a row of the Appearance tab, opening its own page.
     disp_lay.addWidget(as_display_row(lut_btn))
 
     boundary_cb = QCheckBox("Boundaries", disp_panel)

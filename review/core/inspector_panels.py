@@ -12,15 +12,16 @@ pressing it shows ``content`` in the window's one inspector
 (``review.core.inspector_service``). A panel is one of three kinds:
 
 * **the root of a tab** (``root=True``): the page's one panel of display
-  options *is* the inspector's Display tab. Its button reads **Display** and is
-  one of the band's three fixed buttons; pressing it opens the inspector on
-  that tab, and pressing it again closes it.
+  options, the top of the inspector's Appearance tab (``appearance_tab`` puts
+  it above the figure's style, one page). Its button is no button of the
+  band's row: the band's tab group opens the tab (``band_fixed_actions``), and
+  the button is kept out of sight as the handle the tab is found by.
 * **a Data panel** (``tab="data"``): a sub-option of what is plotted — Fold
   change, Fit, Colour & split. Its button stays in the band and reads its
   current value, ``Fold change: vs DMSO ›``; pressing it shows the panel as a
   page, and pressing it again leaves the page.
-* **a Display panel** that is not the root (``tab="display"``): a row on the
-  Display tab — Brightness, Colours — which the page adds to its root panel's
+* **an Appearance panel** that is not the root (``tab="appearance"``): a row on the
+  Appearance tab — Brightness, Colours — which the page adds to its root panel's
   layout rather than to the band.
 * **a Data page** (:func:`make_data_page`): a page's settings that change its
   numbers, kept off a band that holds only what is plotted. At the desk the
@@ -330,9 +331,24 @@ def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
     a band — or, with no band, a place — that is showing, or that the
     inspector is holding as the Data tab. *hidden_ok* is for a Data page's
     button, which the desk never shows: only its band is asked."""
-    if not shiboken6.isValid(button) or (button.isHidden() and not hidden_ok):
+    if not shiboken6.isValid(button):
         return False
-    host = _band_of(button) or button.parentWidget()
+    band = _band_of(button)
+    slot = band.slotNameOf(button) if band is not None else None
+    # A leaf's control of a shared band belongs to that leaf's page (``"<title>"`` or ``"<title>/<mode>"``), whatever
+    # the band shows: on a page change the inspector is filled before the band shows the new leaf's slot, and asked
+    # by visibility alone the last leaf's controls answered for the new page (Line Graphs showed Bar Plots' style)
+    # while the new leaf's own were still hidden. A leaf with two slots (Scatter's modes) is told apart by which is
+    # shown, which changes on the page itself, not with it.
+    leaf = inspector_service.current_leaf(ctx) if slot is not None else ""
+    if slot is not None and any(name.split("/", 1)[0] == leaf for name in band.slot_names()):
+        if slot.split("/", 1)[0] != leaf:
+            return False
+        if "/" in slot and button.isHidden() and not hidden_ok and _another_mode_shown(band, slot):
+            return False
+    elif button.isHidden() and not hidden_ok:
+        return False
+    host = band or button.parentWidget()
     if host is None:
         return False
     if ctx.runtime.split.active:
@@ -367,6 +383,14 @@ def open_root(panel: Panel) -> None:
     """Run *panel*'s refreshes as it is about to be shown, and mark it shown."""
     _run_on_open(panel)
     panel.shown = True
+
+
+def _another_mode_shown(band, slot: str) -> bool:
+    """Whether another mode's slot of *slot*'s page (``"<title>/<mode>"``) is the one the band shows now."""
+    title = slot.split("/", 1)[0]
+    return any(name != slot and name.split("/", 1)[0] == title
+               and any(not item.isHidden() for item in band.slot(name).items())
+               for name in band.slot_names())
 
 
 def find_roots(ctx, _leaf: str) -> dict:

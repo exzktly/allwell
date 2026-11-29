@@ -8,7 +8,7 @@ So it is the page's own setting (``NanowellState.display_ranges``, one range per
 settings), not the per-channel store the other viewers share: Review Image writes its automatic window into that
 store whenever it draws, which would change the page's range without anyone touching it.
 
-One setting, offered in one place: the **Display range** row of the page's Display tab, reading the range in force
+One setting, offered in one place: the **Display range** row of the page's Appearance tab, reading the range in force
 and opening the *min* / *max* / **Auto** page. It was a button beside each place the image channel is offered — the
 crop strip, the pop-out, the Extremes view and the Array view's Image — four buttons for one value, which crowded the
 band (the surfaces work, #1374 and after); every picture still follows it. Blank fields are Auto: each picture takes its
@@ -26,7 +26,7 @@ from review.core.inspector_panels import CHEVRON
 #: The row's title, and its page's.
 RANGE_TITLE = "Display range"
 
-#: The button that opens the Display range: the one row of the page's Display tab. A tuple, refreshed by
+#: The button that opens the Display range: the one row of the page's Appearance tab. A tuple, refreshed by
 #: :func:`refresh_display_range_buttons`, so a second place could join it without a second refresh.
 DISPLAY_RANGE_BUTTONS = ("_nw_display_range_btn",)
 

@@ -73,7 +73,7 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # rows and a separator on its controls: channel/aggregation, then
     # colour-map/scale/vmin/vmax/transpose/rep-set/log, then a full-width
     # timepoint slider. The colouring controls are appearance, not scope, so
-    # they are the Display tab; the rep-set average changes each cell's number,
+    # they are the Appearance tab; the rep-set average changes each cell's number,
     # so it is the Data tab's Statistics row. What is left fits one row at every
     # width. The grid-layout editor is a panel in the plot's right dock, opened
     # by the band's Layout toggle (``layout_view.py``), so the band stays the

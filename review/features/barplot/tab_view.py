@@ -247,12 +247,14 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # the app that draws a bracket, and the question "stars or the number?"
     # only arises once the brackets are on — which is the control directly
     # above it.
-    from widgets.labeled_combo import LabeledComboBox as _LabeledComboBox
+    from PySide6.QtWidgets import QComboBox as _QComboBox
+
+    from widgets.labelled_field import LabelledField as _LabelledField
     from review.domain.significance import (
         SIGNIFICANCE_LABEL_MODE_NAMES, SIGNIFICANCE_LABEL_MODES,
     )
-    sig_label_cb = reg.register(
-        "_bar_significance_label_cb", _LabeledComboBox("Label", bar_ctrl))
+    # Its label above the box (design language §5), not painted inside it.
+    sig_label_cb = reg.register("_bar_significance_label_cb", _QComboBox(bar_ctrl))
     for _mode in SIGNIFICANCE_LABEL_MODES:
         sig_label_cb.addItem(SIGNIFICANCE_LABEL_MODE_NAMES[_mode], _mode)
     _cur = str(ctx.state.plot.significance_label_mode or "stars")
@@ -287,7 +289,7 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
         redraw_bars(ctx)
     sig_btn.clicked.connect(_toggle_bar_significance)
     _disp_lay.addWidget(sig_btn)
-    _disp_lay.addWidget(sig_label_cb)
+    _disp_lay.addWidget(_LabelledField("Bracket label", sig_label_cb))
 
     # ── the band's action zone, flush right ─────────────────────────────────
     bar_ctrl.add_action(_stats_btn)

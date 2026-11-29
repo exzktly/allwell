@@ -31,8 +31,8 @@ from review.features.nanowell.anchor_queue_view import (
 from review.features.nanowell.resolve_view import build_resolve_guide, refresh_resolve_guide
 from review.features.nanowell.exclude_view import build_exclude_controls
 from review.domain import nanowell_rim_focus as rfc
-from review.features.nanowell import section_controls
-from review.features.nanowell.section_controls import (  # noqa: E402,F401 — the texts, where the specs are
+from review.features.nanowell import _section_controls
+from review.features.nanowell._section_controls import (  # noqa: E402,F401 — the texts, where the specs are
     CLEAR_ANCHOR_TIP as _CLEAR_ANCHOR_TIP, CROP_CELLS_TIP as _CROP_CELLS_TIP, IMAGES as _IMAGES,
     IMAGE_TIP as _IMAGE_TIP, NOTES_TIP as _NOTES_TIP, NOTES_VIEWS, ONE_TIP as _ONE_TIP, OVERLAYS_TIP as _OVERLAYS_TIP,
     POSITIONS as _POSITIONS, POSITIONS_TIP as _POSITIONS_TIP, RERUN_TIP as _RERUN_TIP,
@@ -259,7 +259,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
     # The Subset narrows the nanowells rather than choosing what is measured of them: its list of presets and the row
     # that opens its conditions are the Data page's first section.
-    start = build_subset_control(ctx, timepoint_text, sec_subset)
+    start = build_subset_control(ctx, timepoint_text, sec_subset, render_setting(ctx, "subset_choice", "_nw_subset_cb"))
     queue = build_queue_controls(ctx, band)
     # The Plotting tabs' timepoint control (Distribution, Heat Map): the timepoints in time order and named by their
     # hours, labelled above the box rather than inside it. One control for every view that draws one timepoint —
@@ -270,7 +270,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     exclusion = build_exclude_controls(ctx)
     positions_seg, grp_positions = _build_positions_control(ctx, sec_array)
 
-    # Exclude takes the chosen well out of the page: a narrowing like the Subset. A spec (``section_controls``).
+    # Exclude takes the chosen well out of the page: a narrowing like the Subset. A spec (``_section_controls``).
     exclude = on_rows(sec_wells, "exclude")["exclude"]
     reg.register("_nw_exclude_group", exclude.widget.parentWidget())
     # Shown only while a well is excluded.
@@ -320,7 +320,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     on_band("axis")
 
     on_rows(sec_plot, "dist_show")
-    section_controls.build_smoothing_row(ctx, sec_plot, binder)
+    _section_controls.build_smoothing_row(ctx, sec_plot, binder)
     on_rows(sec_plot, "dist_bins")
 
     variables = build_variable_controls(ctx, sec_plot)
@@ -513,7 +513,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     refresh_controls()
 
 
-from review.features.nanowell.section_controls import CONTROL_CAPTION, VS_CAPTION  # noqa: E402,F401
+from review.features.nanowell._section_controls import CONTROL_CAPTION, VS_CAPTION  # noqa: E402,F401
 
 
 def sc_test_is_rare(st) -> bool:

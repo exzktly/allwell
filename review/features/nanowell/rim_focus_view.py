@@ -1,4 +1,4 @@
-"""The text of the Nanowells page's rim focus controls (``section_controls``): **Rim focus** (on / off) and the fraction
+"""The text of the Nanowells page's rim focus controls (``_section_controls``): **Rim focus** (on / off) and the fraction
 of the well's sharp rims a nanowell must reach, as a percentage.
 
 A mirror of the Cell Gating panel's nanowell focus switch, never a setting of its own: both write the dataset's QC

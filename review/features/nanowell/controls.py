@@ -9,7 +9,7 @@ The state is read and written through :class:`NanowellStore`, the only place tha
 
 The section controls — the Plot section's Show, Smoothing and Bins, the Statistics section, Rim focus, Exclude, the QC
 view's Show, One per well, Re-run and Resolve, and the Identity view's Compare, Color and Reset zoom — are in
-``section_controls.py``, whose ``SECTION_SPECS`` join :data:`SPECS` below. The page's other controls — Subset, Go to, the
+``_section_controls.py``, whose ``SECTION_SPECS`` join :data:`SPECS` below. The page's other controls — Subset, Go to, the
 Array and Extremes sections, Pictures, the pop-out, the window strip and the anchor walk — are still built by hand in
 their ``*_view`` modules (``_Docs/Markdowns/CONTROL_SPEC_TRACKER.md``, row R1b).
 """
@@ -25,7 +25,7 @@ from ui.text_roles import NOT_SET
 from review.features.nanowell import _anchor_queue as aq
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import moving_compute as mvc
-from review.features.nanowell import section_controls
+from review.features.nanowell import _section_controls
 from review.features.nanowell.distribution_compute import BASELINE_METRICS, METRICS, PER_NANOWELL, format_cut
 from review.features.nanowell.identity_compute import worst_verdict
 from review.features.nanowell.moving_compute import MAX_WINDOW
@@ -238,12 +238,12 @@ class NanowellStore:
             column = nwc.drawn_metric_column(ctx)
             cut = st.thresholds.get(column) if column else None
             return "" if cut is None else format_cut(cut)
-        return section_controls.read(self, path)
+        return _section_controls.read(self, path)
 
     def write(self, path: str, value) -> None:
         ctx = self.ctx
         if path in SECTION_PATHS:
-            section_controls.write(self, path, value)
+            _section_controls.write(self, path, value)
             return
         setter = {
             "nanowell.metric": lambda v: nwc.set_metric(ctx, v or "n"),
@@ -430,8 +430,8 @@ SPECS: tuple[ControlSpec, ...] = (
 )
 
 
-SPECS = SPECS + section_controls.SECTION_SPECS
-SECTION_PATHS = frozenset(spec.bind for spec in section_controls.SECTION_SPECS if spec.bind)
+SPECS = SPECS + _section_controls.SECTION_SPECS
+SECTION_PATHS = frozenset(spec.bind for spec in _section_controls.SECTION_SPECS if spec.bind)
 
 
 def where_visible(s: NanowellStore) -> bool:

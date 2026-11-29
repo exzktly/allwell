@@ -57,6 +57,16 @@ def _metric_disabled(axis: str, agg: bool):
     return lambda s: csc.metric_disabled_reason(s.ctx, channel_entry=_axes.axis_channel(s.ctx, axis, agg))
 
 
+#: The eight pickers' registry names, written out: a name built by an f-string is invisible to the guard that checks
+#: every ``_attr`` a test names exists somewhere in the app.
+_REGISTRY = {
+    (False, "ch", "x"): "_scatter_ch_x_cb", (False, "ch", "y"): "_scatter_ch_y_cb",
+    (False, "metric", "x"): "_scatter_metric_x_cb", (False, "metric", "y"): "_scatter_metric_y_cb",
+    (True, "ch", "x"): "_scatter_agg_ch_x_cb", (True, "ch", "y"): "_scatter_agg_ch_y_cb",
+    (True, "metric", "x"): "_scatter_agg_metric_x_cb", (True, "metric", "y"): "_scatter_agg_metric_y_cb",
+}
+
+
 def _axis_specs() -> tuple[ControlSpec, ...]:
     """The four pickers of each page, on its Axes page: each axis's Channel and Property. Hidden under Observations:
     Nanowells, which swaps in the nanowell metric pair (``_observations``). The Property greys, with its reason, for a
@@ -68,12 +78,12 @@ def _axis_specs() -> tuple[ControlSpec, ...]:
             out.append(ControlSpec(
                 id=f"{prefix}ch_{axis}", kind=k.CHOICE, label=f"{axis.upper()} channel", place=k.data("Axes"),
                 bind=f"scatter.{prefix}ch_{axis}", options=_channel_options(agg),
-                visible=lambda s: not s.nanowells(), registry=f"_scatter_{prefix}ch_{axis}_cb"))
+                visible=lambda s: not s.nanowells(), registry=_REGISTRY[(agg, "ch", axis)]))
             out.append(ControlSpec(
                 id=f"{prefix}metric_{axis}", kind=k.CHOICE, label=f"{axis.upper()} property", place=k.data("Axes"),
                 bind=f"scatter.{prefix}metric_{axis}", options=_metric_options(axis, agg),
                 disabled=_metric_disabled(axis, agg), visible=lambda s: not s.nanowells(),
-                registry=f"_scatter_{prefix}metric_{axis}_cb"))
+                registry=_REGISTRY[(agg, "metric", axis)]))
     return tuple(out)
 
 

@@ -23,9 +23,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analyze.dialog_controls import SCHEDULER_CLOSE, DialogStore, SchedulerTestState
 from core.safe import swallowed
 from services.scheduler_probe import ProbeResult, ProbeRun, summarize
-from ui import buttons, dialog_chrome, text_roles
+from ui import dialog_chrome, text_roles
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
 from widgets.card import Card
 
 
@@ -62,10 +65,12 @@ class SchedulerTestDialog(QDialog):
         self._summary_lbl.setWordWrap(True)
         card.body().addWidget(self._summary_lbl)
         layout.addWidget(card, 1)
-        self._close_btn = buttons.default("Cancel", self)
         # reject, not close: shown as a page of the host form, this is a child
         # widget, and closing a child widget ends nothing (``done`` below).
-        self._close_btn.clicked.connect(self.reject)
+        self._state = SchedulerTestState()
+        self._binder = Binder(DialogStore(self._state, "scheduler", {"close": self.reject}))
+        (self._close_btn,) = render_actions([SCHEDULER_CLOSE], self._binder)
+        self._binder.refresh()
         layout.addWidget(dialog_chrome.footer(self, None, self._close_btn))
 
         self._bridge = _Bridge(self)
@@ -105,7 +110,8 @@ class SchedulerTestDialog(QDialog):
         self._status_lbl.setText("Test passed" if passed
                                  else "Test finished — see below")
         self._summary_lbl.setText("\n".join(sentences))
-        self._close_btn.setText("Close")
+        self._state.finished = True
+        self._binder.refresh()          # the one button now reads Close
 
     def done(self, code: int) -> None:  # Qt override
         """However the test ends — Cancel, Close, or the window's own close,

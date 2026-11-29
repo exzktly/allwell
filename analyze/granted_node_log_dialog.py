@@ -27,9 +27,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analyze.dialog_controls import (
+    GRANTED_CLOSE,
+    GRANTED_COPY,
+    GRANTED_REFRESH,
+    DialogStore,
+    GrantedLogState,
+)
 from core.safe import swallow
 from services.remote_hold import GrantedNode, HoldError
-from ui import buttons, dialog_chrome, text_roles
+from ui import dialog_chrome, text_roles
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
 from widgets.card import Card
 
 #: How often the cluster-side part is read again while the window is open, in milliseconds.
@@ -78,12 +87,11 @@ class GrantedNodeLogDialog(QDialog):
         remote_card.body().addWidget(self._remote_view, 1)
         layout.addWidget(remote_card, 4)
 
-        self._refresh_btn = buttons.default("Refresh", self)
-        self._refresh_btn.clicked.connect(self.refresh)
-        self._copy_btn = buttons.default("Copy all", self)
-        self._copy_btn.clicked.connect(self._copy)
-        self._close_btn = buttons.default("Close", self)
-        self._close_btn.clicked.connect(self.close)
+        self._binder = Binder(DialogStore(GrantedLogState(), "granted", {
+            "refresh": self.refresh, "copy": self._copy, "close": self.close}))
+        self._refresh_btn, self._copy_btn, self._close_btn = render_actions(
+            [GRANTED_REFRESH, GRANTED_COPY, GRANTED_CLOSE], self._binder)
+        self._binder.refresh()
         layout.addWidget(dialog_chrome.footer(self, None, self._refresh_btn, self._copy_btn, self._close_btn))
 
         self._bridge = _Bridge(self)

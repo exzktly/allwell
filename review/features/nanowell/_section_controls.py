@@ -485,6 +485,11 @@ SECTION_SPECS = SECTION_SPECS + DISPLAY_SPECS
 
 
 # ── Array: how the picture is drawn, and the commands on the anchor ──────────────────────────────────────────
+#
+# **Set anchor** is not a spec, on purpose: it is a tool that arms a pointer mode (while it is pressed in, the next click
+# on the picture sets the anchor), which the design language keeps apart from settings — a default tool button that
+# stays pressed (``ui.buttons.mode_tool``), never a switch or a checkbox — and no control kind is added for it. Clear
+# anchor and Re-run wells below are commands, so they are specs beside it.
 
 IMAGES = (("off", "Off"), ("montage", "Run montage"), ("tiles", "Full resolution"))
 POSITIONS = (("measured", "Measured"), ("lattice", "Lattice"))

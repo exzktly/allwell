@@ -250,8 +250,10 @@ def sync(ctx) -> None:
                 h.inspector.setTabWidget(key, None)
         h.leaf = ""
         return
+    # The last page's buttons go home first: lent, they sit in the inspector, where they read as the page on screen's
+    # to every finder that asks whether a button is current — the Style tab filled from the last page's Style button.
+    _return_page_actions(h)
     if not (is_open(ctx) or h.wanted):
-        _return_page_actions(h)
         h.inspector.giveBackAll()
         h.leaf = ""
         return
@@ -317,7 +319,7 @@ def _sync_page_actions(h: InspectorHost) -> None:
         return
     _return_page_actions(h)
     if band is not None:
-        h.inspector.setHeaderActions(band.lendActions(lend))
+        band.lendActions(lend, h.inspector.setHeaderActions)
         h.lent_band = band
 
 

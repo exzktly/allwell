@@ -189,6 +189,8 @@ class ControlBand(QWidget):
         self._action_rank = None
         #: Actions lent to another host (``lendActions``), with the visibility each had: ``(widget, hidden)``.
         self._lent_actions: list[tuple[QWidget, bool]] = []
+        #: While actions are lent: ``(lend, to)``, so an action added meanwhile that *lend* names goes to *to* too.
+        self._lending = None
         self._form_items: tuple[list, list] = ([], [])
         #: Which leaf's controls the row is showing. ``_NO_SLOT`` until the page
         #: first selects one, which is what lets a band with no leaves at all
@@ -320,6 +322,12 @@ class ControlBand(QWidget):
         if widget.property(PANEL_PROPERTY) == PANEL_ROW:
             return self.add_scope("", widget)
         _fit_checkboxes((widget,))
+        if self._lending is not None and self._lending[0](widget):
+            # Lent while it was being added — a leaf of a shared band built after the band lent its actions: it goes
+            # where its siblings are.
+            self._lent_actions.append((widget, widget.isHidden()))
+            self._lending[1]([widget])
+            return widget
         widget.setParent(self)
         self._actions.addWidget(widget)
         if self._action_rank is not None:
@@ -351,19 +359,24 @@ class ControlBand(QWidget):
             self._actions.addWidget(w)
             w.setHidden(hidden)
 
-    def lendActions(self, lend) -> list[QWidget]:
-        """Take the action-zone widgets *lend(widget)* is true for out of the row, in their order, for another host to
-        lay out — the window's inspector holds a page's fixed buttons above itself while it is open, and the row gets
-        their width. Each keeps the visibility the page gives it meanwhile. :meth:`reclaimActions` puts them back.
-        Returns ``[]`` while the band is a form or has already lent its actions."""
-        if self._form is not None or self._lent_actions:
+    def lendActions(self, lend, to) -> list[QWidget]:
+        """Take the action-zone widgets *lend(widget)* is true for out of the row, in their order, and hand them to
+        *to(widgets)* for another host to lay out — the window's inspector holds a page's fixed buttons above itself
+        while it is open, and the row gets their width. Until :meth:`reclaimActions`, an action added that *lend* names
+        goes to *to* as well (a shared band's leaves are built lazily, each adding its own buttons). Each keeps the
+        visibility the page gives it meanwhile. Returns the widgets lent, ``[]`` while the band is a form or is already
+        lending."""
+        if self._form is not None or self._lending is not None:
             return []
+        self._lending = (lend, to)
         for w in [w for w in self.actions() if lend(w)]:
             hidden = w.isHidden()
             self._actions.removeWidget(w)
             self._lent_actions.append((w, hidden))
         self.updateGeometry()
-        return [w for w, _hidden in self._lent_actions]
+        lent = [w for w, _hidden in self._lent_actions]
+        to(lent)
+        return lent
 
     def lentActions(self) -> list[QWidget]:
         """The widgets :meth:`lendActions` has lent, in order."""
@@ -373,6 +386,7 @@ class ControlBand(QWidget):
         """Put the lent actions back at the end of the action zone, in their order, each with the visibility it has
         now (the page may have shown or hidden one while it was away)."""
         lent, self._lent_actions = self._lent_actions, []
+        self._lending = None
         for w, _was_hidden in lent:
             hidden = w.isHidden()
             w.setParent(self)

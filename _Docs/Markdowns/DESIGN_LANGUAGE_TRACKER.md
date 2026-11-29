@@ -742,6 +742,17 @@ Step log (newest last):
     calling `_sync_page_actions` when the column opens fails it. Also fixed from that run's fast lane: the band-layout
     test holds Resolve on the QC band, and the spacing roster for `ui/phone_shell.py` fell 5 → 1 with D29. The full
     fast lane on the merged tree, with the Distribution split merged too: 14,636 passed, 15 skipped.
+42. **The every-page run of step 41's tree still failed the same three cases**, and rendering the mini desk case showed
+    why twice over. The buttons never moved in the real app: `page_actions` compared `band.window()` with
+    `ctx.window`, which is Review's pane and not the top-level window (now `window.isAncestorOf(band)`); and Plotting's
+    leaves are built lazily, so a leaf built after its band lent its buttons added them to the row (now
+    `lendActions(lend, to)` keeps lending until `reclaimActions`, so a matching action added meanwhile goes to the
+    same host). With those, Bar Plots was one row and two new findings appeared on Statistics and Cell Browser: a page
+    change filled the inspector's tabs before giving the last page's buttons back, and the Style finder took Bar Plots'
+    lent Style button as the page on screen's, holding the inspector open on Statistics with Bar Plots' Style panel
+    (`sync` now gives them back first). The mini desk case then rendered with no findings. Tests: the lend-while-adding
+    case and the page-change order in `test_the_inspector_holds_the_page_s_buttons.py` (3 passed); removing either fix
+    fails its test.
 
 ## 10. Rows
 

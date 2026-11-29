@@ -129,7 +129,7 @@ def page_actions(ctx) -> ControlBand | None:
     above the inspector while it is open at a desk; ``None`` on a page with no band."""
     window = ctx.window
     bands = [b for b in list(_finished)
-             if shiboken6.isValid(b) and b.window() is window and b.isVisibleTo(window)]
+             if shiboken6.isValid(b) and window.isAncestorOf(b) and b.isVisibleTo(window)]
     if len(bands) > 1 and ctx.runtime.split.active:
         from review.core import split_view
         bands = [b for b in bands if split_view._resolve_focused_pane(ctx, b) == ctx.runtime.split.focused]

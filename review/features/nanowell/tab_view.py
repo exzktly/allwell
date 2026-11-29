@@ -33,6 +33,11 @@ from review.features.nanowell.resolve_view import build_resolve_guide, refresh_r
 from review.features.nanowell.exclude_view import build_exclude_controls
 from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import section_controls
+from review.features.nanowell.section_controls import (  # noqa: E402,F401 — the texts, where the specs are
+    CROP_CELLS_TIP as _CROP_CELLS_TIP, CROP_METRICS_TIP as _CROP_METRICS_TIP, EXTREMES_TIP as _EXTREMES_TIP,
+    IMAGE_CHANNEL_TIP as _IMAGE_CHANNEL_TIP, LATTICE_REASON as _LATTICE_REASON, POPOUT_LABELS_TIP as _POPOUT_LABELS_TIP,
+    POPOUT_METRICS_TIP as _POPOUT_METRICS_TIP, render_setting,
+)
 from review.features.nanowell.details_view import build_details_panel
 from review.features.nanowell.variables_view import build_variable_controls
 from review.features.nanowell.window_view import build_popout_chrome, build_popout_window_controls, build_window_strip
@@ -46,7 +51,6 @@ from review.features.nanowell.display_range_view import (
     refresh_display_range_buttons,
 )
 from review.features.nanowell.subset_view import build_subset_control
-from review.features.nanowell.state import EXTREMES_MAX_N
 from review.core.inspector_panels import as_display_row, make_data_page, make_popover_button
 from review.features.nanowell import controls
 from review.features.nanowell.controls import (  # noqa: F401 — re-exported: callers and tests import them from here
@@ -58,7 +62,6 @@ from review.features.nanowell.status_view import build_status_line
 from review.features.nanowell.sections_panel import SectionedPage
 from widgets.control_band import ControlBand
 from widgets.delayed_tooltip import DelayedToolTip
-from widgets.spin_box import SpinBox
 from ui import buttons
 
 #: The Array view's image layer, as its combo lists it.
@@ -110,13 +113,8 @@ _VIEW_TIPS = {
                    "Timepoint — t-tests, Mann-Whitney, Kolmogorov-Smirnov or Dunnett, with an omnibus, adjusted p "
                    "and effect sizes."),
 }
-_EXTREMES_TIP = ("How many nanowells each block shows: this many with the largest fold change and this many with the "
-                 "smallest. A well with fewer shares them between the blocks, never showing one twice.")
 _GO_TO_TIP = ("Show this nanowell on Identity ▸ Blink: its well's two montages alternating, zoomed onto it, with its "
               "address ringed — to see whether its address names the same nanowell over time.")
-_IMAGE_CHANNEL_TIP = ("The channel the crops are cut from — the site detail's strip, Pop out, the Extremes montage — "
-                      "and the Array view's Full resolution montage: the phase image, or a fluorescence channel the run "
-                      "read. One setting wherever it is offered. The run montage is phase only.")
 _EXTREMES_TPS_TIP = ("The timepoints the montage shows as columns. Fewer columns give larger crops; the ranking "
                      "timepoint is always shown.")
 #: How long the page's canvas must hold one size before the Array view is re-fitted to it, in milliseconds.
@@ -124,18 +122,6 @@ _REFIT_MS = 60
 #: How long, in ms, the selection must be still before the page reads the wells it adds: long enough to take a few
 #: quick clicks on the plate as one change, short enough that a single click reads at once to the eye.
 LOAD_DEBOUNCE_MS = 250
-_CROP_METRICS_TIP = ("Write each crop's numbers on it: its fold change in the corner and a line of its metrics along "
-                     "its foot. Off leaves the crops bare; the row labels still give each nanowell's rank and value.")
-_POPOUT_METRICS_TIP = ("Write each crop's measurements under it — the same setting as the Extremes view's Metrics. "
-                       "Here they end with the rim's focus as a percentage of its well's sharpest rims at that "
-                       "timepoint, on the same scale as the Rim focus threshold.")
-_POPOUT_LABELS_TIP = ("Write each crop's timepoint over it and the line under the figure saying where the crops were "
-                      "cut from and on what brightness scale. Off leaves the crops bare; the title still names the "
-                      "nanowell and channel.")
-_CROP_CELLS_TIP = ("Draw the outline of each cell the run counted in the crop's own nanowell on every crop — the "
-                   "strip, the pop-out and the Extremes montage. A cell the run kept no outline of (a plate analysed "
-                   "before outlines were kept) is a dot at its centre. Cells of the neighbouring nanowells that the "
-                   "crop's margin takes in are not drawn.")
 _IMAGE_TIP = ("What the Array view draws under the nanowells (measured positions only).\n"
               "Run montage: the downsampled montage the run kept.\n"
               "Full resolution: the raw tiles where the run placed them, read as you zoom in — drag to pan, the "
@@ -158,7 +144,6 @@ _RERUN_TIP = ("Re-run anchored wells: open Analyze on this dataset, limited to t
 _ZOOM_OUT_TIP = "Zoom out, about the centre of the view."
 _ZOOM_IN_TIP = "Zoom in, about the centre of the view."
 _ONE_TIP = "One image pixel per screen pixel, about the centre of the view."
-_LATTICE_REASON = "Lattice positions have no image under them: choose Positions ▸ Measured."
 def _combo(items, tip: str) -> QComboBox:
     cb = QComboBox()
     for data, label in items:
@@ -341,22 +326,13 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     on_band("queue")
 
 
-    extremes_spin = SpinBox()
-    extremes_spin.setRange(1, EXTREMES_MAX_N)
-    extremes_spin.setValue(st.extremes_n)
-    extremes_spin.setToolTip(_EXTREMES_TIP)
-    extremes_spin.valueChanged.connect(lambda value: nwc.set_extremes_n(ctx, value))
-    reg.register("_nw_extremes_spin", extremes_spin)
-    extremes_cells = _cells_box(ctx, "_nw_extremes_cells_box")
-    extremes_image = _image_channel_combo(ctx, "_nw_extremes_image_channel_cb")
+    extremes_spin = render_setting(ctx, "extremes_n", "_nw_extremes_spin")
+    extremes_cells = render_setting(ctx, "crop_cells", "_nw_extremes_cells_box")
+    extremes_image = render_setting(ctx, "image_channel", "_nw_extremes_image_channel_cb")
     extremes_tps = _extremes_timepoints_button(ctx, sec_extremes)
-    extremes_numbers = QCheckBox("Metrics")
-    extremes_numbers.setToolTip(_CROP_METRICS_TIP)
-    extremes_numbers.setChecked(st.crop_metrics)
-    extremes_numbers.toggled.connect(lambda on: nwc.set_crop_metrics(ctx, on))
-    reg.register("_nw_extremes_metrics_box", extremes_numbers)
+    extremes_numbers = render_setting(ctx, "crop_metrics", "_nw_extremes_metrics_box")
     grp_extremes = sec_extremes.add_scope("Largest & smallest", extremes_spin, extremes_tps.button, extremes_cells,
-                                  extremes_numbers, extremes_image)
+                                          extremes_numbers, extremes_image)
 
     on_band("axis")
 
@@ -507,8 +483,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
     # The hand-built controls' signals are blocked while they are filled; the spec-built ones are the binder's, which
     # owns their suppression (``ui.controls.binding``).
-    signalling = (view_bar, extremes_spin, extremes_cells, extremes_numbers,
-                  *start.signalling, *array_controls.signalling,
+    signalling = (view_bar, *start.signalling, *array_controls.signalling,
                   *qc_controls.signalling)
     store = binder.store
 
@@ -519,7 +494,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
         try:
             view = store.view
             view_bar.setCurrentIndex(view_index(view))
-            _refresh_image_channels(ctx, st)
             refresh_display_range_buttons(ctx)
             # Shown on every view that draws values (greyed where these settings leave them unused, saying why);
             # not shown where no value is drawn at all (``controls.NO_VALUE_VIEWS``).
@@ -532,11 +506,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             refresh_queue_controls(ctx, walking, queue)
             refresh_resolve_guide(ctx, view, guide)
             exclusion.refresh(st)
-            extremes_spin.setValue(st.extremes_n)
-            extremes_cells.setChecked(st.crop_cells)
-            extremes_numbers.setChecked(st.crop_metrics)
             extremes_tps.refresh()
-            _sync_crop_boxes(ctx, st)
             popout_refresh = ctx.widgets.get_or_none("_nw_popout_refresh")
             if callable(popout_refresh):
                 popout_refresh()
@@ -565,58 +535,6 @@ from review.features.nanowell.section_controls import CONTROL_CAPTION, VS_CAPTIO
 
 def sc_test_is_rare(st) -> bool:
     return stats_compute.test_spec(st.stats_test)["kind"] == "rare"
-
-
-#: The image-channel controls, one setting (``NanowellState.image_channel``) offered beside the crop strip, on the
-#: Extremes view and beside the Array view's Image.
-_IMAGE_CHANNEL_COMBOS = ("_nw_strip_image_channel_cb", "_nw_extremes_image_channel_cb", "_nw_array_image_channel_cb",
-                         "_nw_popout_image_channel_cb")
-#: The crop checkboxes built outside the band (beside the strip, in the pop-out), each with the setting it shows:
-#: ``refresh_controls`` puts every one that exists back on the state.
-_CROP_BOXES = (("_nw_strip_cells_box", "crop_cells"), ("_nw_popout_cells_box", "crop_cells"),
-               ("_nw_popout_metrics_box", "crop_metrics"), ("_nw_popout_labels_box", "popout_labels"))
-
-
-def _sync_crop_boxes(ctx, st) -> None:
-    for name, attr in _CROP_BOXES:
-        box = ctx.widgets.get_or_none(name)
-        if box is not None:
-            blocked = box.blockSignals(True)
-            box.setChecked(bool(getattr(st, attr)))
-            box.blockSignals(blocked)
-
-
-def _image_channel_combo(ctx, name: str) -> QComboBox:
-    """One of the controls that choose the channel the page's pictures are of (:data:`_IMAGE_CHANNEL_COMBOS`)."""
-    combo = QComboBox()
-    combo.setToolTip(_IMAGE_CHANNEL_TIP)
-    combo.currentIndexChanged.connect(lambda _i: nwc.set_image_channel(ctx, combo.currentData() or ""))
-    ctx.widgets.register(name, combo)
-    return combo
-
-
-def _refresh_image_channels(ctx, st) -> None:
-    """Every image-channel control filled with the phase image and the run's fluorescence channels, on the one
-    chosen. Greyed, saying so, when the run read no fluorescence channel."""
-    channels = list(getattr(st.data, "image_channels", None) or []) if st.data is not None else []
-    phase = (getattr(st.data, "phase_token", "") or "") if st.data is not None else ""
-    chosen = nwc.page_image_channel(st)
-    for name in _IMAGE_CHANNEL_COMBOS:
-        combo = ctx.widgets.get_or_none(name)
-        if combo is None:
-            continue
-        blocked = combo.blockSignals(True)
-        try:
-            combo.clear()
-            combo.addItem(f"Phase ({phase})" if phase else "Phase", "")
-            for channel in channels:
-                combo.addItem(channel, channel)
-            _select(combo, chosen)
-            combo.setEnabled(bool(channels))
-            combo.setToolTip(_IMAGE_CHANNEL_TIP if channels else
-                             _IMAGE_CHANNEL_TIP + "\n\nThe run read no fluorescence channel: phase is all there is.")
-        finally:
-            combo.blockSignals(blocked)
 
 
 def _extremes_timepoints_button(ctx, parent) -> SimpleNamespace:
@@ -664,18 +582,6 @@ def _extremes_timepoints_button(ctx, parent) -> SimpleNamespace:
     button.clicked.connect(lambda _=False: open_page())
     ctx.widgets.register("_nw_extremes_tps_open", open_page)
     return SimpleNamespace(button=button, refresh=refresh)
-
-
-def _cells_box(ctx, name: str) -> QCheckBox:
-    """**Cells**: the counted cells drawn as dots on every crop the page shows — the strip, the pop-out and the
-    Extremes montage — as the Array view's Cells layer draws them. One setting (``NanowellState.crop_cells``), offered
-    beside the strip and on the Extremes view; ``refresh_controls`` keeps both boxes on it."""
-    box = QCheckBox("Cells")
-    box.setToolTip(_CROP_CELLS_TIP)
-    box.setChecked(bool(ctx.state.feature_slice("nanowell").crop_cells))
-    box.toggled.connect(lambda on: nwc.set_crop_cells(ctx, on))
-    ctx.widgets.register(name, box)
-    return box
 
 
 #: The Detail tab's title for the site detail, and its button that clears the nanowell selection.
@@ -750,8 +656,8 @@ def _crops_header(ctx, parent) -> QWidget:
     ctx.widgets.register("_nw_popout_btn", button)
     ctx.widgets.register("_nw_open_popout", lambda: _open_popout(ctx))
     row.addWidget(title)
-    row.addWidget(_cells_box(ctx, "_nw_strip_cells_box"))
-    row.addWidget(_image_channel_combo(ctx, "_nw_strip_image_channel_cb"))
+    row.addWidget(render_setting(ctx, "crop_cells", "_nw_strip_cells_box"))
+    row.addWidget(render_setting(ctx, "image_channel", "_nw_strip_image_channel_cb"))
     row.addWidget(_go_to_button(ctx, "_nw_strip_go_to_btn", host))
     row.addWidget(button)
     return host
@@ -861,18 +767,10 @@ def _popout_controls(ctx, window) -> QHBoxLayout:
     display range, the counted cells, the numbers and the labels on the crops, and **Go to nanowell**. Each is the
     page's one setting (the strip and the Extremes view show the same), kept in step by ``refresh_controls``."""
     row = QHBoxLayout()
-    row.addWidget(_image_channel_combo(ctx, "_nw_popout_image_channel_cb"))
-    row.addWidget(_cells_box(ctx, "_nw_popout_cells_box"))
-    metrics = QCheckBox("Metrics", window)
-    metrics.setToolTip(_POPOUT_METRICS_TIP)
-    metrics.toggled.connect(lambda on: nwc.set_crop_metrics(ctx, on))
-    ctx.widgets.register("_nw_popout_metrics_box", metrics)
-    labels = QCheckBox("Labels", window)
-    labels.setToolTip(_POPOUT_LABELS_TIP)
-    labels.toggled.connect(lambda on: nwc.set_popout_labels(ctx, on))
-    ctx.widgets.register("_nw_popout_labels_box", labels)
-    row.addWidget(metrics)
-    row.addWidget(labels)
+    row.addWidget(render_setting(ctx, "image_channel", "_nw_popout_image_channel_cb"))
+    row.addWidget(render_setting(ctx, "crop_cells", "_nw_popout_cells_box"))
+    row.addWidget(render_setting(ctx, "popout_metrics", "_nw_popout_metrics_box"))
+    row.addWidget(render_setting(ctx, "popout_labels", "_nw_popout_labels_box"))
     row.addStretch(1)
     row.addWidget(_go_to_button(ctx, "_nw_popout_go_to_btn", window))
     return row
@@ -1058,14 +956,7 @@ def _refresh_array_controls(ctx, st, on_view: bool, c: SimpleNamespace) -> None:
 def _refresh_array_greying(ctx, st, c: SimpleNamespace, lattice: bool) -> None:
     """Every Array control greyed where it cannot act, saying why, and on the view whatever the layers say, so turning
     a layer on or off never moves the controls beside it."""
-    image = st.layers.image
-    no_image = (_LATTICE_REASON if lattice else "Image is Off." if image == "off" else None)
     _grey(c.image_cb, _IMAGE_TIP, _LATTICE_REASON if lattice else None)
-    channels = bool(getattr(st.data, "image_channels", None)) if st.data is not None else False
-    _grey(c.image_channel_cb, _IMAGE_CHANNEL_TIP,
-          no_image or ("The run montage is the phase image only: choose Image ▸ Full resolution to draw a channel."
-                       if image == "montage" else None)
-          or (None if channels else "The run read no fluorescence channel: phase is all there is."))
     _grey(c.one_btn, _ONE_TIP, None if nwc.array_um_per_px(ctx) is not None else
           "No image is drawn (Image Off, or Lattice positions): there is no image pixel to match.")
     can_set, can_clear, can_rerun = nwc.anchor_controls(ctx)
@@ -1104,7 +995,7 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     image_cb = _combo(_IMAGES, _IMAGE_TIP)
     image_cb.currentIndexChanged.connect(lambda _i: nwc.set_layer(ctx, "image", image_cb.currentData() or "off"))
     reg.register("_nw_image_cb", image_cb)
-    image_channel_cb = _image_channel_combo(ctx, "_nw_array_image_channel_cb")
+    image_channel_cb = render_setting(ctx, "array_image_channel", "_nw_array_image_channel_cb")
     grp_image = band.add_scope("Image", image_cb, image_channel_cb)
 
     layers_btn, layer_actions, colour_actions = _layers_button(ctx, band)

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 from review.features.nanowell import _rare_controller as rc
 from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import _anchor_queue as aq
+from review.features.nanowell.state import EXTREMES_MAX_N
 from review.features.nanowell import _goto_controller as gtc
 from review.features.nanowell import goto_view as gv
 from review.features.nanowell.identity_focus_compute import FOCUS_MODES
@@ -353,6 +354,109 @@ def _go_to_origin(ctx) -> None:
     nwc._call(ctx, "_nw_refresh_controls")             # the box shows the address gone to
 
 
+# ── Crops: the settings shared by the strip, the Extremes view, the pop-out and the Array view ──────────────
+
+EXTREMES_TIP = ("How many nanowells each block shows: this many with the largest fold change and this many with the "
+                 "smallest. A well with fewer shares them between the blocks, never showing one twice.")
+IMAGE_CHANNEL_TIP = ("The channel the crops are cut from — the site detail's strip, Pop out, the Extremes montage — "
+                      "and the Array view's Full resolution montage: the phase image, or a fluorescence channel the run "
+                      "read. One setting wherever it is offered. The run montage is phase only.")
+CROP_METRICS_TIP = ("Write each crop's numbers on it: its fold change in the corner and a line of its metrics along "
+                     "its foot. Off leaves the crops bare; the row labels still give each nanowell's rank and value.")
+POPOUT_METRICS_TIP = ("Write each crop's measurements under it — the same setting as the Extremes view's Metrics. "
+                       "Here they end with the rim's focus as a percentage of its well's sharpest rims at that "
+                       "timepoint, on the same scale as the Rim focus threshold.")
+POPOUT_LABELS_TIP = ("Write each crop's timepoint over it and the line under the figure saying where the crops were "
+                      "cut from and on what brightness scale. Off leaves the crops bare; the title still names the "
+                      "nanowell and channel.")
+CROP_CELLS_TIP = ("Draw the outline of each cell the run counted in the crop's own nanowell on every crop — the "
+                   "strip, the pop-out and the Extremes montage. A cell the run kept no outline of (a plate analysed "
+                   "before outlines were kept) is a dot at its centre. Cells of the neighbouring nanowells that the "
+                   "crop's margin takes in are not drawn.")
+LATTICE_REASON = "Lattice positions have no image under them: choose Positions ▸ Measured."
+NO_FLUORESCENCE = "The run read no fluorescence channel: phase is all there is."
+MONTAGE_IS_PHASE = "The run montage is the phase image only: choose Image ▸ Full resolution to draw a channel."
+
+
+def _image_channel_options(s) -> list[Option]:
+    """The phase image, then the run's fluorescence channels."""
+    data = s.st.data if s.st is not None else None
+    channels = list(getattr(data, "image_channels", None) or []) if data is not None else []
+    phase = (getattr(data, "phase_token", "") or "") if data is not None else ""
+    return [Option("", f"Phase ({phase})" if phase else "Phase")] + [Option(c, c) for c in channels]
+
+
+def _no_channels(s) -> bool:
+    data = s.st.data if s.st is not None else None
+    return not (getattr(data, "image_channels", None) if data is not None else None)
+
+
+def _image_channel_reason(s) -> str | None:
+    return NO_FLUORESCENCE if _no_channels(s) else None
+
+
+def _array_image_channel_reason(s) -> str | None:
+    """The Array view's own greying of the image channel: the lattice frame and Image Off have no image, the run montage
+    is phase only, and a run with no fluorescence has nothing to choose."""
+    layers = s.st.layers
+    if layers.lattice():
+        return LATTICE_REASON
+    if layers.image == "off":
+        return "Image is Off."
+    if layers.image == "montage":
+        return MONTAGE_IS_PHASE
+    return _image_channel_reason(s)
+
+
+CROP_SPECS: tuple[ControlSpec, ...] = (
+    # Each of these is ONE setting offered in several homes (the strip beside the site detail, the Extremes view, the
+    # pop-out, the Array view): the spec is rendered once per home (``render_setting``) and the binder keeps every widget
+    # on the state. The first home's registry name is the spec's; the other homes register theirs by hand.
+    ControlSpec(id="crop_cells", kind=k.CHECKBOX, label="Cells", place=k.appearance("Crops"), bind="nanowell.crop_cells",
+                tooltip=CROP_CELLS_TIP, registry="_nw_strip_cells_box"),
+    ControlSpec(id="crop_metrics", kind=k.CHECKBOX, label="Metrics", place=k.appearance("Extremes"),
+                bind="nanowell.crop_metrics", tooltip=CROP_METRICS_TIP, registry="_nw_extremes_metrics_box"),
+    # The same setting as Metrics on the Extremes view, with its own wording: its tooltip says what the pop-out adds.
+    ControlSpec(id="popout_metrics", kind=k.CHECKBOX, label="Metrics", place=k.appearance("Pop-out"),
+                bind="nanowell.crop_metrics", tooltip=POPOUT_METRICS_TIP, registry="_nw_popout_metrics_box"),
+    ControlSpec(id="popout_labels", kind=k.CHECKBOX, label="Labels", place=k.appearance("Pop-out"),
+                bind="nanowell.popout_labels", tooltip=POPOUT_LABELS_TIP, registry="_nw_popout_labels_box"),
+    ControlSpec(id="image_channel", kind=k.CHOICE, label="Image channel", place=k.appearance("Crops"),
+                bind="nanowell.image_channel", options=_image_channel_options, disabled=_image_channel_reason,
+                tooltip=IMAGE_CHANNEL_TIP, registry="_nw_strip_image_channel_cb",
+                label_hidden="its entries name it: Phase or a channel"),
+    # The Array view's own copy, greyed also where that view draws no image to choose a channel of.
+    ControlSpec(id="array_image_channel", kind=k.CHOICE, label="Image channel", place=k.appearance("Array"),
+                bind="nanowell.image_channel", options=_image_channel_options, disabled=_array_image_channel_reason,
+                tooltip=IMAGE_CHANNEL_TIP, registry="_nw_array_image_channel_cb",
+                label_hidden="its entries name it: Phase or a channel"),
+    ControlSpec(id="extremes_n", kind=k.NUMBER, label="Largest & smallest", place=k.appearance("Extremes"),
+                bind="nanowell.extremes_n", minimum=1, maximum=EXTREMES_MAX_N, tooltip=EXTREMES_TIP,
+                registry="_nw_extremes_spin"),
+)
+SECTION_SPECS = SECTION_SPECS + CROP_SPECS
+
+
+class _Capture:
+    """A rows host that hands the widget back, for a home whose layout the caller owns."""
+
+    def add_row(self, caption, *widgets):
+        self.widgets = widgets
+        return widgets[0]
+
+
+def render_setting(ctx, spec_id: str, name: str):
+    """Render the spec *spec_id* once, for one home, and register its widget under *name* (that home's registry name).
+    Returns the widget, which the caller places in its own layout: a setting's state is one, its widgets many, and the
+    page's binder keeps every one on it."""
+    from ui.controls.build import render_rows
+
+    spec = next(s for s in SECTION_SPECS if s.id == spec_id)
+    bound = render_rows(_Capture(), [spec], ctx.widgets.get("_nw_binder"))[spec_id]
+    ctx.widgets.register(name, bound.widget)
+    return bound.widget
+
+
 # ── the store's half ─────────────────────────────────────────────────────────
 
 def _set_per_well(ctx, on: bool) -> None:
@@ -378,6 +482,16 @@ def read(store, path: str) -> Any:
         return donors.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_donor) or donors.OFF
     if path == "nanowell.control":
         return st.control
+    if path == "nanowell.crop_cells":
+        return bool(st.crop_cells)
+    if path == "nanowell.crop_metrics":
+        return bool(st.crop_metrics)
+    if path == "nanowell.popout_labels":
+        return bool(st.popout_labels)
+    if path == "nanowell.image_channel":
+        return nwc.page_image_channel(st)
+    if path == "nanowell.extremes_n":
+        return int(st.extremes_n)
     if path == "nanowell.goto":
         # The reader's typing is never overwritten: while the box has focus it shows what it holds.
         edit = store.ctx.widgets.get_or_none("_nw_goto_edit")
@@ -408,6 +522,11 @@ def write(store, path: str, value) -> None:
         "nanowell.rare_direction": lambda v: nwc.set_rare_direction(ctx, v or "higher"),
         "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
         "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
+        "nanowell.crop_cells": lambda v: nwc.set_crop_cells(ctx, bool(v)),
+        "nanowell.crop_metrics": lambda v: nwc.set_crop_metrics(ctx, bool(v)),
+        "nanowell.popout_labels": lambda v: nwc.set_popout_labels(ctx, bool(v)),
+        "nanowell.image_channel": lambda v: nwc.set_image_channel(ctx, v or ""),
+        "nanowell.extremes_n": lambda v: nwc.set_extremes_n(ctx, v),
         "nanowell.goto": lambda v: gtc.go_to_nanowell(ctx, v),
         "nanowell.identity_mode": lambda v: nwc.set_identity_mode(ctx, v),
         "nanowell.identity_colour": lambda v: nwc.set_identity_colour(ctx, v),

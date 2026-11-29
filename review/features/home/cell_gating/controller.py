@@ -1973,9 +1973,9 @@ def _cell_gating_refresh_optimizer_controls(ctx, *, read: bool = True) -> None:
     if well_b_combo.count() > 1 and well_b_combo.currentIndex() == well_a_combo.currentIndex():
         well_b_combo.setCurrentIndex(1)
 
-    btn = ctx.runtime.cell_gating.opt_btn
-    if btn is not None:
-        btn.setEnabled(bool(channel_combo.count() and len(wells) >= 2))
+    binder = ctx.widgets.get_or_none("_cell_gating_opt_binder")
+    if binder is not None:
+        binder.refresh()                          # Optimize is on when a channel and two wells are listed
 
     if not read:
         return

@@ -20,11 +20,16 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QFileDialog, QMenu, QMessageBox, QWidget,
+    QDialog, QFileDialog, QMenu, QMessageBox, QWidget,
 )
 
-from ui import buttons as ui_buttons
 from ui import dialog_chrome, text_roles
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import render_foot, render_rows
+from ui.controls.spec import ControlSpec, Placement
+from ui.dialog_checklist import Entry, OptionRows, initial_values, specs_for, ticked
+from ui.dialog_state import DialogState
 from widgets.card import Card
 from review.domain.recipe_compute import RECIPE_FILE_SUFFIX, DatasetBlocks, check_fit
 from review.persistence.recipe import (
@@ -37,6 +42,14 @@ RECIPE_FILTER = f"All-Well recipe (*{RECIPE_FILE_SUFFIX});;JSON (*.json)"
 
 _logger = logging.getLogger("review")
 
+NOTHING_TICKED = "Tick at least one item to copy."
+
+
+def _entries(fits) -> list[Entry]:
+    """One entry per recipe scope; a scope the source cannot supply is unticked and says why."""
+    return [Entry(f.key, f.title, f.describe(), ticked=f.status in ("clean", "warning"),
+                  reason=None if f.status in ("clean", "warning") else f.describe()) for f in fits]
+
 
 class CopyAnalysisDialog(QDialog):
     """One row per recipe scope: a checkbox and the sentence saying how it fits.
@@ -44,13 +57,17 @@ class CopyAnalysisDialog(QDialog):
     A scope the source has nothing for, or that cannot be read, is shown
     unticked and disabled with its reason, rather than left out: a dialog that
     silently omitted the gating row would read as "this source has no gating"
-    when the truth might be "its sidecar is unreadable".
+    when the truth might be "its sidecar is unreadable". The rows are checkbox specs on a
+    :class:`~ui.dialog_state.DialogState`, the foot two action specs; what to copy is read from the state.
     """
 
     def __init__(self, fits, source_label: str, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Copy analysis")
         self.setModal(True)
+        self._entries = _entries(fits)
+        self.state = DialogState(initial_values(self._entries, "copy")).attach(self)
+        self.binder = Binder(self.state)
         layout = dialog_chrome.frame(self, "Copy analysis", detail=f"from {source_label}")
         layout.addWidget(text_roles.help_text(
             f"Copy from {source_label} into the dataset open now. Each ticked "
@@ -58,35 +75,27 @@ class CopyAnalysisDialog(QDialog):
             f"its own. The dataset is reloaded afterwards. Image and CSV files "
             f"are never touched.", self))
         card = Card("What to copy", self)
-        self._boxes: dict[str, QCheckBox] = {}
-        for fit in fits:
-            box = QCheckBox(fit.title)
-            usable = fit.status in ("clean", "warning")
-            box.setChecked(usable)
-            box.setEnabled(usable)
-            card.body().addWidget(dialog_chrome.option_row(card, box, fit.describe()))
-            self._boxes[fit.key] = box
+        render_rows(OptionRows(card, card.body(), [e.detail for e in self._entries]),
+                    specs_for(self._entries, "copy", "What to copy"), self.binder)
         layout.addWidget(card)
         layout.addStretch(1)
 
-        self._copy_btn = ui_buttons.primary("Copy", self)
-        self._copy_btn.clicked.connect(self.accept)
-        self._cancel_btn = ui_buttons.default("Cancel", self)
-        self._cancel_btn.clicked.connect(self.reject)
-        self._footer = dialog_chrome.footer(self, self._copy_btn, self._cancel_btn)
+        entries = self._entries
+        none_ticked = lambda s: None if ticked(s, entries, "copy") else NOTHING_TICKED  # noqa: E731
+        self._footer, self.foot = render_foot(self, [
+            ControlSpec(id="copy", kind=k.ACTION, label="Copy", place=Placement(k.DIALOG_FOOT), button=k.PRIMARY,
+                        disabled=none_ticked, on_press=lambda s: s.accept()),
+            ControlSpec(id="cancel", kind=k.ACTION, label="Cancel", place=Placement(k.DIALOG_FOOT),
+                        button=k.DEFAULT, on_press=lambda s: s.reject())], self.binder)
         layout.addWidget(self._footer)
-        for box in self._boxes.values():
-            box.toggled.connect(lambda _on: self._sync_ok())
-        self._sync_ok()
+        self._copy_btn = self.foot["copy"].widget
+        footer = self._footer
+        self.binder.after_refresh(lambda: footer.setDisabledReason(NOTHING_TICKED))
+        self.binder.refresh()
         dialog_chrome.fit_to_content(self, width=520)
 
-    def _sync_ok(self) -> None:
-        self._copy_btn.setEnabled(bool(self.selected_keys()))
-        self._footer.setDisabledReason("Tick at least one item to copy.")
-
     def selected_keys(self) -> list[str]:
-        return [k for k, box in self._boxes.items()
-                if box.isEnabled() and box.isChecked()]
+        return ticked(self.state, self._entries, "copy")
 
 
 def _same_dataset(folder: Path, data_dir: Path) -> bool:

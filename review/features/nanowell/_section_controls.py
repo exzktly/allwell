@@ -23,8 +23,9 @@ from review.features.nanowell import _goto_controller as gtc
 from review.features.nanowell import goto_view as gv
 from review.features.nanowell.identity_focus_compute import FOCUS_MODES
 from review.features.nanowell import _qc_controller as qcc
+from review.features.nanowell import _window_controller as wnc
 from review.features.nanowell import controller as nwc
-from review.features.nanowell.state import IDENTITY_COLOURS, IDENTITY_MODES
+from review.features.nanowell.state import IDENTITY_COLOURS, IDENTITY_MODES, POPOUT_LAYOUTS
 from review.features.nanowell import identity_view as iv
 from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell import qc_compute as qc
@@ -605,6 +606,92 @@ SUBSET_SPECS: tuple[ControlSpec, ...] = (
 SECTION_SPECS = SECTION_SPECS + SUBSET_SPECS
 
 
+# ── The pop-out window's own controls: what it shows, how it is laid out, and its two commands ─────────────────
+
+GO_TO_TIP = ("Show this nanowell on Identity ▸ Blink: its well's two montages alternating, zoomed onto it, with its "
+              "address ringed — to see whether its address names the same nanowell over time.")
+SOURCE_TIP = ("What the pop-out shows: the selected nanowell over time, the nanowells inside the Distribution window, "
+               "or the nanowells the Statistics view's Rare responders test flagged, for review by eye.")
+LAYOUT_TIP = ("How the window's nanowells are laid out: one row of crops over time for each (Rows), or all at once "
+               "as an artificial hex array, a patch for each source well, once per timepoint chosen in Timepoints, side by "
+               "side (Hex).")
+LAYOUT_NAMES = {"rows": "Rows", "hex": "Hex"}
+SORT_TIP = ("The order the hex composite's tiles are placed in, filling each well's patch row by row from its top "
+             "left: the window's rank, or a metric's value at the first timepoint shown. The title says which.")
+ORDER_TIP = "Largest first (descending) or smallest first (ascending)."
+CORNER_TIP = ("A metric written in each tile's top-left corner, at the timepoint of the panel it is in (a dash where "
+              "the nanowell has no value). Zoom in to read it on a full page.")
+COLOUR_TIP = ("What the stripe under each tile of the hex composite says, keyed under the title: the tile's source "
+               "well, its well's value of a sample variable (the same colors that variable has on every plot), or "
+               "nothing.")
+
+
+RESET_ZOOM_TIP = ("Back to the whole composite: undoes the wheel's zoom and a drag's pan. Greyed while the view is "
+                   "already whole; the Hex layout only.")
+
+
+def _pop_in_window(s) -> bool:
+    return s.st is not None and s.st.popout_source == "window"
+
+
+def _pop_hex(s) -> bool:
+    return _pop_in_window(s) and s.st.popout_layout == "hex"
+
+
+def _pop_many(s) -> bool:
+    """Rows of many nanowells, paged."""
+    return s.st is not None and s.st.popout_source in ("window", "responders")
+
+
+def _source_options(s) -> list[Option]:
+    st = s.st
+    result = wnc.current(st)[1] if st is not None else None
+    return [Option("selected", "This nanowell"),
+            Option("window", f"Window ({len(result.rows):,})" if result is not None and result.rows else "Window"),
+            Option("responders", f"Flagged ({len(st.rare_flagged):,})" if st is not None and st.rare_flagged
+                   else "Flagged (rare responders)")]
+
+
+def _popout_place(group: str = ""):
+    return k.appearance("Pop-out", group)
+
+
+POPOUT_WINDOW_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="popout_source", kind=k.CHOICE, label="Show", place=_popout_place(), bind="nanowell.popout_source",
+                options=_source_options, tooltip=SOURCE_TIP, registry="_nw_popout_source_cb"),
+    ControlSpec(id="popout_layout", kind=k.CHOICE, label="Layout", place=_popout_place(),
+                bind="nanowell.popout_layout", options=tuple(Option(key, LAYOUT_NAMES[key]) for key in POPOUT_LAYOUTS),
+                visible=_pop_in_window, tooltip=LAYOUT_TIP, registry="_nw_popout_layout_cb"),
+    ControlSpec(id="popout_colour", kind=k.CHOICE, label="Color", place=_popout_place(),
+                bind="nanowell.popout_colour",
+                options=lambda s: [Option(key, label) for label, key in wnc.composite_colour_choices(s.ctx)],
+                visible=_pop_hex, tooltip=COLOUR_TIP, registry="_nw_popout_colour_cb"),
+    ControlSpec(id="popout_sort", kind=k.CHOICE, label="Sort", place=_popout_place(), bind="nanowell.composite_sort",
+                options=tuple(Option(key, label) for label, key in wnc.composite_sort_choices()),
+                visible=_pop_hex, tooltip=SORT_TIP, registry="_nw_popout_sort_cb"),
+    ControlSpec(id="popout_order", kind=k.CHOICE, label="Order", place=_popout_place(),
+                bind="nanowell.composite_desc", options=(Option(True, "Descending"), Option(False, "Ascending")),
+                visible=_pop_hex, tooltip=ORDER_TIP, registry="_nw_popout_order_cb",
+                label_hidden="its entries name it: Descending or Ascending, beside Sort"),
+    ControlSpec(id="popout_corner", kind=k.CHOICE, label="Corner", place=_popout_place(),
+                bind="nanowell.composite_label",
+                options=tuple(Option(key, label) for label, key in wnc.composite_label_choices()),
+                visible=_pop_hex, tooltip=CORNER_TIP, registry="_nw_popout_label_cb"),
+    # Go to nanowell is one nanowell's button, in two homes: the crops strip and the pop-out (hidden there over many).
+    ControlSpec(id="go_to_strip", kind=k.ACTION, label="Go to nanowell", place=k.appearance("Crops"),
+                button=k.DEFAULT, tooltip=GO_TO_TIP, on_press=lambda s: nwc.go_to_site_in_blink(s.ctx),
+                registry="_nw_strip_go_to_btn"),
+    ControlSpec(id="go_to_popout", kind=k.ACTION, label="Go to nanowell", place=_popout_place(),
+                button=k.DEFAULT, visible=lambda s: not _pop_many(s), tooltip=GO_TO_TIP,
+                on_press=lambda s: nwc.go_to_site_in_blink(s.ctx), registry="_nw_popout_go_to_btn"),
+    ControlSpec(id="popout_reset_zoom", kind=k.ACTION, label="Reset zoom", place=_popout_place(), button=k.DEFAULT,
+                visible=_pop_hex, disabled=lambda s: None if s.st.composite_view is not None else "The view is already whole.",
+                tooltip=RESET_ZOOM_TIP, on_press=lambda s: wnc.reset_composite_zoom(s.ctx),
+                registry="_nw_popout_reset_zoom_btn"),
+)
+SECTION_SPECS = SECTION_SPECS + POPOUT_WINDOW_SPECS
+
+
 # ── the store's half ─────────────────────────────────────────────────────────
 
 def _set_per_well(ctx, on: bool) -> None:
@@ -632,6 +719,18 @@ def read(store, path: str) -> Any:
         return st.control
     if path == "nanowell.subset_choice":
         return _subset_choice(store.ctx, st)
+    if path == "nanowell.popout_source":
+        return st.popout_source
+    if path == "nanowell.popout_layout":
+        return st.popout_layout
+    if path == "nanowell.popout_colour":
+        return wnc.composite_colour_key(store.ctx, st)
+    if path == "nanowell.composite_sort":
+        return st.composite_sort
+    if path == "nanowell.composite_desc":
+        return bool(st.composite_desc)
+    if path == "nanowell.composite_label":
+        return st.composite_label
     if path == "nanowell.layer_positions":
         return st.layers.positions
     if path == "nanowell.layer_image":
@@ -681,6 +780,12 @@ def write(store, path: str, value) -> None:
         "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
         "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
         "nanowell.subset_choice": lambda v: _choose_subset(ctx, v),
+        "nanowell.popout_source": lambda v: wnc.set_popout_source(ctx, v),
+        "nanowell.popout_layout": lambda v: wnc.set_popout_layout(ctx, v),
+        "nanowell.popout_colour": lambda v: wnc.set_composite_colour(ctx, v),
+        "nanowell.composite_sort": lambda v: wnc.set_composite_sort(ctx, v),
+        "nanowell.composite_desc": lambda v: wnc.set_composite_desc(ctx, bool(v)),
+        "nanowell.composite_label": lambda v: wnc.set_composite_label(ctx, v),
         "nanowell.layer_positions": lambda v: nwc.set_layer(ctx, "positions", v),
         "nanowell.layer_image": lambda v: nwc.set_layer(ctx, "image", v or "off"),
         "nanowell.overlays_shown": lambda v: nwc.set_overlays(ctx, bool(v)),

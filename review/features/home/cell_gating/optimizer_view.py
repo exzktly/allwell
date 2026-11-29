@@ -35,7 +35,11 @@ from review.features.home.cell_gating.controller import (
     cell_gating_optimize_thresh_frac_on,
 )
 from ui import theme
-from ui import buttons
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import render_foot, render_rows
+from ui.controls.spec import ControlSpec, Option, Placement
+from ui.dialog_state import DialogState
 
 # Pixel geometry for this module's controls (ARCHITECTURE §8: named once, never
 # written inline at a call site).
@@ -46,6 +50,91 @@ _OPT_WELL_B_MIN_W = 90
 _WINDOW_MIN_W = 640
 
 
+WEIGHT_TIP = (
+    "How much a cell counted ON in Well B costs relative to a cell missed "
+    "in Well A, in the score being maximised (TPR − w × FPR).\n\n"
+    "1 is the textbook ROC cut point and treats the two errors alike. "
+    "Raise it when Well B is a negative control whose background-on "
+    "contaminates every other well's fraction-on readout \u2014 it buys a "
+    "cleaner floor and costs a few points of Well A: on one overlapping "
+    "pair, 1 left 0.70% of Well B above the cut, 3 left 0.50% and 10 left "
+    "0.30%, with Well A at 68.9%, 68.6% and 66.5% in turn."
+)
+STEPS_TIP = (
+    "A CEILING on how many thresholds are scanned — not the number "
+    "scanned, and not a step size.\n\n"
+    "Fraction-on is a step function of the threshold, so the scan already "
+    "evaluates every cut the data can tell apart: one candidate between "
+    "each pair of neighbouring cell values, which is usually far fewer "
+    "than this cap. Two wells of 100,000 cells would offer ~200,000 "
+    "candidates and the cap subsamples those evenly. The whole scan takes "
+    "well under a second either way."
+)
+OPTIMIZE_TIP = (
+    "Scan every distinguishable threshold between Min and Max for the "
+    "selected channel and apply the one whose separation between the two "
+    "wells survives its own 95% confidence interval — so a cut that "
+    "looks perfect only because almost no cell is left above it does not "
+    "win.\n\n"
+    "Well A is the positive arm: the score is TPR(A) − w × "
+    "FPR(B), so the two wells are not interchangeable, and a pair passed "
+    "the wrong way round is refused rather than optimised backwards."
+)
+NO_SCOPE = "Choose a channel and two wells first."
+_OPERATORS = (Option("ratio", "Ratio"), Option("subtract", "Subtract"))
+_CARD = k.card("Optimizer")
+
+
+def _can_optimize(s) -> str | None:
+    """The scan needs a channel and two wells; the combos the controller fills say whether it has them."""
+    reg = s.context["ctx"].widgets
+    channel, well = reg.get_or_none("_cell_gating_opt_channel_combo"), reg.get_or_none("_cell_gating_opt_well_a_combo")
+    ready = channel is not None and well is not None and channel.count() and well.count() >= 2
+    return None if ready else NO_SCOPE
+
+
+#: The optimizer's own fields that the controller does not fill or repopulate: what is typed, and the three
+#: operators. They are specs on the window's state; the controller reads their widgets, registered as before.
+FIELD_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="opt_weight", kind=k.TEXT, label="Spec. weight", place=_CARD, bind="opt.weight", commit="change",
+                tooltip=WEIGHT_TIP, max_width=theme.Metrics.short_field_w, registry="_cell_gating_opt_weight_edit"),
+    ControlSpec(id="opt_steps", kind=k.TEXT, label="Max points", place=_CARD, bind="opt.steps", commit="change",
+                tooltip=STEPS_TIP, max_width=theme.Metrics.short_field_w, registry="_cell_gating_opt_steps_edit"),
+    ControlSpec(id="opt_ctrl_op", kind=k.CHOICE, label="Control operator", place=_CARD, bind="opt.op_ctrl",
+                options=_OPERATORS, registry="_cell_gating_opt_fc_ctrl_op_combo",
+                label_hidden="its entries name it: Ratio or Subtract, beside the control"),
+    ControlSpec(id="opt_t0_op", kind=k.CHOICE, label="Baseline operator", place=_CARD, bind="opt.op_t0",
+                options=_OPERATORS, registry="_cell_gating_opt_fc_t0_op_combo",
+                label_hidden="its entries name it: Ratio or Subtract, beside the baseline"),
+    ControlSpec(id="opt_order", kind=k.CHOICE, label="Order", place=_CARD, bind="opt.order",
+                options=(Option("ctrl_first", "Control first"), Option("t0_first", "Baseline first")),
+                registry="_cell_gating_opt_fc_order_combo"),
+)
+
+
+def _foot_specs(ctx) -> tuple[ControlSpec, ...]:
+    return (ControlSpec(id="optimize", kind=k.ACTION, label="Optimize ThreshFracOn",
+                        place=Placement(k.DIALOG_FOOT), button=k.PRIMARY, disabled=_can_optimize,
+                        tooltip=OPTIMIZE_TIP, on_press=lambda s: cell_gating_optimize_thresh_frac_on(ctx),
+                        registry="_cell_gating_opt_btn"),)
+
+
+class _Capture:
+    """A rows host that hands the widgets back, for a row this window lays out itself."""
+
+    def add_row(self, caption, *widgets):
+        self.widgets = widgets
+        return widgets[0]
+
+
+def _field(binder, reg, spec_id: str):
+    spec = next(s for s in FIELD_SPECS if s.id == spec_id)
+    widget = render_rows(_Capture(), [spec], binder, registry=reg)[spec_id].widget
+    if spec.max_width:
+        widget.setMaximumWidth(spec.max_width)
+    return widget
+
+
 def build_optimizer_window(ctx, parent: QWidget) -> QDialog:
     """Build the optimizer window, hidden, and register its widget handles."""
     reg = ctx.widgets
@@ -54,6 +143,11 @@ def build_optimizer_window(ctx, parent: QWidget) -> QDialog:
     win.setWindowTitle("Optimize ON cutoff (ThreshFracOn)")
     win.setModal(False)
     win.setMinimumWidth(_WINDOW_MIN_W)
+    state = DialogState({"opt.weight": f"{DEFAULT_SPECIFICITY_WEIGHT:g}", "opt.steps": f"{DEFAULT_MAX_CANDIDATES}",
+                         "opt.op_ctrl": "ratio", "opt.op_t0": "ratio", "opt.order": "ctrl_first"},
+                        ctx=ctx).attach(win)
+    binder = Binder(state)
+    reg.register("_cell_gating_opt_binder", binder)
     opt_layout = QVBoxLayout(win)
 
     opt_layout.addWidget(build_section_header(
@@ -92,50 +186,10 @@ def build_optimizer_window(ctx, parent: QWidget) -> QDialog:
     opt_max = reg.register("_cell_gating_opt_max_edit", QLineEdit("100.0", opt_row))
     opt_max.setFixedWidth(theme.Metrics.num_field_w_lg)
     opt_row_layout.addWidget(flow_group(opt_row, "Max:", opt_max))
-    opt_weight = reg.register(
-        "_cell_gating_opt_weight_edit",
-        QLineEdit(f"{DEFAULT_SPECIFICITY_WEIGHT:g}", opt_row))
-    opt_weight.setFixedWidth(theme.Metrics.short_field_w)
-    opt_weight.setToolTip(
-        "How much a cell counted ON in Well B costs relative to a cell missed "
-        "in Well A, in the score being maximised (TPR − w × FPR).\n\n"
-        "1 is the textbook ROC cut point and treats the two errors alike. "
-        "Raise it when Well B is a negative control whose background-on "
-        "contaminates every other well's fraction-on readout \u2014 it buys a "
-        "cleaner floor and costs a few points of Well A: on one overlapping "
-        "pair, 1 left 0.70% of Well B above the cut, 3 left 0.50% and 10 left "
-        "0.30%, with Well A at 68.9%, 68.6% and 66.5% in turn."
-    )
+    opt_weight = _field(binder, reg, "opt_weight")
     opt_row_layout.addWidget(flow_group(opt_row, "Spec. weight:", opt_weight))
-    opt_steps = reg.register(
-        "_cell_gating_opt_steps_edit",
-        QLineEdit(f"{DEFAULT_MAX_CANDIDATES}", opt_row))
-    opt_steps.setFixedWidth(theme.Metrics.short_field_w)
-    opt_steps.setToolTip(
-        "A CEILING on how many thresholds are scanned — not the number "
-        "scanned, and not a step size.\n\n"
-        "Fraction-on is a step function of the threshold, so the scan already "
-        "evaluates every cut the data can tell apart: one candidate between "
-        "each pair of neighbouring cell values, which is usually far fewer "
-        "than this cap. Two wells of 100,000 cells would offer ~200,000 "
-        "candidates and the cap subsamples those evenly. The whole scan takes "
-        "well under a second either way."
-    )
+    opt_steps = _field(binder, reg, "opt_steps")
     opt_row_layout.addWidget(flow_group(opt_row, "Max points:", opt_steps))
-    opt_btn = buttons.default("Optimize ThreshFracOn", opt_row)
-    opt_btn.setToolTip(
-        "Scan every distinguishable threshold between Min and Max for the "
-        "selected channel and apply the one whose separation between the two "
-        "wells survives its own 95% confidence interval — so a cut that "
-        "looks perfect only because almost no cell is left above it does not "
-        "win.\n\n"
-        "Well A is the positive arm: the score is TPR(A) − w × "
-        "FPR(B), so the two wells are not interchangeable, and a pair passed "
-        "the wrong way round is refused rather than optimised backwards."
-    )
-    opt_btn.clicked.connect(lambda _=False: cell_gating_optimize_thresh_frac_on(ctx))
-    reg.register("_cell_gating_opt_btn", opt_btn)
-    opt_row_layout.addWidget(opt_btn)
     opt_row_layout.addStretch(1)
     opt_layout.addWidget(opt_row)
 
@@ -159,9 +213,7 @@ def build_optimizer_window(ctx, parent: QWidget) -> QDialog:
         "has signal — use Subtract, or a Baseline, to actually reshape the "
         "A-vs-B separation."
     )
-    fc_ctrl_op = reg.register("_cell_gating_opt_fc_ctrl_op_combo", QComboBox(fc_row))
-    fc_ctrl_op.addItem("Ratio", "ratio")
-    fc_ctrl_op.addItem("Subtract", "subtract")
+    fc_ctrl_op = _field(binder, reg, "opt_ctrl_op")
     fc_row_layout.addWidget(flow_group(fc_row, "Fold change —  Control:", fc_control, fc_ctrl_op))
     fc_baseline = reg.register("_cell_gating_opt_fc_baseline_combo", QComboBox(fc_row))
     fc_baseline.setMinimumWidth(_FC_BASELINE_MIN_W)
@@ -169,13 +221,9 @@ def build_optimizer_window(ctx, parent: QWidget) -> QDialog:
         "Divide (or subtract) each well's fraction-on by its own fraction-on at "
         "a baseline timepoint. \"t0\" uses each well's earliest timepoint."
     )
-    fc_t0_op = reg.register("_cell_gating_opt_fc_t0_op_combo", QComboBox(fc_row))
-    fc_t0_op.addItem("Ratio", "ratio")
-    fc_t0_op.addItem("Subtract", "subtract")
+    fc_t0_op = _field(binder, reg, "opt_t0_op")
     fc_row_layout.addWidget(flow_group(fc_row, "Baseline:", fc_baseline, fc_t0_op))
-    fc_order = reg.register("_cell_gating_opt_fc_order_combo", QComboBox(fc_row))
-    fc_order.addItem("Control first", "ctrl_first")
-    fc_order.addItem("Baseline first", "t0_first")
+    fc_order = _field(binder, reg, "opt_order")
     fc_row_layout.addWidget(flow_group(fc_row, "Order:", fc_order))
     fc_row_layout.addStretch(1)
     opt_layout.addWidget(fc_row)
@@ -199,6 +247,10 @@ def build_optimizer_window(ctx, parent: QWidget) -> QDialog:
     opt_result_label.setWordWrap(True)
     opt_layout.addWidget(opt_result_label)
     opt_layout.addStretch(1)
+    # The one command is the window's primary: the default, so Enter runs it.
+    foot, _built = render_foot(win, _foot_specs(ctx), binder, registry=reg)
+    opt_layout.addWidget(foot)
+    binder.refresh()
 
     win.hide()
     return win

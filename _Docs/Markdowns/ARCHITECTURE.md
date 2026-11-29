@@ -23258,6 +23258,16 @@ white (2.75–3.0, the approved yellow `#D28E05` setting that floor); no two pla
 sample definitions is kept as it is — there is no migration — so a dataset can show old and new colours side by side.
 `tests/test_well_palette.py` recomputes the figures and holds the no-migration rule.
 
+**Stated exceptions** — each the user's decision, written here so it is not mistaken for a page nobody converted:
+
+- *The Analyze run plate keeps its own state colours* (`Colors.run_*`): pending warm grey, uploaded gold, processing
+  plum, and the rest. They are measured to stay apart for colour-blind readers
+  (`tests/test_run_plate_is_colour_blind_safe.py`), which the accent and amber of rule 3 alone cannot do across eight
+  states. Every other progress display — the Datasets dashboards among them — follows rule 3.
+- *Statistics' band has no tab group.* The page has nothing for the inspector — no Data page, no figure to style,
+  nothing to pick — so every segment would be greyed; its results are tables on the page.
+- *Image Table has no band.* Its builder shelf is its band: the axes, the channels and the rules that make the grid.
+
 **Revised against the published guidance:** Close and Back are symbols with tooltips, always visible; a chip does a job
 or is not a chip (a pressable filter chip, a removable input chip with ✕; what only reports is plain text); an alert
 only for an uncommon action that cannot be undone, its title a full question in sentence style, its buttons "Cancel"

@@ -161,7 +161,7 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
                                "band's statistic (SEM or SD) and whether its spread is taken per well or per FOV")
 
     # The page's controls are specs (``controls.SPECS``), rendered into their homes here and kept on the state by one
-    # binder (``controller.refresh_controls``); the Smooth slider and the timepoint picker are hand-built.
+    # binder (``controller.refresh_controls``); the Smooth slider is adopted into its spec, the timepoint picker is hand-built.
     from widgets.styled_slider import StyledSlider as _StyledSlider
 
     binder = controls.binder_for(ctx)
@@ -170,15 +170,11 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # Grouping, then how each column's cells are drawn (Show; Smooth tunes the violin, Bins the histogram, each usable
     # only under its own mode — ``_per_cell_mode.sync_controls`` keeps them on the state), then significance.
     render_rows(display_rows, controls.placed("appearance", "Display", ("group_mode", "show")), binder, registry=reg)
-    violin_slider = reg.register("_violin_slider", _StyledSlider(Qt.Horizontal, bar_ctrl))
+    violin_slider = _StyledSlider(Qt.Horizontal, bar_ctrl)
     violin_slider.setRange(_pcm.SMOOTH_MIN, _pcm.SMOOTH_MAX)
-    violin_slider.setValue(ctx.state.bar.violin_smooth)
     violin_slider.setFixedWidth(theme.Metrics.num_field_w_lg)
-    violin_slider.setToolTip(
-        "Violin kernel bandwidth — higher is smoother. "
-        "Active only when Show is Violin.")
-    violin_slider.valueChanged.connect(lambda value: _pcm.set_violin_smooth(ctx, value, redraw_bars))
     display_rows.add_row("Smooth", violin_slider)
+    controls.adopt_smooth(violin_slider, binder, registry=reg)
     render_rows(display_rows, controls.placed("appearance", "Display", ("bins", "significance", "significance_label")),
                 binder, registry=reg)
 

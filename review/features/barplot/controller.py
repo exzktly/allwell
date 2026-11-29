@@ -441,8 +441,7 @@ def open_bar_timepoint_selector(ctx) -> None:
 
 
 def refresh_controls(ctx) -> None:
-    """Re-read every control of the page from the state: the spec-built ones (``controls.py``) through the binder, the
-    Smooth slider directly (``_per_cell_mode.sync_controls``)."""
+    """Re-read every control of the page from the state, through the binder (``controls.py``)."""
     pcm.sync_controls(ctx)
 
 

@@ -59,7 +59,6 @@ from review.features.home.cell_gating.controller import (
     _cell_gating_refresh_optimizer_controls,
     _cell_gating_set_gate_choices,
     _hold_jobs_for_outside_passes,
-    cell_gating_auto_threshold,
     cell_gating_load_cell_areas,
     cell_gating_load_threshold_frac_on,
     cell_gating_on_use_scatter_gates_change,
@@ -393,20 +392,10 @@ def _build_fraction_on_section(ctx, frame: QWidget, layout: QVBoxLayout) -> None
     auto_row = QWidget(frame)
     auto_row_layout = FlowLayout(auto_row)
     auto_row_layout.setContentsMargins(_RADIO_INDENT, theme.Spacing.xs, 0, 0)
-    auto_btn = buttons.default("Auto-threshold all channels", auto_row)
-    auto_btn.setToolTip(
-        "Compute a default ON cutoff per channel via Otsu on "
-        "a per-cell + matched-background-pixel distribution sampled from "
-        "the first, middle, and last timepoint of every FOV. The "
-        "per-cell inclusion floors are NOT modified.\n\n"
-        "Progress + per-channel results are written to the log drawer."
-    )
-    auto_btn.clicked.connect(lambda _=False: cell_gating_auto_threshold(ctx))
-    auto_row_layout.addWidget(auto_btn)
-    (opt_btn,) = render_actions([spec for spec in controls.SPECS if spec.id == "optimize"],
-                                ctx.widgets.get("_cell_gating_binder"), registry=ctx.widgets)
-    auto_row_layout.addWidget(opt_btn)
-    ctx.widgets.register("_cell_gating_auto_btn", auto_btn)
+    # Auto-threshold's label and enabled state follow ``CellGatingStore.auto_busy``; Optimize opens the optimizer.
+    for button in render_actions([spec for spec in controls.SPECS if spec.id in ("auto_threshold", "optimize")],
+                                 ctx.widgets.get("_cell_gating_binder"), registry=ctx.widgets):
+        auto_row_layout.addWidget(button)
     layout.addWidget(auto_row)
 
 

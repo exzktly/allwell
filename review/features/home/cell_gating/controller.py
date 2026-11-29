@@ -1307,6 +1307,16 @@ class _AutoThresholdWorker(QThread):
         self.done.emit(result or {})
 
 
+def set_auto_threshold_busy(ctx, busy: bool) -> None:
+    """Say whether an Auto-threshold pass is running: the page's button reads "Auto-thresholding…" and is greyed while
+    it is (a spec over ``CellGatingStore.auto_busy``). A no-op while the page is unbuilt."""
+    binder = ctx.widgets.get_or_none("_cell_gating_binder")
+    if binder is None or binder.store.auto_busy == bool(busy):
+        return
+    binder.store.auto_busy = bool(busy)
+    binder.refresh()
+
+
 def cell_gating_auto_threshold(ctx) -> None:
     """Kick off the Auto-threshold pass for every loaded fluorescence channel.
 
@@ -1358,10 +1368,7 @@ def cell_gating_auto_threshold(ctx) -> None:
             prev.wait(50)
         except Exception:
             swallowed()  # was: pass (silent except)
-    btn = ctx.runtime.cell_gating.auto_btn
-    if btn is not None:
-        btn.setEnabled(False)
-        btn.setText("Auto-thresholding…")
+    set_auto_threshold_busy(ctx, True)
 
     def _on_progress(msg: str) -> None:
         try:
@@ -1370,9 +1377,7 @@ def cell_gating_auto_threshold(ctx) -> None:
             swallowed()  # was: pass (silent except)
 
     def _on_done(result) -> None:
-        if btn is not None:
-            btn.setEnabled(True)
-            btn.setText("Auto-threshold all channels")
+        set_auto_threshold_busy(ctx, False)
         if not isinstance(result, dict) or not result:
             try:
                 ctx.notify.set_status(
@@ -1435,9 +1440,7 @@ def cell_gating_auto_threshold(ctx) -> None:
     def _on_finish(handle) -> None:
         # ``_on_done`` puts the button back on every end that reaches it; a
         # cancelled pass, or one whose thread never started, does not.
-        if btn is not None and not btn.isEnabled():
-            btn.setEnabled(True)
-            btn.setText("Auto-threshold all channels")
+        set_auto_threshold_busy(ctx, False)
         if handle.cancelled:
             with swallow("auto-threshold cancelled status"):
                 ctx.notify.set_status(

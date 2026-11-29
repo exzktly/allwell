@@ -29,7 +29,7 @@ from ui.controls import spec as k
 from ui.controls.binding import Binder
 from ui.controls.build import render_rows
 from ui.controls.spec import ControlSpec, Placement
-from ui.dialog_state import DialogState
+from ui.dialog_store import DialogState
 
 #: The caption the group carries in the dataset menu and the list's title.
 TITLE = "Dataset tools"

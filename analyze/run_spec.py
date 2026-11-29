@@ -198,9 +198,6 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
 
         # Right-aligned, the primary last: the order a dialog's buttons take, so "Run pipeline" sits where the
         # eye ends the row. While a run goes, Suspend and Stop take its place.
-        layout.addWidget(self._build_queue_button(row))
-        layout.addWidget(self._build_suspend_button(row))
-
         # The row's buttons are specs on a binder of their own, refreshed only here (``_refresh_run_state``): the page
         # decides which of them is on screen (Run while idle; Suspend and Stop while a run goes), and the binder
         # decides which can be pressed, and why not, from the state.
@@ -214,6 +211,16 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             layout.addWidget(button)
         self._show_run_buttons(running=False)
         return row
+
+    @property
+    def _running(self) -> bool:
+        """Whether a run is going: the form state's flag, the one the run row's specs read. One flag, so code that
+        marks a run started or ended and the controls greyed by it can never disagree."""
+        return self._form_state.running
+
+    @_running.setter
+    def _running(self, value: bool) -> None:
+        self._form_state.running = bool(value)
 
     def _show_run_buttons(self, *, running: bool) -> None:
         """Run while idle; Suspend and Stop while a run is going."""

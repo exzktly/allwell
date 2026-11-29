@@ -84,3 +84,14 @@ def test_the_runs_filter_offers_the_recipes_and_reports_a_person_s_choice(qapp):
     assert seen == ["Nightly", "Weekly"]
     page.set_filter("No such recipe")
     assert page.current_filter() == ALL_RECIPES
+
+
+def test_the_primary_and_stop_read_their_labels_from_the_state(qapp):
+    page = JobQueuePage()
+    assert page._start_btn.text() == "Start queue" and page._stop_btn.text() == "Stop job"
+    page.set_started(True)
+    assert page._start_btn.text() == "Pause queue"
+    page.set_job_running(2)
+    assert page._stop_btn.text() == "Stop both jobs"
+    page.set_job_running(1)
+    assert page._stop_btn.text() == "Stop job"

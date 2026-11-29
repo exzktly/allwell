@@ -433,7 +433,7 @@ class JobQueuePage(QWidget):
 
     def set_started(self, started: bool) -> None:
         self._state.started = bool(started)
-        self._start_btn.setText("Pause queue" if started else "Start queue")
+        self._binder.refresh()          # the primary's label follows the state
 
     def set_job_running(self, running: int) -> None:
         """Stop only means something while a job is actually in flight, and
@@ -442,5 +442,4 @@ class JobQueuePage(QWidget):
         own ⋯ ▸ Stop this job stops just that one."""
         n = int(running)
         self._state.running_jobs = n         # Stop appears only while a job runs, and says so (its spec)
-        self._binder.refresh()
-        self._stop_btn.setText("Stop both jobs" if n > 1 else "Stop job")
+        self._binder.refresh()          # the stop button's label follows how many are running

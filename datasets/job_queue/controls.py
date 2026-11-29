@@ -7,8 +7,8 @@
 
 What a control is and when it is offered is written here; each page renders the specs where its layout wants them and
 keeps them on one binder. Hand-built, and why: a row's own buttons and its ⋯ menu (``datasets.job_queue.row``, one set
-per job and rebuilt with the queue), and the two labels that follow the queue (*Start queue* / *Pause queue*, *Stop job* /
-*Stop both jobs*), which an action spec does not carry.
+per job and rebuilt with the queue). *Start queue* / *Pause queue* and *Stop job* / *Stop both jobs* are labels read from
+the state.
 """
 
 from __future__ import annotations
@@ -49,12 +49,14 @@ QUEUE_SPECS: dict[str, ControlSpec] = {s.id: s for s in (
                 on_press=lambda store: store.press("add"),
                 tooltip="Open a tool's page to set up a new queued job."),
     # Only while a job runs (ARCHITECTURE.md §8, *The pages*).
-    ControlSpec(id="queue_stop", kind=k.ACTION, label="Stop job", button=k.DESTRUCTIVE, place=_HEADER,
+    ControlSpec(id="queue_stop", kind=k.ACTION, label=lambda store: "Stop both jobs" if int(store.read("queue.running_jobs") or 0) > 1 else "Stop job",
+                button=k.DESTRUCTIVE, place=_HEADER,
                 visible=lambda store: int(store.read("queue.running_jobs") or 0) > 0, disabled=_stop_reason,
                 on_press=lambda store: store.press("stop"),
                 tooltip=("Cancel the running job outright, discarding whatever it has in flight. Pause queue winds "
                          "it down instead, keeping its progress.")),
-    ControlSpec(id="queue_start", kind=k.ACTION, label="Start queue", button=k.PRIMARY, place=_HEADER,
+    ControlSpec(id="queue_start", kind=k.ACTION, label=lambda store: "Pause queue" if store.read("queue.started") else "Start queue",
+                button=k.PRIMARY, place=_HEADER,
                 on_press=lambda store: store.press("start")),
     ControlSpec(id="queue_add_empty", kind=k.ACTION, label="Add job", button=k.DEFAULT, place=_HEADER,
                 on_press=lambda store: store.press("add_empty")),

@@ -10,13 +10,12 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.ui_helpers import btn_primary, btn_secondary
+from review.features.stats import controls
+from ui.controls.build import render_band
 from widgets.canvas import make_canvas
-from widgets.labeled_combo import unlabelled
 from widgets.page_body import build_page_body
 from review.features.stats.controller import stats_active_group
 from review.features.stats.controller import stats_apply_drag
-from review.features.stats.controller import stats_on_test_change
-from review.features.stats.controller import TEST_LABELS
 from review.features.stats.controller import refresh_stats_test_inputs
 from review.features.stats.controller import stats_refresh_group_list
 from review.features.stats.controller import stats_refloor_group_list
@@ -319,12 +318,11 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     reg.register("_stats_page_body", page)
     stats_ctrl = reg.register("_stats_ctrl", band)
 
-    channel_cb = reg.register("_stats_channel_cb", QComboBox())
-    channel_cb.addItems(["—"])
-    channel_cb.currentIndexChanged.connect(
-        lambda _i: stats_on_test_change(ctx)
-    )
-    stats_ctrl.add_scope("Channel", channel_cb)
+    # Channel, Statistic, Timepoint, Test and the pickers a test may ask for are specs (``controls.SPECS``), rendered into
+    # the band and kept on ``StatsState`` by one binder (``controller.refresh_controls``). Property sits among them, built
+    # by hand: the shared ``populate_metric_combo`` fills it and it follows the app's active metric.
+    binder = controls.binder_for(ctx)
+    render_band(stats_ctrl, controls.placed("channel"), binder, registry=reg)
 
     # Per-tab Property combo — picks which CSV column drives the test.
     # Mirrors the Plotting band's Property combo's state, kept local so it
@@ -337,59 +335,14 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     )
     stats_ctrl.add_scope("Property", property_cb)
 
-    statistic_cb = reg.register("_stats_statistic_cb", QComboBox())
-    statistic_cb.addItems([
-        "Mean (above threshold)",
-        "Mean (all cells)",
-        "Median (above threshold)",
-        "Fraction above threshold",
-    ])
-    statistic_cb.setCurrentText("Mean (above threshold)")
-    statistic_cb.currentIndexChanged.connect(
-        lambda _i: stats_on_test_change(ctx)
-    )
-    stats_ctrl.add_scope("Statistic", statistic_cb)
-
-    tp_cb = reg.register("_stats_tp_cb", unlabelled("Timepoint"))
-    tp_cb.addItems(["—"])
-    # The timepoint is a test parameter like any other, and it was the one
-    # control that changed what would be tested without invalidating what had
-    # been: the previous run's results stayed on screen, and its significance
-    # brackets stayed on the Bar plot, describing a different timepoint.
-    tp_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    stats_ctrl.add_scope("Timepoint", tp_cb)
-
-    test_cb = reg.register("_stats_test_cb", QComboBox())
-    # From the controller's roster and nowhere else. A second hand-written list
-    # here is how the combo comes to offer a test the run branch has never
-    # heard of, which reaches the user as a Run that quietly does the default.
-    test_cb.addItems(list(TEST_LABELS))
-    test_cb.setCurrentText(TEST_LABELS[0])
-    test_cb.currentIndexChanged.connect(
-        lambda _i: stats_on_test_change(ctx)
-    )
-    stats_ctrl.add_scope("Test", test_cb)
-
-    # The three pickers the newer tests need, each hidden until a test asks for
-    # it. Hidden rather than disabled, deliberately, and the opposite call from
-    # the unit field on the Variables tab: greying a control out states a rule
-    # the user can act on, and there is no rule here — a Welch t-test has no
-    # control group, and a picker for one is not a thing they could satisfy.
-    control_cb = reg.register("_stats_control_cb", unlabelled("Control"))
-    control_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    # The caption and its picker are one group: the test that has no use for the picker hides the group, caption too.
-    reg.register("_stats_control_group", stats_ctrl.add_scope("Control", control_cb))
-    _register_caption(reg, "control")
-
-    var_a_cb = reg.register("_stats_var_a_cb", unlabelled("Pair by"))
-    var_a_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    reg.register("_stats_var_a_group", stats_ctrl.add_scope("Pair by", var_a_cb))
-    _register_caption(reg, "var_a")
-
-    var_b_cb = reg.register("_stats_var_b_cb", unlabelled("and"))
-    var_b_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    reg.register("_stats_var_b_group", stats_ctrl.add_scope("and", var_b_cb))
-    _register_caption(reg, "var_b")
+    rendered = render_band(stats_ctrl, controls.placed("statistic", "timepoint", "test", "control", "var_a", "var_b"),
+                           binder, registry=reg)
+    # The caption and its picker are one band item: the test that has no use for the picker hides the item, caption
+    # too. Held by name for the phone layout's Controls sheet, which moves a caption out of its item into its form row
+    # (review row F3); the label itself moves, so a held reference follows it.
+    for key in ("control", "var_a", "var_b"):
+        reg.register(f"_stats_{key}_group", rendered[key].item)
+        _register_caption(reg, key)
 
     refresh_stats_test_inputs(ctx)
 

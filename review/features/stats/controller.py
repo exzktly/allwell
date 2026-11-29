@@ -84,6 +84,96 @@ _STAT_LABELS = {
 }
 
 
+#: The Statistic list's entries, in its order.
+STATISTIC_LABELS = tuple(_STAT_LABELS.values())
+
+
+def _stats_state(ctx):
+    """The tab's state slice, tolerating a context that holds none (see :func:`_stats_groups`)."""
+    return getattr(getattr(ctx, "state", None), "stats", None)
+
+
+def selected_test(ctx) -> str:
+    """The Test the band chooses: its stored label, or the roster's first when none is stored or it is unknown."""
+    label = str(getattr(_stats_state(ctx), "test", "") or "")
+    return label if label in TEST_LABELS else TEST_LABELS[0]
+
+
+def selected_statistic(ctx) -> str:
+    """The Statistic's label the band chooses."""
+    label = str(getattr(_stats_state(ctx), "statistic", "") or "")
+    return label if label in STATISTIC_LABELS else STATISTIC_LABELS[0]
+
+
+def timepoint_options(ctx) -> list[str]:
+    """The timepoints on offer as strings, or ``["—"]`` while the dataset has none."""
+    return list(getattr(_stats_state(ctx), "tp_options", ()) or ()) or ["—"]
+
+
+def selected_timepoint(ctx) -> str:
+    """The tested timepoint: the stored one while it is on offer, else the first on offer."""
+    options = timepoint_options(ctx)
+    value = str(getattr(_stats_state(ctx), "timepoint", "") or "")
+    return value if value in options else options[0]
+
+
+def channel_options(ctx) -> list[str]:
+    """Every measurement column the Channel list offers: the fluorescence channels (upper-case, as the rest of the app
+    shows them, with a ``(spots)`` entry for an smFISH channel), the ratios, and the shape features; ``["—"]`` when
+    the dataset has none."""
+    from review.core.channel_state_controller import ratio_label_for
+    from review.domain.size_classes import shape_column_label
+
+    options: list[str] = []
+    for ch in list(ctx.state.channel.fluor_channels or []):
+        # ``ch`` stays lower-case for the smFISH-channel membership test.
+        options.append(ch.upper())
+        if ch in ctx.state.channel.smfish_channels:
+            options.append(f"{ch.upper()} (spots)")
+    # Ratio "channels" and shape-class features resolve through ``_label_to_channel_key`` in
+    # ``col_for_scatter_entry``, and the Property combo collapses to a single Calculated Val for them.
+    options.extend(ratio_label_for(ctx, r) for r in ctx.state.channel.ratio_metrics)
+    options.extend(shape_column_label(c) for c in (ctx.state.channel.shape_features or []))
+    return options or ["—"]
+
+
+def selected_channel(ctx) -> str:
+    """The Channel the band chooses: the stored entry while it is on offer, else the active channel when that is, else
+    the first (upper-case: the options display upper-case while the token is lower-case)."""
+    options = channel_options(ctx)
+    value = str(getattr(_stats_state(ctx), "channel", "") or "")
+    if value in options:
+        return value
+    active = (ctx.state.channel.active_channel or "").upper()
+    return active if active in options else options[0]
+
+
+def control_options(ctx) -> list[tuple[str, str]]:
+    """``(label, value)`` for a Dunnett control: the tab's own groups that hold wells."""
+    return [(g.name, g.name) for g in _stats_groups(ctx) if g.wells]
+
+
+def _effective(value, options: list[tuple[str, str]]) -> str:
+    values = [v for _label, v in options]
+    return value if value in values else (values[0] if values else "")
+
+
+def selected_control(ctx) -> str:
+    return _effective(str(getattr(_stats_state(ctx), "control", "") or ""), control_options(ctx))
+
+
+def selected_variable(ctx, which: str) -> str:
+    """The sample-variable id *Pair by* / *Factor* (``"a"``) or *and* (``"b"``) holds, or ``""``."""
+    return _effective(str(getattr(_stats_state(ctx), f"var_{which}", "") or ""), _variable_choices(ctx))
+
+
+def refresh_controls(ctx) -> None:
+    """Re-read every spec-built control of the band from the state (``ui.controls.binding.Binder``)."""
+    binder = ctx.widgets.get_or_none("_stats_binder")
+    if binder is not None:
+        binder.refresh()
+
+
 def collect_group_values(
     ctx,
     grp,
@@ -526,9 +616,10 @@ def _format_pairwise_lines(pair_results, adjusted: dict, show_adjusted: bool,
 
 
 def _chosen_variable(ctx, widget_name: str) -> str:
-    """The sample-variable id (or group name) a picker holds, or ``""``."""
-    combo = ctx.widgets.get_or_none(widget_name)
-    return str(combo.currentData() or "") if combo is not None else ""
+    """The sample-variable id (or group name) a picker holds, or ``""``. Read from the state the picker is bound to."""
+    if widget_name == "_stats_control_cb":
+        return selected_control(ctx)
+    return selected_variable(ctx, "b" if widget_name == "_stats_var_b_cb" else "a")
 
 
 def _group_named(groups, name: str) -> "BarGroup | None":
@@ -708,7 +799,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
     # A run starts from empty tables: one that declines (no timepoint, too few groups, …) must not leave the
     # previous run's rows beside its reason.
     _fill_result_tables(ctx, [], [], {}, False, None)
-    tp_str = app._stats_tp_cb.currentText()
+    tp_str = selected_timepoint(ctx)
     if tp_str in ("—", ""):
         app._stats_write_result("No timepoint selected.")
         return
@@ -729,7 +820,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
     # thing it names existed cannot silently be read from a stale list.
     with swallow("refresh the Statistics test inputs before a run"):
         refresh_stats_test_inputs(app._ctx)
-    test = app._stats_test_cb.currentText()
+    test = selected_test(ctx)
     spec = test_spec(test)
     kind = spec["kind"]
     is_ks = kind == "ks"
@@ -1300,49 +1391,27 @@ def refresh_stats_test_inputs(ctx) -> None:
     use. The reuse the workplan asked for is declined for that reason, here and
     in the row.
     """
-    combo = ctx.widgets.get_or_none("_stats_test_cb")
-    if combo is None:
+    if ctx.widgets.get_or_none("_stats_test_cb") is None:
         return
-    needs = test_spec(combo.currentText()).get("needs", ())
-
-    control_cb = ctx.widgets.get_or_none("_stats_control_cb")
-    if control_cb is not None:
-        _show_picker(ctx, "control", "control" in needs)
-        if "control" in needs:
-            _fill_combo(control_cb, [(g.name, g.name)
-                                     for g in _stats_groups(ctx) if g.wells])
-
-    variables = _variable_choices(ctx)
-    for name, need, label in (("_stats_var_a_cb", "pairing", "Pair by"),
-                              ("_stats_var_a_cb", "factor_a", "Factor"),
-                              ("_stats_var_b_cb", "factor_b", "and")):
-        widget = ctx.widgets.get_or_none(name)
-        if widget is None or need not in needs:
-            continue
-        _show_picker(ctx, name[len("_stats_"):-len("_cb")], True, label)
-        with swallow("relabel a Statistics variable picker"):
-            widget.setLabel(label)
-        _fill_combo(widget, variables)
-    for name, keys in (("_stats_var_a_cb", ("pairing", "factor_a")),
-                       ("_stats_var_b_cb", ("factor_b",))):
-        widget = ctx.widgets.get_or_none(name)
-        if widget is not None and not any(k in needs for k in keys):
-            _show_picker(ctx, name[len("_stats_"):-len("_cb")], False)
+    needs = test_spec(selected_test(ctx)).get("needs", ())
+    # The same picker reads "Pair by" for a paired test and "Factor" for a two-way one.
+    for key, need, label in (("var_a", "pairing", "Pair by"), ("var_a", "factor_a", "Factor"),
+                             ("var_b", "factor_b", "and")):
+        if need in needs:
+            _relabel_picker(ctx, key, label)
+    # Which pickers are shown, and what each lists, are the specs' predicates and option providers (``controls.py``).
+    refresh_controls(ctx)
 
 
-def _show_picker(ctx, key: str, shown: bool, caption: str | None = None) -> None:
-    """Show or hide a test's picker *with its caption* — the band builds the two as one group, and hiding the picker
-    alone left "Control", "Pair by" and "and" standing over nothing — and, given *caption*, rename the group's caption
-    (the same picker reads "Pair by" for a paired test and "Factor" for a two-way one)."""
+def _relabel_picker(ctx, key: str, caption: str) -> None:
+    """Rename a picker's caption (by name, not searched for in its group: in phone layout's form the caption is not in
+    the group, row F3) and the picker's own label."""
     widget = ctx.widgets.get_or_none(f"_stats_{key}_cb")
-    group = ctx.widgets.get_or_none(f"_stats_{key}_group")
     if widget is not None:
-        widget.setVisible(shown)
-    if group is not None and group is not widget:
-        group.setVisible(shown)
-    # The caption by name, not searched for in the group: in phone layout's form it is not in the group (row F3).
+        with swallow("relabel a Statistics variable picker"):
+            widget.setLabel(caption)
     label = ctx.widgets.get_or_none(f"_stats_{key}_caption")
-    if caption is not None and label is not None:
+    if label is not None:
         label.setText(caption)
 
 
@@ -1370,22 +1439,6 @@ def _variable_choices(ctx) -> list[tuple[str, str]]:
     """
     vset = getattr(getattr(ctx.state, "selection", None), "variables", None)
     return [(v.name, v.id) for v in (getattr(vset, "variables", ()) or ())]
-
-
-def _fill_combo(combo, entries) -> None:
-    """Repopulate *combo*, keeping the selection when the same id is still on
-    offer. Signals are blocked: refilling is a redraw, not a user's choice, and
-    a fill that emitted would invalidate the run it was called to prepare."""
-    keep = combo.currentData()
-    blocked = combo.blockSignals(True)
-    try:
-        combo.clear()
-        for text, data in entries:
-            combo.addItem(text, data)
-        index = combo.findData(keep)
-        combo.setCurrentIndex(index if index >= 0 else 0)
-    finally:
-        combo.blockSignals(blocked)
 
 
 def stats_on_test_change(ctx) -> None:
@@ -1471,84 +1524,38 @@ def _stats_write_result(ctx, text: str) -> None:
 
 
 def stats_update_tp_menu(ctx) -> None:
-    """Populate the timepoint, channel, and statistic dropdowns."""
-    from review.core.ui_helpers import set_combo_values
+    """Re-read what the dataset offers for the Timepoint and Channel lists, keeping the user's choices where they
+    survive, and show it."""
     from review.data.data_loading import get_timepoints_with_rows
-    from review.core.channel_state_controller import ratio_label_for
 
-    tp_cb = ctx.widgets.get_or_none("_stats_tp_cb")
-    # Every acquired timepoint, included or not, from the plate's one memoized
-    # narrow timepoint scan — the one Distribution's menu reads too — rather
-    # than a whole-frame read of every well on each repopulate.
-    sorted_tps = get_timepoints_with_rows(ctx)
-    tp_strs = [f"{t:.4g}" for t in sorted_tps]
-    if tp_cb is not None:
-        # ``set_combo_values`` already blocks signals and keeps the current
-        # selection when the new list still holds it. The line that used to
-        # follow threw that away: it set the combo to ``tp_strs[0]``
-        # unconditionally, so every repopulate — a channel switch
-        # (``registry._channel_stats``) or simply arriving on the Statistics tab
-        # (``registry._activate_statistics``) — silently moved the tested
-        # timepoint back to the earliest one. The user then ran a test at a
-        # timepoint they had not chosen, and the Bar plot's significance
-        # brackets, gated on the tested timepoint matching the bars, drew
-        # nothing.
-        #
-        # So fall back to the first entry only when the previous choice is
-        # genuinely gone — and when it is, let the change signal through. The
-        # tested timepoint really has moved at that point (a different dataset,
-        # a channel with different acquisitions), so the stored run describes
-        # something that is no longer on offer and ``stats_on_test_change``
-        # clearing it is the right outcome rather than a side effect to
-        # suppress. The preserving path above emits nothing, because
-        # ``set_combo_values`` blocks signals around its own repopulate.
-        _prev = tp_cb.currentText() if hasattr(tp_cb, "currentText") else ""
-        set_combo_values(tp_cb, tp_strs or ["—"])
-        if _prev not in (tp_strs or ["—"]) and hasattr(tp_cb, "setCurrentText"):
-            tp_cb.setCurrentText(tp_strs[0] if tp_strs else "—")
-
-    # Channel dropdown -- list every measurement column so the user can
-    # pick any value to compare. Mirrors the scatter-tab dropdown so the
-    # _col_for_scatter_entry mapping is reused.
-    channels = list(ctx.state.channel.fluor_channels) if ctx.state.channel.fluor_channels else []
-    ch_options: list[str] = []
-    for ch in channels:
-        # Display fluor tokens upper-case (GFP) to match the rest of the app;
-        # col_for_scatter_entry resolves the column case-insensitively and the
-        # chart titles already upper-case (_channel_label_for_val_col). ``ch``
-        # stays lower-case for the smFISH-channel membership test.
-        ch_options.append(ch.upper())
-        if ch in ctx.state.channel.smfish_channels:
-            ch_options.append(f"{ch.upper()} (spots)")
-    # Ratio "channels" (computed per-cell values) and shape-class features are
-    # selectable too — they resolve via _label_to_channel_key in
-    # col_for_scatter_entry, and the Property combo collapses to a single
-    # Calculated Val for them (see populate_metric_combo).
-    ch_options.extend(ratio_label_for(ctx, r) for r in ctx.state.channel.ratio_metrics)
-    from review.domain.size_classes import shape_column_label
-    for _col in (ctx.state.channel.shape_features or []):
-        ch_options.append(shape_column_label(_col))
-    if not ch_options:
-        ch_options = ["—"]
-    channel_cb = ctx.widgets.get_or_none("_stats_channel_cb")
-    if channel_cb is not None:
-        current_ch = channel_cb.currentText()
-        set_combo_values(channel_cb, ch_options)
-        if current_ch in ch_options:
-            channel_cb.setCurrentText(current_ch)
-        else:
-            # Default to the active channel when possible to match the
-            # bar/line plots' current selection (compare upper-case since the
-            # options now display upper-case while the token is lower-case).
-            active_disp = (ctx.state.channel.active_channel or "").upper()
-            active = active_disp if active_disp in ch_options else ch_options[0]
-            channel_cb.setCurrentText(active)
-    # Channel may now resolve to a ratio key -- refresh the Property
-    # combo's item set accordingly.
+    st = _stats_state(ctx)
+    if st is None:
+        return
+    # Every acquired timepoint, included or not, from the plate's one memoized narrow timepoint scan — the one
+    # Distribution's menu reads too — rather than a whole-frame read of every well on each repopulate.
+    options = [f"{t:.4g}" for t in get_timepoints_with_rows(ctx)] or ["—"]
+    st.tp_options = options
+    # **The tested timepoint is kept while it is still on offer.** A repopulate used to reset it to the earliest one on
+    # every channel switch or arrival on the tab, so the user ran a test at a timepoint they had not chosen and the
+    # Bar plot's significance brackets, gated on the tested timepoint matching the bars, drew nothing. It moves to the
+    # first only when the previous choice is genuinely gone — and then the change counts: the tested timepoint really
+    # has moved (a different dataset, a channel with different acquisitions), the stored result describes something no
+    # longer on offer, and ``stats_on_test_change`` clearing it is the right outcome. A repopulate that keeps the
+    # choice changes nothing, so it is not a change of the test.
+    moved = st.timepoint not in options
+    if moved:
+        st.timepoint = options[0]
+    # The Channel list: every measurement column, so the user can pick any value to compare. A choice that is gone
+    # falls back to the active channel (``selected_channel``).
+    st.channel = selected_channel(ctx)
+    refresh_controls(ctx)
+    # The channel may now resolve to a ratio key -- refresh the Property combo's item set accordingly.
     try:
         refresh_stats_property_combo(ctx)
     except Exception:
         swallowed()  # was: pass (silent except)
+    if moved:
+        stats_on_test_change(ctx)
 
 
 def stats_refresh_colors(ctx) -> None:
@@ -1694,19 +1701,14 @@ def stats_active_val_col(ctx) -> str:
 
 
 def stats_active_channel_entry(ctx) -> str:
-    cb = getattr(ctx.window, "_stats_channel_cb", None)
-    if cb is None:
-        return ctx.state.channel.active_channel or ""
-    text = cb.currentText().strip()
+    text = selected_channel(ctx).strip()
     return text if text and text != "—" else (ctx.state.channel.active_channel or "")
 
 
 
 def stats_active_statistic(ctx) -> str:
-    cb = getattr(ctx.window, "_stats_statistic_cb", None)
-    if cb is None:
-        return "mean"
-    return ctx.window._STATS_STATISTIC_KEYS.get(cb.currentText(), "mean")
+    label = selected_statistic(ctx)
+    return {text: key for key, text in _STAT_LABELS.items()}.get(label, "mean")
 
 
 

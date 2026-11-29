@@ -1,0 +1,77 @@
+"""smFISH's Channel, FOV, Timepoint and Threshold (band) and LUT range and Show overlays (Display page) are rendered from
+specs (``review/features/smfish/controls.py``), driven through the real page builder in the minimal shell (CLAUDE.md
+§7.8 rule 3).
+
+The band's choices lived only in their widgets: the scan, the loader, the preview and Apply global threshold each read
+a combo's text or a box's text. They are ``SmfishState`` fields now, so what is asserted is that the user's choice
+reaches the state and what those readers see, that a restored threshold reaches the box, and that a page with no smFISH
+data greys its controls and says why.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+
+@pytest.fixture
+def page(qtbot, mini_dataset_smfish):
+    from tests._minimal_shell import build_page
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "smFISH", mini_dataset_smfish)
+    return ctx
+
+
+def test_every_spec_is_rendered_once(page):
+    from review.features.smfish.controls import SPECS
+
+    assert sorted(b.spec.id for b in page.widgets.get("_smfish_binder").controls()) == sorted(s.id for s in SPECS)
+
+
+def test_the_threshold_the_user_types_is_the_one_the_preview_reads(page):
+    from review.features.smfish import tab_view
+
+    box = page.widgets.get("_smfish_threshold_edit")
+    assert box.text() == "1500" and page.state.smfish.threshold == "1500"
+    box.setText("1750")
+    box.editingFinished.emit()
+    assert page.state.smfish.threshold == "1750"
+    assert tab_view._smfish_get_threshold(page) == 1750.0, "the box was typed in and the preview kept reading 1500"
+    box.setText("abc")                                  # not a number: the last one that parsed stands
+    box.editingFinished.emit()
+    assert tab_view._smfish_get_threshold(page) == 1750.0
+
+
+def test_the_lut_range_and_the_overlay_switch_reach_the_state(page):
+    low, high = page.widgets.get("_smfish_lut_min_edit"), page.widgets.get("_smfish_lut_max_edit")
+    low.setText("10")
+    low.editingFinished.emit()
+    high.setText("900")
+    high.editingFinished.emit()
+    assert (page.state.smfish.lut_min, page.state.smfish.lut_max) == ("10", "900")
+    switch = page.widgets.get("_smfish_overlay_btn")
+    assert page.state.smfish.show_overlays is True and switch.isChecked()
+    switch.setChecked(False)
+    assert page.state.smfish.show_overlays is False
+
+
+def test_the_saved_threshold_of_the_chosen_channel_is_restored_into_the_box(page):
+    from review.features.smfish import tab_view
+
+    sm = page.state.smfish
+    page.runtime.smfish.thresholds_saved = {"mcherry": 800.0}      # the fixture's smFISH channel
+    tab_view.smfish_sync_from_app(page)
+    assert sm.channel_options == ["mcherry"] and sm.channel == "mcherry"
+    assert sm.threshold == "800.0" and page.widgets.get("_smfish_threshold_edit").text() == "800.0"
+
+
+def test_a_dataset_with_no_smfish_data_greys_the_controls_and_says_why(qtbot, mini_dataset):
+    from review.features.smfish import tab_view
+    from tests._minimal_shell import build_page
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "smFISH", mini_dataset)
+    tab_view.smfish_sync_from_app(ctx)
+    channel = ctx.widgets.get("_smfish_channel_cb")
+    assert not channel.isEnabled() and channel.toolTip().endswith(tab_view._NO_DATA_REASON)
+    assert not ctx.widgets.get("_smfish_threshold_edit").isEnabled()

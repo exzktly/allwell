@@ -4,8 +4,7 @@
 shape saved views have always had. :func:`per_cell_mode` is the one reading of them: every site that asks "is a
 per-cell mode on, and which" — the renderer's dispatch, its declines, the cell-scope note — asks it, so a fourth mode
 cannot be forgotten by one of them. :func:`set_per_cell_mode` is the one writer, and :func:`sync_controls` puts the
-popover's controls back in step with the state (the spec-built **Show** and **Bins** through the page's binder,
-the hand-built **Smooth** slider directly); ``redraw_bars`` calls it
+popover's controls back in step with the state through the page's binder (**Show**, **Smooth**, **Bins**); ``redraw_bars`` calls it
 through ``refresh_bar_layout_btn_state`` so a restored view, a reset or a toggle all leave the controls telling the
 truth.
 
@@ -83,16 +82,8 @@ def set_violin_smooth(ctx, value, redraw=None) -> None:
 
 
 def sync_controls(ctx) -> None:
-    """Every control of the page back on the state: the spec-built ones through the binder (Show, and Bins, usable
-    only under Histogram), and the hand-built Smooth slider here (on the state's value, usable only under Violin)."""
-    mode = per_cell_mode(ctx.state.bar) or BARS
-    slider = ctx.widgets.get_or_none("_violin_slider")
-    if slider is not None:
-        slider.setEnabled(mode == VIOLIN)
-        if slider.value() != ctx.state.bar.violin_smooth:
-            blocked = slider.blockSignals(True)
-            slider.setValue(ctx.state.bar.violin_smooth)
-            slider.blockSignals(blocked)
+    """Every control of the page back on the state, through the binder (Show; Smooth, usable only under Violin; Bins,
+    usable only under Histogram)."""
     binder = ctx.widgets.get_or_none("_bar_binder")
     if binder is not None:
         binder.refresh()

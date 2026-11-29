@@ -56,6 +56,25 @@ class StatsState:
     # Insertion-ordered, so "the most recent run" is the last value.
     runs: dict = field(default_factory=dict)
 
+    # What the band's controls choose (``controls.py``). The roster-backed ones hold ``""`` for "the first": the
+    # roster lives in ``controller``, which this module may not import. Each is read through the controller's
+    # ``selected_*`` function, which says what an unset or no-longer-offered value means.
+    #: The Channel entry, as the list labels it ("GFP", "GFP (spots)"); ``""`` follows the active channel.
+    channel: str = ""
+    #: The Statistic's label (``controller.STATISTIC_LABELS``).
+    statistic: str = "Mean (above threshold)"
+    #: The tested timepoint, as the list spells it (``"24"``); ``"—"`` before the dataset offers any.
+    timepoint: str = "—"
+    #: The Test's label (``controller.TEST_LABELS``); ``""`` is the first.
+    test: str = ""
+    #: A Dunnett control group's name; the sample-variable ids behind *Pair by* / *Factor* and *and*.
+    control: str = ""
+    var_a: str = ""
+    var_b: str = ""
+    #: The timepoints on offer, as strings, written by ``controller.stats_update_tp_menu`` (not saved: it is what the
+    #: dataset has, not something the user chose).
+    tp_options: list = field(default_factory=list)
+
     # ── stored comparison runs ───────────────────────────────────────────────
 
     @staticmethod

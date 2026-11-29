@@ -175,27 +175,26 @@ def load_from_pipeline_info(ctx) -> bool:
 
 
 def apply_saved_to_spinbox(ctx) -> bool:
-    """If the smFISH tab is built, restore the spinbox to the saved
+    """If the smFISH tab is built, restore the Threshold box to the saved
     threshold for the currently-selected channel. Returns True when a
-    value was applied. Safe to call from the channel-change handler."""
-    cb = ctx.runtime.smfish.channel_cb
-    edit = ctx.runtime.smfish.threshold_edit
-    if cb is None or edit is None:
-        return False
+    value was applied. Safe to call from the channel-change handler.
+
+    The box is a spec bound to ``SmfishState.threshold``: the value is written to the state and the page's binder
+    re-reads it, under its own signal suppression, so it does not count as the user's edit (which would redraw before
+    the FOV/TP lists finish updating)."""
+    binder = ctx.widgets.get_or_none("_smfish_binder")
+    if binder is None:
+        return False                      # the tab is not built
     saved: dict[str, float] = ctx.runtime.smfish.thresholds_saved or {}
     if not saved:
         return False
-    ch = str(cb.currentText() or "").strip().lower()
+    sm = ctx.state.smfish
+    ch = str(sm.channel or "").strip().lower()
     val = saved.get(ch)
     if val is None:
         return False
-    # Block signals so re-emitting editingFinished doesn't re-trigger
-    # _smfish_redraw before the FOV/TP combos finish updating.
-    blocked = edit.blockSignals(True)
-    try:
-        edit.setText(str(float(val)))
-    finally:
-        edit.blockSignals(blocked)
+    sm.threshold = str(float(val))
+    binder.refresh()
     return True
 
 

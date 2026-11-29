@@ -33,7 +33,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QComboBox, QPlainTextEdit  # noqa: E402
+from PySide6.QtWidgets import QPlainTextEdit  # noqa: E402
 
 from review.features.stats.controller import (  # noqa: E402
     stats_on_test_change,
@@ -56,6 +56,10 @@ class _Widgets:
 
     def has(self, name):
         return self._m.get(name) is not None
+
+    def register(self, name, widget):
+        self._m[name] = widget
+        return widget
 
 
 def _ctx(widgets, *, show_significance=True, pairwise=None):
@@ -165,11 +169,21 @@ def _tp_menu_ctx(qtbot, monkeypatch, timepoints, *, current=None):
 
     from review.features.stats import controller as ctrl
 
-    cb = QComboBox(); qtbot.addWidget(cb)
-    ch_cb = QComboBox(); qtbot.addWidget(ch_cb)
-    ctx, _emitted = _ctx({"_stats_tp_cb": cb, "_stats_channel_cb": ch_cb})
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.features.stats import controls
+    from ui.controls.build import ColumnRows, render_rows
+
+    ctx, _emitted = _ctx({})
     ctx.state.dataset.well_paths = {"A01": None}
     ctx.state.channel.fluor_channels = ["gfp"]
+    # The Timepoint and Channel controls are the page's own specs, kept on the state by the real binder; the host is
+    # held on the ctx (qtbot keeps only a weak reference).
+    ctx._host = QWidget()
+    qtbot.addWidget(ctx._host)
+    render_rows(ColumnRows(ctx._host, QVBoxLayout(ctx._host)), controls.placed("channel", "timepoint"),
+                controls.binder_for(ctx), registry=ctx.widgets)
+    cb = ctx.widgets.get_or_none("_stats_tp_cb")
 
     frame = pd.DataFrame({"timepoint_hours": list(timepoints)})
     monkeypatch.setattr(ctrl, "get_rows", lambda _c, _l: frame, raising=False)

@@ -1,5 +1,5 @@
 """The Bar Plots page's controls as specs (``ui.controls``): Group by, Show, Bins, Show significance, Bracket label and
-Reset order on its Display page, and Pool replicates on its Statistics page.
+Smooth (a slider the page builds and ``adopt`` binds) and Reset order on its Display page, and Pool replicates on its Statistics page.
 
 What each control is is written here once; ``tab_view.build_bar_plots_tab`` renders the specs into their homes and one
 :class:`ui.controls.binding.Binder` (``_bar_binder``) keeps them on the state. :class:`BarStore` is the only place that
@@ -8,8 +8,7 @@ the controller's setters, which redraw. The renderer, the exports and the saved 
 widget.
 
 Still built by hand: the **Timepoints** picker (an ``inspector_pages.open_multi_select`` page with All / None, its
-button reading what it holds), the **Smooth** slider (the specs have no slider kind; its value is
-``BarPlotState.violin_smooth``), the **Then relative to** row on the Fold change page (``ratio_baseline_view``), and
+button reading what it holds), the **Then relative to** row on the Fold change page (``ratio_baseline_view``), and
 the shared Fold change and Statistics panels.
 """
 
@@ -41,6 +40,8 @@ SHOW_TIP = (
 BINS_TIP = ("How many bins the histogram splits the figure's range into. A count metric bins on whole numbers, one bin "
             "per value when the range fits. Active only when Show is Histogram.")
 BINS_REASON = "Set Show to Histogram to choose the bin count."
+SMOOTH_TIP = "Violin kernel bandwidth — higher is smoother. Active only when Show is Violin."
+SMOOTH_REASON = "Set Show to Violin to choose the smoothness."
 SIGNIFICANCE_TIP = ("Draw significance brackets between group bars from the Statistics tab's pairwise tests. Run a "
                     "test in Statistics first; brackets appear for the compared groups that match the current bars "
                     "(grouped / pooled mode).")
@@ -78,6 +79,8 @@ class BarStore:
             return pcm.per_cell_mode(self.bar) or pcm.BARS
         if path == "bar.hist_bins":
             return int(self.bar.hist_bins)
+        if path == "bar.violin_smooth":
+            return int(self.bar.violin_smooth)
         if path == "bar.show_significance":
             return bool(plot.show_significance)
         if path == "bar.significance_label":
@@ -95,6 +98,8 @@ class BarStore:
             pcm.set_per_cell_mode(ctx, value, redraw_bars)
         elif path == "bar.hist_bins":
             pcm.set_hist_bins(ctx, value, redraw_bars)
+        elif path == "bar.violin_smooth":
+            pcm.set_violin_smooth(ctx, value, redraw_bars)
         elif path == "bar.show_significance":
             self.plot.show_significance = bool(value)
             redraw_bars(ctx)
@@ -113,6 +118,10 @@ def _pool_disabled(s: BarStore) -> str | None:
 
 def _bins_disabled(s: BarStore) -> str | None:
     return None if s.read("bar.show") == pcm.HISTOGRAM else BINS_REASON
+
+
+def _smooth_disabled(s: BarStore) -> str | None:
+    return None if s.read("bar.show") == pcm.VIOLIN else SMOOTH_REASON
 
 
 def _label_disabled(s: BarStore) -> str | None:
@@ -136,6 +145,10 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="show", kind=k.SEGMENTED, label="Show", place=k.appearance("Display"), bind="bar.show",
                 options=tuple(Option(key, label) for key, label in pcm.MODES), tooltip=SHOW_TIP,
                 registry="_bar_show_seg"),
+    # A slider: the specs have no slider kind, so the page builds the widget and ``ui.controls.build.adopt`` binds it.
+    ControlSpec(id="smooth", kind=k.NUMBER, label="Smooth", place=k.appearance("Display"), bind="bar.violin_smooth",
+                minimum=pcm.SMOOTH_MIN, maximum=pcm.SMOOTH_MAX, disabled=_smooth_disabled, tooltip=SMOOTH_TIP,
+                registry="_violin_slider"),
     ControlSpec(id="bins", kind=k.NUMBER, label="Bins", place=k.appearance("Display"), bind="bar.hist_bins",
                 minimum=BINS_MIN, maximum=BINS_MAX, disabled=_bins_disabled, tooltip=BINS_TIP,
                 registry="_hist_bins_spin"),
@@ -161,6 +174,14 @@ def binder_for(ctx) -> Binder:
     if binder is None:
         binder = ctx.widgets.register("_bar_binder", Binder(BarStore(ctx)))
     return binder
+
+
+def adopt_smooth(slider, binder, registry=None):
+    """Bind the page's Smooth slider to its spec."""
+    from ui.controls.build import adopt
+
+    spec = next(s for s in SPECS if s.id == "smooth")
+    return adopt(spec, slider, binder, registry=registry)
 
 
 def placed(home: str, section: str = "", ids: tuple[str, ...] = ()) -> list[ControlSpec]:

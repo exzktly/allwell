@@ -1393,26 +1393,9 @@ def refresh_stats_test_inputs(ctx) -> None:
     """
     if ctx.widgets.get_or_none("_stats_test_cb") is None:
         return
-    needs = test_spec(selected_test(ctx)).get("needs", ())
-    # The same picker reads "Pair by" for a paired test and "Factor" for a two-way one.
-    for key, need, label in (("var_a", "pairing", "Pair by"), ("var_a", "factor_a", "Factor"),
-                             ("var_b", "factor_b", "and")):
-        if need in needs:
-            _relabel_picker(ctx, key, label)
-    # Which pickers are shown, and what each lists, are the specs' predicates and option providers (``controls.py``).
+    # Which pickers are shown, what each lists and what the shared one is called ("Pair by" for a paired test, "Factor" for
+    # a two-way one) are the specs' predicates, option providers and label (``controls.py``).
     refresh_controls(ctx)
-
-
-def _relabel_picker(ctx, key: str, caption: str) -> None:
-    """Rename a picker's caption (by name, not searched for in its group: in phone layout's form the caption is not in
-    the group, row F3) and the picker's own label."""
-    widget = ctx.widgets.get_or_none(f"_stats_{key}_cb")
-    if widget is not None:
-        with swallow("relabel a Statistics variable picker"):
-            widget.setLabel(caption)
-    label = ctx.widgets.get_or_none(f"_stats_{key}_caption")
-    if label is not None:
-        label.setText(caption)
 
 
 def _stats_groups(ctx):

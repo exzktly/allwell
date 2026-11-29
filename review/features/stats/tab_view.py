@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from review.core.ui_helpers import btn_primary, btn_secondary
+from review.core.ui_helpers import btn_secondary
 from review.features.stats import controls
 from ui.controls.build import render_band
 from widgets.canvas import make_canvas
@@ -345,7 +345,7 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     fov_indicator.setContentsMargins(0, 0, 0, theme.Spacing.sm)
     body_layout.insertWidget(0, fov_indicator)
 
-    stats_ctrl.add_action(btn_primary(stats_ctrl, "Run test", ctx.runtime.stats.run))
+    render_band(stats_ctrl, controls.placed("run"), binder, registry=reg)
     stats_refresh_fov_indicator(ctx)
 
     fig_frame = reg.register("_stats_fig_frame", QWidget(page))

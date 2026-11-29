@@ -126,6 +126,12 @@ SPECS: tuple[ControlSpec, ...] = (
 )
 
 
+# Run is the band's one primary, in its action zone.
+RUN = ControlSpec(id="run", kind=k.ACTION, label="Run test", place=k.band(), button=k.PRIMARY,
+                  on_press=lambda s: s.ctx.runtime.stats.run(), registry="_stats_run_btn")
+SPECS = SPECS + (RUN,)
+
+
 def binder_for(ctx) -> Binder:
     """The page's one binder (``_stats_binder``), made on first ask."""
     binder = ctx.widgets.get_or_none("_stats_binder")

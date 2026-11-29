@@ -823,36 +823,28 @@ def refresh_heatmap_aggregation_options(ctx) -> None:
     premise that the only per-channel cutoff was a brightness, which stopped
     being true when counts got their own.
 
-    A8: takes ``ctx``; the heatmap metric combo comes from ``ctx.widgets`` and
-    the active metric from typed state, so it names no god-object.
+    The aggregation is ``HeatmapState.aggregation`` and its control is a spec
+    (``review/features/heatmap/controls.py``) whose options offer these rows
+    only while the active Property has a cutoff, by the same rule; this
+    function is the part that moves the *state*: if the chosen aggregation
+    just became unavailable it falls back to "Mean (all cells)", and the
+    page's controls are re-read so the list and the choice show it.
+
+    A8: takes ``ctx``; the slice comes from ``ctx.state`` and the binder from
+    ``ctx.widgets``, so it names no god-object.
     """
-    cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
-    if cb is None:
+    hm = ctx.state.feature_slice("heatmap")
+    if hm is None:
         return
     from review.domain.metric_registry import metric_has_own_cutoff
     thresholdable = metric_has_own_cutoff(ctx.state.channel.active_metric)
-    model = cb.model()
-    if model is None:
-        return
-    for label in METRICS_NEEDING_CUTOFF:
-        idx = cb.findText(label)
-        if idx < 0:
-            continue
-        item = model.item(idx)
-        if item is not None:
-            item.setEnabled(thresholdable)
     # If the currently selected aggregation just went unavailable, fall
     # back to "Mean (all cells)" so the heatmap stays valid.
-    if not thresholdable:
-        current = str(cb.currentText() or "")
-        if current in METRICS_NEEDING_CUTOFF:
-            alt = cb.findText(METRIC_MEAN_ALL)
-            if alt >= 0:
-                blocked = cb.blockSignals(True)
-                try:
-                    cb.setCurrentIndex(alt)
-                finally:
-                    cb.blockSignals(blocked)
+    if not thresholdable and str(hm.aggregation or "") in METRICS_NEEDING_CUTOFF:
+        hm.aggregation = METRIC_MEAN_ALL
+    binder = ctx.widgets.get_or_none("_heatmap_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 

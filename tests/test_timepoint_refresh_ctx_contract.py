@@ -13,41 +13,10 @@ widgets, locking the ctx contract so a regression fails loudly.
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QComboBox
-
-from review.core.app_runtime import AppRuntime
-from review.core.widget_registry import WidgetRegistry
-
-
-def _ctx(widgets_map):
-    app = SimpleNamespace()
-    reg = WidgetRegistry(app)
-    for name, widget in widgets_map.items():
-        reg.register(name, widget)
-    state = SimpleNamespace(
-        # Empty well set → get_all_timepoints() returns [] without ever
-        # reaching the god-object _get_rows row-fetch.
-        dataset=SimpleNamespace(well_paths={}),
-        plot=SimpleNamespace(focus_timepoint=None),
-        # Heat Map slice: refresh_heatmap_timepoints stamps tp_values here (the
-        # session-transient timepoint list moved off the runtime namespace).
-        heatmap=SimpleNamespace(tp_values=[]),
-    )
-    ctx = SimpleNamespace(
-        app=app,
-        widgets=reg,
-        state=state,
-        runtime=AppRuntime(app),
-        bus=SimpleNamespace(),
-    )
-    app._ctx = ctx
-    return ctx
 
 
 def test_refresh_distribution_timepoints_takes_ctx(qtbot):
@@ -66,16 +35,19 @@ def test_refresh_distribution_timepoints_takes_ctx(qtbot):
 
 
 def test_refresh_heatmap_timepoints_takes_ctx(qtbot):
+    """Heat Map's timepoints are a control spec too: the refresh re-reads the page's binder, so the contract is held
+    through the real page (``build_page``) with no dataset — its Timepoint reads *not set*, greyed, saying why."""
+    from review.features.heatmap.controls import NO_TIMEPOINT
     from review.features.heatmap.tab_view import refresh_heatmap_timepoints
+    from tests._minimal_shell import build_page
 
-    cb = QComboBox()
-    ctx = _ctx({"_heatmap_tp_cb": cb})
-    # No _heatmap_ax registered → the onward _redraw no-ops (returns early),
-    # so this exercises the ctx contract without a real render.
+    ctx, _window, _frame, _bands = build_page(qtbot, "Heat Map")
     refresh_heatmap_timepoints(ctx)  # must not raise
+    cb = ctx.widgets.get("_heatmap_tp_cb")
     # Empty dataset → the "no timepoints" placeholder.
     assert cb.count() == 1
     assert cb.itemText(0) == "—"
-    # The timepoint-value cache now lives on the typed Heat Map state slice
+    assert not cb.isEnabled() and cb.toolTip().endswith(NO_TIMEPOINT)
+    # The timepoint-value cache lives on the typed Heat Map state slice
     # (moved off the runtime namespace so persistence can read it via ctx.state).
     assert ctx.state.heatmap.tp_values == []

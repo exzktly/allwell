@@ -318,9 +318,6 @@ def _drawn_heatmap(monkeypatch):
         "_heatmap_fig": fig, "_heatmap_ax": ax,
         "_heatmap_canvas": types.SimpleNamespace(draw_idle=lambda: None),
         "_heatmap_cax": cax,
-        "_heatmap_metric_cb": types.SimpleNamespace(
-            currentText=lambda: HM.METRIC_MEAN),
-        "_heatmap_tp_cb": types.SimpleNamespace(currentIndex=lambda: 0),
     }
     ctx = types.SimpleNamespace(
         window=None,
@@ -336,7 +333,7 @@ def _drawn_heatmap(monkeypatch):
                 use_scatter_thresh=False, use_scatter_gates=False,
                 scatter_gates=[], thresh_choices=None, selected_gate=None),
             heatmap=types.SimpleNamespace(
-                tp_values=[0.0], scale_mode="Auto", vmin=None, vmax=None,
+                tp_values=[0.0], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                 repset_avg=False, log_scale=False, show_error=False,
                 label_from_sample_map=False, active_layout_name="Block"),
         ),

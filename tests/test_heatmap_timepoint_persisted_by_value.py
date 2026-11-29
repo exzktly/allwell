@@ -24,89 +24,73 @@ from review.features.heatmap.state import HeatmapState
 from review.persistence import heatmap_layouts
 
 
-class _Combo:
-    """The timepoint combo's surface as ``heatmap_layouts`` uses it."""
-
-    def __init__(self, items: list[str]) -> None:
-        self._items = list(items)
-        self._index = 0
+class _Scale:
+    """The scale combo's surface: ``apply_persisted_settings`` takes any one of three widgets as proof that the tab
+    is built."""
 
     def count(self) -> int:
-        return len(self._items)
+        return 1
 
-    def currentIndex(self) -> int:
-        return self._index
 
-    def setCurrentIndex(self, index: int) -> None:
-        self._index = index
+def _shown(ctx, hm) -> float | None:
+    """The timepoint the page draws for this state: what its Timepoint control shows."""
+    from review.features.heatmap.controller import shown_timepoint
 
-    def currentText(self) -> str:
-        return self._items[self._index] if self._items else ""
-
-    def findText(self, text: str) -> int:
-        return self._items.index(text) if text in self._items else -1
-
-    def blockSignals(self, blocked: bool) -> bool:
-        return False
-
-    def setChecked(self, checked: bool) -> None:  # scale combo stand-in
-        pass
+    return shown_timepoint(ctx)
 
 
 def _plate(timepoints: list[float], selected: int):
-    """A heat-map tab showing *selected* out of *timepoints*."""
+    """A heat-map tab showing *selected* out of *timepoints*: the shared focus timepoint is the choice."""
     hm = HeatmapState()
     hm.tp_values = list(timepoints)
-    combo = _Combo([f"{v:g} h" for v in timepoints])
-    combo.setCurrentIndex(selected)
+    plot = SimpleNamespace(focus_timepoint=float(timepoints[selected]))
     slices = {"heatmap": hm}
-    app = SimpleNamespace(_app_state=SimpleNamespace(feature_slice=slices.get))
+    app = SimpleNamespace(_app_state=SimpleNamespace(feature_slice=slices.get, plot=plot))
     # Bound to the app, the way ``runtime_app`` builds it: ``register`` also
-    # stamps ``app._heatmap_tp_cb``, which is the handle ``_collect_settings``
-    # reads. Hand-setting that attribute instead would test a wiring the app
-    # does not have.
+    # stamps ``app._heatmap_scale_cb``, the handle ``_collect_settings`` reads
+    # to know the tab is built. Hand-setting that attribute instead would test
+    # a wiring the app does not have.
     registry = WidgetRegistry(app)
-    registry.register("_heatmap_tp_cb", combo)
     # apply_persisted_settings bails unless one of the three "tab is built"
     # widgets exists; the scale combo is the cheapest of them.
-    registry.register("_heatmap_scale_cb", _Combo(["Auto"]))
+    registry.register("_heatmap_scale_cb", _Scale())
     ctx = SimpleNamespace(
         widgets=registry,
-        state=SimpleNamespace(feature_slice=slices.get),
+        state=SimpleNamespace(feature_slice=slices.get, heatmap=hm, plot=plot),
     )
-    return app, ctx, hm, combo
+    return app, ctx, hm
 
 
 def test_adding_timepoints_still_restores_the_saved_timepoint():
-    app, _ctx, _hm, combo = _plate([24.0, 48.0, 72.0], selected=2)
-    assert combo.currentText() == "72 h"
+    app, ctx, hm = _plate([24.0, 48.0, 72.0], selected=2)
+    assert _shown(ctx, hm) == 72.0
     settings = heatmap_layouts._collect_settings(app)
 
     # The plate is re-run with two earlier timepoints and reopened.
-    _app2, ctx2, hm2, combo2 = _plate([0.0, 6.0, 24.0, 48.0, 72.0], selected=0)
+    _app2, ctx2, hm2 = _plate([0.0, 6.0, 24.0, 48.0, 72.0], selected=0)
     hm2.persisted_settings = settings
     heatmap_layouts.apply_persisted_settings(ctx2)
 
-    assert combo2.currentText() == "72 h", (
+    assert _shown(ctx2, hm2) == 72.0, (
         "the heat map came back on a different timepoint than the one saved "
-        f"({combo2.currentText()}); the saved settings were {settings!r}"
+        f"({_shown(ctx2, hm2)}); the saved settings were {settings!r}"
     )
 
 
 def test_a_saved_timepoint_this_plate_lacks_restores_nothing_and_says_so(caplog):
-    app, _ctx, _hm, combo = _plate([24.0, 48.0, 72.0], selected=2)
+    app, _ctx, _hm = _plate([24.0, 48.0, 72.0], selected=2)
     settings = heatmap_layouts._collect_settings(app)
 
     # A plate that never had 72 h. Falling back to the index would land on
     # 12 h, which looks exactly like a successful restore.
-    _app2, ctx2, hm2, combo2 = _plate([4.0, 8.0, 12.0], selected=0)
+    _app2, ctx2, hm2 = _plate([4.0, 8.0, 12.0], selected=0)
     hm2.persisted_settings = settings
     with caplog.at_level(logging.INFO, logger="review"):
         heatmap_layouts.apply_persisted_settings(ctx2)
 
-    assert combo2.currentIndex() == 0, (
-        "a saved timepoint this plate does not have must leave the combo on "
-        f"its default, not on index {combo2.currentIndex()}"
+    assert _shown(ctx2, hm2) == 4.0, (
+        "a saved timepoint this plate does not have must leave the page on "
+        f"its default, not on {_shown(ctx2, hm2)}"
     )
     assert any("saved timepoint" in r.getMessage() for r in caplog.records), (
         "the substitution was silent; records were "
@@ -116,18 +100,29 @@ def test_a_saved_timepoint_this_plate_lacks_restores_nothing_and_says_so(caplog)
 
 def test_a_file_written_without_a_value_still_restores_by_index():
     """Backwards compatibility: settings saved before ``tp_value`` existed."""
-    _app, ctx, hm, combo = _plate([24.0, 48.0, 72.0], selected=0)
+    _app, ctx, hm = _plate([24.0, 48.0, 72.0], selected=0)
     hm.persisted_settings = {"tp_index": 2}
 
     heatmap_layouts.apply_persisted_settings(ctx)
 
-    assert combo.currentText() == "72 h"
+    assert _shown(ctx, hm) == 72.0
 
 
 def test_a_legacy_index_past_the_end_is_clamped():
-    _app, ctx, hm, combo = _plate([24.0, 48.0], selected=0)
+    _app, ctx, hm = _plate([24.0, 48.0], selected=0)
     hm.persisted_settings = {"tp_index": 9}
 
     heatmap_layouts.apply_persisted_settings(ctx)
 
-    assert combo.currentIndex() == 1
+    assert _shown(ctx, hm) == 48.0
+
+
+def test_the_restored_timepoint_is_the_one_distribution_shows_too():
+    """The timepoint is the shared focus timepoint (``review/core/timepoint_sync.py``): restoring it moves what the
+    other single-timepoint page agrees on, rather than a position only this page holds."""
+    _app, ctx, hm = _plate([24.0, 48.0, 72.0], selected=0)
+    hm.persisted_settings = {"tp_value": 48.0}
+
+    heatmap_layouts.apply_persisted_settings(ctx)
+
+    assert ctx.state.plot.focus_timepoint == 48.0

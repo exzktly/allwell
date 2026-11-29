@@ -6,11 +6,16 @@ The registry exposes this pair via the Heat Map ``FeatureDescriptor``'s
 A profiled-out Heat Map isn't in the registry, so this module is never imported.
 
 The display settings (colormap, Auto/Fixed scale + vmin/vmax, rep-set-average and
-log-scale toggles, timepoint-slider position) are (de)serialized by the SAME pair
+log-scale toggles, the shown timepoint) are (de)serialized by the SAME pair
 the dataset-level layout sidecar uses (``persistence.heatmap_layouts._collect_settings``
 / ``apply_persisted_settings``), so nothing new is invented. The active layout name
 is carried alongside so a restored Heat Map reproduces the exact arrangement —
 ``heatmap.controller.active_layout`` reads it live at redraw time.
+
+The block is taken from the page's state (``HeatmapState`` and the shared focus timepoint, which its controls show —
+``controls.py``) and written back into it, never read off a widget or pushed into one; the keys and their spellings
+are the ones saved views and the layout sidecar have always carried. The aggregation is a session choice and is not
+in the block.
 """
 from __future__ import annotations
 

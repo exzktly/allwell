@@ -271,7 +271,7 @@ class AnalyzeFormChromeMixin:
         """Append a form-grid row to *parent* — its label in the label column, the field beside it — and return
         the field cell.
 
-        The design language's form grid (ARCHITECTURE.md §8, *The page skeleton*): at the desk the label sits in a column
+        The design language's form grid (ARCHITECTURE.md §8, *The pages*): at the desk the label sits in a column
         ``theme.Metrics.form_label_w`` wide, beside the field, in the form column ``Metrics.form_column_w``; in
         phone layout the row turns to label-above-field, the one arrangement a phone's width holds. The row says
         so where it is built (``widgets.form_registry.register``), so phone layout needs to recognise nothing.

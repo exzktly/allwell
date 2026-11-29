@@ -216,7 +216,7 @@ class PlateProgress(QWidget):
         root.setSpacing(theme.Spacing.xs)
 
         # header: title + status (no fold: a run's progress is the one thing on its card that stays — design
-        # language, ARCHITECTURE.md §8, *The page skeleton*; ``tests/test_one_collapse_implementation.py``)
+        # language, ARCHITECTURE.md §8, *The pages*; ``tests/test_one_collapse_implementation.py``)
         hdr = QHBoxLayout(); hdr.setSpacing(theme.Spacing.sm)
         self._title_label = QLabel(title, self)
         self._title_label.setVisible(bool(title))    # a host's card can carry the title instead

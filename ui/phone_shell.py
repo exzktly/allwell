@@ -1354,7 +1354,7 @@ class PhoneShell(QObject):
         # threshold, …) live in a sheet behind this, so the plot gets the screen.
         self.controls_button = buttons.tool_button()
         self.controls_button.setObjectName("PhoneControlsButton")
-        # The drawn gear beside the word (ARCHITECTURE.md §8, *Revised against the published guidance*), not the "⚙" character.
+        # The drawn gear beside the word (ARCHITECTURE.md §8, *Seven rules*, rule 7: icons from the drawn set), not the "⚙" character.
         from widgets import icons as _icons
         self.controls_button.setText(CONTROLS_TEXT)
         self.controls_button.setIcon(_icons.make_icon("sliders", 16, dpr=self.controls_button.devicePixelRatioF() or 1.0))

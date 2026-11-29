@@ -2,8 +2,8 @@
 sections.
 
 The band of every Nanowells view is one row — *Metric*, *Channel*, the *Timepoint* where the view draws one timepoint
-(and the *Well* where it draws one well), and *Along x* where the view has one — ending in Display · Style · Share
-(ARCHITECTURE.md §8, *The page skeleton*); QC's band adds its one action, *Resolve*. Everything else is a section of one of two pages:
+(and the *Well* where it draws one well), and *Along x* where the view has one — ending in the tab group Data · Appearance · Detail · Share
+(ARCHITECTURE.md §8, *The pages*); QC's band adds its one action, *Resolve*. Everything else is a section of one of two pages:
 
 * the **Data page** (``inspector_panels.make_data_page``): what changes the numbers — *Subset* (its list and the row
   that opens its conditions), *Cohort*, *Baseline*, *Smoothing*, *Statistics* (the test and what it compares) and

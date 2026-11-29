@@ -188,7 +188,7 @@ python allwell.py --theme blue                  # this launch in the blue palett
 
 The window opens in a neutral charcoal-grey palette. A second palette, blue, is
 offered beside it: open the dataset button at the top of Review's sidebar and
-choose **Palette ▸ Grey** or **Palette ▸ Blue**. The choice is remembered, and it
+choose **Palette: Grey** or **Palette: Blue**. The choice is remembered, and it
 applies the next time All-Well starts — the menu says so under the two entries.
 For one launch only, `--theme blue` (or `ALLWELL_THEME=blue`) overrides the
 remembered choice. The two palettes differ only in colour; both keep the same
@@ -4377,7 +4377,7 @@ offered yet.
 ├──────────────┬╭─────────────────────────────────────────────────╮
 │ 📁 my_run  ▾ ││ Bar Plots  Line Graphs  Scatter  …               │  ← page tabs
 │   12 wells   ││ Channel  Property                                │
-│  ⊙ Plotting  ││ [GFP ▾]  [Mean ▾]   Display · Style · Share      │  ← controls
+│  ⊙ Plotting  ││ [GFP ▾] [Mean ▾]  Data·Appearance·Detail·Share   │  ← controls
 │   …          ││  ┌────────────────────────────────────────────┐  │
 │   …          │  │                                            │  │
 │   …          │  │            (plot canvas)                   │  │
@@ -6214,12 +6214,12 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **Needs** — a well selection, a channel, and a timepoint (**t (h)**).
 - **Controls** — **Mode** (*Histogram*, *Histogram + KDE*, *KDE only*, *CDF*,
   *Violin (per group)*, or *Histogram (per group)*); **Layout** (*Overlay* all
-  wells, or *Faceted (one per group)*); **Bins** count; **log x** / **log y**
-  toggles; **Pool replicates**; the timepoint picker; the channel-wide
+  wells, or *Faceted (one per group)*); **Bins** count; the **Log x axis** / **Log y axis**
+  switches; **Pool replicates**; the timepoint picker; the channel-wide
   threshold reference line.
-- **log x and values at or below zero** — a logarithmic axis cannot show a value
+- **A log x axis and values at or below zero** — a logarithmic axis cannot show a value
   at or below zero, which a background-subtracted intensity often is. With
-  **log x** on, the histogram's bins are log-spaced over the positive values, so
+  **Log x axis** on, the histogram's bins are log-spaced over the positive values, so
   the bars are equally wide on the axis, and the figure says how many values it
   leaves off (*"117 of 500 values (23.4%) are at or below zero and are not on
   the logarithmic axis"*). The counts in the legend and title still count every
@@ -6236,7 +6236,7 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **Histogram (per group)** lays the groups out side by side as *Violin (per
   group)* does, each drawn as a vertical histogram mirrored about its column
   with a tick at its median. Every group's bars sum to 1, all groups share the
-  tab's bin edges (**Bins**; log-spaced under **log y**, where a value ≤ 0 has
+  tab's bin edges (**Bins**; log-spaced under **Log y axis**, where a value ≤ 0 has
   no place and is left off and counted in the note) and one width scale, so
   widths compare across groups; a note at the top right states the bin count and
   what the widest bar means. A group drawn from a sample is binned over every
@@ -7371,7 +7371,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   the state means and what a click does. **Click a cell** that needs a look to resolve it: it opens where it is
   fixed, with a card saying what is wrong, what to click and where, and what happens next, and the walk goes on to
   the next timepoint of the same class (see *Setting the anchor by hand*). A confirmed or reference cell opens on
-  **Identity**. Beside **Show**, **Problem ▾** chooses the class of problem to resolve, each listed with its count
+  **Identity**. Beside **Show**, **Problem ›** opens a page that chooses the class of problem to resolve, each listed with its count
   (until you choose, the worst class on the plate); **Resolve** — the highlighted button, which says what it will
   walk (*Resolve: 330 timepoints*) — steps through that class from its first timepoint; the **One per well** box
   narrows the walk to each well's first (*Resolve: 61 wells*); and **Re-run anchored wells…** puts the anchors to
@@ -8296,8 +8296,8 @@ channel for every well).
   ThreshCountOn instead. Caption, value and write target move together, so the
   number you see is the number you are changing. A channel with no spot-count
   column has no count cutoff, so it keeps editing its ON threshold whatever the
-  Property says · **Share ▾** (to file ·
-  to PowerPoint · Copy PNG / SVG · Save to Saved Plots) · **zoom** (− · the current % · +; click the
+  Property says · **Share ▾** (Save figure… ·
+  Export to PowerPoint… · Copy figure as PNG / SVG · Save to Saved Plots) · **zoom** (− · the current % · +; click the
   % to reset to 100) · **Cell ›** (one cell's own well / channel / timepoint / FOV) ·
   an **Appearance** button that opens the inspector's Appearance tab with the grouped
   view's **spacing gaps** and **label font sizes**,
@@ -8364,10 +8364,10 @@ channel for every well).
   column axis labels, the vertical group strips, the corner label, and the extra
   spacing between groups. The saved image also reads at the same brightness as the
   grid on screen. Because the axis labels already identify every cell, the per-cell
-  titles are off — switch **Show titles** on under **Style › Export** if you want
+  titles are off — switch **Show titles** on under *Export* on the **Appearance** page if you want
   them repeated above each image as well.
 - **Save to Saved Plots quality** — a per-cell/whole-grid resolution preset (**Draft**,
-  **Standard**, **High**), picked under **Style › Export**, with the other
+  **Standard**, **High**), picked under *Export* on the **Appearance** page, with the other
   export settings (margin, cell gap, titles, PNG DPI, transparent background);
   each applies as you change it. It also sets how large each field's own picture is
   inside the saved grid's PowerPoint frames — a saved grid keeps one image per

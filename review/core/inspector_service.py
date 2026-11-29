@@ -2,8 +2,8 @@
 
 There is **one inspector per Review window**, not one per page: that is what
 makes "one surface, in one place" true. It is a
-:class:`widgets.inspector.Inspector` with four tabs — **Data**, **Display**,
-**Style**, **Detail** — and it is hosted in one of two places:
+:class:`widgets.inspector.Inspector` with three tabs — **Data**, **Appearance**
+(``review/core/appearance_tab.py``), **Detail** — and it is hosted in one of two places:
 
 * **At the desk**, a column at the right of the splitter Review's pages sit in
   (:class:`widgets.docked_panel.DockedPanel`). It stays open while the user
@@ -15,8 +15,8 @@ makes "one surface, in one place" true. It is a
   module may not import the shell.
 
 Features call the functions below and nothing else: :func:`push` to show a
-sub-option as a page, :func:`open_tab` / :func:`toggle_tab` for the fixed
-Display and Style buttons, :func:`show_detail` for the thing that was picked,
+sub-option as a page, :func:`open_tab` / :func:`toggle_tab` for the band's
+tab group, :func:`show_detail` for the thing that was picked,
 :func:`close`. None of them asks which layout is on.
 
 **The inspector serves one page at a time.** :func:`sync` is called on every
@@ -365,7 +365,7 @@ def _return_page_actions(h: InspectorHost) -> None:
 
 
 def _sync_page_actions(h: InspectorHost) -> None:
-    """While the inspector is open at a desk, hold the page on screen's Display, Style and Share above it: it
+    """While the inspector is open at a desk, hold the page on screen's tab group (Data · Appearance · Detail · Share) above it: it
     stands beside the page, they are the buttons that open it, and the page's row gets their width. Anywhere else —
     closed, in phone layout, on a page with no band — they are in their row."""
     if _page_actions is None:
@@ -458,7 +458,7 @@ def shows_root(ctx, tab: str, widget: QWidget) -> bool:
 
 
 def toggle_tab(ctx, tab: str, *, anchor: QWidget | None = None) -> bool:
-    """The fixed Display and Style buttons: open on *tab*, or close when the
+    """A segment of the band's tab group: open on *tab*, or close when the
     inspector already shows that tab's first page. Returns whether it is open."""
     if is_open(ctx):
         insp = inspector(ctx)

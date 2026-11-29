@@ -78,7 +78,7 @@ def test_every_function_that_builds_a_band_finishes_it():
     assert not found, (
         "a band is built here and never finished: call "
         "review.core.band_fixed_actions.finish_band(band) once the page has added its "
-        "actions, so the row ends in Display · Style · Share:\n  " + "\n  ".join(found))
+        "actions, so the row ends in the tab group Data · Appearance · Detail · Share:\n  " + "\n  ".join(found))
 
 
 def test_the_roster_describes_only_real_band_builders():

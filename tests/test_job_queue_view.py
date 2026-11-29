@@ -89,7 +89,7 @@ def test_page_is_wrapped_in_a_scroll_area(qapp):
 
 
 def test_start_queue_is_the_last_header_button_after_add_and_stop(qapp):
-    """The design language's queue header (ARCHITECTURE.md §8, *The page skeleton*, #1375): the quiet commands, Add job, Stop
+    """The design language's queue header (ARCHITECTURE.md §8, *The pages*, #1375): the quiet commands, Add job, Stop
     job while a job runs, and the primary "Start queue" last — the order every Datasets tool's foot row takes,
     so the page's one primary action sits where every other page's does."""
     page = JobQueuePage()

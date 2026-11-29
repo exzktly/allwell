@@ -1,5 +1,5 @@
 """The Nanowells band, measured: ONE row on every view — Metric, Channel, the Where controls the view draws and Along x
-where it has one, ending in Data · Appearance · Detail · Share (ARCHITECTURE.md §8, *The page skeleton*, #1375) — and nothing else on it.
+where it has one, ending in Data · Appearance · Detail · Share (ARCHITECTURE.md §8, *The pages*, #1375) — and nothing else on it.
 
 The band was three rows (the user's earlier layout: central selections, narrowings, viewing controls), then two lines
 at 1,500 px; the redraw the user chose in its place is one row on every view, and every other control is a section of

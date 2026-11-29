@@ -199,7 +199,7 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
         cell_browser_sidebar_refresh,
     )
 
-    # The row ends in Display · Style · Share on every page; this page has no
+    # The row ends in the tab group Data · Appearance · Detail · Share on every page; this page has no
     # figure to style or to save, so those two are disabled buttons, not gaps.
     from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)

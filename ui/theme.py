@@ -561,12 +561,12 @@ class Metrics:
     # `app_shell_view.RAIL_W` inside the Review pane while the other two panes
     # imported it across a package boundary to stay aligned.
     rail_w       = 329
-    # Analyze's form column. Analyze has no rail (ARCHITECTURE.md §8, *The page skeleton*): the form
+    # Analyze's form column. Analyze has no rail (ARCHITECTURE.md §8, *The pages*): the form
     # is the page's left column, its sections cards holding a label column and
     # a field column, about 430 wide in the mock-up.
     form_column_w = 430
     # A Datasets tool page's column: title, help, cards and the foot row stop
-    # here, on the canvas, rather than stretching across a wide window (ARCHITECTURE.md §8, *The page skeleton*).
+    # here, on the canvas, rather than stretching across a wide window (ARCHITECTURE.md §8, *The pages*).
     tool_page_w = 720
     # Vertical and horizontal padding the item delegate takes inside a list or
     # tree row. Tokens rather than literals in the QSS because a caller sizing a

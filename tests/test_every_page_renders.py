@@ -46,7 +46,7 @@ from tests._screens import SCREENS, is_phone
 #: ``test_the_known_findings_are_all_still_found``, so this only shrinks.
 KNOWN: dict[tuple[str, str, str, str], str] = {}
 
-#: ``(page, check)`` -> the tracker row that converts the page, for the design language's measured checks
+#: ``(page, check)`` -> why the page does not follow the check yet, for the design language's measured checks
 #: (``tests._layout_checks.DESIGN_CHECKS``). Held across every dataset and screen, because a page that breaks a rule
 #: of the language breaks it wherever it is drawn. Only shrinks: ``test_the_design_pending_findings_still_fire``
 #: fails on an entry no case finds any more.

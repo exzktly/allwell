@@ -116,7 +116,7 @@ class JobQueuePage(QWidget):
         # the list. Put inside, it had to bring the whole list with it — a
         # bordered box carrying a layout stretch, so one sentence rendered as
         # a page-height empty panel.
-        # The empty state (ARCHITECTURE.md §8, *The page skeleton*): a card with a heading, two lines and one button.
+        # The empty state (ARCHITECTURE.md §8, *The pages*): a card with a heading, two lines and one button.
         from PySide6.QtCore import Qt as _Qt
 
         from widgets.card import Card
@@ -443,5 +443,5 @@ class JobQueuePage(QWidget):
         own ⋯ ▸ Stop this job stops just that one."""
         n = int(running)
         self._stop_btn.setEnabled(n > 0)
-        self._stop_btn.setVisible(n > 0)        # Stop appears only while a job runs (ARCHITECTURE.md §8, *The page skeleton*)
+        self._stop_btn.setVisible(n > 0)        # Stop appears only while a job runs (ARCHITECTURE.md §8, *The pages*)
         self._stop_btn.setText("Stop both jobs" if n > 1 else "Stop job")

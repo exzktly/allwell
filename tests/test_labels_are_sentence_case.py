@@ -226,7 +226,7 @@ def _titles_found(source: str) -> list[str]:
 
 def test_the_message_box_title_and_the_window_title_are_read_as_labels():
     """A message box's title is its second argument and a dialog's own name is ``setWindowTitle``: both are words
-    a user reads (the wording row of the design language, D28), and neither was read before."""
+    a user reads (the design language's wording, ARCHITECTURE.md §8, *Seven rules*, rule 7), and neither was read before."""
     assert _titles_found('QMessageBox.critical(self, "Invalid Alias", "text")') == ["Invalid Alias"]
     assert _titles_found('QMessageBox.question(self, "Delete Remote", "Remove it?")') == ["Delete Remote"]
     assert _titles_found('self.setWindowTitle("Manage Remote Servers")') == ["Manage Remote Servers"]

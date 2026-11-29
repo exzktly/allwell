@@ -22,7 +22,7 @@ longer exists, and the module that now owns that page's row is listed in its
 place. The design language adds one more, decided per page by its row in
 ``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*: a page that is a form or a
 dashboard rather than a plot carries its controls in a card's heading, not in a
-band (ARCHITECTURE.md §8, *The page skeleton*) — Analyze's output pane became the Run card that way (#1375), and
+band (ARCHITECTURE.md §8, *The pages*) — Analyze's output pane became the Run card that way (#1375), and
 the Datasets tool pages, whose band held nothing, lost it (#1375), as did
 Batch Export's modes, whose title row carries Sync from app and Export (#1375),
 and Home, whose one band command, Import, went beside Sample Map's layer switch (#1375).

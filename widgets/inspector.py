@@ -36,7 +36,7 @@ A page pushed with ``large=True`` asks the host for its full height through
 
 A host may also hand it **a page's own buttons** to hold under the header while it is open
 (:meth:`setHeaderActions`): at a desk the inspector stands beside the page, and the buttons that open it —
-the page's Display, Style and Share — sit over it rather than in the page's row, which gets their width.
+the page's tab group, Data · Appearance · Detail · Share — sit over it rather than in the page's row, which gets their width.
 They are not lent like a page: the host takes them back with :meth:`takeHeaderActions` and returns them
 itself. Each keeps the visibility its page gives it meanwhile.
 

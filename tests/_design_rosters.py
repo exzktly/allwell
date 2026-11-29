@@ -15,7 +15,7 @@ BUTTON_CONSTRUCTOR: dict[str, int] = {
 STYLE_SHEET: dict[str, int] = {
     # The figure's facet labels at the point sizes the figure plan computes: figure layout, not chrome
     "review/features/image_browser/image_table/facet_view.py": 4,
-    # Phone layout's rescale pass rewriting a widget's own font sizes in place (ARCHITECTURE §8, The UI scale); D29 owns it
+    # Phone layout's rescale pass rewriting a widget's own font sizes in place (ARCHITECTURE §8, The UI scale), which owns these sizes
     "ui/phone_shell.py": 1,
 }
 SPACING: dict[str, int] = {

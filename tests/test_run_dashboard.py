@@ -195,7 +195,7 @@ def test_dashboard_rail_local_vs_remote(qapp):
 
 
 def test_the_dashboard_does_not_fold(qapp):
-    """The Run card's progress stays on its card: the log is what hides (ARCHITECTURE.md §8, *The page skeleton*), and
+    """The Run card's progress stays on its card: the log is what hides (ARCHITECTURE.md §8, *The pages*), and
     the app folds a section only through ``CollapsibleSection``."""
     from PySide6.QtWidgets import QToolButton
 

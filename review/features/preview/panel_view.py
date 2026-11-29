@@ -415,7 +415,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     colors_lay.addWidget(btn_secondary(colors_panel, "Reset colors",
                                        lambda: reset_review_image_colors(ctx)))
     view_lay.addWidget(as_display_row(colors_btn))   # a row of the Appearance tab
-    # The row ends in Display · Style · Share on every page; this page has no
+    # The row ends in the tab group Data · Appearance · Detail · Share on every page; this page has no
     # figure to style or to save, so those two are disabled buttons, not gaps.
     from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)

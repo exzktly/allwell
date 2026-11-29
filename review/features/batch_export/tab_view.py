@@ -173,7 +173,7 @@ def _show_batch_mode(ctx, mode: str) -> None:
 
 def build_batch_export_tab(ctx, parent: QWidget) -> None:
     # No band: each mode is a form page — its title carries Sync from app and Export, its controls are in cards
-    # (ARCHITECTURE.md §8, *The page skeleton*, ``_page.py``) — so a band here held nothing, an empty strip across the top of every mode
+    # (ARCHITECTURE.md §8, *The pages*, ``_page.py``) — so a band here held nothing, an empty strip across the top of every mode
     # (``tests/_layout_checks.no_empty_band``).
     from ui import theme
     layout = parent.layout()

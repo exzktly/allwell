@@ -68,7 +68,7 @@ class _Feature:
     # for a job without a second name -> kind map to keep in step. None for a
     # page that is not a queueable tool (the Job Queue's own page).
     kind: str | None = None
-    # The eyebrow the tool is listed under in the rail (ARCHITECTURE.md §8, *The page skeleton*): Combine, Convert or
+    # The eyebrow the tool is listed under in the rail (ARCHITECTURE.md §8, *The pages*): Combine, Convert or
     # Maintain. A new tool names its group; the rail draws a caption wherever the group changes.
     group: str = ""
 
@@ -572,7 +572,7 @@ class DatasetsTab(QWidget):
         splitter.setStretchFactor(0, 0)
 
         # No band: a tool page is a form, its controls in cards and its actions in a foot row (design language,
-        # ARCHITECTURE.md §8, *The page skeleton*; datasets/core/tool_page.py), so a band here held nothing — an empty strip across the top of every
+        # ARCHITECTURE.md §8, *The pages*; datasets/core/tool_page.py), so a band here held nothing — an empty strip across the top of every
         # page (``tests/_layout_checks.no_empty_band``).
         page_host = QWidget(self)
         host_layout = QVBoxLayout(page_host)

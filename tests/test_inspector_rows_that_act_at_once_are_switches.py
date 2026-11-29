@@ -8,11 +8,24 @@ import pytest
 pytest.importorskip("PySide6")
 
 
+
+def _pool_switch(ctx):
+    """The Pool switch, on the Replicates panel the inspector builds when the panel opens
+    (``inspector_panels.make_spec_panel``): pressed open, as a user does, before it is read."""
+    from review.core import inspector_panels
+    from review.core import inspector_service
+
+    if not inspector_service.is_showing(ctx, inspector_panels.panel_of(
+            ctx.widgets.get("_distribution_replicates_btn")).content):
+        inspector_panels.press(ctx.widgets.get("_distribution_replicates_btn"))
+    return ctx.widgets.get("_distribution_pool_cb")
+
 def test_distribution_s_inspector_rows_are_switches_named_for_what_is_true(qtbot, mini_dataset):
     from tests._minimal_shell import build_page
     from widgets.toggle_switch import ToggleSwitch
 
     ctx, _window, _frame, _bands = build_page(qtbot, "Distribution", mini_dataset)
+    _pool_switch(ctx)                  # the Replicates panel, built when it opens
     for name, text in (("_distribution_log_x_cb", "Log x axis"), ("_distribution_log_y_cb", "Log y axis"),
                        ("_distribution_pool_cb", "Pool replicates")):
         switch = ctx.widgets.get(name)
@@ -53,6 +66,7 @@ def test_pressing_a_switch_turns_its_setting_on(qtbot, mini_dataset):
     from tests._minimal_shell import build_page
 
     ctx, _window, _frame, _bands = build_page(qtbot, "Distribution", mini_dataset)
+    _pool_switch(ctx)                  # the Replicates panel, built when it opens
     st = ctx.state.distribution
     before = (st.log_y, st.pool_replicates)
     for name in ("_distribution_log_y_cb", "_distribution_pool_cb"):

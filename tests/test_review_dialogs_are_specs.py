@@ -193,3 +193,41 @@ def test_playground_nanowell_window_copy_is_the_default_and_follows_the_suggesti
     assert popup._copy.isEnabled()
     popup._copy.click()
     assert QApplication.clipboard().text() == "Array geometry: Infer from the image"
+
+
+def test_optimizer_pickers_are_listed_by_the_controller_on_the_window_state(loaded_app, qtbot):
+    from tests.test_cell_gating_layout import _build
+
+    ctx = loaded_app._ctx
+    _build(ctx, qtbot)
+    state = ctx.widgets.get("_cell_gating_opt_state")
+    wells = [o.value for o in state.context["well_options"]]
+    assert len(wells) >= 2
+    well_a, well_b = ctx.widgets.get("_cell_gating_opt_well_a_combo"), ctx.widgets.get("_cell_gating_opt_well_b_combo")
+    assert [well_a.itemText(i) for i in range(well_a.count())] == wells      # the binder shows what the state lists
+    assert state.read("opt.well_a") == wells[0] and state.read("opt.well_b") == wells[1]
+    well_b.setCurrentIndex(0)                                              # a person's choice reaches the state
+    assert state.read("opt.well_b") == wells[0]
+    ctx.widgets.get("_cell_gating_opt_min_edit").setText("7")
+    assert state.read("opt.min") == "7"
+
+
+def test_popout_pickers_follow_the_stores_rules_for_none_all_and_the_image_channel(qc_page):  # noqa: F811
+    from review.features.nanowell import controller as nwc
+    from review.features.nanowell import tab_view
+
+    ctx = qc_page
+    window = tab_view._popout_window(ctx)
+    window.show()
+    state = ctx.state.feature_slice("nanowell")
+    tps = ctx.widgets.get("_nw_popout_tps_btn")
+    every = [d for d, _t in tps.items()]
+    assert every, "the page has no timepoints to pick from"
+    tps.setCheckedData([])                                  # None: said on the figure, not All
+    assert state.popout_tps_none is True and state.popout_tps == []
+    tps.setCheckedData(every)                               # every one ticked is stored as the empty list
+    assert state.popout_tps_none is False and state.popout_tps == []
+    channels = ctx.widgets.get("_nw_popout_channels_btn")
+    first = nwc.popout_channels(state)[0]
+    channels.setCheckedData([])                             # unticking all keeps the image channel drawn
+    assert first in channels.checkedData() and first not in state.popout_channels

@@ -238,6 +238,11 @@ class NanowellStore:
             column = nwc.drawn_metric_column(ctx)
             cut = st.thresholds.get(column) if column else None
             return "" if cut is None else format_cut(cut)
+        if path == "nanowell.popout_tps":
+            return popout_tps_shown(st)
+        if path == "nanowell.popout_channels":
+            drawn = nwc.popout_channels(st)
+            return [c for c in _popout_channel_keys(st) if c in drawn]
         return _section_controls.read(self, path)
 
     def write(self, path: str, value) -> None:
@@ -257,6 +262,8 @@ class NanowellStore:
             "nanowell.moving_centred": lambda v: nwc.set_moving_centred(ctx, bool(v)),
             "nanowell.moving": lambda v: nwc.set_moving(ctx, v),
             "nanowell.responding_above": lambda v: nwc.set_responding_above(ctx, v),
+            "nanowell.popout_tps": lambda v: _write_popout_tps(ctx, v),
+            "nanowell.popout_channels": lambda v: _write_popout_channels(ctx, v),
         }[path]
         setter(value)
 
@@ -430,7 +437,102 @@ SPECS: tuple[ControlSpec, ...] = (
 )
 
 
+
+# ── The pop-out's Timepoints and Channels pickers ──────────────────────────────────────────────────────────────
+
+POPOUT_TPS_TIP = ("Which of the timepoints the pop-out shows, one panel each (in the Hex layout, one composite each, side "
+            "by side). Fewer panels are drawn larger. All shows every timepoint; None clears every tick, so a few can "
+            "be ticked from nothing.")
+POPOUT_CHANNELS_TIP = ("Channels drawn beside the image channel, a row of crops each, every row on a brightness scale of "
+                 "its own (the channel's Display range when it has one). The image channel is always drawn first.")
+
+
+def _popout_timepoints(st) -> list:
+    return [str(tp) for tp in st.data.timepoints()] if st is not None and st.data is not None else []
+
+
+def _popout_channel_keys(st) -> list:
+    """Every image channel the run read: ``""`` for phase, then its fluorescence channels."""
+    if st is None or st.data is None:
+        return []
+    return [""] + list(getattr(st.data, "image_channels", None) or [])
+
+
+def _popout_channel_name(st, channel: str) -> str:
+    if channel:
+        return channel
+    phase = (getattr(st.data, "phase_token", "") or "") if st is not None and st.data is not None else ""
+    return f"Phase ({phase})" if phase else "Phase"
+
+
+def _popout_tp_options(s) -> list[Option]:
+    st = s.st
+    times = st.data.times_h if st is not None and st.data is not None else {}
+    return [Option(tp, timepoint_text(tp, times)) for tp in _popout_timepoints(st)]
+
+
+def _popout_channel_options(s) -> list[Option]:
+    st = s.st
+    drawn = nwc.popout_channels(st)
+    return [Option(ch, _popout_channel_name(st, ch)
+                   + (" (image channel, always drawn)" if bool(drawn) and ch == drawn[0] else ""))
+            for ch in _popout_channel_keys(st)]
+
+
+def popout_tps_shown(st) -> list:
+    """The timepoints the pop-out shows, in option order: none when None was chosen, every one when none are listed
+    as chosen."""
+    if st is None or st.popout_tps_none:
+        return []
+    tps = _popout_timepoints(st)
+    chosen = set(st.popout_tps) & set(tps)
+    return [tp for tp in tps if tp in chosen] if chosen else tps
+
+
+def _popout_hex(s) -> bool:
+    """The hex composite draws the image channel alone, one composite per timepoint in a row, on tiles too small for a
+    line of numbers: Channels, Grid and Metrics would change nothing there, so they are not offered."""
+    return s.st is not None and s.st.popout_source == "window" and s.st.popout_layout == "hex"
+
+
+def _popout_channels_reason(s) -> str | None:
+    return None if len(_popout_channel_keys(s.st)) > 1 else "The run read no fluorescence channel: phase is all there is."
+
+
+POPOUT_PICKER_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="popout_tps", kind=k.MULTI, label="Timepoints", place=k.appearance("Pop-out"),
+                bind="nanowell.popout_tps", options=_popout_tp_options, tooltip=POPOUT_TPS_TIP,
+                registry="_nw_popout_tps_btn"),
+    ControlSpec(id="popout_channels", kind=k.MULTI, label="Channels", place=k.appearance("Pop-out"),
+                bind="nanowell.popout_channels", options=_popout_channel_options, visible=lambda s: not _popout_hex(s),
+                disabled=_popout_channels_reason, tooltip=POPOUT_CHANNELS_TIP, registry="_nw_popout_channels_btn"),
+)
+
+
+def _write_popout_tps(ctx, chosen) -> None:
+    """A tick, All or None in the Timepoints list."""
+    shown = set(chosen)
+    if not shown:
+        # The last tick taken away is None, said on the figure, not All: an empty list would read as every timepoint.
+        nwc.set_popout_no_timepoints(ctx)
+        return
+    every = _popout_timepoints(ctx.state.feature_slice("nanowell"))
+    # Every timepoint ticked is stored as the empty list ("all"), so a timepoint the run gains later is shown too.
+    nwc.set_popout_timepoints(ctx, [] if shown >= set(every) else [t for t in every if t in shown])
+
+
+def _write_popout_channels(ctx, chosen) -> None:
+    """A tick in the Channels list."""
+    st = ctx.state.feature_slice("nanowell")
+    drawn = nwc.popout_channels(st)
+    first = drawn[0] if drawn else None
+    # The page's image channel is always drawn, first, by ``shown_channels``: it is never kept in the stored list, and
+    # unticking it does nothing (the binder's next refresh puts its tick back from the state).
+    nwc.set_popout_channels(ctx, [c for c in _popout_channel_keys(st) if c in set(chosen) and c != first])
+
+
 SPECS = SPECS + _section_controls.SECTION_SPECS
+SPECS = SPECS + POPOUT_PICKER_SPECS
 SECTION_PATHS = frozenset(spec.bind for spec in _section_controls.SECTION_SPECS if spec.bind)
 
 

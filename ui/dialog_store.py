@@ -21,8 +21,8 @@ class DialogState(MappingStore):
     would keep the dialog's Python wrapper alive after Qt has deleted it on close. A spec's callables take the store
     and reach the dialog through :meth:`call`, or read what they need from :attr:`context`."""
 
-    def __init__(self, values: dict[str, Any] | None = None, **context: Any) -> None:
-        super().__init__(values)
+    def __init__(self, values: dict[str, Any] | None = None, *, on_write=None, **context: Any) -> None:
+        super().__init__(values, on_write=on_write)
         self._dialog = lambda: None
         #: What the dialog's specs read besides its fields (the roster of scopes, sizes, whether it is busy…).
         self.context = dict(context)

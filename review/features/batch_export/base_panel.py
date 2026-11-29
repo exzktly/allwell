@@ -69,7 +69,7 @@ from review.features.batch_export import controls
 from review.features.batch_export.state import FORMAT_HINTS, FORMATS, AxesState, AxisFields, ChannelPick, OutputState, TimepointsState
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.binding import Binder
-from ui.controls.build import render_actions, render_rows
+from ui.controls.build import build_control, render_actions, render_rows
 from review.core.channel_state_controller import (
     get_all_fluor_gates as _get_all_fluor_gates,
     on_cutoff_for_column as _on_cutoff_for_column,
@@ -540,8 +540,12 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         from ui.page_chrome import PageHeader
 
         (sync,) = render_actions([spec for spec in controls.SPECS if spec.id == "sync"], self._cmd_binder)
-        self._run_btn = buttons.primary("Export")
-        self._run_btn.clicked.connect(self._run_batch)
+        # The page's one primary: a spec (``controls.SPECS``), greyed with its reason for the length of a run. A
+        # primary is refused by ``render_actions`` (a foot row owns it), so it is built and attached here.
+        export = next(spec for spec in controls.SPECS if spec.id == "export")
+        widget, adapter = build_control(export, None, store=self._cmd_binder.store)
+        self._cmd_binder.attach(export, widget, adapter, home=export.place.home)
+        _AttrRegistry(self).register(export.registry, widget)
         return PageHeader(f"Batch Export \u00b7 {self._mode_title()}", self, commands=(sync, self._run_btn))
 
     def resizeEvent(self, event) -> None:  # Qt override
@@ -2529,7 +2533,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._prog_bar.setVisible(True)
         self._prog_bar.setMaximum(max(len(jobs), 1))
         self._prog_bar.setValue(0)
-        self._run_btn.setEnabled(False)
         _scroll_into_view(self._prog_bar)
         # Fixed before the first job, and before the staging directory is
         # chosen from it. Everything downstream — ``_out_path``, the spool, the
@@ -2635,7 +2638,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
                 run_notes = list(self._run_notes or [])
                 self._run_notes = None
                 self._run_dests = None
-            self._run_btn.setEnabled(True)
             self._set_destination_row_enabled(True)
             self._prog_bar.setVisible(False)
 

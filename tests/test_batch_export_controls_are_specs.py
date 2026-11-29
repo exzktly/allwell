@@ -287,3 +287,19 @@ def test_the_response_rows_write_the_options_a_run_reads(qtbot):
     panel._fit_top_edit.setText("100")      # typed, not finished: the run still sees it
     panel._flush_text_fields()
     assert panel._selected_fit() == (panel._fit_models[1], 100.0, None)
+
+
+def test_export_is_the_pages_one_primary_and_is_greyed_with_its_reason_for_a_run(qtbot, monkeypatch):
+    from review.features.batch_export.controls import RUNNING
+
+    panel = _panel(qtbot)
+    button = panel._run_btn
+    assert button.text() == "Export" and button.property("variant") == "primary" and button.isEnabled()
+    pressed = []
+    monkeypatch.setattr(panel, "_run_batch", lambda: pressed.append(True))
+    button.click()
+    assert pressed == [True]
+    panel._set_destination_row_enabled(False)
+    assert not button.isEnabled() and button.toolTip().endswith(RUNNING)
+    panel._set_destination_row_enabled(True)
+    assert button.isEnabled()

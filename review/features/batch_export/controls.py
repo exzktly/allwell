@@ -154,6 +154,9 @@ def _profile_options(s: PanelStore) -> list[Option]:
 
 
 _SPECS_COMMANDS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="export", kind=k.ACTION, label="Export", place=k.card("Title"), button=k.PRIMARY,
+                on_press=lambda s: s.panel._run_batch(), disabled=_locked, registry="_run_btn",
+                tooltip="Write this mode's figures for every export group, to the destinations ticked under Output."),
     ControlSpec(id="sync", kind=k.ACTION, label="Sync from app", place=k.card("Title"), button=k.QUIET,
                 on_press=lambda s: s.panel._sync_from_app(),
                 tooltip="Replace the export groups with the app's replicate sets."),

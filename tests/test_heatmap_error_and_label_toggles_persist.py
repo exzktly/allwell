@@ -5,7 +5,8 @@
 Map) join the colormap, the scale mode and the rep-set/log toggles in the
 ``heatmap_layouts`` section, and they go round the same loop:
 ``_collect_settings`` reads the typed slice, ``apply_persisted_settings``
-writes it back into the slice and the widgets.
+writes it back into the slice; the page's controls are specs that read the slice
+(``tests/test_heatmap_controls_are_specs.py`` drives the real page).
 
 The half worth a test of its own is the **default a file that predates the key
 restores**, because the two defaults differ. Reading both with a blanket
@@ -72,11 +73,10 @@ def _built_session(saved: dict):
     slices = {"heatmap": hm}
     app = SimpleNamespace(_app_state=SimpleNamespace(feature_slice=slices.get))
     registry = WidgetRegistry(app)
+    # The widgets ``apply_persisted_settings`` takes as proof that the tab is built; the toggles themselves are the
+    # page's specs, kept on the slice by a binder this stub context has none of.
     registry.register("_heatmap_scale_cb", _Combo(["Auto", "Fixed"]))
     registry.register("_heatmap_repset_avg_cb", _Check())
-    registry.register("_heatmap_log_scale_cb", _Check())
-    registry.register("_heatmap_show_error_cb", _Check())
-    registry.register("_heatmap_sample_labels_cb", _Check())
     ctx = SimpleNamespace(
         window=app,
         state=SimpleNamespace(feature_slice=slices.get, heatmap=hm),
@@ -91,25 +91,23 @@ def test_both_toggles_are_written_out():
     hm.label_from_sample_map = False
     hm.tp_values = [24.0]
     slices = {"heatmap": hm}
-    app = SimpleNamespace(_app_state=SimpleNamespace(feature_slice=slices.get))
+    app = SimpleNamespace(_app_state=SimpleNamespace(
+        feature_slice=slices.get, plot=SimpleNamespace(focus_timepoint=None)))
     registry = WidgetRegistry(app)
     registry.register("_heatmap_scale_cb", _Combo(["Auto", "Fixed"]))
-    registry.register("_heatmap_tp_cb", _Combo(["24 h"]))
 
     settings = hl._collect_settings(app)
     assert settings["show_error"] is True
     assert settings["label_from_sample_map"] is False
 
 
-def test_a_saved_block_reaches_both_the_slice_and_the_checkboxes():
-    ctx, app, hm = _built_session(
+def test_a_saved_block_reaches_the_slice():
+    ctx, _app, hm = _built_session(
         {"show_error": True, "label_from_sample_map": False})
     hl.apply_persisted_settings(ctx)
 
     assert hm.show_error is True
     assert hm.label_from_sample_map is False
-    assert app._heatmap_show_error_cb.isChecked() is True
-    assert app._heatmap_sample_labels_cb.isChecked() is False
 
 
 def test_a_file_written_before_these_keys_restores_each_ones_own_default():
@@ -121,15 +119,13 @@ def test_a_file_written_before_these_keys_restores_each_ones_own_default():
     passes when ``apply_persisted_settings`` never touches the slice at all —
     which was this test's first version, and is CLAUDE.md §7.8 face two.
     """
-    ctx, app, hm = _built_session({"cmap": "magma"})
+    ctx, _app, hm = _built_session({"cmap": "magma"})
     hm.show_error = True
     hm.label_from_sample_map = False
     hl.apply_persisted_settings(ctx)
 
     assert hm.show_error is False
     assert hm.label_from_sample_map is True
-    assert app._heatmap_show_error_cb.isChecked() is False
-    assert app._heatmap_sample_labels_cb.isChecked() is True
 
 
 def test_the_two_defaults_are_not_the_same_value():
@@ -143,33 +139,32 @@ def test_the_two_defaults_are_not_the_same_value():
     assert fresh.show_error != fresh.label_from_sample_map
 
 
-def test_a_reset_moves_the_checkboxes_with_the_slice():
+def test_a_reset_moves_the_switches_with_the_slice(qtbot, mini_dataset):
     """``reset_view`` restores the slice; the controls have to follow it.
 
     ``label_from_sample_map`` is the first setting here that defaults to
     **True**, so a reset that moved only the slice turned the sample-map tick
     labels back on underneath an unchecked box — a control that has stopped
     describing what the figure is drawn with. The slice is seeded to the
-    opposite of every default so each assertion measures the sync.
+    opposite of every default so each assertion measures the sync, and the
+    controls are the real page's (specs kept on the slice by one binder).
     """
-    ctx, app, hm = _built_session({})
-    hm.show_error = True
-    hm.label_from_sample_map = False
-    hm.log_scale = True
-    hm.repset_avg = True
-    app._heatmap_show_error_cb.setChecked(True)
-    app._heatmap_sample_labels_cb.setChecked(False)
-    app._heatmap_log_scale_cb.setChecked(True)
-    app._heatmap_repset_avg_cb.setChecked(True)
+    from tests._minimal_shell import build_page
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "Heat Map", mini_dataset)
+    hm = ctx.state.heatmap
+    names = {"show_error": "_heatmap_show_error_cb", "label_from_sample_map": "_heatmap_sample_labels_cb",
+             "log_scale": "_heatmap_log_scale_cb", "repset_avg": "_heatmap_repset_avg_cb"}
+    hm.show_error, hm.label_from_sample_map, hm.log_scale, hm.repset_avg = True, False, True, True
+    ctx.widgets.get("_heatmap_binder").refresh()
+    assert [ctx.widgets.get(n).isChecked() for n in names.values()] == [True, False, True, True]
 
     from review.domain.state_defaults import restore_defaults
     restore_defaults(hm)
     hl.sync_widgets_to_slice(ctx)
 
-    assert app._heatmap_show_error_cb.isChecked() is False
-    assert app._heatmap_sample_labels_cb.isChecked() is True
-    assert app._heatmap_log_scale_cb.isChecked() is False
-    assert app._heatmap_repset_avg_cb.isChecked() is False
+    assert {field: ctx.widgets.get(n).isChecked() for field, n in names.items()} == {
+        "show_error": False, "label_from_sample_map": True, "log_scale": False, "repset_avg": False}
 
 
 def test_the_reset_path_calls_that_sync():

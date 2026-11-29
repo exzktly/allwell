@@ -49,7 +49,7 @@ def exported(tmp_path, monkeypatch):
         ctx = types.SimpleNamespace(
             window=None,
             state=types.SimpleNamespace(
-                heatmap=types.SimpleNamespace(tp_values=[24.0]),
+                heatmap=types.SimpleNamespace(tp_values=[24.0], aggregation="Mean above threshold"),
                 channel=types.SimpleNamespace(active_channel="GFP"),
                 # ``_repset_mean_of_means`` follows this toggle, so the same
                 # cell is a spread over wells or over fields depending on it.
@@ -62,11 +62,8 @@ def exported(tmp_path, monkeypatch):
                 layout_active=layout,
                 cell_well_index={(0, 0): ["A01", "A02"], (0, 1): ["B01"]},
             )),
-            widgets=types.SimpleNamespace(get_or_none={
-                "_heatmap_tp_cb": types.SimpleNamespace(currentIndex=lambda: 0),
-                "_heatmap_metric_cb": types.SimpleNamespace(
-                    currentText=lambda: "Mean above threshold"),
-            }.get),
+            # The page's shown timepoint, asked of the registry as the export does (``heatmap.shown_timepoint``).
+            features=types.SimpleNamespace(query=lambda _key, *_a, default=None, **_k: 24.0),
             notify=types.SimpleNamespace(set_status=lambda _m: None),
         )
         monkeypatch.setattr(EX, "ask_save_csv", lambda *_a, **_k: str(out))

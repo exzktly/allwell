@@ -1063,15 +1063,11 @@ def export_heatmap_data(ctx) -> None:
     if arr is None or layout is None:
         _warn(ctx.window, "Export", "No heatmap data — draw the heatmap first.")
         return
-    tp_values = list(ctx.state.heatmap.tp_values or [])
-    tp_cb = ctx.widgets.get_or_none("_heatmap_tp_cb")
-    tp = None
-    if tp_cb is not None and tp_values:
-        idx = max(0, min(tp_cb.currentIndex(), len(tp_values) - 1))
-        tp = tp_values[idx]
+    # The timepoint the page draws and the aggregation it draws with, from the page's state (its controls show the
+    # same), never read off a control: the timepoint asked of the registry, since export may not import the page.
+    tp = ctx.features.query("heatmap.shown_timepoint", ctx, default=None)
     ch = ctx.state.channel.active_channel
-    metric_cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
-    metric = str(metric_cb.currentText()) if metric_cb else "metric"
+    metric = str(ctx.state.heatmap.aggregation or "metric")
     col_name = f"{ch}_{metric.lower().replace(' ', '_')}"
     # The spread the last redraw *computed*, carried across rather than
     # reduced a second time, so the number in the file and the number on the

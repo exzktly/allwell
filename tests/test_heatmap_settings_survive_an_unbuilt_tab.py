@@ -59,14 +59,14 @@ def _session(*, tab_built: bool, saved=None, slice_state=None):
     if saved is not None:
         hm.persisted_settings = dict(saved)
     slices = {"heatmap": hm}
-    app = SimpleNamespace(_app_state=SimpleNamespace(feature_slice=slices.get))
+    app = SimpleNamespace(_app_state=SimpleNamespace(
+        feature_slice=slices.get, plot=SimpleNamespace(focus_timepoint=None)))
     registry = WidgetRegistry(app)
     if tab_built:
         # ``register`` stamps ``app._<name>``, which is how the collector sees
         # that the tab exists — the same three widgets
         # ``apply_persisted_settings`` tests before it will restore anything.
         registry.register("_heatmap_scale_cb", _Combo(["Auto", "Manual"]))
-        registry.register("_heatmap_tp_cb", _Combo(["24 h", "48 h", "72 h"]))
     return app, hm
 
 
@@ -103,7 +103,7 @@ def test_a_built_tab_still_writes_what_its_widgets_hold():
     hm.tp_values = [24.0, 48.0, 72.0]
     # A stale block from the file must NOT win once the tab is live.
     app, _hm = _session(tab_built=True, saved=ON_DISK, slice_state=hm)
-    app._heatmap_tp_cb.setCurrentIndex(1)
+    app._app_state.plot.focus_timepoint = 48.0       # the timepoint the page shows (the shared focus)
 
     settings = hl._collect_settings(app)
     assert settings["cmap"] == "viridis"

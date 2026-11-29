@@ -65,7 +65,6 @@ from core.safe import swallowed
 from review.core.dnd import WELL_MIME  # shared drag/drop token
 from ui import theme
 from widgets.spin_box import SpinBox
-from ui import buttons
 
 #: The one layout this editor owns. Persisted under this name, so it stays
 #: ``"Sidebar"`` although the editor is drawn in the inspector.
@@ -456,31 +455,19 @@ class _LayoutPanel(QWidget):
 
         body_l.addWidget(self._build_size_row(ctx, body))
 
-        actions = QWidget(body)
-        actions.setObjectName("HeatmapLayoutRow")
-        actions_l = QHBoxLayout(actions)
-        actions_l.setContentsMargins(0, 0, 0, 0)
-        actions_l.setSpacing(sp.sm)
-        autopop_btn = buttons.default("Auto-populate from selection", actions)
-        autopop_btn.setToolTip(
-            "Place the wells the plate shows as selected into this grid in plate "
-            "order. The grid grows if it needs more cells to hold them."
-        )
-        autopop_btn.clicked.connect(lambda _=False: _on_autopopulate(ctx))
-        actions_l.addWidget(autopop_btn, 1)
-        clear_btn = buttons.default("Clear", actions)
-        clear_btn.setToolTip("Empty every cell of the grid; its size and labels stay")
-        clear_btn.clicked.connect(lambda _=False: _on_clear_all(ctx))
-        actions_l.addWidget(clear_btn, 0)
-        body_l.addWidget(actions)
+        # Auto-populate first: it is the one way in that works by touch too. Then Clear, and — what double-clicking
+        # a cell does, as a control that can be seen (and pressed where there is no double click) — Empty cell, which
+        # empties the cell selected in the grid and says why it is greyed until one holding a well is. All three are
+        # specs (``controls.SPECS``, the Layout section of the Data page), kept on the grid by the page's binder.
+        from review.features.heatmap import controls
+        from ui.controls.binding import Binder
+        from ui.controls.build import ColumnRows, render_rows
 
-        # What double-clicking a cell does, as a control that can be seen (and
-        # pressed where there is no double click): empty the cell selected in
-        # the grid. Disabled until the selected cell holds a well.
-        empty_btn = buttons.default(EMPTY_CELL_TEXT, body)
-        empty_btn.setToolTip("Take the well out of the cell selected in the grid below")
-        empty_btn.setEnabled(False)
-        body_l.addWidget(empty_btn)
+        binder = ctx.widgets.get_or_none("_heatmap_binder")
+        if binder is None:          # the panel built on its own, without the page it belongs to
+            binder = ctx.widgets.register("_heatmap_binder", Binder(controls.HeatmapStore(ctx)))
+        render_rows(ColumnRows(body, body_l),
+                    [s for s in controls.SPECS if s.place.section == "Layout"], binder, registry=ctx.widgets)
 
         table = _LayoutTable(
             on_drop=lambda kind, rc, tok: _on_drop_event(ctx, kind, rc, tok),
@@ -493,10 +480,8 @@ class _LayoutPanel(QWidget):
             "remove its well."
         )
         body_l.addWidget(table)
-        empty_btn.clicked.connect(lambda _=False: _empty_selected_cell(ctx))
-        table.currentCellChanged.connect(lambda *_a: _sync_empty_button(ctx))
+        table.currentCellChanged.connect(lambda *_a: _refresh_controls(ctx))
 
-        # Auto-populate first: it is the one way in that works by touch too.
         hint = QLabel(
             "Select wells on the plate and press “Auto-populate”, or drag wells "
             "from the plate map into a cell. Drag a cell to move it. To empty "
@@ -513,9 +498,6 @@ class _LayoutPanel(QWidget):
         reg = ctx.widgets
         reg.register("_heatmap_layout_panel", self)
         reg.register("_heatmap_layout_table", table)
-        reg.register("_heatmap_layout_autopop_btn", autopop_btn)
-        reg.register("_heatmap_layout_clear_btn", clear_btn)
-        reg.register("_heatmap_layout_empty_cell_btn", empty_btn)
 
     def _build_size_row(self, ctx, body: QWidget) -> QWidget:
         """``Grid  [rows] × [columns]`` — the grid's size, on one line."""
@@ -703,7 +685,7 @@ def refresh_heatmap_layout_panel(ctx) -> None:
     finally:
         table.blockSignals(False)
     _fit_table(table, layout.rows, layout.cols)
-    _sync_empty_button(ctx)
+    _refresh_controls(ctx)
     button = ctx.widgets.get_or_none("_heatmap_layout_button")
     if button is not None:
         from review.core import inspector_panels
@@ -773,10 +755,11 @@ def _selected_cell(ctx) -> tuple[int, int] | None:
     return (r, c) if item is not None and _cell_token(item) else None
 
 
-def _sync_empty_button(ctx) -> None:
-    button = ctx.widgets.get_or_none("_heatmap_layout_empty_cell_btn")
-    if button is not None:
-        button.setEnabled(_selected_cell(ctx) is not None)
+def _refresh_controls(ctx) -> None:
+    """The panel's buttons re-read from the grid (Empty cell is offered while the selected cell holds a well)."""
+    from review.features.heatmap.controller import refresh_controls
+
+    refresh_controls(ctx)
 
 
 def _empty_selected_cell(ctx) -> None:

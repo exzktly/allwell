@@ -220,7 +220,7 @@ def _selected_metric(ctx) -> str:
 def selected_cmap(ctx) -> str:
     """The colour map the grid draws, ``name`` or ``name_r`` for a reversed one: ``HeatmapState.cmap_name`` (its control
     is ``controls.SPECS['cmap']``), viridis until one is set."""
-    return str(ctx.state.heatmap.cmap_name or "viridis")
+    return str(getattr(ctx.state.heatmap, "cmap_name", None) or "viridis")
 
 
 def shown_timepoint(ctx) -> float | None:

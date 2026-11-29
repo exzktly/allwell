@@ -88,7 +88,12 @@ class HeatmapStore:
         if path == "heatmap.timepoint":
             return hc.shown_timepoint(self.ctx)
         if path in ("heatmap.grid_rows", "heatmap.grid_cols"):
-            layout = lv._ensure_sidebar_layout(self.ctx)
+            # Read, never made: ``_ensure_sidebar_layout`` creates the Sidebar layout and makes it the active one, so a
+            # read through it switched the page off the layout the user had chosen on every refresh.
+            layout = next((lay for lay in (self.ctx.runtime.heatmap.layouts or [])
+                           if lay.name == lv.SIDEBAR_LAYOUT_NAME), None)
+            if layout is None:
+                return lv.DEFAULT_GRID[0] if path.endswith("rows") else lv.DEFAULT_GRID[1]
             return layout.rows if path.endswith("rows") else layout.cols
         if path == "heatmap.cmap":
             return hc.selected_cmap(self.ctx)

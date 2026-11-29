@@ -601,13 +601,17 @@ def _fit_table(table: QTableWidget, rows: int, cols: int) -> None:
 
 # ── State helpers ────────────────────────────────────────────────────────────
 
+#: The Sidebar layout's size until one is set: an 8 x 12 plate.
+DEFAULT_GRID = (8, 12)
+
+
 def _ensure_sidebar_layout(ctx) -> HeatmapLayout:
     """Return (creating if needed) the single ``Sidebar`` layout."""
     layouts: list[HeatmapLayout] = list(ctx.runtime.heatmap.layouts or [])
     for lay in layouts:
         if lay.name == SIDEBAR_LAYOUT_NAME:
             return lay
-    lay = HeatmapLayout(name=SIDEBAR_LAYOUT_NAME, rows=8, cols=12)
+    lay = HeatmapLayout(name=SIDEBAR_LAYOUT_NAME, rows=DEFAULT_GRID[0], cols=DEFAULT_GRID[1])
     layouts.append(lay)
     ctx.runtime.heatmap.layouts = layouts
     ctx.state.heatmap.active_layout_name = SIDEBAR_LAYOUT_NAME

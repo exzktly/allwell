@@ -629,6 +629,19 @@ def _as_shown(c):
     return [("as shown", lambda: None)]
 
 
+#: ``module -> {spec id: reason}``: specs of a walked page that no view of the walk can offer, each with the test that
+#: drives it instead. A reason per spec, never a module-wide pass: the rest of the page is still walked.
+NOT_OFFERED_BY_THE_WALK = {
+    "review.features.scatter.controls": {
+        spec_id: "offered only under Observations: Nanowells on a dataset with a nanowell run, which the walk's mini "
+                 "dataset has not; tests/test_scatter_nanowells_subset_baseline_and_click.py and "
+                 "tests/test_scatter_draws_nanowell_observations.py drive it through the real page"
+        for spec_id in ("nw_x", "nw_y", "nw_subset", "nw_baseline",
+                        "agg_nw_x", "agg_nw_y", "agg_nw_subset", "agg_nw_baseline")
+    },
+}
+
+
 WALK_EXEMPT = {
     "review.features.home.cell_gating.controls": "three action specs (Jump to the CDFs, Optimize ON cutoff…, "
                                                  "Auto-threshold with its busy label), on a page only a full app "

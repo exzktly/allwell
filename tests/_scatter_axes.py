@@ -15,6 +15,23 @@ def open_axes(ctx, mode: str = "cells"):
     from review.core import inspector_panels, inspector_service
 
     button = ctx.widgets.get("_scatter_axes_btn" if mode == "cells" else "_scatter_agg_axes_btn")
+    # The row is pressed in a window on screen, as a user presses it: the inspector opens in the window's column, and a
+    # fixture that never showed its window has no column to open.
+    window = ctx.window
+    if window is not None and getattr(window, "_h_pane", None) is None:
+        # The splitter the app's pages sit in, which the desk inspector docks into (``inspector_service.desk_dock``;
+        # ``tests._minimal_shell.build_page`` builds it): a bare minimal shell has none, so its page is put in one.
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QSplitter
+
+        page = window.takeCentralWidget()
+        split = QSplitter(Qt.Horizontal)
+        if page is not None:
+            split.addWidget(page)
+        window.setCentralWidget(split)
+        window._h_pane = split
+    if window is not None and not window.isVisible():
+        window.show()
     inspector_service.pop(ctx)
     assert inspector_panels.press(button), "the Axes page did not open"
     return ctx.widgets

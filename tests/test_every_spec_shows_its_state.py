@@ -19,7 +19,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from tests import _layout_checks as lc  # noqa: E402
-from tests._spec_pages import SPEC_PAGES  # noqa: E402
+from tests._spec_pages import NOT_OFFERED_BY_THE_WALK, SPEC_PAGES  # noqa: E402
 from ui.controls import spec as k  # noqa: E402
 
 
@@ -77,16 +77,17 @@ def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path, mo
     ctx = build(qtbot, tmp_path)
     binder = binder_of(ctx)
     store = binder.store
+    # Every spec the binder holds is walked — the module's SPECS and any the page keeps beside them — and a spec on an
+    # inspector page built when it opens (``inspector_panels.make_spec_panel``) is held only while a view has it open,
+    # so what was rendered is counted over the views.
     rendered = {b.spec.id: b.spec for b in binder.controls()}
-    missing = {s.id for s in declared} - set(rendered)
-    assert not missing, f"specs the page declares that it never rendered: {sorted(missing)}"
-    # Every spec the binder holds is walked — the module's SPECS and any the page keeps beside them.
-    specs = list(rendered.values())
     walked: set[str] = set()
     offered_once: set[str] = set()      # offered on some view, though perhaps with nothing else to choose
     for view, show in views_of(ctx):
         show()
         _settle()
+        rendered.update({b.spec.id: b.spec for b in binder.controls()})
+        specs = list(rendered.values())
         findings = [f for check in lc.SPEC_CHECKS for f in check(ctx.window, binder)]
         assert not findings, (view, "as shown", [str(f) for f in findings])
         dirty = False
@@ -112,7 +113,11 @@ def test_every_control_shows_its_state_in_every_home(module, qtbot, tmp_path, mo
                 assert bound.adapter.shown() == expected, (view, spec.id, bound.home, bound.adapter.shown(), expected)
             findings = [f for check in lc.SPEC_CHECKS for f in check(ctx.window, binder)]
             assert not findings, (view, spec.id, [str(f) for f in findings])
-    never = sorted({s.id for s in specs if s.valued} - offered_once)
+    missing = {s.id for s in declared} - set(rendered)
+    assert not missing, f"specs the page declares that no view rendered: {sorted(missing)}"
+    exempt = set(NOT_OFFERED_BY_THE_WALK.get(module, {}))
+    assert exempt <= set(rendered), f"NOT_OFFERED_BY_THE_WALK names specs the page has not: {sorted(exempt - set(rendered))}"
+    never = sorted({s.id for s in rendered.values() if s.valued} - offered_once - exempt)
     assert not never, f"no view offered these controls, so the walk measured nothing of them: {never}"
-    if any(s.valued for s in specs):
+    if any(s.valued for s in rendered.values()):
         assert walked, "the walk changed no control's state at all"

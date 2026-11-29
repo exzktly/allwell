@@ -257,3 +257,21 @@ def test_the_colour_map_picker_is_bound_to_the_state_through_its_adapter(page, s
     page.state.heatmap.cmap_name = "Greys"    # set elsewhere: the picker follows on the next refresh
     page.widgets.get("_heatmap_binder").refresh()
     assert picker.lut() == "Greys" and not picker.isReversed()
+
+
+def test_reading_the_grid_size_leaves_the_chosen_layout_active():
+    """The grid-size specs read the Sidebar layout's size on every refresh. A read that made the Sidebar layout when it
+    was missing also made it the active one, so every refresh switched the page off a layout the user had chosen onto
+    an empty grid (the cell export then found no grid to export)."""
+    from types import SimpleNamespace
+
+    from review.features.heatmap import layout_view as lv
+    from review.features.heatmap.controls import HeatmapStore
+    from review.features.heatmap.models import HeatmapLayout
+
+    plate = HeatmapLayout(name="Plate", rows=2, cols=3)
+    ctx = SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=[plate])),
+                          state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name="Plate")))
+    store = HeatmapStore(ctx)
+    assert (store.read("heatmap.grid_rows"), store.read("heatmap.grid_cols")) == lv.DEFAULT_GRID
+    assert ctx.state.heatmap.active_layout_name == "Plate" and ctx.runtime.heatmap.layouts == [plate]

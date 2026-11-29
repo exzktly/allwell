@@ -246,3 +246,44 @@ def test_the_scatter_display_rows_write_the_options_a_job_reads(qtbot):
     assert not hasattr(agg, "_sc_density_cb") and not agg._scat.agg_xlog
     agg._sc_agg_xlog_cb.setChecked(True)
     assert agg._scat.agg_xlog and agg._agg_axis_labels("a", "b")[0] != "a"
+
+
+def _response(qtbot, variables):
+    from types import SimpleNamespace
+
+    from review.features.batch_export.response_panel import ResponseBatchExportPanel
+    from tests._minimal_shell import minimal_shell
+
+    ctx, _window = minimal_shell(qtbot)
+    ctx.state.selection.variables = SimpleNamespace(variables=variables)
+    panel = ResponseBatchExportPanel(ctx, None, use_sidebar_groups=False)
+    qtbot.addWidget(panel)
+    return panel
+
+
+def test_the_response_rows_write_the_options_a_run_reads(qtbot):
+    from types import SimpleNamespace
+
+    from review.domain.sample_variables import NUMBER
+
+    dose = SimpleNamespace(id="v1", name="Dose", kind=NUMBER)
+    other = SimpleNamespace(id="v2", name="Other", kind=NUMBER)
+    cell = SimpleNamespace(id="v3", name="Cell line", kind="text")
+    panel = _response(qtbot, [dose, other, cell])
+    resp = panel._resp
+    assert resp.x_var == "v1" and resp.series == "", "the first Number variable, and no series"
+    assert [panel._x_var_cb.itemText(i) for i in range(panel._x_var_cb.count())] == ["Dose", "Other"]
+    assert [panel._series_var_cb.itemText(i) for i in range(panel._series_var_cb.count())] == [
+        "None", "Other", "Cell line"], "every variable but the one on the x axis"
+    panel._series_var_cb.setCurrentText("Cell line")
+    assert resp.series == "v3"
+    panel._x_var_cb.setCurrentText("Other")
+    assert resp.x_var == "v2" and resp.series == "v3"
+    panel._series_var_cb.setCurrentText("Dose")
+    panel._x_var_cb.setCurrentText("Dose")
+    assert resp.series == "", "a series that became the axis is dropped"
+    assert panel._selected_fit()[0] == panel._fit_models[0]
+    panel._fit_model_cb.setCurrentIndex(1)
+    panel._fit_top_edit.setText("100")      # typed, not finished: the run still sees it
+    panel._flush_text_fields()
+    assert panel._selected_fit() == (panel._fit_models[1], 100.0, None)

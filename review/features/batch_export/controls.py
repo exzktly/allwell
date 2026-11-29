@@ -59,6 +59,8 @@ class PanelStore:
         if path.startswith("axes."):
             _, key, name = path.split(".")
             return getattr(self.panel._axes_fields(key), name)
+        if path.startswith("response."):
+            return getattr(self.panel._resp, path.split(".", 1)[1])
         if path.startswith("bar."):
             return getattr(self.panel._bar, path.split(".", 1)[1])
         if path.startswith("scatter."):
@@ -82,6 +84,9 @@ class PanelStore:
         if path.startswith("axes."):
             _, key, name = path.split(".")
             setattr(self.panel._axes_fields(key), name, value if name in ("included", "scale") else str(value or ""))
+            return
+        if path.startswith("response."):
+            self.panel._set_response_option(path.split(".", 1)[1], str(value or ""))
             return
         if path.startswith("scatter."):
             name = path.split(".", 1)[1]
@@ -236,6 +241,44 @@ TIMEPOINTS_SPEC = ControlSpec(
     id="timepoints", kind=k.MULTI, label="Timepoints", place=k.card("Timepoints"), bind="tp.chosen",
     options=lambda s: [Option(t, t) for t in s.panel._tps.options], registry="_tp_lb",
     tooltip="One figure (or one file) per ticked timepoint, per export group.")
+
+def _variable_options(attr: str):
+    def options(s: PanelStore) -> list[Option]:
+        return [Option(v.id, v.name) for v in getattr(s.panel, attr)()]
+    return options
+
+
+def _series_options(s: PanelStore) -> list[Option]:
+    return [Option("", NO_SERIES)] + [Option(v.id, v.name) for v in s.panel._series_variables()]
+
+
+NO_SERIES = "None"
+_FREE_TIP = "Leave blank to leave this plateau free."
+
+#: The Response mode's variable, series and fit rows (``state.ResponseOptions``).
+RESPONSE_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="x_var", kind=k.CHOICE, label="X variable", place=k.card("Plot"), bind="response.x_var",
+                options=_variable_options("_numeric_variables"), registry="_x_var_cb",
+                tooltip="The Number sample variable the curves are plotted against.\nText variables group and color "
+                        "perfectly well but have nowhere to sit on a numeric axis, so they are not offered here."),
+    ControlSpec(id="series", kind=k.CHOICE, label="Series", place=k.card("Plot"), bind="response.series",
+                options=_series_options, registry="_series_var_cb",
+                tooltip="A second variable whose values split each timepoint into separate curves — one line per "
+                        "(timepoint, value).\nWithout it, two conditions dosed on one plate are drawn as a single "
+                        "line doubling back at every dose."),
+    ControlSpec(id="fit_model", kind=k.CHOICE, label="Fit", place=k.card("Plot", "fit"), bind="response.fit_model",
+                options=lambda s: [Option(model, label) for label, model in s.panel._fit_model_offer()],
+                registry="_fit_model_cb",
+                label_hidden="the row's own label, Fit, names it",
+                tooltip="Off by default: a fitted line through points is an assertion about the shape of the "
+                        "response, and it should be the user who makes it.\nA curve that cannot be fitted draws no "
+                        "line and says why, on the figure and in the CSV."),
+    ControlSpec(id="fit_top", kind=k.TEXT, label="Top", place=k.card("Plot", "fit"), bind="response.top",
+                placeholder="free", registry="_fit_top_edit", tooltip=_FREE_TIP),
+    ControlSpec(id="fit_bottom", kind=k.TEXT, label="Bottom", place=k.card("Plot", "fit"), bind="response.bottom",
+                placeholder="free", registry="_fit_bottom_edit", tooltip=_FREE_TIP),
+)
+
 
 def _scatter_box(field_: str, label: str) -> ControlSpec:
     return ControlSpec(id=f"sc_{field_}", kind=k.CHECKBOX, label=label, place=k.card("Display", "sc_display"),

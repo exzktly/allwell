@@ -117,3 +117,19 @@ class ScatterOptions:
     layout: str = "overlay"
     agg_xlog: bool = False
     agg_ylog: bool = False
+
+
+@dataclass
+class ResponseOptions:
+    """The Response mode's own rows: the x variable, the series split and the fit.
+
+    ``x_var`` and ``series`` are variable **ids** (a name is renamed and an index moves the moment another variable is
+    defined); ``series`` is ``""`` for no series. ``fit_model`` is the tab's model key (``""`` until the offer is read,
+    when it becomes the first, "no fit") and ``top`` / ``bottom`` are the pinned plateaus as typed, blank meaning free
+    (parsed once, at the start of a run)."""
+
+    x_var: str = ""
+    series: str = ""
+    fit_model: str = ""
+    top: str = ""
+    bottom: str = ""

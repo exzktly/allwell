@@ -225,7 +225,10 @@ class RemoteFormDialog(QDialog):
         # (auto_gc, the measured bandwidth, the storage expiry) survives an Edit.
         self._base_host = host
         self._state = dc.RemoteFormState(editing=self._editing)
-        self._binder = Binder(dc.DialogStore(self._state, "remote", {"ok": self._on_ok, "cancel": self.reject}))
+        self._binder = Binder(dc.DialogStore(self._state, "remote", {
+            "ok": self._on_ok, "cancel": self.reject, "test_ssh": self._test_ssh,
+            "setup_key": self._open_ssh_key_wizard, "fetch": self._fetch_profiles,
+            "test_scheduler": self._open_scheduler_test}))
 
         self.setWindowTitle("Edit remote server" if self._editing else "Add remote server")
         self.setModal(True)
@@ -270,8 +273,7 @@ class RemoteFormDialog(QDialog):
 
         self._ssh_alias_edit = QLineEdit(host.ssh_alias, self)
         self._ssh_alias_edit.setPlaceholderText("user@host or ~/.ssh/config alias")
-        self._test_btn = buttons.default("Test SSH", self)
-        self._test_btn.clicked.connect(self._test_ssh)
+        (self._test_btn,) = render_actions([dc.FORM_TEST_SSH], self._binder)
         conn_form.add_row("SSH alias *", self._ssh_alias_edit, self._test_btn)
 
         # The key path field is populated automatically by the wizard but left editable so a power user can point
@@ -281,12 +283,7 @@ class RemoteFormDialog(QDialog):
         self._ssh_key_edit.setPlaceholderText(
             "Empty = use ~/.ssh/config (recommended) or click Setup…"
         )
-        self._setup_key_btn = buttons.default("Set up SSH key…", self)
-        self._setup_key_btn.setToolTip(
-            "Generate a passphrase-less Ed25519 key and walk through "
-            "copying it to the remote so future runs don't need a password."
-        )
-        self._setup_key_btn.clicked.connect(self._open_ssh_key_wizard)
+        (self._setup_key_btn,) = render_actions([dc.FORM_SETUP_KEY], self._binder)
         conn_form.add_row("SSH key (optional)", self._ssh_key_edit, self._setup_key_btn)
 
         self._test_result_lbl = text_roles.help_text("", connection)
@@ -332,12 +329,7 @@ class RemoteFormDialog(QDialog):
             "SSH; picking one fills in the scheduler command below."
         )
         self._profile_combo.activated.connect(self._on_profile_chosen)
-        self._fetch_prof_btn = buttons.default("Fetch", self._scheduled_box)
-        self._fetch_prof_btn.setToolTip(
-            "Read jupyterhub_config.py on the remote and list its compute "
-            "profiles (no JupyterHub webpage needed)."
-        )
-        self._fetch_prof_btn.clicked.connect(self._fetch_profiles)
+        (self._fetch_prof_btn,) = render_actions([dc.FORM_FETCH], self._binder)
         # Persistent feedback so the user can tell whether the picked profile is the saved one, a pending pick, or
         # a hand-edited command.
         self._profile_status_lbl = text_roles.help_text("", self._scheduled_box)
@@ -352,11 +344,7 @@ class RemoteFormDialog(QDialog):
         # Hand-editing the command means it's no longer a pristine profile pick — reflect that live (textEdited
         # fires only on user edits, not our programmatic setText, so no feedback loop).
         self._compute_launcher_edit.textEdited.connect(self._on_launcher_edited)
-        self._test_sched_btn = buttons.default("Test", self._scheduled_box)
-        self._test_sched_btn.setToolTip(
-            "Send a short job through this command the way a run is sent, and "
-            "report the node it got: CPUs, GPUs, and whether Cellpose can use them.")
-        self._test_sched_btn.clicked.connect(self._open_scheduler_test)
+        (self._test_sched_btn,) = render_actions([dc.FORM_TEST_SCHEDULER], self._binder)
         sched.add_row("Scheduler command", self._compute_launcher_edit, self._test_sched_btn)
 
         # Off by default: on, every run needs a whole idle node, so on a cluster that powers nodes down each run
@@ -878,6 +866,12 @@ class RemoteFormDialog(QDialog):
             text = "Custom command (doesn't match a listed profile)."
         self._profile_status_lbl.setText(text)
 
+    def _set_busy(self, **fields) -> None:
+        """Mark a probe or a fetch as in flight (or answered): its button waits, with its reason, for the answer."""
+        for name, value in fields.items():
+            setattr(self._state, name, value)
+        self._binder.refresh()
+
     def _fetch_profiles(self) -> None:
         """Read ``jupyterhub_config.py`` on the remote (worker thread) and fill
         the profile dropdown with the cluster's discrete compute options — same
@@ -888,7 +882,7 @@ class RemoteFormDialog(QDialog):
             _say(self._test_result_lbl, "Set an SSH alias first to fetch profiles.", text_roles.ATTENTION)
             return
         host = self.result_host()
-        self._fetch_prof_btn.setEnabled(False)
+        self._set_busy(fetching=True)
         _say(self._test_result_lbl, f"Reading JupyterHub profiles from {alias}…")
         result_q: queue.Queue = queue.Queue()
 
@@ -904,7 +898,7 @@ class RemoteFormDialog(QDialog):
         threading.Thread(target=_runner, daemon=True).start()
 
         def _done(ok: bool, profiles: list, detail: str) -> None:
-            self._fetch_prof_btn.setEnabled(True)
+            self._set_busy(fetching=False)
             if not ok:
                 msg = detail.splitlines()[-1] if detail else "profile discovery failed"
                 _say(self._test_result_lbl, msg[:160], text_roles.FAILURE)
@@ -978,7 +972,7 @@ class RemoteFormDialog(QDialog):
         key_path = self._state.ssh_key_path.strip()
 
         def _done(ok: bool, detail: str) -> None:
-            self._test_btn.setEnabled(True)
+            self._set_busy(testing_ssh=False)
             if ok:
                 _say(self._test_result_lbl, f"{alias} is reachable.")
             else:
@@ -991,7 +985,7 @@ class RemoteFormDialog(QDialog):
         # nobody scheduled to bring it back.
         if not probe_ssh_async(self, alias, key_path, _done):
             return
-        self._test_btn.setEnabled(False)
+        self._set_busy(testing_ssh=True)
         suffix = f" (with key {Path(key_path).name})" if key_path else ""
         _say(self._test_result_lbl, f"Testing {alias}{suffix}…")
 

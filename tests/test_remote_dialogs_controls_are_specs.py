@@ -227,3 +227,22 @@ def test_the_key_wizard_s_steps_are_specs_that_open_in_order_with_their_reasons(
     assert not dlg._verify_btn.isEnabled() and dc.KeyWizardState().verifying is False
     dlg._set(verifying=False, verified=True)
     assert dlg._use_btn.isEnabled() and dlg._footer.reason() == "" and dlg._use_btn.property("variant") == "primary"
+
+
+def test_the_form_s_probe_and_fetch_buttons_are_specs_that_wait_for_their_answer(qtbot, isolated_config):  # noqa: F811
+    import analyze.remote_dialog as ard
+
+    dlg = ard.RemoteFormDialog()
+    qtbot.addWidget(dlg)
+    ids = [bound_of(b).spec.id for b in (dlg._test_btn, dlg._setup_key_btn, dlg._fetch_prof_btn, dlg._test_sched_btn)]
+    assert ids == ["remote_form_test_ssh", "remote_form_setup_key", "remote_form_fetch", "remote_form_test_scheduler"]
+    assert all(b.isEnabled() for b in (dlg._test_btn, dlg._setup_key_btn, dlg._fetch_prof_btn, dlg._test_sched_btn))
+    dlg._set_busy(testing_ssh=True)
+    assert not dlg._test_btn.isEnabled() and "already running" in dlg._test_btn.toolTip()
+    dlg._set_busy(testing_ssh=False, fetching=True)
+    assert dlg._test_btn.isEnabled() and not dlg._fetch_prof_btn.isEnabled()
+    dlg._set_busy(fetching=False)
+    assert dlg._fetch_prof_btn.isEnabled()
+    # Test SSH with no alias answers on the form, and takes nothing.
+    dlg._test_btn.click()
+    assert dlg._test_btn.isEnabled() and "Set an SSH alias" in dlg._test_result_lbl.text()

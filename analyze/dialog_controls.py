@@ -223,7 +223,32 @@ class RemoteFormState:
     editing: bool = False
     #: Why the form cannot be saved yet ("" when it can): the alias, the SSH alias, a duplicate.
     ok_reason: str = ""
+    #: An ssh probe (Test SSH) or a profile fetch is in flight: its button waits for the answer.
+    testing_ssh: bool = False
+    fetching: bool = False
 
+
+def _form_action(spec_id: str, label: str, intent: str, tooltip: str = "", *, disabled=None) -> ControlSpec:
+    kwargs = {"disabled": disabled} if disabled is not None else {}
+    return ControlSpec(id=spec_id, kind=k.ACTION, label=label, button=k.DEFAULT, place=_FOOT, tooltip=tooltip,
+                       on_press=lambda store: store.press(intent), **kwargs)
+
+
+FORM_TEST_SSH = _form_action(
+    "remote_form_test_ssh", "Test SSH", "test_ssh",
+    disabled=lambda store: "A test is already running." if store.read("remote.testing_ssh") else None)
+FORM_SETUP_KEY = _form_action(
+    "remote_form_setup_key", "Set up SSH key…", "setup_key",
+    "Generate a passphrase-less Ed25519 key and walk through copying it to the remote so future runs don't need a "
+    "password.")
+FORM_FETCH = _form_action(
+    "remote_form_fetch", "Fetch", "fetch",
+    "Read jupyterhub_config.py on the remote and list its compute profiles (no JupyterHub webpage needed).",
+    disabled=lambda store: "Reading the profiles…" if store.read("remote.fetching") else None)
+FORM_TEST_SCHEDULER = _form_action(
+    "remote_form_test_scheduler", "Test", "test_scheduler",
+    "Send a short job through this command the way a run is sent, and report the node it got: CPUs, GPUs, and whether "
+    "Cellpose can use them.")
 
 FORM_OK = ControlSpec(
     id="remote_form_ok", kind=k.ACTION, button=k.PRIMARY, place=_FOOT,

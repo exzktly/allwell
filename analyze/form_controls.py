@@ -89,8 +89,64 @@ def follow_checked(page, field: str, box) -> None:
     box.toggled.connect(lambda on: setattr(page._form_state, field, bool(on)))
 
 
+#: ``(state field, the form's attribute holding the widget, how it is read)`` for the boxes of the Output, Performance,
+#: Scratch, Run scope, Remote options and run-time detection cards.
+_FOLLOWED = (
+    ("csv_prefix", "_csv_prefix_edit", "text"),
+    ("run_check", "_run_check_cb", "checked"),
+    ("tf_threads", "_tf_threads_edit", "text"),
+    ("workers", "_workers_edit", "text"),
+    ("stardist_tile_px", "_stardist_tile_px_edit", "text"),
+    ("cpu_only", "_cpu_only_cb", "checked"),
+    ("allow_low_disk", "_allow_low_disk_cb", "checked"),
+    ("scratch_dir", "_scratch_edit", "text"),
+    ("auto_detect", "_auto_detect_cb", "checked"),
+    ("add_detected_channels", "_add_detected_channels_cb", "checked"),
+    ("existing_output", "_existing_output_cb", "value"),
+    ("remote_batch_size", "_remote_batch_size_edit", "text"),
+    ("remote_upload_ahead", "_remote_upload_ahead_cb", "value"),
+    ("cleanup_remote", "_cleanup_remote_cb", "checked"),
+    ("dry_run_cleanup", "_dry_run_cleanup_cb", "checked"),
+)
+
+
+def follow_form(page) -> None:
+    """Keep the form state equal to the rest of the form's boxes (``_FOLLOWED``) from now on, after bringing it up
+    to what each shows now (a box's build default is not always the dataclass's)."""
+    for field_name, attr, how in _FOLLOWED:
+        widget = getattr(page, attr, None)
+        if widget is None:
+            continue
+        if how == "text":
+            setattr(page._form_state, field_name, widget.text())
+            follow_text(page, field_name, widget)
+        elif how == "checked":
+            setattr(page._form_state, field_name, bool(widget.isChecked()))
+            follow_checked(page, field_name, widget)
+        else:
+            setattr(page._form_state, field_name, widget.value())
+            follow_value(page, field_name, widget)
+
+
+def follow_remote(page) -> None:
+    """The same for the run footer's *Run on* picker (built after the form)."""
+    box = page._remote_cb
+    page._form_state.remote_name = box.currentData()
+    box.currentIndexChanged.connect(lambda _i: setattr(page._form_state, "remote_name", box.currentData()))
+
+
+COPY_FROM_RUN = ControlSpec(
+    id="analyze_copy_from_run", kind=k.ACTION, label="Copy from a run…", button=k.QUIET, place=k.card("New run"),
+    on_press=lambda store: store.press("copy_from_run"),
+    tooltip="Open a run's pipeline_info.json and fill the whole form from it, input folder included.")
+
+MANAGE_REMOTES = ControlSpec(
+    id="analyze_manage_remotes", kind=k.ACTION, label="Manage…", button=k.QUIET, place=k.card("Run"),
+    on_press=lambda store: store.press("manage_remotes"),
+    tooltip="Add, edit, delete, test, or bootstrap remote-execution hosts.")
+
 ADD_CHANNEL = ControlSpec(
     id="analyze_add_channel", kind=k.ACTION, label="Add channel", button=k.DEFAULT, place=k.card("Channels"),
     on_press=lambda store: store.press("add_channel"))
 
-SPECS: tuple[ControlSpec, ...] = (INPUT_BROWSE, ADD_CHANNEL, SEG_METHOD)
+SPECS: tuple[ControlSpec, ...] = (INPUT_BROWSE, ADD_CHANNEL, SEG_METHOD, COPY_FROM_RUN, MANAGE_REMOTES)

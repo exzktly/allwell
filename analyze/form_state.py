@@ -14,6 +14,7 @@ channel; the per-method parameter pages are not yet), *Image correction* and *QC
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 #: The method a fresh form selects, and what a blank selection means.
 DEFAULT_SEG_METHOD = "stardist_nuclei"
@@ -61,6 +62,25 @@ class AnalyzeFormState:
     qc_min_solidity: str = "0"
     measure_focus: bool = True
     focus_min: str = ""
+    #: Output, Performance, Scratch, Run scope and Remote options (``analyze.advanced_section``,
+    #: ``analyze.well_scope``, ``analyze.run_footer``), the Run-on choice and the run-time detection boxes.
+    csv_prefix: str = "measurements"
+    run_check: bool = True
+    tf_threads: str = "0"
+    workers: str = "0"
+    stardist_tile_px: str = "0"
+    cpu_only: bool = False
+    allow_low_disk: bool = False
+    scratch_dir: str = ""
+    auto_detect: bool = False
+    add_detected_channels: bool = False
+    existing_output: Any = None
+    remote_batch_size: str = "0"
+    remote_upload_ahead: Any = None
+    cleanup_remote: bool = True
+    dry_run_cleanup: bool = False
+    #: The remote chosen in the run footer, or ``None`` for Local.
+    remote_name: str | None = None
     #: Channels: one entry per row, in the rows' order (``analyze.channel_rows`` adds and removes them with the rows).
     channels: list[ChannelState] = field(default_factory=list)
 

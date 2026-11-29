@@ -185,3 +185,50 @@ def test_the_background_well_gate_reads_the_state(tab):
     tab._background_well_edit.setText("H12")
     assert tab._form_state.background_well == "H12"
     assert tab._collect_run_spec().opts["background_well"] == "H12"
+
+
+# ── A6/A7: Advanced, Run scope, Remote options and the run footer ─────────────
+
+def test_the_advanced_and_remote_boxes_the_run_collects_are_the_state(tab):
+    tab._csv_prefix_edit.setText("plate7")
+    tab._run_check_cb.setChecked(False)
+    tab._tf_threads_edit.setText("3")
+    tab._workers_edit.setText("5")
+    tab._stardist_tile_px_edit.setText("1024")
+    tab._cpu_only_cb.setChecked(True)
+    tab._allow_low_disk_cb.setChecked(True)
+    tab._scratch_edit.setText("/tmp/scratch-x")
+    tab._existing_output_cb.setValue("force")
+    tab._remote_batch_size_edit.setText("8")
+    tab._cleanup_remote_cb.setChecked(False)
+    tab._dry_run_cleanup_cb.setChecked(True)
+    tab._auto_detect_cb.setChecked(True)
+    tab._add_detected_channels_cb.setChecked(True)
+    st = tab._form_state
+    assert (st.csv_prefix, st.run_check, st.tf_threads, st.workers, st.stardist_tile_px) == ("plate7", False, "3", "5", "1024")
+    spec = tab._collect_run_spec()
+    o = spec.opts
+    assert (o["csv_prefix"], o["run_check"], o["tf_threads"], o["workers"], o["stardist_tile_px"]) == (
+        "plate7", False, "3", "5", "1024")
+    assert o["cpu_only"] is True and o["allow_low_disk"] is True and o["scratch_dir"] == "/tmp/scratch-x"
+    assert o["force"] is True and o["incremental"] is False and o["remote_batch_size"] == "8"
+    assert spec.cleanup_remote == "none" and spec.dry_run_cleanup is True
+    assert spec.auto_detect is True and spec.add_detected_channels is True
+
+
+def test_the_run_on_choice_is_the_state(tab):
+    assert tab._form_state.remote_name is None and tab._collect_run_spec().remote_name is None
+    tab._remote_cb.addItem("cluster", userData="cluster")
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.count() - 1)
+    assert tab._form_state.remote_name == "cluster" and tab._collect_run_spec().remote_name == "cluster"
+
+
+def test_copy_from_a_run_and_manage_are_specs_that_press_their_commands(tab, monkeypatch):
+    assert bound_of(tab._open_pinfo_btn).spec.id == "analyze_copy_from_run"
+    assert bound_of(tab._manage_remotes_btn).spec.id == "analyze_manage_remotes"
+    pressed = []
+    monkeypatch.setattr(type(tab), "_open_pipeline_info", lambda self: pressed.append("copy"))
+    monkeypatch.setattr(type(tab), "open_manage_remotes", lambda self: pressed.append("manage"))
+    tab._open_pinfo_btn.click()
+    tab._manage_remotes_btn.click()
+    assert pressed == ["copy", "manage"]

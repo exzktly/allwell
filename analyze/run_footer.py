@@ -20,6 +20,9 @@ under the name the rest of the pane reaches for (``_remote_cb``,
 
 from __future__ import annotations
 
+from analyze.form_controls import MANAGE_REMOTES, follow_remote
+from ui.controls.build import render_actions
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
@@ -29,7 +32,6 @@ from services.remote_batch_step import DEFAULT_UPLOAD_AHEAD, UPLOAD_AHEAD_CHOICE
 from services.remote_config import default_remote_index, load_remotes
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
-from ui import buttons
 from ui import theme
 
 
@@ -163,10 +165,9 @@ class AnalyzeRunFooterMixin:
         self._remote_cb.setCurrentIndex(
             default_remote_index(self._remote_cb.count()))
         rl.addWidget(self._remote_cb, 1)
-        self._manage_remotes_btn = buttons.quiet("Manage…", remote_widget)
-        self._manage_remotes_btn.setToolTip(
-            "Add, edit, delete, test, or bootstrap remote-execution hosts.")
-        self._manage_remotes_btn.clicked.connect(self.open_manage_remotes)
+        follow_remote(self)
+        (self._manage_remotes_btn,) = render_actions([MANAGE_REMOTES], self._form_binder)
+        self._form_binder.refresh()
         rl.addWidget(self._manage_remotes_btn)
         layout.addWidget(remote_widget)
 

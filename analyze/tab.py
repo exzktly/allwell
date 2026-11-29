@@ -139,7 +139,9 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         self._form_state = AnalyzeFormState()
         self._form_binder = Binder(AnalyzeFormStore(self._form_state, intents={
             "browse_input": lambda: self._browse_input(),
-            "add_channel": lambda: self._fluor_add_row()}))
+            "add_channel": lambda: self._fluor_add_row(),
+            "copy_from_run": lambda: self._open_pipeline_info(),
+            "manage_remotes": lambda: self.open_manage_remotes()}))
 
         self._build_ui()
         # Both strips are built hidden and were only ever refreshed by a run

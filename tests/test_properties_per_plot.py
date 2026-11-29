@@ -108,18 +108,14 @@ class _BatchStub:
     _batch_style = _P._batch_style
 
     def __init__(self, ctx, mode):
-        from PySide6.QtWidgets import QComboBox
+        from review.features.batch_export.state import OutputState
 
         self._ctx, self._mode, self._profile_overrides = ctx, mode, {}
-        self._fmt_cb = QComboBox()
-        self._fmt_cb.addItems(["png", "svg", "eps", "pdf"])
-        self.formats = []
+        self._out = OutputState()                 # the format a preset implies lands here
 
     def _mode_key(self):
         return self._mode
 
-    def _on_fmt_change(self, fmt):
-        self.formats.append(fmt)
 
 
 def test_batch_export_draws_with_its_source_plot_s_style_not_another_plot_s(qtbot, monkeypatch):
@@ -139,11 +135,12 @@ def test_a_batch_style_preset_styles_the_batch_figures_and_no_plot(qtbot):
     app._ctx.runtime = AppRuntime(app)
     panel = _BatchStub(app._ctx, "bar")
 
-    panel._apply_export_profile_to_prefs("Helvetica 22")
-    panel._apply_export_profile_to_prefs("Print PDF")
-    panel._apply_export_profile_to_prefs("Helvetica 22")
+    formats = []
+    for preset in ("Helvetica 22", "Print PDF", "Helvetica 22"):
+        panel._apply_export_profile_to_prefs(preset)
+        formats.append(panel._out.fmt)
 
-    assert panel._batch_style()["tick_label_size"] == 22 and panel.formats[-2] == "pdf"
+    assert panel._batch_style()["tick_label_size"] == 22 and formats[-2] == "pdf"
     for fig in (line, bar):
         assert figure_prefs(app._ctx, fig)["tick_label_size"] == DEFAULT_EXPORT_STYLE_PREFS["tick_label_size"]
     assert app._app_state.export_prefs.style_prefs.get("tick_label_size") in (

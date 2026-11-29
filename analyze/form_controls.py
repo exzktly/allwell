@@ -157,6 +157,16 @@ MANAGE_REMOTES = ControlSpec(
     on_press=lambda store: store.press("manage_remotes"),
     tooltip="Add, edit, delete, test, or bootstrap remote-execution hosts.")
 
+def make_form_binder(page):
+    """The one binder that keeps the form's spec-rendered controls on ``page._form_state``; its intents call the page's
+    own commands when pressed."""
+    from ui.controls.binding import Binder
+
+    return Binder(AnalyzeFormStore(page._form_state, intents={
+        "browse_input": lambda: page._browse_input(), "add_channel": lambda: page._fluor_add_row(),
+        "copy_from_run": lambda: page._open_pipeline_info(), "manage_remotes": lambda: page.open_manage_remotes()}))
+
+
 ADD_CHANNEL = ControlSpec(
     id="analyze_add_channel", kind=k.ACTION, label="Add channel", button=k.DEFAULT, place=k.card("Channels"),
     on_press=lambda store: store.press("add_channel"))

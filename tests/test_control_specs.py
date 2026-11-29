@@ -347,3 +347,41 @@ def test_a_text_that_commits_on_enter_does_not_write_when_focus_moves_on(qapp):
     assert store.writes == [("page.addr", "-2,3")]
     with pytest.raises(ValueError, match="commit"):
         ControlSpec(id="x", kind=k.TEXT, label="X", place=k.band(), bind="p.x", commit="sometimes")
+
+
+def test_a_control_refreshed_before_its_home_takes_it_does_not_become_a_window(qapp):
+    from ui.controls.build import build_control
+
+    spec = _choice()
+    binder = Binder(MappingStore({"page.metric": "a"}))
+    widget, adapter = build_control(spec, None, store=binder.store)
+    binder.attach(spec, widget, adapter)
+    widget.hide()
+    binder.refresh()
+    assert not widget.isWindow() or widget.isHidden(), "a parentless control was shown as a window of its own"
+    host = QWidget()
+    QVBoxLayout(host).addWidget(widget)
+    binder.refresh()
+    assert not widget.isHidden()
+
+
+def test_text_being_typed_survives_a_refresh_another_control_sets_off(qapp):
+    from PySide6.QtTest import QTest
+
+    store = MappingStore({"p.lo": "1", "p.mode": "a"})
+    specs = [ControlSpec(id="lo", kind=k.TEXT, label="Low", place=k.data("S"), bind="p.lo"),
+             _choice(bind="p.mode")]
+    binder = Binder(store)
+    host = _Rows()
+    built = render_rows(host, specs, binder)
+    binder.refresh()
+    edit = built["lo"].widget
+    edit.clear()
+    QTest.keyClicks(edit, "25")                  # typed, not committed
+    built["metric"].widget.setCurrentIndex(1)    # another control changes, and the binder refreshes
+    assert edit.text() == "25", "the refresh erased what was being typed"
+    edit.editingFinished.emit()
+    assert store.values["p.lo"] == "25"
+    store.values["p.lo"] = "7"                   # set elsewhere after the commit
+    binder.refresh()
+    assert edit.text() == "7"

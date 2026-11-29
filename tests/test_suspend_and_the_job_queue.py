@@ -264,15 +264,14 @@ def test_the_suspend_record_is_marked_by_the_writer_not_the_reader(
         def to_json(self):
             return {"input_dir": "/in"}
 
-    class _Edit:
-        def text(self):
-            return "/in"
+    class _State:
+        input_dir = "/in"
 
     class _Runner:
         journal_queued = True
 
     class _Pane(AS.AnalyzeSuspendMixin):
-        _input_edit = _Edit()
+        _form_state = _State()
         _runner = _Runner()
         _well_done = 3
         _well_total = 12

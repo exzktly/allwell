@@ -246,7 +246,9 @@ class Binder:
         visible = bool(spec.visible(store))
         widget.setProperty("specWanted", visible)
         target = bound.item if bound.item is not None else widget
-        if target.isHidden() == visible:
+        # A control not yet placed in its home is left as it is: shown with no parent, a widget becomes a window of
+        # its own (sized as one), which is how a picker refreshed before its row took it came out too wide.
+        if target.isHidden() == visible and target.parentWidget() is not None:
             target.setVisible(visible)
         reason = spec.disabled(store) if visible else None
         widget.setEnabled(reason is None)

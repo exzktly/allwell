@@ -1431,10 +1431,14 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         binder = getattr(self, "_cmd_binder", None)
         if binder is None:
             return
-        for bound in binder.controls():
-            spec = bound.spec
-            if spec.kind == "text" and spec.bind and binder.store.read(spec.bind) != bound.adapter.value():
-                binder.write(spec.bind, bound.adapter.value())
+        # Every field's text is taken before any is written: a write refreshes the controls, which would put the state's
+        # older value back into a field not yet flushed.
+        pending = [(b.spec.bind, b.adapter.value()) for b in binder.controls()
+                   if b.spec.kind == "text" and b.spec.bind and binder.store.read(b.spec.bind) != b.adapter.value()]
+        for path, value in pending:
+            binder.store.write(path, value)
+        if pending:
+            binder.refresh()
 
     def _axes_spec(self) -> AxesSpec:
         """This run's axes answer, or a neutral one outside a run.

@@ -159,8 +159,11 @@ def test_the_axes_block_writes_the_fields_the_run_parses_once(qtbot):
     panel._x_min_edit.editingFinished.emit()
     lo.setText("1")
     lo.editingFinished.emit()
-    hi.setText("2500")              # typed and not finished: the run still sees it
+    from PySide6.QtTest import QTest
+    hi.clear()
+    QTest.keyClicks(hi, "2500")     # typed and not finished: another control's change does not erase it, and the run sees it
     scale.setCurrentIndex(2)
+    assert hi.text() == "2500"
     assert panel._axes.x.low == "0" and panel._axes.panels[keys[0]].low == "1" and panel._axes.panels[keys[0]].scale == 2
     spec = panel._snapshot_axes()
     axis = spec.for_panel(keys[0])

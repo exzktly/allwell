@@ -34,6 +34,7 @@ from review.features.nanowell import exclude_view as ev
 from review.features.nanowell import rim_focus_view as rv
 from review.features.nanowell import distribution_style_compute as dsc
 from review.features.nanowell import rare_donor_compute as donors
+from review.features.nanowell import starting_cells_compute as scc
 from review.features.nanowell import statistics_compute as sc
 from review.features.nanowell import statistics_view as sv
 from review.features.nanowell import subset_compute as ss
@@ -564,9 +565,9 @@ SECTION_SPECS = SECTION_SPECS + QUEUE_SPECS
 def _subset_options(s) -> list[Option]:
     """The Starting cells presets, the subsets saved in this dataset by name, then Custom subset…."""
     saved = list(s.st.saved_subsets) if s.st is not None else []
-    return ([Option(key, sbv._PRESET_LABELS[key]) for key, _label, _lo, _hi in sc.PRESETS]
+    return ([Option(key, sbv._PRESET_LABELS[key]) for key, _label, _lo, _hi in scc.PRESETS]
             + [Option(sbv.SAVED_PREFIX + name, name) for name in saved]
-            + [Option(sc.CUSTOM, sbv.CUSTOM_LABEL)])
+            + [Option(scc.CUSTOM, sbv.CUSTOM_LABEL)])
 
 
 def _subset_tip(s) -> str:
@@ -581,18 +582,18 @@ def _subset_choice(ctx, st) -> str:
     name = ss.saved_name_of(st.saved_subsets, st.subset)
     preset = sbv.SAVED_PREFIX + name if name else sbv.preset_of(st.subset)
     combo = ctx.widgets.get_or_none("_nw_subset_cb")
-    if combo is not None and combo.currentData() == sc.CUSTOM and preset == "any" and not st.subset.is_active():
-        return sc.CUSTOM
+    if combo is not None and combo.currentData() == scc.CUSTOM and preset == "any" and not st.subset.is_active():
+        return scc.CUSTOM
     return preset
 
 
 def _choose_subset(ctx, key) -> None:
     if isinstance(key, str) and key.startswith(sbv.SAVED_PREFIX):
         nwc.apply_saved_subset(ctx, key[len(sbv.SAVED_PREFIX):])
-    elif key == sc.CUSTOM:
+    elif key == scc.CUSTOM:
         ctx.widgets.get("_nw_subset_show_editor")(True)     # shows the subset that is set, changing nothing
     else:
-        _key, _label, lo, hi = next(p for p in sc.PRESETS if p[0] == key)
+        _key, _label, lo, hi = next(p for p in scc.PRESETS if p[0] == key)
         nwc.set_starting_cells(ctx, lo, hi)
 
 

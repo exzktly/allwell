@@ -172,6 +172,10 @@ class _TextAdapter:
         return self._from(self.w.text())
 
     def set_value(self, value) -> None:
+        # Text a person is typing and has not committed yet wins over a refresh another control's change set off:
+        # re-reading the state into the field would erase it mid-word (Qt sets ``isModified`` on typing only).
+        if self.w.isModified() and self._commit != "change":
+            return
         text = self._to(value)
         if self.w.text() != text:
             self.w.setText(text)
@@ -180,12 +184,15 @@ class _TextAdapter:
         return self._from(self.w.text())
 
     def connect(self, on_user_change) -> None:
+        def committed() -> None:
+            self.w.setModified(False)           # what was typed is the state's now
+            on_user_change(self.value())
         if self._commit == "change":
             self.w.textEdited.connect(lambda _t: on_user_change(self.value()))
         elif self._commit == "enter":
-            self.w.returnPressed.connect(lambda: on_user_change(self.value()))
+            self.w.returnPressed.connect(committed)
         else:
-            self.w.editingFinished.connect(lambda: on_user_change(self.value()))
+            self.w.editingFinished.connect(committed)
 
 
 class _PageRowAdapter:

@@ -733,6 +733,15 @@ Step log (newest last):
     `test_nanowell_array_band_layout.py` (UI lane, 20 passed), `test_nanowell_values_row.py`; the nanowell-features
     lane 2,292 passed before the one values-row test was moved to the Data tab. Mutations: Along x back on the Display
     page fails three display-page tests; dropping `desk_root` from `find_roots` fails six.
+41. **Every-page run on the merged tree (D16, D29, Resolve): 70 of 73.** The three failures were one defect — Bar
+    Plots' and Response Curves' bands needed two rows (100 px against 64) at 916 px, the page's width with the
+    inspector open, once main's Statistics row joined them. **The user's decision:** while the inspector is open at a
+    desk, the page's Display, Style and Share sit above it (`ControlBand.lendActions` / `reclaimActions`,
+    `Inspector.setHeaderActions` / `takeHeaderActions`, `inspector_service._sync_page_actions`,
+    `band_fixed_actions.page_actions`). `tests/test_the_inspector_holds_the_page_s_buttons.py` (2 passed); not
+    calling `_sync_page_actions` when the column opens fails it. Also fixed from that run's fast lane: the band-layout
+    test holds Resolve on the QC band, and the spacing roster for `ui/phone_shell.py` fell 5 → 1 with D29. The full
+    fast lane on the merged tree, with the Distribution split merged too: 14,636 passed, 15 skipped.
 
 ## 10. Rows
 

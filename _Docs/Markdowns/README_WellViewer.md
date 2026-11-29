@@ -4655,7 +4655,10 @@ the content: **what is shown** on the left — channel, property, timepoint,
 threshold, and whatever else scopes the data — and **what to do with it** on the
 right, flush to the edge: **Display**, **Style** and **Share**, in that order on
 every page. A page with nothing for one of the three shows that button greyed
-out rather than leaving a gap, so each is always in the same place.
+out rather than leaving a gap, so each is always in the same place. While the
+Inspector is open beside the page, the three sit above it instead — they are the
+buttons that open its tabs — and the row gets their width; closing the Inspector
+puts them back at the end of the row.
 Nothing is centred; which view you are looking at is the tab bar's job. When the
 pane is too narrow the left side wraps onto a second line rather than squeezing
 its controls, so nothing ever becomes unreachable.

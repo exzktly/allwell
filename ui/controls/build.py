@@ -1,0 +1,572 @@
+"""One builder that renders control specs into every home.
+
+Each home builds its own widget from the spec — nothing is lent between homes or reparented once built:
+
+* :func:`render_band` — a Review page's one-row :class:`widgets.control_band.ControlBand`, the label above each
+  control (``ControlBand.add_scope``); controls that share a :attr:`Placement.group` are one flow item, each
+  labelled above itself (``widgets.labelled_field.LabelledField``), so "A01 at 5 h" never wraps apart.
+* :func:`render_rows` — the rows of an inspector page's section, or any host with ``add_row(caption, *widgets)``
+  (``review.features.nanowell.sections_panel.PageSection``): the caption beside its controls, a group on one row.
+* :func:`render_form` — a form card's :class:`widgets.form_grid.FormGrid`: the label column and the field, the
+  spec's help under it; a checkbox across both columns, since it labels itself.
+* :func:`render_foot` — a dialog's or a form page's foot row (``ui.dialog_chrome.footer``): the primary action at
+  the right and the **default** button, so Enter does it; the other actions to its left.
+
+Every widget is made by :func:`build_control`, one function per kind, and attached to the page's
+:class:`ui.controls.binding.Binder`, which fills it, keeps it on its state and writes the user's changes. The
+widget classes are the ones the pages always used (``QComboBox``, ``SegmentedControl``, ``SpinBox``,
+``ToggleSwitch``…), so code and tests that reach a widget by its registry name keep working while a page converts.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import Any
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QPushButton, QSizePolicy, QToolButton,
+    QWidget,
+)
+
+from ui import buttons, theme
+from ui.controls import spec as k
+from ui.controls.binding import Binder, Bound
+from ui.controls.spec import ControlSpec, Option
+
+#: What ends a page row (``review.core.inspector_panels.CHEVRON``, spelled here: ui/ may not import a pane).
+CHEVRON = "›"
+
+
+# ── adapters: how the binder drives each kind ────────────────────────────────
+
+class _ComboAdapter:
+    def __init__(self, combo: QComboBox) -> None:
+        self.w = combo
+        self._options: list[Option] | None = None
+
+    def set_options(self, options: list[Option]) -> None:
+        if options == self._options and self.w.count() == len(options):
+            return
+        self._options = list(options)
+        self.w.clear()
+        for option in options:
+            self.w.addItem(option.label, option.value)
+            row = self.w.count() - 1
+            if option.tip:
+                self.w.setItemData(row, option.tip, Qt.ToolTipRole)
+            if not option.enabled:
+                item = self.w.model().item(row)
+                if item is not None:
+                    item.setEnabled(False)
+
+    def value(self):
+        return self.w.currentData()
+
+    def set_value(self, value) -> None:
+        for i in range(self.w.count()):
+            if self.w.itemData(i) == value:
+                if self.w.currentIndex() != i:
+                    self.w.setCurrentIndex(i)
+                return
+
+    def shown(self):
+        return self.w.currentData() if self.w.currentIndex() >= 0 else None
+
+    def connect(self, on_user_change) -> None:
+        self.w.currentIndexChanged.connect(lambda _i: on_user_change(self.w.currentData()))
+
+
+class _SegmentedAdapter:
+    def __init__(self, seg) -> None:
+        self.w = seg
+        self._values: list = []
+
+    def set_options(self, options: list[Option]) -> None:
+        values = [o.value for o in options]
+        if values != self._values:
+            if self._values:
+                raise ValueError("a segmented control's choices are fixed when it is built")
+            for option in options:
+                self.w.addSegment(text=option.label, data=option.value)
+            self._values = values
+        for i, option in enumerate(options):
+            self.w.setSegmentEnabled(i, option.enabled)
+            self.w.setSegmentToolTip(i, option.tip)
+
+    def value(self):
+        return self.w.currentData()
+
+    def set_value(self, value) -> None:
+        if value in self._values and self.w.currentData() != value:
+            self.w.setCurrentByData(value)
+
+    def shown(self):
+        return self.w.currentData()
+
+    def connect(self, on_user_change) -> None:
+        self.w.currentChanged.connect(lambda _i: on_user_change(self.w.currentData()))
+
+
+class _CheckAdapter:
+    def __init__(self, box: QCheckBox) -> None:
+        self.w = box
+
+    def set_options(self, _options) -> None:
+        return
+
+    def value(self) -> bool:
+        return self.w.isChecked()
+
+    def set_value(self, value) -> None:
+        if self.w.isChecked() != bool(value):
+            self.w.setChecked(bool(value))
+
+    def shown(self) -> bool:
+        # A switch's knob, not its checked flag: the knob is what the screen shows (``ToggleSwitch.checkStateSet``).
+        knob = getattr(self.w, "knobPosition", None)
+        if isinstance(knob, (int, float)):
+            return knob >= 0.5
+        return self.w.isChecked()
+
+    def connect(self, on_user_change) -> None:
+        self.w.toggled.connect(lambda on: on_user_change(bool(on)))
+
+
+class _NumberAdapter:
+    def __init__(self, spin) -> None:
+        self.w = spin
+
+    def set_options(self, _options) -> None:
+        return
+
+    def set_step(self, step: int) -> None:
+        self.w.setSingleStep(max(1, int(step)))
+
+    def value(self) -> int:
+        return int(self.w.value())
+
+    def set_value(self, value) -> None:
+        if value is not None and self.w.value() != value:
+            self.w.setValue(value)
+
+    def shown(self) -> int:
+        return int(self.w.value())
+
+    def connect(self, on_user_change) -> None:
+        self.w.valueChanged.connect(lambda value: on_user_change(int(value)))
+
+
+class _TextAdapter:
+    def __init__(self, edit: QLineEdit, spec: ControlSpec) -> None:
+        self.w = edit
+        self._to = spec.to_text or (lambda v: "" if v is None else str(v))
+        self._from = spec.from_text or (lambda s: s)
+        self._commit = spec.commit
+
+    def set_options(self, _options) -> None:
+        return
+
+    def value(self):
+        return self._from(self.w.text())
+
+    def set_value(self, value) -> None:
+        text = self._to(value)
+        if self.w.text() != text:
+            self.w.setText(text)
+
+    def shown(self):
+        return self._from(self.w.text())
+
+    def connect(self, on_user_change) -> None:
+        if self._commit == "change":
+            self.w.textEdited.connect(lambda _t: on_user_change(self.value()))
+        else:
+            self.w.editingFinished.connect(lambda: on_user_change(self.value()))
+
+
+class _PageRowAdapter:
+    """A row reading ``Label: summary ›``; its value is its summary, and pressing it is its command."""
+
+    def __init__(self, btn: QToolButton, label: str) -> None:
+        self.w = btn
+        self._label = label
+        self._summary = ""
+
+    def set_options(self, _options) -> None:
+        return
+
+    def value(self) -> str:
+        return self._summary
+
+    def set_value(self, summary) -> None:
+        self._summary = str(summary or "")
+        text = (f"{self._label}: {self._summary} {CHEVRON}" if self._summary else f"{self._label} {CHEVRON}")
+        text = text.replace("&", "&&")
+        if self.w.text() != text:
+            self.w.setText(text)
+
+    def shown(self) -> str:
+        return self._summary
+
+    def connect(self, on_user_change) -> None:
+        self.w.clicked.connect(lambda _=False: on_user_change(None))
+
+
+class _ActionAdapter:
+    def __init__(self, btn: QPushButton) -> None:
+        self.w = btn
+
+    def set_options(self, _options) -> None:
+        return
+
+    def value(self):
+        return None
+
+    def set_value(self, _value) -> None:
+        return
+
+    def shown(self):
+        return None
+
+    def connect(self, on_user_change) -> None:
+        self.w.clicked.connect(lambda _=False: on_user_change(None))
+
+
+class _PathWidget(QWidget):
+    """A path typed or browsed for: the field and an icon-only Browse button."""
+
+    def __init__(self, spec: ControlSpec, parent: QWidget | None) -> None:
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(theme.Spacing.xs)
+        self.edit = QLineEdit(self)
+        self.edit.setPlaceholderText(spec.placeholder)
+        lay.addWidget(self.edit, 1)
+        self.browse = buttons.tool_button(self, buttons.QUIET)
+        self.browse.setToolTip("Browse…")
+        self.browse.setAccessibleName("Browse…")
+        from widgets.icons import make_icon
+        self.browse.setIcon(make_icon("folder-open"))
+        lay.addWidget(self.browse)
+        self.browse.clicked.connect(self._pick)
+        self._folder = bool(spec.extra.get("folder", True))
+        self._prompt = spec.label
+
+    def _pick(self) -> None:
+        if self._folder:
+            chosen = QFileDialog.getExistingDirectory(self, self._prompt, self.edit.text())
+        else:
+            chosen, _filter = QFileDialog.getOpenFileName(self, self._prompt, self.edit.text())
+        if chosen:
+            self.edit.setText(chosen)
+            self.edit.editingFinished.emit()
+
+
+class _PathAdapter(_TextAdapter):
+    def __init__(self, widget: _PathWidget, spec: ControlSpec) -> None:
+        super().__init__(widget.edit, spec)
+        self.box = widget
+
+
+class _RangeWidget(QWidget):
+    """A low and a high bound: two number boxes."""
+
+    def __init__(self, spec: ControlSpec, parent: QWidget | None) -> None:
+        from widgets.spin_box import SpinBox
+
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(theme.Spacing.xs)
+        self.low, self.high = SpinBox(self), SpinBox(self)
+        for box in (self.low, self.high):
+            box.setRange(spec.minimum, spec.maximum)
+            lay.addWidget(box)
+
+
+class _RangeAdapter:
+    def __init__(self, widget: _RangeWidget) -> None:
+        self.w = widget
+
+    def set_options(self, _options) -> None:
+        return
+
+    def value(self) -> tuple[int, int]:
+        return int(self.w.low.value()), int(self.w.high.value())
+
+    def set_value(self, value) -> None:
+        if value is None:
+            return
+        low, high = value
+        for box, v in ((self.w.low, low), (self.w.high, high)):
+            if box.value() != v:
+                box.blockSignals(True)      # the binder already blocks the range's own signals; these are its parts
+                box.setValue(v)
+                box.blockSignals(False)
+
+    def shown(self) -> tuple[int, int]:
+        return self.value()
+
+    def connect(self, on_user_change) -> None:
+        for box in (self.w.low, self.w.high):
+            box.valueChanged.connect(lambda _v: on_user_change(self.value()))
+
+
+class _MultiAdapter:
+    """Any subset of a list: a button reading ``n of m`` whose menu ticks the entries."""
+
+    def __init__(self, btn: QToolButton) -> None:
+        self.w = btn
+        self._menu = QMenu(btn)
+        btn.setMenu(self._menu)
+        btn.setPopupMode(QToolButton.InstantPopup)
+        btn.setProperty("hasMenu", True)
+        self._options: list[Option] = []
+        self._chosen: frozenset = frozenset()
+        self._cb = None
+
+    def set_options(self, options: list[Option]) -> None:
+        if options == self._options:
+            return
+        self._options = list(options)
+        self._menu.clear()
+        for option in options:
+            act = self._menu.addAction(option.label)
+            act.setCheckable(True)
+            act.setEnabled(option.enabled)
+            act.setToolTip(option.tip)
+            act.setData(option.value)
+            act.toggled.connect(lambda _on: self._ticked())
+        self._paint()
+
+    def _ticked(self) -> None:
+        self._chosen = frozenset(a.data() for a in self._menu.actions() if a.isChecked())
+        self._paint()
+        if self._cb is not None and not self.w.signalsBlocked():
+            self._cb(self._chosen)
+
+    def _paint(self) -> None:
+        self.w.setText(f"{len(self._chosen)} of {len(self._options)}")
+
+    def value(self) -> frozenset:
+        return self._chosen
+
+    def set_value(self, value) -> None:
+        chosen = frozenset(value or ())
+        for act in self._menu.actions():
+            want = act.data() in chosen
+            if act.isChecked() != want:
+                act.blockSignals(True)      # its parts: the binder blocks the button itself
+                act.setChecked(want)
+                act.blockSignals(False)
+        self._chosen = chosen
+        self._paint()
+
+    def shown(self) -> frozenset:
+        return self._chosen
+
+    def connect(self, on_user_change) -> None:
+        self._cb = on_user_change
+
+
+# ── one builder per kind ─────────────────────────────────────────────────────
+
+def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bool = False, store=None):
+    """``(widget, adapter)`` for *spec*: a widget of its kind, its constant attributes set; its values, options and
+    state are the binder's to fill. A segmented control's segments are made here, from *store*, because they are
+    fixed once built and a home sizes the control as it is added (a band makes it compact)."""
+    kind = spec.kind
+    if kind == k.CHOICE:
+        if spec.compact:
+            from widgets.labeled_combo import unlabelled
+            w = unlabelled(spec.label, parent)
+        else:
+            w = QComboBox(parent)
+        adapter = _ComboAdapter(w)
+    elif kind == k.SEGMENTED:
+        from widgets.segmented_control import SegmentedControl
+        w = SegmentedControl(parent)
+        adapter = _SegmentedAdapter(w)
+        if store is not None:
+            adapter.set_options(spec.options_for(store))
+    elif kind == k.CHECKBOX:
+        w = QCheckBox(spec.label, parent)
+        adapter = _CheckAdapter(w)
+    elif kind == k.SWITCH:
+        from widgets.toggle_switch import ToggleSwitch
+        w = ToggleSwitch(spec.label, parent)
+        adapter = _CheckAdapter(w)
+    elif kind == k.NUMBER:
+        from widgets.spin_box import SpinBox
+        w = SpinBox(parent)
+        w.setRange(spec.minimum, spec.maximum)
+        if not callable(spec.step):
+            w.setSingleStep(spec.step)
+        adapter = _NumberAdapter(w)
+    elif kind == k.TEXT:
+        w = QLineEdit(parent)
+        w.setPlaceholderText(spec.placeholder)
+        adapter = _TextAdapter(w, spec)
+    elif kind == k.PATH:
+        w = _PathWidget(spec, parent)
+        adapter = _PathAdapter(w, spec)
+    elif kind == k.RANGE:
+        w = _RangeWidget(spec, parent)
+        adapter = _RangeAdapter(w)
+    elif kind == k.MULTI:
+        w = buttons.tool_button(parent)
+        w.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        adapter = _MultiAdapter(w)
+    elif kind == k.PAGE_ROW:
+        w = buttons.tool_button(parent)
+        w.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        if in_inspector:
+            w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            w.setProperty("inspectorRow", True)
+        adapter = _PageRowAdapter(w, spec.label)
+        adapter.set_value("")
+    elif kind == k.ACTION:
+        w = buttons.button(spec.label, spec.button, parent)
+        adapter = _ActionAdapter(w)
+    else:  # spec validation makes this unreachable
+        raise ValueError(f"no builder for {kind!r}")
+    # A property, never the object name: the theme styles several of these widgets by theirs (``#SegmentedControl``,
+    # ``#ToggleSwitch``), and a renamed one loses its look (a segmented control two pixels taller than a band row).
+    w.setProperty("specId", spec.id)
+    if kind not in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW):
+        w.setAccessibleName(spec.label)
+    if spec.max_width:
+        w.setMaximumWidth(spec.max_width)
+    tip = spec.tooltip if isinstance(spec.tooltip, str) else ""
+    if tip:
+        w.setToolTip(tip)
+    return w, adapter
+
+
+def _register(ctx_widgets, spec: ControlSpec, widget: QWidget) -> None:
+    if ctx_widgets is not None and spec.registry:
+        ctx_widgets.register(spec.registry, widget)
+
+
+def _groups(specs: Sequence[ControlSpec]) -> list[list[ControlSpec]]:
+    """*specs* in page order, those sharing a group gathered at the place of the first."""
+    out: list[list[ControlSpec]] = []
+    index: dict[str, list[ControlSpec]] = {}
+    for spec in specs:
+        name = spec.place.group
+        if name and name in index:
+            index[name].append(spec)
+            continue
+        run = [spec]
+        out.append(run)
+        if name:
+            index[name] = run
+    return out
+
+
+# ── the homes ────────────────────────────────────────────────────────────────
+
+def render_band(band, specs: Sequence[ControlSpec], binder: Binder, *, registry=None,
+                group_visible: dict[str, Callable[[Any], bool]] | None = None) -> dict[str, Bound]:
+    """Render *specs* into *band* (a ``ControlBand``, or a slot of one), each with its label above it. Returns the
+    bound controls by spec id; the band item each sits in is what the binder shows and hides."""
+    from widgets.labelled_field import LabelledField
+
+    out: dict[str, Bound] = {}
+    for run in _groups(specs):
+        if len(run) == 1:
+            spec = run[0]
+            widget, adapter = build_control(spec, None, store=binder.store)
+            _register(registry, spec, widget)
+            label = "" if spec.label_hidden or spec.kind in (k.CHECKBOX, k.ACTION, k.PAGE_ROW) else spec.label
+            item = band.add_scope(label, widget)
+            out[spec.id] = binder.attach(spec, widget, adapter, item=item if item is not widget else None,
+                                         home=k.BAND)
+            continue
+        parts, members = [], []
+        for spec in run:
+            widget, adapter = build_control(spec, None, store=binder.store)
+            _register(registry, spec, widget)
+            part = LabelledField(spec.label, widget)
+            parts.append(part)
+            bound = binder.attach(spec, widget, adapter, item=part, label=part.label(), home=k.BAND)
+            members.append(bound)
+            out[spec.id] = bound
+        item = band.add_scope("", *parts)
+        binder.attach_group(item, members, (group_visible or {}).get(run[0].place.group))
+    return out
+
+
+def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=None, home: str = "") -> dict:
+    """Render *specs* as rows of *host* (anything with ``add_row(caption, *widgets) -> QWidget``): an inspector
+    page's section. A group is one row, captioned by its first member's label unless that is hidden."""
+    out: dict[str, Bound] = {}
+    for run in _groups(specs):
+        built = []
+        for spec in run:
+            widget, adapter = build_control(spec, None, in_inspector=True, store=binder.store)
+            _register(registry, spec, widget)
+            built.append((spec, widget, adapter))
+        first = run[0]
+        caption = ("" if first.label_hidden or first.kind in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW)
+                   else first.label)
+        row = host.add_row(caption, *[w for _s, w, _a in built])
+        members = []
+        for spec, widget, adapter in built:
+            bound = binder.attach(spec, widget, adapter, home=home or spec.place.home)
+            members.append(bound)
+            out[spec.id] = bound
+        binder.attach_group(row, members)
+    return out
+
+
+def render_form(grid, specs: Sequence[ControlSpec], binder: Binder, *, registry=None) -> dict[str, Bound]:
+    """Render *specs* into a ``FormGrid``: the label in the label column, the field beside it, the help under it."""
+    out: dict[str, Bound] = {}
+    for run in _groups(specs):
+        built = []
+        for spec in run:
+            widget, adapter = build_control(spec, None, store=binder.store)
+            _register(registry, spec, widget)
+            built.append((spec, widget, adapter))
+        first = run[0]
+        if len(run) == 1 and first.kind in (k.CHECKBOX, k.ACTION, k.PAGE_ROW):
+            grid.add_wide(built[0][1])
+            out[first.id] = binder.attach(first, built[0][1], built[0][2], home=k.CARD)
+            continue
+        label = grid.add_row(first.label, *[w for _s, w, _a in built], help=first.help)
+        members = []
+        for spec, widget, adapter in built:
+            bound = binder.attach(spec, widget, adapter, label=label, home=first.place.home)
+            members.append(bound)
+            out[spec.id] = bound
+        # A form row's label is the grid's own widget beside the fields: hidden with them.
+        binder.attach_group(label, members)
+    return out
+
+
+def render_foot(parent: QWidget, specs: Sequence[ControlSpec], binder: Binder, *, registry=None):
+    """A foot row from action specs: the one primary at the right, made the **default** so Enter does it, the
+    others to its left in page order. Returns ``(row, {id: Bound})``; the row is ``ui.dialog_chrome.footer``'s."""
+    from ui import dialog_chrome
+
+    primaries = [s for s in specs if s.kind == k.ACTION and s.button == k.PRIMARY]
+    if len(primaries) > 1:
+        raise ValueError("a foot row has one primary action: " + ", ".join(s.id for s in primaries))
+    out: dict[str, Bound] = {}
+    primary_widget = None
+    others = []
+    for spec in specs:
+        widget, adapter = build_control(spec, None, store=binder.store)
+        _register(registry, spec, widget)
+        out[spec.id] = binder.attach(spec, widget, adapter, home=k.DIALOG_FOOT)
+        if spec in primaries:
+            primary_widget = widget
+        else:
+            if isinstance(widget, QPushButton):
+                widget.setAutoDefault(False)     # Enter is the primary's, never the first button in the chain
+            others.append(widget)
+    row = dialog_chrome.footer(parent, primary_widget, *others)
+    return row, out

@@ -1,0 +1,278 @@
+"""The control specs, the builder and the binding layer (``ui/controls``), without a page.
+
+Each test builds the case where the right and wrong implementations differ (CLAUDE.md §7.8 rule 2): a binder that
+wrote back what it put in, a switch synced quietly whose knob stayed put, a foot row whose Enter went to the first
+button, a choice whose state is not its first entry.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout, QWidget  # noqa: E402
+
+from ui.controls import spec as k  # noqa: E402
+from ui.controls.binding import REASON_PROPERTY, Binder, MappingStore, bound_of  # noqa: E402
+from ui.controls.build import render_band, render_foot, render_form, render_rows  # noqa: E402
+from ui.controls.spec import ControlSpec, Option, Placement  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def _choice(**kw):
+    base = dict(id="metric", kind=k.CHOICE, label="Metric", place=k.band(), bind="page.metric",
+                options=(Option("a", "Alpha"), Option("b", "Beta"), Option("c", "Gamma", enabled=False, tip="no")))
+    base.update(kw)
+    return ControlSpec(**base)
+
+
+# ── the spec refuses what the design language forbids ───────────────────────
+
+@pytest.mark.parametrize("kw, words", [
+    (dict(kind=k.SWITCH, place=k.band(), options=None), "switch"),
+    (dict(kind=k.SWITCH, place=k.card("Input"), options=None), "switch"),
+    (dict(kind=k.SEGMENTED, options=tuple(Option(i, str(i)) for i in range(6))), "segmented"),
+    (dict(kind=k.SEGMENTED, options=(Option(1, "One"),)), "segmented"),
+    (dict(kind=k.ACTION, bind="", options=None, button="loud", on_press=lambda s: None), "button kinds"),
+    (dict(kind=k.ACTION, bind="", options=None, button=k.PRIMARY), "on_press"),
+    (dict(label="Metric:"), "colon"),
+    (dict(label="Open..."), "…"),
+    (dict(label=""), "no label"),
+    (dict(bind=""), "bound"),
+    (dict(kind="dial"), "not a kind"),
+    (dict(options=None), "options"),
+])
+def test_a_spec_that_breaks_the_rules_is_refused(kw, words):
+    with pytest.raises(ValueError, match=words):
+        _choice(**kw)
+
+
+def test_a_switch_in_an_inspector_row_and_a_checkbox_on_a_band_are_allowed():
+    ControlSpec(id="s", kind=k.SWITCH, label="Show significance", place=k.appearance("Plot"), bind="p.s")
+    ControlSpec(id="c", kind=k.CHECKBOX, label="Fixed cohort", place=k.band(), bind="p.c")
+
+
+def test_a_placement_names_a_home():
+    with pytest.raises(ValueError, match="home"):
+        Placement("sidebar")
+
+
+def test_two_controls_on_a_page_cannot_share_an_id():
+    with pytest.raises(ValueError, match="share"):
+        k.by_id([_choice(), _choice()])
+
+
+# ── the binding layer ───────────────────────────────────────────────────────
+
+def _band(qapp):
+    from widgets.control_band import ControlBand
+    return ControlBand()
+
+
+def test_the_binder_shows_the_state_and_writes_only_the_user_s_change(qapp):
+    store = MappingStore({"page.metric": "b"})
+    binder = Binder(store)
+    band = _band(qapp)
+    built = render_band(band, [_choice()], binder)
+    binder.refresh()
+    combo = built["metric"].widget
+    # "b" is not the first entry: a binder that left the combo where filling it put it would show "Alpha".
+    assert combo.currentText() == "Beta"
+    assert store.writes == [], "filling the control and selecting the state's value wrote it back"
+    combo.setCurrentIndex(0)                    # the user's choice
+    assert store.writes == [("page.metric", "a")]
+    store.values["page.metric"] = "b"           # changed elsewhere
+    binder.refresh()
+    assert combo.currentText() == "Beta"
+    assert store.writes == [("page.metric", "a")]
+    # The greyed entry keeps its reason.
+    assert not combo.model().item(2).isEnabled()
+
+
+def test_a_greyed_control_says_why_and_a_hidden_one_hides_its_labelled_item(qapp):
+    store = MappingStore({"page.metric": "a", "locked": True, "shown": True})
+    binder = Binder(store)
+    band = _band(qapp)
+    spec = _choice(tooltip="What each dot is.",
+                   disabled=lambda s: "Nothing to measure." if s.read("locked") else None,
+                   visible=lambda s: bool(s.read("shown")))
+    built = render_band(band, [spec], binder)
+    binder.refresh()
+    w = built["metric"].widget
+    assert not w.isEnabled()
+    assert w.property(REASON_PROPERTY) == "Nothing to measure."
+    assert w.toolTip() == "What each dot is.\n\nNothing to measure."
+    store.values["locked"] = False
+    binder.refresh()
+    assert w.isEnabled() and w.toolTip() == "What each dot is." and w.property(REASON_PROPERTY) == ""
+    store.values["shown"] = False
+    binder.refresh()
+    item = built["metric"].item
+    assert item is not None and item.isHidden(), "the label above the control stayed when the control was hidden"
+
+
+def test_a_switch_synced_from_state_moves_its_knob(qapp):
+    """A switch's knob follows a ``toggled`` the binder blocks; the switch must paint its true state anyway
+    (``ToggleSwitch.checkStateSet``). The adapter reports the knob, so this fails if the knob stays put."""
+    store = MappingStore({"p.sig": False})
+    binder = Binder(store)
+    host = _Rows()
+    spec = ControlSpec(id="sig", kind=k.SWITCH, label="Show significance", place=k.appearance("Plot"),
+                       bind="p.sig")
+    built = render_rows(host, [spec], binder)
+    binder.refresh()
+    switch = built["sig"].widget
+    assert switch.knobPosition == 0.0
+    store.values["p.sig"] = True
+    binder.refresh()
+    assert switch.isChecked() and switch.knobPosition == 1.0
+    assert built["sig"].adapter.shown() is True
+    assert store.writes == []
+
+
+def test_a_store_whose_write_starts_no_refresh_still_gets_its_derived_state(qapp):
+    store = MappingStore({"p.n": 3})
+    binder = Binder(store)
+    seen = []
+    binder.after_refresh(lambda: seen.append(store.read("p.n")))
+    host = _Rows()
+    spec = ControlSpec(id="n", kind=k.NUMBER, label="Average over", place=k.data("Smoothing"), bind="p.n",
+                       minimum=1, maximum=9)
+    built = render_rows(host, [spec], binder)
+    binder.refresh()
+    built["n"].widget.setValue(5)
+    assert store.writes == [("p.n", 5)]
+    assert seen[-1] == 5
+
+
+def test_a_page_row_reads_its_summary_and_opens_its_page(qapp):
+    store = MappingStore({"features": 3})
+    opened = []
+    spec = ControlSpec(id="features", kind=k.PAGE_ROW, label="Features", place=k.data("Plot"),
+                       summary=lambda s: f"{s.read('features')} of 12", on_press=lambda s: opened.append(1))
+    binder = Binder(store)
+    host = _Rows()
+    built = render_rows(host, [spec], binder)
+    binder.refresh()
+    w = built["features"].widget
+    assert w.text() == "Features: 3 of 12 ›"
+    store.values["features"] = 4
+    binder.refresh()
+    assert w.text() == "Features: 4 of 12 ›"
+    w.click()
+    assert opened == [1]
+
+
+def test_grouped_controls_are_one_item_shown_while_one_member_is(qapp):
+    store = MappingStore({"well": "A01", "tp": "t1", "show_well": False, "show_tp": False})
+    opts = lambda key: (lambda s: [Option(s.read(key), s.read(key))])  # noqa: E731
+    specs = [ControlSpec(id="well", kind=k.CHOICE, label="Well", place=k.band("where"), bind="well",
+                         options=opts("well"), visible=lambda s: s.read("show_well")),
+             ControlSpec(id="tp", kind=k.CHOICE, label="Timepoint", place=k.band("where"), bind="tp",
+                         options=opts("tp"), visible=lambda s: s.read("show_tp"))]
+    binder = Binder(store)
+    band = _band(qapp)
+    built = render_band(band, specs, binder)
+    binder.refresh()
+    group = built["well"].item.parentWidget()
+    assert group.isHidden()
+    store.values["show_tp"] = True
+    binder.refresh()
+    assert not group.isHidden() and built["well"].item.isHidden() and not built["tp"].item.isHidden()
+
+
+# ── homes ───────────────────────────────────────────────────────────────────
+
+class _Rows(QWidget):
+    """The smallest host with ``add_row``: an inspector section's shape."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._lay = QVBoxLayout(self)
+
+    def add_row(self, caption, *widgets):
+        from widgets.labelled_field import LabelledField
+        row = QWidget(self)
+        lay = QVBoxLayout(row)
+        for w in widgets:
+            lay.addWidget(LabelledField(caption, w, row) if caption else w)
+        self._lay.addWidget(row)
+        return row
+
+
+def test_a_form_card_puts_the_label_in_its_column_and_a_checkbox_across(qapp):
+    from widgets.form_grid import FormGrid
+
+    store = MappingStore({"in.path": "/data/plate", "in.force": True})
+    specs = [ControlSpec(id="path", kind=k.PATH, label="Input folder", place=k.card("Input"), bind="in.path",
+                         help="The plate's folder."),
+             ControlSpec(id="force", kind=k.CHECKBOX, label="Re-run every well", place=k.card("Input"),
+                         bind="in.force")]
+    grid = FormGrid()
+    binder = Binder(store)
+    built = render_form(grid, specs, binder)
+    binder.refresh()
+    assert built["path"].label.text() == "Input folder"
+    assert built["path"].adapter.shown() == "/data/plate"
+    assert built["force"].widget.isChecked()
+    built["force"].widget.setChecked(False)
+    assert store.writes == [("in.force", False)]
+
+
+def test_a_foot_row_makes_its_primary_the_default_and_takes_enter_from_the_others(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    pressed = []
+    specs = [ControlSpec(id="test", kind=k.ACTION, label="Test SSH", place=Placement(k.DIALOG_FOOT),
+                         button=k.DEFAULT, on_press=lambda s: pressed.append("test")),
+             ControlSpec(id="save", kind=k.ACTION, label="Save", place=Placement(k.DIALOG_FOOT),
+                         button=k.PRIMARY, on_press=lambda s: pressed.append("save"))]
+    dialog = QDialog()
+    column = QVBoxLayout(dialog)
+    binder = Binder(MappingStore())
+    row, built = render_foot(dialog, specs, binder)
+    column.addWidget(row)
+    binder.refresh()
+    save, test = built["save"].widget, built["test"].widget
+    assert save.isDefault() and not test.isDefault() and not test.autoDefault()
+    dialog.show()
+    test.setFocus()       # the first button in the chain, as Test SSH was inside Add remote server's form
+    QTest.keyClick(dialog, Qt.Key_Return)
+    assert pressed == ["save"]
+    dialog.close()
+
+
+def test_a_foot_row_with_two_primaries_is_refused(qapp):
+    specs = [ControlSpec(id=n, kind=k.ACTION, label=n.title(), place=Placement(k.DIALOG_FOOT), button=k.PRIMARY,
+                         on_press=lambda s: None) for n in ("run", "export")]
+    with pytest.raises(ValueError, match="one primary"):
+        render_foot(QWidget(), specs, Binder(MappingStore()))
+
+
+def test_every_kind_builds_and_carries_its_record(qapp):
+    store = MappingStore({"v.text": "x", "v.range": (2, 5), "v.multi": frozenset({"a"}), "v.seg": "b"})
+    specs = [
+        ControlSpec(id="text", kind=k.TEXT, label="Name", place=k.data("S"), bind="v.text"),
+        ControlSpec(id="range", kind=k.RANGE, label="Brightness", place=k.data("S"), bind="v.range", maximum=10),
+        ControlSpec(id="multi", kind=k.MULTI, label="Channels", place=k.data("S"), bind="v.multi",
+                    options=(Option("a", "A"), Option("b", "B"))),
+        ControlSpec(id="seg", kind=k.SEGMENTED, label="Along x", place=k.data("S"), bind="v.seg",
+                    options=(Option("a", "Time"), Option("b", "Wells"))),
+    ]
+    binder = Binder(store)
+    host = _Rows()
+    built = render_rows(host, specs, binder)
+    binder.refresh()
+    for spec in specs:
+        b = built[spec.id]
+        assert bound_of(b.widget) is b
+        assert b.adapter.shown() == store.read(spec.bind), spec.id
+    built["seg"].widget.setCurrentIndex(0)
+    built["multi"].adapter._menu.actions()[1].setChecked(True)
+    assert ("v.seg", "a") in store.writes and ("v.multi", frozenset({"a", "b"})) in store.writes

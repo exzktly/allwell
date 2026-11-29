@@ -1,0 +1,254 @@
+"""The one binding layer between control specs and a page's state.
+
+A :class:`Binder` holds every control a page rendered from its specs (:mod:`ui.controls.build`), in every home it
+was rendered into, and does two things for all of them:
+
+* **On a user's change** it writes the control's value to the spec's state path, through the page's
+  :class:`Store` — the one object that knows how a path is read and written (and what writing it sets off: a
+  save, a redraw).
+* **On any state change** (:meth:`Binder.refresh`) it re-reads, for every control: its option list, its value, its
+  visibility, its enabled state and the reason shown when it is greyed, its tooltip, and a page row's summary —
+  and then runs the page's derived refreshes (:meth:`Binder.after_refresh`): captions, counts, whatever else reads
+  the same state.
+
+There are no hand-written sync functions and no ``blockSignals`` at a call site. The binder owns signal
+suppression: while it writes a control it blocks the control's signals (so nothing else connected to it fires)
+*and* ignores the control's change handler (so a value it is putting in is never written back as a user's
+choice). A control whose paint follows a signal it would then not receive paints the true state anyway —
+:class:`widgets.toggle_switch.ToggleSwitch` moves its knob in ``checkStateSet``, which Qt calls on every
+``setChecked``, blocked or not — and the measured layout checks read the knob, not ``isChecked``
+(``tests/_layout_checks.py::spec_values_wrong``).
+
+Every rendered control carries its :class:`Bound` record on the widget (:data:`BOUND_ATTR`), so a measured check
+can ask any widget on screen what it is bound to and what it should show.
+"""
+
+from __future__ import annotations
+
+import logging
+import weakref
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+import shiboken6
+from PySide6.QtCore import QSignalBlocker
+from PySide6.QtWidgets import QWidget
+
+from core.safe import swallow
+from ui.controls.spec import ControlSpec
+
+#: The attribute a rendered control carries its :class:`Bound` in.
+BOUND_ATTR = "_aw_bound_control"
+#: The Qt property a greyed control's reason is kept in, beside its tooltip.
+REASON_PROPERTY = "disabledReason"
+
+
+class Store(Protocol):
+    """How a page's state is read and written by path. A page writes one; the specs never see the state itself."""
+
+    def read(self, path: str) -> Any: ...
+
+    def write(self, path: str, value: Any) -> None: ...
+
+
+class Adapter(Protocol):
+    """How the binder drives one kind of rendered control (``ui.controls.build`` makes one per control)."""
+
+    def value(self) -> Any: ...
+
+    def set_value(self, value: Any) -> None: ...
+
+    def set_options(self, options: list) -> None: ...
+
+    def shown(self) -> Any:
+        """What the control *shows* now — a switch's knob, a choice's text — for the measured checks."""
+        ...
+
+    def connect(self, on_user_change: Callable[[Any], None]) -> None: ...
+
+
+class MappingStore:
+    """A store over a plain dict of ``{path: value}``: for tests, and for a dialog whose state is its own."""
+
+    def __init__(self, values: dict[str, Any] | None = None, *, on_write: Callable[[str, Any], None] | None = None):
+        self.values: dict[str, Any] = dict(values or {})
+        self.writes: list[tuple[str, Any]] = []
+        self._on_write = on_write
+
+    def read(self, path: str) -> Any:
+        return self.values.get(path)
+
+    def write(self, path: str, value: Any) -> None:
+        self.values[path] = value
+        self.writes.append((path, value))
+        if self._on_write is not None:
+            self._on_write(path, value)
+
+
+@dataclass(eq=False)
+class Bound:
+    """One rendered control: its spec, its widget, the item its home shows and hides (the band's labelled item, a
+    form row; the widget itself where the home adds nothing round it), and how the binder drives it."""
+
+    spec: ControlSpec
+    widget: QWidget
+    adapter: Any
+    item: QWidget | None = None
+    label: QWidget | None = None
+    home: str = ""
+    binder_ref: Any = None
+    base_tip: str = ""
+
+    @property
+    def binder(self) -> "Binder | None":
+        return self.binder_ref() if self.binder_ref is not None else None
+
+    def alive(self) -> bool:
+        return shiboken6.isValid(self.widget)
+
+    def expected(self) -> Any:
+        """What the control should show for the state as it is now: the bound value, or a page row's summary."""
+        binder = self.binder
+        if binder is None:
+            return None
+        return binder.expected(self)
+
+
+@dataclass(eq=False)
+class _Group:
+    item: QWidget
+    members: list[Bound]
+    visible: Callable[[Any], bool] | None = None
+
+
+@dataclass(eq=False)
+class Binder:
+    """Every control a page rendered from its specs, kept on the page's :class:`Store`."""
+
+    store: Any
+    _bound: list[Bound] = field(default_factory=list)
+    _groups: list[_Group] = field(default_factory=list)
+    _after: list[Callable[[], None]] = field(default_factory=list)
+    _quiet: int = 0
+    _refreshes: int = 0
+
+    # ── registration (the builder's half) ─────────────────────────────────
+
+    def attach(self, spec: ControlSpec, widget: QWidget, adapter, *, item: QWidget | None = None,
+               label: QWidget | None = None, home: str = "") -> Bound:
+        bound = Bound(spec, widget, adapter, item=item, label=label, home=home or spec.place.home,
+                      binder_ref=weakref.ref(self), base_tip=spec.tooltip if isinstance(spec.tooltip, str) else "")
+        setattr(widget, BOUND_ATTR, bound)
+        adapter.connect(lambda value, b=bound: self._user_changed(b, value))
+        self._bound.append(bound)
+        return bound
+
+    def attach_group(self, item: QWidget, members: list[Bound], visible: Callable[[Any], bool] | None = None) -> None:
+        """*item* holds *members* as one row or flow item: shown while one of them is (and *visible*, when given)."""
+        self._groups.append(_Group(item, list(members), visible))
+
+    def after_refresh(self, fn: Callable[[], None]) -> None:
+        """Run *fn* after every refresh: a caption, a count, anything else derived from the same state."""
+        self._after.append(fn)
+
+    # ── reading ────────────────────────────────────────────────────────────
+
+    def controls(self, *, home: str | None = None) -> list[Bound]:
+        return [b for b in self._bound if b.alive() and (home is None or b.home == home)]
+
+    def bound(self, spec_id: str, *, home: str | None = None) -> Bound:
+        for b in self.controls(home=home):
+            if b.spec.id == spec_id:
+                return b
+        raise KeyError(spec_id)
+
+    def widget(self, spec_id: str, *, home: str | None = None) -> QWidget:
+        return self.bound(spec_id, home=home).widget
+
+    @property
+    def refreshing(self) -> bool:
+        return self._quiet > 0
+
+    def expected(self, bound: Bound) -> Any:
+        spec = bound.spec
+        if spec.kind == "page_row":
+            return spec.summary(self.store) if spec.summary is not None else None
+        if not spec.valued:
+            return None
+        return self.store.read(spec.bind)
+
+    # ── the two directions ─────────────────────────────────────────────────
+
+    def _user_changed(self, bound: Bound, value) -> None:
+        if self._quiet:
+            return                  # a value the binder is putting in, not a user's choice
+        spec = bound.spec
+        if spec.kind == "action" or spec.kind == "page_row":
+            if spec.on_press is not None:
+                spec.on_press(self.store)
+        elif spec.valued:
+            before = self._refreshes
+            self.store.write(spec.bind, value)
+            if self._refreshes == before:
+                self.refresh()      # a store whose write starts no refresh still gets its derived state redrawn
+            return
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Re-read every control from the state, then run the derived refreshes."""
+        self._refreshes += 1
+        self._quiet += 1
+        try:
+            for bound in self.controls():
+                with swallow(f"control {bound.spec.id}", level=logging.WARNING):
+                    self._refresh_one(bound)
+            for group in self._groups:
+                if not shiboken6.isValid(group.item):
+                    continue
+                shown = any(_wanted(m) for m in group.members if m.alive())
+                if group.visible is not None:
+                    shown = shown and bool(group.visible(self.store))
+                if group.item.isHidden() == shown:
+                    group.item.setVisible(shown)
+                    group.item.adjustSize()
+                    group.item.updateGeometry()
+        finally:
+            self._quiet -= 1
+        for fn in list(self._after):
+            fn()
+
+    def _refresh_one(self, bound: Bound) -> None:
+        spec, widget, adapter = bound.spec, bound.widget, bound.adapter
+        store = self.store
+        blocker = QSignalBlocker(widget)
+        try:
+            if spec.options is not None:
+                adapter.set_options(spec.options_for(store))
+            if spec.valued:
+                adapter.set_value(store.read(spec.bind))
+            elif spec.kind == "page_row":
+                adapter.set_value(spec.summary(store) if spec.summary is not None else "")
+            if hasattr(adapter, "set_step") and callable(spec.step):
+                adapter.set_step(spec.step_for(store))
+        finally:
+            blocker.unblock()
+        visible = bool(spec.visible(store))
+        widget.setProperty("specWanted", visible)
+        target = bound.item if bound.item is not None else widget
+        if target.isHidden() == visible:
+            target.setVisible(visible)
+        reason = spec.disabled(store) if visible else None
+        widget.setEnabled(reason is None)
+        widget.setProperty(REASON_PROPERTY, reason or "")
+        tip = spec.tooltip_for(store)
+        widget.setToolTip(tip if not reason else (f"{tip}\n\n{reason}" if tip else reason))
+
+
+def _wanted(bound: Bound) -> bool:
+    return bool(bound.widget.property("specWanted"))
+
+
+def bound_of(widget: QWidget) -> Bound | None:
+    """The :class:`Bound` record of a spec-rendered *widget*, or ``None`` for a hand-built one."""
+    return getattr(widget, BOUND_ATTR, None)

@@ -95,11 +95,10 @@ def _update_preview_impl(ctx, well_label: str | None) -> None:
             ri_well_lbl.setText("No well selected")
         fov_menu = widgets.get_or_none("_review_image_fov_menu")
         if fov_menu is not None:
-            _set_combo_values(fov_menu, ["—"])
+            _offer(fov_menu, [], _set_combo_values)
         tp_menu = widgets.get_or_none("_review_image_tp_menu")
         if tp_menu is not None:
-            _set_combo_values(tp_menu, ["—"])
-            tp_menu.setCurrentText("—")
+            _offer(tp_menu, [], _set_combo_values)
         state.preview.fluor = state.preview.overlay = state.preview.mask = {}
         status = widgets.get_or_none("_review_image_status")
         if status is not None:
@@ -179,7 +178,7 @@ def _update_preview_impl(ctx, well_label: str | None) -> None:
 
     fov_menu = widgets.get_or_none("_review_image_fov_menu")
     if fov_menu is not None:
-        _set_combo_values(fov_menu, all_fovs or ["—"])
+        _offer(fov_menu, all_fovs, _set_combo_values)
 
     if channel_switch_debug:
         _logger.debug("[RI-CHSW step 4->6] triggering refresh_review_image after preview reload")
@@ -222,6 +221,28 @@ def refresh_review_image(win) -> None:
     refresh_review_image_ctx(win._ctx)
 
 
+#: What an FOV or Timepoint picker reads with nothing to offer: an empty, disabled picker saying so, not a "—" item
+#: that could be chosen and was read back as a sentinel (review row F11c).
+NONE_TO_PICK = "none"
+
+
+def _offer(menu, values, set_values) -> None:
+    """Fill an FOV or Timepoint picker with *values*, or empty and disable it with :data:`NONE_TO_PICK`."""
+    set_values(menu, list(values or []))
+    if hasattr(menu, "setPlaceholderText"):
+        menu.setPlaceholderText(NONE_TO_PICK)
+    if hasattr(menu, "setEnabled"):
+        menu.setEnabled(bool(values))
+    # A combo with a placeholder keeps no item current after it is filled (index -1), where an empty one picks
+    # the first: pick it, quietly, as filling it always did.
+    if values and hasattr(menu, "currentIndex") and menu.currentIndex() < 0:
+        blocked = menu.blockSignals(True)
+        try:
+            menu.setCurrentIndex(0)
+        finally:
+            menu.blockSignals(blocked)
+
+
 def _resolve_review_fov_tp(ctx, widgets, status, _set_combo_values, *, well, channel_switch_debug: bool) -> tuple | None:
     """Resolve + validate the active (fov_raw, fov, tp_raw, tp) for the redraw.
 
@@ -241,7 +262,7 @@ def _resolve_review_fov_tp(ctx, widgets, status, _set_combo_values, *, well, cha
         if fov_var is not None:
             fov_raw = str(fov_var.currentText() or "").strip()
     fov = review_norm_fov(fov_raw)
-    if not fov_raw or fov_raw == "—" or not fov:
+    if not fov_raw or not fov:
         if status is not None:
             status.setText("No FOV selected.")
         if channel_switch_debug:
@@ -258,12 +279,12 @@ def _resolve_review_fov_tp(ctx, widgets, status, _set_combo_values, *, well, cha
             well, fov_raw, fov, ctx.state.channel.active_image_channel,
         )
     tp_menu = widgets.get_or_none("_review_image_tp_menu")
-    _set_combo_values(tp_menu, tp_values or ["—"])
+    _offer(tp_menu, tp_values, _set_combo_values)
     if tp_values and tp_menu.currentText() not in tp_values:
         tp_menu.setCurrentText(tp_values[0])
     tp_raw = str(tp_menu.currentText() or "").strip()
     tp = _norm_timepoint(ctx, tp_raw)
-    if not tp_raw or tp_raw == "—" or not tp:
+    if not tp_raw or not tp:
         if status is not None:
             status.setText("No timepoint selected.")
         if channel_switch_debug:

@@ -60,6 +60,8 @@ render_review_image_display = _lazy(_RI_RENDER, "render_review_image_display")
 apply_review_image_cursor = _lazy(_RI_RENDER, "apply_review_image_cursor")
 review_image_auto_lut = _lazy(_RI_RENDER, "review_image_auto_lut")
 review_image_commit_lut = _lazy(_RI_RENDER, "review_image_commit_lut")
+#: Read by the renderer too (``renderer.NONE_TO_PICK``), which this module does not import.
+_NONE_TO_PICK = "none"
 review_image_refresh_color_swatch = _lazy(_RI_RENDER, "review_image_refresh_color_swatch")
 review_image_zoom_fit = _lazy(_RI_RENDER, "review_image_zoom_fit")
 review_image_zoom_step = _lazy(_RI_RENDER, "review_image_zoom_step")
@@ -111,14 +113,16 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     reg.register("_review_image_chan_var", chan_cb)
 
     fov_menu = reg.register("_review_image_fov_menu", unlabelled("FOV"))
-    fov_menu.addItems(["—"])
+    fov_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (row F11c)
+    fov_menu.setEnabled(False)
     fov_menu.currentIndexChanged.connect(
         lambda _i: refresh_review_image_ctx(ctx)
     )
     ctrl.add_scope("FOV", fov_menu)
 
     tp_menu = reg.register("_review_image_tp_menu", unlabelled("Timepoint"))
-    tp_menu.addItems(["—"])
+    tp_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (row F11c)
+    tp_menu.setEnabled(False)
     tp_menu.currentIndexChanged.connect(
         lambda _i: refresh_review_image_ctx(ctx)
     )

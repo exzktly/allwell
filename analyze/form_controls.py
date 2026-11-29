@@ -90,6 +90,10 @@ SEG_METHOD = ControlSpec(
     options=seg_method_options, tooltip=lambda store: dict(SEG_METHODS).get(store.read("analyze.seg_method"), ""),
     disabled=lambda store: METHOD_LOCKED if store.read("analyze.method_locked") else None)
 
+#: The auto-threshold methods, ``{value: label}``, in the order the form's picker lists them.
+AUTO_THRESHOLD_METHODS = {"otsu": "Otsu (whole dataset)", "controls": "Positive / negative controls"}
+
+
 def follow_text(page, field: str, edit) -> None:
     """Keep ``page._form_state.<field>`` equal to a text box on every change, typed or set (a preset, a sidecar, a
     queued job): connected before anything reacts to the box, so a reader finds the state already current."""

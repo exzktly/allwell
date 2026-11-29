@@ -374,7 +374,10 @@ def test_the_method_page_boxes_are_specs_with_their_widths_tooltips_and_defaults
     }
     for spec_id, (widget, width, default) in boxes.items():
         assert bound_of(widget).spec.id == spec_id
-        assert widget.minimumWidth() == widget.maximumWidth() == width      # fixed, as the entry helper made them
+        # Fixed, at the width the entry helper gave it; the form then evens the page's fields out
+        # (``_normalise_field_widths``), as it did before they were specs (80 px each on the base branch).
+        assert bound_of(widget).spec.extra["fixed_width"] == width
+        assert widget.minimumWidth() == widget.maximumWidth()
         assert widget.text() == default, spec_id
     assert tab._stardist_prob_thresh_edit.placeholderText() == "auto" and tab._stardist_prob_thresh_edit.toolTip()
     assert "Typical cell diameter" in tab._cellpose_diameter_edit.toolTip()

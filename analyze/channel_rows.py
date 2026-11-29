@@ -148,6 +148,7 @@ class AnalyzeChannelRowsMixin:
             lambda _=False, r=row, b=remove_btn: self._fluor_remove_row(r, b)
         )
         self._fluor_frame_layout.addWidget(row)
+        self._form_binder.refresh()          # the new row's controls show their state (value, tooltip) from the start
         self._fluor_refresh_remove_buttons()
         # The same call the other two sites make. Adding a row is as much a
         # change to the channel set as removing one or retyping a token, and

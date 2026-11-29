@@ -28,15 +28,9 @@ from PySide6.QtWidgets import (
 from analyze.advanced_section import AnalyzeAdvancedSectionMixin
 from analyze.form_chrome import AnalyzeFormChromeMixin
 from analyze.form_state import DEFAULT_SEG_METHOD
-from analyze.form_controls import (
-    COPY_FROM_RUN,
-    INPUT_BROWSE,
-    SEG_METHOD,
-    follow_checked,
-    follow_form,
-    follow_text,
-    follow_value_data,
-)
+from analyze.form_controls import AUTO_THRESHOLD_METHODS as _AUTO_THRESHOLD_METHODS
+from analyze.form_controls import COPY_FROM_RUN, INPUT_BROWSE, SEG_METHOD
+from analyze.form_controls import follow_checked, follow_form, follow_text, follow_value_data
 from ui.controls.build import build_control, render_actions
 from analyze.storage_options import storage_options
 from analyze.well_scope import AnalyzeRunScopeMixin, well_scope_options
@@ -69,10 +63,6 @@ from ui.text_roles import NOT_SET
 
 #: The nanowell section, or a stand-in that is nothing, by the build's profile (``analyze.nanowell_hook``).
 AnalyzeNanowellSectionMixin = nanowell_section_mixin()
-
-
-#: The auto-threshold methods, ``{value: label}``, in the order the picker lists them.
-_AUTO_THRESHOLD_METHODS = {"otsu": "Otsu (whole dataset)", "controls": "Positive / negative controls"}
 
 
 class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,

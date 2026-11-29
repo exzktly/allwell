@@ -145,9 +145,21 @@ def _response_views(ctx):
     def show():
         st = ctx.state.feature_slice("response")
         st.fit_model, st.series_variable_ids = "4pl", ["cl"]
+        ctx.state.plot.fc_control_mode, ctx.state.plot.fc_vs_control_on = "single", False
         rc.redraw_response(ctx)
 
-    return [("fit on, two series", show)]
+    def per_sample():
+        show()
+        _per_sample_controls(ctx)
+        rc.redraw_response(ctx)
+
+    return [("fit on, two series", show), ("per-sample controls", per_sample)]
+
+
+def _per_sample_controls(ctx):
+    """Per-sample controls in force, the one state that offers the Fold change render choice
+    (``review.core.fold_change_specs.per_sample_on``)."""
+    ctx.state.plot.fc_control_mode, ctx.state.plot.fc_vs_control_on = "per_member", True
 
 
 def _datasets_page(controller_cls, **kw):
@@ -226,6 +238,10 @@ def _barplot_page(qtbot, tmp_path):
     ctx, _w, _f, _b = build_page(qtbot, "Bar Plots", build_mini_dataset(tmp_path / "mini"))
     wells = sorted(ctx.state.dataset.well_paths)[:2]
     ctx.state.selection.selections = [make_selection(name="Treated", wells=wells)]     # a set, so Pool can act
+    from review.features.barplot.controller import ordered_bar_keys
+
+    # The bar order, which the app's window installs (``runtime_app``) and the shell does not.
+    ctx.runtime.barplot.current_keys = lambda: ordered_bar_keys(ctx)
     return ctx
 
 
@@ -235,13 +251,19 @@ def _barplot_views(ctx):
         ctx.state.plot.bar_order = ["A02", "A01"]
         ctx.state.plot.show_significance = True
         ctx.state.bar.histogram, ctx.state.bar.swarm, ctx.state.bar.violin = True, False, False
+        ctx.state.plot.fc_control_mode, ctx.state.plot.fc_vs_control_on = "single", False
         ctx.widgets.get("_bar_binder").refresh()
 
     def violin():
         show()
         ctx.state.bar.histogram, ctx.state.bar.violin = False, True     # Smooth acts only on the violins
         ctx.widgets.get("_bar_binder").refresh()
-    return [("bars, significance on", show), ("violins", violin)]
+
+    def per_sample():
+        show()
+        _per_sample_controls(ctx)
+        ctx.widgets.get("_bar_binder").refresh()
+    return [("bars, significance on", show), ("violins", violin), ("per-sample controls", per_sample)]
 
 
 def _spatial_page(qtbot, tmp_path):

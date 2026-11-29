@@ -34,7 +34,10 @@ def test_every_spec_is_rendered_once(page):
     from review.features.barplot.controls import SPECS
 
     rendered = sorted(b.spec.id for b in _w(page, "_bar_binder").controls())
-    assert rendered == sorted(s.id for s in SPECS)
+    # The page's own specs, and the shared Fold change specs its binder holds (``review.core.fold_change_specs``).
+    from review.core.fold_change_specs import specs_for
+
+    assert rendered == sorted([s.id for s in SPECS] + [s.id for s in specs_for("bar").values()])
 
 
 def test_group_by_reaches_the_plot_state_and_a_restored_mode_reaches_the_control(page):

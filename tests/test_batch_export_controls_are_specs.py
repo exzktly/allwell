@@ -249,26 +249,25 @@ def test_the_scatter_display_rows_write_the_options_a_job_reads(qtbot):
 
 
 def _response(qtbot, variables):
-    from types import SimpleNamespace
 
     from review.features.batch_export.response_panel import ResponseBatchExportPanel
     from tests._minimal_shell import minimal_shell
 
     ctx, _window = minimal_shell(qtbot)
-    ctx.state.selection.variables = SimpleNamespace(variables=variables)
+    from review.domain.sample_variables import VariableSet
+
+    ctx.state.selection.variables = VariableSet(tuple(variables), {})
     panel = ResponseBatchExportPanel(ctx, None, use_sidebar_groups=False)
     qtbot.addWidget(panel)
     return panel
 
 
 def test_the_response_rows_write_the_options_a_run_reads(qtbot):
-    from types import SimpleNamespace
+    from review.domain.sample_variables import NUMBER, Variable
 
-    from review.domain.sample_variables import NUMBER
-
-    dose = SimpleNamespace(id="v1", name="Dose", kind=NUMBER)
-    other = SimpleNamespace(id="v2", name="Other", kind=NUMBER)
-    cell = SimpleNamespace(id="v3", name="Cell line", kind="text")
+    dose = Variable("v1", "Dose", kind=NUMBER)
+    other = Variable("v2", "Other", kind=NUMBER)
+    cell = Variable("v3", "Cell line", kind="text")
     panel = _response(qtbot, [dose, other, cell])
     resp = panel._resp
     assert resp.x_var == "v1" and resp.series == "", "the first Number variable, and no series"

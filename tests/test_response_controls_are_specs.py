@@ -53,7 +53,10 @@ def test_every_spec_is_rendered_once(page):
     from review.features.response.controls import SPECS
 
     rendered = sorted(b.spec.id for b in page.widgets.get("_response_binder").controls())
-    assert rendered == sorted(s.id for s in SPECS)
+    # The page's own specs, and the shared Fold change specs its binder holds (``review.core.fold_change_specs``).
+    from review.core.fold_change_specs import specs_for
+
+    assert rendered == sorted([s.id for s in SPECS] + [s.id for s in specs_for("response").values()])
 
 
 def test_choosing_x_reaches_the_slice_and_the_figure(page):

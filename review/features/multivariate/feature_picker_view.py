@@ -49,6 +49,12 @@ def build_feature_picker(ctx, panel_layout) -> MultiSelect:
         if kept != st.feature_cols:
             st.feature_cols = kept
         picker.setItems(items, kept)          # filling the page is not the user choosing
+        # The band's "Features: N of M ›" row reads the columns just refilled; it is told, or it kept the last
+        # dataset's count (review row B3).
+        button = ctx.widgets.get_or_none("_mv_features_btn")
+        if button is not None:
+            from review.core import inspector_panels
+            inspector_panels.refresh(button)
 
     ctx.runtime.multivariate.refresh_feature_picker = refresh
     refresh()

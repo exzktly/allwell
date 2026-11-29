@@ -459,7 +459,7 @@ def build_centre(win, parent: QWidget) -> None:
         # either consistent choice.
         # A row of the inspector's Data tab, not a field on the band (the user's decision, #1375):
         # the band reads "ON threshold: 1500 ›" and the page it opens holds the box. The caption on that page is the
-        # one ``refresh_thresh_frac_quick_edit`` rewrites; the row's title follows it.
+        # one ``refresh_thresh_frac_quick_edit`` rewrites, and it retitles the row and its page to match.
         _thr_btn, _thr_panel, _thr_lay = make_popover_button(
             "ON threshold", band, ctx=win._ctx, tab="data",
             summary=lambda: f"{win._plotting_thresh_frac_stepper.value():g}")

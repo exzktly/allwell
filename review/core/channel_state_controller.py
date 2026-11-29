@@ -1420,6 +1420,12 @@ def refresh_thresh_frac_quick_edit(ctx) -> None:
     if thr_row is not None:
         from review.core import inspector_panels
 
+        # The row and its page are titled what the caption says — "ON spots" for a spot count — not the title they
+        # were built with (review row C4).
+        caption = ctx.widgets.get_or_none("_plotting_thresh_frac_lbl")
+        panel = inspector_panels.panel_of(thr_row)
+        if caption is not None and panel is not None:
+            panel.title = caption.text()
         inspector_panels.refresh(thr_row)
     _sync("_review_thresh_frac_stepper", label_attr="_review_thresh_frac_lbl")
 

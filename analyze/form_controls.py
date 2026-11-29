@@ -22,7 +22,8 @@ class AnalyzeFormStore:
     ``analyze.channel.<uid>.<field>`` for a channel row's), and the named intents its action specs raise."""
 
     def __init__(self, state, *, intents: dict[str, Callable[[], object]] | None = None) -> None:
-        self.state = state
+        #: The form's typed state (``AnalyzeFormState``) — not the application's ``AppState``.
+        self.form = state
         self._intents = intents or {}
 
     @staticmethod
@@ -35,28 +36,28 @@ class AnalyzeFormStore:
     def _channel(self, name: str):
         """``(the row, its field)`` for ``channel.<uid>.<field>``; the row is ``None`` once it has been removed."""
         _word, uid, field = name.split(".")
-        return next((c for c in self.state.channels if c.uid == int(uid)), None), field
+        return next((c for c in self.form.channels if c.uid == int(uid)), None), field
 
     def read(self, path: str) -> Any | None:
         name = self._name(path)
         if name.startswith("nanowell."):
-            return self.state.nanowell.get(name.partition(".")[2])
+            return self.form.nanowell.get(name.partition(".")[2])
         if name.startswith("channel."):
             row, field = self._channel(name)
             return getattr(row, field) if row is not None else None
-        return getattr(self.state, name)
+        return getattr(self.form, name)
 
     def write(self, path: str, value) -> None:
         name = self._name(path)
         if name.startswith("nanowell."):
-            self.state.nanowell[name.partition(".")[2]] = value
+            self.form.nanowell[name.partition(".")[2]] = value
             return
         if name.startswith("channel."):
             row, field = self._channel(name)
             if row is not None:
                 setattr(row, field, value)
             return
-        setattr(self.state, name, value)
+        setattr(self.form, name, value)
 
     def press(self, name: str) -> None:
         self._intents[name]()

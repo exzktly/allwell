@@ -422,7 +422,8 @@ class AnalyzeFormChromeMixin:
         its row's cell."""
         from ui.controls.build import build_control
 
-        widget, adapter = build_control(spec, None, store=self._form_binder.store)
+        widget, adapter = build_control(spec, parent, store=self._form_binder.store)   # a child from the start: a
+        # parentless widget takes a window's default geometry (640 px wide) until a layout first places it
         self._fill_now(self._form_binder.attach(spec, widget, adapter, item=item, home=spec.place.home))
         parent.layout().addWidget(widget)
         return widget
@@ -433,7 +434,8 @@ class AnalyzeFormChromeMixin:
         the choices in place."""
         from ui.controls.build import build_control
 
-        widget, adapter = build_control(spec, None, store=self._form_binder.store)
+        widget, adapter = build_control(spec, parent, store=self._form_binder.store)   # a child from the start: a
+        # parentless widget takes a window's default geometry (640 px wide) until a layout first places it
         bound = self._form_binder.attach(spec, widget, adapter, item=item, home=spec.place.home)
         self._fill_now(bound)
         if parent is not None:                  # a control that is placed elsewhere (a section's header)

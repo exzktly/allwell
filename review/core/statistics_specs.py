@@ -110,6 +110,8 @@ def follow(ctx, binder) -> None:
 
 def refresh_all(ctx) -> None:
     """Re-read every followed binder from the state: each page's Statistics controls and the row summaries."""
-    for binder in list(ctx.runtime.sem.binders or ()):
+    # A context built without the Statistics bank (a page that has none) follows no binders.
+    bank = getattr(ctx.runtime, "sem", None)
+    for binder in list(getattr(bank, "binders", None) or ()):
         with swallow("Statistics: refresh a page's controls"):
             binder.refresh()

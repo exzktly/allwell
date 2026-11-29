@@ -71,7 +71,9 @@ def _panel(qtbot, name):
     from review.features import batch_export
     from tests._minimal_shell import minimal_shell
 
-    ctx, _window = minimal_shell(qtbot)
+    ctx, window = minimal_shell(qtbot)
+    # As ReviewApp sets them: a change of the error band repaints the plot pages' empty states, which read the window.
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     panel = getattr(batch_export, name)(ctx, None, use_sidebar_groups=False)
     qtbot.addWidget(panel)
     return panel

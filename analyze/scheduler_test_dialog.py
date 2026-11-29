@@ -70,8 +70,8 @@ class SchedulerTestDialog(QDialog):
         self._state = SchedulerTestState()
         self._binder = Binder(DialogStore(self._state, "scheduler", {"close": self.reject}))
         (self._close_btn,) = render_actions([SCHEDULER_CLOSE], self._binder)
-        self._binder.refresh()
         layout.addWidget(dialog_chrome.footer(self, None, self._close_btn))
+        self._binder.refresh()          # after the button is in its row: a shown parentless widget is a window
 
         self._bridge = _Bridge(self)
         self._bridge.line.connect(self._on_line)

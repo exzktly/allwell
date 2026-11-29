@@ -91,8 +91,8 @@ class GrantedNodeLogDialog(QDialog):
             "refresh": self.refresh, "copy": self._copy, "close": self.close}))
         self._refresh_btn, self._copy_btn, self._close_btn = render_actions(
             [GRANTED_REFRESH, GRANTED_COPY, GRANTED_CLOSE], self._binder)
-        self._binder.refresh()
         layout.addWidget(dialog_chrome.footer(self, None, self._refresh_btn, self._copy_btn, self._close_btn))
+        self._binder.refresh()          # after the buttons are in their row: a shown parentless widget is a window
 
         self._bridge = _Bridge(self)
         self._bridge.line.connect(self._app_view.appendPlainText)

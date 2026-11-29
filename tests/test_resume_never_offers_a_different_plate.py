@@ -34,16 +34,13 @@ class _Form:
         self.UNRESOLVED = getattr(
             analyze.suspend.AnalyzeSuspendMixin, "UNRESOLVED", "\x00unresolved")
 
-    class _Edit:
-        def __init__(self, text):
-            self._t = text
-
-        def text(self):
-            return self._t
-
     @property
-    def _input_edit(self):
-        return self._Edit(self._text)
+    def _form_state(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(input_dir=self._text)
+
+    _input_edit = object()          # the display exists on a real form; the code asks the state for the folder
 
 
 def _resolve(text: str) -> str:

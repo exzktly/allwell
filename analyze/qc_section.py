@@ -204,8 +204,6 @@ class AnalyzeQCSectionMixin:
         text_roles.set_role(self._background_well_needed_lbl, text_roles.HELP, tone=text_roles.FAILURE)
         self._background_well_needed_lbl.setWordWrap(True)
         sec.layout().addWidget(self._background_well_needed_lbl)
-        self._build_background_map_row(sec)
-
         # The state follows each correction box on every change, before the handlers below react to it.
         follow_value(self, "flatfield", self._flatfield_cb)
         follow_value(self, "background", self._background_cb)
@@ -218,6 +216,8 @@ class AnalyzeQCSectionMixin:
         follow_text(self, "fft_small_fluor", self._fft_small_fluor_edit)
         follow_text(self, "mesh_ratio", self._mesh_ratio_edit)
         follow_text(self, "mesh_sigma", self._mesh_sigma_edit)
+
+        self._build_background_map_row(sec)
 
         def _sync_bg(_=None) -> None:
             bg_method = self._form_state.background

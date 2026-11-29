@@ -39,13 +39,12 @@ from ui import theme
 from widgets.footer_scroll_area import FooterScrollArea
 from core.safe import swallowed
 from analyze.bg_map import AnalyzeBackgroundMapMixin
-from analyze.form_controls import SEG_METHODS, AnalyzeFormStore
+from analyze.form_controls import SEG_METHODS, make_form_binder
 from analyze.form_state import AnalyzeFormState
 from analyze.channel_rows import AnalyzeChannelRowsMixin
 from analyze.domain.input import AnalyzeInputMixin
 from analyze.domain.run_log import RunLogFile
 from analyze.preflight import AnalyzePreflightMixin
-from ui.controls.binding import Binder
 from analyze.progress import AnalyzeProgressMixin
 from analyze.run_spec import AnalyzeRunMixin
 from analyze.suspend import AnalyzeSuspendMixin
@@ -134,15 +133,9 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         self._zipper_done = 0
         self._on_pipeline_complete = on_pipeline_complete
         self._fluor_rows: list[tuple[QLineEdit, QCheckBox, QCheckBox, QPushButton]] = []
-        # The form's converted cards as typed state (analyze/form_state.py), and the one binder that keeps their
-        # spec-rendered controls on it (analyze/form_controls.py).
+        # The form's converted cards as typed state, and the binder keeping its spec-rendered controls on it.
         self._form_state = AnalyzeFormState()
-        self._form_binder = Binder(AnalyzeFormStore(self._form_state, intents={
-            "browse_input": lambda: self._browse_input(),
-            "add_channel": lambda: self._fluor_add_row(),
-            "copy_from_run": lambda: self._open_pipeline_info(),
-            "manage_remotes": lambda: self.open_manage_remotes()}))
-
+        self._form_binder = make_form_binder(self)
         self._build_ui()
         # Both strips are built hidden and were only ever refreshed by a run
         # ending or the folder changing, so a record written in a previous

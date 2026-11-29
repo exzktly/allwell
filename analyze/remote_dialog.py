@@ -1360,8 +1360,8 @@ class BootstrapLogDialog(QDialog):
         self._binder = Binder(dc.DialogStore(self._state, "bootstrap", {"cancel": self._on_cancel,
                                                                         "close": self.accept}))
         self._cancel_btn, self._close_btn = render_actions([dc.BOOTSTRAP_CANCEL, dc.BOOTSTRAP_CLOSE], self._binder)
-        self._binder.refresh()
         layout.addWidget(dialog_chrome.footer(self, None, self._cancel_btn, self._close_btn))
+        self._binder.refresh()          # after the buttons are in their row: a shown parentless widget is a window
 
         self._restore_geometry()
         # Both bound to this dialog, so neither survives it: the dialog is

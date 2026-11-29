@@ -61,6 +61,8 @@ class PanelStore:
             return getattr(self.panel._axes_fields(key), name)
         if path.startswith("bar."):
             return getattr(self.panel._bar, path.split(".", 1)[1])
+        if path.startswith("scatter."):
+            return getattr(self.panel._scat, path.split(".", 1)[1])
         if path == "tp.chosen":
             return self.panel._tps.chosen
         if path == "fc.control":
@@ -80,6 +82,10 @@ class PanelStore:
         if path.startswith("axes."):
             _, key, name = path.split(".")
             setattr(self.panel._axes_fields(key), name, value if name in ("included", "scale") else str(value or ""))
+            return
+        if path.startswith("scatter."):
+            name = path.split(".", 1)[1]
+            setattr(self.panel._scat, name, type(getattr(self.panel._scat, name))(value))
             return
         if path.startswith("bar."):
             name = path.split(".", 1)[1]
@@ -230,6 +236,38 @@ TIMEPOINTS_SPEC = ControlSpec(
     id="timepoints", kind=k.MULTI, label="Timepoints", place=k.card("Timepoints"), bind="tp.chosen",
     options=lambda s: [Option(t, t) for t in s.panel._tps.options], registry="_tp_lb",
     tooltip="One figure (or one file) per ticked timepoint, per export group.")
+
+def _scatter_box(field_: str, label: str) -> ControlSpec:
+    return ControlSpec(id=f"sc_{field_}", kind=k.CHECKBOX, label=label, place=k.card("Display", "sc_display"),
+                       bind=f"scatter.{field_}", registry=f"_sc_{field_}_cb")
+
+
+#: The Scatter modes' split toggle (a row of its own) and the Display row of each: the cells figure's five boxes and
+#: its Layout, the aggregate figure's two log boxes. Registered under the names the panel has always given them.
+SCATTER_SPLIT_SPEC = ControlSpec(
+    id="sc_split_tp", kind=k.CHECKBOX,
+    label="Separate file per selected timepoint (otherwise combine all selected timepoints per group)",
+    place=k.card("Display"), bind="scatter.split_tp", registry="_scatter_split_tp_cb")
+SCATTER_CELLS_DISPLAY_SPECS: tuple[ControlSpec, ...] = (
+    _scatter_box("density", "Color by density"),
+    _scatter_box("xlog", "X log"),
+    _scatter_box("ylog", "Y log"),
+    ControlSpec(id="sc_color_tp", kind=k.CHECKBOX, label="Color by time", place=k.card("Display", "sc_display"),
+                bind="scatter.color_tp", registry="_sc_color_tp_cb"),
+    ControlSpec(id="sc_gates", kind=k.CHECKBOX, label="Show gates", place=k.card("Display", "sc_display"),
+                bind="scatter.gates", registry="_sc_gates_cb"),
+    ControlSpec(id="sc_layout", kind=k.CHOICE, label="Layout", place=k.card("Display", "sc_display"),
+                bind="scatter.layout", options=(Option("overlay", "Overlay"), Option("separate", "Separate axes")),
+                registry="_sc_layout_cb",
+                tooltip="Overlay draws every group on one axis; Separate axes stacks one panel per group (also forced "
+                        "when Color by time is on)."),
+)
+SCATTER_AGG_DISPLAY_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="sc_agg_xlog", kind=k.CHECKBOX, label="X log", place=k.card("Display", "sc_display"),
+                bind="scatter.agg_xlog", registry="_sc_agg_xlog_cb"),
+    ControlSpec(id="sc_agg_ylog", kind=k.CHECKBOX, label="Y log", place=k.card("Display", "sc_display"),
+                bind="scatter.agg_ylog", registry="_sc_agg_ylog_cb"),
+)
 
 NOT_SPANNING = "Cluster by applies when one figure spans the timepoints."
 NOT_VIOLIN = "Smoothing applies to the Violin display."

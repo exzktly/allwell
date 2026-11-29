@@ -11,7 +11,6 @@ from pathlib import Path
 from ui import theme
 
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -28,7 +27,7 @@ from review.features.batch_export._common import (
 from review.features.batch_export._panels import Panel
 from review.features.batch_export import controls
 from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob, _AttrRegistry
-from review.features.batch_export.state import ChannelPick
+from review.features.batch_export.state import ChannelPick, ScatterOptions
 from ui.controls.build import render_rows
 from review.core.plot_annotations import (
     value_label_settings as _value_label_settings,
@@ -93,6 +92,16 @@ class ScatterAxes:
     #: stat string each axis resolves to.
     stat_x: str = ""
     stat_y: str = ""
+
+
+class _FormWide:
+    """A form as a host for ``render_rows``: each control across both columns, labelling itself."""
+
+    def __init__(self, form: FormGrid) -> None:
+        self._form = form
+
+    def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
+        return form_wide(self._form, *widgets)
 
 
 class ScatterBatchExportPanel(BatchExportPanel):
@@ -207,11 +216,8 @@ class ScatterBatchExportPanel(BatchExportPanel):
         self._build_timepoints_section(plot)
         self._init_timepoint_dropdown()
 
-        self._scatter_split_tp_cb = QCheckBox(
-            "Separate file per selected timepoint (otherwise combine all selected timepoints per group)"
-        )
-        self._scatter_split_tp_cb.setChecked(True)
-        form_wide(plot, self._scatter_split_tp_cb)
+        self._scat = ScatterOptions(agg_xlog=False, agg_ylog=False)
+        render_rows(_FormWide(plot), [controls.SCATTER_SPLIT_SPEC], self._cmd_binder, registry=_AttrRegistry(self))
 
         self._build_scatter_display_options(plot)
 
@@ -221,7 +227,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
 
     def _summary_figure_lead(self) -> str:
         """The split toggle decides how many figures a group gets."""
-        if self._scatter_split_tp_cb.isChecked():
+        if self._scat.split_tp:
             return "One scatter figure per selected timepoint"
         return "One scatter figure spanning every selected timepoint"
 
@@ -232,38 +238,29 @@ class ScatterBatchExportPanel(BatchExportPanel):
         return ["Groups are selected with the same Batch Export group picker."]
 
     def _build_scatter_display_options(self, form: FormGrid) -> None:
-        """Display-option controls mirroring the on-tab Scatter plot.
+        """The Display row mirroring the on-tab Scatter plot, as specs (``controls.SCATTER_*_DISPLAY_SPECS``) bound to
+        ``self._scat``.
 
-        Cells mode exposes the full set (density shading, X/Y log, overlay vs
-        separate-axes faceting, colour-by-time, show gates); the aggregate mode
-        exposes X/Y log. Defaults match the on-tab scatter (log axes on, gates
-        shown, overlay). Values are read at export time and passed straight into
-        the tab's own ``render_scatter_points`` / ``draw_gates`` (single source
-        of truth), so a batch figure looks like the tab."""
+        Cells mode exposes the full set (density shading, X/Y log, overlay vs separate-axes faceting, colour-by-time,
+        show gates); the aggregate mode exposes X/Y log. Defaults match the on-tab scatter (log axes on, gates shown,
+        overlay). Values are read at export time and passed straight into the tab's own ``render_scatter_points`` /
+        ``draw_gates`` (single source of truth), so a batch figure looks like the tab."""
         row = QHBoxLayout()
-        if self._scatter_mode == "cells":
-            self._sc_density_cb = QCheckBox("Color by density")
-            self._sc_xlog_cb = QCheckBox("X log"); self._sc_xlog_cb.setChecked(True)
-            self._sc_ylog_cb = QCheckBox("Y log"); self._sc_ylog_cb.setChecked(True)
-            self._sc_color_tp_cb = QCheckBox("Color by time")
-            self._sc_gates_cb = QCheckBox("Show gates"); self._sc_gates_cb.setChecked(True)
-            for w in (self._sc_density_cb, self._sc_xlog_cb, self._sc_ylog_cb,
-                      self._sc_color_tp_cb, self._sc_gates_cb):
-                row.addWidget(w)
-            row.addWidget(QLabel("Layout"))
-            self._sc_layout_cb = QComboBox()
-            self._sc_layout_cb.addItems(["Overlay", "Separate axes"])
-            self._sc_layout_cb.setToolTip(
-                "Overlay draws every group on one axis; Separate axes stacks one "
-                "panel per group (also forced when Color by time is on).")
-            row.addWidget(self._sc_layout_cb)
-        else:
-            self._sc_agg_xlog_cb = QCheckBox("X log")
-            self._sc_agg_ylog_cb = QCheckBox("Y log")
-            row.addWidget(self._sc_agg_xlog_cb)
-            row.addWidget(self._sc_agg_ylog_cb)
+
+        class _Row:
+            def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
+                for w in widgets:
+                    if isinstance(w, QComboBox):
+                        row.addWidget(QLabel("Layout"))
+                    row.addWidget(w)
+                return widgets[0]
+
+        specs = (controls.SCATTER_CELLS_DISPLAY_SPECS if self._scatter_mode == "cells"
+                 else controls.SCATTER_AGG_DISPLAY_SPECS)
+        render_rows(_Row(), list(specs), self._cmd_binder, registry=_AttrRegistry(self))
         row.addStretch(1)
         form_row(form, "Display", row)
+        self._cmd_binder.refresh()
 
     def _init_timepoint_dropdown(self) -> None:
         timepoints = sorted(set(self._ctx.state.dataset.all_timepoints_cache or []))
@@ -432,7 +429,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             QMessageBox.warning(self, "No timepoint", "Select at least one valid timepoint.")
             return
         fmt = self._out.fmt
-        split_by_tp = self._scatter_split_tp_cb.isChecked()
+        split_by_tp = self._scat.split_tp
         # Read once, here: everything below runs with the event loop pumping
         # between jobs, so anything read inside a job is whatever the user has
         # left the panel on by then.
@@ -587,12 +584,10 @@ class ScatterBatchExportPanel(BatchExportPanel):
         the gate/geometry lookups see the group's selections."""
         from matplotlib.figure import Figure as _Figure
 
-        density_on = self._sc_density_cb.isChecked()
-        x_log = self._sc_xlog_cb.isChecked()
-        y_log = self._sc_ylog_cb.isChecked()
-        color_by_tp = self._sc_color_tp_cb.isChecked()
-        show_gates = self._sc_gates_cb.isChecked()
-        separate = self._sc_layout_cb.currentText().startswith("Separate")
+        opts = self._scat
+        density_on, x_log, y_log = opts.density, opts.xlog, opts.ylog
+        color_by_tp, show_gates = opts.color_tp, opts.gates
+        separate = opts.layout == "separate"
         prefs = self._batch_style()
         marker_size = float(prefs.get("marker_size", 5.0) or 5.0)
         ink = theme.Colors.text_secondary
@@ -655,18 +650,17 @@ class ScatterBatchExportPanel(BatchExportPanel):
         """Apply the aggregate panel's X/Y log toggles to *ax* (log10(v+1),
         the same transform the on-tab scatter uses)."""
         from review.core.plot_style import apply_axis_log_scale
-        if getattr(self, "_sc_agg_xlog_cb", None) and self._sc_agg_xlog_cb.isChecked():
+        if self._scat.agg_xlog:
             ax._aw_force_xlog = True
             ax._aw_log_plus1 = True
             apply_axis_log_scale(ax, "x", True)
-        if getattr(self, "_sc_agg_ylog_cb", None) and self._sc_agg_ylog_cb.isChecked():
+        if self._scat.agg_ylog:
             ax._aw_force_ylog = True
             ax._aw_log_plus1 = True
             apply_axis_log_scale(ax, "y", True)
 
     def _agg_axis_labels(self, stat_x: str, stat_y: str) -> tuple[str, str]:
-        x_on = bool(getattr(self, "_sc_agg_xlog_cb", None) and self._sc_agg_xlog_cb.isChecked())
-        y_on = bool(getattr(self, "_sc_agg_ylog_cb", None) and self._sc_agg_ylog_cb.isChecked())
+        x_on, y_on = self._scat.agg_xlog, self._scat.agg_ylog
         return stat_x + _log1p_axis_suffix(x_on), stat_y + _log1p_axis_suffix(y_on)
 
     def _run_scatter_agg_job(

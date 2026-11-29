@@ -98,3 +98,22 @@ class BarOptions:
     display: str = "bar"
     violin_smooth: int = 100
     hist_bins: int = 30
+
+
+@dataclass
+class ScatterOptions:
+    """The Scatter modes' own rows: the split toggle and the display options of the cells and aggregate figures.
+
+    Defaults match the on-tab scatter (log axes on and gates shown on the cells figure, overlay layout) and, for the
+    aggregate figure, linear axes. ``layout`` is ``overlay`` or ``separate``; the cells figure also goes separate
+    whenever ``color_tp`` is on."""
+
+    split_tp: bool = True
+    density: bool = False
+    xlog: bool = True
+    ylog: bool = True
+    color_tp: bool = False
+    gates: bool = True
+    layout: str = "overlay"
+    agg_xlog: bool = False
+    agg_ylog: bool = False

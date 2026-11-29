@@ -315,9 +315,11 @@ def test_the_scatter_mode_s_figure_count_follows_its_split_toggle():
     stub = _FormStub(AxesSpec(panels=(("plot", PanelAxis()),)),
                      panels=ScatterBatchExportPanel._PANELS)
     lead = ScatterBatchExportPanel._summary_figure_lead.__get__(stub)
-    stub._scatter_split_tp_cb = _Box(True)
+    from review.features.batch_export.state import ScatterOptions
+
+    stub._scat = ScatterOptions(split_tp=True)
     assert lead() == "One scatter figure per selected timepoint"
-    stub._scatter_split_tp_cb = _Box(False)
+    stub._scat = ScatterOptions(split_tp=False)
     assert lead() == "One scatter figure spanning every selected timepoint"
 
 

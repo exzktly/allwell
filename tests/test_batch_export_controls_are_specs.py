@@ -229,3 +229,20 @@ def _scatter(qtbot, mode):
     panel = ScatterBatchExportPanel(ctx, None, scatter_mode=mode, use_sidebar_groups=False)
     qtbot.addWidget(panel)
     return panel
+
+
+def test_the_scatter_display_rows_write_the_options_a_job_reads(qtbot):
+    cells = _scatter(qtbot, "cells")
+    opts = cells._scat
+    assert (opts.split_tp, opts.density, opts.xlog, opts.ylog, opts.color_tp, opts.gates, opts.layout) == (
+        True, False, True, True, False, True, "overlay")
+    cells._sc_density_cb.setChecked(True)
+    cells._sc_ylog_cb.setChecked(False)
+    cells._sc_layout_cb.setCurrentText("Separate axes")
+    cells._scatter_split_tp_cb.setChecked(False)
+    assert (opts.density, opts.ylog, opts.layout, opts.split_tp) == (True, False, "separate", False)
+    assert cells._summary_figure_lead() == "One scatter figure spanning every selected timepoint"
+    agg = _scatter(qtbot, "aggregate")
+    assert not hasattr(agg, "_sc_density_cb") and not agg._scat.agg_xlog
+    agg._sc_agg_xlog_cb.setChecked(True)
+    assert agg._scat.agg_xlog and agg._agg_axis_labels("a", "b")[0] != "a"

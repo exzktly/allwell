@@ -171,3 +171,24 @@ def test_quick_replicates_apply_is_the_primary_and_the_settings_reach_runtime_st
     pair = ctx.widgets.get("_rep_quick_pair_dir_var")
     pair.setCurrentIndex(pair.findData("col"))
     assert groups.pair_dir == "col"
+
+
+def test_playground_nanowell_window_copy_is_the_default_and_follows_the_suggestion(qapp, qtbot):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from review.features.image_browser.playground import nanowell_view as nv
+
+    ctx = SimpleNamespace(window=None, runtime=SimpleNamespace(playground=SimpleNamespace(nanowell_popup=None)))
+    popup = nv._build_popup(ctx)
+    qtbot.addWidget(popup)
+    popup.show()                                            # non-modal, as it is used
+    assert popup._copy.isDefault() and popup._copy.property("variant") == "primary"
+    assert not popup._copy.isEnabled() and nv.NOTHING_TO_COPY in popup._copy.toolTip()   # nothing found yet
+    popup._text = "Array geometry: Infer from the image"
+    popup.state.context["ok"] = True
+    popup.binder.refresh()
+    assert popup._copy.isEnabled()
+    popup._copy.click()
+    assert QApplication.clipboard().text() == "Array geometry: Infer from the image"

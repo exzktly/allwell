@@ -649,9 +649,15 @@ specs on the page's own binder — and pushes it as an **owned** page
 which the inspector deletes when it leaves rather than giving back. Every value
 lives on the page's store and the binder drops a deleted control's record on its
 next refresh, so the page that opens shows the state as it is and nothing is
-kept between openings. A panel with hand-built content keeps lending. Distribution's
-*Replicates ›* panel is a spec panel; `_Docs/Markdowns/CONTROL_SPEC_TRACKER.md`
-§4.9 holds the design and which panels are all specs.
+kept between openings. A panel with hand-built content keeps lending. The spec
+panels are Distribution's *Replicates ›*, Scatter's two *Axes ›* pages (cells and
+aggregate), Response Curves' *Curves ›* and *Fit ›*, and the Segmentation page's
+*Stage ›*. A spec panel's controls exist only while its page is on show, so
+nothing reads them by name: the figure, the exports and the saved view read the
+state they are bound to, and the one lookup by name that remains — the Response
+controller repainting the Series picker — asks whether the control is still alive
+first (`response/controller._widget`). `_Docs/Markdowns/CONTROL_SPEC_TRACKER.md`
+§4.9 holds the design and the probe of which panels are all specs.
 
 **The Appearance tab is one page** (`review/core/appearance_tab.py`, its root
 finder): the page's display options at the top of the figure's style panel's

@@ -876,6 +876,13 @@ def fit_ui(tab, qtbot):
     qtbot.addWidget(band)
     tab.ctx.window = band          # ``_build_fit_popover`` parents into the band
     button = rtv._build_fit_popover(tab.ctx, band.slot("response"))
+    # The Fit page holds only specs, so it is built when it opens (``inspector_panels.make_spec_panel``). This stub
+    # has no inspector to push it into, so its page is built the way a press builds it; the press itself is driven
+    # through the real page in ``tests/test_response_controls_are_specs.py``.
+    from review.core import inspector_panels
+
+    page = inspector_panels._fresh_content(inspector_panels.panel_of(button))
+    qtbot.addWidget(page)
     return SimpleNamespace(button=button,
                            combo=tab.w("_response_fit_cb"),
                            top=tab.w("_response_fit_top"),

@@ -17,7 +17,7 @@ from review.core.fold_change_controls_view import (
     install_fold_change_controls,
 )
 from review.core import inspector_panels as _panels
-from review.core.inspector_panels import make_popover_button
+from review.core.inspector_panels import make_popover_button, make_spec_panel
 from review.core.ui_helpers import (
     build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area, make_style_button,
     plotting_band_slot,
@@ -72,16 +72,26 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     from widgets.form_grid import FormGrid
 
     binder = controls.binder_for(ctx)
-    curves_btn, curves_panel, curves_lay = make_popover_button(
-        "Curves", band, ctx=ctx, tab="data",
-        summary=lambda: _curves_summary(ctx))
+
+    # X and Series are both on the page's binder — X a spec the binder fills, Series a picker it adopts — so the
+    # Curves page is made of specs only: it is built for the inspector each time it opens and deleted when it leaves
+    # (``inspector_panels.make_spec_panel``), and the Curves row's summary follows the state after every refresh.
+    # Series is a checkbox menu rather than a combo: the number of variables a figure can be split by is the number
+    # the plate has. One curve per combination of the chosen variables' values per timepoint, so a plate of two cell
+    # lines across a dose series is two curves rather than one line doubling back at every dose.
+    def build_curves(panel, lay):
+        form = FormGrid(panel)
+        lay.addWidget(form)
+        render_form(form, controls.placed("data", "Curves"), binder, registry=reg)
+        series_btn = _picker(ctx, binder, "series", panel, lambda: series_button_text(ctx),
+                             lambda: open_series_selector(ctx))
+        form.add_row("Series", series_btn)
+        binder.refresh()
+
+    curves_btn = make_spec_panel("Curves", band, build_curves, ctx=ctx, tab="data",
+                                 summary=lambda: _curves_summary(ctx))
     curves_btn.setToolTip("What the curves run along (X) and what splits them into series")
     reg.register("_response_curves_btn", curves_btn)
-    curves_form = FormGrid(curves_panel)
-    curves_lay.addWidget(curves_form)
-    # X is a spec (``controls.SPECS``): the binder fills it, writes the user's pick to the slice and redraws, and
-    # the Curves row's summary follows it after every refresh.
-    render_form(curves_form, controls.placed("data", "Curves"), binder, registry=reg)
     binder.after_refresh(lambda: _panels.refresh(curves_btn))
 
     # This tab's **own** Channel and Property, as the aggregate Scatter tab has
@@ -95,19 +105,6 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # selection is this tab's own (``ResponseState.channel`` / ``metric_label``).
     render_band(band, controls.placed("band"), binder, registry=reg)
 
-    # Scope, beside X and for the same reason: it says what the figure is *of*.
-    # One curve per combination of the chosen variables' values per timepoint,
-    # so a plate of two cell lines across a dose series is two curves rather
-    # than one line doubling back at every dose — and a plate that also varies
-    # the RNA is four, without spending the plate-wide Group by on the second
-    # one. A checkbox menu rather than a combo for exactly that: the number of
-    # variables a figure can be split by is the number the plate has.
-    # Self-describing, so it needs no caption: the button names what it splits
-    # by, which is what a reader of four curves needs to know.
-    series_btn = _picker(ctx, binder, "series", curves_panel, lambda: series_button_text(ctx),
-                         lambda: open_series_selector(ctx))
-    curves_form.add_row("Series", series_btn)
-    curves_lay.addStretch(1)
     band.add_scope("", curves_btn)
 
     # The Bar tab's picker, over this tab's own selection. Self-describing —
@@ -204,29 +201,31 @@ def _build_fit_popover(ctx, band):
     compared, and comparing them is the only reason to overlay them.
 
     An action rather than scope: it does not change what the figure is *of*.
+    Every control on it is a spec on the page's binder, so the page is built for
+    the inspector each time it opens and deleted when it leaves
+    (``inspector_panels.make_spec_panel``).
     """
-    from PySide6.QtWidgets import QLabel
-
     binder = controls.binder_for(ctx)
-    button, panel, layout = make_popover_button("Fit", band, ctx=ctx, tab="data")
+    by_id = {s.id: s for s in controls.placed("data", "Fit")}
+
+    def build_fit(panel, layout):
+        from PySide6.QtWidgets import QLabel
+
+        rows = ColumnRows(panel, layout)
+        render_rows(rows, [by_id["fit_model"]], binder, registry=ctx.widgets)
+        hint = QLabel(controls.PLATEAU_HINT, panel)
+        hint.setProperty("textRole", "help")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        render_rows(rows, [by_id["fit_top"], by_id["fit_bottom"]], binder, registry=ctx.widgets)
+        # Which series every other curve's EC50 is compared with. Offered from the curves actually drawn
+        # (``controller.remember_compare_choices``), on each redraw.
+        render_rows(rows, [by_id["compare"]], binder, registry=ctx.widgets)
+        binder.refresh()
+
+    button = make_spec_panel("Fit", band, build_fit, ctx=ctx, tab="data")
     button.setToolTip("Fit a response curve and report its half-maximal value")
-
-    rows = ColumnRows(panel, layout)
-    fit = controls.placed("data", "Fit")
-    by_id = {s.id: s for s in fit}
-    render_rows(rows, [by_id["fit_model"]], binder, registry=ctx.widgets)
-
-    hint = QLabel(controls.PLATEAU_HINT, panel)
-    hint.setProperty("textRole", "help")
-    hint.setWordWrap(True)
-    layout.addWidget(hint)
-
-    render_rows(rows, [by_id["fit_top"], by_id["fit_bottom"]], binder, registry=ctx.widgets)
-    # Which series every other curve's EC50 is compared with. Offered from the curves actually drawn
-    # (``controller.remember_compare_choices``), on each redraw.
-    render_rows(rows, [by_id["compare"]], binder, registry=ctx.widgets)
-    binder.refresh()
-
+    ctx.widgets.register("_response_fit_btn", button)
     return button
 
 

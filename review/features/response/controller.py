@@ -12,6 +12,8 @@ from review.core.multi_pickers import refresh_face as _face
 from review.domain.fold_change_scopes import plots_held
 import logging
 
+import shiboken6
+
 from review.core.channel_state_controller import col_for_scatter_axis
 from review.core.csv_export import write_csv_rows
 from review.domain.numeric import is_number
@@ -36,7 +38,11 @@ NO_VARIABLE_HINT = "No Number variable — define one on Home → Variables"
 
 
 def _widget(ctx, name):
-    return ctx.widgets.get_or_none(name)
+    """The widget registered under *name*, or ``None`` when there is none or it is gone: the Curves and Fit pages are
+    built for the inspector when they open and deleted when they leave, so a control on them is live only while its
+    page is on show."""
+    widget = ctx.widgets.get_or_none(name)
+    return widget if widget is not None and shiboken6.isValid(widget) else None
 
 
 def numeric_variables(ctx) -> list:

@@ -49,18 +49,50 @@ def _redraw(ctx):
     rc.redraw_response(ctx)
 
 
+def _open(ctx, row: str, name: str):
+    """Press *row* as a user does and return the control *name* on its page. The Curves and Fit pages hold only specs,
+    so each is built for the inspector when it opens (``inspector_panels.make_spec_panel``) and its controls exist
+    only while it is on show; the page already on show is reused, so two controls of one page are the same page's."""
+    import shiboken6
+
+    from review.core import inspector_panels
+
+    widget = ctx.widgets.get_or_none(name)
+    if widget is None or not shiboken6.isValid(widget) or not widget.isVisibleTo(ctx.window):
+        assert inspector_panels.press(ctx.widgets.get(row)), f"{row} did not open"
+        widget = ctx.widgets.get(name)
+    return widget
+
+
 def test_every_spec_is_rendered_once(page):
+    """Built, the page renders its band and lent panels; each spec page renders its own specs once when opened."""
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    from review.core import inspector_service
+    from review.core.fold_change_specs import specs_for
     from review.features.response.controls import SPECS
 
-    rendered = sorted(b.spec.id for b in page.widgets.get("_response_binder").controls())
-    # The page's own specs, and the shared Fold change specs its binder holds (``review.core.fold_change_specs``).
-    from review.core.fold_change_specs import specs_for
+    binder = page.widgets.get("_response_binder")
 
-    assert rendered == sorted([s.id for s in SPECS] + [s.id for s in specs_for("response").values()])
+    def live():
+        return sorted(b.spec.id for b in binder.controls() if shiboken6.isValid(b.widget))
+
+    on_pages = {"Curves": ["series", "x"], "Fit": ["compare", "fit_bottom", "fit_model", "fit_top"]}
+    every = sorted([s.id for s in SPECS] + [s.id for s in specs_for("response").values()])
+    built = live()
+    assert built == sorted(set(every) - {i for ids in on_pages.values() for i in ids})
+    for row, ids in (("_response_curves_btn", on_pages["Curves"]), ("_response_fit_btn", on_pages["Fit"])):
+        _open(page, row, "_response_x_cb" if "curves" in row else "_response_fit_cb")
+        assert live() == sorted(built + ids), row
+        inspector_service.pop(page)
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        binder.refresh()
+        assert live() == built, f"{row}'s page outlived its leaving"
 
 
 def test_choosing_x_reaches_the_slice_and_the_figure(page):
-    x = page.widgets.get("_response_x_cb")
+    x = _open(page, "_response_curves_btn", "_response_x_cb")
     ax = page.widgets.get("_response_ax")
     _redraw(page)
     assert [x.itemData(i) for i in range(x.count())] == ["dose", "dens"], "only the Number variables are offered"
@@ -75,7 +107,7 @@ def test_choosing_x_reaches_the_slice_and_the_figure(page):
 def test_a_restored_x_reaches_the_control_and_an_unknown_one_changes_nothing(page):
     from review.features.response import view_state_io as io
 
-    x = page.widgets.get("_response_x_cb")
+    x = _open(page, "_response_curves_btn", "_response_x_cb")
     _redraw(page)
     io.apply_response(page, {"x_variable_id": "dens"})
     assert page.state.feature_slice("response").x_variable_id == "dens" and x.currentData() == "dens"
@@ -86,7 +118,7 @@ def test_a_restored_x_reaches_the_control_and_an_unknown_one_changes_nothing(pag
 def test_x_is_greyed_with_no_number_variable_and_says_where_to_make_one(page):
     from review.features.response import controller as rc
 
-    x = page.widgets.get("_response_x_cb")
+    x = _open(page, "_response_curves_btn", "_response_x_cb")
     page.state.selection.variables = sv.VariableSet()
     _redraw(page)
     assert not x.isEnabled() and x.currentText() == rc.NO_VARIABLE_HINT
@@ -97,9 +129,9 @@ def test_the_fit_controls_write_the_slice_and_a_restore_moves_them(page):
     from review.features.response import view_state_io as io
 
     st = page.state.feature_slice("response")
-    model = page.widgets.get("_response_fit_cb")
-    top = page.widgets.get("_response_fit_top")
-    bottom = page.widgets.get("_response_fit_bottom")
+    model = _open(page, "_response_fit_btn", "_response_fit_cb")
+    top = _open(page, "_response_fit_btn", "_response_fit_top")
+    bottom = _open(page, "_response_fit_btn", "_response_fit_bottom")
     _redraw(page)
     assert model.currentData() == "none" and top.text() == "" and bottom.text() == ""
 
@@ -116,7 +148,7 @@ def test_the_fit_controls_write_the_slice_and_a_restore_moves_them(page):
 
 def test_an_unreadable_plateau_frees_it_and_the_field_says_so(page):
     st = page.state.feature_slice("response")
-    top = page.widgets.get("_response_fit_top")
+    top = _open(page, "_response_fit_btn", "_response_fit_top")
     _redraw(page)
     top.setText("100")
     top.editingFinished.emit()
@@ -133,8 +165,8 @@ def test_compare_is_greyed_without_a_fit_or_a_second_series_and_says_why(page):
     from review.features.response.controls import NO_FIT_REASON, ONE_SERIES_REASON
 
     st = page.state.feature_slice("response")
-    compare = page.widgets.get("_response_compare_cb")
-    model = page.widgets.get("_response_fit_cb")
+    compare = _open(page, "_response_fit_btn", "_response_compare_cb")
+    model = _open(page, "_response_fit_btn", "_response_fit_cb")
     _redraw(page)
     assert not compare.isEnabled() and compare.toolTip().endswith(NO_FIT_REASON)
 
@@ -155,3 +187,21 @@ def test_compare_is_greyed_without_a_fit_or_a_second_series_and_says_why(page):
     _redraw(page)
     assert compare.currentText() == "None" and st.compare_series_id == "u2os", \
         "the stored choice is kept (the series may come back) while the control agrees with the figure"
+
+
+def test_a_redraw_after_the_curves_page_left_repaints_the_row_and_touches_no_deleted_picker(page):
+    """The Series picker lives on the Curves page, deleted when it leaves; the redraw that repaints the series control
+    must find nothing there rather than raise on the picker that went with its page, and the Curves row keeps reading
+    the state."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    from review.core import inspector_service
+    from review.features.response import controller as rc
+
+    _open(page, "_response_curves_btn", "_response_series_btn")
+    inspector_service.pop(page)
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    page.state.feature_slice("response").series_variable_ids = ["cl"]
+    rc.refresh_series_control(page)
+    _redraw(page)
+    assert "Cell li" in page.widgets.get("_response_curves_btn").text()

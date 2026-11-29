@@ -1043,19 +1043,6 @@ def toggle_selected_review_cell(ctx) -> None:
     )
 
 
-def refresh_review_image_source_btn(ctx) -> None:
-    """Sync the Raw / Flat-field / Corrected segmented control with state."""
-    seg = ctx.runtime.review_image.source_seg
-    if seg is None:
-        return
-    blocked = seg.blockSignals(True)
-    try:
-        seg.setCurrentByData(ctx.state.review_image.image_source)
-    finally:
-        seg.blockSignals(blocked)
-
-
-
 def apply_review_image_cursor(ctx) -> None:
     """Set the Review Image cursor based on include-edit mode.
 
@@ -1147,7 +1134,6 @@ def set_review_image_source(ctx, mode: str) -> None:
     # so the new stage gets a fresh auto-fit instead of a stale clip.
     chan = str(ctx.state.channel.active_image_channel or "").lower()
     ctx.state.image_view.lut_by_channel.pop(chan, None)
-    refresh_review_image_source_btn(ctx)
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
 

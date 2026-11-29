@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QToolTip, QVBoxLayout, QWidget,
 )
 
-from review.core.inspector_panels import as_display_row, make_popover_button, on_open
+from review.core.inspector_panels import as_display_row, make_popover_button, make_spec_panel, on_open
 from review.core.inspector_panels import refresh as _refresh_panel_button
 from widgets.range_page import parse_number
 from review.core.ui_helpers import (
@@ -238,19 +238,21 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # — like the Channel, FOV and Timepoint beside it — not how it is drawn, so it is a row of the Data tab
     # (``Stage: Corrected ›``) rather than a row of Display. Lets the user validate each correction stage in
     # isolation. Defaults to Corrected (the saved final image).
-    stage_btn, stage_panel, stage_lay = make_popover_button(
-        "Stage", ctrl, ctx=ctx, tab="data", summary=store.stage_summary)
+    # The page holds only the stage spec, so it is built for the inspector each time it opens and deleted when it
+    # leaves (``inspector_panels.make_spec_panel``); the binder keeps it on ``review_image.image_source``.
+    def build_stage(panel, lay):
+        render_rows(ColumnRows(panel, lay), placed("data"), binder)
+        binder.refresh()
+
+    stage_btn = make_spec_panel("Stage", ctrl, build_stage, ctx=ctx, tab="data", summary=store.stage_summary)
     stage_btn.setToolTip("Which stage of the image is shown: raw, flat-field only, or the corrected final image")
     reg.register("_review_image_stage_btn", stage_btn)
-    render_rows(ColumnRows(stage_panel, stage_lay), placed("data"), binder)
-    stage_lay.addStretch(1)
     binder.after_refresh(lambda: _refresh_panel_button(stage_btn))
 
     # Zoom lives in the tool row under the image, not here — it is used far too
     # often to sit two clicks deep inside a popover.
     render_rows(ColumnRows(view_panel, view_lay), placed("appearance"), binder)
     # The renderer's own refreshers (and tests that drive them) reach these through the runtime record.
-    rt.source_seg = binder.widget("stage")
     rt.outline_btn = binder.widget("outline")
     rt.binary_btn = binder.widget("binary")
     rt.layers_btn = binder.widget("layers")

@@ -28,8 +28,9 @@ from tests._minimal_shell import build_page
 
 #: page -> ``(widget key, why it is a Data control)``. A key is a widget
 #: registry key; ``"sem"`` / ``"fov"`` mean every button of that shared toggle
-#: bank the page built; ``"review_image.source_seg"`` is the image page's stage
-#: selector, which it keeps on its runtime record rather than in the registry.
+#: bank the page built; ``"panel:<key>"`` is the row of a page built for the
+#: inspector when it opens (``inspector_panels.make_spec_panel``), whose control
+#: does not exist until then, so the row's own panel is what is checked.
 DATA_CONTROLS: dict[str, list[tuple[str, str]]] = {
     "Bar Plots": [
         ("_bar_pool_reps_btn", "pooling a replicate set's wells changes each column's number"),
@@ -48,7 +49,7 @@ DATA_CONTROLS: dict[str, list[tuple[str, str]]] = {
         ("fov", "the replicate unit of that ±"),
     ],
     "Cell Browser": [("_cell_browser_source_seg", "which image the crops are cut from")],
-    "Segmentation": [("review_image.source_seg", "which stage of the image is shown")],
+    "Segmentation": [("panel:_review_image_stage_btn", "which stage of the image is shown")],
 }
 
 
@@ -57,9 +58,6 @@ def _targets(ctx, key: str) -> list[QWidget]:
         return [b for b in (ctx.runtime.sem.btns or [])]
     if key == "fov":
         return [b for b in (ctx.runtime.fov.btns or [])]
-    if key == "review_image.source_seg":
-        seg = getattr(ctx.runtime.review_image, "source_seg", None)
-        return [seg] if seg is not None else []
     widget = ctx.widgets.get_or_none(key)
     return [widget] if widget is not None else []
 
@@ -93,6 +91,13 @@ def test_a_control_that_changes_the_numbers_is_on_the_data_side(name, qtbot, min
     ctx, window, _frame, _bands = build_page(qtbot, name, mini_dataset)
     by_content = _panels_by_content(window)
     for key, why in DATA_CONTROLS[name]:
+        if key.startswith("panel:"):
+            row = ctx.widgets.get_or_none(key.split(":", 1)[1])
+            panel = panels.panel_of(row) if row is not None else None
+            assert panel is not None, f"{name}: built no {key!r} — the roster names a row the page no longer has"
+            assert panel.tab == "data", (
+                f"{name}: {key!r} opens on the {panel.tab} tab ({panel.title!r}), but it is a Data control — {why}")
+            continue
         found = _targets(ctx, key)
         assert found, f"{name}: built no {key!r} — the roster names a control the page no longer has"
         for widget in found:

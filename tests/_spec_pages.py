@@ -168,12 +168,26 @@ def _response_views(ctx):
         ctx.state.plot.fc_control_mode, ctx.state.plot.fc_vs_control_on = "single", False
         rc.redraw_response(ctx)
 
+    def show_with(row):
+        # The Curves and Fit pages hold only specs, so each is built for the inspector when its row is pressed
+        # (``inspector_panels.make_spec_panel``) and its controls exist only while it is on show: open it, as a user
+        # does, leaving whatever page was open first.
+        from review.core import inspector_panels, inspector_service
+
+        def go():
+            show()
+            inspector_service.pop(ctx)
+            assert inspector_panels.press(ctx.widgets.get(row)), f"{row} did not open"
+        return go
+
     def per_sample():
         show()
         _per_sample_controls(ctx)
         rc.redraw_response(ctx)
 
-    return [("fit on, two series", show), ("per-sample controls", per_sample)]
+    return [("fit on, two series, Curves open", show_with("_response_curves_btn")),
+            ("fit on, two series, Fit open", show_with("_response_fit_btn")),
+            ("per-sample controls", per_sample)]
 
 
 def _per_sample_controls(ctx):
@@ -424,12 +438,31 @@ def _shell_with(builder_path, layout="v"):
         load_dataset(ctx, build_mini_dataset(tmp_path / "mini"))
         frame = QWidget()
         (QVBoxLayout if layout == "v" else QHBoxLayout)(frame)
-        window.setCentralWidget(frame)
+        # In the splitter the desk inspector docks beside (``app_shell_view``), so a page built for the inspector
+        # (``inspector_panels.make_spec_panel``) can open.
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QSplitter
+
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(frame)
+        window.setCentralWidget(split)
+        window._h_pane = split
         getattr(importlib.import_module(module), name)(ctx, frame)
         window.resize(1400, 900)
         window.show()
         return ctx
     return build
+
+
+def _with_stage_open(ctx):
+    """The Segmentation page with its Stage page open: that page holds only the stage spec, so it is built for the
+    inspector when its row is pressed (``inspector_panels.make_spec_panel``), as a user presses it."""
+    def show():
+        from review.core import inspector_panels, inspector_service
+
+        inspector_service.pop(ctx)
+        assert inspector_panels.press(ctx.widgets.get("_review_image_stage_btn")), "the Stage page did not open"
+    return [("Stage open", show)]
 
 
 def _as_built(name):
@@ -748,7 +781,7 @@ SPEC_PAGES = {
     "review.features.stats.controls": (_stats_page, _stats_views, lambda ctx: ctx.widgets.get("_stats_binder")),
     "review.features.smfish.controls": (_smfish_page, _smfish_views, lambda ctx: ctx.widgets.get("_smfish_binder")),
     "review.features.preview.controls": (_shell_with("review.features.preview.panel_view.build_review_image_panel"),
-                                         _as_built("_review_image_binder"), lambda ctx: ctx.widgets.get("_review_image_binder")),
+                                         _with_stage_open, lambda ctx: ctx.widgets.get("_review_image_binder")),
     "review.features.image_browser.cell_browser.controls": (
         _shell_with("review.features.image_browser.cell_browser.tab_view.build_cell_browser_tab", "h"),
         _cell_browser_views, lambda ctx: ctx.widgets.get("_cell_browser_binder")),

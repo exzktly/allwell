@@ -12,16 +12,22 @@ pressing it shows ``content`` in the window's one inspector
 (``review.core.inspector_service``). A panel is one of three kinds:
 
 * **the root of a tab** (``root=True``): the page's one panel of display
-  options *is* the inspector's Display tab. Its button reads **Display** and is
-  one of the band's three fixed buttons; pressing it opens the inspector on
-  that tab, and pressing it again closes it.
+  options, the top of the inspector's Appearance tab (``appearance_tab`` puts
+  it above the figure's style, one page). Its button is no button of the
+  band's row: the band's tab group opens the tab (``band_fixed_actions``), and
+  the button is kept out of sight as the handle the tab is found by.
 * **a Data panel** (``tab="data"``): a sub-option of what is plotted — Fold
   change, Fit, Colour & split. Its button stays in the band and reads its
   current value, ``Fold change: vs DMSO ›``; pressing it shows the panel as a
   page, and pressing it again leaves the page.
-* **a Display panel** that is not the root (``tab="display"``): a row on the
-  Display tab — Brightness, Colours — which the page adds to its root panel's
+* **an Appearance panel** that is not the root (``tab="appearance"``): a row on the
+  Appearance tab — Brightness, Colours — which the page adds to its root panel's
   layout rather than to the band.
+* **a Data page** (:func:`make_data_page`): a page's settings that change its
+  numbers, kept off a band that holds only what is plotted. At the desk the
+  page *is* the inspector's Data tab, with no button on the band; on a phone,
+  where the Controls sheet's Data tab is the band itself, it is a row of the
+  band that the phone alone shows (``Settings ›``), opening the page.
 
 ``content`` is built hidden, parented to its button and in no layout; the
 inspector borrows it and gives it back there.
@@ -34,6 +40,9 @@ weakly-keyed record here.
 
 from __future__ import annotations
 
+from ui import buttons
+from ui import theme
+
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -41,7 +50,7 @@ from typing import Any
 
 import shiboken6
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QSizePolicy, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from core.safe import swallowed
 from review.core import inspector_service
@@ -72,6 +81,9 @@ class Panel:
     #: expensive update while it is being edited runs it here.
     on_close: list[Callable[[], None]] = field(default_factory=list)
     shown: bool = False
+    #: A Data page (:func:`make_data_page`): the Data tab's root at the desk, a
+    #: row of the band on a phone, whose button the desk never shows.
+    desk_root: bool = False
 
 
 #: Every live panel button. A set of weak references and nothing else: a
@@ -105,7 +117,13 @@ def clean_title(text: str) -> str:
     return str(text).replace("▾", "").replace(CHEVRON, "").strip()
 
 
-def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "display",
+def short(text: str, limit: int = 16) -> str:
+    """*text* cut to *limit* characters with an ellipsis, for a row's summary: the row on the band is a reminder,
+    its page the detail."""
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "appearance",
                         root: bool = False, summary: Callable[[], str] | None = None,
                         large: bool = False):
     """A band button whose panel is a page of the inspector.
@@ -116,9 +134,8 @@ def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "dis
     current value, which the button shows; *large* asks for the inspector's
     full height (an editor)."""
     title = clean_title(text)
-    btn = QToolButton(parent)
+    btn = buttons.tool_button(parent)
     btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
-    btn.setProperty("variant", "secondary")
     btn.setProperty(PANEL_PROPERTY, PANEL_ROOT if root else PANEL_ROW)
     btn.setProperty(ROLE_PROPERTY, tab if root else "panel")
     content = QWidget(btn)
@@ -126,11 +143,38 @@ def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "dis
     content.hide()
     content_layout = QVBoxLayout(content)
     content_layout.setContentsMargins(0, 0, 0, 0)
-    content_layout.setSpacing(6)
+    content_layout.setSpacing(theme.Spacing.sm)
     setattr(btn, _RECORD, Panel(content, tab, bool(root), title, summary, bool(large), ctx))
     _buttons.add(btn)
     refresh(btn)
     btn.clicked.connect(lambda _=False, b=btn: press(b))
+    return btn, content, content_layout
+
+
+def make_data_page(text: str, band: QWidget, *, ctx=None):
+    """A page's **Data page**: ``(button, content, content_layout)`` as
+    :func:`make_popover_button` returns them. At the desk *content* is the
+    inspector's Data tab while the page is on screen, and *button* is hidden —
+    the band keeps no row for it; in phone layout *button* is a row of the band
+    (the sheet's Data tab), reading ``{text} ›``, that opens *content* as a
+    page. *button* is added to *band* here, at the position the band has
+    reached: a page that wants it first on a phone makes it before its other
+    controls."""
+    from core import phone_layout
+    from widgets import form_registry
+
+    btn, content, content_layout = make_popover_button(text, band, ctx=ctx, tab="data")
+    panel_of(btn).desk_root = True
+    # The page hangs off the band, not off its button: the button is one of the band's controls, and the page's
+    # controls are not.
+    content.setParent(band)
+    content.hide()
+    band.add_scope("", btn)
+    # Shown in phone layout only, set after the band re-parents it (which hides a widget) and by the form when the
+    # layout changes: a page built while phone layout is on is adapted as its widgets are first shown, and a button
+    # hidden from the start would never be.
+    btn.setVisible(phone_layout.is_on())
+    form_registry.register(btn, btn.setVisible)
     return btn, content, content_layout
 
 
@@ -281,14 +325,30 @@ def _band_of(button: QWidget) -> QWidget | None:
     return None
 
 
-def _is_current(ctx, button: QWidget) -> bool:
+def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
     """Whether *button* belongs to the page on screen: not hidden by its page
     (a band shared by several leaves hides the other leaves' controls), and in
     a band — or, with no band, a place — that is showing, or that the
-    inspector is holding as the Data tab."""
-    if not shiboken6.isValid(button) or button.isHidden():
+    inspector is holding as the Data tab. *hidden_ok* is for a Data page's
+    button, which the desk never shows: only its band is asked."""
+    if not shiboken6.isValid(button):
         return False
-    host = _band_of(button) or button.parentWidget()
+    band = _band_of(button)
+    slot = band.slotNameOf(button) if band is not None else None
+    # A leaf's control of a shared band belongs to that leaf's page (``"<title>"`` or ``"<title>/<mode>"``), whatever
+    # the band shows: on a page change the inspector is filled before the band shows the new leaf's slot, and asked
+    # by visibility alone the last leaf's controls answered for the new page (Line Graphs showed Bar Plots' style)
+    # while the new leaf's own were still hidden. A leaf with two slots (Scatter's modes) is told apart by which is
+    # shown, which changes on the page itself, not with it.
+    leaf = inspector_service.current_leaf(ctx) if slot is not None else ""
+    if slot is not None and any(name.split("/", 1)[0] == leaf for name in band.slot_names()):
+        if slot.split("/", 1)[0] != leaf:
+            return False
+        if "/" in slot and button.isHidden() and not hidden_ok and _another_mode_shown(band, slot):
+            return False
+    elif button.isHidden() and not hidden_ok:
+        return False
+    host = band or button.parentWidget()
     if host is None:
         return False
     if ctx.runtime.split.active:
@@ -301,13 +361,46 @@ def _is_current(ctx, button: QWidget) -> bool:
     return inspector_service.inspector(ctx).holds(host)
 
 
+def current_root(ctx, tab: str) -> tuple[QWidget, Panel] | None:
+    """``(button, panel)`` of the page on screen's root panel for *tab*, or ``None``."""
+    for button, panel in _items():
+        if not panel.root or panel.tab != tab:
+            continue
+        if _ctx_of(button, panel) is ctx and _is_current(ctx, button):
+            return button, panel
+    return None
+
+
+def has_data_page(ctx) -> bool:
+    """Whether the page on screen has a Data page (``make_data_page``) — the Data tab's first page at the desk."""
+    for button, panel in _items():
+        if panel.desk_root and _ctx_of(button, panel) is ctx and _is_current(ctx, button, hidden_ok=True):
+            return True
+    return False
+
+
+def open_root(panel: Panel) -> None:
+    """Run *panel*'s refreshes as it is about to be shown, and mark it shown."""
+    _run_on_open(panel)
+    panel.shown = True
+
+
+def _another_mode_shown(band, slot: str) -> bool:
+    """Whether another mode's slot of *slot*'s page (``"<title>/<mode>"``) is the one the band shows now."""
+    title = slot.split("/", 1)[0]
+    return any(name != slot and name.split("/", 1)[0] == title
+               and any(not item.isHidden() for item in band.slot(name).items())
+               for name in band.slot_names())
+
+
 def find_roots(ctx, _leaf: str) -> dict:
-    """``{tab: content}`` for the root panels of the page on screen."""
+    """``{tab: content}`` for the root panels of the page on screen — every tab's but Appearance's, whose one page
+    is made of the page's display options and its figure's style (``appearance_tab``)."""
     found: dict = {}
     for button, panel in _items():
-        if not panel.root or panel.tab in found:
+        if not (panel.root or panel.desk_root) or panel.tab in found or panel.tab == "appearance":
             continue
-        if _ctx_of(button, panel) is not ctx or not _is_current(ctx, button):
+        if _ctx_of(button, panel) is not ctx or not _is_current(ctx, button, hidden_ok=panel.desk_root):
             continue
         _run_on_open(panel)
         panel.shown = True
@@ -316,3 +409,7 @@ def find_roots(ctx, _leaf: str) -> dict:
 
 
 inspector_service.add_root_finder(find_roots)
+
+# The Appearance tab's finder (a page's display options and its figure's style, one page) registers with the
+# service on import; a page whose band has display options and no figure still needs it.
+from review.core import appearance_tab  # noqa: E402,F401  (registers its root finder)

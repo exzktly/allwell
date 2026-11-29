@@ -1,0 +1,101 @@
+"""While the inspector is open at a desk, the page's tab group — Data | Appearance | Detail | Share — sits in a cap
+across the inspector's top, the inspector's width and level with the band, instead of at the end of the page's band
+(the user's choice of the designer's option 1, row D34).
+
+The band lends the group (``ControlBand.lendActions``) and the inspector holds it in its cap
+(``Inspector.setHeaderActions``), hiding its own tab row while it does; ``inspector_service`` decides when — open at a
+desk — and gives it back when it closes or the page changes. The widget halves are tested bare; the decision is driven
+through the real Nanowells page builder in the minimal shell of ``test_nanowell_page.py``, pressing the group.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QComboBox, QPushButton  # noqa: E402
+
+from review.core import inspector_service as svc  # noqa: E402
+from review.core.band_fixed_actions import group_of  # noqa: E402
+from tests.test_nanowell_page import _loaded, page  # noqa: E402,F401
+from widgets.control_band import ControlBand  # noqa: E402
+from widgets.inspector import Inspector  # noqa: E402
+
+
+def test_a_band_lends_the_actions_asked_for_and_any_added_while_lending_and_takes_them_back(qtbot):
+    band = ControlBand()
+    qtbot.addWidget(band)
+    band.add_scope("Channel", QComboBox())
+    keep, a, b = QPushButton("Run"), QPushButton("Display"), QPushButton("Share")
+    for w in (keep, a, b):
+        band.add_action(w)
+    b.hide()
+    insp = Inspector()
+    qtbot.addWidget(insp)
+    fixed = lambda w: w.text() in ("Display", "Style", "Share")  # noqa: E731
+    lent = band.lendActions(fixed, insp.setHeaderActions)
+    assert lent == [a, b] and band.actions() == [keep] and band.lentActions() == [a, b]
+    assert band.lendActions(lambda w: True, insp.setHeaderActions) == []      # lent once until taken back
+    assert insp.headerActions() == [a, b] and insp.isAncestorOf(a) and b.isHidden()
+    # A leaf built after the band lent (Plotting's are built lazily): its button goes where its siblings are.
+    late, other = QPushButton("Style"), QPushButton("Run 2")
+    band.add_action(late)
+    band.add_action(other)
+    assert insp.headerActions() == [a, b, late] and band.actions() == [keep, other]
+    b.show()                                               # the page shows one meanwhile
+    assert insp.takeHeaderActions() == [a, b, late] and insp.headerActions() == []
+    band.reclaimActions()
+    assert band.actions() == [keep, other, a, b, late] and band.lentActions() == []
+    assert band.isAncestorOf(a) and not b.isHidden()
+    band.add_action(QPushButton("After"))                  # no longer lending: it stays in the row
+    assert insp.headerActions() == []
+
+
+def _group(page):
+    band = page.widgets.get("_nw_metric_cb").parentWidget()
+    while not isinstance(band, ControlBand):
+        band = band.parentWidget()
+    return band, group_of(band)
+
+
+def test_the_open_inspector_holds_the_page_s_tab_group_across_its_top_and_gives_it_back(page, qtbot):  # noqa: F811
+    """Wrong implementations: the group left in the band (the row keeps its width), the inspector's own tab row
+    still shown under it (two controls choosing one tab), the group not stretched to the inspector, or never given
+    back."""
+    _loaded(qtbot, page)
+    band, group = _group(page)
+    assert band.actions()[-1] is group
+    group.segment("appearance").click()
+    insp = svc.inspector(page)
+    assert svc.is_open(page) and insp.currentTab() == "appearance" and group.current() == "appearance"
+    assert insp.headerActions() == [group] and not band.isAncestorOf(group) and group not in band.actions()
+    assert insp._tab_row.isHidden(), "the inspector's own tab row is shown under the group"
+    assert group.sizePolicy().horizontalPolicy() == group.sizePolicy().Policy.Expanding
+    group.segment("data").click()                         # another tab: switches, stays open
+    assert svc.is_open(page) and insp.currentTab() == "data" and group.current() == "data"
+    group.segment("data").click()                         # the lit one closes it
+    assert not svc.is_open(page) and group.current() is None
+    assert insp.headerActions() == [] and band.actions()[-1] is group and band.isAncestorOf(group)
+    assert group.sizePolicy().horizontalPolicy() != group.sizePolicy().Policy.Expanding
+
+
+def test_a_page_change_gives_the_last_page_s_buttons_back_before_the_tabs_are_filled(page, qtbot, monkeypatch):  # noqa: F811
+    """Lent, the last page's group sits in the inspector, where a finder asking whether a button belongs to the page
+    on screen says yes: the Style tab was filled from Bar Plots' Style button on Statistics, which held the
+    inspector open there and narrowed the page. Every finder runs after it is home."""
+    _loaded(qtbot, page)
+    _band, group = _group(page)
+    group.segment("appearance").click()
+    insp = svc.inspector(page)
+    assert insp.headerActions()
+    seen = []
+
+    def finder(ctx, _leaf):
+        seen.append(list(insp.headerActions()))
+        return {}
+
+    monkeypatch.setattr(svc, "_root_finders", [finder, *svc._root_finders])
+    monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Another page")
+    svc.sync(page)
+    assert seen and seen[0] == []

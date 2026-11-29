@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from ui import theme
+from ui import component_qss, theme
 from widgets.separator import build_hline_separator
 
 # Pixel geometry for this module's controls. Named rather than written
@@ -192,7 +192,6 @@ class LabelGrid(QWidget):
         for cell in self._cells.values():
             cell.installEventFilter(self)
 
-        self.setStyleSheet(self._build_qss())
 
     # ── API ──────────────────────────────────────────────────────────────
     def setCompact(self, on: bool) -> None:
@@ -371,50 +370,56 @@ class LabelGrid(QWidget):
                 return True
         return super().eventFilter(obj, event)
 
-    def _build_qss(self) -> str:
-        c, r, t = theme.Colors, theme.Radii, theme.Typography
-        return f"""
-        #LabelGridHost {{
-            background-color: {c.panel};
-            border: 1px solid {c.border_subtle};
-            border-radius: {r.md}px;
-        }}
-        QLabel#LabelGridHeader {{
-            color: {c.text_muted};
-            font-family: {t.family_mono};
-            font-size: {t.caption_size}px;
-            font-weight: 600;
-            background: transparent;
-            border-radius: {r.xs}px;
-        }}
-        QLabel#LabelGridHeader:hover {{
-            color: {c.accent};
-            background-color: {c.panel_elevated};
-        }}
-        QLabel#LabelGridHeader[active="true"] {{
-            color: {c.accent};
-            background-color: {c.accent_dim};
-        }}
-        QLineEdit#LabelCell {{
-            background-color: {c.panel_elevated};
-            border: 1px solid {c.border_subtle};
-            border-radius: {r.xs}px;
-            color: {c.text_primary};
-            padding: 2px 4px;
-            font-size: {t.caption_size}px;
-        }}
-        QLineEdit#LabelCell:focus {{
-            border-color: {c.accent};
-        }}
-        QLineEdit#LabelCell[selected="true"] {{
-            border-color: {c.accent};
-            background-color: {c.accent_dim};
-        }}
-        QLineEdit#LabelCell:disabled {{
-            color: {c.text_faint};
-            background-color: {c.rail};
-        }}
-        """
+
+def _labels_qss() -> str:
+    """The Well Labels grid's rules, carried in the application sheet (``ui.component_qss.register_pane_sheet``)
+    and rebuilt with it, so they follow the palette and phone layout's type scale."""
+    c, r, t = theme.Colors, theme.Radii, theme.Typography
+    return f"""
+    #LabelGridHost {{
+        background-color: {c.card};
+        border: 1px solid {c.border_subtle};
+        border-radius: {r.md}px;
+    }}
+    QLabel#LabelGridHeader {{
+        color: {c.text_secondary};
+        font-family: {t.family_mono};
+        font-size: {t.caption_size}px;
+        font-weight: 600;
+        background: transparent;
+        border-radius: {r.xs}px;
+    }}
+    QLabel#LabelGridHeader:hover {{
+        color: {c.accent};
+        background-color: {c.control};
+    }}
+    QLabel#LabelGridHeader[active="true"] {{
+        color: {c.accent};
+        background-color: {c.selected};
+    }}
+    QLineEdit#LabelCell {{
+        background-color: {c.control};
+        border: 1px solid {c.border_subtle};
+        border-radius: {r.xs}px;
+        color: {c.text_primary};
+        padding: 2px 4px;
+        font-size: {t.caption_size}px;
+    }}
+    QLineEdit#LabelCell:focus {{
+        border-color: {c.accent};
+    }}
+    QLineEdit#LabelCell[selected="true"] {{
+        border-color: {c.accent};
+        background-color: {c.selected};
+    }}
+    QLineEdit#LabelCell:disabled {{
+        color: {c.text_disabled};
+        background-color: {c.rail};
+    }}
+    """
+
+
+component_qss.register_pane_sheet("home.labels", _labels_qss)
 
 
 #: Registry keys of the parts of this layer its phone form rearranges.
@@ -451,14 +456,14 @@ def build_label_grid(ctx, parent: QWidget) -> None:
     ctx.widgets.register(PAGE_KEY, parent)
     head = ctx.widgets.register(HEAD_KEY, QWidget(parent))
     hl = QHBoxLayout(head)
-    hl.setContentsMargins(0, 8, 0, 6)
+    hl.setContentsMargins(0, theme.Spacing.sm, 0, theme.Spacing.xs)
     hl.setSpacing(theme.Spacing.sm)
     help_lbl = QLabel(
         "Custom names used in legends + axis labels. Type into a cell to "
         "edit one well; click row/column headers or Shift-click cells to "
-        "select multiple, then use Add Prefix / Add Suffix.",
+        "select multiple, then use “Add prefix” or “Add suffix”.",
     )
-    help_lbl.setObjectName("Muted")
+    help_lbl.setProperty("textRole", "help")
     help_lbl.setWordWrap(True)
     hl.addWidget(help_lbl, 1)
 
@@ -471,7 +476,7 @@ def build_label_grid(ctx, parent: QWidget) -> None:
     al.setSpacing(theme.Spacing.sm)
 
     prefix_btn = ctx.widgets.register("_lbl_add_prefix", btn_secondary(
-        affix, "Add Prefix", lambda: labels_apply_affix(ctx, where="prefix")))
+        affix, "Add prefix", lambda: labels_apply_affix(ctx, where="prefix")))
     prefix_btn.setToolTip(
         "Prepend text to the labels of every cell currently selected in the "
         "grid. Falls back to the sidebar's selected wells if no cell is "
@@ -480,7 +485,7 @@ def build_label_grid(ctx, parent: QWidget) -> None:
     al.addWidget(prefix_btn)
 
     suffix_btn = ctx.widgets.register("_lbl_add_suffix", btn_secondary(
-        affix, "Add Suffix", lambda: labels_apply_affix(ctx, where="suffix")))
+        affix, "Add suffix", lambda: labels_apply_affix(ctx, where="suffix")))
     suffix_btn.setToolTip(
         "Append text to the labels of every cell currently selected in the "
         "grid. Falls back to the sidebar's selected wells if no cell is "

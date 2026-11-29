@@ -43,10 +43,7 @@ class WrapCheckBox(QWidget):
         # layout gap below is genuinely the only separation — the app sheet
         # styles every ``QCheckBox::indicator``, and a widget sheet overrides
         # only the properties it names.
-        self._cb.setStyleSheet(
-            "QCheckBox { spacing: 0px; }"
-            "QCheckBox::indicator { margin: 0px; }"
-        )
+        self._cb.setObjectName("WrapCheckBoxBox")       # its spacing reset by this module's rules (``qss``)
         lay.addWidget(self._cb, 0, Qt.AlignTop)
         self._lbl = QLabel(text, self)
         self._lbl.setWordWrap(True)
@@ -105,3 +102,9 @@ class WrapCheckBox(QWidget):
         super().setToolTip(tip)
         self._cb.setToolTip(tip)
         self._lbl.setToolTip(tip)
+
+
+def qss() -> str:
+    """The text-less indicator's indicator-to-label gap zeroed, so the layout spacing beside it is the only
+    separation: carried in the application sheet (``ui.component_qss.WIDGET_SHEETS``)."""
+    return "QCheckBox#WrapCheckBoxBox { spacing: 0px; }QCheckBox#WrapCheckBoxBox::indicator { margin: 0px; }"

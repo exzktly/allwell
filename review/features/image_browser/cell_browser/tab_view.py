@@ -12,11 +12,13 @@ from widgets.range_page import RangePage
 
 from functools import partial
 
+from PySide6.QtGui import QColor
+from widgets.color_mark import ColorButton
 from ui import theme
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QScrollArea, QVBoxLayout, QWidget,
 )
 
 from widgets.control_band import ControlBand
@@ -30,6 +32,7 @@ from review.features.image_browser.cell_browser.collect import cell_browser_chan
 from review.features.image_browser.cell_browser.state import CellBrowserState
 from review.features.image_browser.cell_browser.worker import CellImageLoader
 from widgets.lut_cmaps import resolve_channel_tint
+from ui import buttons
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -82,13 +85,13 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     reg.register("_cell_browser_lut_layout", lut_lay)
     ctx.runtime.cell_browser.lut_rows = {}
 
-    # How the crops are drawn (Brightness / Boundaries / Spot counts) is the Display tab, so the row stays
+    # How the crops are drawn (Brightness / Boundaries / Spot counts) is the Appearance tab, so the row stays
     # readable at narrow (Split View) widths. Which image is cropped — Image, below — is a choice of what is
     # shown, like Channels, and stays in the band.
     disp_btn, disp_panel, disp_lay = make_popover_button("Display", ctrl, ctx=ctx, root=True)
     disp_btn.setToolTip("Cell display options: brightness, boundaries, spot counts")
     ctrl.add_action(disp_btn)
-    # Brightness is a row of the Display tab, opening its own page.
+    # Brightness is a row of the Appearance tab, opening its own page.
     disp_lay.addWidget(as_display_row(lut_btn))
 
     boundary_cb = QCheckBox("Boundaries", disp_panel)
@@ -128,12 +131,11 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     reg.register("_cell_browser_pagesize_edit", pagesize_edit)
 
     count_lbl = QLabel("Showing 0 / 0 cells")
-    count_lbl.setObjectName("Muted")
+    count_lbl.setProperty("textRole", "help")
     ctrl.add_scope("", count_lbl)
     reg.register("_cell_browser_count_label", count_lbl)
 
-    load_more = QPushButton("Load next", ctrl)
-    load_more.setProperty("variant", "secondary")
+    load_more = buttons.default("Load next", ctrl)
     load_more.clicked.connect(lambda _=False: ctl.load_next_page(ctx))
     load_more.setEnabled(False)
     ctrl.add_action(load_more)
@@ -142,8 +144,8 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     # Generate: the display controls (channels / LUT / color / source /
     # boundaries) only *stage* their state; pressing Generate re-composites the
     # gallery with everything staged (same gate as the sidebar "Apply filters").
-    generate_btn = QPushButton("Generate", ctrl)
-    generate_btn.setObjectName("Primary")
+    # The page's one primary action, as Generate is on the Image Table.
+    generate_btn = buttons.primary("Generate", ctrl)
     generate_btn.setToolTip(
         "Re-render the gallery with the current channels / LUT / colors / "
         "source. Display settings are staged until you press this.")
@@ -158,8 +160,8 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     scroll.setFrameShape(QFrame.NoFrame)
     grid_host = QWidget()
     grid = QGridLayout(grid_host)
-    grid.setContentsMargins(10, 10, 10, 10)
-    grid.setSpacing(6)
+    grid.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
+    grid.setSpacing(theme.Spacing.xs)
     grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
     scroll.setWidget(grid_host)
     from review.core.ui_helpers import EmptyReason, wrap_with_empty_state
@@ -289,11 +291,8 @@ def _cb_effective_tint(iv, channel: str, index: int):
 
 
 def _paint_cb_swatch(btn, rgb) -> None:
-    r, g, b = rgb
-    btn.setStyleSheet(
-        f"QPushButton {{ background-color: rgb({r},{g},{b}); "
-        f"border: 1px solid {theme.Colors.border_strong}; border-radius: 4px; "
-        f"min-width: 28px; min-height: 18px; padding: 0; }}")
+    """Show *rgb* on the channel's swatch, a ``widgets.color_mark.ColorButton`` that paints its fill."""
+    btn.setColor(QColor(*rgb))
 
 
 def _cb_pick_color(ctx, channel: str, index: int, swatch_btn) -> None:
@@ -350,20 +349,19 @@ def cell_browser_refresh_lut_rows(ctx) -> None:
         row = QWidget(panel)
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(4)
+        rl.setSpacing(theme.Spacing.xs)
 
         # Per-channel display colour: a swatch (opens a colour popover) + a reset
         # back to the default palette colour. Staged → applied on Generate.
         rl.addWidget(QLabel("color", row))
-        swatch = QPushButton("", row)
+        swatch = ColorButton("", row)
         swatch.setFixedSize(theme.Metrics.swatch_w, _SWATCH_H)
-        swatch.setToolTip("Display colour for this channel. Applied on Generate.")
+        swatch.setToolTip("Display color for this channel. Applied on Generate.")
         _paint_cb_swatch(swatch, _cb_effective_tint(iv, tok, i))
         rl.addWidget(swatch)
-        reset_c = QPushButton("✕", row)
+        reset_c = buttons.icon_button("x", "Reset this channel's color to the default.", row)
         reset_c.setFixedWidth(_RESET_C_W)
-        reset_c.setObjectName("Ghost")
-        reset_c.setToolTip("Reset this channel's colour to the default.")
+        reset_c.setToolTip("Reset this channel's color to the default.")
         rl.addWidget(reset_c)
 
         def _commit(low, high, _t=tok):

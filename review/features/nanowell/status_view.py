@@ -34,6 +34,7 @@ from PySide6.QtWidgets import QToolButton, QWidget
 from review.core import inspector_panels as panels
 from review.core import inspector_service as svc
 from review.core.inspector_panels import CHEVRON
+from ui import buttons, theme
 from widgets.flow_layout import FlowLayout, sync_flow_height
 
 #: The chips, in the order they are read.
@@ -151,12 +152,11 @@ def build_status_line(ctx, parent: QWidget, *, window_page: QWidget, resolve_pag
     Registers ``_nw_status_line``, ``_nw_status_<key>`` per chip and ``_nw_status_refresh``."""
     host = QWidget(parent)
     host.setObjectName("NanowellStatusLine")
-    flow = FlowLayout(host, h_spacing=6)
+    flow = FlowLayout(host, h_spacing=theme.Spacing.sm)
     sync_flow_height(host)
     chips: dict[str, QToolButton] = {}
     for key in CHIPS:
-        chip = QToolButton(host)
-        chip.setProperty("variant", "secondary")
+        chip = buttons.tool_button(host)
         chip.setProperty("statusChip", True)
         chip.setToolTip(_TIPS[key])
         if key == "excluded":

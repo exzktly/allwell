@@ -25,7 +25,7 @@ from review.features.home.plate_panel import (
     STATE_TOKENS,
     state_colors,
 )
-from review.features.home.tab_view import legend_swatch_style
+from review.features.home.tab_view import legend_swatch
 
 #: The tokens Home's plate may paint with, and where each one comes from:
 #: Analyze's run plate (``run_done``, ``run_pending``, ``run_problem``) for the
@@ -90,7 +90,7 @@ def test_no_two_states_are_painted_in_indistinguishable_colours():
 def test_every_painted_colour_reads_against_the_panel():
     """A well painted in a near-background tone is a well the reader cannot see.
     3.0 is the WCAG floor for a non-text graphical object."""
-    panel = theme.Colors.panel
+    panel = theme.Colors.card
     unreadable = {
         state: (colour, round(_contrast(colour, panel), 2))
         for state, colour in state_colors().items()
@@ -138,8 +138,10 @@ def test_every_state_the_plate_can_paint_has_a_label():
 def test_the_legend_swatch_shows_what_the_plate_paints():
     """A filled chip beside a state the plate leaves empty is a legend the
     reader cannot match to the plate."""
+    from PySide6.QtGui import QColor
+
     for state, colour in state_colors().items():
-        assert colour in legend_swatch_style(state)
+        swatch = legend_swatch(state)
+        assert swatch.color().name() == QColor(colour).name() and not swatch.isOutline()
     for state in NEUTRAL_STATES:
-        style = legend_swatch_style(state)
-        assert "transparent" in style and "border" in style
+        assert legend_swatch(state).isOutline()

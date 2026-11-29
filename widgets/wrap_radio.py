@@ -50,10 +50,7 @@ class WrapRadioRow(QWidget):
         self.radio.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         # A text-less radio still reserves the indicator↔label gap; zero it so
         # the layout spacing above is the only separation (see WrapCheckBox).
-        self.radio.setStyleSheet(
-            "QRadioButton { spacing: 0px; }"
-            "QRadioButton::indicator { margin: 0px; }"
-        )
+        self.radio.setObjectName("WrapRadioButton")       # its spacing reset by this module's rules (``qss``)
         self.radio.setAccessibleName(text)
         lay.addWidget(self.radio, 0, Qt.AlignTop)
         self._lbl = _ClickThroughLabel(text, self.radio, self)
@@ -84,3 +81,9 @@ class WrapRadioRow(QWidget):
         super().setToolTip(tip)
         self.radio.setToolTip(tip)
         self._lbl.setToolTip(tip)
+
+
+def qss() -> str:
+    """The text-less indicator's indicator-to-label gap zeroed, so the layout spacing beside it is the only
+    separation: carried in the application sheet (``ui.component_qss.WIDGET_SHEETS``)."""
+    return "QRadioButton#WrapRadioButton { spacing: 0px; }QRadioButton#WrapRadioButton::indicator { margin: 0px; }"

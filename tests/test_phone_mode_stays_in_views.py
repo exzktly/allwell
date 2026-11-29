@@ -89,6 +89,11 @@ RECOGNISED_BY_NAME_BUDGET = 0
 #: A reason is written at the site as well (§7.5 #10). An entry with no
 #: matching read fails ``test_the_roster_describes_only_real_reads``.
 MODE_READ_ROSTER: dict[tuple[str, str], str] = {
+    ("review/core/inspector_panels.py", "make_data_page"):
+        "a Data page's button is a row of the band in phone layout only, and starts hidden at the desk. Its form "
+        "(form_registry.register) is handed the mode when the layout changes, but a page built while phone layout "
+        "is already on is adapted as its widgets are first shown, and a button hidden from the start is never "
+        "shown: its first visibility has to be read once, where it is built.",
     ("allwell.py", "AllWellApp._build_rail_drawer._panels"):
         "the window decides which panel it lends the drawer: Analyze's form is the page, "
         "not a panel, in phone layout. The window owns its own layout and the drawer is built "
@@ -130,6 +135,10 @@ MODE_READ_ROSTER: dict[tuple[str, str], str] = {
     ("review/core/app_shell_view.py", "position_rail_toggle"):
         "the floating rail toggle is hidden in phone layout, where the drawer replaces it; "
         "every path into this function ends here, and it is the Review shell's own chrome.",
+    ("review/core/app_shell_view.py", "place_page_tab_trailing"):
+        "phone layout hides the page-tabs row, so a page's trailing tab-row widget (the Plotting pages' "
+        "Observations row) goes back to its band slot there or it is unreachable; the Review shell placing its "
+        "own chrome, as the split toggle and the rail toggle above.",
 }
 
 

@@ -20,11 +20,12 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMenu, QMessageBox,
-    QVBoxLayout, QWidget,
+    QCheckBox, QDialog, QFileDialog, QMenu, QMessageBox, QWidget,
 )
 
-from ui import theme
+from ui import buttons as ui_buttons
+from ui import dialog_chrome, text_roles
+from widgets.card import Card
 from review.domain.recipe_compute import RECIPE_FILE_SUFFIX, DatasetBlocks, check_fit
 from review.persistence.recipe import (
     apply_recipe, data_dir_of, read_dataset_blocks, read_open_dataset,
@@ -50,44 +51,38 @@ class CopyAnalysisDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Copy analysis")
         self.setModal(True)
-        layout = QVBoxLayout(self)
-        intro = QLabel(
+        layout = dialog_chrome.frame(self, "Copy analysis", detail=f"from {source_label}")
+        layout.addWidget(text_roles.help_text(
             f"Copy from {source_label} into the dataset open now. Each ticked "
             f"item replaces this dataset's own; saved plots are added beside "
             f"its own. The dataset is reloaded afterwards. Image and CSV files "
-            f"are never touched.", self)
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
+            f"are never touched.", self))
+        card = Card("What to copy", self)
         self._boxes: dict[str, QCheckBox] = {}
         for fit in fits:
-            row = QWidget(self)
-            row_layout = QVBoxLayout(row)
-            row_layout.setContentsMargins(0, theme.Spacing.xs, 0, 0)
-            row_layout.setSpacing(0)
-            box = QCheckBox(fit.title, row)
+            box = QCheckBox(fit.title)
             usable = fit.status in ("clean", "warning")
             box.setChecked(usable)
             box.setEnabled(usable)
-            row_layout.addWidget(box)
-            detail = QLabel(fit.describe(), row)
-            detail.setObjectName("Muted")
-            detail.setWordWrap(True)
-            detail.setContentsMargins(theme.Spacing.lg, 0, 0, 0)
-            row_layout.addWidget(detail)
-            layout.addWidget(row)
+            card.body().addWidget(dialog_chrome.option_row(card, box, fit.describe()))
             self._boxes[fit.key] = box
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, Qt.Horizontal, self)
-        buttons.button(QDialogButtonBox.Ok).setText("Copy")
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-        for box in self._boxes.values():
-            box.toggled.connect(lambda _on: self._sync_ok(buttons))
-        self._sync_ok(buttons)
+        layout.addWidget(card)
+        layout.addStretch(1)
 
-    def _sync_ok(self, buttons: QDialogButtonBox) -> None:
-        buttons.button(QDialogButtonBox.Ok).setEnabled(bool(self.selected_keys()))
+        self._copy_btn = ui_buttons.primary("Copy", self)
+        self._copy_btn.clicked.connect(self.accept)
+        self._cancel_btn = ui_buttons.default("Cancel", self)
+        self._cancel_btn.clicked.connect(self.reject)
+        self._footer = dialog_chrome.footer(self, self._copy_btn, self._cancel_btn)
+        layout.addWidget(self._footer)
+        for box in self._boxes.values():
+            box.toggled.connect(lambda _on: self._sync_ok())
+        self._sync_ok()
+        dialog_chrome.fit_to_content(self, width=520)
+
+    def _sync_ok(self) -> None:
+        self._copy_btn.setEnabled(bool(self.selected_keys()))
+        self._footer.setDisabledReason("Tick at least one item to copy.")
 
     def selected_keys(self) -> list[str]:
         return [k for k, box in self._boxes.items()

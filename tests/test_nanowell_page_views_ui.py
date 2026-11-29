@@ -9,7 +9,7 @@ Numbers are read back from the figures' text artists.
 
 from __future__ import annotations
 
-from review.features.nanowell.values_view import is_offered
+from review.features.nanowell.sections_panel import is_offered
 
 import re
 
@@ -427,7 +427,7 @@ def test_a_control_with_no_role_on_a_view_is_not_shown_there(page, qtbot):
     from review.core import inspector_service as svc
     page.widgets.get("_nw_subset_edit_btn").click()                               # the editor open
     editor = page.widgets.get("_nw_subset_editor")
-    open_ = lambda: svc.inspector(page).isAncestorOf(editor)                      # noqa: E731
+    open_ = lambda: svc.is_showing(page, editor.parentWidget())                    # noqa: E731
     assert open_()
     left = False                                    # a view with no Subset has been shown: the page was left
     for view, _label in tv.VIEWS:

@@ -25,7 +25,9 @@ from tests.test_nanowell_qc_view import qc_page as qc_view_page  # noqa: E402,F4
 
 
 def _shown(ctx, name) -> bool:
-    return ctx.widgets.get(name).isVisibleTo(ctx.window)
+    from review.features.nanowell.sections_panel import is_offered
+
+    return is_offered(ctx, ctx.widgets.get(name))
 
 
 def _reason(ctx, name) -> str | None:
@@ -111,8 +113,8 @@ def test_set_anchor_says_which_of_its_conditions_is_missing(montage_page):
     assert ctx.widgets.get("_nw_anchor_btn").isEnabled()             # t_a is unaddressed: an anchor can be set
     assert nwc.anchor_unavailable_reason(ctx) is None
     ctx.widgets.get("_nw_layer_anchor").click()                     # the anchor layer off
-    assert _reason(ctx, "_nw_anchor_btn") == "Turn on Layers ▸ Anchor and show Overlays."
-    assert _reason(ctx, "_nw_clear_anchor_btn") == "Turn on Layers ▸ Anchor and show Overlays."
+    assert _reason(ctx, "_nw_anchor_btn") == "Turn on Layers ▸ Anchor and Show overlays."
+    assert _reason(ctx, "_nw_clear_anchor_btn") == "Turn on Layers ▸ Anchor and Show overlays."
     ctx.widgets.get("_nw_layer_anchor").click()
     ctx.widgets.get("_nw_positions_seg").setCurrentIndex(1)
     assert _reason(ctx, "_nw_anchor_btn") == "Choose Positions ▸ Measured: an anchor is set in the well frame."

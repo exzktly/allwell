@@ -7,6 +7,8 @@ full-app fixtures (CLAUDE.md §2's per-test RSS leak).
 
 from __future__ import annotations
 
+from PySide6.QtGui import QColor
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -63,7 +65,7 @@ def test_run_dashboard_still_exposes_every_test_facing_attribute(qapp):
     # well is deliberately absent from this list: the per-well rail is gone,
     # its information having moved onto the plate's dials.
     for attr in ("_plate", "_body",
-                 "_toggle", "_rail", "_headline", "_bar"):
+                 "_rail", "_headline", "_bar"):
         assert hasattr(d, attr), f"RunDashboard lost attribute {attr!r}"
     assert callable(d._count)
     assert callable(d._well_color)
@@ -183,6 +185,6 @@ def test_dashboard_phase_rail_marks_earlier_phases_done(qapp):
     d.reset()
     d.set_phase("verify")
     dot, _nm, _bar, _cnt = d._rail["validate"]
-    assert "background:" + theme.Colors.success in dot.styleSheet()
+    assert dot.color().name() == QColor(theme.Colors.success).name()
     dot_active, _nm2, _bar2, _cnt2 = d._rail["verify"]
-    assert "background:" + theme.Colors.warn in dot_active.styleSheet()
+    assert dot_active.color().name() == QColor(theme.Colors.warn).name()

@@ -23,6 +23,25 @@ import pytest
 
 from tests.test_nanowell_identity_view import _draw, _montages, _texts, dataset  # noqa: F401  (a fixture)
 
+
+@pytest.fixture(autouse=True, scope="module")
+def _the_app_s_own_font():
+    """Draw in the face the app draws in, not whatever the machine's ``matplotlibrc`` names: at start-up the app
+    registers the bundled Inter with matplotlib and sets ``theme.Typography.family`` to it (``allwell.py``), and the
+    Properties pass sets that family on every text. A bare test process leaves the token at ``"sans-serif"``, so its
+    texts fell to the rc default — Inter on a container whose site file names it, DejaVu Sans (a fifth wider) on a CI
+    runner — and the low-card cases passed on one machine and failed on the other while measuring neither the app's
+    face nor each other's."""
+    from startup.app_fonts import register_mpl_ui_font
+    from ui import theme
+
+    family = register_mpl_ui_font()
+    assert family == "Inter"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(theme.Typography, "family", family)
+        yield
+
+
 #: The sizes the plot card is seen at, in inches: the default, the site detail open beside it, a short wide window,
 #: a large window, a phone's width — and three cards smaller than that phone. The layout held at 4 × 6 here and
 #: overlapped on CI, whose text set a hair larger: 4 × 6 was the edge of what it could fit, and below it the pictures
@@ -235,6 +254,22 @@ def test_a_card_too_small_for_the_checks_folds_them_into_one_line_and_keeps_the_
     assert all(drawn.axes[name].get_window_extent().width > 0 for name in ("looked", "found", "surface"))
 
 
+@pytest.mark.parametrize("well", ("A01", "A02"))
+def test_a_low_card_leaves_the_axis_labels_out_and_says_their_unit(dataset, well):  # noqa: F811
+    """A low window's card (5.03 x 2.81 in, the page test's window made narrower): with the checks folded the panels'
+    axis labels still broke over two or three rows under each picture, no picture edge fitted, and the pictures were
+    drawn a point wide under 25 texts outside the figure or on top of one another. The labels now give way too, the
+    folded line saying the unit; the pictures keep a usable edge."""
+    from review.features.nanowell._identity_diagnostics_layout import SUMMARY_KEY
+
+    fig, drawn = _styled(dataset, well, (5.03, 2.81))
+    assert _problems(fig) == []
+    assert " ".join(_texts(fig, f"nw-identity-check-{SUMMARY_KEY}")).endswith(
+        "make the card larger to read each one. Axes in µm.")
+    assert all(not ax.get_xlabel() for ax in drawn.axes.values())
+    assert min(drawn.axes[n].get_window_extent().width / fig.dpi * 72 for n in ("looked", "found", "surface")) > 40
+
+
 def test_the_default_card_keeps_every_check_and_the_footer(dataset):  # noqa: F811
     """The fold is the last resort: at the default card size every check has its own line and the footer is drawn."""
     from review.features.nanowell._identity_diagnostics_layout import SUMMARY_KEY
@@ -242,3 +277,19 @@ def test_the_default_card_keeps_every_check_and_the_footer(dataset):  # noqa: F8
     fig, _drawn = _styled(dataset, "A04", (8.0, 6.4))
     assert _texts(fig, f"nw-identity-check-{SUMMARY_KEY}") == []
     assert _texts(fig, "nw-identity-check-addresses") and _texts(fig, "nw-identity-footer")
+
+
+def test_every_text_on_the_card_is_set_in_the_plot_face(dataset, monkeypatch):  # noqa: F811
+    """The checks, verdict, title and footer are figure texts, which the Properties pass gives no family; they were
+    drawn — and measured — in the machine's rc default, so on a machine with matplotlib's default (DejaVu Sans, a
+    fifth wider) they were a different face from the ticks beside them and a low card overflowed. Every text is now
+    drawn in the plot font, the one the layout measured. The rc default is set to DejaVu Sans here, so a text left
+    to it is caught on a machine whose own ``matplotlibrc`` happens to name Inter."""
+    import matplotlib
+
+    monkeypatch.setitem(matplotlib.rcParams, "font.family", ["DejaVu Sans"])
+    fig, _drawn = _styled(dataset, "A04", (8.0, 6.4))
+    faces = {t.get_fontfamily()[0] for t in fig.findobj(lambda o: hasattr(o, "get_fontfamily")
+                                                           and hasattr(o, "get_text"))
+             if t.get_text() and t.get_visible()}
+    assert faces == {"Inter"}

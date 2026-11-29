@@ -40,7 +40,7 @@ from collections.abc import Callable
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QPoint, QTimer
 from PySide6.QtWidgets import QWidget
 
 from core import phone_layout
@@ -56,12 +56,9 @@ KEY = "_inspector_host"
 #: The tabs, in order. Every window has all four on every page; one a page
 #: cannot fill is disabled, never removed.
 TABS: tuple[tuple[str, str], ...] = (
-    ("data", "Data"), ("display", "Display"), ("style", "Style"), ("detail", "Detail"),
+    ("data", "Data"), ("appearance", "Appearance"), ("detail", "Detail"),
 )
 
-#: Tabs whose first page takes the tab's whole height: the Style panel is a
-#: list that scrolls itself.
-FILLED_TABS = frozenset({"style"})
 
 #: The settings key the desk column's width is remembered under.
 WIDTH_SETTING = "review/inspector_width"
@@ -81,6 +78,34 @@ def add_root_finder(fn: RootFinder) -> None:
         _root_finders.append(fn)
 
 
+#: ``fn(ctx) -> band | None``: the band of the page on screen whose fixed buttons sit above the inspector while it is
+#: open at a desk, and the predicate naming those buttons (``band_fixed_actions`` registers both at import).
+_page_actions: tuple[Callable[[Any], Any], Callable[[QWidget], bool]] | None = None
+
+
+def set_page_actions(find: Callable[[Any], Any], lend: Callable[[QWidget], bool]) -> None:
+    global _page_actions
+    _page_actions = (find, lend)
+
+
+#: ``fn(ctx)``, called whenever what the inspector shows may have changed — opened, closed, another tab, another
+#: page (``band_fixed_actions`` registers the tab groups' refresh).
+_listeners: list[Callable[[Any], None]] = []
+
+
+def add_listener(fn: Callable[[Any], None]) -> None:
+    if fn not in _listeners:
+        _listeners.append(fn)
+
+
+def _notify(ctx) -> None:
+    for fn in list(_listeners):
+        try:
+            fn(ctx)
+        except RuntimeError:
+            swallowed()  # a group torn down with its page meanwhile
+
+
 class InspectorHost(QObject):
     """A window's inspector, the desk column it docks in, and which page it
     is serving."""
@@ -91,6 +116,7 @@ class InspectorHost(QObject):
         self.inspector = Inspector()
         self.inspector.setTabs(list(TABS))
         self.inspector.closeRequested.connect(lambda: close(ctx))
+        self.inspector.tabChanged.connect(lambda _key: _notify(ctx))
         #: The leaf the inspector was last filled from.
         self.leaf = ""
         #: Whether the user wants the desk column open: it closes itself on a
@@ -99,6 +125,8 @@ class InspectorHost(QObject):
         self.dock = None
         #: The phone's Controls sheet, as the shell registered it.
         self.phone = None
+        #: The band whose fixed buttons the inspector holds above itself (``_sync_page_actions``), or ``None``.
+        self.lent_band = None
         self._listener = self._on_layout
         phone_layout.add_listener(self._listener)
         self.destroyed.connect(lambda *_: phone_layout.remove_listener(self._listener))
@@ -107,6 +135,7 @@ class InspectorHost(QObject):
         """The layout switched: everything lent goes home before the rescale
         pass walks the widgets, and the desk column leaves the splitter."""
         try:
+            _return_page_actions(self)
             self.inspector.giveBackAll()
             self.leaf = ""
             if self.dock is not None and self.dock.isOpen():
@@ -123,10 +152,8 @@ class InspectorHost(QObject):
             return None
         self.dock = DockedPanel(split, self._desk_width, side="right", resizable=True,
                                 min_width=MIN_WIDTH, max_width=MAX_WIDTH)
+        # Its look is the window's (``ui/shell_frame``): in window style W1 the inspector is a panel of its own.
         self.dock.setObjectName("InspectorDock")
-        c = theme.Colors
-        self.dock.setStyleSheet(f"#InspectorDock {{ background-color: {c.rail};"
-                                f" border-left: 1px solid {c.border_subtle}; }}")
         self.dock.widthChanged.connect(self._remember_width)
         return self.dock
 
@@ -210,9 +237,11 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
         except RuntimeError:
             swallowed()  # a page torn down while it was asked
             continue
-        for key, widget in found.items():
+        for key, page in found.items():
+            # A finder gives a widget, or ``(widget, fill)`` for one that scrolls itself and takes the tab's height.
+            widget, fill = page if isinstance(page, tuple) else (page, False)
             if widget is not None and insp.tabWidget(key) is None:
-                insp.setTabWidget(key, widget, fill=key in FILLED_TABS)
+                insp.setTabWidget(key, widget, fill=fill)
 
 
 def fill(ctx) -> None:
@@ -225,6 +254,7 @@ def sync(ctx) -> None:
     """Follow a page change: give the last page its widgets back, and — while
     the inspector is open, or wanted at the desk — fill it from the new one."""
     if not ctx.widgets.has(KEY):
+        _notify(ctx)                      # no inspector yet: the page's group still learns what its page has
         return
     h = host(ctx)
     leaf = current_leaf(ctx)
@@ -239,11 +269,15 @@ def sync(ctx) -> None:
                 h.inspector.setTabWidget(key, None)
         h.leaf = ""
         return
+    # The last page's buttons go home first: lent, they sit in the inspector, where they read as the page on screen's
+    # to every finder that asks whether a button is current — the Appearance tab filled from the last page's style.
+    _return_page_actions(h)
     if not (is_open(ctx) or h.wanted):
         h.inspector.giveBackAll()
         h.leaf = ""
         return
     _fill_roots(ctx, h)
+    _sync_page_actions(h)
     if _first_usable(h.inspector) is None:
         _close_desk(h)                    # nothing to show here; ``wanted`` holds
     elif h.wanted and not is_open(ctx):
@@ -251,6 +285,7 @@ def sync(ctx) -> None:
         h.inspector.showTab(_first_usable(h.inspector))
     elif not h.inspector.isTabEnabled(h.inspector.currentTab() or ""):
         h.inspector.showTab(_first_usable(h.inspector))
+    _notify(ctx)
 
 
 def _first_usable(insp: Inspector) -> str | None:
@@ -267,12 +302,64 @@ def _open_desk(h: InspectorHost) -> bool:
         dock.setContentWidget(h.inspector)     # first use, or back from the phone's sheet
     h.inspector.show()
     dock.open()
+    _sync_page_actions(h)
+    _notify(h._ctx)
     return True
 
 
 def _close_desk(h: InspectorHost) -> None:
+    _return_page_actions(h)
     if h.dock is not None and shiboken6.isValid(h.dock) and h.dock.isOpen():
         h.dock.close()
+    _notify(h._ctx)
+
+
+# ── the page's fixed buttons, above the inspector ───────────────────────────
+
+def _return_page_actions(h: InspectorHost) -> None:
+    """Give the band whose buttons the inspector holds its buttons back."""
+    band, h.lent_band = h.lent_band, None
+    held = h.inspector.takeHeaderActions()
+    if band is not None and shiboken6.isValid(band):
+        band.reclaimActions()
+    elif held:
+        for w in held:                        # their band went with its page: they go with it
+            w.setParent(None)
+            w.deleteLater()
+
+
+def _sync_page_actions(h: InspectorHost) -> None:
+    """While the inspector is open at a desk, hold the page on screen's Display, Style and Share above it: it
+    stands beside the page, they are the buttons that open it, and the page's row gets their width. Anywhere else —
+    closed, in phone layout, on a page with no band — they are in their row."""
+    if _page_actions is None:
+        return
+    find, lend = _page_actions
+    open_at_desk = (not _on_phone(h) and h.dock is not None and shiboken6.isValid(h.dock) and h.dock.isOpen())
+    band = find(h._ctx) if open_at_desk else None
+    if band is h.lent_band:
+        return
+    _return_page_actions(h)
+    if band is not None:
+        # Level with the controls beside them: where the first of them stood in the row, measured before it leaves.
+        anchor = next((w for w in band.actions() if lend(w) and not w.isHidden()), None)
+        band.lendActions(lend, h.inspector.setHeaderActions)
+        h.lent_band = band
+        if anchor is not None:
+            _level_page_actions(h, anchor)
+            QTimer.singleShot(0, lambda: _level_page_actions(h, anchor))   # once the column has its geometry
+
+
+def _level_page_actions(h: InspectorHost, anchor: QWidget) -> None:
+    """Line the inspector's header and cap up with the page: the header as tall as the space above the band, the
+    cap as tall as the band, the group as far down it as the band's controls."""
+    band = h.lent_band
+    if band is None or not (shiboken6.isValid(band) and shiboken6.isValid(h.inspector)):
+        return
+    win = h.inspector.window()
+    band_top = band.mapTo(win, QPoint(0, 0)).y()
+    h.inspector.setCapGeometry(band_top - h.inspector.mapTo(win, QPoint(0, 0)).y(), band.height(),
+                               band.actionsTop())
 
 
 def _open_host(ctx, h: InspectorHost) -> bool:
@@ -339,7 +426,7 @@ def toggle_tab(ctx, tab: str, *, anchor: QWidget | None = None) -> bool:
     return open_tab(ctx, tab, anchor=anchor)
 
 
-def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "display",
+def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "appearance",
          large: bool = False, anchor: QWidget | None = None) -> bool:
     """Show *widget* as a page of the inspector, opening it if it is closed.
 
@@ -397,6 +484,7 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
     _fill_roots(ctx, h)
     insp = h.inspector
     insp.setTabWidget("detail", widget, fill=fill)
+    _notify(ctx)                          # the Detail tab has something now
     if not reveal:
         return insp.tabWidget("detail") is widget
     if not _open_host(ctx, h):
@@ -416,6 +504,7 @@ def clear_detail(ctx) -> None:
     insp.setTabWidget("detail", None)
     if was_on and is_open(ctx) and _first_usable(insp) is None:
         close(ctx)
+    _notify(ctx)
 
 
 def sync_soon(ctx) -> None:

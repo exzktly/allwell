@@ -10,29 +10,27 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QToolButton
+from PySide6.QtWidgets import QApplication
 
-from review.core import inspector_panels as panels
 from review.core import inspector_service as svc
 from tests import _surface_checks as surf
 from tests._minimal_shell import build_page
 
 
 def test_picking_a_map_through_the_page_changes_the_figure_s_colour_map(qtbot, mini_dataset):
-    ctx, window, _frame, _bands = build_page(qtbot, "Heat Map", mini_dataset)
-    display = next(b for b in window.findChildren(QToolButton)
-                   if panels.panel_of(b) is not None and panels.panel_of(b).root and b.isVisibleTo(window))
-    display.click()
+    from review.core.band_fixed_actions import group_of
+    ctx, window, _frame, bands = build_page(qtbot, "Heat Map", mini_dataset)
+    group_of(bands[0]).segment("appearance").click()
     QApplication.processEvents()
     selector = ctx.widgets.get("_heatmap_cmap_cb")
-    assert selector.isVisibleTo(window), "the Display tab does not show the colour-map selector"
+    assert selector.isVisibleTo(window), "the Appearance tab does not show the colour-map selector"
     before = selector.lut()
     QTest.mouseClick(selector._trigger, Qt.LeftButton, pos=QPoint(4, 4))
     QApplication.processEvents()
     insp = svc.inspector(ctx)
     listing = selector.listWidget()
     assert insp.currentWidget() is listing and insp.depth() == 1
-    assert insp.title_label.text() == "Colour map" and insp.crumb_label.text() == "Display"
+    assert insp.title_label.text() == "Colour map" and insp.crumb_label.text() == "Appearance"
     assert surf.depth(window) == 0, "the list opened a surface: " + surf.describe(surf.open_transients(window))
     target = next(row for row in selector._rows if row.name() not in (before,) and row.name() == "magma")
     assert target.isVisibleTo(window)
@@ -41,7 +39,7 @@ def test_picking_a_map_through_the_page_changes_the_figure_s_colour_map(qtbot, m
     QTest.mouseClick(target, Qt.LeftButton, pos=QPoint(4, 4))
     QApplication.processEvents()
     assert seen and seen[-1][0] == "magma" and selector.lut() == "magma"
-    assert insp.depth() == 0 and insp.currentTab() == "display", "picking a map did not leave the list"
+    assert insp.depth() == 0 and insp.currentTab() == "appearance", "picking a map did not leave the list"
     assert not insp.holds(listing)
 
 

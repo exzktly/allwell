@@ -135,7 +135,7 @@ _COLOURS, _COLOUR_HANDLER = "_aw_colour_pages", "_aw_colour_handler"
 
 def open_colour(ctx, anchor: QWidget, *, key: str, title: str, color,
                 on_pick: Callable[[object], None], recents: Iterable = (),
-                tab: str = "display") -> QWidget | None:
+                tab: str = "appearance") -> QWidget | None:
     """Show the colour page in the inspector, from the swatch *anchor*.
 
     *on_pick* is called with a ``QColor`` on every change — a swatch, the
@@ -170,7 +170,7 @@ def open_colour(ctx, anchor: QWidget, *, key: str, title: str, color,
 
 # ── a colour map ─────────────────────────────────────────────────────────────
 
-def wire_lut_selector(ctx, selector, *, key: str, title: str = "Colour map", tab: str = "display") -> None:
+def wire_lut_selector(ctx, selector, *, key: str, title: str = "Colour map", tab: str = "appearance") -> None:
     """Show *selector*'s searchable list of colour maps as a page of the
     inspector when its trigger is pressed, and leave the page when a map is
     picked. The selector (``widgets.lut_selector.LutSelector``) opens no

@@ -15,6 +15,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from review.features.nanowell.sections_panel import is_offered  # noqa: E402
 from review.features.nanowell import rare_donor_compute as dn  # noqa: E402
 from tests.test_nanowell_page import _loaded, _page, _prose, _texts, _write_nanowell_dataset  # noqa: E402
 from tests.test_nanowell_rare_responders_page import _choose  # noqa: E402
@@ -82,7 +83,7 @@ def _heads(ctx) -> list:
 def test_each_donor_s_drug_is_tested_against_its_own_control_and_the_mixed_group_is_named(page, qtbot):
     st = _open_rare(qtbot, page)
     combo = page.widgets.get("_nw_rare_donor_cb")
-    assert combo.isVisibleTo(page.window)
+    assert is_offered(page, combo)
     # The variable named Donor is read while nothing has been chosen, and the combo shows it.
     assert st.rare_donor == dn.AUTO and combo.currentData() == "v_donor"
     assert [combo.itemData(i) for i in range(combo.count())] == [dn.OFF, "v_donor", "v_mol"]
@@ -120,7 +121,7 @@ def test_the_donor_combo_is_hidden_while_the_plate_has_no_variable(page, qtbot):
 
     page.state.selection.variables = VariableSet()
     _open_rare(qtbot, page)
-    assert not page.widgets.get("_nw_rare_donor_cb").isVisibleTo(page.window)
+    assert not is_offered(page, page.widgets.get("_nw_rare_donor_cb"))
     # With no donor given, every group is tested against the one control, and the figure says so at its top.
     qtbot.waitUntil(lambda: len([t for i in range(4) for t in _texts(page, f"nw-rare-comparison-head:{i}")]) == 4,
                     timeout=30000)

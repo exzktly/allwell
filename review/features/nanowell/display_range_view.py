@@ -8,7 +8,7 @@ So it is the page's own setting (``NanowellState.display_ranges``, one range per
 settings), not the per-channel store the other viewers share: Review Image writes its automatic window into that
 store whenever it draws, which would change the page's range without anyone touching it.
 
-One setting, offered in one place: the **Display range** row of the page's Display tab, reading the range in force
+One setting, offered in one place: the **Display range** row of the page's Appearance tab, reading the range in force
 and opening the *min* / *max* / **Auto** page. It was a button beside each place the image channel is offered — the
 crop strip, the pop-out, the Extremes view and the Array view's Image — four buttons for one value, which crowded the
 band (the surfaces work, #1374 and after); every picture still follows it. Blank fields are Auto: each picture takes its
@@ -20,12 +20,13 @@ from __future__ import annotations
 from PySide6.QtWidgets import QPushButton
 
 from review.features.nanowell import controller as nwc
+from ui import buttons
 from review.core.inspector_panels import CHEVRON
 
 #: The row's title, and its page's.
 RANGE_TITLE = "Display range"
 
-#: The button that opens the Display range: the one row of the page's Display tab. A tuple, refreshed by
+#: The button that opens the Display range: the one row of the page's Appearance tab. A tuple, refreshed by
 #: :func:`refresh_display_range_buttons`, so a second place could join it without a second refresh.
 DISPLAY_RANGE_BUTTONS = ("_nw_display_range_btn",)
 
@@ -55,8 +56,7 @@ def button_text(ctx) -> str:
 
 def build_display_range_button(ctx, name: str) -> QPushButton:
     """The :data:`DISPLAY_RANGE_BUTTONS` row; a click opens the *min* / *max* / **Auto** page in the inspector."""
-    button = QPushButton(button_text(ctx))
-    button.setProperty("variant", "secondary")
+    button = buttons.default(button_text(ctx))
     button.setToolTip(RANGE_TIP)
     button.setObjectName(name)
     button.clicked.connect(lambda _=False: open_display_range(ctx, button))
@@ -95,7 +95,7 @@ def open_display_range(ctx, anchor) -> None:
     page.setCaption(f"{nwc.display_key(ctx.state.feature_slice('nanowell')).upper()} — the brightness window "
                     "every picture on this page is drawn in.")
     page.setRange(None if chosen is None else chosen[0], None if chosen is None else chosen[1])
-    inspector_service.push(ctx, "nanowell/display_range", RANGE_TITLE, page, tab="display", anchor=anchor)
+    inspector_service.push(ctx, "nanowell/display_range", RANGE_TITLE, page, tab="appearance", anchor=anchor)
 
 
 def refresh_display_range_buttons(ctx) -> None:

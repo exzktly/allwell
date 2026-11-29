@@ -156,6 +156,11 @@ def _inspector_pages(review, qapp, name: str, seen: set[str]) -> Iterator[str]:
                     row.click()
                 pump(qapp, 20, 300)
                 yield f"{name} ▸ {panel.title} ▸ {label}"
+                if inner is not None:
+                    # Back to the root page before the next row: pages pushed one over another stack their crumb
+                    # ("Data › Colour split › Layers › …"), which is no page a person opens.
+                    inspector_service.pop(ctx)
+                    pump(qapp, 20, 200)
             inspector_service.close(ctx)
             pump(qapp, 20, 200)
 

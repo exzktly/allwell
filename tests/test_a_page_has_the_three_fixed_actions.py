@@ -1,9 +1,8 @@
-"""Every page that has a band ends it in Display · Style · Share.
+"""Every page that has a band ends it in one tab group: Data | Appearance | Detail | Share.
 
-No kind of control had a fixed place; the band's last three buttons are now
-the same three on every page, from one factory
-(``review/core/band_fixed_actions.finish_band``), with a disabled button where
-a page has nothing for that slot.
+No kind of control had a fixed place; every band now ends in the same group, from one factory
+(``review/core/band_fixed_actions.finish_band``): the inspector's three tabs as one connected button, with the page's
+Share menu at its end (a disabled one where a page has nothing to share), and a tab the page has nothing for greyed.
 
 Two halves, because neither covers the other:
 
@@ -11,8 +10,8 @@ Two halves, because neither covers the other:
   Plotting page's shared band, also calls ``finish_band``. Stated against the
   source and against the feature registry, so a new Plotting leaf is covered
   by being declared (CLAUDE.md §3, *A new tab is not one edit*).
-* **Measured.** Pages are built through their real builders and the buttons
-  the row actually ends in are read off the band.
+* **Measured.** Pages are built through their real builders and the group the
+  row actually ends in is read off the band.
 """
 
 from __future__ import annotations
@@ -105,40 +104,39 @@ def test_every_plotting_leaf_the_registry_lists_finishes_a_slot():
 
 # ── measured ──────────────────────────────────────────────────────────────────
 
-#: Pages built here through the registry's builder, with what each of the
-#: three is on that page: ``True`` for a working button, ``False`` for the
-#: disabled placeholder.
+#: Pages built here through the registry's builder, with which of the group's tabs each has something for
+#: (Data, Appearance, Detail) — nothing is picked, so no Detail — and whether its Share is a working menu.
 PAGES = {
-    "Bar Plots": (True, True, True),
-    # Their Display held only the error band's statistic and replicate unit, which are the Data tab's
-    # Statistics row: nothing is left to display, so the slot is the placeholder.
-    "Line Graphs": (False, True, True),
-    "Response Curves": (False, True, True),
-    "Heat Map": (True, True, True),
-    "Distribution": (False, True, True),
-    "Multivariate": (False, True, True),
-    "Spatial": (False, True, True),
-    "Nanowells": (True, True, True),        # Display holds the page's one Display range row
+    "Bar Plots": ((False, True, False), True),
+    "Line Graphs": ((False, True, False), True),
+    "Response Curves": ((False, True, False), True),
+    "Heat Map": ((False, True, False), True),
+    "Distribution": ((False, True, False), True),
+    "Multivariate": ((False, True, False), True),
+    "Spatial": ((False, True, False), True),
+    "Nanowells": ((True, True, False), True),     # its Data page: the Subset, Cohort, Baseline, Smoothing, …
 }
 
 
 @pytest.mark.parametrize("name", sorted(PAGES))
-def test_the_row_ends_in_display_style_share(name, qtbot, mini_dataset):
-    """Wrong implementations: a page that never calls the factory (its row
-    ends in whatever it added last), a factory that appends without ordering
-    (Share before Style), a missing slot left as a gap rather than a disabled
-    button, or a placeholder left enabled."""
+def test_the_row_ends_in_the_tab_group_with_share_at_its_end(name, qtbot, mini_dataset):
+    """Wrong implementations: a page that never calls the factory (its row ends in whatever it added last, and
+    its Display and Style buttons still stand in it), a factory that leaves Share outside the group, a tab the page
+    has nothing for left pressable, or a Share placeholder left enabled."""
     from tests._minimal_shell import build_page
     _ctx, _window, _frame, bands = build_page(qtbot, name, mini_dataset)
     assert bands, f"{name} built no band"
     band = bands[0]
-    # A leaf of a shared band owns a slot of it; any other page owns its band.
-    target = band.slot(band.slot_names()[0]) if band.slot_names() else band
-    three = fixed.fixed_actions(target)
-    assert [fixed.role_of(b) for b in three] == ["display", "style", "share"]
-    assert [b.text().replace("▾", "").strip() for b in three] == ["Display", "Style", "Share"]
-    row = band.actions()
-    last_shown = [w for w in row if not w.isHidden()][-3:]
-    assert last_shown == three, "the row does not end in the three fixed buttons"
-    assert tuple(not b.property(fixed.PLACEHOLDER_PROPERTY) for b in three) == PAGES[name]
-    assert tuple(b.isEnabled() for b in three) == PAGES[name], "a placeholder must be disabled"
+    group = fixed.group_of(band)
+    assert group is not None, f"{name}'s band has no tab group"
+    shown = [w for w in band.actions() if not w.isHidden()]
+    assert shown[-1] is group, "the row does not end in the tab group"
+    assert not any(fixed.role_of(w) in ("appearance", "style", "share") for w in shown), \
+        "a page's display, style or share button still stands in the row"
+    assert [group.segment(k).text() for k in group.keys()] == ["Data", "Appearance", "Detail"]
+    shares = [w for w in group.trailing() if not w.isHidden()]
+    assert [fixed.role_of(w) for w in shares] == ["share"]
+    tabs, share_works = PAGES[name]
+    assert tuple(group.segment(k).isEnabled() for k in group.keys()) == tabs
+    assert shares[0].isEnabled() == share_works and bool(shares[0].property(fixed.PLACEHOLDER_PROPERTY)) != share_works
+    assert group.current() is None, "a segment is lit while the inspector is closed"

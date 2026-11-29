@@ -122,7 +122,8 @@ def test_the_statistics_row_reads_the_toggles_it_holds(qtbot, mini_dataset):
     assert insp.currentWidget() is panels.panel_of(row).content
     sem = [b for b in ctx.runtime.sem.btns if panels.panel_of(row).content.isAncestorOf(b)]
     assert len(sem) == 1
-    sem[0].click()
+    # The SEM / SD choice is a segmented control (design language D13): choose the other segment.
+    sem[0].setCurrentByData(not before)
     QApplication.processEvents()
     assert bool(ctx.state.plot.use_sem) is not before
     assert row.text().startswith(f"Statistics: {'SD' if before else 'SEM'} · "), row.text()

@@ -12,6 +12,7 @@ import math
 import numpy as np
 import pytest
 
+from review.features.nanowell.sections_panel import is_offered
 from review.features.nanowell import distribution_compute as dc
 from review.features.nanowell import distribution_style_compute as dsc
 from review.features.nanowell.state import NanowellState
@@ -224,7 +225,7 @@ def test_the_show_control_and_the_smoothing_slider_redraw_the_page(qtbot, tmp_pa
     fig = ctx.widgets.get("_nw_fig")
     seg = ctx.widgets.get("_nw_dist_style_seg")
     slider = ctx.widgets.get("_nw_violin_smooth_slider")
-    assert seg.isVisible() and slider.isVisible()
+    assert is_offered(ctx, seg) and is_offered(ctx, slider)
     assert st.hits.entries and slider.isEnabled()                # Auto, two wells: dots; Smoothing usable
 
     seg.setCurrentIndex(dsc.STYLE_KEYS.index("violin"))
@@ -238,7 +239,7 @@ def test_the_show_control_and_the_smoothing_slider_redraw_the_page(qtbot, tmp_pa
     assert "Violin smoothing 2.00× the automatic (Scott's rule) bandwidth." in _texts(ctx, "nw-footer")
 
     bins = ctx.widgets.get("_nw_hist_bins_spin")
-    assert bins.isVisible() and not bins.isEnabled()             # Violin: nothing to bin
+    assert is_offered(ctx, bins) and not bins.isEnabled()             # Violin: nothing to bin
     seg.setCurrentIndex(dsc.STYLE_KEYS.index("histogram"))
     assert st.dist_style == "histogram"
     assert any(p.get_gid() == "nw-histogram" for ax in fig.axes for p in ax.patches)
@@ -264,7 +265,7 @@ def test_the_show_control_and_the_smoothing_slider_redraw_the_page(qtbot, tmp_pa
     assert not slider.isEnabled()                                # nothing for it to smooth
 
     nwc.set_view(ctx, "trajectories")                            # a view with no beeswarm: neither control shown
-    assert not seg.isVisible() and not slider.isVisible()
+    assert not is_offered(ctx, seg) and not is_offered(ctx, slider)
 
 
 # ── a well no shape can be drawn for ─────────────────────────────────────────

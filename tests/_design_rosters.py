@@ -1,0 +1,37 @@
+"""The rosters of the design-language guards: per file, how many sites of each rule's breach existed when the
+guard was written. Each only shrinks (``tests/_design_scan.py``); the rows that empty them are in
+``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` (D10 text roles, D11 buttons, D12 spacing and style sheets, D13
+wording). Generated once from the tree and edited down by hand from then on — never regenerated upward.
+"""
+
+from __future__ import annotations
+
+TEXT_ROLE: dict[str, int] = {
+    # Group rows of the parameter tree set bold: tree items, which the text roles do not reach, in a tree that
+    # shows the whole raw pipeline_info.json (D27 kept it a tree).
+    "review/features/home/pipeline_info/tab_view.py": 3,
+}
+BUTTON_CONSTRUCTOR: dict[str, int] = {
+}
+STYLE_SHEET: dict[str, int] = {
+    # The figure's facet labels at the point sizes the figure plan computes: figure layout, not chrome
+    "review/features/image_browser/image_table/facet_view.py": 4,
+    # Phone layout's rescale pass rewriting a widget's own font sizes in place (ARCHITECTURE §8, The UI scale); D29 owns it
+    "ui/phone_shell.py": 1,
+}
+SPACING: dict[str, int] = {
+    # -1 is Qt's "use the style's spacing" sentinel, restored when phone layout ends: not a gap.
+    "review/features/home/groups/tab_view.py": 1,
+    # The margin round the Image Table's tiles and their gap read from the user's settings: the figure's own
+    # layout, not chrome.
+    "review/features/image_browser/image_table/controller.py": 2,
+    # Qt's -1 "use the style's spacing" sentinel, restored when phone layout ends: not a gap. (The touch points
+    # are spacing tokens times the phone unit since row D29.)
+    "ui/phone_shell.py": 1,
+}
+SENTENCE_CASE: dict[str, int] = {
+}
+STATE_IN_LABEL: dict[str, int] = {
+}
+UNSET: dict[str, int] = {
+}

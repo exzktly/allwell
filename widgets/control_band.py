@@ -42,7 +42,7 @@ No All-Well coupling — a plain reusable widget.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ui import theme
 from widgets import form_registry
@@ -54,6 +54,16 @@ from widgets.flow_layout import FlowLayout, flow_break, flow_group, sync_flow_he
 #: Sentinel for "this band's page has not chosen a leaf yet" — distinct from
 #: ``None``, which is the page explicitly showing no leaf's controls at all.
 _NO_SLOT = object()
+
+
+def _compact_segments(widgets) -> None:
+    """Draw every segmented control among *widgets* at the band's row height (``SegmentedControl.setCompact``): at
+    a form's height one made its band taller than a band is on every other page."""
+    from widgets.segmented_control import SegmentedControl
+
+    for widget in widgets:
+        for seg in ([widget] if isinstance(widget, SegmentedControl) else []) + widget.findChildren(SegmentedControl):
+            seg.setCompact(True)
 
 
 def _fit_checkboxes(widgets) -> None:
@@ -150,6 +160,18 @@ class ControlBand(QWidget):
     ROW_H = 28
 
     @classmethod
+    def caption_height(cls) -> int:
+        """The height a scope item's label takes above its control (design language §5: a field's label is outside
+        the control, above it): the label role's line, at least."""
+        return theme.Typography.small_size + theme.Spacing.xs
+
+    @classmethod
+    def line_height(cls) -> int:
+        """One line of the band: a label above a control row. Every line is this tall whether or not its items
+        have labels, so a band is one height on every page."""
+        return cls.caption_height() + theme.Spacing.xs + cls.ROW_H
+
+    @classmethod
     def band_height(cls) -> int:
         """The height of a band showing one row — the same on every page.
 
@@ -157,7 +179,7 @@ class ControlBand(QWidget):
         the content below starts at the same y as it does on a page that has
         controls (:mod:`widgets.page_body`).
         """
-        return cls.ROW_H + 2 * theme.Spacing.sm
+        return cls.line_height() + 2 * theme.Spacing.sm
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -165,6 +187,10 @@ class ControlBand(QWidget):
         #: The form the band is laid out as (``setForm``), or ``None``.
         self._form = None
         self._action_rank = None
+        #: Actions lent to another host (``lendActions``), with the visibility each had: ``(widget, hidden)``.
+        self._lent_actions: list[tuple[QWidget, bool]] = []
+        #: While actions are lent: ``(lend, to)``, so an action added meanwhile that *lend* names goes to *to* too.
+        self._lending = None
         self._form_items: tuple[list, list] = ([], [])
         #: Which leaf's controls the row is showing. ``_NO_SLOT`` until the page
         #: first selects one, which is what lets a band with no leaves at all
@@ -189,11 +215,17 @@ class ControlBand(QWidget):
         self._scope = FlowLayout(self._scope_host)
         self._scope.setContentsMargins(0, 0, 0, 0)
         self._scope.setSpacing(s.sm)
+        # Labels sit above their controls, so the controls of a line share its bottom edge — a button with no label
+        # beside a labelled box sits level with the box, not with its label.
+        self._scope.setAlignBottom(True)
         sync_flow_height(self._scope_host)
 
         self._actions = QHBoxLayout()
         self._actions.setSpacing(s.sm)
+        # Level with the first line's controls: below where a label sits, at the top of a wrapped band (not at its
+        # bottom, under the last line).
         self._actions.setAlignment(Qt.AlignTop)
+        self._actions.setContentsMargins(0, self.caption_height() + s.xs, 0, 0)
 
         # The scope host takes the slack, which is what pins the actions right.
         #: Scope items pinned to the end of the row — see ``add_scope``.
@@ -232,11 +264,19 @@ class ControlBand(QWidget):
         if not widgets:
             raise ValueError("add_scope needs at least one widget")
         _fit_checkboxes(widgets)
+        _compact_segments(widgets)
         if label:
-            cap = QLabel(label, self._scope_host)
-            cap.setObjectName("Muted")
-            item = flow_group(self._scope_host, cap, *widgets)
+            # The label above its control(s), in the label role (design language §5); the controls in a row under it.
+            item = QWidget(self._scope_host)
             item.setObjectName("ControlBandGroup")
+            column = QVBoxLayout(item)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(theme.Spacing.xs)
+            cap = QLabel(label, item)
+            cap.setProperty("textRole", "label")
+            cap.setMinimumHeight(self.caption_height())
+            column.addWidget(cap)
+            column.addWidget(widgets[0] if len(widgets) == 1 else flow_group(item, *widgets))
         elif len(widgets) == 1:
             item = widgets[0]
             item.setParent(self._scope_host)
@@ -282,11 +322,21 @@ class ControlBand(QWidget):
         if widget.property(PANEL_PROPERTY) == PANEL_ROW:
             return self.add_scope("", widget)
         _fit_checkboxes((widget,))
+        if self._lending is not None and self._lending[0](widget):
+            # Lent while it was being added — a leaf of a shared band built after the band lent its actions: it goes
+            # where its siblings are.
+            self._lent_actions.append((widget, widget.isHidden()))
+            self._lending[1]([widget])
+            return widget
         widget.setParent(self)
         self._actions.addWidget(widget)
         if self._action_rank is not None:
             self.order_actions(self._action_rank)     # the fixed buttons stay last
         return widget
+
+    def takeAction(self, widget: QWidget) -> None:
+        """Take *widget* out of the action zone, leaving its parent and visibility to the caller."""
+        self._actions.removeWidget(widget)
 
     def actions(self) -> list[QWidget]:
         """The action zone's widgets, in the order they are laid out."""
@@ -312,6 +362,48 @@ class ControlBand(QWidget):
             hidden = w.isHidden()
             self._actions.addWidget(w)
             w.setHidden(hidden)
+
+    def lendActions(self, lend, to) -> list[QWidget]:
+        """Take the action-zone widgets *lend(widget)* is true for out of the row, in their order, and hand them to
+        *to(widgets)* for another host to lay out — the window's inspector holds a page's fixed buttons above itself
+        while it is open, and the row gets their width. Until :meth:`reclaimActions`, an action added that *lend* names
+        goes to *to* as well (a shared band's leaves are built lazily, each adding its own buttons). Each keeps the
+        visibility the page gives it meanwhile. Returns the widgets lent, ``[]`` while the band is a form or is already
+        lending."""
+        if self._form is not None or self._lending is not None:
+            return []
+        self._lending = (lend, to)
+        for w in [w for w in self.actions() if lend(w)]:
+            hidden = w.isHidden()
+            self._actions.removeWidget(w)
+            self._lent_actions.append((w, hidden))
+        self.updateGeometry()
+        lent = [w for w, _hidden in self._lent_actions]
+        to(lent)
+        return lent
+
+    def actionsTop(self) -> int:
+        """Where the action zone's buttons stand, in the band's coordinates: below the caption line, level with the
+        controls (a host holding lent actions stands them there too)."""
+        return self._actions.contentsMargins().top() + self.layout().contentsMargins().top()
+
+    def lentActions(self) -> list[QWidget]:
+        """The widgets :meth:`lendActions` has lent, in order."""
+        return [w for w, _hidden in self._lent_actions]
+
+    def reclaimActions(self) -> None:
+        """Put the lent actions back at the end of the action zone, in their order, each with the visibility it has
+        now (the page may have shown or hidden one while it was away)."""
+        lent, self._lent_actions = self._lent_actions, []
+        self._lending = None
+        for w, _was_hidden in lent:
+            hidden = w.isHidden()
+            w.setParent(self)
+            self._actions.addWidget(w)
+            w.setHidden(hidden)
+        if lent and self._action_rank is not None:
+            self.order_actions(self._action_rank)
+        self.updateGeometry()
 
     def setStacked(self, on: bool) -> None:
         """Flow the right-hand actions in with the scope controls.
@@ -473,6 +565,13 @@ class ControlBand(QWidget):
         for slot_name, slot in self._slots.items():
             slot.setSlotVisible(slot_name == name)
 
+    def slotNameOf(self, widget: QWidget) -> str | None:  # noqa: N802 — Qt naming
+        """The name of the slot whose controls include *widget*, or ``None`` for a control the whole band shares."""
+        for name, slot in self._slots.items():
+            if any(item is widget for item in slot.items()):
+                return name
+        return None
+
     def current_slot(self) -> str | None:
         """The slot the row is showing, or ``None`` if it is showing none."""
         return None if self._current_slot is _NO_SLOT else self._current_slot
@@ -525,7 +624,7 @@ class ControlBand(QWidget):
         if self._form is not None:
             return self._form_height(width)
         scope = self._scope.heightForWidth(self._scope_width_for(width))
-        return max(scope, self._action_height(), self.ROW_H) + self._chrome_height()
+        return max(scope, self._action_height(), self.line_height()) + self._chrome_height()
 
     def minimumSizeHint(self):  # Qt naming
         """One row of controls — never shorter than the action zone.
@@ -541,7 +640,7 @@ class ControlBand(QWidget):
             return hint
         row = self._scope.heightForWidth(1_000_000)   # unwrapped: a single row
         hint.setHeight(
-            max(row, self._action_height(), self.ROW_H) + self._chrome_height()
+            max(row, self._action_height(), self.line_height()) + self._chrome_height()
         )
         return hint
 

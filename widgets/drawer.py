@@ -88,6 +88,7 @@ class Drawer(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self._host = host
         self._edge = edge if edge in ("right", "left", "bottom") else "right"
+        self.setProperty("edge", self._edge)
         self._top_inset = top_inset
         self._bottom_inset = bottom_inset
         # An int, or a callable re-asked on every open and resize (phone
@@ -115,7 +116,6 @@ class Drawer(QWidget):
         self._anim.finished.connect(self._on_anim_finished)
 
         host.installEventFilter(self)
-        self.setStyleSheet(self._build_qss())
         self.hide()
 
     # ── API ──────────────────────────────────────────────────────────────
@@ -274,25 +274,25 @@ class Drawer(QWidget):
             return
         super().keyPressEvent(event)
 
-    def _build_qss(self) -> str:
-        c, r = theme.Colors, theme.Radii
-        if self._edge == "bottom":
-            frame = (f"border-top: 1px solid {c.border_subtle};"
-                     f" border-top-left-radius: {r.lg}px;"
-                     f" border-top-right-radius: {r.lg}px;")
-        elif self._edge == "left":
-            frame = f"border-right: 1px solid {c.border_subtle};"
-        else:
-            frame = (f"border-left: 1px solid {c.border_subtle};"
-                     f" border-top-left-radius: {r.lg}px;"
-                     f" border-bottom-left-radius: {r.lg}px;")
-        return f"""
-        #Drawer {{
-            background-color: {c.rail};
-            {frame}
-        }}
-        #DrawerBackdrop {{ background: transparent; }}
-        """
+
+def qss() -> str:
+    """The drawer's rules, one per edge it opens from (the ``edge`` property), for the application sheet."""
+    c, r = theme.Colors, theme.Radii
+    return f"""
+    #Drawer {{ background-color: {c.rail}; }}
+    #Drawer[edge="bottom"] {{
+        border-top: 1px solid {c.border_subtle};
+        border-top-left-radius: {r.lg}px;
+        border-top-right-radius: {r.lg}px;
+    }}
+    #Drawer[edge="left"] {{ border-right: 1px solid {c.border_subtle}; }}
+    #Drawer[edge="right"] {{
+        border-left: 1px solid {c.border_subtle};
+        border-top-left-radius: {r.lg}px;
+        border-bottom-left-radius: {r.lg}px;
+    }}
+    #DrawerBackdrop {{ background: transparent; }}
+    """
 
 
 # ── standalone visual test ──────────────────────────────────────────────────
@@ -310,12 +310,12 @@ if __name__ == "__main__":
     hv = QVBoxLayout(host)
     pad = theme.Spacing.lg
     hv.setContentsMargins(pad, pad, pad, pad)
-    title = QLabel("Drawer — click 'Open Analyze' (Esc / click-outside to dismiss)")
-    title.setObjectName("Title")
+    title = QLabel("Drawer — click “Open Analyze” (Esc or a click outside dismisses it)")
+    title.setProperty("textRole", "pageTitle")
     title.setWordWrap(True)
     hv.addWidget(title)
     open_btn = QPushButton("Open Analyze")
-    open_btn.setObjectName("Primary")
+    open_btn.setProperty("variant", "default")
     hv.addWidget(open_btn, 0, Qt.AlignLeft)
     hv.addStretch(1)
 
@@ -325,9 +325,9 @@ if __name__ == "__main__":
     cv.setContentsMargins(0, 0, 0, 0)
     cv.setSpacing(theme.Spacing.md)
     h2 = QLabel("Analyze")
-    h2.setObjectName("Title")
+    h2.setProperty("textRole", "pageTitle")
     cv.addWidget(h2)
-    cv.addWidget(QLabel("Pipeline input directory:"))
+    cv.addWidget(QLabel("Pipeline input directory"))
     cv.addWidget(QLineEdit())
     cv.addWidget(QPushButton("Run pipeline"))
     cv.addStretch(1)

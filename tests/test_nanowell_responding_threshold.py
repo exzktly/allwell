@@ -11,7 +11,7 @@ The page fixture's latest timepoint is ``t_a``, where A01's nanowells hold 2, 4,
 
 from __future__ import annotations
 
-from review.features.nanowell.values_view import is_offered
+from review.features.nanowell.sections_panel import is_offered
 
 import csv
 import math

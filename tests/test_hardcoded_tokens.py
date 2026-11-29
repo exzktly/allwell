@@ -70,7 +70,9 @@ COLOUR_ALLOWLIST = {
     "widgets/color_swatch_row.py": "__main__ demo block",
     "widgets/gradient_strip.py": "__main__ demo block",
     "widgets/saved_selections_list.py":
-        "widgets/ may not import review; the two fallbacks restate theme's",
+        "the colour a saved selection gets when its record holds none (#5B9BF8, the first rank colour): data "
+        "the on-disk format fixes, no theme token has this value, and choosing another would recolour "
+        "selections that were saved without one",
     "allwell.py": "the app-icon painter's own art palette (see _ICON_* below it)",
 }
 
@@ -98,8 +100,8 @@ FREE_VALUES = frozenset({0, 16777215})
 #     close beside other work. New modules name their size instead, as the
 #     Playground's nanowell window does (``_POPUP_W`` / ``_POPUP_H``).
 #   * ``font-size`` inside QSS strings — the guard reads the AST, so a size
-#     written into a stylesheet f-string is invisible to it. ``selection_chip``
-#     had one and it was found by reading, not by this.
+#     written into a stylesheet f-string is invisible to it. The rail's count
+#     chip had one and it was found by reading, not by this.
 #
 # Both are real gaps. Widening the roster is the fix; doing it means converting
 # the sites first, exactly as the pixel setters were converted.
@@ -110,33 +112,18 @@ FREE_VALUES = frozenset({0, 16777215})
 # Pixel literals reachable only *inside* an expression — a floor or a multiplier
 # beside a font-metric term, e.g. ``setMinimumWidth(max(80, fm.horizontalAdvance(…)))``.
 # The floor is as much a design decision written at the call site as a bare
-# number is, so the scan reports them; these predate this ratchet and sit in
-# modules the naming sweep did not otherwise touch, so lifting them is separate
-# work rather than a reason to weaken the scan. Shrink-only: name one, delete
-# its line.
-EXPRESSION_ALLOWLIST = {
-    "widgets/color_picker_popover.py:237",
-    "widgets/color_picker_popover.py:242",
-    "widgets/empty_state.py:165",
-    "widgets/empty_state.py:166",
-    "widgets/lut_selector.py:120",
-    "widgets/lut_selector.py:125",
-    "widgets/lut_selector.py:171",
-    "widgets/lut_selector.py:265",
-    "widgets/lut_selector.py:266",
-    "widgets/stepper.py:291",
-    "widgets/stepper.py:392",
-    "widgets/styled_slider.py:41",
-    "widgets/styled_slider.py:44",
-}
+# number is, so the scan reports them. The list is empty: each was named as a
+# module constant. An entry added here is a ``path:line`` with a reason beside it.
+EXPRESSION_ALLOWLIST: set[str] = set()
 
-#: The modules that *define* the tokens, and so may write the literals. Same
+#: The modules that *define* the tokens, and so may write the literals: the token classes and the palettes
+#: applied onto them. Same
 #: shape as the well-token guard exempting ``util/well_token.py``.
 #:
 #: Matched on the repository-relative path, not the basename: `theme.py` as a
 #: basename exempts any file of that name anywhere in the tree, which is a
 #: standing invitation to add a second one and inherit the exemption for free.
-_TOKEN_HOMES = {"ui/theme.py"}
+_TOKEN_HOMES = {"ui/theme.py", "ui/palettes.py"}
 
 
 def _bare_ints(node: ast.AST) -> list[int]:

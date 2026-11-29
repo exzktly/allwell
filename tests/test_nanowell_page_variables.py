@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 from matplotlib.colors import to_hex
 
+from review.features.nanowell.sections_panel import is_offered
 from review.domain import sample_variables as sv
 from review.domain import variable_series as vs
 from review.features.nanowell import distribution_compute as dc
@@ -243,9 +244,9 @@ def test_without_variables_group_by_is_hidden_and_colour_and_split_says_where_to
     ctx.state.selection.selected_wells = {"A01"}
     _loaded(qtbot, ctx)
     nwc.redraw(ctx)
-    assert not ctx.widgets.get("_nw_groupby_grp").isVisibleTo(ctx.window)
+    assert not is_offered(ctx, ctx.widgets.get("_nw_groupby_grp"))
     button = ctx.widgets.get("_nw_decorate_btn")
-    assert button.isVisibleTo(ctx.window) and button.text() == "Colour && split ›"
+    assert is_offered(ctx, button) and button.text() == "Colour && split ›"
     content = inspector_panels.panel_of(button).content
     notes = [lab for lab in content.findChildren(QLabel) if lab.text() == NO_VARIABLES_NOTE]
     assert len(notes) == 1 and not notes[0].isHidden()
@@ -257,7 +258,7 @@ def test_group_by_on_the_page_regroups_the_page_by_the_variable_s_values(page, q
 
     nwc.redraw(page)
     group = page.widgets.get("_nw_groupby_cb")
-    assert page.widgets.get("_nw_groupby_grp").isVisibleTo(page.window)
+    assert is_offered(page, page.widgets.get("_nw_groupby_grp"))
     assert [group.itemText(i) for i in range(group.count())] == ["Wells / groups", "Cell line", "Dose"]
     _choose(group, "dose")
     assert page.state.plot.group_by_variable == "dose"
@@ -281,9 +282,9 @@ def test_decorate_is_offered_on_the_distribution_view_only(page):
 
     button = page.widgets.get("_nw_decorate_btn")
     nwc.set_view(page, "distribution")
-    assert button.isVisibleTo(page.window)
+    assert is_offered(page, button)
     nwc.set_view(page, "trajectories")
-    assert not button.isVisibleTo(page.window)
+    assert not is_offered(page, button)
 
 
 def test_colour_by_on_the_page_recolours_the_dots_on_the_canvas(page):

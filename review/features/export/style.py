@@ -122,7 +122,7 @@ def _sidebars(win) -> dict:
 def ensure_sidebar(win, fig, default_name: str, canvas=None):
     """The style panel of *fig*, built on first use and kept for the life of
     the window. It is built in the window's park, hidden; the inspector
-    borrows it as its Style tab."""
+    borrows it as its Appearance tab."""
     # Lazy import: the view module imports symbols defined above, so a
     # top-level import would create a circular dependency.
     from review.features.export.properties_view import ExportStyleSidebar
@@ -197,14 +197,14 @@ def prepare_sidebar(win, sb, fig, canvas) -> None:
 
 def launch_export_editor(win, fig, default_name: str, *, plot_bg: str = "",
                           canvas=None) -> _ExportEditorSession | None:
-    """Open the inspector's Style tab on *fig*'s panel."""
+    """Open the inspector's Appearance tab on *fig*'s style panel."""
     try:
         from review.core import inspector_service
         sb = ensure_sidebar(win, fig, default_name, canvas)
         prepare_sidebar(win, sb, fig, canvas)
         ctx = getattr(win, "_ctx", None)
         if ctx is not None:
-            inspector_service.open_tab_with(ctx, "style", sb, fill=True)
+            inspector_service.open_tab_with(ctx, "appearance", sb, fill=True)
         return _ExportEditorSession(sb)
     except Exception as exc:
         QMessageBox.warning(win if isinstance(win, QWidget) else None,
@@ -215,12 +215,12 @@ def launch_export_editor(win, fig, default_name: str, *, plot_bg: str = "",
 def style_sidebar(win, plot_key: str) -> QWidget | None:
     """The style panel of *plot_key*'s figure, brought up to date and ready to
     be shown — or ``None`` for an unknown key or a figure not drawn yet. This
-    is what the inspector's Style tab holds (``review/core/style_tab.py``)."""
+    is what the inspector's Appearance tab holds (``review/core/appearance_tab.py``)."""
     return open_export_style_panel(win, plot_key, show=False)
 
 
 def open_export_style_panel(win, plot_key: str, *, show: bool = True) -> QWidget | None:
-    """Toggle the inspector's Style tab for ``plot_key``'s figure — or, with
+    """Toggle the inspector's Appearance tab for ``plot_key``'s figure — or, with
     ``show=False``, only build that figure's panel and return it.
 
     A plot page reaches its style panel by handing
@@ -301,7 +301,7 @@ def _toggle_export_style_panel(win, plot_key: str, spec) -> None:
     from review.core import inspector_service
     existing = (getattr(win, "_export_style_sidebars", {}) or {}).get(id(fig))
     ctx = getattr(win, "_ctx", None)
-    if existing is not None and ctx is not None and inspector_service.shows_root(ctx, "style", existing):
+    if existing is not None and ctx is not None and inspector_service.shows_root(ctx, "appearance", existing):
         inspector_service.close(ctx)
         return
     from ui import theme

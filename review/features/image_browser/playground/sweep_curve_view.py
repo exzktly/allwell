@@ -29,9 +29,7 @@ controller's.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog, QVBoxLayout
-
-from ui import theme
+from ui import dialog_chrome, theme
 
 #: ``gid`` of the measured line, so the hit test reads the points the user can
 #: actually see rather than a copy of them held somewhere else.
@@ -50,22 +48,9 @@ def show_threshold_curve(ctx, curve, *, on_pick=None, picked=None) -> None:
     *on_pick(threshold)* is called with the sampled threshold nearest a press
     on the line; *picked* is the threshold to ring on the curve, if any.
     """
-    from matplotlib.figure import Figure
-
-    from widgets.canvas import make_canvas
-
     popup = getattr(ctx.runtime.playground, "sweep_curve_popup", None)
     if popup is None or not popup.isVisible():
-        popup = QDialog(ctx.window)
-        popup.setWindowTitle("Threshold curve")
-        popup.resize(820, 460)
-        layout = QVBoxLayout(popup)
-        layout.setContentsMargins(8, 8, 8, 8)
-        fig = Figure(figsize=(7.8, 4.4), dpi=100)
-        canvas = make_canvas(fig)
-        layout.addWidget(canvas)
-        from widgets.mpl_toolbar import MplToolbar
-        layout.addWidget(MplToolbar(canvas, popup))
+        popup, fig, canvas = dialog_chrome.curve_window(ctx.window, "Threshold curve")
         popup.finished.connect(
             lambda _r: setattr(ctx.runtime.playground, "sweep_curve_popup", None))
         popup._fig = fig
@@ -133,9 +118,9 @@ def draw_threshold_curve(fig, curve, *, picked=None) -> None:
     same as the line being there.
     """
     fig.clear()
-    bg = theme.Colors.panel
+    bg = theme.Colors.card
     txt_pri = theme.Colors.text_primary
-    txt_mut = theme.Colors.text_muted
+    txt_mut = theme.Colors.text_secondary
     fig.patch.set_facecolor(bg)
     ax = fig.add_subplot(111)
     ax.set_facecolor(bg)
@@ -169,7 +154,7 @@ def draw_threshold_curve(fig, curve, *, picked=None) -> None:
     if curve.model_default is not None:
         # The comparison the feature exists for. Without it the user can read
         # their own value off the curve and has nothing to read it against.
-        ax.axvline(float(curve.model_default), color=theme.Colors.text_muted,
+        ax.axvline(float(curve.model_default), color=theme.Colors.text_secondary,
                    lw=1.2, ls=":",
                    label=f"model default = {curve.model_default:.3g}")
 
@@ -200,7 +185,7 @@ def draw_threshold_curve(fig, curve, *, picked=None) -> None:
             transform=ax.transAxes, ha="center", va="top", fontsize=8.5,
             color=txt_mut)
     leg = ax.legend(loc="best", framealpha=0.85,
-                    facecolor=theme.Colors.panel, edgecolor=txt_mut,
+                    facecolor=theme.Colors.card, edgecolor=txt_mut,
                     fontsize=9)
     if leg is not None:
         for t in leg.get_texts():

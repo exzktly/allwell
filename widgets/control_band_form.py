@@ -53,7 +53,7 @@ import re
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import (
-    QAbstractButton, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel,
+    QAbstractButton, QBoxLayout, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel,
     QSizePolicy, QStyle, QStyleOptionButton, QStyleOptionToolButton,
     QStylePainter, QToolButton, QVBoxLayout, QWidget,
 )
@@ -62,9 +62,10 @@ from PySide6.QtWidgets import (
 #: it is a row or two whatever the page, while Data runs as long as the page
 #: has controls — a dozen rows on Nanowells.
 SECTIONS = ("Actions", "Data")
-#: Property a builder sets on an action to say what it is: ``"display"``,
-#: ``"style"`` and ``"share"`` are the band's three fixed buttons, ``"panel"``
-#: a button that opens an inspector page, ``"action"`` a command.
+#: Property a builder sets on an action to say what it is: ``"appearance"``,
+#: ``"style"`` and ``"share"`` are what a page gives its band's tab group,
+#: ``"tabs"`` the group itself, ``"panel"`` a button that opens an inspector
+#: page, ``"action"`` a command.
 ROLE_PROPERTY = "bandRole"
 #: Property a builder sets on an action whose panel is shown in an inspector:
 #: :data:`PANEL_ROOT` when the panel is a tab's first page, :data:`PANEL_ROW`
@@ -72,11 +73,11 @@ ROLE_PROPERTY = "bandRole"
 PANEL_PROPERTY = "bandPanel"
 PANEL_ROOT = "root"
 PANEL_ROW = "row"
-#: The band's three fixed buttons. None is shown in the form: the form is a
-#: tab of the inspector, where Display and Style are the tabs beside it, and
+#: The band's tab group and what a page gives it. None is shown in the form: the
+#: form is a tab of the inspector, whose own tab row chooses the tab there, and
 #: the host that shows the form gives Share a permanent place of its own (the
 #: foot of a phone).
-TAB_ROLES = ("display", "style", "share")
+TAB_ROLES = ("tabs", "appearance", "style", "share")
 #: Where :func:`section_of_action` puts an action that is not in the form.
 PARKED = "Parked"
 #: What ends the text of a button that opens a page.
@@ -329,10 +330,11 @@ class BandForm:
         prefix dropped, a button painted as its value only. ``""`` for an item
         that describes itself."""
         lay = item.layout()
-        if isinstance(lay, QHBoxLayout):
+        if isinstance(lay, QBoxLayout):
             first = lay.itemAt(0).widget() if lay.count() else None
             # The caption ``add_scope`` bundled, or one a page bundled itself
-            # (a row that starts with a label and holds a control after it).
+            # (a row that starts with a label and holds a control after it), or
+            # the label a ``LabelledField`` sets above its control.
             if isinstance(first, QLabel) and lay.count() > 1 and first.text():
                 stretches = [lay.stretch(i) for i in range(lay.count())]
                 for i in range(1, lay.count()):
@@ -379,17 +381,9 @@ class BandForm:
     def _let_combos_shrink(self, item: QWidget) -> None:
         """A combo sized to its longest entry holds a narrow row wider than the
         sheet; in a row it shrinks to a few characters and elides instead.
-        A combo's own chip styling gives way to the application's for the
-        length of the form, so every combo in it reads alike."""
+        Every combo in the form reads alike: the application's sheet draws them all."""
         combos = [item] if isinstance(item, QComboBox) else item.findChildren(QComboBox)
         for c in combos:
-            # A combo styled as a chip of its own (the Plotting band's Channel
-            # and Property: caption-sized pills) is drawn like every other
-            # combo in the form, by the application's sheet.
-            sheet = c.styleSheet()
-            if sheet:
-                c.setStyleSheet("")
-                self._undo.append(lambda c=c, q=sheet: c.setStyleSheet(q))
             pol, n = c.sizeAdjustPolicy(), c.minimumContentsLength()
             c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             c.setMinimumContentsLength(_COMBO_MIN_CHARS)
@@ -408,14 +402,14 @@ class BandForm:
             w.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
             self._undo.append(lambda i=w, s=style: (i.setText(""), i.setToolButtonStyle(s)))
         if isinstance(w, QToolButton) and w.objectName() == "IconButton":
-            # A flat icon button (``IconButton``, the Properties toggle) carries
-            # its own transparent stylesheet, which would leave it the one cell
-            # in the grid without a button's fill and edge. In the sheet it
-            # takes the application's button style like its neighbours; the
-            # band gets its own look back when the form is undone.
-            own = w.styleSheet()
-            w.setStyleSheet("")
-            self._undo.append(lambda i=w, s=own: i.setStyleSheet(s))
+            # A flat icon button (``IconButton``, the Properties toggle) is
+            # transparent, which would leave it the one cell in the grid
+            # without a button's fill and edge. In the sheet it carries
+            # ``sheetButton``, which the phone sheet draws as a button like its
+            # neighbours; the band gets its own look back when the form is undone.
+            w.setProperty("sheetButton", True)
+            self._repolish(w)
+            self._undo.append(lambda i=w: (i.setProperty("sheetButton", None), self._repolish(i)))
         self._watch(w)
 
     @staticmethod

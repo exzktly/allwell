@@ -23,8 +23,8 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
-    QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QMessageBox,
+    QTreeWidget, QTreeWidgetItem, QWidget,
 )
 
 from analyze.remote_dialog import poll_queue_on
@@ -32,6 +32,9 @@ from services import remote_storage as rs
 from services.remote_cache_gc import IN_USE_WINDOW_S
 from services.remote_config import STORAGE_EXPIRY_DAYS_RANGE, RemoteHost, write_remote
 from widgets.spin_box import SpinBox
+from ui import buttons, dialog_chrome, text_roles, theme
+from widgets.card import Card
+from widgets.form_grid import FormGrid
 
 _DAY = 86400
 COLUMNS = ("Project", "Kind", "Folder", "Size", "Created", "Last used", "Expires", "Local output")
@@ -142,25 +145,18 @@ class RemoteStorageDialog(QDialog):
         self._cache = cache
         self._listing: rs.Listing | None = None
         self._busy = False
-        self.setWindowTitle(f"Remote Storage — {host.name}")
+        self.setWindowTitle(f"Remote storage — {host.name}")
         self.setModal(True)
         self.resize(1000, 560)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 12)
-        layout.setSpacing(8)
-
-        top = QHBoxLayout()
-        self._summary = QLabel(f"{host.ssh_alias}:{host.remote_staging_dir}", self)
-        self._summary.setObjectName("Muted")
-        self._summary.setWordWrap(True)
-        top.addWidget(self._summary, 1)
-        self._refresh_btn = QPushButton("Refresh", self)
+        self._refresh_btn = buttons.quiet("Refresh", self)
         self._refresh_btn.clicked.connect(lambda: self.refresh())
-        top.addWidget(self._refresh_btn)
-        layout.addLayout(top)
+        layout = dialog_chrome.frame(self, "Remote storage", detail=host.name, commands=(self._refresh_btn,))
+        self._summary = text_roles.help_text(f"{host.ssh_alias}:{host.remote_staging_dir}", self)
+        layout.addWidget(self._summary)
 
-        self._tree = QTreeWidget(self)
+        folders = Card("Folders on the server", self)
+        self._tree = QTreeWidget(folders)
         self._tree.setColumnCount(len(COLUMNS))
         self._tree.setHeaderLabels(list(COLUMNS))
         self._tree.setRootIsDecorated(False)
@@ -170,62 +166,60 @@ class RemoteStorageDialog(QDialog):
         self._tree.header().setSectionResizeMode(QHeaderView.Interactive)
         self._tree.header().setStretchLastSection(True)
         self._tree.itemSelectionChanged.connect(self._refresh_buttons)
-        layout.addWidget(self._tree, 1)
+        folders.body().addWidget(self._tree, 1)
 
         actions = QHBoxLayout()
-        self._delete_btn = QPushButton("Delete…", self)
-        self._delete_btn.setProperty("variant", "danger")
-        self._delete_btn.clicked.connect(self._on_delete)
-        actions.addWidget(self._delete_btn)
-        actions.addSpacing(12)
-        self._keep_btn = QPushButton("Keep forever", self)
+        actions.setSpacing(theme.Spacing.sm)
+        self._keep_btn = buttons.default("Keep forever", folders)
         self._keep_btn.setToolTip("The expiry rule, the cache clean-up, the earlier-attempt clean-up and a run's "
-                                  "own Auto-delete never remove the selected folders. Delete… still can.")
+                                  "own Auto-delete never remove the selected folders. Delete still can.")
         self._keep_btn.clicked.connect(lambda: self._apply_expiry(rs.expiry_value(keep=True), "kept"))
         actions.addWidget(self._keep_btn)
-        self._expire_btn = QPushButton("Expire in", self)
+        self._expire_btn = buttons.default("Expire in", folders)
         self._expire_btn.setToolTip("Remove the selected folders automatically after this many days.")
         self._expire_btn.clicked.connect(self._on_expire)
         actions.addWidget(self._expire_btn)
-        self._expire_days = SpinBox(self)
+        self._expire_days = SpinBox(folders)
         self._expire_days.setRange(1, STORAGE_EXPIRY_DAYS_RANGE[1])
         self._expire_days.setValue(14)
         actions.addWidget(self._expire_days)
-        actions.addWidget(QLabel("days", self))
-        self._clear_btn = QPushButton("Use host rule", self)
+        actions.addWidget(text_roles.field_label("days", folders))
+        self._clear_btn = buttons.default("Use host rule", folders)
         self._clear_btn.setToolTip("Drop the selected folders' own setting; the host-wide rule applies again.")
         self._clear_btn.clicked.connect(lambda: self._apply_expiry(rs.expiry_value(), "reset to the host rule"))
         actions.addWidget(self._clear_btn)
         actions.addStretch(1)
-        layout.addLayout(actions)
+        self._delete_btn = buttons.destructive("Delete", folders)
+        self._delete_btn.clicked.connect(self._on_delete)
+        actions.addWidget(self._delete_btn)
+        folders.body().addLayout(actions)
+        layout.addWidget(folders, 1)
 
-        rule = QHBoxLayout()
-        rule.addWidget(QLabel("Remove folders left untouched for", self))
-        self._host_days = SpinBox(self)
+        rule_card = Card("Automatic clean-up", self)
+        rule = FormGrid(rule_card)
+        self._host_days = SpinBox(rule_card)
         self._host_days.setRange(*STORAGE_EXPIRY_DAYS_RANGE)
         self._host_days.setValue(host.storage_expiry_days)
         self._host_days.valueChanged.connect(self._refresh_buttons)
-        rule.addWidget(self._host_days)
-        rule.addWidget(QLabel("days (0 = never)", self))
-        self._save_rule_btn = QPushButton("Save", self)
+        self._save_rule_btn = buttons.default("Save", rule_card)
         self._save_rule_btn.setToolTip(
             "Applied at the start of every run on this host. Folders in use, kept folders, and "
             f"datasets a run used in the last {IN_USE_WINDOW_S // _DAY} days are never removed.")
         self._save_rule_btn.clicked.connect(self._on_save_rule)
-        rule.addWidget(self._save_rule_btn)
-        self._sweep_btn = QPushButton("Remove expired now", self)
+        rule.add_row("Remove folders left untouched for", self._host_days,
+                     text_roles.field_label("days (0 = never)", rule_card), self._save_rule_btn)
+        self._sweep_btn = buttons.default("Remove expired now", rule_card)
         self._sweep_btn.clicked.connect(self._on_sweep)
-        rule.addWidget(self._sweep_btn)
-        rule.addStretch(1)
-        self._close_btn = QPushButton("Close", self)
-        self._close_btn.clicked.connect(self.accept)
-        rule.addWidget(self._close_btn)
-        layout.addLayout(rule)
+        rule.add_row("Right now", self._sweep_btn)
+        rule_card.body().addWidget(rule)
+        layout.addWidget(rule_card)
 
-        self._status = QLabel("", self)
-        self._status.setObjectName("Muted")
-        self._status.setWordWrap(True)
+        self._status = text_roles.help_text("", self)
         layout.addWidget(self._status)
+
+        self._close_btn = buttons.default("Close", self)
+        self._close_btn.clicked.connect(self.accept)
+        layout.addWidget(dialog_chrome.footer(self, None, self._close_btn))
 
         self._refresh_buttons()
         self.refresh()

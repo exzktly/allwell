@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 
 from dataclasses import dataclass
 
-from ui import theme
+from ui import text_roles, theme
 from services import run_journal
 from services.run_spec import RunSpec, RunSpecError
 from services.suspend_record import (
@@ -52,6 +52,7 @@ from services.suspend_record import (
     save,
 )
 from core.safe import swallow, swallowed
+from ui import buttons
 
 
 @dataclass(frozen=True)
@@ -332,7 +333,7 @@ class AnalyzeSuspendMixin:
         back — and Stop is the escape hatch beside it. Disabled until a run is
         going, in step with Stop.
         """
-        self._suspend_btn = QPushButton("⏸  Suspend", parent)
+        self._suspend_btn = buttons.default("Suspend", parent)
         self._suspend_btn.setEnabled(False)
         self._suspend_btn.setToolTip(
             "Wind the run down at the next field boundary and remember where it "
@@ -395,7 +396,7 @@ class AnalyzeSuspendMixin:
         # Keeps the name the mixin and its tests have always used: this is the
         # label carrying the offer's prose.
         self._resume_label = QLabel("", banner)
-        self._resume_label.setObjectName("AnalyzeBannerBody")
+        text_roles.set_role(self._resume_label, text_roles.HELP)
         self._resume_label.setWordWrap(True)
         col.addWidget(self._resume_label)
 
@@ -429,7 +430,7 @@ class AnalyzeSuspendMixin:
         lay.setSpacing(theme.Spacing.sm)
         lay.addStretch(1)
 
-        discard_btn = QPushButton("Discard", row)
+        discard_btn = buttons.default("Discard", row)
         discard_btn.setToolTip(
             "Stop offering this run. Nothing is deleted — every well that "
             "already finished keeps its CSV and its out.zip, and you can pick "
@@ -438,7 +439,7 @@ class AnalyzeSuspendMixin:
         discard_btn.clicked.connect(self._discard_suspended)
         lay.addWidget(discard_btn)
 
-        load_btn = QPushButton("Load settings", row)
+        load_btn = buttons.default("Load settings", row)
         load_btn.setToolTip(
             "Fill the form with this run's recorded settings without starting "
             "anything. The offer stays up, so you can still Resume or Discard; "
@@ -446,8 +447,7 @@ class AnalyzeSuspendMixin:
         load_btn.clicked.connect(self._load_resumable_settings)
         lay.addWidget(load_btn)
 
-        resume_btn = QPushButton("Resume", row)
-        resume_btn.setProperty("variant", "primary")
+        resume_btn = buttons.primary("Resume", row)
         resume_btn.setToolTip(_INCREMENTAL_NOTE)
         resume_btn.clicked.connect(self._resume_suspended)
         lay.addWidget(resume_btn)
@@ -963,7 +963,7 @@ class AnalyzeSuspendMixin:
             error = self.start_run(spec)
             if error is not None:
                 self._restore_form(before)
-                QMessageBox.critical(self, "Resume Error", error)
+                QMessageBox.critical(self, "Could not resume", error)
                 return
             for problem in problems:
                 self._log_line(f"[warn] {problem}\n", "WARNING")
@@ -976,7 +976,7 @@ class AnalyzeSuspendMixin:
             # words, which on a log line reads as two separate claims.
             self._log_line(f"\n[Resuming] {offer.headline}\n", "INFO")
         except RunSpecError as exc:
-            QMessageBox.critical(self, "Resume Error", str(exc))
+            QMessageBox.critical(self, "Could not resume", str(exc))
         except Exception:
             swallowed()
 
@@ -992,6 +992,9 @@ class AnalyzeSuspendMixin:
         reports complete. The offer is left up and its record untouched — Load
         is not a decision about the run, and Resume or Discard remain available.
         """
+        # The settings it could not apply are reported in the raw log and nowhere else, and the log starts behind
+        # Show log: open it, as a failed run does.
+        self.force_raw_log_open()
         try:
             offer = self._resumable(self._card_scope())
             if offer is None:
@@ -1005,7 +1008,7 @@ class AnalyzeSuspendMixin:
                 f"\n[Loaded settings] {offer.title or offer.output_dir} — the form now holds that run's "
                 f"recorded settings. Nothing was started.\n", "INFO")
         except RunSpecError as exc:
-            QMessageBox.critical(self, "Load Settings Error", str(exc))
+            QMessageBox.critical(self, "Could not load settings", str(exc))
         except Exception:
             swallowed()
 

@@ -319,6 +319,9 @@ def test_the_array_s_cells_layer_draws_the_cells_the_counts_hold(qtbot, tmp_path
     from tests.test_nanowell_page import _loaded, _page, _texts
 
     ctx = _page(qtbot, _dataset_with_cell_positions(tmp_path))
+    # Tall enough for the footer's every line: what it says is the subject here, and a shorter card folds its last
+    # lines into "enlarge the card to read them" by design (the band above it is a labelled 64 px row).
+    ctx.window.resize(1500, 1100)
     ctx.state.selection.selected_wells = {"A01"}
     st = _loaded(qtbot, ctx)
     nwc.set_view(ctx, "array")

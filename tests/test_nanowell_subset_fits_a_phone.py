@@ -155,7 +155,7 @@ def test_at_a_desk_the_editor_is_beside_the_figure(qtbot, page):
     figure = page.widgets.get("_nw_card")
     assert figure.isVisibleTo(page.window)
     insp = svc.inspector(page)
-    assert svc.is_open(page) and insp.currentTab() == "data" and insp.isAncestorOf(editor)
+    assert svc.is_open(page) and insp.currentTab() == "data" and svc.is_showing(page, editor.parentWidget())
     # Beside, not over: the inspector's left edge is at or past the figure's right.
     left = insp.mapTo(page.window, insp.rect().topLeft()).x()
     right = figure.mapTo(page.window, figure.rect().topRight()).x()
@@ -170,9 +170,9 @@ def test_the_editor_has_no_close_of_its_own_and_the_row_leaves_it(qtbot, page):
     assert not hasattr(editor, "close_btn")
     assert not [b for b in editor.findChildren(QPushButton) if b.text() == "Close"]
     button.click()
-    assert svc.inspector(page).isAncestorOf(editor)
+    assert svc.is_showing(page, editor.parentWidget())
     button.click()
-    assert not svc.inspector(page).isAncestorOf(editor)
+    assert not svc.is_showing(page, editor.parentWidget())
 
 
 def test_choosing_custom_subset_opens_the_editor_and_changes_nothing(qtbot, page):
@@ -186,10 +186,10 @@ def test_choosing_custom_subset_opens_the_editor_and_changes_nothing(qtbot, page
     before = st.subset
     labels = [combo.itemText(i) for i in range(combo.count()) if combo.itemText(i)]
     assert labels[0] == "All nanowells" and labels[-1] == "Custom subset…"
-    assert not svc.inspector(page).isAncestorOf(editor)
+    assert not svc.is_showing(page, editor.parentWidget())
     combo.setCurrentIndex(combo.findData(sc.CUSTOM))
     insp = svc.inspector(page)
-    assert svc.is_open(page) and insp.isAncestorOf(editor) and insp.currentTab() == "data"
+    assert svc.is_open(page) and svc.is_showing(page, editor.parentWidget()) and insp.currentTab() == "data"
     assert st.subset == before
 
 
@@ -211,3 +211,24 @@ def test_a_redraw_with_the_editor_open_leaves_it_open(qtbot, page, monkeypatch):
     qtbot.wait(20)
     assert editor.isVisibleTo(sheet.holder)
     assert page.widgets.get("_nw_card").isVisibleTo(page.window)
+
+
+def test_on_a_phone_the_settings_row_opens_the_data_page_in_the_sheet(qtbot, page, monkeypatch):
+    """On a phone the sheet's Data tab is the band itself, so the Data page (Subset, Cohort, Baseline, Smoothing,
+    Statistics, Wells) is the band's *Settings ›* row; at the desk the row is not shown. The phone shell hands the
+    row its mode through ``form_registry``; pressing it opens the page, with the Subset list on it, in the sheet."""
+    from core import phone_layout
+    from widgets import form_registry
+
+    btn, data = page.widgets.get("_nw_data_btn"), page.widgets.get("_nw_data_panel")
+    assert btn.isHidden()
+    sheet = _Sheet(qtbot, page, UPRIGHT)
+    svc.set_phone_host(page, sheet)
+    monkeypatch.setattr(phone_layout, "is_on", lambda: True)
+    form_registry.custom_apply(btn)(True)
+    assert not btn.isHidden() and btn.text() == "Settings ›"
+    btn.click()
+    assert svc.is_showing(page, data) and sheet.holder.isAncestorOf(data)
+    assert data.isAncestorOf(page.widgets.get("_nw_subset_cb"))
+    form_registry.custom_apply(btn)(False)
+    assert btn.isHidden()

@@ -20,9 +20,7 @@ from __future__ import annotations
 
 import textwrap
 
-from PySide6.QtWidgets import QDialog, QVBoxLayout
-
-from ui import theme
+from ui import dialog_chrome, theme
 
 #: Characters per line for the figure's two blocks of prose, measured on the
 #: rendered 820x460 window rather than estimated: the title at fontsize 11 and
@@ -40,22 +38,9 @@ def show_focus_distribution(ctx, dist) -> None:
     is owed an answer, and "no cell here carried a measurable outline" is an
     answer — and a finding about the frame.
     """
-    from matplotlib.figure import Figure
-
-    from widgets.canvas import make_canvas
-
     popup = getattr(ctx.runtime.review, "focus_curve_popup", None)
     if popup is None or not popup.isVisible():
-        popup = QDialog(ctx.window)
-        popup.setWindowTitle("Focus distribution")
-        popup.resize(820, 460)
-        layout = QVBoxLayout(popup)
-        layout.setContentsMargins(8, 8, 8, 8)
-        fig = Figure(figsize=(7.8, 4.4), dpi=100)
-        canvas = make_canvas(fig)
-        layout.addWidget(canvas)
-        from widgets.mpl_toolbar import MplToolbar
-        layout.addWidget(MplToolbar(canvas, popup))
+        popup, fig, canvas = dialog_chrome.curve_window(ctx.window, "Focus distribution")
         popup.finished.connect(
             lambda _r: setattr(ctx.runtime.review, "focus_curve_popup", None))
         popup._fig = fig
@@ -86,9 +71,9 @@ def draw_focus_distribution(fig, dist) -> None:
     which is why they are drawn rather than classified.
     """
     fig.clear()
-    bg = theme.Colors.panel
+    bg = theme.Colors.card
     txt_pri = theme.Colors.text_primary
-    txt_mut = theme.Colors.text_muted
+    txt_mut = theme.Colors.text_secondary
     fig.patch.set_facecolor(bg)
     ax = fig.add_subplot(111)
     ax.set_facecolor(bg)
@@ -166,7 +151,7 @@ def draw_focus_distribution(fig, dist) -> None:
             transform=ax.transAxes, ha="center", va="top", fontsize=8.5,
             color=txt_mut)
     leg = ax.legend(loc="best", framealpha=0.85,
-                    facecolor=theme.Colors.panel, edgecolor=txt_mut,
+                    facecolor=theme.Colors.card, edgecolor=txt_mut,
                     fontsize=9)
     if leg is not None:
         for t in leg.get_texts():

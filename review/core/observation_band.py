@@ -70,17 +70,53 @@ def build_observation_controls(ctx, band) -> None:
 
     toggle.currentChanged.connect(_on_change)
     ctx.widgets.register("_plotting_observations_toggle", toggle)
-    group = band.add_scope("Observations", toggle)
+    # A Data row, "Observations: Cells ›", whose page holds the switch, rather than a band item: the band keeps
+    # Channel, Property, Timepoints and the plot's own choices on one row (tracker §9.1 step 28).
+    from review.core import inspector_panels
+
+    row, page, page_lay = inspector_panels.make_popover_button(
+        "Observations", band, ctx=ctx, tab="data",
+        summary=lambda: toggle.segmentText(max(0, toggle.currentIndex())))
+    row.setToolTip("What a point or a bar is drawn from: cells, or nanowells")
+    toggle.setParent(page)
+    page_lay.addWidget(toggle)
+    page_lay.addStretch(1)
+    toggle.currentChanged.connect(lambda _i: inspector_panels.refresh(row))
+    ctx.widgets.register("_plotting_observations_btn", row)
+    # Its home is a slot first on the band; at the desk it shows at the right end of the Plotting tab row instead,
+    # being a mode of every Plotting page rather than one page's choice — which is what lets a page with nanowells
+    # fit its band on one row (the user's decision, tracker §9.1 step 30). On a phone and in Split View, where the
+    # tab row is hidden or blank, it stays here.
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    slot = QWidget()
+    slot_lay = QHBoxLayout(slot)
+    slot_lay.setContentsMargins(0, 0, 0, 0)
+    slot_lay.addWidget(row)
+    group = band.add_scope("", slot)
+    window = getattr(ctx, "window", None)
+    if window is not None and hasattr(window, "_page_tabs_host"):
+        from review.core.app_shell_view import register_page_tab_trailing
+
+        register_page_tab_trailing(window, "Plotting", row, slot)
     group.setVisible(False)
     ctx.widgets.register("_plotting_observations_grp", group)
+    # A sentence, so a help line under the band (``_plotting_notes``) rather than a band item, where a page has one.
     static = QLabel(CELLS_ONLY_TEXT)
-    static_group = band.add_scope("", static)
+    static.setProperty("textRole", "help")
+    static.setWordWrap(True)
+    notes = ctx.widgets.get_or_none("_plotting_notes")
+    if notes is not None and notes.layout() is not None:
+        notes.layout().addWidget(static)
+        static_group = static
+    else:
+        static_group = band.add_scope("", static)
     static_group.setVisible(False)
     ctx.widgets.register("_plotting_observations_static", static_group)
     # Under Nanowells, one Metric picker stands in for Channel / Property / ON threshold (they describe a cell).
-    from widgets.labeled_combo import LabeledComboBox
+    from widgets.labeled_combo import unlabelled
 
-    metric = ctx.widgets.register("_plotting_nw_metric_cb", LabeledComboBox("Metric"))
+    metric = ctx.widgets.register("_plotting_nw_metric_cb", unlabelled("Metric"))
 
     def _on_metric(_idx: int) -> None:
         key = metric.currentData()
@@ -91,7 +127,7 @@ def build_observation_controls(ctx, band) -> None:
             redraw_every_scope(ctx)
 
     metric.currentIndexChanged.connect(_on_metric)
-    metric_group = band.add_scope("", metric)
+    metric_group = band.add_scope("Metric", metric)
     metric_group.setVisible(False)
     ctx.widgets.register("_plotting_nw_metric_grp", metric_group)
 
@@ -122,8 +158,12 @@ def _refresh(ctx, title: str) -> None:
     group = ctx.widgets.get_or_none("_plotting_observations_grp")
     static = ctx.widgets.get_or_none("_plotting_observations_static")
     toggle = ctx.widgets.get_or_none("_plotting_observations_toggle")
+    row = ctx.widgets.get_or_none("_plotting_observations_btn")
+    if row is not None:
+        row.setVisible(mode == "toggle")
     if group is not None:
-        group.setVisible(mode == "toggle")
+        # The band's slot shows only while the row is in it (``app_shell_view.place_page_tab_trailing``).
+        group.setVisible(mode == "toggle" and (row is None or row.parentWidget() is group))
     if static is not None:
         static.setVisible(mode == "cells_only")
     if toggle is not None:
@@ -132,6 +172,11 @@ def _refresh(ctx, title: str) -> None:
             toggle.setCurrentByData(getattr(ctx.state.plot, "observations", CELLS))
         finally:
             toggle.blockSignals(blocked)
+        row = ctx.widgets.get_or_none("_plotting_observations_btn")
+        if row is not None:
+            from review.core import inspector_panels
+
+            inspector_panels.refresh(row)
     # A leaf drawing nanowells with the band's scope (not Scatter, whose axes pick their own) swaps the cell
     # controls for the Metric picker; the cell controls come back on any other leaf or under Cells.
     band_metric = effective_observations(ctx, title) == NANOWELLS and title not in OWN_AXES_LEAVES

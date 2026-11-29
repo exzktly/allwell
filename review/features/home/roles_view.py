@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from ui import theme
+from ui import text_roles, theme
 from review.features.home.collect import DeclarationRole
 
 
@@ -41,15 +41,15 @@ def build_role_strip(role: DeclarationRole, parent: QWidget) -> QWidget:
     host.setObjectName("HomeRoleStrip")
     column = QVBoxLayout(host)
     column.setContentsMargins(0, theme.Spacing.sm, 0, theme.Spacing.sm)
-    column.setSpacing(2)
+    column.setSpacing(theme.Spacing.xs)
 
     what = QLabel(role.role, host)
-    what.setObjectName("HomeRoleText")
+    text_roles.set_role(what, text_roles.HELP)
     what.setWordWrap(True)
     column.addWidget(what)
 
     where = QLabel(role.cross_link, host)
-    where.setObjectName("Muted")
+    where.setProperty("textRole", "help")
     where.setWordWrap(True)
     column.addWidget(where)
     return host

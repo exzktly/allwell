@@ -10,7 +10,7 @@ and 3.0 under the fixed cohort."""
 
 from __future__ import annotations
 
-from review.features.nanowell.values_view import is_offered
+from review.features.nanowell.sections_panel import is_offered
 
 import math
 

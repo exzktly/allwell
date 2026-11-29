@@ -14,6 +14,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from review.features.nanowell.sections_panel import is_offered  # noqa: E402
 from review.features.nanowell import _rare_controller as rc  # noqa: E402
 from review.features.nanowell import statistics_compute as sc  # noqa: E402
 from tests.test_nanowell_page import _loaded, _page, _prose, _texts, _write_nanowell_dataset  # noqa: E402
@@ -78,8 +79,8 @@ def test_the_rare_test_runs_from_the_band_and_reports_on_the_figure(page, qtbot)
     # A group named as a control is preselected, and the figure says it was chosen by its name.
     assert st.control == "ctrl" and st.control_guessed == "ctrl"
     qtbot.waitUntil(lambda: rc.guessed_note("ctrl") in _texts(page, "nw-rare-line"), timeout=30000)
-    assert not page.widgets.get("_nw_stats_unit_cb").isVisibleTo(page.window)     # never applies: hidden, not greyed
-    assert page.widgets.get("_nw_stats_flagged_btn").isVisibleTo(page.window)
+    assert not is_offered(page, page.widgets.get("_nw_stats_unit_cb"))     # never applies: hidden, not greyed
+    assert is_offered(page, page.widgets.get("_nw_stats_flagged_btn"))
     # vs lists the groups, not the wells, even on the Wells unit: the test compares groups.
     control = page.widgets.get("_nw_control_cb")
     assert [control.itemData(i) for i in range(control.count())] == ["", "ctrl", "drug"]
@@ -361,7 +362,7 @@ def test_the_page_s_metric_and_direction_drive_the_test(page, qtbot):
     st = _open(qtbot, page)
     _choose(page, "_nw_stats_test_cb", "rare")
     direction = page.widgets.get("_nw_rare_direction_cb")
-    assert direction.isVisibleTo(page.window) and direction.currentData() == "higher"
+    assert is_offered(page, direction) and direction.currentData() == "higher"
     qtbot.waitUntil(lambda: bool(_texts(page, "nw-rare-line")), timeout=30000)
     head = _texts(page, "nw-rare-unit")[0].replace("\n", " ")
     assert " on cell count, " in head
@@ -385,7 +386,7 @@ def test_the_page_s_metric_and_direction_drive_the_test(page, qtbot):
                     " ".join(_texts(page, "nw-rare-unit")).replace("\n", " "), timeout=30000)
     assert _texts(page, "nw-rare-unit")[0].replace("\n", " ").startswith("drug: rare responders not detected.")
     _choose(page, "_nw_stats_test_cb", "welch")
-    assert not direction.isVisibleTo(page.window)
+    assert not is_offered(page, direction)
 
 
 def test_the_direction_is_saved_with_the_page_and_a_bad_one_is_not_restored():

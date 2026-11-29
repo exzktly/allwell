@@ -27,15 +27,16 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QBoxLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QToolButton, QVBoxLayout,
+    QBoxLayout, QFrame, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout,
     QWidget,
 )
 
+from widgets.color_mark import ColorMark
 from widgets.flow_layout import FlowLayout, sync_flow_height
 from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
 from widgets.well_plate_selector import WellPlateSelector, marker_ink
 from util.well_token import canonical_well_label
-from ui import theme
+from ui import text_roles, theme
 
 #: Gap between the plate column and the stage rail beside it. Off the 4-px
 #: scale on purpose, like the 6-px root spacing below: this row has to hold a
@@ -80,24 +81,23 @@ def canon_well(well_id: str) -> str:
 #: A legend swatch that carries a glyph is drawn this much larger than a plain
 #: dot, so the glyph inside it is still a character and not a speck.
 _GLYPH_DOT_SCALE = 1.45
+#: The glyph's pixel size as a share of the dot's diameter, and its floor.
+_GLYPH_FILL = 0.72
+_GLYPH_MIN_PX = 7
 
 
-def status_dot(color: str, d: int = 11, glyph: str | None = None, ink: str | None = None) -> QLabel:
-    """A round swatch of *color*, *d* px across. With *glyph* it is drawn
-    larger and carries that character in *ink* (or the ink a plate marker
-    would take on *color*), as the plate draws a well that wears one — so a
-    legend row for a state the plate tells apart by its glyph shows the glyph."""
-    lbl = QLabel()
+def status_dot(color: str, d: int = 11, glyph: str | None = None, ink: str | None = None) -> ColorMark:
+    """A round swatch of *color*, *d* px across, painted (``widgets.color_mark``). With *glyph* it is drawn larger
+    and carries that character in *ink* (or the ink a plate marker would take on *color*), as the plate draws a
+    well that wears one — so a legend row for a state the plate tells apart by its glyph shows the glyph."""
     if glyph:
         d = round(d * _GLYPH_DOT_SCALE)
-        lbl.setText(glyph)
-        lbl.setAlignment(Qt.AlignCenter)
-        lbl.setStyleSheet(f"background:{color}; border-radius:{d // 2}px; color:{ink or marker_ink(color)};"
-                          f" font-weight:700; font-size:{max(7, round(d * 0.72))}px;")
+        dot = ColorMark(color, shape="dot", size=d, text=glyph, ink=ink or marker_ink(color), bold=True,
+                        point_size=max(_GLYPH_MIN_PX, round(d * _GLYPH_FILL)))
     else:
-        lbl.setStyleSheet(f"background:{color}; border-radius:{d // 2}px;")
-    lbl.setFixedSize(d, d)
-    return lbl
+        dot = ColorMark(color, shape="dot", size=d)
+    dot.setFixedSize(d, d)
+    return dot
 
 
 # How a run's terminal state reads: its tone, and the word that stands in when
@@ -105,9 +105,9 @@ def status_dot(color: str, d: int = 11, glyph: str | None = None, ink: str | Non
 # already a sentence — while the other two prefix theirs, since a bare message
 # would not say which state it was.
 _OUTCOME_TONES = {
-    "done": (theme.Colors.success, "Done"),
-    "failed": (theme.Colors.danger, "Failed"),
-    "cancelled": (theme.Colors.warn, "Cancelled"),
+    "done": (text_roles.SUCCESS, "Done"),
+    "failed": (text_roles.FAILURE, "Failed"),
+    "cancelled": (text_roles.ATTENTION, "Cancelled"),
 }
 
 
@@ -149,7 +149,7 @@ def apply_outcome(label, outcome: str, message: str = "", *,
     headline has no room for. A **cancel** is the exception: it carries no
     explanation, so it must never keep a failure's.
     """
-    colour, fallback = _OUTCOME_TONES[outcome]
+    tone, fallback = _OUTCOME_TONES[outcome]
     body = _without_state_prefix(message, fallback)
     if outcome == "done":
         label.setText(body or fallback)
@@ -159,7 +159,7 @@ def apply_outcome(label, outcome: str, message: str = "", *,
         label.setToolTip("")
     else:
         label.setToolTip(tooltip if tooltip is not None else (message or fallback))
-    label.setStyleSheet(f"color:{colour};")
+    text_roles.set_tone(label, tone)
 
 
 def fraction_or_none(done: int, total: int) -> float | None:
@@ -180,6 +180,12 @@ def fraction_or_none(done: int, total: int) -> float | None:
         return None
     return max(0.0, min(1.0, max(0, int(done)) / int(total)))
 
+
+
+def _sentence(text: str) -> str:
+    """A legend row's words in sentence case — each row is a label of its own (design language §2.2, rule 7) — in
+    one place, so every dashboard's legend reads the same whatever case its rows were written in."""
+    return text[:1].upper() + text[1:]
 
 class PlateProgress(QWidget):
     """Header/headline/overall-bar/plate+legend chrome, shared by RunDashboard
@@ -207,24 +213,20 @@ class PlateProgress(QWidget):
         # header, a plate and a group list into a fixed-width column, so either
         # scale step changes how much of the list fits, and that is a design
         # decision rather than a lint fix.
-        root.setSpacing(6)
+        root.setSpacing(theme.Spacing.xs)
 
-        # header: title + status + collapse toggle
+        # header: title + status (no fold: a run's progress is the one thing on its card that stays — design
+        # language §6, *Analyze*; ``tests/test_one_collapse_implementation.py``)
         hdr = QHBoxLayout(); hdr.setSpacing(theme.Spacing.sm)
         self._title_label = QLabel(title, self)
+        self._title_label.setVisible(bool(title))    # a host's card can carry the title instead
         hdr.addWidget(self._title_label)
-        self._status = QLabel("", self); self._status.setObjectName("Muted")
+        self._status = QLabel("", self); self._status.setProperty("textRole", "help")
         hdr.addWidget(self._status)
         self._header = hdr                       # `add_header_widget` inserts at the right end
         hdr.addStretch(1)
-        self._eta = QLabel("", self); self._eta.setObjectName("Muted")
+        self._eta = QLabel("", self); self._eta.setProperty("textRole", "help")
         hdr.addWidget(self._eta)
-        self._toggle = QToolButton(self)
-        self._toggle.setText("▾"); self._toggle.setAutoRaise(True)
-        self._toggle.setCheckable(True); self._toggle.setChecked(True)
-        self._toggle.setToolTip("Collapse / expand the run progress view")
-        self._toggle.clicked.connect(self._on_toggle)
-        hdr.addWidget(self._toggle)
         root.addLayout(hdr)
 
         self._headline = QLabel("Idle", self)
@@ -399,7 +401,7 @@ class PlateProgress(QWidget):
     def _clear_headline_decoration(self) -> None:
         """Drop the tooltip and colour an outcome setter left on the headline."""
         self._headline.setToolTip("")
-        self._headline.setStyleSheet("")
+        text_roles.set_tone(self._headline, None)
 
     def set_done(self, summary: str, *, tooltip: str | None = None) -> None:
         self._outcome = "done"
@@ -514,8 +516,8 @@ class PlateProgress(QWidget):
                 w.deleteLater()
 
     def add_header_widget(self, widget: QWidget) -> None:
-        """Show *widget* at the right end of the header, after the ETA and
-        before the collapse toggle.
+        """Show *widget* at the right end of the header, after the ETA,
+        last in the row.
 
         For a host's own run-state glyph — Analyze's Slurm-job icon — so it sits
         in the run's own header rather than in a form the user is no longer
@@ -523,7 +525,7 @@ class PlateProgress(QWidget):
         status text around as the text changes length; in phone layout, where
         the toggle is hidden, it is the last thing on the row.
         """
-        self._header.insertWidget(self._header.indexOf(self._toggle), widget)
+        self._header.addWidget(widget)
 
     def _build_legend(self) -> None:
         """Draw the legend: a heading, then one dot-and-label row per item.
@@ -540,8 +542,9 @@ class PlateProgress(QWidget):
         """
         title, items = self._legend_items()
         self._clear(self._legend_lay)
-        head = QLabel(title, self._legend_host)
-        head.setStyleSheet(f"color:{theme.Colors.text_primary}; font-weight:600;")
+        # An eyebrow (the eyebrow text role: capitals, the label size, the secondary ink).
+        head = QLabel(title.upper(), self._legend_host)
+        head.setProperty("textRole", "eyebrow")
         self._legend_lay.addWidget(head)
         for item in items:
             # ``(colour, label)``, or ``(colour, label, glyph, ink)`` for a state
@@ -553,8 +556,7 @@ class PlateProgress(QWidget):
             r.setContentsMargins(0, 0, 0, 0)
             r.setSpacing(_LEGEND_ROW_SPACING_PX)
             r.addWidget(status_dot(color, glyph=glyph, ink=ink))
-            label = QLabel(text, row)
-            label.setStyleSheet(f"color:{theme.Colors.text_primary};")
+            label = QLabel(_sentence(text), row)
             r.addWidget(label)
             r.addStretch(1)
             self._legend_lay.addWidget(row)
@@ -572,7 +574,6 @@ class PlateProgress(QWidget):
         # Sideways the chips take height from the plate, so they are set at
         # caption size and packed tighter there.
         small = self._legend_chips_small()
-        size = f" font-size:{theme.Typography.caption_size}px;" if small else ""
         self._legend_flow.setSpacing(theme.Spacing.xs if small else theme.Spacing.sm)
         for item in items:
             color, text = item[0], item[1]
@@ -582,8 +583,8 @@ class PlateProgress(QWidget):
             c.setContentsMargins(0, 0, 0, 0)
             c.setSpacing(_LEGEND_ROW_SPACING_PX)
             c.addWidget(status_dot(color, glyph=glyph, ink=ink))
-            label = QLabel(text, chip)
-            label.setStyleSheet(f"color:{theme.Colors.text_primary};{size}")
+            label = text_roles.body(_sentence(text), chip)
+            text_roles.set_small(label, small)
             c.addWidget(label)
             self._legend_flow.addWidget(chip)
         self._legend_chips_built_small = small
@@ -610,19 +611,17 @@ class PlateProgress(QWidget):
         if legend is not None:
             legend.setVisible(not self._stacked)
         self.syncLegendChips()
-        # The header's title and collapse toggle are desk chrome: on a phone
+        # The header's title is desk chrome: on a phone
         # the dashboard *is* the page, and the headline under them says what
         # state the run is in — so it is set larger (``PlateHeadline[phone]``).
-        self._title_label.setVisible(not self._stacked)
-        self._toggle.setVisible(not self._stacked)
+        self._title_label.setVisible(not self._stacked and bool(self._title_label.text()))
         # The status word repeats the headline's first word on a phone, and
         # the "Stages" heading names what its rows already say.
         self._status.setVisible(not self._stacked)
         for head in self._rail_host.findChildren(QLabel, "StageRailHead"):
             head.setVisible(not self._stacked)
         if self._stacked and not self._body.isVisible() and not self.isCompact():
-            self._toggle.setChecked(True)
-            self._on_toggle()
+            self._body.setVisible(True)
         self._headline.setProperty("phone", self._stacked)
         self._headline.style().unpolish(self._headline)
         self._headline.style().polish(self._headline)
@@ -729,8 +728,7 @@ class PlateProgress(QWidget):
         if chips is None:
             return
         chips.setVisible(getattr(self, "_stacked", False)
-                         and not getattr(self, "_compact", False)
-                         and self._toggle.isChecked())
+                         and not getattr(self, "_compact", False))
 
     def _pin_rail_width(self) -> None:
         if self._stacked and self._rail_beside:
@@ -770,23 +768,16 @@ class PlateProgress(QWidget):
             self._build_legend()
         self._build_rail()
 
-    def _on_toggle(self) -> None:
-        show = self._toggle.isChecked()
-        self._body.setVisible(show and not getattr(self, "_compact", False))
-        self._toggle.setText("▾" if show else "▸")
-        self.syncLegendChips()
-
     def setCompact(self, compact: bool) -> None:
         """Only the header, headline and overall bar: the stage rail, plate,
         legend and well detail go.
 
         For phone layout's Analyze *Settings* view, where the run is a strip
         above the form rather than the page (``analyze/phone_view.py``). Undone
-        by ``setCompact(False)``, which shows the body again as the collapse
-        toggle has it.
+        by ``setCompact(False)``, which shows the body again.
         """
         self._compact = bool(compact)
-        self._body.setVisible(not self._compact and self._toggle.isChecked())
+        self._body.setVisible(not self._compact)
         if self._compact:
             self._well_detail.setVisible(False)
         else:

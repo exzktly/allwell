@@ -30,6 +30,12 @@ its host — a column beside the page, a sheet over it — decides what closing 
 A page pushed with ``large=True`` asks the host for its full height through
 :attr:`sizeWanted`.
 
+A host may also hand it **a page's own buttons** to hold under the header while it is open
+(:meth:`setHeaderActions`): at a desk the inspector stands beside the page, and the buttons that open it —
+the page's Display, Style and Share — sit over it rather than in the page's row, which gets their width.
+They are not lent like a page: the host takes them back with :meth:`takeHeaderActions` and returns them
+itself. Each keeps the visibility its page gives it meanwhile.
+
 Qt-only, no All-Well knowledge. It declares itself to
 :mod:`widgets.form_registry` as kind ``"inspector"`` so a shell can find it
 without recognising its class.
@@ -42,7 +48,7 @@ from dataclasses import dataclass, field
 import shiboken6
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
+    QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy,
     QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -58,6 +64,10 @@ FORM_KIND = "inspector"
 
 #: What the breadcrumb's parts are joined with.
 CRUMB_SEPARATOR = " › "
+
+
+#: What the ✕ at a panel's top right says in its tooltip and accessible name.
+CLOSE_NAME = "Close"
 
 
 @dataclass
@@ -182,10 +192,21 @@ class Inspector(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
+        s = theme.Spacing
+        # The page's own buttons, held under the header while a host lends them (``setHeaderActions``); hidden
+        # while it holds none.
+        self._actions_row = QWidget(self)
+        self._actions_row.setObjectName("InspectorCap")
+        self._actions_row.setAttribute(Qt.WA_StyledBackground, True)
+        self._actions_lay = QHBoxLayout(self._actions_row)
+        self._actions_lay.setContentsMargins(s.sm, s.sm, s.sm, 0)
+        self._actions_lay.setSpacing(0)
+        self._actions_lay.setAlignment(Qt.AlignTop)
+        self._actions_row.hide()
+
         head = QWidget(self)
         head.setObjectName("InspectorHeader")
         row = QHBoxLayout(head)
-        s = theme.Spacing
         row.setContentsMargins(s.sm, s.sm, s.sm, s.sm)
         row.setSpacing(s.sm)
         self.back_button = QToolButton(head)
@@ -211,13 +232,16 @@ class Inspector(QWidget):
             lab.setTextFormat(Qt.PlainText)
             titles.addWidget(lab)
         row.addLayout(titles, 1)
-        self.close_button = QPushButton("Close", head)
+        # Close is the ✕ symbol at the top right (design language §3.6), named in its tooltip and accessible name.
+        from widgets.icon_button import IconButton
+        self.close_button = IconButton("x", head, tooltip=CLOSE_NAME)
         self.close_button.setObjectName("InspectorClose")
-        self.close_button.setProperty("variant", "secondary")
+        self.close_button.setAccessibleName(CLOSE_NAME)
         self.close_button.clicked.connect(lambda _=False: self.closeRequested.emit())
         row.addWidget(self.close_button)
         outer.addWidget(head)
         self._head = head
+        outer.addWidget(self._actions_row)
 
         self._tab_row = QWidget(self)
         tab_lay = QHBoxLayout(self._tab_row)
@@ -418,6 +442,52 @@ class Inspector(QWidget):
 
     def wantedSize(self) -> str:
         return self._size
+
+    # ── a page's own buttons, in a cap under the header ─────────────────
+    def setHeaderActions(self, widgets: list[QWidget]) -> None:
+        """Hold *widgets* — a page's own buttons, as one group — in a cap under the header, stretched to the
+        inspector's width, replacing any held before (take those back first with :meth:`takeHeaderActions`). While
+        it holds them the inspector's own tab row is hidden: the group is what chooses the tab. Each keeps whether it
+        was hidden."""
+        for w in widgets:
+            hidden = w.isHidden()
+            self._actions_lay.addWidget(w, 1)
+            w.setHidden(hidden)
+            if hasattr(w, "setStretched"):
+                w.setStretched(True)          # a group that can stretch takes the inspector's width
+        self._actions_row.setVisible(bool(self.headerActions()))
+        self._sync_header()
+
+    def setCapGeometry(self, header: int, cap: int, top: int) -> None:
+        """Line the header and the cap up with the page beside the inspector: the header *header* pixels tall (the
+        page's row of tabs), the cap *cap* pixels tall (the page's band), its buttons *top* pixels down it (level with
+        the band's controls)."""
+        s = theme.Spacing
+        self._head.layout().setContentsMargins(s.sm, 0, s.sm, 0)       # the row of tabs it lines up with is short
+        self._head.setFixedHeight(max(0, int(header)))
+        self._actions_row.setFixedHeight(max(0, int(cap)))
+        self._actions_lay.setContentsMargins(s.sm, max(0, int(top)), s.sm, 0)
+
+    def headerActions(self) -> list[QWidget]:
+        """The widgets held in the cap, in order."""
+        lay = self._actions_lay
+        return [lay.itemAt(i).widget() for i in range(lay.count()) if lay.itemAt(i).widget() is not None]
+
+    def takeHeaderActions(self) -> list[QWidget]:
+        """Let go of the widgets held in the cap and return them, in order, for their owner to put back; the header
+        and the tab row return to their own size and place."""
+        held = self.headerActions()
+        for w in held:
+            self._actions_lay.removeWidget(w)
+            if hasattr(w, "setStretched"):
+                w.setStretched(False)
+        self._actions_row.hide()
+        s = theme.Spacing
+        self._head.layout().setContentsMargins(s.sm, s.sm, s.sm, s.sm)
+        self._head.setMinimumHeight(0)
+        self._head.setMaximumHeight(_QWIDGETSIZE_MAX)
+        self._sync_header()
+        return held
 
     # ── giving back ──────────────────────────────────────────────────────
     def giveBackAll(self) -> None:
@@ -632,7 +702,8 @@ class Inspector(QWidget):
         stack = self._pages.get(self._current or "", [])
         on_page = bool(stack)
         self.back_button.setVisible(on_page)
-        self._tab_row.setVisible(not on_page and bool(self._tabs))
+        # The tab row gives way while a host's group in the cap chooses the tab (``setHeaderActions``).
+        self._tab_row.setVisible(not on_page and bool(self._tabs) and not self.headerActions())
         if on_page:
             parts = [self.tabTitle(self._current or ""), *(p.title for p in stack[:-1])]
             self.crumb_label.setText(CRUMB_SEPARATOR.join(p for p in parts if p))
@@ -641,3 +712,4 @@ class Inspector(QWidget):
             self.crumb_label.setText("")
             self.title_label.setText(self._title)
         self.crumb_label.setVisible(bool(self.crumb_label.text()))
+

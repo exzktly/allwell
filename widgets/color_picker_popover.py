@@ -53,6 +53,13 @@ _SWATCH_W = 120
 _SWATCH_H = 28
 
 
+# Font-relative minimums for the picker's two canvases, as multiples of the font's average character width and
+# line height, with a floor in pixels for a tiny font.
+_SV_MIN_W_CHARS, _SV_MIN_W_FLOOR = 22, 120
+_SV_MIN_H_LINES, _SV_MIN_H_FLOOR = 10, 110
+_HUE_MIN_W_CHARS, _HUE_MIN_W_FLOOR = 2, 12
+
+
 def _clamp01(v: float) -> float:
     return 0.0 if v < 0.0 else 1.0 if v > 1.0 else v
 
@@ -131,7 +138,7 @@ class SvSquare(QWidget):
         p.fillRect(rect, vg)
         # 1px border
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(theme.Colors.border), 1.0))
+        p.setPen(QPen(QColor(theme.Colors.hairline), 1.0))
         p.drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5))
         # picker ring
         cx = self._s * rect.width()
@@ -200,7 +207,7 @@ class HueStrip(QWidget):
             g.setColorAt(i / n, QColor.fromHsvF(i / n if i < n else 0.999, 1.0, 1.0))
         p.fillRect(rect, g)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(theme.Colors.border), 1.0))
+        p.setPen(QPen(QColor(theme.Colors.hairline), 1.0))
         p.drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5))
         y = self._hue * rect.height()
         p.setPen(QPen(QColor(theme.Colors.ink_light), 2.0))
@@ -235,11 +242,11 @@ class ColorPickerPopover(Popover):
         _fm = self.fontMetrics()
         self._sv = SvSquare()
         self._sv.setMinimumSize(
-            max(120, _fm.averageCharWidth() * 22),
-            max(110, _fm.height() * 10),
+            max(_SV_MIN_W_FLOOR, _fm.averageCharWidth() * _SV_MIN_W_CHARS),
+            max(_SV_MIN_H_FLOOR, _fm.height() * _SV_MIN_H_LINES),
         )
         self._hue = HueStrip()
-        self._hue.setMinimumWidth(max(12, _fm.averageCharWidth() * 2))
+        self._hue.setMinimumWidth(max(_HUE_MIN_W_FLOOR, _fm.averageCharWidth() * _HUE_MIN_W_CHARS))
         row.addWidget(self._sv, 1)
         row.addWidget(self._hue, 0)
         v.addLayout(row, 1)
@@ -261,9 +268,9 @@ class ColorPickerPopover(Popover):
         self._recents_row.colorPicked.connect(self._on_recent_picked)
         rl = QVBoxLayout()
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(2)
+        rl.setSpacing(theme.Spacing.xs)
         cap = QLabel("RECENTS")
-        cap.setObjectName("Caption")
+        cap.setProperty("textRole", "label")
         rl.addWidget(cap)
         rl.addWidget(self._recents_row)
         v.addLayout(rl)
@@ -453,26 +460,27 @@ if __name__ == "__main__":
     lay.setContentsMargins(pad, pad, pad, pad)
     lay.setSpacing(theme.Spacing.md)
     title = QLabel("ColorPickerPopover")
-    title.setObjectName("Title")
+    title.setProperty("textRole", "pageTitle")
     lay.addWidget(title)
 
-    swatch = QLabel("        ")
+    from widgets.color_mark import ColorMark
+
+    swatch = ColorMark("", shape="swatch", edged=True)
     swatch.setFixedSize(_SWATCH_W, _SWATCH_H)
     def _show(c):
-        swatch.setStyleSheet(f"background-color: {c.name(QColor.HexArgb)}; "
-                             f"border: 1px solid {theme.Colors.border}; border-radius: 4px;")
+        swatch.setColor(c)
     _show(QColor("#6B8AFD"))
     lay.addWidget(swatch)
 
-    btn = QPushButton("Open colour picker")
-    btn.setObjectName("Primary")
+    btn = QPushButton("Open color picker")
+    btn.setProperty("variant", "default")
     btn.setCursor(Qt.PointingHandCursor)
     lay.addWidget(btn, 0, Qt.AlignLeft)
     picker = ColorPickerPopover(root, color="#6B8AFD",
                                 recents=["#5B9BF8", "#F26B6B", "#4ADE80", "#F5A524"])
     picker.colorPicked.connect(_show)
     echo = QLabel("(open the picker)")
-    echo.setObjectName("Secondary")
+    echo.setProperty("textRole", "label")
     picker.colorCommitted.connect(lambda c: echo.setText(f"committed → {c.name(QColor.HexArgb)}"))
     lay.addWidget(echo)
     btn.clicked.connect(lambda: picker.popup(btn, side="bottom"))

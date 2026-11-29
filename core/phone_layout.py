@@ -19,6 +19,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
+from ui.theme import Metrics, Spacing
+
 
 #: Phone layout sizes everything in *phone points*. RealVNC shrinks the whole
 #: desktop to the phone's width, so one logical pixel on the desktop lands on
@@ -75,30 +77,42 @@ FOLD_MAX_ASPECT = 1.47
 #: screen's device pixel ratio and :func:`is_duo_resolution` multiplies back.
 DUO_TASKBAR_SLACK_PX = 160
 
-#: Touch sizes, in phone points. 44 pt is the smallest target a thumb hits
-#: reliably (Apple's minimum; Material's 48 dp is the same physical size on a
-#: 360-dp phone); bars, rows and menu items take 48. Targets sit at least 8 pt
-#: apart. The one exception is a 96-well plate, which cannot give 12 wells
-#: 44 pt each on a 390-pt screen; its wells are as large as the width allows.
+#: Touch sizes, in phone points, derived from the design tokens (``ui/theme.py``)
+#: rather than written as numbers of their own, so the phone's gaps and columns are
+#: the desk's, scaled, and a change of a token moves the touch size with it
+#: (``tests/test_phone_touch_sizes_follow_tokens.py``). Read once, when this
+#: module is first imported: the tokens these read are not themeable or scaled
+#: (``ui.theme._SCALED_TOKENS`` holds type and control padding only).
+#:
+#: The one figure that is not a token is the floor itself. 44 pt is the smallest
+#: target a thumb hits reliably (Apple's minimum; Material's 48 dp is the same
+#: physical size on a 360-dp phone), set by the thumb and by no part of the
+#: design language, so it stays a number and everything else is measured from it:
+#: a bar, row or menu item is one step (``Spacing.xs``) taller, a top bar one more,
+#: and targets sit one control gap (``Spacing.sm``) apart. The one exception is a
+#: 96-well plate, which cannot give 12 wells 44 pt each on a 390-pt screen; its
+#: wells are as large as the width allows.
 TOUCH_MIN_PT = 44
-TOUCH_ROW_PT = 48
-TOUCH_GAP_PT = 8
-TOP_BAR_PT = 52
+TOUCH_ROW_PT = TOUCH_MIN_PT + Spacing.xs
+TOUCH_GAP_PT = Spacing.sm
+TOP_BAR_PT = TOUCH_ROW_PT + Spacing.xs
 
 #: Scroll bars, in phone points. Over VNC a scroll bar is grabbed with a thumb,
-#: so its track is a touch target across (``SCROLLBAR_PT``), while the handle *drawn*
-#: inside the track is slimmer (``SCROLL_HANDLE_PT``) so it does not read as a
-#: control of its own. The handle is never shorter than a row
-#: (``TOUCH_ROW_PT``), so it can be caught however long the page. Most
+#: so its track is a panel gutter wide (``SCROLLBAR_PT``, ``Spacing.lg``), while
+#: the handle *drawn* inside the track is a control gap (``SCROLL_HANDLE_PT``) so
+#: it does not read as a control of its own. The handle is never shorter than a
+#: row (``TOUCH_ROW_PT``), so it can be caught however long the page. Most
 #: scrolling is a drag on the content itself (``ui/phone_shell.py``); the bar
 #: is for the long jump.
-SCROLLBAR_PT = 16
+SCROLLBAR_PT = Spacing.lg
+SCROLL_HANDLE_PT = Spacing.sm
 
 #: The Controls sheet lays a page's controls out as a form (one control per
-#: row, ``widgets/control_band_form.py``); its label column is this wide, which
-#: holds "X-axis · channel" at the Medium text size and wraps anything longer.
-SHEET_LABEL_PT = 112
-SCROLL_HANDLE_PT = 8
+#: row, ``widgets/control_band_form.py``); its label column is the form's label
+#: column at the desk (``Metrics.form_label_w``), which holds "X-axis · channel"
+#: at the Medium text size and wraps anything longer. Its rows are
+#: ``TOUCH_ROW_PT`` tall, ``TOUCH_GAP_PT`` apart.
+SHEET_LABEL_PT = Metrics.form_label_w
 
 #: Body text on the phone, in points, at the Medium text size.
 BODY_PT = 15

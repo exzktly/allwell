@@ -6588,7 +6588,7 @@ divide-by-zero.
   the value is left out and the colour bar reads it instead. Long feature
   names break onto two lines beside and below the matrix, in every heatmap of
   this tab.
-- **Dim-reduction** — project every cell to 2-D. **PCA** (default, always
+- **Dimension reduction** — project every cell to 2-D. **PCA** (default, always
   available), or **UMAP** / **t-SNE** if `umap-learn` / `scikit-learn` are
   installed. Colour the points **by group / well / timepoint / cluster**. For
   PCA the axis captions report each PC's explained-variance %, and a **PCA
@@ -6616,7 +6616,7 @@ features, and the loading is that weight — a feature with a large-magnitude
 loading on PC1 is one of the things PC1 is measuring; same-sign features move
 together along that axis, opposite-sign features trade off.
 
-- **On screen** — in **Dim-reduction → PCA** mode, the panel to the right of the
+- **On screen** — in **Dimension reduction → PCA** mode, the panel to the right of the
   scatter is a **PCA loadings** heatmap: rows are your features, columns are
   PC1 / PC2, and each cell is that feature's loading (value-annotated,
   red = positive, blue = negative).
@@ -6639,7 +6639,7 @@ high GFP" has no meaning. You read them a different way:
   interpretable substitute for loadings — it tells you *what each region/cluster
   actually is* ("cluster 2 = high GFP, low area"). Exported as a companion
   **`<name>_cluster_profiles.csv`** (rows = clusters, columns = features).
-- **Export the coordinates.** In **Dim-reduction** (or Clustering) mode, **Export**
+- **Export the coordinates.** In **Dimension reduction** (or Clustering) mode, **Export**
   adds each cell's embedding coordinates as `pca_1/pca_2`, `tsne_1/tsne_2`, or
   `umap_1/umap_2` columns — matching exactly what's plotted (including any t-SNE /
   UMAP subsample) — so the map is quantifiable downstream.

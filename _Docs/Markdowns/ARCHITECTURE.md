@@ -3862,6 +3862,13 @@ drift. A text field was the cheaper control and the wrong one: the failure the
 map exists to prevent is a well quietly landing in the wrong block, and eight
 rows of `A01,A02,A03…` read as correct whatever they say.
 
+The editor's controls are specs (`analyze/bg_map_controls.py`, §8 *The control specs*). *Pair blanks…* is an action
+on the Analyze form's binder, offered while a correction reads a blank well (it hides its row and the summary line
+under it). In the window, the plate mode (*Choose blank wells* / *Assign wells to a blank*) is a segmented control
+bound to `bgmap.mode` of a `DialogState`, which the plate's gestures read; the foot is `render_foot`'s — *Close* the
+one primary and the default, *Undo* greyed with its reason while the stack is empty. The plate, the blank list and
+the *Split plate…* menu are hand-built.
+
 **The Background well field says which wells are blanks; the editor says only
 which wells each of them corrects.** One question, one control, and the field is
 the one — it is what the run reads, through `blank_wells_for_run`. The editor's

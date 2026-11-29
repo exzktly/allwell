@@ -152,7 +152,7 @@ jobs:
     # request labelled full-ci, runs the whole lane: the merge is where what the
     # script cannot follow (a module named by a computed string, a data file read
     # at run time) gets caught.
-    name: pytest (nanowell lane)
+    name: pytest (nanowell detection, end to end)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -210,7 +210,7 @@ jobs:
     # gate writes ALLWELL_FULL_LANE / ALLWELL_SCOPE_BASE to the job's environment, which a second gate in the same
     # job would also have handed to the first lane. Asks its gate on a pull request and runs only the test files the
     # change reaches; runs whole on a push to main or under a full-ci label.
-    name: pytest (nanowell features)
+    name: pytest (nanowell pages and data)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -264,7 +264,7 @@ jobs:
   remote:
     # The remote / HPC tests (ssh, rsync, the remote runner, batches, Slurm, bootstrap, the Remotes dialogs; ~100 s of
     # work). Its own job for the reasons above, with the same gate on a pull request and whole runs on main.
-    name: pytest (remote)
+    name: pytest (remote and HPC)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

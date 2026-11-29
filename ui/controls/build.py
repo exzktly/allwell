@@ -25,7 +25,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QPushButton, QSizePolicy, QToolButton,
+    QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QMenu, QPushButton, QSizePolicy, QToolButton,
     QWidget,
 )
 
@@ -134,27 +134,28 @@ class _CheckAdapter:
 
 
 class _NumberAdapter:
-    def __init__(self, spin) -> None:
+    def __init__(self, spin, decimals: int = 0) -> None:
         self.w = spin
+        self._cast = (lambda v: round(float(v), decimals)) if decimals else int
 
     def set_options(self, _options) -> None:
         return
 
-    def set_step(self, step: int) -> None:
-        self.w.setSingleStep(max(1, int(step)))
+    def set_step(self, step) -> None:
+        self.w.setSingleStep(step if isinstance(step, float) else max(1, int(step)))
 
-    def value(self) -> int:
-        return int(self.w.value())
+    def value(self):
+        return self._cast(self.w.value())
 
     def set_value(self, value) -> None:
         if value is not None and self.w.value() != value:
             self.w.setValue(value)
 
-    def shown(self) -> int:
-        return int(self.w.value())
+    def shown(self):
+        return self._cast(self.w.value())
 
     def connect(self, on_user_change) -> None:
-        self.w.valueChanged.connect(lambda value: on_user_change(int(value)))
+        self.w.valueChanged.connect(lambda value: on_user_change(self._cast(value)))
 
 
 class _TextAdapter:
@@ -233,41 +234,28 @@ class _ActionAdapter:
         self.w.clicked.connect(lambda _=False: on_user_change(None))
 
 
-class _PathWidget(QWidget):
-    """A path typed or browsed for: the field and an icon-only Browse button."""
+class _PathAdapter:
+    """A ``widgets.path_field.PathField``: its value is its path, its change signal ``changed``."""
 
-    def __init__(self, spec: ControlSpec, parent: QWidget | None) -> None:
-        super().__init__(parent)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(theme.Spacing.xs)
-        self.edit = QLineEdit(self)
-        self.edit.setPlaceholderText(spec.placeholder)
-        lay.addWidget(self.edit, 1)
-        self.browse = buttons.tool_button(self, buttons.QUIET)
-        self.browse.setToolTip("Browse…")
-        self.browse.setAccessibleName("Browse…")
-        from widgets.icons import make_icon
-        self.browse.setIcon(make_icon("folder-open"))
-        lay.addWidget(self.browse)
-        self.browse.clicked.connect(self._pick)
-        self._folder = bool(spec.extra.get("folder", True))
-        self._prompt = spec.label
+    def __init__(self, field) -> None:
+        self.w = field
 
-    def _pick(self) -> None:
-        if self._folder:
-            chosen = QFileDialog.getExistingDirectory(self, self._prompt, self.edit.text())
-        else:
-            chosen, _filter = QFileDialog.getOpenFileName(self, self._prompt, self.edit.text())
-        if chosen:
-            self.edit.setText(chosen)
-            self.edit.editingFinished.emit()
+    def set_options(self, _options) -> None:
+        return
 
+    def value(self) -> str:
+        return self.w.path()
 
-class _PathAdapter(_TextAdapter):
-    def __init__(self, widget: _PathWidget, spec: ControlSpec) -> None:
-        super().__init__(widget.edit, spec)
-        self.box = widget
+    def set_value(self, value) -> None:
+        path = str(value or "")
+        if self.w.path() != path:
+            self.w.set_path(path)
+
+    def shown(self) -> str:
+        return self.w.path()
+
+    def connect(self, on_user_change) -> None:
+        self.w.changed.connect(lambda: on_user_change(self.w.path()))
 
 
 class _RangeWidget(QWidget):
@@ -399,19 +387,25 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         w = ToggleSwitch(spec.label, parent)
         adapter = _CheckAdapter(w)
     elif kind == k.NUMBER:
-        from widgets.spin_box import SpinBox
-        w = SpinBox(parent)
+        from widgets.spin_box import DoubleSpinBox, SpinBox
+        if spec.decimals:
+            w = DoubleSpinBox(parent)
+            w.setDecimals(spec.decimals)
+        else:
+            w = SpinBox(parent)
         w.setRange(spec.minimum, spec.maximum)
         if not callable(spec.step):
             w.setSingleStep(spec.step)
-        adapter = _NumberAdapter(w)
+        adapter = _NumberAdapter(w, spec.decimals)
     elif kind == k.TEXT:
         w = QLineEdit(parent)
         w.setPlaceholderText(spec.placeholder)
         adapter = _TextAdapter(w, spec)
     elif kind == k.PATH:
-        w = _PathWidget(spec, parent)
-        adapter = _PathAdapter(w, spec)
+        from widgets.path_field import PathField, folder_picker
+        w = PathField(spec.label, pick=spec.extra.get("pick") or folder_picker(spec.label),
+                      validator=spec.extra.get("validator"), parent=parent)
+        adapter = _PathAdapter(w)
     elif kind == k.RANGE:
         w = _RangeWidget(spec, parent)
         adapter = _RangeAdapter(w)
@@ -435,7 +429,7 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     # A property, never the object name: the theme styles several of these widgets by theirs (``#SegmentedControl``,
     # ``#ToggleSwitch``), and a renamed one loses its look (a segmented control two pixels taller than a band row).
     w.setProperty("specId", spec.id)
-    if kind not in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW):
+    if kind not in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW, k.PATH):
         w.setAccessibleName(spec.label)
     if spec.max_width:
         w.setMaximumWidth(spec.max_width)
@@ -560,7 +554,7 @@ def render_form(grid, specs: Sequence[ControlSpec], binder: Binder, *, registry=
             _register(registry, spec, widget)
             built.append((spec, widget, adapter))
         first = run[0]
-        if len(run) == 1 and first.kind in (k.CHECKBOX, k.ACTION, k.PAGE_ROW):
+        if len(run) == 1 and first.kind in (k.CHECKBOX, k.ACTION, k.PAGE_ROW, k.PATH):   # each labels itself
             grid.add_wide(built[0][1])
             out[first.id] = binder.attach(first, built[0][1], built[0][2], home=k.CARD)
             continue
@@ -598,3 +592,59 @@ def render_foot(parent: QWidget, specs: Sequence[ControlSpec], binder: Binder, *
             others.append(widget)
     row = dialog_chrome.footer(parent, primary_widget, *others)
     return row, out
+
+
+def render_actions(specs: Sequence[ControlSpec], binder: Binder, *, registry=None) -> list[QWidget]:
+    """Build action specs as buttons for a foot row the page already owns (``datasets.core.tool_page.foot_row``'s
+    ``before`` / ``after``), each attached to *binder*. A primary here is refused: the row's own primary is the
+    default, and Enter does it."""
+    out = []
+    for spec in specs:
+        if spec.kind != k.ACTION:
+            raise ValueError(f"{spec.id} is a {spec.kind}, not an action")
+        if spec.button == k.PRIMARY:
+            raise ValueError(f"{spec.id}: the foot row owns the one primary; build it with render_foot")
+        widget, adapter = build_control(spec, None, store=binder.store)
+        if isinstance(widget, QPushButton):
+            widget.setAutoDefault(False)
+        _register(registry, spec, widget)
+        binder.attach(spec, widget, adapter, home=k.DIALOG_FOOT)
+        out.append(widget)
+    return out
+
+
+class _WidgetAdapter:
+    """A hand-built widget that offers ``bindingAdapter() -> (getter, setter, change_signal)`` (``StyledSlider``,
+    ``ChipGroup``, ``Stepper``, ``RailNav``…), driven by the binder like any spec-built control."""
+
+    def __init__(self, widget) -> None:
+        self.w = widget
+        self._get, self._set, self._signal = widget.bindingAdapter()
+
+    def set_options(self, _options) -> None:
+        return
+
+    def value(self):
+        return self._get()
+
+    def set_value(self, value) -> None:
+        if value is not None and self._get() != value:
+            self._set(value)
+
+    def shown(self):
+        return self._get()
+
+    def connect(self, on_user_change) -> None:
+        self._signal.connect(lambda *_a: on_user_change(self._get()))
+
+
+def adopt(spec: ControlSpec, widget: QWidget, binder: Binder, *, item: QWidget | None = None, registry=None) -> Bound:
+    """Bind a widget the page built itself — a kind the builder has no widget for (a slider, a colour map picker) —
+    to *spec* through its ``bindingAdapter()``, so the binder fills it, keeps it on its state and writes the user's
+    changes exactly as it does a spec-built control. The spec still says what the control is; only the widget is
+    the page's."""
+    if not hasattr(widget, "bindingAdapter"):
+        raise TypeError(f"{type(widget).__name__} offers no bindingAdapter(); give the spec a kind the builder renders")
+    _register(registry, spec, widget)
+    widget.setProperty("specId", spec.id)
+    return binder.attach(spec, widget, _WidgetAdapter(widget), item=item)

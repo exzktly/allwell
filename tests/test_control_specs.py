@@ -217,7 +217,9 @@ def test_a_form_card_puts_the_label_in_its_column_and_a_checkbox_across(qapp):
     binder = Binder(store)
     built = render_form(grid, specs, binder)
     binder.refresh()
-    assert built["path"].label.text() == "Input folder"
+    # A path is a PathField, which draws its own label: it goes across both columns, as a checkbox does.
+    from PySide6.QtWidgets import QLabel
+    assert "Input folder" in [lbl.text() for lbl in built["path"].widget.findChildren(QLabel)]
     assert built["path"].adapter.shown() == "/data/plate"
     assert built["force"].widget.isChecked()
     built["force"].widget.setChecked(False)
@@ -276,3 +278,55 @@ def test_every_kind_builds_and_carries_its_record(qapp):
     built["seg"].widget.setCurrentIndex(0)
     built["multi"].adapter._menu.actions()[1].setChecked(True)
     assert ("v.seg", "a") in store.writes and ("v.multi", frozenset({"a", "b"})) in store.writes
+
+
+def test_a_decimal_number_holds_a_float(qapp):
+    store = MappingStore({"w.quiet": 2.5})
+    spec = ControlSpec(id="quiet", kind=k.NUMBER, label="Quiet for", place=k.card("Settle"), bind="w.quiet",
+                       minimum=0.1, maximum=120.0, step=0.1, decimals=1)
+    from widgets.form_grid import FormGrid
+    grid = FormGrid()
+    binder = Binder(store)
+    built = render_form(grid, [spec], binder)
+    binder.refresh()
+    assert built["quiet"].adapter.shown() == 2.5          # an integer box would show 2 (or 3)
+    built["quiet"].widget.setValue(12.5)
+    assert store.writes == [("w.quiet", 12.5)]
+
+
+def test_render_actions_builds_buttons_for_a_row_that_owns_its_primary(qapp):
+    from ui.controls.build import render_actions
+
+    pressed = []
+    specs = [ControlSpec(id="repair", kind=k.ACTION, label="Apply repairs", place=Placement(k.DIALOG_FOOT),
+                         button=k.DEFAULT, on_press=lambda s: pressed.append(1),
+                         disabled=lambda s: None if s.read("ok") else "Nothing to repair.")]
+    store = MappingStore({"ok": False})
+    binder = Binder(store)
+    (btn,) = render_actions(specs, binder)
+    binder.refresh()
+    assert not btn.isEnabled() and not btn.autoDefault() and btn.toolTip() == "Nothing to repair."
+    store.values["ok"] = True
+    binder.refresh()
+    btn.click()
+    assert pressed == [1]
+    with pytest.raises(ValueError, match="primary"):
+        render_actions([ControlSpec(id="run", kind=k.ACTION, label="Run", place=Placement(k.DIALOG_FOOT),
+                                    button=k.PRIMARY, on_press=lambda s: None)], binder)
+
+
+def test_adopt_binds_a_hand_built_widget_through_its_binding_adapter(qapp):
+    from ui.controls.build import adopt
+    from widgets.toggle_switch import ToggleSwitch
+
+    store = MappingStore({"p.on": True})
+    binder = Binder(store)
+    switch = ToggleSwitch("Show gates")
+    bound = adopt(ControlSpec(id="gates", kind=k.SWITCH, label="Show gates", place=k.appearance("Plot"),
+                              bind="p.on"), switch, binder)
+    binder.refresh()
+    assert switch.isChecked() and bound_of(switch) is bound
+    switch.setChecked(False)
+    assert store.writes == [("p.on", False)]
+    with pytest.raises(TypeError, match="bindingAdapter"):
+        adopt(ControlSpec(id="x", kind=k.TEXT, label="Name", place=k.data("S"), bind="p.x"), QWidget(), binder)

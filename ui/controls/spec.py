@@ -161,7 +161,10 @@ class ControlSpec:
       why: the reason is shown after its tooltip.
     * *tooltip*, *help* — the control's own help: hover text, and a line under it in a form card.
     * *button* — an action's kind, one of :data:`BUTTON_KINDS`.
-    * *minimum*, *maximum*, *step* — a number's range and step (*step* may follow the store).
+    * *minimum*, *maximum*, *step* — a number's range and step (*step* may follow the store); *decimals* above 0
+      makes the number a decimal one, its value a float.
+    * a *path* is a ``widgets.path_field.PathField`` — the field draws its own label — given ``extra["pick"]`` (a
+      ``Picker``; a folder picker by default) and, optionally, ``extra["validator"]``.
     * *placeholder* — what an empty text field reads.
     * *summary* — a page row's value (``"3 of 12"``), a function of the store.
     * *on_press* — what an action or a page row does, a function of the store.
@@ -187,9 +190,10 @@ class ControlSpec:
     tooltip: Text = ""
     help: str = ""  # noqa: A003 — the word a reader uses
     button: str = ""
-    minimum: int = 0
-    maximum: int = 99
-    step: int | Callable[[Store], int] = 1
+    minimum: float = 0
+    maximum: float = 99
+    step: float | Callable[[Store], float] = 1
+    decimals: int = 0
     placeholder: str = ""
     summary: Callable[[Store], str] | None = None
     on_press: Callable[[Store], object] | None = None
@@ -219,8 +223,9 @@ class ControlSpec:
             return []
         return list(self.options(store) if callable(self.options) else self.options)
 
-    def step_for(self, store: Store) -> int:
-        return int(self.step(store) if callable(self.step) else self.step)
+    def step_for(self, store: Store) -> float:
+        step = self.step(store) if callable(self.step) else self.step
+        return float(step) if self.decimals else int(step)
 
 
 def spec_problems(spec: ControlSpec) -> list[str]:

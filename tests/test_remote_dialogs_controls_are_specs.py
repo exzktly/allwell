@@ -172,3 +172,32 @@ def test_the_saved_remote_is_written_from_the_state_with_its_keys_unchanged(qtbo
     assert (got.name, got.ssh_alias, got.compute_launcher) == ("hpc", "me@hpc", "srun --cpus-per-task=4")
     dlg._compute_loc_combo.setCurrentIndex(0)                       # back to the SSH host itself: no launcher saved
     assert dlg.result_host().compute_launcher == ""
+
+
+# ── Manage remote servers ─────────────────────────────────────────────────────
+
+def test_manage_remotes_buttons_are_specs_that_wait_for_a_selection(qtbot, isolated_config):  # noqa: F811
+    import analyze.remote_dialog as ard
+    from analyze import dialog_controls as dc
+    from services.remote_config import RemoteHost, write_remote
+
+    write_remote(RemoteHost(name="hpc", ssh_alias="me@hpc"))
+    dlg = ard.ManageRemotesDialog()
+    qtbot.addWidget(dlg)
+    ids = [bound_of(b).spec.id for b in (dlg._edit_btn, dlg._test_btn, dlg._bootstrap_btn, dlg._storage_btn,
+                                         dlg._delete_btn, dlg._add_btn, dlg._close_btn)]
+    assert ids == ["manage_edit", "manage_test", "manage_bootstrap", "manage_storage", "manage_delete", "manage_add",
+                   "manage_close"]
+    assert dlg._add_btn.property("variant") == "primary" and dlg._add_btn.isDefault()
+    dlg._list.clearSelection()
+    for btn in (dlg._edit_btn, dlg._test_btn, dlg._bootstrap_btn, dlg._storage_btn, dlg._delete_btn):
+        assert not btn.isEnabled() and dc.PICK_SERVER in btn.toolTip()
+    dlg._list.setCurrentRow(0)
+    for btn in (dlg._edit_btn, dlg._test_btn, dlg._bootstrap_btn, dlg._storage_btn, dlg._delete_btn):
+        assert btn.isEnabled()
+    dlg._state.testing = True
+    dlg._binder.refresh()
+    assert dlg._test_btn.text() == "Testing…" and not dlg._test_btn.isEnabled()
+    dlg._state.testing = False
+    dlg._binder.refresh()
+    assert dlg._test_btn.text() == "Test" and dlg._test_btn.isEnabled()

@@ -1560,6 +1560,10 @@ class ManageRemotesDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._hosts: dict[str, RemoteHost] = {}       # as last read from remotes.toml; the granted-node panel shows one
+        self._state = dc.ManageState()
+        self._binder = Binder(dc.DialogStore(self._state, "manage", {
+            "edit": self._on_edit, "test": self._on_test, "bootstrap": self._on_bootstrap,
+            "storage": self._on_storage, "delete": self._on_delete, "add": self._on_add, "close": self.accept}))
         self.setWindowTitle("Manage remote servers")
         self.setModal(True)
         self.resize(680, 560)
@@ -1578,24 +1582,11 @@ class ManageRemotesDialog(QDialog):
 
         commands = QHBoxLayout()
         commands.setSpacing(theme.Spacing.sm)
-        self._edit_btn = buttons.default("Edit…", servers)
-        self._edit_btn.clicked.connect(self._on_edit)
-        commands.addWidget(self._edit_btn)
-        self._test_btn = buttons.default("Test", servers)
-        self._test_btn.clicked.connect(self._on_test)
-        commands.addWidget(self._test_btn)
-        self._bootstrap_btn = buttons.default("Bootstrap…", servers)
-        self._bootstrap_btn.clicked.connect(self._on_bootstrap)
-        commands.addWidget(self._bootstrap_btn)
-        self._storage_btn = buttons.default("Storage…", servers)
-        self._storage_btn.setToolTip(
-            "See the run and dataset folders this host holds, what project each came from, "
-            "and delete them or set them to expire.")
-        self._storage_btn.clicked.connect(self._on_storage)
-        commands.addWidget(self._storage_btn)
+        self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn, self._delete_btn = render_actions(
+            [dc.MANAGE_EDIT, dc.MANAGE_TEST, dc.MANAGE_BOOTSTRAP, dc.MANAGE_STORAGE, dc.MANAGE_DELETE], self._binder)
+        for button in (self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn):
+            commands.addWidget(button)
         commands.addStretch(1)
-        self._delete_btn = buttons.destructive("Delete", servers)
-        self._delete_btn.clicked.connect(self._on_delete)
         commands.addWidget(self._delete_btn)
         servers.body().addLayout(commands)
         layout.addWidget(servers, 1)
@@ -1607,11 +1598,9 @@ class ManageRemotesDialog(QDialog):
         layout.addWidget(node_card)
 
         # ── Foot: Add… is the one primary action ────────────────────────
-        self._add_btn = buttons.primary("Add…", self)
-        self._add_btn.clicked.connect(self._on_add)
-        self._close_btn = buttons.default("Close", self)
-        self._close_btn.clicked.connect(self.accept)
-        layout.addWidget(dialog_chrome.footer(self, self._add_btn, self._close_btn))
+        foot, bound = render_foot(self, [dc.MANAGE_ADD, dc.MANAGE_CLOSE], self._binder)
+        self._add_btn, self._close_btn = bound["manage_add"].widget, bound["manage_close"].widget
+        layout.addWidget(foot)
 
         self._reload()
         self._restore_geometry()
@@ -1671,15 +1660,12 @@ class ManageRemotesDialog(QDialog):
         return items[0].data(Qt.UserRole)
 
     def _refresh_button_state(self) -> None:
-        has_sel = self._selected_name() is not None
-        self._edit_btn.setEnabled(has_sel)
-        self._delete_btn.setEnabled(has_sel)
+        self._state.selected = self._selected_name() is not None
         # Test is the one button this can be asked to re-enable while it is in
         # use: the probe runs off the GUI thread, and a selection change is the
         # commonest thing a user does while waiting for one.
-        self._test_btn.setEnabled(has_sel and not probe_in_flight(self))
-        self._bootstrap_btn.setEnabled(has_sel)
-        self._storage_btn.setEnabled(has_sel)
+        self._state.testing = probe_in_flight(self)
+        self._binder.refresh()          # each button's enabled state, and why not, are its spec's predicate
         self._node_panel.set_host(self._hosts.get(self._selected_name() or ""))
 
     # ── actions ─────────────────────────────────────────────────────────
@@ -1777,8 +1763,7 @@ class ManageRemotesDialog(QDialog):
             self._reload()
             return
         def _done(ok: bool, detail: str) -> None:
-            self._test_btn.setText("Test")
-            self._refresh_button_state()
+            self._refresh_button_state()          # also clears "Testing…": the state asks whether a probe is in flight
             if ok:
                 extras = (
                     f" (using key {Path(host.ssh_key_path).name})"
@@ -1796,8 +1781,8 @@ class ManageRemotesDialog(QDialog):
 
         if not probe_ssh_async(self, host.ssh_alias, host.ssh_key_path, _done):
             return          # one already in flight; it owns the button
-        self._test_btn.setEnabled(False)
-        self._test_btn.setText("Testing…")
+        self._state.testing = True
+        self._binder.refresh()
 
     def _on_bootstrap(self) -> None:
         name = self._selected_name()

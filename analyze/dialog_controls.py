@@ -242,3 +242,44 @@ def follow_form_fields(dialog) -> None:
         else:
             setattr(dialog._state, field, widget.currentData())
             widget.currentIndexChanged.connect(lambda _i, f=field, w=widget: setattr(dialog._state, f, w.currentData()))
+
+
+# ── Manage remote servers ────────────────────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class ManageState:
+    """The Manage remote servers window: whether a server is selected and whether a Test is in flight."""
+
+    selected: bool = False
+    testing: bool = False
+
+
+PICK_SERVER = "Select a server first."
+
+
+def _needs_server(store) -> str | None:
+    return None if store.read("manage.selected") else PICK_SERVER
+
+
+def _manage(spec_id: str, label, button: str, intent: str, tooltip: str = "", *, disabled=_needs_server) -> ControlSpec:
+    return ControlSpec(id=spec_id, kind=k.ACTION, label=label, button=button, place=_FOOT, disabled=disabled,
+                       on_press=lambda store: store.press(intent), tooltip=tooltip)
+
+
+def _test_reason(store) -> str | None:
+    if store.read("manage.testing"):
+        return "A test is already running."
+    return _needs_server(store)
+
+
+MANAGE_EDIT = _manage("manage_edit", "Edit…", k.DEFAULT, "edit")
+MANAGE_TEST = _manage("manage_test", lambda store: "Testing…" if store.read("manage.testing") else "Test", k.DEFAULT,
+                      "test", disabled=_test_reason)
+MANAGE_BOOTSTRAP = _manage("manage_bootstrap", "Bootstrap…", k.DEFAULT, "bootstrap")
+MANAGE_STORAGE = _manage(
+    "manage_storage", "Storage…", k.DEFAULT, "storage",
+    "See the run and dataset folders this host holds, what project each came from, and delete them or set them to "
+    "expire.")
+MANAGE_DELETE = _manage("manage_delete", "Delete", k.DESTRUCTIVE, "delete")
+MANAGE_ADD = _manage("manage_add", "Add…", k.PRIMARY, "add", disabled=lambda _store: None)
+MANAGE_CLOSE = _manage("manage_close", "Close", k.DEFAULT, "close", disabled=lambda _store: None)

@@ -281,58 +281,11 @@ def build_centre(win, parent: QWidget) -> None:
         win._plotting_scatter_grp = band.add_scope("", _points_btn)
         win._plotting_scatter_grp.setVisible(False)
 
-        # Phase 11b (A4): the channel selector is now a single global combo
-        # in the band. The per-renderer combos still exist for back-compat
-        # but ``win._on_plot_channel_selected`` mirrors every change back to
-        # all of them, so editing here re-renders every renderer's view
-        # against the new channel.
-        from widgets.labeled_combo import unlabelled as _QComboBox
-        win._plotting_channel_cb = win._ctx.widgets.register(
-            "_plotting_channel_cb", _QComboBox("Channel"))
-        # No min-width / setMinimumContentsLength — the box sizes itself to its current entry, and a floor here
-        # would just re-introduce the wasted space that sizing exists to cut.
-
-        def _on_global_channel(_idx: int) -> None:
-            on_select = getattr(win, "_on_plot_channel_selected", None)
-            if on_select is None:
-                return
-            try:
-                on_select(win._plotting_channel_cb)
-            except Exception:
-                swallowed()  # was: pass (silent except)
-
-        win._plotting_channel_cb.currentIndexChanged.connect(_on_global_channel)
-        # The band labels the combo from outside (ARCHITECTURE.md §8, *The page skeleton*); the box draws only its value.
-        win._plotting_channel_grp = win._ctx.widgets.register(
-            "_plotting_channel_grp", band.add_scope("Channel", win._plotting_channel_cb))
-        # Legacy display-only chip remains as an attribute for code that
-        # still pokes at ``_plotting_channel_chip`` — point it at the new
-        # combo so callers that read its text still work.
-        win._plotting_channel_chip = win._plotting_channel_cb
-
-        # Global Property (intensity-column) combo — mirrors the channel
-        # combo styling. Drives ``win._app_state.channel.active_metric`` so every plot, stat,
-        # and CSV export tracks the user's chosen intensity property.
-        from review.data.metric_labels import METRIC_ORDER as _METRIC_ORDER
-        win._plotting_metric_cb = win._ctx.widgets.register(
-            "_plotting_metric_cb", _QComboBox("Property"))
-        # No min-width / setMinimumContentsLength — see the Channel combo above.
-        win._plotting_metric_cb.addItems(_METRIC_ORDER)
-        # A ceiling, so a long property ("Fraction above threshold") elides rather than pushing the band to two rows.
-        win._plotting_metric_cb.setMaximumWidth(theme.Metrics.form_label_w)
-
-        def _on_global_metric(_idx: int) -> None:
-            handler = getattr(win, "_on_metric_selected_global", None)
-            if handler is None:
-                return
-            try:
-                handler()
-            except Exception:
-                swallowed()  # was: pass (silent except)
-
-        win._plotting_metric_cb.currentIndexChanged.connect(_on_global_metric)
-        win._plotting_metric_grp = win._ctx.widgets.register(
-            "_plotting_metric_grp", band.add_scope("Property", win._plotting_metric_cb))
+        # The Channel and Property every plot tab shares are specs (``review/core/plotting_band.py``): the band labels each combo
+        # from outside (ARCHITECTURE.md §8, *The page skeleton*), a box sizes itself to its current entry, and the Property has
+        # a ceiling so a long entry elides rather than pushing the band to two rows.
+        from review.core.plotting_band import build_channel_property_controls
+        build_channel_property_controls(win._ctx, band)
 
         # Group the plot's members by a sample variable instead of by the user's
         # replicate sets. In the scope zone because that is exactly what it does
@@ -344,6 +297,8 @@ def build_centre(win, parent: QWidget) -> None:
         # that it only ever carries controls that do something, and a "Group by"
         # offering nothing but "Wells / groups" is a control whose every option
         # is the status quo.
+        from widgets.labeled_combo import unlabelled as _QComboBox
+
         win._plotting_groupby_cb = win._ctx.widgets.register(
             "_plotting_groupby_cb", _QComboBox("Group by"))
 

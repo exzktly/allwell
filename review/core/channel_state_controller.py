@@ -266,8 +266,7 @@ def set_active_channel(ctx, channel: str) -> None:
         # freshly-visible non-ratio channel shows the right Property label.
         from review.data.metric_labels import METRIC_KEY_TO_LABEL
         label = METRIC_KEY_TO_LABEL.get(channel_state.active_metric, "Mean Intensity")
-        for cb_attr in ("_metric_var", "_metric_cb", "_metric_cb_bar",
-                        "_plotting_metric_cb"):
+        for cb_attr in ("_metric_var", "_metric_cb", "_metric_cb_bar"):
             cb = ctx.widgets.get_or_none(cb_attr)
             if cb is None:
                 continue
@@ -282,8 +281,7 @@ def set_active_channel(ctx, channel: str) -> None:
     # Keep all plot-tab channel selectors in sync so switching channel on
     # one tab is reflected on the others.
     target_label = active_channel_label(ctx)
-    for attr in ("_chan_cb_line", "_chan_cb_bar", "_chan_cb_distribution",
-                 "_chan_cb_heatmap", "_plotting_channel_cb"):
+    for attr in ("_chan_cb_line", "_chan_cb_bar", "_chan_cb_distribution", "_chan_cb_heatmap"):
         cb = ctx.widgets.get_or_none(attr)
         if cb is None:
             continue
@@ -337,12 +335,14 @@ def refresh_metric_combo_for_channel(ctx) -> None:
     except Exception:
         channel_label = ""
     smfish_chan = ctx.state.channel.active_channel
-    for attr in ("_plotting_metric_cb", "_metric_cb", "_metric_cb_bar"):
+    for attr in ("_metric_cb", "_metric_cb_bar"):
         populate_metric_combo(ctx,
             ctx.widgets.get_or_none(attr),
             channel_entry=channel_label,
             smfish_channel=smfish_chan,
         )
+    # The band's pair is specs: their lists and their choice are re-read from the state.
+    refresh_plotting_band(ctx)
     # Stats has its own channel combo, so its Property combo follows that one.
     refresh_stats_property_combo(ctx)
 
@@ -431,8 +431,8 @@ def update_channel_selector(ctx) -> None:
     have_any = bool(real_labels or ratio_labels or shape_labels)
     # Response's Channel is not here: it is a spec whose options are :func:`plot_channel_options` (the same entries as
     # every plot combo) and whose selection is the tab's own, re-read by its binder on the redraw this refresh leads to.
-    for attr in ("_chan_cb_line", "_chan_cb_bar", "_chan_cb_distribution",
-                 "_chan_cb_heatmap", "_plotting_channel_cb"):
+    # The band's Channel is not here either: it is a spec whose options are the same list, re-read by ``refresh_plotting_band``.
+    for attr in ("_chan_cb_line", "_chan_cb_bar", "_chan_cb_distribution", "_chan_cb_heatmap"):
         cb = ctx.widgets.get_or_none(attr)
         if cb is not None:
             if have_any:
@@ -499,28 +499,7 @@ def update_channel_selector(ctx) -> None:
             # No valid plot channel — clear active state explicitly.
             ctx.state.channel.active_channel = ""
 
-    # Force the visible Plotting's band combo to track the (now-valid)
-    # active label.
-    global_cb = ctx.widgets.get_or_none("_plotting_channel_cb")
-    if global_cb is not None:
-        active_label_final = active_channel_label(ctx)
-        if not active_label_final:
-            # Empty-state: deselect the combo so it can't display a
-            # stale label left over from the previous channel list.
-            if global_cb.currentIndex() != -1:
-                blocked = global_cb.blockSignals(True)
-                try:
-                    global_cb.setCurrentIndex(-1)
-                finally:
-                    global_cb.blockSignals(blocked)
-        else:
-            idx = global_cb.findText(active_label_final)
-            if idx >= 0 and global_cb.currentIndex() != idx:
-                blocked = global_cb.blockSignals(True)
-                try:
-                    global_cb.setCurrentIndex(idx)
-                finally:
-                    global_cb.blockSignals(blocked)
+    # The band's Channel and Property are specs: re-read them against the (now-valid) active channel.
     # Refresh the global Property combo's per-item enable state now that
     # the channel list has changed.
     refresh_metric_combo_for_channel(ctx)
@@ -632,8 +611,7 @@ def sync_metric_combos(ctx, metric: str) -> None:
     """
     from review.data.metric_labels import METRIC_KEY_TO_LABEL
     label = METRIC_KEY_TO_LABEL.get(metric, "Mean Intensity")
-    for attr in ("_metric_var", "_metric_cb", "_metric_cb_bar",
-                 "_plotting_metric_cb"):
+    for attr in ("_metric_var", "_metric_cb", "_metric_cb_bar"):
         cb = ctx.widgets.get_or_none(attr)
         if cb is None:
             continue
@@ -652,7 +630,9 @@ def sync_metric_combos(ctx, metric: str) -> None:
             cb.setCurrentIndex(idx)
         finally:
             cb.blockSignals(blocked)
-    # The Statistics Property is a spec whose value is the active metric: it re-reads rather than being set.
+    # The band's Property and the Statistics Property are specs whose value is the active metric: they re-read rather than
+    # being set.
+    refresh_plotting_band(ctx)
     refresh_stats_property_combo(ctx)
 
 
@@ -1015,22 +995,24 @@ def set_ratio_metrics(ctx, ratios: Iterable[RatioMetric]) -> None:
 
 
 
-def on_metric_selected_global(ctx) -> None:
-    app = ctx.window  # transitional bridge (A3)
-    """Handle the global Property combo (Plotting's band) change."""
+def set_band_metric(ctx, metric_label: str) -> None:
+    """Handle a choice in the Plotting band's Property: switch the active metric to the one *metric_label* names."""
     from review.data.metric_labels import METRIC_LABEL_TO_KEY
-    cb = getattr(app, "_plotting_metric_cb", None)
-    if cb is None:
-        return
-    metric_label = str(cb.currentText() or "")
-    metric = METRIC_LABEL_TO_KEY.get(metric_label, "mean_intensity")
-    # smFISH count only makes sense on smfish channels; gracefully fall
-    # back to mean intensity so the user sees a redraw instead of an
-    # empty plot.
-    if metric == "smfish_count" and app._app_state.channel.active_channel not in app._app_state.channel.smfish_channels:
+
+    metric = METRIC_LABEL_TO_KEY.get(str(metric_label or ""), "mean_intensity")
+    # smFISH count only makes sense on smfish channels; gracefully fall back to mean intensity so the user sees a redraw
+    # instead of an empty plot.
+    if metric == "smfish_count" and ctx.state.channel.active_channel not in ctx.state.channel.smfish_channels:
         metric = "mean_intensity"
     set_active_metric(ctx, metric)
 
+
+def refresh_plotting_band(ctx) -> None:
+    """Re-read the Plotting band's Channel and Property (specs: ``review/core/plotting_band.py``) from the channel state.
+    A no-op while the band is unbuilt."""
+    binder = ctx.widgets.get_or_none("_plotting_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 def col_for_scatter_axis(ctx, channel_entry: str, metric_key: str) -> str:

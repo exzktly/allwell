@@ -131,3 +131,43 @@ def test_optimizer_window_optimize_is_the_default_and_typed_fields_reach_state(l
     order = ctx.widgets.get("_cell_gating_opt_fc_order_combo")
     order.setCurrentIndex(order.findData("t0_first"))
     assert ctx.widgets.get("_cell_gating_opt_binder").store.read("opt.order") == "t0_first"
+
+
+def test_quick_replicates_apply_is_the_primary_and_the_settings_reach_runtime_state(qapp, qtbot):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QWidget
+
+    from review.features.home.groups.tab_view import build_replicate_groups_centre
+    from review.core.selection_state import SelectionState
+
+    class _Registry:
+        def __init__(self):
+            self._d = {}
+
+        def register(self, name, widget):
+            self._d[name] = widget
+            return widget
+
+        def get_or_none(self, name):
+            return self._d.get(name)
+
+        def get(self, name):
+            return self._d[name]
+
+    groups = SimpleNamespace(pair_dir=None, iter_order=None, rep_size=None)
+    ctx = SimpleNamespace(
+        widgets=_Registry(), window=None, runtime=SimpleNamespace(groups=groups),
+        state=SimpleNamespace(selection=SelectionState(), dataset=SimpleNamespace(well_paths={})),
+        persistence=SimpleNamespace(schedule_save=lambda *_: None), bus=SimpleNamespace(emit=lambda *a, **k: None))
+    frame = QWidget()
+    qtbot.addWidget(frame)
+    build_replicate_groups_centre(ctx, frame)
+    frame.show()
+    assert ctx.widgets.get("_rep_quick_apply").property("variant") == "primary"
+    size = ctx.widgets.get("_rep_quick_size_var")
+    size.setValue(3)
+    assert groups.rep_size == 3                              # the setting reached the state, not only the box
+    pair = ctx.widgets.get("_rep_quick_pair_dir_var")
+    pair.setCurrentIndex(pair.findData("col"))
+    assert groups.pair_dir == "col"

@@ -120,7 +120,7 @@ def _variable_name_for(ctx, wells) -> str:
 
 
 def rep_quick_pairs(ctx) -> None:
-    """Generate quick replicate pairs using current dropdown selections."""
+    """Generate quick replicate groups from the Quick Replicates settings (``controls.GroupsStore``)."""
     pair_dir = ctx.runtime.groups.pair_dir or "row"
     iter_order = ctx.runtime.groups.iter_order or "row"
     size = ctx.runtime.groups.rep_size or 2
@@ -486,18 +486,3 @@ def rep_refresh_map(ctx) -> None:
     # definition edit already reaches, so the button's enabled state follows
     # the variables being created or deleted.
     refresh_replicates_button(ctx)
-
-
-def rep_quick_pairs_from_dropdowns(ctx) -> None:
-    """Read dropdown values and update state, then call rep_quick_pairs()."""
-    grp = ctx.runtime.groups
-    pair_cb = ctx.widgets.get_or_none("_rep_quick_pair_dir_var")
-    iter_cb = ctx.widgets.get_or_none("_rep_quick_iter_order_var")
-    size_sb = ctx.widgets.get_or_none("_rep_quick_size_var")
-    if pair_cb is None or iter_cb is None:
-        return
-    # Map dropdown display values to internal values
-    grp.pair_dir = "row" if "Rows" in pair_cb.currentText() else "col"
-    grp.iter_order = "row" if "Across" in iter_cb.currentText() else "col"
-    grp.rep_size = size_sb.value() if size_sb is not None else 2
-    rep_quick_pairs(ctx)

@@ -27,7 +27,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from datasets.core.import_form import FormStore
 from datasets.core.tool_page import tool_page
+from datasets.job_queue.controls import QUEUE_SPECS
+from datasets.job_queue.state import QueueViewState
+from ui.controls.binding import Binder
+from ui.controls.build import build_control
 from ui import theme
 from widgets.flow_layout import FlowLayout
 from services.job_kinds import FOLDER_SOURCE_KINDS, KIND_LABEL, input_targets
@@ -36,7 +41,6 @@ from datasets.job_queue.row import JobRow
 from widgets import menu_exec
 from widgets.owned_action import owned_action
 from ui import text_roles
-from ui import buttons
 
 # The order the "Add job" menu offers the tools in — Analyze first because
 # it is the run everything else exists to prepare for or tidy up after, then
@@ -90,7 +94,24 @@ class JobQueuePage(QWidget):
         self._order: list[str] = []
         #: (name, one-line chain) per saved recipe, for the Recipes menu.
         self._recipes: list[tuple[str, str]] = []
+        self._state = QueueViewState()
+        self._binder = Binder(FormStore(self._state, "queue", intents={
+            "recipes": self._open_recipes_menu,
+            "clear_completed": lambda: self.clearCompletedRequested.emit(),
+            "clear_all": lambda: self.clearAllRequested.emit(),
+            "add": lambda: self._open_add_menu(self._add_btn),
+            "add_empty": lambda: self._open_add_menu(self._empty_add_btn),
+            "stop": lambda: self.stopRequested.emit(),
+            "start": lambda: self.startToggled.emit(),
+        }))
         self._build_ui()
+
+    def _spec_widget(self, spec_id: str):
+        """The button for the action spec *spec_id*, bound to the page's binder."""
+        spec = QUEUE_SPECS[spec_id]
+        widget, adapter = build_control(spec, None, store=self._binder.store)
+        self._binder.attach(spec, widget, adapter, home=spec.place.home)
+        return widget
 
     def _build_ui(self) -> None:
         # Wrap in a scroll area — see datasets/concatenate/view.py's _build_ui
@@ -131,8 +152,7 @@ class JobQueuePage(QWidget):
         lines.setWordWrap(True)
         lines.setAlignment(_Qt.AlignHCenter)
         self._empty_text = lines
-        self._empty_add_btn = buttons.default("Add job", self._empty_hint)
-        self._empty_add_btn.clicked.connect(self._open_add_menu)
+        self._empty_add_btn = self._spec_widget("queue_add_empty")
         body = self._empty_hint.body()
         body.setContentsMargins(0, theme.Spacing.lg, 0, theme.Spacing.lg)
         body.addWidget(heading, 0, _Qt.AlignHCenter)
@@ -151,6 +171,7 @@ class JobQueuePage(QWidget):
         # stretching whatever is left to fill the scroll area's viewport.
         outer.addStretch(1)
         self._show_empty_hint()
+        self._binder.refresh()
 
     def _build_header(self) -> QWidget:
         header = QWidget(self)
@@ -166,52 +187,29 @@ class JobQueuePage(QWidget):
         # A plain button that opens a transient menu, as "Add job" does: it
         # has no QMenu attached, so Qt draws no indicator and the label needs
         # no caret (CLAUDE.md §7.12).
-        self._recipes_btn = buttons.default("Recipes", self)
-        self._recipes_btn.setToolTip(
-            "Queue a saved chain of jobs on a new folder or file. Save a chain "
-            "from any of its jobs' ⋯ menu: “Save chain as recipe…”.")
-        self._recipes_btn.clicked.connect(self._open_recipes_menu)
+        self._recipes_btn = self._spec_widget("queue_recipes")
         hl.addWidget(self._recipes_btn)
 
-        self._clear_btn = buttons.quiet("Clear completed", self)
-        self._clear_btn.setToolTip(
-            "Remove every finished job — succeeded, failed, cancelled or "
-            "blocked. Pending and running jobs are left alone.")
-        self._clear_btn.clicked.connect(self.clearCompletedRequested)
+        self._clear_btn = self._spec_widget("queue_clear_completed")
         hl.addWidget(self._clear_btn)
 
         # The blunt one, beside the careful one. Clear completed keeps what is
         # still waiting; this empties the queue, so the controller asks first.
-        self._clear_all_btn = buttons.quiet("Clear all", self)
-        self._clear_all_btn.setEnabled(False)
-        self._clear_all_btn.setToolTip(
-            "Remove every job from the queue, waiting or finished, after "
-            "asking. A job that is running is left alone — stop it first.")
-        self._clear_all_btn.clicked.connect(self.clearAllRequested)
+        self._clear_all_btn = self._spec_widget("queue_clear_all")
         hl.addWidget(self._clear_all_btn)
         # The page can now answer "how do I add one?" by itself. Previously
         # the only thing here was a button for Analyze specifically, and every
         # other kind had to be started from its own page.
-        self._add_btn = buttons.default("Add job", self)
-        self._add_btn.setToolTip(
-            "Open a tool's page to set up a new queued job.")
-        self._add_btn.clicked.connect(self._open_add_menu)
+        self._add_btn = self._spec_widget("queue_add")
         hl.addWidget(self._add_btn)
         # Pause winds the running job down and keeps its progress; this
         # discards whatever is in flight. Two buttons because they are two
         # different answers to "I want this to stop", and the destructive one
         # should never be the one reached for by default.
-        self._stop_btn = buttons.destructive("Stop job", self)
-        self._stop_btn.setEnabled(False)
-        self._stop_btn.setVisible(False)       # only while a job runs (set_job_running)
-        self._stop_btn.setToolTip(
-            "Cancel the running job outright, discarding whatever it has in "
-            "flight. Pause queue winds it down instead, keeping its progress.")
-        self._stop_btn.clicked.connect(self.stopRequested)
+        self._stop_btn = self._spec_widget("queue_stop")
         hl.addWidget(self._stop_btn)
         # The primary action last, as on every Datasets tool page's foot row (datasets/core/tool_page.py).
-        self._start_btn = buttons.primary("Start queue", self)
-        self._start_btn.clicked.connect(self.startToggled)
+        self._start_btn = self._spec_widget("queue_start")
         hl.addWidget(self._start_btn)
         return header
 
@@ -233,9 +231,9 @@ class JobQueuePage(QWidget):
         col.addWidget(self._notes)
         return wrap
 
-    def _open_add_menu(self) -> None:
+    def _open_add_menu(self, pressed=None) -> None:
         menu = self.build_add_menu()
-        menu_exec.exec_transient_menu(menu, self.add_menu_anchor(self.sender()))
+        menu_exec.exec_transient_menu(menu, self.add_menu_anchor(pressed if pressed is not None else self.sender()))
 
     def add_menu_anchor(self, pressed) -> QPoint:
         """Where the Add job menu opens: under the button pressed — the header's, or the empty state's in the
@@ -426,14 +424,15 @@ class JobQueuePage(QWidget):
         self._summary.setVisible(bool(parts))
         # Offered only while there is something it would remove: a running job
         # is the one thing it leaves.
-        self._clear_all_btn.setEnabled(
-            any(n for state, n in counts.items() if state != JobState.RUNNING))
+        self._state.clearable = any(n for state, n in counts.items() if state != JobState.RUNNING)
+        self._binder.refresh()
 
     def set_repair_notes(self, notes: list[str]) -> None:
         self._notes.setText("  ".join(notes))
         self._notes.setVisible(bool(notes))
 
     def set_started(self, started: bool) -> None:
+        self._state.started = bool(started)
         self._start_btn.setText("Pause queue" if started else "Start queue")
 
     def set_job_running(self, running: int) -> None:
@@ -442,6 +441,6 @@ class JobQueuePage(QWidget):
         one button cancelling both must not read as cancelling one. A row's
         own ⋯ ▸ Stop this job stops just that one."""
         n = int(running)
-        self._stop_btn.setEnabled(n > 0)
-        self._stop_btn.setVisible(n > 0)        # Stop appears only while a job runs (ARCHITECTURE.md §8, *The pages*)
+        self._state.running_jobs = n         # Stop appears only while a job runs, and says so (its spec)
+        self._binder.refresh()
         self._stop_btn.setText("Stop both jobs" if n > 1 else "Stop job")

@@ -37,6 +37,10 @@ from . import collect as hc
 from ._phone import SIDE_BY_SIDE, HomeScroll, watch_layout
 from .plate_panel import build_home_plate, state_color, state_label
 from ui import buttons
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
+
+from . import controls
 from ui import text_roles
 
 #: The em-dash a figure the page could not obtain renders as.
@@ -264,12 +268,9 @@ def _build_masthead(ctx, page: QWidget, reg) -> QWidget:
     right.addWidget(reg.register("_home_run_meta", _muted(host, "")))
     actions = QHBoxLayout()
     actions.setSpacing(theme.Spacing.xs)
-    from .controller import HOME_ACTIONS
-    for key, label in HOME_ACTIONS:
-        button = buttons.quiet(label, host)
-        button.clicked.connect(_action_handler(ctx, key))
+    for button in render_actions([spec for spec in controls.SPECS if spec.place.section == "Header"],
+                                 _binder(ctx, reg), registry=reg):
         actions.addWidget(button)
-        reg.register(f"_home_action_{key}", button)
     right.addLayout(actions)
     row.addLayout(right)
     return host
@@ -280,6 +281,11 @@ def _action_handler(ctx, key: str):
         from .controller import run_home_action
         run_home_action(ctx, key)
     return _run
+
+
+def _binder(ctx, reg) -> Binder:
+    """The Overview's one binder (its two commands are specs, ``controls.SPECS``), made on first use."""
+    return reg.get_or_none("_home_binder") or reg.register("_home_binder", Binder(controls.HomeStore(ctx)))
 
 
 # ── next step ───────────────────────────────────────────────────────────────
@@ -440,10 +446,9 @@ def _build_health_and_receipt(ctx, page: QWidget, reg) -> QHBoxLayout:
     health_card, health_layout = _card(page, "Health")
     health_layout.addWidget(reg.register("_home_health", _rows_host(health_card)), 1)
     # Quiet: the page's one button for this is the notice's, while the record is missing; this one re-checks at any time.
-    validate = buttons.quiet("Check this dataset now", health_card)
-    validate.clicked.connect(_action_handler(ctx, "validate"))
+    (validate,) = render_actions([spec for spec in controls.SPECS if spec.id == "validate"], _binder(ctx, reg),
+                                 registry=reg)
     health_layout.addWidget(validate, 0, Qt.AlignLeft)
-    reg.register("_home_validate_btn", validate)
     row.addWidget(health_card, 7)
 
     receipt_card, receipt_layout = _card(page, "Run parameters")

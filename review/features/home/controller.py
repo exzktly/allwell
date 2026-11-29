@@ -61,21 +61,8 @@ _focus_saved_plot = lazy("review.features.saved_plots.controller",
 
 _logger = logging.getLogger("review")
 
-#: The masthead's actions, in the order they appear. Each is handled by
-#: :func:`run_home_action`, which is also what the next-step row calls — one
-#: place decides what an action means.
-#:
-#: Deliberately almost empty. Reveal-folder and open-dataset are carried by the
-#: shell's own action cluster a few pixels above this page, and Analyze and
-#: Datasets are two of the three mode segments in the title bar, permanently on
-#: screen. Repeating a control that is already visible does not make it easier
-#: to find; it makes two of them to keep working, and teaches that this page is
-#: where you go to leave it. Reload stays because nothing else offers it and the
-#: page reports a record that another process can replace underneath it.
-HOME_ACTIONS = (
-    ("reload", "Reload"),
-)
-
+# The masthead's actions are specs (``controls.HOME_ACTIONS``); :func:`run_home_action` is what they and the
+# next-step row call.
 #: Index of each pane in the shell's central stack, mirroring
 #: ``tab_controller.PANE_MODES``. Read from there rather than restated so a
 #: fourth pane cannot leave this mapping behind.

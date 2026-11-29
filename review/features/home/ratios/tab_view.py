@@ -27,6 +27,9 @@ from PySide6.QtWidgets import (
 )
 
 from review.domain.ratio_models import RatioMetric
+from review.features.home.ratios import controls
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
 from widgets.spin_box import DoubleSpinBox
 from ui import buttons
 from ui import theme
@@ -101,13 +104,10 @@ class RatioMetricsPanel(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(theme.Spacing.xs)
-        add_btn = buttons.default("Add ratio", self)
-        add_btn.clicked.connect(self._on_add)
-        btn_row.addWidget(add_btn)
-
-        remove_btn = buttons.default("Remove selected", self)
-        remove_btn.clicked.connect(self._remove_selected)
-        btn_row.addWidget(remove_btn)
+        # Add and Remove are specs (``controls.SPECS``); Apply, the page's one commit, is its one primary.
+        self._binder = Binder(controls.RatiosStore(self))
+        for btn in render_actions(controls.SPECS, self._binder):
+            btn_row.addWidget(btn)
 
         btn_row.addStretch(1)
 
@@ -120,6 +120,8 @@ class RatioMetricsPanel(QWidget):
         layout.addLayout(btn_row)
 
         self.refresh_from_app()
+        self._table.model().rowsInserted.connect(lambda *_a: self._binder.refresh())
+        self._table.model().rowsRemoved.connect(lambda *_a: self._binder.refresh())
 
     # ── Public refresh ───────────────────────────────────────────────────────
 
@@ -132,6 +134,7 @@ class RatioMetricsPanel(QWidget):
         self._table.setRowCount(0)
         for r in list(self._app._app_state.channel.ratio_metrics or []):
             self._append_row(r)
+        self._binder.refresh()
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 

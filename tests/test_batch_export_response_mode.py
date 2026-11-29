@@ -121,7 +121,8 @@ def _channel_row_stub(cls):
         _draws_fraction = getattr(cls, "_draws_fraction", None)
         _fc_state = cls._fc_state
         _INCLUDES_FOLD_CHANGE = cls._INCLUDES_FOLD_CHANGE
-        _FC_NONE_LABEL = cls._FC_NONE_LABEL
+        _FC_NO_CONTROL_LABEL = cls._FC_NO_CONTROL_LABEL
+        _FC_NO_BASELINE_LABEL = cls._FC_NO_BASELINE_LABEL
         _FC_T0_LABEL = cls._FC_T0_LABEL
         _FC_PER_SAMPLE_LABEL = cls._FC_PER_SAMPLE_LABEL
 

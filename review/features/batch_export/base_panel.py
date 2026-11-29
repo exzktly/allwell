@@ -2026,7 +2026,10 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
     def _selected_tps(self) -> list[str]:
         return [it.text() for it in self._tp_lb.selectedItems()]
 
-    _FC_NONE_LABEL = "—"
+    #: The entry that turns fold change off on its axis, named for what it means (review row F11b: it read "—").
+    #: Read back by its data (``None``) and by its index, never by these words.
+    _FC_NO_CONTROL_LABEL = "No control"
+    _FC_NO_BASELINE_LABEL = "No baseline"
     _FC_T0_LABEL = "t0 (first timepoint)"
 
     #: Shown in the Control combo when the panel inherited a PER-SAMPLE mapping
@@ -2054,7 +2057,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._fc_ctrl_combo.setMinimumWidth(_FC_CTRL_COMBO_MIN_W)
         self._fc_ctrl_combo.setToolTip(
             "Divide each bar / curve by the picked well or replicate "
-            "set's mean at the same timepoint. — disables this axis. "
+            "set's mean at the same timepoint. No control turns this axis off. "
             "\"Per-sample\" means the panel inherited a different control per "
             "member from the plot tab; picking any single entry here replaces "
             "that mapping for this export."
@@ -2067,9 +2070,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._fc_baseline_combo.setMinimumWidth(_FC_BASELINE_COMBO_MIN_W)
         self._fc_baseline_combo.setToolTip(
             "Divide each bar / curve by its own value at the reference "
-            "timepoint. — disables this axis."
+            "timepoint. No baseline turns this axis off."
         )
-        self._fc_baseline_combo.addItem(self._FC_NONE_LABEL)
+        self._fc_baseline_combo.addItem(self._FC_NO_BASELINE_LABEL)
         self._fc_baseline_combo.addItem(self._FC_T0_LABEL)
         self._fc_baseline_combo.setCurrentIndex(1 if self._fc_vs_t0_on else 0)
         row.addWidget(self._fc_baseline_combo)
@@ -2159,7 +2162,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         blocked = combo.blockSignals(True)
         try:
             combo.clear()
-            combo.addItem(self._FC_NONE_LABEL, None)
+            combo.addItem(self._FC_NO_CONTROL_LABEL, None)
             if per_sample:
                 combo.addItem(self._FC_PER_SAMPLE_LABEL, self._FC_PER_SAMPLE)
             for text, ref in entries:

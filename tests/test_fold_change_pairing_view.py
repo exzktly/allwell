@@ -226,7 +226,7 @@ def test_clearing_a_row_removes_the_entry_rather_than_storing_an_empty_one(qapp,
     row = next(r for r in range(table.rowCount())
                if table.item(r, view.COL_SAMPLE).text().endswith(" DRUG"))
     combo: QComboBox = table.cellWidget(row, view.COL_CONTROL)
-    combo.setCurrentIndex(0)   # the "—" entry
+    combo.setCurrentIndex(0)   # the "No control" entry
     assert "DRUG" not in ctx.state.plot.fc_control_map
     win.deleteLater()
 
@@ -244,7 +244,7 @@ def test_the_control_combo_offers_the_per_sample_entry(qapp, ctx):
     ctx.state.plot.fc_control_mode = "single"
     combo = QComboBox()
     _repopulate_control_combo(ctx, combo)
-    assert combo.itemData(0) is None, "— stays first"
+    assert combo.itemData(0) is None and combo.itemText(0) == "No control", "No control stays first"
     assert combo.itemData(1) is PER_SAMPLE
     # The member list below the separator is byte-identical to what it was:
     # every replicate set, then every loaded well.
@@ -281,4 +281,17 @@ def test_the_combo_selects_the_single_control_when_that_is_the_mode(qapp, ctx):
     combo = QComboBox()
     _repopulate_control_combo(ctx, combo)
     assert combo.currentData() == _SET("CTRL2")
+    combo.deleteLater()
+
+
+def test_the_baseline_combo_names_its_off_entry(qapp, ctx):
+    """The entry that turns the baseline off says so, as the control's does (review row F11b: both read "—"), and
+    choosing it still turns fold change from a baseline off."""
+    from PySide6.QtWidgets import QComboBox
+
+    from review.core.fold_change_controls_view import _repopulate_baseline_combo
+
+    combo = QComboBox()
+    _repopulate_baseline_combo(ctx, combo)
+    assert combo.itemText(0) == "No baseline"
     combo.deleteLater()

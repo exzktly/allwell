@@ -23,7 +23,10 @@ from PySide6.QtWidgets import (
 )
 
 
-_NONE_LABEL = "—"
+#: The entries that turn fold change off on their axis, named for what they mean (review row F11b: they read "—").
+#: The control is read back by its data (``None``); the baseline by these words.
+_NO_CONTROL_LABEL = "No control"
+_NO_BASELINE_LABEL = "No baseline"
 # "earliest" means: pick each member's own earliest finite point — the
 # original ``vs t0`` semantics. Distinct from naming an explicit tp so
 # datasets with different first-tp values keep behaving consistently.
@@ -214,10 +217,10 @@ def _repopulate_control_combo(ctx, combo: QComboBox, *, scope: str = "bar") -> N
     saved = _upgrade_saved_control(ctx)
     per_member = str(getattr(ctx.state.plot, "fc_control_mode", "single")) == "per_member"
 
-    # The per-sample entry sits directly under "—", above a separator, so the
+    # The per-sample entry sits directly under "No control", above a separator, so the
     # member list below it stays byte-identical to what it has always been.
     candidate_items: list[tuple[str, object]] = [
-        (_NONE_LABEL, None),
+        (_NO_CONTROL_LABEL, None),
         (per_sample_combo_text(ctx, scope) if per_member else _PER_SAMPLE_LABEL,
          PER_SAMPLE),
         (_SEPARATOR_TEXT, _SEPARATOR),
@@ -335,7 +338,7 @@ def _repopulate_baseline_combo(ctx, combo: QComboBox) -> None:
     blocked = combo.blockSignals(True)
     try:
         combo.clear()
-        combo.addItem(_NONE_LABEL)
+        combo.addItem(_NO_BASELINE_LABEL)
         combo.addItem(_EARLIEST_LABEL)
         for tp in tp_strs:
             combo.addItem(tp)
@@ -683,7 +686,7 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str) ->
 
     def _on_baseline_changed(_idx: int) -> None:
         text = baseline_combo.currentText()
-        if text == _NONE_LABEL or not text:
+        if text == _NO_BASELINE_LABEL or not text:
             set_fold_change_state(
                 ctx, vs_t0_on=False, baseline_tp="",
                 initiating_scope=scope,

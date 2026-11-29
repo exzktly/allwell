@@ -5207,19 +5207,19 @@ The Bar Plots and Line Graphs tabs (and their Batch Export panels) carry
 two parallel dropdowns on the controls row:
 
 ```
-Fold change:  Control [— ▾]   Baseline [— ▾]
+Fold change:  Control [No control ▾]   Baseline [No baseline ▾]
 ```
 
 - **Control** — pick a loaded well or replicate set to divide every bar
-  / curve by its mean at the matching timepoint. `—` disables this
-  axis. (The Bar Plots control combo also includes any replicate sets
+  / curve by its mean at the matching timepoint. **No control** turns
+  this axis off. (The Bar Plots control combo also includes any replicate sets
   defined on Home → Sample Map → Replicates.) When a group name happens to match a well
   token, the well's entry is shown as `A01 (well)` so the two can be told
   apart on screen. The suffix is only a label: the entry records which of
   the two you picked, so a group named `A01 (well)` is still selectable
   and still means the group, and hiding a group cannot make its name
   capture a well. Titles and CSV exports print the plain name.
-- **Per-sample control…** — the entry directly under `—`. Instead of one
+- **Per-sample control…** — the entry directly under **No control**. Instead of one
   control for the whole figure, each plotted sample names its own, so a
   plate carrying four conditions each with its own paired control goes on
   one fold-change axis. Picking it opens the editor described below; once
@@ -5227,7 +5227,7 @@ Fold change:  Control [— ▾]   Baseline [— ▾]
   samples whose control actually resolved.
 - **Baseline** — pick `t0 (first timepoint)` to divide every bar / curve
   by its own value at the earliest available timepoint, so each
-  member's first point becomes 1.0. `—` disables this axis.
+  member's first point becomes 1.0. **No baseline** turns this axis off.
 
 Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value

@@ -565,6 +565,13 @@ class ControlBand(QWidget):
         for slot_name, slot in self._slots.items():
             slot.setSlotVisible(slot_name == name)
 
+    def slotNameOf(self, widget: QWidget) -> str | None:  # noqa: N802 — Qt naming
+        """The name of the slot whose controls include *widget*, or ``None`` for a control the whole band shares."""
+        for name, slot in self._slots.items():
+            if any(item is widget for item in slot.items()):
+                return name
+        return None
+
     def current_slot(self) -> str | None:
         """The slot the row is showing, or ``None`` if it is showing none."""
         return None if self._current_slot is _NO_SLOT else self._current_slot

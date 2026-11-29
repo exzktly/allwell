@@ -1041,6 +1041,10 @@ class SSHKeyWizardDialog(QDialog):
         self.resize(640, 520)
 
         self._ssh_alias = ssh_alias
+        self._state = dc.KeyWizardState()
+        self._binder = Binder(dc.DialogStore(self._state, "keywizard", {
+            "generate": self._on_generate, "copy": self._on_copy_command, "verify": self._on_verify,
+            "use": self.accept, "close": self.reject}))
         self._key_path: Path = ssh_key_setup.default_key_path(ssh_alias)
         self.installed_key_path: Path | None = None
 
@@ -1059,8 +1063,7 @@ class SSHKeyWizardDialog(QDialog):
         step1 = Card("Step 1 — generate the key locally", self)
         self._key_path_lbl = text_roles.number(f"{self._key_path}", step1)
         step1.body().addWidget(self._key_path_lbl)
-        self._generate_btn = buttons.default("Generate key", step1)
-        self._generate_btn.clicked.connect(self._on_generate)
+        (self._generate_btn,) = render_actions([dc.KEY_GENERATE], self._binder)
         step1.body().addWidget(self._generate_btn, 0, Qt.AlignLeft)
         self._generate_status_lbl = text_roles.help_text("", step1)
         step1.body().addWidget(self._generate_status_lbl)
@@ -1081,16 +1084,14 @@ class SSHKeyWizardDialog(QDialog):
         mono.setStyleHint(QFont.TypeWriter)
         self._command_edit.setFont(mono)
         cmd_row.addWidget(self._command_edit, 1)
-        self._copy_btn = buttons.default("Copy", step2)
-        self._copy_btn.clicked.connect(self._on_copy_command)
+        (self._copy_btn,) = render_actions([dc.KEY_COPY], self._binder)
         cmd_row.addWidget(self._copy_btn)
         step2.body().addLayout(cmd_row)
         layout.addWidget(step2)
 
         # Step 3: verify ──────────────────────────────────────────────────
         step3 = Card("Step 3 — verify", self)
-        self._verify_btn = buttons.default("I ran the command — verify now", step3)
-        self._verify_btn.clicked.connect(self._on_verify)
+        (self._verify_btn,) = render_actions([dc.KEY_VERIFY], self._binder)
         step3.body().addWidget(self._verify_btn, 0, Qt.AlignLeft)
         self._verify_status_lbl = QLabel("", step3)
         self._verify_status_lbl.setWordWrap(True)
@@ -1101,13 +1102,11 @@ class SSHKeyWizardDialog(QDialog):
 
         # The one primary action is the end of the wizard: it takes the key just verified back to the form, and
         # stays disabled until a verify has passed. Close leaves without a key.
-        self._use_btn = buttons.primary("Use this key", self)
-        self._use_btn.clicked.connect(self.accept)
-        self._use_btn.setEnabled(False)
-        self._close_btn = buttons.default("Close", self)
-        self._close_btn.clicked.connect(self.reject)
-        self._footer = dialog_chrome.footer(self, self._use_btn, self._close_btn)
-        self._footer.setDisabledReason("Verify the key first.")
+        self._footer, foot = render_foot(self, [dc.KEY_USE, dc.KEY_CLOSE], self._binder)
+        self._use_btn, self._close_btn = foot["keywizard_use"].widget, foot["keywizard_close"].widget
+        self._binder.after_refresh(
+            lambda: self._footer.setDisabledReason("" if self._state.verified else "Verify the key first."))
+        self._binder.refresh()
         layout.addWidget(self._footer)
 
         dialog_chrome.fit_to_content(self, width=640, grow_only=True)
@@ -1118,10 +1117,8 @@ class SSHKeyWizardDialog(QDialog):
             if button is not self._use_btn:
                 button.setAutoDefault(False)
 
-        # Disable the later steps until the earlier ones progress.
-        self._copy_btn.setEnabled(False)
+        # The later steps are greyed, with their reasons, until the earlier ones progress (the state's step2).
         self._command_edit.setEnabled(False)
-        self._verify_btn.setEnabled(False)
 
         # If the key already exists from a previous run, surface its
         # state up front. v5.2.6 distinguishes a passphrase-less key
@@ -1146,7 +1143,7 @@ class SSHKeyWizardDialog(QDialog):
 
     def _on_generate(self) -> None:
         replacing = False
-        self._generate_btn.setEnabled(False)
+        self._set(generating=True)
         _say(self._generate_status_lbl, "Checking key…")
         QApplication.processEvents()
 
@@ -1170,7 +1167,7 @@ class SSHKeyWizardDialog(QDialog):
                 QMessageBox.Yes,
             )
             if ans != QMessageBox.Yes:
-                self._generate_btn.setEnabled(True)
+                self._set(generating=False)
                 _say(self._generate_status_lbl,
                      "The existing key has a passphrase, so the wizard cannot go on. "
                      "Delete or rename the key file by hand, then click "
@@ -1187,7 +1184,7 @@ class SSHKeyWizardDialog(QDialog):
             pub = self._key_path.with_suffix(self._key_path.suffix + ".pub")
             failed = self._unlink_key_halves(self._key_path, pub)
             if failed:
-                self._generate_btn.setEnabled(True)
+                self._set(generating=False)
                 _say(self._generate_status_lbl,
                      f"Could not remove the existing key: {failed}. The "
                      "passphrase-protected key is still in place and All-Well "
@@ -1200,7 +1197,7 @@ class SSHKeyWizardDialog(QDialog):
         _say(self._generate_status_lbl, "Generating…")
         QApplication.processEvents()
         created, err = ssh_key_setup.generate_keypair(self._key_path)
-        self._generate_btn.setEnabled(True)
+        self._set(generating=False)
         if err:
             _say(self._generate_status_lbl, str(err), text_roles.FAILURE)
             QMessageBox.critical(
@@ -1244,18 +1241,23 @@ class SSHKeyWizardDialog(QDialog):
         cmd = ssh_key_setup.build_copy_command(self._ssh_alias, self._key_path)
         self._command_edit.setText(cmd)
         self._command_edit.setEnabled(True)
-        self._copy_btn.setEnabled(True)
-        self._verify_btn.setEnabled(not probe_in_flight(self))
+        self._set(step2=True, verifying=probe_in_flight(self))
+
+    def _set(self, **fields) -> None:
+        """Change the wizard's state and show it: each step button's enabled state and label follow."""
+        for name, value in fields.items():
+            setattr(self._state, name, value)
+        self._binder.refresh()
 
     def _on_copy_command(self) -> None:
         cb = QGuiApplication.clipboard()
         if cb is not None:
             cb.setText(self._command_edit.text())
-            self._copy_btn.setText("Copied")
+            self._set(copied=True)
             # Bound to the button, so closing the wizard inside those two
             # seconds cannot fire it at a deleted widget.
             QTimer.singleShot(2000, self._copy_btn,
-                              lambda: self._copy_btn.setText("Copy"))
+                              lambda: self._set(copied=False))
 
     def _on_verify(self) -> None:
         """Check the remote now accepts the key, without freezing the window.
@@ -1269,17 +1271,17 @@ class SSHKeyWizardDialog(QDialog):
         if not probe_ssh_async(self, self._ssh_alias, str(self._key_path),
                                self._on_verified):
             return          # one already in flight; it owns the button
-        self._verify_btn.setEnabled(False)
+        self._set(verifying=True)
         _say(self._verify_status_lbl, "Verifying…")
 
     def _on_verified(self, ok: bool, detail: str) -> None:
-        self._verify_btn.setEnabled(True)
+        self._set(verifying=False)
         if ok:
             _say(self._verify_status_lbl,
                  f"Key accepted by {self._ssh_alias}. All-Well will use this key from now on.")
             self.installed_key_path = self._key_path
             # The key is in place: the primary action now takes it back to the form.
-            self._use_btn.setEnabled(True)
+            self._set(verified=True)
             self._use_btn.setDefault(True)
         else:
             _say(self._verify_status_lbl,

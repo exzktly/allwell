@@ -201,3 +201,28 @@ def test_manage_remotes_buttons_are_specs_that_wait_for_a_selection(qtbot, isola
     dlg._state.testing = False
     dlg._binder.refresh()
     assert dlg._test_btn.text() == "Test" and dlg._test_btn.isEnabled()
+
+
+# ── SSH key wizard ────────────────────────────────────────────────────────────
+
+def test_the_key_wizard_s_steps_are_specs_that_open_in_order_with_their_reasons(qtbot, tmp_path, monkeypatch):
+    import analyze.remote_dialog as ard
+    from analyze import dialog_controls as dc
+
+    monkeypatch.setattr(ard.ssh_key_setup, "default_key_path", lambda alias: tmp_path / "no-such-key")
+    dlg = ard.SSHKeyWizardDialog(None, ssh_alias="hpc")
+    qtbot.addWidget(dlg)
+    ids = [bound_of(b).spec.id for b in (dlg._generate_btn, dlg._copy_btn, dlg._verify_btn, dlg._use_btn, dlg._close_btn)]
+    assert ids == ["keywizard_generate", "keywizard_copy", "keywizard_verify", "keywizard_use", "keywizard_close"]
+    assert not dlg._copy_btn.isEnabled() and not dlg._verify_btn.isEnabled() and not dlg._use_btn.isEnabled()
+    assert "Generate the key first" in dlg._copy_btn.toolTip() and dlg._footer.reason() == "Verify the key first."
+    dlg._set(step2=True)
+    assert dlg._copy_btn.isEnabled() and dlg._verify_btn.isEnabled() and not dlg._use_btn.isEnabled()
+    dlg._set(copied=True)
+    assert dlg._copy_btn.text() == "Copied"
+    dlg._set(copied=False)
+    assert dlg._copy_btn.text() == "Copy"
+    dlg._set(verifying=True)
+    assert not dlg._verify_btn.isEnabled() and dc.KeyWizardState().verifying is False
+    dlg._set(verifying=False, verified=True)
+    assert dlg._use_btn.isEnabled() and dlg._footer.reason() == "" and dlg._use_btn.property("variant") == "primary"

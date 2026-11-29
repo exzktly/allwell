@@ -283,3 +283,50 @@ MANAGE_STORAGE = _manage(
 MANAGE_DELETE = _manage("manage_delete", "Delete", k.DESTRUCTIVE, "delete")
 MANAGE_ADD = _manage("manage_add", "Add…", k.PRIMARY, "add", disabled=lambda _store: None)
 MANAGE_CLOSE = _manage("manage_close", "Close", k.DEFAULT, "close", disabled=lambda _store: None)
+
+
+# ── SSH key wizard ───────────────────────────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class KeyWizardState:
+    """The SSH key wizard: which step it has reached, and what is in flight."""
+
+    #: *Generate key* is working (checking, replacing, generating).
+    generating: bool = False
+    #: Step 2 has its command (a key exists), so Copy and Verify are offered.
+    step2: bool = False
+    #: The ssh probe of *Verify* is in flight.
+    verifying: bool = False
+    #: A verify has passed: the key can be taken back to the form.
+    verified: bool = False
+    #: Copy was just pressed (its label reads *Copied* for two seconds).
+    copied: bool = False
+
+
+def _no_key_yet(store) -> str | None:
+    return None if store.read("keywizard.step2") else "Generate the key first."
+
+
+def _verify_reason(store) -> str | None:
+    if store.read("keywizard.verifying"):
+        return "Verifying…"
+    return _no_key_yet(store)
+
+
+KEY_GENERATE = ControlSpec(
+    id="keywizard_generate", kind=k.ACTION, label="Generate key", button=k.DEFAULT, place=_FOOT,
+    disabled=lambda store: "Working on the key…" if store.read("keywizard.generating") else None,
+    on_press=lambda store: store.press("generate"))
+KEY_COPY = ControlSpec(
+    id="keywizard_copy", kind=k.ACTION, button=k.DEFAULT, place=_FOOT, disabled=_no_key_yet,
+    label=lambda store: "Copied" if store.read("keywizard.copied") else "Copy",
+    on_press=lambda store: store.press("copy"))
+KEY_VERIFY = ControlSpec(
+    id="keywizard_verify", kind=k.ACTION, label="I ran the command — verify now", button=k.DEFAULT, place=_FOOT,
+    disabled=_verify_reason, on_press=lambda store: store.press("verify"))
+KEY_USE = ControlSpec(
+    id="keywizard_use", kind=k.ACTION, label="Use this key", button=k.PRIMARY, place=_FOOT,
+    disabled=lambda store: None if store.read("keywizard.verified") else "Verify the key first.",
+    on_press=lambda store: store.press("use"))
+KEY_CLOSE = ControlSpec(id="keywizard_close", kind=k.ACTION, label="Close", button=k.DEFAULT, place=_FOOT,
+                        on_press=lambda store: store.press("close"))

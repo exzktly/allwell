@@ -256,7 +256,8 @@ FOLD_CHANGE_SPECS: tuple[ControlSpec, ControlSpec] = (
 TIMEPOINTS_SPEC = ControlSpec(
     id="timepoints", kind=k.MULTI, label="Timepoints", place=k.card("Timepoints"), bind="tp.chosen",
     options=lambda s: [Option(t, t) for t in s.panel._tps.options], registry="_tp_lb",
-    tooltip="One figure (or one file) per ticked timepoint, per export group.")
+    tooltip="One figure (or one file) per ticked timepoint, per export group.",
+    label_hidden="the eyebrow across the form above the list names it: a label beside a list this tall would sit at its middle")
 
 def _variable_options(attr: str):
     def options(s: PanelStore) -> list[Option]:
@@ -368,6 +369,7 @@ NANOWELL_SPECS: tuple[ControlSpec, ...] = (
                         "Build the subset on the page."),
     ControlSpec(id="nw_metrics", kind=k.MULTI, label="Metrics", place=k.card("Metrics"), bind="nanowell.metrics",
                 options=_metric_options, registry="_metric_list",
+                label_hidden="the eyebrow across the form above the list names it: a label beside a list this tall would sit at its middle",
                 tooltip="One figure per ticked metric. Cell fluorescence and nanowell fluorescence use the channel "
                         "chosen in the app's channel selector; each figure's axis names the background they were "
                         "measured above."),

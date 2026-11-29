@@ -43,6 +43,12 @@ layout checks on every page and screen.
 - Matplotlib canvases stay `FigureCanvasQTAgg` widgets in phase 2; the plate selectors and image viewers stay
   widgets unless the spike shows a reason. A QML-painted matplotlib canvas is out of scope unless asked for.
 
+- The user-visible changes listed in PR #1386 (Enter and default buttons in the Background map, Reset analysis, the
+  optimizer and New replicate set; segmented controls, switches and check rows in place of radios, checkboxes and
+  highlight lists; greyed controls stating their reason; Quick replicates saved as they change) are accepted.
+- Order after PR #1386: the phone sheet and the end of lending (I4–I6) next; then the shell (S1), which the user has
+  agreed to once Phase 1's other rows are closed; then Phase 2's spike, after Phase 1.
+
 ## 3. States
 
 `todo` — not started. `doing` — started on the branch, not yet proven. `done` — converted, the hand-written

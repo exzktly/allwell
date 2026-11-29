@@ -203,6 +203,46 @@ def _barplot_views(ctx):
     return [("bars, significance on", show)]
 
 
+def _spatial_page(qtbot, tmp_path):
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _w, _f, _b = build_page(qtbot, "Spatial", build_mini_dataset(tmp_path / "mini"))
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    return ctx
+
+
+def _spatial_views(ctx):
+    """Each level: Cell offers Level, Viz, Metric, Timepoint; Colony the method and Min. samples; Summary its two."""
+    from review.features.spatial import controller as spc
+    from review.features.spatial import state as sp
+
+    def show(level):
+        ctx.state.feature_slice("spatial").level = level
+        spc.refresh_controls(ctx)
+    return [(lvl, (lambda v=lvl: show(v))) for lvl in sp.LEVELS]
+
+
+def _multivariate_page(qtbot, tmp_path):
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _w, _f, _b = build_page(qtbot, "Multivariate", build_mini_dataset(tmp_path / "mini"))
+    return ctx
+
+
+def _multivariate_views(ctx):
+    """One view per mode, clustering hierarchical so Linkage is offered."""
+    from review.features.multivariate import controller as mvc
+    from review.features.multivariate import state as mv
+
+    def show(mode):
+        st = ctx.state.feature_slice("multivariate")
+        st.mode, st.cluster_method = mode, "hierarchical"
+        mvc.refresh_controls(ctx)
+    return [(m, (lambda x=m: show(x))) for m in mv.MODES]
+
+
 #: ``module defining SPECS -> (build, views, binder_of)``.
 SPEC_PAGES = {
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder),
@@ -216,6 +256,9 @@ SPEC_PAGES = {
                                          lambda ctx: ctx.widgets.get("_heatmap_binder")),
     "review.features.barplot.controls": (_barplot_page, _barplot_views,
                                          lambda ctx: ctx.widgets.get("_bar_binder")),
+    "review.features.spatial.controls": (_spatial_page, _spatial_views, lambda ctx: ctx.widgets.get("_sp_binder")),
+    "review.features.multivariate.controls": (_multivariate_page, _multivariate_views,
+                                              lambda ctx: ctx.widgets.get("_mv_binder")),
     "datasets.watch_folder.controls": (_watch_folder_page, _watch_folder_views, lambda c: c.binder),
     "datasets.validate.controls": (_validate_page, _validate_views, lambda c: c.binder),
 }

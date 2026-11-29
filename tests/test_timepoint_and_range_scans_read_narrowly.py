@@ -154,25 +154,12 @@ def test_the_statistics_menu_lists_every_acquired_timepoint(ctx):
 
 
 def test_the_statistics_menu_is_populated_from_the_scan(ctx, monkeypatch):
-    """Through the real caller: the combo is handed every acquired timepoint."""
-    import review.core.ui_helpers as ui_helpers
+    """Through the real caller: the Timepoint list is every acquired timepoint (``StatsState.tp_options``)."""
     from review.features.stats.controller import stats_update_tp_menu
 
-    handed: list = []
-    monkeypatch.setattr(ui_helpers, "set_combo_values",
-                        lambda combo, values: handed.append(list(values)) if combo is not None else None)
-
-    class Combo:
-        def currentText(self):
-            return "0"
-
-        def setCurrentText(self, text):
-            pass
-
-    ctx.widgets.register("_stats_tp_cb", Combo())
     calls = _count_reads(monkeypatch)
     stats_update_tp_menu(ctx)
-    assert handed[0] == [f"{t:.4g}" for t in sorted({0.0, *LONE.values()})]
+    assert ctx.state.stats.tp_options == [f"{t:.4g}" for t in sorted({0.0, *LONE.values()})]
     assert calls and all(cols is not None and "m0" not in cols for _, cols in calls), (
         f"the Statistics menu read the well whole: {calls}")
     assert WELL not in ctx.state.dataset.cache

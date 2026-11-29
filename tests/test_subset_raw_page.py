@@ -73,6 +73,7 @@ def test_typing_a_schema_rereads_the_pickers(qapp, tmp_path):
     ctrl, page = _page_for(src)
     page._schema_edit.setText("well:timepoint:channel:fov")
     page._sep_edit.setText("-")
+    page._sep_edit.editingFinished.emit()      # each typed box commits on its own, as it does for a person
     page._schema_edit.editingFinished.emit()
     assert "from the schema you typed" in page._schema_note.text()
     assert page.available_fovs() == ["f0", "f1"]
@@ -123,6 +124,7 @@ def test_a_queued_in_place_job_round_trips_and_names_its_source_as_output(qapp, 
     ctrl, page = _page_for(src)
     page._schema_edit.setText("well:timepoint:channel:fov")
     page._sep_edit.setText("-")
+    page._sep_edit.editingFinished.emit()      # each typed box commits on its own, as it does for a person
     page._schema_edit.editingFinished.emit()
     page._ch_checks["DAPI"].setChecked(False)
     page._in_place_cb.setChecked(True)

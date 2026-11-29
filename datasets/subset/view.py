@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -40,40 +39,21 @@ from datasets.core.log_panel import LogPanelMixin
 from util.timepoint import sort_key as tp_sort_key
 from widgets._support import set_variant
 from widgets.flow_layout import FlowLayout
-from widgets.path_field import PathField, folder_picker
 from datasets.core.pending_inputs import RUN_WAITS, any_pending, apply_pending
 from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
 from widgets.well_plate_selector import WellPlateSelector
 from datasets.subset.dashboard import SubsetDashboard
-from datasets.subset.subset_compute import (
-    SubsetFilter,
-    describe_in_place_marker,
-    destination_has_unrecognized_content,
-    destination_is_complete_dataset,
-    read_in_place_marker,
-)
-from datasets.core.dataset_fields import is_free_destination
+from datasets.subset.controls import DESTINATION, IN_PLACE, OPEN, SCHEMA, SEPARATOR, SOURCE, SubsetStore
+from datasets.subset.state import SubsetState
+from datasets.subset.subset_compute import SubsetFilter, describe_in_place_marker, read_in_place_marker
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import build_control, render_actions
 from datasets.core.dataset_fields import promote_open_button
-from datasets.core.raw_dataset import is_raw_dataset, raw_paths, unusable_reason
+from datasets.core.raw_dataset import is_raw_dataset, raw_paths
 from datasets.subset.raw_compute import RawSchemaError, resolve_raw_source
 from ui import text_roles
 from util.schema import DEFAULT_SEP
-from ui import buttons
-
-
-def _is_dataset(root: Path) -> str:
-    """The source rule: an analysed dataset, or one holding only ``in/``."""
-    return unusable_reason(root, tool="Subset")
-
-
-def _is_destination(root: Path) -> str:
-    """This page's destination rule: the shared one, bound to this tool's
-    own in-progress marker through its compute module's predicates."""
-    return is_free_destination(
-        root,
-        is_complete=destination_is_complete_dataset,
-        has_unrecognized=destination_has_unrecognized_content,
-    )
 
 
 _TP_PICK_SOURCE = "Pick a source dataset to preview timepoints."
@@ -110,13 +90,15 @@ class SubsetPage(LogPanelMixin, QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._dest_root = ""
         self._running = False
+        self._state = SubsetState()
+        self._binder = Binder(SubsetStore(
+            self._state, on_schema_edited=self._on_schema_edited, on_in_place=self._on_in_place_toggled,
+            open_in_review=self.openInReviewRequested.emit))
         self._tp_checks: dict[str, QCheckBox] = {}
         self._fov_checks: dict[str, QCheckBox] = {}
         self._ch_checks: dict[str, QCheckBox] = {}
-        # Whether the source holds only in/ — the controls for one are shown only then.
-        self._raw = False
+        # Whether the source holds only in/ (``self._raw``, on the state) — the controls for one are shown only then.
         self._source_wells: list[str] = []
         # What the queued job writing a pending source is expected to hold
         # (``services.job_projection``); read instead of the disk while the
@@ -129,12 +111,37 @@ class SubsetPage(LogPanelMixin, QWidget):
         # What set_selected_timepoints / set_selected_fovs were last asked for,
         # since the current source was set (see set_selected_timepoints).
         self._requested: dict = {}
-        # The interrupted in-place edit the source holds (``.aw_subset_in_place``'s contents), or ``None``.
-        # While there is one the page offers only to finish it, with the filter it recorded: its archives are
-        # partly cut, so they no longer match the acquisition record the pickers would be read from, and a
-        # filter rebuilt from the pickers could delete images the interrupted edit meant to keep.
-        self._interrupted: dict | None = None
+        # ``self._interrupted`` (on the state) is the interrupted in-place edit the source holds
+        # (``.aw_subset_in_place``'s contents), or ``None``. While there is one the page offers only to finish it,
+        # with the filter it recorded: its archives are partly cut, so they no longer match the acquisition record
+        # the pickers would be read from, and a filter rebuilt from the pickers could delete images the interrupted
+        # edit meant to keep.
         self._build_ui()
+
+    @property
+    def _raw(self) -> bool:
+        return self._state.raw
+
+    @_raw.setter
+    def _raw(self, value: bool) -> None:
+        self._state.raw = bool(value)
+
+    @property
+    def _interrupted(self) -> dict | None:
+        return self._state.interrupted
+
+    @_interrupted.setter
+    def _interrupted(self, value: dict | None) -> None:
+        self._state.interrupted = value
+
+    def _spec_widget(self, spec, *, path_state: str = ""):
+        """The widget for *spec*, bound to the page's binder. A path field owns what a path is (pending, refused);
+        the state follows it, whoever set it (a Browse, a queued job)."""
+        widget, adapter = build_control(spec, None, store=self._binder.store)
+        self._binder.attach(spec, widget, adapter, home=k.CARD)
+        if path_state:
+            widget.stateChanged.connect(lambda: setattr(self._state, path_state, widget.path()))
+        return widget
 
     def _build_ui(self) -> None:
         # The page's content (fields, plate selector, timepoints/FOVs,
@@ -154,15 +161,11 @@ class SubsetPage(LogPanelMixin, QWidget):
             "and/or FOVs — into a new folder, leaving the source untouched. "
             "Timepoints keep their original hours; nothing is relabelled.")
 
-        self._src_field = PathField(
-            "Source dataset", pick=folder_picker("Select source dataset folder"),
-            validator=_is_dataset)
+        self._src_field = self._spec_widget(SOURCE, path_state="source")
         self._src_field.changed.connect(self._on_source_changed)
         outer.addWidget(self._src_field)
         self._build_raw_controls(outer)
-        self._dest_field = PathField(
-            "Destination folder", pick=folder_picker("Select destination folder"),
-            validator=_is_destination)
+        self._dest_field = self._spec_widget(DESTINATION, path_state="destination")
         self._dest_field.changed.connect(self._on_input_changed)
         outer.addWidget(self._dest_field)
 
@@ -224,10 +227,9 @@ class SubsetPage(LogPanelMixin, QWidget):
 
         self._build_status_section(outer)
 
-        self._open_btn = buttons.default("Open subset in Review", self)
-        self._open_btn.setVisible(False)
-        self._open_btn.clicked.connect(lambda: self.openInReviewRequested.emit(self._dest_root))
+        (self._open_btn,) = render_actions([OPEN], self._binder)
         outer.addWidget(self._open_btn, 0, Qt.AlignLeft)
+        self._binder.refresh()
 
         # A trailing stretch outranks every 0-stretch item above it for any
         # leftover space the QScrollArea's content widget picks up filling
@@ -246,25 +248,18 @@ class SubsetPage(LogPanelMixin, QWidget):
         row = QHBoxLayout()
         row.setSpacing(theme.Spacing.sm)
         row.addWidget(QLabel("Filename schema", self._raw_box))
-        self._schema_edit = QLineEdit(self._raw_box)
-        self._schema_edit.setPlaceholderText("from the acquisition record, or e.g. experiment:channel:well:fov:timepoint")
-        self._schema_edit.setToolTip(
-            "Which part of each image name is which field, colon-separated. Leave empty to use the dataset's "
-            "acquisition record (in/acquisition.json), or a reading of the names when it has none.")
-        self._schema_edit.editingFinished.connect(self._on_schema_edited)
+        self._schema_edit = self._spec_widget(SCHEMA)
         row.addWidget(self._schema_edit, 1)
         row.addWidget(QLabel("Separator", self._raw_box))
-        self._sep_edit = QLineEdit(DEFAULT_SEP, self._raw_box)
+        self._sep_edit = self._spec_widget(SEPARATOR)
         self._sep_edit.setMaxLength(3)
-        self._sep_edit.editingFinished.connect(self._on_schema_edited)
         row.addWidget(self._sep_edit)
         box.addLayout(row)
         self._schema_note = QLabel("", self._raw_box)
         self._schema_note.setProperty("textRole", "help")
         self._schema_note.setWordWrap(True)
         box.addWidget(self._schema_note)
-        self._in_place_cb = QCheckBox("Edit in place — remove what is unticked from this dataset", self._raw_box)
-        self._in_place_cb.toggled.connect(self._on_in_place_toggled)
+        self._in_place_cb = self._spec_widget(IN_PLACE)
         box.addWidget(self._in_place_cb)
         self._in_place_warning = QLabel(_IN_PLACE_WARNING, self._raw_box)
         text_roles.set_role(self._in_place_warning, text_roles.HELP, tone=text_roles.ATTENTION)
@@ -294,10 +289,10 @@ class SubsetPage(LogPanelMixin, QWidget):
 
     # ── public API used by the controller ──────────────────────────────
     def source_path(self) -> str:
-        return self._src_field.path()
+        return self._state.source
 
     def destination_path(self) -> str:
-        return self._dest_field.path()
+        return self._state.destination
 
     def selected_wells(self) -> list[str]:
         return list(self._plate.selectedWellIds())
@@ -330,7 +325,7 @@ class SubsetPage(LogPanelMixin, QWidget):
         return self._raw
 
     def in_place(self) -> bool:
-        return self._raw and self._in_place_cb.isChecked()
+        return self._state.editing_in_place
 
     def interrupted_edit(self) -> dict | None:
         """The interrupted in-place edit the source holds, or ``None``: its marker's contents, ``{}`` when the
@@ -355,23 +350,24 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._refresh_run_enabled()
 
     def typed_schema(self) -> str:
-        return self._schema_edit.text().strip() if self._raw else ""
+        return self._state.schema.strip() if self._raw else ""
 
     def typed_separator(self) -> str:
-        return self._sep_edit.text() or DEFAULT_SEP
+        return self._state.separator or DEFAULT_SEP
 
     def set_schema(self, schema: str, separator: str | None) -> None:
         if schema:
             self._requested["raw"] = True
-        self._schema_edit.setText(schema or "")
-        self._sep_edit.setText(separator or DEFAULT_SEP)
+        self._state.schema = schema or ""
+        self._state.separator = separator or DEFAULT_SEP
+        self._binder.refresh()
         self._reload_source_metadata()
         self._refresh_run_enabled()
 
     def set_in_place(self, on: bool) -> None:
         if on:
             self._requested["raw"] = True
-        self._in_place_cb.setChecked(bool(on))
+        self._binder.write("subset.in_place", bool(on))
 
     def set_selected_channels(self, labels: list[str] | None) -> None:
         self._requested["channels"] = list(labels) if labels is not None else None
@@ -423,12 +419,12 @@ class SubsetPage(LogPanelMixin, QWidget):
 
     def set_source_path(self, path: str) -> None:
         self._requested = {}
-        self._src_field.set_path(path)
+        self._binder.write("subset.source", path)
         self._reload_source_metadata()
         self._refresh_run_enabled()
 
     def set_destination_path(self, path: str) -> None:
-        self._dest_field.set_path(path)
+        self._binder.write("subset.destination", path)
 
     def set_selected_wells(self, wells: list[str] | None) -> None:
         """``None`` keeps whatever _reload_source_metadata already selected
@@ -479,15 +475,18 @@ class SubsetPage(LogPanelMixin, QWidget):
         # (the path display is already read-only; only Browse needs locking).
         self._src_field.setLocked(running)
         self._dest_field.setLocked(running)
-        self._raw_box.setEnabled(not running)
+        self._state.running = running
         if running:
-            self._open_btn.setVisible(False)
+            self._state.dest_root = ""
             set_variant(self._run_btn, "primary")
+        self._binder.refresh()
 
     def show_open_in_review(self, dest_root: str) -> None:
-        self._dest_root = dest_root
+        self._state.dest_root = dest_root
+        self._binder.refresh()
         if self._raw:
-            # An unanalysed plate has nothing for Review to show until Analyze runs on it.
+            # An unanalysed plate has nothing for Review to show until Analyze runs on it (the Open button's
+            # spec is not shown for one).
             return
         promote_open_button(self._open_btn, self._run_btn)
 
@@ -518,7 +517,8 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._update_status_preview()
 
     def _on_source_changed(self) -> None:
-        self._open_btn.setVisible(False)
+        self._state.dest_root = ""
+        self._binder.refresh()
         set_variant(self._run_btn, "primary")
         self._reload_source_metadata()
         self._refresh_run_enabled()
@@ -583,7 +583,7 @@ class SubsetPage(LogPanelMixin, QWidget):
             self._schema_note.setText("")
             self._show_channels(list(asked or []) if self._raw else None)
             self._load_projected_metadata()
-            self._on_in_place_toggled(self._in_place_cb.isChecked())
+            self._on_in_place_toggled(self._state.in_place)
             return
         self._wells_hint.setVisible(False)
         self._tp_hint.setText(_TP_PICK_SOURCE)
@@ -627,7 +627,7 @@ class SubsetPage(LogPanelMixin, QWidget):
         fovs = sorted({str(f).strip() for f in info.get("available_fovs", []) or [] if str(f).strip()})
         self._rebuild_checks(self._fov_flow, self._fov_checks, fovs, self._fov_hint)
         self._apply_interrupted_state()
-        self._on_in_place_toggled(self._in_place_cb.isChecked())
+        self._on_in_place_toggled(self._state.in_place)
 
     def _apply_interrupted_state(self) -> None:
         """Show the page for an interrupted in-place edit, or give the controls back once there is none.
@@ -651,11 +651,9 @@ class SubsetPage(LogPanelMixin, QWidget):
                         "then.")
                 self._show_recorded_choice(filt)
             self._interrupted_note.setText(text)
-            self._in_place_cb.setChecked(True)
+            self._binder.write("subset.in_place", True)
         self._interrupted_note.setVisible(finishing)
-        self._in_place_cb.setEnabled(not finishing)
-        self._schema_edit.setEnabled(not finishing)
-        self._sep_edit.setEnabled(not finishing)
+        self._binder.refresh()          # the schema, separator and Edit in place are locked while finishing
         if not self._running:
             self._plate.setEnabled(not finishing)
         for checks in (self._tp_checks, self._fov_checks, self._ch_checks):
@@ -684,7 +682,7 @@ class SubsetPage(LogPanelMixin, QWidget):
                 source = resolve_raw_source(raw_paths(src), typed_schema=str(marker.get("schema") or ""),
                                             typed_sep=str(marker.get("separator") or ""), record_override={})
             else:
-                source = resolve_raw_source(raw_paths(src), typed_schema=self._schema_edit.text().strip(),
+                source = resolve_raw_source(raw_paths(src), typed_schema=self._state.schema.strip(),
                                             typed_sep=self.typed_separator())
         except RawSchemaError as exc:
             text_roles.set_role(self._schema_note, text_roles.HELP, tone=text_roles.FAILURE)
@@ -719,7 +717,7 @@ class SubsetPage(LogPanelMixin, QWidget):
     def _on_in_place_toggled(self, _on: bool) -> None:
         in_place = self.in_place()
         self._in_place_warning.setVisible(in_place)
-        self._dest_field.setVisible(not in_place)
+        self._binder.refresh()          # the destination is hidden while editing in place
         if not self._running:
             self._run_btn.setText(self._run_label())
             set_variant(self._run_btn, "destructive" if in_place else "primary")

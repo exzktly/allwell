@@ -330,3 +330,19 @@ def test_adopt_binds_a_hand_built_widget_through_its_binding_adapter(qapp):
     assert store.writes == [("p.on", False)]
     with pytest.raises(TypeError, match="bindingAdapter"):
         adopt(ControlSpec(id="x", kind=k.TEXT, label="Name", place=k.data("S"), bind="p.x"), QWidget(), binder)
+
+
+def test_a_text_that_commits_on_enter_does_not_write_when_focus_moves_on(qapp):
+    """Go to a nanowell is a command: typing an address and clicking elsewhere must not go there."""
+    store = MappingStore({"page.addr": ""})
+    binder = Binder(store)
+    spec = ControlSpec(id="addr", kind=k.TEXT, label="Nanowell", place=k.band(), bind="page.addr", commit="enter")
+    built = render_band(_band(qapp), [spec], binder)
+    edit = built["addr"].widget
+    edit.setText("-2,3")
+    edit.editingFinished.emit()                      # focus left the box
+    assert store.writes == [], "leaving the field wrote it"
+    edit.returnPressed.emit()
+    assert store.writes == [("page.addr", "-2,3")]
+    with pytest.raises(ValueError, match="commit"):
+        ControlSpec(id="x", kind=k.TEXT, label="X", place=k.band(), bind="p.x", commit="sometimes")

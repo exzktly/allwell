@@ -188,7 +188,9 @@ def apply_saved_to_spinbox(ctx) -> bool:
     saved: dict[str, float] = ctx.runtime.smfish.thresholds_saved or {}
     if not saved:
         return False
-    sm = ctx.state.smfish
+    sm = ctx.state.feature_slice("smfish")      # a removable feature: the slice may be absent
+    if sm is None:
+        return False
     ch = str(sm.channel or "").strip().lower()
     val = saved.get(ch)
     if val is None:

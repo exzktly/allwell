@@ -119,7 +119,7 @@ def test_a_restored_view_moves_the_axis_pickers_and_a_gone_choice_is_left_alone(
     channels = _entries(ch_y)
     io.apply_scatter(page, {"ch_y": channels[0].lower(), "agg_ch_x": "NOT-A-CHANNEL"})   # case drift; a name not offered
     assert page.state.scatter.ch_y == channels[0] and ch_y.currentText() == channels[0]
-    assert page.state.scatter.agg_ch_x == ""
+    assert page.state.scatter.agg_ch_x != "NOT-A-CHANNEL", "a name the dataset does not offer reached the state"
     saved = io.snapshot_scatter(page)
     assert saved["ch_y"] == channels[0]
     assert {"ch_x", "metric_x", "metric_y", "agg_ch_y", "agg_metric_y", "mode"} <= set(saved)

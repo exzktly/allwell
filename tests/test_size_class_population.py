@@ -476,31 +476,13 @@ def test_a_ks_test_on_the_ratio_is_not_run(shell, qtbot):
                             test="KS (two-sample)", use_fov=False) == []
 
 
-def test_the_per_cell_scatter_does_not_offer_the_ratio_as_an_axis(shell, qtbot, monkeypatch):
-    """Drives the real ``update_scatter_menus`` up to the moment it has filled the two axis lists, then stops it: the
-    timepoint menus after them need the Scatter tab's own widgets, which this test does not build."""
-    from PySide6.QtWidgets import QComboBox
-
-    from review.features.scatter import controller as sc
-
-    class _Filled(Exception):
-        pass
-
-    def _stop(*_a, **_k):
-        raise _Filled
+def test_the_per_cell_scatter_does_not_offer_the_ratio_as_an_axis(shell, qtbot):
+    """The per-cell page's Channel list (``scatter/_axes.channel_options``, the spec's options) leaves a class ratio out:
+    it has no value per cell. The aggregate page's list carries fluorescence and ratios only."""
+    from review.features.scatter import _axes
 
     col = _ratio_shell(shell, qtbot)
-    seen = []
-    monkeypatch.setattr("review.core.ui_helpers.set_combo_values_sectioned",
-                        lambda _cb, sections: seen.append([x for _h, xs in sections for x in xs]))
-    monkeypatch.setattr(sc, "refresh_scatter_metric_for_axis", lambda *_a: None)
-    monkeypatch.setattr(sc, "_set_combo_values", _stop)                # the first call after the axis lists
-    for name in ("_scatter_ch_x_var", "_scatter_ch_y_var"):
-        combo = QComboBox()
-        _HELD.append(combo)
-        shell.widgets.register(name, combo)
-    with pytest.raises(_Filled):
-        sc.update_scatter_menus(shell)
+    seen = [[o.value for o in _axes.channel_options(shell, agg)] for agg in (False, True)]
     assert len(seen) == 2
     labels = seen[0]
     assert "Large share" in labels and "Large : Small ratio" not in labels

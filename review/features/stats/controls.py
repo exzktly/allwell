@@ -126,9 +126,16 @@ SPECS: tuple[ControlSpec, ...] = (
 )
 
 
+def _run(ctx) -> None:
+    """Run the test; a context with no Statistics runner (a bare page shell) has nothing to run."""
+    run = ctx.runtime.stats.run
+    if callable(run):
+        run()
+
+
 # Run is the band's one primary, in its action zone.
 RUN = ControlSpec(id="run", kind=k.ACTION, label="Run test", place=k.band(), button=k.PRIMARY,
-                  on_press=lambda s: s.ctx.runtime.stats.run(), registry="_stats_run_btn")
+                  on_press=lambda s: _run(s.ctx), registry="_stats_run_btn")
 SPECS = SPECS + (RUN,)
 
 

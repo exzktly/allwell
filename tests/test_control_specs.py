@@ -347,3 +347,19 @@ def test_a_text_that_commits_on_enter_does_not_write_when_focus_moves_on(qapp):
     assert store.writes == [("page.addr", "-2,3")]
     with pytest.raises(ValueError, match="commit"):
         ControlSpec(id="x", kind=k.TEXT, label="X", place=k.band(), bind="p.x", commit="sometimes")
+
+
+def test_a_control_refreshed_before_its_home_takes_it_does_not_become_a_window(qapp):
+    from ui.controls.build import build_control
+
+    spec = _choice()
+    binder = Binder(MappingStore({"page.metric": "a"}))
+    widget, adapter = build_control(spec, None, store=binder.store)
+    binder.attach(spec, widget, adapter)
+    widget.hide()
+    binder.refresh()
+    assert not widget.isWindow() or widget.isHidden(), "a parentless control was shown as a window of its own"
+    host = QWidget()
+    QVBoxLayout(host).addWidget(widget)
+    binder.refresh()
+    assert not widget.isHidden()

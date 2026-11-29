@@ -242,7 +242,8 @@ SCATTER_CONTROLLER_BUDGET = 808
 # builders beside it already ask through ``well_display_label`` — and it now
 # has to know which of the naming rungs answered, so keeping it here meant this
 # module importing the naming vocabulary for one predicate.
-BARPLOT_CONTROLLER_BUDGET = 560
+# 560 -> 472: the group / pool / reset-order widget sync is the page's binder now (``barplot/controls.py``).
+BARPLOT_CONTROLLER_BUDGET = 472
 # 963 -> 980: A8 ctx-seam. review_csv/tab_view stopped naming ctx.app (4 -> 0) by
 # calling refresh_review_csv[_rows] / on_review_csv_row_double_click with ctx; those
 # three fns gained thin ctx-adapter wrappers here that delegate to their unchanged

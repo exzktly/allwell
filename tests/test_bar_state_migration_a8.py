@@ -13,6 +13,7 @@ pytest.importorskip("PySide6")
 
 from review.features.barplot.controller import toggle_swarm, toggle_violin
 from review.persistence import view_state as vs
+from review.features.barplot import view_state_io as bio
 
 
 def test_slice_defaults_false(viewer_app):
@@ -55,6 +56,6 @@ def test_persistence_round_trip_through_slice(viewer_app):
 
     # Flip the live slice, then apply the saved bar state — the slice must follow.
     app._app_state.bar.swarm = False
-    vs._apply_bar(app._ctx, bar_snap)
+    bio.apply_bar(app._ctx, bar_snap)
     assert app._app_state.bar.swarm is True
     assert app._app_state.bar.violin is False

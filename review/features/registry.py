@@ -1124,6 +1124,13 @@ def _response_view_state_io():
     return snapshot_response, apply_response
 
 
+def _barplot_view_state_io():
+    """Bar Plots' (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
+    never read off its controls."""
+    from review.features.barplot.view_state_io import apply_bar, snapshot_bar
+    return snapshot_bar, apply_bar
+
+
 def _distribution_view_state_io():
     """Distribution's (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
     never read off its controls."""
@@ -1359,6 +1366,13 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_bar,
             redraw=_redraw_bar_plots,
             fold_change_scope_factory=_fold_change_scope_bar,
+            # A view reset (``view_state.reset``) puts the page's choices back, and a restored plot-level significance
+            # setting is shown, without naming the page.
+            services={"barplot.reset_view": lambda: _import_attr(
+                "review.features.barplot.view_state_io", "reset_bar"),
+                      "barplot.refresh_controls": lambda: _import_attr(
+                          "review.features.barplot.controller", "refresh_controls")},
+            view_state_io=_barplot_view_state_io,
             # Well medians over nanowells under Observations: Nanowells (<feature>/_observations.py).
             observations=("cells", "nanowells"),
         ),

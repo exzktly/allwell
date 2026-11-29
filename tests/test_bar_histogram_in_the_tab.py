@@ -75,9 +75,9 @@ def test_show_histogram_draws_it_and_hands_bins_the_control(tab):
 
 def test_a_restored_view_puts_the_selector_on_its_mode(tab):
     from review.features.barplot.renderer import redraw_bars
-    from review.persistence import view_state as vs
+    from review.features.barplot import view_state_io as bio
 
-    vs._apply_bar(tab, {"histogram": True, "hist_bins": 9})
+    bio.apply_bar(tab, {"histogram": True, "hist_bins": 9})
     redraw_bars(tab)
     assert tab.widgets.get("_bar_show_seg").currentData() == "histogram"
     assert tab.widgets.get("_hist_bins_spin").value() == 9

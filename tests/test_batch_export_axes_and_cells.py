@@ -44,7 +44,7 @@ from review.features.batch_export.bar_panel import (  # noqa: E402
     BarBatchExportPanel,
 )
 from review.features.batch_export.base_panel import (  # noqa: E402
-    BatchExportPanel, _parse_limit, _scale_choice, _summarise_notes,
+    BatchExportPanel, _parse_limit, _summarise_notes,
 )
 from review.features.batch_export.response_panel import (  # noqa: E402
     ResponseBatchExportPanel,
@@ -287,19 +287,26 @@ def test_a_blank_or_unreadable_bound_autoscales_rather_than_inventing_one():
     assert _parse_limit("-3") == -3.0
 
 
-def test_the_scale_combo_reads_auto_as_unset(qapp):
-    from PySide6.QtWidgets import QComboBox
+def test_the_scale_entry_reads_auto_as_unset():
+    """Auto is ``None`` (leave the figure's own choice), Linear is ``False`` and Log is ``True``, per row."""
+    from review.features.batch_export._panels import Panel
+    from review.features.batch_export.state import AxesState, AxisFields
 
-    combo = QComboBox()
-    for label in ("Auto", "Linear", "Log"):
-        combo.addItem(label)
-    combo.setCurrentIndex(0)
-    assert _scale_choice(combo) is None
-    combo.setCurrentIndex(1)
-    assert _scale_choice(combo) is False
-    combo.setCurrentIndex(2)
-    assert _scale_choice(combo) is True
-    assert _scale_choice(None) is None
+    class _Stub:
+        _snapshot_axes = BatchExportPanel._snapshot_axes
+        _flush_text_fields = BatchExportPanel._flush_text_fields
+        _PANELS = (Panel("a", "A"), Panel("b", "B"), Panel("c", "C"))
+        _AXES_SCALE_OFFERED = True
+        _X_IS_NUMERIC = True
+
+    stub = _Stub()
+    stub._axes = AxesState(x=AxisFields(scale=2, low="0", high="48"),
+                           panels={"a": AxisFields(scale=0), "b": AxisFields(scale=1), "c": AxisFields(scale=2)})
+    spec = stub._snapshot_axes()
+    assert [spec.for_panel(k).y_log for k in "abc"] == [None, False, True]
+    assert (spec.x_log, spec.x_min, spec.x_max) == (True, 0.0, 48.0)
+    stub._AXES_SCALE_OFFERED = False
+    assert [stub._snapshot_axes().for_panel(k).y_log for k in "abc"] == [None, None, None], "a mode that owns its scale"
 
 
 def test_a_run_s_shortfalls_are_counted_rather_than_all_printed():

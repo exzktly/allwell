@@ -228,11 +228,10 @@ def response_channel_label(ctx) -> str:
 
 
 def _offered_channel_labels(ctx) -> set[str]:
-    """The labels the Channel combo currently holds."""
-    combo = _widget(ctx, "_response_ch_cb")
-    if combo is None:
-        return set()
-    return {combo.itemText(i) for i in range(combo.count())}
+    """The labels the Channel list offers (every plot tab's: ``channel_state_controller.plot_channel_options``)."""
+    from review.core.channel_state_controller import plot_channel_options
+
+    return {o.value for o in plot_channel_options(ctx) if o.enabled}
 
 
 #: Back-compat alias. ``response_channel`` returned a label and is still read
@@ -316,48 +315,35 @@ def response_channel_key(ctx) -> str:
     return channel_key_for_label(ctx, label) if label else ""
 
 
-def on_response_channel_changed(ctx) -> None:
-    """Store the tab's own channel, then reshape its Property list for it.
+def on_response_channel_changed(ctx, label: str) -> None:
+    """Store the tab's own channel (the label the Channel control chose); its Property list is reshaped for it on the
+    redraw.
 
     Its own, and deliberately **not** written back to
     ``ctx.state.channel.active_channel``: this control moving Bar and Line is
     the surprise a tab-local control exists to avoid, and it is how the
     aggregate Scatter tab's pair already behaves.
     """
-    combo = _widget(ctx, "_response_ch_cb")
     slice_ = ctx.state.feature_slice("response")
-    if combo is None or slice_ is None:
+    if slice_ is None:
         return
-    slice_.channel = str(combo.currentText() or "")
-    refresh_response_metric_combo(ctx)
+    slice_.channel = str(label or "")
     redraw_response(ctx)
 
 
-def on_response_metric_changed(ctx) -> None:
-    combo = _widget(ctx, "_response_metric_cb")
+def on_response_metric_changed(ctx, label: str) -> None:
     slice_ = ctx.state.feature_slice("response")
-    if combo is None or slice_ is None:
+    if slice_ is None:
         return
-    slice_.metric_label = str(combo.currentText() or "")
+    slice_.metric_label = str(label or "")
     redraw_response(ctx)
 
 
 def refresh_response_metric_combo(ctx) -> None:
-    """Reshape the Property list for the chosen channel, fraction included.
-
-    Through the shared ``populate_metric_combo`` with ``include_fraction=True``
-    — the same call the aggregate Scatter tab makes — so the ratio and shape
-    collapses, the smFISH gating and the fallback all behave identically here
-    and this tab holds no second copy of those rules.
-    """
-    from review.core.channel_state_controller import populate_metric_combo
-
-    combo = _widget(ctx, "_response_metric_cb")
-    if combo is None:
-        return
-    channel = response_channel(ctx)
-    populate_metric_combo(ctx, combo, channel_entry=channel,
-                          smfish_channel=channel, include_fraction=True)
+    """Reshape the Property list for the chosen channel, fraction included: the Property control's options follow
+    the channel (``controls.ResponseStore.metric_options``, through the shared ``metric_options`` with
+    ``include_fraction=True`` — the same rules the aggregate Scatter tab's lists follow), so this is a re-read."""
+    refresh_controls(ctx)
 
 
 def reconcile_x_variable(ctx) -> None:

@@ -21,7 +21,7 @@ from typing import Any
 # guard counts for nothing.
 from review.features.response.controller import (
     FRACTION_LABEL, numeric_variables, reconcile_x_variable, refresh_controls,
-    refresh_response_metric_combo, refresh_series_control, update_timepoint_button,
+    refresh_series_control, update_timepoint_button,
 )
 from review.features.response.response_compute import FIT_MODELS, FIT_NONE
 
@@ -135,8 +135,8 @@ def _sync_controls(ctx, slice_, x_variable_id) -> None:
 
     Nothing here redraws: a redraw part-way through a restore draws a figure
     from half the state — which then looks like the restore itself was wrong.
-    The spec-built controls re-read the slice under the binder's own signal
-    suppression; the two hand-built combos are set with their signals blocked.
+    The spec-built controls — Channel and Property among them — re-read the slice under the binder's own signal
+    suppression.
     """
     # Only a variable this plate offers: a saved X the plate no longer has leaves the pick as it was, which
     # ``reconcile_x_variable`` then keeps or replaces by the first.
@@ -150,26 +150,6 @@ def _sync_controls(ctx, slice_, x_variable_id) -> None:
     # variable is on X, so reconciling the series against a stale x would drop
     # the wrong one.
     refresh_series_control(ctx)
-
-    ch_combo = ctx.widgets.get_or_none("_response_ch_cb")
-    if ch_combo is not None and slice_.channel:
-        index = ch_combo.findText(slice_.channel)
-        if index >= 0:
-            ch_combo.blockSignals(True)
-            ch_combo.setCurrentIndex(index)
-            ch_combo.blockSignals(False)
-    # After the channel, never before: the Property list is reshaped for the
-    # channel, so seeding it against a stale one offers a list the restored
-    # label may not be in.
-    metric_combo = ctx.widgets.get_or_none("_response_metric_cb")
-    if metric_combo is not None:
-        refresh_response_metric_combo(ctx)
-        if slice_.metric_label:
-            index = metric_combo.findText(slice_.metric_label)
-            if index >= 0:
-                metric_combo.blockSignals(True)
-                metric_combo.setCurrentIndex(index)
-                metric_combo.blockSignals(False)
 
     refresh_controls(ctx)
     update_timepoint_button(ctx)

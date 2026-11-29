@@ -287,9 +287,10 @@ def _built_panel(qtbot, monkeypatch, timepoints=(0.0, 24.0, 48.0)):
 
     # ``set_active_metric`` propagates the Property to global channel state and
     # has its own tests; what is under test here is the invalidation that runs
-    # before it, so it is recorded rather than executed.
-    monkeypatch.setattr(ctrl, "set_active_metric", lambda _c, _m: None,
-                        raising=False)
+    # before it, so only its effect on the state is kept: the Property control *is* the active metric, so a stand-in
+    # that changed nothing would have the control read back the old one.
+    monkeypatch.setattr(ctrl, "set_active_metric",
+                        lambda c, m: setattr(c.state.channel, "active_metric", m), raising=False)
 
     stats = StatsState()
     emitted: list[object] = []
@@ -299,7 +300,7 @@ def _built_panel(qtbot, monkeypatch, timepoints=(0.0, 24.0, 48.0)):
         plot=SimpleNamespace(show_significance=True, use_fov_replicates=False),
         channel=SimpleNamespace(active_channel="gfp",
                                 fluor_channels=["gfp", "cy5"],
-                                smfish_channels=[], ratio_metrics=[],
+                                smfish_channels=[], ratio_metrics=[], label_to_channel_key={},
                                 shape_features=[], active_metric="mean_intensity"),
         dataset=SimpleNamespace(well_paths={"A01": None}),
     )

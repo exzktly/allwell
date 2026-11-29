@@ -6,12 +6,11 @@ What each control is is written here once; ``tab_view.build_response_tab`` rende
 path maps onto ``ResponseState`` and the controller's setters (which redraw), and the controller, the saved view and
 the exports read the same state through it — never a widget.
 
-Still built by hand, because each is filled by shared code outside this feature or is a multi-select the control
-specs' ``multi`` kind does not yet express:
+Channel and Property — this tab's own pair on the band — take their lists from ``channel_state_controller``
+(``plot_channel_options``, ``metric_options``): the same entries every plot tab's combos hold.
 
-* **Channel** and **Property** — this tab's own pair, whose lists are filled by ``channel_state_controller``'s
-  ``update_channel_selector`` (its roster names ``_response_ch_cb``) and ``populate_metric_combo``, both shared with
-  the other plot tabs and the aggregate Scatter's pickers;
+Still built by hand, because each is a multi-select the control specs' ``multi`` kind does not yet express:
+
 * **Series** and **Timepoints** — checkbox pages (``inspector_pages.open_multi_select``) with an All / None pair, a
   button that reads what it holds, and (Series) the order the user picked in; the ``multi`` kind is a menu reading
   ``n of m`` over an unordered set.
@@ -25,9 +24,11 @@ from ui.controls import spec as k
 from ui.controls.binding import Binder
 from ui.controls.spec import ControlSpec, Option
 
+from review.core import channel_state_controller as csc
 from review.features.response import controller as rc
 from review.features.response.controller import fit_model_labels
 from review.features.response.response_compute import FIT_NONE
+from ui import theme
 
 #: What the Compare EC50 to list says when nothing is compared.
 NO_COMPARE_LABEL = "None"
@@ -58,6 +59,13 @@ class ResponseStore:
             return [Option("", rc.NO_VARIABLE_HINT)]
         return [Option(v.id, rc.x_variable_label(v)) for v in variables]
 
+    def channel_options(self) -> list[Option]:
+        return csc.plot_channel_options(self.ctx)
+
+    def metric_options(self) -> list[Option]:
+        channel = rc.response_channel(self.ctx)
+        return csc.metric_options(self.ctx, channel_entry=channel, smfish_channel=channel, include_fraction=True)
+
     def compare_options(self) -> list[Option]:
         offered = list(getattr(self.st, "compare_offered", ()) or ())
         return [Option("", NO_COMPARE_LABEL)] + [Option(sid, label) for label, sid in offered]
@@ -66,6 +74,10 @@ class ResponseStore:
         st = self.st
         if st is None:
             return None
+        if path == "response.channel":
+            return rc.response_channel(self.ctx)
+        if path == "response.metric":
+            return csc.metric_choice(self.ctx, rc.response_metric_label(self.ctx), self.metric_options())
         if path == "response.x":
             return st.x_variable_id
         if path == "response.fit_model":
@@ -81,7 +93,11 @@ class ResponseStore:
 
     def write(self, path: str, value) -> None:
         ctx = self.ctx
-        if path == "response.x":
+        if path == "response.channel":
+            rc.on_response_channel_changed(ctx, str(value or ""))
+        elif path == "response.metric":
+            rc.on_response_metric_changed(ctx, str(value or ""))
+        elif path == "response.x":
             st = self.st
             if st is not None:
                 st.x_variable_id = str(value or "")
@@ -94,6 +110,10 @@ class ResponseStore:
             rc.set_compare_series(ctx, str(value or ""))
         else:
             raise KeyError(path)
+
+
+def _channel(s: ResponseStore) -> str:
+    return rc.response_channel(s.ctx)
 
 
 def _x_disabled(s: ResponseStore) -> str | None:
@@ -111,6 +131,18 @@ def fit_model_options() -> tuple[Option, ...]:
 
 
 SPECS: tuple[ControlSpec, ...] = (
+    # This tab's **own** Channel and Property: only a tab that owns the pair can offer ``Fraction above threshold`` and
+    # ``Events above threshold``, which are not columns. They fall back to the shared choice until the user touches
+    # them. A ceiling on the width, so a long entry elides rather than widening the band past one row.
+    ControlSpec(id="channel", kind=k.CHOICE, label="Channel", place=k.band(), bind="response.channel",
+                options=lambda s: s.channel_options(), compact=True, max_width=theme.Metrics.form_label_w,
+                tooltip="The channel this tab measures — its own, not the band's", registry="_response_ch_cb"),
+    ControlSpec(id="metric", kind=k.CHOICE, label="Property", place=k.band(), bind="response.metric",
+                options=lambda s: s.metric_options(), compact=True, max_width=theme.Metrics.form_label_w,
+                disabled=lambda s: csc.metric_disabled_reason(s.ctx, channel_entry=_channel(s)),
+                tooltip="What the curves measure, including the fraction and the number of cells above the ON cutoff — "
+                        "which is set on Home → Cell Gating, since this tab measures its own channel rather than the "
+                        "band's", registry="_response_metric_cb"),
     # What the curves run along: the Number variables only (a Text variable has nowhere to sit on a numeric axis).
     ControlSpec(id="x", kind=k.CHOICE, label="X", place=k.data("Curves"), bind="response.x",
                 options=lambda s: s.x_options(), disabled=_x_disabled, compact=True, registry="_response_x_cb"),

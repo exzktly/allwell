@@ -48,7 +48,6 @@ def tab(qtbot, monkeypatch):
     import review.core.channel_state_controller as csc
     import review.core.plot_style as ps
     import review.domain.stats_compute as sc
-    from widgets.labeled_combo import LabeledComboBox
 
     monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
     monkeypatch.setattr(sc, "compute_rep_stats",
@@ -66,21 +65,6 @@ def tab(qtbot, monkeypatch):
     series_btn = QPushButton("Series: None")
     qtbot.addWidget(series_btn)
     series_btn.clicked.connect(lambda *_: rctl.open_series_selector(ctx))
-    # This tab's own Channel and Property, connected the way the builder
-    # connects them. Populated with plain labels here rather than through
-    # ``populate_metric_combo``, which needs the whole ChannelState; the tests
-    # that care about the real list drive that function directly.
-    ch_combo = LabeledComboBox("Channel")
-    qtbot.addWidget(ch_combo)
-    ch_combo.addItems(["GFP", "RFP"])
-    ch_combo.currentIndexChanged.connect(
-        lambda *_: rctl.on_response_channel_changed(ctx))
-    y_combo = LabeledComboBox("Property")
-    qtbot.addWidget(y_combo)
-    y_combo.addItems(["Mean Intensity", rctl.FRACTION_LABEL,
-                      "Events above threshold"])
-    y_combo.currentIndexChanged.connect(
-        lambda *_: rctl.on_response_metric_changed(ctx))
     tp_button = QPushButton("Timepoints: none")
     qtbot.addWidget(tp_button)
     # A bare ``Figure``, not ``pyplot.subplots``: pyplot would build a Qt canvas
@@ -106,9 +90,7 @@ def tab(qtbot, monkeypatch):
         widgets=_Registry(_response_ax=ax,
                           _response_fig=fig, _response_canvas=canvas,
                           _response_tp_button=tp_button,
-                          _response_series_btn=series_btn,
-                          _response_metric_cb=y_combo,
-                          _response_ch_cb=ch_combo),
+                          _response_series_btn=series_btn),
         notify=SimpleNamespace(set_status=statuses.append),
         state=SimpleNamespace(
             dataset=SimpleNamespace(well_paths={}),
@@ -151,6 +133,7 @@ def tab(qtbot, monkeypatch):
                                     label_to_channel_key={"GFP": "gfp",
                                                           "RFP": "rfp"},
                                     ratio_metrics=(),
+                                    shape_features=(),
                                     smfish_channels=(),
                                     fluor_channels=("gfp", "rfp")),
             feature_slice=slices.get,
@@ -178,9 +161,14 @@ def tab(qtbot, monkeypatch):
 
     host = QWidget()
     qtbot.addWidget(host)
-    render_rows(ColumnRows(host, QVBoxLayout(host)), rcontrols.placed("data", "Curves"),
+    # This tab's own Channel and Property are specs too, over the real shared option lists
+    # (``channel_state_controller.plot_channel_options`` / ``metric_options``) and the stub's ChannelState.
+    render_rows(ColumnRows(host, QVBoxLayout(host)),
+                [spec for spec in rcontrols.SPECS if spec.id in ("x", "channel", "metric")],
                 rcontrols.binder_for(ctx), registry=ctx.widgets)
     combo = ctx.widgets.get_or_none("_response_x_cb")
+    ch_combo = ctx.widgets.get_or_none("_response_ch_cb")
+    y_combo = ctx.widgets.get_or_none("_response_metric_cb")
     # ``host`` is held here: qtbot keeps only a weak reference, and the X combo dies with its host.
     return SimpleNamespace(ctx=ctx, combo=combo, host=host, ax=ax, statuses=statuses,
                            series=series_btn, y=y_combo,

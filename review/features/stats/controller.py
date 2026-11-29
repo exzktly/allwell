@@ -1749,13 +1749,10 @@ def stats_draw_ks_cdf_shim(
 
 
 
-def on_stats_property_change(ctx) -> None:
-    """Stats tab's per-tab Property combo → propagate to global state."""
+def on_stats_property_change(ctx, label: str) -> None:
+    """The Statistics Property the user chose (its label) → the app's active metric."""
     from review.data.metric_labels import METRIC_LABEL_TO_KEY
-    cb = getattr(ctx.window, "_stats_property_cb", None)
-    if cb is None:
-        return
-    metric = METRIC_LABEL_TO_KEY.get(str(cb.currentText() or ""), "mean_intensity")
+    metric = METRIC_LABEL_TO_KEY.get(str(label or ""), "mean_intensity")
     if metric == "smfish_count" and ctx.state.channel.active_channel not in ctx.state.channel.smfish_channels:
         metric = "mean_intensity"
     # The Property decides what gets measured, so the previous run no longer

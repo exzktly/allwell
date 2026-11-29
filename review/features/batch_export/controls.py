@@ -13,9 +13,15 @@ file beside the image files. While a run is in flight the destination boxes and 
 The widgets keep the registry names the panel has always given them (``_to_files_cb``, ``_to_deck_cb``,
 ``_to_gallery_cb``, ``_out_dir_edit``, ``_out_dir_browse_btn``, ``_fmt_cb``, ``_profile_combo``, ``_cell_rows_cb``).
 
-What stays hand-built: **Export**, the title's one primary (``render_actions`` leaves a primary to its own row);
-**Quick setup**, the Groups heading's menu button; and the Plot form (each mode's Channel, Property, Fold change,
-Axes and timepoint rows), whose values are still read off their widgets.
+*Export* is the title's one primary, built and attached by the panel since ``render_actions`` leaves a primary to its
+caller. *The Plot form* is specs too, on the typed state beside ``OutputState`` in ``state.py``: each mode's Channel and
+Property (``channel_specs``), Fold change (``FOLD_CHANGE_SPECS``), Axes (``axes_row_specs``), Timepoints
+(``TIMEPOINTS_SPEC``) and its own rows (``BAR_SPECS``, ``SCATTER_*``, ``RESPONSE_SPECS``, ``NANOWELL_SPECS``).
+
+What stays hand-built: **Quick setup**, the Groups heading's menu button (declined: it is a menu of commands — one
+group per row, per column, per value of each variable, the last filled when the menu opens — which is what a hand-built
+command menu is for, and the specs have no menu kind); and the Error band and Points rows, the shared ``sem`` / ``fov``
+toggle banks that every plotting tab's toolbar also holds (R28), not batch state.
 """
 
 from __future__ import annotations
@@ -154,6 +160,9 @@ def _profile_options(s: PanelStore) -> list[Option]:
 
 
 _SPECS_COMMANDS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="export", kind=k.ACTION, label="Export", place=k.card("Title"), button=k.PRIMARY,
+                on_press=lambda s: s.panel._run_batch(), disabled=_locked, registry="_run_btn",
+                tooltip="Write this mode's figures for every export group, to the destinations ticked under Output."),
     ControlSpec(id="sync", kind=k.ACTION, label="Sync from app", place=k.card("Title"), button=k.QUIET,
                 on_press=lambda s: s.panel._sync_from_app(),
                 tooltip="Replace the export groups with the app's replicate sets."),

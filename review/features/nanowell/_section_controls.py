@@ -25,6 +25,7 @@ from review.features.nanowell.identity_focus_compute import FOCUS_MODES
 from review.features.nanowell import _qc_controller as qcc
 from review.features.nanowell import _window_controller as wnc
 from review.features.nanowell import controller as nwc
+from review.features.nanowell import display_range_view as drv
 from review.features.nanowell.state import IDENTITY_COLOURS, IDENTITY_MODES, POPOUT_LAYOUTS
 from review.features.nanowell import identity_view as iv
 from review.features.nanowell import full_montage_compute as fmc
@@ -472,7 +473,23 @@ def render_setting(ctx, spec_id: str, name: str):
     return bound.widget
 
 
+# ── Pictures: the one Display range row ───────────────────────────────────────────────────────────────────────
+
+DISPLAY_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="display_range", kind=k.PAGE_ROW, label=drv.RANGE_TITLE, place=k.appearance("Pictures"),
+                summary=lambda s: drv.summary(s.ctx), tooltip=drv.RANGE_TIP,
+                on_press=lambda s: drv.open_display_range(s.ctx, s.ctx.widgets.get("_nw_display_range_btn")),
+                registry="_nw_display_range_btn"),
+)
+SECTION_SPECS = SECTION_SPECS + DISPLAY_SPECS
+
+
 # ── Array: how the picture is drawn, and the commands on the anchor ──────────────────────────────────────────
+#
+# **Set anchor** is not a spec, on purpose: it is a tool that arms a pointer mode (while it is pressed in, the next click
+# on the picture sets the anchor), which the design language keeps apart from settings — a default tool button that
+# stays pressed (``ui.buttons.mode_tool``), never a switch or a checkbox — and no control kind is added for it. Clear
+# anchor and Re-run wells below are commands, so they are specs beside it.
 
 IMAGES = (("off", "Off"), ("montage", "Run montage"), ("tiles", "Full resolution"))
 POSITIONS = (("measured", "Measured"), ("lattice", "Lattice"))

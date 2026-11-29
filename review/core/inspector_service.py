@@ -56,12 +56,9 @@ KEY = "_inspector_host"
 #: The tabs, in order. Every window has all four on every page; one a page
 #: cannot fill is disabled, never removed.
 TABS: tuple[tuple[str, str], ...] = (
-    ("data", "Data"), ("display", "Display"), ("style", "Style"), ("detail", "Detail"),
+    ("data", "Data"), ("appearance", "Appearance"), ("detail", "Detail"),
 )
 
-#: Tabs whose first page takes the tab's whole height: the Style panel is a
-#: list that scrolls itself.
-FILLED_TABS = frozenset({"style"})
 
 #: The settings key the desk column's width is remembered under.
 WIDTH_SETTING = "review/inspector_width"
@@ -221,9 +218,11 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
         except RuntimeError:
             swallowed()  # a page torn down while it was asked
             continue
-        for key, widget in found.items():
+        for key, page in found.items():
+            # A finder gives a widget, or ``(widget, fill)`` for one that scrolls itself and takes the tab's height.
+            widget, fill = page if isinstance(page, tuple) else (page, False)
             if widget is not None and insp.tabWidget(key) is None:
-                insp.setTabWidget(key, widget, fill=key in FILLED_TABS)
+                insp.setTabWidget(key, widget, fill=fill)
 
 
 def fill(ctx) -> None:
@@ -403,7 +402,7 @@ def toggle_tab(ctx, tab: str, *, anchor: QWidget | None = None) -> bool:
     return open_tab(ctx, tab, anchor=anchor)
 
 
-def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "display",
+def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "appearance",
          large: bool = False, anchor: QWidget | None = None) -> bool:
     """Show *widget* as a page of the inspector, opening it if it is closed.
 

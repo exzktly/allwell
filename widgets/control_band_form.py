@@ -76,7 +76,7 @@ PANEL_ROW = "row"
 #: tab of the inspector, where Display and Style are the tabs beside it, and
 #: the host that shows the form gives Share a permanent place of its own (the
 #: foot of a phone).
-TAB_ROLES = ("display", "style", "share")
+TAB_ROLES = ("appearance", "style", "share")
 #: Where :func:`section_of_action` puts an action that is not in the form.
 PARKED = "Parked"
 #: What ends the text of a button that opens a page.

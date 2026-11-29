@@ -108,7 +108,7 @@ def _commit(ctx, kind: str, idx: int, edit: QLineEdit) -> None:
 def build_labels_row(ctx, parent: QWidget) -> QWidget:
     """The Display tab's **Labels** row; pressing it shows the page of fields."""
     button, content, content_layout = inspector_panels.make_popover_button(
-        LABELS_TITLE, parent, ctx=ctx, tab="display", summary=lambda: summary(ctx))
+        LABELS_TITLE, parent, ctx=ctx, tab="appearance", summary=lambda: summary(ctx))
     button.setToolTip("Name the heat map's rows and columns")
     note = QLabel(
         "Name a row or a column; leave a field empty for the grid's own label. "

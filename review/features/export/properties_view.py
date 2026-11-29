@@ -369,6 +369,8 @@ class ExportStyleSidebar(QWidget):
         body_layout.setSpacing(sp.sm)
         scroll.setWidget(body)
         root.addWidget(scroll, 1)
+        self._body_layout = body_layout
+        self._leading = None
 
         kit = _SectionGrid(body_layout, self._bind_getter_setter)
         self._kit = kit
@@ -412,6 +414,23 @@ class ExportStyleSidebar(QWidget):
         body_layout.addStretch(1)
 
         self._build_footer(root)
+
+    def setLeading(self, widget: QWidget) -> None:
+        """Put *widget* — the page's own display options — at the top of the panel's column, above the figure's
+        style sections under a *Figure style* heading, so the inspector's **Appearance** tab is one page that scrolls
+        as one. Once per panel; the widget stays (a page's display options and its figure live and die together)."""
+        if self._leading is widget:
+            return
+        from ui import text_roles
+
+        self._leading = widget
+        self._body_layout.insertWidget(0, widget)
+        self._body_layout.insertWidget(1, text_roles.eyebrow("Figure style", self))
+        widget.show()
+
+    def leading(self) -> QWidget | None:
+        """The page's display options at the top of the column (:meth:`setLeading`), or ``None``."""
+        return self._leading
 
     def _build_header(self, root: QVBoxLayout) -> None:
         """Nothing: the inspector's header names the page and holds the one

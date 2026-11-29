@@ -27,7 +27,7 @@ from widgets.inspector import Inspector
 
 #: The tabs a shell's own inspector has when its window supplied none (a
 #: window with no Review pane): the same four, so the sheet has one shape.
-TABS = (("data", "Data"), ("display", "Display"), ("style", "Style"), ("detail", "Detail"))
+TABS = (("data", "Data"), ("appearance", "Appearance"), ("detail", "Detail"))
 
 
 def new_mount() -> QWidget:

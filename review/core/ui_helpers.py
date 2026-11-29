@@ -509,8 +509,8 @@ def build_section_header(
 def make_style_button(ctx, parent: QWidget, figure_key: str, *,
                       tooltip="Show / hide the figure's style options"):
     """The **Style** button of a page whose controls are a ``ControlBand``: it
-    opens the inspector on its Style tab with *figure_key*'s style panel
-    (``review/core/style_tab.py``), and closes it on a second press.
+    opens the inspector on its Appearance tab, whose page holds *figure_key*'s
+    style panel (``review/core/appearance_tab.py``), and closes it on a second press.
 
     The band right-aligns its action zone itself, so a tab on the band adds this
     with ``band.add_action(...)``.
@@ -522,9 +522,9 @@ def make_style_button(ctx, parent: QWidget, figure_key: str, *,
     # One of the band's three fixed buttons (``band_fixed_actions``).
     btn.setProperty("bandRole", "style")
     btn.setProperty("sheetText", "Style")
-    from review.core import style_tab
-    style_tab.register(btn, ctx, figure_key)
-    btn.clicked.connect(lambda _=False, b=btn: style_tab.press(b))
+    from review.core import appearance_tab
+    appearance_tab.register(btn, ctx, figure_key)
+    btn.clicked.connect(lambda _=False, b=btn: appearance_tab.press(b))
     return btn
 
 

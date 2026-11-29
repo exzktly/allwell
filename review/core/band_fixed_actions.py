@@ -48,12 +48,12 @@ from widgets.control_band import ControlBand, ControlBandSlot
 from widgets.control_band_form import ROLE_PROPERTY
 
 #: The fixed buttons, in the order they end the row.
-FIXED_ROLES: tuple[str, ...] = ("display", "style", "share")
-TITLES = {"display": "Display", "style": "Style", "share": "Share"}
+FIXED_ROLES: tuple[str, ...] = ("appearance", "style", "share")
+TITLES = {"appearance": "Display", "style": "Style", "share": "Share"}
 
 #: What a placeholder says when the pointer rests on it.
 _NOTHING = {
-    "display": "This page has no display options.",
+    "appearance": "This page has no display options.",
     "style": "This page has no figure to style.",
     "share": "This page has nothing to save or copy.",
 }

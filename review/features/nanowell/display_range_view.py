@@ -95,7 +95,7 @@ def open_display_range(ctx, anchor) -> None:
     page.setCaption(f"{nwc.display_key(ctx.state.feature_slice('nanowell')).upper()} — the brightness window "
                     "every picture on this page is drawn in.")
     page.setRange(None if chosen is None else chosen[0], None if chosen is None else chosen[1])
-    inspector_service.push(ctx, "nanowell/display_range", RANGE_TITLE, page, tab="display", anchor=anchor)
+    inspector_service.push(ctx, "nanowell/display_range", RANGE_TITLE, page, tab="appearance", anchor=anchor)
 
 
 def refresh_display_range_buttons(ctx) -> None:

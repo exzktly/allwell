@@ -122,7 +122,7 @@ def short(text: str, limit: int = 16) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "display",
+def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "appearance",
                         root: bool = False, summary: Callable[[], str] | None = None,
                         large: bool = False):
     """A band button whose panel is a page of the inspector.
@@ -345,11 +345,28 @@ def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
     return inspector_service.inspector(ctx).holds(host)
 
 
+def current_root(ctx, tab: str):
+    """``(button, panel)`` of the page on screen's root panel for *tab*, or ``None``."""
+    for button, panel in _items():
+        if not panel.root or panel.tab != tab:
+            continue
+        if _ctx_of(button, panel) is ctx and _is_current(ctx, button):
+            return button, panel
+    return None
+
+
+def open_root(panel: Panel) -> None:
+    """Run *panel*'s refreshes as it is about to be shown, and mark it shown."""
+    _run_on_open(panel)
+    panel.shown = True
+
+
 def find_roots(ctx, _leaf: str) -> dict:
-    """``{tab: content}`` for the root panels of the page on screen."""
+    """``{tab: content}`` for the root panels of the page on screen — every tab's but Appearance's, whose one page
+    is made of the page's display options and its figure's style (``appearance_tab``)."""
     found: dict = {}
     for button, panel in _items():
-        if not (panel.root or panel.desk_root) or panel.tab in found:
+        if not (panel.root or panel.desk_root) or panel.tab in found or panel.tab == "appearance":
             continue
         if _ctx_of(button, panel) is not ctx or not _is_current(ctx, button, hidden_ok=panel.desk_root):
             continue
@@ -360,3 +377,7 @@ def find_roots(ctx, _leaf: str) -> dict:
 
 
 inspector_service.add_root_finder(find_roots)
+
+# The Appearance tab's finder (a page's display options and its figure's style, one page) registers with the
+# service on import; a page whose band has display options and no figure still needs it.
+from review.core import appearance_tab  # noqa: E402,F401  (registers its root finder)

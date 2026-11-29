@@ -62,7 +62,10 @@ def _band_of(page):
 
 
 def _open_display(page, qtbot):
-    qtbot.mouseClick(page.widgets.get("_nw_display_btn"), Qt.LeftButton)
+    """Open the Appearance tab, whose page holds the Display page at its top, as a person does: the band's group."""
+    from review.core.band_fixed_actions import group_of
+    band = _band_of(page).parentWidget()
+    qtbot.mouseClick(group_of(band).segment("appearance"), Qt.LeftButton)
     return svc.inspector(page)
 
 
@@ -85,7 +88,7 @@ def test_a_view_offers_its_controls_on_its_data_and_display_pages_and_none_on_th
             assert is_offered(page, widget), f"{view}: {name} is not offered"
     inspector = _open_display(page, qtbot)
     display = page.widgets.get("_nw_display_panel")
-    assert svc.is_showing(page, display) and inspector.isAncestorOf(display)
+    assert inspector.currentTab() == "appearance" and inspector.isAncestorOf(display) and display.isVisibleTo(inspector)
     # A section with no control the view offers is not shown: no eyebrow over nothing.
     for key in ("_nw_data_page", "_nw_display_page"):
         holder = page.widgets.get(key.replace("_page", "_panel"))

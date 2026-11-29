@@ -62,11 +62,11 @@ def test_the_display_tab_holds_the_one_display_range_row(page, qtbot):  # noqa: 
     assert DISPLAY_RANGE_BUTTONS == ("_nw_display_range_btn",)
     display = page.widgets.get("_nw_display_btn")
     panel = panels.panel_of(display)
-    assert panel is not None and panel.root and panel.tab == "display"
+    assert panel is not None and panel.root and panel.tab == "appearance"
     rng = page.widgets.get("_nw_display_range_btn")
     assert panel.content.isAncestorOf(rng)
     assert rng.text() == "Display range: auto ›"
-    qtbot.mouseClick(display, Qt.LeftButton)
+    assert svc.open_tab(page, "appearance")
     qtbot.mouseClick(rng, Qt.LeftButton)
     assert svc.is_showing(page, page.widgets.get("_nw_range_page"))
     nwc.set_display_range(page, 2.0, 50.0)

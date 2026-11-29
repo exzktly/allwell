@@ -114,3 +114,20 @@ def test_popout_window_controls_are_specs_and_a_choice_reaches_the_page_state(qc
     go_to = ctx.widgets.get("_nw_popout_go_to_btn")
     assert go_to.property("specId") == "go_to_popout" and not go_to.isDefault()
     assert not go_to.isVisibleTo(window)                    # one nanowell's button: none over many
+
+
+def test_optimizer_window_optimize_is_the_default_and_typed_fields_reach_state(loaded_app, qtbot):
+    from tests.test_cell_gating_layout import _build
+
+    ctx = loaded_app._ctx
+    _build(ctx, qtbot)
+    win = ctx.runtime.cell_gating.optimizer_window
+    win.show()                                              # non-modal, as it is used
+    optimize = ctx.widgets.get("_cell_gating_opt_btn")
+    assert optimize.isDefault() and optimize.property("variant") == "primary"
+    weight = ctx.widgets.get("_cell_gating_opt_weight_edit")
+    weight.setText("10")
+    assert ctx.widgets.get("_cell_gating_opt_binder").store.read("opt.weight") == "10"
+    order = ctx.widgets.get("_cell_gating_opt_fc_order_combo")
+    order.setCurrentIndex(order.findData("t0_first"))
+    assert ctx.widgets.get("_cell_gating_opt_binder").store.read("opt.order") == "t0_first"

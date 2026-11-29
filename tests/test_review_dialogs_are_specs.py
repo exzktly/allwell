@@ -12,6 +12,8 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QDialog  # noqa: E402
 
+from tests.test_local_storage import home, populated  # noqa: E402,F401
+
 
 class _Fit:
     def __init__(self, key, title, status):
@@ -66,3 +68,32 @@ def test_reset_analysis_reset_is_destructive_and_never_the_default(qtbot):
     assert dialog.result() != QDialog.Accepted
     dialog._reset_btn.click()
     assert dialog.result() == QDialog.Accepted
+
+
+def test_dataset_tools_buttons_are_action_specs_and_none_is_the_default(qtbot):
+    from ui.dataset_tools import DatasetToolsList, Tool
+
+    ran = []
+    dialog = DatasetToolsList(None, [Tool("Reveal folder", "Show it.", lambda: ran.append("reveal")),
+                                     Tool("Reset analysis…", "Discard.", lambda: ran.append("reset"), destructive=True)])
+    qtbot.addWidget(dialog)
+    dialog.show()
+    assert [b.property("variant") for b in dialog.buttons.values()] == ["default", "destructive"]
+    assert not any(b.isDefault() for b in dialog.buttons.values())   # a list of commands has no primary
+    dialog.buttons["Reveal folder"].click()
+    assert dialog.result() == QDialog.Accepted
+    qtbot.waitUntil(lambda: ran == ["reveal"], timeout=2000)
+
+
+def test_storage_ticks_live_in_state_and_clear_is_destructive_and_not_the_default(populated, home, qtbot):  # noqa: F811
+    from ui.local_storage_view import StorageDialog
+
+    dialog = StorageDialog(None, dataset_dir=home / "plate")
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitUntil(lambda: dialog._clear_btn.isEnabled(), timeout=10_000)
+    assert dialog._clear_btn.property("variant") == "destructive" and not dialog._clear_btn.isDefault()
+    keys = dialog.selected_keys()
+    assert keys == [k for k in keys if dialog.state.read(f"storage.{k}")] and keys
+    dialog.binder.bound(f"area_{keys[0]}").widget.setChecked(False)
+    assert dialog.state.read(f"storage.{keys[0]}") is False and keys[0] not in dialog.selected_keys()

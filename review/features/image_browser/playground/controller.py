@@ -71,20 +71,6 @@ def _is_real_channel(label: str) -> bool:
 
 # ── dropdown population ──────────────────────────────────────────────────────
 
-def _set_combo(win, attr: str, options, current):
-    cb = getattr(win, attr, None)
-    if cb is None:
-        return
-    from review.core.ui_helpers import set_combo_values
-    set_combo_values(cb, options or ["—"])
-    if current and cb.findText(str(current)) >= 0:
-        blocked = cb.blockSignals(True)
-        try:
-            cb.setCurrentText(str(current))
-        finally:
-            cb.blockSignals(blocked)
-
-
 def playground_repopulate_dropdowns(ctx) -> None:
     """Refresh the frame selectors from the loaded dataset (idempotent).
 
@@ -100,11 +86,10 @@ def playground_repopulate_dropdowns(ctx) -> None:
     st.channel = st.channel or (channels[0] if channels else None)
     st.timepoint = st.timepoint or (tps[0] if tps else None)
     st.fov = st.fov or (fovs[0] if fovs else None)
-    # The playground combos are not registered; reach them (widgets) via the
-    # blessed ctx.window accessor. _set_combo stays app/window-first (widget I/O).
-    _set_combo(ctx.window, "_playground_chan_cb", channels, st.channel)
-    _set_combo(ctx.window, "_playground_tp_cb", tps, st.timepoint)
-    _set_combo(ctx.window, "_playground_fov_cb", fovs, st.fov)
+    binder = ctx.widgets.get_or_none("_playground_binder")
+    if binder is not None:
+        binder.store.frame_options = {"channel": channels, "timepoint": tps, "fov": fovs}
+        binder.refresh()
 
 
 # ── sidebar-plate well selection (single-well tab) ───────────────────────────
@@ -148,58 +133,28 @@ def playground_activate(ctx) -> None:
     playground_on_change(ctx)
 
 
-# ── widget → state ───────────────────────────────────────────────────────────
+# ── widgets → state ──────────────────────────────────────────────────────────
 
-def _read_combo(win, attr: str) -> str | None:
-    cb = getattr(win, attr, None)
-    if cb is None:
-        return None
-    txt = str(cb.currentText() or "").strip()
-    return txt if txt and txt != "—" else None
-
-
-def _read_float(win, attr: str, default: float) -> float:
-    from review.core.ui_helpers import parse_float_edit
-    return parse_float_edit(getattr(win, attr, None), default)
+def refresh_controls(ctx) -> None:
+    """Re-read every spec control of the page from the state (``ui.controls.binding.Binder``)."""
+    binder = ctx.widgets.get_or_none("_playground_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 def _read_widgets_into_state(ctx) -> None:
-    """Pull current widget values into state. No-op for widgets not built yet
-    (so headless tests can set ``ctx.state.playground`` fields directly)."""
+    """Pull the one hand-built control's value into state: the colormap picker. Every other control is a spec that
+    writes the state as it is changed (``controls.py``), so headless tests can set ``ctx.state.playground`` fields
+    directly."""
     st = _st(ctx)
-    win = ctx.window
-    # Well is driven by the ever-present sidebar plate (single-well on this tab)
-    # via ``playground_sync_selected_well``, so it's not read from a combo here.
-    for attr, field in (("_playground_chan_cb", "channel"),
-                        ("_playground_tp_cb", "timepoint"),
-                        ("_playground_fov_cb", "fov")):
-        v = _read_combo(win, attr)
-        if v is not None:
-            setattr(st, field, v)
-    bg_cb = getattr(win, "_playground_bg_cb", None)
-    if bg_cb is not None:
-        st.background_method = str(bg_cb.currentText() or "none")
-    ff_cb = getattr(win, "_playground_ff_cb", None)
-    if ff_cb is not None:
-        st.flatfield_mode = str(ff_cb.currentText() or "none")
-    bw = getattr(win, "_playground_bgwell_edit", None)
-    if bw is not None:
-        st.background_well = str(bw.text() or "").strip() or None
-    st.radius = int(_read_float(win, "_playground_radius_edit", st.radius))
-    st.fft_small = _read_float(win, "_playground_fft_small_edit", st.fft_small)
-    st.mesh_ratio = _read_float(win, "_playground_mesh_ratio_edit", st.mesh_ratio)
-    st.mesh_sigma = _read_float(win, "_playground_mesh_sigma_edit", st.mesh_sigma)
-    st.qc_min_area = _read_float(win, "_playground_qc_min_area_edit", st.qc_min_area)
-    st.qc_max_area = _read_float(win, "_playground_qc_max_area_edit", st.qc_max_area)
-    _read_seg_thresholds(win, st)
-    lut = getattr(win, "_playground_cmap_cb", None)
+    lut = getattr(ctx.window, "_playground_cmap_cb", None)
     if lut is not None and hasattr(lut, "lut"):
         name = lut.lut()
         st.cmap_name = (name + "_r") if (hasattr(lut, "isReversed") and lut.isReversed()) else name
 
 
-def _read_seg_thresholds(win, st) -> None:
-    """Pull the two StarDist threshold edits into state.
+def apply_seg_texts(st) -> None:
+    """Turn the two StarDist threshold entries (as typed, ``seg_prob_text`` / ``seg_nms_text``) into state.
 
     Blank / ``auto`` means the pretrained model's own default — the same rule the
     CLI and the Analyze form use, applied by the same
@@ -209,15 +164,12 @@ def _read_seg_thresholds(win, st) -> None:
     """
     from pipeline.stardist import parse_threshold
     errors: list[str] = []
-    for attr, field, label in (
-        ("_playground_seg_prob_edit", "seg_prob_thresh", "Probability"),
-        ("_playground_seg_nms_edit", "seg_nms_thresh", "Overlap (NMS)"),
+    for text, field, label in (
+        (st.seg_prob_text, "seg_prob_thresh", "Probability"),
+        (st.seg_nms_text, "seg_nms_thresh", "Overlap (NMS)"),
     ):
-        e = getattr(win, attr, None)
-        if e is None:
-            continue
         try:
-            setattr(st, field, parse_threshold(e.text()))
+            setattr(st, field, parse_threshold(text))
         except ValueError:
             setattr(st, field, None)
             errors.append(label)
@@ -228,14 +180,13 @@ def _read_seg_thresholds(win, st) -> None:
 
 # ── LUT ──────────────────────────────────────────────────────────────────────
 
-def _resolve_lut(win, arr):
-    """Parse the playground LUT min/max edits ('auto'/blank/number); fall back to
+def _resolve_lut(ctx, arr):
+    """Parse the playground LUT min/max entries ('auto'/blank/number); fall back to
     the array's min/max. Mirrors review_image_resolve_lut."""
-    def _num(attr, fallback):
-        e = getattr(win, attr, None)
-        if e is None:
-            return fallback
-        txt = str(e.text() or "").strip().lower()
+    st = _st(ctx)
+
+    def _num(text, fallback):
+        txt = str(text or "").strip().lower()
         if not txt or txt == "auto":
             return fallback
         try:
@@ -243,8 +194,8 @@ def _resolve_lut(win, arr):
         except ValueError:
             return fallback
     a = np.asarray(arr, dtype=np.float32)
-    lo = _num("_playground_lmin_entry", float(a.min()) if a.size else 0.0)
-    hi = _num("_playground_lmax_entry", float(a.max()) if a.size else 1.0)
+    lo = _num(st.lut_min_text, float(a.min()) if a.size else 0.0)
+    hi = _num(st.lut_max_text, float(a.max()) if a.size else 1.0)
     if hi <= lo:
         hi = lo + 1.0
     # NB: do NOT write the computed range back over an "auto" entry. Keeping
@@ -714,7 +665,7 @@ def playground_on_change(ctx) -> None:
     if getattr(ctx.runtime.playground, "frame_key", None) != frame_key:
         ctx.runtime.playground.frame_key = frame_key
         st.threshold = None
-        _refresh_threshold_display(ctx)
+        refresh_controls(ctx)       # the Threshold shows the new frame's default
 
     # Raw — no correction. Every Correction control is inert here; the stage
     # control greys them out, and the status names the stage so it is legible
@@ -907,7 +858,7 @@ def _binary_rule(mask, above_ids, threshold, shape_ok: bool) -> str:
 def _render(ctx, arr) -> None:
     st = _st(ctx)
     st.display_arr = np.asarray(arr, dtype=np.float32)
-    lo, hi = _resolve_lut(ctx.window, arr)
+    lo, hi = _resolve_lut(ctx, arr)
     # Apply the QC size-based cleanup to the mask before display, so the overlay
     # and binary reflect the debris gate.
     source_mask, provenance = _mask_source(ctx)
@@ -1478,11 +1429,9 @@ def playground_sweep_pick(ctx, threshold: float) -> None:
                          "again before picking from it.")
         return
     threshold = float(threshold)
-    edit = getattr(win, "_playground_seg_prob_edit", None)
-    if edit is not None:
-        edit.setText(f"{threshold:g}")
-    else:
-        st.seg_prob_thresh = threshold
+    st.seg_prob_text = f"{threshold:g}"
+    apply_seg_texts(st)
+    refresh_controls(ctx)
     st.sweep_picked = threshold
     _show_sweep_curve(ctx)
     playground_segment_now(ctx)
@@ -1521,19 +1470,6 @@ def playground_clear_loose_image(ctx) -> None:
     st.last_correction_key = None
     st.last_corrected_arr = None
     playground_on_change(ctx)
-
-
-def _refresh_threshold_display(ctx) -> None:
-    """Sync the Threshold stepper to the effective threshold (signals blocked so
-    the display sync doesn't trigger a re-render)."""
-    stp = getattr(ctx.window, "_playground_threshold_stepper", None)
-    if stp is None:
-        return
-    blocked = stp.blockSignals(True)
-    try:
-        stp.setValue(_effective_threshold(ctx))
-    finally:
-        stp.blockSignals(blocked)
 
 
 def _event_xy(event):

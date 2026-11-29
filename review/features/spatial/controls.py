@@ -7,8 +7,7 @@ What each control is is written here once; ``tab_view.build_spatial_tab`` render
 how a path maps onto the state; a write goes through the controller's setters (``sp_set_*``), which recompute and
 redraw.
 
-Not specs, because no kind is made for them: the two decimal fields, ε × median NND and Boundary % (a decimal spin
-box), which ``tab_view`` builds by hand and shows and hides from the same predicates
+The two decimal fields, ε × median NND and Boundary %, are decimal NUMBER specs offered by the same predicates
 (:meth:`SpatialStore.show_colonies`, :meth:`SpatialStore.show_boundary`).
 """
 
@@ -139,6 +138,19 @@ METHOD_TOOLTIP = (
     "\n\nColonies are auto-detected — no manual annotation. Sweep these "
     "controls to change detection sensitivity live."
 )
+EPS_TOOLTIP = (
+    "Colony-membership radius ε as a multiple of the median "
+    "nearest-neighbour distance in this frame. Self-scales to the "
+    "well's density — the same multiplier gives roughly the same "
+    "'grain' of clustering whether cells are packed or sparse.\n"
+    "Larger ε → fewer, bigger colonies. Smaller ε → more, tighter "
+    "colonies (and more noise cells under DBSCAN)."
+)
+BOUNDARY_TOOLTIP = (
+    "Fraction of each colony's cells (per colony, by percentile of "
+    "distance-to-hull-edge) tagged 'boundary'. Drives the "
+    "Boundary-vs-Interior violin split; 20 % is a sensible default."
+)
 MIN_SAMPLES_TOOLTIP = (
     "DBSCAN 'min-samples' — the minimum count of cells within ε "
     "required for a cell to seed a colony. Cells with fewer neighbours "
@@ -213,7 +225,7 @@ class SpatialStore:
         if path.startswith("spatial."):
             name = path.split(".", 1)[1]
             if name in ("level", "viz", "metric_col", "colony_method", "colony_min_samples",
-                        "summary_metric_key", "summary_display"):
+                        "colony_eps_mult", "boundary_pct", "summary_metric_key", "summary_display"):
                 return getattr(st, name)
         raise KeyError(path)
 
@@ -225,6 +237,8 @@ class SpatialStore:
             "spatial.timepoint": sp_ctrl.sp_set_timepoint,
             "spatial.colony_method": sp_ctrl.sp_set_colony_method,
             "spatial.colony_min_samples": sp_ctrl.sp_set_colony_min_samples,
+            "spatial.colony_eps_mult": sp_ctrl.sp_set_colony_eps_mult,
+            "spatial.boundary_pct": sp_ctrl.sp_set_boundary_pct,
             "spatial.summary_metric_key": lambda c, v: sp_ctrl.sp_set_summary_metric(c, v or "nnd_median"),
             "spatial.summary_display": lambda c, v: sp_ctrl.sp_set_summary_display(
                 c, v or sp_state.SUMMARY_DISPLAY_HEATMAP),
@@ -273,9 +287,15 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="method", kind=k.CHOICE, label="Colonies", place=k.band(), bind="spatial.colony_method",
                 options=tuple(Option(key, label, tip=METHOD_TOOLTIPS[key]) for key, label in METHOD_ORDER),
                 visible=lambda s: s.show_colonies(), tooltip=METHOD_TOOLTIP, registry="_sp_method_cb"),
+    ControlSpec(id="eps", kind=k.NUMBER, label="ε ×median NND", place=k.band(), bind="spatial.colony_eps_mult",
+                minimum=0.5, maximum=20.0, step=0.5, decimals=2, visible=lambda s: s.show_colonies(),
+                tooltip=EPS_TOOLTIP, registry="_sp_eps_spin"),
     ControlSpec(id="min_samples", kind=k.NUMBER, label="Min. samples", place=k.band(),
                 bind="spatial.colony_min_samples", minimum=1, maximum=50, visible=lambda s: s.show_colonies(),
                 tooltip=MIN_SAMPLES_TOOLTIP, registry="_sp_min_samples_spin"),
+    ControlSpec(id="boundary", kind=k.NUMBER, label="Boundary %", place=k.band(), bind="spatial.boundary_pct",
+                minimum=1.0, maximum=50.0, step=1.0, decimals=1, visible=lambda s: s.show_boundary(),
+                tooltip=BOUNDARY_TOOLTIP, registry="_sp_boundary_spin"),
     ControlSpec(id="summary_metric", kind=k.CHOICE, label="Summary", place=k.band(),
                 bind="spatial.summary_metric_key",
                 options=tuple(Option(key, label) for key, label, _units in SUMMARY_METRICS),

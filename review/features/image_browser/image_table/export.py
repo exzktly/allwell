@@ -54,7 +54,6 @@ from review.features.image_browser.image_table.grid_layout import (
     _axis_dim_values,
     _find_ratio_for_channel,
 )
-from widgets.spin_box import SpinBox, DoubleSpinBox
 
 
 # The PowerPoint writer, bound the way every other cross-feature call here is:
@@ -136,78 +135,6 @@ def set_gallery_quality(ctx, key: str) -> None:
     if key not in GALLERY_QUALITY_PRESETS:
         return
     _export_opts(ctx)["gallery_quality"] = key
-
-
-def build_export_settings(ctx, parent):
-    """The export options as rows of the Style page — what the "Export
-    settings…" dialog held, applied as each is changed rather than on an OK.
-
-    Returns the form's widget. Each control writes its key of
-    ``state.image_table.export_opts``, which every export reads."""
-    from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QWidget
-
-    opts = _export_opts(ctx)
-    host = QWidget(parent)
-    host.setObjectName("ImageTableExportSettings")
-    form = QFormLayout(host)
-    form.setContentsMargins(0, 0, 0, 0)
-
-    def put(key: str, value) -> None:
-        _export_opts(ctx)[key] = value
-
-    quality_cb = QComboBox(host)
-    quality_cb.setObjectName("ImageTableGalleryQuality")
-    quality_keys = list(GALLERY_QUALITY_PRESETS)
-    for key in quality_keys:
-        _cell_px, gallery_px = GALLERY_QUALITY_PRESETS[key]
-        quality_cb.addItem(f"{GALLERY_QUALITY_LABELS[key]} — {gallery_px}px", key)
-    quality_cb.setCurrentIndex(quality_keys.index(
-        opts.get("gallery_quality", DEFAULT_GALLERY_QUALITY)))
-    quality_cb.setToolTip(
-        "Resolution → speed trade-off for “Save to Saved Plots” only "
-        "(Save figure / Copy figure as PNG / as SVG always render full resolution)."
-    )
-    quality_cb.currentIndexChanged.connect(lambda _i: set_gallery_quality(ctx, quality_cb.currentData()))
-    form.addRow("Saved Plots quality", quality_cb)
-
-    def spin(name, kind, lo, hi, step, decimals, key, default, tip):
-        box = kind(host)
-        box.setObjectName(name)
-        box.setRange(lo, hi)
-        box.setSingleStep(step)
-        if decimals is not None:
-            box.setDecimals(decimals)
-        cast = float if decimals is not None else int
-        box.setValue(cast(opts.get(key, default)))
-        box.setToolTip(tip)
-        box.valueChanged.connect(lambda v, k=key, c=cast: put(k, c(v)))
-        return box
-
-    form.addRow("Outer margin (in)", spin("ImageTablePadInches", DoubleSpinBox, 0.0, 4.0, 0.05, 2,
-                                          "pad_inches", 0.10, "Outer margin around the saved figure."))
-    form.addRow("Cell gap", spin("ImageTableCellPad", DoubleSpinBox, 0.0, 4.0, 0.05, 2, "cell_pad", 0.50,
-                                 "Gap between adjacent cells and label strips, as a fraction of the font size."))
-    titles_cb = QCheckBox("Show titles", host)
-    titles_cb.setObjectName("ImageTableShowTitles")
-    titles_cb.setChecked(bool(opts.get("show_titles", False)))
-    titles_cb.setToolTip(
-        "Repeat the well/channel/timepoint label above every image. The exported "
-        "figure already carries the grid's row and column axis labels, so this is "
-        "off unless you want the per-cell titles as well."
-    )
-    titles_cb.toggled.connect(lambda on: put("show_titles", bool(on)))
-    form.addRow(titles_cb)
-    form.addRow("Title font size", spin("ImageTableTitleSize", SpinBox, 4, 24, 1, None, "title_fontsize", 7,
-                                        "Font size of the per-image titles."))
-    form.addRow("PNG DPI", spin("ImageTableDpi", SpinBox, 72, 1200, 25, None, "dpi", 300,
-                                "Raster DPI used for PNG output."))
-    transparent_cb = QCheckBox("Transparent background", host)
-    transparent_cb.setObjectName("ImageTableTransparent")
-    transparent_cb.setChecked(bool(opts.get("transparent_bg", True)))
-    transparent_cb.setToolTip("Save with a transparent background. Off for an opaque white one.")
-    transparent_cb.toggled.connect(lambda on: put("transparent_bg", bool(on)))
-    form.addRow(transparent_cb)
-    return host
 
 
 def _area_pool_rgb(rgb, max_side: int):

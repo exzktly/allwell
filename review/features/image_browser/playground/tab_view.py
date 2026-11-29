@@ -16,21 +16,17 @@ from functools import partial
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import (
-    QBoxLayout, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
+    QBoxLayout, QComboBox, QHBoxLayout, QLabel,
     QScrollArea, QVBoxLayout, QWidget,
 )
 
 from ui import theme
-from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP
-from pipeline.background import BACKGROUND_METHODS
-from pipeline.cli_args import FLATFIELD_MODES
-from widgets.button_row import ButtonRow
-from widgets.info_icon import info_icon
+from widgets.form_grid import FormGrid
 from widgets.page_body import build_bandless_body
 from widgets.separator import build_hline_separator
+from review.features.image_browser.playground import controls
 from review.features.image_browser.playground.controller import (
-    correction_controls_enabled, playground_clear_loose_image, playground_on_change,
-    playground_open_loose_image, playground_repopulate_dropdowns,
+    playground_on_change, playground_repopulate_dropdowns,
     playground_segment_now,
     playground_focus_now,
     playground_nanowell_archive_dir, playground_nanowell_from_archive, playground_nanowell_from_frame,
@@ -40,13 +36,12 @@ from review.features.image_browser.playground.controller import (
 from review.features.image_browser.playground.renderer import render_playground_display
 from review.features.image_browser.playground.nanowell_view import build_nanowell_section
 from ui import buttons
+from ui.controls.binding import Binder
+from ui.controls.build import ColumnRows, render_actions, render_form, render_rows
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
-_LMAX_W = 56
-_LMIN_W = 56
-_LUT_AUTO_W = 54
 # The narrowest the preview may get beside the dock before the two stack instead.
 _CANVAS_MIN_W = 280
 # How many characters a dock combo reserves, whatever its items say.
@@ -132,9 +127,14 @@ def _dock_combo(parent: QWidget) -> QComboBox:
     elides when it does not fit; the popup still shows every item in full.
     """
     cb = QComboBox(parent)
+    _fit_dock_combo(cb)
+    return cb
+
+
+def _fit_dock_combo(cb: QComboBox) -> None:
+    """Size *cb* to a few characters (see :func:`_dock_combo`) — the spec-built combos of the dock too."""
     cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     cb.setMinimumContentsLength(_COMBO_MIN_CHARS)
-    return cb
 
 
 def _row(parent, label_text: str, *, tooltip: str = "") -> QWidget:
@@ -204,37 +204,33 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     dock_outer.setContentsMargins(theme.Metrics.hairline, 0, 0, 0)
     dock_outer.setSpacing(0)
     dock_outer.addWidget(dock_scroll)
-    controls = QWidget()
-    controls.setObjectName("PropertyPanel")
-    controls.setAttribute(Qt.WA_StyledBackground, True)
-    dock_scroll.setWidget(controls)
-    cl = QVBoxLayout(controls)
+    controls_panel = QWidget()
+    controls_panel.setObjectName("PropertyPanel")
+    controls_panel.setAttribute(Qt.WA_StyledBackground, True)
+    dock_scroll.setWidget(controls_panel)
+    cl = QVBoxLayout(controls_panel)
     cl.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
     cl.setSpacing(theme.Spacing.xs)
 
     def _section(title: str) -> None:
-        lbl = QLabel(title, controls)
+        lbl = QLabel(title, controls_panel)
         lbl.setProperty("textRole", "sectionHeading")
         cl.addWidget(lbl)
-        cl.addWidget(build_hline_separator(controls))
+        cl.addWidget(build_hline_separator(controls_panel))
 
-    def _combo(cell, items, attr: str) -> QComboBox:
-        cb = _dock_combo(cell)
-        if items:
-            cb.addItems(list(items))
-        cb.currentIndexChanged.connect(lambda _i: on_change())
-        cell.layout().addWidget(cb)
-        setattr(app, attr, cb)
-        return cb
+    # The controls written as specs (``controls.SPECS``) are rendered into the dock's sections below and kept on the
+    # state by one binder; each writes the state and re-renders, as the dock's handlers always did.
+    store = controls.PlaygroundStore(ctx)
+    binder = ctx.widgets.register("_playground_binder", Binder(store))
+    specs = {spec.id: spec for spec in controls.SPECS}
+    st = ctx.state.playground
+    if st.background_method == "none":
+        st.background_method = "sliding_disk"           # the method the dock has always opened on
 
-    def _edit(cell, default: str, attr: str, width: int = 70) -> QLineEdit:
-        e = QLineEdit(default, cell)
-        e.setFixedWidth(width)
-        e.editingFinished.connect(on_change)
-        cell.layout().addWidget(e)
-        cell.layout().addStretch(1)
-        setattr(app, attr, e)
-        return e
+    def _form(*ids: str) -> None:
+        grid = FormGrid(controls_panel)
+        cl.addWidget(grid)
+        render_form(grid, [specs[i] for i in ids], binder, registry=ctx.widgets)
 
     # Frame selection
     _section("Frame")
@@ -242,126 +238,50 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # on this tab — see the Playground descriptor's ``single_well_selection`` +
     # ``on_selection_changed`` hook in ``features/registry.py``). No in-tab plate:
     # the one on the left rail is the picker, so we don't duplicate it here.
-    chan_cb = _combo(_row(controls, "Channel"), [], "_playground_chan_cb")
-    tp_cb = _combo(_row(controls, "Timepoint"), [], "_playground_tp_cb")
-    fov_cb = _combo(_row(controls, "FOV"), [], "_playground_fov_cb")
+    _form("channel", "timepoint", "fov")
 
-    # A second frame source: any image file on disk. The four selectors above
-    # address a loaded dataset, so without this the tab — and the StarDist
-    # preview below — is unusable until a plate has been analysed, which is
-    # backwards for a tool whose job is choosing the settings to analyse it with.
-    file_row = QWidget(controls)
+    # A second frame source: any image file on disk (see ``controls``).
+    file_row = QWidget(controls_panel)
     frl = QHBoxLayout(file_row)
     frl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
-    open_btn = buttons.default("Open image…", file_row)
-    open_btn.setToolTip(
-        "Load a single image file straight from disk, instead of a frame from "
-        "the loaded dataset. Works with no dataset open at all — the intended "
-        "way to tune segmentation before running a plate.")
-    clear_btn = buttons.default("Use dataset", file_row)
-    clear_btn.setToolTip("Go back to the frame selected above.")
-    frl.addWidget(open_btn)
-    frl.addWidget(clear_btn)
+    for button in render_actions([specs["open_image"], specs["use_dataset"]], binder):
+        frl.addWidget(button)
     frl.addStretch(1)
     cl.addWidget(file_row)
-
-    def _sync_frame_source() -> None:
-        """Grey the dataset selectors while a loose file is the frame."""
-        loose = bool(str(ctx.state.playground.loose_image_path or "").strip())
-        for cb in (chan_cb, tp_cb, fov_cb):
-            cb.setEnabled(not loose)
-        clear_btn.setEnabled(loose)
-
-    def _on_open_image() -> None:
-        from PySide6.QtWidgets import QFileDialog
-        path, _filt = QFileDialog.getOpenFileName(
-            controls, "Open an image to work on", "",
-            "Images (*.tif *.tiff *.png *.jpg *.jpeg);;All files (*)")
-        if not path:
-            return
-        playground_open_loose_image(ctx, path)
-        _sync_frame_source()
-
-    def _on_clear_image() -> None:
-        playground_clear_loose_image(ctx)
-        _sync_frame_source()
-    open_btn.clicked.connect(lambda _=False: _on_open_image())
-    clear_btn.clicked.connect(lambda _=False: _on_clear_image())
 
     # Correction method
     _section("Correction")
     # This control is the master switch for everything below it: on Raw the
     # controller returns before any correction runs, and on Flat-field only the
-    # background half is skipped. It used to live in the Display section two
-    # groups down, dressed as a view option, so the controls it silently
-    # disabled looked broken instead of inactive. It heads this section now, and
-    # _sync_method_rows greys out whatever the chosen stage does not consult.
+    # background half is skipped. It heads this section, and the controls whose
+    # stage ignores them are greyed with the reason (``controls``).
     #
     # It is labelled "Correct up to", not "Stage", and carries a caption saying
     # what it governs. "Stage" names a step of the pipeline — true, but it
     # describes the value rather than the effect, and the effect (half this
     # panel does nothing) is the part a reader needs before hovering anything.
-    # (Its signal is connected further down, where the per-stage LUT memory that
-    # the handler needs is defined.)
     #
     # The label sits above the control rather than beside it: the three
     # segments need ~240px and the label column ~100px, which is wider than the
     # dock leaves, so side by side the segments were squeezed into each other.
-    from widgets.segmented_control import SegmentedControl
-    stage_lbl = QLabel("Correct up to", controls)
+    stage_lbl = QLabel("Correct up to", controls_panel)
     stage_lbl.setProperty("textRole", "help")
     cl.addWidget(stage_lbl)
-    stage_row = QWidget(controls)
-    srl = QHBoxLayout(stage_row)
-    srl.setContentsMargins(0, theme.Metrics.hairline, 0, theme.Metrics.hairline)
-    cl.addWidget(stage_row)
-    source_seg = SegmentedControl(stage_row)
-    for _lbl, _data in (("Raw", "raw"), ("Flat-field only", "flatfield"),
-                        ("Corrected", "corrected")):
-        source_seg.addSegment(_lbl, data=_data)
-    source_seg.setCurrentByData("corrected")
-    source_seg.setToolTip(
-        "Which pipeline stage is computed and shown. The controls below apply "
-        "only to the stage selected here:\n"
-        "• Raw — the unprocessed frame; no correction runs, so nothing below "
-        "has any effect.\n"
-        "• Flat-field only — the flat-field is applied; the background method "
-        "and its parameters are not used.\n"
-        "• Corrected — flat-field + background, what a pipeline run produces.")
-    stage_lbl.setToolTip(source_seg.toolTip())
-    stage_row.layout().addWidget(source_seg)
-    stage_row.layout().addStretch(1)
-    app._playground_source_seg = source_seg
+    render_rows(ColumnRows(controls_panel, cl), [specs["stage"]], binder, registry=ctx.widgets)
+    stage_lbl.setToolTip(controls.STAGE_TIP)
     stage_note = QLabel("decides which controls below run — “Raw” runs none",
-                        controls)
+                        controls_panel)
     stage_note.setProperty("textRole", "help")
     stage_note.setWordWrap(True)
     cl.addWidget(stage_note)
 
-    ff_cb = _combo(_row(controls, "Flat-field"), FLATFIELD_MODES, "_playground_ff_cb")
-    bg_cb = _combo(_row(controls, "Background"), BACKGROUND_METHODS, "_playground_bg_cb")
-    bg_cb.setCurrentText("sliding_disk")
-
-    radius_row = _row(controls, "Radius")
-    _edit(radius_row, "50", "_playground_radius_edit")
-    fft_row = _row(controls, "Small px")
-    _edit(fft_row, "0", "_playground_fft_small_edit")
-    mesh_ratio_row = _row(controls, "Mesh ratio")
-    _edit(mesh_ratio_row, "3.0", "_playground_mesh_ratio_edit")
-    mesh_sigma_row = _row(controls, "Mesh sigma")
-    _edit(mesh_sigma_row, "3.0", "_playground_mesh_sigma_edit")
-    bgwell_row = _row(controls, "Bg well")
-    bgwell_edit = QLineEdit("", bgwell_row)
-    bgwell_edit.setPlaceholderText("e.g. H12")
-    bgwell_edit.editingFinished.connect(on_change)
-    bgwell_row.layout().addWidget(bgwell_edit)
-    app._playground_bgwell_edit = bgwell_edit
+    _form("flatfield", "background", "radius", "fft_small", "mesh_ratio", "mesh_sigma", "bgwell")
 
     # Answers "when do things get executed?" on the panel instead of leaving it
     # to be inferred: the two halves of this tab run on completely different
     # triggers.
     run_note = QLabel("Correction re-runs as you change these. Segmentation runs "
-                      "only when you press “Segment”.", controls)
+                      "only when you press “Segment”.", controls_panel)
     run_note.setProperty("textRole", "help")
     run_note.setWordWrap(True)
     cl.addWidget(run_note)
@@ -370,50 +290,21 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # against the frame on screen, so the two thresholds can be chosen by
     # looking at the result instead of by re-running a plate.
     _section("Segmentation")
-    seg_live_cb = QCheckBox("Live StarDist", controls)
-    seg_live_cb.setToolTip(
-        "Show StarDist labels computed here, instead of the ones a pipeline run "
-        "already produced.\n"
-        "The first Segment of a session loads TensorFlow into the application "
-        "(~10-30 s, and roughly 1-2 GB that stays in use until you quit); after "
-        "that each frame takes a few seconds.")
+    _form("seg_live", "seg_prob", "seg_nms")
 
-    def _on_seg_live(v: bool) -> None:
-        ctx.state.playground.seg_live = bool(v)
-        on_change()
-    seg_live_cb.toggled.connect(_on_seg_live)
-    cl.addWidget(seg_live_cb)
-    app._playground_seg_live_cb = seg_live_cb
-
-    # One help text per threshold, defined in pipeline.stardist and shown by both
-    # panels that expose these two numbers — the two used to keep private copies
-    # and had already drifted into describing the same knobs differently. Applied
-    # to the whole row, to the entry, and to an ⓘ marker, so the explanation is
-    # both findable and reachable from anywhere on the line.
-    prob_row = _row(controls, "Probability", tooltip=PROB_THRESH_HELP)
-    prob_edit = _edit(prob_row, "", "_playground_seg_prob_edit")
-    prob_edit.setPlaceholderText("auto")
-    prob_edit.setToolTip(PROB_THRESH_HELP)
-    prob_row.layout().addWidget(info_icon(prob_row, PROB_THRESH_HELP))
-    nms_row = _row(controls, "Overlap (NMS)", tooltip=NMS_THRESH_HELP)
-    nms_edit = _edit(nms_row, "", "_playground_seg_nms_edit")
-    nms_edit.setPlaceholderText("auto")
-    nms_edit.setToolTip(NMS_THRESH_HELP)
-    nms_row.layout().addWidget(info_icon(nms_row, NMS_THRESH_HELP))
-
-    seg_btn_row = QWidget(controls)
+    seg_btn_row = QWidget(controls_panel)
     sbl = QHBoxLayout(seg_btn_row)
     sbl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     seg_btn = buttons.default("Segment", seg_btn_row)
     seg_btn.setToolTip("Run StarDist on the frame currently displayed.")
     hint = QLabel("Tuned here, then run the plate: type the same two values into "
                   "Analyze → Segmentation → “Nucleus probability” and “Overlap”.",
-                  controls)
+                  controls_panel)
     hint.setProperty("textRole", "help")
     hint.setWordWrap(True)
 
     def _on_segment() -> None:
-        seg_live_cb.setChecked(True)
+        binder.write("playground.seg_live", True)       # Segment runs the live preview: switch it on, then run
         playground_segment_now(ctx)
     seg_btn.clicked.connect(lambda _=False: _on_segment())
     sbl.addWidget(seg_btn)
@@ -429,7 +320,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # distribution… and the sweep's Stop need ~390px side by side, and the
     # dock leaves ~330px, so one row squeezed all four until their labels
     # clipped. The sweep and its Stop pair naturally, so they share this one.
-    sweep_row = QWidget(controls)
+    sweep_row = QWidget(controls_panel)
     swl = QHBoxLayout(sweep_row)
     swl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     sweep_btn = buttons.default("Threshold curve…", sweep_row)
@@ -497,7 +388,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # paragraph read-out below is not the same as seeing it. Written by
     # ``controller._count_text`` from the facts of the render that just ran, so
     # it can never describe a different picture than the one on screen.
-    count = QLabel("Cells: —", controls)
+    count = QLabel("Cells: —", controls_panel)
     count.setWordWrap(True)
     count.setToolTip(
         "How many labels the current render actually drew, and — in binary mode "
@@ -511,58 +402,9 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
 
     # Display options
     _section("Display")
-    lut_row = _row(controls, "LUT min/max")
-    lmin = QLineEdit("auto", lut_row)
-    lmin.setFixedWidth(_LMIN_W)
-    lmax = QLineEdit("auto", lut_row)
-    lmax.setFixedWidth(_LMAX_W)
-    app._playground_lmin_entry = lmin
-    app._playground_lmax_entry = lmax
+    _form("lut_min", "lut_max", "lut_auto")
 
-    def _set_lut_entries(lo_txt: str, hi_txt: str) -> None:
-        for e, t in ((lmin, lo_txt), (lmax, hi_txt)):
-            blocked = e.blockSignals(True)
-            try:
-                e.setText(t)
-            finally:
-                e.blockSignals(blocked)
-
-    def _remember_lut() -> None:
-        st = ctx.state.playground
-        st.lut_by_source[st.source] = (lmin.text(), lmax.text())
-
-    def _on_source(_i: int) -> None:
-        st = ctx.state.playground
-        new_source = source_seg.currentData() or "corrected"
-        if new_source != st.source:
-            _remember_lut()                       # save the stage we're leaving
-            st.source = new_source
-            lo_txt, hi_txt = st.lut_by_source.get(new_source, ("auto", "auto"))
-            _set_lut_entries(lo_txt, hi_txt)       # restore this stage's LUT
-        _sync_method_rows()                        # grey what this stage ignores
-        on_change()
-    source_seg.currentChanged.connect(_on_source)
-
-    def _on_lut_edit() -> None:
-        _remember_lut()
-        on_change()
-    lmin.editingFinished.connect(_on_lut_edit)
-    lmax.editingFinished.connect(_on_lut_edit)
-    lut_auto = buttons.default("Auto", lut_row)
-    lut_auto.setFixedWidth(_LUT_AUTO_W)   # 46 clipped "Auto" to "Autc" under the button padding
-    lut_auto.setToolTip("Reset the LUT min/max to the displayed frame's range.")
-
-    def _on_lut_auto() -> None:
-        _set_lut_entries("auto", "auto")
-        _remember_lut()
-        on_change()
-    lut_auto.clicked.connect(lambda _=False: _on_lut_auto())
-    lut_row.layout().addWidget(lmin)
-    lut_row.layout().addWidget(lmax)
-    lut_row.layout().addWidget(lut_auto)
-    lut_row.layout().addStretch(1)
-
-    cmap_row = _row(controls, "Colormap")
+    cmap_row = _row(controls_panel, "Colormap")
     from widgets.lut_selector import LutSelector
     cmap = LutSelector(cmap_row, lut="Greys", reversed=True, default="Greys")
     from review.core.inspector_pages import wire_lut_selector
@@ -571,84 +413,10 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     cmap_row.layout().addWidget(cmap)
     app._playground_cmap_cb = cmap
 
-    # Frame-local binary threshold — drives binary mode; defaults to the
-    # channel's app-wide ThreshFracOn but editing it here never writes back.
-    from widgets.stepper import Stepper
-    thr_row = _row(controls, "Threshold")
-    thr_stepper = Stepper(value=50.0, minimum=0.0, maximum=1e9, single_step=1.0,
-                          decimals=1)
-    thr_stepper.setToolTip(
-        "Binary-mode threshold for THIS frame (cells whose mean corrected "
-        "intensity exceeds it are shown). Local to the Playground — does not "
-        "change the app-wide ThreshFracOn.")
-
-    def _on_threshold(v: float) -> None:
-        ctx.state.playground.threshold = float(v)
-        on_change()
-    thr_stepper.valueChanged.connect(_on_threshold)
-    thr_row.layout().addWidget(thr_stepper)
-    thr_row.layout().addStretch(1)
-    app._playground_threshold_stepper = thr_stepper
-
-    # QC size-based cleanup (px², 0 = no bound) — previews the pipeline's debris
-    # gate by dropping out-of-range mask labels from the overlay / binary.
-    qc_min_row = _row(controls, "QC min area")
-    _edit(qc_min_row, "0", "_playground_qc_min_area_edit")
-    qc_max_row = _row(controls, "QC max area")
-    _edit(qc_max_row, "0", "_playground_qc_max_area_edit")
-
-    # A wrapping row: three checkboxes side by side are wider than the dock on a
-    # phone, and a plain row held the dock's content wider than its viewport.
-    toggles = ButtonRow(controls)
-    toggles.layout().setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
-    binary_cb = QCheckBox("Binary", toggles)
-    binary_cb.setToolTip(
-        "Fill the cells the mask found, on black, instead of showing the image.")
-    colors_cb = QCheckBox("Color cells", toggles)
-    colors_cb.setToolTip(
-        "In Binary mode, give every label its own color instead of painting "
-        "them all white — two nuclei that touch are otherwise one white shape, "
-        "and whether the segmentation split them is the thing you are looking "
-        "for.\n"
-        "The color is a fixed function of the label id, so it does not change "
-        "between redraws. It has no effect where there is no usable mask: that "
-        "fallback thresholds pixels, and pixels have no labels to color.")
-    colors_cb.setChecked(True)
-    overlay_cb = QCheckBox("Outlines", toggles)
-    overlay_cb.setToolTip(
-        "Draw cell outlines over the image. Which mask they come from is named "
-        "in the status line:\n"
-        "• pipeline mask — the mask a run already produced. It does NOT respond "
-        "to the Correction controls, because changing a correction does not "
-        "re-segment.\n"
-        "• live StarDist — labels this tab computed; press Segment to refresh "
-        "them after a change.")
-    overlay_cb.setChecked(True)
-
-    def _on_binary(v: bool) -> None:
-        ctx.state.playground.binary_mask = bool(v)
-        on_change()
-
-    def _on_colors(v: bool) -> None:
-        ctx.state.playground.binary_label_colors = bool(v)
-        on_change()
-
-    def _on_overlay(v: bool) -> None:
-        ctx.state.playground.show_overlay = bool(v)
-        on_change()
-    binary_cb.toggled.connect(_on_binary)
-    colors_cb.toggled.connect(_on_colors)
-    overlay_cb.toggled.connect(_on_overlay)
-    toggles.add(binary_cb)
-    toggles.add(colors_cb)
-    toggles.add(overlay_cb)
-    cl.addWidget(toggles)
-    app._playground_binary_cb = binary_cb
-    ctx.widgets.register("_playground_binary_colors_cb", colors_cb)
-    app._playground_overlay_cb = overlay_cb
+    _form("threshold", "qc_min", "qc_max", "binary", "colors", "overlay")
 
     # Zoom buttons
-    zoom_row = QWidget(controls)
+    zoom_row = QWidget(controls_panel)
     zl = QHBoxLayout(zoom_row)
     zl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     zl.addWidget(QLabel("Zoom", zoom_row))
@@ -674,7 +442,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
 
     # The nanowell array search: its controls and handlers live with its window.
     _section("Nanowell array")
-    build_nanowell_section(ctx, controls, cl, _row, archive_dir=playground_nanowell_archive_dir,
+    build_nanowell_section(ctx, controls_panel, cl, _row, archive_dir=playground_nanowell_archive_dir,
                            from_archive=playground_nanowell_from_archive, from_frame=playground_nanowell_from_frame)
 
     # The read-out. Everything this tab can be ambiguous about is stated here in
@@ -685,7 +453,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # the data without moving the image). Selectable so a line can be pasted
     # into a bug report.
     _section("What you're looking at")
-    status = QLabel("Select a frame to begin.", controls)
+    status = QLabel("Select a frame to begin.", controls_panel)
     status.setProperty("textRole", "help")
     status.setWordWrap(True)
     status.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -734,32 +502,12 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     label.mousePressEvent = _on_press
     label.mouseMoveEvent = _on_move
 
-    # Show/hide param rows by method (mirrors analyze.tab._sync_bg), and grey out
-    # whatever the selected STAGE does not consult. Visibility answers "does this
-    # method take this parameter"; enablement answers "does this stage read it at
-    # all" — without the second one, a stage that ignores a control leaves it
-    # looking live, which is what made the panel read as broken.
-    def _sync_method_rows(_=None) -> None:
-        bg = app._playground_bg_cb.currentText()
-        ff = app._playground_ff_cb.currentText()
-        radius_row.parentWidget().setVisible(
-            bg in ("top_hat", "sliding_disk", "robust_mesh", "fft_bandpass"))
-        fft_row.parentWidget().setVisible(bg == "fft_bandpass")
-        for r in (mesh_ratio_row, mesh_sigma_row):
-            r.parentWidget().setVisible(bg == "robust_mesh")
-        bgwell_row.parentWidget().setVisible(
-            ff in ("empty_well", "basic") or bg == "empty_well")
-
-        enabled = correction_controls_enabled(ctx.state.playground.source)
-        ff_cb.setEnabled(enabled["flatfield"])
-        bg_cb.setEnabled(enabled["background"])
-        for r in (radius_row, fft_row, mesh_ratio_row, mesh_sigma_row):
-            r.parentWidget().setEnabled(enabled["background_params"])
-        bgwell_row.parentWidget().setEnabled(enabled["background_well"])
-    bg_cb.currentIndexChanged.connect(_sync_method_rows)
-    ff_cb.currentIndexChanged.connect(_sync_method_rows)
-    _sync_method_rows()
-    _sync_frame_source()
+    # Which parameter rows a method takes, and which a stage reads at all, are the specs' ``visible`` and ``disabled``
+    # (``controls``); the combos are sized to a few characters like every dock combo.
+    for bound in binder.controls():
+        if isinstance(bound.widget, QComboBox):
+            _fit_dock_combo(bound.widget)
+    binder.refresh()
 
     playground_repopulate_dropdowns(ctx)
     # No trailing on_change() here: build_playground_tab is only ever reached

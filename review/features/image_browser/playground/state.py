@@ -70,6 +70,10 @@ class PlaygroundState:
     # Per-source LUT memory: source ("raw"/"flatfield"/"corrected") -> (min, max)
     # entry texts, so each stage keeps the range the user set for it.
     lut_by_source: dict = field(default_factory=dict)
+    # The LUT min / max as typed ("auto", blank or a number): what the two fields hold now. The current stage's pair;
+    # ``lut_by_source`` holds the others'.
+    lut_min_text: str = "auto"
+    lut_max_text: str = "auto"
     binary_mask: bool = False
     # Colour each label in binary mode instead of painting them all white.
     # Default on: touching cells drawn the same white merge into one shape, and
@@ -94,6 +98,10 @@ class PlaygroundState:
     seg_live: bool = False
     seg_prob_thresh: float | None = None
     seg_nms_thresh: float | None = None
+    # The two thresholds as typed — what their fields hold, so an entry that is refused (outside 0-1) stays on screen
+    # beside the sentence that says it is not being used. ``controller.apply_seg_texts`` turns them into the numbers.
+    seg_prob_text: str = ""
+    seg_nms_text: str = ""
     # The last computed label image and the identity it was computed from
     # (frame + correction + thresholds). When the key no longer matches what is
     # on screen the labels are STALE and must be reported as such rather than

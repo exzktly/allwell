@@ -17,8 +17,7 @@ from widgets.color_mark import ColorButton
 from ui import theme
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QScrollArea, QVBoxLayout, QWidget,
+    QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from widgets.control_band import ControlBand
@@ -33,12 +32,14 @@ from review.features.image_browser.cell_browser.state import CellBrowserState
 from review.features.image_browser.cell_browser.worker import CellImageLoader
 from widgets.lut_cmaps import resolve_channel_tint
 from ui import buttons
+from ui.controls.binding import Binder
+from ui.controls.build import ColumnRows, render_actions, render_band, render_rows
+from review.features.image_browser.cell_browser import controls
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 _SWATCH_H = 18
-_PAGESIZE_EDIT_W = 48
 _RESET_C_W = 22
 
 __all__ = [
@@ -94,52 +95,25 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     # Brightness is a row of the Appearance tab, opening its own page.
     disp_lay.addWidget(as_display_row(lut_btn))
 
-    boundary_cb = QCheckBox("Boundaries", disp_panel)
-    boundary_cb.setChecked(True)
-    disp_lay.addWidget(boundary_cb)
-    reg.register("_cell_browser_boundary_cb", boundary_cb)
-
-    # N9: caption each crop with the active channel's smFISH spot count. Staged
-    # like the other display controls — applied on Generate.
-    label_spot_cb = QCheckBox("Spot counts", disp_panel)
-    label_spot_cb.setChecked(False)
-    label_spot_cb.setToolTip(
-        "Label each cell with the active channel's smFISH spot count "
-        "(its <channel>_smfish_count). Sort by that metric to rank cells by count.")
-    disp_lay.addWidget(label_spot_cb)
-    reg.register("_cell_browser_label_spot_cb", label_spot_cb)
+    # The display controls are specs (``controls.SPECS``) bound to staged fields of the state and kept by one binder:
+    # nothing here reaches the gallery until Generate applies it.
+    store = controls.CellBrowserStore(ctx)
+    binder = reg.register("_cell_browser_binder", Binder(store))
+    render_rows(ColumnRows(disp_panel, disp_lay), [s for s in controls.SPECS if s.place.home == "appearance"],
+                binder, registry=reg)
 
     # Image: which stage of the fluorescence image to crop from. Raw (default) or Corrected (top-hat). It chooses
     # which image is shown, not how it is drawn, so it is a band control beside Channels — the Data side of the
-    # inspector's split. Staged like the rest — applied on Generate.
-    from widgets.segmented_control import SegmentedControl as _SegmentedControl
-    source_seg = _SegmentedControl(ctrl)
-    for _lbl, _data in (("Raw", "raw"), ("Corrected", "corrected")):
-        source_seg.addSegment(_lbl, data=_data)
-    source_seg.setCurrentByData("raw")
-    source_seg.setToolTip(
-        "Image stage cropped for each cell:\n"
-        "• Raw — unprocessed fluorescence.\n"
-        "• Corrected — top-hat / background-subtracted image.")
-    # Labelled "Image", not "Source": the sidebar's Source menu already chooses which *cells* are shown.
-    ctrl.add_scope("Image", source_seg)
-    reg.register("_cell_browser_source_seg", source_seg)
-
-    pagesize_edit = QLineEdit("50")
-    pagesize_edit.setFixedWidth(_PAGESIZE_EDIT_W)
-    ctrl.add_scope("Per page", pagesize_edit)
-    reg.register("_cell_browser_pagesize_edit", pagesize_edit)
+    # inspector's split. Per page sits beside it.
+    render_band(ctrl, [s for s in controls.SPECS if s.id in ("image", "page_size")], binder, registry=reg)
 
     count_lbl = QLabel("Showing 0 / 0 cells")
     count_lbl.setProperty("textRole", "help")
     ctrl.add_scope("", count_lbl)
     reg.register("_cell_browser_count_label", count_lbl)
 
-    load_more = buttons.default("Load next", ctrl)
-    load_more.clicked.connect(lambda _=False: ctl.load_next_page(ctx))
-    load_more.setEnabled(False)
+    (load_more,) = render_actions([s for s in controls.SPECS if s.id == "load_next"], binder, registry=reg)
     ctrl.add_action(load_more)
-    reg.register("_cell_browser_load_more_btn", load_more)
 
     # Generate: the display controls (channels / LUT / color / source /
     # boundaries) only *stage* their state; pressing Generate re-composites the
@@ -205,6 +179,7 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     finish_band(ctrl)
 
     cell_browser_refresh(ctx)
+    binder.refresh()
 
 
 def _dispatch_cell_ready(ctx, payload) -> None:

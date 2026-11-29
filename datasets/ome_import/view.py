@@ -27,12 +27,9 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QProgressBar,
     QVBoxLayout,
     QWidget,
@@ -44,7 +41,6 @@ from ui import theme
 from datasets.core.log_panel import LogPanelMixin
 from util.plate_grid import block_well_labels
 from widgets._support import set_variant
-from widgets.path_field import PathField
 from widgets.plate_geometry import (
     PLATE_ALIGNMENT,
     PLATE_MAX_HEIGHT,
@@ -74,6 +70,13 @@ from datasets.ome_import.ome_import_compute import (
 )
 from datasets.core.channel_roles_row import ChannelRolesMixin
 from datasets.core.dataset_fields import promote_open_button
+from datasets.core.import_form import FormStore, follow
+from datasets.ome_import.controls import build_specs
+from datasets.ome_import.state import OmeImportState
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.binding import bound_of
+from ui.controls.build import build_control, render_actions
 from datasets.core.timepoint_picker import TimepointPicker
 from ui import buttons
 from widgets.field_fit import fit_field_width
@@ -109,7 +112,12 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._dest_root = ""
+        self._state = OmeImportState()
+        self._binder = Binder(FormStore(
+            self._state, "ome",
+            intents={"open": lambda: self.openInAnalyzeRequested.emit(self._state.dest_root)}))
+        self._specs = build_specs(pick_source=self._pick_source, pick_dest=self._pick_dest,
+                                  dest_rule=self._dest_rule)
         self._layout_cache: dict[tuple[str, float], object] = {}
         self._dest_user_set = False
         self._running = False
@@ -124,17 +132,45 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # at the starting well cannot be corrected without first knowing to
         # press Clear path.
         self._order_from_file = False
-        # Which way the stage's axes run against the plate. Not inferable — see
-        # `stage_layout.mirrored` — so it is the user's answer, and it is held
-        # here rather than read off the checkboxes at each call site so that
-        # everything downstream of `_read_layout` sees one coordinate frame.
-        self._flip_x = False
-        self._flip_y = False
         self._oriented_key = None
         self._oriented_layout = None
         self._logged_keys_for = None
         self._build_ui()
         self.refresh_readout()
+
+    @property
+    def _flip_x(self) -> bool:
+        """Which way the stage's axes run against the plate. Not inferable — see `stage_layout.mirrored` — so it is
+        the user's answer, held on the state so everything downstream of `_read_layout` sees one coordinate frame."""
+        return self._state.flip_x
+
+    @property
+    def _flip_y(self) -> bool:
+        return self._state.flip_y
+
+    def _spec_widget(self, spec_id: str, *, after=None, width: int = 0):
+        """The widget for the spec *spec_id*, bound to the page's binder and followed into the state on every
+        change (a path field reports its own through ``stateChanged``)."""
+        spec = self._specs[spec_id]
+        widget, adapter = build_control(spec, None, store=self._binder.store)
+        bound = self._binder.attach(spec, widget, adapter, home=spec.place.home)
+        name = spec.bind.split(".", 1)[1]
+        if spec.kind == k.PATH:
+            widget.stateChanged.connect(lambda: setattr(self._state, name, widget.path()))
+        else:
+            follow(bound, self._binder.store, after or self.refresh_readout)
+        if width:
+            fit_field_width(widget, width)      # no narrower than "auto" or its value needs, at any text size
+        return widget
+
+    def _put(self, name: str, value) -> None:
+        """Set a form field from code (a suggestion, a queued job): the state, the control showing it, and — when it
+        changed — the readout, as the box's own change signal used to."""
+        path = f"ome.{name}"
+        changed = self._binder.store.read(path) != value
+        self._binder.write(path, value)
+        if changed:
+            self.refresh_readout()
 
     # ── build ────────────────────────────────────────────────────────────────
     def _build_ui(self) -> None:
@@ -153,11 +189,10 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             "position gets its well label, then open the result in Analyze to "
             "process it.")
 
-        self._src_field = PathField("OME-TIFF source", pick=self._pick_source)
+        self._src_field = self._spec_widget("ome_source")
         self._src_field.changed.connect(self._on_source_changed)
         outer.addWidget(self._src_field)
-        self._dest_field = PathField("Destination folder", pick=self._pick_dest,
-                                     validator=self._dest_rule)
+        self._dest_field = self._spec_widget("ome_destination")
         self._dest_field.changed.connect(self._on_dest_changed)
         outer.addWidget(self._dest_field)
 
@@ -180,12 +215,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # describe the plate: it changes how fast the conversion runs and
         # nothing about what comes out of it.
         workers_lbl = QLabel("Workers", self)
-        self._workers_edit = self._small("", placeholder="auto")
-        self._workers_edit.setToolTip(
-            "Parallel conversion threads (blank = auto). Wells are converted in "
-            "parallel, so this is capped at the number of wells; lower it if a "
-            "single spinning disk thrashes."
-        )
+        self._workers_edit = self._spec_widget("ome_workers", width=_FIELD_W)
         # The foot row (datasets/core/tool_page.py): why it cannot run yet, Workers, Add to queue, the primary last.
         self._action_row = foot_row(self, "Convert", on_run=self.runRequested, on_queue=self.queueRequested,
                                     queue_tip="Add this conversion to the Job Queue instead of running it now.",
@@ -202,12 +232,10 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
 
         self._build_status_section(outer)
 
-        self._open_btn = buttons.default("Open dataset in Analyze", self)
-        self._open_btn.setVisible(False)
-        self._open_btn.clicked.connect(
-            lambda: self.openInAnalyzeRequested.emit(self._dest_root))
+        (self._open_btn,) = render_actions([self._specs["ome_open"]], self._binder)
         outer.addWidget(self._open_btn, 0, Qt.AlignLeft)
         outer.addStretch(1)
+        self._binder.refresh()
 
     def _sub_heading(self, text: str, outer: QVBoxLayout) -> QLabel:
         """A section title inside the form, matching the Import Loose page."""
@@ -215,15 +243,6 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         label.setProperty("textRole", "sectionHeading")
         outer.addWidget(label)
         return label
-
-    def _small(self, default: str, width: int = _FIELD_W,
-               placeholder: str = "") -> QLineEdit:
-        e = QLineEdit(default, self)
-        if placeholder:
-            e.setPlaceholderText(placeholder)
-        fit_field_width(e, width)            # no narrower than "auto" or its value needs, at any text size
-        e.textChanged.connect(lambda _=None: self.refresh_readout())
-        return e
 
     def _build_params(self, outer: QVBoxLayout) -> None:
         """The two questions the settings answer, asked one at a time.
@@ -252,13 +271,13 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         hl.setContentsMargins(0, 0, 0, 0)
         hl.setSpacing(theme.Spacing.md)
         hl.addWidget(QLabel("Grid (rows × cols)", block_row))
-        self._rows_edit = self._small("1")
+        self._rows_edit = self._spec_widget("ome_rows", width=_FIELD_W)
         hl.addWidget(self._rows_edit)
         hl.addWidget(QLabel("×", block_row))
-        self._cols_edit = self._small("1")
+        self._cols_edit = self._spec_widget("ome_cols", width=_FIELD_W)
         hl.addWidget(self._cols_edit)
         hl.addWidget(QLabel("Origin", block_row))
-        self._origin_edit = self._small("A01", width=_ORIGIN_W, placeholder="A01")
+        self._origin_edit = self._spec_widget("ome_origin", width=_ORIGIN_W)
         hl.addWidget(self._origin_edit)
         hl.addStretch(1)
         grid_stack.addWidget(block_row)
@@ -268,21 +287,14 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         ol.setContentsMargins(0, 0, 0, 0)
         ol.setSpacing(theme.Spacing.md)
         ol.addWidget(QLabel("Sweep", order_row))
-        self._direction_cb = QComboBox(order_row)
-        self._direction_cb.addItem("By row", userData="row")
-        self._direction_cb.addItem("By column", userData="col")
-        self._direction_cb.currentIndexChanged.connect(
-            lambda _=None: self.refresh_readout())
+        self._direction_cb = self._spec_widget("ome_direction")
         ol.addWidget(self._direction_cb)
         # What happens at the end of each line. A raster read as a snake labels
         # every second line backwards — the right well count, every other row
         # mirrored — so it has to be answerable rather than assumed. Ticked by
         # default because a snake is the commoner pattern, and because that is
         # the order this page generated before it could be asked.
-        self._snake_cb = QCheckBox("Snake (alternate lines run backwards)",
-                                   order_row)
-        self._snake_cb.setChecked(True)
-        self._snake_cb.toggled.connect(lambda _=None: self.refresh_readout())
+        self._snake_cb = self._spec_widget("ome_snake")
         ol.addWidget(self._snake_cb)
         ol.addStretch(1)
         grid_stack.addWidget(order_row)
@@ -336,19 +348,9 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # A form grid, one setting a row (widgets.form_grid): on one line they held the page wider than a tool
         # page's column (Metrics.tool_page_w).
         row2 = FormGrid(self)
-        self._fovs_edit = self._small("", placeholder="auto")
-        self._fovs_edit.setToolTip(
-            "Fields of view per well (blank = derive it from the file's position "
-            "count and the wells above)."
-        )
+        self._fovs_edit = self._spec_widget("ome_fovs", width=_FIELD_W)
         row2.add_row("FOVs/well", self._fovs_edit)
-        self._stride_edit = self._small("", placeholder="all")
-        self._stride_edit.setToolTip(
-            "Leave blank to convert every timepoint. Set 3 to convert the "
-            "first and then every third one after it, which is how a "
-            "densely-sampled timelapse is converted at a coarser resolution "
-            "without re-exporting it. The kept timepoints keep their own "
-            "names, so a four-hourly run gives 0h, 12h, 24h.")
+        self._stride_edit = self._spec_widget("ome_stride", width=_FIELD_W)
         row2.add_row("Keep every nth timepoint", self._stride_edit)
         # Lists the source's own tokens once a plan resolves; until then it
         # holds whatever selection was restored, which the plan then checks.
@@ -356,17 +358,9 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._timepoint_pick.changed.connect(
             lambda: self.refresh_readout())
         row2.add_row("Timepoints", self._timepoint_pick)
-        self._frame_order_cb = QComboBox(row2)
-        self._frame_order_cb.addItem("Single timepoint", userData="single")
-        self._frame_order_cb.addItem("Positions within timepoint", userData="pos_in_time")
-        self._frame_order_cb.addItem("Timepoints within position", userData="time_in_pos")
-        self._frame_order_cb.setToolTip(
-            "How a single packed image's frame sequence is ordered: every frame a "
-            "distinct position, or positions looped inside each timepoint, or "
-            "timepoints inside each position."
-        )
-        self._frame_order_cb.currentIndexChanged.connect(lambda _=None: self.refresh_readout())
+        self._frame_order_cb = self._spec_widget("ome_frame_order")
         self._order_label = row2.add_row("Frame order", self._frame_order_cb)
+        self._binder.attach_group(self._order_label, [bound_of(self._frame_order_cb)])
         outer.addWidget(row2)
 
     def _build_plate(self, outer: QVBoxLayout) -> None:
@@ -440,12 +434,9 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         mirror_label = QLabel("Mirror the stage coordinates", self)
         mirror_label.setProperty("textRole", "help")
         ml.addWidget(mirror_label)
-        self._flip_x_cb = QCheckBox("Left ↔ right (reflect X about the Y axis)",
-                                    self)
-        self._flip_y_cb = QCheckBox("Top ↔ bottom (reflect Y about the X axis)",
-                                    self)
+        self._flip_x_cb = self._spec_widget("ome_flip_x", after=self._on_mirror_changed)
+        self._flip_y_cb = self._spec_widget("ome_flip_y", after=self._on_mirror_changed)
         for box in (self._flip_x_cb, self._flip_y_cb):
-            box.toggled.connect(self._on_mirror_changed)
             ml.addWidget(box)
         ml.addStretch(1)
         self._mirror_row.setVisible(False)
@@ -522,16 +513,16 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
 
     def _serpentine_seed(self) -> list[str]:
         """The grid's serpentine well labels, or ``[]`` if the grid is invalid."""
-        rows = _as_int(self._rows_edit.text())
-        cols = _as_int(self._cols_edit.text())
+        rows = _as_int(self._state.rows)
+        cols = _as_int(self._state.cols)
         if rows <= 0 or cols <= 0:
             return []
         try:
             return block_well_labels(
                 rows, cols,
-                origin=self._origin_edit.text().strip() or "A01",
-                direction=str(self._direction_cb.currentData() or "row"),
-                serpentine=self._snake_cb.isChecked(),
+                origin=self._state.origin.strip() or "A01",
+                direction=str(self._state.direction or "row"),
+                serpentine=self._state.snake,
             )
         except ValueError:
             return []
@@ -599,15 +590,15 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
     def _on_source_changed(self) -> None:
         set_variant(self._run_btn, "primary")
         # Auto-fill the destination the first time (unless the user set one).
-        if self._src_field.path() and not self._dest_user_set:
-            self._dest_field.set_path(str(default_dest(self._src_field.path())))
+        if self._state.source and not self._dest_user_set:
+            self._binder.write("ome.destination", str(default_dest(self._state.source)))
         self.refresh_readout()
         # Then, once, whatever the file itself answers — here rather than inside
         # ``refresh_readout``, which is re-entrant: applying a suggestion edits
         # fields that call it again, and the outer pass would finish by writing
         # a readout computed from the form as it stood *before* the apply.
         # A form the user has answered is never overwritten.
-        layout = self._read_layout(self._src_field.path())
+        layout = self._read_layout(self._state.source)
         if (self._suggestion is not None and layout is not None
                 and self._auto_apply_key != id(layout) and self._untouched()):
             self._auto_apply_key = id(layout)
@@ -619,21 +610,21 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
 
     # ── public API used by the controller ────────────────────────────────────
     def source_path(self) -> str:
-        return self._src_field.path()
+        return self._state.source
 
     def destination_path(self) -> str:
-        return self._dest_field.path()
+        return self._state.destination
 
     def set_source_path(self, path: str) -> None:
         """Programmatic set (job-queue ``show_job``) — unlike ``_browse()``,
         does not flip ``_dest_user_set``, so a later change still auto-fills
         the destination exactly as an interactive pick would."""
-        self._src_field.set_path(path)
+        self._binder.write("ome.source", path)
         self.refresh_readout()
 
     def set_destination_path(self, path: str) -> None:
         self._dest_user_set = True
-        self._dest_field.set_path(path)
+        self._binder.write("ome.destination", path)
         self.refresh_readout()
 
     def raw_fields(self) -> RawFields:
@@ -648,17 +639,17 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         plate = getattr(self, "_plate", None)
         hand_drawn = plate is not None and plate.is_dirty()
         return RawFields(
-            rows=self._rows_edit.text(),
-            cols=self._cols_edit.text(),
-            fovs=self._fovs_edit.text(),
-            timepoint_stride=self._stride_edit.text(),
+            rows=self._state.rows,
+            cols=self._state.cols,
+            fovs=self._state.fovs,
+            timepoint_stride=self._state.stride,
             timepoint_subset=self._timepoint_pick.subset() or (),
             timepoints_ticked=self._timepoint_pick.subset() is not None,
-            origin=self._origin_edit.text(),
-            workers=self._workers_edit.text(),
-            direction=str(self._direction_cb.currentData() or "row"),
-            serpentine=self._snake_cb.isChecked(),
-            frame_order=str(self._frame_order_cb.currentData() or "single"),
+            origin=self._state.origin,
+            workers=self._state.workers,
+            direction=str(self._state.direction or "row"),
+            serpentine=self._state.snake,
+            frame_order=str(self._state.frame_order or "single"),
             well_order=tuple(plate.order()) if hand_drawn else (),
             well_subset=tuple(self.selected_wells()),
         )
@@ -670,20 +661,16 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         """Restores every field ``params()`` reads from — the job-queue
         counterpart to ``params()``, used by ``show_job`` to repopulate a
         queued conversion's settings."""
-        self._rows_edit.setText(str(params.grid_rows))
-        self._cols_edit.setText(str(params.grid_cols))
-        self._origin_edit.setText(params.origin or "A01")
-        idx = self._direction_cb.findData(params.direction)
-        if idx >= 0:
-            self._direction_cb.setCurrentIndex(idx)
-        self._fovs_edit.setText(str(params.fovs_per_well) if params.fovs_per_well else "")
-        idx = self._frame_order_cb.findData(params.frame_order)
-        if idx >= 0:
-            self._frame_order_cb.setCurrentIndex(idx)
-        self._workers_edit.setText(str(params.workers) if params.workers else "")
-        self._stride_edit.setText(
-            "" if params.timepoint_stride in (0, 1)
-            else str(params.timepoint_stride))
+        self._put("rows", str(params.grid_rows))
+        self._put("cols", str(params.grid_cols))
+        self._put("origin", params.origin or "A01")
+        if params.direction in ("row", "col"):
+            self._put("direction", params.direction)
+        self._put("fovs", str(params.fovs_per_well) if params.fovs_per_well else "")
+        if params.frame_order in ("single", "pos_in_time", "time_in_pos"):
+            self._put("frame_order", params.frame_order)
+        self._put("workers", str(params.workers) if params.workers else "")
+        self._put("stride", "" if params.timepoint_stride in (0, 1) else str(params.timepoint_stride))
         self._timepoint_pick.set_subset(params.timepoint_subset)
         if params.well_order:
             self._plate.set_order(list(params.well_order))
@@ -760,7 +747,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # what it must not do is sit at 0% before anything has been asked for.
         if running:
             self._progress.setVisible(True)
-            self._open_btn.setVisible(False)
+            self._state.dest_root = ""
             set_variant(self._run_btn, "primary")
         # Locked for the run's duration — the plate is the progress display
         # now, and a click would edit the very order being converted. Every
@@ -769,11 +756,11 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # not being written, with their dials wiped, while the conversion
         # carries on against the order it actually started with.
         self._plate.setEnabled(not running)
-        for w in (self._grid_row, self._fovs_edit, self._stride_edit,
-                  self._timepoint_pick, self._frame_order_cb,
-                  self._workers_edit, self._seed_btn, self._clear_path_btn,
-                  self._suggest_btn, self._mirror_row):
+        # The form's own boxes are specs and say so through their disabled reasons; these are what the page built.
+        for w in (self._timepoint_pick, self._seed_btn, self._clear_path_btn, self._suggest_btn, self._mirror_row):
             w.setEnabled(not running)
+        self._state.running = bool(running)
+        self._binder.refresh()
         # Path fields lock rather than disable: `setEnabled(False)` dims the
         # path text too, which is the one piece of context someone watching a
         # long run most wants to read (see `widgets/path_field.py`).
@@ -791,7 +778,8 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._dest_field.setLocked(running)
 
     def show_open_in_analyze(self, dest_root: str) -> None:
-        self._dest_root = dest_root
+        self._state.dest_root = dest_root
+        self._binder.refresh()
         promote_open_button(self._open_btn, self._run_btn)
 
     def refresh_readout(self) -> None:
@@ -816,7 +804,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         mapped = (list(fields.well_order) if fields.hand_drawn
                   else self._serpentine_seed())
         self._subset_plate.setEnabledWells(mapped)
-        src = self._src_field.path() if hasattr(self, "_src_field") else ""
+        src = self._state.source if hasattr(self, "_src_field") else ""
         single = False
         head = ""
         verdict = ""
@@ -835,10 +823,10 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._timepoint_pick.set_source_tokens(layout.timepoint_tokens)
         problems = fields.problems()
         dest_problem = destination_problem(
-            self._dest_field.path(), src, fields.to_params())
+            self._state.destination, src, fields.to_params())
         resume = (
-            resume_state(self._dest_field.path(), src, fields.to_params())
-            if src and self._dest_field.path() else None
+            resume_state(self._state.destination, src, fields.to_params())
+            if src and self._state.destination else None
         )
         if src and layout is None:
             verdict, tone = "Could not read this file as an OME-TIFF.", text_roles.FAILURE
@@ -872,13 +860,13 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
                     part for part in (plan.summary(), plan.timepoint_warning)
                     if part)
                 tone = None
-                can = bool(self._dest_field.path()) and not dest_problem
+                can = bool(self._state.destination) and not dest_problem
             except OmeImportError as exc:
                 if exc.source_timepoint_tokens:      # a ticked timepoint the source lacks is then marked missing
                     self._timepoint_pick.set_source_tokens(exc.source_timepoint_tokens)
                 verdict, tone = str(exc), text_roles.FAILURE
-        self._order_label.setVisible(single)
-        self._frame_order_cb.setVisible(single)
+        self._state.frame_order_offered = single
+        self._binder.refresh()
         self._readout.setText(head)
         self._readout.setVisible(bool(head))
         self._set_verdict(verdict, tone)
@@ -914,11 +902,11 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         """
         if not (self._order_from_file and self._plate.is_dirty()):
             return
-        origin = self._origin_edit.text().strip() or "A01"
+        origin = self._state.origin.strip() or "A01"
         current = self._plate.order()
         if current and current[0] == origin:
             return
-        layout = self._read_layout(self._src_field.path())
+        layout = self._read_layout(self._state.source)
         if layout is None:
             return
         moved = suggest_layout(layout, origin, inferred=self._inferred_for(layout))
@@ -935,7 +923,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         and a red "choose an empty folder" under a readout that says the run
         will resume is the page contradicting itself.
         """
-        source = self._src_field.path() if hasattr(self, "_src_field") else ""
+        source = self._state.source if hasattr(self, "_src_field") else ""
         if not source:
             return destination_problem(root)
         return destination_problem(root, source, self.raw_fields().to_params())
@@ -966,7 +954,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # suggestion cannot place: the picture needs a scale, not a placement.
         self._refresh_path(layout)
         self._suggestion = (
-            suggest_layout(layout, self._origin_edit.text().strip() or "A01",
+            suggest_layout(layout, self._state.origin.strip() or "A01",
                            inferred=inferred)
             if layout is not None else None
         )
@@ -1041,7 +1029,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         only fix the shape that follows from it.
         """
         order = self._plate.order() if self._plate.is_dirty() else []
-        anchor = order[0] if order else (self._origin_edit.text().strip() or "A01")
+        anchor = order[0] if order else (self._state.origin.strip() or "A01")
         points = (stage_path_for(layout, anchor,
                                  inferred=self._inferred_for(layout))
                   if layout is not None else [])
@@ -1093,20 +1081,19 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if suggestion is None:
             return
         if suggestion.origin:
-            self._origin_edit.setText(suggestion.origin)
+            self._put("origin", suggestion.origin)
             # Re-read at that origin before applying the rest: the order was
             # placed against whatever the box said a moment ago, and the box
             # has just been answered by the file.
-            layout = self._read_layout(self._src_field.path())
+            layout = self._read_layout(self._state.source)
             if layout is not None:
                 suggestion = suggest_layout(
                     layout, suggestion.origin,
                     inferred=self._inferred_for(layout)) or suggestion
                 self._suggestion = suggestion
         if suggestion.frame_order:
-            index = self._frame_order_cb.findData(suggestion.frame_order)
-            if index >= 0:
-                self._frame_order_cb.setCurrentIndex(index)
+            if suggestion.frame_order in ("single", "pos_in_time", "time_in_pos"):
+                self._put("frame_order", suggestion.frame_order)
         if suggestion.well_order:
             # A path the grid cannot express, handed over as an owned order —
             # but marked as the file's rather than the user's, so the grid and
@@ -1116,13 +1103,12 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         else:
             self._plate.clear()
             self._order_from_file = False
-            self._rows_edit.setText(str(suggestion.rows))
-            self._cols_edit.setText(str(suggestion.cols))
-            self._snake_cb.setChecked(bool(suggestion.serpentine))
-            index = self._direction_cb.findData(suggestion.direction)
-            if index >= 0:
-                self._direction_cb.setCurrentIndex(index)
-        self._fovs_edit.setText(str(suggestion.fovs_per_well))
+            self._put("rows", str(suggestion.rows))
+            self._put("cols", str(suggestion.cols))
+            self._put("snake", bool(suggestion.serpentine))
+            if suggestion.direction in ("row", "col"):
+                self._put("direction", suggestion.direction)
+        self._put("fovs", str(suggestion.fovs_per_well))
         self.refresh_readout()
 
     def _untouched(self) -> bool:
@@ -1133,10 +1119,10 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         would replace, and worse than anything typed on purpose.
         """
         return (
-            self._rows_edit.text().strip() in ("", "1")
-            and self._cols_edit.text().strip() in ("", "1")
-            and not self._fovs_edit.text().strip()
-            and self._origin_edit.text().strip() in ("", "A01")
+            self._state.rows.strip() in ("", "1")
+            and self._state.cols.strip() in ("", "1")
+            and not self._state.fovs.strip()
+            and self._state.origin.strip() in ("", "A01")
             and not self._plate.is_dirty()
         )
 
@@ -1162,19 +1148,18 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         showing values that no longer reach the conversion.
         """
         clicked = hand_drawn and not self._order_from_file
-        for w in (self._rows_edit, self._cols_edit, self._direction_cb):
-            w.setEnabled(not clicked)
-        # Origin stays live even for the file's own order: it is the one answer
-        # an inference can get wrong in a way only the user can see, so it must
-        # always be correctable in place.
-        self._origin_edit.setEnabled(not clicked)
+        # The grid, direction and origin say so through their disabled reason (``datasets.ome_import.controls``).
+        # Origin stays live even for the file's own order: it is the one answer an inference can get wrong in a way
+        # only the user can see, so it must always be correctable in place.
+        self._state.path_clicked = clicked
+        self._binder.refresh()
         self._grid_note.setVisible(clicked)
         self._file_order_note.setVisible(hand_drawn and self._order_from_file)
 
     # ── internals ────────────────────────────────────────────────────────────
     def _can_convert(self) -> bool:
-        src = self._src_field.path()
-        if not src or not self._dest_field.path():
+        src = self._state.source
+        if not src or not self._state.destination:
             return False
         layout = self._read_layout(src)
         if layout is None:
@@ -1235,8 +1220,6 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # the question is whether what is on the form now is the file's answer
         # or the user's, and only the pre-flip offer can say.
         was_the_files = self._untouched() or self._holds(self._suggestion)
-        self._flip_x = self._flip_x_cb.isChecked()
-        self._flip_y = self._flip_y_cb.isChecked()
         self.refresh_readout()
         if was_the_files and self._suggestion is not None:
             self._apply_suggestion()
@@ -1258,10 +1241,10 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             return list(self._plate.order()) == list(suggestion.well_order)
         return (
             not self._plate.is_dirty()
-            and self._rows_edit.text().strip() == str(suggestion.rows)
-            and self._cols_edit.text().strip() == str(suggestion.cols)
-            and self._fovs_edit.text().strip() == str(suggestion.fovs_per_well)
-            and self._direction_cb.currentData() == suggestion.direction
+            and self._state.rows.strip() == str(suggestion.rows)
+            and self._state.cols.strip() == str(suggestion.cols)
+            and self._state.fovs.strip() == str(suggestion.fovs_per_well)
+            and self._state.direction == suggestion.direction
         )
 
 

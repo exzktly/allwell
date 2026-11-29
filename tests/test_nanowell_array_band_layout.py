@@ -1,9 +1,9 @@
-"""The Nanowells band, measured: ONE row on every view — Metric, Channel, Subset, and the Where controls the view
-draws, ending in Display · Style · Share (design language §6, tracker row D16) — and nothing else on it.
+"""The Nanowells band, measured: ONE row on every view — Metric, Channel, the Where controls the view draws and Along x
+where it has one, ending in Display · Style · Share (design language §6, tracker row D16) — and nothing else on it.
 
 The band was three rows (the user's earlier layout: central selections, narrowings, viewing controls), then two lines
 at 1,500 px; the redraw the user chose in its place is one row on every view, and every other control is a section of
-the Display page (``display_panel``). Geometry, so the UI lane (local only): ``test_nanowell_display_page.py`` holds
+the inspector's Data or Display page (``sections_panel``). Geometry, so the UI lane (local only): ``test_nanowell_display_page.py`` holds
 the behaviour CI runs — where each control is, and that pressing it there does what it did on the band.
 
 Also here, because the redesign is what exposed them: ``MplToolbar.add_group``, which puts the zoom under the figure,
@@ -82,13 +82,14 @@ def _row_of(ctx, name: str) -> int:
     return min(k for k, bottom in enumerate(bottoms) if widget.geometry().bottom() <= bottom + 16)
 
 
-#: What each view's band holds, in reading order: Metric, Channel, Subset, then the Where controls it draws. QC and
-#: Identity draw no nanowell's value, so neither shows Metric, Channel or the Subset (asked for: "if it has no role on
-#: that tab, it shouldn't be displayed"); QC has no Where either, and keeps its one action, *Resolve*, on the band (the
-#: user's decision on row D16).
-_CENTRAL = ("_nw_metric_cb", "_nw_channel_cb", "_nw_subset_cb")
+#: What each view's band holds, in reading order: Metric, Channel, then the Where controls it draws, then Along x where
+#: the view has one (Distribution, the user's list: Metric, Channel, Timepoint, Along x). The Subset is a section of
+#: the inspector's Data tab. QC and Identity draw no nanowell's value, so neither shows Metric or Channel (asked for:
+#: "if it has no role on that tab, it shouldn't be displayed"); QC has no Where either, and keeps its one action,
+#: *Resolve*, on the band (the user's decision on row D16).
+_CENTRAL = ("_nw_metric_cb", "_nw_channel_cb")
 _BAND_BY_VIEW = {
-    "distribution": _CENTRAL,
+    "distribution": (*_CENTRAL, "_nw_axis_seg"),
     "trajectories": _CENTRAL,
     "position": (*_CENTRAL, "_nw_tp_cb"),
     "statistics": (*_CENTRAL, "_nw_tp_cb"),
@@ -101,7 +102,7 @@ _BAND_BY_VIEW = {
 
 @pytest.mark.parametrize("view", sorted(_BAND_BY_VIEW))
 def test_every_view_is_one_row_holding_only_its_central_controls_in_reading_order(qc_page, themed, qtbot, view):
-    """One row at a wide and a narrower window, in the order Metric · Channel · Subset · Where.
+    """One row at a wide and a narrower window, in the order Metric · Channel · Where · Along x.
 
     The widths are one window resized, as a person resizes it, rather than a page built per width: the page is ~2 s
     to build and a band whose order depended on the widths it had been at before would be a defect too."""
@@ -124,7 +125,7 @@ def test_the_band_holds_no_control_of_a_view_but_its_central_ones(qc_page, theme
     """Every control a view offers is on the band or on the Display page — and the band's are exactly the central
     ones. A control put back on the band is a second row on the view that draws it."""
     from review.features.nanowell import controller as nwc
-    from review.features.nanowell.display_panel import is_offered
+    from review.features.nanowell.sections_panel import is_offered
 
     ctx = qc_page
     nwc.set_view(ctx, view)

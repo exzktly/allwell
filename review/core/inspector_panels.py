@@ -22,6 +22,11 @@ pressing it shows ``content`` in the window's one inspector
 * **a Display panel** that is not the root (``tab="display"``): a row on the
   Display tab — Brightness, Colours — which the page adds to its root panel's
   layout rather than to the band.
+* **a Data page** (:func:`make_data_page`): a page's settings that change its
+  numbers, kept off a band that holds only what is plotted. At the desk the
+  page *is* the inspector's Data tab, with no button on the band; on a phone,
+  where the Controls sheet's Data tab is the band itself, it is a row of the
+  band that the phone alone shows (``Settings ›``), opening the page.
 
 ``content`` is built hidden, parented to its button and in no layout; the
 inspector borrows it and gives it back there.
@@ -75,6 +80,9 @@ class Panel:
     #: expensive update while it is being edited runs it here.
     on_close: list[Callable[[], None]] = field(default_factory=list)
     shown: bool = False
+    #: A Data page (:func:`make_data_page`): the Data tab's root at the desk, a
+    #: row of the band on a phone, whose button the desk never shows.
+    desk_root: bool = False
 
 
 #: Every live panel button. A set of weak references and nothing else: a
@@ -139,6 +147,33 @@ def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "dis
     _buttons.add(btn)
     refresh(btn)
     btn.clicked.connect(lambda _=False, b=btn: press(b))
+    return btn, content, content_layout
+
+
+def make_data_page(text: str, band: QWidget, *, ctx=None):
+    """A page's **Data page**: ``(button, content, content_layout)`` as
+    :func:`make_popover_button` returns them. At the desk *content* is the
+    inspector's Data tab while the page is on screen, and *button* is hidden —
+    the band keeps no row for it; in phone layout *button* is a row of the band
+    (the sheet's Data tab), reading ``{text} ›``, that opens *content* as a
+    page. *button* is added to *band* here, at the position the band has
+    reached: a page that wants it first on a phone makes it before its other
+    controls."""
+    from core import phone_layout
+    from widgets import form_registry
+
+    btn, content, content_layout = make_popover_button(text, band, ctx=ctx, tab="data")
+    panel_of(btn).desk_root = True
+    # The page hangs off the band, not off its button: the button is one of the band's controls, and the page's
+    # controls are not.
+    content.setParent(band)
+    content.hide()
+    band.add_scope("", btn)
+    # Shown in phone layout only, set after the band re-parents it (which hides a widget) and by the form when the
+    # layout changes: a page built while phone layout is on is adapted as its widgets are first shown, and a button
+    # hidden from the start would never be.
+    btn.setVisible(phone_layout.is_on())
+    form_registry.register(btn, btn.setVisible)
     return btn, content, content_layout
 
 
@@ -289,12 +324,13 @@ def _band_of(button: QWidget) -> QWidget | None:
     return None
 
 
-def _is_current(ctx, button: QWidget) -> bool:
+def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
     """Whether *button* belongs to the page on screen: not hidden by its page
     (a band shared by several leaves hides the other leaves' controls), and in
     a band — or, with no band, a place — that is showing, or that the
-    inspector is holding as the Data tab."""
-    if not shiboken6.isValid(button) or button.isHidden():
+    inspector is holding as the Data tab. *hidden_ok* is for a Data page's
+    button, which the desk never shows: only its band is asked."""
+    if not shiboken6.isValid(button) or (button.isHidden() and not hidden_ok):
         return False
     host = _band_of(button) or button.parentWidget()
     if host is None:
@@ -313,9 +349,9 @@ def find_roots(ctx, _leaf: str) -> dict:
     """``{tab: content}`` for the root panels of the page on screen."""
     found: dict = {}
     for button, panel in _items():
-        if not panel.root or panel.tab in found:
+        if not (panel.root or panel.desk_root) or panel.tab in found:
             continue
-        if _ctx_of(button, panel) is not ctx or not _is_current(ctx, button):
+        if _ctx_of(button, panel) is not ctx or not _is_current(ctx, button, hidden_ok=panel.desk_root):
             continue
         _run_on_open(panel)
         panel.shown = True

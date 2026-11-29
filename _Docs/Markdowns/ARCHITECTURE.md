@@ -625,14 +625,18 @@ focuses the pane a pressed control sits in before its page is shown.
 A page's panels of live options are pages of the inspector
 (`review/core/inspector_panels.make_popover_button`, which returns the
 `(button, content, content_layout)` every page builds against). A panel is one
-of three kinds. The **root of a tab** (`root=True`) is the page's one panel of
+of four kinds. The **root of a tab** (`root=True`) is the page's one panel of
 display options: its button reads **Display**, and its content is the
 inspector's Display tab. A **Data panel** (`tab="data"`) keeps a button in the
 band that reads its current value and ends in a chevron — `Fold change: vs DMSO
 ›` — and shows its panel as a page; pressing it again leaves the page. A
 **Display panel that is not the root** (Brightness, Colours) is a row of the
 Display tab, which the page adds to its root panel's layout with
-`as_display_row`.
+`as_display_row`. A **Data page** (`make_data_page`) is for a page whose band
+holds only what is plotted and whose settings that change the numbers are too
+many for rows of their own (Nanowells): at the desk it is the inspector's Data
+tab, with no button on the band; in phone layout its button is the band's
+*Settings ›* row, because there the sheet's Data tab is the band itself.
 
 Which tab a control belongs on is decided by what it changes, not by how often
 it is used. **Data** is the band and its `tab="data"` panels: what is plotted
@@ -1920,7 +1924,8 @@ review/
 │   │                                    desk, the Controls sheet on a phone; the only door features
 │   │                                    use: push / open_tab / show_detail / close (§2 *The inspector*)
 │   ├── inspector_panels.py           ← make_popover_button: a band button whose panel is a page of
-│   │                                    the inspector — a tab's root, a Data row, a Display row (§2)
+│   │                                    the inspector — a tab's root, a Data row, a Display row; and
+│   │                                    make_data_page, a page that is the Data tab at the desk (§2)
 │   ├── statistics_panel.py           ← make_statistics_panel: the Data tab's Statistics row (error band's
 │   │                                    SEM/SD and per-FOV spread) every error-band page builds (§2)
 │   ├── band_fixed_actions.py         ← finish_band: the one factory that ends every band's action
@@ -15155,24 +15160,34 @@ composite's `tile_card` passes the same rule), the occupancy
   image off or loading another dataset cancels the store's reads at their next tile and lets its pixels go
   (`state.release_tiles`).
 - **The controls** (`tab_view.build_nanowell_tab`, `_build_positions_control`, `_build_array_controls`,
-  `_refresh_array_controls`, `display_panel`). The page's band is **one row on every view**: Metric, Channel, the
-  Subset's list of presets, and the *Where* item (`_nw_where_group`: Well and Timepoint, each a `LabelledField` with its
-  label above, one flow item so they never wrap apart; `tab_view._show_where` shows either part per view and measures
-  the item again; the anchor walk's controls stand in its place while one runs, and may add a line), and on the QC
-  view *Resolve*, its one action (`qc_view.build_qc_controls` takes the band for it and a section for the walk's
-  settings), ending in Display · Style · Share. The Metric box has a ceiling (`_METRIC_CB_MAX_W`) and elides a long name. Every other
-  control is a line of a section of the **Display page** (`display_panel.DisplayPage`, the root panel of the Display
-  tab, `_nw_display_panel`): *Plot* (Along x, Show, Smoothing, Bins, Group by, Colour & split), *Array*, *QC*,
-  *Identity*, *Statistics* and *Extremes* (each view's own controls, in the order they were on the band), *Cohort*
-  (Rim focus, Fixed cohort), *Baseline* (Baseline, Average over), *Smoothing* (the moving average, Responding above),
-  *Subset* (its Conditions row), *Wells* (Exclude, *Excluded (n)*), *Go to a nanowell* and *Pictures* (the Display
-  range). A builder that used to take the band is handed a `PageSection`, which answers `add_scope` / `add_action` the
-  way the band does and returns the control's group, so each control keeps its registry name and the group a view
-  shows and hides; `refresh_controls` ends with `DisplayPage.refresh`, which shows a section only while one of its groups
-  is shown. Because a control on the page is not on screen until the inspector shows it, `display_panel.is_offered` is
-  what a test asks to know whether a view offers it. The band measures one row at 1,200 to 1,720 px on every view
-  (`tests/test_nanowell_array_band_layout.py`, UI lane); where each control is, and that it works from there, is
-  `tests/test_nanowell_display_page.py`. The zoom (−, readout, +, *Fit*, *1:1*),
+  `_refresh_array_controls`, `sections_panel`). The page's band is **one row on every view**: Metric, Channel, the
+  *Where* item (`_nw_where_group`: Well and Timepoint, each a `LabelledField` with its label above, one flow item so they
+  never wrap apart; `tab_view._show_where` shows either part per view and measures the item again; the anchor walk's
+  controls stand in its place while one runs, and may add a line), *Along x* where the view has one, and on the QC view
+  *Resolve*, its one action (`qc_view.build_qc_controls` takes the band for it and a section for the walk's settings),
+  ending in Display · Style · Share. On Distribution that is Metric, Channel, Timepoint (drawn at one timepoint) and
+  Along x. The Metric box has a ceiling (`_METRIC_CB_MAX_W`) and elides a long name. Every other control is a line of
+  a section of one of two inspector pages (`sections_panel.SectionedPage`):
+  - the **Data page** (`_nw_data_panel`), what changes the numbers: *Subset* (its list of presets and the row that opens
+    its conditions), *Cohort* (Rim focus, Fixed cohort), *Baseline* (Baseline, Average over), *Smoothing* (the moving
+    average, Responding above), *Statistics* (the unit, the test, what it compares against) and *Wells* (Exclude,
+    *Excluded (n)*). It is made with `inspector_panels.make_data_page`: at the desk it is the inspector's Data tab while
+    the page is on screen (`find_roots` takes a panel marked `desk_root` as that tab's root, its button never shown);
+    in phone layout, where the Controls sheet's Data tab is the band itself, its button is the band's first row,
+    *Settings ›*, shown by the form `form_registry.register` gives it and opening the page in the sheet. The page's
+    content is parented to the band, not to that button, so its controls are not the band's.
+  - the **Display page** (`_nw_display_panel`, the root panel of the Display tab), how the open view draws what was
+    computed: *Plot* (Show, Bins, Group by, Colour & split), *Array*, *QC*, *Identity* and *Extremes* (each view's own
+    controls), *Go to a nanowell* and *Pictures* (the Display range).
+
+  A builder that used to take the band is handed a `PageSection`, which answers `add_scope` / `add_action` the way the
+  band does and returns the control's group, so each control keeps its registry name and the group a view shows and
+  hides; `refresh_controls` ends with `SectionedPage.refresh` for both pages, which shows a section only while one of
+  its groups is shown. Because a control on either page is not on screen until the inspector shows it,
+  `sections_panel.is_offered` is what a test asks to know whether a view offers it. The band measures one row at 1,200
+  to 1,720 px on every view (`tests/test_nanowell_array_band_layout.py`, UI lane); where each control is, and that it
+  works from there, is `tests/test_nanowell_display_page.py`; the phone's *Settings ›* row is
+  `tests/test_nanowell_subset_fits_a_phone.py`. `tests/test_nanowell_display_page.py`. The zoom (−, readout, +, *Fit*, *1:1*),
   *Overlays* and *Notes* are viewing actions rather than settings, so they sit under the figure in the card's own toolbar,
   after its navigation buttons (`mount_array_canvas_tools`, through `MplToolbar.add_group`, each group behind its
   own separator and shown with the view's other controls); on the Array view that toolbar's *Reset view* is *Fit*

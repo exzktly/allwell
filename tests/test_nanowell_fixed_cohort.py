@@ -6,7 +6,7 @@ dropped rows instead of counting them would break the sum of used and excluded."
 
 from __future__ import annotations
 
-from review.features.nanowell.display_panel import is_offered
+from review.features.nanowell.sections_panel import is_offered
 
 import pytest
 

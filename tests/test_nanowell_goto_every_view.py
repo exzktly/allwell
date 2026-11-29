@@ -20,7 +20,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.features.nanowell.display_panel import is_offered  # noqa: E402
+from review.features.nanowell.sections_panel import is_offered  # noqa: E402
 from review.features.nanowell import controller as nwc  # noqa: E402
 from review.features.nanowell.distribution_compute import metric_column  # noqa: E402
 from review.features.nanowell.renderer import RING_GID, TRAJECTORY_SELECTED_GID  # noqa: E402

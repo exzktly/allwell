@@ -1,10 +1,12 @@
-"""The Nanowells page's one-row band and its Display page (design language §6, tracker row D16).
+"""The Nanowells page's one-row band and its two inspector pages, Data and Display (design language §6).
 
-Every Nanowells view's band holds Metric, Channel, the Subset and the Where controls the view draws, and nothing
-else; every other control is a line of a section of the Display page — the inspector's Display tab — which the view
-shows and hides as it showed and hid the control on the band. Driven through the real page builder in the minimal
-shell of ``test_nanowell_page.py``: the Display button is pressed, the control is changed where it now sits, and the
-page's state is read back — a control that moved and was wired to nothing would pass every test of where it is.
+Every Nanowells view's band holds Metric, Channel, the Where controls the view draws and Along x where the view has
+one (QC adds Resolve), and nothing else. What changes the numbers — the Subset, Cohort, Baseline, Smoothing, the
+Statistics test and the wells left out — is a section of the **Data page**, the inspector's Data tab at the desk with
+no button on the band (the user's decision); how the open view draws is a section of the **Display page**. Each view
+shows and hides a control as it did on the band. Driven through the real page builder in the minimal shell of
+``test_nanowell_page.py``: the page is opened, the control is changed where it now sits, and the page's state is read
+back — a control that moved and was wired to nothing would pass every test of where it is.
 
 The band's geometry (one row at the desk) is ``test_nanowell_array_band_layout.py``, in the UI lane.
 """
@@ -19,25 +21,35 @@ from PySide6.QtCore import Qt  # noqa: E402
 
 from review.core import inspector_service as svc  # noqa: E402
 from review.features.nanowell import controller as nwc  # noqa: E402
-from review.features.nanowell.display_panel import is_offered  # noqa: E402
+from review.features.nanowell.sections_panel import is_offered  # noqa: E402
 from tests.test_nanowell_page import _loaded, page  # noqa: E402,F401
 
-#: What each view offers on the Display page — a control of the view itself and one of the shared sections — by the
-#: registry name it has always had.
-_ON_THE_PAGE = {
-    "distribution": ("_nw_axis_seg", "_nw_dist_style_seg", "_nw_baseline_cb", "_nw_rim_focus_box", "_nw_cohort_box",
-                     "_nw_moving_spin", "_nw_responding_edit", "_nw_goto_edit", "_nw_subset_edit_btn"),
-    "trajectories": ("_nw_baseline_cb", "_nw_rim_focus_box", "_nw_cohort_box", "_nw_moving_spin", "_nw_goto_edit"),
-    "position": ("_nw_baseline_cb", "_nw_rim_focus_box"),
-    "array": ("_nw_positions_seg", "_nw_image_cb", "_nw_layers_btn", "_nw_anchor_btn", "_nw_exclude_well_btn",
-              "_nw_baseline_cb", "_nw_goto_edit"),
-    "extremes": ("_nw_extremes_spin", "_nw_extremes_metrics_box", "_nw_exclude_well_btn", "_nw_baseline_cb"),
-    "identity": ("_nw_identity_mode_seg", "_nw_identity_reset_zoom_btn", "_nw_exclude_well_btn"),
-    "statistics": ("_nw_stats_unit_cb", "_nw_stats_test_cb", "_nw_control_cb", "_nw_baseline_cb", "_nw_moving_spin"),
+#: What each view offers on the Data page and on the Display page, by the registry name each control has always had.
+_ON_DATA = {
+    "distribution": ("_nw_subset_cb", "_nw_subset_edit_btn", "_nw_baseline_cb", "_nw_rim_focus_box", "_nw_cohort_box",
+                     "_nw_moving_spin", "_nw_responding_edit"),
+    "trajectories": ("_nw_subset_cb", "_nw_baseline_cb", "_nw_rim_focus_box", "_nw_cohort_box", "_nw_moving_spin"),
+    "position": ("_nw_subset_cb", "_nw_baseline_cb", "_nw_rim_focus_box"),
+    "array": ("_nw_subset_cb", "_nw_exclude_well_btn", "_nw_baseline_cb"),
+    "extremes": ("_nw_exclude_well_btn", "_nw_baseline_cb"),
+    "identity": ("_nw_exclude_well_btn",),
+    "statistics": ("_nw_subset_cb", "_nw_stats_unit_cb", "_nw_stats_test_cb", "_nw_control_cb", "_nw_baseline_cb",
+                   "_nw_moving_spin"),
+    "qc": (),
+}
+_ON_DISPLAY = {
+    "distribution": ("_nw_dist_style_seg", "_nw_goto_edit"),
+    "trajectories": ("_nw_goto_edit",),
+    "position": (),
+    "array": ("_nw_positions_seg", "_nw_image_cb", "_nw_layers_btn", "_nw_anchor_btn", "_nw_goto_edit"),
+    "extremes": ("_nw_extremes_spin", "_nw_extremes_metrics_box"),
+    "identity": ("_nw_identity_mode_seg", "_nw_identity_reset_zoom_btn"),
+    "statistics": (),
     "qc": ("_nw_qc_wells_seg", "_nw_qc_walk_btn", "_nw_qc_per_well_btn"),
 }
-#: The controls the band holds.
-_ON_THE_BAND = ("_nw_metric_cb", "_nw_channel_cb", "_nw_subset_cb", "_nw_well_cb", "_nw_tp_cb")
+#: What the band holds on Distribution, the view the user named: Metric, Channel, Timepoint (drawn at one timepoint)
+#: and Along x.
+_DISTRIBUTION_BAND = ("_nw_metric_cb", "_nw_channel_cb", "_nw_tp_cb", "_nw_axis_seg")
 
 
 def _band_of(page):
@@ -54,42 +66,68 @@ def _open_display(page, qtbot):
     return svc.inspector(page)
 
 
-@pytest.mark.parametrize("view", sorted(_ON_THE_PAGE))
-def test_a_view_offers_its_controls_on_the_display_page_and_none_on_the_band(page, qtbot, view):  # noqa: F811
+def _open_data(page):
+    assert svc.open_tab(page, "data")
+    return svc.inspector(page)
+
+
+@pytest.mark.parametrize("view", sorted(_ON_DATA))
+def test_a_view_offers_its_controls_on_its_data_and_display_pages_and_none_on_the_band(page, qtbot, view):  # noqa: F811
     _loaded(qtbot, page)
     nwc.set_view(page, view)
     band = _band_of(page)
-    panel = page.widgets.get("_nw_display_panel")
-    for name in _ON_THE_PAGE[view]:
-        widget = page.widgets.get(name)
-        assert panel.isAncestorOf(widget), f"{view}: {name} is not on the Display page"
-        assert not band.isAncestorOf(widget), f"{view}: {name} is on the band"
-        assert is_offered(page, widget), f"{view}: {name} is not offered"
+    for key, names in (("_nw_data_panel", _ON_DATA[view]), ("_nw_display_panel", _ON_DISPLAY[view])):
+        panel = page.widgets.get(key)
+        for name in names:
+            widget = page.widgets.get(name)
+            assert panel.isAncestorOf(widget), f"{view}: {name} is not on {key}"
+            assert not band.isAncestorOf(widget), f"{view}: {name} is on the band"
+            assert is_offered(page, widget), f"{view}: {name} is not offered"
     inspector = _open_display(page, qtbot)
-    assert svc.is_showing(page, panel) and inspector.isAncestorOf(panel)
+    display = page.widgets.get("_nw_display_panel")
+    assert svc.is_showing(page, display) and inspector.isAncestorOf(display)
     # A section with no control the view offers is not shown: no eyebrow over nothing.
-    for section in page.widgets.get("_nw_display_page").sections():
-        shown = any(not group.isHidden() for group in section.groups())
-        assert section.isVisibleTo(panel) == shown, (view, section.title)
+    for key in ("_nw_data_page", "_nw_display_page"):
+        holder = page.widgets.get(key.replace("_page", "_panel"))
+        for section in page.widgets.get(key).sections():
+            shown = any(not group.isHidden() for group in section.groups())
+            assert section.isVisibleTo(holder) == shown, (view, key, section.title)
 
 
-def test_a_control_a_view_does_not_use_is_not_offered_on_the_page(page, qtbot):  # noqa: F811
+def test_the_data_page_is_the_inspectors_data_tab_with_no_row_on_the_desk_band(page, qtbot):  # noqa: F811
+    """At the desk the Data page is the Data tab's first page and the band keeps no button for it: the page's
+    *Settings* row exists for phone layout only, where the sheet's Data tab is the band itself."""
     _loaded(qtbot, page)
-    for view, hidden in (("distribution", ("_nw_positions_seg", "_nw_image_cb", "_nw_stats_test_cb",
-                                           "_nw_extremes_spin", "_nw_identity_mode_seg", "_nw_qc_wells_seg")),
-                         ("qc", ("_nw_axis_seg", "_nw_baseline_cb", "_nw_rim_focus_box", "_nw_moving_spin",
-                                 "_nw_subset_edit_btn")),
-                         ("identity", ("_nw_baseline_cb", "_nw_subset_edit_btn", "_nw_axis_seg"))):
-        nwc.set_view(page, view)
-        for name in hidden:
-            assert not is_offered(page, page.widgets.get(name)), (view, name)
+    nwc.set_view(page, "distribution")
+    data = page.widgets.get("_nw_data_panel")
+    _open_data(page)
+    assert svc.shows_root(page, "data", data)
+    assert not page.widgets.get("_nw_data_btn").isVisibleTo(_band_of(page))
+
+
+def test_the_distribution_band_holds_metric_channel_timepoint_and_along_x(page, qtbot):  # noqa: F811
+    """The user's list for Distribution, at one timepoint (Along x = wells), in that order; the Subset is not on it."""
+    st = _loaded(qtbot, page)
+    nwc.set_view(page, "distribution")
+    page.widgets.get("_nw_axis_seg").setCurrentIndex(1)
+    assert st.axis == "wells"
+    band = _band_of(page)
+    band.layout().activate()
+    qtbot.wait(50)                                  # the Timepoint shown by the change is laid out on the next pass
+    order = []
+    for name in _DISTRIBUTION_BAND:
+        widget = page.widgets.get(name)
+        assert band.isAncestorOf(widget) and widget.isVisibleTo(band), name
+        order.append(widget.mapTo(band, widget.rect().topLeft()).x())
+    assert order == sorted(order), order
+    assert not band.isAncestorOf(page.widgets.get("_nw_subset_cb"))
 
 
 def test_the_bands_controls_are_on_the_band(page, qtbot):  # noqa: F811
     _loaded(qtbot, page)
     nwc.set_view(page, "array")
     band = _band_of(page)
-    for name in _ON_THE_BAND:
+    for name in ("_nw_metric_cb", "_nw_channel_cb", "_nw_well_cb", "_nw_tp_cb", "_nw_axis_seg"):
         assert band.isAncestorOf(page.widgets.get(name)), name
 
 
@@ -107,23 +145,25 @@ def test_resolve_is_on_the_qc_band_and_nowhere_else(page, qtbot):  # noqa: F811
 
 
 # ── a control pressed in its new place does what it did on the band ──────────
-def test_along_x_and_the_moving_average_are_changed_on_the_display_page(page, qtbot):  # noqa: F811
+def test_along_x_on_the_band_and_the_moving_average_and_cohort_on_the_data_page_work(page, qtbot):  # noqa: F811
     st = _loaded(qtbot, page)
     nwc.set_view(page, "distribution")
-    inspector = _open_display(page, qtbot)
+    inspector = _open_data(page)
     seg, spin = page.widgets.get("_nw_axis_seg"), page.widgets.get("_nw_moving_spin")
-    assert inspector.isAncestorOf(seg) and inspector.isAncestorOf(spin)
+    assert _band_of(page).isAncestorOf(seg) and inspector.isAncestorOf(spin)
     seg.setCurrentIndex(1)
     assert st.axis == "wells"
+    seg.setCurrentIndex(0)
     spin.setValue(3)
     assert st.moving == 3
     page.widgets.get("_nw_cohort_box").setChecked(True)
     assert st.cohort is True
 
 
-def test_the_baseline_and_responding_threshold_are_read_into_the_display_page(page, qtbot):  # noqa: F811
+def test_the_baseline_and_responding_threshold_are_set_on_the_data_page(page, qtbot):  # noqa: F811
     st = _loaded(qtbot, page)
     nwc.set_view(page, "distribution")
+    _open_data(page)
     baseline = page.widgets.get("_nw_baseline_cb")
     baseline.setCurrentIndex(1)
     assert st.baseline == baseline.currentData() == "first_measurable"
@@ -134,14 +174,15 @@ def test_the_baseline_and_responding_threshold_are_read_into_the_display_page(pa
     assert st.thresholds[column] == 1.5
 
 
-def test_exclude_and_the_array_controls_work_from_the_display_page(page, qtbot):  # noqa: F811
+def test_exclude_on_the_data_page_and_the_array_controls_on_the_display_page_work(page, qtbot):  # noqa: F811
     st = _loaded(qtbot, page)
     nwc.set_view(page, "array")
-    _open_display(page, qtbot)
+    _open_data(page)
     well = page.widgets.get("_nw_well_cb").currentData()
     page.widgets.get("_nw_exclude_well_btn").click()
     assert st.excluded_wells == [well]
-    assert page.widgets.get("_nw_excluded_wells_btn").isVisibleTo(page.widgets.get("_nw_display_panel"))
+    assert page.widgets.get("_nw_excluded_wells_btn").isVisibleTo(page.widgets.get("_nw_data_panel"))
+    _open_display(page, qtbot)
     positions = page.widgets.get("_nw_positions_seg")
     positions.setCurrentIndex(1)
     assert st.layers.positions == "lattice"
@@ -158,17 +199,15 @@ def test_the_layers_row_opens_its_page_from_the_display_page(page, qtbot):  # no
     assert svc.is_showing(page, page.widgets.get("_nw_layer_nanowells").parentWidget())
 
 
-def test_the_subset_conditions_row_is_on_the_display_page_and_opens_the_editor(page, qtbot):  # noqa: F811
+def test_the_subset_list_and_its_conditions_row_are_on_the_data_page_and_open_the_editor(page, qtbot):  # noqa: F811
     _loaded(qtbot, page)
     nwc.set_view(page, "distribution")
-    _open_display(page, qtbot)
-    edit = page.widgets.get("_nw_subset_edit_btn")
-    assert page.widgets.get("_nw_display_panel").isAncestorOf(edit)
+    _open_data(page)
+    data = page.widgets.get("_nw_data_panel")
+    edit, start = page.widgets.get("_nw_subset_edit_btn"), page.widgets.get("_nw_subset_cb")
+    assert data.isAncestorOf(edit) and data.isAncestorOf(start)
     qtbot.mouseClick(edit, Qt.LeftButton)
     assert svc.is_showing(page, page.widgets.get("_nw_subset_editor").parentWidget())
-    # Choosing Custom subset… on the band's list opens the same page.
-    start = page.widgets.get("_nw_subset_cb")
-    assert _band_of(page).isAncestorOf(start)
 
 
 def test_extremes_identity_statistics_and_qc_controls_work_from_the_display_page(page, qtbot):  # noqa: F811

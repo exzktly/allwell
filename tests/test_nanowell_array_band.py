@@ -25,7 +25,7 @@ from tests.test_nanowell_qc_view import qc_page as qc_view_page  # noqa: E402,F4
 
 
 def _shown(ctx, name) -> bool:
-    from review.features.nanowell.display_panel import is_offered
+    from review.features.nanowell.sections_panel import is_offered
 
     return is_offered(ctx, ctx.widgets.get(name))
 

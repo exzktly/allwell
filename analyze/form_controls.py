@@ -128,6 +128,18 @@ def follow_form(page) -> None:
             follow_value(page, field_name, widget)
 
 
+def follow_nanowell_text(page, key: str, edit) -> None:
+    """Keep ``page._form_state.nanowell[key]`` equal to a Nanowells box, typed or set."""
+    page._form_state.nanowell[key] = edit.text()
+    edit.textChanged.connect(lambda text: page._form_state.nanowell.__setitem__(key, text))
+
+
+def follow_nanowell_choice(page, key: str, combo) -> None:
+    """The same for a Nanowells pop-up: the state holds the chosen entry's data."""
+    page._form_state.nanowell[key] = combo.currentData()
+    combo.currentIndexChanged.connect(lambda _i: page._form_state.nanowell.__setitem__(key, combo.currentData()))
+
+
 def follow_remote(page) -> None:
     """The same for the run footer's *Run on* picker (built after the form)."""
     box = page._remote_cb

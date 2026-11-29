@@ -81,6 +81,10 @@ class AnalyzeFormState:
     dry_run_cleanup: bool = False
     #: The remote chosen in the run footer, or ``None`` for Local.
     remote_name: str | None = None
+    #: Nanowells (``analyze.nanowell_section``): the mode, and the section's other values by run-option key (the
+    #: boxes as typed; the choices by their data).
+    nanowell_on: bool = False
+    nanowell: dict[str, Any] = field(default_factory=dict)
     #: Channels: one entry per row, in the rows' order (``analyze.channel_rows`` adds and removes them with the rows).
     channels: list[ChannelState] = field(default_factory=list)
 

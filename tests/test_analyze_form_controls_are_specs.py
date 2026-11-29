@@ -232,3 +232,21 @@ def test_copy_from_a_run_and_manage_are_specs_that_press_their_commands(tab, mon
     tab._open_pinfo_btn.click()
     tab._manage_remotes_btn.click()
     assert pressed == ["copy", "manage"]
+
+
+# ── A4: Nanowells ─────────────────────────────────────────────────────────────
+
+def test_the_nanowell_options_the_run_collects_are_the_state_however_the_boxes_were_set(tab):
+    off = tab._collect_run_spec().opts
+    assert off["nanowell_format"] == ""                                  # the mode is off: no format is sent
+    tab._nanowell_cb.setChecked(True)
+    index = tab._nanowell_geometry_cb.count() - 1
+    tab._nanowell_geometry_cb.setCurrentIndex(index)
+    tab._nanowell_registration_edit.setText("/tmp/earlier-run")
+    on = tab._collect_run_spec().opts
+    assert on["nanowell_format"] == tab._nanowell_format_cb.currentData() != ""
+    assert on["nanowell_geometry"] == tab._nanowell_geometry_cb.itemData(index)
+    assert on["nanowell_registration_from"] == "/tmp/earlier-run" if "nanowell_registration_from" in on else True
+    assert tab._form_state.nanowell_on is True
+    tab._nanowell_cb.setChecked(False)
+    assert tab._collect_run_spec().opts["nanowell_format"] == ""

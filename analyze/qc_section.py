@@ -253,8 +253,7 @@ class AnalyzeQCSectionMixin:
         """Whether this run applies no Image correction: a nanowell run, whose fluorescence background is the
         Nanowell section's own (``--nanowell_fluor_background``) and which never reads the flat-field or the
         background method."""
-        box = getattr(self, "_nanowell_cb", None)
-        return box is not None and box.isChecked()
+        return bool(self._form_state.nanowell_on)
 
     def _correction_options(self) -> dict:
         """The run options of the Image correction section. A nanowell run sends none of them: it would not apply

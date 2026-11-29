@@ -29,7 +29,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import render_foot, render_rows
 from ui.controls.spec import ControlSpec, Placement
 from ui.dialog_checklist import Entry, OptionRows, initial_values, specs_for, ticked
-from ui.dialog_state import DialogState
+from ui.dialog_store import DialogState
 from widgets.card import Card
 from review.domain.recipe_compute import RECIPE_FILE_SUFFIX, DatasetBlocks, check_fit
 from review.persistence.recipe import (
@@ -58,7 +58,7 @@ class CopyAnalysisDialog(QDialog):
     unticked and disabled with its reason, rather than left out: a dialog that
     silently omitted the gating row would read as "this source has no gating"
     when the truth might be "its sidecar is unreadable". The rows are checkbox specs on a
-    :class:`~ui.dialog_state.DialogState`, the foot two action specs; what to copy is read from the state.
+    :class:`~ui.dialog_store.DialogState`, the foot two action specs; what to copy is read from the state.
     """
 
     def __init__(self, fits, source_label: str, parent=None) -> None:

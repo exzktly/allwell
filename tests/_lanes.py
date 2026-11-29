@@ -258,6 +258,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_metric_labels.py": "The Nanowells page's two fluorescence metrics say on every axis whether the …",
     "test_nanowell_fluorescence_channel.py": "Fluorescence on the Nanowells page: the page's own *Channel* control for Brightness and …",
     "test_nanowell_form.py": "The Nanowells section, driven through the real ``AnalyzeTab`` (tracker A1, A2, A3, A5; …",
+    "test_nanowell_form_controls_are_specs.py": "The Analyze form's Nanowells section is control specs on the typed state (tracker A4)",
     "test_nanowell_form_grid.py": "The Analyze form's custom plate format (tracker A7) and tile grid for a dataset with no …",
     "test_nanowell_form_registration.py": "The Analyze form's *Reuse registration* field: an earlier nanowell run's output folder …",
     "test_nanowell_form_review.py": "Behaviour of the Nanowells section that a reviewer found missing, each driven through the …",

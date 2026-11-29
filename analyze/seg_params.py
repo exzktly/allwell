@@ -337,9 +337,7 @@ class AnalyzeSegParamsMixin:
         mode, whose count takes its cell size in micrometres and its two thresholds from its own rows
         (``nanowell_cell_diameter_um``, ``nanowell_flow_threshold``, ``nanowell_cellprob_threshold``) and reads none
         of these."""
-        nanowell = getattr(self, "_nanowell_cb", None)
-        shown = (self._seg_method() in _CELLPOSE_DIAMETER_METHODS
-                 and not (nanowell is not None and nanowell.isChecked()))
+        shown = (self._seg_method() in _CELLPOSE_DIAMETER_METHODS and not self._form_state.nanowell_on)
         rows = (getattr(self, "_cellpose_diameter_row", None), *getattr(self, "_cellpose_threshold_rows", ()))
         for row in rows:
             if row is not None:
@@ -563,8 +561,7 @@ class AnalyzeSegParamsMixin:
         if errors:
             self._set_status(self._segmentation_hint_lbl, "  ".join(errors), error=True)
             return
-        nanowell = getattr(self, "_nanowell_cb", None)
-        if nanowell is not None and nanowell.isChecked():
+        if self._form_state.nanowell_on:
             # The method selector is hidden in nanowell mode, so a hint on when to pick it is a hint about
             # nothing on screen. What still matters — no channel marked Phase — is an error, shown above.
             self._set_status(self._segmentation_hint_lbl, "")

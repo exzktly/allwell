@@ -36,8 +36,8 @@ def test_the_stand_in_offers_what_the_form_calls_with_the_real_signatures():
 
 
 #: The section's modules, which ship with the feature (``profiles/full.toml``).
-_REMOVABLE = ("analyze.nanowell_section", "analyze.nanowell_preview", "analyze.nanowell_preflight",
-              "analyze.domain.nanowell_fields")
+_REMOVABLE = ("analyze.nanowell_section", "analyze.nanowell_controls", "analyze.nanowell_preview",
+              "analyze.nanowell_preflight", "analyze.domain.nanowell_fields")
 #: Who may import them: each other, and the two guarded sites that stand in nothing when they are gone.
 _ALLOWED_IMPORTERS = {"analyze/nanowell_hook.py", "analyze/domain/fields.py"}
 
@@ -91,8 +91,8 @@ _STRIPPED_FORM = textwrap.dedent("""
     import sys
     from pathlib import Path
 
-    REMOVED = ("analyze.nanowell_section", "analyze.nanowell_preview", "analyze.nanowell_preflight",
-               "analyze.domain.nanowell_fields", "review.features.nanowell")
+    REMOVED = ("analyze.nanowell_section", "analyze.nanowell_controls", "analyze.nanowell_preview",
+               "analyze.nanowell_preflight", "analyze.domain.nanowell_fields", "review.features.nanowell")
 
     class Blocker:
         def find_spec(self, name, path=None, target=None):

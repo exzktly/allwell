@@ -731,6 +731,11 @@ WALK_EXEMPT = {
                                  "tests/test_analyze_advanced_controls_are_specs.py drives every one through the real "
                                  "AnalyzeTab, in both directions, and holds the Auto-threshold rows' rules, the "
                                  "schema picker's greying and the scratch Browse…",
+    "analyze.nanowell_controls": "the Analyze form's Nanowells section (A4), on a form that is mid-conversion and not yet "
+                                 "walked, in the Nanowells feature's files; "
+                                 "tests/test_nanowell_form_controls_are_specs.py drives every one through the real "
+                                 "AnalyzeTab in both directions and holds the mode, the greying and the cell diameter's "
+                                 "reason",
     "ui.dialog_checklist": "the checkbox specs a checklist dialog makes for each of its scopes; walked through the "
                            "dialogs that use it, review.core.recipe_view and review.core.reset_scopes_view",
     "ui.dataset_tools": "one action spec per tool and no value; tests/test_review_dialogs_are_specs.py presses one "

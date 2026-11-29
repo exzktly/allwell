@@ -2,13 +2,14 @@
 
 The form used to be a set of widgets that every reader asked for its value — ``_collect_run_options`` when a run is
 collected, preflight and validation, the presets, *Copy from a run* and a queued job being edited. Those values are
-fields here, and the readers read the fields; the widgets that show them are kept equal to the fields by the form's
-own change signals, so a restore that sets a widget (a preset, a sidecar, a queued job) still reaches the state through
-the same signal it always raised. The on-disk keys of a preset, a saved run and a queued job are not touched: they are
+fields here, and the readers read the fields; the widgets that show them are control specs the form's binder keeps equal
+to the fields in both directions, so a restore that sets a widget (a preset, a sidecar, a queued job) still reaches the
+state through the same change signal it always raised. The on-disk keys of a preset, a saved run and a queued job are not touched: they are
 written from these values by the same code as before.
 
-Cards converted so far: *Data* (the input folder), *Channels* (the rows) and *Segmentation* (the method and its
-channel; the per-method parameter pages are not yet), *Image correction* and *QC* (the debris gate and focus).
+Every card of the form is a set of control specs on these fields (``analyze.form_controls``, ``qc_controls``,
+``advanced_controls`` and, with the Nanowells feature, ``nanowell_controls``), except the footer's *Run on* pop-up and
+the *Presets* menu (see ``analyze.run_footer`` and ``analyze.presets``).
 """
 
 from __future__ import annotations
@@ -113,6 +114,9 @@ class AnalyzeFormState:
     #: Nanowells (``analyze.nanowell_section``): the mode, and the section's other values by run-option key (the
     #: boxes as typed; the choices by their data).
     nanowell_on: bool = False
+    #: Whether this build can run the mode at all: it needs label-free (Cellpose) segmentation, which a profile may leave
+    #: out. Decided when the section is built, once the method picker lists what the build offers.
+    nanowell_available: bool = True
     nanowell: dict[str, Any] = field(default_factory=dict)
     #: Run scope (``analyze.well_scope``) and storage (``analyze.storage_options``): the three well lists as typed, and the
     #: two storage boxes.

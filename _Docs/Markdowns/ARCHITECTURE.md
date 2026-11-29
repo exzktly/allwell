@@ -1522,6 +1522,8 @@ allwell/
 │   │                              fields, Reuse registration, Test detection, and the run
 │   │                              validation; builds the count's model, input and cell
 │   │                              size into the Segmentation section's label-free page
+│   ├── nanowell_controls.py    ← the section's boxes as control specs on the typed state, and the
+│   │                              field tables (labels, tooltips) they are made from
 │   ├── nanowell_preflight.py   ← what is checkable before a nanowell run without reading an
 │   │                              image: record, archives, grids, overlap and seam estimate
 │   ├── nanowell_preview.py     ← the Test detection window and the marks drawn on the montage
@@ -23500,7 +23502,15 @@ read the fields; a restore that sets a widget from code reaches the state becaus
 `_run_binder`, greyed with their reasons from the state's `running` (the one flag of a run; `AnalyzeTab._running` is a
 view of it), `input_pending` and `queue_sink`; the page decides which are on screen, because the binder evaluates
 `disabled` only for a shown control. Hand-built widgets that offer a `bindingAdapter()` — `ValueCombo`, `TextCombo`,
-`SchemaPicker`, `MultiSelectButton`, `WrapCheckBox` — are bound with `adopt`. **Image correction and Measurements &
+`SchemaPicker`, `MultiSelectButton`, `WrapCheckBox` — are bound with `adopt`. **The Nanowells section**
+(`analyze/nanowell_controls.py`, which ships with the Nanowells feature) is specs over `AnalyzeFormState.nanowell` (the
+section's values by run-option key, read and written as `analyze.nanowell.<key>`) and `nanowell_on`: Plate type (a
+segmented spec) and the mode's hidden check box (a second spec on the same state, so the two cannot disagree), the
+pop-ups, every numeric box, Reuse registration with its Browse… and Test detection…. Every one is greyed while the mode is
+off by its spec's `disabled` rule, and *Cell diameter* says why it is greyed with Resize: None; whether the build can
+run the mode at all is `nanowell_available`, decided when the section is built. What the mode shows, hides and pins
+(the section, the Image correction section, the count's rows on the label-free page, the locked method picker) is
+`_refresh_nanowell_enabled`, run by an after-refresh hook of the form's binder when `nanowell_on` has changed. **Image correction and Measurements &
 filters** (`analyze/qc_controls.py`) are specs in rows the section builds: the flat-field and background pop-ups, the
 Background well, the radii and their *Disable* boxes, the FFT and mesh settings, the shape metrics, the debris gate
 and the focus measurement. Which rows a correction method offers is each spec's `visible` rule with the row as its

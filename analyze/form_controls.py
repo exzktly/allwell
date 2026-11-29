@@ -18,7 +18,8 @@ from ui.controls.spec import ControlSpec, Option
 
 
 class AnalyzeFormStore:
-    """The form's state as ``"analyze.<field>"`` paths, and the named intents its action specs raise."""
+    """The form's state as ``"analyze.<field>"`` paths (``analyze.nanowell.<key>`` for the Nanowells section's values,
+    ``analyze.channel.<uid>.<field>`` for a channel row's), and the named intents its action specs raise."""
 
     def __init__(self, state, *, intents: dict[str, Callable[[], object]] | None = None) -> None:
         self.state = state
@@ -38,6 +39,8 @@ class AnalyzeFormStore:
 
     def read(self, path: str) -> Any | None:
         name = self._name(path)
+        if name.startswith("nanowell."):
+            return self.state.nanowell.get(name.partition(".")[2])
         if name.startswith("channel."):
             row, field = self._channel(name)
             return getattr(row, field) if row is not None else None
@@ -45,6 +48,9 @@ class AnalyzeFormStore:
 
     def write(self, path: str, value) -> None:
         name = self._name(path)
+        if name.startswith("nanowell."):
+            self.state.nanowell[name.partition(".")[2]] = value
+            return
         if name.startswith("channel."):
             row, field = self._channel(name)
             if row is not None:
@@ -127,18 +133,6 @@ def row_choice(spec_id: str, label: str, bind: str, place, choices, *, tooltip="
                        tooltip=tooltip, label_hidden=hidden, **_only(visible=visible, disabled=disabled))
 
 
-def follow_nanowell_text(page, key: str, edit) -> None:
-    """Keep ``page._form_state.nanowell[key]`` equal to a Nanowells box, typed or set."""
-    page._form_state.nanowell[key] = edit.text()
-    edit.textChanged.connect(lambda text, st=page._form_state: st.nanowell.__setitem__(key, text))
-
-
-def follow_nanowell_choice(page, key: str, combo) -> None:
-    """The same for a Nanowells pop-up: the state holds the chosen entry's data."""
-    page._form_state.nanowell[key] = combo.currentData()
-    combo.currentIndexChanged.connect(lambda _i, st=page._form_state: st.nanowell.__setitem__(key, combo.currentData()))
-
-
 def follow_remote(page) -> None:
     """Keep ``page._form_state.remote_name`` equal to the run footer's *Run on* picker (built after the form), and the
     spec-rendered controls that read it (Dry-run cleanup) on it: the state is written through the binder."""
@@ -178,7 +172,9 @@ def make_form_binder(page):
         "copy_from_run": call("_open_pipeline_info"), "manage_remotes": call("open_manage_remotes"),
         "queue": call("_on_queue_requested"), "suspend": call("_suspend"), "stop": call("_stop"),
         "run": call("_run"), "pair_blanks": call("_open_background_map_editor"),
-        "browse_scratch": call("_browse_scratch")}))
+        "browse_scratch": call("_browse_scratch"),
+        "browse_nanowell_registration": call("_browse_nanowell_registration"),
+        "nanowell_preview": call("_on_nanowell_preview")}))
 
 
 PENDING_INPUT = ("The input folder is the output of a queued job that hasn't run yet — add this to the queue to run it "

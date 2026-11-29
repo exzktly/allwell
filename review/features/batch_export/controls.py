@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from review.domain.column_histogram import BINS_MAX, BINS_MIN
 from review.features.batch_export.state import FORMATS
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
@@ -58,6 +59,10 @@ class PanelStore:
         if path.startswith("axes."):
             _, key, name = path.split(".")
             return getattr(self.panel._axes_fields(key), name)
+        if path.startswith("bar."):
+            return getattr(self.panel._bar, path.split(".", 1)[1])
+        if path == "tp.chosen":
+            return self.panel._tps.chosen
         if path == "fc.control":
             return self.panel._fc_control_value()
         if path == "fc.baseline_t0":
@@ -75,6 +80,14 @@ class PanelStore:
         if path.startswith("axes."):
             _, key, name = path.split(".")
             setattr(self.panel._axes_fields(key), name, value if name in ("included", "scale") else str(value or ""))
+            return
+        if path.startswith("bar."):
+            name = path.split(".", 1)[1]
+            current = getattr(self.panel._bar, name)
+            setattr(self.panel._bar, name, type(current)(value))
+            return
+        if path == "tp.chosen":
+            self.panel._tps.chosen = frozenset(value or ())
             return
         if path == "fc.control":
             self.panel._set_fc_control(value)
@@ -209,6 +222,48 @@ FOLD_CHANGE_SPECS: tuple[ControlSpec, ControlSpec] = (
                         "No baseline turns this axis off."),
 )
 
+
+#: The Timepoints list of the modes that export per timepoint (Bar, Scatter, Response): check rows under All / None.
+TIMEPOINTS_SPEC = ControlSpec(
+    id="timepoints", kind=k.MULTI, label="Timepoints", place=k.card("Timepoints"), bind="tp.chosen",
+    options=lambda s: [Option(t, t) for t in s.panel._tps.options], registry="_tp_lb",
+    tooltip="One figure (or one file) per ticked timepoint, per export group.")
+
+NOT_SPANNING = "Cluster by applies when one figure spans the timepoints."
+NOT_VIOLIN = "Smoothing applies to the Violin display."
+NOT_HISTOGRAM = "Bins apply to the Histogram display."
+
+
+#: The Bar mode's Layout and Mean-panel-display rows (``state.BarOptions``).
+BAR_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="multi_tp", kind=k.CHECKBOX, label="Single figure spans selected timepoints",
+                place=k.card("Layout"), bind="bar.multi_tp", registry="_multi_tp_cb"),
+    ControlSpec(id="cluster", kind=k.CHOICE, label="Cluster by", place=k.card("Layout"), bind="bar.cluster",
+                options=(Option("well", "Well"), Option("timepoint", "Timepoint")),
+                disabled=lambda s: None if s.panel._bar.multi_tp else NOT_SPANNING, registry="_group_mode_cb",
+                tooltip="When one figure spans the timepoints."),
+    ControlSpec(id="pool_reps", kind=k.CHECKBOX, label="Pool replicate-set wells into one bar",
+                place=k.card("Layout"), bind="bar.pool_reps", registry="_pool_reps_cb"),
+    ControlSpec(id="display", kind=k.SEGMENTED, label="Mean panel display", place=k.card("Display"),
+                bind="bar.display",
+                options=(Option("bar", "Bars"), Option("beeswarm", "Beeswarm"), Option("violin", "Violin"),
+                         Option("histogram", "Histogram", tip=(
+                             "Each column's cells binned, mirrored about the column. Every column's bars sum to 1 "
+                             "and all columns share one set of bins and one width scale, so widths compare across "
+                             "columns."))),
+                registry="_display_mode_seg"),
+    # A slider, which the specs have no kind for: the panel builds it (with its readout) and ``adopt`` binds it.
+    ControlSpec(id="violin_smooth", kind=k.NUMBER, label="Violin smoothing", place=k.card("Display"),
+                bind="bar.violin_smooth", minimum=5, maximum=200,
+                disabled=lambda s: None if s.panel._bar.display == "violin" else NOT_VIOLIN,
+                registry="_violin_smooth_slider"),
+    ControlSpec(id="hist_bins", kind=k.NUMBER, label="Histogram bins", place=k.card("Display"),
+                bind="bar.hist_bins", minimum=BINS_MIN, maximum=BINS_MAX,
+                disabled=lambda s: None if s.panel._bar.display == "histogram" else NOT_HISTOGRAM,
+                tooltip="How many bins each figure's range is split into. A count metric bins on whole numbers, one "
+                        "bin per value when the range fits.",
+                registry="_hist_bins_spin"),
+)
 
 NOT_DRAWN = "This panel is unticked, so it is not drawn."
 _LIMIT_TIP = "Leave blank to autoscale this bound."

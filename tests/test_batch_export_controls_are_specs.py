@@ -170,3 +170,32 @@ def test_the_axes_block_writes_the_fields_the_run_parses_once(qtbot):
     assert not last[1].isEnabled() and last[1].toolTip().endswith(NOT_DRAWN)
     assert not panel._snapshot_axes().for_panel(keys[-1]).included
     assert box.isEnabled() and lo.isEnabled()
+
+
+def test_the_timepoints_list_writes_the_state_the_run_reads_in_the_list_s_order(qtbot):
+    panel = _panel(qtbot, "BarBatchExportPanel")
+    panel._set_timepoints(["0", "24", "48"])
+    assert panel._tp_lb.keys() == ["0", "24", "48"] and panel._selected_tps() == ["0", "24", "48"], "all by default"
+    panel._tp_lb.setAll(False)
+    assert panel._selected_tps() == []
+    boxes = panel._tp_lb.boxes()
+    boxes[2].setChecked(True)
+    boxes[0].setChecked(True)
+    assert panel._tps.chosen == frozenset({"0", "48"}) and panel._selected_tps() == ["0", "48"]
+    panel._set_timepoints(["12"])
+    assert panel._tp_lb.keys() == ["12"] and panel._selected_tps() == ["12"], "a new dataset re-offers all of its own"
+
+
+def test_the_bar_layout_and_display_rows_write_the_options_a_run_reads(qtbot):
+    from review.features.batch_export.controls import NOT_SPANNING
+
+    panel = _panel(qtbot, "BarBatchExportPanel")
+    bar = panel._bar
+    assert (bar.multi_tp, bar.cluster, bar.pool_reps, bar.display) == (False, "well", True, "bar")
+    assert not panel._group_mode_cb.isEnabled() and panel._group_mode_cb.toolTip().endswith(NOT_SPANNING)
+    panel._multi_tp_cb.setChecked(True)
+    assert bar.multi_tp and panel._group_mode_cb.isEnabled()
+    panel._group_mode_cb.setCurrentIndex(panel._group_mode_cb.findData("timepoint"))
+    panel._pool_reps_cb.setChecked(False)
+    assert (bar.cluster, bar.pool_reps) == ("timepoint", False)
+    assert panel._summary_figure_lead() == "One figure spanning every selected timepoint"

@@ -44,14 +44,19 @@ def panel(qtbot, mini_dataset):
 
 
 def test_choosing_histogram_hands_the_bin_count_its_control(panel):
-    assert not panel._hist_bins_spin.isEnabled()
-    panel._mode_hist_rb.setChecked(True)
+    from review.features.batch_export.controls import NOT_HISTOGRAM, NOT_VIOLIN
+
+    seg = panel._display_mode_seg
+    assert not panel._hist_bins_spin.isEnabled() and panel._hist_bins_spin.toolTip().endswith(NOT_HISTOGRAM)
+    seg.setCurrentByData("histogram")
     assert panel._hist_bins_spin.isEnabled() and not panel._violin_smooth_slider.isEnabled()
+    assert panel._violin_smooth_slider.toolTip().endswith(NOT_VIOLIN)
     panel._hist_bins_spin.setValue(4)
     assert panel._display_choice() == ("histogram", 1.0, 4)
-    panel._mode_violin_rb.setChecked(True)
-    assert not panel._hist_bins_spin.isEnabled()
-    assert panel._display_choice()[0] == "violin"
+    seg.setCurrentByData("violin")
+    assert not panel._hist_bins_spin.isEnabled() and panel._violin_smooth_slider.isEnabled()
+    panel._violin_smooth_slider.setValue(150)
+    assert panel._display_choice()[:2] == ("violin", 1.5)
 
 
 def test_the_figure_is_drawn_as_histograms_at_the_panel_s_bin_count(panel):

@@ -39,7 +39,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QListWidgetItem,
     QMessageBox,
     QWidget,
 )
@@ -266,15 +265,12 @@ class ResponseBatchExportPanel(BatchExportPanel):
         """
         from review.core.timepoint_sync import plottable_timepoints
 
-        self._tp_lb.clear()
         try:
             timepoints = [float(t) for t in plottable_timepoints(self._ctx)]
         except Exception:
             _logger.exception("Response batch export: reading timepoints failed")
             timepoints = []
-        for tp in sorted(set(timepoints)):
-            self._tp_lb.addItem(QListWidgetItem(f"{tp:g}"))
-        self._tp_select_all()
+        self._set_timepoints(f"{tp:g}" for tp in sorted(set(timepoints)))
 
     def showEvent(self, event) -> None:  # type: ignore[override]
         super().showEvent(event)
@@ -284,7 +280,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         # variables of the previous dataset exports against a variable this
         # plate does not have, and the empty figure blames the user's fill.
         self._refresh_variable_combos()
-        if self._tp_lb.count() == 0:
+        if not self._tps.options:
             self._init_timepoints()
 
     # ── variables ────────────────────────────────────────────────────────

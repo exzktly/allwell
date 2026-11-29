@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
-    QListWidgetItem,
     QMessageBox,
     QWidget,
 )
@@ -284,10 +283,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 tps.update(float(t) for t in tp)
             timepoints = sorted(tps)
         tp_vals = [f"{tp:.1f}" for tp in timepoints] if timepoints else ["0.0"]
-        self._tp_lb.clear()
-        for tp in tp_vals:
-            self._tp_lb.addItem(QListWidgetItem(tp))
-        self._tp_select_all()
+        self._set_timepoints(tp_vals)
 
     def _build_axis_row(
         self, form: FormGrid, *, axis_label: str, include_fraction: bool,

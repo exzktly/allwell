@@ -14,6 +14,7 @@ pytest.importorskip("PySide6")
 
 from tests.test_remote_dialog import isolated_config  # noqa: E402,F401
 from tests.test_remote_storage_dialog import _LocalCache, staged  # noqa: E402,F401
+from PySide6.QtWidgets import QDialog  # noqa: E402
 from ui.controls.binding import bound_of  # noqa: E402
 
 
@@ -48,7 +49,7 @@ def test_the_scheduler_test_s_one_button_is_a_spec_that_reads_cancel_then_close(
     dlg._on_done(ProbeResult(returncode=0, output=[]))
     assert dlg._close_btn.text() == "Close"
     dlg._close_btn.click()
-    assert dlg.result() == dlg.Rejected
+    assert dlg.result() == QDialog.Rejected
     qtbot.waitUntil(probe.returned.is_set, timeout=5000)
 
 

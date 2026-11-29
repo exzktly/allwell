@@ -55,6 +55,9 @@ class PanelStore:
         if path.startswith("pick."):
             _, attr, field = path.split(".")
             return getattr(self.panel._picks[attr], field)
+        if path.startswith("axes."):
+            _, key, name = path.split(".")
+            return getattr(self.panel._axes_fields(key), name)
         if path == "fc.control":
             return self.panel._fc_control_value()
         if path == "fc.baseline_t0":
@@ -68,6 +71,10 @@ class PanelStore:
         if path.startswith("pick."):
             _, attr, field = path.split(".")
             self.panel._set_pick(attr, field, str(value or ""))
+            return
+        if path.startswith("axes."):
+            _, key, name = path.split(".")
+            setattr(self.panel._axes_fields(key), name, value if name in ("included", "scale") else str(value or ""))
             return
         if path == "fc.control":
             self.panel._set_fc_control(value)
@@ -201,6 +208,46 @@ FOLD_CHANGE_SPECS: tuple[ControlSpec, ControlSpec] = (
                 tooltip="Divide each bar / curve by its own value at the reference timepoint. "
                         "No baseline turns this axis off."),
 )
+
+
+NOT_DRAWN = "This panel is unticked, so it is not drawn."
+_LIMIT_TIP = "Leave blank to autoscale this bound."
+_SCALE_TIP = ("Auto leaves the scale to the figure — which for a dose axis means the one it derives from the doses, "
+              "and elsewhere the app-wide Export Style setting.")
+
+
+def axes_row_specs(key: str, *, label: str, ticked: bool, scale_labels: tuple[str, ...] | None,
+                   limit_width: int) -> list[ControlSpec]:
+    """One row of the Axes block: (a tick for a panel,) min, max and (where the mode offers it) a scale.
+
+    *key* is ``x`` or a panel's key; the controls are bound to ``axes.<key>.<field>`` and registered as
+    ``_axes_<key>_<field>``. A panel's three fields are greyed, saying why, while the panel is unticked."""
+    group = f"axes_{key}"
+    place = k.card("Axes", group)
+
+    def off(store: PanelStore) -> str | None:
+        return None if key == "x" or store.panel._axes_fields(key).included else NOT_DRAWN
+
+    specs = []
+    if ticked:
+        specs.append(ControlSpec(
+            id=f"axes_{key}_included", kind=k.CHECKBOX, label=label, place=place, bind=f"axes.{key}.included",
+            registry=f"_axes_{key}_included",
+            tooltip=f"Draw the {label} panel, and set its y range.\nUnticked, the figure comes out with one fewer row "
+                    "rather than with an empty frame where it was."))
+    for field_, name in (("low", "min"), ("high", "max")):
+        specs.append(ControlSpec(
+            id=f"axes_{key}_{field_}", kind=k.TEXT, label=f"{label} {name}", place=place,
+            bind=f"axes.{key}.{field_}", placeholder=name, max_width=limit_width, disabled=off,
+            tooltip=_LIMIT_TIP, registry=f"_axes_{key}_{field_}",
+            label_hidden="a field in the Axes table, named by its column heading and its placeholder"))
+    if scale_labels:
+        specs.append(ControlSpec(
+            id=f"axes_{key}_scale", kind=k.CHOICE, label=f"{label} scale", place=place, bind=f"axes.{key}.scale",
+            options=tuple(Option(i, text) for i, text in enumerate(scale_labels)), disabled=off, tooltip=_SCALE_TIP,
+            registry=f"_axes_{key}_scale",
+            label_hidden="a column of the Axes table, named by its heading"))
+    return specs
 
 
 def channel_specs(attr: str) -> tuple[ControlSpec, ControlSpec]:

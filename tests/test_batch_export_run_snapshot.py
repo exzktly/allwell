@@ -241,7 +241,10 @@ class _FcStub:
     _FC_PER_SAMPLE = BatchExportPanel._FC_PER_SAMPLE
     _build_fold_change_widgets = BatchExportPanel._build_fold_change_widgets
     _repopulate_fc_control_combo = BatchExportPanel._repopulate_fc_control_combo
-    _drop_per_sample_entry = BatchExportPanel._drop_per_sample_entry
+    _fc_control_entries = BatchExportPanel._fc_control_entries
+    _fc_per_sample_in_force = BatchExportPanel._fc_per_sample_in_force
+    _fc_control_value = BatchExportPanel._fc_control_value
+    _set_fc_control = BatchExportPanel._set_fc_control
     _fc_state = BatchExportPanel._fc_state
 
 
@@ -258,6 +261,10 @@ def _fc_panel(mode, control_map):
     s._fc_control_map = {k: ControlRef.for_well(v) for k, v in control_map.items()}
     s._fc_control_render = "self"
     s._fc_vs_t0_on = False
+    from review.features.batch_export.controls import PanelStore
+    from ui.controls.binding import Binder
+
+    s._cmd_binder = Binder(PanelStore(s))
     holder = QWidget()
     s._build_fold_change_widgets(QHBoxLayout(holder))
     s._holder = holder          # keep the parent alive for the test's lifetime

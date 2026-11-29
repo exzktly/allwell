@@ -117,7 +117,10 @@ def _channel_row_stub(cls):
         _all_export_channels = cls._all_export_channels
         _fold_change_control_refs = cls._fold_change_control_refs
         _repopulate_fc_control_combo = cls._repopulate_fc_control_combo
-        _drop_per_sample_entry = cls._drop_per_sample_entry
+        _fc_control_entries = cls._fc_control_entries
+        _fc_per_sample_in_force = cls._fc_per_sample_in_force
+        _fc_control_value = cls._fc_control_value
+        _set_fc_control = cls._set_fc_control
         _CHANNEL_COMBO_ATTRS = cls._CHANNEL_COMBO_ATTRS
         _groups_for_export = cls._groups_for_export
         _draws_fraction = getattr(cls, "_draws_fraction", None)

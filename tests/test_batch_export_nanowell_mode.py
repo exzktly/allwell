@@ -32,6 +32,7 @@ def panel(qtbot, run_with_a_cell, tmp_path):  # noqa: F811
     p = NanowellBatchExportPanel(ctx, window)
     p._groups = [BarGroup("Drug A", solo_wells=["A01", "B07"])]   # B07 has no nanowell table
     p._out_dir_edit.setText(str(tmp_path / "export"))
+    p._out_dir_edit.editingFinished.emit()
     for i in range(p._metric_list.count()):
         item = p._metric_list.item(i)
         item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in ("n", "c") else Qt.Unchecked)

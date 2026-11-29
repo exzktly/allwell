@@ -371,7 +371,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
                 "moving_centred": bool(self._moving_kind_cb.currentData()),
                 "baseline_moving": (self._baseline_moving_spin.value()
                                     if self._baseline_moving_spin.value() >= 2 else 0),
-                "fmt": self._fmt_cb.currentText(), "channel": self._ctx.state.channel.active_channel,
+                "fmt": self._out.fmt, "channel": self._ctx.state.channel.active_channel,
                 "thresholds": self._thresholds()[0], "subset": (subset := self._subset()),
                 "subset_label": self._subset_name(subset)}
 

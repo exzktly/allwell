@@ -423,7 +423,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         # whatever the user has left the panel on by the time it runs. A run
         # exports one configuration or, if the user moves a control, still one:
         # the one that was on screen when they pressed the button.
-        fmt = self._fmt_cb.currentText()
+        fmt = self._out.fmt
         channel = (self._selected_export_channel()
                    or self._ctx.state.channel.active_channel or "")
         metric_key = self._selected_export_metric_key("_response_channel_cb")

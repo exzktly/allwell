@@ -561,7 +561,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         if not timepoints:
             QMessageBox.warning(self, "No timepoint", "Select at least one valid timepoint.")
             return
-        fmt = self._fmt_cb.currentText()
+        fmt = self._out.fmt
         split_by_tp = self._scatter_split_tp_cb.isChecked()
         # Read once, here: everything below runs with the event loop pumping
         # between jobs, so anything read inside a job is whatever the user has

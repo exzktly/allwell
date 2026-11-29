@@ -485,13 +485,14 @@ def toggle_tab(ctx, tab: str, *, anchor: QWidget | None = None) -> bool:
 
 
 def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "appearance",
-         large: bool = False, anchor: QWidget | None = None) -> bool:
+         large: bool = False, anchor: QWidget | None = None, owned: bool = False) -> bool:
     """Show *widget* as a page of the inspector, opening it if it is closed.
 
     *anchor* is the control that was pressed; in Split View its pane becomes
     the one served. Pushing the page already on show closes it again when it
     is the only thing the inspector was opened for, so a band's value button
-    works as a toggle."""
+    works as a toggle. *owned*: *widget* was built for the inspector, which
+    deletes it when it leaves (``Inspector.pushPage``)."""
     serve_widget(ctx, anchor)
     h = host(ctx)
     _fill_roots(ctx, h)
@@ -499,7 +500,7 @@ def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "appearance",
     if not _open_host(ctx, h):
         return False
     h.wanted = True
-    insp.pushPage(key, title, widget, tab=tab, large=large)
+    insp.pushPage(key, title, widget, tab=tab, large=large, owned=owned)
     if anchor is not None:
         _pushed_by[widget] = anchor
     return True

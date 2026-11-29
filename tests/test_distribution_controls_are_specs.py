@@ -24,6 +24,15 @@ def page(qtbot, mini_dataset):
     return ctx
 
 
+def _open_replicates(ctx):
+    """Press the Replicates row, as a user does: its panel is built for the inspector when it opens
+    (``inspector_panels.make_spec_panel``), so its Pool switch exists only while it is on show."""
+    from review.core import inspector_panels
+
+    assert inspector_panels.press(ctx.widgets.get("_distribution_replicates_btn")), "the panel did not open"
+    return ctx.widgets.get("_distribution_pool_cb")
+
+
 def _ylabels(ctx):
     return [ax.get_ylabel() for ax in ctx.widgets.get("_distribution_fig").axes]
 
@@ -58,7 +67,7 @@ def test_the_pool_switch_is_greyed_without_a_set_and_says_why(page):
     from review.features.distribution import controller as dc
     from review.features.distribution.controls import NO_REPLICATE_SET
 
-    switch = page.widgets.get("_distribution_pool_cb")
+    switch = _open_replicates(page)
     dc.redraw_distribution(page)
     assert switch.isEnabled()
     page.state.selection.selections = []
@@ -70,5 +79,30 @@ def test_the_pool_switch_is_greyed_without_a_set_and_says_why(page):
 def test_the_replicates_row_reads_what_the_switch_says(page):
     row = page.widgets.get("_distribution_replicates_btn")
     assert row.text().startswith("Replicates: Pooled")
-    page.widgets.get("_distribution_pool_cb").setChecked(False)
+    _open_replicates(page).setChecked(False)
     assert row.text().startswith("Replicates: Each well")
+
+
+def test_the_replicates_panel_is_built_for_the_inspector_and_deleted_when_it_leaves(page):
+    """A spec panel is the inspector's own page: built when it opens, deleted when it leaves, rebuilt showing the state
+    as it is now. A panel lent and given back would survive the pop; one rebuilt from a stale copy would show the old
+    value; a binder that kept the deleted switch's record would hold two Pool controls after reopening."""
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    from review.core import inspector_service
+
+    first = _open_replicates(page)
+    assert inspector_service.inspector(page).isAncestorOf(first)
+    first.setChecked(False)
+    inspector_service.pop(page)
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not shiboken6.isValid(first), "the page outlived its leaving"
+    binder = page.widgets.get("_distribution_binder")
+    assert binder.store.read("distribution.pool_replicates") is False, "the choice outlives the page that took it"
+    binder.refresh()
+    assert [b.spec.id for b in binder.controls()].count("pool") == 0
+
+    again = _open_replicates(page)
+    assert again is not first and not again.isChecked(), "the rebuilt switch shows the state, not a default"
+    assert [b.spec.id for b in binder.controls()].count("pool") == 1

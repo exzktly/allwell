@@ -84,6 +84,9 @@ class Panel:
     #: A Data page (:func:`make_data_page`): the Data tab's root at the desk, a
     #: row of the band on a phone, whose button the desk never shows.
     desk_root: bool = False
+    #: A spec panel (:func:`make_spec_panel`): fills a fresh content widget each time the panel is shown, which the
+    #: inspector owns and deletes on leave. ``content`` is then the one on show, or the last one built.
+    build: Callable[[QWidget, QVBoxLayout], None] | None = None
 
 
 #: Every live panel button. A set of weak references and nothing else: a
@@ -160,6 +163,34 @@ def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "app
     refresh(btn)
     btn.clicked.connect(lambda _=False, b=btn: press(b))
     return btn, content, content_layout
+
+
+def make_spec_panel(text: str, parent: QWidget, build: Callable[[QWidget, QVBoxLayout], None], *, ctx=None,
+                    tab: str = "data", summary: Callable[[], str] | None = None, large: bool = False):
+    """A band button whose panel is built for the inspector each time it is shown, from *build*, and deleted when it
+    leaves — for a panel made of control specs only, whose every value lives on the page's store
+    (``ui.controls``). ``build(content, layout)`` renders the specs into *layout* on the page's own binder, which
+    keeps one record per home a spec is rendered in and drops the deleted ones. A panel with hand-built content uses
+    :func:`make_popover_button`, whose content is kept and lent (``_Docs/Markdowns/CONTROL_SPEC_TRACKER.md`` §4.9).
+    Returns the button."""
+    btn, content, _layout = make_popover_button(text, parent, ctx=ctx, tab=tab, summary=summary, large=large)
+    panel = panel_of(btn)
+    panel.build = build
+    content.deleteLater()           # the placeholder: every content is built when the panel is shown
+    return btn
+
+
+def _fresh_content(panel: Panel) -> QWidget:
+    """A spec panel's content, built now for the inspector to own."""
+    content = QWidget()
+    content.setObjectName("InspectorPanel")
+    lay = QVBoxLayout(content)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(theme.Spacing.sm)
+    panel.build(content, lay)
+    lay.addStretch(1)
+    panel.content = content
+    return content
 
 
 def make_data_page(text: str, band: QWidget, *, ctx=None):
@@ -312,8 +343,10 @@ def press(button: QWidget) -> bool:
         inspector_service.pop(ctx)                  # the button is a toggle
         return False
     _run_on_open(panel)
-    panel.shown = inspector_service.push(ctx, panel.title, panel.title, panel.content,
-                                         tab=panel.tab, large=panel.large, anchor=button)
+    owned = panel.build is not None
+    content = _fresh_content(panel) if owned else panel.content
+    panel.shown = inspector_service.push(ctx, panel.title, panel.title, content,
+                                         tab=panel.tab, large=panel.large, anchor=button, owned=owned)
     return panel.shown
 
 

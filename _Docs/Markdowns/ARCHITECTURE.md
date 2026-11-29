@@ -639,6 +639,20 @@ many for rows of their own (Nanowells): at the desk it is the inspector's Data
 tab, with no button on the band; in phone layout its button is the band's
 *Settings ›* row, because there the sheet's Data tab is the band itself.
 
+A panel's content is built once, with its page, and **lent**: the inspector
+(`widgets/inspector.Inspector`) re-parents it into a page and gives it back to
+its home on leave. A panel made of control specs alone is declared instead by a
+builder (`inspector_panels.make_spec_panel(text, parent, build, …)`): pressing
+its button builds a fresh content widget — `build(content, layout)` renders the
+specs on the page's own binder — and pushes it as an **owned** page
+(`Inspector.pushPage(…, owned=True)`, `inspector_service.push(…, owned=True)`),
+which the inspector deletes when it leaves rather than giving back. Every value
+lives on the page's store and the binder drops a deleted control's record on its
+next refresh, so the page that opens shows the state as it is and nothing is
+kept between openings. A panel with hand-built content keeps lending. Distribution's
+*Replicates ›* panel is a spec panel; `_Docs/Markdowns/CONTROL_SPEC_TRACKER.md`
+§4.9 holds the design and which panels are all specs.
+
 **The Appearance tab is one page** (`review/core/appearance_tab.py`, its root
 finder): the page's display options at the top of the figure's style panel's
 column (`ExportStyleSidebar.setLeading`), the figure's style sections under a
@@ -1978,7 +1992,9 @@ review/
 │   │                                    use: push / open_tab / show_detail / close (§2 *The inspector*)
 │   ├── inspector_panels.py           ← make_popover_button: a band button whose panel is a page of
 │   │                                    the inspector — a tab's root, a Data row, a Display row; and
-│   │                                    make_data_page, a page that is the Data tab at the desk (§2)
+│   │                                    make_data_page, a page that is the Data tab at the desk; and
+│   │                                    make_spec_panel, a panel built for the inspector each time it
+│   │                                    opens and deleted when it leaves (§2)
 │   ├── statistics_panel.py           ← make_statistics_panel: the Data tab's Statistics row (error band's
 │   │                                    SEM/SD and per-FOV spread) every error-band page builds (§2)
 │   ├── band_fixed_actions.py         ← finish_band: the one factory that ends every band in its tab

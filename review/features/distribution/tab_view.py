@@ -53,7 +53,7 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
 
     # The controls written as specs (``controls.SPECS``), rendered into their homes here and kept on the state by one
     # binder (``controller.refresh_controls``).
-    from review.core.inspector_panels import make_popover_button, refresh as _refresh_row
+    from review.core.inspector_panels import make_popover_button, make_spec_panel, refresh as _refresh_row
     from ui.controls.binding import Binder
     from ui.controls.build import ColumnRows, render_band, render_form, render_rows
     from widgets.form_grid import FormGrid
@@ -82,13 +82,19 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     # With replicate sets on the plate, a well click shows its whole set and the figure pools the set's wells into one
     # series; off, each of those wells is drawn as its own series. Pooling changes the numbers drawn, so it is a Data
     # row, "Replicates: Pooled ›", not a Display option (#1375).
-    reps_btn, reps_panel, reps_lay = make_popover_button(
-        "Replicates", ctrl, ctx=ctx, tab="data", summary=lambda: controls.pool_summary(ctx))
+    # Its panel is specs only, so it is built for the inspector each time it opens and deleted when it leaves
+    # (``inspector_panels.make_spec_panel``); the binder keeps the controls on the state wherever they are rendered.
+    reps_specs = placed("data", "Replicates")
+
+    def build_reps(panel, lay):
+        render_rows(ColumnRows(panel, lay), reps_specs, binder, registry=reg)
+        binder.refresh()
+
+    reps_btn = make_spec_panel("Replicates", ctrl, build_reps, ctx=ctx, tab="data",
+                               summary=lambda: controls.pool_summary(ctx))
     reps_btn.setToolTip("Draw each replicate set as one pooled series, or each of its wells as its own")
     reg.register("_distribution_replicates_btn", reps_btn)
-    render_rows(ColumnRows(reps_panel, reps_lay), placed("data", "Replicates"), binder, registry=reg)
     binder.after_refresh(lambda: _refresh_row(reps_btn))
-    reps_lay.addStretch(1)
     ctrl.add_scope("", reps_btn)
     display_lay.addStretch(1)
     ctrl.add_action(display_btn)

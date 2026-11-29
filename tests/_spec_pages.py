@@ -91,6 +91,11 @@ def _distribution_page(qtbot, tmp_path):
     ctx, _window, _frame, _bands = build_page(qtbot, "Distribution", build_mini_dataset(tmp_path / "mini"))
     wells = sorted(ctx.state.dataset.well_paths)[:2]
     ctx.state.selection.selections = [make_selection(name="Treated", wells=wells)]     # a set, so Pool can act
+    # The Replicates panel is built for the inspector when it opens (``inspector_panels.make_spec_panel``): open it,
+    # so the walk reaches its control.
+    from review.core import inspector_panels
+
+    inspector_panels.press(ctx.widgets.get("_distribution_replicates_btn"))
     return ctx
 
 

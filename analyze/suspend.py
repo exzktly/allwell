@@ -175,7 +175,7 @@ class AnalyzeSuspendMixin:
     """Suspend / resume behaviour for ``AnalyzeTab``.
 
     Expects the host to provide ``_runner``, ``_collect_run_spec``,
-    ``_log_line``, ``_input_edit``, ``_well_done`` / ``_well_total``,
+    ``_log_line``, ``_form_state``, ``_well_done`` / ``_well_total``,
     ``start_run``, and ``_suspend_btn`` / ``_resume_banner`` widgets.
     """
 
@@ -306,7 +306,7 @@ class AnalyzeSuspendMixin:
         raw = str((spec_json.get("opts") or {}).get("raw") or "").strip()
         run = SuspendedRun(
             spec=spec_json,
-            input_dir=raw or self._input_edit.text().strip(),
+            input_dir=raw or self._form_state.input_dir.strip(),
             output_dir=str(out_dir),
             suspended_at=time.time(),
             # Both pointers carry it, because a suspend writes both. Filtering
@@ -640,7 +640,7 @@ class AnalyzeSuspendMixin:
         """
         raw = ""
         with swallow("reading the input field for the resume banner"):
-            raw = self._input_edit.text().strip()
+            raw = self._form_state.input_dir.strip()
         if not raw:
             return ""
         resolved = self.UNRESOLVED

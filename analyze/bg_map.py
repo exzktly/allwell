@@ -394,7 +394,7 @@ class AnalyzeBackgroundMapMixin:
         """
         from services.input_resolution_service import iter_all_well_tokens
 
-        raw = getattr(self, "_preflight_input", "") or self._input_edit.text().strip()
+        raw = getattr(self, "_preflight_input", "") or self._form_state.input_dir.strip()
         if not raw:
             return list(_ALL_WELLS)
         wells: list[str] = []
@@ -1070,7 +1070,7 @@ class AnalyzeBackgroundMapMixin:
             # parse its filenames with the form's schema, so neither can be
             # asked. The pipeline refuses the same two things at run start.
             return None
-        input_dir = Path(self._input_edit.text().strip())
+        input_dir = Path(self._form_state.input_dir.strip())
         missing = [w for w in wells if not well_present_in_input(input_dir, w)]
         if missing:
             label = ", ".join(f"'{w}'" for w in missing)

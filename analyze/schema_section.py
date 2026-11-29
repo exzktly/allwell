@@ -225,7 +225,7 @@ class AnalyzeSchemaSectionMixin:
         An empty field is its own answer and says so, rather than scanning the
         process's working directory.
         """
-        folder = self._input_edit.text().strip() if hasattr(self, "_input_edit") else ""
+        folder = self._form_state.input_dir.strip() if hasattr(self, "_input_edit") else ""
         if not folder:
             self._set_schema_detection(
                 "Choose an input folder first — there are no filenames to read.",

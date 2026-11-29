@@ -73,7 +73,7 @@ class AnalyzePipelineInfoMixin:
         """Pick a pipeline_info.json and repopulate every form field from it."""
         start = ""
         try:
-            start = self._input_edit.text().strip()
+            start = self._form_state.input_dir.strip()
         except Exception:
             swallowed()
         path, _ = QFileDialog.getOpenFileName(

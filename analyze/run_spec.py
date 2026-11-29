@@ -299,7 +299,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             self._sync_run_for_pending()
             self._refresh_output()
             return
-        self._pending_input = (self._input_edit.text().strip(), note)
+        self._pending_input = (self._form_state.input_dir.strip(), note)
         self._sync_run_for_pending()
         layout = (projection or {}).get("layout")
         if layout:

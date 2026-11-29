@@ -478,7 +478,7 @@ class AnalyzeNanowellSectionMixin:
             return
         from analyze.nanowell_preflight import record_pixel_size_um
 
-        pixel = record_pixel_size_um(self._input_edit.text().strip())
+        pixel = record_pixel_size_um(self._form_state.input_dir.strip())
         if pixel is None:
             note.setText(f"The {px:g} px cell diameter set for Cellpose is not used in nanowell mode, which takes the "
                          "cell size in µm: enter it here (no acquisition record giving the pixel size was found to "
@@ -652,7 +652,7 @@ class AnalyzeNanowellSectionMixin:
         if not problems and check_input:
             from analyze.nanowell_preflight import nanowell_input_report
 
-            problems, warnings = nanowell_input_report(self._input_edit.text().strip(), opts)
+            problems, warnings = nanowell_input_report(self._form_state.input_dir.strip(), opts)
             for warning in warnings:                # said, not refused: the run goes on, so say it where the run logs
                 self._nanowell_log_once(warning)
         return "\n".join(problems) if problems else None

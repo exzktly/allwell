@@ -27,6 +27,8 @@ from PySide6.QtWidgets import (
 
 from analyze.advanced_section import AnalyzeAdvancedSectionMixin
 from analyze.form_chrome import AnalyzeFormChromeMixin
+from analyze.form_controls import INPUT_BROWSE
+from ui.controls.build import render_actions
 from analyze.storage_options import storage_options
 from analyze.well_scope import AnalyzeRunScopeMixin, well_scope_options
 from analyze.domain.fields import (  # noqa: F401 — re-exported for analyze.tab
@@ -129,8 +131,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         # Never disabled: choosing a folder is what lets the schema be detected,
         # so a lock on the folder until the schema was valid pointed each half
         # of the form at the other. A schema problem stops Run instead.
-        self._browse_btn = buttons.default("Browse…", in_pick)
-        self._browse_btn.clicked.connect(self._browse_input)
+        (self._browse_btn,) = render_actions([INPUT_BROWSE], self._form_binder)
         ipl.addWidget(self._browse_btn)
 
         # Where the run writes, once the input resolves to an output folder:
@@ -155,7 +156,11 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._set_status(self._layout_lbl, "", quiet=False)
 
 
+        # The state follows the display on every change, typed or set (a pick, a preset, a sidecar, a queued job),
+        # before anything reacts to it; every reader reads the state.
+        self._input_edit.textChanged.connect(lambda text: setattr(self._form_state, "input_dir", text))
         self._input_edit.textChanged.connect(lambda _: (self.forget_carried_run_problems(), self._refresh_output()))
+        self._form_binder.refresh()
 
     def _build_channels_section(self, parent: QWidget) -> None:
         """What the plate is, and its channels: one row each, with its role."""
@@ -356,7 +361,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             return ("The positive and negative control wells are the same well "
                     f"('{pos}').\n\nThey have to differ — the threshold comes "
                     "from the separation between them.")
-        input_dir = Path(self._input_edit.text().strip())
+        input_dir = Path(self._form_state.input_dir.strip())
         from services.input_resolution_service import well_present_in_input
         missing_wells = [w for w in (pos, neg) if check_input  # False: input not readable yet
                          and not well_present_in_input(input_dir, w)]
@@ -380,7 +385,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             cyto = ""
         sd_prob, sd_nms = self._stardist_threshold_values()
         opts = dict(
-            raw=Path(raw_text) if (raw_text := self._input_edit.text().strip()) else "",
+            raw=Path(raw_text) if (raw_text := self._form_state.input_dir.strip()) else "",
             scratch_dir=self._scratch_edit.text().strip() or None,
             nuclear_token=self._nuclear_token_edit.text().strip() or "NIR",
             fluor_tokens=self._fluor_tokens_list(),

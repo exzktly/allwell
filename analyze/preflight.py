@@ -93,7 +93,7 @@ class _ScanSignals(QObject):
 class AnalyzePreflightMixin:
     """Pre-run reporting for ``AnalyzeTab``.
 
-    Expects the host to provide ``_input_edit``, ``_apply_pipeline_info``,
+    Expects the host to provide ``_form_state`` (and its ``_input_edit`` display), ``_apply_pipeline_info``,
     ``_collect_run_options``, ``_log_line`` and ``_running``.
     """
 
@@ -282,7 +282,7 @@ class AnalyzePreflightMixin:
         scope = target
         if not scope:
             with swallow("reading the input field for the resume card"):
-                if self._input_edit.text().strip():
+                if self._form_state.input_dir.strip():
                     scope = self.UNRESOLVED
         self.refresh_resume_banner(current_output_dir=scope)
         if not target or getattr(self, "_running", False):

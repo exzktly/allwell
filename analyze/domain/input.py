@@ -61,7 +61,7 @@ class AnalyzeInputMixin:
         fired. Saying so costs a refusal the user can act on; failing open costs
         a run.
         """
-        raw_str = self._input_edit.text().strip() if hasattr(self, "_input_edit") else ""
+        raw_str = self._form_state.input_dir.strip() if hasattr(self, "_input_edit") else ""
         if not raw_str:
             return None
         try:
@@ -268,7 +268,7 @@ class AnalyzeInputMixin:
         """
         if self._suspend_output_refresh:
             return
-        raw_str = self._input_edit.text().strip()
+        raw_str = self._form_state.input_dir.strip()
         pending = getattr(self, "_pending_input", None)
         if pending is not None and pending[0] != raw_str:
             # The user replaced the queued job's output with a real folder.

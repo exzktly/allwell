@@ -369,7 +369,7 @@ def _wells_and_timepoints(tab) -> tuple[dict[str, Path], dict[str, list[str]], s
     from pipeline.nanowell_task import timepoint_order
     from util.acquisition_record import AcquisitionRecordError, read_record_file
 
-    raw = tab._input_edit.text().strip()
+    raw = tab._form_state.input_dir.strip()
     if not raw:
         return {}, {}, "No input folder selected."
     folder = wells_directory(raw)

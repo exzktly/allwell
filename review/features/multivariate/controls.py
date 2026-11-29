@@ -22,6 +22,7 @@ from review.data.data_loading import get_all_timepoints
 from review.features.multivariate import controller as mv_ctrl
 from review.features.multivariate import state as mv_state
 from review.features.multivariate.collect import available_feature_columns, column_display_label
+from ui import theme
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -147,7 +148,10 @@ SPECS: tuple[ControlSpec, ...] = (
     # Faceting: value + row + col + statistic.
     ControlSpec(id="facet_value", kind=k.CHOICE, label="Value", place=k.band("facet"),
                 bind="multivariate.facet_value_col", options=_facet_value_options,
-                visible=_in(mv_state.MODE_FACET), registry="_mv_facet_value_cb"),
+                visible=_in(mv_state.MODE_FACET), registry="_mv_facet_value_cb",
+                # Its entries are measurement columns ("Mcherry total intensity"): a ceiling, so a long one elides
+                # rather than wrapping the band onto a second row beside Rows, Cols and Statistic.
+                max_width=theme.Metrics.form_label_w),
     ControlSpec(id="facet_row", kind=k.CHOICE, label="Rows", place=k.band("facet"), bind="multivariate.facet_row",
                 options=tuple(Option(key, label) for key, label in FACET_FACTORS),
                 visible=_in(mv_state.MODE_FACET), registry="_mv_facet_row_cb"),

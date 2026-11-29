@@ -191,7 +191,7 @@ with them. Written as `state: n` per state.
 
 <!-- counts -->
 done: 38
-doing: 14
-todo: 33
+doing: 15
+todo: 32
 declined: 2
 <!-- /counts -->

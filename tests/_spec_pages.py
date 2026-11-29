@@ -659,6 +659,9 @@ WALK_EXEMPT = {
     "review.features.image_browser.playground.nanowell_view": "one action spec (Copy settings) and no value; "
                                                               "tests/test_review_dialogs_are_specs.py holds its reason "
                                                               "and presses it",
+    "review.core.plotting_band": "the Plotting band's Channel and Property, on the band every plot page shares, which "
+                                 "only a full app builds; tests/test_plotting_band_controls_are_specs.py (slow lane) "
+                                 "drives both through the real band",
     "review.features.home.groups.controller": "the New replicate set dialog's name and foot, on a dialog driven by "
                                               "a plate; tests/test_group_names_from_variables.py drives its real "
                                               "closures and presses Create",

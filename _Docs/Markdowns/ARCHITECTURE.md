@@ -1828,6 +1828,10 @@ allwell/
 │   │                              disabled while it is)
 │   ├── dialog_chrome.py        ← a dialog's skeleton: its title (PageHeader), the foot row, a checkbox
 │   │                              row with help under it, and the window every curve opens in
+│   ├── controls/               ← control specs as data (spec.py, Qt-free), the one builder that renders
+│   │                              them into the band, an inspector section, a form card and a foot row
+│   │                              (build.py), and the one binding layer that keeps them on state
+│   │                              (binding.py) — §8, *The control specs*
 │   ├── text_roles.py           ← the six text roles (page title, section heading, eyebrow, body,
 │   │                              label/help, number) as QLabel builders, their sheet rules, and
 │   │                              NOT_SET, how an unset value reads (§8)
@@ -2229,6 +2233,7 @@ The codebase uses a suffix-based scheme so the file name tells the reader the ro
 | `service.py` | Non-Qt service entry point. | `features/export/service.py` |
 | `callbacks.py` | What a canvas interaction on a feature *does*, separated from the handler that detects it. | `features/scatter/callbacks.py`, `features/image_browser/review_image/callbacks.py` |
 | `worker.py` | Background `QThread` worker. | `features/smfish/worker.py` |
+| `controls.py` | A page's controls as data: its `SPECS` (`ui.controls.spec.ControlSpec`, one per control) and the store that reads and writes the state paths they bind (§8, *The control specs*). No widget is built here. | `features/nanowell/controls.py` |
 | `row.py` | One repeated list entry's widget, split out when it grows its own menu / drag handling beyond what the page holding it should carry. | `datasets/job_queue/row.py` |
 | `session.py` | A mode a feature can be in that outlives a single click and has rules of its own about entering, abandoning and committing it. | `datasets/job_queue/session.py` |
 | `_panel.py` | A self-contained slice of a page's chrome: a per-plot-type panel, or a block of furniture several pages share. | `features/batch_export/bar_panel.py`, `datasets/core/log_panel.py` |
@@ -13602,7 +13607,7 @@ confluence but no count); or one named timepoint for every nanowell, spelled
 `"tp:<timepoint>"` (`baseline_at`, read back by `baseline_timepoint`, validated by `is_baseline`; the prefix keeps a
 timepoint called `earliest` from reading as the rule). A well with no timepoint by that name has no baseline row, so
 its fold changes and occupancy class are NaN with the baseline state `NO_BASELINE_TIMEPOINT` — never a baseline
-taken from another of its timepoints. The page's *Baseline* combo (`tab_view._fill_baselines`) lists the two rules
+taken from another of its timepoints. The page's *Baseline* combo (`controls._baseline_options`) lists the two rules
 and then every timepoint of the loaded data (a restored timepoint the data lacks is listed, marked, so the control
 shows what the figure was measured from); `NanowellState.apply_config` keeps any `is_baseline` value, since a
 restore runs before the data is read. Batch Export's Nanowells panel fills its own *Baseline* combo the same way in
@@ -13672,7 +13677,7 @@ changed it.
 The columns are named by position and the user's labels are applied wherever a metric is named:
 `SizeClassRule.name` replaces the placeholders "Size class 1" / "Size class 2" (`size_class_compute.LABELS`, entered
 in `METRICS` like any page metric), both in one pass so a label containing the other placeholder is not rewritten —
-in the page's Metric menu (`tab_view.name_size_metrics`, on every control
+in the page's Metric menu (`controls._metric_options`, re-read on every control
 refresh), every figure label (`controller._label(…, sizes)`, the rule taken from the tally the metrics came from or,
 for Batch Export, passed as `draw_view(sizes=…)`), a Subset condition's sentence on a figure (`controller._named`),
 the Subset editor's field menu, the plot tools' metric list (`observation_compute._metric_specs(…, sizes)`, which
@@ -13925,7 +13930,7 @@ on top of that, both in `moving_compute`:
   endpoint's moving average is on (it refines it) and never with the *Earliest* baseline, which has nothing before
   it, or *First measurable*, whose earlier timepoints are by definition the ones with no value, so a complete window
   could never exist and every fold change would go blank. `draw_view` asks it, so the page and Batch Export cannot differ, and the page greys the spin box exactly where
-  it would not act (`tab_view.baseline_moving_greyed`, its tooltip naming the reason), so a value left in a greyed
+  it would not act (`controls.baseline_moving_greyed`, its tooltip naming the reason), so a value left in a greyed
   control never changes a figure. The rebase runs before the fixed cohort, so the cohort is chosen on the fold
   changes from the averaged baseline; `distribution_model`, `wells_summary` and `trajectory_panels` all take
   `baseline_moving=…`.
@@ -15078,8 +15083,8 @@ is one of the older keys `array_map` or `array_qc` opens on `array` with the mat
   `controller.drawn_layers(st)` — `ArrayLayers.without_overlays()` while hidden — so showing them again restores
   exactly what was on, and the footer carries `OVERLAYS_HIDDEN_NOTE` meanwhile; `anchor_controls` reads the drawn
   layers too, so no anchor is set unseen. The band's groups are shown by view only, never by layer: Metric and
-  Baseline are greyed when no drawn layer carries the metric (`tab_view._metric_reaches_figure`: a fill by the
-  metric or the values written), and the anchor's buttons are greyed when they cannot act, so a layer choice
+  Baseline are greyed when no drawn layer carries the metric (`controls.NanowellStore.metric_reaches_figure`: a fill by
+  the metric or the values written), saying so (`controls.NO_LAYER_DRAWS_VALUES`), and the anchor's buttons are greyed when they cannot act, so a layer choice
   never moves the controls beside it (`tests/test_nanowell_array_controls.py`). The image, the tiles and the anchor are in the well frame and have no place on the lattice, so on
   *Lattice* they are greyed in the controls, not drawn, and the footer (or the empty-state message) says so.
 - **Cells** (off by default, in no preset) is a dot at the centre of each cell the run counted — the run keeps
@@ -15216,7 +15221,10 @@ composite's `tile_card` passes the same rule), the occupancy
   controls stand in its place while one runs, and may add a line), *Along x* where the view has one, and on the QC view
   *Resolve*, its one action (`qc_view.build_qc_controls` takes the band for it and a section for the walk's settings),
   ending in the tab group, Data | Appearance | Detail | Share. On Distribution that is Metric, Channel, Timepoint (drawn at one timepoint) and
-  Along x. The Metric box has a ceiling (`_METRIC_CB_MAX_W`) and elides a long name. Every other control is a line of
+  Along x. These, and the Data page's Baseline, Cohort and Smoothing rows, are control specs
+  (`review/features/nanowell/controls.py`, §8 *The control specs*) rendered by `ui.controls.build` and kept on the
+  page's state by one binder (`_nw_binder`), which `refresh_controls` asks to re-read them first. The Metric box has
+  a ceiling (`controls._METRIC_CB_MAX_W`) and elides a long name. Every other control is a line of
   a section of one of two inspector pages (`sections_panel.SectionedPage`):
   - the **Data page** (`_nw_data_panel`), what changes the numbers: *Subset* (its list of presets and the row that opens
     its conditions), *Cohort* (Rim focus, Fixed cohort), *Baseline* (Baseline, Average over), *Smoothing* (the moving
@@ -23293,6 +23301,50 @@ divider.
 Measured on the built application by the page tour, on every page and screen (`tests/_layout_checks.py`, run by
 `tests/test_every_page_renders.py`): at most one visible primary button per page; a band one row high at the desk; no
 combo box whose own text begins with a label and a colon; no band strip on a page with no band controls.
+
+### The control specs
+
+A control is written once, as data, and rendered into whichever home asks for it (`ui/controls/`,
+`_Docs/Markdowns/CONTROL_SPEC_TRACKER.md` tracks which pages are converted). Three modules, each with one job:
+
+- **`ui/controls/spec.py`** — `ControlSpec`: an *id*, a *kind* (switch, checkbox, choice, segmented, text, number,
+  path, range, multi-select, page row, action), a *label*, a *bind* (a state path such as `nanowell.metric`), a
+  `Placement` (band; the inspector's data, appearance or detail page and a section of it; a form card; a dialog's
+  body or foot), predicates over the page's store for *visible* and *disabled* (which returns the reason, shown after
+  the tooltip), the options of a choice, and its tooltip and help. Qt-free. The design language's rules for choosing
+  a control are checked when a spec is made, so a page cannot be written that breaks them: a switch only in an
+  inspector row, a segmented control of two to five choices, an action one of the four button kinds, a label with no
+  colon and "…" not "...". A label that is not drawn beside its control names the reason in `label_hidden`.
+- **`ui/controls/build.py`** — one builder per kind and one renderer per home: `render_band` (the label above each
+  control; a group is one flow item), `render_rows` (an inspector section's rows), `render_form` (a `FormGrid`'s
+  label column and field) and `render_foot` (the foot row, the one primary made the default so Enter does it, the
+  others not auto-default). Each home builds its own widget; nothing is lent or reparented. The widget classes are
+  the ones the pages always used, and a spec's `registry` keeps the name code reaches a widget by while a page
+  converts. A rendered widget keeps its object name (the theme styles `#SegmentedControl`, `#ToggleSwitch` by it) and
+  carries its spec's id as the `specId` property.
+- **`ui/controls/binding.py`** — `Binder`, over the page's *store* (`read(path)` / `write(path, value)`: the one
+  object that knows how a path maps onto the page's state and setters). On a user's change it writes the value; on
+  `refresh()` it re-reads, for every control in every home, its options, value, visibility, enabled state and reason,
+  tooltip and a page row's summary, then runs the page's `after_refresh` hooks. It owns signal suppression — the
+  control's signals blocked and its change handler ignored while it writes one — so no call site calls
+  `blockSignals` for a spec-built control and a value put in is never written back. A store whose write starts no
+  refresh still gets one. Each rendered widget carries its `Bound` record (`bound_of(widget)`), which is how the
+  measured checks below ask a widget on screen what it should show.
+
+A page's specs live in its feature's `controls.py` (§3), beside its store. **Nanowells** is the first: its band's
+Metric, Channel, Well and Timepoint (one *Where* item, stood aside while the anchor walk replaces it) and Along x,
+and its Data page's Baseline, Average over, Fixed cohort, the moving average's kind and window, and Responding above.
+
+Measured on rendered widgets (`tests/_layout_checks.SPEC_CHECKS`, run by the page tour on every page and screen and
+by `tests/test_every_spec_shows_its_state.py`): every spec-rendered control's label is shown and whole
+(`spec_labels_clipped`); each shows its bound state's value — a switch's knob, not its checked flag
+(`spec_values_wrong`); a control greyed on its own account says why (`spec_disabled_without_reason`); a dialog's one
+primary is its default (`dialog_primary_is_default`). Each has a case it fires on and one it passes in
+`tests/test_guards_bite.py`. `tests/test_every_spec_shows_its_state.py` walks every page in `tests/_spec_pages.py`,
+built through its real builder: in each of its views, each control the view offers is given another value through
+the store, and every home it is rendered into must show what the store reads back; a module defining `SPECS` that is
+not in that roster fails `test_every_spec_module_is_walked`. `tests/test_control_specs.py` holds the three modules
+without a page.
 
 ## 9. Key data flows
 

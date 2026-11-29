@@ -270,6 +270,8 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_measure_fast_paths.py": "The measuring's fast paths compute exactly what the code they replaced did",
     "test_nanowell_ownership.py": "Ownership checks calculate seam geometry without using the implementation",
     "test_nanowell_page.py": "The Nanowells page driven through its real builder, worker and canvas, in a minimal shell …",
+    "test_nanowell_controls_are_specs.py": "The Nanowells band and Data-page rows rendered from specs, through the real builder",
+    "test_every_spec_shows_its_state.py": "every spec-built control shows its state in every home; its one page so far is Nanowells",
     "test_nanowell_goto_every_view.py": "The band's Nanowell box selects, details and frames one nanowell on every view",
     "test_nanowell_distribution_style.py": "The Distribution view's Show (Auto / Beeswarm / Violin) and violin Smoothing, …",
     "test_nanowell_selection_redraws_rings_only.py": "Selecting a nanowell or closing the site detail re-rings the Distribution figure, not rebuilds it",

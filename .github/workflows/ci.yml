@@ -203,14 +203,14 @@ jobs:
           scripts/test.sh --nanowell --junitxml=.pytest-report.xml || true
           python scripts/junit_gate.py .pytest-report.xml
 
-  gated:
-    # The two other gated rosters (tests/_lanes.py): the nanowell feature tests
-    # (form, page, playground search, Review's nanowell data; ~530 s of work) and
-    # the remote / HPC tests (~100 s). Each asks its own gate on a pull request and
-    # runs only the test files the change reaches; both run whole on a push to
-    # main or under a full-ci label.
-    # Out of the fast-lane job, they run beside it rather than after it.
-    name: pytest (nanowell features + remote)
+  features:
+    # The nanowell feature tests (tests/_lanes.py: form, page, playground search, Review's nanowell data; ~530 s of
+    # work, ~10 min on a runner when it runs whole). Its own job, beside the remote lane rather than before it: run
+    # one after the other in one job, the two whole lanes and their setup outgrew the 15-minute cap, and each job's
+    # gate writes ALLWELL_FULL_LANE / ALLWELL_SCOPE_BASE to the job's environment, which a second gate in the same
+    # job would also have handed to the first lane. Asks its gate on a pull request and runs only the test files the
+    # change reaches; runs whole on a push to main or under a full-ci label.
+    name: pytest (nanowell features)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -241,6 +241,39 @@ jobs:
               echo "::warning::scripts/lane_needed.py nanowell-features failed (exit $status): running the whole lane"
             fi
           fi
+      - name: Install Qt system libraries
+        if: steps.nanowell.outputs.run == 'true'
+        run: |
+          # Ubuntu's own mirrors can be down for an hour at a time (2026-11-11);
+          # the script fetches through independent mirrors first and verifies
+          # every index against Ubuntu's signing key. See its header.
+          scripts/install_qt_system_libs.sh
+      - name: Install Python dependencies
+        if: steps.nanowell.outputs.run == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tests/requirements-dev.txt
+      - name: Run nanowell feature lane
+        if: steps.nanowell.outputs.run == 'true'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          scripts/test.sh --nanowell-features --junitxml=.pytest-nanowell.xml || true
+          python scripts/junit_gate.py .pytest-nanowell.xml
+
+  remote:
+    # The remote / HPC tests (ssh, rsync, the remote runner, batches, Slurm, bootstrap, the Remotes dialogs; ~100 s of
+    # work). Its own job for the reasons above, with the same gate on a pull request and whole runs on main.
+    name: pytest (remote)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: Can this change reach the remote tests?
         id: remote
         run: |
@@ -263,24 +296,17 @@ jobs:
             fi
           fi
       - name: Install Qt system libraries
-        if: steps.nanowell.outputs.run == 'true' || steps.remote.outputs.run == 'true'
+        if: steps.remote.outputs.run == 'true'
         run: |
           # Ubuntu's own mirrors can be down for an hour at a time (2026-11-11);
           # the script fetches through independent mirrors first and verifies
           # every index against Ubuntu's signing key. See its header.
           scripts/install_qt_system_libs.sh
       - name: Install Python dependencies
-        if: steps.nanowell.outputs.run == 'true' || steps.remote.outputs.run == 'true'
+        if: steps.remote.outputs.run == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r tests/requirements-dev.txt
-      - name: Run nanowell feature lane
-        if: steps.nanowell.outputs.run == 'true'
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          scripts/test.sh --nanowell-features --junitxml=.pytest-nanowell.xml || true
-          python scripts/junit_gate.py .pytest-nanowell.xml
       - name: Run remote lane
         if: steps.remote.outputs.run == 'true'
         env:

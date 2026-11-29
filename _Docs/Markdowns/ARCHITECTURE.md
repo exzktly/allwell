@@ -24781,7 +24781,8 @@ you're in before you type the command.
   loosening the trigger. What the script cannot follow — a module named by a
   computed string, a data file an application module reads at run time, a test
   that builds a path at run time — is why CI's `nanowell` job (the end-to-end
-  lane) and `gated` job (the feature and remote lanes, one gate step each) ask
+  lane), `features` job and `remote` job (one lane and one gate each, side by side: in one job the two whole
+  lanes and their setup outgrew the 15-minute cap) ask
   their gates on a pull request and run every lane whole on a push to `main`;
   every run is gated on its JUnit report (`scripts/junit_gate.py`).
   `scripts/preflight.sh` asks the same question before running each lane.

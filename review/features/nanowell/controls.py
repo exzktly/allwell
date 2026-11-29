@@ -22,6 +22,7 @@ from ui.text_roles import NOT_SET
 from review.features.nanowell import _anchor_queue as aq
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import moving_compute as mvc
+from review.features.nanowell import section_controls
 from review.features.nanowell.distribution_compute import BASELINE_METRICS, METRICS, PER_NANOWELL, format_cut
 from review.features.nanowell.identity_compute import worst_verdict
 from review.features.nanowell.moving_compute import MAX_WINDOW
@@ -234,10 +235,13 @@ class NanowellStore:
             column = nwc.drawn_metric_column(ctx)
             cut = st.thresholds.get(column) if column else None
             return "" if cut is None else format_cut(cut)
-        raise KeyError(path)
+        return section_controls.read(self, path)
 
     def write(self, path: str, value) -> None:
         ctx = self.ctx
+        if path in SECTION_PATHS:
+            section_controls.write(self, path, value)
+            return
         setter = {
             "nanowell.metric": lambda v: nwc.set_metric(ctx, v or "n"),
             "nanowell.channel": lambda v: nwc.set_channel(ctx, v or ""),
@@ -421,6 +425,10 @@ SPECS: tuple[ControlSpec, ...] = (
                 visible=lambda s: s.st is not None and s.view == "distribution", tooltip=RESPONDING_TIP,
                 max_width=_RESPONDING_W, registry="_nw_responding_edit", extra={"sample": "2.5"}),
 )
+
+
+SPECS = SPECS + section_controls.SECTION_SPECS
+SECTION_PATHS = frozenset(spec.bind for spec in section_controls.SECTION_SPECS if spec.bind)
 
 
 def where_visible(s: NanowellStore) -> bool:

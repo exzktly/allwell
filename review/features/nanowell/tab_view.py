@@ -31,7 +31,7 @@ from review.features.nanowell.anchor_queue_view import (
 )
 from review.features.nanowell.resolve_view import build_resolve_guide, refresh_resolve_guide
 from review.features.nanowell.exclude_view import build_exclude_controls
-from review.features.nanowell.distribution_style_view import build_distribution_style_controls
+from review.features.nanowell import section_controls
 from review.features.nanowell.rim_focus_view import build_rim_focus_controls
 from review.features.nanowell.details_view import build_details_panel
 from review.features.nanowell.variables_view import build_variable_controls
@@ -357,7 +357,9 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     control_cb.currentIndexChanged.connect(lambda _i: nwc.set_control(ctx, control_cb.currentData() or ""))
     reg.register("_nw_control_cb", control_cb)
     grp_control = sec_stats.add_scope("vs", control_cb)
-    dist_style = build_distribution_style_controls(ctx, sec_plot)
+    on_rows(sec_plot, "dist_show")
+    section_controls.build_smoothing_row(ctx, sec_plot, binder)
+    on_rows(sec_plot, "dist_bins")
 
     variables = build_variable_controls(ctx, sec_plot)
 
@@ -504,7 +506,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # owns their suppression (``ui.controls.binding``).
     signalling = (view_bar, control_cb, extremes_spin, extremes_cells, extremes_numbers, *identity.signalling,
                   *goto.signalling, *start.signalling, *array_controls.signalling, *statistics.signalling,
-                  *rim_focus.signalling, *qc_controls.signalling, *dist_style.signalling)
+                  *rim_focus.signalling, *qc_controls.signalling)
     store = binder.store
 
     def refresh_controls() -> None:
@@ -519,13 +521,11 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             stats_view = view == "statistics"
             fill_control_combo(ctx, st, control_cb, on_statistics=stats_view, tip=_CONTROL_TIP)
             refresh_statistics_controls(st, statistics, stats_view, getattr(ctx.state.selection, "variables", None))
-            distribution = view == "distribution"
             # Shown on every view that draws values (greyed where these settings leave them unused, saying why);
             # not shown where no value is drawn at all (``controls.NO_VALUE_VIEWS``).
             values = store.draws_values
             grp_rim.setVisible(values)
             start.shown_on(values)
-            dist_style.refresh(st, distribution)
             rim_focus.refresh(ctx)
             start.refresh(st)
             _refresh_array_controls(ctx, st, view == "array", array_controls)

@@ -432,7 +432,8 @@ CROP_SPECS: tuple[ControlSpec, ...] = (
                 bind="nanowell.crop_metrics", tooltip=CROP_METRICS_TIP, registry="_nw_extremes_metrics_box"),
     # The same setting as Metrics on the Extremes view, with its own wording: its tooltip says what the pop-out adds.
     ControlSpec(id="popout_metrics", kind=k.CHECKBOX, label="Metrics", place=k.appearance("Pop-out"),
-                bind="nanowell.crop_metrics", tooltip=POPOUT_METRICS_TIP, registry="_nw_popout_metrics_box"),
+                bind="nanowell.crop_metrics", tooltip=POPOUT_METRICS_TIP, registry="_nw_popout_metrics_box",
+                visible=lambda s: not _popout_hex(s)),
     ControlSpec(id="popout_labels", kind=k.CHECKBOX, label="Labels", place=k.appearance("Pop-out"),
                 bind="nanowell.popout_labels", tooltip=POPOUT_LABELS_TIP, registry="_nw_popout_labels_box"),
     ControlSpec(id="image_channel", kind=k.CHOICE, label="Image channel", place=k.appearance("Crops"),
@@ -654,6 +655,13 @@ def _source_options(s) -> list[Option]:
 
 def _popout_place(group: str = ""):
     return k.appearance("Pop-out", group)
+
+
+def _popout_hex(s) -> bool:
+    """The pop-out draws the hex composite: the image channel alone, on tiles too small for a line of numbers, so
+    Metrics would change nothing there and is not offered."""
+    st = s.st
+    return st is not None and st.popout_source == "window" and st.popout_layout == "hex"
 
 
 POPOUT_WINDOW_SPECS: tuple[ControlSpec, ...] = (

@@ -317,7 +317,7 @@ def refresh_replicates_button(ctx) -> None:
 
 
 NAME_SPEC = ControlSpec(id="name", kind=k.TEXT, label="Name", place=Placement(k.DIALOG_BODY), bind="rep.name",
-                        commit="change")
+                        commit="set")
 
 
 class _Held:

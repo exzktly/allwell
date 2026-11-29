@@ -38,6 +38,12 @@ def _another_value(spec, store, tmp_path):
         value = up if up <= spec.maximum else (current or spec.minimum) - step
         # A value a user could choose: a spin box with two decimals offers 0.15, never 0.15000000000000002.
         return round(value, spec.decimals) if spec.decimals else value
+    if spec.kind == k.MULTI:
+        # One entry ticked, not the one ticked now: never "every entry", which a store may keep as its own state.
+        values = [o.value for o in spec.options_for(store) if o.enabled]
+        if len(values) < 2:
+            return None
+        return values[:1] if list(current or []) != values[:1] else values[-1:]
     if spec.kind == k.PATH:
         return str(tmp_path) if current != str(tmp_path) else str(tmp_path.parent)
     if spec.kind == k.TEXT:

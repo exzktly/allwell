@@ -118,10 +118,7 @@ def build_popout_view_controls(ctx, window, timepoint_text) -> QHBoxLayout:
         # The hex composite draws the image channel alone, one composite per timepoint in a row, on tiles too small
         # for a line of numbers: Channels, Grid and Metrics would change nothing there, so they are not offered.
         hex_shown = st is not None and st.popout_source == "window" and st.popout_layout == "hex"
-        grid_btn.setVisible(not hex_shown)
-        metrics_box = ctx.widgets.get_or_none("_nw_popout_metrics_box")
-        if metrics_box is not None:
-            metrics_box.setVisible(not hex_shown)
+        grid_btn.setVisible(not hex_shown)              # Metrics is the spec's own (``_section_controls._popout_hex``)
 
     tps_btn.setFaceFormatter(lambda chosen, every: "Timepoints: none" if not chosen else "Timepoints: all"
                              if len(chosen) >= len(every) else f"Timepoints: {len(chosen)} of {len(every)}")

@@ -620,6 +620,9 @@ WALK_EXEMPT = {
     "review.features.image_browser.playground.nanowell_view": "one action spec (Copy settings) and no value; "
                                                               "tests/test_review_dialogs_are_specs.py holds its reason "
                                                               "and presses it",
+    "review.features.home.groups.controller": "the New replicate set dialog's name and foot, on a dialog driven by "
+                                              "a plate; tests/test_group_names_from_variables.py drives its real "
+                                              "closures and presses Create",
     "review.features.home.groups.controls": "Quick replicates, on the Groups tab whose builder needs a sample map "
                                             "context; tests/test_review_dialogs_are_specs.py drives two settings into "
                                             "the session state and holds Apply as the primary",

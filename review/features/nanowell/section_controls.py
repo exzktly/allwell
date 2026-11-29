@@ -457,6 +457,80 @@ def render_setting(ctx, spec_id: str, name: str):
     return bound.widget
 
 
+# ── Array: how the picture is drawn, and the commands on the anchor ──────────────────────────────────────────
+
+IMAGES = (("off", "Off"), ("montage", "Run montage"), ("tiles", "Full resolution"))
+POSITIONS = (("measured", "Measured"), ("lattice", "Lattice"))
+NOTES_VIEWS = ("array",)
+NOTES_TIP = ("How to read the array — the positions, the fill and outlines, the tile colors — under the array, in room kept for it so the array never moves. "
+              "Off, the footer keeps the counts and anything that went wrong. The same switch as Layers → Notes.")
+IMAGE_TIP = ("What the Array view draws under the nanowells (measured positions only).\n"
+              "Run montage: the downsampled montage the run kept.\n"
+              "Full resolution: the raw tiles where the run placed them, read as you zoom in — drag to pan, the "
+              "wheel zooms.")
+POSITIONS_TIP = ("Measured: where the run found each nanowell, over the image, tiles and anchor.\n"
+                  "Lattice: each nanowell at its address on an ideal lattice, so it keeps its place from one "
+                  "timepoint to the next even when the plate was put back rotated.")
+OVERLAYS_TIP = ("Show or hide every colored overlay at once — the nanowells, the tiles, the anchor and the cells — to see the "
+                 "image beneath. The Layers menu's choices are kept: showing them again restores exactly those.")
+CLEAR_ANCHOR_TIP = "Remove this well's anchor at this timepoint."
+RERUN_TIP = ("Re-run anchored wells: open Analyze on this dataset, limited to the wells whose anchors no run has used "
+              "yet (set, moved or cleared since the well's last run), each run again in full so its timepoints are "
+              "located with the anchor.")
+ONE_TIP = "One image pixel per screen pixel, about the centre of the view."
+NO_ANCHOR_HERE = "No anchor is set for this well at this timepoint."
+NO_RERUN = "No well has an anchor that no run has used yet."
+NO_IMAGE_PIXEL = "No image is drawn (Image Off, or Lattice positions): there is no image pixel to match."
+
+
+def _array(s) -> bool:
+    return s.st is not None and s.view == "array"
+
+
+def _image_reason(s) -> str | None:
+    return LATTICE_REASON if s.st.layers.lattice() else None
+
+
+def _clear_anchor_reason(s) -> str | None:
+    can_set, can_clear, _rerun = nwc.anchor_controls(s.ctx)
+    if can_clear:
+        return None
+    return (nwc.anchor_unavailable_reason(s.ctx) if not can_set else None) or NO_ANCHOR_HERE
+
+
+def _rerun_reason(s) -> str | None:
+    return None if nwc.anchor_controls(s.ctx)[2] else NO_RERUN
+
+
+ARRAY_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="array_positions", kind=k.SEGMENTED, label="Positions", place=k.appearance("Array"),
+                bind="nanowell.layer_positions", options=tuple(Option(key, label) for key, label in POSITIONS),
+                visible=_array, tooltip=POSITIONS_TIP, registry="_nw_positions_seg"),
+    ControlSpec(id="array_image", kind=k.CHOICE, label="Image", place=k.appearance("Array"),
+                bind="nanowell.layer_image", options=tuple(Option(key, label) for key, label in IMAGES),
+                visible=_array, disabled=_image_reason, tooltip=IMAGE_TIP, registry="_nw_image_cb"),
+    # Two settings of the figure, each acting at once: switches named for what is true when on, placed in the canvas
+    # toolbar by the page.
+    ControlSpec(id="array_overlays", kind=k.SWITCH, label="Show overlays", place=k.appearance("Array"),
+                bind="nanowell.overlays_shown", visible=_array, tooltip=OVERLAYS_TIP, registry="_nw_overlays_btn"),
+    ControlSpec(id="array_notes", kind=k.SWITCH, label="Show notes", place=k.appearance("Array"),
+                bind="nanowell.layer_notes", visible=lambda s: s.st is not None and s.view in NOTES_VIEWS,
+                tooltip=NOTES_TIP, registry="_nw_notes_btn"),
+    ControlSpec(id="array_clear_anchor", kind=k.ACTION, label="Clear anchor", place=k.appearance("Array"),
+                button=k.DEFAULT, visible=_array, disabled=_clear_anchor_reason, tooltip=CLEAR_ANCHOR_TIP,
+                on_press=lambda s: nwc.clear_anchor(s.ctx), registry="_nw_clear_anchor_btn"),
+    # Shorter here than on the QC view, where it has room: every button beside it already says "anchor". Hidden, not
+    # greyed, during a walk: a plate-wide re-run in the middle of one means nothing.
+    ControlSpec(id="array_rerun", kind=k.ACTION, label="Re-run wells…", place=k.appearance("Array"), button=k.DEFAULT,
+                visible=lambda s: _array(s) and aq.active_queue(s.ctx) is None, disabled=_rerun_reason,
+                tooltip=RERUN_TIP, on_press=lambda s: nwc.rerun_anchored(s.ctx), registry="_nw_rerun_btn"),
+    ControlSpec(id="array_one", kind=k.ACTION, label="1:1", place=k.appearance("Array"), button=k.DEFAULT,
+                visible=_array, disabled=lambda s: None if nwc.array_um_per_px(s.ctx) is not None else NO_IMAGE_PIXEL,
+                tooltip=ONE_TIP, on_press=lambda s: nwc.array_one_to_one(s.ctx), registry="_nw_one_btn"),
+)
+SECTION_SPECS = SECTION_SPECS + ARRAY_SPECS
+
+
 # ── the store's half ─────────────────────────────────────────────────────────
 
 def _set_per_well(ctx, on: bool) -> None:
@@ -482,6 +556,14 @@ def read(store, path: str) -> Any:
         return donors.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_donor) or donors.OFF
     if path == "nanowell.control":
         return st.control
+    if path == "nanowell.layer_positions":
+        return st.layers.positions
+    if path == "nanowell.layer_image":
+        return st.layers.image
+    if path == "nanowell.overlays_shown":
+        return not st.overlays_hidden
+    if path == "nanowell.layer_notes":
+        return bool(st.layers.notes)
     if path == "nanowell.crop_cells":
         return bool(st.crop_cells)
     if path == "nanowell.crop_metrics":
@@ -522,6 +604,10 @@ def write(store, path: str, value) -> None:
         "nanowell.rare_direction": lambda v: nwc.set_rare_direction(ctx, v or "higher"),
         "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
         "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
+        "nanowell.layer_positions": lambda v: nwc.set_layer(ctx, "positions", v),
+        "nanowell.layer_image": lambda v: nwc.set_layer(ctx, "image", v or "off"),
+        "nanowell.overlays_shown": lambda v: nwc.set_overlays(ctx, bool(v)),
+        "nanowell.layer_notes": lambda v: nwc.set_layer(ctx, "notes", bool(v)),
         "nanowell.crop_cells": lambda v: nwc.set_crop_cells(ctx, bool(v)),
         "nanowell.crop_metrics": lambda v: nwc.set_crop_metrics(ctx, bool(v)),
         "nanowell.popout_labels": lambda v: nwc.set_popout_labels(ctx, bool(v)),

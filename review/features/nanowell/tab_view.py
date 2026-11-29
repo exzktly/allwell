@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 )
 
 from review.features.export.service import export_cell_data_from
-from review.features.nanowell import _anchor_queue as aq
 from review.features.nanowell import _phone as nw_phone
 from review.features.nanowell import _window_controller as wnc
 from review.features.nanowell import controller as nwc
@@ -34,7 +33,10 @@ from review.features.nanowell.exclude_view import build_exclude_controls
 from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import section_controls
 from review.features.nanowell.section_controls import (  # noqa: E402,F401 — the texts, where the specs are
-    CROP_CELLS_TIP as _CROP_CELLS_TIP, CROP_METRICS_TIP as _CROP_METRICS_TIP, EXTREMES_TIP as _EXTREMES_TIP,
+    CLEAR_ANCHOR_TIP as _CLEAR_ANCHOR_TIP, CROP_CELLS_TIP as _CROP_CELLS_TIP, IMAGES as _IMAGES,
+    IMAGE_TIP as _IMAGE_TIP, NOTES_TIP as _NOTES_TIP, NOTES_VIEWS, ONE_TIP as _ONE_TIP, OVERLAYS_TIP as _OVERLAYS_TIP,
+    POSITIONS as _POSITIONS, POSITIONS_TIP as _POSITIONS_TIP, RERUN_TIP as _RERUN_TIP,
+ CROP_METRICS_TIP as _CROP_METRICS_TIP, EXTREMES_TIP as _EXTREMES_TIP,
     IMAGE_CHANNEL_TIP as _IMAGE_CHANNEL_TIP, LATTICE_REASON as _LATTICE_REASON, POPOUT_LABELS_TIP as _POPOUT_LABELS_TIP,
     POPOUT_METRICS_TIP as _POPOUT_METRICS_TIP, render_setting,
 )
@@ -65,14 +67,9 @@ from widgets.delayed_tooltip import DelayedToolTip
 from ui import buttons
 
 #: The Array view's image layer, as its combo lists it.
-_IMAGES = (("off", "Off"), ("montage", "Run montage"), ("tiles", "Full resolution"))
-_POSITIONS = (("measured", "Measured"), ("lattice", "Lattice"))
 #: The Array view's switchable layers, in the order its Layers menu lists them, with what each draws.
 #: The band's *Notes* button: the Layers menu's *Notes*, where it can be found.
 #: The views whose footer the *Notes* switch shortens (the Distribution's footer is in its Details field instead).
-NOTES_VIEWS = ("array",)
-_NOTES_TIP = ("How to read the array — the positions, the fill and outlines, the tile colors — under the array, in room kept for it so the array never moves. "
-              "Off, the footer keeps the counts and anything that went wrong. The same switch as Layers → Notes.")
 _LAYERS = (("nanowells", "Nanowells", "Each nanowell, filled by the metric or outlined by its state."),
            ("addresses", "Addresses", "Each nanowell's q,r, wherever it is drawn large enough to hold it."),
            ("values", "Values", "Each nanowell's value of the Metric, written inside it (under its q,r when "
@@ -122,28 +119,14 @@ _REFIT_MS = 60
 #: How long, in ms, the selection must be still before the page reads the wells it adds: long enough to take a few
 #: quick clicks on the plate as one change, short enough that a single click reads at once to the eye.
 LOAD_DEBOUNCE_MS = 250
-_IMAGE_TIP = ("What the Array view draws under the nanowells (measured positions only).\n"
-              "Run montage: the downsampled montage the run kept.\n"
-              "Full resolution: the raw tiles where the run placed them, read as you zoom in — drag to pan, the "
-              "wheel zooms.")
-_POSITIONS_TIP = ("Measured: where the run found each nanowell, over the image, tiles and anchor.\n"
-                  "Lattice: each nanowell at its address on an ideal lattice, so it keeps its place from one "
-                  "timepoint to the next even when the plate was put back rotated.")
 _LAYERS_TIP = "Turn the Array view's elements on and off, color the nanowells, or set them all from a preset."
-_OVERLAYS_TIP = ("Show or hide every colored overlay at once — the nanowells, the tiles, the anchor and the cells — to see the "
-                 "image beneath. The Layers menu's choices are kept: showing them again restores exactly those.")
 _ZOOM_TIP = ("How far the view is zoomed against Fit. The wheel zooms about the pointer (over VNC from a phone, a "
              "two-finger swipe); − and + zoom about the centre.")
 _ANCHOR_TIP = ("On: click the central square to anchor this well at this timepoint. Drag still pans. Offered where "
                "an anchor can change the result: a timepoint addressed or left unaddressed. To walk every timepoint "
                "waiting for an anchor, use Resolve on the QC view.")
-_CLEAR_ANCHOR_TIP = "Remove this well's anchor at this timepoint."
-_RERUN_TIP = ("Re-run anchored wells: open Analyze on this dataset, limited to the wells whose anchors no run has used "
-              "yet (set, moved or cleared since the well's last run), each run again in full so its timepoints are "
-              "located with the anchor.")
 _ZOOM_OUT_TIP = "Zoom out, about the centre of the view."
 _ZOOM_IN_TIP = "Zoom in, about the centre of the view."
-_ONE_TIP = "One image pixel per screen pixel, about the centre of the view."
 def _combo(items, tip: str) -> QComboBox:
     cb = QComboBox()
     for data, label in items:
@@ -922,9 +905,6 @@ def _refresh_array_controls(ctx, st, on_view: bool, c: SimpleNamespace) -> None:
     draw (the image, the tiles, the anchor) is greyed there and says why."""
     layers = st.layers
     lattice = layers.lattice()
-    _select(c.image_cb, layers.image)
-    c.image_cb.setEnabled(not lattice)
-    c.positions_seg.setCurrentByData(layers.positions)
     names = {k: label for k, label, _t in _LAYERS}
     for key, action in c.layer_actions.items():
         action.setChecked(getattr(layers, key))
@@ -938,15 +918,12 @@ def _refresh_array_controls(ctx, st, on_view: bool, c: SimpleNamespace) -> None:
         group.setVisible(on_view)
     if getattr(c, "notes_group", None) is not None:
         c.notes_group.setVisible(st.view in NOTES_VIEWS)
-    c.overlays_btn.setChecked(not st.overlays_hidden)
-    c.notes_btn.setChecked(layers.notes)
     if not on_view:
         c.grp_anchor.setVisible(False)
         return
     _refresh_array_greying(ctx, st, c, lattice)
     # Hidden, not greyed, during a walk: a plate-wide re-run in the middle of one means nothing, and the walk ends on
     # the QC view, which has it. It is the last control of the last item, so nothing moves.
-    c.rerun_btn.setVisible(aq.active_queue(ctx) is None)
     can_set = nwc.anchor_controls(ctx)[0]
     canvas = ctx.widgets.get_or_none("_nw_canvas")
     if canvas is not None:
@@ -956,30 +933,17 @@ def _refresh_array_controls(ctx, st, on_view: bool, c: SimpleNamespace) -> None:
 def _refresh_array_greying(ctx, st, c: SimpleNamespace, lattice: bool) -> None:
     """Every Array control greyed where it cannot act, saying why, and on the view whatever the layers say, so turning
     a layer on or off never moves the controls beside it."""
-    _grey(c.image_cb, _IMAGE_TIP, _LATTICE_REASON if lattice else None)
-    _grey(c.one_btn, _ONE_TIP, None if nwc.array_um_per_px(ctx) is not None else
-          "No image is drawn (Image Off, or Lattice positions): there is no image pixel to match.")
     can_set, can_clear, can_rerun = nwc.anchor_controls(ctx)
     why = nwc.anchor_unavailable_reason(ctx) if not can_set else None
     c.grp_anchor.setVisible(True)
     _grey(c.anchor_btn, _ANCHOR_TIP, why)
     c.anchor_btn.setChecked(st.anchor_mode and can_set)
-    _grey(c.clear_anchor_btn, _CLEAR_ANCHOR_TIP, None if can_clear else
-          why or "No anchor is set for this well at this timepoint.")
-    _grey(c.rerun_btn, _RERUN_TIP, None if can_rerun else "No well has an anchor that no run has used yet.")
 
 
 def _build_positions_control(ctx, band):
     """The Array view's *Positions* (Measured | Lattice): which nanowell positions the view draws — a central
     selection, so it sits on the band's first row beside the well and timepoint. Returns the control and its item."""
-    from widgets.segmented_control import SegmentedControl
-
-    positions_seg = SegmentedControl()
-    for key, label in _POSITIONS:
-        positions_seg.addSegment(text=label, data=key)
-    positions_seg.setToolTip(_POSITIONS_TIP)
-    positions_seg.currentChanged.connect(lambda idx: nwc.set_layer(ctx, "positions", _POSITIONS[idx][0]))
-    ctx.widgets.register("_nw_positions_seg", positions_seg)
+    positions_seg = render_setting(ctx, "array_positions", "_nw_positions_seg")
     return positions_seg, band.add_scope("Positions", positions_seg)
 
 
@@ -992,25 +956,16 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     of it."""
     reg = ctx.widgets
 
-    image_cb = _combo(_IMAGES, _IMAGE_TIP)
-    image_cb.currentIndexChanged.connect(lambda _i: nwc.set_layer(ctx, "image", image_cb.currentData() or "off"))
-    reg.register("_nw_image_cb", image_cb)
+    image_cb = render_setting(ctx, "array_image", "_nw_image_cb")
     image_channel_cb = render_setting(ctx, "array_image_channel", "_nw_array_image_channel_cb")
     grp_image = band.add_scope("Image", image_cb, image_channel_cb)
 
     layers_btn, layer_actions, colour_actions = _layers_button(ctx, band)
     # Two settings of the figure, each acting at once: switches named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
-    from widgets.toggle_switch import ToggleSwitch
-    overlays_btn = ToggleSwitch("Show overlays", checked=True)
-    overlays_btn.setToolTip(_OVERLAYS_TIP)
-    overlays_btn.toggled.connect(lambda on: nwc.set_overlays(ctx, on))
-    reg.register("_nw_overlays_btn", overlays_btn)
+    overlays_btn = render_setting(ctx, "array_overlays", "_nw_overlays_btn")
     # The footer's Notes, also a button: the Layers menu's entry alone was hard to find (UX review N6). Like
     # Overlays it shows or hides what is on the figure, so it sits beside Overlays under the figure.
-    notes_btn = ToggleSwitch("Show notes")
-    notes_btn.setToolTip(_NOTES_TIP)
-    notes_btn.toggled.connect(lambda on: nwc.set_layer(ctx, "notes", on))
-    reg.register("_nw_notes_btn", notes_btn)
+    notes_btn = render_setting(ctx, "array_notes", "_nw_notes_btn")
     grp_layers = band.add_scope("", layers_btn)
 
     out_btn = _icon_button("minus", "Zoom out", _ZOOM_OUT_TIP, lambda: nwc.array_zoom(ctx, 1 / nwc.BUTTON_STEP))
@@ -1019,12 +974,11 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     zoom_lbl.setToolTip(_ZOOM_TIP)
     in_btn = _icon_button("plus", "Zoom in", _ZOOM_IN_TIP, lambda: nwc.array_zoom(ctx, nwc.BUTTON_STEP))
     fit_btn = _button("Fit", "Show the whole well (everything drawn).", lambda: nwc.array_fit(ctx))
-    one_btn = _button("1:1", _ONE_TIP, lambda: nwc.array_one_to_one(ctx))
+    one_btn = render_setting(ctx, "array_one", "_nw_one_btn")
     reg.register("_nw_zoom_out_btn", out_btn)
     reg.register("_nw_zoom_in_btn", in_btn)
     reg.register("_nw_zoom_lbl", zoom_lbl)
     reg.register("_nw_fit_btn", fit_btn)
-    reg.register("_nw_one_btn", one_btn)
 
     def refresh_zoom() -> None:
         st = ctx.state.feature_slice("nanowell")
@@ -1042,12 +996,9 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     anchor_btn = buttons.mode_tool("Set anchor")
     anchor_btn.setToolTip(_ANCHOR_TIP)
     anchor_btn.toggled.connect(lambda on: nwc.set_anchor_mode(ctx, on))
-    clear_anchor_btn = _button("Clear anchor", _CLEAR_ANCHOR_TIP, lambda: nwc.clear_anchor(ctx))
-    # Shorter here than on the QC view, where it has room: every button beside it already says "anchor".
-    rerun_btn = _button("Re-run wells…", _RERUN_TIP, lambda: nwc.rerun_anchored(ctx))
+    clear_anchor_btn = render_setting(ctx, "array_clear_anchor", "_nw_clear_anchor_btn")
+    rerun_btn = render_setting(ctx, "array_rerun", "_nw_rerun_btn")
     reg.register("_nw_anchor_btn", anchor_btn)
-    reg.register("_nw_clear_anchor_btn", clear_anchor_btn)
-    reg.register("_nw_rerun_btn", rerun_btn)
     grp_anchor = band.add_scope("", anchor_btn, clear_anchor_btn, rerun_btn)
 
     return SimpleNamespace(
@@ -1057,5 +1008,4 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
                                                                               one_btn),
         anchor_btn=anchor_btn, clear_anchor_btn=clear_anchor_btn, rerun_btn=rerun_btn, overlays_btn=overlays_btn,
         notes_btn=notes_btn,
-        signalling=(image_cb, positions_seg, anchor_btn, overlays_btn, notes_btn, *layer_actions.values(),
-                    *colour_actions.values()))
+        signalling=(anchor_btn, *layer_actions.values(), *colour_actions.values()))

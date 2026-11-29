@@ -37,6 +37,9 @@ class AnalyzeFormState:
 
     #: Data: the input folder as shown (the raw text; readers strip it).
     input_dir: str = ""
+    #: Filename schema (``analyze.schema_section``): the schema string the picker writes, and its separator.
+    filename_schema: str = ""
+    filename_sep: str = "_"
     #: Segmentation: the method (its CLI value) and the channel the cells are found in, as typed.
     seg_method: str = DEFAULT_SEG_METHOD
     nuclear_token: str = DEFAULT_NUCLEAR_TOKEN

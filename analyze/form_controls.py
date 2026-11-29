@@ -212,6 +212,20 @@ RUN_STOP = ControlSpec(id="analyze_stop", kind=k.ACTION, label="Stop", button=k.
 RUN_PIPELINE = ControlSpec(id="analyze_run", kind=k.ACTION, label="Run pipeline", button=k.PRIMARY, place=_RUN_ROW,
                            disabled=_run_reason, on_press=lambda store: store.press("run"))
 
+SCHEMA_DETECTED = "The schema is read from the input's filenames when the run starts."
+
+SCHEMA = ControlSpec(
+    id="analyze_filename_schema", kind=k.TEXT, label="Filename schema", place=k.card("Filename schema"),
+    bind="analyze.filename_schema", commit="change",
+    disabled=lambda store: SCHEMA_DETECTED if store.read("analyze.auto_detect") else None,
+    label_hidden="the picker draws its own labels for the separator, the positions and the string")
+SEG_CHANNEL = ControlSpec(
+    id="analyze_seg_channel", kind=k.TEXT, label="Segmentation channel", place=k.card("Segmentation"),
+    bind="analyze.nuclear_token", commit="change", label_hidden="the row's own label names it",
+    tooltip=("The channel the cells are found in. Type its name as it appears in the filenames, or pick one of the "
+             "channels listed above. A name that is not listed above is a separate channel, used only to find the "
+             "cells."))
+
 ADD_CHANNEL = ControlSpec(
     id="analyze_add_channel", kind=k.ACTION, label="Add channel", button=k.DEFAULT, place=k.card("Channels"),
     on_press=lambda store: store.press("add_channel"))

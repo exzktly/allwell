@@ -300,3 +300,38 @@ def test_the_remote_group_follows_the_run_on_state(tab):
     assert tab._dry_run_cleanup_cb.isEnabled()
     tab._remote_cb.setCurrentIndex(0)
     assert tab._remote_params_widget.isHidden()
+
+
+# ── the schema picker and the segmentation channel, bound through their own adapters ──
+
+def test_the_schema_and_the_segmentation_channel_are_specs_on_widgets_with_their_own_adapters(tab):
+    assert bound_of(tab._schema_picker).spec.id == "analyze_filename_schema"
+    assert bound_of(tab._nuclear_token_edit).spec.id == "analyze_seg_channel"
+    assert "The channel the cells are found in" in tab._nuclear_token_edit.toolTip()
+
+
+def test_the_schema_and_separator_the_run_collects_are_the_state_however_they_were_set(tab):
+    tab._schema_picker.setSeparator("-")
+    tab._schema_picker.setSchema("channel-well-fov-timepoint")
+    assert tab._form_state.filename_sep == "-" and tab._form_state.filename_schema == "channel-well-fov-timepoint"
+    opts = tab._collect_run_spec().opts
+    assert opts["filename_sep"] == "-" and opts["filename_schema"] == "channel-well-fov-timepoint"
+    tab._schema_picker.separator_edit.setText("_")                      # typed in the separator box
+    assert tab._collect_run_spec().opts["filename_sep"] == "_"
+
+
+def test_run_time_detection_greys_the_schema_picker_with_its_reason(tab):
+    from analyze.form_controls import SCHEMA_DETECTED
+
+    assert tab._schema_picker.isEnabled()
+    tab._auto_detect_cb.setChecked(True)
+    assert not tab._schema_picker.isEnabled() and SCHEMA_DETECTED in tab._schema_picker.toolTip()
+    assert tab._nuclear_token_edit.isEnabled()                             # the segmentation channel stays live
+    tab._auto_detect_cb.setChecked(False)
+    assert tab._schema_picker.isEnabled()
+
+
+def test_a_typed_segmentation_channel_is_the_state(tab):
+    tab._nuclear_token_edit.setText("DAPI")
+    assert tab._form_state.nuclear_token == "DAPI"
+    assert tab._collect_run_spec().opts["nuclear_token"] == "DAPI"

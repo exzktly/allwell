@@ -12,6 +12,9 @@ pipeline-info restore in ``analyze/pinfo.py`` and the option collection in
 
 from __future__ import annotations
 
+from analyze.form_controls import SEG_CHANNEL
+from ui.controls.build import adopt
+
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts
@@ -504,11 +507,8 @@ class AnalyzeSegParamsMixin:
         self._nuclear_token_edit = TextCombo(row)
         self._nuclear_token_edit.setText("NIR")
         # The state follows the field on every change, typed or set, before anything reacts to it.
-        self._nuclear_token_edit.textChanged.connect(lambda text: setattr(self._form_state, "nuclear_token", text))
+        adopt(SEG_CHANNEL, self._nuclear_token_edit, self._form_binder)    # a spec: the state follows every change
         self._nuclear_token_edit.setFixedWidth(_SEG_CHANNEL_FIELD_W)
-        self._nuclear_token_edit.setToolTip(
-            "The channel the cells are found in. Type its name as it appears in the filenames, or pick one of the "
-            "channels listed above. A name that is not listed above is a separate channel, used only to find the cells.")
         row.layout().addWidget(self._nuclear_token_edit)
         # What the typed name is, as a notice (``widgets.notice``): a caution in the attention severity when the
         # name is not a listed channel, plain information when it is.

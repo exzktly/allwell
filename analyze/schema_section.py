@@ -23,6 +23,9 @@ widget still lands on the ``AnalyzeTab`` instance under the same
 
 from __future__ import annotations
 
+from analyze.form_controls import SCHEMA
+from ui.controls.build import adopt
+
 from PySide6.QtWidgets import QLabel, QWidget
 
 from widgets.schema_picker import SchemaPicker
@@ -63,6 +66,13 @@ class AnalyzeSchemaSectionMixin:
             schema_edit_min_width=self._SCHEMA_STR_EDIT_MIN_W,
         )
         sec.layout().addWidget(self._schema_picker)
+        # A spec bound through the picker's own adapter: the state holds the schema string and follows every change
+        # (typed, picked or set by a restore) before anything below reacts to it; the separator follows its box.
+        adopt(SCHEMA, self._schema_picker, self._form_binder)
+        self._form_state.filename_schema = self._schema_picker.schema()
+        self._form_state.filename_sep = self._schema_picker.separator()
+        self._schema_picker.separator_edit.textChanged.connect(
+            lambda _t, st=self._form_state, picker=self._schema_picker: setattr(st, "filename_sep", picker.separator()))
         self._schema_picker.changed.connect(self._refresh_schema_preview)
         self._schema_picker.detectRequested.connect(self._detect_schema_from_input)
         # A standing line, so the control says what it is for before it is
@@ -128,7 +138,8 @@ class AnalyzeSchemaSectionMixin:
         both are checked against the detected channels when the run starts
         rather than replaced outright.
         """
-        self._schema_picker.setEnabled(not on)
+        self._form_state.auto_detect = bool(on)
+        self._form_binder.refresh()          # the picker greys itself, with its reason
         self._refresh_schema_preview()
         # The readout under the input field counts loose files to fold with the
         # form's schema; with detection on it counts by suffix instead
@@ -156,10 +167,10 @@ class AnalyzeSchemaSectionMixin:
         return self._schema_picker.errors()
 
     def _build_schema_arg(self) -> str:
-        return self._schema_picker.schema()
+        return self._form_state.filename_schema
 
     def _filename_sep(self) -> str:
-        return self._schema_picker.separator()
+        return self._form_state.filename_sep
 
     def _refresh_schema_preview(self) -> None:
         if not hasattr(self, "_schema_picker") or not hasattr(self, "_schema_err_lbl"):

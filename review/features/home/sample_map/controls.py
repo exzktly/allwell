@@ -6,10 +6,17 @@ binds the switch to them: a press calls ``set_layer`` with the layer the control
 (a restore, a test) that calls it moves the switch. The switch is the page's own ``SegmentedControl``, bound with
 ``ui.controls.build.adopt``.
 
-What stays hand-built, and why: the Quick Replicates fields (Group along, Replicates per group, Order) and Apply — the
-phone form (``_phone.set_replicates_phone_form``) stacks their label-and-field pairs by widget, so they cannot be
-re-homed by a spec — and the Variables layer's sentence rows (``Give each [row] the next value, [n] row(s)``, a
-variable's name, kind and unit, its values), which are composed with words between the fields.
+The layer pages themselves are built by their own packages, and their controls are specs there, not copies of this
+module's: the **Replicates** layer's Quick Replicates (*Group along*, *Replicates per group*, *Order* and *Apply quick
+replicates*) are ``home/groups/controls.SPECS``, rendered by ``home/groups/tab_view`` and the very widgets the phone form
+(``groups.tab_view.set_replicates_phone_form``) stacks — the Sample Map builds that page, it keeps no second set — and the
+**Variables** layer's definition rail (Name, Type, Unit, Add variable and the value commands) is
+``home/variables/controls.SPECS`` on the selected variable.
+
+What stays hand-built, and why: the **Well Labels** grid — a plate-shaped table of labelled wells, one editable cell per
+well, whose rows and columns are the plate's and not a list of settings, so there is no row of specs to render it from —
+and the Variables layer's sentence rows (``Give each [row] the next value, [n] row(s)``), which are composed with words
+between the fields, its rail of variable rows (each painted with its coverage and its own ×) and its value list.
 """
 
 from __future__ import annotations

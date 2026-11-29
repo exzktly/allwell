@@ -298,8 +298,8 @@ def test_a_panel_reopened_after_a_restore_shows_the_restored_spacing(qtbot, monk
     ({"swarm_spacing": "dense"}, 0.0),
 ])
 def test_a_saved_spacing_is_restored_only_when_it_can_be_drawn(state, kept):
-    from review.persistence import view_state
+    from review.features.barplot import view_state_io as bio
 
     plot = SimpleNamespace(bar_width=0.0, bar_group_spacing=0.2, swarm_spacing=0.0)
-    view_state._restore_bar_geometry(plot, state)
+    bio.restore_bar_geometry(plot, state)
     assert plot.swarm_spacing == kept

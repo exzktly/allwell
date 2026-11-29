@@ -48,7 +48,6 @@ def bar_event_xdata(ctx, event) -> float | None:
 
 def bar_reset_order(ctx) -> None:
     ctx.state.plot.bar_order = None
-    ctx.runtime.barplot.reset_order_btn.setEnabled(False)
     from review.features.barplot.renderer import redraw_bars
     redraw_bars(ctx)
 

@@ -20,14 +20,10 @@ from review.core.ui_helpers import (
     plotting_band_slot,
 )
 from widgets.separator import build_hline_separator
-from review.features.barplot.controller import (
-    open_bar_timepoint_selector,
-    set_bar_group_mode,
-    toggle_bar_pool_replicates,
-)
+from review.features.barplot import controls
+from review.features.barplot.controller import open_bar_timepoint_selector
 from review.features.barplot import _per_cell_mode as _pcm
 from review.features.barplot._drag_reorder import (
-    bar_reset_order,
     on_bar_drag_motion,
     on_bar_drag_press,
     on_bar_drag_release,
@@ -40,9 +36,25 @@ from review.features.export.service import (
 from review.features.barplot.cell_scope_compute import cell_scope
 from ui import theme
 from ui import buttons
+from ui.controls.build import ColumnRows, render_rows
 
 # The Bar Plots figure: three stacked subplots (mean / fraction / n).
 _FIG_W, _FIG_H, _DPI = 6.2, 11.0, 100
+
+
+class _FrontRows(ColumnRows):
+    """``ColumnRows`` that puts its rows at the top of a panel that already holds the shared controls."""
+
+    def __init__(self, parent, layout, *, at: int = 0) -> None:
+        super().__init__(parent, layout)
+        self._at = at
+
+    def add_row(self, caption, *widgets):
+        row = super().add_row(caption, *widgets)
+        self._layout.removeWidget(row)
+        self._layout.insertWidget(self._at, row)
+        self._at += 1
+        return row
 
 
 
@@ -148,160 +160,41 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
         ctx, bar_ctrl, tooltip="How the columns' numbers are computed: pooling a replicate set's wells, the error "
                                "band's statistic (SEM or SD) and whether its spread is taken per well or per FOV")
 
-    from widgets.segmented_control import SegmentedControl as _SegmentedControl
-    from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
-
-    def _popover_row(label: str, widget) -> QWidget:
-        row = QWidget(bar_ctrl)
-        lay = QHBoxLayout(row)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(QLabel(label, row))
-        lay.addWidget(widget)
-        lay.addStretch(1)
-        return row
-
-    # Grouping: cluster the bars by well or by timepoint. Two choices of one setting, so a segmented control
-    # labelled with the two nouns (ARCHITECTURE.md §8, *Choosing a control*), not a button that names its state.
-    group_mode_btn = reg.register("_bar_group_mode_btn", _SegmentedControl(bar_ctrl))
-    group_mode_btn.addSegment(text="Well", data="well")
-    group_mode_btn.addSegment(text="Timepoint", data="timepoint")
-    group_mode_btn.setCurrentByData(str(ctx.state.plot.bar_group_mode or "well"))
-    group_mode_btn.setToolTip(
-        "Cluster the bars by well/group vs by timepoint.")
-    group_mode_btn.currentChanged.connect(
-        lambda _i: set_bar_group_mode(ctx, group_mode_btn.currentData())
-    )
-    _disp_lay.addWidget(_popover_row("Group by", group_mode_btn))
-
-    # Replicate pooling: collapse rset wells into one column or expand them. A switch, since it redraws at
-    # once; enabled only while replicate sets are active.
-    pool_reps_btn = reg.register("_bar_pool_reps_btn", _ToggleSwitch("Pool replicates", bar_ctrl))
-    pool_reps_btn.setToolTip(
-        "Collapse each replicate set's wells into one pooled column "
-        "(off = one column per well).")
-    pool_reps_btn.clicked.connect(
-        lambda _=False: toggle_bar_pool_replicates(ctx)
-    )
-    # Always present on the Statistics page, above the shared error-band toggles; enable-gated on active
-    # replicate sets by refresh_bar_layout_btn_state. It changes what each column's number is — one pooled
-    # value per set instead of one per well — so it is a Data choice, not a Display one.
-    _stats_lay.insertWidget(0, pool_reps_btn)
-    _stats_lay.insertWidget(1, build_hline_separator(_stats_panel))
-
-    # Show: how each column's cells are drawn — one selector rather than a toggle per mode, so the modes can never
-    # both be on and the popover says which is (``_per_cell_mode``). Smooth tunes the violin, Bins the histogram;
-    # each is usable only under its own mode, and ``_per_cell_mode.sync_controls`` keeps all three on the state.
-    from widgets.spin_box import SpinBox as _SpinBox
+    # The page's controls are specs (``controls.SPECS``), rendered into their homes here and kept on the state by one
+    # binder (``controller.refresh_controls``); the Smooth slider and the timepoint picker are hand-built.
     from widgets.styled_slider import StyledSlider as _StyledSlider
-    from review.domain.column_histogram import BINS_MAX, BINS_MIN
-    show_seg = reg.register("_bar_show_seg", _SegmentedControl(bar_ctrl))
-    for key, label in _pcm.MODES:
-        show_seg.addSegment(text=label, data=key)
-    show_seg.setToolTip(
-        "How each column is drawn.\n\n"
-        "Bars: the column's mean (or median) with its spread.\n"
-        "Beeswarm: every cell as a dot.\n"
-        "Violin: a smoothed density of the column's cells; Smooth sets how smooth.\n"
-        "Histogram: the column's cells binned, mirrored about the column. Every column's bars sum to 1 and all "
-        "columns share one set of bins and one width scale, so widths compare across columns; Bins sets the count.")
-    show_seg.currentChanged.connect(lambda idx: _pcm.set_per_cell_mode(ctx, _pcm.MODES[idx][0], redraw_bars))
-    _disp_lay.addWidget(_popover_row("Show", show_seg))
 
+    binder = controls.binder_for(ctx)
+    display_rows = ColumnRows(_disp_panel, _disp_lay)
+
+    # Grouping, then how each column's cells are drawn (Show; Smooth tunes the violin, Bins the histogram, each usable
+    # only under its own mode — ``_per_cell_mode.sync_controls`` keeps them on the state), then significance.
+    render_rows(display_rows, controls.placed("appearance", "Display", ("group_mode", "show")), binder, registry=reg)
     violin_slider = reg.register("_violin_slider", _StyledSlider(Qt.Horizontal, bar_ctrl))
-    violin_slider.setRange(5, 200)
-    violin_slider.setValue(100)
+    violin_slider.setRange(_pcm.SMOOTH_MIN, _pcm.SMOOTH_MAX)
+    violin_slider.setValue(ctx.state.bar.violin_smooth)
     violin_slider.setFixedWidth(theme.Metrics.num_field_w_lg)
     violin_slider.setToolTip(
         "Violin kernel bandwidth — higher is smoother. "
         "Active only when Show is Violin.")
-    violin_slider.valueChanged.connect(
-        lambda _v: (redraw_bars(ctx) if ctx.state.bar.violin else None)
-    )
-    _disp_lay.addWidget(_popover_row("Smooth", violin_slider))
+    violin_slider.valueChanged.connect(lambda value: _pcm.set_violin_smooth(ctx, value, redraw_bars))
+    display_rows.add_row("Smooth", violin_slider)
+    render_rows(display_rows, controls.placed("appearance", "Display", ("bins", "significance", "significance_label")),
+                binder, registry=reg)
 
-    hist_bins_spin = reg.register("_hist_bins_spin", _SpinBox(bar_ctrl))
-    hist_bins_spin.setRange(BINS_MIN, BINS_MAX)
-    hist_bins_spin.setToolTip(
-        "How many bins the histogram splits the figure's range into. A count metric bins on whole numbers, one bin "
-        "per value when the range fits. Active only when Show is Histogram.")
-    hist_bins_spin.valueChanged.connect(lambda value: _pcm.set_hist_bins(ctx, value, redraw_bars))
-    _disp_lay.addWidget(_popover_row("Bins", hist_bins_spin))
-    # Seeded from the state, not left at the constructors' defaults: the tab builds lazily, routinely after a
-    # restore has already chosen a mode (the reason the Significance button below is seeded too).
-    _pcm.sync_controls(ctx)
-
-    # Significance brackets (N7): draw the Statistics tab's pairwise results onto
-    # the Mean panel. Toggle stages PlotState.show_significance and redraws. It stays on Display, unlike the
-    # pooling and error-band choices on the Statistics row: the tests are run on the Statistics tab, and this
-    # only annotates the figure with their results, changing no number the bars stand for. A switch named for what
-    # is true when it is on (ARCHITECTURE.md §8, *Choosing a control*), seeded from the state: the tab body builds lazily, routinely after a restore.
-    sig_btn = reg.register("_bar_significance_btn", _ToggleSwitch("Show significance", bar_ctrl))
-    sig_btn.setChecked(bool(ctx.state.plot.show_significance))
-    sig_btn.setToolTip(
-        "Draw significance brackets between group bars from the Statistics tab's "
-        "pairwise tests. Run a test in Statistics first; brackets appear for the "
-        "compared groups that match the current bars (grouped / pooled mode).")
-
-    # What each bracket says. Beside the toggle that draws them rather than in
-    # the Properties sidebar with the value labels: this is the one surface in
-    # the app that draws a bracket, and the question "stars or the number?"
-    # only arises once the brackets are on — which is the control directly
-    # above it.
-    from PySide6.QtWidgets import QComboBox as _QComboBox
-
-    from widgets.labelled_field import LabelledField as _LabelledField
-    from review.domain.significance import (
-        SIGNIFICANCE_LABEL_MODE_NAMES, SIGNIFICANCE_LABEL_MODES,
-    )
-    # Its label above the box (ARCHITECTURE.md §8, *The page skeleton*), not painted inside it.
-    sig_label_cb = reg.register("_bar_significance_label_cb", _QComboBox(bar_ctrl))
-    for _mode in SIGNIFICANCE_LABEL_MODES:
-        sig_label_cb.addItem(SIGNIFICANCE_LABEL_MODE_NAMES[_mode], _mode)
-    _cur = str(ctx.state.plot.significance_label_mode or "stars")
-    sig_label_cb.setCurrentIndex(
-        max(0, sig_label_cb.findData(_cur)))
-    sig_label_cb.setToolTip(
-        "What the text over each significance bracket says — the asterisk "
-        "ladder, the p-value itself, or both. A p-value that the Statistics "
-        "tab adjusted for multiple comparisons is printed as 'p_BH', the same "
-        "name that tab's report gives it.")
-
-    def _on_significance_label_mode(_i=0):
-        _cb = ctx.widgets.get_or_none("_bar_significance_label_cb")
-        ctx.state.plot.significance_label_mode = str(_cb.currentData() or "stars")
-        # Nothing to redraw when no bracket is on the figure — the mode only
-        # decides what a bracket says, and the toggle below re-reads it.
-        if ctx.state.plot.show_significance:
-            redraw_bars(ctx)
-    sig_label_cb.currentIndexChanged.connect(_on_significance_label_mode)
-    # Usable only while the brackets are drawn, matching how the Smooth slider
-    # above follows Violin: a live control that changes nothing on screen reads
-    # as broken.
-    sig_label_cb.setEnabled(bool(ctx.state.plot.show_significance))
-
-    def _toggle_bar_significance(_=False):
-        _sig = ctx.widgets.get_or_none("_bar_significance_btn")
-        on = bool(_sig.isChecked())
-        ctx.state.plot.show_significance = on
-        _lbl = ctx.widgets.get_or_none("_bar_significance_label_cb")
-        if _lbl is not None:
-            _lbl.setEnabled(on)
-        redraw_bars(ctx)
-    sig_btn.clicked.connect(_toggle_bar_significance)
-    _disp_lay.addWidget(sig_btn)
-    _disp_lay.addWidget(_LabelledField("Bracket label", sig_label_cb))
+    # Pooling changes what each column's number is, so it is the Statistics page's first row, above the shared
+    # error-band toggles (greyed, with its reason, unless a replicate set is active).
+    render_rows(_FrontRows(_stats_panel, _stats_lay, at=0), controls.placed("data", "Statistics"), binder, registry=reg)
+    _stats_lay.insertWidget(1, build_hline_separator(_stats_panel))
 
     # ── the band's action zone, flush right ─────────────────────────────────
     bar_ctrl.add_action(_stats_btn)
     bar_ctrl.add_action(_disp_btn)
 
-    # A command, enabled while there is a dragged order to reset (``_drag_reorder``).
-    # On the Display page with the other ways the bars are laid out, not the band (#1375): the band
-    # keeps what is plotted on one row.
-    reset_order_btn = reg.register("_bar_reset_order_btn", buttons.quiet("Reset order", _disp_panel))
-    reset_order_btn.setEnabled(ctx.state.plot.bar_order is not None)
-    reset_order_btn.clicked.connect(lambda _=False: bar_reset_order(ctx))
-    _disp_lay.addWidget(reset_order_btn)
+    # Reset order is a spec too (a command, greyed with its reason while the bars are in their default order). On the
+    # Display page with the other ways the bars are laid out, not the band (#1375): the band keeps what is plotted on
+    # one row.
+    render_rows(display_rows, controls.placed("appearance", "Display", ("reset_order",)), binder, registry=reg)
 
     export_btn, export_menu, _export_data_act = build_plot_save_menu(
         ctx, bar_ctrl,
@@ -359,6 +252,10 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
                  "Click wells on the plate at the left.",
         ),
     ), 1)
+
+    # Seeded from the state, not left at the constructors' defaults: the tab builds lazily, routinely after a restore
+    # has already chosen a mode, a grouping or a significance setting.
+    _pcm.sync_controls(ctx)
 
     # Drag-to-reorder bars
     ctx.runtime.barplot.drag_state = {"active": False, "src_idx": -1, "cur_idx": -1}

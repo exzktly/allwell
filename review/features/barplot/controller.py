@@ -374,9 +374,11 @@ def set_bar_group_mode(ctx, mode) -> None:
     redraw_bars(ctx)
 
 
-def toggle_bar_pool_replicates(ctx) -> None:
-    """Flip whether replicate-set wells collapse to a single column."""
+def set_bar_pool_replicates(ctx, pooled: bool) -> None:
+    """Whether replicate-set wells collapse to a single column; nothing when it already is so."""
     from review.features.barplot.renderer import redraw_bars
+    if bool(ctx.state.plot.bar_pool_replicates) == bool(pooled):
+        return
     ctx.state.plot.toggle_bar_pool_replicates()
     refresh_bar_layout_btn_state(ctx)
     redraw_bars(ctx)
@@ -438,43 +440,25 @@ def open_bar_timepoint_selector(ctx) -> None:
                       empty_text="No timepoints in this dataset.")
 
 
+def refresh_controls(ctx) -> None:
+    """Re-read every control of the page from the state: the spec-built ones (``controls.py``) through the binder, the
+    Smooth slider directly (``_per_cell_mode.sync_controls``)."""
+    pcm.sync_controls(ctx)
+
+
 def refresh_bar_layout_btn_state(ctx) -> None:
-    """Sync the bar-tab layout toggle buttons with PlotState.
+    """Repaint the page's readouts and controls from the state.
 
-    Sets the *Group by* segmented control and the *Pool replicates* switch from
-    the state. The switch stays visible in the Display ▾ popover and is enable-gated
-    instead of visibility-toggled (toggling a child's visibility inside a closed
-    QMenu widget-action does not surface reliably); it is enabled only when ≥1
-    replicate set is active. It governs pooling for bars *and* violin/beeswarm:
-    on collapses each set into one column (its cells pooled for the per-cell
-    views), off keeps one column per well.
+    The *Group by* segmented control, the *Pool replicates* switch (greyed, with its reason, unless a replicate set is
+    active), *Show*, *Bins*, the significance pair and *Reset order* are specs kept on the state by one binder; this is
+    the refresh every redraw, restore and toggle goes through. Pooling governs bars *and* violin/beeswarm: on collapses
+    each set into one column (its cells pooled for the per-cell views), off keeps one column per well.
 
-    The band's pooling sentence names this button, so it is repainted here
-    rather than in the toggle (``group_by_controller._unpooled_clause``)."""
+    The band's pooling sentence names the switch, so it is repainted here rather than in the toggle
+    (``group_by_controller._unpooled_clause``)."""
     from review.core.group_by_controller import refresh_grouping_readouts
     refresh_grouping_readouts(ctx)
-    pcm.sync_controls(ctx)                  # Show / Smooth / Bins, so a restored or reset mode is what the popover says
-    plot = ctx.state.plot
-    group_btn = getattr(ctx.runtime.barplot, "group_mode_btn", None)
-    pool_btn = getattr(ctx.runtime.barplot, "pool_reps_btn", None)
-    has_rsets = bool(plot_replicate_sets(ctx))
-    if group_btn is not None:
-        group_btn.setCurrentByData(str(plot.bar_group_mode or "well"))
-        group_btn.setEnabled(True)
-    if pool_btn is not None:
-        pool_btn.setVisible(True)
-        pool_btn.setEnabled(has_rsets)
-        pool_btn.setChecked(bool(plot.bar_pool_replicates))
-        pool_btn.setToolTip(
-            "Collapse each replicate set's wells into one pooled column "
-            "(off = one column per well)." if has_rsets
-            else "Define replicate groups (Home → Sample Map → Replicates) to "
-            "pool them.")
-    # Reset order is enabled while a custom order is in force — and an order also arrives by a restored view or
-    # saved plot, and leaves by a reset of the plot state, neither of which passes the drag or the button.
-    reset_btn = ctx.widgets.get_or_none("_bar_reset_order_btn")
-    if reset_btn is not None:
-        reset_btn.setEnabled(plot.bar_order is not None)
+    refresh_controls(ctx)
 
 
 def _draws_headers(ctx, items, xs) -> bool:

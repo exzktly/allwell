@@ -356,7 +356,7 @@ def test_mode_bar_selection_round_trips(styled_app):
 
 def test_mode_bar_segments_are_flush(styled_app):
     """No gutters between segments: one pill, its segments side by side on a track (window style W1, design
-    language §3.1) — the track the same width all round."""
+    language, ARCHITECTURE.md §8, *The window*) — the track the same width all round."""
     from widgets.mode_bar import _TRACK_INSET
     bar = _mode_bar(styled_app)
     bar.show()

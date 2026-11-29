@@ -115,8 +115,7 @@ def build_multivariate_tab(ctx, parent: QWidget) -> None:
     band.add_action(feat_btn)
 
     # Standardize changes the numbers the matrix is built from, so it is a Data choice: on the Features page with
-    # the columns it standardizes, not on Display and not on the band (which keeps the mode on one row; tracker §9.1
-    # steps 15 and 37).
+    # the columns it standardizes, not on Display and not on the band (which keeps the mode on one row; #1375).
     std_cb = QCheckBox("Standardize", _feat_panel)
     std_cb.setChecked(bool(st.standardize))
     std_cb.setToolTip("Z-score each feature before PCA / clustering "
@@ -286,7 +285,7 @@ def build_multivariate_tab(ctx, parent: QWidget) -> None:
     reg.register("_mv_fig", card.figure)
     reg.register("_mv_canvas", card.canvas)
     # Lasso cells draws on this figure, so it is a tool under it rather than a band button (the user's decision,
-    # tracker §9.1 step 15).
+    # #1375).
     from review.core.cell_lasso_view import make_lasso_button
     card.toolbar.add_group(make_lasso_button(ctx, card.toolbar, "_mv_canvas", source="lasso · Multivariate"))
     # A click on a projected cell focuses it; the focused cell is ringed.

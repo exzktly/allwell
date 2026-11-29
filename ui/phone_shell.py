@@ -1354,7 +1354,7 @@ class PhoneShell(QObject):
         # threshold, …) live in a sheet behind this, so the plot gets the screen.
         self.controls_button = buttons.tool_button()
         self.controls_button.setObjectName("PhoneControlsButton")
-        # The drawn gear beside the word (design language §3.6), not the "⚙" character.
+        # The drawn gear beside the word (ARCHITECTURE.md §8, *Revised against the published guidance*), not the "⚙" character.
         from widgets import icons as _icons
         self.controls_button.setText(CONTROLS_TEXT)
         self.controls_button.setIcon(_icons.make_icon("sliders", 16, dpr=self.controls_button.devicePixelRatioF() or 1.0))
@@ -2378,7 +2378,7 @@ class PhoneShell(QObject):
         title = QLabel("", head)
         title.setProperty("role", "heading")
         head_lay.addWidget(title, 1)
-        # Close is the ✕ symbol at the sheet's top right (design language §3.6), at the touch size.
+        # Close is the ✕ symbol at the sheet's top right (ARCHITECTURE.md §8, *Revised against the published guidance*), at the touch size.
         close = buttons.icon_button("x", "Close", head)
         close.setObjectName("PhoneSheetClose")
         side = self.pt(phone_layout.TOUCH_MIN_PT)

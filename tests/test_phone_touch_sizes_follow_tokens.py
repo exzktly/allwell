@@ -1,4 +1,4 @@
-"""Phone layout's touch sizes are the design tokens' sizes, not numbers of their own (design-language row D29).
+"""Phone layout's touch sizes are the design tokens' sizes, not numbers of their own (design language, #1375).
 
 ``core/phone_layout.py`` states the touch sizes in phone points and ``ui/theme._touch_qss`` turns them into the
 style sheet a phone gets. Before the redraw each was a literal that happened to equal a token (a gap of 8, a label

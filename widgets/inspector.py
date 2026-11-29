@@ -232,7 +232,7 @@ class Inspector(QWidget):
             lab.setTextFormat(Qt.PlainText)
             titles.addWidget(lab)
         row.addLayout(titles, 1)
-        # Close is the ✕ symbol at the top right (design language §3.6), named in its tooltip and accessible name.
+        # Close is the ✕ symbol at the top right (ARCHITECTURE.md §8, *Revised against the published guidance*), named in its tooltip and accessible name.
         from widgets.icon_button import IconButton
         self.close_button = IconButton("x", head, tooltip=CLOSE_NAME)
         self.close_button.setObjectName("InspectorClose")

@@ -1,4 +1,4 @@
-"""The dialogs and windows of the design language (row D28): a title, cards, and one row of actions at the foot.
+"""The dialogs and windows of the design language (#1375): a title, cards, and one row of actions at the foot.
 
 Each is built through its real constructor — never a stand-in with the attributes the code happens to read — and
 asked what a person would see: the title in the page-title role, the cards that hold the content, the one button of

@@ -1,7 +1,7 @@
 """A Statistics test with no use for a picker hides the picker *and its caption*.
 
 The band builds a caption and its control as one group; hiding only the combo left "Control", "Pair by" and "and"
-standing over nothing on a Welch t-test (the design-language reconciliation, row D32). Driven through the real
+standing over nothing on a Welch t-test (the design-language reconciliation). Driven through the real
 Statistics page in the minimal shell, by choosing tests in its own Test combo.
 """
 

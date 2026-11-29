@@ -1,6 +1,6 @@
 """While the inspector is open at a desk, the page's tab group — Data | Appearance | Detail | Share — sits in a cap
 across the inspector's top, the inspector's width and level with the band, instead of at the end of the page's band
-(the user's choice of the designer's option 1, row D34).
+(the user's choice of the designer's option 1, #1375).
 
 The band lends the group (``ControlBand.lendActions``) and the inspector holds it in its cap
 (``Inspector.setHeaderActions``), hiding its own tab row while it does; ``inspector_service`` decides when — open at a

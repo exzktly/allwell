@@ -161,7 +161,7 @@ class ControlBand(QWidget):
 
     @classmethod
     def caption_height(cls) -> int:
-        """The height a scope item's label takes above its control (design language §5: a field's label is outside
+        """The height a scope item's label takes above its control (ARCHITECTURE.md §8, *The page skeleton*: a field's label is outside
         the control, above it): the label role's line, at least."""
         return theme.Typography.small_size + theme.Spacing.xs
 
@@ -266,7 +266,7 @@ class ControlBand(QWidget):
         _fit_checkboxes(widgets)
         _compact_segments(widgets)
         if label:
-            # The label above its control(s), in the label role (design language §5); the controls in a row under it.
+            # The label above its control(s), in the label role (ARCHITECTURE.md §8, *The page skeleton*); the controls in a row under it.
             item = QWidget(self._scope_host)
             item.setObjectName("ControlBandGroup")
             column = QVBoxLayout(item)

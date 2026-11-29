@@ -2372,7 +2372,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
             parts = ["empty"]
         hdr.addWidget(text_roles.help_text(", ".join(parts)))
         hdr.addStretch(1)
-        # Quiet commands, as a list row's are (design language §6): Rename… asks for the new name first.
+        # Quiet commands, as a list row's are (ARCHITECTURE.md §8, *The page skeleton*): Rename… asks for the new name first.
         hdr.addWidget(buttons.quiet("Rename\u2026", on_click=lambda i=gi: self._grp_rename(i)))
         hdr.addWidget(buttons.quiet("Clear", on_click=lambda i=gi: self._grp_clear(i)))
         hdr.addWidget(buttons.icon_button("x", "Delete this export group", on_click=lambda i=gi: self._grp_delete(i)))

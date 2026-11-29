@@ -1,7 +1,7 @@
 """A status chip: a small neutral pill that names a state, with a dot of the state's colour.
 
 The design language's chips report a state in a word and a dot — *Idle*, *Running*, *Done*, *2 alerts* — on a
-neutral pill. Colour follows meaning (§2.2 rule 3) and is never the only signal, which is why the word is always
+neutral pill. Colour follows meaning (ARCHITECTURE.md §8, *Seven rules* rule 3) and is never the only signal, which is why the word is always
 there:
 
 - ``neutral`` — the secondary ink: idle, not checked, a plain count.

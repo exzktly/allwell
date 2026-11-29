@@ -1,4 +1,4 @@
-"""The Manage Remote Servers dialogs and the windows under them, in the design language (row D28).
+"""The Manage Remote Servers dialogs and the windows under them, in the design language (#1375).
 
 Built through their real constructors, each is asked what a person sees: the title in the page-title role, the cards
 that hold the content, the one button of the primary kind, the foot row ending in the action that finishes the

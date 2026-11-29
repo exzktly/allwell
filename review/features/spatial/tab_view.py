@@ -235,7 +235,7 @@ def build_spatial_tab(ctx, parent: QWidget) -> None:
             "keystroke).")
     recompute_btn.clicked.connect(lambda _=False: sp_ctrl.sp_recompute(ctx))
     reg.register("_sp_recompute_btn", recompute_btn)
-    # On the page's Display page, not the band (the user's decision, tracker §9.1 step 15): the per-frame levels
+    # On the page's Display page, not the band (the user's decision, #1375): the per-frame levels
     # recompute on every change, so the button matters only at Summary level, and the band keeps the data choices
     # on one row.
     from review.core.inspector_panels import make_popover_button
@@ -440,7 +440,7 @@ def build_spatial_tab(ctx, parent: QWidget) -> None:
     reg.register("_sp_fig", card.figure)
     reg.register("_sp_canvas", card.canvas)
     # Lasso cells draws on this figure, so it is a tool under it rather than a band button (the user's decision,
-    # tracker §9.1 step 15) — where the Nanowells Array view keeps its canvas tools.
+    # #1375) — where the Nanowells Array view keeps its canvas tools.
     from review.core.cell_lasso_view import make_lasso_button
     card.toolbar.add_group(make_lasso_button(ctx, card.toolbar, "_sp_canvas", source="lasso · Spatial map"))
     # A click on a cell in a well map focuses it; the focused cell is ringed.

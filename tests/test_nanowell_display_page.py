@@ -1,4 +1,4 @@
-"""The Nanowells page's one-row band and its two inspector pages, Data and Display (design language §6).
+"""The Nanowells page's one-row band and its two inspector pages, Data and Display (ARCHITECTURE.md §8, *The page skeleton*).
 
 Every Nanowells view's band holds Metric, Channel, the Where controls the view draws and Along x where the view has
 one (QC adds Resolve), and nothing else. What changes the numbers — the Subset, Cohort, Baseline, Smoothing, the
@@ -136,7 +136,7 @@ def test_the_bands_controls_are_on_the_band(page, qtbot):  # noqa: F811
 
 def test_resolve_is_on_the_qc_band_and_nowhere_else(page, qtbot):  # noqa: F811
     """*Resolve* is the QC view's one action, so it stays on the band, one press away, while the walk's settings are
-    on the Display page (the user's decision on row D16); it is offered on QC only."""
+    on the Display page (the user's decision in #1375); it is offered on QC only."""
     _loaded(qtbot, page)
     nwc.set_view(page, "qc")
     band, panel = _band_of(page), page.widgets.get("_nw_display_panel")

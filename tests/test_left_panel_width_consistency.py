@@ -3,7 +3,7 @@ an accident of its contents — the "jump wildly in width when switching" a user
 260, Review's rail was 340 and Analyze used only a *minimum* width (438) inside a resizable splitter.
 
 Review's rail and Datasets' tool list are ``theme.Metrics.rail_w``. Analyze's form column is
-``Metrics.form_column_w``: the design language gives Analyze no rail (tracker row D22), its form a column of
+``Metrics.form_column_w``: the design language gives Analyze no rail (#1375), its form a column of
 cards about 430 wide. The title bar's mode segment stays at ``rail_w`` in every mode, so the control a switch is
 made with never moves under the pointer.
 """

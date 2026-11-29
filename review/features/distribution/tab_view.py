@@ -64,7 +64,7 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     reg.register("_distribution_tp_var", tp_cb)   # legacy alias → same widget
 
     # How the distribution is drawn — Mode, Bins, Layout, the log axes, pooling — is on the page's Display page, not
-    # the band (the user's decision, tracker §9.1 step 20): the band keeps what is plotted on one row.
+    # the band (the user's decision, #1375): the band keeps what is plotted on one row.
     from review.core.inspector_panels import make_popover_button, refresh as _refresh_row
     from widgets.form_grid import FormGrid
 
@@ -135,7 +135,7 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     # wells is drawn as its own series instead — same wells, one curve each.
     # Disabled while no set is active (``controller.sync_pool_checkbox``).
     # Pooling changes the numbers drawn — one series of the set's pooled values, or one per well — so it is a Data
-    # row, "Replicates: Pooled ›", not a Display option (tracker §9.1 step 37).
+    # row, "Replicates: Pooled ›", not a Display option (#1375).
     reps_btn, reps_panel, reps_lay = make_popover_button(
         "Replicates", ctrl, ctx=ctx, tab="data",
         summary=lambda: "Pooled" if ctx.state.distribution.pool_replicates else "Each well")

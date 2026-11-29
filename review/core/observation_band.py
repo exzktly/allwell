@@ -71,7 +71,7 @@ def build_observation_controls(ctx, band) -> None:
     toggle.currentChanged.connect(_on_change)
     ctx.widgets.register("_plotting_observations_toggle", toggle)
     # A Data row, "Observations: Cells ›", whose page holds the switch, rather than a band item: the band keeps
-    # Channel, Property, Timepoints and the plot's own choices on one row (tracker §9.1 step 28).
+    # Channel, Property, Timepoints and the plot's own choices on one row (#1375).
     from review.core import inspector_panels
 
     row, page, page_lay = inspector_panels.make_popover_button(
@@ -85,7 +85,7 @@ def build_observation_controls(ctx, band) -> None:
     ctx.widgets.register("_plotting_observations_btn", row)
     # Its home is a slot first on the band; at the desk it shows at the right end of the Plotting tab row instead,
     # being a mode of every Plotting page rather than one page's choice — which is what lets a page with nanowells
-    # fit its band on one row (the user's decision, tracker §9.1 step 30). On a phone and in Split View, where the
+    # fit its band on one row (the user's decision, #1375). On a phone and in Split View, where the
     # tab row is hidden or blank, it stays here.
     from PySide6.QtWidgets import QHBoxLayout, QWidget
 

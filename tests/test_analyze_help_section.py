@@ -241,7 +241,7 @@ def test_a_collapsed_sidebar_reports_nothing(qapp, analyze_tab):
 
 def test_the_resume_and_preflight_banners_head_the_form_above_data(analyze_tab):
     """Reported: the Folders section appeared above the sidebar's banners, which it should not. The page's title
-    row comes first (the design language's Analyze page, tracker row D22), then the banners (resume and preflight,
+    row comes first (the design language's Analyze page, #1375), then the banners (resume and preflight,
     one holder), then Data — still the first section."""
     holder = analyze_tab._preflight_banner.parentWidget()
     assert holder is analyze_tab._resume_banner.parentWidget()
@@ -261,7 +261,7 @@ def test_the_resume_and_preflight_banners_head_the_form_above_data(analyze_tab):
 def test_copy_from_a_run_sits_in_the_title_row_above_the_folder(analyze_tab):
     """Asked for: the shortcut that fills the form from a previous run ("Copy from a run…") above the folder
     selection, since it sets the input folder. The design language puts it in the page's title row, a quiet
-    command beside "New run" and Presets (tracker row D22) — which is above the banners too, where the earlier
+    command beside "New run" and Presets (#1375) — which is above the banners too, where the earlier
     request had it just under them; the prototype's order is the later decision."""
     holder = analyze_tab._preflight_banner.parentWidget()
     form = holder.parentWidget().layout()

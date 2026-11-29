@@ -40,7 +40,7 @@ def _button(text: str, tip: str, on_click, *, variant: str = "default") -> QPush
 
 def build_qc_controls(ctx, band, section) -> SimpleNamespace:
     """The QC view's groups, hidden on every other view. *Resolve*, the view's one action, sits on the *band*, one
-    press away like a primary action anywhere else (the user's decision on row D16); the settings of the walk —
+    press away like a primary action anywhere else (the user's decision in #1375); the settings of the walk —
     *Show*, *Problem*, *One per well*, *Re-run anchored wells…* — are rows of the Display page's QC *section*."""
     from widgets.segmented_control import SegmentedControl
 

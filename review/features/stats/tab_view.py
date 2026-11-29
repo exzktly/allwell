@@ -393,7 +393,7 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     # Acknowledge the replicate mode the test will use (driven by the shared
     # per-FOV toggle) so the tab is explicit about the unit of replication.
     # A help line under the band, not one of its items: it states the unit of replication rather than choosing
-    # anything, and on the band it took a third of the row (the user's decision, tracker §9.1 step 15).
+    # anything, and on the band it took a third of the row (the user's decision, #1375).
     fov_indicator = reg.register("_stats_fov_indicator", QLabel(""))
     fov_indicator.setProperty("textRole", "help")
     fov_indicator.setWordWrap(True)                 # a line of its own under the band, so it may wrap on a phone
@@ -423,7 +423,7 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     rl = QVBoxLayout(res_frame)
     rl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     # The results as tables first — Groups, then Comparisons — and the full text report under them, folded
-    # (design language row D15): the tables are what a reader scans, the report is the whole record to copy.
+    # (design language, #1375): the tables are what a reader scans, the report is the whole record to copy.
     from widgets.collapsible_section import CollapsibleSection
 
     rl.addWidget(build_results_tables(ctx, res_frame))

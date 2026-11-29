@@ -1,5 +1,5 @@
-"""The bands fitted to one row by the user's decisions (tracker §9.1 steps 15–19) are one row at the desk's width,
-measured through the registry's own builder (design language §6).
+"""The bands fitted to one row by the user's decisions (#1375) are one row at the desk's width,
+measured through the registry's own builder (ARCHITECTURE.md §8, *The page skeleton*).
 
 UI lane (``tests/_lanes.py::UI_LANE_FILES``): a width in the drawn font, which CI's runner draws in a wider fallback
 than the app ships, so it runs locally only. Where the moved controls went is behaviour and is held in CI by

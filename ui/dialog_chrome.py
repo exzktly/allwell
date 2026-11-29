@@ -12,8 +12,8 @@ is a form page in a window of its own, so it takes the same shape:
 * :func:`curve_window` — the window every curve (focus distribution, threshold curve, optimizer curve) opens in: the
   title, the figure on a card, and the figure's own toolbar.
 
-A dialog's footer buttons keep the words *Close*, *Cancel*, *Reset*: §3.6's ✕ symbol is for the panels and sheets
-a page lays over itself, and a dialog is a window of its own (row D13, *Read, not converted*).
+A dialog's footer buttons keep the words *Close*, *Cancel*, *Reset*: the ✕ symbol (ARCHITECTURE.md §8, *Revised against the published guidance*) is for the panels and sheets
+a page lays over itself, and a dialog is a window of its own (#1375, *Read, not converted*).
 """
 
 from __future__ import annotations

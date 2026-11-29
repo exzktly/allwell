@@ -1,4 +1,4 @@
-"""The application folds a section one way: ``widgets.collapsible_section.CollapsibleSection`` (row D23).
+"""The application folds a section one way: ``widgets.collapsible_section.CollapsibleSection`` (#1375).
 
 Analyze built its own — a caret label whose text was flipped by hand between ▸ and ▾, and a body shown and hidden
 from a monkey-patched ``mousePressEvent`` — beside the widget every other pane used, so the two looked and behaved

@@ -70,7 +70,7 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # The x source is **scope**, not an action: it says what the figure is of,
     # like Channel and Property beside it, rather than doing something to it.
     # X and Series — what the curves run along and what splits them — are one Data row, "Curves: Dose · none ›",
-    # whose page holds both, rather than two band items (the user's decision, tracker §9.1 step 20): the band
+    # whose page holds both, rather than two band items (the user's decision, #1375): the band
     # keeps Channel, Property, Timepoints and Fold change on one row.
     from widgets.form_grid import FormGrid
 

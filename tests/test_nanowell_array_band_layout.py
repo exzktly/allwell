@@ -1,5 +1,5 @@
 """The Nanowells band, measured: ONE row on every view — Metric, Channel, the Where controls the view draws and Along x
-where it has one, ending in Display · Style · Share (design language §6, tracker row D16) — and nothing else on it.
+where it has one, ending in Data · Appearance · Detail · Share (ARCHITECTURE.md §8, *The page skeleton*, #1375) — and nothing else on it.
 
 The band was three rows (the user's earlier layout: central selections, narrowings, viewing controls), then two lines
 at 1,500 px; the redraw the user chose in its place is one row on every view, and every other control is a section of
@@ -86,7 +86,7 @@ def _row_of(ctx, name: str) -> int:
 #: the view has one (Distribution, the user's list: Metric, Channel, Timepoint, Along x). The Subset is a section of
 #: the inspector's Data tab. QC and Identity draw no nanowell's value, so neither shows Metric or Channel (asked for:
 #: "if it has no role on that tab, it shouldn't be displayed"); QC has no Where either, and keeps its one action,
-#: *Resolve*, on the band (the user's decision on row D16).
+#: *Resolve*, on the band (the user's decision in #1375).
 _CENTRAL = ("_nw_metric_cb", "_nw_channel_cb")
 _BAND_BY_VIEW = {
     "distribution": (*_CENTRAL, "_nw_axis_seg"),

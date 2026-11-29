@@ -1,6 +1,6 @@
 """Card — the design language's raised surface: the card fill, a hairline edge, the medium radius, and padding.
 
-Design language §2.1 rule 5: three surfaces — canvas, card, control — and "a card has a hairline; nothing else
+The design language (ARCHITECTURE.md §8, *Seven rules*), rule 5: three surfaces — canvas, card, control — and "a card has a hairline; nothing else
 draws a box". A page groups what belongs together into cards (Analyze's run foot and Run card, a Datasets tool's
 *Folders* and *What to copy*, Batch Export's *Groups* and *Output*), each optionally headed by a section heading.
 

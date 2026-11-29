@@ -111,7 +111,7 @@ def register_fov_button(ctx, btn) -> None:
 
     The one way onto ``ctx.runtime.fov.btns``. *btn* must be a
     :class:`widgets.toggle_switch.ToggleSwitch`: the setting acts at once, so it is
-    a switch (design language §2.5), and the bank sets every member's checked state
+    a switch (ARCHITECTURE.md §8, *Choosing a control*), and the bank sets every member's checked state
     from the shared one. Anything else is refused here, at the moment it is wired,
     rather than restyled into something it is not.
     """
@@ -171,7 +171,7 @@ def toggle_sem(ctx) -> None:
 
 
 def make_spread_choice(ctx, parent):
-    """The SEM / SD choice: a segmented control of the two (§2.5), on the shared bank so every copy agrees.
+    """The SEM / SD choice: a segmented control of the two (ARCHITECTURE.md §8, *Choosing a control*), on the shared bank so every copy agrees.
     Choosing the one not in force flips the shared state through :func:`toggle_sem`."""
     from widgets.segmented_control import SegmentedControl
 

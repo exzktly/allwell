@@ -1,5 +1,5 @@
 """A setting in an inspector row that takes effect at once is a switch, not a checkbox (design language, choosing a
-control). Distribution's log axes (Appearance) and Pool replicates (Data) were checkboxes; found by the reconciliation, row D32."""
+control). Distribution's log axes (Appearance) and Pool replicates (Data) were checkboxes; found by the design-language reconciliation."""
 
 from __future__ import annotations
 

@@ -223,7 +223,7 @@ def test_the_builder_mounts_the_panel_and_registers_it_for_the_reset_paths(qtbot
 
 def test_apply_is_the_page_s_one_primary_and_no_label_carries_a_glyph(qtbot):
     """Apply is the panel's one commit, so it is the one primary button, and a button says what it does in words
-    (design language, four button kinds; found by the reconciliation, row D32: Apply was a default button and
+    (design language, four button kinds; found by the design-language reconciliation: Apply was a default button and
     Remove carried a "−")."""
     from PySide6.QtWidgets import QPushButton
 

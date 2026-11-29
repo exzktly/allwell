@@ -126,7 +126,7 @@ class AnalyzeRunFooterMixin:
         Built after the form, because the remote selector's first refresh
         shows or hides the Remote options section the form holds.
         """
-        # The run's foot is a card (design language §6, *Analyze*) on the page's canvas, pinned under the form:
+        # The run's foot is a card (ARCHITECTURE.md §8, *The page skeleton*) on the page's canvas, pinned under the form:
         # Run on and Manage…, then the commands with the primary last, then why it cannot run yet.
         from widgets.card import Card
         footer.setAttribute(Qt.WA_StyledBackground, True)

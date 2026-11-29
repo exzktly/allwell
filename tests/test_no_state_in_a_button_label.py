@@ -1,10 +1,10 @@
 """A button does not carry its state in its label, and no push button is a toggle.
 
 "Pooled: Off" (14 sites) and a button reading "SEM" that looks like a command both hide a setting inside a
-command's look. The design language (§2.5) gives an on/off setting a checkbox when a button elsewhere applies it
+command's look. The design language (ARCHITECTURE.md §8, *Choosing a control*) gives an on/off setting a checkbox when a button elsewhere applies it
 and a switch when it acts at once, and a choice among a few a segmented control. A site is a string literal
 reading ``…: On`` / ``…: Off``, or ``setCheckable(True)`` on a push button the same module built. The roster
-(``tests/_design_rosters.STATE_IN_LABEL``) holds today's sites per file and only shrinks; row D13 empties it.
+(``tests/_design_rosters.STATE_IN_LABEL``) holds today's sites per file and only shrinks; #1375 empties it.
 """
 
 from __future__ import annotations

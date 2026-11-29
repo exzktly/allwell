@@ -111,7 +111,7 @@ def test_a_colour_saved_in_a_dataset_is_kept_and_a_new_selection_takes_the_new_p
 
 @pytest.mark.parametrize("ground", [GREY_PLOT, BLUE_PLOT])
 def test_the_measuring_stick_reproduces_the_old_palettes_figures(ground):
-    """Checked against the palette this one replaced, whose figures §3.4 also records: 19 colours under 3 : 1 on the
+    """Checked against the palette this one replaced, whose figures #1375 also records: 19 colours under 3 : 1 on the
     grey plot background (lowest 1.37), 22 on the blue (lowest 1.22)."""
     from tests.test_well_palette import OLD_PALETTE
 

@@ -1,7 +1,7 @@
 """RailNav — vertical navigation for the left rail.
 
 The rail's pages, each a row with a leading icon, a label and an optional trailing count, grouped under
-eyebrow captions. In window style W1 (design language §3.1) a row has 7-pixel corners and the selected one is
+eyebrow captions. In window style W1 (ARCHITECTURE.md §8, *The window*) a row has 7-pixel corners and the selected one is
 the selected fill in its ink, with no accent bar; the strip a bar once drew in is kept, empty, so the rows'
 geometry did not move.
 
@@ -124,7 +124,7 @@ class _RailNavRow(QFrame):
         self._label.setProperty("active", False)
         self._label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
 
-        # The trailing count, plain text in the number role (design language D21): a count only reports, and a
+        # The trailing count, plain text in the number role (design language, #1375): a count only reports, and a
         # chip round it read as something to press.
         self._chip = QLabel("", body)
         self._chip.setProperty("textRole", "number")
@@ -478,7 +478,7 @@ if __name__ == "__main__":
     _sys.exit(app.exec())
 
 
-#: A row's corners (§3.1: 7 pixels).
+#: A row's corners (ARCHITECTURE.md §8, *The window*: 7 pixels).
 _ROW_RADIUS = 7
 
 
@@ -497,7 +497,7 @@ def qss() -> str:
         background: transparent;
         border: 0;
     }}
-    /* No accent bar on the selected row (design language §3.1, W1): the selected fill alone says it. */
+    /* No accent bar on the selected row (ARCHITECTURE.md §8, *The window*, W1): the selected fill alone says it. */
     QFrame#RailNavRowBody {{
         background-color: transparent;
         border-radius: {_ROW_RADIUS}px;

@@ -1,4 +1,4 @@
-"""The mode bar is the header's pill (window style W1, design language §3.1), so it no longer follows the rail.
+"""The mode bar is the header's pill (window style W1, ARCHITECTURE.md §8, *The window*), so it no longer follows the rail.
 
 Review / Analyze / Datasets sat at the head of the left column, pinned to that column's width and hidden when the
 rail collapsed. In W1 it is a pill beside the application's name in the one top bar: shown whatever the rail does,

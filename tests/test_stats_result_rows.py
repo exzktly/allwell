@@ -1,4 +1,4 @@
-"""The Statistics results as table rows (design language row D15): each cell says what the text report's line
+"""The Statistics results as table rows (design language, #1375): each cell says what the text report's line
 says — the same p spelling, stars and effect-size text — and a pair that could not be computed says why."""
 from __future__ import annotations
 

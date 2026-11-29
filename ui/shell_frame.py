@@ -1,4 +1,4 @@
-"""The window in style W1, "Panels" (design language §3.1, row D20).
+"""The window in style W1, "Panels" (ARCHITECTURE.md §8, *The window*, #1375).
 
 The header, the mode band, the sidebar and the status bar sit directly on the window's own ground — ``frame``,
 darker than the canvas — with no dividing lines between them. The page is a panel in the canvas colour with
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QSplitter, QWidget
 
 from ui import theme
 
-#: The page panel's corner radius and the gap round it (§3.1: 12 and 8 pixels).
+#: The page panel's corner radius and the gap round it (ARCHITECTURE.md §8, *The window*: 12 and 8 pixels).
 PANEL_RADIUS = 12
 PANEL_GAP = theme.Spacing.sm
 

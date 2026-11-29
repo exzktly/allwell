@@ -1,5 +1,5 @@
 """A panel closes one way: the ✕ symbol at its top right, named Close in its tooltip and accessible name (design
-language §3.6, the user's decision when the menu-and-organisation pull request had made it the word).
+language, ARCHITECTURE.md §8, *Revised against the published guidance*, the user's decision when the menu-and-organisation pull request had made it the word).
 
 The app had four spellings of "close this panel" — the phone strip's buttons
 renaming themselves ``Done ✕`` while their sheet was open and ``Hide

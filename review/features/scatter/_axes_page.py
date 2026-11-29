@@ -1,6 +1,6 @@
 """A Scatter page's axes as one Data row, "Axes: X GFP Mean · Y RFP Mean ›", whose inspector page holds every
 axis picker — each axis's channel and property, and under Observations: Nanowells the X / Y metrics, Subset and
-Baseline — rather than eight band items (the user's decision, design-language tracker §9.1 step 20).
+Baseline — rather than eight band items (the user's decision, #1375).
 
 Each picker sits in its own :class:`widgets.labelled_field.LabelledField` (label beside it), and that field is what
 ``add_scope`` returns: the Scatter code hides and shows a picker through its group (``combo.parentWidget()``, the

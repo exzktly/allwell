@@ -87,7 +87,7 @@ _WINDOW_TYPES = (Qt.Window, Qt.Dialog)
 #: own way out, so no second Close is added beside it.
 _CLOSER_TEXTS = frozenset({"close", "cancel", "done"})
 
-CLOSE_TEXT = "Close"   # a window's foot keeps the word, as a dialog's button row does (D13)
+CLOSE_TEXT = "Close"   # a window's foot keeps the word, as a dialog's button row does (#1375)
 
 _QWIDGETSIZE_MAX = 16_777_215
 

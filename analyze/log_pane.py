@@ -159,7 +159,7 @@ class AnalyzeLogPaneMixin:
         card.setVisible(True)
 
     def _build_log(self, parent: QWidget) -> None:
-        # The Run card (design language §6, *Analyze*): its title, a quiet Clear and the log's own toggle, then
+        # The Run card (ARCHITECTURE.md §8, *The page skeleton*): its title, a quiet Clear and the log's own toggle, then
         # the last run's summary, the run dashboard and the raw log. The log is behind "Show log" until a run
         # starts — the dashboard is the summary, and a run's start shows the log (``_set_running_ui_state``),
         # as a failure does (``force_raw_log_open``).

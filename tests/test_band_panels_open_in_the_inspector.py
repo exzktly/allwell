@@ -138,7 +138,7 @@ def test_bar_display_s_grouping_toggle_inside_the_inspector_changes_the_bar_stat
     insp = svc.inspector(ctx)
     grouping = ctx.widgets.get("_bar_group_mode_btn")
     assert insp.isAncestorOf(grouping) and grouping.isVisibleTo(window)
-    # A choice of two, so a segmented control (design language D13): choosing the other segment changes the state.
+    # A choice of two, so a segmented control (design language, #1375): choosing the other segment changes the state.
     before = ctx.state.plot.bar_group_mode or "well"
     other = "timepoint" if before == "well" else "well"
     grouping.setCurrentByData(other)
@@ -310,7 +310,7 @@ def test_per_sample_control_is_a_row_of_fold_change_and_opens_a_page_over_it(qtb
 
 def test_smfish_display_holds_the_frame_s_drawing_controls_and_the_overlay_switch_reaches_the_state(qtbot, mini_dataset):
     """smFISH's band keeps what is shown on one row; the LUT range, the overlays and the frame's CDF are on its
-    Appearance page (design language §6, row D17). Pressed where the user now finds them."""
+    Appearance page (ARCHITECTURE.md §8, *The page skeleton*, #1375). Pressed where the user now finds them."""
     ctx, window, _frame, bands = build_page(qtbot, "smFISH", mini_dataset)
     _appearance(bands).click()
     QApplication.processEvents()
@@ -330,7 +330,7 @@ def test_smfish_display_holds_the_frame_s_drawing_controls_and_the_overlay_switc
 
 @pytest.mark.parametrize("name, moved", [("Spatial", "_sp_recompute_btn")])
 def test_a_map_page_s_display_page_holds_what_left_its_band(qtbot, mini_dataset, name, moved):
-    """Spatial's Recompute left the band for the Display page (the user's decision, tracker §9.1 step 15); pressed
+    """Spatial's Recompute left the band for the Display page (the user's decision, #1375); pressed
     where the user now finds it."""
     ctx, window, _frame, bands = build_page(qtbot, name, mini_dataset)
     _appearance(bands).click()
@@ -365,7 +365,7 @@ def test_an_ampersand_in_a_panel_s_title_is_drawn_as_written(qtbot):
 
 def test_multivariate_s_standardize_is_on_its_features_page(qtbot, mini_dataset):
     """Standardize changes the numbers the matrix is built from, so it is a Data choice on the Features page beside
-    the columns it standardizes (tracker §9.1 step 37), not a Display option; pressed there, it reaches the state."""
+    the columns it standardizes (#1375), not a Display option; pressed there, it reaches the state."""
     ctx, window, _frame, _bands = build_page(qtbot, "Multivariate", mini_dataset)
     from review.features.multivariate import state as mv_state
 

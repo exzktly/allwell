@@ -147,7 +147,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     zoom_fit_btn = btn_secondary(ctrl, "Fit", lambda: review_image_zoom_fit(ctx))
     zoom_fit_btn.setToolTip("Fit the whole image in the view (100%) and recentre")
     # The zoom and the editing tools below are a tool row under the image, not band items: the band keeps what is
-    # shown on one row (the user's decision, tracker §9.1 step 15). Still on screen and grouped, never in a popover.
+    # shown on one row (the user's decision, #1375). Still on screen and grouped, never in a popover.
     # A ``ButtonRow`` — buttons that act on the image around them, wrapping onto a second line on a phone rather
     # than squeezing their labels. Not a control row: what the page shows stays in the band.
     from widgets.button_row import ButtonRow
@@ -262,7 +262,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # Zoom lives in the tool row under the image, not here — it is used far too
     # often to sit two clicks deep inside a popover.
 
-    # Three settings of the picture, each acting at once: switches named for what is true when on (§2.5).
+    # Three settings of the picture, each acting at once: switches named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
     outline_btn = _ToggleSwitch("Show outlines", view_panel)
     rt.outline_btn = outline_btn

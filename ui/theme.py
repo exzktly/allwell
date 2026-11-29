@@ -44,7 +44,7 @@ class Colors:
     # card on it, and a control's fill. ``hover`` / ``active`` are the states a
     # control passes through; ``titlebar`` / ``rail`` are the shell's regions.
     titlebar        = "#0A0E15"   # top window chrome
-    frame           = "#06090F"   # the window's ground under the header, sidebar and status bar (§3.1, W1)
+    frame           = "#06090F"   # the window's ground under the header, sidebar and status bar (ARCHITECTURE.md §8, *The window*, W1)
     canvas          = "#0B0F17"   # the page: app canvas and a field's fill
     rail            = "#0E131C"   # left rail + properties rail base
     card            = "#131A24"   # a card on the canvas
@@ -445,7 +445,7 @@ class Typography:
     family      = "sans-serif"
     family_mono = "monospace"
 
-    # font sizes (px) — §2.2
+    # font sizes (px) — ARCHITECTURE.md §8, *Seven rules*
     caption_size = 12   # eyebrows, tick labels — the design language has four sizes: 12, 13, 15, 17
     small_size   = 12   # --fs-small   : buttons, segmented text, status bar
     body_size    = 13   # --fs-body    : default body, list rows, property labels
@@ -453,7 +453,7 @@ class Typography:
     h3_size      = 15   # --fs-h3      : panel sub-titles
     h2_size      = 17   # --fs-h2      : plot card titles, dialog titles
 
-    # weights — §2.3 (CSS numeric values; map to QFont.Weight in widget code)
+    # weights — ARCHITECTURE.md §8, *The six text roles* (CSS numeric values; map to QFont.Weight in widget code)
     regular  = 400
     medium   = 500
     semibold = 600
@@ -557,12 +557,12 @@ class Metrics:
     # `app_shell_view.RAIL_W` inside the Review pane while the other two panes
     # imported it across a package boundary to stay aligned.
     rail_w       = 329
-    # Analyze's form column. Analyze has no rail (design language §6): the form
+    # Analyze's form column. Analyze has no rail (ARCHITECTURE.md §8, *The page skeleton*): the form
     # is the page's left column, its sections cards holding a label column and
     # a field column, about 430 wide in the mock-up.
     form_column_w = 430
     # A Datasets tool page's column: title, help, cards and the foot row stop
-    # here, on the canvas, rather than stretching across a wide window (§6).
+    # here, on the canvas, rather than stretching across a wide window (ARCHITECTURE.md §8, *The page skeleton*).
     tool_page_w = 720
     # Vertical and horizontal padding the item delegate takes inside a list or
     # tree row. Tokens rather than literals in the QSS because a caller sizing a
@@ -925,7 +925,7 @@ QToolButton#RailToggle:hover {{
     border-color: {c.border_strong};
 }}
 
-/* The rail head: the loaded dataset's name plus its actions. In window style W1 (design language §3.1) a raised
+/* The rail head: the loaded dataset's name plus its actions. In window style W1 (ARCHITECTURE.md §8, *The window*) a raised
    button at the head of the sidebar, inset from its edges and rounded, on the window's ground. */
 QToolButton#DatasetButton {{
     background-color: {c.control};

@@ -3,7 +3,7 @@
 About 180 literal values in twelve sizes stood beside 177 uses of the scale, so two pages with the same structure
 spaced it differently. A site is a ``setSpacing`` / ``setHorizontalSpacing`` / ``setVerticalSpacing`` /
 ``setContentsMargins`` call holding an integer literal other than 0 anywhere in its arguments (``Spacing.sm + 2``
-included). The roster (``tests/_design_rosters.SPACING``) holds today's sites per file and only shrinks; row D12
+included). The roster (``tests/_design_rosters.SPACING``) holds today's sites per file and only shrinks; #1375
 empties it.
 """
 

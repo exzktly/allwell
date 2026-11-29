@@ -161,7 +161,7 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
         return row
 
     # Grouping: cluster the bars by well or by timepoint. Two choices of one setting, so a segmented control
-    # labelled with the two nouns (design language §2.5), not a button that names its state.
+    # labelled with the two nouns (ARCHITECTURE.md §8, *Choosing a control*), not a button that names its state.
     group_mode_btn = reg.register("_bar_group_mode_btn", _SegmentedControl(bar_ctrl))
     group_mode_btn.addSegment(text="Well", data="well")
     group_mode_btn.addSegment(text="Timepoint", data="timepoint")
@@ -234,7 +234,7 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # the Mean panel. Toggle stages PlotState.show_significance and redraws. It stays on Display, unlike the
     # pooling and error-band choices on the Statistics row: the tests are run on the Statistics tab, and this
     # only annotates the figure with their results, changing no number the bars stand for. A switch named for what
-    # is true when it is on (§2.5), seeded from the state: the tab body builds lazily, routinely after a restore.
+    # is true when it is on (ARCHITECTURE.md §8, *Choosing a control*), seeded from the state: the tab body builds lazily, routinely after a restore.
     sig_btn = reg.register("_bar_significance_btn", _ToggleSwitch("Show significance", bar_ctrl))
     sig_btn.setChecked(bool(ctx.state.plot.show_significance))
     sig_btn.setToolTip(
@@ -253,7 +253,7 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     from review.domain.significance import (
         SIGNIFICANCE_LABEL_MODE_NAMES, SIGNIFICANCE_LABEL_MODES,
     )
-    # Its label above the box (design language §5), not painted inside it.
+    # Its label above the box (ARCHITECTURE.md §8, *The page skeleton*), not painted inside it.
     sig_label_cb = reg.register("_bar_significance_label_cb", _QComboBox(bar_ctrl))
     for _mode in SIGNIFICANCE_LABEL_MODES:
         sig_label_cb.addItem(SIGNIFICANCE_LABEL_MODE_NAMES[_mode], _mode)
@@ -296,7 +296,7 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     bar_ctrl.add_action(_disp_btn)
 
     # A command, enabled while there is a dragged order to reset (``_drag_reorder``).
-    # On the Display page with the other ways the bars are laid out, not the band (tracker §9.1 step 27): the band
+    # On the Display page with the other ways the bars are laid out, not the band (#1375): the band
     # keeps what is plotted on one row.
     reset_order_btn = reg.register("_bar_reset_order_btn", buttons.quiet("Reset order", _disp_panel))
     reset_order_btn.setEnabled(ctx.state.plot.bar_order is not None)

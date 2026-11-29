@@ -417,7 +417,7 @@ def test_a_variable_declared_after_arriving_reaches_the_factor_pickers(loaded_ap
 
 
 def test_a_run_fills_the_groups_and_comparisons_tables_and_a_declined_run_empties_them(loaded_app):
-    """The results are tables (design language row D15): the Groups table holds each group's n, and the
+    """The results are tables (design language, #1375): the Groups table holds each group's n, and the
     Comparisons row holds the very p the report prints. A run that declines leaves no previous rows behind."""
     from review.features.stats.results_table_view import GROUPS_KEY, PAIRS_KEY
 

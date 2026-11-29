@@ -1,6 +1,6 @@
 """A page's tab row can carry a trailing widget at its right end: the Plotting pages' Observations row, a mode of
 every Plotting page, which moved off their band so a page with nanowells fits it on one row (the user's decision,
-design-language tracker §9.1 step 30). It goes back to its home slot on the band wherever the tab row is not on
+#1375). It goes back to its home slot on the band wherever the tab row is not on
 screen — on a phone, in Split View — so it is never unreachable."""
 from __future__ import annotations
 

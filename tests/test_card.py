@@ -1,4 +1,4 @@
-"""``widgets.card.Card`` draws the design language's card: the card fill and a hairline edge (§2.1 rule 5), in
+"""``widgets.card.Card`` draws the design language's card: the card fill and a hairline edge (ARCHITECTURE.md §8, *Seven rules*, rule 5), in
 every palette, with its plain containers transparent so a row inside does not paint the canvas across it."""
 
 from __future__ import annotations

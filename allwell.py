@@ -533,7 +533,7 @@ class AllWellApp(QMainWindow):
         if review_topbar is not None and review_topbar.layout() is not None:
             review_topbar.layout().insertWidget(0, self._mode_seg)
         self._mount_review_actions(header)
-        # Window style W1 (design language §3.1): the shell's regions on the window's ground, the page a rounded
+        # Window style W1 (ARCHITECTURE.md §8, *The window*): the shell's regions on the window's ground, the page a rounded
         # panel beside them, no dividing lines.
         from ui import shell_frame
         shell_frame.install(self._review)
@@ -1465,8 +1465,8 @@ class AllWellApp(QMainWindow):
     def _sync_mode_bar(self) -> None:
         """Size the mode bar for where it is.
 
-        At the desk it is the header's pill beside the application's name (window style W1, design language
-        §3.1): always shown, whatever the rail does, at the width its three segments need. In phone layout it is
+        At the desk it is the header's pill beside the application's name (window style W1, design language,
+        ARCHITECTURE.md §8, *The window*): always shown, whatever the rail does, at the width its three segments need. In phone layout it is
         one control on the phone's own bar, unpinned.
         """
         bar = getattr(self, "_mode_seg", None)

@@ -241,7 +241,7 @@ def test_the_switch_reaches_the_state_and_carries_no_state_in_its_label():
 
     assert ctx.state.review_image.show_exclusion_layers is True
     assert seen["checked"] is True
-    # A switch says its state by being on; its words name the setting and are never rewritten (§2.5).
+    # A switch says its state by being on; its words name the setting and are never rewritten (ARCHITECTURE.md §8, *Choosing a control*).
     assert "text" not in seen
     # The tooltip has to say the thing a user cannot discover by clicking:
     # that a click will not undo a verdict column.

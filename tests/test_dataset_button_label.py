@@ -77,7 +77,7 @@ def test_no_dataset_loaded_shows_placeholder(qapp):
 
 
 def test_the_second_line_says_how_many_wells_and_timepoints(qapp, tmp_path):
-    """Window style W1 (design language §3.1): the button may carry a second line, wells and timepoints."""
+    """Window style W1 (ARCHITECTURE.md §8, *The window*): the button may carry a second line, wells and timepoints."""
     from PySide6.QtWidgets import QLabel
 
     from review.core.app_shell_view import dataset_detail_text

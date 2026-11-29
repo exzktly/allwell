@@ -20,7 +20,7 @@ what alignment is made of, so it is always zero and the band always sits against
 it. A page that sets its own top inset is the drift this helper exists to remove.
 
 A page with **no** control that scopes what it shows is the exception: an empty
-band reads as a row of missing controls (design language §6, the every-page
+band reads as a row of missing controls (ARCHITECTURE.md §8, *The page skeleton*, the every-page
 ``empty band`` check), so such a page is built with :func:`build_bandless_body`,
 whose content starts at the page's own inset instead.
 

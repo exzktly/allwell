@@ -378,7 +378,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     reg.register("_nw_channel_cb", channel_cb)
     grp_channel = band.add_scope("Channel", channel_cb)
 
-    # The band is ONE row on every view (design language §6): Metric, Channel, the Where controls — the well and the
+    # The band is ONE row on every view (ARCHITECTURE.md §8, *The page skeleton*): Metric, Channel, the Where controls — the well and the
     # timepoint — the open view draws, and Along x where the view has one, ending in Display · Style · Share (QC adds
     # Resolve, its one action). Everything else is a section of one of the two inspector pages (``sections_panel``),
     # in the order a person reads it:
@@ -1452,7 +1452,7 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     grp_image = band.add_scope("Image", image_cb, image_channel_cb)
 
     layers_btn, layer_actions, colour_actions = _layers_button(ctx, band)
-    # Two settings of the figure, each acting at once: switches named for what is true when on (§2.5).
+    # Two settings of the figure, each acting at once: switches named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     from widgets.toggle_switch import ToggleSwitch
     overlays_btn = ToggleSwitch("Show overlays", checked=True)
     overlays_btn.setToolTip(_OVERLAYS_TIP)

@@ -1,5 +1,5 @@
-"""The Statistics tab's results as table rows: one row per group, one row per comparison (design language row
-D15 — a formatted table, not preformatted text).
+"""The Statistics tab's results as table rows: one row per group, one row per comparison (design language,
+#1375: a formatted table, not preformatted text).
 
 Pure: the same values the text report is written from (``controller.run_stats``), turned into cells. The text
 report stays beside the tables as the full record, so the cells say exactly what its lines say: the same

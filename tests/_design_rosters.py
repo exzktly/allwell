@@ -1,14 +1,13 @@
 """The rosters of the design-language guards: per file, how many sites of each rule's breach existed when the
-guard was written. Each only shrinks (``tests/_design_scan.py``); the rows that empty them are in
-``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language* (D10 text roles, D11 buttons, D12 spacing and style sheets, D13
-wording). Generated once from the tree and edited down by hand from then on — never regenerated upward.
+guard was written. Each only shrinks (``tests/_design_scan.py``); the rules they hold are in
+``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language* (text roles, buttons, spacing and style sheets, wording). Generated once from the tree and edited down by hand from then on — never regenerated upward.
 """
 
 from __future__ import annotations
 
 TEXT_ROLE: dict[str, int] = {
     # Group rows of the parameter tree set bold: tree items, which the text roles do not reach, in a tree that
-    # shows the whole raw pipeline_info.json (D27 kept it a tree).
+    # shows the whole raw pipeline_info.json (the design language kept it a tree).
     "review/features/home/pipeline_info/tab_view.py": 3,
 }
 BUTTON_CONSTRUCTOR: dict[str, int] = {
@@ -26,7 +25,7 @@ SPACING: dict[str, int] = {
     # layout, not chrome.
     "review/features/image_browser/image_table/controller.py": 2,
     # Qt's -1 "use the style's spacing" sentinel, restored when phone layout ends: not a gap. (The touch points
-    # are spacing tokens times the phone unit since row D29.)
+    # are spacing tokens times the phone unit since #1375.)
     "ui/phone_shell.py": 1,
 }
 SENTENCE_CASE: dict[str, int] = {

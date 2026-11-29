@@ -133,7 +133,7 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     # identity, so a well's cloud shows its evolution over time. With more than
     # one well selected the view auto-stacks into one panel per well (overlaying
     # several time-coloured clouds on one axis would be unreadable).
-    # Switches, each acting at once, named for what is true when on (§2.5).
+    # Switches, each acting at once, named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
     color_by_tp_btn = reg.register("_scatter_color_by_tp_btn", _ToggleSwitch("Color by time", ctrl))
     color_by_tp_btn.setChecked(bool(ctx.state.scatter.color_by_tp))

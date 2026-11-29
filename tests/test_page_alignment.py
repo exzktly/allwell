@@ -10,9 +10,9 @@ page's own chrome landed anywhere from level with the stack to 52 px below it.
 
 The contract (``widgets/page_body.py``): a main page body that carries controls
 is a ``ControlBand`` flush against the top of the page, one row tall, then the
-page's content. A *form page* has no band (design language §6): its first row is
+page's content. A *form page* has no band (ARCHITECTURE.md §8, *The page skeleton*): its first row is
 its own page title, and its controls are in cards — Analyze and the Datasets
-tools (rows D22, D24), and in Review, Home and Batch Export (D26, D27). Those are
+tools (#1375), and in Review, Home and Batch Export (#1375). Those are
 named in :data:`FORM_PAGES`, each with its row, and must indeed carry no band.
 
 What this asserts, against a real window with every page and sub-tab built:
@@ -86,10 +86,10 @@ def shell(qapp, tmp_path_factory):
     win.close()
 
 
-#: Review's pages that are forms, with no band (design language §6), and the tracker row that made each one.
+#: Review's pages that are forms, with no band (ARCHITECTURE.md §8, *The page skeleton*), and why each one is.
 FORM_PAGES = {
-    "Home": "D27 — the report and the editors carry their own commands; Import sits beside Sample Map's switch",
-    "Batch Export": "D26 — each mode's title row carries Sync from app and Export",
+    "Home": "the report and the editors carry their own commands; Import sits beside Sample Map's switch",
+    "Batch Export": "each mode's title row carries Sync from app and Export",
 }
 
 
@@ -167,7 +167,7 @@ def test_no_page_root_re_introduces_a_top_inset(shell, qapp):
     offenders = []
     for name, page in _review_pages(shell):
         layout = page.layout()
-        if layout is None or name in FORM_PAGES:      # a form page's padding is its own (§6)
+        if layout is None or name in FORM_PAGES:      # a form page's padding is its own (ARCHITECTURE.md §8, *The page skeleton*)
             continue
         top = layout.contentsMargins().top()
         if top:

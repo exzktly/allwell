@@ -1,5 +1,5 @@
 """The Nanowells Data page's sections for which nanowells count and how their values are normalised, and the Display
-page's one **Display range** row (the surfaces work, then design language row D16).
+page's one **Display range** row (the surfaces work, then design language, #1375).
 
 The six settings of which nanowells count and how their values are normalised — Baseline and its average, Rim
 focus, Fixed cohort, the moving average and Responding above — were a Values page behind a band row; the band is one

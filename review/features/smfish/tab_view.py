@@ -224,7 +224,7 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     ctrl.add_scope("Threshold", threshold_edit, trailing=True)
 
     # How the frame is drawn — its LUT range, the overlays, the frame's CDF — is on the inspector's Display page
-    # (design language §6): the band keeps what is shown (channel, field, timepoint, threshold) on one row.
+    # (ARCHITECTURE.md §8, *The page skeleton*): the band keeps what is shown (channel, field, timepoint, threshold) on one row.
     from review.core.inspector_panels import make_popover_button
     from widgets.form_grid import FormGrid
 
@@ -252,7 +252,7 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     refresh_btn.clicked.connect(lambda _=False: _smfish_redraw(ctx))
     ctrl.add_action(refresh_btn)
 
-    # A setting that acts at once: a switch named for what is true when on (§2.5).
+    # A setting that acts at once: a switch named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     from widgets.toggle_switch import ToggleSwitch
     overlay_btn = reg.register("_smfish_overlay_btn",
                                ToggleSwitch("Show overlays", display_panel,

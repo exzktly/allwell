@@ -3,7 +3,7 @@
 A ``setStyleSheet`` call outside ``ui/theme.py`` freezes the tokens it reads at the moment it runs, so the widget
 cannot follow a palette chosen later, and it styles one widget where a rule in the application sheet would style
 every one like it. 169 such calls in 66 files is what made a live palette switch impossible. The roster
-(``tests/_design_rosters.STYLE_SHEET``) holds today's sites per file and only shrinks; row D12 empties it, keeping
+(``tests/_design_rosters.STYLE_SHEET``) holds today's sites per file and only shrinks; #1375 empties it, keeping
 only entries with a written reason (the menu-indicator rule of CLAUDE.md §7.12 is one).
 """
 

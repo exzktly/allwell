@@ -1,4 +1,4 @@
-"""What a user reads in the application spells it "Color" (design language §3.5, row D13).
+"""What a user reads in the application spells it "Color" (ARCHITECTURE.md §8, *Seven rules*, rule 7, #1375).
 
 The tracker's decision: one spelling in everything the interface shows — a label, a button, a menu, a tooltip, a
 status line, a dialog. The code's identifiers, its comments and the documents keep whatever spelling they have;
@@ -53,7 +53,7 @@ def _seen():
 
 def test_the_interface_spells_it_color():
     seen = _seen()
-    assert not seen, ('write "color" in what the interface shows (§3.5):\n  '
+    assert not seen, ('write "color" in what the interface shows (ARCHITECTURE.md §8, *Seven rules*, rule 7):\n  '
                       + "\n  ".join(f"{path}: {n}" for path, n in sorted(seen.items())))
 
 

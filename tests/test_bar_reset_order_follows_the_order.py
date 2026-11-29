@@ -1,6 +1,6 @@
 """Bar Plots' Reset order is enabled exactly while a custom order is in force — however the order got there.
 
-It became a quiet command enabled only while there is an order to reset (design language D13). The drag and the
+It became a quiet command enabled only while there is an order to reset (design language, #1375). The drag and the
 button keep it in step, but an order also arrives by a restored view or saved plot (``view_state._apply_bar``) and
 leaves by a reset of the plot state; those reach the tab through ``refresh_bar_layout_btn_state``, which must sync
 it too, or a restored order stands with Reset order greyed out and no way back but another drag.

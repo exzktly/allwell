@@ -1,5 +1,5 @@
 """Pipeline Info says "not set" for a value the run did not record, never a dash or "None, None" (design language,
-wording; found by the reconciliation, row D32)."""
+wording; found by the design-language reconciliation)."""
 
 from __future__ import annotations
 

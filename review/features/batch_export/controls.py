@@ -188,8 +188,10 @@ _SPECS_OUTPUT: tuple[ControlSpec, ...] = (
                         "Large: one row per cell per well, not one per group."),
 )
 
-def _channel_options(s: PanelStore) -> list[Option]:
-    return [Option(name, name) for name in s.panel._all_export_channels()]
+def _channel_options(attr: str):
+    def options(s: PanelStore) -> list[Option]:
+        return [Option(name, name) for name in s.panel._channel_options_for(attr)]
+    return options
 
 
 def _property_options(attr: str):
@@ -305,15 +307,17 @@ def axes_row_specs(key: str, *, label: str, ticked: bool, scale_labels: tuple[st
     return specs
 
 
-def channel_specs(attr: str) -> tuple[ControlSpec, ControlSpec]:
+def channel_specs(attr: str, metric_attr: str = "") -> tuple[ControlSpec, ControlSpec]:
     """The Channel and Property rows of a Plot form, for the pair kept under *attr* (``_line_channel_cb``, ...).
 
-    The widgets are registered under *attr* and ``<attr>_metric``, the names the panel has always given them."""
+    The widgets are registered under *attr* and *metric_attr* (``<attr>_metric`` unless the mode names its Property list
+    otherwise), the names the panel has always given them."""
+    metric_attr = metric_attr or f"{attr}_metric"
     return (
         ControlSpec(id=attr, kind=k.CHOICE, label="Channel", place=k.card("Plot"), bind=f"pick.{attr}.channel",
-                    options=_channel_options, registry=attr),
-        ControlSpec(id=f"{attr}_metric", kind=k.CHOICE, label="Property", place=k.card("Plot"),
-                    bind=f"pick.{attr}.metric", options=_property_options(attr), registry=f"{attr}_metric"),
+                    options=_channel_options(attr), registry=attr),
+        ControlSpec(id=metric_attr, kind=k.CHOICE, label="Property", place=k.card("Plot"),
+                    bind=f"pick.{attr}.metric", options=_property_options(attr), registry=metric_attr),
     )
 
 

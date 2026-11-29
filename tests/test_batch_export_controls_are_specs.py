@@ -202,3 +202,30 @@ def test_the_bar_layout_and_display_rows_write_the_options_a_run_reads(qtbot):
     panel._pool_reps_cb.setChecked(False)
     assert (bar.cluster, bar.pool_reps) == ("timepoint", False)
     assert panel._summary_figure_lead() == "One figure spanning every selected timepoint"
+
+
+def test_the_scatter_axis_rows_write_the_pairs_the_run_snapshots(qtbot):
+    from review.features.batch_export import ScatterBatchExportPanel
+
+    panel = _scatter(qtbot, "aggregate")
+    panel._ctx.state.channel.fluor_channels = ["gfp", "mcherry"]
+    panel._refresh_pick_channels(panel._axis_attrs)
+    x, y = panel._axis_attrs
+    panel._sc_agg_x_cb.setCurrentText("mcherry")
+    panel._sc_agg_metric_x_cb.setCurrentText("Total Intensity")
+    assert panel._picks[x].channel == "mcherry" and panel._picks[x].metric == "Total Intensity"
+    assert panel._scatter_metric_key(x) == "total_intensity"
+    assert "Fraction above threshold" in [panel._sc_agg_metric_y_cb.itemText(i) for i in range(panel._sc_agg_metric_y_cb.count())]
+    axes = panel._snapshot_scatter_axes()
+    assert axes.mode == "aggregate" and "mcherry" in axes.stat_x.lower() and "total" in axes.stat_x.lower()
+    assert isinstance(panel, ScatterBatchExportPanel) and panel._picks[y].include_fraction
+
+
+def _scatter(qtbot, mode):
+    from review.features.batch_export import ScatterBatchExportPanel
+    from tests._minimal_shell import minimal_shell
+
+    ctx, _window = minimal_shell(qtbot)
+    panel = ScatterBatchExportPanel(ctx, None, scatter_mode=mode, use_sidebar_groups=False)
+    qtbot.addWidget(panel)
+    return panel

@@ -26,11 +26,13 @@ from review.features.batch_export._common import (
     unique_export_stem,
 )
 from review.features.batch_export._panels import Panel
-from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob
+from review.features.batch_export import controls
+from review.features.batch_export.base_panel import BatchExportPanel, SkippedJob, _AttrRegistry
+from review.features.batch_export.state import ChannelPick
+from ui.controls.build import render_rows
 from review.core.plot_annotations import (
     value_label_settings as _value_label_settings,
 )
-from core.safe import swallowed
 # ── ctx-native god-method forms (A8 / Epic-A14 panel conversion) ─────────────
 from review.core.lazy import lazy as _lazy
 from widgets.form_grid import FormGrid
@@ -134,13 +136,13 @@ class ScatterBatchExportPanel(BatchExportPanel):
         if axes is None:
             return kwargs
         if axes.mode == "cells":
-            kwargs.update(entry_x=self._sc_cells_x_cb.currentText(),
-                          entry_y=self._sc_cells_y_cb.currentText(),
+            x_attr, y_attr = self._axis_attrs
+            kwargs.update(entry_x=self._picks[x_attr].channel,
+                          entry_y=self._picks[y_attr].channel,
                           col_x=axes.col_x, col_y=axes.col_y)
         else:
-            kwargs.update(
-                entry_x=self._sc_agg_x_cb.currentText(),
-                metric_x=self._scatter_metric_key(self._sc_agg_metric_x_cb))
+            x_attr = self._axis_attrs[0]
+            kwargs.update(entry_x=self._picks[x_attr].channel, metric_x=self._scatter_metric_key(x_attr))
         return kwargs
 
     @property
@@ -188,22 +190,15 @@ class ScatterBatchExportPanel(BatchExportPanel):
         # ``Calculated Val``). The agg variant adds ``Fraction above
         # threshold`` to the Property options so the per-well aggregation
         # mode is still reachable.
-        if self._scatter_mode == "cells":
-            self._sc_cells_x_cb, self._sc_cells_metric_x_cb = self._build_axis_row(
-                plot, axis_label="X", include_fraction=False,
-            )
-            self._sc_cells_y_cb, self._sc_cells_metric_y_cb = self._build_axis_row(
-                plot, axis_label="Y", include_fraction=False,
-            )
-            self._init_scatter_cells_axes()
-        else:
-            self._sc_agg_x_cb, self._sc_agg_metric_x_cb = self._build_axis_row(
-                plot, axis_label="X", include_fraction=True,
-            )
-            self._sc_agg_y_cb, self._sc_agg_metric_y_cb = self._build_axis_row(
-                plot, axis_label="Y", include_fraction=True,
-            )
-            self._init_scatter_agg_axes()
+        prefix = "_sc_cells" if self._scatter_mode == "cells" else "_sc_agg"
+        include_fraction = self._scatter_mode != "cells"
+        self._axis_attrs = (f"{prefix}_x_cb", f"{prefix}_y_cb")
+        options = self._scatter_channel_options()
+        for axis, attr in (("X", self._axis_attrs[0]), ("Y", self._axis_attrs[1])):
+            self._build_axis_row(plot, axis_label=axis, attr=attr, metric_attr=f"{prefix}_metric_{axis.lower()}_cb",
+                                 include_fraction=include_fraction,
+                                 start=options[0] if axis == "X" else options[1 if len(options) > 1 else 0])
+        self._cmd_binder.refresh()
 
         # After the two axis rows: the Axes block's X row is a range on the
         # channel those rows just chose (``_build_output_tail``).
@@ -285,100 +280,34 @@ class ScatterBatchExportPanel(BatchExportPanel):
         tp_vals = [f"{tp:.1f}" for tp in timepoints] if timepoints else ["0.0"]
         self._set_timepoints(tp_vals)
 
-    def _build_axis_row(
-        self, form: FormGrid, *, axis_label: str, include_fraction: bool,
-    ) -> tuple:
+    def _build_axis_row(self, form: FormGrid, *, axis_label: str, attr: str, metric_attr: str,
+                        include_fraction: bool, start: str) -> None:
         """Add a "{axis} axis" row: Channel <combo>  Property <combo>.
 
-        The Property combo gets full ``METRIC_ORDER`` plus optional
-        ``Fraction above threshold`` / ``Events above threshold`` entries; it dynamically collapses to
-        ``Calculated Val`` when the channel resolves to a ratio key,
-        matching the per-tab scatter UI behaviour.
-
-        Returns ``(channel_combo, property_combo)``.
-        """
+        The pair is a ``ChannelPick`` (``self._picks[attr]``) and its two controls are the shared Channel / Property
+        specs (``controls.channel_specs``), registered as *attr* and *metric_attr*. The Property list gets the full
+        ``METRIC_ORDER`` plus, on the aggregate axes, the ``Fraction above threshold`` / ``Events above threshold``
+        entries, and collapses to ``Calculated Val`` when the channel resolves to a ratio key, matching the per-tab
+        scatter UI behaviour."""
+        self._picks[attr] = ChannelPick(channel=start, include_fraction=include_fraction)
+        self._reconcile_metric(attr)
         row = QHBoxLayout()
-        ch_cb = QComboBox()
-        ch_cb.setMinimumWidth(theme.Metrics.combo_min_w)
-        row.addWidget(QLabel("Channel"))
-        row.addWidget(ch_cb)
 
-        prop_cb = QComboBox()
-        prop_cb.setMinimumWidth(theme.Metrics.combo_min_w)
-        row.addWidget(QLabel("Property"))
-        row.addWidget(prop_cb)
+        class _Inline:
+            def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+                row.addWidget(QLabel(caption))
+                for w in widgets:
+                    row.addWidget(w)
+                return widgets[0]
+
+        channel_spec, property_spec = controls.channel_specs(attr, metric_attr)
+        registry = _AttrRegistry(self)
+        render_rows(_Inline(), [channel_spec], self._cmd_binder, registry=registry)
+        render_rows(_Inline(), [property_spec], self._cmd_binder, registry=registry)
+        for name in (attr, metric_attr):
+            getattr(self, name).setMinimumWidth(theme.Metrics.combo_min_w)
         row.addStretch(1)
         form_row(form, f"{axis_label} axis", row)
-
-        # Stash both on the panel so `_refresh_scatter_axis_property` can
-        # find them, then wire the channel→property refresh signal.
-        ch_cb._paired_property_cb = prop_cb  # type: ignore[attr-defined]
-        ch_cb._include_fraction = include_fraction  # type: ignore[attr-defined]
-        ch_cb.currentIndexChanged.connect(
-            lambda _i, _c=ch_cb: self._refresh_scatter_axis_property(_c)
-        )
-        return ch_cb, prop_cb
-
-    def _refresh_scatter_axis_property(self, ch_cb: QComboBox) -> None:
-        """Reshape the Property combo paired with ``ch_cb`` based on its
-        currently-selected channel (ratio → ``Calculated Val``, real
-        channel → full intensity set, optionally + ``Fraction above
-        threshold`` and ``Events above threshold`` for the agg axis)."""
-        from review.data.metric_labels import (
-            METRIC_ORDER, METRIC_KEY_TO_LABEL, CALCULATED_VAL_LABEL,
-            SYNTHETIC_METRIC_LABEL_TO_KEY,
-        )
-        from review.domain.ratio_models import is_ratio_key as _is_ratio_key
-        prop_cb = getattr(ch_cb, "_paired_property_cb", None)
-        if prop_cb is None:
-            return
-        include_fraction = bool(getattr(ch_cb, "_include_fraction", False))
-        channel = str(ch_cb.currentText() or "")
-        ratio_key = (
-            self._ctx.state.channel.label_to_channel_key
-        ).get(channel)
-        is_ratio = bool(ratio_key and _is_ratio_key(ratio_key))
-
-        prev = str(prop_cb.currentText() or "")
-        blocked = prop_cb.blockSignals(True)
-        try:
-            prop_cb.clear()
-            if is_ratio:
-                prop_cb.addItem(CALCULATED_VAL_LABEL)
-                prop_cb.setCurrentIndex(0)
-                prop_cb.setEnabled(True)
-                return
-            items = list(METRIC_ORDER)
-            if include_fraction:
-                items += list(SYNTHETIC_METRIC_LABEL_TO_KEY)
-            prop_cb.addItems(items)
-            prop_cb.setEnabled(True)
-            if prev in items:
-                prop_cb.setCurrentText(prev)
-            else:
-                fallback = METRIC_KEY_TO_LABEL.get(
-                    self._ctx.state.channel.active_metric,
-                    "Mean Intensity",
-                )
-                idx = prop_cb.findText(fallback)
-                if idx >= 0:
-                    prop_cb.setCurrentIndex(idx)
-            # Grey out smFISH Count when the channel isn't smFISH.
-            sm_idx = prop_cb.findText("smFISH Count")
-            if sm_idx >= 0:
-                model = prop_cb.model()
-                item = model.item(sm_idx) if model is not None else None
-                if item is not None:
-                    # Case-insensitive: this combo holds the displayed label
-                    # ("GFP") while ``smfish_channels`` holds normalised tokens.
-                    from review.domain.metric_registry import (
-                        channel_supports_smfish,
-                    )
-                    item.setEnabled(channel_supports_smfish(
-                        channel, self._ctx.state.channel.smfish_channels,
-                    ))
-        finally:
-            prop_cb.blockSignals(blocked)
 
     def _scatter_channel_options(self) -> list[str]:
         """Real fluor channels + ratio labels — same source the per-tab
@@ -398,64 +327,16 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 options.append(r)
         return options or ["gfp"]
 
+    def _channel_options_for(self, attr: str) -> list[str]:
+        return self._scatter_channel_options() if attr in getattr(self, "_axis_attrs", ()) else super()._channel_options_for(attr)
+
     def showEvent(self, event) -> None:  # type: ignore[override]
         super().showEvent(event)
-        # Refresh the X / Y channel options so newly-defined ratios show
-        # up without restarting the panel.
-        try:
-            if self._scatter_mode == "cells" and hasattr(self, "_sc_cells_x_cb"):
-                options = self._scatter_channel_options()
-                for cb in (self._sc_cells_x_cb, self._sc_cells_y_cb):
-                    prev = cb.currentText()
-                    blocked = cb.blockSignals(True)
-                    try:
-                        cb.clear()
-                        cb.addItems(options)
-                        if prev in options:
-                            cb.setCurrentText(prev)
-                    finally:
-                        cb.blockSignals(blocked)
-                    self._refresh_scatter_axis_property(cb)
-            elif self._scatter_mode == "aggregate" and hasattr(self, "_sc_agg_x_cb"):
-                options = self._scatter_channel_options()
-                for cb in (self._sc_agg_x_cb, self._sc_agg_y_cb):
-                    prev = cb.currentText()
-                    blocked = cb.blockSignals(True)
-                    try:
-                        cb.clear()
-                        cb.addItems(options)
-                        if prev in options:
-                            cb.setCurrentText(prev)
-                    finally:
-                        cb.blockSignals(blocked)
-                    self._refresh_scatter_axis_property(cb)
-        except Exception:
-            swallowed()  # was: pass (silent except)
+        # Refresh the X / Y channel options so newly-defined ratios show up without restarting the panel.
+        self._refresh_pick_channels(getattr(self, "_axis_attrs", ()))
 
-    def _init_scatter_cells_axes(self) -> None:
-        options = self._scatter_channel_options()
-        for cb in (self._sc_cells_x_cb, self._sc_cells_y_cb):
-            cb.clear()
-            cb.addItems(options)
-        self._sc_cells_x_cb.setCurrentText(options[0])
-        self._sc_cells_y_cb.setCurrentText(options[1] if len(options) > 1 else options[0])
-        # Trigger property-combo refresh so each axis picks up the right
-        # metric set for its starting channel.
-        self._refresh_scatter_axis_property(self._sc_cells_x_cb)
-        self._refresh_scatter_axis_property(self._sc_cells_y_cb)
-
-    def _init_scatter_agg_axes(self) -> None:
-        options = self._scatter_channel_options()
-        for cb in (self._sc_agg_x_cb, self._sc_agg_y_cb):
-            cb.clear()
-            cb.addItems(options)
-        self._sc_agg_x_cb.setCurrentText(options[0])
-        self._sc_agg_y_cb.setCurrentText(options[1] if len(options) > 1 else options[0])
-        self._refresh_scatter_axis_property(self._sc_agg_x_cb)
-        self._refresh_scatter_axis_property(self._sc_agg_y_cb)
-
-    def _scatter_metric_key(self, prop_cb: QComboBox) -> str:
-        """Map the Property combo's current label to an intensity-metric key.
+    def _scatter_metric_key(self, attr: str) -> str:
+        """Map the Property label of the pair kept under *attr* to an intensity-metric key.
 
         Returns one of: ``mean_intensity``, ``total_intensity``,
         ``max_intensity``, ``min_intensity``, ``std_intensity``,
@@ -468,7 +349,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             METRIC_LABEL_TO_KEY, CALCULATED_VAL_LABEL,
             SYNTHETIC_METRIC_LABEL_TO_KEY,
         )
-        label = str(prop_cb.currentText() or "")
+        label = self._picks[attr].metric
         if label == CALCULATED_VAL_LABEL:
             return "calculated_val"
         if label in SYNTHETIC_METRIC_LABEL_TO_KEY:
@@ -493,43 +374,36 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 "cloud — they will not match the tab's plot cell for cell.",
             )
 
-    def _scatter_axis_col(self, ch_cb: QComboBox, prop_cb: QComboBox) -> str:
-        """Resolve a (channel combo, property combo) pair to a CSV column
-        / ratio key, via ``app._col_for_scatter_axis``."""
-        channel = str(ch_cb.currentText() or "")
-        metric_key = self._scatter_metric_key(prop_cb)
-        return _col_for_scatter_axis(self._ctx, channel, metric_key)
+    def _scatter_axis_col(self, attr: str) -> str:
+        """Resolve the (channel, property) pair kept under *attr* to a CSV column / ratio key, via
+        ``app._col_for_scatter_axis``."""
+        return _col_for_scatter_axis(self._ctx, self._picks[attr].channel, self._scatter_metric_key(attr))
 
-    def _scatter_axis_stat(self, ch_cb: QComboBox, prop_cb: QComboBox) -> str:
-        """Build the legacy ``Mean Fluorescence GFP (Total Intensity)``-style
-        stat string for the agg pathway, using the app's composer when
-        available so the produced string round-trips through
+    def _scatter_axis_stat(self, attr: str) -> str:
+        """Build the legacy ``Mean Fluorescence GFP (Total Intensity)``-style stat string for the agg pathway, using
+        the app's composer when available so the produced string round-trips through
         ``scatter_controller.parse_statistic``."""
-        channel = str(ch_cb.currentText() or "")
-        metric_label = str(prop_cb.currentText() or "Mean Intensity")
-        return _compose_scatter_agg_stat(self._ctx, channel, metric_label)
+        pick = self._picks[attr]
+        return _compose_scatter_agg_stat(self._ctx, pick.channel, pick.metric or "Mean Intensity")
 
     def _snapshot_scatter_axes(self) -> ScatterAxes:
         """Read the axis controls once, for the whole of one batch run.
 
         See :class:`ScatterAxes`. Called before the first job, never inside one.
         """
+        x_attr, y_attr = self._axis_attrs
         if self._scatter_mode == "cells":
             return ScatterAxes(
                 mode="cells",
-                col_x=self._scatter_axis_col(
-                    self._sc_cells_x_cb, self._sc_cells_metric_x_cb),
-                col_y=self._scatter_axis_col(
-                    self._sc_cells_y_cb, self._sc_cells_metric_y_cb),
-                ch_x_base=self._sc_cells_x_cb.currentText().split(" ")[0],
-                ch_y_base=self._sc_cells_y_cb.currentText().split(" ")[0],
+                col_x=self._scatter_axis_col(x_attr),
+                col_y=self._scatter_axis_col(y_attr),
+                ch_x_base=self._picks[x_attr].channel.split(" ")[0],
+                ch_y_base=self._picks[y_attr].channel.split(" ")[0],
             )
         return ScatterAxes(
             mode="aggregate",
-            stat_x=self._scatter_axis_stat(
-                self._sc_agg_x_cb, self._sc_agg_metric_x_cb),
-            stat_y=self._scatter_axis_stat(
-                self._sc_agg_y_cb, self._sc_agg_metric_y_cb),
+            stat_x=self._scatter_axis_stat(x_attr),
+            stat_y=self._scatter_axis_stat(y_attr),
         )
 
     def _run_batch(self) -> None:

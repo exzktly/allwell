@@ -773,8 +773,8 @@ def test_batch_scatter_cells_honors_display_options(ctx, tmp_path, monkeypatch):
 
     grp = BarGroup("Cond1", members=[ReplicateSet("RepA", ["A01", "A02"])],
                    solo_wells=["B01"])
-    col_x = panel._scatter_axis_col(panel._sc_cells_x_cb, panel._sc_cells_metric_x_cb)
-    col_y = panel._scatter_axis_col(panel._sc_cells_y_cb, panel._sc_cells_metric_y_cb)
+    col_x = panel._scatter_axis_col("_sc_cells_x_cb")
+    col_y = panel._scatter_axis_col("_sc_cells_y_cb")
     with panel._app_group_scope(grp):
         data = collect_scatter_data(ctx, col_x, col_y, [0.0],
                                     well_colors=["#888", "#aaa", "#ccc"])

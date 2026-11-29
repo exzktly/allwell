@@ -769,6 +769,11 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         fc_row.addStretch(1)
         form_row(form, "Fold change", fc_row)
 
+    def _channel_options_for(self, attr: str) -> list[str]:
+        """What the Channel list of the pair kept under *attr* offers: every export channel, unless the mode's own
+        axis rows list another set (Scatter's)."""
+        return self._all_export_channels()
+
     def _all_export_channels(self) -> list[str]:
         """Fluorescence channels + ratio metrics available for batch export."""
         channels = list(self._ctx.state.channel.fluor_channels or [])
@@ -1050,11 +1055,16 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         first constructed (e.g. after the user opens a data directory) appear
         without requiring a restart.
         """
-        channels = self._all_export_channels()
-        for attr in self._CHANNEL_COMBO_ATTRS:
+        self._refresh_pick_channels(self._CHANNEL_COMBO_ATTRS)
+
+    def _refresh_pick_channels(self, attrs) -> None:
+        """Keep each pair in *attrs* on a channel its list still offers, and its Property inside what that channel
+        offers, then refresh the controls."""
+        for attr in attrs:
             pick = self._picks.get(attr)
             if pick is None:
                 continue
+            channels = self._channel_options_for(attr)
             if pick.channel not in channels and channels:
                 pick.channel = channels[0]
             # The channel may now resolve to a ratio key: the Property list follows.

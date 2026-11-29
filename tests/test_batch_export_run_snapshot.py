@@ -321,7 +321,7 @@ _LIVE_AXIS_READS = frozenset({
     "_sc_cells_metric_x_cb", "_sc_cells_metric_y_cb",
     "_sc_agg_x_cb", "_sc_agg_y_cb",
     "_sc_agg_metric_x_cb", "_sc_agg_metric_y_cb",
-    "_scatter_axis_col", "_scatter_axis_stat",
+    "_scatter_axis_col", "_scatter_axis_stat", "_scatter_metric_key", "_picks",
     "_scatter_mode",
 })
 

@@ -84,5 +84,5 @@ def test_scatter_axis_column_mapping_stable(loaded_app):
     x_cb = getattr(panel, "_sc_cells_x_cb", None)
     prop_cb = getattr(panel, "_sc_cells_metric_x_cb", None)
     if x_cb is not None and prop_cb is not None and x_cb.count():
-        col = panel._scatter_axis_col(x_cb, prop_cb)
+        col = panel._scatter_axis_col("_sc_cells_x_cb")
         assert isinstance(col, str) and col

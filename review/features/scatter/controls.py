@@ -7,8 +7,11 @@ change like any other and the binder re-reads which controls the page offers (``
 
 The eight axis pickers (each page's X and Y channel and property) are specs too, over ``_axes``'s lists and
 ``ScatterState``'s ``ch_x`` … ``agg_metric_y``, hidden while Observations: Nanowells swaps in the nanowell metric
-pair. Still built by hand: that nanowell pair and its Subset and Baseline (``_observations``), the timepoint
-pickers, and *Highlight saved cells*.
+pair. That pair, and the Subset and Baseline beside it, are specs too (``_nanowell_specs``): they are shown under
+Observations: Nanowells only, and offer what the last nanowell table the page drew offered (:class:`NanowellChoices`).
+*Highlight saved cells* is a choice over the saved sets (``core/cell_sets``), a spec on the Display page that follows
+every change of the sets through the binder's ``refresh`` (``cell_sets.REFRESH_KEYS``). Still built by hand: the
+timepoint pickers.
 """
 
 from __future__ import annotations
@@ -16,10 +19,12 @@ from __future__ import annotations
 from review.core.multi_pickers import set_ticks, ticked, timepoint_options
 from typing import Any
 
+from review.core import cell_sets
 from review.core import channel_state_controller as csc
 from review.core.observation_band import effective_observations
 from review.domain.observation import NANOWELLS
-from review.features.scatter import _axes
+from review.features.scatter import _axes, _observations
+from review.features.scatter._observations import NanowellChoices
 from review.features.scatter.controller import (
     on_scatter_agg_axis_change, on_scatter_axis_change, redraw_scatter_agg_orchestrate, redraw_scatter_orchestrate,
     update_scatter_tp_selection_display, update_tp_selection_display,
@@ -39,6 +44,9 @@ GATED_TIP = ("All: the full cloud, with the gate boxes drawn over it, so you can
              "\"gate-filtered\".\n"
              "This filters the view only — it does not change which cells any other tab counts. That is the Cell "
              "Gating tab's job.")
+NO_HIGHLIGHT = "— none —"
+HIGHLIGHT_TIP = ("Draw one saved set's cells solid over the faded cloud. Changes no number; "
+                 "the plot's title and a note under it say which set and how many are shown.")
 COLOR_BY_TIME_TIP = "Color each point by its timepoint. With multiple wells selected, wells are shown as stacked panels."
 
 
@@ -89,6 +97,47 @@ def _axis_specs() -> tuple[ControlSpec, ...]:
     return tuple(out)
 
 
+#: The nanowell pickers' registry names, written out (see ``_REGISTRY``): ``(page, picker) -> name``.
+_NW_REGISTRY = {
+    ("cells", "x"): "_scatter_cells_nw_x_cb", ("cells", "y"): "_scatter_cells_nw_y_cb",
+    ("cells", "subset"): "_scatter_cells_nw_subset_cb", ("cells", "baseline"): "_scatter_cells_nw_baseline_cb",
+    ("aggregate", "x"): "_scatter_aggregate_nw_x_cb", ("aggregate", "y"): "_scatter_aggregate_nw_y_cb",
+    ("aggregate", "subset"): "_scatter_aggregate_nw_subset_cb",
+    ("aggregate", "baseline"): "_scatter_aggregate_nw_baseline_cb",
+}
+SUBSET_TIP = ("Which nanowells are drawn: the Nanowells page's Subset. Choosing one here makes it that page's Subset.")
+BASELINE_TIP = ("What every fold change is measured from: the Nanowells page's Baseline. Choosing one here sets it "
+                "there.")
+
+
+#: ``path -> (page, picker)`` of the nanowell pickers.
+NW_PATHS: dict[str, tuple[str, str]] = {}
+
+
+def _nanowell_specs() -> tuple[ControlSpec, ...]:
+    """Each page's nanowell X / Y metrics and its Subset and Baseline, on its Axes page. Shown under Observations:
+    Nanowells only (the cell pickers are hidden then); Subset and Baseline also need the Nanowells page's choices."""
+    out = []
+    for page in ("cells", "aggregate"):
+        prefix = "agg_" if page == "aggregate" else ""
+        for axis in ("x", "y"):
+            path = f"scatter.{prefix}nw_{axis}"
+            NW_PATHS[path] = (page, axis)
+            out.append(ControlSpec(
+                id=f"{prefix}nw_{axis}", kind=k.CHOICE, label=axis.upper(), place=k.data("Axes"), bind=path,
+                options=lambda s, _p=page: s.nw_metric_options(_p), compact=True,
+                visible=lambda s: s.nanowells(), registry=_NW_REGISTRY[(page, axis)]))
+        for picker, label, tip in (("subset", "Subset", SUBSET_TIP), ("baseline", "Baseline", BASELINE_TIP)):
+            path = f"scatter.{prefix}nw_{picker}"
+            NW_PATHS[path] = (page, picker)
+            out.append(ControlSpec(
+                id=f"{prefix}nw_{picker}", kind=k.CHOICE, label=label, place=k.data("Axes"), bind=path,
+                options=lambda s, _p=page, _k=picker: s.nw_scope_options(_p, _k), compact=True, tooltip=tip,
+                visible=lambda s, _p=page: s.nanowells() and s.nw_scope(_p) is not None,
+                registry=_NW_REGISTRY[(page, picker)]))
+    return tuple(out)
+
+
 def binder_for(ctx) -> Binder:
     """The page's one binder (``_scatter_binder``), made on first ask: the Cells and the Wells page each build into it."""
     binder = ctx.widgets.get_or_none("_scatter_binder")
@@ -102,6 +151,34 @@ class ScatterStore:
 
     def __init__(self, ctx) -> None:
         self.ctx = ctx
+        #: ``page -> NanowellChoices``: what the nanowell pickers offer, set as the page draws a nanowell table.
+        self.nanowell: dict[str, NanowellChoices] = {}
+
+    # ── the nanowell pickers' lists and values ─────────────────────────────
+
+    def nw_metric_options(self, page: str) -> list[Option]:
+        choices = self.nanowell.get(page)
+        return list(choices.metrics) if choices is not None else []
+
+    def nw_axes(self, page: str) -> tuple[str, str]:
+        """The two metric keys *page* plots: the stored ones while the table offers them, else its default pair."""
+        choices = self.nanowell.get(page)
+        if choices is None:
+            return "", ""
+        keys = [o.value for o in choices.metrics]
+        prefix = "agg_" if page == "aggregate" else ""
+        stored = (getattr(self.st, f"{prefix}nw_x"), getattr(self.st, f"{prefix}nw_y"))
+        return tuple(value if value in keys else default for value, default in zip(stored, choices.defaults))
+
+    def nw_scope(self, page: str) -> dict | None:
+        choices = self.nanowell.get(page)
+        return choices.scope if choices is not None else None
+
+    def nw_scope_options(self, page: str, picker: str) -> list[Option]:
+        scope = self.nw_scope(page)
+        if scope is None:
+            return []
+        return [Option(key, text) for key, text in scope["subsets" if picker == "subset" else "baselines"]]
 
     @property
     def st(self):
@@ -115,7 +192,20 @@ class ScatterStore:
     def in_mode(self, mode: str) -> bool:
         return (self.st.mode or CELLS) == mode
 
+    def highlight_options(self) -> list[Option]:
+        """*— none —*, then every saved set by name."""
+        return [Option(None, NO_HIGHLIGHT)] + [Option(s.name, s.name) for s in cell_sets.sets(self.ctx)]
+
     def read(self, path: str) -> Any | None:
+        if path == "scatter.highlight":
+            chosen = self.ctx.state.cell_sets.highlight
+            return chosen if chosen and cell_sets.find(self.ctx, chosen) is not None else None
+        if path in NW_PATHS:
+            page, picker = NW_PATHS[path]
+            if picker in ("x", "y"):
+                return self.nw_axes(page)[0 if picker == "x" else 1] or None
+            scope = self.nw_scope(page)
+            return scope["subset" if picker == "subset" else "baseline"] if scope is not None else None
         if path in AXIS_PATHS:
             kind, axis, agg = AXIS_PATHS[path]
             if kind == "ch":
@@ -137,6 +227,17 @@ class ScatterStore:
         return (scatter.agg_tp_selections if path == "scatter.agg_tp" else scatter.tp_selections) or {}
 
     def write(self, path: str, value) -> None:
+        if path == "scatter.highlight":
+            cell_sets.set_highlighted(self.ctx, value)     # one saved set drawn solid over the faded cloud
+            return
+        if path in NW_PATHS:
+            page, picker = NW_PATHS[path]
+            if picker in ("x", "y"):
+                setattr(self.st, path.split(".", 1)[1], value)
+                _observations.redraw_page_if_nanowells(self.ctx, page)
+            else:
+                _observations.choose_scope(self.ctx, "Subset" if picker == "subset" else "Baseline", value, page)
+            return
         if path in TP_PATHS:
             agg = path == "scatter.agg_tp"
             set_ticks(self.tp_selections(path), value or [])
@@ -176,6 +277,9 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="color_by_tp", kind=k.SWITCH, label="Color by time", place=k.appearance("Display"),
                 bind="scatter.color_by_tp", visible=lambda s: s.in_mode(CELLS), tooltip=COLOR_BY_TIME_TIP,
                 registry="_scatter_color_by_tp_btn"),
+    ControlSpec(id="highlight", kind=k.CHOICE, label="Highlight saved cells", place=k.appearance("Display"),
+                bind="scatter.highlight", options=lambda s: s.highlight_options(), visible=lambda s: s.in_mode(CELLS),
+                tooltip=HIGHLIGHT_TIP, registry="_scatter_highlight_cb"),
 )
 
-SPECS = SPECS + _axis_specs()
+SPECS = SPECS + _axis_specs() + _nanowell_specs()

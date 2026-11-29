@@ -48,6 +48,12 @@ class ScatterState:
     agg_metric_x: str = ""
     agg_ch_y: str = ""
     agg_metric_y: str = ""
+    # Under Observations: Nanowells the pair of nanowell metrics (their keys) each page plots; ``""`` is "the table's
+    # default pair" (``observation_compute.default_axes``), and a key the table does not offer reads as the default too.
+    nw_x: str = ""
+    nw_y: str = ""
+    agg_nw_x: str = ""
+    agg_nw_y: str = ""
     color_by_tp: bool = False
     gates_hidden: bool = False
     apply_gates_to_points: bool = False

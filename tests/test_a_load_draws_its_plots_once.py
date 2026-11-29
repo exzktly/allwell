@@ -151,7 +151,7 @@ def test_a_load_draws_no_plot_that_is_not_on_screen(viewer_app, mini_dataset, mo
     app = viewer_app
     app._load_path(mini_dataset)
     app._drain_pending_centre_builders()           # every tab built, so every hook can fire
-    assert app._ctx.widgets.has("_scatter_ch_x_cb"), "Scatter is not built; its hook cannot fire"
+    assert app._ctx.widgets.has("_scatter_canvas"), "Scatter is not built; its hook cannot fire"
     collected: list = []
     real = scatter.collect_scatter_agg_data
 

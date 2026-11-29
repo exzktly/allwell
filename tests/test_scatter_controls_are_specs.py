@@ -77,19 +77,40 @@ def _entries(combo):
             not str(combo.itemData(i)).startswith("header:")]
 
 
-def test_every_axis_picker_is_rendered_by_a_spec(page):
-    from review.features.scatter.controls import AXIS_PATHS, SPECS
+def _settle(page):
+    """Let the Axes page that just left be deleted, and the binder drop its records."""
+    from PySide6.QtCore import QCoreApplication, QEvent
 
-    bound = {b.spec.id for b in page.widgets.get("_scatter_binder").controls()}
-    assert bound == {s.id for s in SPECS}
-    assert len([s for s in SPECS if s.bind in AXIS_PATHS]) == 8
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    page.widgets.get("_scatter_binder").refresh()
+
+
+def test_every_axis_picker_is_rendered_by_a_spec(page):
+    """Each page's Axes page is built for the inspector when its row is pressed and deleted when it leaves: with the
+    per-cell one open the binder holds every spec but the aggregate page's pickers, and the other way round."""
+    from review.features.scatter.controls import AXIS_PATHS, NW_PATHS, SPECS
+    from tests._scatter_axes import open_axes
+
+    binder = page.widgets.get("_scatter_binder")
+    assert len([s for s in SPECS if s.bind in AXIS_PATHS]) == 8 and len([s for s in SPECS if s.bind in NW_PATHS]) == 8
+    agg_pickers = {s.id for s in SPECS if s.id.startswith("agg_") and s.id != "agg_timepoints"
+                   and (s.bind in AXIS_PATHS or s.bind in NW_PATHS)}
+    cell_pickers = {s.id for s in SPECS if (s.bind in AXIS_PATHS or s.bind in NW_PATHS)} - agg_pickers
+    open_axes(page, "cells")
+    assert {b.spec.id for b in binder.controls()} == {s.id for s in SPECS} - agg_pickers
+    open_axes(page, "aggregate")
+    _settle(page)
+    assert {b.spec.id for b in binder.controls()} == {s.id for s in SPECS} - cell_pickers
 
 
 def test_the_axis_the_user_picks_is_the_one_the_plot_and_the_export_read(page):
     from review.data.metric_labels import METRIC_LABEL_TO_KEY
     from review.features.scatter.controller import scatter_axis_channel, scatter_axis_metric_key
 
-    ch_x, metric_y = page.widgets.get("_scatter_ch_x_cb"), page.widgets.get("_scatter_metric_y_cb")
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(page)
+    ch_x, metric_y = reg.get("_scatter_ch_x_cb"), reg.get("_scatter_metric_y_cb")
     channels = _entries(ch_x)
     assert len(channels) >= 2, channels
     ch_x.setCurrentIndex(ch_x.findText(channels[1]))
@@ -105,7 +126,9 @@ def test_the_aggregate_page_offers_the_fraction_and_reads_it_back_as_its_key(pag
     from review.data.metric_labels import FRACTION_LABEL, FRACTION_METRIC_KEY
     from review.features.scatter.controller import scatter_axis_metric_key
 
-    combo = page.widgets.get("_scatter_agg_metric_x_cb")
+    from tests._scatter_axes import open_axes
+
+    combo = open_axes(page, "aggregate").get("_scatter_agg_metric_x_cb")
     assert FRACTION_LABEL in _entries(combo)
     combo.setCurrentIndex(combo.findText(FRACTION_LABEL))
     assert page.state.scatter.agg_metric_x == FRACTION_LABEL
@@ -115,7 +138,9 @@ def test_the_aggregate_page_offers_the_fraction_and_reads_it_back_as_its_key(pag
 def test_a_restored_view_moves_the_axis_pickers_and_a_gone_choice_is_left_alone(page):
     from review.features.scatter import view_state_io as io
 
-    ch_y = page.widgets.get("_scatter_ch_y_cb")
+    from tests._scatter_axes import open_axes
+
+    ch_y = open_axes(page).get("_scatter_ch_y_cb")
     channels = _entries(ch_y)
     io.apply_scatter(page, {"ch_y": channels[0].lower(), "agg_ch_x": "NOT-A-CHANNEL"})   # case drift; a name not offered
     assert page.state.scatter.ch_y == channels[0] and ch_y.currentText() == channels[0]
@@ -129,6 +154,9 @@ def test_under_nanowells_the_cell_pickers_are_hidden_and_come_back(page, monkeyp
     from review.domain.observation import NANOWELLS
     from review.features.scatter import controls
 
+    from tests._scatter_axes import open_axes
+
+    open_axes(page)
     binder = page.widgets.get("_scatter_binder")
     picker = binder.bound("ch_x")
     assert picker.widget.property("specWanted")
@@ -141,8 +169,26 @@ def test_under_nanowells_the_cell_pickers_are_hidden_and_come_back(page, monkeyp
 
 
 def test_reset_puts_the_axes_back_to_the_defaults(page):
-    ch_x = page.widgets.get("_scatter_ch_x_cb")
+    from tests._scatter_axes import open_axes
+
+    ch_x = open_axes(page).get("_scatter_ch_x_cb")
     channels = _entries(ch_x)
     ch_x.setCurrentIndex(ch_x.findText(channels[-1]))
     assert page.features.call("scatter.reset_view", page) is True
     assert page.state.scatter.ch_x == "" and ch_x.currentText() == channels[0]
+
+
+def test_highlight_saved_cells_lists_the_sets_and_choosing_one_highlights_it(page):
+    """A choice over the saved sets: it re-lists when a set is saved elsewhere (``cell_sets.REFRESH_KEYS`` names the
+    binder), and picking one reaches ``cell_sets`` — the state the figure's rings and its title read."""
+    from review.core.cell_sets import add_set
+    from review.features.scatter.controls import NO_HIGHLIGHT
+
+    combo = page.widgets.get("_scatter_highlight_cb")
+    assert [combo.itemText(i) for i in range(combo.count())] == [NO_HIGHLIGHT]
+    saved = add_set(page, [("A01", "1", "24h", 2)])
+    assert [combo.itemText(i) for i in range(combo.count())] == [NO_HIGHLIGHT, saved.name]
+    combo.setCurrentIndex(1)
+    assert page.state.cell_sets.highlight == saved.name
+    combo.setCurrentIndex(0)
+    assert page.state.cell_sets.highlight is None

@@ -6,7 +6,7 @@ from review.core.multi_pickers import plain_picker
 from review.core.ui_helpers import multiselect_button_text
 
 from PySide6.QtWidgets import (
-    QComboBox, QLabel, QVBoxLayout,
+    QComboBox, QVBoxLayout,
     QWidget,
 )
 
@@ -17,7 +17,6 @@ from review.core.ui_helpers import (
     make_plot_area,
     build_plot_save_menu, make_style_button,
     plotting_band_slot)
-from review.core.saved_set_combo import SavedSetHighlightCombo
 from review.features.scatter._cell_rings import paint_focus_ring
 from review.features.scatter.controller import redraw_scatter_orchestrate
 from review.features.scatter.tp_selector_view import open_timepoint_selector
@@ -31,11 +30,10 @@ from review.features.scatter.callbacks import on_scatter_motion
 from review.features.scatter.gating import (
     on_gate_edit_motion, on_gate_edit_press, on_gate_edit_release,
 )
-from review.features.scatter._observations import build_axis_controls
 
 
 #: The per-cell page's four axis specs, in the order its Axes page lists them.
-_CELLS_AXIS_IDS = ("ch_x", "metric_x", "ch_y", "metric_y")
+_CELLS_AXIS_IDS = ("ch_x", "metric_x", "ch_y", "metric_y", "nw_x", "nw_y", "nw_subset", "nw_baseline")
 
 
 def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
@@ -57,25 +55,19 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     parent = plot_area
 
     ctrl = plotting_band_slot(ctx, "Scatter Plot", "cells")
-    axes = AxesPage(ctx, ctrl)
+    binder = scatter_controls.binder_for(ctx)
 
     # Per-axis channel + property selectors, on the Axes page. The scatter tab overrides Plotting's band channel/property
     # combos (those are hidden when Scatter Plot is the active plotting subtab) because each axis needs to render an
-    # independent column. They are specs (``controls.SPECS``) kept on ``ScatterState`` by the page's binder.
-    from PySide6.QtWidgets import QComboBox as _QComboBox
+    # independent column. They are specs (``controls.SPECS``) kept on ``ScatterState`` by the page's binder, and the page
+    # holds nothing else, so it is built for the inspector when its row is pressed (``AxesPage``): its combos exist only
+    # while it is on show, and everything reads the state instead.
     from ui.controls.build import render_rows
     from review.core import inspector_panels
 
-    binder = scatter_controls.binder_for(ctx)
-    axis_bound = render_rows(axes, [s for s in scatter_controls.SPECS if s.id in _CELLS_AXIS_IDS], binder, registry=reg)
-    for spec_id, alias in (("ch_x", "_scatter_ch_x_var"), ("metric_x", "_scatter_metric_x_var"),
-                           ("ch_y", "_scatter_ch_y_var"), ("metric_y", "_scatter_metric_y_var")):
-        axis_bound[spec_id].widget.setSizeAdjustPolicy(_QComboBox.AdjustToContents)   # widest entry, refitted
-        reg.register(alias, axis_bound[spec_id].widget)                              # legacy alias → same widget
+    axes = AxesPage(ctx, ctrl, binder, [s for s in scatter_controls.SPECS if s.id in _CELLS_AXIS_IDS], "cells")
+    reg.register("_scatter_axes_btn", axes.button)
     binder.after_refresh(lambda: inspector_panels.refresh(axes.button))
-    # Under Observations: Nanowells these four give way to an X / Y nanowell-metric pair.
-    build_axis_controls(ctx, axes, "cells")
-    axes.finish()
     ctrl.add_scope("", axes.button)
 
     # Self-describing — the button's own text carries the "Timepoints: …
@@ -117,9 +109,8 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     # the switch it was: a switch lives only in an inspector row (ARCHITECTURE.md §8, *Choosing a control*).
     render_band(ctrl, [s for s in scatter_controls.SPECS if s.place.home == "band"], binder, registry=reg)
 
-    # One saved set drawn solid over the faded cloud (``_cell_rings``).
-    _disp_lay.addWidget(QLabel("Highlight saved cells", _disp_panel))
-    _disp_lay.addWidget(reg.register("_scatter_highlight_cb", SavedSetHighlightCombo(ctx, _disp_panel)))
+    # *Highlight saved cells* (one saved set drawn solid over the faded cloud, ``_cell_rings``) is the last of the Display
+    # page's specs above.
     # Rectangular-gate state (drawn via the Properties sidebar's Gates section):
     # a list of {x0,y0,x1,y1} data-space boxes, the arm flag, and the live
     # matplotlib RectangleSelector (rebuilt after each redraw).

@@ -308,11 +308,12 @@ def _agg_axes_on_counts(ctx):
     so setting the composed stat combo directly is overwritten before the redraw
     reads it.
     """
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(ctx, "aggregate")           # the Axes page holds the pickers only while it is open
     for axis in ("x", "y"):
-        ctx.widgets.get_or_none(f"_scatter_agg_ch_{axis}_cb").setCurrentText(
-            SMFISH_CHANNEL.upper())
-        ctx.widgets.get_or_none(f"_scatter_agg_metric_{axis}_cb").setCurrentText(
-            "smFISH Count")
+        reg.get_or_none(f"_scatter_agg_ch_{axis}_cb").setCurrentText(SMFISH_CHANNEL.upper())
+        reg.get_or_none(f"_scatter_agg_metric_{axis}_cb").setCurrentText("smFISH Count")
 
 
 def test_the_cut_cells_notice_does_not_outlive_its_plot(loaded_app_smfish):

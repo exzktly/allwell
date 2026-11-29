@@ -1019,7 +1019,7 @@ def _channel_spatial(ctx) -> None:
 
 
 def _channel_scatter(ctx) -> None:
-    if ctx.widgets.has("_scatter_ch_x_cb"):
+    if ctx.widgets.has("_scatter_canvas"):
         try:
             from review.features.scatter.controller import (
                 redraw_scatter_agg_orchestrate,

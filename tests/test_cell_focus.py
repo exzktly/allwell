@@ -88,8 +88,11 @@ def test_the_scatter_rings_the_focused_cell_and_follows_the_focus(scatter_ctx):
     from review.features.scatter.controller import redraw_scatter_orchestrate
 
     ctx = scatter_ctx
-    ctx.widgets.get("_scatter_ch_x_cb").setCurrentText("GFP")
-    ctx.widgets.get("_scatter_ch_y_cb").setCurrentText("GFP")
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(ctx)
+    reg.get("_scatter_ch_x_cb").setCurrentText("GFP")
+    reg.get("_scatter_ch_y_cb").setCurrentText("GFP")
     redraw_scatter_orchestrate(ctx)
     ax = ctx.widgets.get("_ax_scatter")
     pts = ctx.runtime.scatter.interaction_cache["axes_points"][0][1]

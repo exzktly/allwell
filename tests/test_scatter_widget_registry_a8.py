@@ -19,18 +19,17 @@ from review.features.scatter.cells_tab_view import build_scatter_cells_tab
 from review.features.scatter.agg_tab_view import build_scatter_agg_tab
 from tests.widget_registry_helpers import assert_handles_registered as _check
 
+# The axis pickers are specs of an Axes page built when its row is pressed (``_scatter_axes_btn``), so they are not
+# registered by the build: ``tests/test_scatter_controls_are_specs.py`` opens the page and finds them.
 _CELLS = (
-    "_scatter_ch_x_cb", "_scatter_ch_x_var",
-    "_scatter_metric_x_cb", "_scatter_metric_x_var", "_scatter_ch_y_cb",
-    "_scatter_ch_y_var", "_scatter_metric_y_cb", "_scatter_metric_y_var",
+    "_scatter_axes_btn",
     "_scatter_tp_button", "_scatter_tp_cb", "_scatter_tp_var",
     "_scatter_layout_cb", "_scatter_layout_var", "_scatter_color_by_tp_btn",
     "_scatter_card", "_scatter_fig", "_ax_scatter", "_scatter_canvas",
 )
 
 _AGG = (
-    "_scatter_agg_ch_x_cb", "_scatter_agg_metric_x_cb",
-    "_scatter_agg_ch_y_cb", "_scatter_agg_metric_y_cb", "_scatter_agg_stat_x_cb",
+    "_scatter_agg_axes_btn", "_scatter_agg_stat_x_cb",
     "_scatter_agg_stat_x_var", "_scatter_agg_stat_y_cb", "_scatter_agg_stat_y_var",
     "_scatter_agg_tp_button", "_scatter_agg_card",
     "_scatter_agg_fig", "_ax_scatter_agg", "_scatter_agg_canvas",

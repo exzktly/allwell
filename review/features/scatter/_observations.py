@@ -11,6 +11,8 @@ imports that feature (``review/data/observations``).
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from widgets.plot_card import follows_theme
 
 from review.domain.observation import NANOWELLS
@@ -19,8 +21,6 @@ from review.features.scatter.observation_compute import click_points, default_ax
 
 #: The leaf this module serves (its registry name).
 LEAF = "Scatter Plot"
-#: The two pages (each has its cell-axis pickers — specs, hidden under Nanowells — and the nanowell pickers below).
-_CELL_AXIS = {"cells": (), "aggregate": ()}
 #: The page's figure handles: (axes, figure, canvas).
 _FIGURE = {"cells": ("_ax_scatter", "_scatter_fig", "_scatter_canvas"),
            "aggregate": ("_ax_scatter_agg", "_scatter_agg_fig", "_scatter_agg_canvas")}
@@ -28,51 +28,14 @@ _FIGURE = {"cells": ("_ax_scatter", "_scatter_fig", "_scatter_canvas"),
 _TP_SELECTIONS = {"cells": "tp_selections", "aggregate": "agg_tp_selections"}
 
 
-def _combo_names(page: str) -> tuple[str, str]:
-    return f"_scatter_{page}_nw_x_cb", f"_scatter_{page}_nw_y_cb"
-
-
-def _scope_names(page: str) -> tuple[str, str]:
-    """The page's Subset and Baseline pickers: the Nanowells page's own two settings, offered here."""
-    return f"_scatter_{page}_nw_subset_cb", f"_scatter_{page}_nw_baseline_cb"
-
-
-def build_axis_controls(ctx, slot, page: str) -> None:
-    """Add the page's nanowell X / Y metric pickers, and its Subset and Baseline pickers, to its band *slot*, hidden;
-    :func:`sync_controls` shows them.
-
-    **Subset** and **Baseline** are the Nanowells page's settings, not copies of them: choosing one here sets the
-    page's (``nanowell.set_subset_by_name`` / ``nanowell.set_baseline``), so the page's views and this scatter stay
-    about the same nanowells and the same fold changes, whichever of the two the choice was made on."""
-    from widgets.labeled_combo import unlabelled
-
-    for name, caption in zip(_combo_names(page), ("X", "Y")):
-        combo = ctx.widgets.register(name, unlabelled(caption))
-        combo.setFitsWidest(True)                        # one width whatever metric is chosen
-        combo.currentIndexChanged.connect(lambda _i, _p=page: _redraw_page(ctx, _p))
-        group = slot.add_scope(caption, combo)
-        group.setVisible(False)
-        ctx.widgets.register(name + "_grp", group)
-    tips = ("Which nanowells are drawn: the Nanowells page's Subset. Choosing one here makes it that page's Subset.",
-            "What every fold change is measured from: the Nanowells page's Baseline. Choosing one here sets it there.")
-    for name, caption, tip in zip(_scope_names(page), ("Subset", "Baseline"), tips):
-        combo = ctx.widgets.register(name, unlabelled(caption))
-        combo.setToolTip(tip)
-        combo.currentIndexChanged.connect(
-            lambda _i, _c=combo, _k=caption, _p=page: _choose(ctx, _k, _c.currentData(), _p))
-        group = slot.add_scope(caption, combo)
-        group.setVisible(False)
-        ctx.widgets.register(name + "_grp", group)
-
-
-def _choose(ctx, setting: str, value, page: str) -> None:
+def choose_scope(ctx, setting: str, value, page: str) -> None:
     """Set the Nanowells page's *setting* (``"Subset"`` or ``"Baseline"``) to *value*, then redraw *page* from the
     page's new scope."""
     if value is None:
         return
     ctx.features.query("nanowell.set_subset_by_name" if setting == "Subset" else "nanowell.set_baseline",
                        ctx, value, default=None)
-    _redraw_page(ctx, page)
+    redraw_page_if_nanowells(ctx, page)
 
 
 #: The gid of the line naming the Nanowells page's Subset, removed with the footer before each draw.
@@ -89,32 +52,36 @@ def _stamp_subset(ctx, fig, muted) -> None:
                                gid=SUBSET_LABEL_GID), muted=True)
 
 
-def _populate_scope(ctx, page: str, table) -> None:
-    """Fill the page's Subset and Baseline pickers with the Nanowells page's choices and select the page's own; hide
-    them in a build without that page. The Baseline lists the timepoints of *table*'s rows in time order."""
+@dataclass
+class NanowellChoices:
+    """What the last nanowell table a page drew offers its pickers: its metrics as ``Option``s, the pair to open on, and
+    the Nanowells page's Subset and Baseline choices (``nanowell.scope_choices``; ``None`` in a build without that page)."""
+
+    metrics: list = field(default_factory=list)
+    defaults: tuple = ("", "")
+    scope: dict | None = None
+
+
+def remember_table(ctx, page: str, table) -> tuple[str, str]:
+    """Tell the page's nanowell pickers what *table* offers — its metrics, the pair to open on, and the Nanowells page's
+    Subset and Baseline (the Baseline lists the timepoints of *table*'s rows in time order; nothing in a build without
+    that page) — and return the two metric keys in force."""
+    from ui.controls.spec import Option
+
     order = (table.frame.drop_duplicates("timepoint").sort_values("timepoint_hours")["timepoint"].tolist()
              if "timepoint_hours" in table.frame.columns and len(table.frame) else [])
-    choices = ctx.features.query("nanowell.scope_choices", ctx, [t for t in order if t != ""], default=None)
-    for name, items, current in zip(_scope_names(page), ("subsets", "baselines"), ("subset", "baseline")):
-        combo = ctx.widgets.get_or_none(name)
-        group = ctx.widgets.get_or_none(name + "_grp")
-        if group is not None:
-            group.setVisible(choices is not None)
-        if combo is None or choices is None:
-            continue
-        blocked = combo.blockSignals(True)
-        try:
-            combo.clear()
-            for key, text in choices[items]:
-                combo.addItem(text, key)
-            keys = [key for key, _text in choices[items]]
-            if choices[current] in keys:
-                combo.setCurrentIndex(keys.index(choices[current]))
-        finally:
-            combo.blockSignals(blocked)
+    choices = NanowellChoices(
+        metrics=[Option(m.key, m.label) for m in table.metrics], defaults=default_axes(table),
+        scope=ctx.features.query("nanowell.scope_choices", ctx, [t for t in order if t != ""], default=None))
+    binder = ctx.widgets.get_or_none("_scatter_binder")      # the page's pickers read these through its store
+    if binder is None:
+        return choices.defaults
+    binder.store.nanowell[page] = choices
+    binder.refresh()
+    return binder.store.nw_axes(page)
 
 
-def _redraw_page(ctx, page: str) -> None:
+def redraw_page_if_nanowells(ctx, page: str) -> None:
     from review.core.observation_band import effective_observations
 
     if effective_observations(ctx, LEAF) == NANOWELLS:
@@ -126,41 +93,12 @@ def sync_controls(ctx) -> str:
     from review.core.observation_band import effective_observations
 
     nanowells = effective_observations(ctx, LEAF) == NANOWELLS
-    # The cell axis pickers are specs whose visibility is "not Nanowells": the page's binder shows them again.
+    # Every picker on the Axes pages is a spec whose visibility is a predicate of the observations in force: the page's
+    # binder shows the right set.
     binder = ctx.widgets.get_or_none("_scatter_binder")
     if binder is not None:
         binder.refresh()
-    for page in _CELL_AXIS:
-        for name in _combo_names(page) + _scope_names(page):
-            group = ctx.widgets.get_or_none(name + "_grp")
-            if group is not None:
-                group.setVisible(nanowells)
     return NANOWELLS if nanowells else "cells"
-
-
-def _populate(ctx, page: str, table) -> tuple[str, str]:
-    """Fill the page's pickers from *table*'s metrics, keeping a choice still offered; returns ``(x key, y key)``."""
-    keys = [m.key for m in table.metrics]
-    labels = [m.label for m in table.metrics]
-    defaults = default_axes(table)
-    chosen = []
-    for name, default in zip(_combo_names(page), defaults):
-        combo = ctx.widgets.get_or_none(name)
-        if combo is None:
-            chosen.append(default)
-            continue
-        current = combo.currentData()
-        blocked = combo.blockSignals(True)
-        try:
-            if [combo.itemData(i) for i in range(combo.count())] != keys:
-                combo.clear()
-                for key, label in zip(keys, labels):
-                    combo.addItem(label, key)
-            combo.setCurrentIndex(keys.index(current) if current in keys else keys.index(default))
-        finally:
-            combo.blockSignals(blocked)
-        chosen.append(combo.currentData())
-    return chosen[0], chosen[1]
 
 
 def _selected_hours(ctx, page: str):
@@ -244,8 +182,7 @@ def redraw(ctx, page: str) -> None:
                 color=muted, fontsize=10), muted=True)
         canvas.draw_idle()
         return
-    x_key, y_key = _populate(ctx, page, table)
-    _populate_scope(ctx, page, table)
+    x_key, y_key = remember_table(ctx, page, table)
     drawn = nanowell_scatter(table, x_key, y_key, groups, timepoints_h=_selected_hours(ctx, page),
                              per_well=page == "aggregate")
     prefs = figure_prefs(ctx, fig)

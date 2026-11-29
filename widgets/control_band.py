@@ -41,7 +41,7 @@ No All-Well coupling — a plain reusable widget.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ui import theme
@@ -180,6 +180,10 @@ class ControlBand(QWidget):
         controls (:mod:`widgets.page_body`).
         """
         return cls.line_height() + 2 * theme.Spacing.sm
+
+    #: The band was given a new size — it wraps to more rows, or fewer, as its width changes. What stands level
+    #: with it (the inspector's cap) follows; a signal from the band's own ``resizeEvent``, not an event filter.
+    resized = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -525,6 +529,7 @@ class ControlBand(QWidget):
     def resizeEvent(self, event) -> None:  # Qt naming
         super().resizeEvent(event)
         self._sync_form_floor()
+        self.resized.emit()
 
     def event(self, ev) -> bool:  # Qt naming
         handled = super().event(ev)

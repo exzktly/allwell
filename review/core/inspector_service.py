@@ -127,6 +127,8 @@ class InspectorHost(QObject):
         self.phone = None
         #: The band whose fixed buttons the inspector holds above itself (``_sync_page_actions``), or ``None``.
         self.lent_band = None
+        #: Re-levels the cap with the lent band whenever the band is resized (``_sync_page_actions``).
+        self.relevel = None
         self._listener = self._on_layout
         phone_layout.add_listener(self._listener)
         self.destroyed.connect(lambda *_: phone_layout.remove_listener(self._listener))
@@ -347,6 +349,12 @@ def _close_desk(h: InspectorHost) -> None:
 def _return_page_actions(h: InspectorHost) -> None:
     """Give the band whose buttons the inspector holds its buttons back."""
     band, h.lent_band = h.lent_band, None
+    relevel, h.relevel = h.relevel, None
+    if relevel is not None and band is not None and shiboken6.isValid(band):
+        try:
+            band.resized.disconnect(relevel)
+        except (RuntimeError, TypeError):
+            pass  # the band never said it was resized: nothing to undo
     held = h.inspector.takeHeaderActions()
     if band is not None and shiboken6.isValid(band):
         band.reclaimActions()
@@ -376,6 +384,12 @@ def _sync_page_actions(h: InspectorHost) -> None:
         if anchor is not None:
             _level_page_actions(h, anchor)
             QTimer.singleShot(0, lambda: _level_page_actions(h, anchor))   # once the column has its geometry
+            # And whenever the band changes height: it wraps to more rows as the page narrows, and a cap fixed at
+            # the height it opened with stopped short of the band's foot (review row C3).
+            resized = getattr(band, "resized", None)
+            if resized is not None:
+                h.relevel = lambda: _level_page_actions(h, anchor)
+                resized.connect(h.relevel)
 
 
 def _level_page_actions(h: InspectorHost, anchor: QWidget) -> None:

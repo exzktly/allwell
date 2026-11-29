@@ -72,15 +72,23 @@ def _raw_pipeline_info(ctx) -> dict:
     return dict(getattr(ds, "pipeline_info", {}) or {}) if ds is not None else {}
 
 
+# A value the run did not record says so in words (design language, wording): a dash reads as a value of its own,
+# and a pair of unset bounds printed the literal "None, None".
+NOT_SET = "not set"
+
+
 def _fmt(value) -> str:
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, (list, tuple)):
-        return ", ".join(str(v) for v in value) if value else "—"
+        shown = [v for v in value if v is not None and str(v) != ""]
+        if not shown:
+            return NOT_SET
+        return ", ".join(NOT_SET if v is None else str(v) for v in value)
     if isinstance(value, dict):
-        return ", ".join(f"{k}={v}" for k, v in value.items()) if value else "—"
+        return ", ".join(f"{k}={v}" for k, v in value.items()) if value else NOT_SET
     s = str(value)
-    return s if s not in ("", "None") else "—"
+    return s if s not in ("", "None") else NOT_SET
 
 
 def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
@@ -154,7 +162,7 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
         ])
         # Quality Control — the run's receipt. The background method goes first
         # and is emphasised because it's the usual point of confusion.
-        bg_node = section("Background & Quality Control", [
+        bg_node = section("Background and quality control", [
             ("Background method", qc.get("background", "top_hat")),
             ("Flat-field", qc.get("flatfield", "none")),
             ("Background well", qc.get("background_well")),

@@ -92,7 +92,7 @@ class MergePlatesDashboard(PlateProgress):
     def _well_color(self, w: str) -> str | None:
         stage = self._well_stage.get(w)
         if stage == "merging":
-            return theme.Colors.warn
+            return theme.Colors.accent
         if stage == "merged":
             # accent2, not accent -- accent already means "anomaly" on two
             # other dashboards (Concatenate's merged-with-no-CSV, Subset's
@@ -135,7 +135,7 @@ class MergePlatesDashboard(PlateProgress):
     def _legend_items(self):
         return "Wells", [
             (theme.Colors.text_secondary, "pending"),
-            (theme.Colors.warn, "merging"),
+            (theme.Colors.accent, "merging"),
             (theme.Colors.success, "merged — dataset 1"),
             (theme.Colors.accent2, "merged — dataset 2 (marked “2”)"),
         ]

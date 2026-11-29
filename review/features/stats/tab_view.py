@@ -377,15 +377,16 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     # control group, and a picker for one is not a thing they could satisfy.
     control_cb = reg.register("_stats_control_cb", unlabelled("Control"))
     control_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    stats_ctrl.add_scope("Control", control_cb)
+    # The caption and its picker are one group: the test that has no use for the picker hides the group, caption too.
+    reg.register("_stats_control_group", stats_ctrl.add_scope("Control", control_cb))
 
     var_a_cb = reg.register("_stats_var_a_cb", unlabelled("Pair by"))
     var_a_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    stats_ctrl.add_scope("Pair by", var_a_cb)
+    reg.register("_stats_var_a_group", stats_ctrl.add_scope("Pair by", var_a_cb))
 
     var_b_cb = reg.register("_stats_var_b_cb", unlabelled("and"))
     var_b_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    stats_ctrl.add_scope("and", var_b_cb)
+    reg.register("_stats_var_b_group", stats_ctrl.add_scope("and", var_b_cb))
 
     refresh_stats_test_inputs(ctx)
 

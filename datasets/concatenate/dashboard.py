@@ -128,9 +128,9 @@ class ConcatDashboard(PlateProgress):
         if stage == "merged":
             return theme.Colors.success
         if stage == "warned":
-            return theme.Colors.accent
-        if stage == "merging":
             return theme.Colors.warn
+        if stage == "merging":
+            return theme.Colors.accent
         if stage == "pending":
             return theme.Colors.text_secondary
         return None
@@ -190,7 +190,7 @@ class ConcatDashboard(PlateProgress):
             elif self._outcome == "done" or idx < active_idx:
                 color = theme.Colors.success
             elif active:
-                color = theme.Colors.warn
+                color = theme.Colors.accent
             else:
                 color = theme.Colors.text_secondary
             dot.setColor(color)
@@ -202,7 +202,7 @@ class ConcatDashboard(PlateProgress):
     def _legend_items(self):
         return "Wells", [
             (theme.Colors.text_secondary, "pending"),
-            (theme.Colors.warn, "merging"),
+            (theme.Colors.accent, "merging"),
             (theme.Colors.success, "merged"),
             (theme.Colors.accent, "merged — no CSV on one side"),
         ]

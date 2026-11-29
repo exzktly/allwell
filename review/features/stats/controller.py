@@ -1307,7 +1307,7 @@ def refresh_stats_test_inputs(ctx) -> None:
 
     control_cb = ctx.widgets.get_or_none("_stats_control_cb")
     if control_cb is not None:
-        control_cb.setVisible("control" in needs)
+        _show_picker(ctx, "control", "control" in needs)
         if "control" in needs:
             _fill_combo(control_cb, [(g.name, g.name)
                                      for g in _stats_groups(ctx) if g.wells])
@@ -1319,7 +1319,7 @@ def refresh_stats_test_inputs(ctx) -> None:
         widget = ctx.widgets.get_or_none(name)
         if widget is None or need not in needs:
             continue
-        widget.setVisible(True)
+        _show_picker(ctx, name[len("_stats_"):-len("_cb")], True, label)
         with swallow("relabel a Statistics variable picker"):
             widget.setLabel(label)
         _fill_combo(widget, variables)
@@ -1327,7 +1327,24 @@ def refresh_stats_test_inputs(ctx) -> None:
                        ("_stats_var_b_cb", ("factor_b",))):
         widget = ctx.widgets.get_or_none(name)
         if widget is not None and not any(k in needs for k in keys):
-            widget.setVisible(False)
+            _show_picker(ctx, name[len("_stats_"):-len("_cb")], False)
+
+
+def _show_picker(ctx, key: str, shown: bool, caption: str | None = None) -> None:
+    """Show or hide a test's picker *with its caption* — the band builds the two as one group, and hiding the picker
+    alone left "Control", "Pair by" and "and" standing over nothing — and, given *caption*, rename the group's caption
+    (the same picker reads "Pair by" for a paired test and "Factor" for a two-way one)."""
+    from PySide6.QtWidgets import QLabel
+
+    widget = ctx.widgets.get_or_none(f"_stats_{key}_cb")
+    group = ctx.widgets.get_or_none(f"_stats_{key}_group")
+    if widget is not None:
+        widget.setVisible(shown)
+    if group is not None and group is not widget:
+        group.setVisible(shown)
+        label = group.findChild(QLabel)
+        if caption is not None and label is not None:
+            label.setText(caption)
 
 
 def _stats_groups(ctx):

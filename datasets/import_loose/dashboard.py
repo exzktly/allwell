@@ -81,7 +81,7 @@ class ImportLooseDashboard(PlateProgress):
         if stage == "done":
             return theme.Colors.success
         if stage == "writing":
-            return theme.Colors.warn
+            return theme.Colors.accent
         if stage == "pending":
             return theme.Colors.text_secondary
         return None
@@ -117,7 +117,7 @@ class ImportLooseDashboard(PlateProgress):
     def _state_color(self, state: str) -> str:
         return {
             "pending": theme.Colors.text_secondary,
-            "writing": theme.Colors.warn,
+            "writing": theme.Colors.accent,
             "done": theme.Colors.success,
         }[state]
 

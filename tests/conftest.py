@@ -900,6 +900,29 @@ def _is_a_pending_timer(thread) -> bool:
     return isinstance(thread, threading.Timer) and not thread.finished.is_set()
 
 
+def _close_pyplot_figures_being_reaped(before: frozenset) -> None:
+    """Let pyplot close the figures whose windows the reaper is about to delete.
+
+    ``widgets/plot_card.py`` switches matplotlib to QtAgg when it is imported, so a test that later draws through
+    ``plt.figure()`` in the same worker gets a Qt figure window — a top-level the reaper deletes — while pyplot's
+    figure registry still holds its manager. The next ``matplotlib.use("Agg")`` in that worker then closes every
+    figure, reaches the deleted toolbar, and raises ``RuntimeError: Internal C++ object (NavigationToolbar2QT)
+    already deleted`` — in whichever test happens to come next, so it read as twelve unrelated failures in CI and
+    passed in a local run that put the files on different workers. Closed through pyplot first, the manager is
+    gone from the registry before its window is.
+    """
+    import sys
+
+    helpers = sys.modules.get("matplotlib._pylab_helpers")
+    if helpers is None:
+        return
+    for manager in list(helpers.Gcf.get_all_fig_managers()):
+        window = getattr(manager, "window", None)
+        addr = _cpp_id(window) if window is not None else None
+        if addr is not None and addr not in before:
+            helpers.Gcf.destroy(manager)
+
+
 @pytest.fixture(autouse=True)
 def _reap_widgets_the_test_created(request):
     """Delete the top-level widgets a test leaves behind, when the test ends.
@@ -1001,6 +1024,7 @@ def _reap_widgets_the_test_created(request):
     app = QApplication.instance()
     if app is None:
         return
+    _close_pyplot_figures_being_reaped(before)
     for widget in list(app.topLevelWidgets()):
         addr = _cpp_id(widget)
         if addr is None or addr in before:

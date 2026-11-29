@@ -108,6 +108,8 @@ def test_the_cap_follows_the_band_as_it_wraps(page, qtbot):  # noqa: F811
     band, group = _group(page)
     group.segment("appearance").click()
     insp = svc.inspector(page)
+    for _ in range(3):
+        QApplication.processEvents()                       # the opening's own re-level, a turn of the loop later
     assert insp._actions_row.minimumHeight() == band.height()
     band.setFixedHeight(band.height() + 36)                # what a second row of controls does to it
     QApplication.processEvents()

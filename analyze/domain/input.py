@@ -124,8 +124,8 @@ class AnalyzeInputMixin:
         for tok in tokens[1:]:
             self._fluor_add_row(tok)
         sm = {str(t).strip().lower() for t in (smfish or [])}
-        for e, s_cb, p_cb, _b in self._fluor_rows:
-            tok = e.text().strip().lower()
+        for (_e, s_cb, p_cb, _b), chan in zip(self._fluor_rows, self._form_state.channels):
+            tok = chan.name.strip().lower()
             s_cb.setChecked(tok in sm)
             p_cb.setChecked(bool(ph) and tok == ph.lower())
 

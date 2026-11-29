@@ -12,7 +12,7 @@ Cards converted so far: *Data* (the input folder), *Channels* (the rows) and *Se
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 #: The method a fresh form selects, and what a blank selection means.
 DEFAULT_SEG_METHOD = "stardist_nuclei"
@@ -21,9 +21,31 @@ DEFAULT_NUCLEAR_TOKEN = "NIR"
 
 
 @dataclass
+class ChannelState:
+    """One channel row: the name as typed and its role (Quantify is neither flag; smFISH and Phase never both)."""
+
+    name: str = ""
+    smfish: bool = False
+    phase: bool = False
+
+
+@dataclass
 class AnalyzeFormState:
     """The Analyze form's converted cards."""
 
     #: Data: the input folder as shown (the raw text; readers strip it).
     input_dir: str = ""
+    #: Channels: one entry per row, in the rows' order (``analyze.channel_rows`` adds and removes them with the rows).
+    channels: list[ChannelState] = field(default_factory=list)
+
+    def fluor_tokens(self) -> list[str]:
+        """The channel names listed, in order, blanks left out."""
+        return [c.name.strip() for c in self.channels if c.name.strip()]
+
+    def smfish_tokens(self) -> list[str]:
+        return [c.name.strip() for c in self.channels if c.smfish and c.name.strip()]
+
+    def phase_token(self) -> str:
+        """The single channel flagged as the phase/brightfield image, or ``""``."""
+        return next((c.name.strip() for c in self.channels if c.phase and c.name.strip()), "")
 

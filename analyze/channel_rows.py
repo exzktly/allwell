@@ -22,6 +22,9 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
 
+from analyze.form_controls import ADD_CHANNEL
+from analyze.form_state import ChannelState
+from ui.controls.build import render_actions
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
 from ui import buttons
@@ -58,9 +61,8 @@ class AnalyzeChannelRowsMixin:
         """Under the rows: "Add channel", and the option that adds the
         input's own channels to the rows when the run starts
         (``services.run_detect.add_detected_channels``)."""
-        add_btn = buttons.default("Add channel", sec)
+        (add_btn,) = render_actions([ADD_CHANNEL], self._form_binder)
         add_btn.setFixedWidth(self._ADD_BTN_W)
-        add_btn.clicked.connect(lambda _=False: self._fluor_add_row())
         sec.layout().addWidget(add_btn)
         self._fluor_add_btn = add_btn  # for an OME-mode hide nothing performs yet
 
@@ -95,6 +97,9 @@ class AnalyzeChannelRowsMixin:
         edit = QLineEdit(default_token, row)
         edit.setPlaceholderText("channel name")
         edit.setMinimumWidth(0)
+        # The state follows the row on every change (typed, or set by a restore), before anything reacts to it.
+        chan = ChannelState(name=default_token)
+        edit.textChanged.connect(lambda text, c=chan: setattr(c, "name", text))
         edit.textChanged.connect(lambda _: self._refresh_channel_dependents())
         rl.addWidget(edit, 1)
 
@@ -112,8 +117,11 @@ class AnalyzeChannelRowsMixin:
         phase_cb = QCheckBox("Phase", row)
         smfish_cb.hide()
         phase_cb.hide()
+        smfish_cb.toggled.connect(lambda on, c=chan: setattr(c, "smfish", bool(on)))
+        phase_cb.toggled.connect(lambda on, c=chan: setattr(c, "phase", bool(on)))
 
         self._fluor_rows.append((edit, smfish_cb, phase_cb, remove_btn))
+        self._form_state.channels.append(chan)
 
         # Phase is single across the experiment (mutually exclusive across rows)
         # and cannot coexist with smFISH on the same channel.
@@ -164,7 +172,9 @@ class AnalyzeChannelRowsMixin:
     def _fluor_remove_row(self, row: QWidget, remove_btn: QPushButton) -> None:
         if len(self._fluor_rows) <= 1:
             return
-        self._fluor_rows = [(e, s, p, b) for e, s, p, b in self._fluor_rows if b is not remove_btn]
+        keep = [i for i, (_e, _s, _p, b) in enumerate(self._fluor_rows) if b is not remove_btn]
+        self._fluor_rows = [self._fluor_rows[i] for i in keep]
+        self._form_state.channels = [self._form_state.channels[i] for i in keep]
         row.deleteLater()
         self._fluor_refresh_remove_buttons()
         self._refresh_channel_dependents()
@@ -197,14 +207,11 @@ class AnalyzeChannelRowsMixin:
             btn.setEnabled(not only_one)
 
     def _fluor_tokens_list(self) -> list[str]:
-        return [e.text().strip() for e, _, _, _ in self._fluor_rows if e.text().strip()]
+        return self._form_state.fluor_tokens()
 
     def _smfish_tokens_list(self) -> list[str]:
-        return [e.text().strip() for e, s, _, _ in self._fluor_rows if s.isChecked() and e.text().strip()]
+        return self._form_state.smfish_tokens()
 
     def _phase_token(self) -> str:
         """The single channel token flagged as the phase/brightfield image (or '')."""
-        for e, _s, p, _b in self._fluor_rows:
-            if p.isChecked() and e.text().strip():
-                return e.text().strip()
-        return ""
+        return self._form_state.phase_token()

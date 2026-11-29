@@ -43,3 +43,47 @@ def test_the_input_folder_is_state_however_the_display_was_set(tab, tmp_path):
     assert tab._collect_run_spec().opts["raw"] == Path(str(tmp_path))
     tab._input_edit.setText("")
     assert tab._form_state.input_dir == "" and tab._collect_run_spec().opts["raw"] == ""
+
+
+# ── A2: Channels ──────────────────────────────────────────────────────────────
+
+def _add_row(tab, name, role="quantify"):
+    tab._fluor_add_row(name)
+    edit, smfish, phase, _b = tab._fluor_rows[-1]
+    smfish.setChecked(role == "smfish")
+    phase.setChecked(role == "phase")
+
+
+def test_add_channel_is_a_spec_that_adds_a_row_and_its_state(tab):
+    assert bound_of(tab._fluor_add_btn).spec.id == "analyze_add_channel"
+    before = len(tab._fluor_rows)
+    tab._fluor_add_btn.click()
+    assert len(tab._fluor_rows) == before + 1 and len(tab._form_state.channels) == before + 1
+
+
+def test_the_channels_the_run_collects_are_the_state_not_the_widgets(tab):
+    tab._fluor_rows[0][0].setText("GFP")
+    _add_row(tab, "mCherry", "smfish")
+    _add_row(tab, "BF", "phase")
+    opts = tab._collect_run_spec().opts
+    assert opts["fluor_tokens"] == ["GFP", "mCherry", "BF"]
+    assert opts["smfish_tokens"] == ["mCherry"] and opts["phase_token"] == "BF"
+    assert [(c.name, c.smfish, c.phase) for c in tab._form_state.channels] == [
+        ("GFP", False, False), ("mCherry", True, False), ("BF", False, True)]
+
+
+def test_removing_a_row_removes_its_state_and_not_a_neighbour_s(tab):
+    tab._fluor_rows[0][0].setText("GFP")
+    _add_row(tab, "RFP", "smfish")
+    _add_row(tab, "BF", "phase")
+    tab._fluor_rows[1][3].click()                                    # remove RFP
+    assert tab._form_state.fluor_tokens() == ["GFP", "BF"]
+    assert tab._form_state.smfish_tokens() == [] and tab._form_state.phase_token() == "BF"
+
+
+def test_a_restore_that_replaces_the_rows_replaces_the_state(tab):
+    tab._set_fluor_rows(["A", "B", "C"], smfish=["B"], phase="C")
+    assert tab._form_state.fluor_tokens() == ["A", "B", "C"]
+    assert tab._form_state.smfish_tokens() == ["B"] and tab._form_state.phase_token() == "C"
+    tab._set_fluor_rows(["X"], smfish=[], phase="")
+    assert tab._form_state.fluor_tokens() == ["X"] and len(tab._form_state.channels) == 1

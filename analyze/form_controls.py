@@ -1,7 +1,7 @@
 """The Analyze form's controls that are specs (``ui.controls``), on :class:`~analyze.form_state.AnalyzeFormState`.
 
 One binder (``tab._form_binder``) keeps them on the state; :class:`FormStore` is the store. *Data* is the first card:
-*Browse…* beside the input folder. The folder itself is a read-only display the form fills from a pick, a preset, a
+*Browse…* beside the input folder; *Channels*: *Add channel*. The folder itself is a read-only display the form fills from a pick, a preset, a
 sidecar or a queued job, and shows in full (a ``PathField`` shows the folder's name and a hint, which is a different
 control); the state follows it. Each spec says what it is and when it is offered.
 """
@@ -43,4 +43,8 @@ INPUT_BROWSE = ControlSpec(
     id="analyze_input_browse", kind=k.ACTION, label="Browse…", button=k.DEFAULT, place=k.card("Data"),
     on_press=lambda store: store.press("browse_input"))
 
-SPECS: tuple[ControlSpec, ...] = (INPUT_BROWSE,)
+ADD_CHANNEL = ControlSpec(
+    id="analyze_add_channel", kind=k.ACTION, label="Add channel", button=k.DEFAULT, place=k.card("Channels"),
+    on_press=lambda store: store.press("add_channel"))
+
+SPECS: tuple[ControlSpec, ...] = (INPUT_BROWSE, ADD_CHANNEL)

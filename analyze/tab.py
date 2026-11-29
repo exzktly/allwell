@@ -138,7 +138,8 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         # spec-rendered controls on it (analyze/form_controls.py).
         self._form_state = AnalyzeFormState()
         self._form_binder = Binder(AnalyzeFormStore(self._form_state, intents={
-            "browse_input": lambda: self._browse_input()}))
+            "browse_input": lambda: self._browse_input(),
+            "add_channel": lambda: self._fluor_add_row()}))
 
         self._build_ui()
         # Both strips are built hidden and were only ever refreshed by a run

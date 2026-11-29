@@ -226,7 +226,7 @@ class AnalyzeSegParamsMixin:
         if token.lower() in {t.lower() for t in self._fluor_tokens_list()}:
             return
         first = self._fluor_rows[0][0] if self._fluor_rows else None
-        if first is not None and len(self._fluor_rows) == 1 and not first.text().strip():
+        if first is not None and len(self._fluor_rows) == 1 and not self._form_state.channels[0].name.strip():
             first.setText(token)
         else:
             self._fluor_add_row(token)
@@ -238,8 +238,8 @@ class AnalyzeSegParamsMixin:
         self._labelfree_moved_token = ""
         if not token or len(self._fluor_rows) <= 1:
             return
-        for edit, smfish, phase, remove_btn in self._fluor_rows:
-            if edit.text().strip() == token and not smfish.isChecked() and not phase.isChecked():
+        for (edit, _smfish, _phase, remove_btn), chan in zip(self._fluor_rows, self._form_state.channels):
+            if chan.name.strip() == token and not chan.smfish and not chan.phase:
                 self._fluor_remove_row(edit.parentWidget(), remove_btn)
                 return
 

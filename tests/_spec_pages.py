@@ -524,6 +524,10 @@ WALK_EXEMPT = {
                                             "tests/test_saved_plots_controls_are_specs.py holds its reason",
     "review.features.batch_export.controls": "three action specs and no value; "
                                              "tests/test_batch_export_controls_are_specs.py presses them",
+    "review.features.nanowell.section_controls": "its specs are the Nanowells page's, joined to "
+                                                 "review.features.nanowell.controls.SPECS and walked there",
+    "analyze.form_controls": "the Analyze form is mid-conversion (rows A1-A8); tests/test_analyze_form_controls_are_specs.py "
+                             "drives the converted cards through the real AnalyzeTab until the form joins the walk",
     "review.features.home.triage.controls": "six action specs and no value, each offered by the selected findings; "
                                             "tests/test_triage_controls_are_specs.py drives every one through the real "
                                             "page",

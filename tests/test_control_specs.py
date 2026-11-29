@@ -276,7 +276,7 @@ def test_every_kind_builds_and_carries_its_record(qapp):
         assert bound_of(b.widget) is b
         assert b.adapter.shown() == store.read(spec.bind), spec.id
     built["seg"].widget.setCurrentIndex(0)
-    built["multi"].adapter._menu.actions()[1].setChecked(True)
+    built["multi"].widget.boxes()[1].setChecked(True)          # a person ticks B
     assert ("v.seg", "a") in store.writes and ("v.multi", frozenset({"a", "b"})) in store.writes
 
 

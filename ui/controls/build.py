@@ -25,7 +25,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QMenu, QPushButton, QSizePolicy, QToolButton,
+    QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QToolButton,
     QWidget,
 )
 
@@ -303,60 +303,36 @@ class _RangeAdapter:
 
 
 class _MultiAdapter:
-    """Any subset of a list: a button reading ``n of m`` whose menu ticks the entries."""
+    """Any subset of a list: a ``widgets.multi_select.MultiSelect`` — check rows under All / None. A setting is never a
+    checkable action in a menu (``tests/test_a_menu_holds_commands_only.py``)."""
 
-    def __init__(self, btn: QToolButton) -> None:
-        self.w = btn
-        self._menu = QMenu(btn)
-        btn.setMenu(self._menu)
-        btn.setPopupMode(QToolButton.InstantPopup)
-        btn.setProperty("hasMenu", True)
+    def __init__(self, widget) -> None:
+        self.w = widget
         self._options: list[Option] = []
-        self._chosen: frozenset = frozenset()
-        self._cb = None
 
     def set_options(self, options: list[Option]) -> None:
         if options == self._options:
             return
+        chosen = set(self.w.checked())
         self._options = list(options)
-        self._menu.clear()
-        for option in options:
-            act = self._menu.addAction(option.label)
-            act.setCheckable(True)
-            act.setEnabled(option.enabled)
-            act.setToolTip(option.tip)
-            act.setData(option.value)
-            act.toggled.connect(lambda _on: self._ticked())
-        self._paint()
-
-    def _ticked(self) -> None:
-        self._chosen = frozenset(a.data() for a in self._menu.actions() if a.isChecked())
-        self._paint()
-        if self._cb is not None and not self.w.signalsBlocked():
-            self._cb(self._chosen)
-
-    def _paint(self) -> None:
-        self.w.setText(f"{len(self._chosen)} of {len(self._options)}")
+        self.w.setItems([(o.value, o.label) for o in options], [o.value for o in options if o.value in chosen])
+        for box, option in zip(self.w.boxes(), options):
+            box.setEnabled(option.enabled)
+            box.setToolTip(option.tip)
 
     def value(self) -> frozenset:
-        return self._chosen
+        return frozenset(self.w.checked())
 
     def set_value(self, value) -> None:
         chosen = frozenset(value or ())
-        for act in self._menu.actions():
-            want = act.data() in chosen
-            if act.isChecked() != want:
-                act.blockSignals(True)      # its parts: the binder blocks the button itself
-                act.setChecked(want)
-                act.blockSignals(False)
-        self._chosen = chosen
-        self._paint()
+        if frozenset(self.w.checked()) != chosen:
+            self.w.setChecked(list(chosen))
 
     def shown(self) -> frozenset:
-        return self._chosen
+        return frozenset(self.w.checked())
 
     def connect(self, on_user_change) -> None:
-        self._cb = on_user_change
+        self.w.changed.connect(lambda keys: on_user_change(frozenset(keys)))
 
 
 # ── one builder per kind ─────────────────────────────────────────────────────
@@ -411,8 +387,8 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         w = _RangeWidget(spec, parent)
         adapter = _RangeAdapter(w)
     elif kind == k.MULTI:
-        w = buttons.tool_button(parent)
-        w.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        from widgets.multi_select import MultiSelect
+        w = MultiSelect(parent)
         adapter = _MultiAdapter(w)
     elif kind == k.PAGE_ROW:
         w = buttons.tool_button(parent)

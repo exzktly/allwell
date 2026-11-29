@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from review.features.scatter import controls as scatter_controls
 from review.features.scatter._axes_page import AxesPage
 from review.core.ui_helpers import (
     build_plot_save_menu, make_plot_area,
@@ -53,7 +54,6 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     # shims, synced from it (``controller.sync_scatter_agg_stat_combos``) for the exporters that still read them.
     from PySide6.QtWidgets import QComboBox as _QComboBox
     from review.core import inspector_panels
-    from review.features.scatter import controls as scatter_controls
     from ui.controls.build import render_rows
 
     binder = scatter_controls.binder_for(ctx)

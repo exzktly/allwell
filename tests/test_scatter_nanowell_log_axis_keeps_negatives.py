@@ -43,13 +43,12 @@ def _shrink_some(monkeypatch):
 def test_an_axis_with_values_below_zero_is_drawn_linear_and_says_so(scatter, monkeypatch):  # noqa: F811
     import numpy as np
 
-    from review.features.scatter._observations import _combo_names
     from review.features.scatter.controller import redraw_scatter_orchestrate
 
     ctx, _window = scatter
     _shrink_some(monkeypatch)
     redraw_scatter_orchestrate(ctx)
-    x_name, y_name = _combo_names("cells")
+    x_name = "_scatter_cells_nw_x_cb"
     _choose(ctx, x_name, "log2_count_fc")
     redraw_scatter_orchestrate(ctx)
     ax = ctx.widgets.get("_ax_scatter")

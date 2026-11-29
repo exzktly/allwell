@@ -76,7 +76,7 @@ def test_each_nanowell_is_a_point_with_its_count_against_its_brightness(scatter_
         f"Observations: nanowells · {total - empty} of {total} used · excluded: no cells {empty}")
     # The per-cell axis pickers give way to the nanowell pair while nanowells are drawn.
     assert scatter_ctx.widgets.get("_scatter_ch_x_cb").parentWidget().isHidden()
-    assert not scatter_ctx.widgets.get("_scatter_cells_nw_x_cb_grp").isHidden()
+    assert not scatter_ctx.widgets.get("_scatter_cells_nw_x_cb").parentWidget().isHidden()
 
 
 def test_any_two_metrics_can_be_set_against_each_other(scatter_ctx):

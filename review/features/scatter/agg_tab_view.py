@@ -21,11 +21,11 @@ from review.features.scatter.controller import update_tp_selection_display
 from review.features.export.service import (
     export_cell_data_from, export_scatter_agg_data)
 from review.features.scatter.cell_scope_compute import agg_cell_scope
-from review.features.scatter._observations import build_axis_controls
 
 
 #: The aggregate page's four axis specs, in the order its Axes page lists them.
-_AGG_AXIS_IDS = ("agg_ch_x", "agg_metric_x", "agg_ch_y", "agg_metric_y")
+_AGG_AXIS_IDS = ("agg_ch_x", "agg_metric_x", "agg_ch_y", "agg_metric_y", "agg_nw_x", "agg_nw_y", "agg_nw_subset",
+                 "agg_nw_baseline")
 
 
 def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
@@ -59,11 +59,15 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
 
     binder = scatter_controls.binder_for(ctx)
     axis_bound = render_rows(axes, [s for s in scatter_controls.SPECS if s.id in _AGG_AXIS_IDS], binder, registry=reg)
-    for bound in axis_bound.values():
+    for spec_id, bound in axis_bound.items():
+        if "nw_" in spec_id:
+            if spec_id.endswith(("_x", "_y")):
+                bound.widget.setFitsWidest(True)                          # one width whatever metric is chosen
+            continue
         bound.widget.setSizeAdjustPolicy(_QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
     binder.after_refresh(lambda: inspector_panels.refresh(axes.button))
-    # Under Observations: Nanowells these four give way to an X / Y nanowell-metric pair (well medians).
-    build_axis_controls(ctx, axes, "aggregate")
+    # Under Observations: Nanowells the four give way to the X / Y nanowell-metric pair (well medians), Subset and
+    # Baseline (also specs).
     axes.finish()
     ctrl.add_scope("", axes.button)
 

@@ -31,11 +31,10 @@ from review.features.scatter.callbacks import on_scatter_motion
 from review.features.scatter.gating import (
     on_gate_edit_motion, on_gate_edit_press, on_gate_edit_release,
 )
-from review.features.scatter._observations import build_axis_controls
 
 
 #: The per-cell page's four axis specs, in the order its Axes page lists them.
-_CELLS_AXIS_IDS = ("ch_x", "metric_x", "ch_y", "metric_y")
+_CELLS_AXIS_IDS = ("ch_x", "metric_x", "ch_y", "metric_y", "nw_x", "nw_y", "nw_subset", "nw_baseline")
 
 
 def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
@@ -72,9 +71,10 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
                            ("ch_y", "_scatter_ch_y_var"), ("metric_y", "_scatter_metric_y_var")):
         axis_bound[spec_id].widget.setSizeAdjustPolicy(_QComboBox.AdjustToContents)   # widest entry, refitted
         reg.register(alias, axis_bound[spec_id].widget)                              # legacy alias → same widget
+    for spec_id in ("nw_x", "nw_y"):
+        axis_bound[spec_id].widget.setFitsWidest(True)                               # one width whatever metric is chosen
     binder.after_refresh(lambda: inspector_panels.refresh(axes.button))
-    # Under Observations: Nanowells these four give way to an X / Y nanowell-metric pair.
-    build_axis_controls(ctx, axes, "cells")
+    # Under Observations: Nanowells the four give way to the X / Y nanowell-metric pair, Subset and Baseline (also specs).
     axes.finish()
     ctrl.add_scope("", axes.button)
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from review.core.multi_pickers import plain_picker
+from review.core.ui_helpers import multiselect_button_text
 
 from PySide6.QtWidgets import (
     QComboBox, QLabel, QVBoxLayout,
@@ -30,7 +32,6 @@ from review.features.scatter.gating import (
     on_gate_edit_motion, on_gate_edit_press, on_gate_edit_release,
 )
 from review.features.scatter._observations import build_axis_controls
-from ui import buttons
 
 
 #: The per-cell page's four axis specs, in the order its Axes page lists them.
@@ -80,9 +81,10 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     # Self-describing — the button's own text carries the "Timepoints: …
     # selected" readout (see update_scatter_tp_selection_display), so it needs
     # no separate caption or count label beside it.
-    tp_button = reg.register("_scatter_tp_button", buttons.default("Timepoints: none", ctrl))
-    tp_button.setProperty("variant", "default")
-    tp_button.clicked.connect(lambda _=False: _open_timepoint_selector(ctx))
+    tp_button = plain_picker(
+        ctx, binder, next(s for s in scatter_controls.SPECS if s.id == "timepoints"), ctrl,
+        lambda: multiselect_button_text("Timepoints", ctx.runtime.scatter.tp_selections or {}),
+        lambda: _open_timepoint_selector(ctx))
     ctrl.add_scope("", tp_button)
     # Hidden legacy single-tp combo — kept so export / save-figure paths that
     # still read ``_scatter_tp_var.currentText()`` see a valid timepoint string

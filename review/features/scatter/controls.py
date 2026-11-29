@@ -13,6 +13,7 @@ pickers, and *Highlight saved cells*.
 
 from __future__ import annotations
 
+from review.core.multi_pickers import set_ticks, ticked, timepoint_options
 from typing import Any
 
 from review.core import channel_state_controller as csc
@@ -21,6 +22,7 @@ from review.domain.observation import NANOWELLS
 from review.features.scatter import _axes
 from review.features.scatter.controller import (
     on_scatter_agg_axis_change, on_scatter_axis_change, redraw_scatter_agg_orchestrate, redraw_scatter_orchestrate,
+    update_scatter_tp_selection_display, update_tp_selection_display,
 )
 from ui.controls.binding import Binder
 from ui.controls import spec as k
@@ -119,6 +121,8 @@ class ScatterStore:
             if kind == "ch":
                 return _axes.axis_channel(self.ctx, axis, agg)
             return _axes.axis_metric_label(self.ctx, axis, agg)
+        if path in TP_PATHS:
+            return ticked(self.tp_selections(path))
         if path == "scatter.layout":
             return self.st.layout
         if path == "scatter.color_by_tp":
@@ -127,7 +131,18 @@ class ScatterStore:
             return bool(self.st.apply_gates_to_points)
         raise KeyError(path)
 
+    def tp_selections(self, path: str) -> dict:
+        """The ``{timepoint: bool}`` dict a timepoint path is over — the runtime's, which a well click replaces."""
+        scatter = self.ctx.runtime.scatter
+        return (scatter.agg_tp_selections if path == "scatter.agg_tp" else scatter.tp_selections) or {}
+
     def write(self, path: str, value) -> None:
+        if path in TP_PATHS:
+            agg = path == "scatter.agg_tp"
+            set_ticks(self.tp_selections(path), value or [])
+            (update_tp_selection_display if agg else update_scatter_tp_selection_display)(self.ctx)
+            (redraw_scatter_agg_orchestrate if agg else redraw_scatter_orchestrate)(self.ctx)
+            return
         setattr(self.st, path.split(".", 1)[1], value)
         if path in AXIS_PATHS:
             kind, axis, agg = AXIS_PATHS[path]
@@ -139,7 +154,17 @@ class ScatterStore:
         redraw_scatter_orchestrate(self.ctx)
 
 
+#: The two timepoint pickers' paths: the per-cell tab's and the aggregate tab's.
+TP_PATHS = ("scatter.tp", "scatter.agg_tp")
+
 SPECS: tuple[ControlSpec, ...] = (
+    # Buttons the tabs build and adopt (``review.core.multi_pickers``): the binder lists their timepoints and keeps their
+    # ticks on the runtime's selection dicts; their sections are their own, so no band or form renders them inline.
+    ControlSpec(id="timepoints", kind=k.MULTI, label="Timepoints", place=k.data("Timepoints"), bind="scatter.tp",
+                options=lambda s: timepoint_options(s.tp_selections("scatter.tp")), registry="_scatter_tp_button"),
+    ControlSpec(id="agg_timepoints", kind=k.MULTI, label="Timepoints", place=k.data("Aggregate timepoints"),
+                bind="scatter.agg_tp", options=lambda s: timepoint_options(s.tp_selections("scatter.agg_tp")),
+                registry="_scatter_agg_tp_button"),
     ControlSpec(id="gated", kind=k.SEGMENTED, label="Cells", place=k.band(), bind="scatter.apply_gates_to_points",
                 options=(Option(False, "All"), Option(True, "In gates")), visible=lambda s: s.in_mode(CELLS),
                 tooltip=GATED_TIP, registry="_scatter_apply_gates_btn"),

@@ -8,6 +8,7 @@ tests.
 
 from __future__ import annotations
 
+from review.core.multi_pickers import refresh_face as _face
 from review.domain.fold_change_scopes import plots_held
 import logging
 
@@ -139,6 +140,28 @@ def series_button_text(ctx) -> str:
     return f"Series: {NAME_JOIN.join(names)}" if names else f"Series: {NO_SERIES_LABEL.lower()}"
 
 
+def set_series_variables(ctx, chosen) -> None:
+    """The Series list's ticks, as the order the user picked in.
+
+    The list hands back the ticked variables in *its* order, which is the variable list's; the curve labels read in
+    the order of the picks (a figure split by cell line and then by RNA labels its curves ``HeLa · shGFP``), and
+    reversing that pair would relabel every curve on a redraw. So a variable still ticked keeps its place, one newly
+    ticked goes to the end (in the list's order when several arrive at once, as All does), and one unticked leaves.
+    """
+    wanted, have = set(chosen), set(selected_series_ids(ctx))
+    on_x = selected_variable_id(ctx)
+    for variable in [v for v in series_variables(ctx) if v.id != on_x]:
+        if (variable.id in wanted) != (variable.id in have):
+            toggle_series_variable(ctx, variable.id, variable.id in wanted)
+
+
+def apply_series_choice(ctx, chosen) -> None:
+    """A change in the Series list: the order rule, then the controls and the figure follow."""
+    set_series_variables(ctx, chosen)
+    refresh_series_control(ctx)
+    redraw_response(ctx)
+
+
 def refresh_series_control(ctx) -> None:
     """Drop any series variable that is no longer offered, and repaint the button.
 
@@ -154,7 +177,7 @@ def refresh_series_control(ctx) -> None:
             slice_.series_variable_ids = kept
     button = _widget(ctx, "_response_series_btn")
     if button is not None:
-        button.setText(series_button_text(ctx))
+        _face(button, series_button_text(ctx))
     curves = _widget(ctx, "_response_curves_btn")      # the Data row that reads X and the series
     if curves is not None:
         from review.core import inspector_panels
@@ -179,12 +202,7 @@ def open_series_selector(ctx) -> None:
     items = [(v.id, f"{v.name} ({v.unit})" if v.unit else v.name) for v in offered]
 
     def _apply(chosen: list) -> None:
-        wanted, have = set(chosen), set(selected_series_ids(ctx))
-        for variable in offered:
-            if (variable.id in wanted) != (variable.id in have):
-                toggle_series_variable(ctx, variable.id, variable.id in wanted)
-        refresh_series_control(ctx)
-        redraw_response(ctx)
+        apply_series_choice(ctx, chosen)
 
     open_multi_select(ctx, button, key="response/series", title="Series", items=items,
                       checked=list(selected_series_ids(ctx)), on_change=_apply,
@@ -460,6 +478,16 @@ def timepoints_for(ctx) -> list[float]:
     return sorted(float(tp) for tp, on in _tp_state(ctx).items() if on)
 
 
+def apply_timepoint_choice(ctx, chosen) -> None:
+    """A change in the Timepoints list. One repaint per change, from the state the user asked for: All and None arrive
+    here once, not once per timepoint."""
+    picked = set(chosen)
+    for tp in list(_tp_state(ctx)):
+        _tp_state(ctx)[tp] = tp in picked
+    update_timepoint_button(ctx)
+    redraw_response(ctx)
+
+
 def open_timepoint_selector(ctx) -> None:
     """The Bar tab's checkbox menu, over this tab's own selection.
 
@@ -477,13 +505,7 @@ def open_timepoint_selector(ctx) -> None:
     order = sorted(_tp_state(ctx).keys(), key=float)
 
     def _apply(chosen: list) -> None:
-        # One repaint per change, from the state the user asked for: All and
-        # None arrive here once, not once per timepoint.
-        picked = set(chosen)
-        for tp in list(_tp_state(ctx)):
-            _tp_state(ctx)[tp] = tp in picked
-        update_timepoint_button(ctx)
-        redraw_response(ctx)
+        apply_timepoint_choice(ctx, chosen)
 
     open_multi_select(ctx, button, key="response/timepoints", title="Timepoints", items=order,
                       checked=[tp for tp in order if _tp_state(ctx).get(tp)], on_change=_apply,
@@ -499,12 +521,17 @@ def update_timepoint_button(ctx) -> None:
     exactly that: a picker with nothing in it, reading "0 selected", which is
     also what a user who unticked everything sees.
     """
-    from review.core.ui_helpers import multiselect_button_text
-
     button = _widget(ctx, "_response_tp_button")
     if button is None:
         return
-    button.setText(multiselect_button_text("Timepoints", _tp_state(ctx)))
+    _face(button, timepoint_button_text(ctx))
+
+
+def timepoint_button_text(ctx) -> str:
+    """What the Timepoints button says: ``Timepoints: 2 of 5`` (``ui_helpers.multiselect_button_text``)."""
+    from review.core.ui_helpers import multiselect_button_text
+
+    return multiselect_button_text("Timepoints", _tp_state(ctx))
 
 
 def response_data(ctx):

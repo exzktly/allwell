@@ -22,7 +22,8 @@ from review.domain.plot_members import plot_replicate_sets
 from review.domain.significance import SIGNIFICANCE_LABEL_MODE_NAMES, SIGNIFICANCE_LABEL_MODES
 from review.features.barplot import _per_cell_mode as pcm
 from review.features.barplot._drag_reorder import bar_reset_order
-from review.features.barplot.controller import set_bar_group_mode, set_bar_pool_replicates
+from review.core.multi_pickers import ticked, timepoint_options
+from review.features.barplot.controller import apply_bar_timepoints, set_bar_group_mode, set_bar_pool_replicates
 from review.features.barplot.renderer import redraw_bars
 from ui.controls import spec as k
 from ui.controls.binding import Binder
@@ -74,6 +75,8 @@ class BarStore:
         plot = self.plot
         if path.startswith("fc."):
             return fold_change_specs.read(self.ctx, path)
+        if path == "bar.timepoints":
+            return ticked(self.bar.tp_selections)
         if path == "bar.group_mode":
             return str(plot.bar_group_mode or "well")
         if path == "bar.pool_replicates":
@@ -95,6 +98,8 @@ class BarStore:
         ctx = self.ctx
         if path.startswith("fc."):
             fold_change_specs.write(ctx, path, value)
+        elif path == "bar.timepoints":
+            apply_bar_timepoints(ctx, value or [])
         elif path == "bar.group_mode":
             set_bar_group_mode(ctx, value)
         elif path == "bar.pool_replicates":
@@ -138,6 +143,11 @@ def _reset_disabled(s: BarStore) -> str | None:
 
 
 SPECS: tuple[ControlSpec, ...] = (
+    # A button the tab builds and adopts (``review.core.multi_pickers``): the binder lists its timepoints and keeps its
+    # ticks on ``BarPlotState.tp_selections``; its section is its own, so no band or form renders it as an inline list.
+    ControlSpec(id="timepoints", kind=k.MULTI, label="Timepoints", place=k.data("Timepoints"),
+                bind="bar.timepoints", options=lambda s: timepoint_options(s.bar.tp_selections),
+                registry="_bar_tp_button"),
     # Two choices of one setting: a segmented control labelled with the two nouns, not a button naming its state.
     ControlSpec(id="group_mode", kind=k.SEGMENTED, label="Group by", place=k.appearance("Display"),
                 bind="bar.group_mode", options=(Option("well", "Well"), Option("timepoint", "Timepoint")),

@@ -28,14 +28,13 @@ from review.core.ui_helpers import (
 from review.features.export.service import export_cell_data_from
 from review.features.response.cell_scope_compute import cell_scope
 from review.features.response.controller import (
-    series_button_text,
+    series_button_text, timepoint_button_text,
     export_response_csv,
     open_series_selector, open_timepoint_selector,
     redraw_response, reconcile_x_variable, selected_x_text,
     update_timepoint_button,
 )
 from review.features.response import controls
-from ui import buttons
 from ui.controls.build import ColumnRows, render_band, render_form, render_rows
 
 #: The figure. One axes, wide rather than tall — a dose–response is read across.
@@ -105,24 +104,16 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # variables a figure can be split by is the number the plate has.
     # Self-describing, so it needs no caption: the button names what it splits
     # by, which is what a reader of four curves needs to know.
-    series_btn = reg.register("_response_series_btn", buttons.default(series_button_text(ctx)))
-    series_btn.setProperty("variant", "default")
-    series_btn.setToolTip(
-        "Split the members into one curve per combination of these variables' "
-        "values — color carries the series, dashes carry the timepoint. "
-        "Pick more than one to cross them; None draws one curve per timepoint.")
-    series_btn.clicked.connect(lambda _=False: open_series_selector(ctx))
-    series_btn.setParent(curves_panel)
+    series_btn = _picker(ctx, binder, "series", curves_panel, lambda: series_button_text(ctx),
+                         lambda: open_series_selector(ctx))
     curves_form.add_row("Series", series_btn)
     curves_lay.addStretch(1)
     band.add_scope("", curves_btn)
 
     # The Bar tab's picker, over this tab's own selection. Self-describing —
     # the button's own text carries the count, so it needs no caption beside it.
-    tp_button = reg.register("_response_tp_button",
-                             buttons.default("Timepoints: none"))
-    tp_button.setProperty("variant", "default")
-    tp_button.clicked.connect(lambda _=False: open_timepoint_selector(ctx))
+    tp_button = _picker(ctx, binder, "timepoints", None, lambda: timepoint_button_text(ctx),
+                        lambda: open_timepoint_selector(ctx))
     band.add_scope("", tp_button)
 
     # Error bars (SEM/SD) and their replicate unit are the Data tab's Statistics row, as on the Bar and Line
@@ -196,6 +187,13 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     reconcile_x_variable(ctx)
     binder.refresh()
     redraw_response(ctx)
+
+
+def _picker(ctx, binder, spec_id: str, parent, face, opener):
+    """One of the two multi-select pickers (``review.core.multi_pickers.plain_picker``)."""
+    from review.core.multi_pickers import plain_picker
+
+    return plain_picker(ctx, binder, next(s for s in controls.SPECS if s.id == spec_id), parent, face, opener)
 
 
 def _build_fit_popover(ctx, band):

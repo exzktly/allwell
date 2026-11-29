@@ -9,11 +9,9 @@ the exports read the same state through it — never a widget.
 Channel and Property — this tab's own pair on the band — take their lists from ``channel_state_controller``
 (``plot_channel_options``, ``metric_options``): the same entries every plot tab's combos hold.
 
-Still built by hand, because each is a multi-select the control specs' ``multi`` kind does not yet express:
-
-* **Series** and **Timepoints** — checkbox pages (``inspector_pages.open_multi_select``) with an All / None pair, a
-  button that reads what it holds, and (Series) the order the user picked in; the ``multi`` kind is a menu reading
-  ``n of m`` over an unordered set.
+**Series** and **Timepoints** are ``multi`` specs on ``MultiSelectButton``s the tab builds (plain faces, worded by the
+controller) and adopts: the binder lists their options and keeps their ticks on the state, and the buttons open their
+checkbox pages (``inspector_pages.open_multi_select``) through the controller's own openers.
 """
 
 from __future__ import annotations
@@ -71,12 +69,25 @@ class ResponseStore:
         offered = list(getattr(self.st, "compare_offered", ()) or ())
         return [Option("", NO_COMPARE_LABEL)] + [Option(sid, label) for label, sid in offered]
 
+    def series_options(self) -> list[Option]:
+        on_x = rc.selected_variable_id(self.ctx)
+        return [Option(v.id, f"{v.name} ({v.unit})" if v.unit else v.name)
+                for v in rc.series_variables(self.ctx) if v.id != on_x]
+
+    def timepoint_options(self) -> list[Option]:
+        return [Option(tp, tp) for tp in sorted(rc._tp_state(self.ctx).keys(), key=float)]
+
     def read(self, path: str) -> Any | None:
         if path.startswith("fc."):
             return fold_change_specs.read(self.ctx, path)
         st = self.st
         if st is None:
             return None
+        if path == "response.series":
+            return rc.selected_series_ids(self.ctx)
+        if path == "response.timepoints":
+            state = rc._tp_state(self.ctx)
+            return [tp for tp in sorted(state.keys(), key=float) if state.get(tp)]
         if path == "response.channel":
             return rc.response_channel(self.ctx)
         if path == "response.metric":
@@ -98,6 +109,10 @@ class ResponseStore:
         ctx = self.ctx
         if path.startswith("fc."):
             fold_change_specs.write(ctx, path, value)
+        elif path == "response.series":
+            rc.apply_series_choice(ctx, value or [])
+        elif path == "response.timepoints":
+            rc.apply_timepoint_choice(ctx, value or [])
         elif path == "response.channel":
             rc.on_response_channel_changed(ctx, str(value or ""))
         elif path == "response.metric":
@@ -151,6 +166,16 @@ SPECS: tuple[ControlSpec, ...] = (
     # What the curves run along: the Number variables only (a Text variable has nowhere to sit on a numeric axis).
     ControlSpec(id="x", kind=k.CHOICE, label="X", place=k.data("Curves"), bind="response.x",
                 options=lambda s: s.x_options(), disabled=_x_disabled, compact=True, registry="_response_x_cb"),
+    # The two pickers are buttons the tab builds and adopts (``tab_view``): their sections are their own, so no band or
+    # form renders them as inline lists.
+    ControlSpec(id="series", kind=k.MULTI, label="Series", place=k.data("Series"), bind="response.series",
+                options=lambda s: s.series_options(), registry="_response_series_btn",
+                tooltip="Split the members into one curve per combination of these variables' values — color carries "
+                        "the series, dashes carry the timepoint. Pick more than one to cross them; None draws one "
+                        "curve per timepoint."),
+    ControlSpec(id="timepoints", kind=k.MULTI, label="Timepoints", place=k.data("Timepoints"),
+                bind="response.timepoints", options=lambda s: s.timepoint_options(),
+                registry="_response_tp_button"),
     ControlSpec(id="fit_model", kind=k.CHOICE, label="Model", place=k.data("Fit"), bind="response.fit_model",
                 options=fit_model_options(), compact=True, registry="_response_fit_cb"),
     # A plateau the experiment already knows, shared across every curve on the figure; blank leaves it free. The

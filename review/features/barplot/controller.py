@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from review.core.multi_pickers import refresh_face, set_ticks
 from review.core.plot_annotations import value_label_settings
 from review.features.barplot._annotations import (
     annotate_bar_values,
@@ -389,7 +390,7 @@ def update_bar_tp_selection_display(ctx) -> None:
     btn = getattr(ctx.runtime.barplot, "tp_button", None)
     if btn is None:
         return
-    btn.setText(multiselect_button_text("Timepoints", ctx.state.bar.tp_selections))
+    refresh_face(btn, multiselect_button_text("Timepoints", ctx.state.bar.tp_selections))
 
 
 def sync_hidden_bar_tp_combo(ctx) -> None:
@@ -412,6 +413,17 @@ def sync_hidden_bar_tp_combo(ctx) -> None:
             return
 
 
+def apply_bar_timepoints(ctx, chosen) -> None:
+    """A change in the Timepoints list: the ticks onto the state, the legacy combo and the button's face, one repaint
+    (All and None arrive here once, not once per timepoint)."""
+    from review.features.barplot.renderer import redraw_bars
+
+    set_ticks(ctx.state.bar.tp_selections, chosen)
+    sync_hidden_bar_tp_combo(ctx)
+    update_bar_tp_selection_display(ctx)
+    redraw_bars(ctx)
+
+
 def open_bar_timepoint_selector(ctx) -> None:
     """Show the bar tab's timepoints as a multi-select page of the inspector.
 
@@ -421,18 +433,12 @@ def open_bar_timepoint_selector(ctx) -> None:
     behaviour stays in one module (§5.5).
     """
     from review.core.inspector_pages import open_multi_select
-    from review.features.barplot.renderer import redraw_bars
 
     sels = ctx.state.bar.tp_selections
     order = sorted(sels.keys(), key=float)
 
     def _apply(chosen: list) -> None:
-        picked = set(chosen)
-        for tp in list(ctx.state.bar.tp_selections):
-            ctx.state.bar.tp_selections[tp] = tp in picked
-        sync_hidden_bar_tp_combo(ctx)
-        update_bar_tp_selection_display(ctx)
-        redraw_bars(ctx)
+        apply_bar_timepoints(ctx, chosen)
 
     open_multi_select(ctx, ctx.runtime.barplot.tp_button, key="bar/timepoints",
                       title="Timepoints", items=order,

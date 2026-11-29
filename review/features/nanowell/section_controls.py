@@ -20,6 +20,8 @@ from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import _anchor_queue as aq
 from review.features.nanowell import _qc_controller as qcc
 from review.features.nanowell import controller as nwc
+from review.features.nanowell.state import IDENTITY_COLOURS, IDENTITY_MODES
+from review.features.nanowell import identity_view as iv
 from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell import qc_compute as qc
 from review.features.nanowell import qc_view as qv
@@ -292,6 +294,33 @@ QC_SPECS: tuple[ControlSpec, ...] = (
 SECTION_SPECS = SECTION_SPECS + QC_SPECS
 
 
+# ── Identity: what the view compares and how the distance map is coloured ────
+
+def _identity(s) -> bool:
+    return s.st is not None and s.view == "identity"
+
+
+def _identity_mode(s) -> str:
+    return s.st.identity_mode if s.st.identity_mode in IDENTITY_MODES else IDENTITY_MODES[0]
+
+
+IDENTITY_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="identity_mode", kind=k.SEGMENTED, label="Compare", place=k.appearance("Identity"),
+                bind="nanowell.identity_mode", options=tuple(Option(key, label) for key, label in iv.MODES),
+                visible=_identity, tooltip=iv.MODE_TIP, registry="_nw_identity_mode_seg"),
+    # The colouring is the Distance map's only.
+    ControlSpec(id="identity_colour", kind=k.SEGMENTED, label="Color", place=k.appearance("Identity"),
+                bind="nanowell.identity_colour", options=tuple(Option(key, label) for key, label in iv.COLOURS),
+                visible=lambda s: _identity(s) and _identity_mode(s) == "distance", tooltip=iv.COLOUR_TIP,
+                registry="_nw_identity_colour_seg"),
+    ControlSpec(id="identity_reset", kind=k.ACTION, label=iv.RESET_ZOOM_TEXT, place=k.appearance("Identity"),
+                button=k.DEFAULT, visible=_identity, on_press=lambda s: iv.reset_zoom(s.ctx),
+                tooltip="Show the whole of every panel again (double-clicking a panel does the same for that panel)",
+                registry="_nw_identity_reset_zoom_btn"),
+)
+SECTION_SPECS = SECTION_SPECS + IDENTITY_SPECS
+
+
 # ── the store's half ─────────────────────────────────────────────────────────
 
 def _set_per_well(ctx, on: bool) -> None:
@@ -317,6 +346,10 @@ def read(store, path: str) -> Any:
         return donors.resolve(getattr(store.ctx.state.selection, "variables", None), st.rare_donor) or donors.OFF
     if path == "nanowell.control":
         return st.control
+    if path == "nanowell.identity_mode":
+        return _identity_mode(store)
+    if path == "nanowell.identity_colour":
+        return st.identity_colour if st.identity_colour in IDENTITY_COLOURS else IDENTITY_COLOURS[0]
     if path == "nanowell.qc_wells":
         return st.qc_wells
     if path == "nanowell.anchor_queue_per_well":
@@ -339,6 +372,8 @@ def write(store, path: str, value) -> None:
         "nanowell.rare_direction": lambda v: nwc.set_rare_direction(ctx, v or "higher"),
         "nanowell.rare_donor": lambda v: nwc.set_rare_donor(ctx, v or donors.OFF),
         "nanowell.control": lambda v: nwc.set_control(ctx, v or ""),
+        "nanowell.identity_mode": lambda v: nwc.set_identity_mode(ctx, v),
+        "nanowell.identity_colour": lambda v: nwc.set_identity_colour(ctx, v),
         "nanowell.qc_wells": lambda v: qcc.set_wells(ctx, v),
         "nanowell.anchor_queue_per_well": lambda v: _set_per_well(ctx, bool(v)),
         "nanowell.rim_focus": lambda v: nwc.set_rim_focus(ctx, on=bool(v)),

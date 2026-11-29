@@ -37,7 +37,7 @@ from review.features.nanowell.details_view import build_details_panel
 from review.features.nanowell.variables_view import build_variable_controls
 from review.features.nanowell.window_view import build_popout_chrome, build_popout_window_controls, build_window_strip
 from review.features.nanowell.goto_view import build_goto_controls, refresh_goto_controls
-from review.features.nanowell.identity_view import build_identity_controls, refresh_identity_controls
+from review.features.nanowell.identity_view import build_blink_timer
 from review.features.nanowell.popout_view import build_popout_view_controls
 from review.features.nanowell.qc_view import build_qc_controls, refresh_qc_controls
 from review.features.nanowell.display_range_view import (
@@ -320,7 +320,8 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # The Nanowell box is one control in one place on every view, so going to one nanowell is found in one place.
     goto = build_goto_controls(ctx, sec_goto)
     array_controls = _build_array_controls(ctx, sec_array, positions_seg, grp_positions)
-    identity = build_identity_controls(ctx, sec_identity)
+    on_rows(sec_identity, "identity_mode", "identity_colour", "identity_reset")
+    build_blink_timer(ctx, band)
     on_rows(sec_stats, "stats_unit", "stats_test", "rare_direction", "rare_flagged")
     on_rows(sec_stats, "rare_donor")
     on_rows(sec_stats, "control")
@@ -501,7 +502,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
     # The hand-built controls' signals are blocked while they are filled; the spec-built ones are the binder's, which
     # owns their suppression (``ui.controls.binding``).
-    signalling = (view_bar, extremes_spin, extremes_cells, extremes_numbers, *identity.signalling,
+    signalling = (view_bar, extremes_spin, extremes_cells, extremes_numbers,
                   *goto.signalling, *start.signalling, *array_controls.signalling,
                   *qc_controls.signalling)
     store = binder.store
@@ -521,7 +522,6 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             start.shown_on(values)
             start.refresh(st)
             _refresh_array_controls(ctx, st, view == "array", array_controls)
-            refresh_identity_controls(st, identity, view == "identity")
             refresh_goto_controls(st, goto, view)
             refresh_qc_controls(ctx, st, view == "qc", qc_controls)
             walking = store.walking()

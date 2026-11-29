@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from review.features.home.cell_gating import controller as _controller
 from review.features.home.cell_gating.optimizer_view import show_optimizer_window
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
@@ -52,8 +53,7 @@ class CellGatingStore:
         show_optimizer_window(self.ctx)
 
     def auto_threshold(self) -> None:
-        from review.features.home.cell_gating.controller import cell_gating_auto_threshold
-        cell_gating_auto_threshold(self.ctx)
+        _controller.cell_gating_auto_threshold(self.ctx)     # looked up on the module when pressed
 
 
 AUTO_TIP = (

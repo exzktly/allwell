@@ -97,8 +97,8 @@ reason in the row and at the site.
 | R14 | Image Browser › Cell Browser | done | `tests/test_cell_browser_controls_are_specs.py` and the page's walk. Image, Per page, Boundaries, Spot counts (staged `want_*` fields Generate applies) and Load next (says why it is greyed). Hand-built: the channel chips, brightness rows, Generate, the sidebar |
 | R15 | Image Browser › Playground | done | `tests/test_playground_controls_are_specs.py` and the page's walk. Frame selectors, Open image / Use dataset, the stage, every correction parameter, StarDist and LUT fields, the threshold and QC fields are specs; the controller reads no widget but the colormap picker |
 | R16 | Home › Overview | done | `tests/test_home_controls_are_specs.py`. Reload and Check this dataset now are action specs; the rest of the page is a report (exempt from the walk with that reason) |
-| R17 | Home › Cell Gating | doing | `tests/test_cell_gating_controls_are_specs.py` (full app). Jump to the CDFs and Optimize ON cutoff… are specs. Hand-built: the two source radios (no radio kind), Auto-threshold (busy label — a callable label can now say it), the per-channel tables, the QC gate controls |
-| R18 | Home › Sample Map | doing | `tests/test_sample_map_controls_are_specs.py` and the page's walk. The layer switch is a spec bound by `adopt`; `set_layer` moves it through the binder. Hand-built: Quick Replicates (re-homed by the phone form by widget), the Variables rows, the Well Labels grid |
+| R17 | Home › Cell Gating | done | `tests/test_cell_gating_controls_are_specs.py` (slow lane: 2 passed), `tests/test_qc_gate_controls_are_specs.py`, `tests/test_cell_gating_edits_run_behind_a_progress_popup.py` (15 passed). Jump to the CDFs, Optimize ON cutoff… and Auto-threshold (a callable label that says it is running, greyed with its reason) are specs; the QC gate's checkboxes, six debris bounds, focus cut and Distribution… are specs on `review/features/qc/controls.QcGateStore`. Stays hand-built, with the reason at the site: the two source radios (their labels are a sentence each, which a segment cannot wrap on a phone, and the gate picker sits in the second one's row), the per-channel tables (rows of cell widgets), the nanowell switch and its percentage, the size-class rows (a list the user grows) |
+| R18 | Home › Sample Map | done | `tests/test_sample_map_controls_are_specs.py` (through the real Sample Map builder and its Variables layer) and the page's walk. The layer switch, the Variables definition (Name, Type, Unit, Add variable, the value commands ▲ ▼ Remove, each greyed with its reason) are specs on `home/variables/controls.VariablesStore`; Quick Replicates is the Groups tab's own specs (G15). Stays hand-built: the variable rail and its × buttons (list rows), the value entry, the Well Labels grid (a plate-shaped table of one cell per well) |
 | R19 | Home › Ratios | done | `tests/test_ratios_controls_are_specs.py`. Add ratio and Remove selected are specs (Remove says why it is greyed). Hand-built: the ratio table (rows of cell widgets) and Apply |
 | R20 | Home › Pipeline Info | declined | The page builds no control: a title, labels, rows of values and a table |
 | R21 | Home › QC Triage | done | `tests/test_triage_controls_are_specs.py`. Its six commands are action specs, each offered by the selected findings and saying what to select |
@@ -190,8 +190,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 62
-doing: 10
+done: 64
+doing: 8
 todo: 11
 declined: 4
 <!-- /counts -->

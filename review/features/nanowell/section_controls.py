@@ -30,7 +30,6 @@ from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell import qc_compute as qc
 from review.features.nanowell import qc_view as qv
 from review.features.nanowell import resolve_compute as rc_walk
-from review.features.nanowell.anchor_queue_view import PER_WELL_TIP, QUEUE_TIP
 from review.features.nanowell import exclude_view as ev
 from review.features.nanowell import rim_focus_view as rv
 from review.features.nanowell import distribution_style_compute as dsc
@@ -61,6 +60,17 @@ SMOOTH_TIP = (
     "How smooth the violins are: their kernel bandwidth as a multiple of the automatic one (Scott's rule). 1.00× is "
     "the automatic bandwidth; lower follows the data more closely, higher smooths more. Saved figures state any "
     "setting other than 1.00×.")
+
+QUEUE_TIP = ("Step through every timepoint of the class chosen under Problem. Each opens where it is fixed, with a "
+             "card above the figure saying what is wrong, what to click and where, and what happens next — for an "
+             "anchor, click the central square and the next one opens. Back, Skip, One per well and Stop sit on the "
+             "card and at the left of the view's controls while it runs (← → Esc), and you come back here at the "
+             "end, with the selection it started with restored.")
+
+
+PER_WELL_TIP = ("Only each well's first waiting timepoint. One anchor per well is usually enough: the re-run addresses "
+                 "the well's other timepoints from it through the rest of the plate, and any it still cannot address "
+                 "says so and waits for the next queue.")
 
 
 def _distribution(s) -> bool:
@@ -529,6 +539,21 @@ ARRAY_SPECS: tuple[ControlSpec, ...] = (
                 tooltip=ONE_TIP, on_press=lambda s: nwc.array_one_to_one(s.ctx), registry="_nw_one_btn"),
 )
 SECTION_SPECS = SECTION_SPECS + ARRAY_SPECS
+
+
+# ── The Resolve walk's own band group (Skip, Stop, One per well; Back is an icon and the position a label) ─────
+QUEUE_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="queue_skip", kind=k.ACTION, label="Skip", place=k.appearance("Queue"), button=k.DEFAULT,
+                tooltip="Leave this timepoint without an anchor and show the next one (\u2192).",
+                on_press=lambda s: aq.step(s.ctx, +1), registry="_nw_queue_skip_btn"),
+    ControlSpec(id="queue_stop", kind=k.ACTION, label="Stop", place=k.appearance("Queue"), button=k.DEFAULT,
+                tooltip="End the queue here and restore the selection it started with (Esc).",
+                on_press=lambda s: aq.stop(s.ctx), registry="_nw_queue_stop_btn"),
+    # The same setting as the QC view's switch, in the walk's group: one state, its widgets two.
+    ControlSpec(id="queue_per_well", kind=k.SWITCH, label="One per well", place=k.appearance("Queue"),
+                bind="nanowell.anchor_queue_per_well", tooltip=PER_WELL_TIP, registry="_nw_queue_per_well_btn"),
+)
+SECTION_SPECS = SECTION_SPECS + QUEUE_SPECS
 
 
 # ── the store's half ─────────────────────────────────────────────────────────

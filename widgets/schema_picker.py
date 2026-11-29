@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, SCHEMA_FIELDS, parse_schema, validate_schema
+from ui import theme
 from widgets._support import set_variant
 
 #: Human-readable label per schema field, positionally paired with
@@ -65,7 +66,7 @@ _SCHEMA_EDIT_MAX_W = 420
 #: Label-column width and label→control gap for the fallback row. A host that
 #: brings its own ``row_factory`` (the Analyze form) sets its own.
 _PLAIN_LABEL_W = 110
-_PLAIN_LABEL_GAP = 4
+_PLAIN_LABEL_GAP = theme.Spacing.xs
 
 
 class SchemaPicker(QWidget):

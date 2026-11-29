@@ -82,7 +82,7 @@ from ui import theme
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 _GATING_PLOT_MIN_H = 420
 _GATE_BTN_MIN_W = 150
-_RADIO_INDENT = 20
+_RADIO_INDENT = theme.Spacing.lg + theme.Spacing.xs   # a radio's indicator and its gap: under its label
 #: A hint under an option that is itself under a radio: two indents in.
 _NESTED_INDENT = 2 * _RADIO_INDENT
 #: The left inset a section's own lead-in lines take.

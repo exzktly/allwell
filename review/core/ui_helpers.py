@@ -430,7 +430,7 @@ def refresh_plot_empty_states(win: Any) -> None:
 
 # Gap between a section title and the hint beneath it. Tight enough that the two
 # read as one header block rather than as a heading followed by body text.
-_SECTION_HEADER_SPACING = 2
+_SECTION_HEADER_SPACING = theme.Spacing.xs
 
 
 class SectionTitleLabel(QLabel):

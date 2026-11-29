@@ -30,15 +30,15 @@ from review.data.fov_selection import (
     fov_selection_status,
     selected_fovs,
 )
-from ui import buttons
+from ui import buttons, theme
 
 # Pixel geometry for this row, named rather than written at the call sites
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site). The vertical
 # inset and the gap between the button row and its status line match the QC
 # gate's rows above it, so the two always-applied controls read as one block.
 _FOV_BTN_MIN_W = 150
-_ROW_MARGIN_V = 2
-_ROW_SPACING = 2
+_ROW_MARGIN_V = theme.Spacing.xs
+_ROW_SPACING = theme.Spacing.xs
 
 _TOOLTIP = (
     "Restrict every plot, statistic and export to the chosen fields of view "

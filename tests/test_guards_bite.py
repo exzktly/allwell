@@ -6134,6 +6134,15 @@ DESIGN_GUARD_CASES = {
                             "test_no_style_sheet_is_set_outside_the_theme",
                             'def build(w, c):\n    w.setStyleSheet(qss(c))\n',
                             'def build(w):\n    w.setObjectName("Card")\n'),
+    # The theme's builder by name is exempt; a widget's own builder, called bare, is a sheet of its own.
+    "style_sheet_bare_own_qss": ("tests.test_no_style_sheet_outside_the_theme",
+                                 "test_no_style_sheet_is_set_outside_the_theme",
+                                 'class W:\n    def __init__(self):\n        self.setStyleSheet(qss())\n',
+                                 'def main(app):\n    app.setStyleSheet(theme.qss())\n'),
+    # A number held in a constant is still a number (review row D3).
+    "spacing_in_a_constant": ("tests.test_spacing_comes_from_tokens", "test_spacing_comes_from_the_scale",
+                              '_GAP = 7\n\ndef build(lay):\n    lay.setSpacing(_GAP)\n',
+                              '_GAP = theme.Spacing.sm\n\ndef build(lay):\n    lay.setSpacing(_GAP)\n'),
     # A literal wrapped in arithmetic on a token is still a literal.
     "spacing": ("tests.test_spacing_comes_from_tokens", "test_spacing_comes_from_the_scale",
                 'def build(lay):\n    lay.setSpacing(theme.Spacing.sm + 2)\n',

@@ -26,7 +26,14 @@ def _applies_or_clears(call: ast.Call) -> bool:
     arg = call.args[0]
     if isinstance(arg, ast.Constant) and arg.value == "":
         return True
-    return isinstance(arg, ast.Call) and call_name(arg) == "qss" and not arg.args
+    # The theme's builder by its module, ``theme.qss()``: a bare ``qss()`` is any module's own builder, and a widget
+    # module with one setting it on itself would bring a per-widget sheet back (review row D4).
+    return (isinstance(arg, ast.Call) and not arg.args and isinstance(arg.func, ast.Attribute)
+            and arg.func.attr == "qss" and isinstance(arg.func.value, ast.Name) and arg.func.value.id in THEME_NAMES)
+
+
+#: The names ``ui.theme`` is imported as.
+THEME_NAMES = {"theme", "theme_v2", "_theme"}
 
 
 def find(_path: str, tree: ast.Module):

@@ -6568,7 +6568,7 @@ tab, then:
 4. **Export** / **Copy** / **Save** (row-1 buttons) write the data / figure out
    (see below).
 
-**Standardize (z-score).** The **Standardize** checkbox z-scores every feature
+**Standardize (z-score).** The **Standardize** switch z-scores every feature
 column — subtract its mean, divide by its standard deviation — *before* PCA and
 clustering. This is on by default and almost always what you want: multivariate
 features live on wildly different scales (raw intensities in the thousands next

@@ -137,8 +137,11 @@ Settled; do not reopen. If one cannot be met, stop and report.
    word beside the dot (Apple HIG, *Color*: "Avoid using the same color to mean
    different things"; "Avoid relying solely on color").
 7. **Page skeleton.** Tabs; a one-row band of the page's most-used Data
-   controls, each with its label above it, ending in the fixed Display · Style ·
-   Share buttons; then the content in cards; conditions that apply shown as
+   controls, each with its label above it, ending in the tab group Data ·
+   Appearance · Detail · Share ▾ (one connected button whose value is the
+   inspector's tab; at the desk it stands in a cap across the open inspector —
+   the user's decision, row D36, which replaced the fixed Display · Style · Share
+   buttons); then the content in cards; conditions that apply shown as
    neutral chips, amber only for an alert. A form page is a title, cards with a
    label column, and one row of actions at the foot.
 8. **Both palettes are offered: grey and blue.** The user was shown the two

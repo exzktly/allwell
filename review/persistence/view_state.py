@@ -19,7 +19,6 @@ from review.domain.line_colors import LINE_COLOR_MODES
 from review.domain.response_colors import RESPONSE_COLOR_MODES
 
 import logging
-from typing import Any
 
 from review.persistence import _doc
 from review.core.channel_state_controller import set_active_channel
@@ -37,19 +36,6 @@ SCHEMA_VERSION = 1
 # exists; each future bump adds one step so ``_migrate`` can walk an old saved
 # doc forward instead of dropping it.
 _MIGRATIONS: dict = {}
-
-
-def _restore_highlight(ctx, name) -> None:
-    """Restore the highlighted saved-cell set; a set deleted since is named, not dropped."""
-    from review.core.cell_sets import find, set_highlighted
-    sets = getattr(ctx.state, "cell_sets", None)
-    if sets is None:
-        return
-    if name and find(ctx, str(name)) is None:
-        set_highlighted(ctx, None)
-        sets.missing_highlight = str(name)
-    else:
-        set_highlighted(ctx, str(name) if name else None)
 
 
 def _migrate(state: dict, from_version) -> dict | None:
@@ -316,9 +302,6 @@ def _snapshot_tabs(ctx) -> dict[str, dict]:
     for name, slc in pending.items():
         if isinstance(slc, dict) and slc:
             tabs[str(name)] = dict(slc)
-    scat = _snapshot_scatter(ctx)
-    if scat:
-        tabs["Scatter Plot"] = scat
     # Feature-owned view-state (e.g. Image Table). Each feature declares a
     # ``view_state_io`` hook returning a ``(snapshot, apply)`` pair; we fan out
     # so this module never names the feature. A profiled-out / binary-stripped
@@ -334,60 +317,6 @@ def _snapshot_tabs(ctx) -> dict[str, dict]:
         if blk:
             tabs[d.name] = blk
     return tabs
-
-
-def _combo_text(ctx, attr: str) -> str | None:
-    w = ctx.widgets.get_or_none(attr)
-    if w is None:
-        return None
-    try:
-        return str(w.currentText())
-    except Exception:
-        return None
-
-
-def _snapshot_scatter(ctx) -> dict:
-    out: dict[str, Any] = {}
-    for key, attr in (
-        # Per-cell ("Per-cell points") sub-tab axis selectors.
-        ("ch_x", "_scatter_ch_x_cb"),
-        ("metric_x", "_scatter_metric_x_cb"),
-        ("ch_y", "_scatter_ch_y_cb"),
-        ("metric_y", "_scatter_metric_y_cb"),
-        ("timepoint", "_scatter_tp_cb"),
-        # Per-well aggregate ("Per-well aggregate") sub-tab axis selectors —
-        # these are independent combos and were previously not captured, so the
-        # aggregate scatter axes reset to defaults on reopen.
-        ("agg_ch_x", "_scatter_agg_ch_x_cb"),
-        ("agg_metric_x", "_scatter_agg_metric_x_cb"),
-        ("agg_ch_y", "_scatter_agg_ch_y_cb"),
-        ("agg_metric_y", "_scatter_agg_metric_y_cb"),
-    ):
-        v = _combo_text(ctx, attr)
-        if v is not None:
-            out[key] = v
-    # Which sub-tab (per-cell vs aggregate) was active, plus the per-cell display
-    # toggles ("Color by time" and "Show gates") — both shape the rendered scatter
-    # and were previously not captured, so a restored scatter lost them.
-    _sc = ctx.state.feature_slice("scatter")
-    if _sc is not None:
-        if _sc.mode:
-            out["mode"] = str(_sc.mode)
-        out["color_by_tp"] = bool(_sc.color_by_tp)
-        out["gates_hidden"] = bool(_sc.gates_hidden)
-        out["apply_gates_to_points"] = bool(_sc.apply_gates_to_points)
-        _sets = getattr(ctx.state, "cell_sets", None)
-        out["highlight_saved_cells"] = _sets.highlight if _sets is not None else None
-    # Per-timepoint multi-select checkboxes for each sub-tab (the dataset-wide
-    # timepoint filter the user can toggle). Mirrors the Bar tab's
-    # ``timepoint_selections`` round-trip.
-    for key, sel in (
-        ("tp_selections", ctx.runtime.scatter.tp_selections),
-        ("agg_tp_selections", ctx.runtime.scatter.agg_tp_selections),
-    ):
-        if isinstance(sel, dict) and sel:
-            out[key] = {str(k): bool(v) for k, v in sel.items()}
-    return out
 
 
 # ── restore ────────────────────────────────────────────────────────────────
@@ -858,7 +787,7 @@ def _activate_tab(ctx, name: str) -> None:
 #: Tabs whose per-tab block this module snapshots itself. Every other block
 #: comes from a feature's ``view_state_io`` hook, so the full set is these plus
 #: whatever the registry currently carries — see :func:`owns_tab_block`.
-_BUILTIN_TAB_BLOCKS = ("Scatter Plot",)
+_BUILTIN_TAB_BLOCKS: tuple[str, ...] = ()
 
 
 def owns_tab_block(ctx, tab_name: str) -> bool:
@@ -897,111 +826,15 @@ def apply_pending_tab_state(ctx, tab_name: str) -> bool:
     if not state:
         return False
     try:
-        if tab_name == "Scatter Plot":
-            _apply_scatter(ctx, state)
-        else:
-            # Feature-owned view-state (e.g. Image Table). Resolve the feature's
-            # ``view_state_io`` apply half via the registry so this module never
-            # names it; a profiled-out tab isn't in the registry, so its pending
-            # block is dropped here (left in ``pending`` for another build).
-            d = ctx.features.get(tab_name)
-            io = d.view_state_io() if (d is not None and d.view_state_io) else None
-            if io is not None:
-                io[1](ctx, state)
+        # Feature-owned view-state: resolve the feature's ``view_state_io`` apply half via the registry so this module
+        # never names it; a profiled-out tab isn't in the registry, so its pending block is dropped here.
+        d = ctx.features.get(tab_name)
+        io = d.view_state_io() if (d is not None and d.view_state_io) else None
+        if io is not None:
+            io[1](ctx, state)
     except Exception:
         _logger.debug("view_state: apply_pending_tab_state(%r) failed", tab_name, exc_info=True)
     return True
-
-
-def _set_combo_if_valid(ctx, attr: str, value: str) -> None:
-    w = ctx.widgets.get_or_none(attr)
-    if w is None:
-        return
-    try:
-        items = [w.itemText(i) for i in range(w.count())]
-        if value in items:
-            w.setCurrentText(value)
-            return
-        # Case-insensitive fallback: tolerate casing drift between when the
-        # state was saved and the current item list (e.g. a channel token
-        # persisted as "gfp" before the combos switched to displaying "GFP").
-        # Without this an old saved scatter-axis selection would silently reset
-        # to the first channel on reload.
-        low = str(value).lower()
-        for it in items:
-            if it.lower() == low:
-                w.setCurrentText(it)
-                return
-    except Exception:
-        swallowed()  # was: pass (silent except)
-
-
-def _apply_scatter(ctx, state: dict) -> None:
-    for key, attr in (
-        ("ch_x", "_scatter_ch_x_cb"),
-        ("metric_x", "_scatter_metric_x_cb"),
-        ("ch_y", "_scatter_ch_y_cb"),
-        ("metric_y", "_scatter_metric_y_cb"),
-        ("timepoint", "_scatter_tp_cb"),
-        ("agg_ch_x", "_scatter_agg_ch_x_cb"),
-        ("agg_metric_x", "_scatter_agg_metric_x_cb"),
-        ("agg_ch_y", "_scatter_agg_ch_y_cb"),
-        ("agg_metric_y", "_scatter_agg_metric_y_cb"),
-    ):
-        if key in state:
-            _set_combo_if_valid(ctx, attr, str(state[key]))
-    # Restore the per-timepoint multi-select filters, intersected with the
-    # timepoints the current dataset actually has (a saved tp may be gone).
-    for skey, live in (
-        ("tp_selections", ctx.runtime.scatter.tp_selections),
-        ("agg_tp_selections", ctx.runtime.scatter.agg_tp_selections),
-    ):
-        saved = state.get(skey)
-        if isinstance(saved, dict) and isinstance(live, dict):
-            for tp_str in live:
-                if tp_str in saved:
-                    live[tp_str] = bool(saved[tp_str])
-    # Refresh the timepoint-selector summary labels so the restored filter is
-    # reflected in the UI, then re-apply the active sub-tab last (it repopulates
-    # the axis combos but preserves the values we just set, and redraws). The two
-    # display refreshers are ctx-native functions the scatter cells/agg builders
-    # stash on ``ctx.runtime.scatter`` (like ``set_mode``/``gate_redraw_cb``), so
-    # persistence reaches them without importing the feature module.
-    for ref in (ctx.runtime.scatter.tp_display_refresh,
-                ctx.runtime.scatter.agg_tp_display_refresh):
-        if callable(ref):
-            try:
-                ref(ctx)
-            except Exception:
-                swallowed()
-    # Per-cell display toggles. Set the typed state (the source of truth every
-    # renderer reads) and sync the "Color by time" button label/checked when it
-    # exists; the "Show gates" sidebar toggle reads gates_hidden off state when it
-    # is (re)built, so no widget sync is needed there.
-    _sc = ctx.state.feature_slice("scatter")
-    if _sc is not None:
-        if "color_by_tp" in state:
-            _sc.color_by_tp = bool(state["color_by_tp"])
-            # Its switch is a control spec: the page's binder re-reads it (``ui.controls``).
-            binder = ctx.widgets.get_or_none("_scatter_binder")
-            if binder is not None:
-                binder.refresh()
-        if "gates_hidden" in state:
-            _sc.gates_hidden = bool(state["gates_hidden"])
-        if "highlight_saved_cells" in state:
-            _restore_highlight(ctx, state["highlight_saved_cells"])
-        if "apply_gates_to_points" in state:
-            _sc.apply_gates_to_points = bool(state["apply_gates_to_points"])
-            binder = ctx.widgets.get_or_none("_scatter_binder")
-            if binder is not None:
-                binder.refresh()          # the Cells control is a spec: the page's binder re-reads it
-    mode = state.get("mode")
-    set_mode = ctx.runtime.scatter.set_mode
-    if mode and callable(set_mode):
-        try:
-            set_mode(str(mode))
-        except Exception:
-            swallowed()
 
 
 # ── save / load entry points ───────────────────────────────────────────────
@@ -1133,7 +966,7 @@ def reset(ctx) -> None:
     # Per-tab combo defaults.
     ctx.features.call("barplot.reset_view", ctx)
     ctx.features.call("distribution.reset_view", ctx)
-    _reset_scatter(app)
+    ctx.features.call("scatter.reset_view", ctx)
     # Drop any pending state stashed from a previous restore.
     ctx.runtime.view_state.pending = None
     # Persist the reset view rather than deleting the section, so the saved copy
@@ -1157,16 +990,3 @@ def reset(ctx) -> None:
         _logger.debug("reset: default redraw failed", exc_info=True)
 
 
-def _reset_scatter(app) -> None:
-    # Per-axis combos: revert to the first item if any, leave alone otherwise.
-    for attr in ("_scatter_ch_x_cb", "_scatter_metric_x_cb",
-                 "_scatter_ch_y_cb", "_scatter_metric_y_cb",
-                 "_scatter_tp_cb"):
-        w = getattr(app, attr, None)
-        if w is None:
-            continue
-        try:
-            if w.count() > 0:
-                w.setCurrentIndex(0)
-        except Exception:
-            swallowed()  # was: pass (silent except)

@@ -16,7 +16,7 @@ from review.core.ui_helpers import set_combo_values as _set_combo_values
 from review.core.ui_helpers import multiselect_button_text
 from review.core.selection_controller import has_plottable_selection
 from review.core.channel_state_controller import (
-    col_for_scatter_axis, get_fluor_gate, populate_metric_combo, ratio_label_for,
+    col_for_scatter_axis, get_fluor_gate, ratio_label_for,
 )
 from review.domain.ratio_models import is_ratio_key
 from pipeline.shape_features import is_shape_column
@@ -55,7 +55,7 @@ from review.features.scatter._pooled import SCATTER_MAX_POINTS
 from review.features.scatter._layout import (
     _render_scatter_faceted, _scatter_col_label, _setup_scatter_axes, _style_scatter_ax, scatter_log_suffix,
 )
-from review.features.scatter import _observations
+from review.features.scatter import _axes, _observations
 
 
 #: Written onto an otherwise-empty figure so an *exported* copy states its
@@ -385,15 +385,10 @@ def redraw_scatter_orchestrate(ctx) -> None:
         return
     # Scatter Plot: Cells tab body is built lazily -- bail out if the
     # user triggers a redraw before that builder has run.
-    ch_x_var = ctx.widgets.get_or_none("_scatter_ch_x_var")
-    ch_y_var = ctx.widgets.get_or_none("_scatter_ch_y_var")
-    if ch_x_var is None or ch_y_var is None:
+    if ctx.widgets.get_or_none("_scatter_ch_x_var") is None or ctx.widgets.get_or_none("_scatter_ch_y_var") is None:
         return
-    try:
-        ch_x_entry = ch_x_var.currentText()
-        ch_y_entry = ch_y_var.currentText()
-    except ValueError:
-        return
+    ch_x_entry = _axes.axis_channel(ctx, "x")
+    ch_y_entry = _axes.axis_channel(ctx, "y")
 
     ax_scatter = ctx.widgets.get_or_none("_ax_scatter")
     scatter_canvas = ctx.widgets.get_or_none("_scatter_canvas")
@@ -474,6 +469,8 @@ def redraw_scatter_agg_orchestrate(ctx) -> None:
     stat_x_var = ctx.widgets.get_or_none("_scatter_agg_stat_x_var")
     if stat_x_var is None:
         return
+    if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
+        binder.refresh()        # the Wells page's axis pickers (``controls.SPECS``) follow every state change
     if _observations.drew_nanowells(ctx, "aggregate"):
         return
     clear_cut_status(ctx)   # before every exit below, not only the drawn one
@@ -558,43 +555,11 @@ def update_scatter_menus(ctx) -> None:
     # channel column with aggregation flavour.
     channels = list(ctx.state.channel.fluor_channels) if ctx.state.channel.fluor_channels else ["gfp"]
     ratio_labels = [ratio_label_for(ctx, r) for r in ctx.state.channel.ratio_metrics]
-    scatter_ch_options = [str(c).upper() for c in channels] + ratio_labels
 
-    # The per-cell scatter additionally offers the shape-feature virtual
-    # channels: each point is a cell, so per-cell morphology (eccentricity,
-    # area, …) is a natural axis. They are channel-independent and shown under
-    # their own section, mirroring the line/bar channel dropdown. The aggregate
-    # scatter keeps fluor+ratio only — its stat-string aggregation has no
-    # shape-feature path. ``_label_to_channel_key`` (built by
-    # ``_update_channel_selector``) maps each label back to its ``shape_*``
-    # column so ``col_for_scatter_axis`` resolves it like a ratio.
-    from review.domain.size_classes import is_class_ratio_column, shape_column_label
-    from review.core.ui_helpers import set_combo_values_sectioned as _set_combo_values_sectioned
-    shape_cols = [c for c in (ctx.state.channel.shape_features or []) if not is_class_ratio_column(c)]  # not per cell
-    shape_labels = [shape_column_label(c) for c in shape_cols]
-    cells_ch_options = scatter_ch_options + shape_labels
-    cells_sections = [("", list(scatter_ch_options))]
-    if shape_labels:
-        cells_sections.append(("Shape Features", shape_labels))
-    cells_ch_options = _observations.add_cell_nanowell_section(ctx, cells_sections, cells_ch_options)
-
-    ch_x_cb = ctx.widgets.get_or_none("_scatter_ch_x_cb")
-    ch_y_cb = ctx.widgets.get_or_none("_scatter_ch_y_cb")
-    _set_combo_values_sectioned(ch_x_cb, cells_sections)
-    _set_combo_values_sectioned(ch_y_cb, cells_sections)
-
-    ch_x_var = ctx.widgets.get_or_none("_scatter_ch_x_var")
-    ch_y_var = ctx.widgets.get_or_none("_scatter_ch_y_var")
-    if cells_ch_options:
-        if ch_x_var.currentText() not in cells_ch_options:
-            ch_x_var.setCurrentText(cells_ch_options[0])
-        if ch_y_var.currentText() not in cells_ch_options:
-            ch_y_var.setCurrentText(cells_ch_options[0 if len(cells_ch_options) == 1 else 1])
-
-    # Refresh per-axis metric combo enable state to match the
-    # currently-selected channels.
-    for axis in ("x", "y"):
-        refresh_scatter_metric_for_axis(ctx, axis)
+    # The Channel lists (the per-cell scatter's with shape features and a nanowell's own metrics, the aggregate's with
+    # fluorescence and ratios only) are ``_axes.channel_options``; a stored choice that is gone falls back to the page's
+    # default for the axis (``_axes.axis_channel``), written back here so the state says what is shown.
+    _axes.reconcile(ctx, agg=False)
 
     # Update timepoint dropdown for cells scatter
     timepoints = list(ctx.state.dataset.all_timepoints_cache) or get_all_timepoints(ctx)
@@ -618,21 +583,10 @@ def update_scatter_menus(ctx) -> None:
     }
     update_scatter_tp_selection_display(ctx)
 
-    # Aggregate scatter — propagate the same channel list to its own
-    # per-axis Channel combo.
-    for cb_attr in ("_scatter_agg_ch_x_cb", "_scatter_agg_ch_y_cb"):
-        cb = ctx.widgets.get_or_none(cb_attr)
-        if cb is None:
-            continue
-        current = cb.currentText()
-        _set_combo_values(cb, scatter_ch_options)
-        if current and current in scatter_ch_options:
-            cb.setCurrentText(current)
-        else:
-            default_idx = 0 if cb_attr.endswith("_x_cb") else (1 if len(scatter_ch_options) > 1 else 0)
-            cb.setCurrentText(scatter_ch_options[default_idx])
-    for axis in ("x", "y"):
-        refresh_scatter_agg_metric_for_axis(ctx, axis)
+    # Aggregate scatter — the same, over its own list.
+    _axes.reconcile(ctx, agg=True)
+    if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
+        binder.refresh()
 
     # Legacy stat-string combos — kept hidden but in sync so old
     # exporters and the save-figure helpers continue to work.
@@ -676,10 +630,8 @@ def sync_scatter_agg_stat_combos(ctx) -> None:
         stat_cb = ctx.widgets.get_or_none(f"_scatter_agg_stat_{axis}_cb")
         if stat_cb is None:
             continue
-        ch_cb = ctx.widgets.get_or_none(f"_scatter_agg_ch_{axis}_cb")
-        m_cb = ctx.widgets.get_or_none(f"_scatter_agg_metric_{axis}_cb")
-        channel = str(ch_cb.currentText() if ch_cb else "")
-        metric_label = str(m_cb.currentText() if m_cb else "Mean Intensity")
+        channel = _axes.axis_channel(ctx, axis, True)
+        metric_label = _axes.axis_metric_label(ctx, axis, True)
         stat_str = compose_scatter_agg_stat(ctx, channel, metric_label)
         blocked = stat_cb.blockSignals(True)
         try:
@@ -741,37 +693,20 @@ def compose_scatter_agg_stat(ctx, channel_entry: str, metric_label: str) -> str:
 
 
 def refresh_scatter_agg_metric_for_axis(ctx, axis: str) -> None:
-    """Reshape the agg-scatter Property combo for the selected channel.
-
-    Real channels get the full intensity set plus ``Fraction above
-    threshold`` and ``Events above threshold``; ratio channels collapse to ``Calculated Val``.
-    """
-    ch_cb = ctx.widgets.get_or_none(f"_scatter_agg_ch_{axis}_cb")
-    m_cb = ctx.widgets.get_or_none(f"_scatter_agg_metric_{axis}_cb")
-    if ch_cb is None or m_cb is None:
-        return
-    channel = str(ch_cb.currentText() or "")
-    populate_metric_combo(ctx,
-        m_cb, channel_entry=channel, smfish_channel=channel,
-        include_fraction=True,
-    )
+    """Re-read the agg-scatter Property list for the selected channel (the page's binder; ``_axes.metric_options``)."""
+    if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
+        binder.refresh()
 
 
 
 def scatter_axis_metric_key(ctx, axis: str, *, agg: bool = False) -> str:
     """Return the metric key for axis ``x``/``y`` on the active scatter tab."""
-    from review.data.metric_labels import METRIC_LABEL_TO_KEY
-    attr = (
-        f"_scatter_agg_metric_{axis}_cb" if agg
-        else f"_scatter_metric_{axis}_cb"
-    )
-    cb = ctx.widgets.get_or_none(attr)
-    if cb is None:
-        return "mean_intensity"
-    label = str(cb.currentText() or "")
-    if agg and label in SCATTER_AGG_METRIC_EXTRA:
-        return SCATTER_AGG_METRIC_EXTRA[label]
-    return METRIC_LABEL_TO_KEY.get(label, "mean_intensity")
+    return _axes.axis_metric_key(ctx, axis, agg)
+
+
+def scatter_axis_channel(ctx, axis: str, *, agg: bool = False) -> str:
+    """The Channel entry in force for axis ``x``/``y`` on the active scatter tab."""
+    return _axes.axis_channel(ctx, axis, agg)
 
 
 
@@ -788,15 +723,9 @@ def update_scatter_tp_selection_display(ctx) -> None:
 
 
 def refresh_scatter_metric_for_axis(ctx, axis: str) -> None:
-    """Reshape the cells-scatter Property combo for the selected channel."""
-    ch_cb = ctx.widgets.get_or_none(f"_scatter_ch_{axis}_cb")
-    m_cb = ctx.widgets.get_or_none(f"_scatter_metric_{axis}_cb")
-    if ch_cb is None or m_cb is None:
-        return
-    channel = str(ch_cb.currentText() or "")
-    populate_metric_combo(ctx,
-        m_cb, channel_entry=channel, smfish_channel=channel,
-    )
+    """Re-read the cells-scatter Property list for the selected channel (the page's binder)."""
+    if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
+        binder.refresh()
 
 
 

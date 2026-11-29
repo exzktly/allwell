@@ -34,6 +34,11 @@ class AxesPage:
             control.currentIndexChanged.connect(lambda _i: inspector_panels.refresh(self.button))
         return field
 
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        """``add_scope`` under the host protocol of ``ui.controls.build.render_rows``: the field is what the binder
+        shows and hides with its spec."""
+        return self.add_scope(caption, *widgets)
+
     def finish(self) -> None:
         self._layout.addStretch(1)
 

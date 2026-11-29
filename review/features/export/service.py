@@ -28,6 +28,7 @@ _scatter_collect_data = _lazy("review.features.scatter.collect", "collect_scatte
 _scatter_points_gated = _lazy("review.features.scatter.collect", "scatter_points_gated")
 _scatter_gates_for_axes = _lazy("review.features.scatter.collect", "gates_for_axes")
 _scatter_axis_metric_key = _lazy("review.features.scatter.controller", "scatter_axis_metric_key")
+_scatter_axis_channel = _lazy("review.features.scatter.controller", "scatter_axis_channel")
 _scatter_col_for_axis = _lazy("review.features.scatter.controller", "col_for_scatter_axis")
 _scatter_sync_agg_stat_combos = _lazy("review.features.scatter.controller", "sync_scatter_agg_stat_combos")
 resolve_bar_timepoints = _lazy("review.features.barplot.renderer", "resolve_bar_timepoints")
@@ -851,14 +852,11 @@ def _axis_column_names(name_x: str, name_y: str) -> tuple[str, str]:
 def export_scatter_data(ctx) -> None:
     """Export scatter plot data to CSV."""
     from review.core.channel_state_controller import get_fluor_gate
-    ch_x_cb = ctx.widgets.get_or_none("_scatter_ch_x_cb")
-    ch_y_cb = ctx.widgets.get_or_none("_scatter_ch_y_cb")
-    try:
-        ch_x_entry = ch_x_cb.currentText()
-        ch_y_entry = ch_y_cb.currentText()
-    except (ValueError, AttributeError):
+    if ctx.widgets.get_or_none("_scatter_ch_x_cb") is None or ctx.widgets.get_or_none("_scatter_ch_y_cb") is None:
         _warn(ctx.window, "Export", "Select channels and timepoint first.")
         return
+    ch_x_entry = _scatter_axis_channel(ctx, "x")
+    ch_y_entry = _scatter_axis_channel(ctx, "y")
 
     # Pick every active timepoint from the multi-tp selector, falling
     # back to the legacy single-tp combo when the picker hasn't been

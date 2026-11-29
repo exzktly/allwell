@@ -19,7 +19,6 @@ from review.core.saved_set_combo import SavedSetHighlightCombo
 from review.features.scatter._cell_rings import paint_focus_ring
 from review.features.scatter.controller import redraw_scatter_orchestrate
 from review.features.scatter.tp_selector_view import open_timepoint_selector
-from review.features.scatter.controller import on_scatter_axis_change
 from review.features.scatter.controller import update_scatter_tp_selection_display
 from functools import partial
 from review.features.export.service import (
@@ -32,6 +31,10 @@ from review.features.scatter.gating import (
 )
 from review.features.scatter._observations import build_axis_controls
 from ui import buttons
+
+
+#: The per-cell page's four axis specs, in the order its Axes page lists them.
+_CELLS_AXIS_IDS = ("ch_x", "metric_x", "ch_y", "metric_y")
 
 
 def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
@@ -55,38 +58,20 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     ctrl = plotting_band_slot(ctx, "Scatter Plot", "cells")
     axes = AxesPage(ctx, ctrl)
 
-    # Per-axis channel + property selectors. The scatter tab overrides
-    # Plotting's band channel/property combos (those are hidden when
-    # Scatter Plot is the active plotting subtab) because each axis
-    # needs to render an independent column.
-    from review.data.metric_labels import METRIC_ORDER as _METRIC_ORDER
-    ch_x_cb = reg.register("_scatter_ch_x_cb", QComboBox(ctrl))
-    ch_x_cb.addItems(["GFP"])
-    ch_x_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    ch_x_cb.currentIndexChanged.connect(lambda _i: on_scatter_axis_change(ctx, "x"))
-    axes.add_scope("X channel", ch_x_cb)
-    reg.register("_scatter_ch_x_var", ch_x_cb)
+    # Per-axis channel + property selectors, on the Axes page. The scatter tab overrides Plotting's band channel/property
+    # combos (those are hidden when Scatter Plot is the active plotting subtab) because each axis needs to render an
+    # independent column. They are specs (``controls.SPECS``) kept on ``ScatterState`` by the page's binder.
+    from PySide6.QtWidgets import QComboBox as _QComboBox
+    from ui.controls.build import render_rows
+    from review.core import inspector_panels
 
-    metric_x_cb = reg.register("_scatter_metric_x_cb", QComboBox(ctrl))
-    metric_x_cb.addItems(_METRIC_ORDER)
-    metric_x_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    metric_x_cb.currentIndexChanged.connect(lambda _i: redraw_scatter_orchestrate(ctx))
-    axes.add_scope("X property", metric_x_cb)
-    reg.register("_scatter_metric_x_var", metric_x_cb)
-
-    ch_y_cb = reg.register("_scatter_ch_y_cb", QComboBox(ctrl))
-    ch_y_cb.addItems(["GFP"])
-    ch_y_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    ch_y_cb.currentIndexChanged.connect(lambda _i: on_scatter_axis_change(ctx, "y"))
-    axes.add_scope("Y channel", ch_y_cb)
-    reg.register("_scatter_ch_y_var", ch_y_cb)
-
-    metric_y_cb = reg.register("_scatter_metric_y_cb", QComboBox(ctrl))
-    metric_y_cb.addItems(_METRIC_ORDER)
-    metric_y_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    metric_y_cb.currentIndexChanged.connect(lambda _i: redraw_scatter_orchestrate(ctx))
-    axes.add_scope("Y property", metric_y_cb)
-    reg.register("_scatter_metric_y_var", metric_y_cb)
+    binder = scatter_controls.binder_for(ctx)
+    axis_bound = render_rows(axes, [s for s in scatter_controls.SPECS if s.id in _CELLS_AXIS_IDS], binder, registry=reg)
+    for spec_id, alias in (("ch_x", "_scatter_ch_x_var"), ("metric_x", "_scatter_metric_x_var"),
+                           ("ch_y", "_scatter_ch_y_var"), ("metric_y", "_scatter_metric_y_var")):
+        axis_bound[spec_id].widget.setSizeAdjustPolicy(_QComboBox.AdjustToContents)   # widest entry, refitted
+        reg.register(alias, axis_bound[spec_id].widget)                              # legacy alias → same widget
+    binder.after_refresh(lambda: inspector_panels.refresh(axes.button))
     # Under Observations: Nanowells these four give way to an X / Y nanowell-metric pair.
     build_axis_controls(ctx, axes, "cells")
     axes.finish()
@@ -121,9 +106,7 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
 
     # Layout and Color by time are specs (``controls.SPECS``), rendered as rows of the Display page and kept on the
     # state by the page's binder.
-    from ui.controls.binding import Binder
-    from ui.controls.build import ColumnRows, render_band, render_rows
-    binder = reg.register("_scatter_binder", Binder(scatter_controls.ScatterStore(ctx)))
+    from ui.controls.build import ColumnRows, render_band
     drawn = render_rows(ColumnRows(_disp_panel, _disp_lay),
                         [s for s in scatter_controls.SPECS if s.place.home == "appearance"], binder, registry=reg)
     reg.register("_scatter_layout_var", drawn["layout"].widget)   # legacy alias → same widget

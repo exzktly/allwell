@@ -1131,6 +1131,13 @@ def _barplot_view_state_io():
     return snapshot_bar, apply_bar
 
 
+def _scatter_view_state_io():
+    """Scatter Plot's (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
+    never read off its controls."""
+    from review.features.scatter.view_state_io import apply_scatter, snapshot_scatter
+    return snapshot_scatter, apply_scatter
+
+
 def _distribution_view_state_io():
     """Distribution's (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
     never read off its controls."""
@@ -1402,6 +1409,10 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_scatter,
             redraw=_redraw_scatter,
             states=(StateSpec("scatter", _state_scatter),),
+            # A view reset (``view_state.reset``) puts the page's axis choices back without naming the page.
+            services={"scatter.reset_view": lambda: _import_attr(
+                "review.features.scatter.view_state_io", "reset_scatter")},
+            view_state_io=_scatter_view_state_io,
             # Any nanowell metric against any other, per nanowell or as well medians (scatter/_observations.py).
             observations=("cells", "nanowells"),
         ),

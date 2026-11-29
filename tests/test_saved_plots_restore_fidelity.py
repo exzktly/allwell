@@ -190,7 +190,9 @@ def test_scatter_toggles_round_trip(loaded_app):
 
     sc.color_by_tp = False
     sc.gates_hidden = False
-    view_state._apply_scatter(app._ctx, snap["tabs"]["Scatter Plot"])
+    from review.features.scatter.view_state_io import apply_scatter
+
+    apply_scatter(app._ctx, snap["tabs"]["Scatter Plot"])
     assert sc.color_by_tp is True and sc.gates_hidden is True
 
 

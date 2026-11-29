@@ -197,9 +197,12 @@ class MultiSelectButton(QWidget):
 
     def __init__(self, parent: QWidget | None = None, *,
                  noun: str = "selected", empty_text: str = "None selected",
-                 title: str = "") -> None:
+                 title: str = "", plain: bool = False) -> None:
         super().__init__(parent)
         self.setObjectName("MultiSelectButton")
+        #: A plain button reads exactly what its face formatter says — no ``›`` after it — and keeps the tooltip it was
+        #: given rather than listing the ticked labels (a band control whose caller words the whole face).
+        self._plain = bool(plain)
         self._noun = noun
         self._empty_text = empty_text
         self._title = title or noun.capitalize()
@@ -338,12 +341,22 @@ class MultiSelectButton(QWidget):
         self._apply([bool(value)] * len(self._checked))
 
     def _set_face(self, text: str) -> None:
-        self._button.setText(f"{text} {CHEVRON}")
+        self._button.setText(text if self._plain else f"{text} {CHEVRON}")
+
+    def refreshFace(self) -> None:
+        """Word the face again: for a formatter that reads state this widget does not hold."""
+        self._refresh_summary()
+
+    def setToolTip(self, text: str) -> None:  # noqa: N802 — Qt's name
+        super().setToolTip(text)
+        if self._plain:
+            self._button.setToolTip(text)         # the face covers the widget: it carries the tip too
 
     def _refresh_summary(self) -> None:
         if self._face is not None:
             self._set_face(self._face(self.checkedData(), list(self._data)))
-            self._button.setToolTip(", ".join(self.checkedLabels()))
+            if not self._plain:
+                self._button.setToolTip(", ".join(self.checkedLabels()))
             return
         total = len(self._labels)
         n = sum(self._checked)

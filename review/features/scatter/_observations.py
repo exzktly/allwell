@@ -19,12 +19,8 @@ from review.features.scatter.observation_compute import click_points, default_ax
 
 #: The leaf this module serves (its registry name).
 LEAF = "Scatter Plot"
-#: Widget-registry names of the two pages' cell-axis combos, hidden under Nanowells.
-_CELL_AXIS = {
-    "cells": ("_scatter_ch_x_cb", "_scatter_metric_x_cb", "_scatter_ch_y_cb", "_scatter_metric_y_cb"),
-    "aggregate": ("_scatter_agg_ch_x_cb", "_scatter_agg_metric_x_cb", "_scatter_agg_ch_y_cb",
-                  "_scatter_agg_metric_y_cb"),
-}
+#: The two pages (each has its cell-axis pickers — specs, hidden under Nanowells — and the nanowell pickers below).
+_CELL_AXIS = {"cells": (), "aggregate": ()}
 #: The page's figure handles: (axes, figure, canvas).
 _FIGURE = {"cells": ("_ax_scatter", "_scatter_fig", "_scatter_canvas"),
            "aggregate": ("_ax_scatter_agg", "_scatter_agg_fig", "_scatter_agg_canvas")}
@@ -130,12 +126,11 @@ def sync_controls(ctx) -> str:
     from review.core.observation_band import effective_observations
 
     nanowells = effective_observations(ctx, LEAF) == NANOWELLS
-    for page, names in _CELL_AXIS.items():
-        for name in names:
-            combo = ctx.widgets.get_or_none(name)
-            group = combo.parentWidget() if combo is not None else None
-            if group is not None:
-                group.setVisible(not nanowells)
+    # The cell axis pickers are specs whose visibility is "not Nanowells": the page's binder shows them again.
+    binder = ctx.widgets.get_or_none("_scatter_binder")
+    if binder is not None:
+        binder.refresh()
+    for page in _CELL_AXIS:
         for name in _combo_names(page) + _scope_names(page):
             group = ctx.widgets.get_or_none(name + "_grp")
             if group is not None:

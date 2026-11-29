@@ -37,6 +37,17 @@ class ScatterState:
     """
 
     mode: str = "cells"
+    # What the axis pickers choose (``controls.py``), as the Channel and Property lists label them; ``""`` is "the page's
+    # default". The value in force is read through ``_axes.axis_channel`` / ``axis_metric_label``: a stored choice that is
+    # no longer on offer reads as the default, so a dataset swap never leaves a stale entry on screen.
+    ch_x: str = ""
+    metric_x: str = ""
+    ch_y: str = ""
+    metric_y: str = ""
+    agg_ch_x: str = ""
+    agg_metric_x: str = ""
+    agg_ch_y: str = ""
+    agg_metric_y: str = ""
     color_by_tp: bool = False
     gates_hidden: bool = False
     apply_gates_to_points: bool = False

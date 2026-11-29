@@ -9,8 +9,7 @@ offers (the channels the run produced, the FOVs and timepoints of the chosen cha
 fills when the dataset or the channel changes, and every reader — the scan, the loader, the preview, Apply global
 threshold — asks :func:`selected` rather than a widget.
 
-Still built by hand: the band's **Apply global threshold** and **Refresh** commands (a band has no action placement in
-the specs), the Display page's **This frame CDF** command, and the status row.
+Still built by hand: the Display page's **This frame CDF** command and the status row.
 """
 
 from __future__ import annotations
@@ -88,8 +87,14 @@ SPECS: tuple[ControlSpec, ...] = (
     # The box's text, committed on Enter or leaving it: the preview redraws against it, and a box that is not a number
     # keeps the last one that was (``tab_view._smfish_get_threshold``), saying so on the status line.
     ControlSpec(id="threshold", kind=k.TEXT, label="Threshold", place=k.band(), bind="smfish.threshold",
-                disabled=_off, max_width=THRESHOLD_W, registry="_smfish_threshold_edit",
+                disabled=_off, max_width=THRESHOLD_W, trailing=True, registry="_smfish_threshold_edit",
                 extra={"sample": "1750"}),
+    # The band's two commands, in its action zone: Apply global threshold writes the box's value into every well's counts
+    # (and persists it for the channel); Refresh redraws the preview.
+    ControlSpec(id="apply", kind=k.ACTION, label="Apply global threshold", place=k.band(), button=k.DEFAULT,
+                on_press=lambda s: s.handlers["smfish.apply"](s.ctx), registry="_smfish_apply_btn"),
+    ControlSpec(id="refresh", kind=k.ACTION, label="Refresh", place=k.band(), button=k.DEFAULT,
+                on_press=lambda s: s.handlers["smfish.refresh"](s.ctx), registry="_smfish_refresh_btn"),
     # How the frame is drawn: its LUT range (blank leaves an end to the image) and the overlays.
     ControlSpec(id="lut_min", kind=k.TEXT, label="LUT min", place=k.appearance("Display"), bind="smfish.lut_min",
                 disabled=_off, max_width=theme.Metrics.num_field_w, registry="_smfish_lut_min_edit",

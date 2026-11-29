@@ -45,11 +45,11 @@ def test_a_mode_change_offers_only_that_mode_s_controls(page):
 
 
 def test_color_by_time_set_elsewhere_moves_its_switch(page):
-    from review.persistence import view_state
+    from review.features.scatter import view_state_io
 
     switch = page.widgets.get("_scatter_color_by_tp_btn")
     assert not switch.isChecked() and switch.knobPosition == 0.0
-    view_state._apply_scatter(page, {"color_by_tp": True})      # a restored view
+    view_state_io.apply_scatter(page, {"color_by_tp": True})      # a restored view
     assert page.state.scatter.color_by_tp is True
     assert switch.isChecked() and switch.knobPosition == 1.0
 
@@ -68,3 +68,81 @@ def test_cells_in_gates_narrows_the_cloud_and_says_so(page):
     texts = [t.get_text() for t in fig.texts] + [ax.get_title() for ax in fig.axes] + \
             [ax.get_xlabel() for ax in fig.axes]
     assert any("gate-filtered" in t for t in texts), texts
+
+
+# ── the eight axis pickers ───────────────────────────────────────────────────
+
+def _entries(combo):
+    return [combo.itemText(i) for i in range(combo.count()) if combo.itemData(i) is not None and
+            not str(combo.itemData(i)).startswith("header:")]
+
+
+def test_every_axis_picker_is_rendered_by_a_spec(page):
+    from review.features.scatter.controls import AXIS_PATHS, SPECS
+
+    bound = {b.spec.id for b in page.widgets.get("_scatter_binder").controls()}
+    assert bound == {s.id for s in SPECS}
+    assert len([s for s in SPECS if s.bind in AXIS_PATHS]) == 8
+
+
+def test_the_axis_the_user_picks_is_the_one_the_plot_and_the_export_read(page):
+    from review.data.metric_labels import METRIC_LABEL_TO_KEY
+    from review.features.scatter.controller import scatter_axis_channel, scatter_axis_metric_key
+
+    ch_x, metric_y = page.widgets.get("_scatter_ch_x_cb"), page.widgets.get("_scatter_metric_y_cb")
+    channels = _entries(ch_x)
+    assert len(channels) >= 2, channels
+    ch_x.setCurrentIndex(ch_x.findText(channels[1]))
+    assert page.state.scatter.ch_x == channels[1] and scatter_axis_channel(page, "x") == channels[1]
+    wanted = next(label for label in _entries(metric_y)
+                  if METRIC_LABEL_TO_KEY.get(label) not in (None, "mean_intensity"))
+    metric_y.setCurrentIndex(metric_y.findText(wanted))
+    assert page.state.scatter.metric_y == wanted
+    assert scatter_axis_metric_key(page, "y") == METRIC_LABEL_TO_KEY[wanted], "the choice reached the state, not the plot"
+
+
+def test_the_aggregate_page_offers_the_fraction_and_reads_it_back_as_its_key(page):
+    from review.data.metric_labels import FRACTION_LABEL, FRACTION_METRIC_KEY
+    from review.features.scatter.controller import scatter_axis_metric_key
+
+    combo = page.widgets.get("_scatter_agg_metric_x_cb")
+    assert FRACTION_LABEL in _entries(combo)
+    combo.setCurrentIndex(combo.findText(FRACTION_LABEL))
+    assert page.state.scatter.agg_metric_x == FRACTION_LABEL
+    assert scatter_axis_metric_key(page, "x", agg=True) == FRACTION_METRIC_KEY
+
+
+def test_a_restored_view_moves_the_axis_pickers_and_a_gone_choice_is_left_alone(page):
+    from review.features.scatter import view_state_io as io
+
+    ch_y = page.widgets.get("_scatter_ch_y_cb")
+    channels = _entries(ch_y)
+    io.apply_scatter(page, {"ch_y": channels[0].lower(), "agg_ch_x": "NOT-A-CHANNEL"})   # case drift; a name not offered
+    assert page.state.scatter.ch_y == channels[0] and ch_y.currentText() == channels[0]
+    assert page.state.scatter.agg_ch_x == ""
+    saved = io.snapshot_scatter(page)
+    assert saved["ch_y"] == channels[0]
+    assert {"ch_x", "metric_x", "metric_y", "agg_ch_y", "agg_metric_y", "mode"} <= set(saved)
+
+
+def test_under_nanowells_the_cell_pickers_are_hidden_and_come_back(page, monkeypatch):
+    from review.domain.observation import NANOWELLS
+    from review.features.scatter import controls
+
+    binder = page.widgets.get("_scatter_binder")
+    picker = binder.bound("ch_x")
+    assert picker.widget.property("specWanted")
+    monkeypatch.setattr(controls, "effective_observations", lambda _ctx, _leaf: NANOWELLS)
+    binder.refresh()
+    assert not picker.widget.property("specWanted"), "a cell axis picker stayed offered beside the nanowell metrics"
+    monkeypatch.undo()
+    binder.refresh()
+    assert picker.widget.property("specWanted")
+
+
+def test_reset_puts_the_axes_back_to_the_defaults(page):
+    ch_x = page.widgets.get("_scatter_ch_x_cb")
+    channels = _entries(ch_x)
+    ch_x.setCurrentIndex(ch_x.findText(channels[-1]))
+    assert page.features.call("scatter.reset_view", page) is True
+    assert page.state.scatter.ch_x == "" and ch_x.currentText() == channels[0]

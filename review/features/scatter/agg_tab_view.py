@@ -14,13 +14,16 @@ from review.core.ui_helpers import (
     make_style_button, plotting_band_slot)
 from review.features.scatter.controller import redraw_scatter_agg_orchestrate
 from review.features.scatter.tp_selector_view import open_timepoint_selector
-from review.features.scatter.controller import on_scatter_agg_axis_change
 from review.features.scatter.controller import update_tp_selection_display
 from review.features.export.service import (
     export_cell_data_from, export_scatter_agg_data)
 from review.features.scatter.cell_scope_compute import agg_cell_scope
 from review.features.scatter._observations import build_axis_controls
 from ui import buttons
+
+
+#: The aggregate page's four axis specs, in the order its Axes page lists them.
+_AGG_AXIS_IDS = ("agg_ch_x", "agg_metric_x", "agg_ch_y", "agg_metric_y")
 
 
 def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
@@ -44,42 +47,20 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     ctrl = plotting_band_slot(ctx, "Scatter Plot", "aggregate")
     axes = AxesPage(ctx, ctrl)
 
-    # Per-axis channel + property selectors mirror the cells scatter tab.
-    # The previous monolithic stat-string combo ("Mean Fluorescence GFP")
-    # is replaced; the canonical (channel, metric) pair drives column
-    # resolution and aggregation downstream. The legacy hidden
-    # ``_scatter_agg_stat_x/y_cb`` combos stay as compatibility shims —
-    # ``_update_scatter_menus`` still populates them so older code paths
-    # (export_service, plot_orchestrator) keep working.
-    from review.data.metric_labels import (
-        SYNTHETIC_METRIC_LABEL_TO_KEY as _SYNTHETIC,
-        METRIC_ORDER as _BASE_METRIC_ORDER,
-    )
-    AGG_METRIC_ORDER = list(_BASE_METRIC_ORDER) + list(_SYNTHETIC)
+    # Per-axis channel + property selectors mirror the cells scatter tab: specs (``controls.SPECS``) on the Axes page,
+    # kept on ``ScatterState`` (``agg_ch_x`` …) by the page's binder. The canonical (channel, metric) pair drives column
+    # resolution and aggregation downstream; the legacy hidden ``_scatter_agg_stat_x/y_cb`` combos stay as compatibility
+    # shims, synced from it (``controller.sync_scatter_agg_stat_combos``) for the exporters that still read them.
+    from PySide6.QtWidgets import QComboBox as _QComboBox
+    from review.core import inspector_panels
+    from review.features.scatter import controls as scatter_controls
+    from ui.controls.build import render_rows
 
-    agg_ch_x_cb = reg.register("_scatter_agg_ch_x_cb", QComboBox())
-    agg_ch_x_cb.addItems(["GFP"])
-    agg_ch_x_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    agg_ch_x_cb.currentIndexChanged.connect(lambda _i: on_scatter_agg_axis_change(ctx, "x"))
-    axes.add_scope("X channel", agg_ch_x_cb)
-
-    agg_metric_x_cb = reg.register("_scatter_agg_metric_x_cb", QComboBox())
-    agg_metric_x_cb.addItems(AGG_METRIC_ORDER)
-    agg_metric_x_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    agg_metric_x_cb.currentIndexChanged.connect(lambda _i: redraw_scatter_agg_orchestrate(ctx))
-    axes.add_scope("X property", agg_metric_x_cb)
-
-    agg_ch_y_cb = reg.register("_scatter_agg_ch_y_cb", QComboBox())
-    agg_ch_y_cb.addItems(["GFP"])
-    agg_ch_y_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    agg_ch_y_cb.currentIndexChanged.connect(lambda _i: on_scatter_agg_axis_change(ctx, "y"))
-    axes.add_scope("Y channel", agg_ch_y_cb)
-
-    agg_metric_y_cb = reg.register("_scatter_agg_metric_y_cb", QComboBox())
-    agg_metric_y_cb.addItems(AGG_METRIC_ORDER)
-    agg_metric_y_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    agg_metric_y_cb.currentIndexChanged.connect(lambda _i: redraw_scatter_agg_orchestrate(ctx))
-    axes.add_scope("Y property", agg_metric_y_cb)
+    binder = scatter_controls.binder_for(ctx)
+    axis_bound = render_rows(axes, [s for s in scatter_controls.SPECS if s.id in _AGG_AXIS_IDS], binder, registry=reg)
+    for bound in axis_bound.values():
+        bound.widget.setSizeAdjustPolicy(_QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
+    binder.after_refresh(lambda: inspector_panels.refresh(axes.button))
     # Under Observations: Nanowells these four give way to an X / Y nanowell-metric pair (well medians).
     build_axis_controls(ctx, axes, "aggregate")
     axes.finish()

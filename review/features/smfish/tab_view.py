@@ -207,6 +207,8 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
         "smfish.lut_min": _smfish_redraw,
         "smfish.lut_max": _smfish_redraw,
         "smfish.show_overlays": _smfish_redraw,
+        "smfish.apply": _smfish_apply_to_all,
+        "smfish.refresh": _smfish_redraw,
     })
     render_band(ctrl, controls.placed("channel", "fov", "timepoint", "threshold"), binder, registry=reg)
 
@@ -223,13 +225,7 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
 
     render_form(lut_form, controls.placed("lut_min", "lut_max"), binder, registry=reg)
 
-    apply_btn = buttons.default("Apply global threshold", ctrl)
-    apply_btn.clicked.connect(lambda _=False: _smfish_apply_to_all(ctx))
-    ctrl.add_action(apply_btn)
-
-    refresh_btn = buttons.default("Refresh", ctrl)
-    refresh_btn.clicked.connect(lambda _=False: _smfish_redraw(ctx))
-    ctrl.add_action(refresh_btn)
+    render_band(ctrl, controls.placed("apply", "refresh"), binder, registry=reg)
 
     # A setting that acts at once: a switch named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     render_rows(ColumnRows(display_panel, display_lay), controls.placed("overlays"), binder, registry=reg)

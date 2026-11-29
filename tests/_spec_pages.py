@@ -706,6 +706,13 @@ WALK_EXEMPT = {
     "review.core.fold_change_specs": "the plain Fold change controls, held by the binders of the pages that carry the "
                                      "panel (Bar and Response), so those pages' walks reach them; "
                                      "tests/test_fold_change_specs.py drives them through the real installer",
+    "review.core.statistics_specs": "the SEM / SD choice and the per-FOV switch, held by the binders of the pages that "
+                                    "carry a Statistics row (Bar and Heat Map, whose kept Statistics page is built with "
+                                    "the page, so those pages' walks reach them; Line, Response and the aggregate "
+                                    "Scatter build theirs for the inspector when the row is pressed) and by Batch "
+                                    "Export's Plot form; tests/test_the_statistics_controls_are_specs.py and "
+                                    "tests/test_data_controls_are_not_on_display.py drive them through the real "
+                                    "pages and the real rows, across pages",
     "review.features.home.variables.controls": "the Variables layer's definition rail, on a stub context the Sample Map "
                                                "walk does not build a variable into; "
                                                "tests/test_sample_map_controls_are_specs.py and "

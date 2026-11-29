@@ -92,8 +92,7 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
     # drawn from, so they are the Data tab's Statistics row (``review/core/statistics_panel.py``). The page has
     # no display options of its own: its Display slot is the disabled placeholder.
     from review.core.statistics_panel import make_statistics_panel
-    _stats_btn, _stats_panel, _stats_lay = make_statistics_panel(ctx, line_ctrl)
-    line_ctrl.add_action(_stats_btn)
+    line_ctrl.add_action(make_statistics_panel(ctx, line_ctrl))
 
     export_btn, export_menu, _export_data_act = build_plot_save_menu(
         ctx, line_ctrl,

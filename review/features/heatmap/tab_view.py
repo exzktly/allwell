@@ -130,9 +130,9 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # the error statistic and its replicate unit decide the ``±`` that Show ± error prints — all three change
     # what is computed, not how it is drawn (``review/core/statistics_panel.py``). The page's own two controls
     # (Aggregation, then Rep-set avg) sit above the shared toggles.
-    from review.core.statistics_panel import make_statistics_panel
-    stats_btn, stats_panel, stats_l = make_statistics_panel(
-        ctx, band, tooltip="How each cell's number is computed: a replicate set's average in place of its wells', "
+    from review.core.statistics_panel import make_kept_statistics_panel
+    stats_btn, stats_panel, stats_l = make_kept_statistics_panel(
+        ctx, band, binder, tooltip="How each cell's number is computed: a replicate set's average in place of its wells', "
                            "and the statistic (SEM or SD) and replicate unit of the ± that Show ± error prints")
     own_stats = QWidget(stats_panel)
     own_l = QVBoxLayout(own_stats)

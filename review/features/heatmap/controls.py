@@ -31,6 +31,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from review.core import statistics_specs
 from review.domain.heatmap_metrics import METRIC_MEAN, METRIC_OPTIONS, METRICS_NEEDING_CUTOFF
 from ui import theme
 from review.features.heatmap import controller as hc
@@ -85,6 +86,8 @@ class HeatmapStore:
         return self.ctx.state.heatmap
 
     def read(self, path: str) -> Any | None:
+        if path in statistics_specs.PATHS:
+            return statistics_specs.read(self.ctx, path)
         if path == "heatmap.timepoint":
             return hc.shown_timepoint(self.ctx)
         if path in ("heatmap.grid_rows", "heatmap.grid_cols"):
@@ -111,6 +114,9 @@ class HeatmapStore:
 
     def write(self, path: str, value) -> None:
         ctx, st = self.ctx, self.st
+        if path in statistics_specs.PATHS:
+            statistics_specs.write(ctx, path, value)
+            return
         if path == "heatmap.timepoint":
             hc.set_timepoint(ctx, value)
             return

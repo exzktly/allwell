@@ -20,14 +20,19 @@ Property (``channel_specs``), Fold change (``FOLD_CHANGE_SPECS``), Axes (``axes_
 
 What stays hand-built: **Quick setup**, the Groups heading's menu button (declined: it is a menu of commands — one
 group per row, per column, per value of each variable, the last filled when the menu opens — which is what a hand-built
-command menu is for, and the specs have no menu kind); and the Error band and Points rows, the shared ``sem`` / ``fov``
-toggle banks that every plotting tab's toolbar also holds (R28), not batch state.
+command menu is for, and the specs have no menu kind).
+
+*The Error band and Points rows* are the shared Statistics specs (``review.core.statistics_specs``) over the app's
+plot state, not batch state: the panel's binder resolves their ``stat.*`` paths through :class:`PanelStore` and is
+refreshed whenever either setting changes on any page (``statistics_specs.follow``), so the rows always show what the
+plots show and a run reads ``ctx.state.plot`` as it always has.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from review.core import statistics_specs
 from review.domain.column_histogram import BINS_MAX, BINS_MIN
 from review.features.batch_export.state import AXES, FORMATS, VIEWS
 from ui.controls import spec as k
@@ -59,6 +64,8 @@ class PanelStore:
 
     # ── paths ───────────────────────────────────────────────────────────────
     def read(self, path: str) -> Any | None:
+        if path in statistics_specs.PATHS:
+            return statistics_specs.read(self.panel._ctx, path)
         if path.startswith("pick."):
             _, attr, field = path.split(".")
             return getattr(self.panel._picks[attr], field)
@@ -87,6 +94,9 @@ class PanelStore:
         return getattr(self.out, field)
 
     def write(self, path: str, value) -> None:
+        if path in statistics_specs.PATHS:
+            statistics_specs.write(self.panel._ctx, path, value)
+            return
         if path.startswith("pick."):
             _, attr, field = path.split(".")
             self.panel._set_pick(attr, field, str(value or ""))

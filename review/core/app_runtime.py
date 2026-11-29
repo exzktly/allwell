@@ -137,15 +137,15 @@ class AppRuntime:
         # writes ``…runtime.split.active`` and ctx-based plot handlers read it —
         # so the flag's single home is the runtime, not a bare god-object attr.
         object.__setattr__(self, "split", _FeatureRuntime(s, "_split_"))
-        # App-global per-FOV toggle button bank + observers (shared by the plot
-        # tabs and batch-export panels): ``ctx.runtime.fov.btns`` <-> the
-        # in-place-mutated ``app._fov_btns`` list, ``ctx.runtime.fov.observers``
-        # <-> ``app._fov_observers``. Transient live widgets, never persisted.
+        # App-global per-FOV observers: ``ctx.runtime.fov.observers`` <->
+        # ``app._fov_observers``. Transient live callables, never persisted. The
+        # per-FOV switch itself is a spec on each page's binder
+        # (``review.core.statistics_specs``).
         object.__setattr__(self, "fov", _FeatureRuntime(s, "_fov_"))
-        # App-global SEM/SD error-band toggle bank + observers (shared by every
-        # plot tab's Error Band control): ``ctx.runtime.sem.btns`` <->
-        # ``app._sem_btns`` and ``ctx.runtime.sem.observers`` <->
-        # ``app._sem_observers``. Live widgets, never persisted.
+        # App-global SEM/SD error-band observers (``ctx.runtime.sem.observers``
+        # <-> ``app._sem_observers``) and the binders that follow the setting
+        # (``ctx.runtime.sem.binders``, held weakly). Live objects, never
+        # persisted.
         object.__setattr__(self, "sem", _FeatureRuntime(s, "_sem_"))
         # Per-well / per-group aggregation delegates. Production ``ReviewApp``
         # exposes neither (the DataFrame path is used); the pure-logic test apps

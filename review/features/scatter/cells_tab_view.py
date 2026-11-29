@@ -118,36 +118,16 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
         "Scatter display options: layout, color-by-time and a highlighted set of saved cells")
     ctrl.add_action(_disp_btn)
 
-    # Layout: overlay every group on one axis (default, interactive) or stack
-    # one group per axis below the other (view-only comparison) — mirrors the
-    # Distribution tab's Overlay / Faceted choice.
-    _disp_lay.addWidget(QLabel("Layout", _disp_panel))
-    layout_cb = reg.register("_scatter_layout_cb", QComboBox(_disp_panel))
-    layout_cb.addItems(["Overlay", "Separate axes"])
-    layout_cb.currentIndexChanged.connect(
-        lambda _i: redraw_scatter_orchestrate(ctx))
-    _disp_lay.addWidget(layout_cb)
-    reg.register("_scatter_layout_var", layout_cb)
-
-    # "Color by time": colour each point by its timepoint instead of by well
-    # identity, so a well's cloud shows its evolution over time. With more than
-    # one well selected the view auto-stacks into one panel per well (overlaying
-    # several time-coloured clouds on one axis would be unreadable).
-    # Switches, each acting at once, named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
+    # Layout and Color by time are specs (``controls.SPECS``), rendered as rows of the Display page and kept on the
+    # state by the page's binder.
+    from review.features.scatter import controls as scatter_controls
+    from ui.controls.binding import Binder
+    from ui.controls.build import ColumnRows, render_rows
+    binder = reg.register("_scatter_binder", Binder(scatter_controls.ScatterStore(ctx)))
+    drawn = render_rows(ColumnRows(_disp_panel, _disp_lay), scatter_controls.SPECS, binder, registry=reg)
+    reg.register("_scatter_layout_var", drawn["layout"].widget)   # legacy alias → same widget
+    binder.refresh()
     from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
-    color_by_tp_btn = reg.register("_scatter_color_by_tp_btn", _ToggleSwitch("Color by time", ctrl))
-    color_by_tp_btn.setChecked(bool(ctx.state.scatter.color_by_tp))
-    color_by_tp_btn.setToolTip(
-        "Color each point by its timepoint. With multiple wells selected, "
-        "wells are shown as stacked panels.")
-
-    def _toggle_color_by_tp(checked: bool) -> None:
-        on = bool(checked)
-        ctx.state.scatter.color_by_tp = on
-        redraw_scatter_orchestrate(ctx)
-
-    color_by_tp_btn.clicked.connect(_toggle_color_by_tp)
-    _disp_lay.addWidget(color_by_tp_btn)
 
     # "Apply gates" — in the band, with the other choices of which cells are plotted: on, it keeps only the
     # cells inside the gate boxes, a subset of the cloud, so it is a Data choice and not one of Display's

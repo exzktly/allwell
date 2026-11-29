@@ -106,6 +106,10 @@ def build_scatter_tab(ctx, parent: QWidget) -> None:
             finally:
                 toggle.blockSignals(blocked)
         _show_mode_controls(ctx, mode)
+        # Which controls the page offers is a predicate of its mode (``controls.ScatterStore.in_mode``).
+        binder = ctx.widgets.get_or_none("_scatter_binder")
+        if binder is not None:
+            binder.refresh()
         # The inspector holds the last mode's pages and figure style until told; a page change would refill it, a
         # mode change is not one (review row C1).
         from review.core import inspector_service

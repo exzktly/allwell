@@ -1181,12 +1181,10 @@ def _apply_scatter(ctx, state: dict) -> None:
     if _sc is not None:
         if "color_by_tp" in state:
             _sc.color_by_tp = bool(state["color_by_tp"])
-            btn = ctx.widgets.get_or_none("_scatter_color_by_tp_btn")
-            if btn is not None:
-                try:
-                    btn.setChecked(_sc.color_by_tp)
-                except Exception:
-                    swallowed()
+            # Its switch is a control spec: the page's binder re-reads it (``ui.controls``).
+            binder = ctx.widgets.get_or_none("_scatter_binder")
+            if binder is not None:
+                binder.refresh()
         if "gates_hidden" in state:
             _sc.gates_hidden = bool(state["gates_hidden"])
         if "highlight_saved_cells" in state:

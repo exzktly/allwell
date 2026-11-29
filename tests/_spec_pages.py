@@ -63,9 +63,25 @@ def _distribution_views(ctx):
     return [("as built", lambda: ctx.widgets.get("_distribution_binder").refresh())]
 
 
+def _scatter_page(qtbot, tmp_path):
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "Scatter Plot", build_mini_dataset(tmp_path / "mini"))
+    ctx.state.selection.selected_wells = set(sorted(ctx.state.dataset.well_paths)[:2])
+    return ctx
+
+
+def _scatter_views(ctx):
+    """Both modes: a control's mode is a predicate of the page's state, so each is walked in each."""
+    return [(mode, (lambda m=mode: ctx.runtime.scatter.set_mode(m))) for mode in ("cells", "aggregate")]
+
+
 #: ``module defining SPECS -> (build, views, binder_of)``.
 SPEC_PAGES = {
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder),
     "review.features.distribution.controls": (_distribution_page, _distribution_views,
                                               lambda ctx: ctx.widgets.get("_distribution_binder")),
+    "review.features.scatter.controls": (_scatter_page, _scatter_views,
+                                         lambda ctx: ctx.widgets.get("_scatter_binder")),
 }

@@ -32,6 +32,8 @@ class ScatterState:
     the "every cell was cut" notice on the status bar and still owns it, so a
     later successful redraw knows to take its own message down without
     clobbering one another part of the app has since posted there.
+    ``layout`` — the per-cell scatter's Layout, as its list names it
+    (``controls.LAYOUTS``): every group on one axis, or one axis per group.
     """
 
     mode: str = "cells"
@@ -39,3 +41,4 @@ class ScatterState:
     gates_hidden: bool = False
     apply_gates_to_points: bool = False
     cut_status_posted: bool = False
+    layout: str = "Overlay"

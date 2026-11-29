@@ -149,8 +149,7 @@ def redraw_scatter(
     # whenever "Color by time" is on — overlaid time-coloured clouds are noise,
     # so each well gets its own time-coloured panel via _render_scatter_faceted.
     color_by_tp = bool(ctx.state.scatter.color_by_tp)
-    _lay = ctx.widgets.get_or_none("_scatter_layout_var")
-    _separate = _lay is not None and str(_lay.currentText()).startswith("Separate")
+    _separate = str(getattr(ctx.state.scatter, "layout", "Overlay") or "").startswith("Separate")
     if len(scatter_data) > 1 and (color_by_tp or _separate):
         _render_scatter_faceted(ctx, scatter_data, col_x, col_y, tps_list)
         return

@@ -27,8 +27,9 @@ from PySide6.QtWidgets import (
 
 from analyze.advanced_section import AnalyzeAdvancedSectionMixin
 from analyze.form_chrome import AnalyzeFormChromeMixin
-from analyze.form_controls import INPUT_BROWSE
-from ui.controls.build import render_actions
+from analyze.form_state import DEFAULT_SEG_METHOD
+from analyze.form_controls import INPUT_BROWSE, SEG_METHOD
+from ui.controls.build import build_control, render_actions
 from analyze.storage_options import storage_options
 from analyze.well_scope import AnalyzeRunScopeMixin, well_scope_options
 from analyze.domain.fields import (  # noqa: F401 — re-exported for analyze.tab
@@ -187,26 +188,23 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._fluor_add_row("GFP")
         self._build_channel_list_controls(sec)
 
+    def _follow_seg_method(self, _index: int = 0) -> None:
+        """The method picker changed (a person, a restore or the nanowell mode): the state follows, before anything reacts."""
+        self._form_state.seg_method = self._seg_method_cb.currentData() or DEFAULT_SEG_METHOD
+        self._form_binder.refresh()          # the tooltip names the chosen method
+
     def _build_segmentation_section(self, parent: QWidget) -> None:
         """The method, the channel it segments, and the method's own settings."""
         sec = self._section(parent, "Segmentation")
 
         seg_row = self._row(sec, "Method")
-        self._seg_method_cb = QComboBox(seg_row)
-        # Cellpose is a removable, torch-backed segmenter (profiles/full.toml). A
-        # profile that doesn't list "Cellpose" (e.g. the StarDist-only thin build)
-        # ships no torch/cellpose, so its methods can't run — drop them from the
-        # picker instead of offering a choice that would fail at pipeline start.
-        from core.profile import active_profile
-        _prof = active_profile()
-        _cellpose_ok = _prof.features is None or "Cellpose" in _prof.features
-        for _value, _label in self._SEG_METHODS:
-            if not _cellpose_ok and _value.startswith("cellpose"):
-                continue
-            self._seg_method_cb.addItem(_label, userData=_value)
-        self._seg_method_cb.currentIndexChanged.connect(
-            lambda _i: self._seg_method_cb.setToolTip(self._seg_method_cb.currentText()))
-        self._seg_method_cb.setToolTip(self._seg_method_cb.currentText())
+        # A spec (analyze/form_controls.py): the methods this build can run, the tooltip naming the chosen one, and
+        # the reason the picker is fixed in nanowell mode. The state follows the picker on every change.
+        widget, adapter = build_control(SEG_METHOD, None, store=self._form_binder.store)
+        self._form_binder.attach(SEG_METHOD, widget, adapter, home=SEG_METHOD.place.home)
+        self._seg_method_cb = widget
+        self._form_binder.refresh()          # fills the methods and shows the state's
+        self._seg_method_cb.currentIndexChanged.connect(self._follow_seg_method)
         seg_row.layout().addWidget(self._seg_method_cb, 1)
         # The method's "use when…" line sits under the picker it describes. It
         # turns into the segmentation error, in the error style, while the
@@ -387,7 +385,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         opts = dict(
             raw=Path(raw_text) if (raw_text := self._form_state.input_dir.strip()) else "",
             scratch_dir=self._scratch_edit.text().strip() or None,
-            nuclear_token=self._nuclear_token_edit.text().strip() or "NIR",
+            nuclear_token=self._form_state.nuclear_token.strip() or "NIR",
             fluor_tokens=self._fluor_tokens_list(),
             csv_prefix=self._csv_prefix_edit.text().strip() or "measurements",
             tophat_radius_nir=self._tophat_radius_nir_edit.text(),

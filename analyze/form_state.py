@@ -7,7 +7,8 @@ own change signals, so a restore that sets a widget (a preset, a sidecar, a queu
 the same signal it always raised. The on-disk keys of a preset, a saved run and a queued job are not touched: they are
 written from these values by the same code as before.
 
-Cards converted so far: *Data* (the input folder), *Channels* (the rows) and *Segmentation* (method, channel).
+Cards converted so far: *Data* (the input folder), *Channels* (the rows) and *Segmentation* (the method and its
+channel; the per-method parameter pages are not yet).
 """
 
 from __future__ import annotations
@@ -35,6 +36,11 @@ class AnalyzeFormState:
 
     #: Data: the input folder as shown (the raw text; readers strip it).
     input_dir: str = ""
+    #: Segmentation: the method (its CLI value) and the channel the cells are found in, as typed.
+    seg_method: str = DEFAULT_SEG_METHOD
+    nuclear_token: str = DEFAULT_NUCLEAR_TOKEN
+    #: Segmentation: the method is fixed (a nanowell array is always segmented label-free).
+    method_locked: bool = False
     #: Channels: one entry per row, in the rows' order (``analyze.channel_rows`` adds and removes them with the rows).
     channels: list[ChannelState] = field(default_factory=list)
 

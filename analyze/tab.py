@@ -39,7 +39,7 @@ from ui import theme
 from widgets.footer_scroll_area import FooterScrollArea
 from core.safe import swallowed
 from analyze.bg_map import AnalyzeBackgroundMapMixin
-from analyze.form_controls import AnalyzeFormStore
+from analyze.form_controls import SEG_METHODS, AnalyzeFormStore
 from analyze.form_state import AnalyzeFormState
 from analyze.channel_rows import AnalyzeChannelRowsMixin
 from analyze.domain.input import AnalyzeInputMixin
@@ -207,17 +207,11 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
 
     # Segmentation routines: (CLI value, friendly label). The combo stores the
     # value in userData so the label can read naturally without changing argv.
-    _SEG_METHODS = (
-        ("stardist_nuclei", "StarDist — nuclei"),
-        ("stardist_seeded_watershed_cell", "StarDist + watershed — cell"),
-        ("cellpose", "Cellpose (general)"),
-        ("cellpose_labelfree", "Label-free (Cellpose, brightfield)"),
-        ("classical_threshold", "Classical (Otsu + watershed)"),
-    )
+    _SEG_METHODS = SEG_METHODS
 
     def _seg_method(self) -> str:
         """The canonical segmentation-method value behind the combo selection."""
-        return self._seg_method_cb.currentData() or "stardist_nuclei"
+        return self._form_state.seg_method or "stardist_nuclei"
 
 
     # Sensible default morphology features (centroids are always emitted by the

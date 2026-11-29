@@ -198,7 +198,7 @@ class AnalyzeSchemaSectionMixin:
             # other half of this flag; both must agree.
             self._run_btn.setEnabled(not self._running and not self.has_pending_inputs())
 
-        nuclear_tok = (self._nuclear_token_edit.text().strip() if hasattr(self, "_nuclear_token_edit") else "NIR") or "NIR"
+        nuclear_tok = (self._form_state.nuclear_token.strip() if hasattr(self, "_nuclear_token_edit") else "NIR") or "NIR"
         fluor_toks  = self._fluor_tokens_list() if self._fluor_rows else ["GFP"]
         fluor_toks  = fluor_toks or ["GFP"]
 

@@ -220,7 +220,7 @@ class AnalyzeSegParamsMixin:
 
     def _hand_segmentation_channel_to_rows(self) -> None:
         """List the segmentation channel among the fluorescent channels, if it is real and not there yet."""
-        token = self._nuclear_token_edit.text().strip()
+        token = self._form_state.nuclear_token.strip()
         if not token or not getattr(self, "_seg_channel_known", False):
             return
         if token.lower() in {t.lower() for t in self._fluor_tokens_list()}:
@@ -428,7 +428,7 @@ class AnalyzeSegParamsMixin:
         method = self._seg_method()
         if method == "stardist_seeded_watershed_cell":
             cyto = self._cytoplasm_edit.text().strip()
-            nuc = self._nuclear_token_edit.text().strip()
+            nuc = self._form_state.nuclear_token.strip()
             if not cyto:
                 errors.append("Watershed mode requires a cytoplasm channel.")
             if channels and cyto and cyto == nuc:
@@ -458,7 +458,7 @@ class AnalyzeSegParamsMixin:
         phase = self._phase_token()
         slots = phase_role_conflicts(
             method, phase_token=phase,
-            nuclear_token=self._nuclear_token_edit.text(),
+            nuclear_token=self._form_state.nuclear_token,
             cytoplasm_token=self._cytoplasm_edit.text(),
         )
         label = {"nuclear": "segmentation channel", "cytoplasm": "cytoplasm channel"}
@@ -503,6 +503,8 @@ class AnalyzeSegParamsMixin:
         separate one (a nuclear stain no row lists), so any name can be typed, and a listed channel can be picked."""
         self._nuclear_token_edit = TextCombo(row)
         self._nuclear_token_edit.setText("NIR")
+        # The state follows the field on every change, typed or set, before anything reacts to it.
+        self._nuclear_token_edit.textChanged.connect(lambda text: setattr(self._form_state, "nuclear_token", text))
         self._nuclear_token_edit.setFixedWidth(_SEG_CHANNEL_FIELD_W)
         self._nuclear_token_edit.setToolTip(
             "The channel the cells are found in. Type its name as it appears in the filenames, or pick one of the "
@@ -530,7 +532,7 @@ class AnalyzeSegParamsMixin:
                 field.set_options(listed)
         if phase_locked is None:
             phase_locked = self._seg_method() == "cellpose_labelfree" if hasattr(self, "_seg_method_cb") else False
-        token = edit.text().strip()
+        token = self._form_state.nuclear_token.strip()
         if not token or phase_locked:
             note.setVisible(False)
             return

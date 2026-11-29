@@ -87,3 +87,39 @@ def test_a_restore_that_replaces_the_rows_replaces_the_state(tab):
     assert tab._form_state.smfish_tokens() == ["B"] and tab._form_state.phase_token() == "C"
     tab._set_fluor_rows(["X"], smfish=[], phase="")
     assert tab._form_state.fluor_tokens() == ["X"] and len(tab._form_state.channels) == 1
+
+
+# ── A3: Segmentation ──────────────────────────────────────────────────────────
+
+def test_the_method_picker_is_a_spec_offering_the_builds_methods(tab):
+    assert bound_of(tab._seg_method_cb).spec.id == "analyze_seg_method"
+    offered = [tab._seg_method_cb.itemData(i) for i in range(tab._seg_method_cb.count())]
+    assert offered[0] == "stardist_nuclei" and "classical_threshold" in offered
+    assert tab._seg_method_cb.toolTip() == tab._seg_method_cb.currentText()
+
+
+def test_the_method_the_run_collects_is_the_state_however_the_picker_was_set(tab):
+    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("classical_threshold"))
+    assert tab._form_state.seg_method == "classical_threshold" and tab._seg_method() == "classical_threshold"
+    assert tab._collect_run_spec().opts["segmentation_method"] == "classical_threshold"
+    assert tab._seg_method_cb.toolTip() == tab._seg_method_cb.currentText()      # follows the choice
+
+
+def test_the_segmentation_channel_the_run_collects_is_the_state(tab):
+    tab._nuclear_token_edit.setText("DAPI")
+    assert tab._form_state.nuclear_token == "DAPI"
+    assert tab._collect_run_spec().opts["nuclear_token"] == "DAPI"
+    tab._nuclear_token_edit.setText("   ")
+    assert tab._collect_run_spec().opts["nuclear_token"] == "NIR"                # blank still means the default
+
+
+def test_the_nanowell_mode_fixes_the_method_with_its_reason_and_gives_it_back(tab):
+    from analyze.form_controls import METHOD_LOCKED
+
+    tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("classical_threshold"))
+    tab._form_state.method_locked = True
+    tab._form_binder.refresh()
+    assert not tab._seg_method_cb.isEnabled() and METHOD_LOCKED in tab._seg_method_cb.toolTip()
+    tab._form_state.method_locked = False
+    tab._form_binder.refresh()
+    assert tab._seg_method_cb.isEnabled() and tab._seg_method() == "classical_threshold"

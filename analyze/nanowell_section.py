@@ -515,10 +515,12 @@ class AnalyzeNanowellSectionMixin:
             if self._nanowell_previous_method is None:
                 self._nanowell_previous_method = self._seg_method_cb.currentIndex()
             self._seg_method_cb.setCurrentIndex(index)
-            self._seg_method_cb.setEnabled(False)
+            self._form_state.method_locked = True
+            self._form_binder.refresh()          # the picker greys itself, with its reason
         elif not on and self._nanowell_previous_method is not None:
             self._seg_method_cb.setCurrentIndex(self._nanowell_previous_method)
-            self._seg_method_cb.setEnabled(True)
+            self._form_state.method_locked = False
+            self._form_binder.refresh()
             self._nanowell_previous_method = None
         # The hint below the section names the selected method; in nanowell mode there is none to name.
         self._refresh_segmentation_hints()

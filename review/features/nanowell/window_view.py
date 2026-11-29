@@ -15,7 +15,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget)
 
 from review.features.nanowell import _window_controller as wnc
-from review.features.nanowell.state import POPOUT_LAYOUTS
+from review.features.nanowell._section_controls import SECTION_SPECS, render_setting
+from ui.controls.binding import bound_of
 from widgets.flow_layout import FlowLayout, flow_group, sync_flow_height
 from ui import buttons
 from ui import theme
@@ -140,73 +141,37 @@ def build_window_strip(ctx, parent) -> QWidget:
     return strip
 
 
-_SOURCE_TIP = ("What the pop-out shows: the selected nanowell over time, the nanowells inside the Distribution window, "
-               "or the nanowells the Statistics view's Rare responders test flagged, for review by eye.")
-_LAYOUT_TIP = ("How the window's nanowells are laid out: one row of crops over time for each (Rows), or all at once "
-               "as an artificial hex array, a patch for each source well, once per timepoint chosen in Timepoints, side by "
-               "side (Hex).")
-_LAYOUT_NAMES = {"rows": "Rows", "hex": "Hex"}
-_SORT_TIP = ("The order the hex composite's tiles are placed in, filling each well's patch row by row from its top "
-             "left: the window's rank, or a metric's value at the first timepoint shown. The title says which.")
-_ORDER_TIP = "Largest first (descending) or smallest first (ascending)."
-_LABEL_TIP = ("A metric written in each tile's top-left corner, at the timepoint of the panel it is in (a dash where "
-              "the nanowell has no value). Zoom in to read it on a full page.")
-_COLOUR_TIP = ("What the stripe under each tile of the hex composite says, keyed under the title: the tile's source "
-               "well, its well's value of a sample variable (the same colors that variable has on every plot), or "
-               "nothing.")
-
-
 def build_popout_window_controls(ctx, window) -> QHBoxLayout:
-    """The pop-out's row for the window: **Show** (this nanowell | the window), **Layout**, and ◀ Page k of n ▶. The
-    hex composite's timepoints are the **Timepoints** menu's, drawn side by side (``popout_view``), so there is no
-    stepper here. While the window is shown, the row above's **Go to nanowell** is hidden: it names one nanowell, and
-    the figure is of many from several wells. **Colour** (the hex layout only) chooses what the composite's stripes say, and **Sort** and its
-    order what its tiles are placed by, **Corner** the metric written in each tile's corner.
-    Registers ``_nw_popout_source_cb``, ``_nw_popout_layout_cb``, ``_nw_popout_colour_cb``, ``_nw_popout_page_prev``,
-    ``_nw_popout_page_label``, ``_nw_popout_page_next`` and ``_nw_popout_window_refresh``."""
-    source = QComboBox(window)
-    source.addItem("This nanowell", "selected")
-    source.addItem("Window", "window")
-    source.addItem("Flagged (rare responders)", "responders")
-    source.setToolTip(_SOURCE_TIP)
-    layout = QComboBox(window)
-    for key in POPOUT_LAYOUTS:
-        layout.addItem(_LAYOUT_NAMES[key], key)
-    layout.setToolTip(_LAYOUT_TIP)
-    colour = QComboBox(window)
-    colour.setToolTip(_COLOUR_TIP)
-    colour_caption = QLabel("Color", window)
-    sort = QComboBox(window)
-    sort.setToolTip(_SORT_TIP)
-    for label, key in wnc.composite_sort_choices():
-        sort.addItem(label, key)
-    order = QComboBox(window)
-    order.setToolTip(_ORDER_TIP)
-    order.addItem("Descending", True)
-    order.addItem("Ascending", False)
-    sort_caption = QLabel("Sort", window)
-    corner = QComboBox(window)
-    corner.setToolTip(_LABEL_TIP)
-    for label, key in wnc.composite_label_choices():
-        corner.addItem(label, key)
-    corner_caption = QLabel("Corner", window)
+    """The pop-out's row for the window: **Show** (this nanowell | the window | flagged), **Layout**, and ◀ Page k of
+    n ▶. The controls are specs of ``_section_controls`` (``POPOUT_WINDOW_SPECS``) rendered once here; each caption
+    travels with its box in a group, and a group is shown while one of its controls is. The hex composite's
+    timepoints are the **Timepoints** menu's, drawn side by side (``popout_view``), so there is no stepper here. While
+    the window is shown, **Go to nanowell** is hidden: it names one nanowell, and the figure is of many from several
+    wells. **Color** (the hex layout only) chooses what the composite's stripes say, **Sort** and its order what its
+    tiles are placed by, **Corner** the metric written in each tile's corner.
+    Registers each control under its old name, ``_nw_popout_page_prev``, ``_nw_popout_page_label``,
+    ``_nw_popout_page_next`` and ``_nw_popout_window_refresh``."""
+    binder = ctx.widgets.get("_nw_binder")
+
+    def grouped(caption: str, *spec_ids: str):
+        widgets = [render_setting(ctx, spec_id, ctx_name(spec_id)) for spec_id in spec_ids]
+        group = flow_group(window, QLabel(caption, window), *widgets) if caption else flow_group(window, *widgets)
+        binder.attach_group(group, [bound_of(w) for w in widgets])
+        return group
+
+    def ctx_name(spec_id: str) -> str:
+        return next(s.registry for s in SECTION_SPECS if s.id == spec_id)
+
     prev, following = buttons.tool_button(window), buttons.tool_button(window)
     buttons.set_icon(prev, "chevron-left")
     buttons.set_icon(following, "chevron-right")
     page = QLabel("", window)
     pager = (prev, page, following)
     row = QHBoxLayout()
-    show_caption, layout_caption = QLabel("Show", window), QLabel("Layout", window)
-    row.addWidget(flow_group(window, show_caption, source))
-    layout_group = flow_group(window, layout_caption, layout)
-    row.addWidget(layout_group)
-    # Each caption travels with its box in a group, and a group is hidden whole so no caption is left without its box;
-    # the controls inside are hidden with it, so each reads as hidden to whoever holds it.
-    hex_groups = (flow_group(window, colour_caption, colour), flow_group(window, sort_caption, sort, order),
-                  flow_group(window, corner_caption, corner))
-    hex_only = (colour_caption, colour, sort_caption, sort, order, corner_caption, corner)
-    for group in hex_groups:
-        row.addWidget(group)
+    # Each caption travels with its box in a group, and a group is hidden whole so no caption is left without its box.
+    for caption, ids in (("Show", ("popout_source",)), ("Layout", ("popout_layout",)), ("Color", ("popout_colour",)),
+                         ("Sort", ("popout_sort", "popout_order")), ("Corner", ("popout_corner",))):
+        row.addWidget(grouped(caption, *ids))
     for widget in pager:
         row.addWidget(widget)
 
@@ -214,56 +179,16 @@ def build_popout_window_controls(ctx, window) -> QHBoxLayout:
         st = _state(ctx)
         if st is None:
             return
-        in_window = st.popout_source == "window"
-        many = in_window or st.popout_source == "responders"     # rows of many nanowells, paged
-        result = wnc.current(st)[1]
-        blocked = [w.blockSignals(True) for w in (source, layout, colour, sort, order, corner)]
-        try:
-            source.setItemText(1, f"Window ({len(result.rows):,})" if result is not None and result.rows else "Window")
-            source.setItemText(2, f"Flagged ({len(st.rare_flagged):,})" if st.rare_flagged
-                               else "Flagged (rare responders)")
-            source.setCurrentIndex(source.findData(st.popout_source))
-            layout.setCurrentIndex(layout.findData(st.popout_layout))
-            for widget in (layout_group, layout_caption, layout):   # a layout for the window's nanowells: none for one
-                widget.setVisible(in_window)
-            colour.clear()
-            for label, key in wnc.composite_colour_choices(ctx):
-                colour.addItem(label, key)
-            colour.setCurrentIndex(max(0, colour.findData(wnc.composite_colour_key(ctx, st))))
-            sort.setCurrentIndex(max(0, sort.findData(st.composite_sort)))
-            order.setCurrentIndex(order.findData(bool(st.composite_desc)))
-            corner.setCurrentIndex(max(0, corner.findData(st.composite_label)))
-        finally:
-            for widget, was in zip((source, layout, colour, sort, order, corner), blocked):
-                widget.blockSignals(was)
-        for widget in hex_groups + hex_only:
-            widget.setVisible(in_window and st.popout_layout == "hex")
+        many = st.popout_source in ("window", "responders")     # rows of many nanowells, paged
+        binder.refresh()
         pages = wnc.page_count(st)
         page.setText(f"Page {st.window_page + 1} of {pages}")
         for widget in pager:
             widget.setVisible(many and pages > 1)
-        zoom = ctx.widgets.get_or_none("_nw_popout_zoom_refresh")
-        if callable(zoom):
-            zoom()
-        go_to = ctx.widgets.get_or_none("_nw_popout_go_to_btn")
-        if go_to is not None:
-            go_to.setVisible(not many)                   # one nanowell's button: no meaning over many
 
-    source.currentIndexChanged.connect(lambda _i: wnc.set_popout_source(ctx, source.currentData()))
-    layout.currentIndexChanged.connect(lambda _i: wnc.set_popout_layout(ctx, layout.currentData()))
-    colour.currentIndexChanged.connect(lambda _i: wnc.set_composite_colour(ctx, colour.currentData()))
-    sort.currentIndexChanged.connect(lambda _i: wnc.set_composite_sort(ctx, sort.currentData()))
-    order.currentIndexChanged.connect(lambda _i: wnc.set_composite_desc(ctx, order.currentData()))
-    corner.currentIndexChanged.connect(lambda _i: wnc.set_composite_label(ctx, corner.currentData()))
     prev.clicked.connect(lambda _=False: wnc.step_window_page(ctx, -1))
     following.clicked.connect(lambda _=False: wnc.step_window_page(ctx, 1))
     reg = ctx.widgets
-    reg.register("_nw_popout_source_cb", source)
-    reg.register("_nw_popout_layout_cb", layout)
-    reg.register("_nw_popout_colour_cb", colour)
-    reg.register("_nw_popout_sort_cb", sort)
-    reg.register("_nw_popout_order_cb", order)
-    reg.register("_nw_popout_label_cb", corner)
     reg.register("_nw_popout_page_prev", prev)
     reg.register("_nw_popout_page_label", page)
     reg.register("_nw_popout_page_next", following)
@@ -273,10 +198,6 @@ def build_popout_window_controls(ctx, window) -> QHBoxLayout:
 
 
 _HIDE_TIP = "Hide the pop-out's control rows to give the figure the whole window; show them again here."
-_RESET_ZOOM_TIP = ("Back to the whole composite: undoes the wheel's zoom and a drag's pan. Greyed while the view is "
-                   "already whole; the Hex layout only.")
-
-
 def build_popout_chrome(ctx, window, rows, hidden: bool = False) -> QHBoxLayout:
     """The bar above the pop-out's control rows, always visible: **Hide controls** (and **Show controls**) folds
     the rows away — the figure takes the whole window — and **Reset zoom** returns the hex composite to the whole
@@ -291,24 +212,18 @@ def build_popout_chrome(ctx, window, rows, hidden: bool = False) -> QHBoxLayout:
     toggle.setToolButtonStyle(Qt.ToolButtonTextOnly)
     toggle.setProperty("variant", "default")
     toggle.setToolTip(_HIDE_TIP)
-    reset = buttons.default("Reset zoom", window)
-    reset.setToolTip(_RESET_ZOOM_TIP)
+    reset = render_setting(ctx, "popout_reset_zoom", "_nw_popout_reset_zoom_btn")
 
     def set_hidden(hidden: bool) -> None:
         rows.setVisible(not hidden)
         toggle.setText("Show controls ▸" if hidden else "Hide controls ▾")
 
     def zoom_refresh() -> None:
-        st = _state(ctx)
-        hex_shown = st is not None and st.popout_source == "window" and st.popout_layout == "hex"
-        reset.setVisible(hex_shown)
-        reset.setEnabled(hex_shown and st.composite_view is not None)
+        ctx.widgets.get("_nw_binder").refresh()
 
     toggle.toggled.connect(set_hidden)
-    reset.clicked.connect(lambda _=False: wnc.reset_composite_zoom(ctx))
     reg = ctx.widgets
     reg.register("_nw_popout_controls_btn", toggle)
-    reg.register("_nw_popout_reset_zoom_btn", reset)
     reg.register("_nw_popout_zoom_refresh", zoom_refresh)
     toggle.setChecked(hidden)
     set_hidden(hidden)

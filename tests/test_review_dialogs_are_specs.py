@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QDialog  # noqa: E402
 
 from tests.test_local_storage import home, populated  # noqa: E402,F401
+from tests.test_nanowell_page_array_layers import qc_page  # noqa: E402,F401
 
 
 class _Fit:
@@ -97,3 +98,19 @@ def test_storage_ticks_live_in_state_and_clear_is_destructive_and_not_the_defaul
     assert keys == [k for k in keys if dialog.state.read(f"storage.{k}")] and keys
     dialog.binder.bound(f"area_{keys[0]}").widget.setChecked(False)
     assert dialog.state.read(f"storage.{keys[0]}") is False and keys[0] not in dialog.selected_keys()
+
+
+def test_popout_window_controls_are_specs_and_a_choice_reaches_the_page_state(qc_page):  # noqa: F811
+    from review.features.nanowell import tab_view
+
+    ctx = qc_page
+    window = tab_view._popout_window(ctx)
+    window.show()                                           # non-modal, as it is used
+    state = ctx.state.feature_slice("nanowell")
+    source = ctx.widgets.get("_nw_popout_source_cb")
+    assert source.property("specId") == "popout_source"
+    source.setCurrentIndex(source.findData("window"))
+    assert state.popout_source == "window"                  # the spec's write went through the controller
+    go_to = ctx.widgets.get("_nw_popout_go_to_btn")
+    assert go_to.property("specId") == "go_to_popout" and not go_to.isDefault()
+    assert not go_to.isVisibleTo(window)                    # one nanowell's button: none over many

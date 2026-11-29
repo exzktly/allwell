@@ -33,7 +33,7 @@ from review.features.nanowell.exclude_view import build_exclude_controls
 from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import _section_controls
 from review.features.nanowell._section_controls import (  # noqa: E402,F401 — the texts, where the specs are
-    CLEAR_ANCHOR_TIP as _CLEAR_ANCHOR_TIP, CROP_CELLS_TIP as _CROP_CELLS_TIP, IMAGES as _IMAGES,
+    CLEAR_ANCHOR_TIP as _CLEAR_ANCHOR_TIP, GO_TO_TIP as _GO_TO_TIP, CROP_CELLS_TIP as _CROP_CELLS_TIP, IMAGES as _IMAGES,
     IMAGE_TIP as _IMAGE_TIP, NOTES_TIP as _NOTES_TIP, NOTES_VIEWS, ONE_TIP as _ONE_TIP, OVERLAYS_TIP as _OVERLAYS_TIP,
     POSITIONS as _POSITIONS, POSITIONS_TIP as _POSITIONS_TIP, RERUN_TIP as _RERUN_TIP,
  CROP_METRICS_TIP as _CROP_METRICS_TIP, EXTREMES_TIP as _EXTREMES_TIP,
@@ -110,8 +110,6 @@ _VIEW_TIPS = {
                    "Timepoint — t-tests, Mann-Whitney, Kolmogorov-Smirnov or Dunnett, with an omnibus, adjusted p "
                    "and effect sizes."),
 }
-_GO_TO_TIP = ("Show this nanowell on Identity ▸ Blink: its well's two montages alternating, zoomed onto it, with its "
-              "address ringed — to see whether its address names the same nanowell over time.")
 _EXTREMES_TPS_TIP = ("The timepoints the montage shows as columns. Fewer columns give larger crops; the ranking "
                      "timepoint is always shown.")
 #: How long the page's canvas must hold one size before the Array view is re-fitted to it, in milliseconds.
@@ -641,18 +639,9 @@ def _crops_header(ctx, parent) -> QWidget:
     row.addWidget(title)
     row.addWidget(render_setting(ctx, "crop_cells", "_nw_strip_cells_box"))
     row.addWidget(render_setting(ctx, "image_channel", "_nw_strip_image_channel_cb"))
-    row.addWidget(_go_to_button(ctx, "_nw_strip_go_to_btn", host))
+    row.addWidget(render_setting(ctx, "go_to_strip", "_nw_strip_go_to_btn"))
     row.addWidget(button)
     return host
-
-
-def _go_to_button(ctx, name: str, parent) -> QPushButton:
-    """**Go to nanowell**: the crops' nanowell on Identity ▸ Blink (``controller.go_to_site_in_blink``)."""
-    button = buttons.default("Go to nanowell", parent)
-    button.setToolTip(_GO_TO_TIP)
-    button.clicked.connect(lambda _=False: nwc.go_to_site_in_blink(ctx))
-    ctx.widgets.register(name, button)
-    return button
 
 
 def _open_popout(ctx) -> None:
@@ -755,7 +744,7 @@ def _popout_controls(ctx, window) -> QHBoxLayout:
     row.addWidget(render_setting(ctx, "popout_metrics", "_nw_popout_metrics_box"))
     row.addWidget(render_setting(ctx, "popout_labels", "_nw_popout_labels_box"))
     row.addStretch(1)
-    row.addWidget(_go_to_button(ctx, "_nw_popout_go_to_btn", window))
+    row.addWidget(render_setting(ctx, "go_to_popout", "_nw_popout_go_to_btn"))
     return row
 
 

@@ -17,10 +17,12 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 from ui import theme as _theme
+from ui.text_roles import NOT_RECORDED
 
 #: The Parameter column never takes less than this, however narrow the page.
 _PARAM_COLUMN_MIN_W = 120
@@ -72,9 +74,9 @@ def _raw_pipeline_info(ctx) -> dict:
     return dict(getattr(ds, "pipeline_info", {}) or {}) if ds is not None else {}
 
 
-# A value the run did not record says so in words (design language, wording): a dash reads as a value of its own,
-# and a pair of unset bounds printed the literal "None, None".
-NOT_SET = "not set"
+# A value the run's record does not hold says so in the design language's words for it, ``not recorded``, in the
+# disabled ink: a dash read as a value of its own, and a pair of unset bounds printed the literal "None, None".
+# Not "not set" (review row F11e): nobody was asked for these; the pipeline did not write them.
 
 
 def _fmt(value) -> str:
@@ -83,12 +85,21 @@ def _fmt(value) -> str:
     if isinstance(value, (list, tuple)):
         shown = [v for v in value if v is not None and str(v) != ""]
         if not shown:
-            return NOT_SET
-        return ", ".join(NOT_SET if v is None else str(v) for v in value)
+            return NOT_RECORDED
+        return ", ".join(NOT_RECORDED if v is None else str(v) for v in value)
     if isinstance(value, dict):
-        return ", ".join(f"{k}={v}" for k, v in value.items()) if value else NOT_SET
+        return ", ".join(f"{k}={v}" for k, v in value.items()) if value else NOT_RECORDED
     s = str(value)
-    return s if s not in ("", "None") else NOT_SET
+    return s if s not in ("", "None") else NOT_RECORDED
+
+
+def _value_row(parent, name: str, value) -> QTreeWidgetItem:
+    """A parameter's row: its value, or :data:`NOT_RECORDED` in the disabled ink an unrecorded value takes."""
+    text = _fmt(value)
+    item = QTreeWidgetItem(parent, [name, text])
+    if text == NOT_RECORDED:
+        item.setForeground(1, QColor(_theme.Colors.text_disabled))
+    return item
 
 
 def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
@@ -140,7 +151,7 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
             node = QTreeWidgetItem(tree, [name, ""])
             f = node.font(0); f.setBold(True); node.setFont(0, f)
             for k, v in rows:
-                QTreeWidgetItem(node, [k, _fmt(v)])
+                _value_row(node, k, v)
             node.setExpanded(expand)
             return node
 
@@ -210,7 +221,7 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
                 for i, item in enumerate(value):
                     _add_node(node, f"[{i}]", item)
             else:
-                QTreeWidgetItem(parent, [str(key), _fmt(value)])
+                _value_row(parent, str(key), value)
 
         raw_node = QTreeWidgetItem(
             tree, ["All parameters (raw pipeline_info.json)", f"{{{len(info)}}}"])

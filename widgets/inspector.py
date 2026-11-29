@@ -196,12 +196,12 @@ class Inspector(QWidget):
         # The page's own buttons, held under the header while a host lends them (``setHeaderActions``); hidden
         # while it holds none.
         self._actions_row = QWidget(self)
-        self._actions_row.setObjectName("InspectorPageActions")
+        self._actions_row.setObjectName("InspectorCap")
+        self._actions_row.setAttribute(Qt.WA_StyledBackground, True)
         self._actions_lay = QHBoxLayout(self._actions_row)
         self._actions_lay.setContentsMargins(s.sm, s.sm, s.sm, 0)
-        # One connected group: no gap between the buttons (``qss``).
         self._actions_lay.setSpacing(0)
-        self._actions_lay.addStretch(1)
+        self._actions_lay.setAlignment(Qt.AlignTop)
         self._actions_row.hide()
 
         head = QWidget(self)
@@ -255,7 +255,6 @@ class Inspector(QWidget):
         outer.addWidget(self._stack, 1)
 
         self._sync_header()
-        self.tabChanged.connect(lambda _key: self._style_actions())
         form_registry.declare(self, FORM_KIND)
 
     # ── tabs ─────────────────────────────────────────────────────────────
@@ -444,62 +443,50 @@ class Inspector(QWidget):
     def wantedSize(self) -> str:
         return self._size
 
-    # ── a page's own buttons, above the header ───────────────────────────
+    # ── a page's own buttons, in a cap under the header ─────────────────
     def setHeaderActions(self, widgets: list[QWidget]) -> None:
-        """Hold *widgets* — a page's own buttons — in a row under the header, right-aligned, in their order,
-        replacing any held before (take those back first with :meth:`takeHeaderActions`). Each keeps whether it
+        """Hold *widgets* — a page's own buttons, as one group — in a cap under the header, stretched to the
+        inspector's width, replacing any held before (take those back first with :meth:`takeHeaderActions`). While
+        it holds them the inspector's own tab row is hidden: the group is what chooses the tab. Each keeps whether it
         was hidden."""
         for w in widgets:
             hidden = w.isHidden()
-            self._actions_lay.addWidget(w)
+            self._actions_lay.addWidget(w, 1)
             w.setHidden(hidden)
-            w.installEventFilter(self)       # a page showing or hiding one re-joins the group
+            if hasattr(w, "setStretched"):
+                w.setStretched(True)          # a group that can stretch takes the inspector's width
         self._actions_row.setVisible(bool(self.headerActions()))
-        self._style_actions()
+        self._sync_header()
 
-    def setHeaderActionsTop(self, top: int) -> None:
-        """Put the held buttons *top* pixels below the inspector's top edge, or as near as the header above them
-        allows — the host passes where they stood in the page's row, so they stay level with the controls beside
-        them."""
+    def setCapGeometry(self, header: int, cap: int, top: int) -> None:
+        """Line the header and the cap up with the page beside the inspector: the header *header* pixels tall (the
+        page's row of tabs), the cap *cap* pixels tall (the page's band), its buttons *top* pixels down it (level with
+        the band's controls)."""
         s = theme.Spacing
-        self._actions_lay.setContentsMargins(s.sm, max(0, int(top) - self._head.sizeHint().height()), s.sm, s.sm)
-
-    def _style_actions(self) -> None:
-        """Draw the held buttons as one connected group: each shown one's place in it (``segment``: ``only``,
-        ``first``, ``middle``, ``last``) rounds its outer corners, and the one whose ``bandRole`` names the tab on
-        show is selected (``segmentSelected``) — the page's Display while the Display tab is open, its Style while the
-        Style tab is."""
-        from widgets.control_band_form import ROLE_PROPERTY
-
-        shown = [w for w in self.headerActions() if not w.isHidden()]
-        for w in self.headerActions():
-            if w in shown:
-                i, n = shown.index(w), len(shown)
-                place = "only" if n == 1 else "first" if i == 0 else "last" if i == n - 1 else "middle"
-            else:
-                place = ""
-            _set_style_property(w, "segment", place)
-            _set_style_property(w, "segmentSelected", bool(self._current) and w.property(ROLE_PROPERTY) == self._current)
-
-    def eventFilter(self, obj, ev) -> bool:  # Qt naming
-        if ev.type() in (QEvent.Show, QEvent.Hide) and obj in self.headerActions():
-            self._style_actions()
-        return False
+        self._head.layout().setContentsMargins(s.sm, 0, s.sm, 0)       # the row of tabs it lines up with is short
+        self._head.setFixedHeight(max(1, int(header)))
+        self._actions_row.setFixedHeight(max(1, int(cap)))
+        self._actions_lay.setContentsMargins(s.sm, max(0, int(top)), s.sm, 0)
 
     def headerActions(self) -> list[QWidget]:
-        """The widgets held above the header, in order."""
+        """The widgets held in the cap, in order."""
         lay = self._actions_lay
         return [lay.itemAt(i).widget() for i in range(lay.count()) if lay.itemAt(i).widget() is not None]
 
     def takeHeaderActions(self) -> list[QWidget]:
-        """Let go of the widgets held above the header and return them, in order, for their owner to put back."""
+        """Let go of the widgets held in the cap and return them, in order, for their owner to put back; the header
+        and the tab row return to their own size and place."""
         held = self.headerActions()
         for w in held:
-            w.removeEventFilter(self)
             self._actions_lay.removeWidget(w)
-            _set_style_property(w, "segment", "")
-            _set_style_property(w, "segmentSelected", False)
+            if hasattr(w, "setStretched"):
+                w.setStretched(False)
         self._actions_row.hide()
+        s = theme.Spacing
+        self._head.layout().setContentsMargins(s.sm, s.sm, s.sm, s.sm)
+        self._head.setMinimumHeight(0)
+        self._head.setMaximumHeight(_QWIDGETSIZE_MAX)
+        self._sync_header()
         return held
 
     # ── giving back ──────────────────────────────────────────────────────
@@ -715,7 +702,8 @@ class Inspector(QWidget):
         stack = self._pages.get(self._current or "", [])
         on_page = bool(stack)
         self.back_button.setVisible(on_page)
-        self._tab_row.setVisible(not on_page and bool(self._tabs))
+        # The tab row gives way while a host's group in the cap chooses the tab (``setHeaderActions``).
+        self._tab_row.setVisible(not on_page and bool(self._tabs) and not self.headerActions())
         if on_page:
             parts = [self.tabTitle(self._current or ""), *(p.title for p in stack[:-1])]
             self.crumb_label.setText(CRUMB_SEPARATOR.join(p for p in parts if p))
@@ -725,31 +713,3 @@ class Inspector(QWidget):
             self.title_label.setText(self._title)
         self.crumb_label.setVisible(bool(self.crumb_label.text()))
 
-
-def _set_style_property(widget: QWidget, name: str, value) -> None:
-    """Set a property the style sheet reads and re-polish, only when it changes."""
-    if widget.property(name) == value:
-        return
-    widget.setProperty(name, value)
-    widget.style().unpolish(widget)
-    widget.style().polish(widget)
-
-
-def qss() -> str:
-    """The rules of the group the inspector holds a page's buttons in (``setHeaderActions``), carried in the
-    application sheet (``ui.component_qss.WIDGET_SHEETS``): one connected button — square inner corners, one shared
-    edge between neighbours — and the selected segment in the selected pair, as the segmented control draws it."""
-    c, r = theme.Colors, theme.Radii
-    group = "QWidget#InspectorPageActions"
-    return (
-        f"{group} QToolButton[segment=\"first\"], {group} QToolButton[segment=\"middle\"] {{"
-        f" border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-right-width: 0px; }}"
-        f"{group} QToolButton[segment=\"middle\"], {group} QToolButton[segment=\"last\"] {{"
-        f" border-top-left-radius: 0px; border-bottom-left-radius: 0px; }}"
-        f"{group} QToolButton[segment=\"first\"] {{ border-top-left-radius: {r.sm}px;"
-        f" border-bottom-left-radius: {r.sm}px; }}"
-        f"{group} QToolButton[segment=\"last\"] {{ border-top-right-radius: {r.sm}px;"
-        f" border-bottom-right-radius: {r.sm}px; }}"
-        f"{group} QToolButton[segmentSelected=\"true\"] {{ background-color: {c.selected};"
-        f" color: {c.selected_fg}; }}"
-    )

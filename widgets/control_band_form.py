@@ -62,9 +62,10 @@ from PySide6.QtWidgets import (
 #: it is a row or two whatever the page, while Data runs as long as the page
 #: has controls — a dozen rows on Nanowells.
 SECTIONS = ("Actions", "Data")
-#: Property a builder sets on an action to say what it is: ``"display"``,
-#: ``"style"`` and ``"share"`` are the band's three fixed buttons, ``"panel"``
-#: a button that opens an inspector page, ``"action"`` a command.
+#: Property a builder sets on an action to say what it is: ``"appearance"``,
+#: ``"style"`` and ``"share"`` are what a page gives its band's tab group,
+#: ``"tabs"`` the group itself, ``"panel"`` a button that opens an inspector
+#: page, ``"action"`` a command.
 ROLE_PROPERTY = "bandRole"
 #: Property a builder sets on an action whose panel is shown in an inspector:
 #: :data:`PANEL_ROOT` when the panel is a tab's first page, :data:`PANEL_ROW`
@@ -72,11 +73,11 @@ ROLE_PROPERTY = "bandRole"
 PANEL_PROPERTY = "bandPanel"
 PANEL_ROOT = "root"
 PANEL_ROW = "row"
-#: The band's three fixed buttons. None is shown in the form: the form is a
-#: tab of the inspector, where Display and Style are the tabs beside it, and
+#: The band's tab group and what a page gives it. None is shown in the form: the
+#: form is a tab of the inspector, whose own tab row chooses the tab there, and
 #: the host that shows the form gives Share a permanent place of its own (the
 #: foot of a phone).
-TAB_ROLES = ("appearance", "style", "share")
+TAB_ROLES = ("tabs", "appearance", "style", "share")
 #: Where :func:`section_of_action` puts an action that is not in the form.
 PARKED = "Parked"
 #: What ends the text of a button that opens a page.

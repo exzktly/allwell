@@ -355,6 +355,14 @@ def current_root(ctx, tab: str):
     return None
 
 
+def has_data_page(ctx) -> bool:
+    """Whether the page on screen has a Data page (``make_data_page``) — the Data tab's first page at the desk."""
+    for button, panel in _items():
+        if panel.desk_root and _ctx_of(button, panel) is ctx and _is_current(ctx, button, hidden_ok=True):
+            return True
+    return False
+
+
 def open_root(panel: Panel) -> None:
     """Run *panel*'s refreshes as it is about to be shown, and mark it shown."""
     _run_on_open(panel)

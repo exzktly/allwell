@@ -334,6 +334,10 @@ class ControlBand(QWidget):
             self.order_actions(self._action_rank)     # the fixed buttons stay last
         return widget
 
+    def takeAction(self, widget: QWidget) -> None:
+        """Take *widget* out of the action zone, leaving its parent and visibility to the caller."""
+        self._actions.removeWidget(widget)
+
     def actions(self) -> list[QWidget]:
         """The action zone's widgets, in the order they are laid out."""
         if self._form is not None:

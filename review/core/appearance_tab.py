@@ -95,6 +95,11 @@ def page_for(ctx) -> tuple[QWidget, bool] | None:
     return (root[1].content, False) if root is not None else None
 
 
+def available(ctx) -> bool:
+    """Whether the page on screen has display options or a figure to style — without composing its page."""
+    return inspector_panels.current_root(ctx, TAB) is not None or _current_style(ctx) is not None
+
+
 def find_roots(ctx, _leaf: str) -> dict:
     page = page_for(ctx)
     return {TAB: page} if page is not None else {}

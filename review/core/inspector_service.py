@@ -88,6 +88,24 @@ def set_page_actions(find: Callable[[Any], Any], lend: Callable[[QWidget], bool]
     _page_actions = (find, lend)
 
 
+#: ``fn(ctx)``, called whenever what the inspector shows may have changed — opened, closed, another tab, another
+#: page (``band_fixed_actions`` registers the tab groups' refresh).
+_listeners: list[Callable[[Any], None]] = []
+
+
+def add_listener(fn: Callable[[Any], None]) -> None:
+    if fn not in _listeners:
+        _listeners.append(fn)
+
+
+def _notify(ctx) -> None:
+    for fn in list(_listeners):
+        try:
+            fn(ctx)
+        except RuntimeError:
+            swallowed()  # a group torn down with its page meanwhile
+
+
 class InspectorHost(QObject):
     """A window's inspector, the desk column it docks in, and which page it
     is serving."""
@@ -98,6 +116,7 @@ class InspectorHost(QObject):
         self.inspector = Inspector()
         self.inspector.setTabs(list(TABS))
         self.inspector.closeRequested.connect(lambda: close(ctx))
+        self.inspector.tabChanged.connect(lambda _key: _notify(ctx))
         #: The leaf the inspector was last filled from.
         self.leaf = ""
         #: Whether the user wants the desk column open: it closes itself on a
@@ -265,6 +284,7 @@ def sync(ctx) -> None:
         h.inspector.showTab(_first_usable(h.inspector))
     elif not h.inspector.isTabEnabled(h.inspector.currentTab() or ""):
         h.inspector.showTab(_first_usable(h.inspector))
+    _notify(ctx)
 
 
 def _first_usable(insp: Inspector) -> str | None:
@@ -282,6 +302,7 @@ def _open_desk(h: InspectorHost) -> bool:
     h.inspector.show()
     dock.open()
     _sync_page_actions(h)
+    _notify(h._ctx)
     return True
 
 
@@ -289,6 +310,7 @@ def _close_desk(h: InspectorHost) -> None:
     _return_page_actions(h)
     if h.dock is not None and shiboken6.isValid(h.dock) and h.dock.isOpen():
         h.dock.close()
+    _notify(h._ctx)
 
 
 # ── the page's fixed buttons, above the inspector ───────────────────────────
@@ -328,14 +350,15 @@ def _sync_page_actions(h: InspectorHost) -> None:
 
 
 def _level_page_actions(h: InspectorHost, anchor: QWidget) -> None:
-    """Set the held buttons' top so they stand level with the page's row: the band's action zone top, in the
-    inspector's coordinates."""
+    """Line the inspector's header and cap up with the page: the header as tall as the space above the band, the
+    cap as tall as the band, the group as far down it as the band's controls."""
     band = h.lent_band
     if band is None or not (shiboken6.isValid(band) and shiboken6.isValid(h.inspector)):
         return
     win = h.inspector.window()
-    row_top = band.mapTo(win, QPoint(0, band.actionsTop())).y()
-    h.inspector.setHeaderActionsTop(row_top - h.inspector.mapTo(win, QPoint(0, 0)).y())
+    band_top = band.mapTo(win, QPoint(0, 0)).y()
+    h.inspector.setCapGeometry(band_top - h.inspector.mapTo(win, QPoint(0, 0)).y(), band.height(),
+                               band.actionsTop())
 
 
 def _open_host(ctx, h: InspectorHost) -> bool:
@@ -460,6 +483,7 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
     _fill_roots(ctx, h)
     insp = h.inspector
     insp.setTabWidget("detail", widget, fill=fill)
+    _notify(ctx)                          # the Detail tab has something now
     if not reveal:
         return insp.tabWidget("detail") is widget
     if not _open_host(ctx, h):
@@ -479,6 +503,7 @@ def clear_detail(ctx) -> None:
     insp.setTabWidget("detail", None)
     if was_on and is_open(ctx) and _first_usable(insp) is None:
         close(ctx)
+    _notify(ctx)
 
 
 def sync_soon(ctx) -> None:

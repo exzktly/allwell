@@ -133,4 +133,7 @@ QWidget#ShellRail QScrollArea, QWidget#StatusBar .QWidget {{ background-color: t
 QSplitter#ShellSplit::handle {{ background-color: {c.frame}; }}
 QStackedWidget#ShellPage {{ background-color: {c.canvas}; }}
 QWidget#InspectorDock {{ background-color: {c.canvas}; border: none; }}
+/* The inspector's cap holds the page's tab group while it is open at a desk: the band's colour and edge, so the
+   band reads as one strip broken only by the gap between the panels. */
+QWidget#InspectorCap {{ background-color: {c.rail}; border-bottom: 1px solid {c.border_subtle}; }}
 """

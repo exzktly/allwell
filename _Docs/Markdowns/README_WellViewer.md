@@ -6141,7 +6141,7 @@ cells it kept.
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
   well), **Color by time** (one well → a single cloud's trajectory; several
   wells → auto-stacked one panel per well so the time-coloured clouds don't
-  overlap) together under **Display**; **Apply gates** (below) is on the
+  overlap) together under **Display**; **Cells** (below) is on the
   band, beside the timepoints, because it changes which cells are plotted. **Show
   gates** is in the Appearance tab; **draw rectangular gates** by dragging
   on the canvas.
@@ -6165,11 +6165,11 @@ cells it kept.
   changes no number. A saved plot remembers it, and says so if the set has been
   deleted since. The per-cell export gains an `in_saved_cells[<set>]` column (1 /
   0, blank for a well segmented again since the set was saved).
-- **Apply gates** (on the band). This plot is the one place that shows the *whole* cloud even
+- **Cells: All | In gates** (on the band). This plot is the one place that shows the *whole* cloud even
   when your gates are filtering everything else — that is deliberate, because
   you draw the gates here and need to see what falls outside them to judge or
-  resize a box. Switch **Plot only the gated cells** on to plot only the cells inside the
-  boxes shown here; the title gains a `· gate-filtered` tag so a copied or saved
+  resize a box. Choose **In gates** to plot only the cells inside the
+  boxes shown here (**All**, the default, plots the whole cloud); the title gains a `· gate-filtered` tag so a copied or saved
   figure says which it is — and so a filter left on still announces itself. It filters against the boxes on screen, so it always
   agrees with what you are looking at, and it needs nothing switched on
   elsewhere. Two things to know: it is a *view* filter — it changes nothing
@@ -6200,7 +6200,7 @@ cells it kept.
 - **Optimal use** — draw a gate around a population of interest, then open Cell
   Gating and tick *Use scatter-plot gates* to make that gate define which cells
   count in every plot, statistic, and export. Watch the **Included for analysis**
-  count there to confirm it took effect. **Plot only the gated cells** back on the scatter is
+  count there to confirm it took effect. **Cells: In gates** on the scatter is
   a separate, view-only convenience for looking at just the gated cells.
 
 ### Distribution

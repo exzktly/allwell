@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.inspector_panels import make_popover_button
+from review.features.scatter import controls as scatter_controls
 from review.features.scatter._axes_page import AxesPage
 from review.core.ui_helpers import (
     make_plot_area,
@@ -120,37 +121,16 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
 
     # Layout and Color by time are specs (``controls.SPECS``), rendered as rows of the Display page and kept on the
     # state by the page's binder.
-    from review.features.scatter import controls as scatter_controls
     from ui.controls.binding import Binder
-    from ui.controls.build import ColumnRows, render_rows
+    from ui.controls.build import ColumnRows, render_band, render_rows
     binder = reg.register("_scatter_binder", Binder(scatter_controls.ScatterStore(ctx)))
-    drawn = render_rows(ColumnRows(_disp_panel, _disp_lay), scatter_controls.SPECS, binder, registry=reg)
+    drawn = render_rows(ColumnRows(_disp_panel, _disp_lay),
+                        [s for s in scatter_controls.SPECS if s.place.home == "appearance"], binder, registry=reg)
     reg.register("_scatter_layout_var", drawn["layout"].widget)   # legacy alias → same widget
-    binder.refresh()
-    from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
-
-    # "Apply gates" — in the band, with the other choices of which cells are plotted: on, it keeps only the
-    # cells inside the gate boxes, a subset of the cloud, so it is a Data choice and not one of Display's
-    # options for how the points are drawn. Default off: the per-cell scatter is where gates are drawn, so it
-    # shows the full cloud with the boxes over it (see collect.scatter_points_gated). The axes title carries a
-    # "· gate-filtered" tag whenever it is on, which is what travels into a copied or saved figure, where no
-    # control does.
-    apply_gates_btn = reg.register("_scatter_apply_gates_btn", _ToggleSwitch("Apply gates", ctrl))
-    apply_gates_btn.setChecked(bool(ctx.state.scatter.apply_gates_to_points))
-    apply_gates_btn.setToolTip(
-        "Plot only the cells inside the gate boxes shown on this plot.\n"
-        "Off (default): the full cloud, with the boxes drawn over it, so you "
-        "can see and resize what you selected.\n"
-        "This filters the view only — it does not change which cells any other "
-        "tab counts. That is the Cell Gating tab's job.")
-
-    def _toggle_apply_gates(checked: bool) -> None:
-        on = bool(checked)
-        ctx.state.scatter.apply_gates_to_points = on
-        redraw_scatter_orchestrate(ctx)
-
-    apply_gates_btn.clicked.connect(_toggle_apply_gates)
-    ctrl.add_scope("", apply_gates_btn)
+    # Which cells are plotted — all of them, or only those inside the gate boxes — is on the band with the other
+    # choices of what is plotted: it narrows the cloud, a Data choice. A segmented control, acting at once, rather than
+    # the switch it was: a switch lives only in an inspector row (ARCHITECTURE.md §8, *Choosing a control*).
+    render_band(ctrl, [s for s in scatter_controls.SPECS if s.place.home == "band"], binder, registry=reg)
 
     # One saved set drawn solid over the faded cloud (``_cell_rings``).
     _disp_lay.addWidget(QLabel("Highlight saved cells", _disp_panel))
@@ -231,6 +211,7 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
         reason=no_selection_reason(),
     ), 1)
 
+    binder.refresh()
     canvas.mpl_connect("button_press_event", partial(on_scatter_click, ctx))
     # The focused cell's ring follows the focus without a redraw of the cloud.
     ctx.bus.focused_cell_changed.connect(lambda *_a: paint_focus_ring(ctx))

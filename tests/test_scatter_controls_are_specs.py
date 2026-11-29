@@ -52,3 +52,19 @@ def test_color_by_time_set_elsewhere_moves_its_switch(page):
     view_state._apply_scatter(page, {"color_by_tp": True})      # a restored view
     assert page.state.scatter.color_by_tp is True
     assert switch.isChecked() and switch.knobPosition == 1.0
+
+
+def test_cells_in_gates_narrows_the_cloud_and_says_so(page):
+    """*Cells: All | In gates* (it was the *Apply gates* switch on the band, which the design language allows only
+    in an inspector row). In gates reaches the state the collector reads, and the figure says gate-filtered."""
+    from review.features.scatter.controller import redraw_scatter_orchestrate
+
+    seg = page.widgets.get("_scatter_apply_gates_btn")
+    assert seg.currentData() is False
+    seg.setCurrentIndex(1)
+    assert page.state.scatter.apply_gates_to_points is True
+    redraw_scatter_orchestrate(page)
+    fig = page.widgets.get("_scatter_fig")
+    texts = [t.get_text() for t in fig.texts] + [ax.get_title() for ax in fig.axes] + \
+            [ax.get_xlabel() for ax in fig.axes]
+    assert any("gate-filtered" in t for t in texts), texts

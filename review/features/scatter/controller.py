@@ -145,9 +145,8 @@ def redraw_scatter(
         max_points=SCATTER_MAX_POINTS,
     )
 
-    # Stack one group per panel (>1 group) when Layout is "Separate axes", or
-    # whenever "Color by time" is on — overlaid time-coloured clouds are noise,
-    # so each well gets its own time-coloured panel via _render_scatter_faceted.
+    # Stack one group per panel (>1 group) when Layout (``ScatterState.layout``) is "Separate axes", or whenever
+    # "Color by time" is on: overlaid time-coloured clouds are noise, so each well gets a panel.
     color_by_tp = bool(ctx.state.scatter.color_by_tp)
     _separate = str(getattr(ctx.state.scatter, "layout", "Overlay") or "").startswith("Separate")
     if len(scatter_data) > 1 and (color_by_tp or _separate):
@@ -380,6 +379,8 @@ def redraw_scatter_orchestrate(ctx) -> None:
     timepoints available -> "No timepoints available." placeholder;
     none selected -> "Please select timepoints to plot."
     """
+    if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
+        binder.refresh()        # the page's spec controls (``controls.SPECS``) follow every state change
     if _observations.drew_nanowells(ctx, "cells"):
         return
     # Scatter Plot: Cells tab body is built lazily -- bail out if the

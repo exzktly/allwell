@@ -19,6 +19,7 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 from ui.text_roles import NOT_SET
 
+from review.features.nanowell import _anchor_queue as aq
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import moving_compute as mvc
 from review.features.nanowell.distribution_compute import BASELINE_METRICS, METRICS, PER_NANOWELL, format_cut
@@ -201,7 +202,6 @@ class NanowellStore:
                 or view in ONE_WELL_VIEWS)
 
     def walking(self) -> bool:
-        from review.features.nanowell import _anchor_queue as aq
         return self.view == aq.current_view(self.ctx)
 
     # ── read and write by path ────────────────────────────────────────────

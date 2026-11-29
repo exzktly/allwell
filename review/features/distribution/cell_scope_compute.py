@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import math
 
+from review.features.distribution.controller import shown_timepoint
 from review.features.export.cell_scope_compute import CellScope, scope_from_ctx
 
 
 def cell_scope(ctx) -> CellScope:
-    from review.features.distribution.controller import shown_timepoint
-
     tp_h = shown_timepoint(ctx)
     timepoints = (tp_h,) if tp_h is not None and math.isfinite(tp_h) else ()
 

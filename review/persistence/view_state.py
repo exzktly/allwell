@@ -1191,12 +1191,9 @@ def _apply_scatter(ctx, state: dict) -> None:
             _restore_highlight(ctx, state["highlight_saved_cells"])
         if "apply_gates_to_points" in state:
             _sc.apply_gates_to_points = bool(state["apply_gates_to_points"])
-            btn = ctx.widgets.get_or_none("_scatter_apply_gates_btn")
-            if btn is not None:
-                try:
-                    btn.setChecked(_sc.apply_gates_to_points)
-                except Exception:
-                    swallowed()
+            binder = ctx.widgets.get_or_none("_scatter_binder")
+            if binder is not None:
+                binder.refresh()          # the Cells control is a spec: the page's binder re-reads it
     mode = state.get("mode")
     set_mode = ctx.runtime.scatter.set_mode
     if mode and callable(set_mode):

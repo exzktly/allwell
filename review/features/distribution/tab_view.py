@@ -18,7 +18,8 @@ from review.core.ui_helpers import (
 from review.features.export.service import (
     export_cell_data_from, export_distribution_data)
 from review.features.distribution.cell_scope_compute import cell_scope
-from review.features.distribution.controller import LEFT_MARGIN
+from review.features.distribution import controls
+from review.features.distribution.controller import LEFT_MARGIN, refresh_controls
 
 
 def build_distribution_tab(ctx, parent: QWidget) -> None:
@@ -53,7 +54,6 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     # The controls written as specs (``controls.SPECS``), rendered into their homes here and kept on the state by one
     # binder (``controller.refresh_controls``).
     from review.core.inspector_panels import make_popover_button, refresh as _refresh_row
-    from review.features.distribution import controls
     from ui.controls.binding import Binder
     from ui.controls.build import ColumnRows, render_band, render_form, render_rows
     from widgets.form_grid import FormGrid
@@ -141,6 +141,4 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
 def refresh_distribution_timepoints(ctx) -> None:
     """The timepoints of a newly loaded dataset: the page's controls re-read from the state, its Timepoint list
     among them (``controller.refresh_controls``)."""
-    from review.features.distribution.controller import refresh_controls
-
     refresh_controls(ctx)

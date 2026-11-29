@@ -190,7 +190,7 @@ def build_cell_gating_tab(ctx, parent: QWidget) -> None:
     # cleared on the Scatter Plot tab: refresh the summary AND recompute Included
     # immediately so every other view tracks the gates without waiting for a tab
     # switch. (Safe: the per-cell scatter shows the full cloud by default, and
-    # its opt-in "Plot only the gated cells" filter is suppressed mid-draw — see
+    # its opt-in "Cells: In gates" filter is suppressed mid-draw — see
     # scatter.collect.scatter_points_gated.)
     ctx.runtime.scatter.gates_changed_cb = lambda: cell_gating_sync_scatter_gates(ctx)
     _cell_gating_refresh_gate_filter(ctx)

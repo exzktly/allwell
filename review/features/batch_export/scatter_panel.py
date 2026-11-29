@@ -482,7 +482,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
     def _warn_if_live_gates_ignored(self) -> None:
         """Say so when the Scatter tab is filtering by gate and this batch is not.
 
-        Batch export deliberately does not inherit the tab's live "Plot only the gated cells"
+        Batch export deliberately does not inherit the tab's live "Cells: In gates"
         toggle — a batch job that silently changed its population because of a
         checkbox left on in another tab would be worse. But the *other* silence
         is just as bad: with the toggle on, the tab's figure and this batch's

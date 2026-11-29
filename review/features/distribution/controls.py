@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from review.features.distribution import controller as dc
+from review.features.distribution._pooled import pool_replicates
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 from ui.text_roles import NOT_SET
@@ -41,9 +43,6 @@ class DistributionStore:
         return self.ctx.state.distribution
 
     def read(self, path: str) -> Any | None:
-        from review.features.distribution import controller as dc
-        from review.features.distribution._pooled import pool_replicates
-
         ctx = self.ctx
         if path == "distribution.timepoint":
             return dc.shown_timepoint(ctx)
@@ -62,8 +61,6 @@ class DistributionStore:
         raise KeyError(path)
 
     def write(self, path: str, value) -> None:
-        from review.features.distribution import controller as dc
-
         ctx = self.ctx
         if path == "distribution.timepoint":
             dc.set_timepoint(ctx, value)
@@ -131,6 +128,4 @@ SPECS: tuple[ControlSpec, ...] = (
 
 def pool_summary(ctx) -> str:
     """The Replicates row's value: what the pool switch says."""
-    from review.features.distribution._pooled import pool_replicates
-
     return "Pooled" if pool_replicates(ctx) else "Each well"

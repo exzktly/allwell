@@ -14,6 +14,7 @@ from typing import Any
 
 from review.features.distribution import controller as dc
 from review.features.distribution.controls import LAYOUTS, MODES
+from review.features.distribution.state import DistributionState
 
 
 def snapshot_distribution(ctx) -> dict:
@@ -63,8 +64,6 @@ def apply_distribution(ctx, state: dict) -> None:
 
 def reset_distribution(ctx) -> None:
     """The page's choices back to a new session's."""
-    from review.features.distribution.state import DistributionState
-
     dist = ctx.state.feature_slice("distribution")
     if dist is None:
         return

@@ -1718,6 +1718,24 @@ def stats_run_shim(ctx) -> None:
         collect_group_values_fn=app._stats_collect_group_values,
         draw_ks_cdf_fn=app._stats_draw_ks_cdf,
     )
+    open_the_report_when_it_holds_the_result(ctx)
+
+
+def open_the_report_when_it_holds_the_result(ctx) -> None:
+    """Unfold the Full report when a run put rows in no Comparisons table but wrote text.
+
+    The report is folded under the tables because, for a pairwise test, the tables are what a reader scans. A run
+    that declined (one group, no timepoint, too few samples, scipy missing) writes only its reason, and Dunnett,
+    the paired tests and the two-way ANOVA write their whole result as prose with no Comparisons rows: for those
+    the text is the result, and folded away it is a run that appears to have done nothing. The report is never
+    folded by a run; a reader who opened it keeps it open."""
+    report = ctx.widgets.get_or_none("_stats_report_section")
+    text = ctx.widgets.get_or_none("_stats_result_text")
+    pairs = ctx.widgets.get_or_none(_tables.PAIRS_KEY)
+    if report is None or text is None or not text.toPlainText().strip():
+        return
+    if pairs is None or pairs.rowCount() == 0:
+        report.setExpanded(True)
 
 
 

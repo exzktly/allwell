@@ -435,6 +435,30 @@ def test_a_run_fills_the_groups_and_comparisons_tables_and_a_declined_run_emptie
     p_cell = pairs.item(0, 2).text()
     assert p_cell and p_cell in text, f"the table's {p_cell!r} is not the report's p"
 
+    report = app._ctx.widgets.get("_stats_report_section")
+    assert not report.isExpanded(), "a pairwise run's tables are the result; its report stays folded under them"
+
     app._app_state.stats.groups = app._app_state.stats.groups[:1]
-    _run(app, "t-test (Welch, unequal var)")
+    reason = _run(app, "t-test (Welch, unequal var)")
     assert groups.isHidden() and pairs.isHidden(), "a declined run left the previous run's rows"
+    # The reason is the whole result of a declined run, so it is on screen, not folded away (review row E1).
+    assert reason == "Define at least 2 non-empty groups to run a test."
+    # (With one group the page's empty state says so too; a decline for any other reason has only the report.)
+    report_text = app._ctx.widgets.get("_stats_result_text")
+    assert report.isExpanded() and report_text.isVisibleTo(report), "the decline's reason is folded away"
+
+
+def test_a_test_whose_result_is_prose_shows_it(loaded_app):
+    """Dunnett writes its result as text and no Comparisons rows, so the report it writes is on screen (review
+    row E1: it was folded under an empty table, and a run looked like it had done nothing)."""
+    from review.features.stats.results_table_view import PAIRS_KEY
+
+    app = loaded_app
+    _open_stats(app)
+    _two_groups(app)
+    text = _run(app, "Dunnett (vs control group)")
+    assert "Dunnett" in text
+    assert app._ctx.widgets.get(PAIRS_KEY).rowCount() == 0
+    report = app._ctx.widgets.get("_stats_report_section")
+    assert report.isExpanded() and app._ctx.widgets.get("_stats_result_text").isVisibleTo(report), \
+        "Dunnett's result is folded away"

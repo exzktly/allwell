@@ -209,10 +209,12 @@ jobs:
     # one after the other in one job, the two whole lanes and their setup outgrew the 15-minute cap, and each job's
     # gate writes ALLWELL_FULL_LANE / ALLWELL_SCOPE_BASE to the job's environment, which a second gate in the same
     # job would also have handed to the first lane. Asks its gate on a pull request and runs only the test files the
-    # change reaches; runs whole on a push to main or under a full-ci label.
+    # change reaches; runs whole on a push to main or under a full-ci label. Its cap is 25 minutes: run whole it measured
+    # 9 min 24 s on one runner and passed 80% of the lane in 15 min on another (PR #1386), cancelled at the old
+    # 15-minute cap with nothing failing.
     name: pytest (nanowell pages and data)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:

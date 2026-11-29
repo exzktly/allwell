@@ -746,26 +746,19 @@ class ExportStyleSidebar(QWidget):
 
     def _build_legend_section(self, kit: _SectionGrid) -> None:
         """Properties → Legend, where the figure draws one this panel can reach."""
-        from widgets.stepper import Stepper as _Stepper
         # ── Legend ──────────────────────────────────────────────────────────
         # Only where the figure draws a legend this section can reach —
         # see the figure's style facets.
         if self._supports("legend"):
             s_leg = kit.section("Legend", facet="legend", expanded=False)
-            leg_show = ToggleSwitch("Show legend")
-            leg_show.setChecked(bool(self._prefs["legend_show"]))
-            kit.add_row(s_leg, "", leg_show, "legend_show")
-            _leg_preview = QLabel("On" if leg_show.isChecked() else "Off")
+            _leg_preview = QLabel("")
             _leg_preview.setProperty("textRole", "help")
             s_leg.setValueWidget(_leg_preview)
-            leg_show.toggled.connect(lambda on, _l=_leg_preview: _l.setText("On" if on else "Off"))
-            leg_sz = _Stepper(minimum=6, maximum=24, single_step=1,
-                              value=float(self._prefs["legend_font_size"]), decimals=0)
-            kit.add_row(s_leg, "Font size", leg_sz, "legend_font_size")
-            leg_loc = QComboBox()
-            leg_loc.addItems(["best", "upper right", "upper left", "lower right", "lower left"])
-            leg_loc.setCurrentText(str(self._prefs["legend_loc"]))
-            kit.add_row(s_leg, "Location", leg_loc, "legend_loc")
+            self._binder.after_refresh(lambda p=_leg_preview, st=self._store: p.setText(
+                "On" if st.prefs.read("legend_show") else "Off"))
+            self._render(self._rows(s_leg), "legend_show")
+            self._number_row(s_leg, "legend_font_size")
+            self._render(self._rows(s_leg), "legend_loc")
 
     def _build_overlays_section(self, kit: _SectionGrid) -> None:
         """Properties → Overlays: the threshold marker and the value labels."""

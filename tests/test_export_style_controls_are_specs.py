@@ -474,3 +474,32 @@ def test_a_preference_written_elsewhere_is_shown_for_the_targeted_axis(qtbot, mo
     sb._axis_buckets["All"]["title_size"] = 41
     sb._resync_pref_fields()
     assert _w(sb, "title_size").value() == 41
+
+
+def _summary(sb, title: str) -> str:
+    """The one-glance text a folded section shows (the help-role label set as its value widget)."""
+    from PySide6.QtWidgets import QLabel
+    from widgets.collapsible_section import CollapsibleSection
+
+    for sec in sb.findChildren(CollapsibleSection):
+        if sec.titleText() == title:
+            for label in sec.findChildren(QLabel):
+                if label.property("textRole") == "help" and not label.property("textTone") and not label.wordWrap():
+                    return label.text()
+    return ""
+
+
+def test_the_legend_controls_write_their_own_keys_and_the_summary_follows(qtbot, monkeypatch):
+    """A switch, a stepper and a choice, each writing one key with the exact value. The summary is read off the
+    switch's state, so one that was set once at build keeps saying On."""
+    _a, _f, sb, _c = _build(qtbot, monkeypatch, "_line_fig")
+    assert _summary(sb, "Legend") == "On"
+    _w(sb, "legend_show").setChecked(False)
+    assert sb._prefs["legend_show"] is False and _summary(sb, "Legend") == "Off"
+    _w(sb, "legend_font_size").setValue(17)
+    assert sb._prefs["legend_font_size"] == 17
+    _w(sb, "legend_loc").setCurrentIndex(2)
+    assert sb._prefs["legend_loc"] == "upper left" and sb._prefs["legend_show"] is False
+    sb._prefs["legend_loc"] = "lower right"
+    sb._resync_pref_fields()
+    assert _w(sb, "legend_loc").currentData() == "lower right"

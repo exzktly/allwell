@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import Any
 
 from review.domain.column_histogram import BINS_MAX, BINS_MIN
-from review.features.batch_export.state import FORMATS
+from review.features.batch_export.state import AXES, FORMATS, VIEWS
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -59,6 +59,10 @@ class PanelStore:
         if path.startswith("axes."):
             _, key, name = path.split(".")
             return getattr(self.panel._axes_fields(key), name)
+        if path.startswith("nanowell.threshold."):
+            return self.panel._nw.thresholds.get(path.rsplit(".", 1)[1], "")
+        if path.startswith("nanowell."):
+            return getattr(self.panel._nw, path.split(".", 1)[1])
         if path.startswith("response."):
             return getattr(self.panel._resp, path.split(".", 1)[1])
         if path.startswith("bar."):
@@ -84,6 +88,9 @@ class PanelStore:
         if path.startswith("axes."):
             _, key, name = path.split(".")
             setattr(self.panel._axes_fields(key), name, value if name in ("included", "scale") else str(value or ""))
+            return
+        if path.startswith("nanowell."):
+            self.panel._set_nanowell_option(path.split(".", 1)[1], value)
             return
         if path.startswith("response."):
             self.panel._set_response_option(path.split(".", 1)[1], str(value or ""))
@@ -278,6 +285,94 @@ RESPONSE_SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="fit_bottom", kind=k.TEXT, label="Bottom", place=k.card("Plot", "fit"), bind="response.bottom",
                 placeholder="free", registry="_fit_bottom_edit", tooltip=_FREE_TIP),
 )
+
+
+NOT_THIS_VIEW = "This view does not use it."
+_MOVING_VIEWS = ("distribution", "trajectories")
+
+
+def _only(views: tuple[str, ...]):
+    return lambda s: None if s.panel._nw.view in views else NOT_THIS_VIEW
+
+
+def _tp_options(s: PanelStore) -> list[Option]:
+    return [Option(value, label) for value, label in s.panel._timepoint_offer()]
+
+
+def _baseline_options(s: PanelStore) -> list[Option]:
+    return [Option(value, label) for value, label in s.panel._baseline_offer()]
+
+
+def _metric_options(s: PanelStore) -> list[Option]:
+    return [Option(key, label) for key, label in s.panel._metric_offer().items()]
+
+
+_MOVING_TIP = ("Distribution and Trajectories: each nanowell's value as the mean over this many timepoints ending at "
+               "it, as the page's Moving average control. The summary CSV's moving_average column says the window "
+               "each row used.")
+
+#: The Nanowells mode's rows (``state.NanowellOptions``): the view and what it draws along, the baseline and timepoint,
+#: the fixed cohort, the two moving averages, the page's subset and the metric list. The per-metric "responding above"
+#: cuts are one text spec each (:func:`threshold_spec`), since the metrics are the page's own.
+NANOWELL_SPECS: tuple[ControlSpec, ...] = (
+    ControlSpec(id="nw_view", kind=k.CHOICE, label="View", place=k.card("Plot"), bind="nanowell.view",
+                options=tuple(Option(key, text) for key, text in VIEWS), registry="_view_cb",
+                tooltip="The Nanowells view each figure draws, as the page draws it."),
+    ControlSpec(id="nw_axis", kind=k.CHOICE, label="Along x", place=k.card("Plot"), bind="nanowell.axis",
+                options=tuple(Option(key, text) for key, text in AXES), registry="_axis_cb",
+                disabled=_only(("distribution",)),
+                tooltip="Distribution only: timepoints along the axis, or wells at one timepoint."),
+    ControlSpec(id="nw_baseline", kind=k.CHOICE, label="Baseline", place=k.card("Plot"), bind="nanowell.baseline",
+                options=_baseline_options, registry="_baseline_cb",
+                tooltip="What a fold change is measured from: the well's earliest timepoint, each nanowell's first "
+                        "measurable one, or one timepoint of the dataset for every nanowell (a well without it has no "
+                        "fold change)."),
+    ControlSpec(id="nw_timepoint", kind=k.CHOICE, label="Timepoint", place=k.card("Plot"), bind="nanowell.timepoint",
+                options=_tp_options, registry="_tp_cb", disabled=_only(("distribution", "array", "position")),
+                tooltip="Position, Along x: Wells and the Array map draw one timepoint. Latest and Earliest are each "
+                        "well's."),
+    ControlSpec(id="nw_cohort", kind=k.CHECKBOX, label="Fixed cohort", place=k.card("Plot"), bind="nanowell.cohort",
+                registry="_cohort_box", disabled=_only(_MOVING_VIEWS),
+                tooltip="Distribution and Trajectories: only the nanowells with a value at every timepoint of their "
+                        "well, as the page's Fixed cohort box."),
+    ControlSpec(id="nw_moving", kind=k.NUMBER, label="Moving average", place=k.card("Plot", "nw_moving"),
+                bind="nanowell.moving", minimum=1, maximum=99, step=lambda s: 2 if s.panel._nw.centred else 1,
+                registry="_moving_spin", disabled=_only(_MOVING_VIEWS), tooltip=_MOVING_TIP),
+    ControlSpec(id="nw_moving_kind", kind=k.CHOICE, label="Window", place=k.card("Plot", "nw_moving"),
+                bind="nanowell.centred", options=(Option(False, "Trailing"), Option(True, "Centred")),
+                registry="_moving_kind_cb", disabled=_only(_MOVING_VIEWS),
+                label_hidden="a choice beside the moving average's number, named by its entries",
+                tooltip="The moving average's window ending at each timepoint (Trailing) or centred on it (Centred: "
+                        "an odd window, as many timepoints after it as before), as the page's Window control. The "
+                        "summary CSV's moving_average_window column says which each row used."),
+    ControlSpec(id="nw_baseline_moving", kind=k.NUMBER, label="Baseline average", place=k.card("Plot"),
+                bind="nanowell.baseline_moving", minimum=1, maximum=99, registry="_baseline_moving_spin",
+                disabled=_only(_MOVING_VIEWS),
+                tooltip="With the moving average on, a fold change's baseline as the mean over this many timepoints "
+                        "ending at the baseline timepoint, as the page's Baseline average control. Not used with the "
+                        "Earliest or First measurable baseline, which have no measured timepoint before them. The "
+                        "summary CSV's baseline_moving_average column says the window each row used."),
+    ControlSpec(id="nw_subset", kind=k.CHECKBOX, label="Use the page's subset", place=k.card("Plot"),
+                bind="nanowell.subset", registry="_subset_box",
+                tooltip="Draw and summarise only the nanowells in the Nanowells page's Subset — its starting cells, "
+                        "metric, position and imaging-field conditions — as the page does. Off: every nanowell. "
+                        "Build the subset on the page."),
+    ControlSpec(id="nw_metrics", kind=k.MULTI, label="Metrics", place=k.card("Metrics"), bind="nanowell.metrics",
+                options=_metric_options, registry="_metric_list",
+                tooltip="One figure per ticked metric. Cell fluorescence and nanowell fluorescence use the channel "
+                        "chosen in the app's channel selector; each figure's axis names the background they were "
+                        "measured above."),
+)
+
+
+def threshold_spec(key: str) -> ControlSpec:
+    """The "responding above" cut of the metric *key*: shown only while the metric is ticked, and required then."""
+    return ControlSpec(
+        id=f"nw_cut_{key}", kind=k.TEXT, label=lambda s: s.panel._metric_offer().get(key, key),
+        place=k.card("Responding above"), bind=f"nanowell.threshold.{key}", placeholder="required",
+        visible=lambda s: key in s.panel._nw.metrics,
+        tooltip=lambda s: f"A nanowell counts as responding on {s.panel._metric_offer().get(key, key)} when its value "
+                          "is above this.")
 
 
 def _scatter_box(field_: str, label: str) -> ControlSpec:

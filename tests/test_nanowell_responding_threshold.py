@@ -144,7 +144,6 @@ def test_along_wells_the_fraction_is_stated_at_the_timepoint_drawn(page, qtbot):
 # ── Batch Export: one cut per ticked metric, and none may be missing ─────────
 @pytest.fixture
 def panel(qtbot, tmp_path):
-    from PySide6.QtCore import Qt
 
     from review.features.batch_export._common import BarGroup
     from review.features.batch_export.nanowell_panel import NanowellBatchExportPanel
@@ -161,9 +160,8 @@ def panel(qtbot, tmp_path):
     p._out_dir_edit.editingFinished.emit()
 
     def tick(*keys):
-        for i in range(p._metric_list.count()):
-            item = p._metric_list.item(i)
-            item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in keys else Qt.Unchecked)
+        for box, key in zip(p._metric_list.boxes(), p._metric_list.keys(), strict=True):
+            box.setChecked(key in keys)
 
     return p, ctx, tick, tmp_path / "export"
 
@@ -174,6 +172,7 @@ def test_a_run_with_a_ticked_metric_missing_its_cut_is_refused_and_names_it(pane
     p, _ctx, tick, out = panel
     tick("n", "c")
     p._threshold_edits["n"].setText("2")
+    p._threshold_edits["n"].editingFinished.emit()
     shown = []
     monkeypatch.setattr(QMessageBox, "warning", lambda _parent, title, text: shown.append((title, text)))
     p._run_batch()
@@ -190,6 +189,7 @@ def test_the_page_s_cut_seeds_the_field_and_a_typed_one_survives_unticking(panel
     p.showEvent(QShowEvent())
     assert p._threshold_edits["n"].text() == "3"
     p._threshold_edits["n"].setText("4")
+    p._threshold_edits["n"].editingFinished.emit()
     tick("c")
     tick("n")
     assert p._threshold_edits["n"].text() == "4"
@@ -199,7 +199,9 @@ def test_the_csv_counts_at_each_metric_s_own_cut(panel):
     p, _ctx, tick, out = panel
     tick("n", "c")
     p._threshold_edits["n"].setText("2")
+    p._threshold_edits["n"].editingFinished.emit()
     p._threshold_edits["c"].setText("0.25")
+    p._threshold_edits["c"].editingFinished.emit()
     p._run_batch()
     rows = list(csv.DictReader(next(out.rglob("*_summary.csv")).open()))
     at = {(r["metric"], r["well"], r["timepoint"]): (r["responding_above"], r["fraction_responding"]) for r in rows}
@@ -214,6 +216,7 @@ def test_a_cut_is_not_applied_to_the_metric_drawn_in_place_of_the_one_ticked(pan
     p, ctx, tick, out = panel
     tick("brightness")
     p._threshold_edits["brightness"].setText("150")
+    p._threshold_edits["brightness"].editingFinished.emit()
     ctx.state.channel.active_channel = "mcherry"
     p._run_batch()
     rows = list(csv.DictReader(next(out.rglob("*_summary.csv")).open()))

@@ -38,7 +38,7 @@ THRESHOLD = 40
 # 682 -> 681: one allowlisted function lost a point of complexity in the page-render fixes (the ratchet reports
 # only the total, so no single function is named here).
 # 676 -> 674: Batch Export's Bar ``_run_batch`` reads its display mode through ``_display_choice``.
-TOTAL_ALLOWLISTED_CC_BUDGET = 658
+TOTAL_ALLOWLISTED_CC_BUDGET = 600
 
 _DECISION = (
     ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler,
@@ -140,7 +140,6 @@ ALLOWLIST = {
     # A5 DONE: redraw_line_plots (was CC 69) decomposed — the per-series painter
     # (_paint_series) and the legend/CDF finalizer (_finalize_line_axes) were
     # extracted; the function is now CC 28. Removed from the allowlist.
-    "review/core/centre_view.py::build_centre._build_plotting",
     "review/features/barplot/collect.py::collect_bar_items_for_group",
     # DONE: stage_local_zips's FOLDER / FLAT zip-up moved to _zip_up_in_place
     # when that path stopped filtering the user's archives in place (remote

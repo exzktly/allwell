@@ -456,7 +456,8 @@ def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
         # A button names itself in its face; so does a multi-select button, a widget round one ("Timepoints: 2 of 5").
         if isinstance(w, QAbstractButton) or _is_multi_select_button(w):
             text = _plain(w.text())
-            if want not in text:
+            # A word-wrapping checkbox breaks its text onto lines (``WrapCheckBox``): compared word for word.
+            if " ".join(want.split()) not in " ".join(text.split()):
                 found.append(Finding("spec label", _name(w), f"{want!r} is not in its text {text!r}"))
             continue
         label = _caption_of(w, bound)

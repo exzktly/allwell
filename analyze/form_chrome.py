@@ -303,6 +303,7 @@ class AnalyzeFormChromeMixin:
         rr.setContentsMargins(0, 0, 0, 0)
         rr.setSpacing(theme.Spacing.xs)
         rl.addWidget(right, 1)
+        lbl.setBuddy(right)             # the field it names: read by assistive tools and by the measured label checks
 
         def _arrange(phone: bool, _rl=rl, _lbl=lbl) -> None:
             _rl.setDirection(QBoxLayout.TopToBottom if phone else QBoxLayout.LeftToRight)

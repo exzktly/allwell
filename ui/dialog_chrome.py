@@ -1,6 +1,6 @@
 """A dialog's skeleton in the design language: a title, cards, and one row of actions at the foot.
 
-The design language (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.7) gives a form page one shape, and a dialog
+The design language (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*) gives a form page one shape, and a dialog
 is a form page in a window of its own, so it takes the same shape:
 
 * :func:`frame` — the dialog's outer column: the margins and gap from :class:`ui.theme.Spacing`, and the title as
@@ -12,8 +12,8 @@ is a form page in a window of its own, so it takes the same shape:
 * :func:`curve_window` — the window every curve (focus distribution, threshold curve, optimizer curve) opens in: the
   title, the figure on a card, and the figure's own toolbar.
 
-A dialog's footer buttons keep the words *Close*, *Cancel*, *Reset*: §3.6's ✕ symbol is for the panels and sheets
-a page lays over itself, and a dialog is a window of its own (row D13, *Read, not converted*).
+A dialog's footer buttons keep the words *Close*, *Cancel*, *Reset*: the ✕ symbol (ARCHITECTURE.md §8, *Revised against the published guidance*) is for the panels and sheets
+a page lays over itself, and a dialog is a window of its own (#1375, *Read, not converted*).
 """
 
 from __future__ import annotations
@@ -70,6 +70,9 @@ def footer(parent: QWidget, primary: QPushButton | None = None, *others: QWidget
     ``setDisabledReason``), else a plain right-aligned row of *others*.
     """
     if primary is not None:
+        # The primary is what Enter does (review row E2). Without a default, Qt gives Enter to the first
+        # auto-default button in the focus chain — in Add remote server, *Test SSH* inside the form.
+        primary.setDefault(True)
         return ActionRow(primary, parent, others=others)
     row = QWidget(parent)
     row.setObjectName("ActionRow")

@@ -1,5 +1,4 @@
-"""Where the controls that left a two-row band went (design language §6, the user's decisions in tracker §9.1
-step 15): the Statistics readout under the band, Lasso cells under the figure, Segmentation's tools under the image —
+"""Where the controls that left a two-row band went (ARCHITECTURE.md §8, *The page skeleton*, the user's decisions in #1375): the Statistics readout under the band, Lasso cells under the figure, Segmentation's tools under the image —
 each through the registry's own builder.
 
 Behaviour, so CI runs it. That each of these bands is then **one row** is a measurement in the drawn font, and is
@@ -82,7 +81,7 @@ def test_a_band_draws_a_segmented_control_at_its_row_height(qtbot):
 
 def test_segmentation_band_is_one_row_with_its_editing_tools_under_the_image(qtbot, mini_dataset):
     """The zoom, Delete cell, Crop cells (each with its scope control) and Edit are a tool row under the image (the
-    user's decision, tracker §9.1 step 15)."""
+    user's decision, #1375)."""
     ctx, window, bands, found = _one_row(qtbot, "Segmentation", mini_dataset)
     row = ctx.widgets.get("_review_image_tools_row")
     for name in ("_review_image_delete_btn", "_review_image_crop_btn", "_review_image_edit_btn",

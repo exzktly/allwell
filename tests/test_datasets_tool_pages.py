@@ -1,4 +1,4 @@
-"""Every Datasets tool page has the design language's skeleton (§6, *Datasets*; tracker row D24): a column no
+"""Every Datasets tool page has the design language's skeleton (ARCHITECTURE.md §8, *The pages*; #1375): a column no
 wider than ``theme.Metrics.tool_page_w`` holding the tool's title and one line of help, its rows in titled cards,
 and a foot row whose last button is the primary action — built through ``datasets/core/tool_page.py`` and read
 here off the real pages the pane builds."""

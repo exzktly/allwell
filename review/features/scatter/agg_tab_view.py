@@ -126,7 +126,7 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     )
     ctrl.add_action(_export_btn)
     ctrl.add_action(make_style_button(ctx, ctrl, "scatter_agg"))
-    # The row ends in Display · Style · Share on every page; a slot this page
+    # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
     from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)
@@ -156,7 +156,7 @@ def _open_timepoint_selector(ctx) -> None:
     """Pop up the aggregate scatter's multi-timepoint picker."""
     open_timepoint_selector(
         ctx,
-        selections=ctx.runtime.scatter.agg_tp_selections,
+        selections=lambda: ctx.runtime.scatter.agg_tp_selections,
         button_name="_scatter_agg_tp_button",
         refresh_display=update_tp_selection_display,
         redraw=redraw_scatter_agg_orchestrate,

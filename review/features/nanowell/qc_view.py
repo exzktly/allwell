@@ -1,5 +1,5 @@
 """The QC view's controls on the band: *Wells* (a row for each well needing a look, or for every well) and the
-*Resolve* group — **Problem ▾** (which class of problem to resolve, each with its count), **Resolve** (the walk of
+*Resolve* group — **Problem ›** (which class of problem to resolve, each with its count), **Resolve** (the walk of
 that class), **One per well** and **Re-run anchored wells…** — which is where the walk starts and where it comes back
 to (``_anchor_queue``). The walk's own controls (where it is, Back, Skip, Stop) are ``anchor_queue_view``'s band
 group and ``resolve_view``'s guide card, shown on the view its timepoint is on while it runs."""
@@ -40,7 +40,7 @@ def _button(text: str, tip: str, on_click, *, variant: str = "default") -> QPush
 
 def build_qc_controls(ctx, band, section) -> SimpleNamespace:
     """The QC view's groups, hidden on every other view. *Resolve*, the view's one action, sits on the *band*, one
-    press away like a primary action anywhere else (the user's decision on row D16); the settings of the walk —
+    press away like a primary action anywhere else (the user's decision in #1375); the settings of the walk —
     *Show*, *Problem*, *One per well*, *Re-run anchored wells…* — are rows of the Display page's QC *section*."""
     from widgets.segmented_control import SegmentedControl
 

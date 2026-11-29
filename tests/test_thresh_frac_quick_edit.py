@@ -451,7 +451,7 @@ def test_view_toggle_drives_the_scatter_mode(loaded_app):
 
 def test_channel_and_property_are_labelled_outside_their_boxes(loaded_app):
     """The band's Channel / Property boxes draw only their value; the band sets each one's label beside it, as on
-    every other band (design language §5: a field's label is outside the control; tracker row D14).
+    every other band (ARCHITECTURE.md §8, *The page skeleton*: a field's label is outside the control; #1375).
 
     Rewritten from the opposite rule — the box painting "Channel: …" inside itself — which the design language
     retired."""
@@ -526,7 +526,7 @@ def test_a_threshold_change_in_phone_layout_keeps_the_stepper_wide_enough(qapp):
 
 def test_on_threshold_is_a_data_row_whose_page_edits_the_cutoff(loaded_app, qtbot):
     """ON threshold is a row of the inspector's Data tab on the Plotting band ("ON threshold: 50 ›"), not a field
-    on it (the user's decision, tracker §9.1 step 20). Pressed for real: the page holds the box, a value typed there
+    on it (the user's decision, #1375). Pressed for real: the page holds the box, a value typed there
     reaches the active channel's cutoff, and the row reads it back."""
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication

@@ -1,5 +1,5 @@
 """The Statistics tab's results as two tables — Groups and Comparisons — above the full text report (design
-language row D15: a formatted table, not preformatted text).
+language, #1375: a formatted table, not preformatted text).
 
 The rows come from :mod:`review.features.stats._result_rows`; this module only builds and fills the widgets. A table
 with no rows is hidden, so a run that produced no comparisons (Dunnett, a paired test, a two-way ANOVA — whose

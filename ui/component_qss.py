@@ -35,6 +35,8 @@ def register_pane_sheet(name: str, build: Callable[[], str]) -> None:
     """Carry *build*'s rules in the application sheet, rebuilt with the sheet so they follow the palette and phone
     layout's type scale. *build* returns rules keyed to object names the pane alone uses. Called once, when the
     pane's module is imported; if the application already has its sheet, it is applied again with the new rules."""
+    if _PANE_SHEETS.get(name) is build:
+        return
     _PANE_SHEETS[name] = build
     from PySide6.QtWidgets import QApplication
 
@@ -85,5 +87,5 @@ QTreeWidget#PipelineInfoTree::item:selected {{ background: {c.selected}; color: 
 #PhoneBusyOverlay {{ background-color: {c.canvas}; }}
 #PhoneBusyOverlay QLabel {{ color: {c.text_primary}; font-size: {t.h2_size}px; }}
 QLabel#ActiveGroupValue {{ color: {c.text_secondary}; font-size: {t.small_size}px; font-weight: {t.semibold}; }}
-QLabel#ActiveGroupValue[active="true"] {{ color: {c.accent}; font-weight: {t.bold}; }}
+QLabel#ActiveGroupValue[active="true"] {{ color: {c.accent_text}; font-weight: {t.bold}; }}
 """

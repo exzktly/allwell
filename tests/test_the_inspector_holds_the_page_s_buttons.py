@@ -1,6 +1,6 @@
 """While the inspector is open at a desk, the page's tab group — Data | Appearance | Detail | Share — sits in a cap
 across the inspector's top, the inspector's width and level with the band, instead of at the end of the page's band
-(the user's choice of the designer's option 1, row D34).
+(the user's choice of the designer's option 1, #1375).
 
 The band lends the group (``ControlBand.lendActions``) and the inspector holds it in its cap
 (``Inspector.setHeaderActions``), hiding its own tab row while it does; ``inspector_service`` decides when — open at a
@@ -14,7 +14,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QComboBox, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox, QPushButton  # noqa: E402
 
 from review.core import inspector_service as svc  # noqa: E402
 from review.core.band_fixed_actions import group_of  # noqa: E402
@@ -99,3 +99,20 @@ def test_a_page_change_gives_the_last_page_s_buttons_back_before_the_tabs_are_fi
     monkeypatch.setattr(svc, "current_leaf", lambda _ctx: "Another page")
     svc.sync(page)
     assert seen and seen[0] == []
+
+
+def test_the_cap_follows_the_band_as_it_wraps(page, qtbot):  # noqa: F811
+    """The cap across the inspector's top is as tall as the band. It was sized once, as the inspector opened, so a
+    band that wrapped to a second row as the page narrowed stood taller than its cap (review row C3)."""
+    _loaded(qtbot, page)
+    band, group = _group(page)
+    group.segment("appearance").click()
+    insp = svc.inspector(page)
+    for _ in range(3):
+        QApplication.processEvents()                       # the opening's own re-level, a turn of the loop later
+    assert insp._actions_row.minimumHeight() == band.height()
+    band.setFixedHeight(band.height() + 36)                # what a second row of controls does to it
+    QApplication.processEvents()
+    assert insp._actions_row.minimumHeight() == band.height(), "the cap kept the band's height from when it opened"
+    group.segment("appearance").click()                    # closed: the band's buttons go home, the cap is not held
+    assert svc.host(page).relevel is None

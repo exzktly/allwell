@@ -1,4 +1,4 @@
-"""Shared machinery for the design-language guards (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §5.2).
+"""Shared machinery for the design-language guards (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*).
 
 Each guard counts, per file, the sites that break one rule of the design language, and compares the counts with
 a roster of the sites that existed when the guard was written (``tests/_design_rosters.py``). A file may hold no

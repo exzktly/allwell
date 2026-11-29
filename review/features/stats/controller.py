@@ -1307,7 +1307,7 @@ def refresh_stats_test_inputs(ctx) -> None:
 
     control_cb = ctx.widgets.get_or_none("_stats_control_cb")
     if control_cb is not None:
-        control_cb.setVisible("control" in needs)
+        _show_picker(ctx, "control", "control" in needs)
         if "control" in needs:
             _fill_combo(control_cb, [(g.name, g.name)
                                      for g in _stats_groups(ctx) if g.wells])
@@ -1319,7 +1319,7 @@ def refresh_stats_test_inputs(ctx) -> None:
         widget = ctx.widgets.get_or_none(name)
         if widget is None or need not in needs:
             continue
-        widget.setVisible(True)
+        _show_picker(ctx, name[len("_stats_"):-len("_cb")], True, label)
         with swallow("relabel a Statistics variable picker"):
             widget.setLabel(label)
         _fill_combo(widget, variables)
@@ -1327,7 +1327,23 @@ def refresh_stats_test_inputs(ctx) -> None:
                        ("_stats_var_b_cb", ("factor_b",))):
         widget = ctx.widgets.get_or_none(name)
         if widget is not None and not any(k in needs for k in keys):
-            widget.setVisible(False)
+            _show_picker(ctx, name[len("_stats_"):-len("_cb")], False)
+
+
+def _show_picker(ctx, key: str, shown: bool, caption: str | None = None) -> None:
+    """Show or hide a test's picker *with its caption* — the band builds the two as one group, and hiding the picker
+    alone left "Control", "Pair by" and "and" standing over nothing — and, given *caption*, rename the group's caption
+    (the same picker reads "Pair by" for a paired test and "Factor" for a two-way one)."""
+    widget = ctx.widgets.get_or_none(f"_stats_{key}_cb")
+    group = ctx.widgets.get_or_none(f"_stats_{key}_group")
+    if widget is not None:
+        widget.setVisible(shown)
+    if group is not None and group is not widget:
+        group.setVisible(shown)
+    # The caption by name, not searched for in the group: in phone layout's form it is not in the group (row F3).
+    label = ctx.widgets.get_or_none(f"_stats_{key}_caption")
+    if caption is not None and label is not None:
+        label.setText(caption)
 
 
 def _stats_groups(ctx):
@@ -1701,6 +1717,24 @@ def stats_run_shim(ctx) -> None:
         collect_group_values_fn=app._stats_collect_group_values,
         draw_ks_cdf_fn=app._stats_draw_ks_cdf,
     )
+    open_the_report_when_it_holds_the_result(ctx)
+
+
+def open_the_report_when_it_holds_the_result(ctx) -> None:
+    """Unfold the Full report when a run put rows in no Comparisons table but wrote text.
+
+    The report is folded under the tables because, for a pairwise test, the tables are what a reader scans. A run
+    that declined (one group, no timepoint, too few samples, scipy missing) writes only its reason, and Dunnett,
+    the paired tests and the two-way ANOVA write their whole result as prose with no Comparisons rows: for those
+    the text is the result, and folded away it is a run that appears to have done nothing. The report is never
+    folded by a run; a reader who opened it keeps it open."""
+    report = ctx.widgets.get_or_none("_stats_report_section")
+    text = ctx.widgets.get_or_none("_stats_result_text")
+    pairs = ctx.widgets.get_or_none(_tables.PAIRS_KEY)
+    if report is None or text is None or not text.toPlainText().strip():
+        return
+    if pairs is None or pairs.rowCount() == 0:
+        report.setExpanded(True)
 
 
 

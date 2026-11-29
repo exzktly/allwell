@@ -8,7 +8,7 @@ three of labelling a field, and 217 labels named ``Muted``. A site is any of:
 - an inline font: a style sheet setting ``font-size`` or ``font-weight``, or a font setter (``setBold``,
   ``setPointSize``…) — text sized at its site instead of by its role.
 
-The roster (``tests/_design_rosters.TEXT_ROLE``) holds today's sites per file and only shrinks; row D10 empties it.
+The roster (``tests/_design_rosters.TEXT_ROLE``) holds today's sites per file and only shrinks; #1375 empties it.
 """
 
 from __future__ import annotations

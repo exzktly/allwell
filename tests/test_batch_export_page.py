@@ -1,4 +1,4 @@
-"""Batch Export's page as the design language draws it (tracker row D26), read off the real panels.
+"""Batch Export's page as the design language draws it (#1375), read off the real panels.
 
 That the page carries no band strip is the every-page render test's ``no_empty_band`` check.
 

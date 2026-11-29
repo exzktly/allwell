@@ -183,7 +183,7 @@ def fraction_or_none(done: int, total: int) -> float | None:
 
 
 def _sentence(text: str) -> str:
-    """A legend row's words in sentence case — each row is a label of its own (design language §2.2, rule 7) — in
+    """A legend row's words in sentence case — each row is a label of its own (ARCHITECTURE.md §8, *Seven rules*, rule 7) — in
     one place, so every dashboard's legend reads the same whatever case its rows were written in."""
     return text[:1].upper() + text[1:]
 
@@ -216,7 +216,7 @@ class PlateProgress(QWidget):
         root.setSpacing(theme.Spacing.xs)
 
         # header: title + status (no fold: a run's progress is the one thing on its card that stays — design
-        # language §6, *Analyze*; ``tests/test_one_collapse_implementation.py``)
+        # language, ARCHITECTURE.md §8, *The pages*; ``tests/test_one_collapse_implementation.py``)
         hdr = QHBoxLayout(); hdr.setSpacing(theme.Spacing.sm)
         self._title_label = QLabel(title, self)
         self._title_label.setVisible(bool(title))    # a host's card can carry the title instead

@@ -89,7 +89,7 @@ def test_page_is_wrapped_in_a_scroll_area(qapp):
 
 
 def test_start_queue_is_the_last_header_button_after_add_and_stop(qapp):
-    """The design language's queue header (§6, *Datasets*, tracker row D25): the quiet commands, Add job, Stop
+    """The design language's queue header (ARCHITECTURE.md §8, *The pages*, #1375): the quiet commands, Add job, Stop
     job while a job runs, and the primary "Start queue" last — the order every Datasets tool's foot row takes,
     so the page's one primary action sits where every other page's does."""
     page = JobQueuePage()
@@ -357,3 +357,20 @@ def test_a_plain_click_still_opens_the_job(qapp):
                         Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
     row.mouseReleaseEvent(event)
     assert clicks == ["j-1"]
+
+
+def test_the_empty_state_s_add_job_opens_its_menu_under_itself(qapp, monkeypatch):
+    """Each Add job opens the menu under itself; the empty state's opened it under the header's (review row E4)."""
+    import datasets.job_queue.view as view
+
+    opened = []
+    monkeypatch.setattr(view.menu_exec, "exec_transient_menu", lambda menu, pos: opened.append(pos))
+    page = JobQueuePage()
+    page.resize(900, 700)
+    page.show()
+    qapp.processEvents()
+    for button in (page._empty_add_btn, page._add_btn):
+        button.click()
+        assert opened[-1] == button.mapToGlobal(button.rect().bottomLeft())
+    assert opened[0] != opened[1], "the two buttons are in one place, so this measures nothing"
+    page.close()

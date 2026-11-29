@@ -219,3 +219,14 @@ def test_the_builder_mounts_the_panel_and_registers_it_for_the_reset_paths(qtbot
 
     assert registered["_ratio_panel"] is panel
     assert panel.parent() is parent
+
+
+def test_apply_is_the_page_s_one_primary_and_no_label_carries_a_glyph(qtbot):
+    """Apply is the panel's one commit, so it is the one primary button, and a button says what it does in words
+    (design language, four button kinds; found by the design-language reconciliation: Apply was a default button and
+    Remove carried a "−")."""
+    from PySide6.QtWidgets import QPushButton
+
+    panel = _panel(qtbot, _stub_app())
+    found = {b.text(): b.property("variant") for b in panel.findChildren(QPushButton)}
+    assert found == {"Add ratio": "default", "Remove selected": "default", "Apply": "primary"}

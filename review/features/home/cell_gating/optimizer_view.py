@@ -70,7 +70,7 @@ def build_optimizer_window(ctx, parent: QWidget) -> QDialog:
     opt_row_layout.setContentsMargins(0, 0, 0, 0)
     opt_channel = reg.register("_cell_gating_opt_channel_combo", QComboBox(opt_row))
     opt_channel.setMinimumWidth(theme.Metrics.combo_min_w)
-    opt_row_layout.addWidget(flow_group(opt_row, "Channel:", opt_channel))
+    opt_row_layout.addWidget(flow_group(opt_row, "Channel", opt_channel))
     opt_well_a = reg.register("_cell_gating_opt_well_a_combo", QComboBox(opt_row))
     opt_well_a.setMinimumWidth(_OPT_WELL_A_MIN_W)
     opt_row_layout.addWidget(flow_group(opt_row, "Well A:", opt_well_a))

@@ -1,6 +1,6 @@
 """The six text roles: every piece of text in the interface is one of them.
 
-The design language (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.3) gives text six roles, each with one
+The design language (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*) gives text six roles, each with one
 size, weight and ink, so that the same kind of text looks the same on every page:
 
 ==================  ===============================  ==================  ====================================
@@ -50,7 +50,7 @@ NUMBER = "number"
 
 ROLES = (PAGE_TITLE, SECTION_HEADING, EYEBROW, BODY, LABEL, HELP, NUMBER)
 
-#: A line of text whose meaning has a colour (§2.2 rule 3): amber when it needs attention, red when something
+#: A line of text whose meaning has a colour (ARCHITECTURE.md §8, *Seven rules* rule 3): amber when it needs attention, red when something
 #: failed. For a status line that is sometimes a hint and sometimes an alert — a field's validation, an import's
 #: verdict — where a notice card would be out of scale. Information has no tone.
 ATTENTION = "attention"

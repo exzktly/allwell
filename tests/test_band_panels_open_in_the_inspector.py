@@ -138,7 +138,7 @@ def test_bar_display_s_grouping_toggle_inside_the_inspector_changes_the_bar_stat
     insp = svc.inspector(ctx)
     grouping = ctx.widgets.get("_bar_group_mode_btn")
     assert insp.isAncestorOf(grouping) and grouping.isVisibleTo(window)
-    # A choice of two, so a segmented control (design language D13): choosing the other segment changes the state.
+    # A choice of two, so a segmented control (design language, #1375): choosing the other segment changes the state.
     before = ctx.state.plot.bar_group_mode or "well"
     other = "timepoint" if before == "well" else "well"
     grouping.setCurrentByData(other)
@@ -310,7 +310,7 @@ def test_per_sample_control_is_a_row_of_fold_change_and_opens_a_page_over_it(qtb
 
 def test_smfish_display_holds_the_frame_s_drawing_controls_and_the_overlay_switch_reaches_the_state(qtbot, mini_dataset):
     """smFISH's band keeps what is shown on one row; the LUT range, the overlays and the frame's CDF are on its
-    Appearance page (design language §6, row D17). Pressed where the user now finds them."""
+    Appearance page (ARCHITECTURE.md §8, *The page skeleton*, #1375). Pressed where the user now finds them."""
     ctx, window, _frame, bands = build_page(qtbot, "smFISH", mini_dataset)
     _appearance(bands).click()
     QApplication.processEvents()
@@ -330,7 +330,7 @@ def test_smfish_display_holds_the_frame_s_drawing_controls_and_the_overlay_switc
 
 @pytest.mark.parametrize("name, moved", [("Spatial", "_sp_recompute_btn")])
 def test_a_map_page_s_display_page_holds_what_left_its_band(qtbot, mini_dataset, name, moved):
-    """Spatial's Recompute left the band for the Display page (the user's decision, tracker §9.1 step 15); pressed
+    """Spatial's Recompute left the band for the Display page (the user's decision, #1375); pressed
     where the user now finds it."""
     ctx, window, _frame, bands = build_page(qtbot, name, mini_dataset)
     _appearance(bands).click()
@@ -365,11 +365,12 @@ def test_an_ampersand_in_a_panel_s_title_is_drawn_as_written(qtbot):
 
 def test_multivariate_s_standardize_is_on_its_features_page(qtbot, mini_dataset):
     """Standardize changes the numbers the matrix is built from, so it is a Data choice on the Features page beside
-    the columns it standardizes (tracker §9.1 step 37), not a Display option; pressed there, it reaches the state."""
+    the columns it standardizes (#1375), not a Display option; pressed there, it reaches the state."""
     ctx, window, _frame, _bands = build_page(qtbot, "Multivariate", mini_dataset)
     from review.features.multivariate import state as mv_state
 
-    ctx.widgets.get("_mv_mode_seg").setCurrentByData(mv_state.MODE_DIMRED)   # Correlation does not standardize
+    bar = ctx.widgets.get("_mv_mode_bar")                                      # Correlation does not standardize
+    bar.setCurrentIndex(next(i for i in range(bar.count()) if bar.tabData(i) == mv_state.MODE_DIMRED))
     QApplication.processEvents()
     (features,) = [b for b in _buttons(ctx, window) if panels.panel_of(b).title == "Features"]
     features.click()
@@ -383,3 +384,22 @@ def test_multivariate_s_standardize_is_on_its_features_page(qtbot, mini_dataset)
     QApplication.processEvents()
     assert bool(ctx.state.feature_slice("multivariate").standardize) is (not before)
     svc.close(ctx)
+
+
+def test_multivariate_s_modes_are_its_tabs(qtbot, mini_dataset):
+    """The four modes are views of the page, so they are tabs, not a segmented control on the band, and the mode is
+    written by a tab (review row F11a, the user's choice; "Dim. Reduction" now reads in sentence case)."""
+    from review.features.multivariate import state as mv_state
+    from widgets.segmented_control import SegmentedControl
+
+    ctx, window, _frame, bands = build_page(qtbot, "Multivariate", mini_dataset)
+    bar = ctx.widgets.get("_mv_mode_bar")
+    assert [bar.tabText(i) for i in range(bar.count())] == ["Correlation", "Dimension reduction", "Clustering",
+                                                           "Faceting"]
+    assert not any(isinstance(w, SegmentedControl) and w.count() == 4
+                   for band in bands for w in band.findChildren(SegmentedControl)), "the modes are still on the band"
+    bar.setCurrentIndex(2)
+    assert ctx.state.feature_slice("multivariate").mode == mv_state.MODE_CLUSTERING
+    ctx.state.feature_slice("multivariate").mode = mv_state.MODE_FACET
+    ctx.runtime.multivariate.sync_controls()                # a restore writes the state, then syncs
+    assert bar.tabData(bar.currentIndex()) == mv_state.MODE_FACET

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ui.theme import Colors
+from ui.theme import Colors, Spacing
 from ui import buttons as ui_buttons
 
 #: Mark kind -> colour token. Found and dark sites are told apart at a glance; the origin and the square are the
@@ -41,9 +41,9 @@ DRAW_SIDE = 640
 #: The array window's opening size: the drawn image beside the settings table.
 _POPUP_W, _POPUP_H = 1180, 720
 #: The array window's outer margin.
-_POPUP_MARGIN = 8
+_POPUP_MARGIN = Spacing.sm
 #: Vertical padding above and below the tab's row of array buttons.
-_BUTTON_ROW_PAD_V = 2
+_BUTTON_ROW_PAD_V = Spacing.xs
 #: Pen widths: the marks addressing hangs on (the square, the origin, the array
 #: outline) are drawn heavier than the per-site found / dark marks.
 _PEN_KEY_MARK = 2.0

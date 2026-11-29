@@ -84,7 +84,7 @@ def _dataset_button(win, parent):
     _fill_dataset_menu(win, menu)
     btn.setMenu(menu)
     win._dataset_menu = menu
-    # The second line (window style W1, design language §3.1): how many wells and timepoints the dataset holds,
+    # The second line (window style W1, ARCHITECTURE.md §8, *The window*): how many wells and timepoints the dataset holds,
     # in the help role under the name. A label on the button, placed by ``_DatasetDetailPlacement``; the button's
     # ``detail`` property gives the line its room.
     from ui import text_roles
@@ -515,8 +515,7 @@ def register_page_tab_trailing(win, name: str, widget: QWidget, slot: QWidget) -
     View, where the row is blank, and before the page's tabs are registered.
 
     For a control that changes what every sub-tab of a page draws, a mode rather than one sub-tab's choice: the
-    Plotting pages' Observations row, which moved off their band so it fits one row (design-language tracker §9.1
-    step 30)."""
+    Plotting pages' Observations row, which moved off their band so it fits one row (#1375)."""
     from core import phone_layout
 
     trailing = getattr(win, "_page_tab_trailing", None)

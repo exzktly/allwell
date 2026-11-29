@@ -100,6 +100,17 @@ _watched: weakref.WeakSet = weakref.WeakSet()
 #: The attribute a button carries its :class:`Panel` in.
 _RECORD = "_aw_inspector_panel"
 
+#: ``{page title: (ctx) -> mode}`` for a page whose band has a slot per mode (``"<title>/<mode>"``): the mode the
+#: page is in, read from its state. Which mode's controls are current cannot be read off the band, because the
+#: inspector is filled before the band shows the page's slot and, on Scatter, while neither mode's is shown
+#: (review row C2: Scatter in One-per-well mode showed the Cells page's Appearance).
+_page_modes: dict[str, Callable[[Any], str | None]] = {}
+
+
+def set_page_mode(title: str, mode_of: Callable[[Any], str | None]) -> None:
+    """Declare how page *title* says which of its mode slots is current."""
+    _page_modes[title] = mode_of
+
 
 def _items() -> list:
     """``(button, panel)`` for every live panel button."""
@@ -344,7 +355,12 @@ def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
     if slot is not None and any(name.split("/", 1)[0] == leaf for name in band.slot_names()):
         if slot.split("/", 1)[0] != leaf:
             return False
-        if "/" in slot and button.isHidden() and not hidden_ok and _another_mode_shown(band, slot):
+        mode_of = _page_modes.get(leaf) if "/" in slot else None
+        mode = mode_of(ctx) if mode_of is not None else None
+        if mode:
+            if slot != f"{leaf}/{mode}":
+                return False
+        elif "/" in slot and button.isHidden() and not hidden_ok and _another_mode_shown(band, slot):
             return False
     elif button.isHidden() and not hidden_ok:
         return False

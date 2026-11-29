@@ -55,7 +55,7 @@ def build_queue_controls(ctx, band) -> SimpleNamespace:
     position = QLabel("")
     position.setObjectName("NanowellQueueLabel")
     position.setToolTip("Where the Resolve walk is. ← Back · → Skip · Esc Stop.")
-    # Back is the symbol with its tooltip, not the word (design language §3.6).
+    # Back is the symbol with its tooltip, not the word (ARCHITECTURE.md §8, *Revised against the published guidance*).
     back = buttons.icon_button("arrow-left", f"Back: show the previous timepoint in the queue; a click there "
                                f"replaces its anchor ({_KEY_NAMES['back']}).", kind=buttons.DEFAULT,
                                on_click=lambda: aq.step(ctx, -1))
@@ -63,7 +63,7 @@ def build_queue_controls(ctx, band) -> SimpleNamespace:
                    lambda: aq.step(ctx, +1))
     stop = _button("Stop", f"End the queue here and restore the selection it started with ({_KEY_NAMES['stop']}).",
                    lambda: aq.stop(ctx))
-    # A setting that acts at once: a switch (§2.5).
+    # A setting that acts at once: a switch (ARCHITECTURE.md §8, *Choosing a control*).
     from widgets.toggle_switch import ToggleSwitch
     per_well = ToggleSwitch("One per well")
     per_well.setToolTip(PER_WELL_TIP)

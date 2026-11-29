@@ -121,7 +121,7 @@ def build_home_tab(ctx, parent: QWidget) -> None:
     the user having opened anything. Building them inline instead would put all
     of it on the startup path, which the landing page cannot pay.
     """
-    # No band: Home's tabs are a report and editors, each carrying its own commands (design language §6), and the
+    # No band: Home's tabs are a report and editors, each carrying its own commands (ARCHITECTURE.md §8, *The pages*), and the
     # one command the band held — Import, which brings in groups — sits beside Sample Map's layer switch
     # (``import_view.py``). Left in a band it was an empty strip across every tab but that one.
     layout = parent.layout() or QVBoxLayout(parent)
@@ -285,7 +285,7 @@ def _action_handler(ctx, key: str):
 # ── next step ───────────────────────────────────────────────────────────────
 
 def _build_next_step(ctx, page: QWidget, reg) -> QWidget:
-    """The one notice on the page, with the one button that does what it asks (design language §6). Its severity
+    """The one notice on the page, with the one button that does what it asks (ARCHITECTURE.md §8, *The pages*). Its severity
     follows the step (``controller._paint_next_step``); its sentence wraps and the button moves under it when the
     page is narrow, so it holds no phone page wider than the screen."""
     from widgets.notice import Notice

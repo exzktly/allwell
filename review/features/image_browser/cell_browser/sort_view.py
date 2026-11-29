@@ -68,7 +68,7 @@ def add_sort_row(ctx, field: str = "", ascending: bool = True) -> None:
             combo.setCurrentIndex(idx)
     combo.setMinimumWidth(theme.Metrics.combo_min_w_sm)
 
-    # Direction: one of two, a segmented control with the drawn arrows, each named by its tooltip (§2.5).
+    # Direction: one of two, a segmented control with the drawn arrows, each named by its tooltip (ARCHITECTURE.md §8, *Choosing a control*).
     from widgets import icons
     from widgets.segmented_control import SegmentedControl
     dir_btn = SegmentedControl(row)

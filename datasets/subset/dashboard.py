@@ -31,9 +31,9 @@ def well_color(stage: str) -> str | None:
     if stage == "done":
         return theme.Colors.success
     if stage == "empty":
-        return theme.Colors.accent
-    if stage == "copying":
         return theme.Colors.warn
+    if stage == "copying":
+        return theme.Colors.accent
     if stage == "pending":
         return theme.Colors.text_secondary
     return None

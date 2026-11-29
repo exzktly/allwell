@@ -814,7 +814,7 @@ Image Table's builder) keeps its `setStacked` form. The sheet's scroll area is t
 fitted to its width like a Datasets page (`ui/phone_fit`, through the same
 `_FitOnShow` watcher): a form row keeps its label beside a group of controls on
 one line, and a group of several (Nanowells QC's four *Problem:* filters,
-Multivariate's mode segments, the Image Table's LUT rows) is wider than the
+the Image Table's LUT rows) is wider than the
 sheet, so the row is stacked until it fits — refitted when a control shown later
 widens it, undone before the band goes back to its page. What is fitted is the
 form's host, never the `ControlBand` itself (fitting the band gave it a phone
@@ -3416,7 +3416,7 @@ so an override on the class is never consulted.
 
 A band still *grows*: it wraps to a second row when its controls do not fit the
 window's width, and one holding a control taller than a row (the
-`SegmentedControl` on Multivariate, Spatial and Scatter) is taller than 44px.
+`SegmentedControl` on Spatial and Scatter) is taller than 44px.
 Both move only the content below the band, never its top edge.
 
 `tests/test_page_alignment.py` measures the rule against a real window with
@@ -7347,7 +7347,7 @@ Two key families carry extra rules:
 
 **A figure is shown only the sections it can change.** The panel is built once
 per figure and offered nearly all of itself to every plot, so on a figure that
-draws no lines the five Lines & Markers rows styled artists that were not
+draws no lines the five Lines & markers rows styled artists that were not
 there, the three Legend rows styled a legend that did not exist, and the two Log
 scale rows acted on axes carrying row and column *positions*. Each moved the
 widget, wrote the pref, redrew the figure and changed nothing — the
@@ -7369,7 +7369,7 @@ has (profile, typography, grid, layout engine); a facet added to the vocabulary
 is in no declaration until each figure has answered for it. Typed axis limits
 are not universal: the Heat Map lacks `axis_limits`, because its axes are row
 and column positions that a limit can only crop, and with no colour limits or
-log axes either its Limits & Scale section is not built at all. Its axes also
+log axes either its Limits & scale section is not built at all. Its axes also
 carry `_aw_no_typed_limits`, so the style pass applies no limit typed before
 that section went, which would otherwise go on cropping the grid with nothing
 left to clear it.
@@ -11427,7 +11427,7 @@ a status map — `apply_plate_geometry(role="status")` makes it report-only and
 the constructor turns off drag-select and the row/column headers — because for
 most of its life that is what it is. Turning the selection *mode* on over the
 top of that left exactly one way to pick: clicking wells one at a time, on a
-plate whose selection is a thin rim inside a box captioned "Convert Progress".
+plate whose selection is a thin rim inside a box captioned "Conversion progress".
 Taking all but three wells of ninety-six was ninety-three clicks, and nothing
 said the plate could be clicked at all. `ConverterDashboard.set_selection_enabled`
 therefore also restores the corner select-all and the pointing-hand cursor, the
@@ -15635,7 +15635,7 @@ deleted since. *Save nanowell data…* writes `long_format` for the wells the pa
 other wells may be loaded from an earlier selection), and is refused with a status while the metrics on hand
 were computed for another baseline than the one chosen (`loaded_for[1] != baseline`, or a load in flight) or before a gating, curation or QC edit moved `population_version` (`gated_for != gate_version`, which also starts the recompute); *Save cell data…* exports the per-cell rows of the drawn
 wells that carry a nanowell address (`cell_scope_compute`), filtered by `df_included_mask` with the scatter gates applied — the same rule `gate_tally` takes out of each count — so the file holds exactly the cells the counts count (`test_nanowell_counts_follow_cell_gating.py::test_save_cell_data_exports_exactly_the_cells_the_page_s_counts_count`). Its rail glyph is the descriptor's
-`icon` (§5.4). The Properties panel's Lines & Markers controls restyle the median line and
+`icon` (§5.4). The Properties panel's Lines & markers controls restyle the median line and
 the statistic marks; the beeswarm dots are deliberately not tagged `_aw_marker_collection`, because a dot's
 size is the unit the layout packs by, and a larger dot from the panel would overlap its neighbours.
 
@@ -22452,7 +22452,7 @@ Notable members worth knowing about by name:
 | `CropTool` (`review/data/crop_tool.py`) | The drag-a-region crop shared by Image Table and Segmentation. `set_status_widget(widget, template=…)` writes the crop state into an existing control's text — the Image Table's Crop button reads `Crop · (full FOV)` — instead of a separate caption beside it; `make_status_label` still returns a standalone label for call sites that want one. |
 | `LabeledComboBox` (`widgets/labeled_combo.py`) | A `QComboBox` that paints its own scope label as a fixed prefix inside the closed box ("Channel: RFP", "Timepoint: 4.0h") rather than sitting beside a separate `QLabel`. `currentText()` / `currentIndex()` / every Qt signal still report the plain item value — only `paintEvent` changes, drawing `opt.currentText` set to the prefixed string. `sizeHint()` measures *only what's actually painted* (the current item's text plus the prefix, via `self.style().sizeFromContents(QStyle.CT_ComboBox, opt, content, self)`), not plain `QComboBox`'s default — which measures every item in the list up front (`AdjustToContentsOnFirstShow`) and sizes the closed box to the widest one, so a metric combo showing "N" sat as wide as its longest possible entry ("Property: Fraction Threshold On") the whole time. Callers must not layer `setFixedWidth` / `setMinimumContentsLength` / a QSS `min-width` on top — every one of those re-floors the box wider than its current content needs, which is exactly the waste this widget exists to cut; centre_view.py's Channel/Property combos and `review_csv/tab_view.py`'s Timepoint and FOV combos carried exactly that stale floor from before the box was made self-sizing, until removed. Before a caller populates the combo (or an empty dataset leaves it with no items), `currentText()` is `""` — `_painted_text()` falls back to the bare label ("Timepoint") rather than painting nothing, since a blank sliver reads as broken once the box tracks content width; `paintEvent` calls the same `_painted_text()` rather than duplicating the fallback, so painting and sizing can't drift apart. A repaint recomputes `sizeHint()` and calls `updateGeometry()` when it changed, which is what catches a text change made under `blockSignals(True)` (a common "seed without re-triggering the handler" pattern that suppresses `currentIndexChanged` but not Qt's own repaint scheduling). `setFitsWidest(True)` is the one sanctioned departure from fitting the current entry: `sizeHint()` then measures every entry as it would be painted (prefix included) and takes the widest, so the box holds one width whatever is chosen and changes only when its entries do — for a pair of pickers whose row must not jump as the choice changes (Scatter's nanowell X / Y pickers, `scatter/_observations.build_axis_controls`; Scatter's per-cell Channel and Property combos, plain `QComboBox`es, get the same from `AdjustToContents`, which unlike the default refits when a channel change refills them). Either way `showPopup` floors the list's width at `popup_width()` — every row's own delegate `sizeHint`, plus frame and scroll bar — before Qt sizes the popup: Qt widens a popup only to the widest entry's text measured in the box's font (`QComboBoxPrivate::computeWidthHint`), not to what each row adds around it, and `sizeHintForColumn` reads only the rows already on screen. `tests/test_labeled_combo.py`, and through the real builder `tests/test_scatter_draws_nanowell_observations.py::test_every_scatter_axis_picker_keeps_one_width_whatever_is_chosen`. `ControlBand.add_scope("", combo)` is called with an empty label for one of these — the combo describes itself, so it's added alone rather than paired with a caption. Used for Plotting's page-level Channel and Property combos, every single-select Timepoint combo across Review (Stats, Spatial, Multivariate, Distribution, Heat Map, smFISH, Review CSV, Segmentation preview) — Heat Map's was a `StyledSlider` until unified onto the same combo every sibling tab uses — and every FOV combo (smFISH, Review CSV, Segmentation preview). Not every folded scope control is a `LabeledComboBox`: the checkbox-menu multi-select buttons (Bar Plots' and Scatter Cells/Agg's Timepoints pickers) fold the same way but by a different means, since there's no per-item combo box to paint a prefix on — `core.ui_helpers.multiselect_button_text` builds the readout string and the button's own `setText` carries it. The `ControlBand.add_scope(label, widget)` pairing is still what every other scope control uses — Heat Map's own Aggregation combo included, since there's no per-tab convention for what its prefix would read. |
 | `multiselect_button_text` (`core/ui_helpers.py`) | The button-text counterpart to `LabeledComboBox` for a checkbox-menu multi-select control (the "Select Timepoints" pattern Bar Plots and both Scatter sub-tabs use): folds a prefix and a `{token: bool}` selection dict into one string — `"Timepoints: 2/5 selected"`, `"Timepoints: All 5 selected"`, `"Timepoints: 0 selected"` — for the picker button's own text, in place of a separate count `QLabel` beside it. The three call sites (`barplot/controller.py::update_bar_tp_selection_display`, `scatter/controller.py::update_scatter_tp_selection_display` / `update_tp_selection_display`) call it on every selection change; `persistence/view_state.py`'s bar-tab restore path calls it directly too, since it predates and is Qt-free like the rest of `core`. |
-| `ControlBand` (`widgets/control_band.py`) | The one control row a Review tab uses, so that switching tabs does not also switch control layouts. Two zones and no third: **scope** on the left (what data is shown — channel, property, timepoint, threshold) and **actions** flush right (how it is shown and what to do with it — the buttons that open inspector pages, then Display, Style and Share). Which view is being shown is the tab bar's job, not the band's, so nothing is centred. The scope zone is a `FlowLayout` rather than a `QHBoxLayout`: a box layout has no wrap, so at narrow widths Qt compresses the children until a label is drawn over the combo beside it. `add_scope(label, *widgets)` bundles the label and its control through `flow_group` as **one** flow item, so a wrap can never strand a label from what it names, and returns that group so a caller can show or hide the pair. Three details are load-bearing and each cost a render to find: the action zone is `Qt.AlignTop`, or it centres itself against a wrapped scope zone and the buttons drift half a row down; the band's height floors at the action zone's, since `FlowLayout.heightForWidth` returns ~0 for an empty scope zone and the band would collapse behind its own buttons; and the band answers `heightForWidth` from the flow at the width the scope zone will actually get, because a tab built inside a stacked page is first realised at a narrow transient width where `sync_flow_height` pins the fully-wrapped height as the host's minimum — inheriting `QWidget`'s cached hint there left a 45px band 151px tall for good. `ROW_H` (28px; `band_height()` == 44 with the band's own padding) is what one row measures, whatever it holds — set as a real `setMinimumHeight`, because a parent layout asks the band's `QWidgetItem`, which delegates to `wid->layout()->heightForWidth()` and never reaches an override on the class. Its object name is `ControlBand`, which is data-gated (§5.2). A page whose body is a stack of leaf views still gets **one** band: each leaf claims a `ControlBandSlot` through `band.slot(name)`, adds its controls through the slot's mirror of `add_scope` / `add_action`, and `show_slot` shows one leaf's while hiding the rest. A slot is a real widget — a child of the band that is never laid out, so it is never painted — because leaves parent popover contents to what they think is their band. Items claimed by a slot that is not current arrive hidden, since `QLayout.addWidget` shows what it is handed and leaves build lazily. Both `add_scope` and `add_action` pass any `QCheckBox` they are handed through `widgets/checkbox_fit.fit_checkbox_width`, for the same reason `trailing=True` lives on the band rather than in each builder: the rule belongs with the control row, not in a builder's memory. `setForm(True, label_width=, row_height=, gap=)` lays the band out as a one-column form instead of a row — Data rows of label + control, the panel rows among them, over a grid of the band's remaining commands — in `widgets/control_band_form.py` (the inspector's Data tab in phone layout, §2 *The Controls sheet*); `setForm(False)` gives the row back, in its order, trailing items last. `actions()` lists the action zone and `order_actions(rank)` re-lays it and keeps it so ranked as actions are added, which is how the three fixed buttons — Display, Style, Share (`review/core/band_fixed_actions.finish_band`) — end every row. `lendActions(predicate)` / `reclaimActions()` take some of them out of the row for another host — the open inspector holds the three above itself (§2) — and put them back. |
+| `ControlBand` (`widgets/control_band.py`) | The one control row a Review tab uses, so that switching tabs does not also switch control layouts. Two zones and no third: **scope** on the left (what data is shown — channel, property, timepoint, threshold) and **actions** flush right (how it is shown and what to do with it — the buttons that open inspector pages, then the tab group Data · Appearance · Detail · Share). Which view is being shown is the tab bar's job, not the band's, so nothing is centred. The scope zone is a `FlowLayout` rather than a `QHBoxLayout`: a box layout has no wrap, so at narrow widths Qt compresses the children until a label is drawn over the combo beside it. `add_scope(label, *widgets)` bundles the label and its control through `flow_group` as **one** flow item, so a wrap can never strand a label from what it names, and returns that group so a caller can show or hide the pair. Three details are load-bearing and each cost a render to find: the action zone is `Qt.AlignTop`, or it centres itself against a wrapped scope zone and the buttons drift half a row down; the band's height floors at the action zone's, since `FlowLayout.heightForWidth` returns ~0 for an empty scope zone and the band would collapse behind its own buttons; and the band answers `heightForWidth` from the flow at the width the scope zone will actually get, because a tab built inside a stacked page is first realised at a narrow transient width where `sync_flow_height` pins the fully-wrapped height as the host's minimum — inheriting `QWidget`'s cached hint there left a 45px band 151px tall for good. `ROW_H` (28px; `band_height()` == 44 with the band's own padding) is what one row measures, whatever it holds — set as a real `setMinimumHeight`, because a parent layout asks the band's `QWidgetItem`, which delegates to `wid->layout()->heightForWidth()` and never reaches an override on the class. Its object name is `ControlBand`, which is data-gated (§5.2). A page whose body is a stack of leaf views still gets **one** band: each leaf claims a `ControlBandSlot` through `band.slot(name)`, adds its controls through the slot's mirror of `add_scope` / `add_action`, and `show_slot` shows one leaf's while hiding the rest. A slot is a real widget — a child of the band that is never laid out, so it is never painted — because leaves parent popover contents to what they think is their band. Items claimed by a slot that is not current arrive hidden, since `QLayout.addWidget` shows what it is handed and leaves build lazily. Both `add_scope` and `add_action` pass any `QCheckBox` they are handed through `widgets/checkbox_fit.fit_checkbox_width`, for the same reason `trailing=True` lives on the band rather than in each builder: the rule belongs with the control row, not in a builder's memory. `setForm(True, label_width=, row_height=, gap=)` lays the band out as a one-column form instead of a row — Data rows of label + control, the panel rows among them, over a grid of the band's remaining commands — in `widgets/control_band_form.py` (the inspector's Data tab in phone layout, §2 *The Controls sheet*); `setForm(False)` gives the row back, in its order, trailing items last. `actions()` lists the action zone and `order_actions(rank)` re-lays it and keeps it so ranked as actions are added, which is how the tab group (`review/core/band_fixed_actions.finish_band`) ends every row. `lendActions(predicate)` / `reclaimActions()` take some of them out of the row for another host — the open inspector holds the tab group in a cap across its top (§2) — and put them back. |
 | `ReservedWidthButton` (`widgets/reserved_width_button.py`) | A `QPushButton` whose minimum width fits the widest of the labels it may show (`reserve(labels, slack)`), for a toggle whose label changes with its state inside a popover that is sized once, at its first show — the FOV toggle's "FOV" / "FOV ✓" (`review/core/plot_toggles.refresh_fov_btn_state`, built by `ui_helpers.make_band_controls` and the batch-export panel). Both register it through `plot_toggles.register_fov_button`, the one way onto `ctx.runtime.fov.btns`, which raises `TypeError` for any other button type — a plain button would get no reservation — so the restyle calls `reserve` unconditionally; `tests/test_fov_button_bank_is_typed.py` holds the refusal, the reservation through the real builder, and an AST scan that nothing else appends to the bank. The width is the button's own rather than a number its caller measured once, because it is read off the font: it is measured off the polished font and again after a UI scale (`_aw_rescale`), so a button built while phone layout's larger text was on does not keep the phone's width at the desk (115 px against 64). |
 | `ButtonRow` (`widgets/button_row.py`) | **A row of buttons that wraps rather than forcing its host wider.** A `QHBoxLayout` of buttons reports the sum of their widths as its minimum, and that minimum propagates: the Statistics comparison-group editor's three actions made the column they sit in about 370px at its narrowest, enough to push the well map out of the row beside it at a pane width where the two still fitted. Wrapping, the row's minimum is its widest single button. It is a widget rather than a `FlowLayout` built at the feature site for a second reason: `ControlBand` owns the one wrapping row of *controls* a page has, `tests/test_control_band_adoption.py` is the guard that stops a tab growing a second one beside it, and a bare `FlowLayout` in an adopted module is indistinguishable from the thing that guard exists to catch. A ButtonRow takes buttons acting on the section around them; anything that selects what a page *shows* is a scope control and belongs in the band. It calls `sync_flow_height` on itself, because a wrapped second line inside a `QStackedWidget` page is otherwise drawn behind whatever sits below it. |
 | `WrapRadioRow` (`widgets/wrap_radio.py`) | **A radio button whose label wraps to the width it is given.** A plain `QRadioButton` reports its whole text as its minimum width, so a long-label radio in a scroll area pins the page that wide and the right-hand part is out of reach where a horizontal bar is off. The row pairs a text-less `QRadioButton` (`row.radio`, which joins a `QButtonGroup` and emits `toggled` as a plain one does) with a word-wrapped label that presses it, so its minimum collapses to about one word. The radio counterpart of `WrapCheckBox`. |
@@ -22461,7 +22461,8 @@ Notable members worth knowing about by name:
 | `ResponsiveScroll` (`widgets/responsive_row.py`) | The vertically-scrolling host a `ResponsiveRow` belongs in when the page it is on can run out of height. Horizontal scrolling is **on demand**, not off: the rows flip on the viewport's width, which a horizontal bar does not change, so the bar costs the decision nothing — and below the floor, where a stacked row cannot be narrower than its widest panel, it is the difference between a shortfall the user can reach and one drawn behind the page's edge. That is also why the scroll area has to push its viewport width into the rows on resize rather than leaving each row to read its own — with horizontal scrolling off, the area sizes its inner widget to at least that widget's minimum, so once a row is too wide the whole page is too wide and every width up the chain repeats the same inflated number; and a row already pinned at its minimum need not receive a resize of its own to react to. `ResponsiveRow` walks up for an enclosing scroll area and reads the viewport itself for the same reason. |
 | `ResponsiveRow` (`widgets/responsive_row.py`) | **Panels side by side while the width holds them, a column when it does not.** A `QBoxLayout` handed less width than its children's minimums does not decline to lay them out — it places them in order at the widths they demand and runs the tail off its own right edge — which is how the Statistics comparison-group editor came to show a section title reading "COMP GROU" and a load button cut off mid-word on a 350px pane (an 1100×800 window with the rail open and the pane split). The panels do not overlap and no arrangement of them does; a short box layout clips, so a test asserting they never overlap cannot fail for that reason and the clipping is what has to be measured. The flip point is not a chosen number: it is the panels' own effective minimum widths plus the spacing between them, so the row stacks exactly when one line would start clipping and nobody has to keep a threshold in step with what the panels contain. *Effective* is both halves and neither alone — `minimumSizeHint` is what a widget derives from its own contents and ignores a floor set on it from outside, `minimumWidth` is that floor and is 0 on a widget that never had one, and Qt takes the larger; a first cut reading only the hint missed the map's `setMinimumWidth(PLATE_MIN_WIDTH)` and would have gone on clipping in the place it was written to fix. `add_panel` rather than `addWidget`, because each panel carries the stretch it takes on one line — dropped when stacked, or the panel that grabbed the horizontal slack would grab the vertical and the page below would lose the room the row was meant to leave — and an alignment per orientation, so the map is top-aligned beside the cards and centred above them. Hysteresis on the way back, since the two orientations have different heights and therefore different scrollbar states, and a width sitting on the flip point would oscillate. `features/batch_export/base_panel.py` grew this behaviour first, wired into that panel's class and reading its scroll viewport's width rather than its own; it is not converted here because its version also drives a separator's orientation and its own width caps. |
 | `DelayedToolTip` (`widgets/delayed_tooltip.py`) | **A tooltip that waits for the pointer to rest.** A canvas that shows a card for whatever is under the pointer flashes cards across a dense picture on every move. `point(key, text)` names what is under the pointer and its card; the card shows after `DELAY_MS` (one second) on the same key, a move within the same key neither restarts the wait nor re-shows the card, another key starts the wait over, and `clear()` hides at once — as does the pointer leaving the widget or the widget hiding, which the tooltip catches with an event filter on the widget (a canvas reports no move once the pointer has left it, so a waiting card would otherwise show wherever the pointer went). The Nanowells page's Array view and the pop-out's hex composite use it for the nanowell card (`tests/test_delayed_tooltip.py` drives the real timer). |
-| `checkbox_fit` (`widgets/checkbox_fit.py`) | **A checkbox wide enough for its own label, under whatever style is painting it.** `QCheckBox.sizeHint()` budgets an indicator, the QSS `spacing` gap and the text; a style that places the label further right than that budget assumed leaves the tail outside the widget, and `FlowLayout` then packs the next control at `x + width + spacing`, so the neighbour butts straight against the cut rather than leaving a gap that would make the clipping legible. Reported on macOS for the Distribution tab's `log x` / `log y` boxes, at every window width — width-independence is what places the defect in the item's own size rather than in pressure from the row. Deliberately not a constant: `theme.Metrics.checkbox_chrome_w` exists for call sites that run before the stylesheet is applied and cannot use `sizeHint()` at all, and the `QCheckBox::indicator` QSS comment records an earlier fixed `margin` added for this and removed for stacking on `spacing` everywhere it was not wanted — the shortfall is per-style and per-context. So it is asked of the style that will paint the widget: `SE_CheckBoxContents` is the rect reserved for the label, and when it is narrower than the text needs, that difference is the floor to add. Measured at the width a layout will actually give the widget (`sizeHint().expandedTo(minimumSize())`), not the bare hint — measuring at the hint reports a shortfall the helper has already closed. Fusion reserves ~6px more than `log x` needs, so it is a no-op there and can only ever add space a style is already clipping away; `tests/test_checkbox_label_fits.py` models the divergence with a checkbox whose `sizeHint` under-reports what its style paints, because CI cannot see this class of bug — exactly as `flow_layout.py` documents for `QMacStyle`'s layout spacing. A `QProxyStyle` overriding `SE_CheckBoxContents` does **not** work for that: once a global stylesheet is installed Qt wraps the widget's style in `QStyleSheetStyle`, which derives checkbox geometry from the stylesheet and never delegates the sub-element back, so the case reproduced when the file ran alone and was silently absorbed in the fast lane. |
+| `field_fit` (`widgets/field_fit.py`) | **A short field at least as wide as what it shows.** A row of short `QLineEdit`s — a well count, a step, a field that reads *auto* until given a number — is fixed at one width so the row lines up, and a fixed width cannot grow with the text: at a UI scale of 1.25 the converters' 48-pixel fields held 26 pixels for a placeholder needing 33, and *auto* read *a…*. `fit_field_width(edit, width)` fixes the field at the larger of *width* and what its placeholder and text need, asked of the style that paints it once polished (`SE_LineEditContents`), so the application sheet's font is the one measured. The three converters' `_small` fields go through it; `tests/test_short_fields_fit_what_they_show.py` measures each at three scales. |
+| `checkbox_fit` (`widgets/checkbox_fit.py`) | **A checkbox wide enough for its own label, under whatever style is painting it.** `QCheckBox.sizeHint()` budgets an indicator, the QSS `spacing` gap and the text; a style that places the label further right than that budget assumed leaves the tail outside the widget, and `FlowLayout` then packs the next control at `x + width + spacing`, so the neighbour butts straight against the cut rather than leaving a gap that would make the clipping legible. Reported on macOS for two checkboxes on the Distribution tab, at every window width — width-independence is what places the defect in the item's own size rather than in pressure from the row. Deliberately not a constant: `theme.Metrics.checkbox_chrome_w` exists for call sites that run before the stylesheet is applied and cannot use `sizeHint()` at all, and the `QCheckBox::indicator` QSS comment records an earlier fixed `margin` added for this and removed for stacking on `spacing` everywhere it was not wanted — the shortfall is per-style and per-context. So it is asked of the style that will paint the widget: `SE_CheckBoxContents` is the rect reserved for the label, and when it is narrower than the text needs, that difference is the floor to add. Measured at the width a layout will actually give the widget (`sizeHint().expandedTo(minimumSize())`), not the bare hint — measuring at the hint reports a shortfall the helper has already closed. Fusion reserves ~6px more than `log x` needs, so it is a no-op there and can only ever add space a style is already clipping away; `tests/test_checkbox_label_fits.py` models the divergence with a checkbox whose `sizeHint` under-reports what its style paints, because CI cannot see this class of bug — exactly as `flow_layout.py` documents for `QMacStyle`'s layout spacing. A `QProxyStyle` overriding `SE_CheckBoxContents` does **not** work for that: once a global stylesheet is installed Qt wraps the widget's style in `QStyleSheetStyle`, which derives checkbox geometry from the stylesheet and never delegates the sub-element back, so the case reproduced when the file ran alone and was silently absorbed in the fast lane. |
 | `build_page_body` (`widgets/page_body.py`) | The standard body of a main page: a `ControlBand` flush against the page's top, then the page's content beneath it. `build_page_body(parent, *, content_margins=(left, right, bottom), horizontal=False)` strips the page root's own margins and spacing, adds the band, and returns it together with a content host. There is no top-margin parameter — side and bottom padding are a page's own business, the top is what every page's first row is aligned by. **The band is added whether or not the page has controls for it**: a page with none (Image Table, the Playground, Batch Export, the Datasets tool pages) reserves the row so its content starts level with its neighbours', the same reservation the mode band's page-tabs host makes for a page with no sub-tab bar. `horizontal=True` gives the content host a `QHBoxLayout` for a page whose body is a row rather than a column (the Playground's canvas beside its property dock). No All-Well coupling, so the Review feature packages, `analyze/log_pane.py` and `datasets/tab.py` all build their bodies through it. Measured by `tests/test_page_alignment.py` (§5.2). |
 | Window chains (`tests/test_window_chains.py`) | **A window opens at most one window above the main one.** The host form of Manage Remote Servers shows the SSH key wizard and the scheduler test as pages of itself (`RemoteFormDialog.show_page`, a `QStackedWidget` whose first page is the form; a page is a dialog's content reparented into the stack, and its `finished` brings the form back) instead of as a third window. `SchedulerTestDialog` ends through `done`, not `closeEvent`, so its Cancel stops the probe whether it is a page or a window. The guard reads every `QDialog` subclass constructed inside another's methods; each such pair is rostered with its reason, a dialog handed to `show_page` is not a window, and a chain three deep fails. |
 | `menu_marks` (`widgets/menu_marks.py`) | **A menu marks its current entry; it does not tick it.** The page on screen in phone layout's page menu, the tool or view in Datasets and Analyze, and the job a job's input comes from are ordinary commands drawn in bold (`mark_current`, which also sets the `current` property tests read), never checkable actions: a checkable action is a tick box in a menu, and pressing the current entry again un-ticked it. A menu is at most one level deep — the job row's pairings (*Concatenate with …*) are entries of *New job using this output*, not a submenu of it — and every remaining one-level submenu is rostered with its reason in `tests/test_a_menu_holds_commands_only.py`. Every menu button draws one arrow (Quick Setup and Analyze's Presets use `hasMenu`; CLAUDE.md §7.12). |
@@ -22697,7 +22698,10 @@ inks — `text_primary`, `text_secondary` (labels, help and anything quieter) an
 *not set*); three edges — `hairline` (a card's outline, dividers inside one,
 painted outlines), `button_edge` (a button's, a menu's and a popover's resting
 edge) and `field_edge` (a field's edge, and a button's edge under the pointer);
-`accent` with `on_accent`, the label drawn on an accent fill; and `selected` /
+`accent` with `on_accent`, the label drawn on an accent fill (and on its hover
+and pressed fills), and `accent_text`, the accent as the colour of text — the
+accent itself where it reads at 4.5 : 1 on every surface, lighter where it does
+not (grey); and `selected` /
 `selected_fg`, a selected item's fill and text. `hover` and `active` are the
 states a control passes through, `titlebar` and `rail` the shell's regions, and
 `border_subtle` the seams between those regions. There is one quieter ink, not
@@ -22788,8 +22792,14 @@ manual, app log, the Properties and Playground docks, phone layout's docked shee
 and busy overlay) and every reusable widget in its `WIDGET_SHEETS` whose module
 exposes a `qss()` (chip group, collapsible section, empty state, icon button,
 LUT selector, plot card, popover, rail nav, segmented control, stepper and the
-rest). Placed last, a component's own rule wins a tie of specificity as it did
-when it set its own sheet. Gaps and margins come from `Spacing` only
+rest). A page's own rules — the Image Table shelf, Batch Export's group card, Home's
+Well Labels grid — are carried the same way through `register_pane_sheet`, since `ui/`
+may not import a pane: each sits in a small module beside its page that its descriptor
+names (`FeatureDescriptor.sheet`), and `registry.register_pane_sheets` imports every
+present page's before the sheet is first applied (`allwell.py`), because a rule that
+joins later re-applies the whole sheet, which re-polishes every widget in the window
+(`tests/test_pane_sheets_join_before_the_first_sheet.py`). Placed last, a component's
+own rule wins a tie of specificity as it did when it set its own sheet. Gaps and margins come from `Spacing` only
 (`tests/test_spacing_comes_from_tokens.py`); a style sheet set on a widget is the
 exception, each held with its reason by
 `tests/test_no_style_sheet_outside_the_theme.py`.
@@ -23153,6 +23163,136 @@ to swap its Run/Open buttons between `primary`/`default` once a run
 succeeds (§6b).
 
 ---
+
+### The design language
+
+Every page is drawn in one language, with `_Docs/design/design_language_prototype.html` as its reference. These
+are its rules; the guards below hold the half the source can show, and the page tour measures the rest.
+
+**Seven rules.**
+
+1. *One role, one look.* Every piece of text is one of six roles; every button one of four kinds; every on/off
+   setting a checkbox or a switch.
+2. *Weight means rank.* Semibold is for headings and the selected item. Labels are regular, buttons medium, the
+   primary button semibold.
+3. *Colour means one thing.* Accent: actionable or selected. Amber: needs attention. Red: destructive or failed.
+   Green: done. Information is never coloured.
+4. *One accent-filled button per view* — the action that produces the page's result (Run, Generate, Export,
+   Apply).
+5. *Three surfaces, visible edges.* Canvas, card, control. A field has an edge of at least 3 : 1; a card has a
+   hairline; nothing else draws a box.
+6. *A four-point grid.* Gaps of 4, 8, 12, 16 or 24. A band is one row; what does not fit lives in the inspector.
+7. *Plain words, one spelling.* Sentence case (Microsoft's Windows guidance, "Capitalize the start of every string
+   of text in your app"). No colon after a label. "…" only on a command that opens another window or needs more
+   input before it acts. Icons from the drawn set, never a text glyph. An unset value reads **not set**, in the
+   disabled ink. The interface spells "Color".
+
+**The six text roles** (`ui/text_roles.py`): page title (17 semibold, primary ink, one per page, top left); section
+heading (15 semibold, a card's title); eyebrow (12 semibold, capitals, tracked, secondary ink — a group inside a card
+or the inspector, the rail's and the tool list's groups); body / value (13 regular, primary); label / help (12
+regular, secondary — a field's label, outside the control and with no colon, and help text); number (12 monospace,
+tabular — counts, readouts, paths).
+
+**The four button kinds** are above. A disabled button says why, in help text beside it, when the reason is not
+obvious.
+
+**Choosing a control.** A **switch** (`widgets/toggle_switch.py`) only where the change takes effect at once and only
+in an inspector row; a **checkbox** wherever the page has a button that applies it (Run, Export, Create). A switch's
+label names what is true when it is on ("Show significance"); a checkbox's label is positive and says what will
+happen. A **segmented control** (`widgets/segmented_control.py`) for two to about five closely related choices,
+labelled with nouns; a pop-up for more. Views of a page are **tabs**, never a segmented control. No button carries its
+state in its label, and no toggle looks like a command (Nielsen Norman Group, *Toggle-Switch Guidelines*; Apple HIG,
+*Toggles* and *Segmented controls*).
+
+**One notice component** (`widgets/notice.py`), three severities (information, attention, failure): a coloured left
+rule and dot, a bold lead, plain text, at most one button. Amber is never plain information, and never "in progress":
+a running job is the accent colour, done is green, each with its word beside the dot.
+
+**The page skeleton.** Tabs; a one-row band of the page's most-used Data controls, each with its label above it,
+ending in the tab group Data · Appearance · Detail · Share ▾ (`band_fixed_actions`, §2); then the content in cards;
+conditions that apply shown as neutral chips, amber only for an alert. A form page is a title, cards with a label
+column, and one row of actions at the foot (`ui/page_chrome.py`); a dialog is a form page in a window of its own
+(`ui/dialog_chrome.py`). A band holds only what fits one row with the sidebar and the inspector both open.
+
+**The pages.** How the skeleton lands on the pages that are not a plot with a band:
+
+- *Analyze* is a form page with no rail and no band: a column `Metrics.form_column_w` wide, titled "New run" with
+  its Presets and Copy from a run beside it; cards (Input, Channels, Segmentation and the rest), each a form grid;
+  a caution as an attention notice; a foot card with the primary *Run pipeline* and the reason it cannot run yet.
+  Beside it, the *Run* card — status, progress, stages, the plate and a sentence-case legend — whose progress stays
+  on the card while its log waits behind *Show log* until a run starts.
+- *Datasets* lists its tools under three eyebrows, *Combine*, *Convert* and *Maintain*, each tool naming its group.
+  A tool page is a form page no wider than `Metrics.tool_page_w`: a title, one line of help, cards, and a foot row
+  with the reason, *Add to queue* and the primary action (`datasets/core/tool_page.py`), and no band. The Job Queue's
+  empty state is a heading, two lines and one *Add job*; *Stop* is shown only while a job runs.
+- *Home* has no band: its Overview is a report — title and path, one attention notice with the one button that does
+  what it asks, stat tiles, and cards of label and value rows, an unrecorded value reading *not recorded* in the
+  disabled ink — and each editor carries its own commands, Import beside Sample Map's layer switch.
+- *Batch Export* has no band either: each mode's title row carries a quiet *Sync from app* and the primary *Export*,
+  over a *Groups* card and one card of two form grids, *Output* and *Plot* (`review/features/batch_export/_page.py`).
+- *Multivariate*'s four modes — Correlation, Dimension reduction, Clustering, Faceting — are views of one page, so
+  they are its tabs in the page-tab strip (`_mv_mode_bar`, mounted through `register_page_tabs` as the Nanowells
+  views are), not a segmented control on the band; a tab writes only the mode.
+- *Nanowells* is a plot page whose band is one row on every view: Metric, Channel, the Where controls the view
+  draws and Along x where it has one; what changes the numbers is its Data page, how a view draws its Appearance
+  page, and QC keeps *Resolve*, its one action, on the band.
+
+**The window** is style W1, *Panels*: the sidebar and the top bar sit directly on a window ground darker than the
+canvas (`Colors.frame`), with no dividing lines; the page and the inspector are separate panels in the canvas colour
+with 12-pixel corners and an 8-pixel gap between them and the window's edge (`ui/shell_frame.py`). The window keeps
+the application's name, and the dataset's name is the button at the head of the sidebar.
+
+**Palettes.** Grey is the one the application starts in and blue is offered; the choice is the user's, in the
+application, and remembered (`ui/palette_setting.py`). Every rule and role is palette-independent, and both palettes
+pass the contrast test. Grey's values: canvas / card / control `#141618` / `#24272C` / `#2D3137`; text primary /
+secondary / disabled `#EAECEE` / `#A1A7AF` / `#7F858D` (12.7 / 6.2 / 4.0 : 1 on a card); hairline / button edge /
+field edge `#3F444B` / `#60666E` / `#787E86` (1.5 / 2.6 / 3.7 : 1); accent `#2D8CEB` with a `#0B0D10` label (5.6 : 1);
+selected `#22415E` with `#D6E6F8` text (8.3 : 1). Radii 4 for controls, 6 for cards, 10 for overlays; spacing 4, 8,
+12, 16, 24; type sizes 12, 13, 15 and 17 (and a large numeral for Home's stat tiles).
+
+**The well colours** (`domain/well_palette.py`, 96 in rank order). The first eight were approved by the user; the
+other 88 were chosen and placed by `_Docs/design/well_palette_build.py`, which reproduces every figure here. None is
+under 3 : 1 on the grey plot background (lowest 3.34); three are just under on the blue one (lowest 2.99), and 18 on
+white (2.75–3.0, the approved yellow `#D28E05` setting that floor); no two plate neighbours are closer than 10.1
+(OKLab × 100) under simulated deuteranopia or protanopia (Machado et al. 2009). A colour already saved in a dataset's
+sample definitions is kept as it is — there is no migration — so a dataset can show old and new colours side by side.
+`tests/test_well_palette.py` recomputes the figures and holds the no-migration rule.
+
+**Stated exceptions** — each the user's decision, written here so it is not mistaken for a page nobody converted:
+
+- *The Analyze run plate keeps its own state colours* (`Colors.run_*`): pending warm grey, uploaded gold, processing
+  plum, and the rest. They are measured to stay apart for colour-blind readers
+  (`tests/test_run_plate_is_colour_blind_safe.py`), which the accent and amber of rule 3 alone cannot do across eight
+  states. Every other progress display — the Datasets dashboards among them — follows rule 3.
+- *Statistics' band has no tab group.* The page has nothing for the inspector — no Data page, no figure to style,
+  nothing to pick — so every segment would be greyed; its results are tables on the page.
+- *Image Table has no band.* Its builder shelf is its band: the axes, the channels and the rules that make the grid.
+
+**Revised against the published guidance:** Close and Back are symbols with tooltips, always visible; a chip does a job
+or is not a chip (a pressable filter chip, a removable input chip with ✕; what only reports is plain text); an alert
+only for an uncommon action that cannot be undone, its title a full question in sentence style, its buttons "Cancel"
+and a verb, the destructive one red text and not the default, and a destructive menu item red and set apart by a
+divider.
+
+**The tests that hold it.** Guards read the source through `tests/_repo_scan`; each has a per-site roster in
+`tests/_design_rosters.py` that only shrinks, a liveness check and a case in `tests/test_guards_bite.py`
+(`tests/_design_scan.py` is their shared machinery):
+
+| Test | Rule |
+|---|---|
+| `tests/test_theme_contrast.py` | For every palette, from the tokens: primary and secondary text at least 4.5 : 1 on canvas, card and control; the primary button's label at least 4.5; the field edge at least 3.0 on a card |
+| `tests/test_the_render_harness_shows_the_shipped_theme.py` | A page rendered by the harness has the default palette's colours, not the baseline's |
+| `tests/test_text_has_a_role.py` | No retired text object name; no `QLabel` given an inline font size or weight |
+| `tests/test_buttons_have_one_of_four_kinds.py` | No `variant` outside the four; no button in a pane that bypasses `ui/buttons.py` |
+| `tests/test_no_style_sheet_outside_the_theme.py` | `setStyleSheet(` only in the theme and a reasoned roster |
+| `tests/test_spacing_comes_from_tokens.py` | No integer other than 0 in `setSpacing` or `setContentsMargins` |
+| `tests/test_labels_are_sentence_case.py` | Button, checkbox, heading, label and window-title literals: no Title Case, no trailing colon, no "..." for "…", none of the retired glyphs |
+| `tests/test_no_state_in_a_button_label.py` | No ": Off" / ": On" in a button's text; no checkable push button |
+| `tests/test_unset_reads_not_set.py` | "(not set)", "none" as a placeholder and "—" as a value appear only through `NOT_SET` |
+
+Measured on the built application by the page tour, on every page and screen (`tests/_layout_checks.py`, run by
+`tests/test_every_page_renders.py`): at most one visible primary button per page; a band one row high at the desk; no
+combo box whose own text begins with a label and a colon; no band strip on a page with no band controls.
 
 ## 9. Key data flows
 
@@ -24099,7 +24239,7 @@ member is not currently plotted collect under an unused line rather than
 disappearing. Edits live-apply and the footer carries `Close` alone, because a
 Cancel that cannot un-draw the plot behind it is a lie.
 
-The Control dropdown reaches it. `Per-sample control…` sits directly under `—`,
+The Control dropdown reaches it. `Per-sample control…` sits directly under `No control`,
 above a separator, so the member list below stays exactly as it was; once
 active it reads `Per-sample control (22/24)` — resolved out of plotted, not
 entries out of entries. `currentIndexChanged` does not fire when the user
@@ -26123,7 +26263,7 @@ The map (each rule links to the test that holds it):
 | Every analysis domain reaches the provenance log — each `ANALYSIS_SCOPES` storage domain has a stored location in `review/persistence/provenance.STORED_AT` or a written reason in `RECORDED_UNDER`, and neither names a domain that is not analysis state (§5.7) | `tests/test_review_provenance.py::test_every_analysis_domain_reaches_the_log`, with `::test_the_roster_guard_bites` |
 | One definition of where a remote run lives — no module builds `{remote_staging_dir}/runs/{run_id}` from a literal outside `remote_run_dir` / `remote_run_paths`. It was spelled nine times across three classes while the dataset address beside it had one definition, and the half-sweeps that produced left a re-attaching run's own directory uncreated. | `tests/test_one_definition_of_the_run_dir.py`, with its bite cases in `tests/test_guards_bite.py`. Matched on the literal's static text, so the spelling of the run-id expression cannot dodge it, and on the *position* of a bare `"runs"` segment for the two builders that never write a separator — `posixpath.join(staging, "runs", run_id)` and `PurePosixPath(staging) / "runs" / run_id`. Reading only f-strings left `%`, `.format` and `+` concatenation as ways around the rule. Scanned through `tests/_repo_scan.py` — the first version read one hardcoded file and went vacuous the moment an extraction moved code out of it — and it fails when it cannot find the funnel at all, rather than passing with nothing to compare against. |
 | The design language's rules (§8), each counted per file against a roster of the sites that existed when the guard was written (`tests/_design_rosters.py`, through `tests/_design_scan.py`): a file may hold no more than its entry, and an entry larger than what remains fails until it is lowered, so each roster only shrinks. Text takes a text role, not a retired object name (`Muted`, `Title`, `Heading`…) or an inline font; no style sheet is set outside the theme; spacing comes from `Spacing`; a label is sentence case with no colon, three dots, text glyph or leading mark; no button carries its state in its label and no push button is checkable; an unset value goes through `NOT_SET`; a pane builds its buttons through `ui.buttons`, and every button variant is one of the four kinds. Each has a violating and a clean case in `tests/test_guards_bite.py` | `test_text_has_a_role.py`, `test_no_style_sheet_outside_the_theme.py`, `test_spacing_comes_from_tokens.py`, `test_labels_are_sentence_case.py`, `test_no_state_in_a_button_label.py`, `test_unset_reads_not_set.py`, `test_buttons_have_one_of_four_kinds.py` |
-| Four rules measured on every rendered page (`tests/_layout_checks.py`): at most one primary button; at the desk a control band asks for one row at its width; no combo box paints its label inside itself; no band strip with no controls. A page not yet converted is held by `DESIGN_PENDING` in the every-page test, keyed by page and check with the tracker row that converts it, and an entry no case finds any more fails | `test_every_page_renders.py` (slow lane), `test_design_layout_checks.py` (each check on built widgets) |
+| Four rules measured on every rendered page (`tests/_layout_checks.py`): at most one primary button; at the desk a control band asks for one row at its width; no combo box paints its label inside itself; no band strip with no controls. A page not yet converted is held by `DESIGN_PENDING` in the every-page test, keyed by page and check with the reason it does not follow it yet, and an entry no case finds any more fails | `test_every_page_renders.py` (slow lane), `test_design_layout_checks.py` (each check on built widgets) |
 | `domain/` & `data/` never import `features/` (the layering) | `tests/test_layering.py` |
 | No silent broad-except anywhere (§15) — the four area tests, plus one over the whole `_repo_scan` surface (root modules and `scripts/` included) with a per-site, file-and-function allowlist and a liveness test; on the pipeline side no silent narrow `except X: pass` either, with its own allowlist and liveness test | `tests/test_no_silent_except.py` |
 | Nothing deletes a directory it only partly archived. Every path that turns a `<well>/` into `<well>.zip` packs an extension-filtered subset, so removing the folder destroyed the companion XML, acquisition logs and mask subdirectories the filter skipped. Archive-writing is followed one call deep within a module, because the two worst sites zipped through a one-line helper and a guard matching only a literal `atomic_zip` found two of the four (§6.5) | `tests/test_no_unarchived_delete.py`, with its bite cases in `tests/test_guards_bite.py` |

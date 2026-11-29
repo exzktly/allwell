@@ -146,7 +146,7 @@ def test_the_palette_entries_are_far_enough_apart(n, floor):
 #: What the plate palette reaches since the design language's 96 colours replaced the old ones: all 96 clear
 #: 3 : 1 on a dark plot and on white, which narrows their lightness, and the value inks are drawn from them. The
 #: floors were 250 / 180 / 160 / 90 / 75 / 45 on the old palette; lowering them to what this one reaches was the
-#: user's decision, over giving values a palette of their own (DESIGN_LANGUAGE_TRACKER.md, row D30).
+#: user's decision, over giving values a palette of their own (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*).
 CVD_FLOORS = ((2, 229.0), (3, 118.0), (4, 87.0), (6, 60.0), (8, 48.0),
               (16, 25.0))
 

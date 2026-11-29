@@ -52,18 +52,18 @@ pytestmark = pytest.mark.qt
 #: dropped without its section, is a failure rather than a silent pass.
 _HIDDEN_SECTIONS = [
     ("Legend", "legend"),
-    ("Lines & Markers", "marks"),
+    ("Lines & markers", "marks"),
     ("Overlays", "plot_overlays"),
     # Reported: "why does heat map offer controls for x-axis and y-axis; that doesn't make any sense". Its axes are
     # row and column positions; with no typed limits, no Colour limits (Display ▾'s) and no log axes, the section
     # holds nothing that would move the figure.
-    ("Limits & Scale", "axis_limits"),
+    ("Limits & scale", "axis_limits"),
 ]
 
 #: Sections that must survive. Without these the file cannot tell a correct gate
 #: from one that hid the panel.
 _KEPT_SECTIONS = [
-    "Profile & Format",
+    "Profile & format",
     "Cell values",
     "Axes",
     "Statistics",
@@ -204,26 +204,26 @@ def test_the_group_label_size_row_is_still_offered_on_a_bar_plot(
 
 def test_no_axis_limits_or_log_rows_are_offered(qtbot, monkeypatch):
     _app, sb = _sidebar(qtbot, monkeypatch, kind="_heatmap_fig")
-    assert _row_labels(sb, "Limits & Scale") == []
+    assert _row_labels(sb, "Limits & scale") == []
     assert not {"x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max", "x_log", "y_log"} & set(sb._getters), sb._getters
 
 
 def test_the_axis_limit_rows_are_still_offered_on_a_line_plot(qtbot, monkeypatch):
     _app, sb = _sidebar(qtbot, monkeypatch, kind="_line_fig")
-    labels = _row_labels(sb, "Limits & Scale")
+    labels = _row_labels(sb, "Limits & scale")
     assert "X limits" in labels and "Y limits" in labels, labels
 
 
 def test_the_colour_limits_row_is_offered_on_the_nanowells_figure(qtbot, monkeypatch):
     _app, sb = _sidebar(qtbot, monkeypatch, kind="_nw_fig")
-    assert "Color limits" in _row_labels(sb, "Limits & Scale")
+    assert "Color limits" in _row_labels(sb, "Limits & scale")
     assert {"c_lim_min", "c_lim_max"} <= set(sb._getters)
 
 
 def test_the_log_scale_rows_are_still_offered_on_a_line_plot(
         qtbot, monkeypatch):
     _app, sb = _sidebar(qtbot, monkeypatch, kind="_line_fig")
-    labels = _row_labels(sb, "Limits & Scale")
+    labels = _row_labels(sb, "Limits & scale")
     assert "Log scale" in labels and "Log base" in labels, labels
 
 

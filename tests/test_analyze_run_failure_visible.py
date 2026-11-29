@@ -73,7 +73,7 @@ def test_a_failed_run_puts_the_reason_on_the_dashboard(tab):
 
 
 def test_the_raw_log_is_behind_show_log_until_a_run_starts(tab):
-    """The design language's Run card (§6, *Analyze*): the dashboard is the summary, and the log waits behind a
+    """The design language's Run card (ARCHITECTURE.md §8, *The pages*): the dashboard is the summary, and the log waits behind a
     command that names the state it moves to — "Show log", then "Hide log" — until a run starts and shows it.
 
     isVisibleTo, not isVisible: the tab is never shown in these tests, so

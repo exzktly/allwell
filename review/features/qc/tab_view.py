@@ -76,7 +76,7 @@ _BORDER_TOOLTIP = (
     "nanowell run, where a tile's edge is not a well's edge and the nanowell "
     "measurement assigns cells to wells itself.")
 
-_GRID_INDENT = 18
+_GRID_INDENT = theme.Spacing.lg
 _QUANTITY_LBL_W = 92
 #: How wide the field-quality sentence is allowed to run.
 #:

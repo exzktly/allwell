@@ -1,0 +1,47 @@
+"""A band row reads what it opens, after the thing it reads changes underneath it (review rows B3, C4).
+
+B3: Multivariate's "Features: N of M ›" row was re-read on a tick and a page change, never when the feature list
+was refilled for a dataset or a channel change, so it kept the last count. C4: the Plotting band's "ON threshold"
+row kept the title it was built with when its page's caption became "ON spots" for a spot-count Property.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+
+def test_the_features_row_follows_a_refill(loaded_app):
+    from review.core import inspector_panels
+
+    app = loaded_app
+    ctx = app._ctx
+    assert app._notebook.setCurrentByName("Multivariate")
+    ctx.runtime.multivariate.refresh_feature_picker()
+    row = ctx.widgets.get("_mv_features_btn")
+    st = ctx.state.feature_slice("multivariate")
+    present = list(st.feature_cols)
+    st.feature_cols = present + ["a column this dataset does not have"]
+    inspector_panels.refresh(row)
+    stale = row.text()
+    ctx.runtime.multivariate.refresh_feature_picker()     # what a load or a channel change runs
+    assert st.feature_cols == present
+    assert row.text() != stale, f"the row still reads {stale!r} after the list was refilled"
+
+
+def test_the_on_threshold_row_is_titled_what_its_page_says(loaded_app, monkeypatch):
+    import review.core.channel_state_controller as csc
+    from review.core import inspector_panels
+
+    app = loaded_app
+    ctx = app._ctx
+    app._notebook.setCurrentByName("Plotting")
+    app._plotting_notebook.setCurrentByName("Bar Plots")
+    row = ctx.widgets.get("_plotting_thresh_frac_btn")
+    assert row.text().startswith("ON threshold")
+    # The mini dataset has no spot-count Property, so the answer a spot count would give is given here.
+    monkeypatch.setattr(csc, "quick_edit_cutoff_is_count", lambda *_a, **_k: True)
+    csc.refresh_thresh_frac_quick_edit(ctx)
+    assert ctx.widgets.get("_plotting_thresh_frac_lbl").text() == "ON spots"
+    assert row.text().startswith("ON spots") and inspector_panels.panel_of(row).title == "ON spots"

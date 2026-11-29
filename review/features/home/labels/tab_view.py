@@ -34,7 +34,8 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from ui import component_qss, theme
+from review.features.home.labels import _labels_qss  # noqa: F401 — registers the grid's rules
+from ui import theme
 from widgets.separator import build_hline_separator
 
 # Pixel geometry for this module's controls. Named rather than written
@@ -371,55 +372,6 @@ class LabelGrid(QWidget):
         return super().eventFilter(obj, event)
 
 
-def _labels_qss() -> str:
-    """The Well Labels grid's rules, carried in the application sheet (``ui.component_qss.register_pane_sheet``)
-    and rebuilt with it, so they follow the palette and phone layout's type scale."""
-    c, r, t = theme.Colors, theme.Radii, theme.Typography
-    return f"""
-    #LabelGridHost {{
-        background-color: {c.card};
-        border: 1px solid {c.border_subtle};
-        border-radius: {r.md}px;
-    }}
-    QLabel#LabelGridHeader {{
-        color: {c.text_secondary};
-        font-family: {t.family_mono};
-        font-size: {t.caption_size}px;
-        font-weight: 600;
-        background: transparent;
-        border-radius: {r.xs}px;
-    }}
-    QLabel#LabelGridHeader:hover {{
-        color: {c.accent};
-        background-color: {c.control};
-    }}
-    QLabel#LabelGridHeader[active="true"] {{
-        color: {c.accent};
-        background-color: {c.selected};
-    }}
-    QLineEdit#LabelCell {{
-        background-color: {c.control};
-        border: 1px solid {c.border_subtle};
-        border-radius: {r.xs}px;
-        color: {c.text_primary};
-        padding: 2px 4px;
-        font-size: {t.caption_size}px;
-    }}
-    QLineEdit#LabelCell:focus {{
-        border-color: {c.accent};
-    }}
-    QLineEdit#LabelCell[selected="true"] {{
-        border-color: {c.accent};
-        background-color: {c.selected};
-    }}
-    QLineEdit#LabelCell:disabled {{
-        color: {c.text_disabled};
-        background-color: {c.rail};
-    }}
-    """
-
-
-component_qss.register_pane_sheet("home.labels", _labels_qss)
 
 
 #: Registry keys of the parts of this layer its phone form rearranges.

@@ -152,9 +152,10 @@ def seg(qtbot, tmp_path, monkeypatch):
     window.setCentralWidget(frame)
     build_review_image_panel(ctx, frame)
     ctx.state.preview.selected_well = "A01"
-    fov_menu = ctx.widgets.get("_review_image_fov_menu")
-    fov_menu.clear()
-    fov_menu.addItems(["1"])
+    # Filled the way the renderer fills it (``renderer._offer``): a combo with a placeholder keeps no item current
+    # after a bare ``addItems``, so the picker would read no FOV.
+    from review.core.ui_helpers import set_combo_values
+    rr._offer(ctx.widgets.get("_review_image_fov_menu"), ["1"], set_combo_values)
     # The mini dataset has tables and no images: the field's pixels are handed to the real refresh here.
     arrays = {"F": np.full((48, 48), 100.0, np.float32), "M": _band_mask()}
     monkeypatch.setattr(rr, "review_resolve_image_refs", lambda _ctx, fov_raw, tp_raw: ("F", "M"))

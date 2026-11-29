@@ -1,4 +1,4 @@
-"""The skeleton every Datasets tool page shares (design language §6, *Datasets*).
+"""The skeleton every Datasets tool page shares (ARCHITECTURE.md §8, *The pages*).
 
 A tool page is a column no wider than ``theme.Metrics.tool_page_w`` (about 720 px in the mock-up), left on the
 canvas: the tool's title, one line of help, its cards (``widgets.card.Card`` — *Folders*, *What to copy*, …), then a

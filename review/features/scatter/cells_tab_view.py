@@ -133,7 +133,7 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     # identity, so a well's cloud shows its evolution over time. With more than
     # one well selected the view auto-stacks into one panel per well (overlaying
     # several time-coloured clouds on one axis would be unreadable).
-    # Switches, each acting at once, named for what is true when on (§2.5).
+    # Switches, each acting at once, named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
     color_by_tp_btn = reg.register("_scatter_color_by_tp_btn", _ToggleSwitch("Color by time", ctrl))
     color_by_tp_btn.setChecked(bool(ctx.state.scatter.color_by_tp))
@@ -207,7 +207,7 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     )
     ctrl.add_action(_export_btn)
     ctrl.add_action(make_style_button(ctx, ctrl, "scatter_cells"))
-    # The row ends in Display · Style · Share on every page; a slot this page
+    # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
     from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)
@@ -265,7 +265,7 @@ def _open_timepoint_selector(ctx) -> None:
     """Pop up the per-cell scatter's multi-timepoint picker."""
     open_timepoint_selector(
         ctx,
-        selections=ctx.runtime.scatter.tp_selections,
+        selections=lambda: ctx.runtime.scatter.tp_selections,
         button_name="_scatter_tp_button",
         refresh_display=update_scatter_tp_selection_display,
         redraw=redraw_scatter_orchestrate,

@@ -87,13 +87,16 @@ def test_dashboard_well_stage_updates_color_and_overall_bar(qapp):
     d = ConcatDashboard()
     d.set_wells(["A01", "A02"])
     d.set_well_stage("A01", "merging")
+    # In progress is the accent; amber means a well needs attention (design language, rule 3).
+    assert d._well_color("A01") == theme.Colors.accent
+    d.set_well_stage("A01", "warned")
     assert d._well_color("A01") == theme.Colors.warn
     d.set_well_stage("A01", "merged")
     assert d._well_color("A01") == theme.Colors.success
     assert d.overall_maximum() == 2
     assert d._bar.value() == 1
     d.set_well_stage("A02", "warned")
-    assert d._well_color("A02") == theme.Colors.accent
+    assert d._well_color("A02") == theme.Colors.warn
     assert d._bar.value() == 2
 
 
@@ -187,4 +190,4 @@ def test_dashboard_phase_rail_marks_earlier_phases_done(qapp):
     dot, _nm, _bar, _cnt = d._rail["validate"]
     assert dot.color().name() == QColor(theme.Colors.success).name()
     dot_active, _nm2, _bar2, _cnt2 = d._rail["verify"]
-    assert dot_active.color().name() == QColor(theme.Colors.warn).name()
+    assert dot_active.color().name() == QColor(theme.Colors.accent).name()   # the stage running: the accent

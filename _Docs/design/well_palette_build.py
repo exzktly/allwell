@@ -2,7 +2,7 @@
 
 Run from anywhere: ``python _Docs/design/well_palette_build.py``. It prints the comparison with the current
 palette and the 96 values, and writes ``palette.json`` in the working directory. The run is deterministic
-(the swap search is seeded). ``DESIGN_LANGUAGE_TRACKER.md`` row D30 records its output.
+(the swap search is seeded). ``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language* records its output.
 """
 import json
 import sys

@@ -188,7 +188,7 @@ python allwell.py --theme blue                  # this launch in the blue palett
 
 The window opens in a neutral charcoal-grey palette. A second palette, blue, is
 offered beside it: open the dataset button at the top of Review's sidebar and
-choose **Palette ▸ Grey** or **Palette ▸ Blue**. The choice is remembered, and it
+choose **Palette: Grey** or **Palette: Blue**. The choice is remembered, and it
 applies the next time All-Well starts — the menu says so under the two entries.
 For one launch only, `--theme blue` (or `ALLWELL_THEME=blue`) overrides the
 remembered choice. The two palettes differ only in colour; both keep the same
@@ -4377,7 +4377,7 @@ offered yet.
 ├──────────────┬╭─────────────────────────────────────────────────╮
 │ 📁 my_run  ▾ ││ Bar Plots  Line Graphs  Scatter  …               │  ← page tabs
 │   12 wells   ││ Channel  Property                                │
-│  ⊙ Plotting  ││ [GFP ▾]  [Mean ▾]   Display · Style · Share      │  ← controls
+│  ⊙ Plotting  ││ [GFP ▾] [Mean ▾]  Data·Appearance·Detail·Share   │  ← controls
 │   …          ││  ┌────────────────────────────────────────────┐  │
 │   …          │  │                                            │  │
 │   …          │  │            (plot canvas)                   │  │
@@ -4800,7 +4800,7 @@ row, holding five actions:
   ticks that are something else the marks fall unevenly between one label and
   the next and say nothing about either. **The panel shows only the settings the
   plot can use.** A per-cell scatter has no Error bars or Time section, a heat map
-  has no Legend or Lines & Markers, and *Statistics → Show* and *Group label
+  has no Legend or Lines & markers, and *Statistics → Show* and *Group label
   size* appear on Bar Plots alone, since no other plot reads them. On the
   Nanowells page the Beeswarm section appears on the Distribution view only; a
   spacing you set there is kept while you look at the other views. A line at the
@@ -4817,7 +4817,7 @@ row, holding five actions:
   the other off — and in phone layout, which fits each plot itself, both are
   greyed with a note saying so. Statistics, Overlays, Time, Colours, Bars and
   Beeswarm are shared, and each says so at its top: a change there reaches every
-  plot that uses it. **Lines & Markers** styles the data: a threshold or
+  plot that uses it. **Lines & markers** styles the data: a threshold or
   reference line keeps its own dash, a curve drawn without points (a density
   curve, a CDF, a fitted response) gets no markers, and marks that carry a
   meaning keep it — the bar plot's *n/a* cap stays a cap, and hollow markers for
@@ -4840,10 +4840,10 @@ row, holding five actions:
   on screen. On the Bar Plots tab (a Value /
   Fraction / Events panel stack) axis limits are stored **per panel**, so a
   limit set on the Fraction or Events panel sticks instead of that panel
-  auto-scaling. **Auto scale**, in the same Limits & Scale section, gives the
+  auto-scaling. **Auto scale**, in the same Limits & scale section, gives the
   limits back to the plot: it clears what you typed on *every* panel of that
   figure and redraws it, so the axes fit their data again. The Heat Map has no
-  Limits & Scale section: its axes are the plate's rows and columns, which a
+  Limits & scale section: its axes are the plate's rows and columns, which a
   typed limit could only crop, and its colour range is set under Display. Clearing the four
   boxes by hand does not do this — an axis keeps the bounds it was last given
   until the plot is drawn again — which is what the button is for. It leaves
@@ -4877,7 +4877,7 @@ row, holding five actions:
   than offered and left inert — the same rule the **Colours**, **Density**,
   **Gates** and **Cell values** sections already followed. On the Heat Map that
   means no **Legend** (the colour bar is the key, and it is not a legend this
-  panel reaches), no **Lines & Markers** (there are no lines or markers in a
+  panel reaches), no **Lines & markers** (there are no lines or markers in a
   grid of cells), no **Overlays** (the threshold marker and the value labels
   are drawn by the bar, line and distribution renderers; the number in a cell
   is formatted under **Cell values**), no **Group label size** (that sizes the
@@ -4971,7 +4971,7 @@ one setting, **Point spacing**:
   narrow and a column of near-identical values spreads sideways rather than
   piling its dots on top of each other; a swarm too wide for
   its column at that spacing is still squeezed to fit it. The spacing follows
-  **Lines & Markers → Marker size**. On the Nanowells page a lower spacing fits
+  **Lines & markers → Marker size**. On the Nanowells page a lower spacing fits
   more dots in each slot before the "+N" count of dots that did not fit.
 
 It applies to the matching Batch Export figures too, and is saved with the view
@@ -5207,19 +5207,19 @@ The Bar Plots and Line Graphs tabs (and their Batch Export panels) carry
 two parallel dropdowns on the controls row:
 
 ```
-Fold change:  Control [— ▾]   Baseline [— ▾]
+Fold change:  Control [No control ▾]   Baseline [No baseline ▾]
 ```
 
 - **Control** — pick a loaded well or replicate set to divide every bar
-  / curve by its mean at the matching timepoint. `—` disables this
-  axis. (The Bar Plots control combo also includes any replicate sets
+  / curve by its mean at the matching timepoint. **No control** turns
+  this axis off. (The Bar Plots control combo also includes any replicate sets
   defined on Home → Sample Map → Replicates.) When a group name happens to match a well
   token, the well's entry is shown as `A01 (well)` so the two can be told
   apart on screen. The suffix is only a label: the entry records which of
   the two you picked, so a group named `A01 (well)` is still selectable
   and still means the group, and hiding a group cannot make its name
   capture a well. Titles and CSV exports print the plain name.
-- **Per-sample control…** — the entry directly under `—`. Instead of one
+- **Per-sample control…** — the entry directly under **No control**. Instead of one
   control for the whole figure, each plotted sample names its own, so a
   plate carrying four conditions each with its own paired control goes on
   one fold-change axis. Picking it opens the editor described below; once
@@ -5227,7 +5227,7 @@ Fold change:  Control [— ▾]   Baseline [— ▾]
   samples whose control actually resolved.
 - **Baseline** — pick `t0 (first timepoint)` to divide every bar / curve
   by its own value at the earliest available timepoint, so each
-  member's first point becomes 1.0. `—` disables this axis.
+  member's first point becomes 1.0. **No baseline** turns this axis off.
 
 Both axes are independent and may be combined. With both active the
 math is ΔΔCt-style: `(X(t)/C(t)) / (X(0)/C(0))` — each member's value
@@ -6061,7 +6061,7 @@ log drawer says so. Type a small positive floor instead (`0.01`, say), turn
 the log scale off for that axis, or press **Auto scale** to hand the range back
 to the plot.
 
-**Style → Limits & Scale → Log base** sets what that axis is logarithmic
+**Style → Limits & scale → Log base** sets what that axis is logarithmic
 in. **10** is the default, with **2**, **3** and **e** on the list, and you can
 type any other number above 1. The base does not move the points relative to one another
 — every base is the same axis stretched by a constant — so what it changes is
@@ -6214,12 +6214,12 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **Needs** — a well selection, a channel, and a timepoint (**t (h)**).
 - **Controls** — **Mode** (*Histogram*, *Histogram + KDE*, *KDE only*, *CDF*,
   *Violin (per group)*, or *Histogram (per group)*); **Layout** (*Overlay* all
-  wells, or *Faceted (one per group)*); **Bins** count; **log x** / **log y**
-  toggles; **Pool replicates**; the timepoint picker; the channel-wide
+  wells, or *Faceted (one per group)*); **Bins** count; the **Log x axis** / **Log y axis**
+  switches; **Pool replicates**; the timepoint picker; the channel-wide
   threshold reference line.
-- **log x and values at or below zero** — a logarithmic axis cannot show a value
+- **A log x axis and values at or below zero** — a logarithmic axis cannot show a value
   at or below zero, which a background-subtracted intensity often is. With
-  **log x** on, the histogram's bins are log-spaced over the positive values, so
+  **Log x axis** on, the histogram's bins are log-spaced over the positive values, so
   the bars are equally wide on the axis, and the figure says how many values it
   leaves off (*"117 of 500 values (23.4%) are at or below zero and are not on
   the logarithmic axis"*). The counts in the legend and title still count every
@@ -6236,7 +6236,7 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **Histogram (per group)** lays the groups out side by side as *Violin (per
   group)* does, each drawn as a vertical histogram mirrored about its column
   with a tick at its median. Every group's bars sum to 1, all groups share the
-  tab's bin edges (**Bins**; log-spaced under **log y**, where a value ≤ 0 has
+  tab's bin edges (**Bins**; log-spaced under **Log y axis**, where a value ≤ 0 has
   no place and is left off and counted in the note) and one width scale, so
   widths compare across groups; a note at the top right states the bin count and
   what the widest bar means. A group drawn from a sample is binned over every
@@ -6563,8 +6563,8 @@ tab, then:
    (intensity/count metrics per channel, `shape_*` morphology features, and any
    ratio channels). This feature set is the matrix every mode operates on.
 2. **Timepoint** — restrict to one or more timepoints, or leave as *all*.
-3. Pick a **mode** (segmented control): **Correlation**, **Dim-reduction**,
-   **Clustering**, or **Faceting**.
+3. Pick a **mode** from the page's tabs: **Correlation**, **Dimension
+   reduction**, **Clustering**, or **Faceting**.
 4. **Export** / **Copy** / **Save** (row-1 buttons) write the data / figure out
    (see below).
 
@@ -6588,7 +6588,7 @@ divide-by-zero.
   the value is left out and the colour bar reads it instead. Long feature
   names break onto two lines beside and below the matrix, in every heatmap of
   this tab.
-- **Dim-reduction** — project every cell to 2-D. **PCA** (default, always
+- **Dimension reduction** — project every cell to 2-D. **PCA** (default, always
   available), or **UMAP** / **t-SNE** if `umap-learn` / `scikit-learn` are
   installed. Colour the points **by group / well / timepoint / cluster**. For
   PCA the axis captions report each PC's explained-variance %, and a **PCA
@@ -6616,7 +6616,7 @@ features, and the loading is that weight — a feature with a large-magnitude
 loading on PC1 is one of the things PC1 is measuring; same-sign features move
 together along that axis, opposite-sign features trade off.
 
-- **On screen** — in **Dim-reduction → PCA** mode, the panel to the right of the
+- **On screen** — in **Dimension reduction → PCA** mode, the panel to the right of the
   scatter is a **PCA loadings** heatmap: rows are your features, columns are
   PC1 / PC2, and each cell is that feature's loading (value-annotated,
   red = positive, blue = negative).
@@ -6639,7 +6639,7 @@ high GFP" has no meaning. You read them a different way:
   interpretable substitute for loadings — it tells you *what each region/cluster
   actually is* ("cluster 2 = high GFP, low area"). Exported as a companion
   **`<name>_cluster_profiles.csv`** (rows = clusters, columns = features).
-- **Export the coordinates.** In **Dim-reduction** (or Clustering) mode, **Export**
+- **Export the coordinates.** In **Dimension reduction** (or Clustering) mode, **Export**
   adds each cell's embedding coordinates as `pca_1/pca_2`, `tsne_1/tsne_2`, or
   `umap_1/umap_2` columns — matching exactly what's plotted (including any t-SNE /
   UMAP subsample) — so the map is quantifiable downstream.
@@ -7371,7 +7371,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   the state means and what a click does. **Click a cell** that needs a look to resolve it: it opens where it is
   fixed, with a card saying what is wrong, what to click and where, and what happens next, and the walk goes on to
   the next timepoint of the same class (see *Setting the anchor by hand*). A confirmed or reference cell opens on
-  **Identity**. Beside **Show**, **Problem ▾** chooses the class of problem to resolve, each listed with its count
+  **Identity**. Beside **Show**, **Problem ›** opens a page that chooses the class of problem to resolve, each listed with its count
   (until you choose, the worst class on the plate); **Resolve** — the highlighted button, which says what it will
   walk (*Resolve: 330 timepoints*) — steps through that class from its first timepoint; the **One per well** box
   narrows the walk to each well's first (*Resolve: 61 wells*); and **Re-run anchored wells…** puts the anchors to
@@ -8296,8 +8296,8 @@ channel for every well).
   ThreshCountOn instead. Caption, value and write target move together, so the
   number you see is the number you are changing. A channel with no spot-count
   column has no count cutoff, so it keeps editing its ON threshold whatever the
-  Property says · **Share ▾** (to file ·
-  to PowerPoint · Copy PNG / SVG · Save to Saved Plots) · **zoom** (− · the current % · +; click the
+  Property says · **Share ▾** (Save figure… ·
+  Export to PowerPoint… · Copy figure as PNG / SVG · Save to Saved Plots) · **zoom** (− · the current % · +; click the
   % to reset to 100) · **Cell ›** (one cell's own well / channel / timepoint / FOV) ·
   an **Appearance** button that opens the inspector's Appearance tab with the grouped
   view's **spacing gaps** and **label font sizes**,
@@ -8364,10 +8364,10 @@ channel for every well).
   column axis labels, the vertical group strips, the corner label, and the extra
   spacing between groups. The saved image also reads at the same brightness as the
   grid on screen. Because the axis labels already identify every cell, the per-cell
-  titles are off — switch **Show titles** on under **Style › Export** if you want
+  titles are off — switch **Show titles** on under *Export* on the **Appearance** page if you want
   them repeated above each image as well.
 - **Save to Saved Plots quality** — a per-cell/whole-grid resolution preset (**Draft**,
-  **Standard**, **High**), picked under **Style › Export**, with the other
+  **Standard**, **High**), picked under *Export* on the **Appearance** page, with the other
   export settings (margin, cell gap, titles, PNG DPI, transparent background);
   each applies as you change it. It also sets how large each field's own picture is
   inside the saved grid's PowerPoint frames — a saved grid keeps one image per
@@ -10349,9 +10349,10 @@ How it works:
 4. Once both folders are picked, a status panel appears below showing a
    "Ready — N well(s)" plate preview of what the merge will actually touch —
    before you've pressed anything. Press **Concatenate** and that same plate
-   starts colouring per well as the merge progresses (grey → amber "merging"
-   → green "merged" with a checkmark, or blue with a "!" if a well's images
-   survived without a matching measurements file on one side), alongside a
+   starts colouring per well as the merge progresses (grey → the accent
+   colour while "merging" → green "merged" with a checkmark, or amber with a
+   "!" if a well's images survived without a matching measurements file on one
+   side), alongside a
    phase rail (Validate → Merge → Verify → Finalize) and an overall progress
    bar. The full text log is still there if you want it — tick **Show raw
    log** to reveal it below the plate.

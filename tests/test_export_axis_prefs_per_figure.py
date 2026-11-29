@@ -128,7 +128,7 @@ def test_per_axis_limits_apply_to_each_panel():
 
 
 def test_equal_axis_limits_expand_instead_of_warning():
-    """Typing the same value into both min and max of the Limits & Scale
+    """Typing the same value into both min and max of the Limits & scale
     fields (locking an axis to one value) must not raise matplotlib's
     "identical low and high ylims" UserWarning, and must not leave the axis
     degenerate. Regression: apply_export_style_prefs passed lo == hi straight

@@ -18,8 +18,9 @@ anyway.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QPoint, Signal
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QLabel,
     QMenu,
     QVBoxLayout,
@@ -115,7 +116,7 @@ class JobQueuePage(QWidget):
         # the list. Put inside, it had to bring the whole list with it — a
         # bordered box carrying a layout stretch, so one sentence rendered as
         # a page-height empty panel.
-        # The empty state (design language §6, *Datasets*): a card with a heading, two lines and one button.
+        # The empty state (ARCHITECTURE.md §8, *The pages*): a card with a heading, two lines and one button.
         from PySide6.QtCore import Qt as _Qt
 
         from widgets.card import Card
@@ -234,8 +235,13 @@ class JobQueuePage(QWidget):
 
     def _open_add_menu(self) -> None:
         menu = self.build_add_menu()
-        menu_exec.exec_transient_menu(
-            menu, self._add_btn.mapToGlobal(self._add_btn.rect().bottomLeft()))
+        menu_exec.exec_transient_menu(menu, self.add_menu_anchor(self.sender()))
+
+    def add_menu_anchor(self, pressed) -> QPoint:
+        """Where the Add job menu opens: under the button pressed — the header's, or the empty state's in the
+        middle of the page (review row E4: it opened under the header's whichever was pressed)."""
+        button = pressed if isinstance(pressed, QAbstractButton) else self._add_btn
+        return button.mapToGlobal(button.rect().bottomLeft())
 
     def build_add_menu(self) -> QMenu:
         """The "Add job" menu, returned rather than opened.
@@ -437,5 +443,5 @@ class JobQueuePage(QWidget):
         own ⋯ ▸ Stop this job stops just that one."""
         n = int(running)
         self._stop_btn.setEnabled(n > 0)
-        self._stop_btn.setVisible(n > 0)        # Stop appears only while a job runs (design language §6)
+        self._stop_btn.setVisible(n > 0)        # Stop appears only while a job runs (ARCHITECTURE.md §8, *The pages*)
         self._stop_btn.setText("Stop both jobs" if n > 1 else "Stop job")

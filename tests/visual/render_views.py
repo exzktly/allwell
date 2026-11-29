@@ -766,7 +766,7 @@ def _capture_multivariate_modes(app, w, rev) -> None:
         return
     modes = (
         (mv_state.MODE_CORRELATION, "Correlation"),
-        (mv_state.MODE_DIMRED, "Dim. Reduction"),
+        (mv_state.MODE_DIMRED, "Dimension reduction"),
         (mv_state.MODE_CLUSTERING, "Clustering"),
         (mv_state.MODE_FACET, "Faceting"),
     )

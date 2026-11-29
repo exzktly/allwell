@@ -226,7 +226,7 @@ def build_centre(win, parent: QWidget) -> None:
         win._plotting_band = win._ctx.widgets.register("_plotting_band", band)
         # The band's sentences — what Group by did, why a plot has no nanowell view — are a help line under it, not
         # band items: they state rather than choose, and on the band they took a quarter of the row (the user's
-        # decision, tracker §9.1 step 20). Laid out under the band below; empty, it takes no height.
+        # decision, #1375). Laid out under the band below; empty, it takes no height.
         notes = QWidget(plotting_container)
         notes_lay = QHBoxLayout(notes)
         notes_lay.setContentsMargins(theme.Spacing.md, 0, theme.Spacing.md, 0)
@@ -266,7 +266,7 @@ def build_centre(win, parent: QWidget) -> None:
         win._plotting_scatter_view = win._ctx.widgets.register(
             "_plotting_scatter_view", scatter_view)
         # A Data row, "Points: Each observation ›", whose page holds the switch, rather than a band item (the user's
-        # decision, tracker §9.1 step 20).
+        # decision, #1375).
         from review.core import inspector_panels as _points_panels
 
         _points_btn, _points_panel, _points_lay = _points_panels.make_popover_button(
@@ -302,7 +302,7 @@ def build_centre(win, parent: QWidget) -> None:
                 swallowed()  # was: pass (silent except)
 
         win._plotting_channel_cb.currentIndexChanged.connect(_on_global_channel)
-        # The band labels the combo from outside (design language §5); the box draws only its value.
+        # The band labels the combo from outside (ARCHITECTURE.md §8, *The page skeleton*); the box draws only its value.
         win._plotting_channel_grp = win._ctx.widgets.register(
             "_plotting_channel_grp", band.add_scope("Channel", win._plotting_channel_cb))
         # Legacy display-only chip remains as an attribute for code that
@@ -457,9 +457,9 @@ def build_centre(win, parent: QWidget) -> None:
         # rather than handing it back, so it is fished out and registered here —
         # two of three captions switching and the third not would be worse than
         # either consistent choice.
-        # A row of the inspector's Data tab, not a field on the band (the user's decision, tracker §9.1 step 20):
+        # A row of the inspector's Data tab, not a field on the band (the user's decision, #1375):
         # the band reads "ON threshold: 1500 ›" and the page it opens holds the box. The caption on that page is the
-        # one ``refresh_thresh_frac_quick_edit`` rewrites; the row's title follows it.
+        # one ``refresh_thresh_frac_quick_edit`` rewrites, and it retitles the row and its page to match.
         _thr_btn, _thr_panel, _thr_lay = make_popover_button(
             "ON threshold", band, ctx=win._ctx, tab="data",
             summary=lambda: f"{win._plotting_thresh_frac_stepper.value():g}")

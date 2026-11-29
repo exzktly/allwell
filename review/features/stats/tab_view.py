@@ -377,22 +377,26 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     # control group, and a picker for one is not a thing they could satisfy.
     control_cb = reg.register("_stats_control_cb", unlabelled("Control"))
     control_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    stats_ctrl.add_scope("Control", control_cb)
+    # The caption and its picker are one group: the test that has no use for the picker hides the group, caption too.
+    reg.register("_stats_control_group", stats_ctrl.add_scope("Control", control_cb))
+    _register_caption(reg, "control")
 
     var_a_cb = reg.register("_stats_var_a_cb", unlabelled("Pair by"))
     var_a_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    stats_ctrl.add_scope("Pair by", var_a_cb)
+    reg.register("_stats_var_a_group", stats_ctrl.add_scope("Pair by", var_a_cb))
+    _register_caption(reg, "var_a")
 
     var_b_cb = reg.register("_stats_var_b_cb", unlabelled("and"))
     var_b_cb.currentIndexChanged.connect(lambda _i: stats_on_test_change(ctx))
-    stats_ctrl.add_scope("and", var_b_cb)
+    reg.register("_stats_var_b_group", stats_ctrl.add_scope("and", var_b_cb))
+    _register_caption(reg, "var_b")
 
     refresh_stats_test_inputs(ctx)
 
     # Acknowledge the replicate mode the test will use (driven by the shared
     # per-FOV toggle) so the tab is explicit about the unit of replication.
     # A help line under the band, not one of its items: it states the unit of replication rather than choosing
-    # anything, and on the band it took a third of the row (the user's decision, tracker §9.1 step 15).
+    # anything, and on the band it took a third of the row (the user's decision, #1375).
     fov_indicator = reg.register("_stats_fov_indicator", QLabel(""))
     fov_indicator.setProperty("textRole", "help")
     fov_indicator.setWordWrap(True)                 # a line of its own under the band, so it may wrap on a phone
@@ -422,7 +426,7 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     rl = QVBoxLayout(res_frame)
     rl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     # The results as tables first — Groups, then Comparisons — and the full text report under them, folded
-    # (design language row D15): the tables are what a reader scans, the report is the whole record to copy.
+    # (design language, #1375): the tables are what a reader scans, the report is the whole record to copy.
     from widgets.collapsible_section import CollapsibleSection
 
     rl.addWidget(build_results_tables(ctx, res_frame))
@@ -492,3 +496,13 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
                 property_cb.blockSignals(blocked)
     except Exception:
         swallowed()  # was: pass (silent except)
+
+def _register_caption(reg, key: str) -> None:
+    """Hold a picker group's caption label by name. Phone layout's Controls sheet moves the caption out of the
+    group into its form row, so a caption found by searching the group is gone there and its rename is lost
+    (review row F3); the label itself moves, so a held reference follows it."""
+    from PySide6.QtWidgets import QLabel
+
+    label = reg.get(f"_stats_{key}_group").findChild(QLabel)
+    if label is not None:
+        reg.register(f"_stats_{key}_caption", label)

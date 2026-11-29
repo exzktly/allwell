@@ -76,6 +76,7 @@ from datasets.core.channel_roles_row import ChannelRolesMixin
 from datasets.core.dataset_fields import promote_open_button
 from datasets.core.timepoint_picker import TimepointPicker
 from ui import buttons
+from widgets.field_fit import fit_field_width
 
 # Widths of the small numeric boxes. Named, not written at the call site, both
 # because ARCHITECTURE §8 asks for it and because a literal passed through a
@@ -218,9 +219,9 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
     def _small(self, default: str, width: int = _FIELD_W,
                placeholder: str = "") -> QLineEdit:
         e = QLineEdit(default, self)
-        e.setFixedWidth(width)
         if placeholder:
             e.setPlaceholderText(placeholder)
+        fit_field_width(e, width)            # no narrower than "auto" or its value needs, at any text size
         e.textChanged.connect(lambda _=None: self.refresh_readout())
         return e
 

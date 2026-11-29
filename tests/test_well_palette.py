@@ -2,7 +2,7 @@
 
 Two halves:
 
-1. **The table of ``DESIGN_LANGUAGE_TRACKER.md`` §3.4, recomputed from the palette** — WCAG contrast on the grey
+1. **The table of ``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*, recomputed from the palette** — WCAG contrast on the grey
    and blue plot backgrounds and on white, and OKLab distances (×100) for normal vision and for deuteranopia and
    protanopia simulated at full severity (Machado, Oliveira & Fernandes 2009), with the same arithmetic as
    ``_Docs/design/well_palette_build.py``. On the palette it replaced it fails, naming the 19 colours under 3 : 1 on
@@ -111,7 +111,7 @@ def test_a_colour_saved_in_a_dataset_is_kept_and_a_new_selection_takes_the_new_p
 
 @pytest.mark.parametrize("ground", [GREY_PLOT, BLUE_PLOT])
 def test_the_measuring_stick_reproduces_the_old_palettes_figures(ground):
-    """Checked against the palette this one replaced, whose figures §3.4 also records: 19 colours under 3 : 1 on the
+    """Checked against the palette this one replaced, whose figures #1375 also records: 19 colours under 3 : 1 on the
     grey plot background (lowest 1.37), 22 on the blue (lowest 1.22)."""
     from tests.test_well_palette import OLD_PALETTE
 

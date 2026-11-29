@@ -105,13 +105,14 @@ class RatioMetricsPanel(QWidget):
         add_btn.clicked.connect(self._on_add)
         btn_row.addWidget(add_btn)
 
-        remove_btn = buttons.default("− Remove selected", self)
+        remove_btn = buttons.default("Remove selected", self)
         remove_btn.clicked.connect(self._remove_selected)
         btn_row.addWidget(remove_btn)
 
         btn_row.addStretch(1)
 
-        apply_btn = buttons.default("Apply", self)
+        # The page's one commit, so its one primary (design language, four button kinds).
+        apply_btn = buttons.primary("Apply", self)
         apply_btn.setDefault(True)
         apply_btn.clicked.connect(self._on_apply)
         btn_row.addWidget(apply_btn)

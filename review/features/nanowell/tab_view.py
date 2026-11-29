@@ -378,8 +378,8 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     reg.register("_nw_channel_cb", channel_cb)
     grp_channel = band.add_scope("Channel", channel_cb)
 
-    # The band is ONE row on every view (design language §6): Metric, Channel, the Where controls — the well and the
-    # timepoint — the open view draws, and Along x where the view has one, ending in Display · Style · Share (QC adds
+    # The band is ONE row on every view (ARCHITECTURE.md §8, *The pages*): Metric, Channel, the Where controls — the well and the
+    # timepoint — the open view draws, and Along x where the view has one, ending in the tab group Data · Appearance · Detail · Share (QC adds
     # Resolve, its one action). Everything else is a section of one of the two inspector pages (``sections_panel``),
     # in the order a person reads it:
     #   the Data page — the Subset, Cohort, Baseline, Smoothing, Statistics and Wells: which nanowells count, how
@@ -543,7 +543,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     data_lay.addStretch(1)
     band.add_action(display_btn)
     band.add_action(make_style_button(ctx, band, "nanowell"))
-    # The row ends in Display · Style · Share on every page; a slot this page
+    # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
     from review.core.band_fixed_actions import finish_band
     finish_band(band)
@@ -1027,7 +1027,8 @@ def _detail_tab(ctx, detail: QWidget, card):
         st = ctx.state.feature_slice("nanowell")
         picked = tuple(tuple(site) for site in (st.selected_sites or [])) if on else None
         if picked is None:
-            if opened_for[0] is not None or inspector_service.inspector(ctx).tabWidget("detail") is detail:
+            # Only this page's detail is emptied: another page's Detail tab is not this page's to clear (row A3).
+            if inspector_service.inspector(ctx).tabWidget("detail") is detail:
                 inspector_service.clear_detail(ctx)
             opened_for[0] = None
             return
@@ -1452,7 +1453,7 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     grp_image = band.add_scope("Image", image_cb, image_channel_cb)
 
     layers_btn, layer_actions, colour_actions = _layers_button(ctx, band)
-    # Two settings of the figure, each acting at once: switches named for what is true when on (§2.5).
+    # Two settings of the figure, each acting at once: switches named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     from widgets.toggle_switch import ToggleSwitch
     overlays_btn = ToggleSwitch("Show overlays", checked=True)
     overlays_btn.setToolTip(_OVERLAYS_TIP)

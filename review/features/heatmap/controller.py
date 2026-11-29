@@ -928,7 +928,7 @@ def _draw_heatmap(ctx) -> None:
         _drag_labels = ax.get_xticklabels() if _kind == "col" else ax.get_yticklabels()
         for _i, _lbl in enumerate(_drag_labels):
             if _i == _src:
-                _lbl.set_color(theme.Colors.accent_pressed)
+                _lbl.set_color(_title_fg)        # the figure's own strongest ink: readable on its ground (row G9)
                 _lbl.set_fontweight("bold")
             elif _over is not None and _i == _over and _over != _src:
                 _lbl.set_color(theme.Colors.danger)
@@ -1408,12 +1408,17 @@ def _update_drag_label_colors(ctx) -> None:
     if ax is None or canvas is None:
         return
     drag = ctx.runtime.heatmap.label_drag
-    # Reset all labels to default.
+    # The figure's own inks, for whichever ground it is drawn on (screen or publication): a label at rest is the
+    # muted ink every tick label takes (``plot_style._style_axis_typography``) — it was reset to black, unreadable
+    # on the dark card — and the one being dragged the strongest ink, in bold. A single colour cannot read at
+    # 4.5 : 1 on both grounds; the accent's pressed shade read 2.6 on the card (review row G9).
+    from review.core.plot_style import tokens_for
+    _bg, title_fg, muted_fg, _grid, _spine = tokens_for(ax)
     for lbl in ax.get_xticklabels():
-        lbl.set_color("black")
+        lbl.set_color(muted_fg)
         lbl.set_fontweight("normal")
     for lbl in ax.get_yticklabels():
-        lbl.set_color("black")
+        lbl.set_color(muted_fg)
         lbl.set_fontweight("normal")
     if drag is not None:
         kind = drag["kind"]
@@ -1422,7 +1427,7 @@ def _update_drag_label_colors(ctx) -> None:
         labels = ax.get_xticklabels() if kind == "col" else ax.get_yticklabels()
         for i, lbl in enumerate(labels):
             if i == src:
-                lbl.set_color(theme.Colors.accent_pressed)
+                lbl.set_color(title_fg)
                 lbl.set_fontweight("bold")
             elif over is not None and i == over and over != src:
                 lbl.set_color(theme.Colors.danger)

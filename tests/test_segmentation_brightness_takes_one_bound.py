@@ -1,0 +1,51 @@
+"""Segmentation's Brightness applies a change to one bound with the other left open (review row B2).
+
+The image's range is resolved a bound at a time — a blank or "auto" field falls back to the data's own min or max
+(``renderer.review_image_resolve_lut``) — so typing only a maximum applied it before the range page arrived. The
+range page speaks only for a whole range, and on its own a one-sided edit emitted nothing: the field showed a value
+the image was not drawn with. Driven through the real panel's fields.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+
+@pytest.fixture
+def panel(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.features.preview import panel_view
+    from tests._minimal_shell import minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+    frame = QWidget()
+    QVBoxLayout(frame)
+    window.setCentralWidget(frame)
+    committed = []
+    monkeypatch.setattr(panel_view, "review_image_commit_lut", lambda c: committed.append(1))
+    monkeypatch.setattr(panel_view, "review_image_auto_lut", lambda c: committed.append("auto"))
+    panel_view.build_review_image_panel(ctx, frame)
+    return ctx, committed
+
+
+@pytest.mark.parametrize("low, high", [("", "2500"), ("auto", "2500"), ("120", "")])
+def test_one_bound_alone_is_applied(panel, low, high):
+    ctx, committed = panel
+    low_edit, high_edit = ctx.widgets.get("_review_lmin_entry"), ctx.widgets.get("_review_lmax_entry")
+    low_edit.setText(low)
+    high_edit.setText(high)
+    (high_edit if high else low_edit).editingFinished.emit()
+    assert committed == [1], committed
+
+
+def test_a_whole_range_is_applied_once(panel):
+    ctx, committed = panel
+    low_edit, high_edit = ctx.widgets.get("_review_lmin_entry"), ctx.widgets.get("_review_lmax_entry")
+    low_edit.setText("120")
+    high_edit.setText("2500")
+    high_edit.editingFinished.emit()
+    assert committed == [1], committed

@@ -2,8 +2,8 @@
 
 There is **one inspector per Review window**, not one per page: that is what
 makes "one surface, in one place" true. It is a
-:class:`widgets.inspector.Inspector` with four tabs — **Data**, **Display**,
-**Style**, **Detail** — and it is hosted in one of two places:
+:class:`widgets.inspector.Inspector` with three tabs — **Data**, **Appearance**
+(``review/core/appearance_tab.py``), **Detail** — and it is hosted in one of two places:
 
 * **At the desk**, a column at the right of the splitter Review's pages sit in
   (:class:`widgets.docked_panel.DockedPanel`). It stays open while the user
@@ -15,8 +15,8 @@ makes "one surface, in one place" true. It is a
   module may not import the shell.
 
 Features call the functions below and nothing else: :func:`push` to show a
-sub-option as a page, :func:`open_tab` / :func:`toggle_tab` for the fixed
-Display and Style buttons, :func:`show_detail` for the thing that was picked,
+sub-option as a page, :func:`open_tab` / :func:`toggle_tab` for the band's
+tab group, :func:`show_detail` for the thing that was picked,
 :func:`close`. None of them asks which layout is on.
 
 **The inspector serves one page at a time.** :func:`sync` is called on every
@@ -38,6 +38,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
+
+import weakref
 
 import shiboken6
 from PySide6.QtCore import QObject, QPoint, QTimer
@@ -127,6 +129,8 @@ class InspectorHost(QObject):
         self.phone = None
         #: The band whose fixed buttons the inspector holds above itself (``_sync_page_actions``), or ``None``.
         self.lent_band = None
+        #: Re-levels the cap with the lent band whenever the band is resized (``_sync_page_actions``).
+        self.relevel = None
         self._listener = self._on_layout
         phone_layout.add_listener(self._listener)
         self.destroyed.connect(lambda *_: phone_layout.remove_listener(self._listener))
@@ -288,6 +292,48 @@ def sync(ctx) -> None:
     _notify(ctx)
 
 
+#: The control that pushed each page (``push``'s *anchor*), so a mode change can tell the modes' pages apart.
+_pushed_by: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def page_mode_changed(ctx) -> None:
+    """The page on screen changed mode without changing page — Scatter between one point per cell and one per
+    well, each with its own controls and figure. Refill the inspector as a page change would: kept, it held the
+    other mode's pages, and its Appearance tab edited a figure not on screen (review row C1)."""
+    if not ctx.widgets.has(KEY):
+        _notify(ctx)
+        return
+    h = host(ctx)
+    insp = h.inspector
+    # Appearance is the figure's own and Detail the thing picked on it, so both are the mode's and are replaced.
+    # The Data tab stays where the user is: the mode is chosen on it (Points), from a row the modes share.
+    if not _on_phone(h):
+        _return_page_actions(h)
+    for key in ("appearance", "detail"):
+        insp.popToRoot(key)
+        insp.setTabWidget(key, None)
+    # A Data page pushed by the other mode's control goes too, wherever it is in the stack (review row G1: Back
+    # from Points landed on the Cells Timepoints page in One-per-well mode, editing a plot not on screen). A page
+    # pushed from a control the modes share — Points itself — stays.
+    from review.core import inspector_panels
+
+    def _other_mode_s(widget) -> bool:
+        anchor = _pushed_by.get(widget)
+        return anchor is not None and shiboken6.isValid(anchor) and not inspector_panels._is_current(
+            ctx, anchor, hidden_ok=True)
+    insp.dropPages("data", _other_mode_s)
+    _fill_roots(ctx, h)
+    if not _on_phone(h):
+        _sync_page_actions(h)
+        if is_open(ctx) and insp.depth() == 0 and not insp.isTabEnabled(insp.currentTab() or ""):
+            first = _first_usable(insp)
+            if first is None:
+                _close_desk(h)
+            else:
+                insp.showTab(first)
+    _notify(ctx)
+
+
 def _first_usable(insp: Inspector) -> str | None:
     return next((k for k, _t in insp.tabs() if insp.isTabEnabled(k)), None)
 
@@ -319,6 +365,12 @@ def _close_desk(h: InspectorHost) -> None:
 def _return_page_actions(h: InspectorHost) -> None:
     """Give the band whose buttons the inspector holds its buttons back."""
     band, h.lent_band = h.lent_band, None
+    relevel, h.relevel = h.relevel, None
+    if relevel is not None and band is not None and shiboken6.isValid(band):
+        try:
+            band.resized.disconnect(relevel)
+        except (RuntimeError, TypeError):
+            pass  # the band never said it was resized: nothing to undo
     held = h.inspector.takeHeaderActions()
     if band is not None and shiboken6.isValid(band):
         band.reclaimActions()
@@ -329,7 +381,7 @@ def _return_page_actions(h: InspectorHost) -> None:
 
 
 def _sync_page_actions(h: InspectorHost) -> None:
-    """While the inspector is open at a desk, hold the page on screen's Display, Style and Share above it: it
+    """While the inspector is open at a desk, hold the page on screen's tab group (Data · Appearance · Detail · Share) above it: it
     stands beside the page, they are the buttons that open it, and the page's row gets their width. Anywhere else —
     closed, in phone layout, on a page with no band — they are in their row."""
     if _page_actions is None:
@@ -348,6 +400,12 @@ def _sync_page_actions(h: InspectorHost) -> None:
         if anchor is not None:
             _level_page_actions(h, anchor)
             QTimer.singleShot(0, lambda: _level_page_actions(h, anchor))   # once the column has its geometry
+            # And whenever the band changes height: it wraps to more rows as the page narrows, and a cap fixed at
+            # the height it opened with stopped short of the band's foot (review row C3).
+            resized = getattr(band, "resized", None)
+            if resized is not None:
+                h.relevel = lambda: _level_page_actions(h, anchor)
+                resized.connect(h.relevel)
 
 
 def _level_page_actions(h: InspectorHost, anchor: QWidget) -> None:
@@ -416,7 +474,7 @@ def shows_root(ctx, tab: str, widget: QWidget) -> bool:
 
 
 def toggle_tab(ctx, tab: str, *, anchor: QWidget | None = None) -> bool:
-    """The fixed Display and Style buttons: open on *tab*, or close when the
+    """A segment of the band's tab group: open on *tab*, or close when the
     inspector already shows that tab's first page. Returns whether it is open."""
     if is_open(ctx):
         insp = inspector(ctx)
@@ -442,6 +500,8 @@ def push(ctx, key: str, title: str, widget: QWidget, *, tab: str = "appearance",
         return False
     h.wanted = True
     insp.pushPage(key, title, widget, tab=tab, large=large)
+    if anchor is not None:
+        _pushed_by[widget] = anchor
     return True
 
 
@@ -479,6 +539,10 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
     Detail tab's without the inspector being opened or brought to that tab:
     for an owner redrawing the thing already picked, which must not re-open an
     inspector the user closed."""
+    if not reveal and anchor is not None and not anchor.isVisible():
+        # A redraw of a page no longer on screen — a worker's crops arriving after the user moved on — leaves the
+        # Detail tab to the page that is (review row A3: it took over another page's Detail).
+        return False
     serve_widget(ctx, anchor)
     h = host(ctx)
     _fill_roots(ctx, h)

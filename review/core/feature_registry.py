@@ -205,6 +205,11 @@ class FeatureDescriptor:
     # leave a plate editing something that is not there. Declaring the tab and
     # then relying on nobody excluding it is not a contract; this is.
     removable: bool = True
+    # The module (dotted path) whose import registers this page's rules in the application sheet
+    # (``ui.component_qss.register_pane_sheet``), imported before the sheet is first applied
+    # (``registry.register_pane_sheets``). Registered later, at the lazy import of the page, the rules re-applied the
+    # whole sheet: about five seconds of re-polishing every widget the first time the page opened (review row D1).
+    sheet: str = ""
 
 
 class FeatureRegistry:

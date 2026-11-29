@@ -465,7 +465,7 @@ def _paint_masthead(ctx) -> None:
 
 
 #: The notice's severity for each of ``collect.next_step``'s: amber only for what the reader should look at, red
-#: only for what went wrong, and the rest — no dataset, a nudge, nothing to do — information (design language §2.6).
+#: only for what went wrong, and the rest — no dataset, a nudge, nothing to do — information (ARCHITECTURE.md §8, *One notice component*).
 _NOTICE_SEVERITY = {"warn": "attention", "danger": "failure"}
 
 

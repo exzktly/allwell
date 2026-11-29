@@ -71,6 +71,7 @@ from widgets._support import set_variant
 from widgets.path_field import PathField, folder_picker
 from ui import text_roles
 from ui import buttons
+from widgets.field_fit import fit_field_width
 
 #: Widths of the small numeric boxes. Named rather than written at the call
 #: site, both because ARCHITECTURE §8 asks for it and because a literal passed
@@ -190,9 +191,9 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
     def _small(self, default: str, width: int = _FIELD_W,
                placeholder: str = "") -> QLineEdit:
         edit = QLineEdit(default, self)
-        edit.setFixedWidth(width)
         if placeholder:
             edit.setPlaceholderText(placeholder)
+        fit_field_width(edit, width)            # no narrower than "auto" or its value needs, at any text size
         edit.textChanged.connect(self._on_readout_input_changed)
         return edit
 

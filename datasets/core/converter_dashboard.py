@@ -59,7 +59,7 @@ class ConverterDashboard(PlateProgress):
                  object_name: str = "ConverterDashboard") -> None:
         self._wells: list[str] = []
         self._fraction: dict[str, float] = {}
-        super().__init__("Convert Progress", parent)
+        super().__init__("Conversion progress", parent)
         # A rim rather than a fill, because the same cells carry the run's
         # progress colours: a selection drawn as a fill would be repainted by
         # the first well that started converting.
@@ -291,7 +291,8 @@ class ConverterDashboard(PlateProgress):
         if fraction >= 1.0:
             return theme.Colors.success
         if fraction > _STARTED:
-            return theme.Colors.warn
+            # In progress is the accent, never amber: amber means a well needs attention (design language, rule 3).
+            return theme.Colors.accent
         return theme.Colors.text_secondary
 
     def _well_tooltip(self, well_id: str) -> str:
@@ -339,7 +340,7 @@ class ConverterDashboard(PlateProgress):
     def _state_color(state: str) -> str:
         return {
             "pending": theme.Colors.text_secondary,
-            "converting": theme.Colors.warn,
+            "converting": theme.Colors.accent,
             "converted": theme.Colors.success,
         }[state]
 

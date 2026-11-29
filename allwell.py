@@ -371,6 +371,9 @@ class AllWellApp(QMainWindow):
         # active theme's tokens are already applied by ``main`` (via
         # ``theme.select_theme_from_env``) before this runs, so ``qss()`` here
         # reflects the selected theme (ALLWELL_THEME); default is grey.
+        # Every page's own rules join the sheet first: one that joins later re-applies the whole sheet (review D1).
+        from review import register_pane_sheets
+        register_pane_sheets()
         theme_v2.apply_app_stylesheet(QApplication.instance(), theme_v2.qss())
 
     def _build_ui(self) -> None:
@@ -533,7 +536,7 @@ class AllWellApp(QMainWindow):
         if review_topbar is not None and review_topbar.layout() is not None:
             review_topbar.layout().insertWidget(0, self._mode_seg)
         self._mount_review_actions(header)
-        # Window style W1 (design language §3.1): the shell's regions on the window's ground, the page a rounded
+        # Window style W1 (ARCHITECTURE.md §8, *The window*): the shell's regions on the window's ground, the page a rounded
         # panel beside them, no dividing lines.
         from ui import shell_frame
         shell_frame.install(self._review)
@@ -1465,8 +1468,8 @@ class AllWellApp(QMainWindow):
     def _sync_mode_bar(self) -> None:
         """Size the mode bar for where it is.
 
-        At the desk it is the header's pill beside the application's name (window style W1, design language
-        §3.1): always shown, whatever the rail does, at the width its three segments need. In phone layout it is
+        At the desk it is the header's pill beside the application's name (window style W1, design language,
+        ARCHITECTURE.md §8, *The window*): always shown, whatever the rail does, at the width its three segments need. In phone layout it is
         one control on the phone's own bar, unpinned.
         """
         bar = getattr(self, "_mode_seg", None)

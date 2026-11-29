@@ -2,7 +2,7 @@
 
 Pure arithmetic on the tokens (WCAG 2 relative luminance), for every theme in ``ui.theme.THEMES``: apply it,
 read the role tokens, compute each pair. The floors are the design language's
-(``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.9 and §5.2):
+(``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*):
 
 - primary and secondary text at least 4.5 : 1 on the canvas, a card and a control — the WCAG AA floor for
   body text, which a label or a line of help is;
@@ -29,7 +29,8 @@ FLOORS = (
     ("primary text", "text_primary", SURFACES, 4.5),
     ("secondary text", "text_secondary", SURFACES, 4.5),
     ("disabled ink (placeholder, not set)", "text_disabled", SURFACES, 3.5),
-    ("label on the primary button", "on_accent", ("accent",), 4.5),
+    ("label on the primary button", "on_accent", ("accent", "accent_hover", "accent_pressed"), 4.5),
+    ("accent as text (a link, a kicker, a selected value)", "accent_text", SURFACES, 4.5),
     ("selected item's text", "selected_fg", ("selected",), 4.5),
     ("destructive button's label", "danger", ("control",), 4.5),
     ("field edge", "field_edge", ("card", "canvas"), 3.0),
@@ -87,4 +88,24 @@ def test_a_failing_palette_is_named_with_the_pair_it_fails(monkeypatch):
     monkeypatch.setitem(theme.THEMES, "probe", {"Colors": {**theme.THEMES["grey"]["Colors"],
                                                            "on_accent": "#FFFFFF"}})
     bad = failures("probe")
-    assert bad == ["label on the primary button (on_accent #FFFFFF) on accent #2D8CEB: 3.46 : 1, floor 4.5"]
+    assert bad[0] == "label on the primary button (on_accent #FFFFFF) on accent #2D8CEB: 3.46 : 1, floor 4.5"
+    assert [line.split(" on ")[2].split(" ")[0] for line in bad] == ["accent", "accent_hover", "accent_pressed"]
+
+
+@pytest.mark.parametrize("name", theme.available_themes())
+def test_a_selected_well_s_edge_stands_off_its_fill(name):
+    """The selected well's edge is a non-text mark on the accent fill: at least 3 : 1 against it. It was the accent's
+    pressed shade, which a pressed-state contrast fix brought to 1.2 : 1 in grey (review row G9)."""
+    import re
+
+    theme.apply_theme(name)
+    try:
+        sheet, c = theme.qss(), theme.Colors
+        for state in ("selected", "active"):
+            rule = re.search(r'QPushButton#WellButton\[state="%s"\]\s*\{[^}]*\}' % state, sheet).group(0)
+            fill = re.search(r"background-color:\s*(#[0-9A-Fa-f]{6})", rule).group(1)
+            edge = re.search(r"border:\s*1px solid\s*(#[0-9A-Fa-f]{6})", rule).group(1)
+            assert fill.upper() == c.accent.upper()
+            assert contrast(edge, fill) >= 3.0, f"{name}: the {state} well's edge {edge} on {fill}: {contrast(edge, fill):.2f}"
+    finally:
+        theme.apply_theme("blue")

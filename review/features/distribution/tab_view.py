@@ -10,7 +10,7 @@ from review.core.channel_state_controller import on_plot_channel_selected
 
 
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QVBoxLayout, QWidget,
+    QComboBox, QVBoxLayout, QWidget,
 )
 
 from review.core.ui_helpers import (
@@ -64,7 +64,7 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     reg.register("_distribution_tp_var", tp_cb)   # legacy alias → same widget
 
     # How the distribution is drawn — Mode, Bins, Layout, the log axes, pooling — is on the page's Display page, not
-    # the band (the user's decision, tracker §9.1 step 20): the band keeps what is plotted on one row.
+    # the band (the user's decision, #1375): the band keeps what is plotted on one row.
     from review.core.inspector_panels import make_popover_button, refresh as _refresh_row
     from widgets.form_grid import FormGrid
 
@@ -108,7 +108,9 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     display_form.add_row("Layout", layout_cb)
     reg.register("_distribution_layout_var", layout_cb)   # legacy alias → same widget
 
-    log_x_cb = reg.register("_distribution_log_x_cb", QCheckBox("log x", display_panel))
+    # Switches, not checkboxes: a row of the inspector that takes effect at once (design language, choosing a control).
+    from widgets.toggle_switch import ToggleSwitch
+    log_x_cb = reg.register("_distribution_log_x_cb", ToggleSwitch("Log x axis", display_panel))
 
     def _on_log_changed(state: int) -> None:
         # Single source of truth: the per-figure axis pref (``x_log``) — the same
@@ -120,7 +122,7 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     log_x_cb.stateChanged.connect(_on_log_changed)
     display_lay.addWidget(log_x_cb)
 
-    log_y_cb = reg.register("_distribution_log_y_cb", QCheckBox("log y", display_panel))
+    log_y_cb = reg.register("_distribution_log_y_cb", ToggleSwitch("Log y axis", display_panel))
 
     def _on_log_y_changed(state: int) -> None:
         _set_distribution_log(ctx, "y", bool(state))
@@ -133,13 +135,13 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     # wells is drawn as its own series instead — same wells, one curve each.
     # Disabled while no set is active (``controller.sync_pool_checkbox``).
     # Pooling changes the numbers drawn — one series of the set's pooled values, or one per well — so it is a Data
-    # row, "Replicates: Pooled ›", not a Display option (tracker §9.1 step 37).
+    # row, "Replicates: Pooled ›", not a Display option (#1375).
     reps_btn, reps_panel, reps_lay = make_popover_button(
         "Replicates", ctrl, ctx=ctx, tab="data",
         summary=lambda: "Pooled" if ctx.state.distribution.pool_replicates else "Each well")
     reps_btn.setToolTip("Draw each replicate set as one pooled series, or each of its wells as its own")
     reg.register("_distribution_replicates_btn", reps_btn)
-    pool_cb = reg.register("_distribution_pool_cb", QCheckBox("Pool replicates", reps_panel))
+    pool_cb = reg.register("_distribution_pool_cb", ToggleSwitch("Pool replicates", reps_panel))
     pool_cb.setChecked(bool(ctx.state.distribution.pool_replicates))
     pool_cb.setToolTip(
         "On: each replicate set is one series of its wells' pooled values.\n"
@@ -166,7 +168,7 @@ def build_distribution_tab(ctx, parent: QWidget) -> None:
     )
     ctrl.add_action(export_btn)
     ctrl.add_action(make_style_button(ctx, ctrl, "distribution"))
-    # The row ends in Display · Style · Share on every page; a slot this page
+    # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
     from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)

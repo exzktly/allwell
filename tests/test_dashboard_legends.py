@@ -78,9 +78,9 @@ def test_concatenate_legend(qapp):
 
     assert _legend(ConcatDashboard()) == ("WELLS", [
         (C.text_secondary, "Pending"),
-        (C.warn, "Merging"),
+        (C.accent, "Merging"),                       # in progress is the accent; amber is a well to look at
         (C.success, "Merged"),
-        (C.accent, "Merged — no CSV on one side"),
+        (C.warn, "Merged — no CSV on one side"),
     ])
 
 
@@ -89,7 +89,7 @@ def test_import_loose_legend(qapp):
 
     assert _legend(ImportLooseDashboard()) == ("LEGEND", [
         (C.text_secondary, "Pending"),
-        (C.warn, "Zipping"),
+        (C.accent, "Zipping"),
         (C.success, "Zipped"),
     ])
 
@@ -99,7 +99,7 @@ def test_merge_plates_legend(qapp):
 
     assert _legend(MergePlatesDashboard()) == ("WELLS", [
         (C.text_secondary, "Pending"),
-        (C.warn, "Merging"),
+        (C.accent, "Merging"),
         (C.success, "Merged — dataset 1"),
         (C.accent2, "Merged — dataset 2 (marked “2”)"),
     ])

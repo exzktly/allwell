@@ -87,7 +87,7 @@ _WINDOW_TYPES = (Qt.Window, Qt.Dialog)
 #: own way out, so no second Close is added beside it.
 _CLOSER_TEXTS = frozenset({"close", "cancel", "done"})
 
-CLOSE_TEXT = "Close"   # a window's foot keeps the word, as a dialog's button row does (D13)
+CLOSE_TEXT = "Close"   # a window's foot keeps the word, as a dialog's button row does (#1375)
 
 _QWIDGETSIZE_MAX = 16_777_215
 
@@ -166,7 +166,10 @@ def fit(window: QWidget, avail: QRect, unit: float) -> QScrollArea | None:
     :func:`kind` does not give a form."""
     if kind(window) != FORM:
         return None
+    new = form_of(window) is None
     form = form_of(window) or _PhoneForm(window, avail, unit)
+    if new:
+        _hand_the_mode(window, True)
     form.place(avail, unit)
     return form.scroll
 
@@ -177,7 +180,19 @@ def unfit(window: QWidget) -> bool:
     if form is None:
         return False
     form.undo()
+    _hand_the_mode(window, False)
     return True
+
+
+def _hand_the_mode(window: QWidget, on: bool) -> None:
+    """A window that registered a form of its own (``form_registry.register`` — Test detection puts its picture first
+    on a phone) is handed the mode as it is fitted and as it is given back: a separate window is not one of the
+    widgets the shell adapts when the layout changes."""
+    from widgets import form_registry
+
+    apply = form_registry.custom_apply(window)
+    if apply is not None:
+        apply(on)
 
 
 def _is_spacer(item) -> bool:

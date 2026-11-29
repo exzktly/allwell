@@ -234,7 +234,7 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
 
     band.add_action(make_style_button(ctx, band, "heatmap"))
 
-    # The row ends in Display · Style · Share on every page; a slot this page
+    # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
 
     # does not use is a disabled button, never a gap.
 

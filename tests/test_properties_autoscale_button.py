@@ -1,4 +1,4 @@
-"""The Properties → Limits & Scale → *Auto scale* button, pressed like a user.
+"""The Properties → Limits & scale → *Auto scale* button, pressed like a user.
 
 §7.6 of CLAUDE.md: a control that *exists* is not a control that *works*. So
 every test here finds the real ``QPushButton`` inside the built sidebar, clicks
@@ -37,7 +37,7 @@ from review.features.registry import build_feature_registry
 
 pytestmark = pytest.mark.qt
 
-_SECTION = "Limits & Scale"
+_SECTION = "Limits & scale"
 _BUTTON = "Auto scale"
 
 #: The two panels' data, so the test can say what "scaled to its own data"
@@ -125,7 +125,7 @@ def _build_sidebar(qtbot, monkeypatch, *, redraw_ok: bool = True):
 
 
 def _auto_button(sidebar):
-    """The Auto scale button inside the Limits & Scale section, or ``None``.
+    """The Auto scale button inside the Limits & scale section, or ``None``.
 
     Found through the built widget tree by the words on the section and on the
     button, so a control moved out from under this lookup is a move the test
@@ -170,7 +170,7 @@ def _limit_fields(sidebar):
 def test_the_limits_section_carries_an_auto_scale_button(qtbot, monkeypatch):
     _app, sb, _fig, _r = _build_sidebar(qtbot, monkeypatch)
     assert _auto_button(sb) is not None, (
-        "no Auto scale button in the Limits & Scale section")
+        "no Auto scale button in the Limits & scale section")
 
 
 def test_pressing_it_blanks_the_typed_limit_fields(qtbot, monkeypatch):

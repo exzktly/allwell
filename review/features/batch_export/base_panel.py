@@ -9,7 +9,7 @@ import re
 import tempfile
 
 from widgets.color_mark import ColorMark
-from ui import component_qss
+from review.features.batch_export import _group_card_qss  # noqa: F401 — registers the group card's rule
 from ui import theme
 from contextlib import contextmanager
 from pathlib import Path
@@ -2026,7 +2026,10 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
     def _selected_tps(self) -> list[str]:
         return [it.text() for it in self._tp_lb.selectedItems()]
 
-    _FC_NONE_LABEL = "—"
+    #: The entry that turns fold change off on its axis, named for what it means (review row F11b: it read "—").
+    #: Read back by its data (``None``) and by its index, never by these words.
+    _FC_NO_CONTROL_LABEL = "No control"
+    _FC_NO_BASELINE_LABEL = "No baseline"
     _FC_T0_LABEL = "t0 (first timepoint)"
 
     #: Shown in the Control combo when the panel inherited a PER-SAMPLE mapping
@@ -2054,7 +2057,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._fc_ctrl_combo.setMinimumWidth(_FC_CTRL_COMBO_MIN_W)
         self._fc_ctrl_combo.setToolTip(
             "Divide each bar / curve by the picked well or replicate "
-            "set's mean at the same timepoint. — disables this axis. "
+            "set's mean at the same timepoint. No control turns this axis off. "
             "\"Per-sample\" means the panel inherited a different control per "
             "member from the plot tab; picking any single entry here replaces "
             "that mapping for this export."
@@ -2067,9 +2070,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._fc_baseline_combo.setMinimumWidth(_FC_BASELINE_COMBO_MIN_W)
         self._fc_baseline_combo.setToolTip(
             "Divide each bar / curve by its own value at the reference "
-            "timepoint. — disables this axis."
+            "timepoint. No baseline turns this axis off."
         )
-        self._fc_baseline_combo.addItem(self._FC_NONE_LABEL)
+        self._fc_baseline_combo.addItem(self._FC_NO_BASELINE_LABEL)
         self._fc_baseline_combo.addItem(self._FC_T0_LABEL)
         self._fc_baseline_combo.setCurrentIndex(1 if self._fc_vs_t0_on else 0)
         row.addWidget(self._fc_baseline_combo)
@@ -2159,7 +2162,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         blocked = combo.blockSignals(True)
         try:
             combo.clear()
-            combo.addItem(self._FC_NONE_LABEL, None)
+            combo.addItem(self._FC_NO_CONTROL_LABEL, None)
             if per_sample:
                 combo.addItem(self._FC_PER_SAMPLE_LABEL, self._FC_PER_SAMPLE)
             for text, ref in entries:
@@ -2372,7 +2375,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
             parts = ["empty"]
         hdr.addWidget(text_roles.help_text(", ".join(parts)))
         hdr.addStretch(1)
-        # Quiet commands, as a list row's are (design language §6): Rename… asks for the new name first.
+        # Quiet commands, as a list row's are (ARCHITECTURE.md §8, *The pages*): Rename… asks for the new name first.
         hdr.addWidget(buttons.quiet("Rename\u2026", on_click=lambda i=gi: self._grp_rename(i)))
         hdr.addWidget(buttons.quiet("Clear", on_click=lambda i=gi: self._grp_clear(i)))
         hdr.addWidget(buttons.icon_button("x", "Delete this export group", on_click=lambda i=gi: self._grp_delete(i)))
@@ -3482,13 +3485,3 @@ def _class_ratio_cdf_msg(val_col) -> str | None:
     from review.domain.size_classes import class_ratio_not_per_cell, is_class_ratio_column
 
     return class_ratio_not_per_cell(val_col) if is_class_ratio_column(val_col) else None
-
-
-def _group_card_qss() -> str:
-    """The selected export group's card: the accent edge on the control fill (``ui.component_qss``)."""
-    c = theme.Colors
-    return (f'QFrame#ExportGroupCard[selected="true"] {{ border: {2 * theme.Metrics.hairline}px solid {c.accent};'
-            f' background: {c.control}; }}')
-
-
-component_qss.register_pane_sheet("batch_export.group_card", _group_card_qss)

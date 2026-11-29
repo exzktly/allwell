@@ -32,7 +32,7 @@ _run_worker_to_completion = run_worker_to_completion
 def test_run_button_restores_its_label_when_not_running(qapp):
     """Regression guard: the run button goes back to its own label once a run finishes, rather than keeping the
     running label "Concatenating…" — the label every Datasets tool's run button restores. (It carried a "▶ "
-    glyph once; the design language draws no glyphs in labels, tracker row D13.)"""
+    glyph once; the design language draws no glyphs in labels, #1375.)"""
     from datasets.concatenate.view import ConcatenatePage
 
     page = ConcatenatePage()

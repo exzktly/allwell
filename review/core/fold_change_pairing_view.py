@@ -54,7 +54,8 @@ from ui import buttons
 from ui.text_roles import NOT_SET
 
 #: Combo text for "this member has no control".
-NONE_LABEL = "—"
+#: A member with no control of its own: the control combo's own words (``fold_change_controls_view``).
+NO_CONTROL_LABEL = "No control"
 
 #: Suffix marking a retained assignment whose control no longer resolves. It is
 #: display chrome and never reaches the stored reference.
@@ -355,7 +356,7 @@ def _controls(ctx, scope: str):
 def _control_choices(ctx) -> list[tuple[str, object]]:
     """``(text, ref)`` for a row combo — the same entries the tab's combo has."""
     from review.core.fold_change_controls_view import _all_member_entries
-    return [(NONE_LABEL, None), *_all_member_entries(ctx)]
+    return [(NO_CONTROL_LABEL, None), *_all_member_entries(ctx)]
 
 
 def _fill_row(ctx, scope: str, table: QTableWidget, r: int, row: dict,

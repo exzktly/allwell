@@ -1,4 +1,4 @@
-"""The window in style W1, "Panels" (design language §3.1, row D20), read off the real window.
+"""The window in style W1, "Panels" (ARCHITECTURE.md §8, *The window*, #1375), read off the real window.
 
 The header, the mode band and the sidebar sit on the window's ground (``Colors.frame``) with no dividing line; the
 page is a rounded panel in the canvas colour with an 8-pixel gap to the sidebar and to the window's right and

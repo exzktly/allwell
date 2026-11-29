@@ -20,12 +20,12 @@ There is exactly one legitimate reason to take an entry out, and it is not "the
 module stopped using the band": it is that the **page** the entry described no
 longer exists, and the module that now owns that page's row is listed in its
 place. The design language adds one more, decided per page by its row in
-``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md``: a page that is a form or a
+``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*: a page that is a form or a
 dashboard rather than a plot carries its controls in a card's heading, not in a
-band (§6) — Analyze's output pane became the Run card that way (row D22), and
-the Datasets tool pages, whose band held nothing, lost it (row D24), as did
-Batch Export's modes, whose title row carries Sync from app and Export (row D26),
-and Home, whose one band command, Import, went beside Sample Map's layer switch (row D27).
+band (ARCHITECTURE.md §8, *The pages*) — Analyze's output pane became the Run card that way (#1375), and
+the Datasets tool pages, whose band held nothing, lost it (#1375), as did
+Batch Export's modes, whose title row carries Sync from app and Export (#1375),
+and Home, whose one band command, Import, went beside Sample Map's layer switch (#1375).
 Removing an entry any other way is the regression this file exists to catch, so
 a commit that does it says which page went away and which module inherited the
 row, or which tracker row made it a card.

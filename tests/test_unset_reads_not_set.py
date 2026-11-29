@@ -5,7 +5,7 @@ from a value. A site is the literal "(not set)" or "not set" written anywhere bu
 "none" or "(none)" as the whole of a string handed to a widget's text (``setText``, ``setPlaceholderText``,
 ``addItem``, a label, a table, list or tree item). A "—" elsewhere — a figure's table cell, a CSV, a log line, a
 separator — is not a control's unset value and is not this rule's; nor is "auto", which names a setting. The roster
-(``tests/_design_rosters.UNSET``) holds today's sites per file and only shrinks; row D13 empties it.
+(``tests/_design_rosters.UNSET``) holds today's sites per file and only shrinks; #1375 empties it.
 """
 
 from __future__ import annotations

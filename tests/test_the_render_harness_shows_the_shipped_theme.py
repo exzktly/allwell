@@ -4,7 +4,7 @@
 ``allwell.main`` applies one. ``tests/_page_render_case.py`` builds the window without ``main``, so for as
 long as it did not apply the theme itself, ``tests/test_every_page_renders.py`` and every screenshot it saved
 showed a palette no user sees — and the first design audit was drawn from those screenshots and had to be
-redone (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md``, row D01).
+redone (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*).
 
 This builds the window through the harness's own entry point (``start_window``) and reads the colour the
 window's background is actually painted, from a grab — not ``Colors.canvas``, which is the token the bug

@@ -44,7 +44,7 @@ class Colors:
     # card on it, and a control's fill. ``hover`` / ``active`` are the states a
     # control passes through; ``titlebar`` / ``rail`` are the shell's regions.
     titlebar        = "#0A0E15"   # top window chrome
-    frame           = "#06090F"   # the window's ground under the header, sidebar and status bar (§3.1, W1)
+    frame           = "#06090F"   # the window's ground under the header, sidebar and status bar (ARCHITECTURE.md §8, *The window*, W1)
     canvas          = "#0B0F17"   # the page: app canvas and a field's fill
     rail            = "#0E131C"   # left rail + properties rail base
     card            = "#131A24"   # a card on the canvas
@@ -86,6 +86,10 @@ class Colors:
     accent          = "#6B8AFD"
     accent_hover    = "#84A0FF"
     accent_pressed  = "#5772E6"   # darkened accent for :pressed
+    #: The accent as the colour of text — a link, a kicker, a selected value: the accent itself where it reads at
+    #: 4.5 : 1 on a card and a control, lighter where it does not (grey's accent measured 4.33 and 3.77; review
+    #: row D7). Fills, edges and marks keep ``accent``.
+    accent_text     = "#6B8AFD"
     on_accent       = "#0B0F17"   # the label drawn on an accent fill
     selected        = "#24315C"   # a selected item's fill
     selected_fg     = "#C9D4FF"   # a selected item's text
@@ -445,7 +449,7 @@ class Typography:
     family      = "sans-serif"
     family_mono = "monospace"
 
-    # font sizes (px) — §2.2
+    # font sizes (px) — ARCHITECTURE.md §8, *Seven rules*
     caption_size = 12   # eyebrows, tick labels — the design language has four sizes: 12, 13, 15, 17
     small_size   = 12   # --fs-small   : buttons, segmented text, status bar
     body_size    = 13   # --fs-body    : default body, list rows, property labels
@@ -453,7 +457,7 @@ class Typography:
     h3_size      = 15   # --fs-h3      : panel sub-titles
     h2_size      = 17   # --fs-h2      : plot card titles, dialog titles
 
-    # weights — §2.3 (CSS numeric values; map to QFont.Weight in widget code)
+    # weights — ARCHITECTURE.md §8, *The six text roles* (CSS numeric values; map to QFont.Weight in widget code)
     regular  = 400
     medium   = 500
     semibold = 600
@@ -557,12 +561,12 @@ class Metrics:
     # `app_shell_view.RAIL_W` inside the Review pane while the other two panes
     # imported it across a package boundary to stay aligned.
     rail_w       = 329
-    # Analyze's form column. Analyze has no rail (design language §6): the form
+    # Analyze's form column. Analyze has no rail (ARCHITECTURE.md §8, *The pages*): the form
     # is the page's left column, its sections cards holding a label column and
     # a field column, about 430 wide in the mock-up.
     form_column_w = 430
     # A Datasets tool page's column: title, help, cards and the foot row stop
-    # here, on the canvas, rather than stretching across a wide window (§6).
+    # here, on the canvas, rather than stretching across a wide window (ARCHITECTURE.md §8, *The pages*).
     tool_page_w = 720
     # Vertical and horizontal padding the item delegate takes inside a list or
     # tree row. Tokens rather than literals in the QSS because a caller sizing a
@@ -859,7 +863,7 @@ QLabel#VariablesHeaderValue {{
     color: {c.text_secondary};
 }}
 QLabel#VariablesMessage {{
-    color: {c.accent};
+    color: {c.accent_text};
     font-size: {t.small_size}px;
     padding: {s.xs}px 0px;
 }}
@@ -876,7 +880,7 @@ QLabel#VariablesSelection {{
 QPushButton#VariablesLink {{
     background-color: transparent;
     border: 1px solid transparent;
-    color: {c.accent};
+    color: {c.accent_text};
     font-size: {t.small_size}px;
     padding: {s.xs}px {s.sm}px;
 }}
@@ -925,7 +929,7 @@ QToolButton#RailToggle:hover {{
     border-color: {c.border_strong};
 }}
 
-/* The rail head: the loaded dataset's name plus its actions. In window style W1 (design language §3.1) a raised
+/* The rail head: the loaded dataset's name plus its actions. In window style W1 (ARCHITECTURE.md §8, *The window*) a raised
    button at the head of the sidebar, inset from its edges and rounded, on the window's ground. */
 QToolButton#DatasetButton {{
     background-color: {c.control};
@@ -1005,7 +1009,7 @@ QLabel#FormSubheading {{
     color: {c.text_primary};
 }}
 QLabel#Accent, QLabel[accent="true"] {{
-    color: {c.accent};
+    color: {c.accent_text};
 }}
 QLabel#PlotCardTitle {{
     font-size: {t.h3_size}px;
@@ -1085,7 +1089,7 @@ QLabel#HomeWellChips {{
 QPushButton#HomeWellChip {{
     font-family: {t.family_mono};
     font-size: {t.small_size}px;
-    color: {c.accent};
+    color: {c.accent_text};
     background: transparent;
     border: none;
     text-decoration: underline;
@@ -1266,8 +1270,10 @@ QPushButton#WellButton {{
 }}
 QPushButton#WellButton[state="empty"]      {{ background-color: {c.card};         border: 1px solid transparent; }}
 QPushButton#WellButton[state="available"]  {{ background-color: {c.control}; border: 1px solid {c.hairline}; }}
-QPushButton#WellButton[state="selected"]   {{ background-color: {c.accent};         border: 1px solid {c.accent_pressed}; }}
-QPushButton#WellButton[state="active"]     {{ background-color: {c.accent};         border: 1px solid {c.accent_pressed}; }}
+/* A selected well's edge is the label ink on the accent (5.6 : 1 in grey), not the accent's pressed shade, which a
+   pressed-state contrast fix brought to 1.2 : 1 against the fill (review row G9). */
+QPushButton#WellButton[state="selected"]   {{ background-color: {c.accent};         border: 1px solid {c.on_accent}; }}
+QPushButton#WellButton[state="active"]     {{ background-color: {c.accent};         border: 1px solid {c.on_accent}; }}
 QPushButton#WellButton[state="rep_hidden"] {{ background-color: {c.card};          border: 1px solid {c.border_subtle}; }}
 QPushButton#WellButton[state="group"]      {{ background-color: {c.success};        border: 1px solid {c.success}; }}
 QPushButton#WellButton[state="warn"]       {{ background-color: {c.warn};           border: 1px solid {c.warn}; }}
@@ -1638,7 +1644,7 @@ QWidget#PreflightBanner {{
    are colour-only and these need their own size and weight ramp — one that
    has to stay legible against `card` rather than against the app canvas. */
 QLabel#AnalyzeBannerKicker {{
-    color: {c.accent};
+    color: {c.accent_text};
     font-size: {t.caption_size}px;
     font-weight: {t.semibold};
 }}
@@ -1667,7 +1673,7 @@ QWidget#NanowellResolveGuide {{
     border-radius: {r.md}px;
 }}
 QLabel#NanowellResolveKicker {{
-    color: {c.accent};
+    color: {c.accent_text};
     font-size: {t.caption_size}px;
     font-weight: {t.semibold};
 }}

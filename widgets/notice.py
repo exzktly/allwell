@@ -1,6 +1,6 @@
 """The one notice: something the reader should know about the page, at one of three severities.
 
-The design language (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.6) has a single notice component:
+The design language (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*) has a single notice component:
 
 - **information** — something true that changes how the page reads (a page borrowed by the Job Queue, an offer
   to switch to phone layout). The secondary ink.

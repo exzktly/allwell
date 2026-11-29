@@ -741,7 +741,7 @@ class RunDashboard(PlateProgress):
         """The only legend here whose rows are decided at run time: a remote
         run gains an Upload stage and renames the two that follow it, since
         "processed" happens on the server and "complete" means fetched back."""
-        # Sentence case: each row is a label of its own (design language §2.2, rule 7).
+        # Sentence case: each row is a label of its own (ARCHITECTURE.md §8, *Seven rules*, rule 7).
         items = [(theme.Colors.run_pending, "Pending")]
         if self._remote:
             items.append((theme.Colors.run_uploaded, "Uploaded"))

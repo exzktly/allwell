@@ -7,7 +7,7 @@ so a palette can be read, compared and measured without the stylesheet builder b
 language sets.
 
 **Roles.** Every colour the interface chrome draws is one of a small set of roles
-(``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.9):
+(``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*):
 
 - three surfaces — ``canvas`` (the page), ``card`` (a card on it) and ``control`` (a button's fill);
 - three inks — ``text_primary``, ``text_secondary`` (labels, help, anything quieter) and ``text_disabled``
@@ -41,7 +41,10 @@ GREY: dict = {
         "hairline": "#3F444B", "button_edge": "#60666E", "field_edge": "#787E86",
         # The three inks: 12.7, 6.2 and 4.0 : 1 on a card.
         "text_primary": "#EAECEE", "text_secondary": "#A1A7AF", "text_disabled": "#7F858D",
-        "accent": "#2D8CEB", "accent_hover": "#43A0FF", "accent_pressed": "#1668B8",
+        # Pressed is a shade darker, not a third: the dark label read 3.4 : 1 on #1668B8 and reads 4.7 here.
+        "accent": "#2D8CEB", "accent_hover": "#43A0FF", "accent_pressed": "#287ED4",
+        # The accent as text: 5.3 : 1 on a card and 4.6 on a control, where the accent read 4.3 and 3.8.
+        "accent_text": "#4F9EEE",
         # A dark label on the accent fill: 5.6 : 1, where white measured 3.5.
         "on_accent": "#0B0D10",
         "selected": "#22415E", "selected_fg": "#D6E6F8",

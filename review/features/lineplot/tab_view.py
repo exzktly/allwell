@@ -105,7 +105,7 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
     )
     line_ctrl.add_action(export_btn)
     line_ctrl.add_action(make_style_button(ctx, line_ctrl, "line"))
-    # The row ends in Display · Style · Share on every page; a slot this page
+    # The row ends in the tab group Data · Appearance · Detail · Share on every page; a slot this page
     # does not use is a disabled button, never a gap.
     from review.core.band_fixed_actions import finish_band
     finish_band(line_ctrl)

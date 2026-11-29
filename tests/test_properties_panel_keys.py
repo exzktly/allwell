@@ -179,5 +179,5 @@ def test_opening_the_response_panel_gets_past_the_roster_lookup():
 # The second roster this file used to hold against the first —
 # ``_resolve_export_dock``, figure -> the right-hand dock its panel mounted in —
 # is gone with the docks' use for styling: a figure's panel is the inspector's
-# Style tab (``review/core/style_tab.py``), so there is one roster and nothing
+# Appearance tab (``review/core/appearance_tab.py``), so there is one roster and nothing
 # for it to disagree with.

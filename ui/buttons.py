@@ -1,6 +1,6 @@
 """The four kinds of button. Every button in the interface is one of them.
 
-The design language (``_Docs/Markdowns/DESIGN_LANGUAGE_TRACKER.md`` §2.4):
+The design language (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*):
 
 - **primary** — the accent fill with a dark, semibold label. The action that produces the page's result
   (Run, Export, Create, Apply); one per view.
@@ -18,7 +18,7 @@ button's kind with :func:`set_kind`, which re-polishes — a dynamic property is
 next click or drag on the picture does something different — is a default tool button that stays pressed in while
 the mode is armed (:func:`mode_tool`, its selected look the ``:checked`` rule below), the way a drawing program's
 tools are. Its label names the tool and never its state. An on/off *setting* is a switch or a checkbox and a choice
-among a few is a segmented control (§2.5), never a pressed-in button.
+among a few is a segmented control (ARCHITECTURE.md §8, *Choosing a control*), never a pressed-in button.
 """
 
 from __future__ import annotations

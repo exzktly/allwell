@@ -60,6 +60,8 @@ render_review_image_display = _lazy(_RI_RENDER, "render_review_image_display")
 apply_review_image_cursor = _lazy(_RI_RENDER, "apply_review_image_cursor")
 review_image_auto_lut = _lazy(_RI_RENDER, "review_image_auto_lut")
 review_image_commit_lut = _lazy(_RI_RENDER, "review_image_commit_lut")
+#: Read by the renderer too (``renderer.NONE_TO_PICK``), which this module does not import.
+_NONE_TO_PICK = "none"
 review_image_refresh_color_swatch = _lazy(_RI_RENDER, "review_image_refresh_color_swatch")
 review_image_zoom_fit = _lazy(_RI_RENDER, "review_image_zoom_fit")
 review_image_zoom_step = _lazy(_RI_RENDER, "review_image_zoom_step")
@@ -111,14 +113,16 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     reg.register("_review_image_chan_var", chan_cb)
 
     fov_menu = reg.register("_review_image_fov_menu", unlabelled("FOV"))
-    fov_menu.addItems(["—"])
+    fov_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (row F11c)
+    fov_menu.setEnabled(False)
     fov_menu.currentIndexChanged.connect(
         lambda _i: refresh_review_image_ctx(ctx)
     )
     ctrl.add_scope("FOV", fov_menu)
 
     tp_menu = reg.register("_review_image_tp_menu", unlabelled("Timepoint"))
-    tp_menu.addItems(["—"])
+    tp_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (row F11c)
+    tp_menu.setEnabled(False)
     tp_menu.currentIndexChanged.connect(
         lambda _i: refresh_review_image_ctx(ctx)
     )
@@ -147,7 +151,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     zoom_fit_btn = btn_secondary(ctrl, "Fit", lambda: review_image_zoom_fit(ctx))
     zoom_fit_btn.setToolTip("Fit the whole image in the view (100%) and recentre")
     # The zoom and the editing tools below are a tool row under the image, not band items: the band keeps what is
-    # shown on one row (the user's decision, tracker §9.1 step 15). Still on screen and grouped, never in a popover.
+    # shown on one row (the user's decision, #1375). Still on screen and grouped, never in a popover.
     # A ``ButtonRow`` — buttons that act on the image around them, wrapping onto a second line on a phone rather
     # than squeezing their labels. Not a control row: what the page shows stays in the band.
     from widgets.button_row import ButtonRow
@@ -262,7 +266,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # Zoom lives in the tool row under the image, not here — it is used far too
     # often to sit two clicks deep inside a popover.
 
-    # Three settings of the picture, each acting at once: switches named for what is true when on (§2.5).
+    # Three settings of the picture, each acting at once: switches named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
     outline_btn = _ToggleSwitch("Show outlines", view_panel)
     rt.outline_btn = outline_btn
@@ -322,6 +326,16 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     reg.register("_review_lmax_entry", range_page.high_edit)
     range_page.changed.connect(
         lambda low, _high: review_image_auto_lut(ctx) if low is None else review_image_commit_lut(ctx))
+
+    def _one_bound() -> None:
+        # The range page speaks only for a whole range, but this image takes one bound alone — a blank or "auto"
+        # field falls back to the data's own (``review_image_resolve_lut``) — so a field edited with the other
+        # left open is committed here (review row B2: it applied nothing).
+        low_text, high_text = range_page.low_edit.text().strip(), range_page.high_edit.text().strip()
+        if (low_text or high_text) and range_page.range() == (None, None):
+            review_image_commit_lut(ctx)
+    range_page.low_edit.editingFinished.connect(_one_bound)
+    range_page.high_edit.editingFinished.connect(_one_bound)
     lut_lay.addWidget(range_page)
 
     def _seed_reset() -> None:
@@ -401,7 +415,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     colors_lay.addWidget(btn_secondary(colors_panel, "Reset colors",
                                        lambda: reset_review_image_colors(ctx)))
     view_lay.addWidget(as_display_row(colors_btn))   # a row of the Appearance tab
-    # The row ends in Display · Style · Share on every page; this page has no
+    # The row ends in the tab group Data · Appearance · Detail · Share on every page; this page has no
     # figure to style or to save, so those two are disabled buttons, not gaps.
     from review.core.band_fixed_actions import finish_band
     finish_band(ctrl)

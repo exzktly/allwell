@@ -99,7 +99,7 @@ def test_the_selected_row_is_bold_and_only_while_it_is_selected(sheet):
 
 def test_a_pane_s_rules_ride_in_the_application_sheet(qapp):
     """A pane registers its object-name rules with ``ui.component_qss.register_pane_sheet`` and the application
-    sheet carries them, rebuilt with it — Home › Labels' grid and the Image Table shelf (row D31) — instead of each
+    sheet carries them, rebuilt with it — Home › Labels' grid and the Image Table shelf (#1375) — instead of each
     widget holding a sheet of its own frozen at the tokens in force when it was built."""
     import review.features.home.labels.tab_view  # noqa: F401  (registers on import)
     import review.features.image_browser.image_table.builder_view  # noqa: F401

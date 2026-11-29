@@ -4,7 +4,7 @@ These three are not tabs of one screen. They are three different applications
 sharing a window, and switching between them replaces the entire interface. The
 control has to say so at rest, not only once a mode is active.
 
-It is a pill (design language §3.1, window style W1): a rounded track in the
+It is a pill (ARCHITECTURE.md §8, *The window*, window style W1): a rounded track in the
 canvas colour holding the three, the current one in the selected look —
 the selected fill and its ink — and the others in the secondary ink on the
 track. The selected fill, not a solid accent: the accent is kept for the one
@@ -30,7 +30,7 @@ from widgets import icons as _icons
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 
 _ICON_PX = 14
-#: The track round the segments, and its corners and theirs (§3.1: a 3-pixel track, radii 9 and 6).
+#: The track round the segments, and its corners and theirs (ARCHITECTURE.md §8, *The window*: a 3-pixel track, radii 9 and 6).
 _TRACK_INSET = 3
 _TRACK_RADIUS = 9
 _SEGMENT_RADIUS = 6

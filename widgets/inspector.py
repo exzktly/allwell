@@ -23,7 +23,11 @@ Two things about lending are easy to get wrong, and both are handled here:
   is that index less the siblings still out.
 * **A lent widget may be destroyed by its owner** — a page that rebuilds its
   controls on a data change deletes them. The inspector pops a page whose widget
-  is destroyed rather than keep a dead wrapper on its stack.
+  is destroyed rather than keep a dead wrapper on its stack. **So may the widget
+  it was lent from**: a widget's home would have deleted it with itself, and
+  lent, it is the inspector's child instead, so the inspector deletes it when its
+  home goes — otherwise it stayed on show editing something gone, and went back
+  to no home as a window of its own.
 
 The inspector never closes itself. **Close** emits :attr:`closeRequested` and
 its host — a column beside the page, a sheet over it — decides what closing is.
@@ -32,7 +36,7 @@ A page pushed with ``large=True`` asks the host for its full height through
 
 A host may also hand it **a page's own buttons** to hold under the header while it is open
 (:meth:`setHeaderActions`): at a desk the inspector stands beside the page, and the buttons that open it —
-the page's Display, Style and Share — sit over it rather than in the page's row, which gets their width.
+the page's tab group, Data · Appearance · Detail · Share — sit over it rather than in the page's row, which gets their width.
 They are not lent like a page: the host takes them back with :meth:`takeHeaderActions` and returns them
 itself. Each keeps the visibility its page gives it meanwhile.
 
@@ -48,7 +52,7 @@ from dataclasses import dataclass, field
 import shiboken6
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy,
+    QBoxLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy,
     QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -98,6 +102,25 @@ class _Page:
 
 def _alive(obj) -> bool:
     return obj is not None and shiboken6.isValid(obj)
+
+
+def _place_in(home: QWidget | None, widget: QWidget) -> tuple[QLayout | None, int]:
+    """The box layout of *home* that holds *widget*, and its index there — the top layout or one nested in it.
+
+    Only the top layout was asked, so a widget in a row of its home's layout was recorded as having no place and
+    came back hidden and outside any layout (review row A5). Nested layouts are found with ``findChildren``, never
+    by wrapping ``itemAt``'s items (CLAUDE.md §7.10 #7)."""
+    if home is None or home.layout() is None:
+        return None, -1
+    top = home.layout()
+    for layout in (top, *top.findChildren(QLayout)):
+        # Any layout that can put the widget back where it was: a box layout, or one of the app's own that offers
+        # the same insert (``FlowLayout``). A grid or a form places by cell, which an index does not say.
+        if isinstance(layout, QBoxLayout) or callable(getattr(layout, "insertWidget", None)):
+            index = layout.indexOf(widget)
+            if index >= 0:
+                return layout, index
+    return top, -1
 
 
 class _FillBox(QWidget):
@@ -232,7 +255,7 @@ class Inspector(QWidget):
             lab.setTextFormat(Qt.PlainText)
             titles.addWidget(lab)
         row.addLayout(titles, 1)
-        # Close is the ✕ symbol at the top right (design language §3.6), named in its tooltip and accessible name.
+        # Close is the ✕ symbol at the top right (ARCHITECTURE.md §8, *Revised against the published guidance*), named in its tooltip and accessible name.
         from widgets.icon_button import IconButton
         self.close_button = IconButton("x", head, tooltip=CLOSE_NAME)
         self.close_button.setObjectName("InspectorClose")
@@ -411,6 +434,16 @@ class Inspector(QWidget):
                 self._drop(key, page)
         self._show_top()
 
+    def dropPages(self, tab: str, drop) -> None:  # noqa: N802 — Qt naming
+        """Give back every page pushed on *tab* whose widget *drop* answers true for, wherever it is in the stack."""
+        for page in [p for p in self._pages.get(tab, []) if drop(p.widget)]:
+            self._drop(tab, page)
+        self._show_top()
+
+    def pushedWidgets(self, tab: str) -> list[QWidget]:  # noqa: N802 — Qt naming
+        """The widgets pushed on *tab*, bottom first."""
+        return [p.widget for p in self._pages.get(tab, [])]
+
     def depth(self) -> int:
         """How many pages are pushed on the tab on show: 0 on its first page."""
         return len(self._pages.get(self._current or "", []))
@@ -566,8 +599,7 @@ class Inspector(QWidget):
     def _lend(self, widget: QWidget, slot: QScrollArea, *, free_children: bool,
               fill: bool = False) -> None:
         home = widget.parentWidget()
-        layout = home.layout() if home is not None else None
-        index = layout.indexOf(widget) if layout is not None else -1
+        layout, index = _place_in(home, widget)
         if index >= 0:
             # Counted as if every sibling this inspector already holds from the
             # same layout were still in it.
@@ -592,6 +624,8 @@ class Inspector(QWidget):
             w.setMaximumWidth(_QWIDGETSIZE_MAX)
         widget.show()
         widget.destroyed.connect(self._on_lent_destroyed)
+        if home is not None and not any(o.home is home for o in self._loans[:-1]):
+            home.destroyed.connect(self._on_home_destroyed)     # once per home, however many loans it has out
 
     def _give_back(self, widget: QWidget) -> None:
         loan = next((o for o in self._loans if o.widget is widget), None)
@@ -604,6 +638,11 @@ class Inspector(QWidget):
             widget.destroyed.disconnect(self._on_lent_destroyed)
         except (RuntimeError, TypeError):
             pass  # never connected, or already gone: nothing to undo
+        if _alive(loan.home) and not any(o.home is loan.home for o in self._loans):
+            try:
+                loan.home.destroyed.disconnect(self._on_home_destroyed)
+            except (RuntimeError, TypeError):
+                pass  # never connected: nothing to undo
         try:
             lo, hi = loan.widths
             widget.setMinimumWidth(lo)
@@ -618,8 +657,11 @@ class Inspector(QWidget):
                 loan.layout.insertWidget(max(0, loan.index - still_out), widget)
             elif _alive(loan.home):
                 widget.setParent(loan.home)
+            elif loan.home is not None:
+                widget.deleteLater()          # its home was deleted: never a window of its own
+                return
             else:
-                widget.setParent(None)
+                widget.setParent(None)        # lent with no home: its owner holds it, and may lend it again
             widget.setVisible(not loan.hidden and loan.layout is not None)
         except RuntimeError:
             pass  # the owner went while its widget was out
@@ -635,6 +677,12 @@ class Inspector(QWidget):
         if _alive(page.slot):
             self._stack.removeWidget(page.slot)
             page.slot.deleteLater()
+
+    def _on_home_destroyed(self, obj=None) -> None:
+        """The widget a page was lent from was deleted: the page goes with it, as it would have as its child."""
+        for loan in [o for o in self._loans if o.home is not None and (o.home is obj or not _alive(o.home))]:
+            if _alive(loan.widget):
+                loan.widget.deleteLater()     # its ``destroyed`` drops the page (``_on_lent_destroyed``)
 
     def _on_lent_destroyed(self, obj=None) -> None:
         """A lent widget's owner deleted it: forget it, and leave its page."""

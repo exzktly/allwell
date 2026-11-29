@@ -38,7 +38,7 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QComboBox, QHBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QWidget,
 )
 
 from review.features.batch_export.base_panel import BatchExportPanel  # noqa: E402
@@ -101,10 +101,10 @@ def test_the_channel_and_the_column_are_read_together(qapp):
         active_channel="gfp", active_metric="mean_intensity",
         ratio_metrics=[], smfish_channels=set(), label_to_channel_key={},
     )))
-    s._line_channel_cb = QComboBox()
-    s._line_channel_cb.addItems(["gfp", "mcherry"])
-    s._line_channel_cb_metric = QComboBox()
-    s._line_channel_cb_metric.addItems(["Mean Intensity", "Total Intensity"])
+    from review.features.batch_export.state import ChannelPick
+
+    pick = ChannelPick(channel="gfp", metric="Mean Intensity")
+    s._picks = {"_line_channel_cb": pick}
 
     # What ``_run_line_batch_export`` does: read the whole selection once,
     # before the job loop.
@@ -113,8 +113,7 @@ def test_the_channel_and_the_column_are_read_together(qapp):
     metric = s._selected_export_metric_key("_line_channel_cb")
 
     # processEvents() between jobs lets the user move the combos.
-    s._line_channel_cb.setCurrentText("mcherry")
-    s._line_channel_cb_metric.setCurrentText("Total Intensity")
+    pick.channel, pick.metric = "mcherry", "Total Intensity"
 
     # Every later job still uses the snapshot, so the pair stays consistent.
     assert val_col.startswith(ch), (

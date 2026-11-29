@@ -83,3 +83,33 @@ def test_the_destination_boxes_are_locked_for_a_run_and_say_so(qtbot):
     assert panel._fmt_cb.isEnabled(), "the format is not part of the lock"
     panel._set_destination_row_enabled(True)
     assert panel._to_files_cb.isEnabled()
+
+
+@pytest.mark.parametrize("name, attr", [("BatchExportPanel", "_line_channel_cb"), ("BarBatchExportPanel", "_bar_channel_cb")])
+def test_the_channel_and_property_rows_write_the_pair_the_run_reads(qtbot, name, attr):
+    panel = _panel(qtbot, name)
+    channel, prop = getattr(panel, attr), getattr(panel, f"{attr}_metric")
+    pick = panel._picks[attr]
+    assert channel.currentText() == pick.channel and prop.currentText() == pick.metric
+    prop.setCurrentText("Total Intensity")
+    assert pick.metric == "Total Intensity"
+    assert panel._selected_export_metric_key(attr) == "total_intensity"
+    panel._ctx.state.channel.fluor_channels = ["gfp", "mcherry"]
+    panel._refresh_channel_combos()
+    channel.setCurrentText("mcherry")
+    assert pick.channel == "mcherry" and panel._export_val_col_for(attr) == "mcherry_total_intensity"
+
+
+def test_a_ratio_channel_leaves_the_property_one_entry_and_a_real_one_gets_the_list_back(qtbot):
+    from review.data.metric_labels import CALCULATED_VAL_LABEL
+
+    panel = _panel(qtbot)
+    attr = "_line_channel_cb"
+    combo = getattr(panel, f"{attr}_metric")
+    full = [combo.itemText(i) for i in range(combo.count())]
+    assert len(full) > 1 and CALCULATED_VAL_LABEL not in full
+    panel._ctx.state.channel.label_to_channel_key["GFP/MCHERRY"] = "ratio:gfp_mcherry"
+    panel._ctx.state.channel.ratio_metrics = []
+    panel._cmd_binder.write(f"pick.{attr}.channel", "GFP/MCHERRY")
+    assert [combo.itemText(i) for i in range(combo.count())] == [CALCULATED_VAL_LABEL]
+    assert panel._picks[attr].metric == CALCULATED_VAL_LABEL

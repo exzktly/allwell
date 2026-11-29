@@ -541,10 +541,8 @@ class ResponseBatchExportPanel(BatchExportPanel):
         return kwargs
 
     def _selected_metric_label(self) -> str:
-        combo = getattr(self, "_response_channel_cb_metric", None)
-        if combo is None:
-            return "Mean Intensity"
-        return str(combo.currentText() or "Mean Intensity")
+        pick = self._picks.get("_response_channel_cb")
+        return (pick.metric if pick is not None else "") or "Mean Intensity"
 
     def _draws_fraction(self, metric_key: str) -> bool:
         from review.data.metric_labels import FRACTION_METRIC_KEY

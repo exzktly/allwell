@@ -31,3 +31,20 @@ class OutputState:
     to_gallery: bool = False
     cell_rows: bool = False
     running: bool = False
+
+
+@dataclass
+class ChannelPick:
+    """One Channel / Property pair of a Plot form: what a figure's value axis is read from.
+
+    ``channel`` is the entry the Channel list shows (a bare fluor token, or a ratio's display label) and ``metric`` the
+    label the Property list shows (``Mean Intensity``, ``Calculated Val`` for a ratio, and ``Fraction above threshold``
+    on a row that *include_fraction* offers). Both are what the run resolves its column from
+    (``base_panel._export_val_col_for``); neither is read off a widget. ``include_fraction`` is a fact about the row —
+    whether its Property list offers the entries that are not intensity columns — and travels with the pair so the list
+    is the same whichever path rebuilds it.
+    """
+
+    channel: str = ""
+    metric: str = ""
+    include_fraction: bool = False

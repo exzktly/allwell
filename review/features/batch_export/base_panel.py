@@ -71,7 +71,7 @@ _capture_params = _lazy("review.features.saved_plots.collect",
                         "capture_params")
 from widgets.form_grid import FormGrid
 from review.features.batch_export import controls
-from review.features.batch_export.state import FORMAT_HINTS, FORMATS, OutputState
+from review.features.batch_export.state import FORMAT_HINTS, FORMATS, ChannelPick, OutputState
 from review.features.batch_export._page import form_row, form_wide, hug
 from ui.controls.binding import Binder
 from ui.controls.build import render_actions, render_rows
@@ -428,6 +428,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         #: What the Output form holds (``state.OutputState``): the folder, the format, the style preset and the
         #: destinations. The form's controls are bound to it (``controls.py``) and a run reads it.
         self._out = OutputState(out_dir=default_out, fmt=default_fmt, profile=default_profile)
+        #: The Plot form's Channel / Property pairs, keyed by the attribute their widgets are registered under.
+        self._picks: dict[str, ChannelPick] = {}
         self._summary_key: tuple | None = None
 
         # Panel-local fold-change normalization state. Independent of the
@@ -740,38 +742,24 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         "_metric">`` so the panel's ``_run_batch`` can read them.
         """
         channels = self._all_export_channels()
-        cb = QComboBox()
-        cb.addItems(channels)
         default = str(self._ctx.state.channel.active_channel or "")
-        if default and default in channels:
-            cb.setCurrentText(default)
-        else:
-            cb.setCurrentIndex(0)
-        cb.setMinimumWidth(theme.Metrics.combo_min_w)
-        # Whether this row's Property combo offers ``Fraction above threshold``
-        # and ``Events above threshold`` — the entries that are not intensity
-        # columns. Stashed on the combo
-        # rather than passed to ``_refresh_property_combo_for``, because that
-        # method is also called from the channel's own ``currentIndexChanged``
-        # and from ``_refresh_channel_combos``, neither of which is holding the
-        # flag. A flag only the build path knew would give the row the fraction
-        # once and drop it the first time the channel moved.
-        cb._include_fraction = bool(include_fraction)
-        setattr(self, attr, cb)
-        form_row(form, "Channel", hug(cb))
-
-        prop_cb = QComboBox()
-        prop_cb.setMinimumWidth(theme.Metrics.combo_min_w)
-        prop_attr = f"{attr}_metric"
-        setattr(self, prop_attr, prop_cb)
-        # Populate the property combo based on the channel's nature
-        # (ratio → only "Calculated Val", else full METRIC_ORDER) and
-        # keep it in sync as the user changes channel.
-        self._refresh_property_combo_for(attr)
-        cb.currentIndexChanged.connect(
-            lambda _i, _a=attr: self._refresh_property_combo_for(_a)
-        )
-        form_row(form, "Property", hug(prop_cb))
+        # Whether this row's Property list offers ``Fraction above threshold`` and ``Events above threshold`` — the
+        # entries that are not intensity columns. It is part of the pair's state rather than an argument to the
+        # builder, because the list is also rebuilt from the channel's own change and from
+        # ``_refresh_channel_combos``, neither of which is holding the flag; a flag only the build path knew would give
+        # the row the fraction once and drop it the first time the channel moved.
+        pick = ChannelPick(channel=default if default in channels else channels[0],
+                           include_fraction=bool(include_fraction))
+        self._picks[attr] = pick
+        self._reconcile_metric(attr)
+        channel_spec, property_spec = controls.channel_specs(attr)
+        rows = _FormRows(form)
+        rows.hugged = True
+        render_rows(rows, [channel_spec], self._cmd_binder, registry=_AttrRegistry(self))
+        getattr(self, attr).setMinimumWidth(theme.Metrics.combo_min_w)
+        render_rows(rows, [property_spec], self._cmd_binder, registry=_AttrRegistry(self))
+        getattr(self, f"{attr}_metric").setMinimumWidth(theme.Metrics.combo_min_w)
+        self._cmd_binder.refresh()
 
         # Fold-change controls get their own row below the Channel/Property
         # row — keeping them on the same line caused widget overlap on
@@ -803,68 +791,45 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
                 channels.append(lbl)
         return channels
 
-    def _refresh_property_combo_for(self, channel_attr: str) -> None:
-        """Reshape the Property combo that pairs with ``channel_attr``.
+    def _property_items(self, attr: str) -> list[tuple[str, bool]]:
+        """The Property list of the pair kept under *attr*: ``(label, offered)`` for the channel it now names.
 
-        Mirrors :py:meth:`runtime_app.ReviewApp._populate_metric_combo`:
-        ratio channels collapse to a single ``Calculated Val`` entry, real
-        channels show the full ``METRIC_ORDER`` set with ``smFISH Count``
-        greyed out when the channel isn't an smFISH one.
-        """
+        Mirrors :py:meth:`runtime_app.ReviewApp._populate_metric_combo`: a ratio channel collapses to the single
+        ``Calculated Val`` entry; a real channel shows the full ``METRIC_ORDER`` set (and, where the row offers them,
+        the fraction entries), with ``smFISH Count`` not offered unless the channel is an smFISH one."""
         from review.data.metric_labels import (
-            METRIC_ORDER, METRIC_KEY_TO_LABEL, CALCULATED_VAL_LABEL,
-            SYNTHETIC_METRIC_LABEL_TO_KEY,
+            CALCULATED_VAL_LABEL, METRIC_ORDER, SYNTHETIC_METRIC_LABEL_TO_KEY,
         )
-        ch_cb = getattr(self, channel_attr, None)
-        prop_cb = getattr(self, f"{channel_attr}_metric", None)
-        if ch_cb is None or prop_cb is None:
-            return
-        channel = str(ch_cb.currentText() or "")
-        ratio_key = (
-            self._ctx.state.channel.label_to_channel_key
-        ).get(channel)
+        from review.domain.metric_registry import channel_supports_smfish
         from review.domain.ratio_models import is_ratio_key as _is_ratio_key
-        is_ratio = bool(ratio_key and _is_ratio_key(ratio_key))
 
-        prev = str(prop_cb.currentText() or "")
-        blocked = prop_cb.blockSignals(True)
-        try:
-            prop_cb.clear()
-            if is_ratio:
-                prop_cb.addItem(CALCULATED_VAL_LABEL)
-                prop_cb.setCurrentIndex(0)
-                prop_cb.setEnabled(True)
-                return
-            items = list(METRIC_ORDER)
-            if getattr(ch_cb, "_include_fraction", False):
-                items += list(SYNTHETIC_METRIC_LABEL_TO_KEY)
-            prop_cb.addItems(items)
-            prop_cb.setEnabled(True)
-            if prev in items:
-                prop_cb.setCurrentText(prev)
-            else:
-                fallback = METRIC_KEY_TO_LABEL.get(
-                    self._ctx.state.channel.active_metric,
-                    "Mean Intensity",
-                )
-                idx = prop_cb.findText(fallback)
-                if idx >= 0:
-                    prop_cb.setCurrentIndex(idx)
-            sm_idx = prop_cb.findText("smFISH Count")
-            if sm_idx >= 0:
-                model = prop_cb.model()
-                item = model.item(sm_idx) if model is not None else None
-                if item is not None:
-                    # Case-insensitive: this combo holds the displayed label
-                    # ("GFP") while ``smfish_channels`` holds normalised tokens.
-                    from review.domain.metric_registry import (
-                        channel_supports_smfish,
-                    )
-                    item.setEnabled(channel_supports_smfish(
-                        channel, self._ctx.state.channel.smfish_channels,
-                    ))
-        finally:
-            prop_cb.blockSignals(blocked)
+        pick = self._picks[attr]
+        ratio_key = self._ctx.state.channel.label_to_channel_key.get(pick.channel)
+        if ratio_key and _is_ratio_key(ratio_key):
+            return [(CALCULATED_VAL_LABEL, True)]
+        items = list(METRIC_ORDER)
+        if pick.include_fraction:
+            items += list(SYNTHETIC_METRIC_LABEL_TO_KEY)
+        smfish = channel_supports_smfish(pick.channel, self._ctx.state.channel.smfish_channels)
+        return [(label, smfish or label != "smFISH Count") for label in items]
+
+    def _reconcile_metric(self, attr: str) -> None:
+        """Keep the pair's Property inside what its channel offers: the one it had if still listed, else the
+        shared band's metric (``Mean Intensity`` when that names none)."""
+        from review.data.metric_labels import METRIC_KEY_TO_LABEL
+
+        pick = self._picks[attr]
+        labels = [label for label, _offered in self._property_items(attr)]
+        if pick.metric in labels:
+            return
+        fallback = METRIC_KEY_TO_LABEL.get(self._ctx.state.channel.active_metric, "Mean Intensity")
+        pick.metric = fallback if fallback in labels else labels[0]
+
+    def _set_pick(self, attr: str, field: str, value: str) -> None:
+        """The state half of the Channel / Property controls: set the field, then settle the Property list."""
+        setattr(self._picks[attr], field, value)
+        if field == "channel":
+            self._reconcile_metric(attr)
 
     def _selected_export_metric_key(self, channel_attr: str) -> str:
         """Return the metric key (``mean_intensity`` / ``total_intensity`` / …)
@@ -875,10 +840,10 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         from review.data.metric_labels import (
             METRIC_LABEL_TO_KEY, SYNTHETIC_METRIC_LABEL_TO_KEY,
         )
-        prop_cb = getattr(self, f"{channel_attr}_metric", None)
-        if prop_cb is None:
+        pick = self._picks.get(channel_attr)
+        if pick is None:
             return self._ctx.state.channel.active_metric or "mean_intensity"
-        label = str(prop_cb.currentText() or "")
+        label = pick.metric
         # The fraction (and the events count beside it) is not one of the
         # intensity flavours and is absent from
         # ``METRIC_LABEL_TO_KEY`` by design, so a plain ``.get`` on it falls
@@ -1066,10 +1031,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         per-tab plot uses) so ratio labels become ``ratio:<name>`` and
         real channels become ``<channel>_<metric>``.
         """
-        ch_cb = getattr(self, channel_attr, None)
-        channel = str(ch_cb.currentText() or "") if ch_cb is not None else (
-            self._ctx.state.channel.active_channel or ""
-        )
+        pick = self._picks.get(channel_attr)
+        channel = pick.channel if pick is not None else (self._ctx.state.channel.active_channel or "")
         metric_key = self._selected_export_metric_key(channel_attr)
         return _col_for_scatter_axis(self._ctx, channel, metric_key)
 
@@ -1100,21 +1063,14 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """
         channels = self._all_export_channels()
         for attr in self._CHANNEL_COMBO_ATTRS:
-            cb = getattr(self, attr, None)
-            if cb is None:
+            pick = self._picks.get(attr)
+            if pick is None:
                 continue
-            prev = cb.currentText()
-            cb.blockSignals(True)
-            cb.clear()
-            cb.addItems(channels)
-            if prev in channels:
-                cb.setCurrentText(prev)
-            elif channels:
-                cb.setCurrentIndex(0)
-            cb.blockSignals(False)
-            # Channel may now resolve to a ratio key — refresh the paired
-            # Property combo's item set accordingly.
-            self._refresh_property_combo_for(attr)
+            if pick.channel not in channels and channels:
+                pick.channel = channels[0]
+            # The channel may now resolve to a ratio key: the Property list follows.
+            self._reconcile_metric(attr)
+        self._cmd_binder.refresh()
 
     def showEvent(self, event) -> None:  # type: ignore[override]
         super().showEvent(event)
@@ -1128,11 +1084,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """Return the channel currently picked in the channel row, falling
         back to ``app._app_state.channel.active_channel`` when the row hasn't been built."""
         for attr in self._CHANNEL_COMBO_ATTRS:
-            cb = getattr(self, attr, None)
-            if cb is not None:
-                text = str(cb.currentText() or "").strip()
-                if text:
-                    return text
+            pick = self._picks.get(attr)
+            if pick is not None and pick.channel.strip():
+                return pick.channel.strip()
         return str(self._ctx.state.channel.active_channel or "")
 
     def _export_profile_names(self) -> list[str]:

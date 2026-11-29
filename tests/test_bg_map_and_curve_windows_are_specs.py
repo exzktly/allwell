@@ -126,7 +126,8 @@ def test_close_is_the_one_primary_and_enter_does_it(tab):
     by_text = {b.text(): b for b in _foot(window)}
     assert list(by_text) == ["Undo", "Split plate…", "Clear pairing", "Close"], "the order the foot always had"
     assert by_text["Close"].isDefault()
-    assert not any(b.isDefault() for t, b in by_text.items() if t != "Close")
+    # Split plate… is a menu tool button, which has no default; every other button of the foot is a push button.
+    assert not any(b.isDefault() for t, b in by_text.items() if t != "Close" and isinstance(b, QPushButton))
     assert bound_of(by_text["Close"]).spec.button == "primary"
     QTest.keyClick(window, Qt.Key_Return)
     assert window.isHidden(), "Enter pressed Close"
@@ -178,7 +179,12 @@ def test_every_other_button_of_the_editor_is_a_spec(tab):
     """A button added to the window by hand (a QPushButton with no Bound record) fails: it must be made a spec."""
     tab._background_well_edit.setText("H12")
     tab._bg_map_btn.click()
-    hand_built = [b.text() for b in tab._bg_map_window.findChildren(QPushButton) if bound_of(b) is None]
+    from widgets.well_plate_selector import WellPlateSelector
+
+    # The plate's own buttons (All 96, Invert, Clear) belong to the plate widget, which stays a widget.
+    plates = tab._bg_map_window.findChildren(WellPlateSelector)
+    hand_built = [b.text() for b in tab._bg_map_window.findChildren(QPushButton)
+                  if bound_of(b) is None and not any(p.isAncestorOf(b) for p in plates)]
     assert hand_built == [], hand_built
     assert not tab._bg_map_window.findChildren(QComboBox) + tab._bg_map_window.findChildren(QSpinBox) \
         + tab._bg_map_window.findChildren(QLineEdit)
@@ -198,7 +204,12 @@ def test_a_curve_window_holds_a_figure_and_its_toolbar_and_no_control_of_its_own
     dialog.show()
     toolbar = dialog.findChild(MplToolbar)
     assert toolbar is not None and toolbar.canvas is canvas
-    stray = [type(w).__name__ for w in dialog.findChildren(QAbstractButton) if not toolbar.isAncestorOf(w)]
+    from matplotlib.backends.backend_qtagg import NavigationToolbar2QT
+
+    # The toolbar's buttons live in matplotlib's own navigation bar, which the window holds beside the MplToolbar.
+    bars = [toolbar, *dialog.findChildren(NavigationToolbar2QT)]
+    stray = [type(w).__name__ for w in dialog.findChildren(QAbstractButton)
+             if not any(bar.isAncestorOf(w) for bar in bars)]
     inputs = dialog.findChildren(QComboBox) + dialog.findChildren(QSpinBox) + dialog.findChildren(QLineEdit)
     assert stray == [] and inputs == []
     assert dialog.windowTitle() == "Focus distribution" and not dialog.isModal()

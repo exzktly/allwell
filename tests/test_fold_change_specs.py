@@ -32,8 +32,9 @@ def test_the_operators_and_the_order_write_the_plot_state(installed):  # noqa: F
 def test_a_state_set_elsewhere_reaches_the_combos_through_the_sync(installed):  # noqa: F811
     from review.core.fold_change_controls_view import _sync_widgets_to_state
     from review.core.scope_registry import register_default_scopes
+    from review.features.registry import build_feature_registry
 
-    register_default_scopes()
+    register_default_scopes(features=build_feature_registry())     # 'bar' is the feature's own scope
     ctx, _parent = installed
     ctx.state.plot.fc_op_t0, ctx.state.plot.fc_order = "subtract", "t0_first"
     _sync_widgets_to_state(ctx)
@@ -44,8 +45,9 @@ def test_a_state_set_elsewhere_reaches_the_combos_through_the_sync(installed):  
 def test_the_render_choice_appears_with_per_sample_mode_and_writes_the_state(installed):  # noqa: F811
     from review.core.fold_change_controls_view import set_fold_change_state
     from review.core.scope_registry import register_default_scopes
+    from review.features.registry import build_feature_registry
 
-    register_default_scopes()
+    register_default_scopes(features=build_feature_registry())     # 'bar' is the feature's own scope
     ctx, parent = installed
     parent.show()
     render = _combo(ctx, "_fc_render_combo_bar")

@@ -1025,11 +1025,29 @@ def _reap_widgets_the_test_created(request):
     if app is None:
         return
     _close_pyplot_figures_being_reaped(before)
+    delete_new_windows(app, before)
+
+
+def delete_new_windows(app, before: set) -> None:
+    """Delete every window *app* has that is not in *before* (C++ addresses) and has no parent.
+
+    A window with a parent goes with that parent: a combo box's popup list is a top-level ``QFrame`` whose parent is
+    the combo. Listing the windows wraps it in Python, and deleting its combo's window first frees it behind the
+    wrapper's back, so deleting it afterwards is a second delete of freed memory — a segfault that takes a whole
+    worker down (``tests/test_the_reaper_deletes_only_parentless_windows.py``). So the windows are chosen, by asking
+    each its parent, before any of them is deleted; and parentless windows are not each other's children, so
+    deleting one frees no other."""
+    import shiboken6
+
+    doomed = []
     for widget in list(app.topLevelWidgets()):
         addr = _cpp_id(widget)
-        if addr is None or addr in before:
+        if addr is None or addr in before or widget.parentWidget() is not None:
             continue
-        shiboken6.delete(widget)
+        doomed.append(widget)
+    for widget in doomed:
+        if shiboken6.isValid(widget):
+            shiboken6.delete(widget)
 
 
 def pytest_collection_modifyitems(config, items):

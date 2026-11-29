@@ -84,20 +84,19 @@ def test_the_toggle_is_disabled_without_a_replicate_set(tab):
     assert not ctx.widgets.get("_distribution_pool_cb").isEnabled()
 
 
-def test_the_view_state_keeps_it():
-    from types import SimpleNamespace
+def test_the_view_state_keeps_it(tab):
+    """A saved view off, the page turned on, the view restored: the state and the switch both read off again."""
+    from review.features.distribution import view_state_io as V
 
-    from review.features.distribution.state import DistributionState
-    from review.persistence import view_state as V
-
-    dist = DistributionState(pool_replicates=False)
-    ctx = SimpleNamespace(state=SimpleNamespace(feature_slice=lambda name: dist),
-                          widgets=SimpleNamespace(get_or_none=lambda name: None))
-    snap = V._snapshot_distribution(ctx)
+    ctx, _wells = tab
+    cb = ctx.widgets.get("_distribution_pool_cb")
+    cb.setChecked(False)
+    snap = V.snapshot_distribution(ctx)
     assert snap["pool_replicates"] is False
-    dist.pool_replicates = True
-    V._apply_distribution(ctx, snap)
-    assert dist.pool_replicates is False
+    cb.setChecked(True)
+    assert ctx.state.distribution.pool_replicates is True
+    V.apply_distribution(ctx, snap)
+    assert ctx.state.distribution.pool_replicates is False and not cb.isChecked()
 
 
 def test_the_nanowell_members_split_the_same_way(tab):

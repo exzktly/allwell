@@ -1165,12 +1165,10 @@ def export_distribution_data(ctx) -> None:
     fluor_gates = get_all_fluor_gates(ctx)
     ratios = ctx.state.channel.ratio_index
 
-    tp_var = ctx.widgets.get_or_none("_distribution_tp_var")
-    tp_str = tp_var.currentText() if tp_var is not None else ""
-    try:
-        tp_h = float(tp_str) if tp_str not in ("", "—", None) else float("nan")
-    except (ValueError, TypeError):
-        tp_h = float("nan")
+    # The timepoint the page draws, from the page's state (its Timepoint control shows the same), never read off the
+    # control: asked of the registry, since export may not import the page.
+    shown = ctx.features.query("distribution.shown_timepoint", ctx, default=None)
+    tp_h = float("nan") if shown is None else float(shown)
     tp_filter = tp_h if _math.isfinite(tp_h) else None
 
     ch = ctx.state.channel.active_channel

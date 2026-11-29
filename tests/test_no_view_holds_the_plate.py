@@ -231,11 +231,13 @@ def test_the_distribution_export_writes_what_the_string_version_wrote(tmp_path, 
     monkeypatch.setattr(svc, "figure_names_map", lambda ctx: {})
     monkeypatch.setattr(svc, "_well_paths_keys", lambda ctx: {})
     monkeypatch.setattr(svc, "well_name_for", lambda name, *a, **k: f"name-{name}")
-    tp = SimpleNamespace(currentText=lambda: "24")
     ctx = SimpleNamespace(
         state=SimpleNamespace(channel=SimpleNamespace(active_val_col="gfp_mean_intensity",
                                                       ratio_index={}, active_channel="gfp")),
-        widgets=SimpleNamespace(get_or_none=lambda key: tp),
+        widgets=SimpleNamespace(get_or_none=lambda key: None),
+        # The page's drawn timepoint, as the Distribution feature answers it (``distribution.shown_timepoint``).
+        features=SimpleNamespace(query=lambda key, *a, default=None, **k:
+                                 24.0 if key == "distribution.shown_timepoint" else default),
         notify=SimpleNamespace(set_status=lambda text: None), window=None)
 
     svc.export_distribution_data(ctx)

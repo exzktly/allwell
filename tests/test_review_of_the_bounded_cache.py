@@ -193,6 +193,7 @@ def test_an_integer_column_is_written_with_six_decimals(tmp_path, monkeypatch):
         state=SimpleNamespace(channel=SimpleNamespace(active_val_col="gfp_smfish_count", ratio_index={},
                                                       active_channel="gfp")),
         widgets=SimpleNamespace(get_or_none=lambda key: None),
+        features=SimpleNamespace(query=lambda key, *a, default=None, **k: default),   # no Distribution page: no timepoint
         notify=SimpleNamespace(set_status=lambda text: None), window=None)
     svc.export_distribution_data(ctx)
     assert out.read_text().splitlines()[1:] == ["A01,A01,,12.000000", "A01,A01,,3.000000"]

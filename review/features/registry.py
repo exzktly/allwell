@@ -1124,6 +1124,13 @@ def _response_view_state_io():
     return snapshot_response, apply_response
 
 
+def _distribution_view_state_io():
+    """Distribution's (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
+    never read off its controls."""
+    from review.features.distribution.view_state_io import apply_distribution, snapshot_distribution
+    return snapshot_distribution, apply_distribution
+
+
 def _image_table_view_state_io():
     """Image Table's (snapshot, apply) view-state pair (lazy). ``view_state``
     fans this out via the registry so it never names Image Table — a profiled-out
@@ -1389,6 +1396,13 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_distribution,
             redraw=_redraw_distribution,
             states=(StateSpec("distribution", _state_distribution),),
+            # The timepoint the page draws, for the export that writes it (``export.service``).
+            services={"distribution.shown_timepoint": lambda: _import_attr(
+                "review.features.distribution.controller", "shown_timepoint"),
+                      # A view reset (``view_state.reset``) puts the page's choices back without naming the page.
+                      "distribution.reset_view": lambda: _import_attr(
+                          "review.features.distribution.view_state_io", "reset_distribution")},
+            view_state_io=_distribution_view_state_io,
             # Each nanowell's value of the band's metric under Observations: Nanowells (distribution/_observations.py).
             observations=("cells", "nanowells"),
         ),

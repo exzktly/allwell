@@ -46,7 +46,26 @@ def _nanowell_binder(ctx):
     return ctx.widgets.get("_nw_binder")
 
 
+def _distribution_page(qtbot, tmp_path):
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    from domain.selections_format import make_selection
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "Distribution", build_mini_dataset(tmp_path / "mini"))
+    wells = sorted(ctx.state.dataset.well_paths)[:2]
+    ctx.state.selection.selections = [make_selection(name="Treated", wells=wells)]     # a set, so Pool can act
+    return ctx
+
+
+def _distribution_views(ctx):
+    """The page has one view; its controls are offered whatever the state, so it is walked once as built."""
+    return [("as built", lambda: ctx.widgets.get("_distribution_binder").refresh())]
+
+
 #: ``module defining SPECS -> (build, views, binder_of)``.
 SPEC_PAGES = {
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder),
+    "review.features.distribution.controls": (_distribution_page, _distribution_views,
+                                              lambda ctx: ctx.widgets.get("_distribution_binder")),
 }

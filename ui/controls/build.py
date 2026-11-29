@@ -468,6 +468,34 @@ def _groups(specs: Sequence[ControlSpec]) -> list[list[ControlSpec]]:
 
 # ── the homes ────────────────────────────────────────────────────────────────
 
+class ColumnRows:
+    """A host with ``add_row`` over a plain column (a ``QVBoxLayout`` an inspector panel fills): each row its caption
+    in the label role beside its controls, or the controls alone when there is no caption. For a panel that has no
+    section object of its own to render rows into."""
+
+    def __init__(self, parent: QWidget, layout) -> None:
+        self._parent = parent
+        self._layout = layout
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        from ui import text_roles
+
+        row = QWidget(self._parent)
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(theme.Spacing.sm)
+        if caption:
+            label = text_roles.field_label(caption, row)
+            label.setBuddy(widgets[0])
+            lay.addWidget(label)
+        for w in widgets:
+            w.setParent(row)
+            lay.addWidget(w)
+        lay.addStretch(1)
+        self._layout.addWidget(row)
+        return row
+
+
 def render_band(band, specs: Sequence[ControlSpec], binder: Binder, *, registry=None,
                 group_visible: dict[str, Callable[[Any], bool]] | None = None) -> dict[str, Bound]:
     """Render *specs* into *band* (a ``ControlBand``, or a slot of one), each with its label above it. Returns the

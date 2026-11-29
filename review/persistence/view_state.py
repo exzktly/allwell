@@ -321,9 +321,6 @@ def _snapshot_tabs(ctx) -> dict[str, dict]:
     bar = _snapshot_bar(ctx)
     if bar:
         tabs["Bar Plots"] = bar
-    dist = _snapshot_distribution(ctx)
-    if dist:
-        tabs["Distribution"] = dist
     scat = _snapshot_scatter(ctx)
     if scat:
         tabs["Scatter Plot"] = scat
@@ -412,26 +409,6 @@ def _snapshot_bar(ctx) -> dict:
         order = getattr(plot, "bar_order", None)
         if isinstance(order, list) and order:
             out["bar_order"] = [str(k) for k in order]
-    return out
-
-
-def _snapshot_distribution(ctx) -> dict:
-    out: dict[str, Any] = {}
-    tp = _combo_text(ctx, "_distribution_tp_cb")
-    if tp is not None:
-        out["timepoint"] = tp
-    mode = _combo_text(ctx, "_distribution_mode_cb")
-    if mode is not None:
-        out["mode"] = mode
-    layout = _combo_text(ctx, "_distribution_layout_cb")
-    if layout is not None:
-        out["layout"] = layout
-    _dist = ctx.state.feature_slice("distribution")
-    if _dist is not None:
-        out["bins"] = int(_dist.bins)
-        out["log_x"] = bool(_dist.log_x)
-        out["log_y"] = bool(_dist.log_y)
-        out["pool_replicates"] = bool(getattr(_dist, "pool_replicates", True))
     return out
 
 
@@ -946,7 +923,7 @@ def _activate_tab(ctx, name: str) -> None:
 #: Tabs whose per-tab block this module snapshots itself. Every other block
 #: comes from a feature's ``view_state_io`` hook, so the full set is these plus
 #: whatever the registry currently carries — see :func:`owns_tab_block`.
-_BUILTIN_TAB_BLOCKS = ("Bar Plots", "Distribution", "Scatter Plot")
+_BUILTIN_TAB_BLOCKS = ("Bar Plots", "Scatter Plot")
 
 
 def owns_tab_block(ctx, tab_name: str) -> bool:
@@ -987,8 +964,6 @@ def apply_pending_tab_state(ctx, tab_name: str) -> bool:
     try:
         if tab_name == "Bar Plots":
             _apply_bar(ctx, state)
-        elif tab_name == "Distribution":
-            _apply_distribution(ctx, state)
         elif tab_name == "Scatter Plot":
             _apply_scatter(ctx, state)
         else:
@@ -1158,56 +1133,6 @@ def _restore_bar_geometry(plot, state: dict) -> None:
             continue
         if lo <= value <= hi:
             setattr(plot, key, value)
-
-
-def _apply_distribution(ctx, state: dict) -> None:
-    if "timepoint" in state:
-        _set_combo_if_valid(ctx, "_distribution_tp_cb", str(state["timepoint"]))
-    if "mode" in state:
-        _set_combo_if_valid(ctx, "_distribution_mode_cb", str(state["mode"]))
-    if "layout" in state:
-        _set_combo_if_valid(ctx, "_distribution_layout_cb", str(state["layout"]))
-    _dist = ctx.state.feature_slice("distribution")
-    if "pool_replicates" in state:
-        if _dist is not None:
-            _dist.pool_replicates = bool(state["pool_replicates"])
-        cb = ctx.widgets.get_or_none("_distribution_pool_cb")
-        if cb is not None:
-            try:
-                cb.setChecked(bool(state["pool_replicates"]))
-            except Exception:
-                swallowed()  # was: pass (silent except)
-    if "bins" in state:
-        try:
-            bins = int(state["bins"])
-        except (TypeError, ValueError):
-            return
-        spin = ctx.widgets.get_or_none("_distribution_bins_spin")
-        if spin is not None:
-            try:
-                spin.setValue(bins)
-            except Exception:
-                swallowed()  # was: pass (silent except)
-        if _dist is not None:
-            _dist.bins = bins
-    if "log_x" in state:
-        if _dist is not None:
-            _dist.log_x = bool(state["log_x"])
-        cb = ctx.widgets.get_or_none("_distribution_log_x_cb")
-        if cb is not None:
-            try:
-                cb.setChecked(bool(state["log_x"]))
-            except Exception:
-                swallowed()  # was: pass (silent except)
-    if "log_y" in state:
-        if _dist is not None:
-            _dist.log_y = bool(state["log_y"])
-        cb = ctx.widgets.get_or_none("_distribution_log_y_cb")
-        if cb is not None:
-            try:
-                cb.setChecked(bool(state["log_y"]))
-            except Exception:
-                swallowed()  # was: pass (silent except)
 
 
 def _apply_scatter(ctx, state: dict) -> None:
@@ -1411,7 +1336,7 @@ def reset(ctx) -> None:
         _logger.debug("reset: fold-change sync failed", exc_info=True)
     # Per-tab combo defaults.
     _reset_bar(app)
-    _reset_distribution(app)
+    ctx.features.call("distribution.reset_view", ctx)
     _reset_scatter(app)
     # Drop any pending state stashed from a previous restore.
     ctx.runtime.view_state.pending = None
@@ -1469,51 +1394,6 @@ def _reset_bar(app) -> None:
     if slider is not None:
         try:
             slider.setValue(100)
-        except Exception:
-            swallowed()  # was: pass (silent except)
-
-
-def _reset_distribution(app) -> None:
-    mode = getattr(app, "_distribution_mode_cb", None)
-    if mode is not None:
-        try:
-            mode.setCurrentText("Histogram + KDE")
-        except Exception:
-            swallowed()  # was: pass (silent except)
-    layout = getattr(app, "_distribution_layout_cb", None)
-    if layout is not None:
-        try:
-            layout.setCurrentText("Overlay")
-        except Exception:
-            swallowed()  # was: pass (silent except)
-    spin = getattr(app, "_distribution_bins_spin", None)
-    if spin is not None:
-        try:
-            spin.setValue(40)
-        except Exception:
-            swallowed()  # was: pass (silent except)
-    _dist = app._app_state.feature_slice("distribution")
-    if _dist is not None:
-        _dist.bins = 40
-        _dist.log_x = False
-        _dist.log_y = False
-        _dist.pool_replicates = True
-    cb = getattr(app, "_distribution_pool_cb", None)
-    if cb is not None:
-        try:
-            cb.setChecked(True)
-        except Exception:
-            swallowed()  # was: pass (silent except)
-    cb = getattr(app, "_distribution_log_x_cb", None)
-    if cb is not None:
-        try:
-            cb.setChecked(False)
-        except Exception:
-            swallowed()  # was: pass (silent except)
-    cb = getattr(app, "_distribution_log_y_cb", None)
-    if cb is not None:
-        try:
-            cb.setChecked(False)
         except Exception:
             swallowed()  # was: pass (silent except)
 

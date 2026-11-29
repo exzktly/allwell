@@ -81,7 +81,7 @@ reason in the row and at the site.
 |---|---|---|---|
 | R1 | Nanowells — band (Metric, Channel, Well, Timepoint, Along x) and the Data page's Baseline, Cohort and Smoothing rows | done | `tests/test_nanowell_controls_are_specs.py` through `build_nanowell_tab`, and the page's walk in `tests/test_every_spec_shows_its_state.py`. Greyed Metric, Channel, Baseline and Timepoint now say why in their tooltip (the manual already said they did). The views' other controls are R1b |
 | R1b | Nanowells — every other control on its band and on its Data and Appearance pages | todo | |
-| R2 | Plotting › Distribution | todo | Pilot step 2 |
+| R2 | Plotting › Distribution | done | `tests/test_distribution_controls_are_specs.py` through the registry's builder, and the page's walk in `tests/test_every_spec_shows_its_state.py`. Mode and Layout became `DistributionState` fields (they lived only in their combos); the renderer, the export (through the `distribution.shown_timepoint` service), the cell export and the saved view (`features/distribution/view_state_io.py`) read state, never the controls; `sync_pool_checkbox`, `_sync_log_checkbox` and `_sync_distribution_tp_to_focus` are deleted. A greyed Pool replicates says why; Timepoint with nothing loaded reads *not set* |
 | R3 | Plotting › Scatter Plot (two modes sharing a page: a mode is a predicate) | todo | Pilot step 3 |
 | R4 | Plotting › Heat Map | todo | |
 | R5 | Plotting › Bar Plots | todo | |
@@ -186,8 +186,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 8
+done: 9
 doing: 2
-todo: 73
+todo: 72
 declined: 0
 <!-- /counts -->

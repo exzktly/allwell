@@ -22,13 +22,10 @@ from review.features.export.cell_scope_compute import CellScope, scope_from_ctx
 
 
 def cell_scope(ctx) -> CellScope:
-    tp_var = ctx.widgets.get_or_none("_distribution_tp_var")
-    tp_str = tp_var.currentText() if tp_var is not None else ""
-    try:
-        tp_h = float(tp_str) if tp_str not in ("", "—", None) else float("nan")
-    except (TypeError, ValueError):
-        tp_h = float("nan")
-    timepoints = (tp_h,) if math.isfinite(tp_h) else ()
+    from review.features.distribution.controller import shown_timepoint
+
+    tp_h = shown_timepoint(ctx)
+    timepoints = (tp_h,) if tp_h is not None and math.isfinite(tp_h) else ()
 
     return scope_from_ctx(
         ctx,

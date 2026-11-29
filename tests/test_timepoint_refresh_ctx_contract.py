@@ -51,16 +51,18 @@ def _ctx(widgets_map):
 
 
 def test_refresh_distribution_timepoints_takes_ctx(qtbot):
-    from review.features.distribution.tab_view import (
-        refresh_distribution_timepoints,
-    )
+    """Distribution's timepoints are a control spec now: the refresh re-reads the page's binder, so the contract is
+    held through the real page (``build_page``) with no dataset — its Timepoint reads *not set*, greyed, saying why."""
+    from review.features.distribution.controls import NO_TIMEPOINT
+    from review.features.distribution.tab_view import refresh_distribution_timepoints
+    from tests._minimal_shell import build_page
+    from ui.text_roles import NOT_SET
 
-    cb = QComboBox()
-    ctx = _ctx({"_distribution_tp_cb": cb})
+    ctx, _window, _frame, _bands = build_page(qtbot, "Distribution")
     refresh_distribution_timepoints(ctx)  # must not raise
-    # Empty dataset → the "no timepoints" placeholder.
-    assert cb.count() == 1
-    assert cb.itemText(0) == "—"
+    cb = ctx.widgets.get("_distribution_tp_cb")
+    assert cb.count() == 1 and cb.itemText(0) == NOT_SET
+    assert not cb.isEnabled() and cb.toolTip().endswith(NO_TIMEPOINT)
 
 
 def test_refresh_heatmap_timepoints_takes_ctx(qtbot):

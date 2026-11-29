@@ -1,15 +1,21 @@
-"""The Nanowells page's **Display** page: every control the one-row band does not hold, in eyebrow sections.
+"""The Nanowells page's two inspector pages, **Data** and **Display**: every control the band does not hold, in eyebrow
+sections.
 
-The band of every Nanowells view is one row — *Metric*, *Channel*, *Subset*, and the *Where* controls (the well and the
-timepoint) the open view draws — ending in Display · Style · Share (design language §6). Everything else the page
-offers is a section of this page, the inspector's Display tab, where a control can be as wide as it needs and a
-view's own controls have room: *Plot* (Along x, Show, Bins, Group by), the view's own section (Array, Extremes,
-Identity, Statistics, QC), *Cohort*, *Baseline*, *Smoothing*, *Subset* (its conditions), *Wells* (Exclude), *Go to a
-nanowell* and *Pictures*.
+The band of every Nanowells view is one row — *Metric*, *Channel*, the *Timepoint* where the view draws one timepoint
+(and the *Well* where it draws one well), and *Along x* where the view has one — ending in Display · Style · Share
+(design language §6); QC's band adds its one action, *Resolve*. Everything else is a section of one of two pages:
+
+* the **Data page** (``inspector_panels.make_data_page``): what changes the numbers — *Subset* (its list and the row
+  that opens its conditions), *Cohort*, *Baseline*, *Smoothing*, *Statistics* (the test and what it compares) and
+  *Wells* (Exclude). At the desk it is the inspector's Data tab, with no button on the band; on a phone it is the
+  Controls sheet's *Settings ›* row.
+* the **Display page** (the inspector's Display tab, the band's *Display* button): how the open view draws what was
+  computed — *Plot* (Show, Bins, Group by, Colour & split), the view's own section (Array, QC, Identity, Extremes),
+  *Go to a nanowell* and *Pictures*.
 
 A control keeps the registry name it had on the band and the visibility rule its view gave it: a view still shows and
 hides a control's *group* (the item :meth:`PageSection.add_scope` returns, as :meth:`ControlBand.add_scope` did), and
-the page shows a section's eyebrow only while one of its groups is shown (:meth:`DisplayPage.refresh`, called at the
+a page shows a section's eyebrow only while one of its groups is shown (:meth:`SectionedPage.refresh`, called at the
 end of the page's refresh). A builder that took the band to add its controls to is handed a section instead: a
 section answers ``add_scope`` and ``add_action`` the way the band does, so no builder changed but for what it is
 given.
@@ -92,8 +98,8 @@ class PageSection(QWidget):
         self.setVisible(any(not group.isHidden() for group in self._groups))
 
 
-class DisplayPage:
-    """The sections of the page, in the order they were made."""
+class SectionedPage:
+    """The sections of one inspector page (Data or Display), in the order they were made."""
 
     def __init__(self, panel: QWidget, layout: QVBoxLayout) -> None:
         self.panel = panel
@@ -115,11 +121,12 @@ class DisplayPage:
 
 
 def is_offered(ctx, widget: QWidget) -> bool:
-    """Whether *widget* is offered on the page now: on screen, or on the Display page with its group shown.
+    """Whether *widget* is offered on the page now: on screen, or on the Data or Display page with its group shown.
 
-    A control on the Display page is not on screen until the inspector shows it, so "is it shown" means "does its
-    view show its group": what a test of which controls a view offers has to ask."""
-    panel = ctx.widgets.get_or_none("_nw_display_panel")
-    if panel is not None and panel.isAncestorOf(widget):
-        return widget.isVisibleTo(panel)
+    A control on either page is not on screen until the inspector shows it, so "is it shown" means "does its view
+    show its group": what a test of which controls a view offers has to ask."""
+    for key in ("_nw_data_panel", "_nw_display_panel"):
+        panel = ctx.widgets.get_or_none(key)
+        if panel is not None and panel.isAncestorOf(widget):
+            return widget.isVisibleTo(panel)
     return widget.isVisibleTo(ctx.window)

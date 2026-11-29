@@ -9,7 +9,7 @@ Numbers are read back from the figures' text artists.
 
 from __future__ import annotations
 
-from review.features.nanowell.display_panel import is_offered
+from review.features.nanowell.sections_panel import is_offered
 
 import re
 

@@ -22,7 +22,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.features.nanowell.display_panel import is_offered  # noqa: E402
+from review.features.nanowell.sections_panel import is_offered  # noqa: E402
 from tests.test_nanowell_full_montage import montage_page  # noqa: E402,F401
 
 

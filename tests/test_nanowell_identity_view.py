@@ -26,7 +26,7 @@ import pandas as pd
 import pytest
 
 from pipeline import nanowell_identity as ni
-from review.features.nanowell.display_panel import is_offered
+from review.features.nanowell.sections_panel import is_offered
 from review.features.nanowell import _identity_controller as idc
 from review.features.nanowell import _identity_render as ir
 from review.features.nanowell import controller as nwc

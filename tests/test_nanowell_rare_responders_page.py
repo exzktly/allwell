@@ -14,7 +14,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from review.features.nanowell.display_panel import is_offered  # noqa: E402
+from review.features.nanowell.sections_panel import is_offered  # noqa: E402
 from review.features.nanowell import _rare_controller as rc  # noqa: E402
 from review.features.nanowell import statistics_compute as sc  # noqa: E402
 from tests.test_nanowell_page import _loaded, _page, _prose, _texts, _write_nanowell_dataset  # noqa: E402

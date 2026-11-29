@@ -716,10 +716,10 @@ def _fill_combo(combo, names: list, listed: list) -> None:
     combo.addItem(CUSTOM_LABEL, sc.CUSTOM)
 
 
-def build_subset_control(ctx, band, tp_text, section) -> SimpleNamespace:
-    """*Subset*: the list of presets, saved subsets and *Custom subset…* in the band, and in *section* (the Display
-    page's) the row that opens the conditions' editor — a full-height page of the inspector. The list is outlined in the
-    accent while a subset is set, so one restored with the page's settings is never forgotten. *tp_text* names a
+def build_subset_control(ctx, tp_text, section) -> SimpleNamespace:
+    """*Subset*, in *section* (the Data page's first): the list of presets, saved subsets and *Custom subset…*, and
+    under it the row that opens the conditions' editor — a full-height page of the inspector. The list is outlined in
+    the accent while a subset is set, so one restored with the page's settings is never forgotten. *tp_text* names a
     timepoint as the page's Timepoint control does."""
     reg = ctx.widgets
     combo = QComboBox()
@@ -728,7 +728,7 @@ def build_subset_control(ctx, band, tp_text, section) -> SimpleNamespace:
     listed: list = []
     _fill_combo(combo, [], listed)
     edit_btn, content, content_layout = inspector_panels.make_popover_button(
-        CONDITIONS_TITLE, band, ctx=ctx, tab="data", large=True,
+        CONDITIONS_TITLE, section, ctx=ctx, tab="data", large=True,
         summary=lambda: conditions_summary(ctx))
     edit_btn.setToolTip(_EDIT_TIP)
     editor = SubsetEditor(ctx, tp_text)
@@ -775,7 +775,7 @@ def build_subset_control(ctx, band, tp_text, section) -> SimpleNamespace:
     reg.register("_nw_subset_cb", combo)
     reg.register("_nw_subset_edit_btn", edit_btn)
     reg.register("_nw_subset_editor", editor)
-    group = band.add_scope("Subset", combo)
+    group = section.add_scope("Subset", combo)
     edit_group = section.add_scope("", edit_btn)
 
     def shown_on(on: bool) -> None:

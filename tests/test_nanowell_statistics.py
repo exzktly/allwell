@@ -9,7 +9,7 @@ through its real builder and controls (``build_nanowell_tab``, the view switch, 
 
 from __future__ import annotations
 
-from review.features.nanowell.display_panel import is_offered
+from review.features.nanowell.sections_panel import is_offered
 
 import numpy as np
 import pytest

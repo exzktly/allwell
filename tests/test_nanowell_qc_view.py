@@ -18,7 +18,7 @@ import json
 
 import pytest
 
-from review.features.nanowell.display_panel import is_offered
+from review.features.nanowell.sections_panel import is_offered
 from review.features.nanowell import qc_compute as qc
 from util.nanowell_anchors import Anchor
 

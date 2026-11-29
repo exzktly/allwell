@@ -57,9 +57,9 @@ from review.features.nanowell.state import EXTREMES_MAX_N
 from review.features.nanowell.statistics_view import (
     build_statistics_controls, fill_control_combo, refresh_statistics_controls,
 )
-from review.core.inspector_panels import as_display_row, make_popover_button
+from review.core.inspector_panels import as_display_row, make_data_page, make_popover_button
 from review.features.nanowell.status_view import build_status_line
-from review.features.nanowell.display_panel import DisplayPage
+from review.features.nanowell.sections_panel import SectionedPage
 from widgets.control_band import ControlBand
 from widgets.delayed_tooltip import DelayedToolTip
 from widgets.labeled_combo import unlabelled
@@ -354,6 +354,17 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
     view_bar = build_view_bar(ctx, st.view)
 
+    # The Data page: what changes the numbers (``sections_panel``). The inspector's Data tab at the desk, with no row
+    # on the band; on a phone, where the Controls sheet's Data tab is the band itself, the band's first row,
+    # *Settings ›*, opens it.
+    data_btn, data_panel, data_lay = make_data_page("Settings", band, ctx=ctx)
+    data_btn.setToolTip("The settings that change the numbers: the Subset, the cohort, the baseline, smoothing, the "
+                        "statistical test and the wells left out.")
+    reg.register("_nw_data_btn", data_btn)
+    reg.register("_nw_data_panel", data_panel)
+    data_page = SectionedPage(data_panel, data_lay)
+    reg.register("_nw_data_page", data_page)
+
     metric_cb = _combo([(k, label) for k, (label, _ch) in METRICS.items()], _METRIC_TIP)
     metric_cb.setMaximumWidth(_METRIC_CB_MAX_W)
     metric_cb.currentIndexChanged.connect(lambda _i: nwc.set_metric(ctx, metric_cb.currentData() or "n"))
@@ -366,40 +377,41 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     reg.register("_nw_channel_cb", channel_cb)
     grp_channel = band.add_scope("Channel", channel_cb)
 
-    # The band is ONE row on every view (design language §6): Metric, Channel, the Subset, and the Where controls — the
-    # well and the timepoint — the open view draws, ending in Display · Style · Share. Everything else the page offers is
-    # a section of the Display page (``display_panel``), the inspector's Display tab, in the order a person reads it:
-    #   the view's own controls (Plot, Array, QC, Identity, Statistics, Extremes) — how the open view shows its values;
-    #   Cohort, Baseline and Smoothing — which nanowells count and how their values are normalised;
-    #   the Subset's conditions, the wells left out, the go-to box, and the pictures' display range.
+    # The band is ONE row on every view (design language §6): Metric, Channel, the Where controls — the well and the
+    # timepoint — the open view draws, and Along x where the view has one, ending in Display · Style · Share (QC adds
+    # Resolve, its one action). Everything else is a section of one of the two inspector pages (``sections_panel``),
+    # in the order a person reads it:
+    #   the Data page — the Subset, Cohort, Baseline, Smoothing, Statistics and Wells: which nanowells count, how
+    #   their values are normalised and tested, and the wells left out;
+    #   the Display page — Plot and the view's own section (Array, QC, Identity, Extremes): how the open view draws
+    #   what was computed; the go-to box; the pictures' display range.
     # A control keeps its registry name and the rule that shows it on a view; only where it sits changed. The anchor
     # walk's controls stand in the place of Where, which the walk drives and its label names ("3 of 17 · B04 at 24h"):
     # the walk adds nothing to the band's width.
     display_btn, display_panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)
-    display_btn.setToolTip("Everything else the page offers: how the open view draws its values, which nanowells "
-                           "count and how their values are normalised, and the display range of its pictures.")
+    display_btn.setToolTip("How the open view draws its values, the go-to box and the display range of its "
+                           "pictures. The settings that change the numbers are on the Data tab.")
     reg.register("_nw_display_btn", display_btn)
     reg.register("_nw_display_panel", display_panel)
-    page = DisplayPage(display_panel, display_lay)
+    page = SectionedPage(display_panel, display_lay)
     reg.register("_nw_display_page", page)
+    sec_subset = data_page.section("Subset")
+    sec_cohort = data_page.section("Cohort")
+    sec_baseline = data_page.section("Baseline")
+    sec_smoothing = data_page.section("Smoothing")
+    sec_stats = data_page.section("Statistics")
+    sec_wells = data_page.section("Wells")
     sec_plot = page.section("Plot")
     sec_array = page.section("Array")
     sec_qc = page.section("QC")
     sec_identity = page.section("Identity")
-    sec_stats = page.section("Statistics")
     sec_extremes = page.section("Extremes")
-    sec_cohort = page.section("Cohort")
-    sec_baseline = page.section("Baseline")
-    sec_smoothing = page.section("Smoothing")
-    sec_subset = page.section("Subset")
-    sec_wells = page.section("Wells")
     sec_goto = page.section("Go to a nanowell")
     sec_pictures = page.section("Pictures")
 
-    # The Subset after the quality filters: it narrows the nanowells rather than choosing what is measured of them. Its
-    # list of presets is on the band, in the place the redraw gives it (after Metric and Channel); the row that opens
-    # its conditions is on the Display page.
-    start = build_subset_control(ctx, band, timepoint_text, sec_subset)
+    # The Subset narrows the nanowells rather than choosing what is measured of them: its list of presets and the row
+    # that opens its conditions are the Data page's first section.
+    start = build_subset_control(ctx, timepoint_text, sec_subset)
     queue = build_queue_controls(ctx, band)
     well_cb = QComboBox()
     well_cb.setToolTip(_WELL_TIP)
@@ -504,7 +516,8 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     axis_seg.setToolTip(_AXIS_TIP)
     axis_seg.currentChanged.connect(lambda idx: nwc.set_axis(ctx, _AXES[idx][0]))
     reg.register("_nw_axis_seg", axis_seg)
-    grp_axis = sec_plot.add_scope("Along x", axis_seg)
+    # Along x is on the band, after the Where controls: what the view plots against is chosen beside what it plots.
+    grp_axis = band.add_scope("Along x", axis_seg)
 
     control_cb = QComboBox()
     control_cb.setToolTip(_CONTROL_TIP)
@@ -526,6 +539,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # the page draws — the crops, the pop-out, the Extremes montage and the Array view's full-resolution image.
     sec_pictures.add_scope("", as_display_row(build_display_range_button(ctx, DISPLAY_RANGE_BUTTONS[0])))
     display_lay.addStretch(1)
+    data_lay.addStretch(1)
     band.add_action(display_btn)
     band.add_action(make_style_button(ctx, band, "nanowell"))
     # The row ends in Display · Style · Share on every page; a slot this page
@@ -766,6 +780,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
                     window_refresh()
             grp_extremes.setVisible(view in RANKED_WELL_VIEWS)
             page.refresh()
+            data_page.refresh()
             status.refresh()
             variables.refresh(view)
         finally:

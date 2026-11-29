@@ -12,7 +12,7 @@ import math
 import numpy as np
 import pytest
 
-from review.features.nanowell.display_panel import is_offered
+from review.features.nanowell.sections_panel import is_offered
 from review.features.nanowell import distribution_compute as dc
 from review.features.nanowell import distribution_style_compute as dsc
 from review.features.nanowell.state import NanowellState

@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 from matplotlib.colors import to_hex
 
-from review.features.nanowell.display_panel import is_offered
+from review.features.nanowell.sections_panel import is_offered
 from review.domain import sample_variables as sv
 from review.domain import variable_series as vs
 from review.features.nanowell import distribution_compute as dc

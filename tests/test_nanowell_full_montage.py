@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 from tifffile import imwrite
 
-from review.features.nanowell.display_panel import is_offered
+from review.features.nanowell.sections_panel import is_offered
 from review.features.nanowell import full_montage_compute as fmc
 
 PX = 0.5                                      # µm per image pixel

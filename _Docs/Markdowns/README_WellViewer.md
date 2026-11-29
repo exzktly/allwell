@@ -6758,14 +6758,22 @@ The **Nanowells** page (under **Assays** on the rail, beside smFISH) draws a dat
 Nanowells): one dot per nanowell, so you see how the nanowells of a well spread, how that spread changes over
 time, and how wells and replicate groups compare. A dataset without nanowell tables shows a page saying so.
 
-The band across the top of the page is **one row on every view**: **Metric**, **Channel** and the **Subset**, then the
-**Well** and **Timepoint** on the views that show them, ending in **Display**, **Style** and **Share**. Everything else
-the page offers is on the **Display** page of the Inspector (in phone layout, the Display tab of the Controls sheet),
-in sections, each shown only on the views that use it: **Plot** (*Along x*, *Show*, *Bins*, *Group by*, *Colour &
-split*), the open view's own section (**Array**, **QC**, **Identity**, **Statistics**, **Extremes**), **Cohort**
-(*Rim focus*, *Fixed cohort*), **Baseline** (*Baseline*, *Average over*), **Smoothing** (the *Moving average* and
-Distribution's *Responding above*), **Subset** (its *Conditions*), **Wells** (*Exclude*, and *Excluded (n)* while a well
-is excluded), **Go to a nanowell** (see below) and **Pictures** (*Display range*).
+The band across the top of the page is **one row on every view** and holds what is plotted: **Metric**, **Channel**,
+the **Well** and **Timepoint** on the views that draw one, and **Along x** where the view has one, ending in
+**Display**, **Style** and **Share**; the QC view adds **Resolve**. On *Distribution* that is Metric, Channel,
+Timepoint (shown while *Along x* is *Wells*, a single timepoint) and Along x. Everything else is in the Inspector
+beside the figure, in sections, each shown only on the views that use it:
+
+- its **Data** tab holds what changes the numbers: **Subset** (the list of presets and saved subsets, and its
+  *Conditions*), **Cohort** (*Rim focus*, *Fixed cohort*), **Baseline** (*Baseline*, *Average over*), **Smoothing**
+  (the *Moving average* and Distribution's *Responding above*), **Statistics** (the unit, the test and what it
+  compares against) and **Wells** (*Exclude*, and *Excluded (n)* while a well is excluded);
+- its **Display** tab holds how the open view draws them: **Plot** (*Show*, *Bins*, *Group by*, *Colour & split*),
+  the open view's own section (**Array**, **QC**, **Identity**, **Extremes**), **Go to a nanowell** (see below) and
+  **Pictures** (*Display range*).
+
+In phone layout the ⚙ Controls sheet's Data tab is the band itself; its first row, **Settings ›**, opens the Data
+tab's sections.
 
 **Display** opens the Inspector's Display tab, whose
 **Display range** row in *Pictures* sets the brightness window of every picture of the image channel on the page (see *Display
@@ -6797,7 +6805,7 @@ its well, so the nanowell selected before is let go and the site detail closes; 
 chip to open what owns it: the Subset's conditions, the menu that brings excluded wells back, the Window's page,
 Home ▸ Cell Gating, or the Resolve walk's guide. With nothing applying there is no row.
 
-**Each view shows only the controls it uses.** A control with no role on a view is not shown, on the band or the Display page: the **QC** and
+**Each view shows only the controls it uses.** A control with no role on a view is not shown, on the band or in the inspector: the **QC** and
 **Identity** views draw no nanowell's value, so Metric, Channel, the Subset (with its editor, if
 open) and the Cohort, Baseline and Smoothing sections are not shown there; QC shows no Group by; and QC, Statistics and Position show no Nanowell box. On a view that does use a control but
 the current settings leave it unused — the Metric on an Array whose layers draw no value — it stays in place, greyed,
@@ -6984,7 +6992,7 @@ the sentence names it.
   timepoints along the axis and each well's median joined over time. *Wells*: one timepoint (the latest by
   default), wells and replicate sets along the axis. Growth rate and occupancy have one value per nanowell,
   so they are drawn across wells only.
-- **Baseline** (in the Display page's *Baseline* section) — what a fold change is measured from: the well's *earliest* timepoint, each nanowell's
+- **Baseline** (in the Data tab's *Baseline* section) — what a fold change is measured from: the well's *earliest* timepoint, each nanowell's
   *first measurable* one (for a bubble that clears after the first timepoint), or any one timepoint of the dataset,
   listed after those two by its hours — for example the timepoint a treatment was added, so every fold change reads
   against it. Under a named timepoint, a well that was never imaged at it has no fold change (the figure counts its
@@ -7122,7 +7130,7 @@ the sentence names it.
   different values is coloured and banded as `—mixed—`, and one with a well you have not filled as `no value`.
   Batch Export's Nanowells mode draws its figures without them.
 **Fixed cohort**, **Moving average**, **Baseline average**, **Rim focus** and **Responding above**, below, are on the
-Display page, in its *Cohort*, *Baseline* and *Smoothing* sections:
+inspector's Data tab, in its *Cohort*, *Baseline* and *Smoothing* sections:
 
 - **Fixed cohort** (on *Distribution*, *Trajectories* and *Statistics*) — use only the nanowells with a value at every
   timepoint of their well, so a line over time follows one set of nanowells instead of whichever could be
@@ -7245,7 +7253,7 @@ Display page, in its *Cohort*, *Baseline* and *Smoothing* sections:
   at no change (1×, or 0 on log₂).
 - Text on this page is drawn at a share of the **Style** font sizes, scaled to the size of a panel, so a
   grid of wells stays legible; raising a size in Style still raises it here.
-- **Show** (Auto / Beeswarm / Violin / Histogram), among the band's viewing controls, chooses how each well's nanowells are
+- **Show** (Auto / Beeswarm / Violin / Histogram), in the Display tab's *Plot* section, chooses how each well's nanowells are
   drawn. **Auto** draws dots while a column holds four wells or fewer, and past that one violin per well, with its
   median (or mean, for a metric averaged per well), since a slot shared by many wells is too narrow for readable
   dots. **Beeswarm** always draws dots — a crowded slot draws what fits and writes "+N" under it for the rest —

@@ -240,8 +240,9 @@ _ANCHOR_TIP = ("On: click the central square to anchor this well at this timepoi
                "an anchor can change the result: a timepoint addressed or left unaddressed. To walk every timepoint "
                "waiting for an anchor, use Resolve on the QC view.")
 _CLEAR_ANCHOR_TIP = "Remove this well's anchor at this timepoint."
-_RERUN_TIP = ("Re-run anchored wells: open Analyze on this dataset, limited to the wells with an anchor, each run again "
-              "in full so its timepoints are located with the anchor.")
+_RERUN_TIP = ("Re-run anchored wells: open Analyze on this dataset, limited to the wells whose anchors no run has used "
+              "yet (set, moved or cleared since the well's last run), each run again in full so its timepoints are "
+              "located with the anchor.")
 _ZOOM_OUT_TIP = "Zoom out, about the centre of the view."
 _ZOOM_IN_TIP = "Zoom in, about the centre of the view."
 _ONE_TIP = "One image pixel per screen pixel, about the centre of the view."
@@ -1418,7 +1419,7 @@ def _refresh_array_greying(ctx, st, c: SimpleNamespace, lattice: bool) -> None:
     c.anchor_btn.setChecked(st.anchor_mode and can_set)
     _grey(c.clear_anchor_btn, _CLEAR_ANCHOR_TIP, None if can_clear else
           why or "No anchor is set for this well at this timepoint.")
-    _grey(c.rerun_btn, _RERUN_TIP, None if can_rerun else "No well has an anchor yet.")
+    _grey(c.rerun_btn, _RERUN_TIP, None if can_rerun else "No well has an anchor that no run has used yet.")
 
 
 def _build_positions_control(ctx, band):

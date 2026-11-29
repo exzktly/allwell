@@ -665,8 +665,11 @@ it ends — after the last one, or when you stop it — it goes back to the QC v
 anchored and skipped, or how many it looked at) and what to do next — **Re-run anchored wells…** when anything was
 anchored, otherwise the next class on the plate to resolve — rings the cells it anchored (now *anchor waiting*), and
 puts your plate selection back as it was.
-Then press **Re-run anchored wells…**, which opens Analyze on the dataset limited to the anchored wells, with the
-settings the dataset's run recorded (channel names in the case the files use), and run it. One click per well is enough when the rest of the plate is anchored: the well's other timepoints are
+Then press **Re-run anchored wells…**, which opens Analyze on the dataset limited to the wells whose anchors no run
+has used yet — set or moved since the well's last run, or cleared since one used it — with the
+settings the dataset's run recorded (channel names in the case the files use), and run it. A second round therefore
+re-runs only the wells you anchored in that round, not the earlier rounds' wells again; when every anchor has been
+used the button is greyed. One click per well is enough when the rest of the plate is anchored: the well's other timepoints are
 addressed from it at the end of the run, through the plate's other wells. A timepoint that still cannot be
 addressed says so, and takes a click of its own. The re-run does not segment the well's cells again: a click
 changes which nanowell is which, not the pixels Cellpose is shown, so each nanowell takes back the cell masks the
@@ -7631,7 +7634,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   metric; **Image** on *Lattice* positions; the image's channel unless Image is *Full resolution*
   (the run montage is phase only and drawn as the run saved it); **Set anchor** naming what is missing (measured
   positions, the anchor layer and Overlays, an `in/` folder, or a timepoint an anchor can change); **Clear
-  anchor** with no anchor set; **Re-run wells…** with no anchor anywhere.
+  anchor** with no anchor set; **Re-run wells…** with no anchor that no run has used yet.
 
   Drag to pan, scroll to zoom about the pointer; under the figure, **−** and **+** zoom about the centre,
   **Fit** (or the home button beside it) shows the whole well, and **1:1** shows one image pixel per screen

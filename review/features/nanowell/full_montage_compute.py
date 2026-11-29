@@ -401,6 +401,21 @@ def anchored_wells(data) -> list[str]:
         return []
 
 
+def wells_to_rerun(data) -> list[str]:
+    """The wells *Re-run anchored wells…* runs: those whose results were made under other anchors than the ones set
+    now — an anchor set or moved since the well's last run, or one cleared since a run used it
+    (``util.nanowell_anchors.wells_with_unused_anchors``, the same test the run's own skip makes). A well whose
+    anchors the last run already used, accepted or refused, is left out: running it again would locate it from the
+    same click. Without a results folder to compare against, every anchored well."""
+    from util.nanowell_anchors import wells_with_unused_anchors
+
+    if data.in_dir is None:
+        return []
+    if data.out_dir is None:
+        return anchored_wells(data)
+    return wells_with_unused_anchors(data.in_dir, data.out_dir)
+
+
 #: The grid statuses an anchor can change: a timepoint left unaddressed, or one anchored on the wrong site. The
 #: others (no lattice, a refused orientation, a grid that could not be placed) fail before an origin is chosen.
 ANCHORABLE = ("ok", "unaddressed")

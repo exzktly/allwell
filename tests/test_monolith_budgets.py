@@ -340,7 +340,8 @@ ANALYZE_TAB_BUDGET = 583
 # re-sectioned. Genuine extraction -- whole builders moved.
 # 447 -> 408: the Auto-threshold section's boxes became control specs
 # (analyze/advanced_controls.py) and the handlers that mirrored them went.
-ANALYZE_TAB_FORM_BUDGET = 408
+# 408 -> 406: the follow_form call and its import went with the last mirrors.
+ANALYZE_TAB_FORM_BUDGET = 406
 
 
 def _line_count(rel: str) -> int:

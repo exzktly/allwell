@@ -61,6 +61,10 @@ def _show_mode_controls(ctx, mode: str) -> None:
 
 def build_scatter_tab(ctx, parent: QWidget) -> None:
     """Construct the unified Scatter Plot tab inside *parent*."""
+    from review.core import inspector_panels
+    # Which mode's band slot is the page's is its state's mode, not whichever slot the band happens to show
+    # (review row C2).
+    inspector_panels.set_page_mode("Scatter Plot", lambda c: c.state.scatter.mode)
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
@@ -102,6 +106,11 @@ def build_scatter_tab(ctx, parent: QWidget) -> None:
             finally:
                 toggle.blockSignals(blocked)
         _show_mode_controls(ctx, mode)
+        # The inspector holds the last mode's pages and figure style until told; a page change would refill it, a
+        # mode change is not one (review row C1).
+        from review.core import inspector_service
+        if inspector_service.current_leaf(ctx) == "Scatter Plot":
+            inspector_service.page_mode_changed(ctx)
         try:
             update_scatter_menus(ctx)
         except Exception:

@@ -288,6 +288,34 @@ def sync(ctx) -> None:
     _notify(ctx)
 
 
+def page_mode_changed(ctx) -> None:
+    """The page on screen changed mode without changing page — Scatter between one point per cell and one per
+    well, each with its own controls and figure. Refill the inspector as a page change would: kept, it held the
+    other mode's pages, and its Appearance tab edited a figure not on screen (review row C1)."""
+    if not ctx.widgets.has(KEY):
+        _notify(ctx)
+        return
+    h = host(ctx)
+    insp = h.inspector
+    # Appearance is the figure's own and Detail the thing picked on it, so both are the mode's and are replaced.
+    # The Data tab stays where the user is: the mode is chosen on it (Points), from a row the modes share.
+    if not _on_phone(h):
+        _return_page_actions(h)
+    for key in ("appearance", "detail"):
+        insp.popToRoot(key)
+        insp.setTabWidget(key, None)
+    _fill_roots(ctx, h)
+    if not _on_phone(h):
+        _sync_page_actions(h)
+        if is_open(ctx) and insp.depth() == 0 and not insp.isTabEnabled(insp.currentTab() or ""):
+            first = _first_usable(insp)
+            if first is None:
+                _close_desk(h)
+            else:
+                insp.showTab(first)
+    _notify(ctx)
+
+
 def _first_usable(insp: Inspector) -> str | None:
     return next((k for k, _t in insp.tabs() if insp.isTabEnabled(k)), None)
 

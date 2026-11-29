@@ -502,10 +502,10 @@ class SubsetPage(LogPanelMixin, QWidget):
         # look -- WellPlateSelector's default "selected" rendering cycles a
         # rank-based rainbow trace colour per selection order, and this same
         # widget is also where SubsetController paints post-run state
-        # colours (pending/copying/done/empty — the last of which is
-        # theme.Colors.accent, the exact hue a plain unselected-but-enabled
-        # well already renders in a faint tint by default). accent_dim reads
-        # as "chosen, not yet run" without colliding with either.
+        # colours (pending/copying/done/empty — copying is theme.Colors.accent,
+        # the hue a plain unselected-but-enabled well already renders in a faint
+        # tint by default, and empty is amber). accent_dim reads as "chosen, not
+        # yet run" without colliding with either.
         # Dials as well as colours: after a run every copied well is a full
         # circle, and the plate becomes interactive again when the run ends, so
         # without this the pre-run tint would be painted underneath a plate

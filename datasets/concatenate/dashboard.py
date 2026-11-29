@@ -204,5 +204,5 @@ class ConcatDashboard(PlateProgress):
             (theme.Colors.text_secondary, "pending"),
             (theme.Colors.accent, "merging"),
             (theme.Colors.success, "merged"),
-            (theme.Colors.accent, "merged — no CSV on one side"),
+            (theme.Colors.warn, "merged — no CSV on one side"),   # the colour its wells are drawn in (_well_color)
         ]

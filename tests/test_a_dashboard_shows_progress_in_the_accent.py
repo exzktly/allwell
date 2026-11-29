@@ -48,3 +48,13 @@ def test_a_converting_well_is_the_accent(qapp):
     d._fraction = {"A01": 0.5}
     assert d._well_color("A01") == theme.Colors.accent
     assert ConverterDashboard._state_color("converting") == theme.Colors.accent
+
+
+def test_concatenate_s_legend_names_its_wells_colours(qapp):
+    """Each legend row is the colour its wells are drawn in. Concatenate's "merged — no CSV on one side" row stayed
+    the accent while its wells turned amber, so the legend had two accent rows and no amber one (review row F2)."""
+    from datasets.concatenate.dashboard import ConcatDashboard
+
+    rows = dict((label, colour) for colour, label in ConcatDashboard()._legend_items()[1])
+    for stage, label in (("merging", "merging"), ("merged", "merged"), ("warned", "merged — no CSV on one side")):
+        assert rows[label] == _stage(ConcatDashboard, stage), label

@@ -94,10 +94,9 @@ class MergePlatesDashboard(PlateProgress):
         if stage == "merging":
             return theme.Colors.accent
         if stage == "merged":
-            # accent2, not accent -- accent already means "anomaly" on two
-            # other dashboards (Concatenate's merged-with-no-CSV, Subset's
-            # no-rows-matched), and a well merely belonging to "dataset 2" is
-            # not one (see theme.Colors.accent2's own docstring).
+            # accent2, not accent -- accent is a well in progress on every
+            # dashboard (design language, rule 3), and a well merely belonging
+            # to "dataset 2" is done (see theme.Colors.accent2's own docstring).
             return theme.Colors.success if self._well_origin.get(w) == "ds1" else theme.Colors.accent2
         if stage == "pending":
             return theme.Colors.text_secondary

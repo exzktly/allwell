@@ -1,8 +1,11 @@
 """ON-cutoff plotting-tab quick-edit.
 
-The plotting ctxbar carries a Stepper that edits the *active channel's* ON
+The Plotting band's *ON threshold* row opens a page holding a number spec
+(``review/core/plotting_band.ON_CUTOFF``) that edits the *active channel's* ON
 cutoff by writing through the Cell Gating tab's field — the single source of
-truth — so persistence and every consumer stay consistent.
+truth — so persistence and every consumer stay consistent. The Segmentation
+and Image Table quick-edits are hand-built ``Stepper``s synced by
+``refresh_thresh_frac_quick_edit``.
 
 Which cutoff it edits follows the selected Property: an intensity metric edits
 ``thresh_frac_on``, a spot count edits ``thresh_count_on``. The caption, the
@@ -243,53 +246,83 @@ def test_set_noop_without_dataset():
     assert app.redraws == 0
 
 
-def test_refresh_syncs_stepper_with_signals_blocked():
+def _on_cutoff_box(app):
+    """The Plotting band's ON cutoff, rendered from its spec (``plotting_band.ON_CUTOFF``) on the band's binder, the
+    way its page renders it when the row is pressed: ``(box, bound)``."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.core.plotting_band import ON_CUTOFF, plotting_binder
+    from ui.controls.build import ColumnRows, render_rows
+
+    page = QWidget()
+    app._on_cutoff_page = page                  # kept alive for the test
+    bound = render_rows(ColumnRows(page, QVBoxLayout(page)), [ON_CUTOFF], plotting_binder(app._ctx))[ON_CUTOFF.id]
+    return bound.widget, bound
+
+
+def test_refresh_syncs_the_box_without_writing_back(qapp, monkeypatch):
+    """The display sync must not loop back through the write: the binder puts the value in with the box's signals
+    blocked and its change handler ignored, so showing 88 writes nothing."""
+    import review.core.channel_state_controller as csc
+
     app = _FakeApp()
     # R6: a committed value lives on the typed slice (setText alone is an
     # uncommitted keystroke — the change handler is what syncs it).
     app._app_state.cell_gating.thresh_frac_on["gfp"] = 88.0
-    stepper = app._ctx.widgets.register("_plotting_thresh_frac_stepper", _FakeStepper(0.0))
+    box, _bound = _on_cutoff_box(app)
+    writes = []
+    monkeypatch.setattr(csc, "set_on_cutoff", lambda ctx, value, channel=None: writes.append(value))
     refresh_thresh_frac_quick_edit(app._ctx)
-    assert stepper.value() == 88.0
+    assert box.value() == 88.0
+    assert writes == [], f"showing the cutoff wrote it back: {writes}"
     # Signals are restored to unblocked after the display sync.
-    assert stepper.blocked is False
+    assert box.signalsBlocked() is False
 
 
-def test_refresh_follows_active_channel():
+def test_refresh_follows_active_channel(qapp):
     app = _FakeApp()
     app._app_state.cell_gating.thresh_frac_on["gfp"] = 10.0
     app._app_state.cell_gating.thresh_frac_on["mcherry"] = 20.0
-    app._ctx.widgets.register("_plotting_thresh_frac_stepper", _FakeStepper(0.0))
+    box, _bound = _on_cutoff_box(app)
 
     refresh_thresh_frac_quick_edit(app._ctx)
-    assert app._plotting_thresh_frac_stepper.value() == 10.0
+    assert box.value() == 10.0
     app._app_state.channel.active_channel = "mcherry"
     refresh_thresh_frac_quick_edit(app._ctx)
-    assert app._plotting_thresh_frac_stepper.value() == 20.0
+    assert box.value() == 20.0
 
 
-def test_refresh_noop_without_stepper():
-    app = _FakeApp()                            # no _plotting_thresh_frac_stepper
+def test_refresh_noop_without_the_band():
+    app = _FakeApp()                            # no band, so no _plotting_binder
     refresh_thresh_frac_quick_edit(app._ctx)         # must not raise
+    assert app._ctx.widgets.get_or_none("_plotting_binder") is None
 
 
 # ── retargeting onto the count cutoff ────────────────────────────────────────
 
-def test_refresh_shows_the_count_cutoff_for_a_count_metric():
-    """The negative default must survive the stepper's clamp.
+def test_refresh_shows_the_count_cutoff_for_a_count_metric(qapp):
+    """The negative default must survive the box's clamp.
 
     Pinned because the intensity range starts at 0: without widening it first,
     -1 ("every cell, zero-spot ones included") displays as 0 ("at least one
-    spot") — a different population, silently.
+    spot") — a different population, silently. The box is a real spin box,
+    which clamps to its range, so setting the value before the range fails here.
     """
     app = _FakeApp()
-    app._app_state.channel.active_metric = "smfish_count"
     app._app_state.cell_gating.thresh_frac_on["gfp"] = 88.0     # must NOT show
-    stepper = app._ctx.widgets.register("_plotting_thresh_frac_stepper", _FakeStepper(0.0))
+    box, bound = _on_cutoff_box(app)
     refresh_thresh_frac_quick_edit(app._ctx)
-    assert stepper.value() == -1.0
-    assert stepper.minimum == -1.0
-    assert stepper.decimals == 0
+    assert (box.value(), box.minimum(), box.decimals()) == (88.0, 0.0, 1)
+    assert bound.label.text() == "ON threshold"
+
+    app._app_state.channel.active_metric = "smfish_count"
+    refresh_thresh_frac_quick_edit(app._ctx)
+    assert box.value() == -1.0
+    assert box.minimum() == -1.0
+    assert box.decimals() == 0
+    assert bound.label.text() == "ON spots"
+    from review.core.channel_state_controller import ON_COUNT_TIP
+    assert box.toolTip() == ON_COUNT_TIP
 
 
 def test_refresh_relabels_the_caption_with_the_target():
@@ -339,31 +372,48 @@ def test_write_still_targets_the_intensity_cutoff_for_an_intensity_metric(monkey
 
 # ── real wiring on an offscreen ReviewApp ────────────────────────────────
 
-def test_ctxbar_stepper_exists(loaded_app):
-    assert hasattr(loaded_app, "_plotting_thresh_frac_stepper")
+def _open_on_cutoff(app, title: str = "ON threshold"):
+    """Press the Plotting band's ON cutoff row, as a user does, and return the box on the page it opens (built for the
+    inspector when the row is pressed, ``plotting_band.make_on_cutoff_row``)."""
+    from PySide6.QtWidgets import QApplication
+
+    from tests._fold_change_page import open_row, spec_widget
+
+    assert app._notebook.setCurrentByName("Plotting")
+    QApplication.processEvents()
+    return spec_widget(open_row(app._ctx, title), "plotting_on_cutoff")
+
+
+def test_ctxbar_on_cutoff_row_exists(loaded_app):
+    from review.core import inspector_panels
+
     assert hasattr(loaded_app, "_plotting_thresh_frac_grp")
-    # Default before any edit.
-    assert loaded_app._plotting_thresh_frac_stepper.value() == 50.0
+    row = loaded_app._ctx.widgets.get("_plotting_thresh_frac_btn")
+    # Default before any edit, on the row and in the box its page holds.
+    assert row.text() == f"ON threshold: 50 {inspector_panels.CHEVRON}"
+    assert _open_on_cutoff(loaded_app).value() == 50.0
 
 
-def test_stepper_edit_writes_through_to_cell_gating(loaded_app):
-    # Simulate a user nudge: setValue emits valueChanged → _set_thresh_frac_on.
-    loaded_app._plotting_thresh_frac_stepper.setValue(123.0)
+def test_on_cutoff_edit_writes_through_to_cell_gating(loaded_app):
+    # Simulate a user nudge: setValue emits valueChanged → the binder → set_on_cutoff.
+    _open_on_cutoff(loaded_app).setValue(123.0)
     assert loaded_app._get_thresh_frac_on("gfp") == 123.0
     # The Cell Gating tab was force-built and its field is the source of truth.
     edit = loaded_app._cell_gating_thresh_frac_edits.get("gfp")
     assert edit is not None and float(edit.text()) == 123.0
 
 
-def test_stepper_follows_channel_switch(loaded_app):
+def test_on_cutoff_follows_channel_switch(loaded_app):
     from review.core.channel_state_controller import set_active_channel
 
     loaded_app._set_thresh_frac_on(123.0, "gfp")
     loaded_app._set_thresh_frac_on(77.0, "mcherry")
+    box = _open_on_cutoff(loaded_app)
+    # The page stays open across the switches: the box on it follows the channel.
     set_active_channel(loaded_app._ctx, "mcherry")
-    assert loaded_app._plotting_thresh_frac_stepper.value() == 77.0
+    assert box.value() == 77.0
     set_active_channel(loaded_app._ctx, "gfp")
-    assert loaded_app._plotting_thresh_frac_stepper.value() == 123.0
+    assert box.value() == 123.0
 
 
 def test_scope_controls_swap_for_the_view_toggle_on_scatter(loaded_app):
@@ -509,7 +559,12 @@ def test_a_threshold_change_in_phone_layout_keeps_the_stepper_wide_enough(qapp):
     touch stepper, narrower than its two square buttons, so the number between
     them was squeezed to nothing. A real ``Stepper`` in touch mode, refreshed
     the way a tap refreshes it, keeps its touch width; back at the desk it gets
-    the desk pin."""
+    the desk pin.
+
+    The Plotting band's box is a spec-built spin box now, which holds its own
+    number (``widgets/spin_box.py``) and is never pinned; the Segmentation
+    quick-edit is still a ``Stepper`` this refresh re-pins, so it is the one
+    measured here."""
     from ui import theme
     from widgets.stepper import Stepper
 
@@ -520,7 +575,7 @@ def test_a_threshold_change_in_phone_layout_keeps_the_stepper_wide_enough(qapp):
     stepper.setTouchMode(True)
     touch_w = stepper.width()
     assert touch_w > theme.Metrics.stepper_w, "touch mode did not widen the stepper"
-    app._ctx.widgets.register("_plotting_thresh_frac_stepper", stepper)
+    app._ctx.widgets.register("_review_thresh_frac_stepper", stepper)
 
     refresh_thresh_frac_quick_edit(app._ctx)
     assert stepper.value() == 51.0
@@ -534,10 +589,11 @@ def test_a_threshold_change_in_phone_layout_keeps_the_stepper_wide_enough(qapp):
 
 def test_on_threshold_is_a_data_row_whose_page_edits_the_cutoff(loaded_app, qtbot):
     """ON threshold is a row of the inspector's Data tab on the Plotting band ("ON threshold: 50 ›"), not a field
-    on it (the user's decision, #1375). Pressed for real: the page holds the box, a value typed there
-    reaches the active channel's cutoff, and the row reads it back."""
+    on it (the user's decision, #1375). Pressed for real: the page is built for the inspector (owned, not lent: no
+    box exists before the press), it holds the box, a value typed there reaches the active channel's cutoff, and the
+    row reads it back."""
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QWidget
     from review.core import inspector_panels
     from review.core import inspector_service as svc
 
@@ -545,15 +601,20 @@ def test_on_threshold_is_a_data_row_whose_page_edits_the_cutoff(loaded_app, qtbo
     assert app._notebook.setCurrentByName("Plotting")
     QApplication.processEvents()
     row = app._ctx.widgets.get("_plotting_thresh_frac_btn")
-    stepper = app._plotting_thresh_frac_stepper
     panel = inspector_panels.panel_of(row)
     assert panel is not None and panel.tab == "data" and not panel.root
-    assert panel.content.isAncestorOf(stepper), "the box is not on the row's page"
+    assert panel.build is not None, "the row's page is lent, not built for the inspector"
+
+    def boxes():
+        return [w for w in app.findChildren(QWidget) if w.property("specId") == "plotting_on_cutoff"]
+
+    assert boxes() == [], "a box exists before its row was pressed"
     qtbot.mouseClick(row, Qt.LeftButton)
     QApplication.processEvents()
     insp = svc.inspector(app._ctx)
-    assert insp.isAncestorOf(stepper) and stepper.isVisibleTo(insp) and insp.currentWidget() is panel.content
-    stepper.setValue(321.0)
+    (box,) = boxes()
+    assert insp.isAncestorOf(box) and box.isVisibleTo(insp) and insp.currentWidget() is panel.content
+    box.setValue(321.0)
     QApplication.processEvents()
     assert get_thresh_frac_on(app._ctx) == 321.0
     assert "321" in row.text() and row.text().endswith("›")

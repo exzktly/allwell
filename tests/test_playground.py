@@ -486,6 +486,14 @@ def test_repeat_on_change_with_unchanged_frame_and_params_skips_correction(
     assert len(calls) == 1
 
 
+def _on_cutoff_box(app):
+    """The Plotting band's ON cutoff box, on the page its row opens (a spec built when the row is pressed)."""
+    from tests._fold_change_page import open_row, spec_widget
+
+    assert app._notebook.setCurrentByName("Plotting")
+    return spec_widget(open_row(app._ctx, "ON threshold"), "plotting_on_cutoff")
+
+
 def test_ctxbar_threshold_box_reflects_set_value(loaded_app):
     """Regression: the plotting ctxbar threshold box must show the actual
     ThreshFracOn (e.g. after an auto-threshold or Cell Gating edit), not stay at
@@ -493,14 +501,17 @@ def test_ctxbar_threshold_box_reflects_set_value(loaded_app):
     app = loaded_app
     from review.features.home.cell_gating.controller import cell_gating_on_threshold_frac_on_change
     from review.core.channel_state_controller import set_active_channel
+    row = app._ctx.widgets.get("_plotting_thresh_frac_btn")
     set_active_channel(app._ctx, "gfp")
     app._cell_gating_thresh_frac_edits["gfp"].setText("123")
     cell_gating_on_threshold_frac_on_change(app._ctx)
-    assert app._plotting_thresh_frac_stepper.value() == 123.0
+    assert row.text().startswith("ON threshold: 123 ")
+    assert _on_cutoff_box(app).value() == 123.0
     app._cell_gating_thresh_frac_edits["mcherry"].setText("77")
     cell_gating_on_threshold_frac_on_change(app._ctx)
     set_active_channel(app._ctx, "mcherry")
-    assert app._plotting_thresh_frac_stepper.value() == 77.0
+    assert row.text().startswith("ON threshold: 77 ")
+    assert _on_cutoff_box(app).value() == 77.0
 
 
 def test_ctxbar_threshold_box_loads_saved_value(viewer_app, mini_dataset):
@@ -513,17 +524,21 @@ def test_ctxbar_threshold_box_loads_saved_value(viewer_app, mini_dataset):
     pinfo.write_text(json.dumps(info))
     viewer_app._load_path(mini_dataset)
     assert viewer_app._app_state.channel.active_channel == "gfp"
-    assert viewer_app._plotting_thresh_frac_stepper.value() == 200.0
+    assert viewer_app._ctx.widgets.get("_plotting_thresh_frac_btn").text().startswith("ON threshold: 200 ")
+    assert _on_cutoff_box(viewer_app).value() == 200.0
 
 
 def test_ctxbar_threshold_box_does_not_grab_focus(loaded_app):
-    """The threshold box must not auto-grab keyboard focus on show — ClickFocus
-    on the stepper and its inner edit so it only focuses on click."""
-    from PySide6.QtCore import Qt
-    stp = loaded_app._plotting_thresh_frac_stepper
-    assert stp.focusPolicy() == Qt.ClickFocus
-    edit = getattr(stp, "_edit", None)
-    assert edit is not None and edit.focusPolicy() == Qt.ClickFocus
+    """The threshold box must not auto-grab keyboard focus on show. It is
+    built only when its row is pressed (a page of the inspector, built then
+    and deleted when it leaves), so no box exists when the window first
+    shows, and none has the focus."""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    boxes = [w for w in loaded_app.findChildren(QWidget) if w.property("specId") == "plotting_on_cutoff"]
+    assert boxes == [], "the ON cutoff box exists before its row was pressed"
+    focus = QApplication.focusWidget()
+    assert focus is None or focus.property("specId") != "plotting_on_cutoff"
 
 
 def test_threshold_change_redraws_scope_plots(loaded_app, monkeypatch):

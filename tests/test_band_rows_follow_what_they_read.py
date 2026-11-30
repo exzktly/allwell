@@ -45,5 +45,11 @@ def test_the_on_threshold_row_is_titled_what_its_page_says(loaded_app, monkeypat
     # The mini dataset has no spot-count Property, so the answer a spot count would give is given here.
     monkeypatch.setattr(csc, "quick_edit_cutoff_is_count", lambda *_a, **_k: True)
     csc.refresh_thresh_frac_quick_edit(ctx)
-    assert ctx.widgets.get("_plotting_thresh_frac_lbl").text() == "ON spots"
     assert row.text().startswith("ON spots") and inspector_panels.panel_of(row).title == "ON spots"
+    # And the page the row opens says the same: its box is captioned "ON spots" (a spec on the band's binder, built
+    # when the row is pressed).
+    from tests._fold_change_page import open_row, spec_widget
+    from ui.controls.binding import bound_of
+
+    box = spec_widget(open_row(ctx, "ON spots"), "plotting_on_cutoff")
+    assert bound_of(box).label.text() == "ON spots"

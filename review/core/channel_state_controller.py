@@ -1383,38 +1383,63 @@ def quick_edit_cutoff_is_count(ctx, channel: str | None = None) -> bool:
     return channel_supports_smfish(channel, ctx.state.channel.smfish_channels)
 
 
+def quick_edit_cutoff(ctx, channel: str | None = None) -> float:
+    """The cutoff an ON-cutoff quick-edit shows and edits: ThreshCountOn while
+    :func:`quick_edit_cutoff_is_count` says so, else ThreshFracOn — picked by
+    the same predicate :func:`set_on_cutoff` writes by, so the number shown is
+    the number written. The read half of the Plotting band's ON cutoff spec
+    (``review/core/plotting_band.py``)."""
+    count = quick_edit_cutoff_is_count(ctx, channel)
+    return float((get_thresh_count_on if count else get_thresh_frac_on)(ctx, channel))
+
+
+#: The ON-cutoff quick-edits' tooltip while they edit the spot-count cutoff (ThreshCountOn).
+ON_COUNT_TIP = (
+    "A cell is ON when its spot count is above this — drives the "
+    "fraction-on series and the binary overlay. -1 counts every cell, "
+    "including the ones carrying no spots. Same value as the Cell Gating "
+    "tab's ThreshCountOn."
+)
+#: The ON-cutoff quick-edits' tooltip while they edit the intensity cutoff (ThreshFracOn).
+ON_INTENSITY_TIP = (
+    "ON/OFF intensity threshold for the active channel — cells above it "
+    "count toward the fraction-above- and mean-above-threshold series. "
+    "Edits the same value as the Cell Gating tab's ThreshFracOn."
+)
+
+
+def on_cutoff_caption(count: bool) -> str:
+    """What an ON-cutoff quick-edit is called while it edits the count cutoff (*count*) or the intensity one."""
+    return "ON spots" if count else "ON threshold"
+
+
 def refresh_thresh_frac_quick_edit(ctx) -> None:
-    """Sync the ON-cutoff quick-edit Steppers to the active channel's cutoff.
+    """Sync the ON-cutoff quick-edits to the active channel's cutoff.
 
     There are three of these quick-edits — Plotting's band, the Segmentation
     (Review Image) controls row, and the Image Table controls row — all editing
     one per-channel value. *Which* value follows the selected Property: an
     intensity metric edits ThreshFracOn, a spot count edits ThreshCountOn. The
     caption and the range move with the target in the same pass, so the number on
-    screen is always the number being written; the range has to widen *before*
-    the value is set, because ``Stepper.setValue`` clamps to it and the count
-    default is negative — a stepper still pinned at ``minimum=0`` would silently
-    display 0, which means "cells with at least one spot" rather than "every
-    cell".
+    screen is always the number being written.
 
-    Signals are blocked so this display sync doesn't loop back through the write
-    handler (``Stepper.setValue`` emits ``valueChanged``). No-op for any stepper
-    that hasn't been built yet.
+    The Plotting band's is a control spec (``review/core/plotting_band.py``,
+    ``ON_CUTOFF``) on the band's binder: its caption, range, places, tooltip and
+    value are read from the state by the binder, which sets the range before the
+    value, and its row and page are retitled by the binder's own after-refresh
+    hook. So for it this re-reads the binder (:func:`refresh_plotting_band`).
+
+    The other two are hand-built ``Stepper``s, synced here: the range has to
+    widen *before* the value is set, because ``Stepper.setValue`` clamps to it
+    and the count default is negative — a stepper still pinned at ``minimum=0``
+    would silently display 0, which means "cells with at least one spot" rather
+    than "every cell". Signals are blocked so this display sync doesn't loop
+    back through the write handler (``Stepper.setValue`` emits
+    ``valueChanged``). No-op for any stepper that hasn't been built yet.
 
     A8/D-thresh: ctx-native — the status-chip refresh and the cutoff read both
     take ``ctx``, and each quick-edit stepper resolves through ``ctx.widgets``.
     """
-    _COUNT_TIP = (
-        "A cell is ON when its spot count is above this — drives the "
-        "fraction-on series and the binary overlay. -1 counts every cell, "
-        "including the ones carrying no spots. Same value as the Cell Gating "
-        "tab's ThreshCountOn."
-    )
-    _INTENSITY_TIP = (
-        "ON/OFF intensity threshold for the active channel — cells above it "
-        "count toward the fraction-above- and mean-above-threshold series. "
-        "Edits the same value as the Cell Gating tab's ThreshFracOn."
-    )
 
     def _sync(attr: str, *, channel: str | None = None,
               label_attr: str | None = None) -> None:
@@ -1432,7 +1457,7 @@ def refresh_thresh_frac_quick_edit(ctx) -> None:
             # spots", so a suffix repeats in the one place the user is typing.
             stepper.setSuffix("")
             stepper.setValue(float(value))
-            stepper.setToolTip(_COUNT_TIP if count else _INTENSITY_TIP)
+            stepper.setToolTip(ON_COUNT_TIP if count else ON_INTENSITY_TIP)
             # setRange / setDecimals / setSuffix each re-run Stepper._update_size,
             # which resets the width bounds — undoing the setFixedWidth its host
             # row applied at build time and reflowing the band. Re-pin it —
@@ -1443,24 +1468,12 @@ def refresh_thresh_frac_quick_edit(ctx) -> None:
             stepper.blockSignals(blocked)
         lbl = ctx.widgets.get_or_none(label_attr) if label_attr else None
         if lbl is not None:
-            lbl.setText("ON spots" if count else "ON threshold")
+            lbl.setText(on_cutoff_caption(count))
 
-    # Plotting + Segmentation quick-edits have no channel picker of their own —
-    # they edit the app's ACTIVE channel, so they follow it.
-    _sync("_plotting_thresh_frac_stepper", label_attr="_plotting_thresh_frac_lbl")
-    # The Plotting box sits on an inspector page behind the band's "ON threshold: … ›" row, which reads its value:
-    # the value was set with signals blocked, so the row is told.
-    thr_row = ctx.widgets.get_or_none("_plotting_thresh_frac_btn")
-    if thr_row is not None:
-        from review.core import inspector_panels
-
-        # The row and its page are titled what the caption says — "ON spots" for a spot count — not the title they
-        # were built with (review row C4).
-        caption = ctx.widgets.get_or_none("_plotting_thresh_frac_lbl")
-        panel = inspector_panels.panel_of(thr_row)
-        if caption is not None and panel is not None:
-            panel.title = caption.text()
-        inspector_panels.refresh(thr_row)
+    # The Plotting band's quick-edit has no channel picker of its own — it edits
+    # the app's ACTIVE channel; its binder re-reads it, its row and its page.
+    refresh_plotting_band(ctx)
+    # The Segmentation quick-edit follows the active channel too.
     _sync("_review_thresh_frac_stepper", label_attr="_review_thresh_frac_lbl")
 
     # The Image Table quick-edit has its OWN channel dropdown, so it must follow

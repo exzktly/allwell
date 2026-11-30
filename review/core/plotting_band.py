@@ -12,6 +12,13 @@ The two mode switches are specs on the same binder: **Observations** (*Cells* | 
 a plot's points are) and **Points** (*Each observation* | *Per well*, ``plot.points``, the Scatter page's mode). Each is
 the only thing on its Data page, so the page is built for the inspector each time its row opens and deleted when it
 leaves (:func:`make_mode_row`); the rows read their value from the state, and the state's writers refresh the binder.
+
+The **ON threshold** row is a number spec on the same binder (:data:`ON_CUTOFF`, :func:`make_on_cutoff_row`): the active
+channel's ON cutoff, whichever one the selected Property is measured against (``quick_edit_cutoff_is_count``) — the
+spot-count cutoff, captioned *ON spots*, a whole number from −1, or the intensity cutoff, captioned *ON threshold*, to
+one decimal place from 0. Its caption, range, places, tooltip and value are read from the state; a change writes
+``set_on_cutoff``. Its page is built when the row is pressed and deleted when it leaves, and the row and its page are
+titled what the caption says (review row C4).
 """
 
 from __future__ import annotations
@@ -50,7 +57,14 @@ class PlottingBandStore:
         return csc.metric_options(self.ctx, channel_entry=self.channel_entry(),
                                   smfish_channel=self.ctx.state.channel.active_channel)
 
+    def on_cutoff_is_count(self) -> bool:
+        """Whether the ON threshold row edits the spot-count cutoff (the Property is a count) rather than the intensity
+        one. The band edits the active channel's, so no channel is named."""
+        return csc.quick_edit_cutoff_is_count(self.ctx, None)
+
     def read(self, path: str):
+        if path == "plot.on_cutoff":
+            return csc.quick_edit_cutoff(self.ctx, None)
         if decoration_specs.is_path(path):
             return decoration_specs.read(self.ctx, path)
         if path == "plot.observations":
@@ -80,6 +94,8 @@ class PlottingBandStore:
                 set_mode = getattr(getattr(self.ctx.runtime, "scatter", None), "set_mode", None)
                 if set_mode is not None:
                     set_mode(str(value))
+            elif path == "plot.on_cutoff":
+                csc.set_on_cutoff(self.ctx, value)
             elif path == "plot.channel":
                 csc.set_active_channel(self.ctx, csc.channel_key_for_label(self.ctx, str(value or "")))
             elif path == "plot.metric":
@@ -117,6 +133,17 @@ POINTS = ControlSpec(
 MODE_SPECS: tuple[ControlSpec, ...] = (OBSERVATIONS, POINTS)
 
 
+#: The active channel's ON cutoff: the spot-count cutoff (ThreshCountOn) while the Property is a count, else the
+#: intensity cutoff (ThreshFracOn). Caption, range, places and tooltip follow which one it is, so the number on screen is
+#: always the number written.
+ON_CUTOFF = ControlSpec(
+    id="plotting_on_cutoff", kind=k.NUMBER, place=k.data("ON threshold"), bind="plot.on_cutoff",
+    label=lambda s: csc.on_cutoff_caption(s.on_cutoff_is_count()),
+    tooltip=lambda s: csc.ON_COUNT_TIP if s.on_cutoff_is_count() else csc.ON_INTENSITY_TIP,
+    minimum=lambda s: -1.0 if s.on_cutoff_is_count() else 0.0, maximum=1e9, step=1.0,
+    decimals=lambda s: 0 if s.on_cutoff_is_count() else 1)
+
+
 def plotting_binder(ctx) -> Binder:
     """The band's binder (``_plotting_binder``), made on first ask."""
     binder = ctx.widgets.get_or_none("_plotting_binder")
@@ -139,6 +166,45 @@ def make_mode_row(ctx, band, spec: ControlSpec, *, tooltip: str, summary):
     row = inspector_panels.make_spec_panel(spec.label, band, build, ctx=ctx, tab="data", summary=summary)
     row.setToolTip(tooltip)
     binder.after_refresh(lambda: inspector_panels.refresh(row))
+    return row
+
+
+def on_cutoff_summary(store: PlottingBandStore) -> str:
+    """The ON threshold row's value: the cutoff as its box shows it (to the places in force)."""
+    return f"{round(store.read('plot.on_cutoff'), ON_CUTOFF.decimals_for(store)):g}"
+
+
+def make_on_cutoff_row(ctx, band):
+    """The Plotting band's *ON threshold* row (``_plotting_thresh_frac_btn``): a Data row whose page is the one number
+    :data:`ON_CUTOFF`, built for the inspector each time the row opens and deleted when it leaves. The row reads the
+    cutoff from the state, and it and its page are titled what the caption says — *ON spots* for a spot count (review
+    row C4) — on every refresh of the band's binder. Returns the row's button."""
+    import shiboken6
+
+    from review.core import inspector_panels
+
+    binder = plotting_binder(ctx)
+    store = binder.store
+
+    def build(panel, layout) -> None:
+        render_rows(ColumnRows(panel, layout), [ON_CUTOFF], binder)
+        binder.refresh()
+
+    row = inspector_panels.make_spec_panel(
+        csc.on_cutoff_caption(False), band, build, ctx=ctx, tab="data", summary=lambda: on_cutoff_summary(store))
+    # The tooltip the row has always carried: the intensity cutoff's. The page's box carries the one in force.
+    row.setToolTip(csc.ON_INTENSITY_TIP)
+    ctx.widgets.register("_plotting_thresh_frac_btn", row)
+
+    def keep_current() -> None:
+        if not shiboken6.isValid(row):
+            return
+        panel = inspector_panels.panel_of(row)
+        if panel is not None:
+            panel.title = ON_CUTOFF.label_for(store)
+        inspector_panels.refresh(row)
+
+    binder.after_refresh(keep_current)
     return row
 
 

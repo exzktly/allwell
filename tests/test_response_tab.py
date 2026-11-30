@@ -1097,10 +1097,10 @@ def test_the_fold_change_popover_is_built_and_registers_this_tabs_combos(
     """Built through the real installer, so the scope's widget names are the
     ones the cross-tab sync actually looks for.
 
-    ``_sync_widgets_to_state`` finds each scope's combos by
-    ``_fc_ctrl_combo_<scope>`` / ``_fc_baseline_combo_<scope>``. A scope
-    registered under one name whose installer registers another is a control
-    that changes nothing on the other tabs — offered, connected, and inert.
+    The scope's descriptor names its combos ``_fc_ctrl_combo_<scope>`` /
+    ``_fc_baseline_combo_<scope>``, and the specs register their widgets under
+    those names. The cross-tab sync no longer reads them (it refreshes the
+    page's binder, ``_fc_binder_<scope>``), so the binder is held too.
     """
     from widgets.control_band import ControlBand
 
@@ -1122,6 +1122,7 @@ def test_the_fold_change_popover_is_built_and_registers_this_tabs_combos(
 
     assert tab.w("_fc_ctrl_combo_response") is not None
     assert tab.w("_fc_baseline_combo_response") is not None
+    assert tab.w("_fc_binder_response") is not None
     assert layout is not None
 
 

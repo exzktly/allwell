@@ -157,7 +157,7 @@ def test_line_fold_change_inside_the_inspector_writes_the_shared_fold_change_sta
     fold.click()
     QApplication.processEvents()
     content = panels.panel_of(fold).content
-    baseline = next(c for c in content.findChildren(QComboBox) if type(c).__name__ == "_BaselineCombo")
+    baseline = next(c for c in content.findChildren(QComboBox) if c.property("specId") == "fc_baseline")
     assert baseline.isVisibleTo(window), "the Fold change page does not show its baseline control"
     assert ctx.state.plot.fc_vs_t0_on is False
     baseline.setCurrentIndex(baseline.findText(_EARLIEST_LABEL))

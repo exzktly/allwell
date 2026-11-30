@@ -710,8 +710,10 @@ WALK_EXEMPT = {
                                              "tests/test_batch_export_controls_are_specs.py, "
                                              "test_batch_export_nanowell_mode.py and "
                                              "test_batch_export_bar_histogram.py",
-    "review.core.fold_change_specs": "the plain Fold change controls, held by the binders of the pages that carry the "
-                                     "panel (Bar and Response), so those pages' walks reach them; "
+    "review.core.fold_change_specs": "the Fold change controls (Control, Baseline, operators, Order, render, "
+                                     "per-sample row), held by the binders of the pages that carry the panel; Bar's "
+                                     "lent page is built with the page, so its walk reaches them, while Line's and "
+                                     "Response's are built for the inspector when the row is pressed; "
                                      "tests/test_fold_change_specs.py drives them through the real installer",
     "review.core.statistics_specs": "the SEM / SD choice and the per-FOV switch, held by the binders of the pages that "
                                     "carry a Statistics row (Bar and Heat Map, whose kept Statistics page is built with "

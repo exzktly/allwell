@@ -13,11 +13,9 @@ from PySide6.QtWidgets import (
     QFrame, QScrollArea, QWidget,
 )
 
-from review.core.fold_change_controls_view import (
-    install_fold_change_controls,
-)
+from review.core.fold_change_controls_view import make_fold_change_panel
 from review.core import inspector_panels as _panels
-from review.core.inspector_panels import make_popover_button, make_spec_panel
+from review.core.inspector_panels import make_spec_panel
 from review.core.ui_helpers import (
     build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area, make_style_button,
     plotting_band_slot,
@@ -124,12 +122,11 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # state — a control picked here is picked there. Its own scope, so a redraw
     # requested while this leaf is on screen reaches this figure rather than
     # being deferred as though the tab were hidden.
-    fc_button, fc_panel, fc_layout = make_popover_button("Fold change", band, ctx=ctx, tab="data")
-    fc_button.setToolTip(
-        "Fold-change normalization (vs a control well/set or a baseline "
-        "timepoint). vs t0 needs more than one timepoint drawn.")
-    install_fold_change_controls(ctx, fc_panel, fc_layout, scope="response", binder=binder)
-    band.add_action(fc_button)
+    # Specs only, so the page is built for the inspector each time the row opens and deleted when it leaves.
+    band.add_action(make_fold_change_panel(
+        ctx, band, scope="response", binder=binder,
+        tooltip="Fold-change normalization (vs a control well/set or a baseline "
+                "timepoint). vs t0 needs more than one timepoint drawn."))
 
     # ``cells_cb`` is required rather than optional, deliberately: a tab cannot
     # acquire this menu without offering the cells its plot was drawn from. It

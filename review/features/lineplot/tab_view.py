@@ -81,12 +81,10 @@ def build_line_graphs_tab(ctx, parent: QWidget) -> None:
 
     # Fold-change normalization collapses into a popover button (C1) so it no
     # longer needs its own row.
-    from review.core.fold_change_controls_view import install_fold_change_controls
-    from review.core.inspector_panels import make_popover_button
-    _fc_btn, _fc_panel, _fc_lay = make_popover_button("Fold change", line_ctrl, ctx=ctx, tab="data")
-    _fc_btn.setToolTip("Fold-change normalization (vs a control well/set or a baseline timepoint)")
-    install_fold_change_controls(ctx, _fc_panel, _fc_lay, scope="line")
-    line_ctrl.add_action(_fc_btn)
+    from review.core.fold_change_controls_view import make_fold_change_panel
+    line_ctrl.add_action(make_fold_change_panel(
+        ctx, line_ctrl, scope="line",
+        tooltip="Fold-change normalization (vs a control well/set or a baseline timepoint)"))
 
     # The error band's statistic (SEM/SD) and its replicate unit (Spread: FOV) change the numbers the band is
     # drawn from, so they are the Data tab's Statistics row (``review/core/statistics_panel.py``). The page has

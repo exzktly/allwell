@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QToolButton,
     QWidget,
@@ -33,6 +33,7 @@ from ui import buttons, theme
 from ui.controls import spec as k
 from ui.controls.binding import Binder, Bound
 from ui.controls.spec import ControlSpec, Option
+from widgets.labeled_combo import LabeledComboBox
 
 #: What ends a page row (``review.core.inspector_panels.CHEVRON``, spelled here: ui/ may not import a pane).
 CHEVRON = "›"
@@ -40,10 +41,16 @@ CHEVRON = "›"
 
 # ── adapters: how the binder drives each kind ────────────────────────────────
 
+def _refuse_separators(kind: str, options) -> None:
+    if any(o.separator for o in options):
+        raise ValueError(f"a separator is a rule between a choice's entries, not an entry of a {kind}")
+
+
 class _ComboAdapter:
     def __init__(self, combo: QComboBox) -> None:
         self.w = combo
         self._options: list[Option] | None = None
+        self._rules: frozenset[int] = frozenset()      # the rows that are separators: never a value, never shown
 
     def set_options(self, options: list[Option]) -> None:
         # Skipped only when the combo holds these very entries, values and all: a writer outside the binder that refills
@@ -52,8 +59,12 @@ class _ComboAdapter:
                 self.w.itemData(i) == o.value and self.w.itemText(i) == o.label for i, o in enumerate(options)):
             return
         self._options = list(options)
+        self._rules = frozenset(i for i, o in enumerate(options) if o.separator)
         self.w.clear()
         for option in options:
+            if option.separator:
+                self.w.insertSeparator(self.w.count())
+                continue
             self.w.addItem(option.label, option.value)
             row = self.w.count() - 1
             if option.tip:
@@ -68,16 +79,18 @@ class _ComboAdapter:
 
     def set_value(self, value) -> None:
         for i in range(self.w.count()):
-            if self.w.itemData(i) == value:
+            if i not in self._rules and self.w.itemData(i) == value:
                 if self.w.currentIndex() != i:
                     self.w.setCurrentIndex(i)
                 return
 
     def shown(self):
-        return self.w.currentData() if self.w.currentIndex() >= 0 else None
+        return self.w.currentData() if self.w.currentIndex() >= 0 and self.w.currentIndex() not in self._rules else None
 
     def connect(self, on_user_change) -> None:
-        self.w.currentIndexChanged.connect(lambda _i: on_user_change(self.w.currentData()))
+        # A separator is never a choice: were one ever made current, it is not written as a user's.
+        self.w.currentIndexChanged.connect(
+            lambda i: None if i in self._rules else on_user_change(self.w.currentData()))
 
 
 class _SegmentedAdapter:
@@ -86,6 +99,7 @@ class _SegmentedAdapter:
         self._values: list = []
 
     def set_options(self, options: list[Option]) -> None:
+        _refuse_separators("segmented control", options)
         values = [o.value for o in options]
         if values != self._values:
             if self._values:
@@ -325,6 +339,7 @@ class _MultiAdapter:
         self._options: list[Option] = []
 
     def set_options(self, options: list[Option]) -> None:
+        _refuse_separators("multi-select", options)
         if options == self._options:
             return
         chosen = set(self.w.checked())
@@ -351,6 +366,36 @@ class _MultiAdapter:
 
 # ── one builder per kind ─────────────────────────────────────────────────────
 
+class _OpeningCombo(QComboBox):
+    """A choice that says when its popup is about to open (``popupAboutToShow``), for ``refresh_on_open``: the binder
+    re-lists it then. A subclass, because Qt calls ``showPopup`` itself from a click and a patched instance would not
+    be reached."""
+
+    popupAboutToShow = Signal()
+
+    def showPopup(self) -> None:                        # type: ignore[override]
+        self.popupAboutToShow.emit()
+        super().showPopup()
+
+
+class _OpeningLabeledCombo(LabeledComboBox):
+    """:class:`_OpeningCombo` for a choice that sizes to its current entry (``compact``)."""
+
+    popupAboutToShow = Signal()
+
+    def showPopup(self) -> None:                        # type: ignore[override]
+        self.popupAboutToShow.emit()
+        super().showPopup()
+
+
+def _opening_combo(spec: ControlSpec, label: str, parent: QWidget | None) -> QComboBox:
+    if spec.compact:
+        box = _OpeningLabeledCombo(label, parent)
+        box.setLabelShown(False)
+        return box
+    return _OpeningCombo(parent)
+
+
 def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bool = False, store=None):
     """``(widget, adapter)`` for *spec*: a widget of its kind, its constant attributes set; its values, options and
     state are the binder's to fill. A segmented control's segments are made here, from *store*, because they are
@@ -358,7 +403,9 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     kind = spec.kind
     label = spec.label_for(store)
     if kind == k.CHOICE:
-        if spec.compact:
+        if spec.refresh_on_open:
+            w = _opening_combo(spec, label, parent)
+        elif spec.compact:
             from widgets.labeled_combo import unlabelled
             w = unlabelled(label, parent)
         else:

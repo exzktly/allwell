@@ -28,7 +28,7 @@ def _another_value(spec, store, tmp_path):
     none (a choice with one entry)."""
     current = store.read(spec.bind)
     if spec.kind in (k.CHOICE, k.SEGMENTED):
-        values = [o.value for o in spec.options_for(store) if o.enabled and o.value != current]
+        values = [o.value for o in spec.options_for(store) if o.enabled and not o.separator and o.value != current]
         return values[-1] if values else None
     if spec.kind in (k.CHECKBOX, k.SWITCH):
         return not current

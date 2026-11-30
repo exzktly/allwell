@@ -23589,7 +23589,9 @@ Measured on rendered widgets (`tests/_layout_checks.SPEC_CHECKS`, run by the pag
 by `tests/test_every_spec_shows_its_state.py`): every spec-rendered control's label is shown and whole
 (`spec_labels_clipped`); each shows its bound state's value — a switch's knob, not its checked flag
 (`spec_values_wrong`); a control greyed on its own account says why (`spec_disabled_without_reason`); a dialog's one
-primary is its default (`dialog_primary_is_default`). Each has a case it fires on and one it passes in
+primary is its default (`dialog_primary_is_default`; the walk opens Copy and Reset analysis, and
+`tests/test_every_converted_dialog_has_its_primary_as_the_default.py` opens the rest of the converted dialogs the way the app
+does, asserting each is a `QDialog` and which primaries it shows). Each has a case it fires on and one it passes in
 `tests/test_guards_bite.py`. `tests/test_every_spec_shows_its_state.py` walks every page in `tests/_spec_pages.py`,
 built through its real builder: in each of its views, each control the view offers is given another value through
 the store, and every home it is rendered into must show what the store reads back; a module defining `SPECS` that is

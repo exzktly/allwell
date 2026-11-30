@@ -130,11 +130,20 @@ class Option:
     #: A rule drawn between entries of a choice (``QComboBox.insertSeparator``): never selectable, never a value. It
     #: carries no value and no label; make one with :func:`separator`. A choice (``CHOICE``) only.
     separator: bool = False
+    #: A caption over the entries that follow it (a family of columns): never selectable, never a value, never
+    #: written. It carries a label and no value; make one with :func:`heading`. A choice (a disabled row of the combo)
+    #: or a multi-select (a caption among the check rows) only.
+    heading: bool = False
 
 
 def separator() -> Option:
     """The rule between two groups of a choice's entries."""
     return Option(None, "", separator=True)
+
+
+def heading(label: str) -> Option:
+    """A caption over the entries that follow it."""
+    return Option(None, label, heading=True)
 
 
 #: What a predicate or a provider receives: the page's store (``ui.controls.binding.Store``).
@@ -285,6 +294,9 @@ def spec_problems(spec: ControlSpec) -> list[str]:
     if spec.kind != CHOICE and spec.options is not None and not callable(spec.options) and any(
             o.separator for o in spec.options):
         out.append(f"a separator is a rule between a choice's entries, not an entry of a {spec.kind}")
+    if spec.kind not in (CHOICE, MULTI) and spec.options is not None and not callable(spec.options) and any(
+            o.heading for o in spec.options):
+        out.append(f"a heading captions the entries of a choice or a multi-select, not those of a {spec.kind}")
     if spec.refresh_on_open and spec.kind != CHOICE:
         out.append("only a choice re-lists its entries when its popup opens")
     if spec.commit not in ("finish", "change", "set", "enter"):

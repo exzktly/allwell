@@ -17,7 +17,8 @@ from PySide6.QtWidgets import QTabBar, QVBoxLayout, QWidget
 from review.core.band_fixed_actions import finish_band
 from review.core.cell_lasso_view import make_lasso_button
 from review.core.cell_picking import wire_cell_picking
-from review.core.inspector_panels import make_popover_button
+from review.core import inspector_panels
+from review.core.inspector_panels import make_spec_panel
 from review.core.ui_helpers import (
     apply_plot_card_decorators, build_plot_save_menu, make_plot_area, make_style_button, no_selection_reason,
     wrap_with_empty_state,
@@ -27,7 +28,7 @@ from review.features.multivariate import controller as mv_ctrl
 from review.features.multivariate import controls
 from review.features.multivariate import state as mv_state
 from review.features.multivariate.cell_scope_compute import cell_scope
-from review.features.multivariate.feature_picker_view import build_feature_picker, features_summary
+from review.features.multivariate.feature_picker_view import features_summary
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
@@ -89,21 +90,21 @@ def build_multivariate_tab(ctx, parent: QWidget) -> None:
     def placed(home, section=""):
         return [s for s in controls.SPECS if s.place.home == home and (not section or s.place.section == section)]
 
-    feat_btn, feat_panel, feat_lay = make_popover_button(
-        "Features", band, ctx=ctx, tab="data", summary=lambda: features_summary(ctx))
+    # Standardize and the column picker are specs, so the Features page is built for the inspector each time the row
+    # opens and deleted when it leaves. Standardize changes the numbers the matrix is built from, so it is a Data
+    # choice: with the columns it standardizes, not on Display and not on the band (which keeps the mode on one row;
+    # #1375).
+    def _build_features(panel, lay) -> None:
+        render_rows(ColumnRows(panel, lay), placed("data", "Features"), binder, registry=reg)
+        binder.widget("features").setObjectName("MvFeatureList")
+        binder.refresh()
+
+    feat_btn = make_spec_panel("Features", band, _build_features, ctx=ctx, tab="data",
+                               summary=lambda: features_summary(ctx))
     feat_btn.setToolTip("Choose which per-cell feature columns form the matrix")
-    build_feature_picker(ctx, feat_lay)
+    binder.after_refresh(lambda: inspector_panels.refresh(feat_btn))
     reg.register("_mv_features_btn", feat_btn)
     band.add_action(feat_btn)
-
-    # Standardize changes the numbers the matrix is built from, so it is a Data choice: on the Features page with
-    # the columns it standardizes, not on Display and not on the band (which keeps the mode on one row; #1375).
-    own_data = QWidget(feat_panel)
-    own_lay = QVBoxLayout(own_data)
-    own_lay.setContentsMargins(0, 0, 0, 0)
-    own_lay.setSpacing(feat_lay.spacing())
-    render_rows(ColumnRows(own_data, own_lay), placed("data", "Features"), binder, registry=reg)
-    feat_lay.insertWidget(0, own_data)
 
     export_btn, export_menu, _export_data_act = build_plot_save_menu(
         ctx, band,

@@ -15,17 +15,19 @@ pytest.importorskip("PySide6")
 def test_the_features_row_follows_a_refill(loaded_app):
     from review.core import inspector_panels
 
+    from review.features.multivariate import controller as mvc
+
     app = loaded_app
     ctx = app._ctx
     assert app._notebook.setCurrentByName("Multivariate")
-    ctx.runtime.multivariate.refresh_feature_picker()
+    mvc.mv_refresh_inputs(ctx)
     row = ctx.widgets.get("_mv_features_btn")
     st = ctx.state.feature_slice("multivariate")
     present = list(st.feature_cols)
     st.feature_cols = present + ["a column this dataset does not have"]
     inspector_panels.refresh(row)
     stale = row.text()
-    ctx.runtime.multivariate.refresh_feature_picker()     # what a load or a channel change runs
+    mvc.mv_refresh_inputs(ctx)     # what a load or a channel change runs
     assert st.feature_cols == present
     assert row.text() != stale, f"the row still reads {stale!r} after the list was refilled"
 

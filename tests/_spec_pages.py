@@ -354,6 +354,10 @@ def _multivariate_views(ctx):
     from review.features.multivariate import state as mv
 
     def show(mode):
+        # Standardize and the column picker are on the Features page, built for the inspector when its row opens.
+        from tests._fold_change_page import open_row
+
+        open_row(ctx, "Features")
         st = ctx.state.feature_slice("multivariate")
         st.mode, st.cluster_method = mode, "hierarchical"
         mvc.refresh_controls(ctx)

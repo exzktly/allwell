@@ -6618,3 +6618,20 @@ def test_spec_value_check_skips_a_separator_and_still_catches_a_wrong_entry(qtbo
     combo.setCurrentIndex(0)
     combo.blockSignals(False)
     assert [f.check for f in lc.spec_values_wrong(win)] == ["spec value"]
+
+
+def test_spec_value_check_skips_a_heading_and_still_catches_a_wrong_entry(qtbot):
+    """A choice with a caption row among its entries: the check must neither read the caption as a value nor miss a
+    control showing the wrong entry beneath it."""
+    from tests import _layout_checks as lc
+    from ui.controls.spec import Option, heading
+
+    spec = _metric_spec(options=(heading("Counts"), Option("n", "Cell count"), heading("Areas"),
+                                 Option("c", "Confluence")))
+    win, binder, built = _spec_window(qtbot, [spec], {"p.metric": "c"})
+    assert lc.spec_values_wrong(win) == []
+    combo = built["metric"].widget
+    combo.blockSignals(True)
+    combo.setCurrentIndex(1)
+    combo.blockSignals(False)
+    assert [f.check for f in lc.spec_values_wrong(win)] == ["spec value"]

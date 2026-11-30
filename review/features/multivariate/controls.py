@@ -1,6 +1,7 @@
 """The Multivariate page's controls as specs (``ui.controls``): the options of whichever of its four modes is shown
 (Correlation's view, Dimension reduction's method and colour, Clustering's method, k and linkage, Faceting's value,
-rows, columns and statistic), the Timepoint filter all four share, and Standardize on its Features page.
+rows, columns and statistic), the Timepoint filter all four share, and the Features page: Standardize and the column
+picker, a multi-select over the dataset's feature columns with each family (Intensity / Shape / Ratios) as a heading.
 
 The four modes are page tabs (``tab_view._build_mode_tabs``), one state (``MultivariateState.mode``). A control a mode
 offers is a ``visible`` predicate of that mode (:meth:`MultivariateStore.in_mode`), so a mode change is a state change
@@ -9,8 +10,7 @@ like any other and the binder re-reads which controls the page offers (``control
 What each control is is written here once; :class:`MultivariateStore` is the only place that knows how a path maps
 onto the state, and a write goes through the controller's setters (``mv_set_*``), which save, refresh and recompute.
 
-Not specs: the mode tabs themselves (page tabs, not a control kind), and the Features page's column picker (a
-multi-select over the dataset's columns, ``feature_picker_view``).
+Not specs: the mode tabs themselves (page tabs, not a control kind).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from review.features.multivariate import state as mv_state
 from review.features.multivariate.collect import available_feature_columns, column_display_label
 from ui import theme
 from ui.controls import spec as k
-from ui.controls.spec import ControlSpec, Option
+from ui.controls.spec import ControlSpec, Option, heading
 
 COLOR_BY = (("group", "Group"), ("well", "Well"), ("timepoint", "Timepoint"), ("cluster", "Cluster"))
 FACET_FACTORS = (("well", "Well"), ("timepoint", "Timepoint"), ("group", "Group"))
@@ -59,6 +59,7 @@ class MultivariateStore:
         self.ctx = ctx
         self.timepoints: list[float] = []
         self.feature_columns: list[tuple[str, str]] = []        # (column, label)
+        self.feature_families: list[tuple[str, list[tuple[str, str]]]] = []     # (family, [(column, label)])
         self.methods = mv_ctrl.mv_dimred_methods_available()
 
     @property
@@ -67,8 +68,9 @@ class MultivariateStore:
 
     def reload(self) -> None:
         self.timepoints = [float(t) for t in get_all_timepoints(self.ctx)]
-        self.feature_columns = [(col, column_display_label(self.ctx, col))
-                                for cols in available_feature_columns(self.ctx).values() for col in cols]
+        self.feature_families = [(family, [(col, column_display_label(self.ctx, col)) for col in cols])
+                                 for family, cols in available_feature_columns(self.ctx).items()]
+        self.feature_columns = [pair for _family, pairs in self.feature_families for pair in pairs]
 
     def in_mode(self, mode: str) -> bool:
         return self.st.mode == mode
@@ -82,6 +84,8 @@ class MultivariateStore:
                 if tp_close(tp, st.timepoints[0]):
                     return tp
             return st.timepoints[0]
+        if path == "multivariate.feature_cols":
+            return frozenset(st.feature_cols)
         field = path.split(".", 1)[1]
         if path.startswith("multivariate.") and field in self._SETTERS:
             return getattr(st, field)
@@ -90,6 +94,11 @@ class MultivariateStore:
     def write(self, path: str, value) -> None:
         if path == "multivariate.timepoint":
             mv_ctrl.mv_set_timepoints(self.ctx, [] if value is None else [value])
+            return
+        if path == "multivariate.feature_cols":
+            # The columns in the list's own order, as the picker has always reported them.
+            ticked = set(value or ())
+            mv_ctrl.mv_set_features(self.ctx, [col for col, _label in self.feature_columns if col in ticked])
             return
         field = path.split(".", 1)[1]
         setter = self._SETTERS.get(field) if path.startswith("multivariate.") else None
@@ -102,6 +111,12 @@ def _dimred_options(s: MultivariateStore) -> list[Option]:
     return [Option(key, label, enabled=bool(s.methods.get(key, False)),
                    tip="" if s.methods.get(key, False) else f"Install scikit-learn / umap-learn to enable {label}")
             for key, label in DIMRED_METHODS]
+
+
+def _feature_options(s: MultivariateStore) -> list[Option]:
+    """The dataset's feature columns, each family under its heading (Intensity / Shape / Ratios)."""
+    return [option for family, pairs in s.feature_families
+            for option in (heading(family), *[Option(col, label) for col, label in pairs])]
 
 
 def _facet_value_options(s: MultivariateStore) -> list[Option]:
@@ -169,4 +184,9 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="standardize", kind=k.SWITCH, label="Standardize", place=k.data("Features"),
                 bind="multivariate.standardize", disabled=_standardize_disabled, tooltip=STANDARDIZE_TIP,
                 registry="_mv_standardize_cb"),
+    # The columns that form the matrix: one tick each, under a heading per family; All and None are the list's own pair.
+    # Its page is titled Features, which names it.
+    ControlSpec(id="features", kind=k.MULTI, label="Features", place=k.data("Features"),
+                bind="multivariate.feature_cols", options=_feature_options, registry="_mv_feature_list",
+                label_hidden="its page is titled Features", extra={"empty_text": "No feature columns in this dataset."}),
 )

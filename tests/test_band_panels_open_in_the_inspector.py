@@ -101,14 +101,18 @@ def test_multivariate_features_is_the_one_multi_select_and_a_tick_reaches_the_ma
     (features,) = [b for b in _buttons(ctx, window) if panels.panel_of(b).title == "Features"]
     st = ctx.state.feature_slice("multivariate")
     features.click()
-    picker = ctx.widgets.get("_mv_feature_list")
+    from tests._fold_change_page import spec_widget
+
+    picker = spec_widget(svc.inspector(ctx).currentWidget(), "features")     # a spec, built when the row opens
     assert isinstance(picker, MultiSelect) and svc.inspector(ctx).isAncestorOf(picker)
     assert picker.headings(), "the columns are not captioned by family"
     boxes, keys = picker.boxes(), picker.keys()
     assert len(boxes) >= 3
     # A saved choice is shown ticked when the page is filled — the second column, so "none" and "the first" differ.
     st.feature_cols = [keys[1]]
-    ctx.runtime.multivariate.refresh_feature_picker()
+    from review.features.multivariate import controller as mvc
+
+    mvc.mv_refresh_inputs(ctx)
     boxes, keys = picker.boxes(), picker.keys()
     assert [b.isChecked() for b in boxes] == [i == 1 for i in range(len(boxes))]
     before = list(st.feature_cols)

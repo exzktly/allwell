@@ -1027,23 +1027,31 @@ def _reap_widgets_the_test_created(request):
 
 
 def delete_new_windows(app, before: set) -> None:
-    """Delete every window *app* has that is not in *before* (C++ addresses) and has no parent.
+    """Delete every window *app* has that is not in *before* (C++ addresses), each exactly once.
 
-    A window with a parent goes with that parent: a combo box's popup list is a top-level ``QFrame`` whose parent is
-    the combo. Listing the windows wraps it in Python, and deleting its combo's window first frees it behind the
-    wrapper's back, so deleting it afterwards is a second delete of freed memory — a segfault that takes a whole
-    worker down (``tests/test_the_reaper_deletes_only_parentless_windows.py``). So the windows are chosen, by asking
-    each its parent, before any of them is deleted; and parentless windows are not each other's children, so
-    deleting one frees no other."""
+    A window with a parent goes with that parent when the parent's window is itself being deleted: a combo box's
+    popup list is a top-level ``QFrame`` whose parent is the combo. Listing the windows wraps it in Python, and deleting
+    its combo's window first frees it behind the wrapper's back, so deleting it afterwards is a second delete of freed
+    memory — a segfault that takes a whole worker down (``tests/test_the_reaper_deletes_only_parentless_windows.py``).
+    A window whose parent outlives the test (a dialog parented to a window made before it) is deleted itself, first,
+    or it would be left running into the tests after it. So every choice is made, by asking each window its parent,
+    before any is deleted."""
     import shiboken6
 
-    doomed = []
+    fresh = []
     for widget in list(app.topLevelWidgets()):
         addr = _cpp_id(widget)
-        if addr is None or addr in before or widget.parentWidget() is not None:
-            continue
-        doomed.append(widget)
-    for widget in doomed:
+        if addr is not None and addr not in before:
+            fresh.append((addr, widget))
+    fresh_addrs = {addr for addr, _w in fresh}
+    orphans, kept_by_survivor = [], []
+    for _addr, widget in fresh:
+        parent = widget.parentWidget()
+        if parent is None:
+            orphans.append(widget)
+        elif _cpp_id(parent.window()) not in fresh_addrs:
+            kept_by_survivor.append(widget)          # its parent stays: nothing else would delete it
+    for widget in kept_by_survivor + orphans:
         if shiboken6.isValid(widget):
             shiboken6.delete(widget)
 

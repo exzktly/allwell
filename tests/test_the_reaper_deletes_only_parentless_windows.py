@@ -50,6 +50,17 @@ for _ in range(200):
 
     conftest.delete_new_windows(_App(), before)
     assert not shiboken6.isValid(window), "the test's window was left alive"
+
+# A window whose parent outlives the test is still deleted: nothing else would.
+keeper = QWidget()
+keeper.show()
+before = {{conftest._cpp_id(w) for w in app.topLevelWidgets()}}
+from PySide6.QtWidgets import QDialog
+dialog = QDialog(keeper)
+dialog.show()
+conftest.delete_new_windows(app, before)
+assert not shiboken6.isValid(dialog), "a dialog parented to a window from before the test was left running"
+assert shiboken6.isValid(keeper)
 print("reaped")
 """
 

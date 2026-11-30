@@ -112,3 +112,32 @@ def test_pressing_brightness_opens_it_on_the_appearance_tab(loaded_app):
     inspector_service.pop(ctx)
     assert inspector_panels.press(ctx.widgets.get("_cell_browser_lut_btn"))
     assert inspector_service.inspector(ctx).currentTab() == "appearance"
+
+
+def test_the_brightness_page_is_rebuilt_in_place_under_a_page_pushed_over_it(loaded_app, monkeypatch):
+    """A colour page opened from a swatch sits over the Brightness page. A channel change then builds Brightness again
+    where it stands: the colour page stays on top, and leaving it shows Brightness with the new channel (popping the top
+    page and pressing the row would close the colour page, and left Brightness shut when the inspector had been opened for
+    the colour page alone)."""
+    import shiboken6
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_panels, inspector_service
+    from review.features.image_browser.cell_browser import tab_view as cbt
+    from review.features.image_browser.controller import show_image_browser_subtab
+
+    ctx = loaded_app._ctx
+    assert show_image_browser_subtab(ctx, "Cell Browser")
+    chans = list(cbt.cell_browser_channels(ctx))
+    inspector_service.pop(ctx)
+    assert inspector_panels.press(ctx.widgets.get("_cell_browser_lut_btn"))
+    brightness = inspector_service.inspector(ctx).currentWidget()
+    over = QLabel("a colour page")
+    assert inspector_service.push(ctx, "cell_browser/colour/x", "colour", over, tab="appearance")
+    monkeypatch.setattr(cbt, "cell_browser_channels", lambda _ctx: [*chans, "NEWCHAN"])
+    cbt.cell_browser_refresh_lut_rows(ctx)
+    assert inspector_service.inspector(ctx).currentWidget() is over, "the page on top was closed"
+    assert shiboken6.isValid(brightness)
+    assert "cb_lut_NEWCHAN" in {b.spec.id for b in ctx.widgets.get("_cell_browser_binder").controls()}
+    inspector_service.pop(ctx)
+    assert inspector_service.inspector(ctx).currentWidget() is brightness

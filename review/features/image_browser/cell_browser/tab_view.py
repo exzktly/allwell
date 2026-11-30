@@ -264,6 +264,7 @@ def _build_lut_page(ctx, panel, lay) -> None:
     rows = {}
     channels = tuple(cell_browser_channels(ctx))
     ctx.widgets.register("_cell_browser_lut_built_for", channels)       # what the open page shows (see the refresh below)
+    ctx.widgets.register("_cell_browser_lut_page", (panel, lay))         # what the refresh below builds again in place
     for i, tok in enumerate(channels):
         lut_spec, tint_spec = cb_controls.channel_specs(tok)
         # The channel's range is the one range component (``widgets.range_page``):
@@ -311,15 +312,20 @@ def _build_lut_page(ctx, panel, lay) -> None:
 def cell_browser_refresh_lut_rows(ctx) -> None:
     """The dataset's channels changed: a Brightness page that is open shows the old ones, so it is built again for the
     new (a closed page is built from the channels each time it is pressed, so has nothing to refresh)."""
-    from review.core import inspector_panels, inspector_service
+    import shiboken6
 
     binder = ctx.widgets.get_or_none("_cell_browser_binder")
-    button = ctx.widgets.get_or_none("_cell_browser_lut_btn")
-    panel = inspector_panels.panel_of(button) if button is not None else None
-    if panel is not None and panel.shown and ctx.widgets.get_or_none("_cell_browser_lut_built_for") != tuple(
-            cell_browser_channels(ctx)):
-        inspector_service.pop(ctx)
-        inspector_panels.press(button)
+    built = ctx.widgets.get_or_none("_cell_browser_lut_page")           # (page, layout) while the page is in the inspector
+    if (built is not None and shiboken6.isValid(built[0]) and shiboken6.isValid(built[1])
+            and ctx.widgets.get_or_none("_cell_browser_lut_built_for") != tuple(cell_browser_channels(ctx))):
+        # Rebuilt where it stands: another page (the colour page) may be on top of it, and leaving that would close it.
+        page, layout = built
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                shiboken6.delete(widget)
+        _build_lut_page(ctx, page, layout)
         return
     if binder is not None:
         binder.refresh()

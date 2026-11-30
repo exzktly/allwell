@@ -141,6 +141,10 @@ def test_the_custom_format_rows_are_offered_by_the_plate_format_alone(tab):
 
 
 def test_a_refresh_leaves_each_boxs_tooltip_and_placeholder_as_the_spec_set_them(tab):
+    # With the mode off a box is greyed, and its tooltip ends with why (``nc.MODE_OFF``); with it on, it is the spec's.
+    tab._form_binder.write("analyze.nanowell_on", False)
+    assert tab._nanowell_format_cb.toolTip() == f"{nc.PLATE_FORMAT.tooltip}\n\n{nc.MODE_OFF}"
+    tab._form_binder.write("analyze.nanowell_on", True)
     tab._form_binder.refresh()
     assert tab._nanowell_format_cb.toolTip() == nc.PLATE_FORMAT.tooltip
     assert tab._nanowell_preview_btn.toolTip() == nc.TEST_DETECTION.tooltip

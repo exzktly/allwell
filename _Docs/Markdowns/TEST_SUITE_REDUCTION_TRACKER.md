@@ -134,11 +134,34 @@ worktree of `e01b173`, with `--junitxml`. Wall time from the shell.
 
 | Lane | Tests (passed / skipped / failed) | Wall time |
 |---|---|---:|
-| Fast lane (`scripts/test.sh`) | pending | pending |
-| Nanowell end-to-end (`--nanowell`) | pending | pending |
-| Nanowell features (`--nanowell-features`) | pending | pending |
-| Remote (`--remote`) | pending | pending |
-| Every page renders (`tests/test_every_page_renders.py -m ""`) | pending | pending |
+| Fast lane (`scripts/test.sh`, UI lane included) | 15,271 / 32 / 0 | 472 s |
+| Nanowell end-to-end (`--nanowell`) | 420 / 3 / 0 | 648 s |
+| Nanowell features (`--nanowell-features`) | 2,343 / 7 / 0 | 562 s |
+| Remote (`--remote`) | 1,866 / 33 / 0 | 142 s |
+| Every page renders (`tests/test_every_page_renders.py -m ""`) | 73 / 0 / 0 | 960 s |
+
+The fast lane's first ~10% overlapped the static measurement scripts, so 472 s
+is a slight over-estimate; a quiet re-run before the final comparison will
+replace it if it differs by more than noise. The slow lane's full-app files are
+not in this baseline (about 440 tests, a file or two per process); they are
+measured per file, before and after, for each file a step touches.
+
+What the baseline skips, read from its JUnit reports:
+
+- 37 tests across the remote, nanowell and fast lanes skip with "needs bash and
+  rsync" / "no rsync on this machine": this container has no `rsync`. They run
+  in CI, so evidence for any remote-side row comes from a CI run, not from here.
+- 17 fast-lane skips are
+  `test_every_band_spec_shows_its_state_in_the_phone_sheet.py`'s "no band
+  control of this page is a spec the sheet builds again" (parametrised over
+  pages; a premise skip, by design), 4 are `test_datasets_log_panel.py`'s
+  "progress bar, not a dashboard", 6 are optional packages (torch, stardist,
+  pptx), 1 is the root-ignores-permissions skip in `test_dir_scan.py`.
+- **1 skips for ever:** `tests/test_theme_selectors.py::test_every_style_hook_resolves`
+  calls `pytest.importorskip("theme")`. The module is `ui/theme.py` now, so the
+  guard has measured nothing since the move. Pointed at `ui.theme` it fails
+  with 86 style hooks (`#Name` selectors) that resolve to no rule. This is a
+  dead guard, not a size question; it is row R1 below and needs a decision.
 
 ### Coverage
 

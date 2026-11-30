@@ -174,12 +174,29 @@ class _CheckAdapter:
 
 
 class _NumberAdapter:
-    def __init__(self, spin, decimals: int = 0) -> None:
+    """A spin box. *real* makes its value a float, rounded to the places in force: a decimal number's, and a number
+    whose places follow the store (:meth:`set_bounds`), which holds a float even while it shows none."""
+
+    def __init__(self, spin, decimals: int = 0, *, real: bool = False) -> None:
         self.w = spin
-        self._cast = (lambda v: round(float(v), decimals)) if decimals else int
+        self._decimals = decimals
+        self._real = real or bool(decimals)
+
+    def _cast(self, value):
+        return round(float(value), self._decimals) if self._real else int(value)
 
     def set_options(self, _options) -> None:
         return
+
+    def set_bounds(self, minimum: float, maximum: float, decimals: int) -> None:
+        """Range and places read from the store: the places first (``setDecimals`` re-rounds the range), then the
+        range, so the value set after them is clamped to the range it now has. Each is set only when it changes:
+        ``setDecimals`` rewrites the box's text, which would drop a number being typed on any refresh."""
+        if hasattr(self.w, "setDecimals") and self.w.decimals() != decimals:
+            self.w.setDecimals(decimals)
+        self._decimals = decimals
+        if (self.w.minimum(), self.w.maximum()) != (minimum, maximum):
+            self.w.setRange(minimum, maximum)
 
     def set_step(self, step) -> None:
         self.w.setSingleStep(step if isinstance(step, float) else max(1, int(step)))
@@ -453,15 +470,22 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         adapter = _CheckAdapter(w)
     elif kind == k.NUMBER:
         from widgets.spin_box import DoubleSpinBox, SpinBox
-        if spec.decimals:
+        # Places and a minimum read from the store are read now when there is a store, else left to the binder's first
+        # refresh (``Binder._refresh_one`` sets them on every refresh, before the value).
+        places = spec.decimals_for(store) if store is not None or not callable(spec.decimals) else 0
+        real = callable(spec.decimals) or bool(spec.decimals)
+        if real:
             w = DoubleSpinBox(parent)
-            w.setDecimals(spec.decimals)
+            w.setDecimals(places)
         else:
             w = SpinBox(parent)
-        w.setRange(spec.minimum, spec.maximum)
+        if store is not None or not callable(spec.minimum):
+            w.setRange(spec.minimum_for(store), spec.maximum)
+        else:
+            w.setMaximum(spec.maximum)
         if not callable(spec.step):
             w.setSingleStep(spec.step)
-        adapter = _NumberAdapter(w, spec.decimals)
+        adapter = _NumberAdapter(w, places, real=real)
     elif kind == k.TEXT:
         w = QLineEdit(parent)
         w.setPlaceholderText(spec.placeholder)

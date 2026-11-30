@@ -171,6 +171,18 @@ def _mode_row(spec_name: str, summary):
     return build
 
 
+def _on_cutoff_row(qtbot, tmp_path):
+    """Line Graphs with the band's ON threshold row built as ``centre_view`` builds it
+    (``plotting_band.make_on_cutoff_row``)."""
+    from review.core.plotting_band import make_on_cutoff_row
+    from review.core.ui_helpers import PLOTTING_BAND_KEY
+
+    ctx = _line(qtbot, tmp_path)
+    band = ctx.widgets.get(PLOTTING_BAND_KEY)
+    band.add_scope("", make_on_cutoff_row(ctx, band), trailing=True)
+    return ctx
+
+
 def _observations_summary(ctx) -> str:
     from review.domain.observation import OBSERVATION_LABELS
 
@@ -245,6 +257,7 @@ CASES = [
     ("Plotting band / Observations", _mode_row("OBSERVATIONS", _observations_summary),
      lambda ctx: _row(ctx, "Observations")),
     ("Plotting band / Points", _mode_row("POINTS", _points_summary), lambda ctx: _row(ctx, "Points")),
+    ("Plotting band / ON threshold", _on_cutoff_row, _named("_plotting_thresh_frac_btn")),
     ("Bar / Colour & split", _bar_colour_and_split, lambda ctx: _row(ctx, "Color")),
     ("Heat Map / Statistics", _heatmap, lambda ctx: _row(ctx, "Statistics")),
     ("Multivariate / Features", _multivariate, lambda ctx: _row(ctx, "Features")),

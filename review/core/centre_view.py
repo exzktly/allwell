@@ -29,7 +29,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QHBoxLayout, QVBoxLayout, QWidget,
 )
 from review.core.tab_controller import on_tab_change
 from core.safe import swallow, swallowed
@@ -322,8 +322,6 @@ def build_centre(win, parent: QWidget) -> None:
         # Hidden with the same rule and for the same reason as Group by: two
         # combos whose only option is the status quo are two controls that do
         # nothing.
-        from review.core import inspector_panels as _panels
-        from review.core.inspector_panels import make_popover_button
 
         from review.core.group_by_controller import (
             decoration_summary as _decoration_summary,
@@ -341,55 +339,18 @@ def build_centre(win, parent: QWidget) -> None:
         band.add_action(_dec_btn)
         _dec_btn.setVisible(False)
 
-        # Quick-edit for the active channel's ThreshFracOn (the per-channel
-        # ON/OFF intensity threshold that drives the fraction-above- and
-        # mean-above-threshold series). Editing here writes through the Cell
-        # Gating tab's field (the single source of truth) and re-renders, so a
-        # user can tune it without leaving the plot. Hidden on scatter sub-tabs
-        # (per-axis channels) by ``_refresh_channel_chip``.
-        from widgets.stepper import Stepper as _Stepper
-        from review.core.channel_state_controller import (
-            set_on_cutoff as _set_on_cutoff,
-        )
-        win._plotting_thresh_frac_stepper = win._ctx.widgets.register(
-            "_plotting_thresh_frac_stepper",
-            _Stepper(value=50.0, minimum=0.0, maximum=1e9, single_step=1.0, decimals=1))
-        win._plotting_thresh_frac_stepper.setFixedWidth(theme.Metrics.stepper_w)
-        # Don't let the threshold box grab keyboard focus when the window first
-        # shows (it auto-focused on load) — only take focus on click.
-        win._plotting_thresh_frac_stepper.setFocusPolicy(Qt.ClickFocus)
-        _thr_edit = getattr(win._plotting_thresh_frac_stepper, "_edit", None)
-        if _thr_edit is not None:
-            _thr_edit.setFocusPolicy(Qt.ClickFocus)
-        win._plotting_thresh_frac_stepper.setToolTip(
-            "ON/OFF intensity threshold for the active channel — cells above it "
-            "count toward the fraction-above- and mean-above-threshold series. "
-            "Edits the same value as the Cell Gating tab's ThreshFracOn."
-        )
-        win._plotting_thresh_frac_stepper.valueChanged.connect(
-            lambda v: _set_on_cutoff(win._ctx, v)
-        )
-        # The box edits whichever cutoff the selected Property is measured
-        # against, so its caption switches with the target like the other two
-        # quick-edits'. The band builds the caption inside the group it returns
-        # rather than handing it back, so it is fished out and registered here —
-        # two of three captions switching and the third not would be worse than
-        # either consistent choice.
-        # A row of the inspector's Data tab, not a field on the band (the user's decision, #1375):
-        # the band reads "ON threshold: 1500 ›" and the page it opens holds the box. The caption on that page is the
-        # one ``refresh_thresh_frac_quick_edit`` rewrites, and it retitles the row and its page to match.
-        _thr_btn, _thr_panel, _thr_lay = make_popover_button(
-            "ON threshold", band, ctx=win._ctx, tab="data",
-            summary=lambda: f"{win._plotting_thresh_frac_stepper.value():g}")
-        _thr_btn.setToolTip(win._plotting_thresh_frac_stepper.toolTip())
-        win._ctx.widgets.register("_plotting_thresh_frac_btn", _thr_btn)
-        _thr_cap = win._ctx.widgets.register("_plotting_thresh_frac_lbl", QLabel("ON threshold", _thr_panel))
-        _thr_cap.setProperty("textRole", "label")
-        _thr_lay.addWidget(_thr_cap)
-        win._plotting_thresh_frac_stepper.setParent(_thr_panel)
-        _thr_lay.addWidget(win._plotting_thresh_frac_stepper)
-        _thr_lay.addStretch(1)
-        win._plotting_thresh_frac_stepper.valueChanged.connect(lambda _v: _panels.refresh(_thr_btn))
+        # Quick-edit for the active channel's ON cutoff: ThreshFracOn (the per-channel ON/OFF intensity threshold
+        # that drives the fraction-above- and mean-above-threshold series), or ThreshCountOn while the Property is a
+        # spot count. Editing it writes through the Cell Gating tab's field (the single source of truth) and
+        # re-renders, so a user can tune it without leaving the plot. Hidden on the leaves that pick their own channels
+        # by ``_refresh_channel_chip``.
+        # A row of the inspector's Data tab, not a field on the band (the user's decision, #1375): the band reads
+        # "ON threshold: 1500 ›" and the page it opens holds the box, a number spec on the band's binder
+        # (``plotting_band.ON_CUTOFF``), built when the row is pressed and deleted when it leaves. The binder
+        # re-captions it, re-ranges it and retitles the row and its page ("ON spots" for a spot count).
+        from review.core.plotting_band import make_on_cutoff_row as _make_on_cutoff_row
+
+        _thr_btn = _make_on_cutoff_row(win._ctx, band)
         win._plotting_thresh_frac_grp = win._ctx.widgets.register("_plotting_thresh_frac_grp", band.add_scope(
             "", _thr_btn, trailing=True))
 

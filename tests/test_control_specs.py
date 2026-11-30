@@ -46,6 +46,8 @@ def _choice(**kw):
     (dict(bind=""), "bound"),
     (dict(kind="dial"), "not a kind"),
     (dict(options=None), "options"),
+    (dict(decimals=lambda s: 1), "only a number"),
+    (dict(minimum=lambda s: -1.0), "only a number"),
 ])
 def test_a_spec_that_breaks_the_rules_is_refused(kw, words):
     with pytest.raises(ValueError, match=words):
@@ -309,6 +311,41 @@ def test_a_decimal_number_holds_a_float(qapp):
     assert built["quiet"].adapter.shown() == 2.5          # an integer box would show 2 (or 3)
     built["quiet"].widget.setValue(12.5)
     assert store.writes == [("w.quiet", 12.5)]
+
+
+def test_a_number_whose_range_and_places_follow_the_store_is_reranged_before_its_value(qapp):
+    """A number whose minimum and decimal places are functions of the store (the Plotting band's ON cutoff: a spot
+    count from -1 in whole numbers, an intensity from 0 to one place) is re-ranged and re-rounded on every refresh,
+    *before* its value is set. The fixture is built so the wrong orders differ: the value -1 is below the range the
+    box was built with, so a binder that set the value first (or never re-ranged) shows 0, and a box still at one
+    place shows -1.0 as the text "-1.0"."""
+    store = MappingStore({"v.cut": 88.5, "v.count": False})
+
+    def count(s):
+        return bool(s.read("v.count"))
+
+    spec = ControlSpec(id="cut", kind=k.NUMBER, label=lambda s: "ON spots" if count(s) else "ON threshold",
+                       place=k.data("S"), bind="v.cut", minimum=lambda s: -1.0 if count(s) else 0.0, maximum=1e9,
+                       step=1.0, decimals=lambda s: 0 if count(s) else 1)
+    binder = Binder(store)
+    page = QWidget()
+    from ui.controls.build import ColumnRows
+
+    built = render_rows(ColumnRows(page, QVBoxLayout(page)), [spec], binder)
+    binder.refresh()
+    box = built["cut"].widget
+    assert (box.value(), box.minimum(), box.decimals(), box.text()) == (88.5, 0.0, 1, "88.5")
+    assert built["cut"].adapter.value() == 88.5 and built["cut"].label.text() == "ON threshold"
+
+    store.values.update({"v.cut": -1.0, "v.count": True})
+    binder.refresh()
+    assert (box.value(), box.minimum(), box.decimals(), box.text()) == (-1.0, -1.0, 0, "-1")
+    assert built["cut"].label.text() == "ON spots"
+    assert store.writes == [], "re-ranging the box wrote a value back"
+
+    box.setValue(3.0)               # a person types 3: the value is a float, rounded to the places in force
+    assert store.writes == [("v.cut", 3.0)]
+    assert isinstance(store.writes[0][1], float)
 
 
 def test_render_actions_builds_buttons_for_a_row_that_owns_its_primary(qapp):

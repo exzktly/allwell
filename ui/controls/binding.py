@@ -261,6 +261,9 @@ class Binder:
         try:
             if spec.options is not None:
                 adapter.set_options(spec.options_for(store))
+            # A number's range and places read from the store go in before its value, which the range clamps.
+            if spec.bounds_follow_store and hasattr(adapter, "set_bounds"):
+                adapter.set_bounds(spec.minimum_for(store), spec.maximum, spec.decimals_for(store))
             if spec.valued:
                 adapter.set_value(store.read(spec.bind))
             elif spec.kind == "page_row":

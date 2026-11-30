@@ -198,16 +198,19 @@ def test_the_quick_edit_writes_the_cutoff_it_is_showing(loaded_app_smfish):
     assert get_thresh_frac_on(ctx, SMFISH_CHANNEL) == 500.0, (
         "the intensity cutoff was overwritten by a spot count"
     )
-    stepper = ctx.widgets.get_or_none("_plotting_thresh_frac_stepper")
-    if stepper is not None:
-        assert stepper.value() == 3.0
-        # The box holds a bare count. The unit is stated once, in the caption
-        # beside it (asserted below) — repeating it inside the field put it in
-        # the one place the user is typing, and made the box clip its own text.
-        assert stepper._edit.text() == "3"
-    caption = ctx.widgets.get_or_none("_plotting_thresh_frac_lbl")
-    if caption is not None:
-        assert caption.text() == "ON spots"
+    # The box the user types into: the Plotting band's ON cutoff, on the page its row opens.
+    from tests._fold_change_page import open_row, spec_widget
+    from ui.controls.binding import bound_of
+
+    assert loaded_app_smfish._notebook.setCurrentByName("Plotting")
+    box = spec_widget(open_row(ctx, "ON spots"), "plotting_on_cutoff")
+    assert box.value() == 3.0
+    # The box holds a bare count. The unit is stated once, in the caption
+    # beside it (asserted below) — repeating it inside the field put it in
+    # the one place the user is typing, and made the box clip its own text.
+    assert box.text() == "3"
+    caption = bound_of(box).label
+    assert caption.text() == "ON spots"
 
     # And back the other way: an intensity Property edits the intensity cutoff.
     set_active_metric(ctx, "mean_intensity")
@@ -215,8 +218,8 @@ def test_the_quick_edit_writes_the_cutoff_it_is_showing(loaded_app_smfish):
     set_on_cutoff(ctx, 250.0)
     assert get_thresh_frac_on(ctx, SMFISH_CHANNEL) == 250.0
     assert get_thresh_count_on(ctx, SMFISH_CHANNEL) == 3.0
-    if caption is not None:
-        assert caption.text() == "ON threshold"
+    # The page stays open: its caption follows the Property.
+    assert caption.text() == "ON threshold"
 
 
 def test_only_smfish_channels_get_a_count_field(loaded_app_smfish):

@@ -56,6 +56,9 @@ ALLOWED: frozenset[tuple[str, str]] = frozenset({
     # resolver uses — so it cannot disagree with what the write path stores.
     ("review/core/channel_state_controller.py",
      "refresh_thresh_frac_quick_edit._sync"),
+    # The read half of the Plotting band's ON cutoff spec: the same choice by
+    # the same predicate, for the binder that shows it.
+    ("review/core/channel_state_controller.py", "quick_edit_cutoff"),
     # The Playground's binary preview is an image-pixel cut, so it always wants
     # the intensity cutoff whatever Property the plots are showing — routing it
     # through the resolver handed it a spot tally to compare against pixels.

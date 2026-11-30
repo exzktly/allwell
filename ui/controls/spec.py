@@ -186,8 +186,11 @@ class ControlSpec:
       why: the reason is shown after its tooltip.
     * *tooltip*, *help* — the control's own help: hover text, and a line under it in a form card.
     * *button* — an action's kind, one of :data:`BUTTON_KINDS`.
-    * *minimum*, *maximum*, *step* — a number's range and step (*step* may follow the store); *decimals* above 0
-      makes the number a decimal one, its value a float.
+    * *minimum*, *maximum*, *step* — a number's range and step; *decimals* above 0 makes the number a decimal one,
+      its value a float. *step*, *minimum* and *decimals* may each be a function of the store, for a number whose
+      meaning follows the page's state (the Plotting band's ON cutoff: a spot count from −1 in whole numbers, an
+      intensity from 0 to one decimal place); a number whose *decimals* follow the store is always a decimal box and
+      holds a float, rounded to the places in force, and the binder sets its range and places before its value.
     * a *path* is a ``widgets.path_field.PathField`` — the field draws its own label — given ``extra["pick"]`` (a
       ``Picker``; a folder picker by default) and, optionally, ``extra["validator"]``.
     * *placeholder* — what an empty text field reads.
@@ -223,10 +226,10 @@ class ControlSpec:
     tooltip: Text = ""
     help: str = ""  # noqa: A003 — the word a reader uses
     button: str = ""
-    minimum: float = 0
+    minimum: float | Callable[[Store], float] = 0
     maximum: float = 99
     step: float | Callable[[Store], float] = 1
-    decimals: int = 0
+    decimals: int | Callable[[Store], int] = 0
     placeholder: str = ""
     summary: Callable[[Store], str] | None = None
     on_press: Callable[[Store], object] | None = None
@@ -267,7 +270,21 @@ class ControlSpec:
 
     def step_for(self, store: Store) -> float:
         step = self.step(store) if callable(self.step) else self.step
-        return float(step) if self.decimals else int(step)
+        return float(step) if self.decimals_for(store) else int(step)
+
+    def minimum_for(self, store: Store) -> float:
+        """A number's minimum as it is now (a function of the store, or the spec's own)."""
+        return float(self.minimum(store)) if callable(self.minimum) else self.minimum
+
+    def decimals_for(self, store: Store) -> int:
+        """A number's decimal places as they are now (a function of the store, or the spec's own)."""
+        return int(self.decimals(store)) if callable(self.decimals) else self.decimals
+
+    @property
+    def bounds_follow_store(self) -> bool:
+        """Whether a number's minimum or decimal places are read from the store, so the binder sets them on every
+        refresh, before the value (a value set first would be clamped to the range it is leaving)."""
+        return callable(self.minimum) or callable(self.decimals)
 
 
 def spec_problems(spec: ControlSpec) -> list[str]:
@@ -307,6 +324,8 @@ def spec_problems(spec: ControlSpec) -> list[str]:
     if spec.kind not in (CHOICE, MULTI) and spec.options is not None and not callable(spec.options) and any(
             o.heading for o in spec.options):
         out.append(f"a heading captions the entries of a choice or a multi-select, not those of a {spec.kind}")
+    if spec.bounds_follow_store and spec.kind != NUMBER:
+        out.append("only a number has a minimum and decimal places to read from the store")
     if spec.refresh_on_open and spec.kind != CHOICE:
         out.append("only a choice re-lists its entries when its popup opens")
     if spec.commit not in ("finish", "change", "set", "enter"):

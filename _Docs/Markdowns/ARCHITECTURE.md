@@ -638,7 +638,12 @@ Controls sheet alike — a row that opens a page is the design's **list row**
 (`widgets/list_row.make_list_row`): no button face, its title on the left, its
 current value on the right in the secondary ink, then ›, a hairline under it,
 and the whole row taking the press. The button keeps its text
-(`Fold change: vs DMSO ›`) and its signals; only its painting changes. On the
+(`Fold change: vs DMSO ›`) and its signals; only its painting changes. A button
+that *acts* rather than opens a page and says what it does on a second line (the
+Nanowells Layers page's *Show as* presets) is a **two-line row**
+(`widgets/list_row.make_two_line_row`): its name, then the description in small
+secondary text, no ›, no button face, as tall as its two lines and pressed as a
+whole. On the
 desk band a Data panel's button stays a band button; in the phone sheet's Data
 form (`widgets/control_band_form.BandForm`, which marks a page-opening row by its
 `bandPanel` property, set on every panel row and every `PAGE_ROW` spec) its title
@@ -682,8 +687,9 @@ first (`response/controller._widget`).
   - the section bodies it lends one at a time (`CollapsibleSection.freeBody`)
     owned instead.
 - **The Nanowells *Conditions* editor.** Edits not yet applied must outlive
-  leaving the page. Its Save, Rename, Delete and Saved list are specs over a
-  typed draft.
+  leaving the page. Its Match, Saved list, Name and Save, Rename, Delete are
+  specs over a typed draft; Save, Rename and Delete are the entries of the
+  Saved row's ⋯ menu.
 - **The Heat Map *Layout* page.** Its grid editor is a drag-and-drop table no
   spec can state; its other controls are specs.
 
@@ -14295,8 +14301,14 @@ row starts with a *Saved* dropdown (`SubsetEditor.saved_cb`, filled by `_fill_sa
 entries rebuilt only when the saved names change): `subset_view.UNSAVED_LABEL` (data `""`) then each saved name; it
 shows the name in use or *(not saved)*, is disabled while nothing is saved, and choosing a name
 (`_saved_chosen`) clears `shown` and `_named` and calls `apply_saved_subset`, so the rows and the name box are
-rebuilt from that subset and any unapplied edits are discarded as Reset discards them. The rest of the row — a name box, *Save* (`controller.save_subset`), *Rename* (`rename_saved_subset`, enabled for a saved subset in
-use and a different name) and *Delete* (`delete_saved_subset`, which leaves the page's subset as it is) — says each
+rebuilt from that subset and any unapplied edits are discarded as Reset discards them. Beside it on its row is a ⋯
+menu button (`SubsetEditor.names_btn`, made by `ui_helpers.make_action_menu_button`, so it draws one arrow) holding
+*Save* (`controller.save_subset`), *Rename* (`rename_saved_subset`, enabled for a saved subset in use and a different
+name) and *Delete* (`delete_saved_subset`, which leaves the page's subset as it is); the *Name* box is the row under
+it, captioned. Each entry is its spec's button (`save_btn`, `rename_btn`, `delete_btn`), which the editor's binder
+greys with its reason and which is never placed on the page: an `after_refresh` hook (`_names_menu`'s `follow`)
+copies each button's enabled state and tooltip onto its entry (the menu shows tooltips, so a greyed entry says why),
+and triggering an entry clicks its button. Each command says its
 result in the editor's status line and refills the name box only when the saved name in use changes and the box
 still holds the previous name or nothing — a new name typed for a draft survives Apply, which is how a draft is saved
 under a new name (Save waits while edits are pending). `tests/test_nanowell_saved_subsets.py`.
@@ -15474,9 +15486,25 @@ composite's `tile_card` passes the same rule), the occupancy
     computed: *Plot* (Show, Bins, Group by, Colour & split), *Array*, *QC*, *Identity* and *Extremes* (each view's own
     controls), *Go to a nanowell* and *Pictures* (the Display range).
 
+  Each section's groups are the design's inspector rows, made by `ui.controls.build.ColumnRows` (`inspector=True`):
+  the caption on the left, on one line and cut short rather than wrapped, the control on the right and never wider
+  than the row, a hairline between rows; a section is an inspector host (`PageSection.inspector`), so `render_rows`
+  draws a single on/off setting there as a trailing switch (Rim focus, Fixed cohort) and a group of check boxes as a
+  check list. A row that opens a page of the inspector (Conditions, Layers, Colour & split, Display range) is drawn as
+  a list row (`widgets.list_row.make_list_row`). A group of more than two controls (Extremes' *Largest & smallest*,
+  Identity, the Statistics *Compare* group, QC's Problem row) keeps its caption on the left and wraps its controls
+  inside the row's right part (a `ButtonRow`, the caption's buddy, which is how the spec-label check finds it); a
+  control of a fixed width (the Nanowell box) is made not to stretch, so its row's controls sit at the right edge.
+  A number belongs on its setting's row: the Rim focus percentage beside its switch (both in the spec group `rim`),
+  the Smoothing window beside the kind of average (group `moving`). A caption that only repeats its section's eyebrow
+  is left out where the section holds one setting — the Subset list (its spec's `label_hidden` says the eyebrow names
+  it); Baseline, which holds two, keeps its caption.
+
   A builder that used to take the band is handed a `PageSection`, which answers `add_scope` / `add_action` the way the
-  band does and returns the control's group, so each control keeps its registry name and the group a view shows and
-  hides; `refresh_controls` ends with `SectionedPage.refresh` for both pages, which shows a section only while one of
+  band does and returns what a view shows and hides — the row for a captioned group, or a single uncaptioned widget
+  itself, whose row then follows it (`sections_panel._RowFollows`, on its show and hide events), so a control a view or
+  a builder hides directly (Colour & split, *Excluded (n)*, the Conditions row) never leaves an empty row and a
+  hairline behind — so each control keeps its registry name and the group a view shows and hides; `refresh_controls` ends with `SectionedPage.refresh` for both pages, which shows a section only while one of
   its groups is shown. Because a control on either page is not on screen until the inspector shows it,
   `sections_panel.is_offered` is what a test asks to know whether a view offers it. The band measures one row at 1,200
   to 1,720 px on every view (`tests/test_nanowell_array_band_layout.py`, UI lane); where each control is, and that it
@@ -15695,8 +15723,10 @@ on every view, the combo outlined in the accent through the `filterActive` QSS p
 editor, `SubsetEditor`, is a full-height page of the inspector's Data tab (`inspector_panels.make_popover_button`,
 `large=True`), opened by the Conditions row or by choosing *Custom subset…* — never a dialog, and never a panel
 of the page — with one `_ConditionRow` per
-condition, *all* / *any*, *Add condition*, *Clear*, *Reset* and *Apply* (each line a `FlowLayout` that wraps rather
-than cutting its words and controls at a phone's width, each condition's × kept at its right edge, and its field,
+condition. The page is the design's inspector rows (`ColumnRows`): *Match* (*All conditions* / *Any condition*, data
+`all` / `any`), *Saved* with its ⋯ menu, *Name*, then the conditions, then an *Add condition* row with *Clear* at its
+right, the status line, and *Reset* and *Apply* (the primary) at the page's foot (each condition a `FlowLayout` that
+wraps rather than cutting its words and controls at a phone's width, each condition's × kept at its right edge, and its field,
 timepoint and gate combos making room for twelve characters rather than their longest entry; the editor has no
 scroll area and no Close of its own — the inspector's page scrolls it and the inspector's header closes it — and a
 condition added below the fold is scrolled to; a category condition's values (imaging fields, identity verdicts)
@@ -15714,7 +15744,7 @@ subset than the one they started from (a preset or saved subset chosen in the bo
 channels changed, so a refresh from any other control keeps a draft), Timepoint (on
 *Along x: Wells*, Position, Extremes and the Array view), *vs* (on *Along x: Wells*), Well (on the one-well views),
 the Array view's Image combo, Positions switch,
-*Layers* page (a page of the inspector built when the row is pressed, all specs in `_layers_controls`: a check box for each switch, the colouring as one segmented choice of two bound to `nanowell.layers_colour`, and *Show as* for the presets), *Fit* / *1:1* and the anchor's
+*Layers* page (a page of the inspector built when the row is pressed, all specs in `_layers_controls`: the layers as one check list under *All* / *None* (`ui.controls.build.render_check_list`, a `CheckRow` each, its small box at the right), the colouring as one segmented choice of two bound to `nanowell.layers_colour`, and *Show as* for the presets, each its spec's button drawn as a two-line row — its name, then what it shows in small secondary text, no button face, pressed as a whole (`widgets.list_row.make_two_line_row`)), *Fit* / *1:1* and the anchor's
 three buttons, Save and Properties. The Timepoint control is the Plotting tabs' own — a `LabeledComboBox("Timepoint")`
 painting its prefix, the timepoints in time order named by their hours (`tab_view.timepoint_text`: `24 h`, or the
 timepoint's name when the record gives it no time), each item's data the timepoint name the state holds — one
@@ -23588,7 +23618,9 @@ Three modules, each with one job:
   Response Curves' *Curves* and *Fit*, the Image Table's *Cell*, Multivariate's *Features*, Cell Browser's and
   Segmentation's Appearance pages among them), the same component on the desk inspector and in the phone's Controls
   sheet. Each row (`InspectorRow`) is the caption on the left — one line, cut short with an ellipsis rather than
-  wrapped (`widgets/elided_label.ElidedLabel`, its whole text its tooltip) — and the control on the right taking the
+  wrapped (`widgets/elided_label.ElidedLabel`, its whole text its tooltip, measured and drawn literally: a caption
+  with a buddy and an ampersand, *Largest & smallest*, would otherwise measure `&` as a mnemonic marker and always
+  be cut short) — and the control on the right taking the
   rest of the row. The captions of one `ColumnRows` are a column (`widgets/elided_label.CaptionColumn`): each asks for
   the widest caption's width, so a page's controls start at one edge while there is room, and a row short of room
   cuts its own caption short rather than its control. A control that does not stretch sits at the right edge, and a hairline divides each row from the next (the

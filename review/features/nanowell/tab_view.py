@@ -10,6 +10,7 @@ a control that does not work (CLAUDE.md §7.6).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import shiboken6
@@ -279,10 +280,14 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     on_rows(sec_smoothing, "responding")
 
     # The Nanowell box is one control in one place on every view, so going to one nanowell is found in one place.
-    goto = on_rows(sec_goto, "goto", "goto_origin")["goto"].widget
+    # Nine characters wide, set as it is built: its row then sits at the right of its caption, the box and Origin at
+    # their own widths, rather than Origin taking whatever the box leaves.
+    goto_width = sec_goto.fontMetrics().horizontalAdvance("M" * 9)
+    goto_specs = [replace(spec, extra={**spec.extra, "fixed_width": goto_width}) if spec.id == "goto" else spec
+                  for spec in specs if spec.id in ("goto", "goto_origin")]
+    goto = render_rows(sec_goto, goto_specs, binder, registry=reg)["goto"].widget
     goto.setClearButtonEnabled(True)
     goto.setMaxLength(32)
-    goto.setFixedWidth(goto.fontMetrics().horizontalAdvance("M" * 9))
     # Clearing the box takes the Identity view back to its whole view, as it always did (typing is never a command).
     goto.textChanged.connect(lambda text: gtc.go_to_nanowell(ctx, "") if not text.strip() else None)
     array_controls = _build_array_controls(ctx, sec_array, positions_seg, grp_positions)
@@ -813,11 +818,13 @@ def _icon_button(icon: str, name: str, tip: str, on_click) -> QPushButton:
 
 def _layers_button(ctx, parent) -> QToolButton:
     """The Array view's *Layers* row: a page of the inspector, built when the row is pressed and deleted when it leaves,
-    with a box per switchable layer, the nanowells' colouring as a choice of two, and the presets as buttons — not a menu
-    of ticks and a submenu. Every control on it is a spec on the page's binder: the boxes, the colouring (one segmented
-    control of two) and the presets."""
+    with the switchable layers as a list of check rows under *All* / *None* (``ui.controls.build.render_check_list``),
+    the nanowells' colouring as a choice of two, and the presets as two-line rows — the name, then what it shows in
+    small text beneath, the whole row pressed (``widgets.list_row.make_two_line_row``). Every control on it is a spec
+    on the page's binder: the layers, the colouring (one segmented control of two) and the presets."""
     from review.core.inspector_panels import make_spec_panel
-    from ui.controls.build import build_control
+    from ui.controls.build import ColumnRows, build_control, render_check_list
+    from widgets.list_row import make_two_line_row
 
     reg = ctx.widgets
     binder = reg.get("_nw_binder")
@@ -828,27 +835,27 @@ def _layers_button(ctx, parent) -> QToolButton:
             widget, adapter = build_control(spec, page, store=binder.store)
             binder.attach(spec, widget, adapter, home=spec.place.home)
             reg.register(spec.registry, widget)
-            lay.addWidget(widget)
+            return widget
 
-        for key, label, tip in _LAYERS:
-            put(layer_spec(key, label, tip))
+        layers, _bound = render_check_list(page, [layer_spec(key, label, tip) for key, label, tip in _LAYERS], binder,
+                                           registry=reg)
+        lay.addWidget(layers)
         caption = QLabel("Nanowells", page)
         caption.setProperty("textRole", "help")
         lay.addWidget(caption)
-        put(colour_spec())
+        lay.addWidget(put(colour_spec()))
         caption = QLabel("Show as", page)
         caption.setProperty("textRole", "help")
         lay.addWidget(caption)
+        # The presets are rows of a list with no gap between them: each draws the hairline under it.
+        presets = ColumnRows(page, lay)
         for key, label in _PRESETS:
-            # The preset's name on the button and what it shows on a wrapped line under it: as one button text the
-            # longest was 664 px, wider than a phone's Controls sheet, which then scrolled sideways.
-            name, _sep, said = label.partition(" — ")
-            put(preset_spec(key, label))
-            if said:
-                note = QLabel(said[:1].upper() + said[1:], page)
-                note.setProperty("textRole", "help")
-                note.setWordWrap(True)
-                lay.addWidget(note)
+            # The preset's name on the first line and what it shows on the second: as one button text the longest was
+            # 664 px, wider than a phone's Controls sheet, which then scrolled sideways.
+            _name, _sep, said = label.partition(" — ")
+            row = put(preset_spec(key, label))
+            make_two_line_row(row, said[:1].upper() + said[1:], hairline=False)
+            presets.add_row("", row)
         binder.refresh()
 
     button = make_spec_panel("Layers", parent, build, ctx=ctx, tab="data")

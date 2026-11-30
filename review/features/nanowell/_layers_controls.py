@@ -2,11 +2,14 @@
 segmented choice of two, and a button for each preset.
 
 The page is built when the band's *Layers* row is pressed and deleted when it leaves; every control on it is a spec, rendered
-into it on the page's one binder, which keeps each box and the colouring on
+into it on the page's one binder, which keeps each layer and the colouring on
 ``NanowellState.layers`` through :class:`~review.features.nanowell.controls.NanowellStore` (``nanowell.layer.<key>``).
+The page draws the layers as one list of check rows under *All* / *None* (``ui.controls.build.render_check_list``: each
+its label on the left and a small box on the right) and each preset as a two-line row — its name, then what it shows in
+small secondary text, the whole row pressed (``widgets.list_row.make_two_line_row``) — so a spec here says what a
+control is and does, and the page says how it is drawn.
 A layer the lattice frame cannot draw (the tiles, the anchor) is greyed on it and says so in its own label, as it always
-has; the tables the labels, tips and presets come from are the page's (``tab_view._LAYERS`` / ``_PRESETS``).
-"""
+has; the tables the labels, tips and presets come from are the page's (``tab_view._LAYERS`` / ``_PRESETS``)."""
 
 from __future__ import annotations
 
@@ -52,7 +55,8 @@ def colour_spec() -> ControlSpec:
 
 
 def preset_spec(key: str, label: str) -> ControlSpec:
-    """The button of preset *key*: its name on the button and the whole label as its tooltip."""
+    """The button of preset *key*: its name as its text (the first line of its row) and the whole label as its
+    tooltip."""
 
     name = label.partition(" — ")[0]
     return ControlSpec(

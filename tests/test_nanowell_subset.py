@@ -444,15 +444,27 @@ def test_a_draft_survives_another_control_redrawing_the_page(page):
     assert [r.condition().validated() for r in editor.rows] == list(ss.Subset.starting(1, 1).conditions)
 
 
-def test_reset_and_apply_sit_beside_add_condition_and_clear(page):  # noqa: F811
-    """The editor's four buttons read as one group at the left of their row, in the order Add condition, Clear, Reset,
-    Apply — Reset and Apply were pushed to the far end, away from the edits they act on."""
+def test_add_condition_is_a_row_and_reset_and_apply_sit_at_the_foot(page):  # noqa: F811
+    """The user's decision (PHONE_SHEET_TRACKER P8): *Add condition* is a row of its own with *Clear* at its right,
+    and Reset and Apply sit at the page's foot, under the line saying what the subset is, Apply the primary at the
+    right. (They were one wrapping row of four beside the edits.)"""
+    from PySide6.QtWidgets import QApplication
+
     editor = _editor(page)
-    row = editor.add_btn.parentWidget().layout()     # a flow, which packs its items from the left and wraps on a phone
-    assert [row.itemAt(j).widget() for j in range(row.count())] == [editor.add_btn, editor.clear_btn,
-                                                                     editor.reset_btn, editor.apply_btn]
-    xs = [b.x() for b in (editor.add_btn, editor.clear_btn, editor.reset_btn, editor.apply_btn)]
-    assert xs == sorted(xs) and xs[0] < editor.width() // 4, f"the buttons sit at x = {xs} of {editor.width()}"
+    QApplication.processEvents()
+    add, clear, reset, apply = editor.add_btn, editor.clear_btn, editor.reset_btn, editor.apply_btn
+
+    def top(widget):
+        return widget.mapTo(editor, widget.rect().topLeft()).y()
+
+    def left(widget):
+        return widget.mapTo(editor, widget.rect().topLeft()).x()
+
+    assert top(add) == top(clear) and left(add) < left(clear)
+    assert top(reset) == top(apply) and left(reset) < left(apply)
+    assert top(reset) > top(editor.status) > top(add), "Reset and Apply are not at the page's foot"
+    assert apply.property("variant") == "primary" and reset.property("variant") == "default"
+    assert left(apply) + apply.width() > editor.width() * 3 // 4, f"Apply sits at x = {left(apply)} of {editor.width()}"
 
 
 def test_restoring_a_saved_plot_leaves_the_saved_subset_library_as_it_is_now(page):

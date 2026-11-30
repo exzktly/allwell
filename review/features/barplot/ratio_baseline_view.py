@@ -265,7 +265,8 @@ def build_relative_to_row(ctx, parent: QWidget, layout, binder=None) -> QWidget:
     outer = QVBoxLayout(box)
     outer.setContentsMargins(0, theme.Spacing.xs, 0, 0)
     outer.setSpacing(theme.Spacing.xs)
-    outer.addWidget(QLabel("Then relative to", box))
+    caption = QLabel("Then relative to", box)
+    outer.addWidget(caption)
     line = QWidget(box)
     row = QHBoxLayout(line)
     row.setContentsMargins(0, 0, 0, 0)
@@ -278,7 +279,8 @@ def build_relative_to_row(ctx, parent: QWidget, layout, binder=None) -> QWidget:
                 row.addWidget(w)
             return widgets[0]
 
-    render_rows(_Beside(), [fields["variable"]], binder)
+    variable = render_rows(_Beside(), [fields["variable"]], binder)
+    caption.setBuddy(variable[fields["variable"].id].widget)      # the caption names the variable choice
     row.addWidget(QLabel("=", line))
     render_rows(_Beside(), [fields["value"]], binder)
     outer.addWidget(line)

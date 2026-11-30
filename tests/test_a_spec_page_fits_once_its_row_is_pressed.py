@@ -139,6 +139,10 @@ def _image_table(qtbot, tmp_path):
     window.setCentralWidget(split)
     window._h_pane = split
     _build_style_panel(ctx, panel, layout)
+    # The Cell row is the action strip's, which the tab builds beside the style panel: built the same way here.
+    from review.features.image_browser.image_table._cell_controls import build_cell_row
+
+    layout.addWidget(build_cell_row(ctx, panel))
     window.resize(1400, 900)
     window.show()
     return ctx
@@ -147,7 +151,9 @@ def _image_table(qtbot, tmp_path):
 def _cell_browser(qtbot, tmp_path):
     from tests._spec_pages import _shell_with
 
-    return _shell_with("review.features.image_browser.cell_browser.tab_view.build_cell_browser_tab", "h")(qtbot, tmp_path)
+    # A vertical frame, as the app holds the page: in the walk's horizontal one the band's tab group is asked its height
+    # at no width, and the inspector's cap above the page grew the window to 3,292 px (the real app keeps 980).
+    return _shell_with("review.features.image_browser.cell_browser.tab_view.build_cell_browser_tab", "v")(qtbot, tmp_path)
 
 
 def _mode_row(spec_name: str, summary):

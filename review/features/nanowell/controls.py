@@ -11,7 +11,7 @@ The section controls — the Plot section's Show, Smoothing and Bins, the Statis
 view's Show, One per well, Re-run and Resolve, and the Identity view's Compare, Color and Reset zoom — are in
 ``_section_controls.py``, whose ``SECTION_SPECS`` join :data:`SPECS` below. The page's other controls — Subset, Go to, the
 Array and Extremes sections, Pictures, the pop-out, the window strip and the anchor walk — are still built by hand in
-their ``*_view`` modules (``_Docs/Markdowns/CONTROL_SPEC_TRACKER.md``, row R1b).
+their ``*_view`` modules (ARCHITECTURE.md, *The control specs*).
 """
 
 from __future__ import annotations

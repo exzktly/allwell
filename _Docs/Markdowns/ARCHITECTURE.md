@@ -657,8 +657,25 @@ as it stands when the page is built (below, *Other tabs on the band*). A spec pa
 nothing reads them by name: the figure, the exports and the saved view read the
 state they are bound to, and the one lookup by name that remains — the Response
 controller repainting the Series picker — asks whether the control is still alive
-first (`response/controller._widget`). `_Docs/Markdowns/CONTROL_SPEC_TRACKER.md`
-§4.9 holds the design and the probe of which panels are all specs.
+first (`response/controller._widget`).
+
+**Three pages stay lent**, each for its own reason, and so `widgets/inspector.py`'s
+`_lend` / `_give_back` stay:
+
+- **The Appearance tab.** Its controls are all specs, but the panel
+  (`ExportStyleSidebar`) is built once per figure, cached for the life of the
+  window and lent. Building it per opening would need several things moved or
+  redone:
+  - its axis target and per-axis buckets kept somewhere else;
+  - the runtime callbacks and observer banks that hold it registered again;
+  - the page's display options inserted again (`setLeading`);
+  - the section bodies it lends one at a time (`CollapsibleSection.freeBody`)
+    owned instead.
+- **The Nanowells *Conditions* editor.** Edits not yet applied must outlive
+  leaving the page. Its Save, Rename, Delete and Saved list are specs over a
+  typed draft.
+- **The Heat Map *Layout* page.** Its grid editor is a drag-and-drop table no
+  spec can state; its other controls are specs.
 
 **The Appearance tab is one page** (`review/core/appearance_tab.py`, its root
 finder): the page's display options at the top of the figure's style panel's
@@ -23491,8 +23508,17 @@ combo box whose own text begins with a label and a colon; no band strip on a pag
 
 ### The control specs
 
-A control is written once, as data, and rendered into whichever home asks for it (`ui/controls/`,
-`_Docs/Markdowns/CONTROL_SPEC_TRACKER.md` tracks which pages are converted). Three modules, each with one job:
+A control is written once, as data, and rendered into whichever home asks for it (`ui/controls/`). The specs
+render to Qt widgets only. A QML renderer on the same binders matched the widgets in redraw latency, and is not
+used for four reasons:
+
+- a QML list cannot extend past its `QQuickWidget`, so lists opened from the 64 px band are squeezed and scroll;
+- Tab stays trapped inside each QML panel without a filter of its own;
+- each panel costs about 2.6 MB, after about 13 MB the first time, where a panel of widgets costs nothing
+  measurable;
+- every measured layout check would have to be written again over QML items.
+
+Three modules, each with one job:
 
 - **`ui/controls/spec.py`** — `ControlSpec`: an *id*, a *kind* (switch, checkbox, choice, segmented, text, number,
   path, range, multi-select, page row, action), a *label*, a *bind* (a state path such as `nanowell.metric`), a

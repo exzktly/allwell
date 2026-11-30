@@ -171,7 +171,7 @@ def make_spec_panel(text: str, parent: QWidget, build: Callable[[QWidget, QVBoxL
     leaves — for a panel made of control specs only, whose every value lives on the page's store
     (``ui.controls``). ``build(content, layout)`` renders the specs into *layout* on the page's own binder, which
     keeps one record per home a spec is rendered in and drops the deleted ones. A panel with hand-built content uses
-    :func:`make_popover_button`, whose content is kept and lent (``_Docs/Markdowns/CONTROL_SPEC_TRACKER.md`` §4.9).
+    :func:`make_popover_button`, whose content is kept and lent (ARCHITECTURE.md lists the pages that stay lent and why).
     Returns the button."""
     btn, content, _layout = make_popover_button(text, parent, ctx=ctx, tab=tab, summary=summary, large=large)
     panel = panel_of(btn)

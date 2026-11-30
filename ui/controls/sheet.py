@@ -7,7 +7,7 @@ widget into the sheet and back. The band's widget stays in the band; the binder 
 sheet's copy once the sheet's form is deleted. A hand-built item, or one bound with ``adopt`` (its widget is the
 page's own and cannot be built again), is moved as before.
 
-``_Docs/Markdowns/CONTROL_SPEC_TRACKER.md`` §4.9 holds the design (row I4).
+ARCHITECTURE.md's *Phone layout* and *The control specs* describe the design.
 """
 
 from __future__ import annotations

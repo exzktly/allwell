@@ -281,14 +281,14 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 
 | # | Item | State | Evidence / note |
 |---|---|---|---|
-| Q1 | Spike: one Review page and one Datasets tool with their controls in a `QQuickWidget` beside the canvas; measure focus and Tab order across QML and widgets, Enter and defaults, the inspector cap against the band, phone layout and touch scale, palette tokens reaching QML, redraw latency and memory, a matplotlib event round-trip with QML focused, file dialogs and native menus from QML | doing | Measured (§5.1, `_Docs/design/qml_spike/`); stopped for the user's decision |
-| Q2 | QML token module generated from `ui/theme.py` and `ui/palettes.py` | todo | Only on a go |
-| Q3 | QML components per kind and per home; layout checks read QML items' geometry and state | todo | Only on a go |
-| Q4 | Pages to the QML renderer one at a time behind a profile / settings switch; parity = the same checks and spec walk for both renderers | todo | Only on a go |
+| Q1 | Spike: one Review page and one Datasets tool with their controls in a `QQuickWidget` beside the canvas; measure focus and Tab order across QML and widgets, Enter and defaults, the inspector cap against the band, phone layout and touch scale, palette tokens reaching QML, redraw latency and memory, a matplotlib event round-trip with QML focused, file dialogs and native menus from QML | declined | Measured (§5.1); the user's decision is no-go. The spike code (`_Docs/design/qml_spike/`) is deleted and stays in git history at f4a90c477 |
+| Q2 | QML token module generated from `ui/theme.py` and `ui/palettes.py` | declined | No-go on the spike (Q1, the user's decision): Phase 1's goal holds with widgets, and QML's costs (§5.1) fall on the band and the inspector |
+| Q3 | QML components per kind and per home; layout checks read QML items' geometry and state | declined | No-go on the spike (Q1, the user's decision) |
+| Q4 | Pages to the QML renderer one at a time behind a profile / settings switch; parity = the same checks and spec walk for both renderers | declined | No-go on the spike (Q1, the user's decision) |
 
 ### 5.1 The spike's measurements (Q1)
 
-**What was built.** `_Docs/design/qml_spike/` holds spike code only, deleted or promoted on the decision:
+**What was built.** `_Docs/design/qml_spike/`, spike code only, deleted on the no-go and kept in git history at f4a90c477:
 
 - `SpecPanel.qml` renders any page's control specs as a QML column (switch, checkbox, choice, number, text, path,
   action).
@@ -337,7 +337,7 @@ with them. Written as `state: n` per state.
 
 <!-- counts -->
 done: 97
-doing: 1
-todo: 3
-declined: 6
+doing: 0
+todo: 0
+declined: 10
 <!-- /counts -->

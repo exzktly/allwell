@@ -23,7 +23,7 @@ pytest.importorskip("pytestqt")
 from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 
 from tests import _layout_checks as lc  # noqa: E402
-from tests._screens import DESK, PHONE_UPRIGHT, FakeScreen, pump  # noqa: E402
+from tests._screens import DESK, PHONE_SIDEWAYS, PHONE_UPRIGHT, FakeScreen, pump  # noqa: E402
 from ui import theme  # noqa: E402
 from tests.test_nanowell_subset_fits_a_phone import _Sheet  # noqa: E402
 
@@ -142,22 +142,35 @@ def test_the_page_fits_at_the_desk(case, build, find_row, qtbot, tmp_path, qapp)
     assert findings == [], f"{case} at the desk:\n{_say(findings)}"
 
 
+def _sideways_sheet() -> tuple[int, int]:
+    """The sideways Controls sheet on a 936 x 432 phone: a right-hand panel as wide as the phone held upright
+    (``phone_shell.LANDSCAPE_SHEET_PT``), as tall as the window less the strip of touch buttons under it."""
+    from core import phone_layout
+    from ui.phone_shell import LANDSCAPE_SHEET_PT
+
+    unit = phone_layout.phone_unit(PHONE_SIDEWAYS.width(), PHONE_SIDEWAYS.height())
+    return (phone_layout.touch_px(unit, LANDSCAPE_SHEET_PT),
+            PHONE_SIDEWAYS.height() - phone_layout.touch_px(unit, phone_layout.TOUCH_ROW_PT))
+
+
+@pytest.mark.parametrize("held", ["upright", "sideways"])
 @pytest.mark.parametrize("case, build, find_row", CASES, ids=[c[0] for c in CASES])
-def test_the_page_fits_a_phone(case, build, find_row, qtbot, tmp_path, qapp, monkeypatch):
-    """The inspector is the phone's Controls sheet: a surface of the sheet's size (432 x 818 on a 432 x 936 phone),
-    registered as the phone's host as ``PhoneShell`` registers one."""
+def test_the_page_fits_a_phone(case, build, find_row, held, qtbot, tmp_path, qapp, monkeypatch):
+    """The inspector is the phone's Controls sheet: a surface of the sheet's size (432 x 818 on a 432 x 936 phone held
+    upright; the right-hand panel sideways), registered as the phone's host as ``PhoneShell`` registers one."""
     from core import phone_layout
     from review.core import inspector_service as svc
 
-    with FakeScreen(PHONE_UPRIGHT):
+    screen, size = (PHONE_UPRIGHT, (432, 818)) if held == "upright" else (PHONE_SIDEWAYS, _sideways_sheet())
+    with FakeScreen(screen):
         monkeypatch.setattr(phone_layout, "is_on", lambda: True)
         ctx = build(qtbot, tmp_path)
-        ctx.window.resize(PHONE_UPRIGHT.width(), PHONE_UPRIGHT.height())
+        ctx.window.resize(screen.width(), screen.height())
         ctx.window.setStyleSheet(theme.qss())
         ctx.window.show()
-        sheet = _Sheet(qtbot, ctx, (432, 818))
+        sheet = _Sheet(qtbot, ctx, size)
         sheet.holder.setStyleSheet(theme.qss())
         svc.set_phone_host(ctx, sheet)
         pump(qapp, 20, 100)
         findings = _measure(ctx, find_row(ctx), sheet.holder, qtbot)
-    assert findings == [], f"{case} on a phone:\n{_say(findings)}"
+    assert findings == [], f"{case} on a phone held {held}:\n{_say(findings)}"

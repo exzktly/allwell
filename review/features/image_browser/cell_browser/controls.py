@@ -142,8 +142,7 @@ def channel_specs(channel: str) -> tuple[ControlSpec, ControlSpec]:
                       bind=f"cell_browser.lut.{channel}", label_hidden="the range page carries the channel's caption")
     tint = ControlSpec(id=f"cb_tint_{channel}", kind=k.TEXT, label=f"{channel} color", place=place,
                        bind=f"cell_browser.tint.{channel}", tooltip="Display color for this channel. Applied on Generate.",
-                       label_hidden="the row's own word, color, names it",
-                       extra={"sample": "#20a0ff"})   # a colour a user could pick, for the spec walk
+                       label_hidden="the row's own word, color, names it")
     return lut, tint
 
 

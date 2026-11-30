@@ -54,6 +54,9 @@ def _another_value(spec, store, tmp_path):
         sample = spec.extra.get("sample")
         if sample is not None:
             return sample
+        # A colour swatch holds its colour as #rrggbb: another colour a user could pick.
+        if isinstance(current, str) and len(current) == 7 and current.startswith("#"):
+            return "#20a0ff" if current.lower() != "#20a0ff" else "#ff8000"
         # A field that holds a number, as a number or as its text: the next one up.
         if isinstance(current, (int, float)) and not isinstance(current, bool) and current == current:
             return type(current)(current + 1)

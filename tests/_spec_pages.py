@@ -741,6 +741,10 @@ WALK_EXEMPT = {
     "review.core.decoration_specs": "Colour by, Split by and Then by, shared by the Plotting band's Colour & split page "
                                     "and the Nanowells page's own, each built for the inspector when its row is pressed; "
                                     "tests/test_decoration_specs.py drives them through the real rows",
+    "ui.shell_controls": "the window's own chrome (the title bar's mode bar, presentation toggle, Refresh, Help and "
+                         "remote-node indicator; the rail's section list; the phone strip), each a custom widget "
+                         "adopted into its spec on the shell binder, in a window only a full app builds; "
+                         "tests/test_the_shell_controls_are_specs.py (slow lane) drives each through the real window",
     "review.core.statistics_specs": "the SEM / SD choice and the per-FOV switch, held by the binders of the pages that "
                                     "carry a Statistics row (Bar and Heat Map, whose kept Statistics page is built with "
                                     "the page, so those pages' walks reach them; Line, Response and the aggregate "

@@ -203,6 +203,10 @@ class ModeBar(QWidget):
     def count(self) -> int:
         return len(self._segments)
 
+    def bindingAdapter(self):  # Qt naming
+        """``(getter, setter, signal)`` for ``ui.controls.build.adopt``: the mode's data, as the bar is told it."""
+        return (self.currentData, self.setCurrentData, self.currentChanged)
+
     def setCompact(self, compact: bool, *, pad: int | None = None) -> None:
         """Labels only, no glyphs — for a band too narrow for both.
 

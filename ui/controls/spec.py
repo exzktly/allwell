@@ -78,8 +78,11 @@ CARD = "card"
 #: A dialog's body (a form grid) and its foot row of commands.
 DIALOG_BODY = "dialog_body"
 DIALOG_FOOT = "dialog_foot"
+#: The window's own chrome — the title bar, the rail's section list, the phone's strip — whose controls are custom
+#: widgets the shell builds itself and adopts into its binder (``ui.shell_controls``).
+SHELL = "shell"
 
-HOMES = (BAND, DATA, APPEARANCE, DETAIL, CARD, DIALOG_BODY, DIALOG_FOOT)
+HOMES = (BAND, DATA, APPEARANCE, DETAIL, CARD, DIALOG_BODY, DIALOG_FOOT, SHELL)
 #: The homes that are rows of an inspector page: the only ones a switch may live in.
 INSPECTOR_HOMES = frozenset({DATA, APPEARANCE, DETAIL})
 
@@ -116,6 +119,10 @@ def appearance(section: str, group: str = "") -> Placement:
 
 def card(section: str, group: str = "") -> Placement:
     return Placement(CARD, section, group)
+
+
+def shell(section: str, group: str = "") -> Placement:
+    return Placement(SHELL, section, group)
 
 
 @dataclass(frozen=True)
@@ -191,6 +198,9 @@ class ControlSpec:
     * *to_text* / *from_text* — a text field's conversion between its state value and what it shows.
     * *compact* — a choice that sizes to its current entry (``widgets.labeled_combo.unlabelled``) rather than to
       its widest.
+    * *extra["owns_tooltip"]* — a widget that words its own tooltip (a status indicator, a toggle that says what it is
+      now): the binder leaves its tooltip alone. *extra["owns_enabled"]* — a widget whose owner enables and disables it
+      (the phone strip's buttons, which a page may have nothing for): the binder leaves that alone too.
     * *max_width* — a ceiling on the control's width at the desk (a ceiling, so it yields on a phone).
     * *refresh_on_open* — a choice whose entries follow data that fires no event (the wells and timepoints a
       dataset holds): re-list its options and re-read its value from the store each time its popup opens, unless the

@@ -424,7 +424,6 @@ class AllWellApp(QMainWindow):
         self._mode_seg.addSegment("Review", icon="eye", data="review")
         self._mode_seg.addSegment("Analyze", icon="sliders-horizontal", data="analyze")
         self._mode_seg.addSegment("Datasets", icon="boxes", data="datasets")
-        self._mode_seg.currentChanged.connect(self._on_titlebar_mode_seg)
         # Width tracks the left panel of whichever mode is showing, so the bar
         # and the panel under it are one column — see ``_sync_mode_bar``.
         # The rail's width is only the starting value, for the first paint
@@ -451,7 +450,6 @@ class AllWellApp(QMainWindow):
         # Phase 10 (B3): refresh action.
         self._refresh_btn = IconButton("refresh-cw")
         self._refresh_btn.setToolTip("Reload the active dataset")
-        self._refresh_btn.clicked.connect(self._on_refresh_clicked)
         ra.addWidget(self._refresh_btn)
 
         # Global "presentation mode" toggle: flips every PlotCard in the app
@@ -466,7 +464,6 @@ class AllWellApp(QMainWindow):
         # (dark) look; checking it flips all plots to the Publication export look.
         self._present_btn.setChecked(False)
         self._present_btn.setToolTip("Presentation mode: toggle all plots screen ↔ publication")
-        self._present_btn.toggled.connect(self._on_present_toggled)
         ra.addWidget(self._present_btn)
 
         # Copy analysis, reveal folder, storage and the two resets are not
@@ -484,7 +481,6 @@ class AllWellApp(QMainWindow):
         # ``Ctrl+/``, which a user has no way to discover from an empty band.
         self._help_btn = IconButton("info")
         self._help_btn.setToolTip("Open the help drawer")
-        self._help_btn.clicked.connect(self._toggle_help_drawer)
 
         self._storage_dialog = None
 
@@ -495,7 +491,6 @@ class AllWellApp(QMainWindow):
         # and not ready yet, grey for none (ui/remote_node_button.py).
         from ui.remote_node_button import RemoteNodeButton
         self._remote_node_btn = RemoteNodeButton()
-        self._remote_node_btn.clicked.connect(self._open_manage_remotes)
         self._help_drawer = None  # built lazily on first open
         self._help_content = None
         self._help_manual_view = None  # None in trimmed builds without the manual
@@ -524,6 +519,7 @@ class AllWellApp(QMainWindow):
         self._nb.currentChanged.connect(self._on_tab_change)
         self._review.modeChanged.connect(self._on_review_mode_changed)
         self._wrap_review_load_path()
+        self._adopt_title_bar_controls()
 
         # The directory-name label that used to live in ReviewApp's
         # topbar is hidden; its slot now hosts the Review / Analyze
@@ -1139,6 +1135,28 @@ class AllWellApp(QMainWindow):
         if hasattr(self, "_status_lbl_app"):
             self._status_lbl_app.setText(f"Loaded: {name}{tail}")
 
+    def _adopt_title_bar_controls(self) -> None:
+        """Bind the title bar's controls to the shell's state and binder (``ui/shell_controls.py``).
+
+        The mode bar, the presentation toggle, Refresh, Help and the remote-node indicator keep their looks and kinds; what
+        each does is registered here, where the handlers live, and the state they show follows what the panes report."""
+        shell = self._shell = self._review._shell
+        shell.on("mode", lambda mode: self._on_titlebar_mode_seg(pane_index(mode)))
+        shell.on("presentation", self._set_presentation)
+        shell.on("refresh", self._on_refresh_clicked)
+        shell.on("help", self._toggle_help_drawer)
+        shell.on("remote", self._open_manage_remotes)
+        for key, widget in (("mode", self._mode_seg), ("present", self._present_btn),
+                            ("refresh", self._refresh_btn), ("help", self._help_btn),
+                            ("remote", self._remote_node_btn)):
+            shell.adopt(key, widget)
+        shell.note(mode=self._review.currentMode())
+
+    def _set_presentation(self, presentation: str) -> None:
+        """The presentation toggle chose *presentation*: every plot card takes it, and the state records it."""
+        self._on_present_toggled(presentation == "publication")
+        self._shell.note(presentation=presentation)
+
     def _on_present_toggled(self, on: bool) -> None:
         """Flip every known PlotCard's plotTheme together."""
         # Checked (active) = Publication (presentation); unchecked = Screen (dark).
@@ -1595,14 +1613,10 @@ class AllWellApp(QMainWindow):
 
     def _on_review_mode_changed(self, mode: str) -> None:
         """Mirror ReviewApp's mode change into the titlebar seg + status."""
-        idx = pane_index(mode)
-        seg = getattr(self, "_mode_seg", None)
-        if seg is not None and seg.currentIndex() != idx:
-            blocked = seg.blockSignals(True)
-            try:
-                seg.setCurrentIndex(idx)
-            finally:
-                seg.blockSignals(blocked)
+        # The state holds the mode and the binder shows it in the bar (``ui/shell_controls.py``).
+        shell = getattr(self, "_shell", None)
+        if shell is not None:
+            shell.note(mode=mode)
         self._sync_mode_bar()
         self._sync_review_actions()
         if self._phone is not None:

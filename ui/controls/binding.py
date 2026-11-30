@@ -280,10 +280,12 @@ class Binder:
                 and target.parentWidget() is not None):
             target.setVisible(visible)
         reason = spec.disabled(store) if visible else None
-        widget.setEnabled(reason is None)
+        if not spec.extra.get("owns_enabled"):
+            widget.setEnabled(reason is None)
         widget.setProperty(REASON_PROPERTY, reason or "")
-        tip = spec.tooltip_for(store)
-        widget.setToolTip(tip if not reason else (f"{tip}\n\n{reason}" if tip else reason))
+        if not spec.extra.get("owns_tooltip"):
+            tip = spec.tooltip_for(store)
+            widget.setToolTip(tip if not reason else (f"{tip}\n\n{reason}" if tip else reason))
         if callable(spec.label):
             self._relabel(bound, spec.label_for(store))
 

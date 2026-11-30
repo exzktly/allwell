@@ -173,7 +173,7 @@ def test_each_tick_writes_state_but_only_one_recompute_runs(built, monkeypatch):
     re-derivation re-projects every cached well, redraws the plot and re-renders
     the canvas. Ticking eleven wells one at a time ran eleven of those on the UI
     thread. The state and the button still move on every tick."""
-    from review.features.preview import frame_scope_controls as frame_scope_view
+    from review.features.preview import _frame_scope_controls as frame_scope_view
 
     ctx, btn, _parent = built
     calls: list[int] = []
@@ -192,7 +192,7 @@ def test_each_tick_writes_state_but_only_one_recompute_runs(built, monkeypatch):
 
 def test_closing_the_popover_with_nothing_pending_recomputes_nothing(built,
                                                                      monkeypatch):
-    from review.features.preview import frame_scope_controls as frame_scope_view
+    from review.features.preview import _frame_scope_controls as frame_scope_view
 
     _ctx_, btn, _parent = built
     calls: list[int] = []

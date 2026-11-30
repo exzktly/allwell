@@ -189,6 +189,7 @@ def test_layers_is_a_row_whose_page_holds_its_choices_not_a_menu(qc_page):
     ctx = qc_page
     button = ctx.widgets.get("_nw_layers_btn")
     assert button.menu() is None and button.text() == "Layers ›"
+    svc.pop(ctx)                                    # the page the fixture opened: pressing the row would close it
     button.click()
     page = _panels.content(button)
     assert svc.is_showing(ctx, page)

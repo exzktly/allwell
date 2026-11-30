@@ -971,6 +971,8 @@ def _wire_band(qtbot, ctx):
     host._binder = binder                       # the binder is followed weakly: the host holds it
     refresh_decoration_combos(ctx)
     combos = {field: built[f"decor_{field.removesuffix('_variable')}"].widget for field in decoration_specs.FIELDS}
+    # pytest-qt holds the widgets it is given weakly: the ctx holds the host, so the combos live as long as the test.
+    ctx._decoration_test_host = host
     return combos, emitted
 
 

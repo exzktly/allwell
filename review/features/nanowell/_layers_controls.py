@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
+from review.features.nanowell import controller as nwc
 
 #: The layers the lattice frame cannot draw: the raw tiles and the hand anchor need the well frame.
 WELL_FRAME_ONLY = ("tiles", "anchor")
@@ -37,7 +38,6 @@ def layer_spec(key: str, label: str, tip: str) -> ControlSpec:
 
 def preset_spec(key: str, label: str) -> ControlSpec:
     """The button of preset *key*: its name on the button and the whole label as its tooltip."""
-    from review.features.nanowell import controller as nwc
 
     name = label.partition(" — ")[0]
     return ControlSpec(

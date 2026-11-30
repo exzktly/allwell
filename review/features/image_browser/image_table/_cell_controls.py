@@ -12,7 +12,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from PySide6.QtWidgets import QWidget
+
+from review.core.inspector_panels import make_spec_panel
+from review.features.image_browser.image_table import grid_ops
 from review.features.image_browser.image_table.grid_layout import _all_dim_options
+from review.features.image_browser.image_table.grid_ops import cell_at, set_cell_value
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -59,7 +64,6 @@ class CellStore:
         return r, min(max(self.sel.c, 0), max(width - 1, 0))
 
     def cell(self) -> dict:
-        from review.features.image_browser.image_table.grid_ops import cell_at
 
         return cell_at(self.ctx, *self.selected()) or {}
 
@@ -79,7 +83,6 @@ class CellStore:
         elif path == "cell.col":
             self.sel.c = int(value) - 1
         else:
-            from review.features.image_browser.image_table.grid_ops import set_cell_value
 
             r, c = self.selected()
             set_cell_value(self.ctx, r, c, path.rpartition(".")[2], str(value))
@@ -120,3 +123,37 @@ VALUES = tuple(
                 extra={"clear_unmatched": True})   # a cell with no value for a dimension shows none, never another's
     for label, dim, key in OVERRIDE_DIMS)
 SPECS: tuple[ControlSpec, ...] = (ROW, COLUMN, *VALUES)
+
+
+def build_cell_row(ctx, parent: QWidget) -> QWidget:
+    """The action strip's **Cell** row; pressing it builds the page (``_cell_controls``: which cell, and its four values)
+    for the inspector, and the page is deleted when it leaves."""
+    from PySide6.QtWidgets import QLabel
+
+    from ui.controls.binding import Binder
+    from ui.controls.build import ColumnRows, render_rows
+
+    selection = ctx.widgets.register("_image_table_cell_selection", CellSelection())
+    binder = ctx.widgets.register("_image_table_cell_binder", Binder(CellStore(ctx, selection)))
+
+    def build(panel: QWidget, layout) -> None:
+        note = QLabel("", panel)
+        note.setProperty("textRole", "help")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        selection.note = note
+        render_rows(ColumnRows(panel, layout), list(SPECS), binder, registry=ctx.widgets)
+        binder.refresh()
+
+    def say_note() -> None:
+        import shiboken6
+
+        if selection.note is not None and shiboken6.isValid(selection.note):
+            selection.note.setText(NOTE if cells_of(ctx) else NO_TABLE)
+
+    binder.after_refresh(say_note)
+    button = make_spec_panel(grid_ops.CELL_TITLE, parent, build, ctx=ctx, tab="data")
+    button.setToolTip("Change what one cell of the table shows "
+                      "(right-clicking a cell opens this for that cell)")
+    ctx.widgets.register("_image_table_cell_btn", button)
+    return button

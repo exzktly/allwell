@@ -9,7 +9,7 @@ the controller's own setters, which clamp the value and re-render a table that e
 
 Not specs: the builder shelf (a drag-and-drop authoring surface), the action strip (Generate, the Table, Crop view and
 Share menus, the zoom buttons), and the ON threshold (a channel pick and a stepper shared with every page's quick edit). The Cell page is specs too
-(``cell_controls``: which cell is a small state of its own, the values are the grid's).
+(``_cell_controls``: which cell is a small state of its own, the values are the grid's).
 """
 
 from __future__ import annotations

@@ -30,6 +30,8 @@ from review.features.nanowell.distribution_compute import BASELINE_METRICS, METR
 from review.features.nanowell.identity_compute import worst_verdict
 from review.features.nanowell.moving_compute import MAX_WINDOW
 from review.features.nanowell.series_compute import baseline_at, baseline_timepoint
+from review.features.nanowell import qc_view
+from review.features.nanowell import display_range_view
 
 #: The views the page draws, in the order the switch lists them.
 VIEWS = (("distribution", "Distribution"), ("qc", "QC"), ("array", "Array"), ("trajectories", "Trajectories"),
@@ -248,11 +250,9 @@ class NanowellStore:
         if path.startswith("nanowell.layer."):
             return bool(getattr(st.layers, path.rpartition(".")[2]))
         if path == "nanowell.display_range":
-            from review.features.nanowell import display_range_view
 
             return display_range_view.read_range(ctx)
         if path == "nanowell.qc_problem":
-            from review.features.nanowell import qc_view
 
             return qc_view.chosen_problem(ctx)
         return _section_controls.read(self, path)
@@ -286,7 +286,6 @@ class NanowellStore:
 
 
 def _write_problem(ctx, state) -> None:
-    from review.features.nanowell import qc_view
 
     if state:
         qc_view.set_problem(ctx, state)

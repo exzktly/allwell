@@ -63,6 +63,7 @@ from core.safe import swallowed
 
 from review.core.dnd import WELL_MIME  # shared drag/drop token
 from ui import theme
+from review.features.heatmap.controller import refresh_controls
 
 #: The one layout this editor owns. Persisted under this name, so it stays
 #: ``"Sidebar"`` although the editor is drawn in the inspector.
@@ -740,7 +741,6 @@ def _selected_cell(ctx) -> tuple[int, int] | None:
 
 def _refresh_controls(ctx) -> None:
     """The panel's buttons re-read from the grid (Empty cell is offered while the selected cell holds a well)."""
-    from review.features.heatmap.controller import refresh_controls
 
     refresh_controls(ctx)
 

@@ -30,11 +30,14 @@ from review.features.image_browser.cell_browser.criteria_view import (  # re-exp
 from review.features.image_browser.cell_browser.collect import cell_browser_channels
 from review.features.image_browser.cell_browser.state import CellBrowserState
 from review.features.image_browser.cell_browser.worker import CellImageLoader
-from widgets.lut_cmaps import resolve_channel_tint
 from ui import buttons
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_actions, render_band, render_rows
 from review.features.image_browser.cell_browser import controls
+from review.features.image_browser.cell_browser import controls as cb_controls
+from review.features.image_browser.cell_browser.controls import (  # noqa: F401  (tests read them here)
+    _apply_cell_browser_lut, _cb_effective_tint, _cb_fmt, _cb_num,
+)
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -221,48 +224,6 @@ def cell_browser_refresh(ctx) -> None:
     cell_browser_refresh_lut_rows(ctx)
 
 
-def _cb_num(text) -> float | None:
-    """Parse a LUT field → float, or None for blank / 'auto' / unparseable."""
-    text = (text or "").strip().lower()
-    if not text or text == "auto":
-        return None
-    try:
-        return float(text)
-    except ValueError:
-        return None
-
-
-def _cb_fmt(v) -> str:
-    """Format a LUT bound for a field; blank for None."""
-    if v is None:
-        return ""
-    return f"{v:g}"
-
-
-def _apply_cell_browser_lut(ctx, channel: str, lo_text: str, hi_text: str) -> None:
-    """Write a channel's bounds into the shared LUT (or clear → auto).
-
-    Staged only: the gallery re-composites on the next Generate, not on edit."""
-    iv = getattr(ctx.state, "image_view", None)
-    if iv is None:
-        return
-    lo, hi = _cb_num(lo_text), _cb_num(hi_text)
-    if lo is not None and hi is not None and hi > lo:
-        iv.set_lut(channel, lo, hi)
-    else:
-        iv.lut_by_channel.pop(str(channel).strip().lower(), None)  # back to auto
-
-
-def _cb_effective_tint(iv, channel: str, index: int):
-    """The ``(r, g, b)`` 0–255 colour shown for a channel: override, else the
-    default per-index palette colour."""
-    override = iv.get_tint(channel) if iv is not None else None
-    if override is not None:
-        return tuple(int(c) for c in override)
-    r, g, b = resolve_channel_tint(channel, index, None)  # 0..1 default
-    return (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))
-
-
 def _paint_cb_swatch(btn, rgb) -> None:
     """Show *rgb* on the channel's swatch, a ``widgets.color_mark.ColorButton`` that paints its fill."""
     btn.setColor(QColor(*rgb))
@@ -295,7 +256,6 @@ def _build_lut_page(ctx, panel, lay) -> None:
 
     Each row edits the SHARED per-channel LUT; fields are seeded from it (blank when unset = auto). Staged only: the
     gallery re-composites on the next Generate."""
-    from review.features.image_browser.cell_browser import controls as cb_controls
     from ui.controls.build import adopt
 
     binder = ctx.widgets.get("_cell_browser_binder")

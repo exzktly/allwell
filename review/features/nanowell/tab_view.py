@@ -508,6 +508,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
 
 from review.features.nanowell._section_controls import CONTROL_CAPTION, VS_CAPTION  # noqa: E402,F401
+from review.features.nanowell._layers_controls import layer_spec, preset_spec
 
 
 def sc_test_is_rare(st) -> bool:
@@ -819,7 +820,6 @@ def _layers_button(ctx, parent) -> QToolButton:
     from PySide6.QtWidgets import QButtonGroup, QRadioButton
 
     from review.core.inspector_panels import make_spec_panel
-    from review.features.nanowell._layers_controls import layer_spec, preset_spec
     from ui.controls.build import build_control
 
     reg = ctx.widgets

@@ -763,11 +763,11 @@ WALK_EXEMPT = {
     "review.features.nanowell.qc_view": "the QC view's Problem choice (a segmented spec), on a page built when its row is "
                                         "pressed; tests/test_nanowell_qc_view.py presses the row and drives the choice "
                                         "through the real page",
-    "review.features.preview.frame_scope_controls": "the frame-scope popover's three pickers and two commands (Delete scope "
+    "review.features.preview._frame_scope_controls": "the frame-scope popover's three pickers and two commands (Delete scope "
                                                     "and Crop scope), in the pages the Segmentation band's rows build; "
                                                     "tests/test_delete_scope_view.py and test_crop_scope_view.py drive "
                                                     "each through the real popover",
-    "review.features.image_browser.image_table.cell_controls": "the Cell page's Row, Column and four value lists, on a "
+    "review.features.image_browser.image_table._cell_controls": "the Cell page's Row, Column and four value lists, on a "
                                                                "page built when its row is pressed; "
                                                                "tests/test_image_table_cell_page.py presses the row "
                                                                "(and the right-click shortcut) through the real Image "

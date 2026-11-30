@@ -24,7 +24,7 @@ from review.core.frame_scope import ScopeSpec, scope_value
 from review.core import inspector_panels
 from review.core.inspector_panels import make_spec_panel
 from review.core import inspector_pages
-from review.features.preview.frame_scope_controls import FIELDS, ScopeStore, scope_specs
+from review.features.preview._frame_scope_controls import FIELDS, ScopeStore, scope_specs
 from ui.controls.binding import Binder
 from ui.controls.build import adopt, render_actions
 from widgets.multi_select import MultiSelectButton
@@ -36,7 +36,7 @@ _FIELD_W = 190
 
 def build_frame_scope_control(ctx, ctrl: QWidget, spec: ScopeSpec):
     """Build *spec*'s scope row for the Segmentation control band: a page of the inspector, built when the row is pressed and
-    deleted when it leaves, holding three pickers and two commands (``frame_scope_controls``)."""
+    deleted when it leaves, holding three pickers and two commands (``_frame_scope_controls``)."""
     pickers, plate_spec, reset_spec = scope_specs(spec)
     btn = make_spec_panel(spec.title, ctrl, lambda panel, lay: build(panel, lay), ctx=ctx, tab="data",
                           summary=lambda: scope_value(ctx, spec))

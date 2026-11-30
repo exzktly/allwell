@@ -15,7 +15,9 @@ from __future__ import annotations
 from typing import Any
 
 from review.features.image_browser.cell_browser import controller as ctl
+from review.features.image_browser.cell_browser.collect import cell_browser_channels
 from ui import theme
+from widgets.lut_cmaps import resolve_channel_tint
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -68,23 +70,19 @@ class CellBrowserStore:
         """A channel's shared display range (``(low, high)``, ``(None, None)`` for Auto) or its colour as ``#rrggbb``."""
         from PySide6.QtGui import QColor
 
-        from review.features.image_browser.cell_browser import tab_view as tv
-
         kind, _dot, channel = path.removeprefix("cell_browser.").partition(".")
         iv = getattr(self.ctx.state, "image_view", None)
         if kind == "lut":
             lut = iv.get_lut(channel) if iv is not None else None
             return (None, None) if lut is None else (lut[0], lut[1])
-        channels = tv.cell_browser_channels(self.ctx)
+        channels = cell_browser_channels(self.ctx)
         index = channels.index(channel) if channel in channels else 0
-        return QColor(*tv._cb_effective_tint(iv, channel, index)).name()
+        return QColor(*_cb_effective_tint(iv, channel, index)).name()
 
     def write(self, path: str, value) -> None:
         if path.startswith("cell_browser.lut."):
-            from review.features.image_browser.cell_browser import tab_view as tv
-
             low, high = value
-            tv._apply_cell_browser_lut(self.ctx, path.rpartition(".")[2], tv._cb_fmt(low), tv._cb_fmt(high))
+            _apply_cell_browser_lut(self.ctx, path.rpartition(".")[2], _cb_fmt(low), _cb_fmt(high))
             return
         if path.startswith("cell_browser.tint."):
             from PySide6.QtGui import QColor
@@ -146,3 +144,47 @@ def channel_specs(channel: str) -> tuple[ControlSpec, ControlSpec]:
                        bind=f"cell_browser.tint.{channel}", tooltip="Display color for this channel. Applied on Generate.",
                        label_hidden="the row's own word, color, names it")
     return lut, tint
+
+
+# ── the shared LUT and tint the store reads and writes (the page re-reads them through these) ──
+
+def _cb_num(text) -> float | None:
+    """Parse a LUT field → float, or None for blank / 'auto' / unparseable."""
+    text = (text or "").strip().lower()
+    if not text or text == "auto":
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _cb_fmt(v) -> str:
+    """Format a LUT bound for a field; blank for None."""
+    if v is None:
+        return ""
+    return f"{v:g}"
+
+
+def _apply_cell_browser_lut(ctx, channel: str, lo_text: str, hi_text: str) -> None:
+    """Write a channel's bounds into the shared LUT (or clear → auto).
+
+    Staged only: the gallery re-composites on the next Generate, not on edit."""
+    iv = getattr(ctx.state, "image_view", None)
+    if iv is None:
+        return
+    lo, hi = _cb_num(lo_text), _cb_num(hi_text)
+    if lo is not None and hi is not None and hi > lo:
+        iv.set_lut(channel, lo, hi)
+    else:
+        iv.lut_by_channel.pop(str(channel).strip().lower(), None)  # back to auto
+
+
+def _cb_effective_tint(iv, channel: str, index: int):
+    """The ``(r, g, b)`` 0–255 colour shown for a channel: override, else the
+    default per-index palette colour."""
+    override = iv.get_tint(channel) if iv is not None else None
+    if override is not None:
+        return tuple(int(c) for c in override)
+    r, g, b = resolve_channel_tint(channel, index, None)  # 0..1 default
+    return (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))

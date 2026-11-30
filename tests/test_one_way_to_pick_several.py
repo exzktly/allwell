@@ -20,11 +20,7 @@ OLD_PICKER_IMPORTERS: dict[tuple[str, str], str] = {}
 #: ``(file, function)`` -> why the site is still there. An entry starting
 #: ``pending Snn`` names the row of the surfaces plan that removes it; one
 #: starting ``kept`` is permanent and says why.
-CHECK_LIST_BUILDS: dict[tuple[str, str], str] = {
-    ('review/features/nanowell/tab_view.py', '_layers_button'):
-        'kept: the Layers page — a switch per layer, each with its own meaning and its own enabled state (two are '
-        'greyed on a lattice well), not a list of like items picked together',
-}
+CHECK_LIST_BUILDS: dict[tuple[str, str], str] = {}
 
 
 def unrostered_old_picker_importers(trees=None, roster=None) -> list[str]:

@@ -17,7 +17,6 @@ phone layout cannot open at all.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QWidget
 
 from review.core import inspector_panels
 from review.features.image_browser.image_table.controller import (
@@ -56,41 +55,6 @@ def set_cell_value(ctx, r: int, c: int, cell_key: str, value: str) -> bool:
     cell[cell_key] = value
     image_table_generate(ctx)
     return True
-
-
-def build_cell_row(ctx, parent: QWidget) -> QWidget:
-    """The action strip's **Cell** row; pressing it builds the page (``cell_controls``: which cell, and its four values)
-    for the inspector, and the page is deleted when it leaves."""
-    from PySide6.QtWidgets import QLabel
-
-    from review.features.image_browser.image_table import cell_controls as cc
-    from ui.controls.binding import Binder
-    from ui.controls.build import ColumnRows, render_rows
-
-    selection = ctx.widgets.register("_image_table_cell_selection", cc.CellSelection())
-    binder = ctx.widgets.register("_image_table_cell_binder", Binder(cc.CellStore(ctx, selection)))
-
-    def build(panel: QWidget, layout) -> None:
-        note = QLabel("", panel)
-        note.setProperty("textRole", "help")
-        note.setWordWrap(True)
-        layout.addWidget(note)
-        selection.note = note
-        render_rows(ColumnRows(panel, layout), list(cc.SPECS), binder, registry=ctx.widgets)
-        binder.refresh()
-
-    def say_note() -> None:
-        import shiboken6
-
-        if selection.note is not None and shiboken6.isValid(selection.note):
-            selection.note.setText(cc.NOTE if cc.cells_of(ctx) else cc.NO_TABLE)
-
-    binder.after_refresh(say_note)
-    button = inspector_panels.make_spec_panel(CELL_TITLE, parent, build, ctx=ctx, tab="data")
-    button.setToolTip("Change what one cell of the table shows "
-                      "(right-clicking a cell opens this for that cell)")
-    ctx.widgets.register("_image_table_cell_btn", button)
-    return button
 
 
 def open_cell(ctx, r: int, c: int) -> None:

@@ -61,7 +61,7 @@ def _variables(ctx) -> list:
     return list(getattr(vset, "variables", ()) or ())
 
 
-def _split(ctx) -> str:
+def _split_by_variable(ctx) -> str:
     return str(getattr(ctx.state.plot, "split_by_variable", "") or "")
 
 
@@ -71,7 +71,7 @@ def have_variables(ctx) -> bool:
 
 def options(ctx, field: str, colour_label: str = NO_COLOUR_LABEL) -> list[Option]:
     """The status quo, then each variable of the plate (*Then by* without the *Split by* variable)."""
-    exclude = _split(ctx) if field == "sub_split_by_variable" else ""
+    exclude = _split_by_variable(ctx) if field == "sub_split_by_variable" else ""
     label = colour_label if field == "colour_by_variable" else NO_LABELS[field]
     return [Option("", label), *[Option(v.id, v.name) for v in _variables(ctx) if not exclude or v.id != exclude]]
 
@@ -90,7 +90,7 @@ def settle(ctx) -> None:
     for field in ("colour_by_variable", "split_by_variable"):
         if str(getattr(plot, field, "") or "") not in ids | {""}:
             setattr(plot, field, "")
-    split = _split(ctx)
+    split = _split_by_variable(ctx)
     sub = str(getattr(plot, "sub_split_by_variable", "") or "")
     if sub and (not split or sub == split or sub not in ids):
         plot.sub_split_by_variable = ""
@@ -109,7 +109,7 @@ def specs(*, colour_label: str = NO_COLOUR_LABEL) -> tuple[ControlSpec, ...]:
 
     return (one("colour_by_variable"), one("split_by_variable"),
             one("sub_split_by_variable",
-                disabled=lambda s: None if _split(s.ctx) else THEN_BY_REASON))
+                disabled=lambda s: None if _split_by_variable(s.ctx) else THEN_BY_REASON))
 
 
 class DecorationStore:
@@ -137,7 +137,9 @@ def follow(ctx, binder) -> None:
 
 
 def refresh_followed(ctx) -> None:
-    for binder in list(ctx.runtime.plot_groups.decoration_binders or ()):
+    # A context built without the Plotting groups' runtime (a page that has none) follows no binders.
+    groups = getattr(ctx.runtime, "plot_groups", None)
+    for binder in list(getattr(groups, "decoration_binders", None) or ()):
         with swallow("Colour & split: refresh a surface's controls"):
             binder.refresh()
 

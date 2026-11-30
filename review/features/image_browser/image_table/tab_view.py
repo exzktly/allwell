@@ -58,7 +58,7 @@ from review.features.image_browser.image_table.builder_view import (
 from review.features.image_browser.image_table import controls
 from ui.controls.binding import Binder
 from ui.controls.build import render_rows
-from review.features.image_browser.image_table.grid_ops import build_cell_row
+from review.features.image_browser.image_table._cell_controls import build_cell_row
 from ui import theme
 from widgets.owned_action import owned_action
 from ui import buttons

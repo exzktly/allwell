@@ -739,6 +739,11 @@ WALK_EXEMPT = {
     "review.features.nanowell.qc_view": "the QC view's Problem choice (a segmented spec), on a page built when its row is "
                                         "pressed; tests/test_nanowell_qc_view.py presses the row and drives the choice "
                                         "through the real page",
+    "review.features.image_browser.image_table.cell_controls": "the Cell page's Row, Column and four value lists, on a "
+                                                               "page built when its row is pressed; "
+                                                               "tests/test_image_table_cell_page.py presses the row "
+                                                               "(and the right-click shortcut) through the real Image "
+                                                               "Table and drives each list",
     "review.features.nanowell._layers_controls": "the Array Layers page's check boxes and preset buttons, in a lent page "
                                                  "of the band's Layers row; tests/test_nanowell_page_array_layers.py "
                                                  "and test_nanowell_array_controls.py drive each through its real "

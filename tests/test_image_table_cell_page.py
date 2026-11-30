@@ -29,6 +29,12 @@ def _table(app):
     return ctx, cells
 
 
+def _widgets(ctx):
+    """The open page's choices by spec id, found on the page's own binder."""
+    binder = ctx.widgets.get("_image_table_cell_binder")
+    return {sid: binder.widget(sid) for sid in ("cell_row", "cell_col", "cell_well", "cell_chan", "cell_tp", "cell_fov")}
+
+
 @pytest.mark.qt
 def test_the_cell_row_opens_a_page_and_a_choice_reaches_that_cell_only(image_table_app, monkeypatch):
     from review.core import inspector_service as svc
@@ -38,17 +44,17 @@ def test_the_cell_row_opens_a_page_and_a_choice_reaches_that_cell_only(image_tab
     generated = []
     monkeypatch.setattr(G, "image_table_generate", lambda c: generated.append(c))
     button = ctx.widgets.get("_image_table_cell_btn")
-    page = ctx.widgets.get("_image_table_cell_page")
     assert button.text() == "Cell ›"
     button.click()
-    assert svc.is_open(ctx) and svc.inspector(ctx).isAncestorOf(page)
+    w = _widgets(ctx)                                    # the page is built when its row is pressed
+    assert svc.is_open(ctx) and svc.inspector(ctx).isAncestorOf(w["cell_row"])
     assert svc.inspector(ctx).currentTab() == "data"
-    assert page.row_cb.count() == len(cells) and page.col_cb.count() == len(cells[0])
+    assert w["cell_row"].count() == len(cells) and w["cell_col"].count() == len(cells[0])
 
     # Choose the last cell of the first row, and give it another well.
     r, c = 0, len(cells[0]) - 1
-    page.col_cb.setCurrentIndex(c)
-    wells = page.value_cbs["well"]
+    w["cell_col"].setCurrentIndex(c)
+    wells = _widgets(ctx)["cell_well"]
     assert wells.currentText() == cells[r][c]["well"]
     other = next(wells.itemText(i) for i in range(wells.count())
                  if wells.itemText(i) != cells[r][c]["well"])
@@ -71,15 +77,17 @@ def test_a_right_click_on_a_cell_is_a_shortcut_to_the_page_on_that_cell(image_ta
     from review.features.image_browser.image_table import controller as C
 
     ctx, cells = _table(image_table_app)
-    page = ctx.widgets.get("_image_table_cell_page")
+    selection = ctx.widgets.get("_image_table_cell_selection")
     r, c = len(cells) - 1, len(cells[0]) - 1
     C._open_cell_page(ctx, r, c)
-    assert svc.inspector(ctx).isAncestorOf(page)
-    assert page.selected() == (r, c)
-    assert page.value_cbs["chan"].currentText() == str(cells[r][c]["chan"])
+    w = _widgets(ctx)
+    assert svc.inspector(ctx).isAncestorOf(w["cell_row"])
+    assert (w["cell_row"].currentText(), w["cell_col"].currentText()) == (str(r + 1), str(c + 1))
+    assert w["cell_chan"].currentText() == str(cells[r][c]["chan"])
     # A second right-click, on another cell, moves the page rather than closing it.
     C._open_cell_page(ctx, 0, 0)
-    assert svc.inspector(ctx).isAncestorOf(page) and page.selected() == (0, 0)
+    w = _widgets(ctx)
+    assert svc.inspector(ctx).isAncestorOf(w["cell_row"]) and (w["cell_row"].currentText(), w["cell_col"].currentText()) == ("1", "1")
     # A cell that is not there opens nothing and moves nothing.
     C._open_cell_page(ctx, 99, 99)
-    assert page.selected() == (0, 0)
+    assert (selection.r, selection.c) == (0, 0)

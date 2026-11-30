@@ -2153,8 +2153,9 @@ review/
 │   │   │                  layers are extracted to hold its line budget — see §5.5.
 │   │   │                  builder_view = the root+nested-channels drag-and-drop shelf,
 │   │   │                  the sole authoring surface; the render model is headless
-│   │   │                  plain data — see §5.5. grid_ops = the right-click per-cell
-│   │   │                  Cell page. renderer = the export figure's faceted
+│   │   │                  plain data — see §5.5. grid_ops = the action strip's Cell
+│   │   │                  row and the right-click shortcut to it (the page itself is
+│   │   │                  cell_controls' specs, built when the row is pressed). renderer = the export figure's faceted
 │   │   │                  chrome in matplotlib (Qt-free, paired with export.py).
 │   │   │                  image_compose also burns the optional
 │   │   │                  scale bar + per-cell identity label into the source RGB

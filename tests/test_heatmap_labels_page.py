@@ -139,7 +139,7 @@ def test_the_labels_page_is_the_inspector_s_own_and_renames_through_its_specs(qt
     insp = svc.inspector(ctx)
     page = insp.currentWidget()
     assert page is _panels.content(button)
-    assert not insp.holds(page), "the Labels page is lent to the inspector, not its own"
+    assert inspector_panels.panel_of(button).build is not None, "the Labels page is lent to the inspector, not built for it"
 
     edit = _field(ctx, "row", 0)
     QTest.keyClicks(edit, "HeLa")

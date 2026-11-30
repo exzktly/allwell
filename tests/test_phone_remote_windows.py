@@ -22,7 +22,7 @@ from PySide6.QtCore import QRect  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QWidget  # noqa: E402
 
 from tests.test_phone_windows import (  # noqa: E402,F401
-    SIDEWAYS, UPRIGHT, _on_screen, _open, _pump, _shell, phone, qapp,
+    SIDEWAYS, UPRIGHT, _on_screen, _open, _pump, _shell, phone,
 )
 from tests.test_remote_storage_dialog import _LocalCache, staged  # noqa: E402,F401
 

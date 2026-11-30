@@ -10,15 +10,8 @@ without a real pipeline subprocess.
 from __future__ import annotations
 
 
-
 import pytest
 from pytestqt.exceptions import capture_exceptions
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

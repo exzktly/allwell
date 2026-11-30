@@ -14,20 +14,13 @@ picker, not keeping a second copy of the value.
 from __future__ import annotations
 
 
-
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication
 
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema
 from widgets.schema_picker import FIELD_LABELS, POSITIONS, SchemaPicker
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

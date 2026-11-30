@@ -15,12 +15,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from PySide6.QtWidgets import QApplication
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_analyze_form_fits_narrow_sidebar(qapp):

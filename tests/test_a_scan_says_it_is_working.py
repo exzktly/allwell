@@ -26,11 +26,6 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 pytest.importorskip("nd2")
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 def _recording(page):
     """Every string the readout is given, in order."""
     seen: list[str] = []

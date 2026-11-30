@@ -5,18 +5,11 @@
 from __future__ import annotations
 
 
-
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from datasets.import_loose.controller import ImportLooseController
 from datasets.import_loose.controls import IN_PLACE, RUNNING
 from ui.controls.binding import bound_of
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

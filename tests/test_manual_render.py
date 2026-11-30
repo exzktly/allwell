@@ -26,12 +26,6 @@ MANUAL = REPO_ROOT / "_Docs" / "Markdowns" / "README_WellViewer.md"
 
 
 @pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
-@pytest.fixture(scope="module")
 def rendered(qapp):
     import allwell
     return allwell._render_manual_html(MANUAL.read_text(encoding="utf-8"))

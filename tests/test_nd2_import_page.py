@@ -28,11 +28,6 @@ from tests._nd2_fixture import write_nd2  # noqa: E402
 pytest.importorskip("nd2")
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 @pytest.fixture
 def controller(qapp):
     """The real controller, torn down after each test."""

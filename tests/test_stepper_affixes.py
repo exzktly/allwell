@@ -19,17 +19,10 @@ So this pins both halves: the affixed text validates, and rubbish still does not
 from __future__ import annotations
 
 
-
 import pytest
 from PySide6.QtGui import QValidator
-from PySide6.QtWidgets import QApplication
 
 from widgets.stepper import Stepper
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

@@ -7,17 +7,9 @@ from __future__ import annotations
 
 
 
-import pytest
-from PySide6.QtWidgets import QApplication
-
 from tests._datasets_worker import run_worker_to_completion  # noqa: E402
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _write_loose(folder, wells, timepoints=("0h",)):

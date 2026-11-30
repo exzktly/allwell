@@ -28,20 +28,13 @@ on the schema string.
 from __future__ import annotations
 
 
-
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from datasets.import_loose.import_loose_compute import detection_for_grouping  # noqa: E402
 from util.schema_infer import infer_schema  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _page():

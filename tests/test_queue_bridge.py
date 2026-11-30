@@ -10,18 +10,10 @@ covered by each feature's own tests plus tests/test_job_queue_e2e.py.
 from __future__ import annotations
 
 
-
-import pytest
 from PySide6.QtCore import QObject, Signal
 
 from datasets.job_queue.controller import QueueBridge
 from services.job_queue import JobSpec, JobState
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 class _FakeController(QObject):

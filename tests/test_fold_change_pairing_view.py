@@ -19,7 +19,6 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication
 
 from review.core import fold_change_pairing_view as view
 from review.domain.control_ref import ControlRef
@@ -47,11 +46,6 @@ class _StubBus:
             return None
 
     plot_options_changed = _Sig()
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

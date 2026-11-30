@@ -12,17 +12,10 @@ folder name unchanged.
 from __future__ import annotations
 
 
-
-import pytest
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QPushButton  # noqa: E402
 
 from review.core.app_shell_view import refresh_dataset_button  # noqa: E402
 from review.core.app_state import AppState  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 class _FakeWin:

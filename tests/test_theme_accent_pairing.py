@@ -88,13 +88,6 @@ def test_the_pair_stays_a_neighbouring_hue(theme_name, qapp):
         f"{gap}° apart — neighbouring hues sit near 38°")
 
 
-@pytest.fixture(scope="module")
-def qapp():
-
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
 @pytest.fixture(autouse=True)
 def _restore_theme(qapp):
     """`apply_theme` is global state; put it back so this file cannot colour

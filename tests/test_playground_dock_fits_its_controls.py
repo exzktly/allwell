@@ -9,16 +9,10 @@ preview when the page cannot hold that beside a usable preview.
 
 from __future__ import annotations
 
-import pytest
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from review.features.image_browser.playground.tab_view import _CANVAS_MIN_W, _StackWhenNarrow
 from ui import theme
-
-
-@pytest.fixture
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _page(controls_min_w: int):

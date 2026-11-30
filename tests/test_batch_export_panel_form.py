@@ -394,12 +394,6 @@ def test_every_mode_can_answer_the_summary_from_its_own_declarations(cls):
 
 # ── the refusal reaches the user, and the column fits its labels ────────────
 
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-
-    return QApplication.instance() or QApplication([])
-
 
 class _RefusalStub(_FormStub):
     """Enough of a panel for the pre-run guard, which needs a dialog parent."""

@@ -23,16 +23,10 @@ import importlib
 
 
 import pytest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from widgets.plate_progress import PlateProgress  # noqa: E402
 
 SHARED_MEMBERS = ("set_done", "set_failed", "set_cancelled")
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _dashboards() -> dict[str, type]:

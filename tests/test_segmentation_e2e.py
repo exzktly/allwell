@@ -44,7 +44,6 @@ from pathlib import Path
 
 import pytest
 
-from PySide6.QtWidgets import QApplication
 
 from tests.fixtures.synthetic_pipeline import (
     DEFAULT_CENTERS,
@@ -92,11 +91,6 @@ def requires_cellpose(*models: str):
         not _cellpose_weights_cached(*models),
         reason=f"Cellpose weights not cached locally: {', '.join(models)}",
     )
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # ── dataset + form helpers ───────────────────────────────────────────────────

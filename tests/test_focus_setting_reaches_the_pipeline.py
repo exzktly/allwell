@@ -27,17 +27,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from PySide6.QtWidgets import QApplication
 
 import process_microscopy as pm
 from pipeline.field_quality import FOCUS_COLUMN
 
 SCHEMA = ["experiment", "channel", "well", "fov", "timepoint"]
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

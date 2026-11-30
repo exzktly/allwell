@@ -9,12 +9,11 @@ mechanism behind them is ARCHITECTURE.md § "Section headers".
 from __future__ import annotations
 
 
-
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 
 from review.core.ui_helpers import build_section_header
 
@@ -24,11 +23,6 @@ _HINT = ("Which of the included cells count as ON. Removes no cells — it only 
          "sets what 'on' means in the fraction-on statistics.")
 _WIDE = 1260   # the Cell Gating header row inside a 1640 px window
 _NARROW = 240  # narrower than the left rail
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _title_label(header: QWidget) -> QLabel:

@@ -33,17 +33,11 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication
 
 from tests._repo_scan import REPO_ROOT, python_sources, rel
 from tests.conftest import MockApp, make_agg
 from review.core.app_state import _FEATURE_STATE_OWNERS as OWNERS
 from tests._repo_scan import parse_source
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

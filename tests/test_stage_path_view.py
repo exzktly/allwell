@@ -9,16 +9,8 @@ from __future__ import annotations
 
 
 
-import pytest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
 from widgets.stage_path_view import StagePathView  # noqa: E402
 from widgets.well_plate_selector import WellPlateSelector  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_cell_rect_is_reported_in_the_plate_s_own_coordinates(qapp):

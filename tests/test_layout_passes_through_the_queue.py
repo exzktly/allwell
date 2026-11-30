@@ -11,7 +11,6 @@ and the Analyze job scans instead.
 from __future__ import annotations
 
 
-
 import pytest
 
 from services.job_kinds import LAYOUT_PRESERVING_KINDS, produced_layout
@@ -64,11 +63,6 @@ def test_kinds_that_rename_or_have_their_own_record_pass_nothing(kind):
 
 
 # ── through the bridge, the way the app runs it ──────────────────────────────
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def _run_chain(tmp_path, roles_a, roles_b, *, link_b=True):

@@ -35,7 +35,6 @@ from pathlib import Path
 
 
 import pytest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from datasets.core.tool_controller import (  # noqa: E402
     DatasetToolController, DestinationToolController,
@@ -49,11 +48,6 @@ DESTINATION_TOOLS = {
     "concatenate": ".aw_concat_in_progress",
 }
 NOT_SHARED = ("_on_queue_requested", "_on_finished", "_on_succeeded")
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 class _FakeWorker:

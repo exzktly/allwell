@@ -12,12 +12,7 @@ from PySide6.QtGui import QColor
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtWidgets import QApplication, QSizePolicy
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
+from PySide6.QtWidgets import QSizePolicy
 
 
 def test_plate_vertical_size_policy_is_not_fixed(qapp):

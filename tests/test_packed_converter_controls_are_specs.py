@@ -7,17 +7,10 @@ Driven through the pages the two controllers build, and read at the boundary the
 from __future__ import annotations
 
 
-
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from datasets.core.packed_form import RUNNING
 from ui.controls.binding import bound_of
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture(params=["czi", "nd2"])

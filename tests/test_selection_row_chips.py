@@ -22,17 +22,12 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
 
 import widgets.saved_selections_list as ssl  # noqa: E402
 from widgets.chip_group import ChipGroup  # noqa: E402
 
 SEL = {"id": "g1", "name": "Treated", "wells": ["A01", "A02", "B03"], "color": "#112233"}
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _row(qapp, sel=None):

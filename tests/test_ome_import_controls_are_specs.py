@@ -7,18 +7,11 @@ Driven through the page ``OmeImportController`` builds, and read at the boundary
 from __future__ import annotations
 
 
-
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from datasets.ome_import.controller import OmeImportController
 from datasets.ome_import.controls import PATH_CLICKED, RUNNING
 from ui.controls.binding import bound_of
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

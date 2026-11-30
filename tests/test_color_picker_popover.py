@@ -34,11 +34,6 @@ from widgets.color_picker_popover import (  # noqa: E402
 )
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 def _press(w, x: float, y: float) -> None:
     pt = QPointF(x, y)
     QApplication.sendEvent(w, QMouseEvent(QEvent.MouseButtonPress, pt, pt,

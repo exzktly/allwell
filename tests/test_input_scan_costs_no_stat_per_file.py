@@ -34,7 +34,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QFileDialog  # noqa: E402
+from PySide6.QtWidgets import QFileDialog  # noqa: E402
 
 #: Deliberately **not** the schema a fresh ``AnalyzeTab`` starts on. A plate
 #: written in the default layout would let the "computed with the schema the
@@ -45,11 +45,6 @@ from PySide6.QtWidgets import QApplication, QFileDialog  # noqa: E402
 SCHEMA = "channel:well:fov"
 SEP = "-"
 WELLS = [f"{row}{col:02d}" for row in "ABCDEFGH" for col in range(1, 13)]
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _plate(root: Path, count: int) -> Path:

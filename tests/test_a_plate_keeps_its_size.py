@@ -21,24 +21,18 @@ the wiring, so they are written against the widget rather than against any host.
 from __future__ import annotations
 
 
-
 import pytest
 
 pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry  # noqa: E402
 from widgets.well_plate_selector import WellPlateSelector  # noqa: E402
 
 ROLES = ("rail", "picker", "status", "editor", "canvas")
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _column(qapp, role, width=480, height=420):

@@ -7,7 +7,6 @@ drive the tracker with the lines the app writes and assert the label the user re
 """
 from __future__ import annotations
 
-import pytest
 
 from analyze.domain import slurm_job as sj
 from services.pipeline_runner import ProgressTracker
@@ -36,13 +35,6 @@ def test_the_job_indicator_keeps_the_job_the_run_was_handed():
     assert (job.state, job.job_id) == (sj.OPEN, "4812345")
     assert sj.on_sched(job, "handed", "") == job
     assert sj.on_sched(job, "early-ended", "") == sj.SlurmJob()
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def _host(qapp):

@@ -8,18 +8,12 @@ full-app fixtures (CLAUDE.md §2).
 from __future__ import annotations
 
 
-
 import pytest
 
 pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QImage  # noqa: E402
-from PySide6.QtWidgets import QApplication, QStyleFactory, QToolButton  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
+from PySide6.QtWidgets import QStyleFactory, QToolButton  # noqa: E402
 
 
 def _tab_with_offer(provider=lambda: [], choose=lambda _k: None):

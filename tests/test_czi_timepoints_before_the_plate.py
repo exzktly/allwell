@@ -27,11 +27,6 @@ from tests.test_czi_import_page import _settle
 WELLS = ("C07", "A02", "H11")
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 @pytest.fixture
 def controller(qapp):
     from datasets.czi_import.controller import CziImportController

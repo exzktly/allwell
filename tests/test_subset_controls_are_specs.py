@@ -7,18 +7,10 @@ from __future__ import annotations
 
 
 
-import pytest
-from PySide6.QtWidgets import QApplication
-
 from datasets.subset.controls import FINISHING, RUNNING, SPECS
 from tests.test_subset_raw import _raw
 from tests.test_subset_raw_page import _page_for
 from ui.controls.binding import bound_of
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_every_control_is_rendered_from_its_spec(qapp, tmp_path):

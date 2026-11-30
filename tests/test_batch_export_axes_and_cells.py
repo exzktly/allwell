@@ -316,12 +316,6 @@ def test_a_run_s_shortfalls_are_counted_rather_than_all_printed():
 
 # ── every mode declares panels and a cell scope ─────────────────────────────
 
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-
-    return QApplication.instance() or QApplication([])
-
 
 def test_every_mode_declares_the_panels_its_figure_actually_draws():
     """Counted against the figure builder's own subplot count.

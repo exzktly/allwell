@@ -8,15 +8,7 @@ from __future__ import annotations
 
 
 
-import pytest
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
 from widgets.labeled_combo import LabeledComboBox  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_current_text_and_signals_are_unaffected_by_the_label(qapp):

@@ -8,17 +8,10 @@ already-complete (skipped) wells weren't counted as done on the dashboard.
 from __future__ import annotations
 
 
-
 from pathlib import Path
 
 import pytest
 from pipeline import cli_args
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def test_output_option_checkboxes_removed(qapp):

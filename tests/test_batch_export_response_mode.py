@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import csv
 
-import pytest
 from types import SimpleNamespace
 
 
@@ -85,13 +84,6 @@ def _data():
 def _rows(path):
     with open(path, newline="") as fh:
         return list(csv.reader(fh))
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-
-    return QApplication.instance() or QApplication([])
 
 
 def _channel_row_stub(cls):

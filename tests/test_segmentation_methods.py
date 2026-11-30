@@ -13,12 +13,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from PySide6.QtWidgets import QApplication
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _set_method(tab, value: str) -> None:

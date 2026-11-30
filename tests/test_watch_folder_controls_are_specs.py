@@ -7,19 +7,12 @@ Driven through the real page the controller builds, and read at the boundary the
 from __future__ import annotations
 
 
-
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from datasets.watch_folder.controller import WatchFolderController
 from datasets.watch_folder.controls import RUNNING_REASON, SPECS
 from datasets.watch_folder.state import WatchFolderState
 from ui.controls.binding import bound_of
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

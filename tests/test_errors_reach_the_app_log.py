@@ -15,14 +15,8 @@ import threading
 
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from core.log_mirror import mirror_line, severity
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _records(caplog, prefix):

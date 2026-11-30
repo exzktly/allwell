@@ -11,23 +11,17 @@ hint — against the real panel in a real inspector.
 from __future__ import annotations
 
 
-
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QComboBox, QWidget
+from PySide6.QtWidgets import QComboBox, QWidget
 
 from review.core.inspector_panels import make_popover_button
 from widgets.inspector import Inspector
 from review.features.barplot import ratio_baseline_view as view
 from tests.test_bar_relative_to import _app
 from tests.test_bar_relative_to_control import _Registry
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_choosing_a_variable_grows_the_page_instead_of_squeezing_it(qapp, monkeypatch):

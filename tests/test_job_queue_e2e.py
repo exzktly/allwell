@@ -20,9 +20,6 @@ from __future__ import annotations
 
 
 
-import pytest
-from PySide6.QtWidgets import QApplication
-
 from tests._datasets_worker import run_worker_to_completion
 
 from datasets.concatenate.controller import ConcatenateController
@@ -33,11 +30,6 @@ from services.job_queue import JobSpec, JobState
 from tests.fixtures.dataset_builder import build_dataset
 from review.data.data_loading import load_well_csv
 from review.domain.viewer_state import read_pipeline_info
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # One shared implementation — the six copies of this helper all failed

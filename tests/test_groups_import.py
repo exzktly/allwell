@@ -83,12 +83,6 @@ def ctx(qapp, tmp_path):
 
 
 @pytest.fixture
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
-@pytest.fixture
 def dialogs(monkeypatch):
     """Install answers for the picker and the add/replace question; record the
     rest. Returns a namespace the test reads back."""

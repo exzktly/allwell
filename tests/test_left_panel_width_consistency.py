@@ -12,14 +12,6 @@ from __future__ import annotations
 
 
 
-import pytest
-from PySide6.QtWidgets import QApplication
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
 
 def test_analyze_form_column_is_fixed_at_its_own_width(qapp):
     from analyze.tab import AnalyzeTab

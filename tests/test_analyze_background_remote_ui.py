@@ -11,14 +11,7 @@ from tests._remotes import add_remote
 
 
 
-import pytest
-
-from PySide6.QtWidgets import QApplication, QLabel
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
+from PySide6.QtWidgets import QLabel
 
 
 def test_robust_mesh_param_fields_gated_and_collected(qapp):

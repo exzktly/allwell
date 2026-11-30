@@ -534,12 +534,6 @@ def _queued_job(job_id: str, kind: str = "widget") -> "JobSpec":
     return JobSpec(id=job_id, kind=kind, label=job_id, spec={"n": job_id})
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
 def test_a_queued_job_is_not_dispatched_to_a_runner_running_by_hand(qapp, tmp_path):
     """Every tool's ``_launch`` opens with "if a worker is already running,
     return" and emits no ``jobFinished``. Dispatching to a busy runner marks

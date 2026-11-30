@@ -7,20 +7,12 @@ from __future__ import annotations
 
 
 
-import pytest
-from PySide6.QtWidgets import QApplication
-
 from datasets.job_queue.controls import NO_ANALYZE_STEP, NOTHING_TO_CLEAR, QUEUE_SPECS
 from datasets.job_queue.recipes_view import RecipesPage
 from datasets.job_queue.runs_view import ALL_RECIPES, RunsPage
 from datasets.job_queue.view import JobQueuePage
 from services.job_queue import JobState
 from ui.controls.binding import bound_of
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_every_header_button_is_rendered_from_its_spec(qapp):

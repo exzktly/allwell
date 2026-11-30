@@ -7,18 +7,11 @@ Driven through the real page the controller builds, and read at the boundary the
 from __future__ import annotations
 
 
-
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from datasets.merge_plates.controller import MergePlatesController
 from datasets.merge_plates.controls import NEEDS_REMAP, RUNNING, SPECS
 from ui.controls.binding import bound_of
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

@@ -12,17 +12,10 @@ every time it was re-run alone.
 from __future__ import annotations
 
 
-
 import pytest
 from PySide6.QtCore import QThread
-from PySide6.QtWidgets import QApplication
 
 from tests._datasets_worker import run_worker_to_completion  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 class _SleepingWorker(QThread):

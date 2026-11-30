@@ -35,16 +35,11 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QHBoxLayout, QWidget,
+    QHBoxLayout, QWidget,
 )
 
 from review.features.batch_export.base_panel import BatchExportPanel  # noqa: E402
 from tests._repo_scan import parse_source
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # ── item 104: the value-column scope restores what was there ────────────────

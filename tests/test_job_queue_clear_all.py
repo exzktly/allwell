@@ -13,20 +13,14 @@ reason.
 from __future__ import annotations
 
 
-
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QMessageBox  # noqa: E402
 
 from datasets.job_queue.controller import JobQueueController  # noqa: E402
 from services.job_queue import JobSpec, JobState, load_queue  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _job(job_id, kind="validate"):

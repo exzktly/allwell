@@ -28,11 +28,6 @@ from tests._czi_fixture import (  # noqa: E402
 )
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 @pytest.fixture
 def controller(qapp):
     """The real controller, torn down after each test."""

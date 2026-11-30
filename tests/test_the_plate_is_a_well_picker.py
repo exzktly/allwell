@@ -20,17 +20,10 @@ control reachable only through a method call is not a control (CLAUDE.md
 from __future__ import annotations
 
 
-
 import pytest
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from datasets.core.converter_dashboard import ConverterDashboard  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

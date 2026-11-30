@@ -20,11 +20,6 @@ import tifffile
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 def _settle(page, timeout_s: float = 20.0):
     deadline = time.monotonic() + timeout_s
     while page.is_scanning() and time.monotonic() < deadline:

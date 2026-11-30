@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 from PySide6.QtWidgets import (
-    QApplication, QBoxLayout, QButtonGroup, QHBoxLayout, QLabel, QLayout, QPushButton,
+    QBoxLayout, QButtonGroup, QHBoxLayout, QLabel, QLayout, QPushButton,
     QVBoxLayout, QWidget,
 )
 
@@ -24,11 +24,6 @@ pytestmark = pytest.mark.qt
 _LONG = ("This dataset was analysed before border contact was recorded, so nothing can be "
          "excluded — Force re-run the analysis to record it, and then the numbers here "
          "will be the run's own rather than an estimate drawn from the folder.")
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _settle(qapp) -> None:

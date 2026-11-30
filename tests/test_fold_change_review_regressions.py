@@ -22,7 +22,6 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication
 
 from review.domain.batch_models import BarGroup
 from review.domain.control_ref import KIND_LEGACY, ControlRef
@@ -34,11 +33,6 @@ from tests.conftest import MockApp, make_agg
 
 _SET = ControlRef.for_replicate_set
 _WELL = ControlRef.for_well
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # ── a member with no point at the drawn timepoint ────────────────────────────

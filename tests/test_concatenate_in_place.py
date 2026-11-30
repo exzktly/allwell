@@ -445,10 +445,6 @@ def test_a_folder_well_in_dataset_1_cannot_be_appended_to(tmp_path):
 
 
 # ── through the real page ────────────────────────────────────────────────────
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def _page_with(ctrl, d1, d2, dest=""):

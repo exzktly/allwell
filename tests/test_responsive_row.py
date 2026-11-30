@@ -17,7 +17,6 @@ other half, and asserts that the real editor's panels do not overlap.
 from __future__ import annotations
 
 
-
 import pytest
 
 pytest.importorskip("PySide6")
@@ -36,12 +35,6 @@ def row_with_two_panels(qapp):
     row.add_panel(left, stretch=0)
     row.add_panel(right, stretch=1)
     return row, left, right
-
-
-@pytest.fixture
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def test_the_flip_point_is_the_panels_own_minimums(row_with_two_panels):

@@ -6,18 +6,11 @@ boundary the run reads: the page's own accessors, which read the state.
 from __future__ import annotations
 
 
-
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from datasets.concatenate.controller import ConcatenateController
 from datasets.concatenate.controls import NO_DESTINATION, RUNNING, SPECS, UNDO_RUNNING
 from ui.controls.binding import bound_of
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

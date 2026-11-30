@@ -177,11 +177,6 @@ def test_set_chain_still_replaces_every_link():
 
 # ── QueueBridge.set_link, the interface's way in ────────────────────────────
 
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
 
 def _bridge(tmp_path):
     from PySide6.QtCore import QObject, Signal

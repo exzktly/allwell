@@ -11,17 +11,9 @@ not any tool's actual run behaviour (covered by each feature's own tests).
 from __future__ import annotations
 
 
-
-import pytest
 from PySide6.QtCore import QObject, Signal
 
 from datasets.tab import DatasetsTab
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 class _FakeAnalyzeController(QObject):

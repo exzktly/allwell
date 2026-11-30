@@ -8,19 +8,12 @@ item indices — the intent of each guard is unchanged.
 from __future__ import annotations
 
 
-
-import pytest
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
+from PySide6.QtWidgets import QScrollArea  # noqa: E402
 
 from services.job_queue import JobSpec, JobState  # noqa: E402
 from datasets.job_queue.row import KIND_ICON, JobRow  # noqa: E402
 from datasets.job_queue.view import ADD_KINDS, JobQueuePage  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _job(**kw):

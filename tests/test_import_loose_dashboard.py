@@ -4,16 +4,9 @@
 from __future__ import annotations
 
 
-
-import pytest
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
 
 from datasets.import_loose.dashboard import ImportLooseDashboard  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_set_wells_and_stage_updates_overall(qapp):

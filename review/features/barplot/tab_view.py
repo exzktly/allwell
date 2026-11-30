@@ -98,10 +98,10 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # shared controls, then the Bar tab's own second stage below them (so a variable defined since is offered).
     from review.core.fold_change_controls_view import make_fold_change_panel
     from review.core.inspector_panels import make_popover_button
-    bar_ctrl.add_action(make_fold_change_panel(
+    bar_ctrl.add_action(reg.register("_bar_fc_btn", make_fold_change_panel(
         ctx, bar_ctrl, scope="bar", binder=controls.binder_for(ctx),
         tooltip="Fold-change normalization (vs a control well/set or a baseline timepoint)",
-        extra=lambda panel, lay: build_relative_to_row(ctx, panel, lay, controls.binder_for(ctx))))
+        extra=lambda panel, lay: build_relative_to_row(ctx, panel, lay, controls.binder_for(ctx)))))
 
     # Multi-timepoint picker — mirrors the scatter plot's
     # ``_open_timepoint_selector`` popup so the bar plot can show bars/

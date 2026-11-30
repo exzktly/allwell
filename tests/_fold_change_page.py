@@ -49,16 +49,17 @@ def baseline_combo(ctx, scope: str = "bar") -> QComboBox:
     return _combo(ctx, scope, "baseline")
 
 
-def open_row(ctx, title: str):
+def open_row(ctx, title: str, within=None):
     """Press the band row *title* (whatever page was open is left first), as a user does, and return the page the
-    inspector then shows: a page of specs is built when its row opens and deleted when it leaves."""
+    inspector then shows: a page of specs is built when its row opens and deleted when it leaves. *within* is the widget
+    to find the row in (the window by default); in the full app every plot page has its own Fold change row."""
     from PySide6.QtWidgets import QToolButton
 
     from review.core import inspector_panels as panels
     from review.core import inspector_service as svc
 
     svc.pop(ctx)
-    (row,) = [b for b in ctx.window.findChildren(QToolButton)
+    (row,) = [b for b in (within or ctx.window).findChildren(QToolButton)
               if (p := panels.panel_of(b)) is not None and p.title == title]
     assert panels.press(row), f"{title} did not open"
     return svc.inspector(ctx).currentWidget()

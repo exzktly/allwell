@@ -54,7 +54,7 @@ VARIABLE_TIP = (
     "but holds this value — e.g. Treatment = Vehicle. Needs a per-sample "
     "control; reference bars become the dotted line at 1.")
 #: Why the value is greyed while no variable is chosen.
-NO_VARIABLE = "Choose a variable first."
+NO_VARIABLE = "Pick 'Then relative to' first"
 
 #: The variable combo's "off" entry.
 OFF_LABEL = "—"

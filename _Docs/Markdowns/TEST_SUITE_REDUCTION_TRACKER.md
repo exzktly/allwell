@@ -165,8 +165,29 @@ What the baseline skips, read from its JUnit reports:
 
 ### Coverage
 
-Method: pending — each lane with `ALLWELL_COVERAGE=1` and `--cov-branch`, under
-its own `COVERAGE_FILE`, saved per lane as the baseline.
+Method: each lane run whole with `ALLWELL_COVERAGE=1`, `--cov-branch` and its
+own `COVERAGE_FILE`, in the same worktree; `coverage json -i` per lane and for
+the union of the four. Branch coverage is off in `pyproject.toml`, so the runs
+used a copy of it with `branch = true` (the fast lane's first attempt mixed
+line-only and branch data and could not combine). The per-module baseline —
+covered/total lines and branches, per lane and for the union, 1,084 modules —
+is `baseline-per-module.csv` in the session scratchpad; it is regenerated from
+`e01b173` by the same commands if the scratchpad is lost, and the final
+comparison is made module by module against it.
+
+| Lane | Modules | Lines covered | Branches covered |
+|---|---:|---:|---:|
+| Fast | 1,084 | 127,106 / 161,610 (78.6%) | 30,851 / 47,966 (64.3%) |
+| Nanowell end-to-end | 1,019 | 41,943 / 156,062 (26.9%) | 3,751 / 46,758 (8.0%) |
+| Nanowell features | 1,071 | 83,356 / 160,258 (52.0%) | 15,678 / 47,528 (33.0%) |
+| Remote | 1,019 | 47,749 / 156,062 (30.6%) | 5,211 / 46,758 (11.1%) |
+| Union of the four | 1,084 | 142,617 / 161,610 (88.2%) | 37,508 / 47,966 (78.2%) |
+
+The slow lane (full-app files) and the every-page render test are not in
+these figures. Under coverage the fast lane had three failures, all in
+`tests/test_the_lanes_combine.py`, which runs `coverage combine` in a
+subprocess: the branch-on config reached it through `COVERAGE_RCFILE`. All
+three pass in the plain baseline run.
 
 ## Plan
 

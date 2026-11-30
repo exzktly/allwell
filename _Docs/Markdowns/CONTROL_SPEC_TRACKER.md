@@ -265,7 +265,7 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 | V7 | A heading or separator in a choice's first row is shown as its selection when the value matches nothing (`ui/controls/build.py` `_ComboAdapter`) | done | Reproduced (heading first, unknown value: index 0, text "Family") and fixed: `_ComboAdapter.set_value` shows index -1 when nothing matches and a heading or rule is current. `tests/test_control_specs.py::test_a_value_no_entry_holds_never_shows_a_heading_or_a_rule_as_the_choice` (breaks if the first row is left current). Reviewer 1 |
 | V8 | Shell tests set presentation / section through `note`, pinning a screen the app does not hold | todo | Reviewer 1 |
 | V9 | A greyed control's reason is only a tooltip, which a phone never shows (the phone strip; every greyed spec on a touch screen) | todo | Reviewer 1, by reading; a design question for the user |
-| V10 | Band items stranded in the sheet's form page if the band dies while the sheet is open (`_give_band_back`'s one `try` covers `setForm(False)` and `giveBackAll`) | todo | Reviewer 1, by reading |
+| V10 | Band items stranded in the sheet's form page if the band dies while the sheet is open (`_give_band_back`'s one `try` covers `setForm(False)` and `giveBackAll`) | done | Reproduced with a stub band whose calls raise RuntimeError: giveBackAll was never called (AssertionError on the old code). Each step of _give_band_back now has its own guard. Test: tests/test_giving_the_band_back_survives_a_dead_band.py (break it by putting giveBackAll back under the one try after setForm). |
 | V11 | Presentation written unchanged re-themes every plot (`allwell._set_presentation`) | done | Reproduced by reading: _set_presentation had no equality check. Fixed with an early return when the presentation equals _present_mode. Test: tests/test_present_toggle_covers_all_cards.py::test_choosing_the_presentation_already_in_force_re_themes_nothing (break it by dropping the early return). |
 | V12 | Cell Browser Brightness opens on the Data tab: `make_spec_panel` without `tab="appearance"` (`cell_browser/tab_view.py:83`) | todo | Reviewer 3, by reading |
 | V13 | Rebuilding Cell Browser Brightness on a channel change closes it when another page is pushed over it (`cell_browser/tab_view.py:310-322`) | todo | Reviewer 3, by reading |
@@ -290,8 +290,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 81
+done: 82
 doing: 2
-todo: 17
+todo: 16
 declined: 5
 <!-- /counts -->

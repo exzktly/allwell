@@ -2687,10 +2687,15 @@ class PhoneShell(QObject):
             if insp is not None:
                 insp.giveBackAll()
             return
+        # Each step has its own guard: the band can be gone (its page went while the controls were out), and that must
+        # not stop the inspector's pages and widgets from going home, which are the inspector's and still alive.
         try:
             fit = getattr(self._sheet, "_aw_fit", None) if self._sheet is not None else None
             if fit is not None:
                 fit.release()        # before the form is undone: the fit marked its rows
+        except RuntimeError:
+            swallowed()  # the sheet went too
+        try:
             if hasattr(band, "setForm"):
                 band.setForm(False)
             else:
@@ -2698,16 +2703,22 @@ class PhoneShell(QObject):
             scope = getattr(band, "_scope", None)
             if scope is not None:
                 scope.setSpacing(-1)
-            # Every page and every tab's widget goes home, the band to the
-            # index the inspector read when it was lent.
+        except RuntimeError:
+            swallowed()  # the band is gone
+        # Every page and every tab's widget goes home, the band to the
+        # index the inspector read when it was lent.
+        try:
             if insp is not None:
                 insp.giveBackAll()
+        except RuntimeError:
+            swallowed()  # the inspector's own page went
+        try:
             if phone_layout.is_on():
                 band.hide()          # already in self._hid from entering
             else:
                 band.show()
         except RuntimeError:
-            swallowed()  # the page went while its controls were out
+            swallowed()  # the band is gone
 
     # ── menus and the drawer ──────────────────────────────────────────────
     def refresh(self) -> None:

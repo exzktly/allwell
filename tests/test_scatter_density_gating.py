@@ -480,7 +480,7 @@ def test_sidebar_builds_scatter_density_and_gate_sections(qtbot):
 
     # Scatter-only helpers wired and the density pref registered for persistence.
     assert sb._is_scatter_cells_fig() is True
-    assert "scatter_density" in sb._getters
+    assert "scatter_density" in {b.spec.id for b in sb._binder.controls()}       # a spec on the panel's binder
     assert sb._gate_count_text() == "0 gate(s)"
     # Clearing gates through the sidebar updates the count label without raising.
     app._app_state.cell_gating.scatter_gates = [{"x0": 0, "y0": 0, "x1": 1, "y1": 1}]

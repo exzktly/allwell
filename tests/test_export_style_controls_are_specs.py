@@ -53,8 +53,10 @@ def test_every_spec_the_figure_offers_is_a_bound_control(qtbot, monkeypatch):
 
     _a, _f, bar, _c = _build(qtbot, monkeypatch, "_bar_fig")
     ids = {b.spec.id for b in bar._binder.controls()}
-    # Not offered on the Bar figure: the per-cell scatter's gates and log pair, and the colour scale's limits.
-    assert ids == set(BY_ID) - {"show_gates", "scatter_x_log", "scatter_y_log", "c_lim_min", "c_lim_max"}
+    # Not offered on the Bar figure: the per-cell scatter's gates, gate names, density and log pair, and the heat map's
+    # colour scale limits and cell value format.
+    assert ids == set(BY_ID) - {"show_gates", "gate_names", "scatter_density", "scatter_x_log", "scatter_y_log",
+                                "c_lim_min", "c_lim_max", "heatmap_value_format"}
     for bound in bar._binder.controls():
         assert bound_of(bound.widget) is bound and bound.widget.property("specId") == bound.spec.id
     _a, _f, scatter, _c = _build(qtbot, monkeypatch, "_scatter_fig")

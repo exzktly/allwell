@@ -19,10 +19,15 @@ pressing it shows ``content`` in the window's one inspector
 * **a Data panel** (``tab="data"``): a sub-option of what is plotted — Fold
   change, Fit, Colour & split. Its button stays in the band and reads its
   current value, ``Fold change: vs DMSO ›``; pressing it shows the panel as a
-  page, and pressing it again leaves the page.
+  page, and pressing it again leaves the page. On the desk band it is a band
+  button; in the phone's Controls sheet, whose Data tab is the band laid out as
+  a form (``widgets.control_band_form``), it is the design's list row — its
+  title in the label column, its value on the right in the secondary ink, then
+  ›, no button face, and the whole row pressable.
 * **an Appearance panel** that is not the root (``tab="appearance"``): a row on the
   Appearance tab — Brightness, Colours — which the page adds to its root panel's
-  layout rather than to the band.
+  layout rather than to the band, shaped by :func:`as_display_row` as a list row
+  (``widgets.list_row``): title, value, ›, a hairline under it.
 * **a Data page** (:func:`make_data_page`): a page's settings that change its
   numbers, kept off a band that holds only what is plotted. At the desk the
   page *is* the inspector's Data tab, with no button on the band; on a phone,
@@ -248,10 +253,14 @@ def set_summary(button: QWidget, summary: Callable[[], str] | None) -> None:
 
 
 def as_display_row(button: QWidget) -> QWidget:
-    """Shape *button* as a row of a Display page: it fills the page's width
-    and reads from the left. The page adds it to its root panel's layout."""
+    """Shape *button* as a row of an Appearance page, the design's list row: it fills the page's width, its title on
+    the left, its value on the right in the secondary ink, then ›, a hairline under it and no button face
+    (``widgets.list_row``). The page adds it to its root panel's layout."""
+    from widgets.list_row import make_list_row
+
     button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
     button.setProperty("inspectorRow", True)
+    make_list_row(button)
     return button
 
 

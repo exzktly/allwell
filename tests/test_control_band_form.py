@@ -156,8 +156,8 @@ def test_a_labelled_button_is_painted_as_its_value_only(qtbot):
 
 def test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in_it(qtbot):
     """The form is what the inspector's Data tab holds. A button that opens a
-    page is a row like any other — its title in the label column, its value in
-    the control — and the root of another tab (Display) is in no row and no
+    page is a row like any other — its title in the label column, its value and
+    › drawn as a list row beside it — and the root of another tab (Display) is in no row and no
     grid: its panel is the tab beside this one.
 
     Wrong implementations this rejects: the old Display grid (a button for the
@@ -176,12 +176,15 @@ def test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in
     assert not w["display"].isHidden(), "parking must keep the visibility the page gave it"
     row_items = [i for _r, i in form.rows("Data")]
     assert w["fold"] in row_items and w["fit"] in row_items
-    # The value alone is painted; the text the page set is untouched.
-    painter = {type(o).__name__: o for o in w["fold"].children()}["_ValueOnly"]
-    assert painter.value(w["fold"].text()) == "vs DMSO ›"
+    # A row that opens a page is drawn as the design's list row (tracker row P6): its title in the label column, the
+    # button painted as its value and › with no caption of its own; the text the page set is untouched.
+    from widgets.list_row import painter_of
+
+    painter = painter_of(w["fold"])
+    assert painter is not None and painter.parts(w["fold"]) == ("", "vs DMSO")
     assert w["fold"].text() == "Fold change: vs DMSO ›"
-    bare = {type(o).__name__: o for o in w["fit"].children()}["_ValueOnly"]
-    assert bare.value(w["fit"].text()) == "›"
+    bare = painter_of(w["fit"])
+    assert bare is not None and bare.parts(w["fit"]) == ("", "")
     # The tabs above the form say "Data"; the form does not say it again.
     assert not form._sections["Data"]["title"].isVisible()
     # Equal cells: Qt hands the odd pixel of a division to one of them.
@@ -251,9 +254,9 @@ def test_leaving_the_form_puts_the_row_back_as_it_was(qtbot):
     assert w["props"].text() == ""
     # No filter of the form's is left on the widgets.
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
-    for widget in (w["tp"], parts["channel"], w["save"]):
+    for widget in (w["tp"], parts["channel"], w["save"], w["fold"], w["fit"]):
         assert not [o for o in widget.children()
-                    if type(o).__name__ in ("_ValueOnly", "_Mirror")], widget
+                    if type(o).__name__ in ("_ValueOnly", "_Mirror", "ListRowPainter")], widget
 
 
 @pytest.mark.parametrize("panel,expect", [("root", "Parked"), ("row", "Data"), (None, "Actions")])

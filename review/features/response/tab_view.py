@@ -33,7 +33,7 @@ from review.features.response.controller import (
     update_timepoint_button,
 )
 from review.features.response import controls
-from ui.controls.build import ColumnRows, render_band, render_form, render_rows
+from ui.controls.build import ColumnRows, render_band, render_rows
 
 #: The figure. One axes, wide rather than tall — a dose–response is read across.
 _FIG_W, _FIG_H, _DPI = 7.2, 4.6, 100
@@ -67,8 +67,6 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # X and Series — what the curves run along and what splits them — are one Data row, "Curves: Dose · none ›",
     # whose page holds both, rather than two band items (the user's decision, #1375): the band
     # keeps Channel, Property, Timepoints and Fold change on one row.
-    from widgets.form_grid import FormGrid
-
     binder = controls.binder_for(ctx)
 
     # X and Series are both on the page's binder — X a spec the binder fills, Series a picker it adopts — so the
@@ -77,13 +75,14 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # Series is a checkbox menu rather than a combo: the number of variables a figure can be split by is the number
     # the plate has. One curve per combination of the chosen variables' values per timepoint, so a plate of two cell
     # lines across a dose series is two curves rather than one line doubling back at every dose.
+    # The page's rows are inspector rows (``ColumnRows``): each caption on the left and its control taking the rest of
+    # the row and never more, so a long variable name in X cannot hold a phone's sheet wider than the screen.
     def build_curves(panel, lay):
-        form = FormGrid(panel)
-        lay.addWidget(form)
-        render_form(form, controls.placed("data", "Curves"), binder, registry=reg)
+        rows = ColumnRows(panel, lay)
+        render_rows(rows, controls.placed("data", "Curves"), binder, registry=reg)
         series_btn = _picker(ctx, binder, "series", panel, lambda: series_button_text(ctx),
                              lambda: open_series_selector(ctx))
-        form.add_row("Series", series_btn)
+        rows.add_row("Series", series_btn)
         binder.refresh()
 
     curves_btn = make_spec_panel("Curves", band, build_curves, ctx=ctx, tab="data",

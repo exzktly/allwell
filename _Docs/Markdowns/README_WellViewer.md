@@ -4696,7 +4696,14 @@ A band button that ends in **›** reads its current choice — `Fold change: vs
 DMSO ›`, `Colour & split: Dose · none ›` — and opens that choice's options as a
 page of the inspector. Press it again, or **‹**, to leave the page. Picking
 several of a list (timepoints, series, fields of view, gates) is always the same
-page: a tick beside each item under **All** and **None**, applied as you tick.
+page: each item a row with its name on the left and a small tick box on the
+right, under **All** and **None**, applied as you tick.
+
+A page of the inspector reads down as rows, divided by thin lines: each setting's
+name on the left and its control on the right. A name too long for a narrow
+panel is cut short with "…" — rest the pointer on it to read it whole. A single
+on/off setting is a switch at the right of its row, and a row that opens a page of
+its own reads its name, its current value and **›**; press anywhere on the row.
 
 **✕**, at the inspector's top right, closes it; so does pressing the lit part of
 the group again. A tab the page has nothing for is greyed out, never missing.

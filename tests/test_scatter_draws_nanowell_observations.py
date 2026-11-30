@@ -173,7 +173,7 @@ def test_every_scatter_axis_picker_keeps_one_width_whatever_is_chosen(scatter_ct
         combo = open_axes(scatter_ctx, "aggregate" if ("_agg_" in name or "_aggregate_" in name) else "cells").get(name)
         assert combo.count() > 1, name
         widths = set()
-        # Signals blocked: the width is the box's own (``setFitsWidest`` / ``AdjustToContents``), and each choice
+        # Signals blocked: the width is the box's own (``setFitsWidest``, or a row's few characters), and each choice
         # otherwise redraws the scatter — 20 s for this sweep, against well under one with nothing redrawn.
         blocker = QSignalBlocker(combo)
         try:
@@ -185,12 +185,20 @@ def test_every_scatter_axis_picker_keeps_one_width_whatever_is_chosen(scatter_ct
         assert len(widths) == 1, (name, sorted(widths))
 
 
-def test_a_scatter_property_picker_refits_when_its_entries_change(scatter_ctx):
-    """A picker sized once at first show would keep that width when a channel change refills it with longer
-    entries, cutting them off: it is sized to the entries it holds now."""
+def test_a_scatter_property_picker_takes_its_row_s_width_not_its_longest_entry_s(scatter_ctx):
+    """A picker in the Axes page's row takes the width the row gives it, never its longest entry's (tracker row P14:
+    a picker sized to its entries held a phone's Controls sheet 838 px wide in a 432 px sheet). So a channel change
+    that refills it with longer entries asks the row for no more room than before; the entries are whole in its list.
+
+    It was sized to its entries (``AdjustToContents``), and asserted that it grew; the decided design is the
+    opposite. The edit that breaks this: put ``setSizeAdjustPolicy(QComboBox.AdjustToContents)`` back in
+    ``_axes_page.AxesPage._build``."""
     from tests._scatter_axes import open_axes
 
     combo = open_axes(scatter_ctx).get("_scatter_metric_x_cb")
-    before = combo.sizeHint().width()
-    combo.addItem("A property label far longer than any of the entries it was first given")
-    assert combo.sizeHint().width() > before
+    before = combo.minimumSizeHint().width()
+    long_entry = "A property label far longer than any of the entries it was first given"
+    combo.addItem(long_entry)
+    assert combo.minimumSizeHint().width() == before
+    assert combo.minimumSizeHint().width() < combo.fontMetrics().horizontalAdvance(long_entry)
+    assert combo.findText(long_entry) >= 0

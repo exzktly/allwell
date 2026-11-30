@@ -441,7 +441,7 @@ class AnalyzeBackgroundMapMixin:
             {"bgmap.mode": MODE_BLOCKS}, on_write=_written, can_undo=lambda: bool(me()._bg_map_undo),
             undo=_call("_bg_map_undo_last"), clear=_call("_bg_map_clear")).attach(win)
         self._bg_map_binder = Binder(self._bg_map_state)
-        self._bg_map_mode = render_rows(ColumnRows(win, outer), [MODE], self._bg_map_binder)["bg_map_mode"].widget
+        self._bg_map_mode = render_rows(ColumnRows(win, outer, inspector=False), [MODE], self._bg_map_binder)["bg_map_mode"].widget
 
         self._bg_map_plate = WellPlateSelector()
         apply_plate_geometry(self._bg_map_plate, role="editor")

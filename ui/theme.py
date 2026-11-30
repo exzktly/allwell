@@ -2031,6 +2031,9 @@ QCheckBox::indicator, QRadioButton::indicator {{
     width: {xl}px; height: {xl}px;
 }}
 QCheckBox, QRadioButton {{ spacing: {sm}px; min-height: {floor}px; }}
+/* An item of a list of on/off choices (``widgets.check_row.CheckRow``) keeps a small box at the right of its
+   row: the row is a touch row tall, and the whole of it takes the press. */
+QCheckBox#CheckRow::indicator {{ width: {lg}px; height: {lg}px; }}
 QScrollBar:vertical {{ width: {bar}px; }}
 QScrollBar:horizontal {{ height: {bar}px; }}
 QScrollBar::handle {{

@@ -633,7 +633,17 @@ band that reads its current value and ends in a chevron — `Fold change: vs DMS
 ›` — and shows its panel as a page; pressing it again leaves the page. An
 **Appearance panel that is not the root** (Brightness, Colours) is a row of the
 Appearance tab, which the page adds to its root panel's layout with
-`as_display_row`. A **Data page** (`make_data_page`) is for a page whose band
+`as_display_row`. On a page of the inspector — the desk's column and the phone's
+Controls sheet alike — a row that opens a page is the design's **list row**
+(`widgets/list_row.make_list_row`): no button face, its title on the left, its
+current value on the right in the secondary ink, then ›, a hairline under it,
+and the whole row taking the press. The button keeps its text
+(`Fold change: vs DMSO ›`) and its signals; only its painting changes. On the
+desk band a Data panel's button stays a band button; in the phone sheet's Data
+form (`widgets/control_band_form.BandForm`, which marks a page-opening row by its
+`bandPanel` property, set on every panel row and every `PAGE_ROW` spec) its title
+is in the form's label column and the button is drawn as the list row's value and
+›, the row's label pressing it too. A **Data page** (`make_data_page`) is for a page whose band
 holds only what is plotted and whose settings that change the numbers are too
 many for rows of their own (Nanowells): at the desk it is the inspector's Data
 tab, with no button on the band; in phone layout its button is the band's
@@ -833,7 +843,9 @@ returns with the row. The form is
 the same widgets, moved and given back: **Data rows** — every scope control
 (the band's own definition of scope), then every action that opens a page of
 the inspector (its `bandPanel` property is `"row"`), each a row like any other
-with its title in the label column and its value and chevron in the control —
+with its title in the label column and the button drawn as the design's list row
+beside it — no button face, its value at the right in the secondary ink, then ›
+(`widgets/list_row`), the whole row, label included, pressing it —
 under a short **Actions** grid of whatever commands the page keeps in its band.
 An action that is the root of an inspector tab (`bandPanel` is `"root"`: the
 Display button) is in neither: its panel is the tab beside the form, and a
@@ -842,7 +854,10 @@ kept, hidden, with the visibility its page gave it — and returns to the row
 with the rest. A Data control is one row: its label in a column
 `SHEET_LABEL_PT` (112 pt) wide, the control stretched over the rest (a width
 pin, such as a touch stepper's, lifted for the length of the form), the row at
-least `TOUCH_ROW_PT` tall and `TOUCH_GAP_PT` from the next. The label is found
+least `TOUCH_ROW_PT` tall and `TOUCH_GAP_PT` from the next, with a hairline under
+it (`ControlSheetRow` in `ui/component_qss.py`). A control the band rendered from a
+spec is built again for the sheet as an inspector row's (`ui/controls/sheet`), so a
+check box on the band is a switch in the sheet, spanning the row. The label is found
 wherever the page put it and moved out of the control — the caption
 `add_scope` bundles, or a page's own leading label in a row it built (moved as
 the label itself, so a page that rewrites it, "ON threshold" to "ON spots", is
@@ -952,8 +967,15 @@ chain to the window that no closed window ever breaks
 
 **One page for each kind of choice.** Picking several of a list is
 `widgets/multi_select.MultiSelect`, shown through
-`review/core/inspector_pages.open_multi_select`: rows of ticks under All and
-None, applied as a box is ticked. A choice whose application is a pass over
+`review/core/inspector_pages.open_multi_select`: rows under All and None, each
+its label on the left and a small box on the right (`widgets/check_row.CheckRow`,
+a check box that fills its row and draws its indicator at the right edge),
+applied as a box is ticked. A group of check-box specs that is one list of on/off
+items is rendered the same way, `ui.controls.build.render_check_list` (a
+`widgets/check_row.CheckList`: All / None over a `CheckRow` per spec, each bound
+as a check box) — `render_rows` uses it for a group made only of check boxes on
+an inspector page, and a hand-built page (the Nanowells *Layers* page) calls it
+and adds the list to its layout. A choice whose application is a pass over
 every cell behind a progress popup (Cell Gating's fields of view and gate
 filters) passes `settle_ms`: it is applied once, that long after the last tick
 of a burst, and at once when the page is left with a change pending. Rows can
@@ -23550,6 +23572,26 @@ Three modules, each with one job:
   the ones the pages always used, and a spec's `registry` keeps the name code reaches a widget by while a page
   converts. A rendered widget keeps its object name (the theme styles `#SegmentedControl`, `#ToggleSwitch` by it) and
   carries its spec's id as the `specId` property.
+
+  **An inspector page's rows** are `ColumnRows` (the host `render_rows` fills on most pages; Scatter's *Axes*,
+  Response Curves' *Curves* and *Fit*, the Image Table's *Cell*, Multivariate's *Features*, Cell Browser's and
+  Segmentation's Appearance pages among them), the same component on the desk inspector and in the phone's Controls
+  sheet. Each row (`InspectorRow`) is the caption on the left — one line, cut short with an ellipsis rather than
+  wrapped (`widgets/elided_label.ElidedLabel`, its whole text its tooltip) — and the control on the right taking the
+  rest of the row. The captions of one `ColumnRows` are a column (`widgets/elided_label.CaptionColumn`): each asks for
+  the widest caption's width, so a page's controls start at one edge while there is room, and a row short of room
+  cuts its own caption short rather than its control. A control that does not stretch sits at the right edge, and a hairline divides each row from the next (the
+  `InspectorRow` rule of `ui/component_qss.py`). A pop-up in a row is sized for a few characters and takes the width
+  its row gives it (`fit_to_row`: `AdjustToMinimumContentsLengthWithIcon`, `ROW_COMBO_CHARS`), never its longest
+  entry's — a pop-up sized to its entries held a phone's sheet hundreds of pixels wider than the screen. On such a
+  page (`render_rows` reads the host's `inspector` attribute; `build_control(inspector_row=True)`) a single on/off
+  setting, a `CHECKBOX` spec as much as a `SWITCH`, is a switch: `ToggleSwitch(trailing=True)`, its caption on the
+  left and the track at the right edge of a widget that fills the row, bound exactly as a check box is ("checkbox in a
+  form, switch in an inspector row"). A group made only of check boxes is a list of check rows under All / None
+  (`render_check_list`), and a `PAGE_ROW` is a list row (`widgets/list_row`). The phone sheet's copy of a band's spec
+  control (`ui/controls/sheet.rebuild_for_sheet`) is built the same way, so a check box on the band is a switch in the
+  sheet. A form card, a dialog's body and a band keep check boxes; a window that uses `ColumnRows` and is no inspector
+  page (Analyze's background map) passes `inspector=False`.
 - **`ui/controls/binding.py`** — `Binder`, over the page's *store* (`read(path)` / `write(path, value)`: the one
   object that knows how a path maps onto the page's state and setters). On a user's change it writes the value; on
   `refresh()` it re-reads, for every control in every home, its options, value, visibility, enabled state and reason,

@@ -4,8 +4,10 @@ The sheet reads the page's band down as a form (``widgets.control_band_form.Band
 builder rendered from a control spec carries its :class:`ui.controls.binding.Bound` record — the spec and the page's
 binder — so the sheet can render that spec again, into its own row, on the same binder, instead of moving the band's
 widget into the sheet and back. The band's widget stays in the band; the binder keeps both on the state, and drops the
-sheet's copy once the sheet's form is deleted. A hand-built item, or one bound with ``adopt`` (its widget is the
-page's own and cannot be built again), is moved as before.
+sheet's copy once the sheet's form is deleted. The sheet's copy is built as an inspector row's
+(``build_control(inspector_row=True)``): a check box on the band is a switch in the sheet, its caption on the left
+and its track at the right. A hand-built item, or one bound with ``adopt`` (its widget is the page's own and cannot
+be built again), is moved as before.
 
 ARCHITECTURE.md's *Phone layout* and *The control specs* describe the design.
 """
@@ -42,7 +44,8 @@ def rebuild_for_sheet(item: QWidget) -> tuple[QWidget, str] | None:
     if binder is None:
         return None
     spec = bound.spec
-    widget, adapter = build_control(spec, None, in_inspector=True, store=binder.store)
+    # A row of the sheet is an inspector row: an on/off setting is a switch on the right of its caption.
+    widget, adapter = build_control(spec, None, in_inspector=True, store=binder.store, inspector_row=True)
     binder.attach(spec, widget, adapter, home=k.DATA)          # the sheet is the inspector's Data tab
     binder.refresh()
     label = "" if spec.label_hidden or spec.kind in (k.CHECKBOX, k.SWITCH) else spec.label_for(binder.store)

@@ -35,7 +35,9 @@ def test_distribution_s_inspector_rows_are_switches_named_for_what_is_true(qtbot
 def _pixels(widget):
     from PySide6.QtGui import QImage
 
-    image = QImage(widget.sizeHint(), QImage.Format_ARGB32)
+    # At the widget's own size: a switch on an inspector page is a trailing one, its track at the row's right edge,
+    # which an image of the size hint (the caption's width) would leave out.
+    image = QImage(widget.size(), QImage.Format_ARGB32)
     image.fill(0)
     widget.render(image)
     return image
@@ -50,6 +52,8 @@ def test_a_switch_synced_with_its_signals_blocked_paints_its_state(qtbot, mini_d
     ctx, _window, _frame, _bands = build_page(qtbot, "Distribution", mini_dataset)
     switch = ctx.widgets.get("_distribution_log_x_cb")
     assert not switch.isChecked()
+    # A row's width, fixed for the measurement: the page holding the switch is not on show, so nothing lays it out.
+    switch.setFixedSize(switch.sizeHint().width() + 60, switch.sizeHint().height())
     dc.set_distribution_axis_log(ctx, "x", True)       # the Properties sidebar's X log, elsewhere
     dc.refresh_controls(ctx)                           # the binder re-reads it, its signals blocked
     synced = _pixels(switch)

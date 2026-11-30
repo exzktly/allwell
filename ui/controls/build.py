@@ -711,7 +711,10 @@ def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=
     (:func:`render_check_list`). Any other host — a form card, a dialog's body — keeps check boxes."""
     inspector = bool(getattr(host, "inspector", False))
     out: dict[str, Bound] = {}
-    for run in _groups(specs):
+    runs = _groups(specs)
+    if inspector:
+        runs = [part for run in runs for part in _split_trailing_switches(run)]
+    for run in runs:
         if inspector and len(run) > 1 and all(spec.kind == k.CHECKBOX for spec in run):
             rows, bound = render_check_list(None, run, binder, registry=registry, home=home)
             row = host.add_row("", rows)
@@ -739,6 +742,23 @@ def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=
             out[spec.id] = bound
         binder.attach_group(row, members)
     return out
+
+
+def _split_trailing_switches(run: list[ControlSpec]) -> list[list[ControlSpec]]:
+    """On an inspector page, a switch or check box that follows another control in its group gets a row of its own:
+    a switch carries its caption in itself and fills its row (the design's inspector row), so squeezed beside a
+    segmented control its caption was cut short (*Spread across FOVs* beside *SEM | SD*, 153 of the 171 px it needs on
+    a phone). One that leads its group keeps the row with what follows it (*Rim focus* and its percentage)."""
+    if len(run) < 2 or all(spec.kind == k.CHECKBOX for spec in run):
+        return [run]
+    parts: list[list[ControlSpec]] = [[run[0]]]
+    for spec in run[1:]:
+        if spec.kind in (k.SWITCH, k.CHECKBOX):
+            parts.append([spec])
+            parts.append([])
+        else:
+            parts[-1].append(spec)
+    return [part for part in parts if part]
 
 
 def render_check_list(parent: QWidget | None, specs: Sequence[ControlSpec], binder: Binder, *, registry=None,

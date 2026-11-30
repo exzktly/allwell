@@ -1,0 +1,214 @@
+# Test suite reduction tracker
+
+A remediation tracker (CLAUDE.md §5, §6.1) for reducing the size of the test
+suite without reducing what it catches. It is live state, not a write-up: every
+row changes in the same commit as the work it describes, and the file is deleted
+by the pull request that closes its last row.
+
+## The rule every removal follows
+
+A test is removed or merged only with evidence that the defect it exists to
+catch is still caught:
+
+1. Name the defect the test exists to catch (its docstring usually says).
+2. Make that defect in a `git worktree` of HEAD — a one-line mutation of the
+   application code the test guards.
+3. Show that the remaining suite still fails on it, with an `AssertionError`
+   whose message names the problem, in a test that survives.
+
+The mutation and the surviving test that caught it go in the row. A row whose
+mutation no surviving test catches is `declined`: the test stays, or it is
+merged into a test that then catches the mutation. "It looks redundant" is not
+evidence, and unchanged coverage is necessary but not sufficient.
+
+Steps that only move shared code (fixtures, helpers) change no assertion; their
+evidence is the lane passing with the same collected test count.
+
+## Baseline measurements
+
+Measured on `e01b173` (the tip of `main` when the work started), in a container
+with 4 CPUs. Each measurement names its method.
+
+### Size
+
+Method: `ast` and line classification over every `*.py` under `tests/`
+(script kept in the session scratchpad, not committed). A line is classified as
+blank, comment, docstring (the first-statement string of a module, class or
+function), data (a list/dict/tuple/set literal spanning four or more lines, or a
+string literal spanning three or more), import, or code — code split by the
+top-level definition that holds it (a `test*` function or `Test*` class, a
+`@pytest.fixture`, any other helper, or other module-level code). "Test defs"
+counts `def test_*` functions, before parametrisation.
+
+| | Files | Lines | Test defs |
+|---|---:|---:|---:|
+| All of `tests/` | 1,700 | 370,922 | 16,229 |
+| Fast-lane rosters (not in a gated roster or the UI roster) | 1,275 | 267,716 | 12,142 |
+| of which use a full-app fixture somewhere (slow-marked tests) | 177 | 37,766 | — |
+| UI lane | 78 | 16,254 | 639 |
+| Nanowell features | 147 | 35,922 | 1,790 |
+| Nanowell end-to-end | 29 | 8,281 | 334 |
+| Remote | 123 | 31,688 | 1,324 |
+| Support modules (`tests/_*.py`, `conftest.py`, `tests/visual/`, …) | 48 | 11,061 | 0 |
+
+Where the lines go, over all of `tests/`:
+
+| Kind | Lines | Share |
+|---|---:|---:|
+| Code inside test functions / classes | 154,009 | 41.5% |
+| Blank | 70,561 | 19.0% |
+| Docstrings | 53,354 | 14.4% |
+| Code inside helper functions / classes | 39,556 | 10.7% |
+| Comments | 16,556 | 4.5% |
+| Data literals | 15,457 | 4.2% |
+| Imports | 11,192 | 3.0% |
+| Code inside fixtures | 7,335 | 2.0% |
+| Other module-level code | 2,902 | 0.8% |
+
+The 50 largest files are listed in *Appendix A*.
+
+### Duplication
+
+Method: every function and method of four or more lines, docstrings stripped
+and its own name erased, hashed by `ast.dump`. "Exact" keeps every name and
+literal; "shape" replaces every constant with one placeholder, so two tests that
+differ only in their literals share a shape. "Recoverable" is the lines of every
+copy beyond the first. A second method hashes every window of five consecutive
+statements in any block, to find repeated sequences inside otherwise different
+functions (build a page, press a control, settle).
+
+| What | Groups | Lines beyond the first copy |
+|---|---:|---:|
+| Helpers and fixtures with identical bodies, in two or more files | 85 | 953 |
+| Helpers and fixtures identical up to literals, two or more files | 95 | 1,069 |
+| Tests with identical bodies | 11 | 109 |
+| Tests identical up to literals (parametrisation candidates) | 107 | 1,103 |
+| Five-statement windows repeated anywhere | 1,125 | ~6,771 (overlapping, an upper bound) |
+| Eight-statement windows repeated anywhere | 233 | ~1,368 |
+
+Of the 11 identical test pairs, 7 are CZI/ND2 twins that test two separate
+copies of application code; the other 4 pairs are within one file or test two
+different entry points. This matches CLAUDE.md §2: identical tests are not
+where the size is.
+
+Boilerplate the harness already provides (method: `grep` over `tests/test_*.py`):
+
+- 194 files set `os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")`, which
+  `tests/conftest.py` sets at import, before any test module is collected.
+- 132 files define their own `qapp` fixture returning
+  `QApplication.instance() or QApplication([])`; pytest-qt (pinned in
+  `tests/requirements-dev.txt`) provides a session-scoped `qapp` fixture.
+- 2,686 `SimpleNamespace(` calls in 450 files — mostly hand-built `ctx` stubs.
+  Only the identical ones are counted as recoverable above; the rest differ in
+  the attributes each test needs.
+
+### Per-site re-checks of whole-tree guards
+
+Method: 109 test files read the whole tree (`python_sources`, `parsed_sources`,
+`tests/_design_scan`). Per-site versions of their rules were searched for by
+the rule's own vocabulary (`styleSheet() == ""`, sentence case, "▾" in a
+button's text, `swallow`/`swallowed`). Matches: 4, 6, 5 and 9 files
+respectively, most of them the guard itself, its bite test, or a test whose
+subject is a different property of the same widget. This category is small;
+each candidate is listed as a row below before anything is removed.
+
+### Stale tests and dead patches
+
+- `monkeypatch.setattr(..., raising=False)`: 181 sites in 87 files. Each target
+  was resolved by importing it. 21 name an attribute that does not exist; 16 of
+  those are legitimate (`sys.frozen`, `sys._MEIPASS`, Windows-only constants,
+  a shadowed builtin `open`). Five are dead patches of seams that moved — each
+  sits beside a second `setattr` patching the real seam, so the dead line does
+  nothing: `tests/test_batch_export_axes_and_cells.py:467`,
+  `tests/test_no_view_holds_the_plate.py:59` and `:260` (`_cell_rows.get_rows`),
+  `tests/test_distribution_draws_a_stated_sample.py:91`
+  (`data_loading.plot_replicate_sets`), and
+  `tests/test_nanowell_count_takes_cellpose_thresholds.py:91` (to be checked).
+- Skips: 95 `skip`/`skipif` sites, no `xfail`. Which of them skip in every lane
+  run here is read from the baseline JUnit reports (below).
+
+### Run time
+
+Method: each lane run whole (`ALLWELL_FULL_LANE=1`), one at a time, in a
+worktree of `e01b173`, with `--junitxml`. Wall time from the shell.
+
+| Lane | Tests (passed / skipped / failed) | Wall time |
+|---|---|---:|
+| Fast lane (`scripts/test.sh`) | pending | pending |
+| Nanowell end-to-end (`--nanowell`) | pending | pending |
+| Nanowell features (`--nanowell-features`) | pending | pending |
+| Remote (`--remote`) | pending | pending |
+| Every page renders (`tests/test_every_page_renders.py -m ""`) | pending | pending |
+
+### Coverage
+
+Method: pending — each lane with `ALLWELL_COVERAGE=1` and `--cov-branch`, under
+its own `COVERAGE_FILE`, saved per lane as the baseline.
+
+## Plan
+
+Pending the go-ahead on the measurement report.
+
+## Rows
+
+| # | Step | Item | State | Evidence |
+|---|---|---|---|---|
+
+## Counts
+
+Derived from the rows above; none yet.
+
+## Appendix A: the 50 largest test files
+
+| Lines | Test defs | Lane | File |
+|---:|---:|---|---|
+| 6,637 | 292 | fast | `tests/test_guards_bite.py` |
+| 3,491 | 134 | fast | `tests/test_remote_runner.py` |
+| 2,479 | 96 | UI | `tests/test_phone_layout.py` |
+| 2,241 | 93 | fast | `tests/test_response_tab.py` |
+| 1,791 | 104 | fast | `tests/test_variables_tab.py` |
+| 1,766 | 30 | fast | `tests/test_reuse_is_keyed_completely.py` |
+| 1,764 | 60 | fast | `tests/test_saved_plots_pptx_export.py` |
+| 1,646 | 63 | fast | `tests/test_ome_import_page.py` |
+| 1,527 | 72 | fast | `tests/test_colour_and_split_by_variable.py` |
+| 1,454 | 77 | nanowell features | `tests/test_nanowell_rare_responders.py` |
+| 1,440 | 76 | fast | `tests/test_response_collect.py` |
+| 1,297 | 53 | nanowell features | `tests/test_nanowell_identity_view.py` |
+| 1,248 | 0 | support | `tests/conftest.py` |
+| 1,127 | 46 | fast | `tests/test_czi_import_page.py` |
+| 1,122 | 34 | fast | `tests/test_batch_export_destinations.py` |
+| 1,084 | 42 | remote | `tests/test_batch_driver.py` |
+| 1,010 | 40 | fast | `tests/test_nd2_import_page.py` |
+| 1,009 | 60 | fast | `tests/test_ome_import_compute.py` |
+| 1,005 | 52 | fast | `tests/test_ome_explode.py` |
+| 988 | 28 | fast | `tests/test_csv_batch_export_eval.py` |
+| 955 | 56 | fast | `tests/test_playground_frame_source.py` |
+| 954 | 51 | fast | `tests/test_czi_set.py` |
+| 930 | 59 | remote | `tests/test_remote_storage_liveness.py` |
+| 921 | 11 | UI | `tests/test_phone_layout_app.py` |
+| 904 | 0 | support | `tests/_standin_remote.py` |
+| 902 | 33 | fast | `tests/test_playground.py` |
+| 898 | 0 | support | `tests/_spec_pages.py` |
+| 888 | 56 | fast | `tests/test_focus_gate.py` |
+| 883 | 65 | fast | `tests/test_sample_variables.py` |
+| 875 | 37 | fast | `tests/test_home_empty_state.py` |
+| 874 | 32 | fast | `tests/test_home_page.py` |
+| 873 | 37 | fast | `tests/test_analyze_background_map.py` |
+| 870 | 2 | fast | `tests/test_ctx_app_burndown.py` |
+| 868 | 41 | nanowell features | `tests/test_nanowell_composite_render.py` |
+| 857 | 34 | fast | `tests/test_validate_compute.py` |
+| 856 | 28 | fast | `tests/test_image_table_frames_export.py` |
+| 847 | 36 | fast | `tests/test_batch_export_axes_and_cells.py` |
+| 841 | 38 | nanowell e2e | `tests/test_nanowell_run.py` |
+| 838 | 33 | fast | `tests/test_state_lifecycle.py` |
+| 835 | 51 | fast | `tests/test_concatenate_compute.py` |
+| 830 | 37 | fast | `tests/test_scatter_density_gating.py` |
+| 825 | 32 | nanowell e2e | `tests/test_nanowell_cli.py` |
+| 820 | 30 | remote | `tests/test_a_batched_restart_reuses_the_remote.py` |
+| 816 | 0 | support | `tests/visual/render_views.py` |
+| 805 | 39 | fast | `tests/test_concatenate_in_place.py` |
+| 803 | 28 | remote | `tests/test_remote_dialog_defects.py` |
+| 801 | 43 | nanowell features | `tests/test_nanowell_final_pass.py` |
+| 799 | 18 | fast | `tests/test_cell_export_round_trip.py` |
+| 773 | 37 | fast | `tests/test_barplot_collect.py` |
+| 764 | 49 | fast | `tests/test_group_names_from_variables.py` |

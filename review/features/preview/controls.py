@@ -6,8 +6,7 @@ and one :class:`ui.controls.binding.Binder` keeps them on ``ReviewImageState``. 
 onto that state; a write redraws the image through the renderer's own entry points.
 
 Not specs, because the value is no state path or no kind is made for it: the Channel, FOV and Timepoint pickers (the
-renderer offers their values from the plate and reads them back by text), the ON threshold stepper, the three colour
-swatches, and the zoom and editing tools under the image. The brightness range page is adopted (:data:`LUT`).
+renderer offers their values from the plate and reads them back by text), the ON threshold stepper, and the zoom and editing tools under the image. The brightness range page and the colour swatches are adopted (:data:`LUT`, :data:`COLORS`).
 """
 
 from __future__ import annotations
@@ -24,6 +23,8 @@ set_review_image_source = _lazy(_RI_RENDER, "set_review_image_source")
 refresh_review_image_ctx = _lazy(_RI_RENDER, "refresh_review_image_ctx")
 review_image_auto_lut = _lazy(_RI_RENDER, "review_image_auto_lut")
 review_image_set_lut = _lazy(_RI_RENDER, "review_image_set_lut")
+review_image_set_color = _lazy(_RI_RENDER, "review_image_set_color")
+reset_review_image_colors = _lazy(_RI_RENDER, "reset_review_image_colors")
 
 #: ``image_source`` value → what the Stage control and its row read.
 STAGES = {"raw": "Raw", "flatfield": "Flat-field", "corrected": "Corrected"}
@@ -58,6 +59,9 @@ LAYERS_TIP = (
     "Works in Binary mask mode too."
 )
 
+#: The three overlay colours, as ``ReviewImageState`` fields (the ones the drawing reads).
+COLOR_PATHS = ("review_image.boundary_color", "review_image.selected_color", "review_image.tint_color")
+
 _FIELDS = ("image_source", "show_outline", "binary_mask", "show_exclusion_layers")
 
 
@@ -77,6 +81,10 @@ class ReviewImageStore:
             chan = str(self.ctx.state.channel.active_image_channel or "").lower()
             saved = self.ctx.state.image_view.lut_by_channel.get(chan)
             return (None, None) if saved is None else (round(saved[0]), round(saved[1]))
+        if path in COLOR_PATHS:
+            from PySide6.QtGui import QColor
+
+            return QColor(*getattr(self.st, path.split(".", 1)[1])).name()   # ``#rrggbb``, what a swatch holds
         field = path.split(".", 1)[1]
         if not path.startswith("review_image.") or field not in _FIELDS:
             raise KeyError(path)
@@ -91,6 +99,14 @@ class ReviewImageStore:
             else:
                 review_image_set_lut(self.ctx, low, high)
             return
+        if path in COLOR_PATHS:
+            from PySide6.QtGui import QColor
+
+            colour = QColor(value)
+            if colour.isValid():
+                review_image_set_color(self.ctx, path.split(".", 1)[1].removesuffix("_color"),
+                                       (colour.red(), colour.green(), colour.blue()))
+            return
         field = path.split(".", 1)[1]
         if not path.startswith("review_image.") or field not in _FIELDS:
             raise KeyError(path)
@@ -101,6 +117,10 @@ class ReviewImageStore:
         self.st.preserve_view_on_refresh = True
         refresh_review_image_ctx(self.ctx)
 
+    def reset_colors(self) -> None:
+        """The Reset colors action: boundary, selected and tint back to their defaults."""
+        reset_review_image_colors(self.ctx)
+
     def stage_summary(self) -> str:
         return STAGES.get(str(self.st.image_source), "")
 
@@ -109,6 +129,21 @@ class ReviewImageStore:
 #: ``(low, high)``, ``(None, None)`` for Auto. Not in :data:`SPECS`: the page is built when its row is pressed.
 LUT = ControlSpec(id="lut", kind=k.RANGE, label="Brightness", place=k.appearance("Brightness"),
                   bind="review_image.lut", label_hidden="the range page carries the channel's caption and its fields")
+
+#: The Colors page: a swatch for each of the three overlay colours (``widgets.color_mark.ColorButton``, adopted; a press
+#: opens the colour page) and Reset colors, which puts the three back. Not in :data:`SPECS`: the page is built when its row
+#: is pressed.
+COLORS: tuple[ControlSpec, ...] = tuple(
+    ControlSpec(id=f"color_{which}", kind=k.TEXT, label=label, place=k.appearance("Colors"),
+                bind=f"review_image.{which}_color", tooltip=tip, label_hidden="the row's own word names it")
+    for which, label, tip in (
+        ("boundary", "Boundary", "Color used for included cell boundaries."),
+        ("selected", "Selected", "Color used for the selected cell highlight."),
+        ("tint", "Tint", "Tints the grayscale fluorescence image. White (default) "
+                         "leaves it pure grayscale; pick a color to multiply each\n"
+                         "channel by the chosen RGB.")))
+RESET_COLORS = ControlSpec(id="reset_colors", kind=k.ACTION, label="Reset colors", place=k.appearance("Colors"),
+                           button=k.DEFAULT, on_press=lambda s: s.reset_colors())
 
 SPECS: tuple[ControlSpec, ...] = (
     # Which image is shown — like the Channel, FOV and Timepoint beside it — not how it is drawn, so it is a Data page

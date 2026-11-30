@@ -118,6 +118,12 @@ def test_the_segmentation_colour_swatch_sets_the_element_s_colour_through_the_pa
     from review.features.image_browser.review_image import controller as ric
     ctx, _window, swatch = swatch_ctx
     ctx.runtime.review_image.color_swatches = {"boundary": swatch}
+    from review.features.preview import controls
+    from ui.controls.binding import Binder
+    from ui.controls.build import adopt
+
+    binder = ctx.widgets.register("_review_image_binder", Binder(controls.ReviewImageStore(ctx)))
+    adopt(controls.COLORS[0], swatch, binder)       # the swatch is the page's, bound to ``review_image.boundary_color``
     before = tuple(int(v) for v in ric.review_image_get_color(ctx, "boundary"))
     ric.pick_review_image_color(ctx, "boundary")
     page = inspector_service.inspector(ctx).currentWidget()
@@ -127,3 +133,4 @@ def test_the_segmentation_colour_swatch_sets_the_element_s_colour_through_the_pa
     page.hex_edit.editingFinished.emit()
     assert tuple(int(v) for v in ric.review_image_get_color(ctx, "boundary")) == target
     assert tuple(swatch.color().getRgb()[:3]) == target, "the swatch does not show the colour it set"
+    assert tuple(ctx.state.review_image.boundary_color) == target, "the drawing reads this field, and it was not set"

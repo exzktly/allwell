@@ -13,7 +13,7 @@ import logging
 from ui import theme
 from util.fov import sort_key as fov_sort_key
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtGui import QImage, QPixmap
 
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
@@ -626,9 +626,7 @@ def draw_review_image(
     # The Brightness page, when it is open, shows the range actually applied and the channel's name: the binder reads
     # both from the state (``controls.LUT``), so the user always sees the real numbers (not a stale "auto") and edits
     # start from the current range.
-    lut_binder = ctx.widgets.get_or_none("_review_image_binder")
-    if lut_binder is not None:
-        lut_binder.refresh()
+    _refresh_image_page(ctx)
     base = ((_np.clip(arr, lo, hi) - lo) / (hi - lo) * 255).astype(_np.uint8)
     h, w = base.shape
 
@@ -1001,14 +999,9 @@ _REVIEW_IMAGE_COLOR_DEFAULTS = {
 
 
 def review_image_get_color(ctx, which: str) -> tuple[int, int, int]:
-    """The current RGB for a Review Image overlay slot (boundary/selected/tint).
-
-    Stored as ``ctx.runtime.review_image.<which>_color`` scratch; falls back to
-    the module default when unset."""
-    return tuple(
-        getattr(ctx.runtime.review_image, f"{which}_color", None)
-        or _REVIEW_IMAGE_COLOR_DEFAULTS[which]
-    )
+    """The current RGB for a Review Image overlay slot (boundary/selected/tint): ``ReviewImageState.<which>_color``,
+    the field the drawing reads."""
+    return tuple(getattr(ctx.state.review_image, f"{which}_color"))
 
 
 def review_image_zoom_fit(ctx) -> None:
@@ -1083,16 +1076,6 @@ def review_image_auto_lut(ctx) -> None:
     ctx.state.image_view.lut_by_channel[str(ctx.state.channel.active_image_channel or "").lower()] = (lo, hi)
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
-
-
-
-def review_image_refresh_color_swatch(ctx, which: str) -> None:
-    swatches = ctx.runtime.review_image.color_swatches or {}
-    btn = swatches.get(which)
-    if btn is None:
-        return
-    r, g, b = review_image_get_color(ctx, which)
-    btn.setColor(QColor(r, g, b))                  # a ``widgets.color_mark.ColorButton``: the fill is painted
 
 
 
@@ -1409,10 +1392,17 @@ def toggle_review_image_outline(ctx) -> None:
 
 
 
+def _refresh_image_page(ctx) -> None:
+    """The Segmentation page's controls show the state again (an open Brightness or Colors page included)."""
+    binder = ctx.widgets.get_or_none("_review_image_binder")
+    if binder is not None:
+        binder.refresh()
+
+
 def review_image_set_color(ctx, which: str, rgb: tuple[int, int, int]) -> None:
     rgb_clamped = tuple(max(0, min(255, int(c))) for c in rgb)
-    setattr(ctx.runtime.review_image, f"{which}_color", rgb_clamped)
-    review_image_refresh_color_swatch(ctx, which)
+    setattr(ctx.state.review_image, f"{which}_color", rgb_clamped)
+    _refresh_image_page(ctx)                        # the swatch shows the colour it holds
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
 
@@ -1421,8 +1411,8 @@ def review_image_set_color(ctx, which: str, rgb: tuple[int, int, int]) -> None:
 def reset_review_image_colors(ctx) -> None:
     """Restore the default colors for boundary / selection / tint."""
     for which, default in _REVIEW_IMAGE_COLOR_DEFAULTS.items():
-        setattr(ctx.runtime.review_image, f"{which}_color", tuple(default))
-        review_image_refresh_color_swatch(ctx, which)
+        setattr(ctx.state.review_image, f"{which}_color", tuple(default))
+    _refresh_image_page(ctx)
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
 

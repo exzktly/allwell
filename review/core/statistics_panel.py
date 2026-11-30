@@ -7,23 +7,20 @@ so they belong on the inspector's **Data** tab with the page's other choices of
 what is plotted — not on Display, which says how computed values are shown.
 Every plot page that draws an error band builds this one row, so the controls
 read and sit the same everywhere; a page adds its own statistical choices
-(the Bar tab's pooling and significance, the Heat Map's replicate-set average)
-to the returned layout, above the shared toggles.
+(the Bar tab's pooling, the Heat Map's aggregation and replicate-set average)
+above the shared ones through the ``lead`` hook.
 
 The two controls are specs (``review.core.statistics_specs``) rendered on the host page's own binder; the row reads
 what is in force, ``Statistics: SEM · per well ›``, and re-reads it whenever either setting changes, from whichever
 page it was pressed on, because the binder is one of those ``statistics_specs.follow`` refreshes.
 
-A page whose Statistics page holds nothing else is built for the inspector each time it opens and deleted when it
-leaves (:func:`make_statistics_panel`). A page that adds its own rows above the shared ones — the Bar tab's pooling,
-the Heat Map's aggregation and replicate-set average — keeps those rows' widgets in the panel's content for as long as
-the page lives, because other code reaches them by their registered names, so its panel is the kept one
-(:func:`make_kept_statistics_panel`).
+The page holds specs only, so it is built for the inspector each time the row opens and deleted when it leaves
+(``inspector_panels.make_spec_panel``).
 """
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QWidget
 
 from review.core import inspector_panels, statistics_specs
 from review.data.metric_labels import spread_label
@@ -75,23 +72,6 @@ def make_statistics_panel(ctx, band: QWidget, binder: Binder | None = None, *, w
     button.setToolTip(_tooltip(with_fov, tooltip))
     _keep_row_current(ctx, binder, button)
     return button
-
-
-def make_kept_statistics_panel(ctx, band: QWidget, binder: Binder, *, with_fov: bool = True,
-                               tooltip: str = "") -> tuple[QWidget, QWidget, QVBoxLayout]:
-    """The Statistics row of a page that adds its own rows to it; returns ``(button, content, layout)``.
-
-    *layout* already ends in the shared controls, rendered on the host's *binder*; the page inserts its own rows above
-    them with ``layout.insertWidget(i, w)``. The content is built once and lent to the inspector, not built for it,
-    because the page's own rows are registered widgets other code reads. The caller adds *button* to the band."""
-    button, content, layout = inspector_panels.make_popover_button(
-        TITLE, band, ctx=ctx, tab="data",
-        summary=lambda: statistics_summary(ctx, with_fov=with_fov))
-    button.setToolTip(_tooltip(with_fov, tooltip))
-    render_rows(ColumnRows(content, layout), statistics_specs.specs(with_fov=with_fov), binder)
-    _keep_row_current(ctx, binder, button)
-    binder.refresh()
-    return button, content, layout
 
 
 def _keep_row_current(ctx, binder: Binder, button: QWidget) -> None:

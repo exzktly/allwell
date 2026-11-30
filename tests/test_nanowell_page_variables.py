@@ -235,7 +235,6 @@ def test_without_variables_group_by_is_hidden_and_colour_and_split_says_where_to
     status quo."""
     from PySide6.QtWidgets import QComboBox, QLabel
 
-    from review.core import inspector_panels
     from review.core.group_by_controller import NO_VARIABLES_NOTE
     from review.features.nanowell import controller as nwc
     from tests.test_nanowell_page import _loaded, _page, _write_nanowell_dataset
@@ -247,7 +246,9 @@ def test_without_variables_group_by_is_hidden_and_colour_and_split_says_where_to
     assert not is_offered(ctx, ctx.widgets.get("_nw_groupby_grp"))
     button = ctx.widgets.get("_nw_decorate_btn")
     assert is_offered(ctx, button) and button.text() == "Colour && split ›"
-    content = inspector_panels.panel_of(button).content
+    from tests._fold_change_page import open_row
+
+    content = open_row(ctx, "Colour & split")          # built when its row opens
     notes = [lab for lab in content.findChildren(QLabel) if lab.text() == NO_VARIABLES_NOTE]
     assert len(notes) == 1 and not notes[0].isHidden()
     assert all(combo.isHidden() for combo in content.findChildren(QComboBox))
@@ -292,7 +293,9 @@ def test_colour_by_on_the_page_recolours_the_dots_on_the_canvas(page):
 
     nwc.set_view(page, "distribution")
     nwc.set_axis(page, dc.WELLS)
-    colour = page.widgets.get("_nw_colourby_cb")
+    from tests._fold_change_page import open_row, spec_widget
+
+    colour = spec_widget(open_row(page, "Colour & split"), "decor_colour_by")
     # The way back is named for what the page draws without it, not for the band's plate colours.
     assert colour.itemText(0) == "Occupancy" and colour.itemData(0) == ""
     _choose(colour, "line")
@@ -312,9 +315,12 @@ def test_split_by_on_the_page_bands_the_groups_and_enables_then_by(page):
 
     nwc.set_view(page, "distribution")
     nwc.set_axis(page, dc.WELLS)
-    then_by = page.widgets.get("_nw_subsplitby_cb")
+    from tests._fold_change_page import open_row, spec_widget
+
+    decoration_page = open_row(page, "Colour & split")
+    then_by = spec_widget(decoration_page, "decor_sub_split_by")
     assert not then_by.isEnabled()                      # nothing to nest inside yet
-    _choose(page.widgets.get("_nw_splitby_cb"), "dose")
+    _choose(spec_widget(decoration_page, "decor_split_by"), "dose")
     assert then_by.isEnabled()
     assert then_by.findData("dose") < 0                 # never the split's own variable
     fig = page.widgets.get("_nw_fig")

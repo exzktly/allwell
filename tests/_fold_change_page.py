@@ -63,3 +63,11 @@ def open_row(ctx, title: str, within=None):
               if (p := panels.panel_of(b)) is not None and p.title == title]
     assert panels.press(row), f"{title} did not open"
     return svc.inspector(ctx).currentWidget()
+
+
+def spec_widget(page, spec_id: str):
+    """The control of spec *spec_id* on the inspector page *page*."""
+    from PySide6.QtWidgets import QWidget
+
+    (found,) = [w for w in page.findChildren(QWidget) if w.property("specId") == spec_id]
+    return found

@@ -104,8 +104,9 @@ def test_the_band_shows_the_toggle_or_its_text_and_the_toggle_records_the_choice
     assert not group.isHidden() and static.isHidden()
     ob.refresh(ctx, "Response Curves")
     assert group.isHidden() and not static.isHidden()
-    toggle = ctx.widgets.get("_plotting_observations_toggle")
-    toggle.setCurrentByData(NANOWELLS)
+    # The switch is a spec on the band's binder, on a page built when its row opens (a bare band has no inspector to
+    # open it in): the write the control makes.
+    ctx.widgets.get("_plotting_binder").write("plot.observations", NANOWELLS)
     assert ctx.state.plot.observations == NANOWELLS and redrawn == [ctx]
 
 
@@ -129,8 +130,8 @@ def test_the_toggle_swaps_the_cell_controls_for_the_metric_picker_and_back(shell
     ob.refresh(ctx, "Bar Plots")
     metric = ctx.widgets.get("_plotting_nw_metric_grp")
     assert metric.isHidden() and not any(g.isHidden() for g in cell_groups.values())
-    toggle = ctx.widgets.get("_plotting_observations_toggle")
-    toggle.setCurrentByData(NANOWELLS)
+    binder = ctx.widgets.get("_plotting_binder")
+    binder.write("plot.observations", NANOWELLS)
     assert not metric.isHidden() and all(g.isHidden() for g in cell_groups.values())
-    toggle.setCurrentByData(CELLS)
+    binder.write("plot.observations", CELLS)
     assert metric.isHidden() and not any(g.isHidden() for g in cell_groups.values())

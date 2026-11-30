@@ -22,14 +22,7 @@ from types import SimpleNamespace
 
 from core.safe import swallow
 from review.features.nanowell import controller as nwc
-from widgets.labeled_combo import LabeledComboBox, unlabelled
-
-#: The page's widget names for the three decoration combos, keyed by the ``PlotState`` field each writes.
-DECORATION_WIDGETS = {
-    "colour_by_variable": "_nw_colourby_cb",
-    "split_by_variable": "_nw_splitby_cb",
-    "sub_split_by_variable": "_nw_subsplitby_cb",
-}
+from widgets.labeled_combo import unlabelled
 
 _GROUP_BY_TIP = ("Pool the page's wells by a sample variable (Home → Sample Map → Variables) instead of by your "
                  "replicate sets: one group per value.\nThe same setting as Group by on the Plotting tabs — changing "
@@ -48,11 +41,8 @@ def build_variable_controls(ctx, band) -> SimpleNamespace:
     page's ``refresh_controls`` calls it, so a change made on the plotting band is on these combos the next time
     the page draws.
     """
-    from review.core.group_by_controller import DECORATION_CONTROLS, DECORATION_TITLES
-    from PySide6.QtWidgets import QLabel
-
-    from review.core import inspector_panels
-    from review.core.inspector_panels import make_popover_button
+    from review.core import decoration_specs, inspector_panels
+    from ui.controls.binding import Binder
 
     reg = ctx.widgets
     group_cb = reg.register("_nw_groupby_cb", unlabelled("Group by"))
@@ -61,41 +51,33 @@ def build_variable_controls(ctx, band) -> SimpleNamespace:
     group_grp = reg.register("_nw_groupby_grp", band.add_scope("Group by", group_cb))
     group_grp.setVisible(False)
 
-    from review.core.group_by_controller import (
-        NO_VARIABLES_NOTE, decoration_summary, show_decoration_controls,
-    )
-    button, _panel, panel_layout = make_popover_button(
-        "Colour & split", band, ctx=ctx, tab="data", summary=lambda: decoration_summary(ctx))
-    button.setToolTip(_DECORATE_TIP)
+    from review.core.group_by_controller import decoration_summary
+
+    # *Colour by*, *Split by* and *Then by* are specs on a binder of their own (``review/core/decoration_specs.py``),
+    # whose choice goes through ``on_decoration``; the page is built for the inspector each time the row opens.
+    binder = reg.register("_nw_decoration_binder", Binder(decoration_specs.DecorationStore(
+        ctx, lambda field, variable_id: on_decoration(ctx, field, variable_id))))
+    button = decoration_specs.make_row(
+        ctx, band, binder, title="Colour & split", note_name="_nw_decorate_note", colour_label=NO_COLOUR_LABEL,
+        summary=lambda: decoration_summary(ctx), tooltip=_DECORATE_TIP)
     reg.register("_nw_decorate_btn", button)
-    note = QLabel(NO_VARIABLES_NOTE, _panel)
-    note.setWordWrap(True)
-    note.setProperty("textRole", "help")
-    panel_layout.addWidget(note)
-    combos = {}
-    for field, _band_widget, _label in DECORATION_CONTROLS:
-        combo = reg.register(DECORATION_WIDGETS[field], LabeledComboBox(DECORATION_TITLES[field]))
-        combo.currentIndexChanged.connect(
-            lambda _i, f=field, c=combo: on_decoration(ctx, f, c.currentData() or ""))
-        panel_layout.addWidget(combo)
-        combos[field] = combo
     band.add_action(button)
     button.setVisible(False)
 
     def refresh(view: str) -> None:
-        from review.core.group_by_controller import fill_decoration_combos, fill_group_by_combo
+        from review.core.group_by_controller import fill_group_by_combo
 
         has_variables = fill_group_by_combo(ctx, group_cb)
-        fill_decoration_combos(ctx, combos, {"colour_by_variable": NO_COLOUR_LABEL})
+        decoration_specs.settle(ctx)
+        binder.refresh()
         group_grp.setVisible(has_variables and view != "qc")     # QC reads every well of the plate, ungrouped
         # Listed on every view that draws through the decoration seam, with or
         # without variables: with none, its page says so and where to define them.
         button.setVisible(view in nwc.DECORATED_VIEWS)
-        show_decoration_controls(note, combos.values(), has_variables)
         inspector_panels.refresh(button)
 
-    return SimpleNamespace(group_by=group_cb, group=group_grp, decorate=button, combos=combos, refresh=refresh,
-                           signalling=(group_cb, *combos.values()))
+    return SimpleNamespace(group_by=group_cb, group=group_grp, decorate=button, refresh=refresh,
+                           signalling=(group_cb,))
 
 
 def on_group_by(ctx, variable_id: str) -> None:

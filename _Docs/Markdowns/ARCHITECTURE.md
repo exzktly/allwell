@@ -699,9 +699,9 @@ which call `refresh_fov_btn_state`. A page whose
 Statistics page holds only specs (Line Graphs, Response Curves, the aggregate scatter, and the
 Bar tab, whose *Pool replicates* switch is a row it adds above the shared ones with `lead`) gets
 `make_statistics_panel`'s page, built for the inspector each time it opens and deleted when it
-leaves (`make_spec_panel`); the Heat Map's *Aggregation* and *Rep-set avg* are specs too but their
-widgets are registered names that `persistence/heatmap_layouts` reads, so its page is
-`make_kept_statistics_panel`'s, built once and lent. A page
+leaves (`make_spec_panel`); the Heat Map's *Aggregation* and *Rep-set avg* are added the same way,
+above the shared ones, and `persistence/heatmap_layouts` no longer reads the *Rep-set avg* widget (the Colour
+map and the Scale, built with the page, are its markers that the tab exists). A page
 whose display options held nothing but those (Line Graphs, Response Curves, the
 aggregate scatter) has no display panel, and its Appearance tab is its figure's
 style alone. `tests/test_data_controls_are_not_on_display.py` builds
@@ -2061,8 +2061,10 @@ review/
 │   ├── progress_jobs.py              ← run a panel edit's work on a QThread behind a
 │   │                                    ProgressPopup, one job at a time (§5.3, Cell Gating)
 │   ├── rail_plate.py                 ← the sidebar's one well-picker slot
-│   ├── observation_band.py           ← the Plotting band's Observations: Cells | Nanowells toggle,
+│   ├── observation_band.py           ← the Plotting band's Observations: Cells | Nanowells row,
 │   │                                    its nanowell Metric picker and the cell plots' footer (§6.2l)
+│   ├── decoration_specs.py           ← Colour by / Split by / Then by as specs, shared by the band's and the
+│   │                                    Nanowells page's Colour & split page; settle clears what the plate lost (§2)
 │   ├── population_band.py            ← the Plotting band's Population picker (all cells or one Cell
 │   │                                    Gating size class, §6.2j) and the footer line naming it
 │   ├── threshold_note.py             ← the sentence an unset, cut-nothing ON cutoff draws instead of bars
@@ -2795,13 +2797,14 @@ Nanowells a leaf drawing with the band's scope (every one but Scatter, whose
 axes pick their own) swaps Channel / Property / ON threshold for one **Metric**
 picker over the nanowell metrics.
 
-The Points toggle lives in the band, which is core, while the Scatter page is a
-feature. They are wired through `ctx.runtime.scatter.set_mode` and the widget
-registry, never an import: the band calls `set_mode`, and `build_scatter_tab`
-mirrors the toggle back through `ctx.widgets.get_or_none("_plotting_scatter_view")`
-so a mode set from elsewhere — restoring a saved view calls `set_mode`
-directly — cannot leave the toggle showing the other mode. `ctx.state.scatter.mode`
-stays the record of which mode is live.
+The Observations and Points switches are specs on the band's binder (`_plotting_binder`,
+`core/plotting_band.py`: `plot.observations` and `plot.points`), each the only thing on its Data
+page, so each page is built for the inspector when its row opens and deleted when it leaves
+(`make_mode_row`). The band is core, while the Scatter page is a feature: Points writes through
+`ctx.runtime.scatter.set_mode`, never an import, and `build_scatter_tab`'s `_set_mode`, the band
+refresh and a switch of tab refresh the binder, so a mode set from elsewhere — restoring a saved
+view calls `set_mode` directly — cannot leave the switch showing the other mode.
+`ctx.state.scatter.mode` stays the record of which mode is live.
 
 Scatter's own page is a bare `NamedPageStack` with `cells` and `aggregate` pages
 and no tab bar of its own; the band's toggle is its only selector.
@@ -23592,7 +23595,13 @@ specs too (`Option.separator`, `refresh_on_open`); the per-sample summary line w
 builds, and Line and Response build the whole page for the inspector. The Statistics row's **Error band** (*SEM* | *SD*) and **Spread across FOVs** are
 specs in `review/core/statistics_specs.py` (`stat.spread` and `stat.fov`), held by the binder of the Bar, Line, Response,
 Heat Map and aggregate Scatter pages and by Batch Export's Plot form; a change on any of them goes through
-`plot_toggles`, which refreshes every followed binder, so no button list or hand sync remains. **The multi-select pickers**: Response's Series and Timepoints, Bar's Timepoints
+`plot_toggles`, which refreshes every followed binder, so no button list or hand sync remains. **Headings and rules in a list.** A choice or a multi-select can carry a caption over the entries after it
+(`Option.heading`, made with `spec.heading(label)`: a section caption in a multi-select, a row that is neither
+enabled nor selectable in a combo) and a choice a rule between groups (`Option.separator`); neither is ever a
+value, a check row or a write, and a segmented control refuses both. Multivariate's *Features* page is the use:
+Standardize and the dataset's feature columns under a heading per family, the columns' own All / None pair, on a
+page built for the inspector each time its row opens. *Colour & split* (`review/core/decoration_specs.py`) is one
+set of three choices shared by the Plotting band's page and the Nanowells page. **The multi-select pickers**: Response's Series and Timepoints, Bar's Timepoints
 and both Scatter tabs' Timepoints are `multi` specs on plain `MultiSelectButton`s (`review/core/multi_pickers.py`:
 `plain_picker`, `refresh_face`, `timepoint_options`, `ticked`, `set_ticks`) adopted into the page's binder, as are the
 pop-out's Timepoints and Channels (`nanowell/controls.POPOUT_PICKER_SPECS`). The button offers `bindingAdapter()`

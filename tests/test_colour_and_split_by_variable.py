@@ -933,37 +933,44 @@ def test_a_plate_with_no_groups_is_decorated_too():
 # repository has shipped a control connected to nothing.
 
 def _wire_band(qtbot, ctx):
-    """Real decoration combos on *ctx*, wired the way ``centre_view`` wires
-    them; returns ``(combos by field, emitted redraw requests)``."""
+    """The real decoration specs on *ctx*, rendered and bound the way a page renders them (``decoration_specs``, on the
+    Plotting band's binder); returns ``(combos by field, emitted redraw requests)``."""
     from types import SimpleNamespace
 
-    from widgets.labeled_combo import LabeledComboBox
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-    from review.core.group_by_controller import (
-        DECORATION_CONTROLS, refresh_decoration_combos, set_decoration_variable,
-    )
+    from review.core import decoration_specs
+    from review.core.group_by_controller import refresh_decoration_combos
+    from review.core.plotting_band import PlottingBandStore
+    from ui.controls.binding import Binder
+    from ui.controls.build import render_rows
 
     emitted = []
     ctx.bus = SimpleNamespace(
         plot_options_changed=SimpleNamespace(emit=emitted.append))
 
-    # ``MockApp``'s ctx carries no widget registry; the controller reaches its
-    # combos through one, so the test supplies the same two calls it uses.
+    # ``MockApp``'s ctx carries no widget registry; the controller reaches the band's row through one, so the test
+    # supplies the same two calls it uses.
     registry = {}
     ctx.widgets = SimpleNamespace(
         register=lambda name, widget: registry.setdefault(name, widget),
         get_or_none=registry.get)
 
-    combos = {}
-    for field, name, _label in DECORATION_CONTROLS:
-        combo = LabeledComboBox(name)
-        qtbot.addWidget(combo)
-        ctx.widgets.register(name, combo)
-        combo.currentIndexChanged.connect(
-            lambda *_a, f=field, c=combo: set_decoration_variable(
-                ctx, f, c.currentData() or ""))
-        combos[field] = combo
+    class _Host(QWidget):
+        def add_row(self, _caption, *widgets):
+            for w in widgets:
+                self.layout().addWidget(w)
+            return widgets[0]
+
+    host = _Host()
+    QVBoxLayout(host)
+    qtbot.addWidget(host)
+    binder = Binder(PlottingBandStore(ctx))
+    built = render_rows(host, decoration_specs.specs(), binder)
+    decoration_specs.follow(ctx, binder)
+    host._binder = binder                       # the binder is followed weakly: the host holds it
     refresh_decoration_combos(ctx)
+    combos = {field: built[f"decor_{field.removesuffix('_variable')}"].widget for field in decoration_specs.FIELDS}
     return combos, emitted
 
 

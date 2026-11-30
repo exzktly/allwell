@@ -109,7 +109,10 @@ def test_standardize_is_greyed_in_correlation_and_says_why(page):
     from review.features.multivariate import state as mv_state
     from review.features.multivariate.controls import STANDARDIZE_NOT_USED
 
+    from tests._fold_change_page import open_row
+
     ctx, _window = page
+    open_row(ctx, "Features")                   # Standardize is on the page built when its row opens
     switch = ctx.widgets.get("_mv_standardize_cb")
     assert not switch.isEnabled() and switch.toolTip().endswith(STANDARDIZE_NOT_USED)
     _go(ctx, mv_state.MODE_DIMRED)

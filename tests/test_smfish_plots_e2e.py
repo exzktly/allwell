@@ -273,15 +273,19 @@ def test_heat_map_fraction_matches_the_bar_plot(loaded_app_smfish):
 
     # The gate now admits the count Property...
     assert metric_has_own_cutoff("smfish_count") is True
+    from tests._fold_change_page import open_row
+
+    open_row(ctx, "Statistics")                 # Aggregation is on the page built when its row opens
     refresh_heatmap_aggregation_options(ctx)
     cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
-    if cb is not None:
-        model = cb.model()
-        item = model.item(cb.findText(HM.METRIC_FRACTION))
-        assert item is None or item.isEnabled(), (
-            "the heat map still refuses fraction-on for a metric that has a "
-            "cutoff of its own"
-        )
+    assert cb is not None, "the Statistics page did not build the Aggregation choice"
+    from PySide6.QtCore import Qt
+
+    row = cb.findText(HM.METRIC_FRACTION)
+    assert row >= 0 and cb.model().flags(cb.model().index(row, 0)) & Qt.ItemIsEnabled, (
+        "the heat map still refuses fraction-on for a metric that has a "
+        "cutoff of its own"
+    )
 
     # ...and the number behind it is the one the other plots already report.
     from review.core.channel_state_controller import (

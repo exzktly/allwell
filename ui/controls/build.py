@@ -46,6 +46,11 @@ def _refuse_separators(kind: str, options) -> None:
         raise ValueError(f"a separator is a rule between a choice's entries, not an entry of a {kind}")
 
 
+def _refuse_headings(kind: str, options) -> None:
+    if any(o.heading for o in options):
+        raise ValueError(f"a heading captions the entries of a choice or a multi-select, not those of a {kind}")
+
+
 class _ComboAdapter:
     def __init__(self, combo: QComboBox) -> None:
         self.w = combo
@@ -59,7 +64,7 @@ class _ComboAdapter:
                 self.w.itemData(i) == o.value and self.w.itemText(i) == o.label for i, o in enumerate(options)):
             return
         self._options = list(options)
-        self._rules = frozenset(i for i, o in enumerate(options) if o.separator)
+        self._rules = frozenset(i for i, o in enumerate(options) if o.separator or o.heading)
         self.w.clear()
         for option in options:
             if option.separator:
@@ -67,6 +72,10 @@ class _ComboAdapter:
                 continue
             self.w.addItem(option.label, option.value)
             row = self.w.count() - 1
+            if option.heading:
+                # A caption row: neither enabled nor selectable (no flags at all), through the combo's own item data.
+                self.w.setItemData(row, 0, Qt.UserRole - 1)
+                continue
             if option.tip:
                 self.w.setItemData(row, option.tip, Qt.ToolTipRole)
             if not option.enabled:
@@ -102,6 +111,7 @@ class _SegmentedAdapter:
 
     def set_options(self, options: list[Option]) -> None:
         _refuse_separators("segmented control", options)
+        _refuse_headings("segmented control", options)
         values = [o.value for o in options]
         if values != self._values:
             if self._values:
@@ -344,10 +354,14 @@ class _MultiAdapter:
         _refuse_separators("multi-select", options)
         if options == self._options:
             return
+        from widgets.multi_select import Heading
+
         chosen = set(self.w.checked())
         self._options = list(options)
-        self.w.setItems([(o.value, o.label) for o in options], [o.value for o in options if o.value in chosen])
-        for box, option in zip(self.w.boxes(), options):
+        entries = [o for o in options if not o.heading]
+        self.w.setItems([Heading(o.label) if o.heading else (o.value, o.label) for o in options],
+                        [o.value for o in entries if o.value in chosen])
+        for box, option in zip(self.w.boxes(), entries):
             box.setEnabled(option.enabled)
             box.setToolTip(option.tip)
 
@@ -451,7 +465,7 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         adapter = _RangeAdapter(w)
     elif kind == k.MULTI:
         from widgets.multi_select import MultiSelect
-        w = MultiSelect(parent)
+        w = MultiSelect(parent, empty_text=spec.extra.get("empty_text", "Nothing to choose from."))
         adapter = _MultiAdapter(w)
     elif kind == k.PAGE_ROW:
         w = buttons.tool_button(parent)

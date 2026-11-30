@@ -59,29 +59,14 @@ def build_observation_controls(ctx, band) -> None:
     Called first when the band is built, so the group sits at the start of the row."""
     from PySide6.QtWidgets import QLabel
 
-    from widgets.segmented_control import SegmentedControl
+    # A Data row, "Observations: Cells ›", whose page holds the switch (a spec on the band's binder, built for the
+    # inspector when the row opens), rather than a band item: the band keeps Channel, Property, Timepoints and the
+    # plot's own choices on one row (#1375).
+    from review.core.plotting_band import OBSERVATIONS, make_mode_row
 
-    toggle = SegmentedControl()
-    for key in (CELLS, NANOWELLS):
-        toggle.addSegment(OBSERVATION_LABELS[key], data=key)
-
-    def _on_change(_idx: int) -> None:
-        set_observations(ctx, toggle.currentData())
-
-    toggle.currentChanged.connect(_on_change)
-    ctx.widgets.register("_plotting_observations_toggle", toggle)
-    # A Data row, "Observations: Cells ›", whose page holds the switch, rather than a band item: the band keeps
-    # Channel, Property, Timepoints and the plot's own choices on one row (#1375).
-    from review.core import inspector_panels
-
-    row, page, page_lay = inspector_panels.make_popover_button(
-        "Observations", band, ctx=ctx, tab="data",
-        summary=lambda: toggle.segmentText(max(0, toggle.currentIndex())))
-    row.setToolTip("What a point or a bar is drawn from: cells, or nanowells")
-    toggle.setParent(page)
-    page_lay.addWidget(toggle)
-    page_lay.addStretch(1)
-    toggle.currentChanged.connect(lambda _i: inspector_panels.refresh(row))
+    row = make_mode_row(
+        ctx, band, OBSERVATIONS, tooltip="What a point or a bar is drawn from: cells, or nanowells",
+        summary=lambda: OBSERVATION_LABELS[getattr(ctx.state.plot, "observations", CELLS)])
     ctx.widgets.register("_plotting_observations_btn", row)
     # Its home is a slot first on the band; at the desk it shows at the right end of the Plotting tab row instead,
     # being a mode of every Plotting page rather than one page's choice — which is what lets a page with nanowells
@@ -157,7 +142,6 @@ def _refresh(ctx, title: str) -> None:
     mode = band_mode(ctx, title)
     group = ctx.widgets.get_or_none("_plotting_observations_grp")
     static = ctx.widgets.get_or_none("_plotting_observations_static")
-    toggle = ctx.widgets.get_or_none("_plotting_observations_toggle")
     row = ctx.widgets.get_or_none("_plotting_observations_btn")
     if row is not None:
         row.setVisible(mode == "toggle")
@@ -166,17 +150,11 @@ def _refresh(ctx, title: str) -> None:
         group.setVisible(mode == "toggle" and (row is None or row.parentWidget() is group))
     if static is not None:
         static.setVisible(mode == "cells_only")
-    if toggle is not None:
-        blocked = toggle.blockSignals(True)
-        try:
-            toggle.setCurrentByData(getattr(ctx.state.plot, "observations", CELLS))
-        finally:
-            toggle.blockSignals(blocked)
-        row = ctx.widgets.get_or_none("_plotting_observations_btn")
-        if row is not None:
-            from review.core import inspector_panels
-
-            inspector_panels.refresh(row)
+    # The switch and the Points switch follow the state (a restored view, another page's choice) through the band's
+    # binder, which also re-reads the row's summary.
+    binder = ctx.widgets.get_or_none("_plotting_binder")
+    if binder is not None:
+        binder.refresh()
     # A leaf drawing nanowells with the band's scope (not Scatter, whose axes pick their own) swaps the cell
     # controls for the Metric picker; the cell controls come back on any other leaf or under Cells.
     band_metric = effective_observations(ctx, title) == NANOWELLS and title not in OWN_AXES_LEAVES

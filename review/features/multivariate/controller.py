@@ -107,11 +107,6 @@ def mv_on_channel_changed(ctx) -> None:
 def mv_refresh_inputs(ctx) -> None:
     """Rebuild the feature picker + the page's pickers (the loaded timepoints, the feature columns a facet can take as
     its Value) from the live dataset, then re-read the controls."""
-    if ctx.runtime.multivariate.refresh_feature_picker is not None:
-        try:
-            ctx.runtime.multivariate.refresh_feature_picker()
-        except Exception:
-            swallowed()
     binder = ctx.widgets.get_or_none("_mv_binder")
     st = _state(ctx)
     if binder is not None and st is not None:
@@ -119,6 +114,12 @@ def mv_refresh_inputs(ctx) -> None:
             binder.store.reload()
         except Exception:
             swallowed()
+        # Selections persisted for columns this dataset does not have are dropped; the Features page and its row read
+        # what is left through the binder.
+        present = {col for col, _label in binder.store.feature_columns}
+        kept = [c for c in st.feature_cols if c in present]
+        if kept != st.feature_cols:
+            st.feature_cols = kept
         # A facet has a Value once there is one to take: the first column, until the user picks another.
         if not st.facet_value_col and binder.store.feature_columns:
             st.facet_value_col = binder.store.feature_columns[0][0]

@@ -15,6 +15,17 @@ import pytest
 pytest.importorskip("PySide6")
 
 
+def _points_switch(ctx):
+    """The switch on the Points page, which is built when its row opens: the page the inspector shows."""
+    from review.core import inspector_service as svc
+
+    from PySide6.QtWidgets import QWidget
+
+    page = svc.inspector(ctx).currentWidget()
+    (found,) = [w for w in page.findChildren(QWidget) if w.property("specId") == "plotting_points"]
+    return found
+
+
 def _pump():
     for _ in range(5):
         QCoreApplication.processEvents()
@@ -56,7 +67,7 @@ def test_a_mode_change_swaps_the_appearance_page_and_keeps_the_data_page(loaded_
     insp = svc.inspector(ctx)
     assert (insp.currentTab(), insp.currentKey()) == ("data", "Points")
 
-    view = ctx.widgets.get("_plotting_scatter_view")       # the mode switch on the Points page
+    view = _points_switch(ctx)                              # the mode switch on the Points page
     view.setCurrentIndex(1 - max(0, view.currentIndex()))
     _pump()
     assert ctx.state.scatter.mode == "aggregate"
@@ -116,7 +127,7 @@ def test_a_mode_change_drops_the_other_mode_s_pages_from_the_data_tab(loaded_app
     _pump()
     insp = svc.inspector(ctx)
     assert [insp.currentTab(), insp.currentKey(), insp.depth()] == ["data", "Points", 2]
-    view = ctx.widgets.get("_plotting_scatter_view")
+    view = _points_switch(ctx)
     view.setCurrentIndex(1 - max(0, view.currentIndex()))
     _pump()
     assert ctx.state.scatter.mode == "aggregate"

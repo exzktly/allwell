@@ -66,8 +66,16 @@ def test_choosing_a_variable_in_the_band_reaches_the_state(viewer_app, widget_na
     """Driven through ``setCurrentIndex`` on the combo the app built, so the
     signal path the user's click takes is the one under test. Deleting the
     ``connect`` line for any of the three fails exactly this case."""
+    from tests._fold_change_page import open_row, spec_widget
+
     ctx = _with_variables(viewer_app)
-    combo = ctx.widgets.get_or_none(widget_name)
+    if widget_name == "_plotting_groupby_cb":
+        combo = ctx.widgets.get_or_none(widget_name)
+    else:
+        # Colour by and Split by are specs on the Color & split page, built when its row opens.
+        combo = spec_widget(open_row(ctx, "Color & split"),
+                            {"_plotting_colourby_cb": "decor_colour_by",
+                             "_plotting_splitby_cb": "decor_split_by"}[widget_name])
     assert combo is not None, f"{widget_name} was never registered"
 
     index = combo.findData("dose")
@@ -99,10 +107,13 @@ def test_the_then_by_combo_nests_inside_split_by(viewer_app):
         # first version of this test passed on its opening assertion vacuously.
         return widget.testAttribute(Qt.WidgetAttribute.WA_ForceDisabled)
 
+    from tests._fold_change_page import open_row, spec_widget
+
     ctx = _with_variables(viewer_app)
-    split = ctx.widgets.get_or_none("_plotting_splitby_cb")
-    then = ctx.widgets.get_or_none("_plotting_subsplitby_cb")
-    assert then is not None, "_plotting_subsplitby_cb was never registered"
+    page = open_row(ctx, "Color & split")
+    split = spec_widget(page, "decor_split_by")
+    then = spec_widget(page, "decor_sub_split_by")
+    assert then is not None, "Then by was never built"
     assert ctx.state.plot.split_by_variable == ""
     assert disabled_itself(then)
 

@@ -28,7 +28,7 @@ def _another_value(spec, store, tmp_path):
     none (a choice with one entry)."""
     current = store.read(spec.bind)
     if spec.kind in (k.CHOICE, k.SEGMENTED):
-        values = [o.value for o in spec.options_for(store) if o.enabled and not o.separator and o.value != current]
+        values = [o.value for o in spec.options_for(store) if o.enabled and not o.separator and not o.heading and o.value != current]
         return values[-1] if values else None
     if spec.kind in (k.CHECKBOX, k.SWITCH):
         return not current
@@ -40,7 +40,7 @@ def _another_value(spec, store, tmp_path):
         return round(value, spec.decimals) if spec.decimals else value
     if spec.kind == k.MULTI:
         # One entry ticked, not the one ticked now: never "every entry", which a store may keep as its own state.
-        values = [o.value for o in spec.options_for(store) if o.enabled]
+        values = [o.value for o in spec.options_for(store) if o.enabled and not o.heading]
         if len(values) < 2:
             return None
         return values[:1] if list(current or []) != values[:1] else values[-1:]

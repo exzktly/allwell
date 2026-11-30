@@ -437,8 +437,16 @@ def test_view_toggle_drives_the_scatter_mode(loaded_app):
     imports the feature — check the round trip actually lands."""
     assert loaded_app._notebook.setCurrentByName("Plotting")
     assert loaded_app._plotting_notebook.setCurrentByName("Scatter Plot")
-    toggle = loaded_app._plotting_scatter_view
+    from PySide6.QtWidgets import QWidget
+
+    from review.core import inspector_service as svc
+
+    ctx = loaded_app._ctx
     pages = loaded_app._scatter_pages
+    # The switch is a spec on the Points page, built when its row opens: press the row, as a user does.
+    ctx.widgets.get("_plotting_scatter_points_btn").click()
+    (toggle,) = [w for w in svc.inspector(ctx).currentWidget().findChildren(QWidget)
+                 if w.property("specId") == "plotting_points"]
 
     toggle.setCurrentIndex(1)
     assert loaded_app._ctx.state.scatter.mode == "aggregate"

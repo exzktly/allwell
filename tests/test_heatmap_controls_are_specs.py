@@ -79,6 +79,9 @@ def test_a_timepoint_chosen_elsewhere_is_the_one_this_page_shows(page):
 def test_the_aggregation_reaches_the_state_and_the_figure(page):
     from review.domain.heatmap_metrics import METRIC_MEAN, METRIC_MEAN_ALL
 
+    from tests._fold_change_page import open_row
+
+    open_row(page, "Statistics")                # Aggregation is on the page built when its row opens
     combo = page.widgets.get("_heatmap_metric_cb")
     assert page.state.heatmap.aggregation == METRIC_MEAN and combo.currentText() == METRIC_MEAN
     combo.setCurrentText(METRIC_MEAN_ALL)
@@ -90,6 +93,9 @@ def test_an_aggregation_set_on_the_state_is_the_one_the_control_shows(page):
     from review.domain.heatmap_metrics import METRIC_COUNT
     from review.features.heatmap.controller import redraw_heatmap
 
+    from tests._fold_change_page import open_row
+
+    open_row(page, "Statistics")
     page.state.heatmap.aggregation = METRIC_COUNT
     redraw_heatmap(page)
     assert page.widgets.get("_heatmap_metric_cb").currentText() == METRIC_COUNT
@@ -101,6 +107,9 @@ def test_a_property_with_no_cutoff_greys_the_threshold_aggregations_and_says_why
     from review.domain.heatmap_metrics import METRIC_FRACTION, METRIC_MEAN, METRIC_MEAN_ALL
     from review.features.heatmap.controls import NO_CUTOFF
 
+    from tests._fold_change_page import open_row
+
+    open_row(page, "Statistics")
     combo = page.widgets.get("_heatmap_metric_cb")
     page.state.channel.active_metric = "total_intensity"        # a total has no cutoff of its own
     refresh_heatmap_aggregation_options(page)
@@ -151,6 +160,9 @@ def test_choosing_fixed_with_blank_limits_seeds_them_from_the_drawn_range(page):
     ("_heatmap_show_error_cb", "show_error"), ("_heatmap_sample_labels_cb", "label_from_sample_map"),
 ])
 def test_each_switch_writes_its_own_field_and_saves(page, saved, name, field):
+    from tests._fold_change_page import open_row
+
+    open_row(page, "Statistics")                # Rep-set avg is on the page built when its row opens
     switch = page.widgets.get(name)
     others = {f: getattr(page.state.heatmap, f)
               for f in ("log_scale", "repset_avg", "show_error", "label_from_sample_map") if f != field}
@@ -167,6 +179,9 @@ def test_a_restored_view_reaches_the_controls_and_the_saved_block_keeps_its_form
     tps = [float(t) for t in page.state.heatmap.tp_values]
     io.apply_heatmap(page, {"scale_mode": "Fixed", "vmin": 3.0, "vmax": 9.0, "log_scale": True, "show_error": True,
                             "repset_avg": True, "label_from_sample_map": False, "tp_value": tps[1]})
+    from tests._fold_change_page import open_row
+
+    open_row(page, "Statistics")
     w = page.widgets.get
     assert (w("_heatmap_scale_cb").currentText(), w("_heatmap_vmin_edit").text(), w("_heatmap_vmax_edit").text()) \
         == ("Fixed", "3", "9")
@@ -186,6 +201,9 @@ def test_the_export_and_the_cell_scope_read_the_page_s_state(page):
     from review.features.heatmap.cell_scope_compute import cell_scope
 
     tps = [float(t) for t in page.state.heatmap.tp_values]
+    from tests._fold_change_page import open_row
+
+    open_row(page, "Statistics")
     page.widgets.get("_heatmap_tp_cb").setCurrentIndex(2)
     page.widgets.get("_heatmap_metric_cb").setCurrentText(METRIC_MEAN_ALL)
     assert page.features.query("heatmap.shown_timepoint", page, default=None) == tps[2]

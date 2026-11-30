@@ -566,3 +566,59 @@ def test_a_popup_that_is_already_showing_is_not_re_listed(qapp, monkeypatch):
     monkeypatch.setattr(type(combo.view()), "isVisible", lambda self: True)
     combo.popupAboutToShow.emit()
     assert combo.count() == 1, "the list was replaced under an open popup"
+
+
+# ── a heading over the entries that follow it ───────────────────────────────
+
+def _headed(kind, **kw):
+    from ui.controls.spec import heading
+
+    return _choice(kind=kind, options=(heading("Intensity"), Option("mean", "Mean"), Option("max", "Max"),
+                                       heading("Shape"), Option("area", "Area")), **kw)
+
+
+def test_a_heading_in_a_multi_select_is_a_caption_and_never_a_row_or_a_value(qapp):
+    """The families of the Multivariate feature list. Wrong implementations: a check row for the heading (it would be
+    ticked, and its None value written), and boxes misaligned with the entries after it (Max greyed instead of Shape's
+    Area)."""
+    store = MappingStore({"page.metric": frozenset({"area"})})
+    binder = Binder(store)
+    built = render_rows(_Rows(), [_headed(k.MULTI)], binder)
+    binder.refresh()
+    picker = built["metric"].widget
+    assert picker.headings() == ["Intensity", "Shape"]
+    assert picker.keys() == ["mean", "max", "area"]
+    assert [b.text() for b in picker.boxes()] == ["Mean", "Max", "Area"]
+    assert picker.checked() == ["area"]
+    picker.all_button.click()                           # All is one write, of the entries, never of a heading
+    assert store.values["page.metric"] == frozenset({"mean", "max", "area"})
+    assert built["metric"].adapter.shown() == frozenset({"mean", "max", "area"})
+
+
+def test_a_heading_in_a_choice_is_a_row_that_cannot_be_chosen_or_written(qapp):
+    from PySide6.QtCore import Qt
+
+    store = MappingStore({"page.metric": "max"})
+    binder = Binder(store)
+    built = render_rows(_Rows(), [_headed(k.CHOICE)], binder)
+    binder.refresh()
+    combo = built["metric"].widget
+    assert [combo.itemText(i) for i in range(combo.count())] == ["Intensity", "Mean", "Max", "Shape", "Area"]
+    assert not combo.model().flags(combo.model().index(0, 0)) & Qt.ItemIsEnabled
+    assert not combo.model().flags(combo.model().index(3, 0)) & Qt.ItemIsSelectable
+    assert combo.currentData() == "max"
+    combo.blockSignals(True)
+    combo.setCurrentIndex(3)                            # even made current from code, a heading is not shown...
+    combo.blockSignals(False)
+    assert built["metric"].adapter.shown() is None
+    store.writes.clear()
+    combo.setCurrentIndex(1)
+    combo.setCurrentIndex(3)                            # ...and is not written as a user's choice
+    assert store.writes == [("page.metric", "mean")]
+
+
+def test_a_heading_is_refused_by_a_segmented_control():
+    from ui.controls.spec import heading
+
+    with pytest.raises(ValueError, match="heading"):
+        _choice(kind=k.SEGMENTED, options=(Option("a", "A"), heading("More"), Option("b", "B")))

@@ -46,8 +46,12 @@ class RangePage(QWidget):
     #: ``(low, high)`` when a valid range was entered, ``(None, None)`` for Auto.
     changed = Signal(object, object)
 
-    def __init__(self, parent: QWidget | None = None, *, auto_tip: str = "") -> None:
+    def __init__(self, parent: QWidget | None = None, *, auto_tip: str = "", partial: bool = False) -> None:
+        """*partial*: a range with one bound left open applies too, for a user of the page that takes one bound alone
+        (the other falls back to what it falls back to): :attr:`changed` then carries ``None`` for the open side, and the
+        bound value is :meth:`bounds` in place of :meth:`range`."""
         super().__init__(parent)
+        self._partial = bool(partial)
         self.setObjectName("RangePage")
         self._opened_with: tuple[float | None, float | None] = (None, None)
         outer = QVBoxLayout(self)
@@ -102,6 +106,10 @@ class RangePage(QWidget):
             return low, high
         return None, None
 
+    def bounds(self) -> tuple[float | None, float | None]:
+        """Each field read alone: the number it holds, or ``None`` for blank, "auto" or text that is not one."""
+        return parse_number(self.low_edit.text()), parse_number(self.high_edit.text())
+
     def summary(self) -> str:
         """``"auto"`` or ``"120–3400"``, for the row that opens the page."""
         low, high = self.range()
@@ -121,7 +129,7 @@ class RangePage(QWidget):
         """``(getter, setter, change_signal)``: the value is ``(low, high)``, ``(None, None)`` for Auto; setting it shows
         the range without making it what Reset returns to (that is :meth:`setRange`'s, once, when the page opens) and
         leaves alone a number being typed and not yet committed. A bare widget: it knows nothing of the app."""
-        return self.range, self._bind_show, self.changed
+        return (self.bounds if self._partial else self.range), self._bind_show, self.changed
 
     def _bind_show(self, value) -> None:
         if self.low_edit.isModified() or self.high_edit.isModified():
@@ -143,3 +151,7 @@ class RangePage(QWidget):
         low, high = self.range()
         if low is not None:
             self.changed.emit(low, high)
+        elif self._partial:
+            low, high = self.bounds()
+            if low is not None or high is not None:
+                self.changed.emit(low, high)                # one bound given: the other is the caller's to fill

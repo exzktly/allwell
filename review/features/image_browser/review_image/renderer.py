@@ -623,23 +623,12 @@ def draw_review_image(
         state.image_view.lut_by_channel[str(state.channel.active_image_channel or "").lower()] = (lo, hi)
     else:
         lo, hi = review_image_resolve_lut(ctx, arr)
-    lut_chan_lbl = getattr(ctx.window, "_review_lut_chan_lbl", None)
-    if lut_chan_lbl is not None:
-        lut_chan_lbl.setText(f"{state.channel.active_image_channel.upper()} channel")
-    # Keep the min/max boxes in sync with the LUT actually applied, so the
-    # user always sees the real numbers (not a stale "auto") and edits start
-    # from the current range. (These are ``_review_lmin_entry`` /
-    # ``_review_lmax_entry`` — the previous ``_review_lut_min_edit`` names
-    # never matched a real widget, so the boxes never updated.)
-    lmin_entry = getattr(ctx.window, "_review_lmin_entry", None)
-    lmax_entry = getattr(ctx.window, "_review_lmax_entry", None)
-    if lmin_entry is not None and lmax_entry is not None:
-        for _entry, _val in ((lmin_entry, lo), (lmax_entry, hi)):
-            _blocked = _entry.blockSignals(True)
-            try:
-                _entry.setText(f"{_val:.0f}")
-            finally:
-                _entry.blockSignals(_blocked)
+    # The Brightness page, when it is open, shows the range actually applied and the channel's name: the binder reads
+    # both from the state (``controls.LUT``), so the user always sees the real numbers (not a stale "auto") and edits
+    # start from the current range.
+    lut_binder = ctx.widgets.get_or_none("_review_image_binder")
+    if lut_binder is not None:
+        lut_binder.refresh()
     base = ((_np.clip(arr, lo, hi) - lo) / (hi - lo) * 255).astype(_np.uint8)
     h, w = base.shape
 
@@ -971,30 +960,9 @@ def refresh_review_image_zoom_label(ctx) -> None:
 
 
 def review_image_resolve_lut(ctx, arr) -> tuple[float, float]:
-    # A8 D4: ctx-native — active channel + the per-channel LUT cache read off
-    # typed ``ctx.state``; the LUT min/max boxes are the (unregistered) Qt
-    # widgets reached through ``ctx.window``.
+    """The brightness window to draw *arr* in: the channel's saved range (``image_view.lut_by_channel``, the one the
+    other image viewers share and the Brightness page edits), else the data's own, which is then saved."""
     chan = str(ctx.state.channel.active_image_channel or "").lower()
-    lmin_entry = getattr(ctx.window, "_review_lmin_entry", None)
-    lmax_entry = getattr(ctx.window, "_review_lmax_entry", None)
-    if lmin_entry is not None and lmax_entry is not None:
-        # Parse each box independently so editing just one (leaving the other
-        # at "auto"/blank) still takes effect — the missing side falls back to
-        # the data min/max rather than discarding the typed value entirely.
-        def _num(text, fallback):
-            text = (text or "").strip().lower()
-            if not text or text == "auto":
-                return fallback
-            try:
-                return float(text)
-            except ValueError:
-                return fallback
-
-        lo = _num(lmin_entry.text(), float(arr.min()))
-        hi = _num(lmax_entry.text(), float(arr.max()))
-        if hi > lo:
-            ctx.state.image_view.lut_by_channel[chan] = (lo, hi)
-            return lo, hi
     saved = ctx.state.image_view.lut_by_channel.get(chan)
     if saved is not None and saved[1] > saved[0]:
         return saved
@@ -1005,6 +973,21 @@ def review_image_resolve_lut(ctx, arr) -> tuple[float, float]:
     ctx.state.image_view.lut_by_channel[chan] = (lo, hi)
     return lo, hi
 
+
+def review_image_set_lut(ctx, low, high) -> None:
+    """Apply a range typed on the Brightness page. A bound left open (``None``) falls back to the data's own, so editing
+    one side alone still takes effect; a range whose high is not above its low is refused and the window stays as it
+    was."""
+    arr = ctx.state.review_image.last_fluor_arr
+    if arr is None:
+        return
+    arr_np = _np.asarray(arr, dtype=_np.float32)
+    lo = float(arr_np.min()) if low is None else float(low)
+    hi = float(arr_np.max()) if high is None else float(high)
+    if hi > lo:
+        ctx.state.image_view.lut_by_channel[str(ctx.state.channel.active_image_channel or "").lower()] = (lo, hi)
+    ctx.state.review_image.preserve_view_on_refresh = True
+    refresh_review_image_ctx(ctx)
 
 
 # Default swatch colours for the Review Image overlays (boundary / selected /
@@ -1098,11 +1081,6 @@ def review_image_auto_lut(ctx) -> None:
     if hi <= lo:
         hi = lo + 1.0
     ctx.state.image_view.lut_by_channel[str(ctx.state.channel.active_image_channel or "").lower()] = (lo, hi)
-    lmin = ctx.runtime.review.lmin_entry
-    lmax = ctx.runtime.review.lmax_entry
-    if lmin is not None and lmax is not None:
-        lmin.setText(f"{lo:.0f}")
-        lmax.setText(f"{hi:.0f}")
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
 
@@ -1160,21 +1138,6 @@ def set_review_image_include_mode(ctx, enabled: bool) -> None:
         )
     else:
         ctx.notify.set_status("Delete mode OFF.")
-
-
-
-def review_image_commit_lut(ctx) -> None:
-    arr = ctx.state.review_image.last_fluor_arr
-    if arr is None:
-        return
-    lo, hi = review_image_resolve_lut(ctx, _np.asarray(arr, dtype=_np.float32))
-    lmin = ctx.runtime.review.lmin_entry
-    lmax = ctx.runtime.review.lmax_entry
-    if lmin is not None and lmax is not None:
-        lmin.setText(f"{lo:.0f}")
-        lmax.setText(f"{hi:.0f}")
-    ctx.state.review_image.preserve_view_on_refresh = True
-    refresh_review_image_ctx(ctx)
 
 
 

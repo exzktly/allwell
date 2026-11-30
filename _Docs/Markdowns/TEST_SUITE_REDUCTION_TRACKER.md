@@ -129,20 +129,24 @@ each candidate is listed as a row below before anything is removed.
 
 ### Run time
 
-Method: each lane run whole (`ALLWELL_FULL_LANE=1`), one at a time, in a
-worktree of `e01b173`, with `--junitxml`. Wall time from the shell.
+Method: each lane run whole (`ALLWELL_FULL_LANE=1`), one at a time, with `--junitxml`; wall time from the shell.
+"Before" is a worktree of `e01b173`, "after" a worktree of the branch with every test change in it. The fast lane
+was run on the base a second time, straight after the branch's lanes, because the first base run overlapped the
+measurement scripts; that second run is the fair comparison.
 
-| Lane | Tests (passed / skipped / failed) | Wall time |
-|---|---|---:|
-| Fast lane (`scripts/test.sh`, UI lane included) | 15,271 / 32 / 0 | 472 s |
-| Nanowell end-to-end (`--nanowell`) | 420 / 3 / 0 | 648 s |
-| Nanowell features (`--nanowell-features`) | 2,343 / 7 / 0 | 562 s |
-| Remote (`--remote`) | 1,866 / 33 / 0 | 142 s |
-| Every page renders (`tests/test_every_page_renders.py -m ""`) | 73 / 0 / 0 | 960 s |
+| Lane | Before: passed / skipped / failed | Before | After: passed / skipped / failed | After |
+|---|---|---:|---|---:|
+| Fast lane (`scripts/test.sh`, UI lane included) | 15,271 / 32 / 0 | 472 s first run, 379 s quiet re-run | 15,271 / 32 / 0 | 388 s |
+| Nanowell end-to-end (`--nanowell`) | 420 / 3 / 0 | 648 s | 420 / 3 / 0 | 626 s |
+| Nanowell features (`--nanowell-features`) | 2,343 / 7 / 0 | 562 s | 2,343 / 7 / 0 | 532 s |
+| Remote (`--remote`) | 1,866 / 33 / 0 | 142 s | 1,866 / 33 / 0 | 134 s |
+| Every page renders (`tests/test_every_page_renders.py -m ""`) | 73 / 0 / 0 | 960 s | 73 / 0 / 0 | 906 s |
 
-The fast lane's first ~10% overlapped the static measurement scripts, so 472 s
-is a slight over-estimate; a quiet re-run before the final comparison will
-replace it if it differs by more than noise. The slow lane's full-app files are
+Each figure is one run on a shared four-CPU container. The fast lane's 9 s (2%) difference is inside what two runs
+of the same tree differ by here; the others moved by 4–6% in the other direction, which the changes cannot
+explain either, so neither direction is claimed as an effect.
+
+The slow lane's full-app files are
 not in this baseline (about 440 tests, a file or two per process); they are
 measured per file, before and after, for each file a step touches.
 

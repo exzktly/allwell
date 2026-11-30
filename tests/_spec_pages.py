@@ -704,6 +704,9 @@ NOT_OFFERED_BY_THE_WALK = {
 
 
 WALK_EXEMPT = {
+    "review.features.heatmap.labels_view": "text specs generated per opening, one per row and column of the grid, on "
+                                           "the Heat Map binder; tests/test_heatmap_labels_page.py presses the real "
+                                           "Labels row and checks each field's value, rename, restore and rebuild",
     "review.features.home.cell_gating.controls": "three action specs (Jump to the CDFs, Optimize ON cutoff…, "
                                                  "Auto-threshold with its busy label), on a page only a full app "
                                                  "builds; tests/test_cell_gating_controls_are_specs.py (slow lane) "

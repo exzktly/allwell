@@ -8,7 +8,7 @@ label back. Both routes end in :func:`rename_label`.
 
 The page is the inspector's own (``inspector_panels.make_spec_panel``): built
 when the row is pressed and deleted when it leaves. Its fields are text specs
-(``controls.label_specs``) generated from the grid as it stands when the page is
+(:func:`label_specs`) generated from the grid as it stands when the page is
 built, bound on the page's binder (``_heatmap_binder``) to the paths
 ``heatmap.label.<row|col>.<i>``, which ``controls.HeatmapStore`` reads as the
 user's name for that tick and writes through :func:`rename_label`. Every rename
@@ -23,12 +23,33 @@ import shiboken6
 from PySide6.QtWidgets import QFormLayout, QLabel, QVBoxLayout, QWidget
 
 from review.core import inspector_panels
+from ui.controls import spec as k
+from ui.controls.spec import ControlSpec
 from review.features.heatmap.layout_view import (
     SIDEBAR_LAYOUT_NAME, _ensure_sidebar_layout, _persist_and_redraw, refresh_heatmap_layout_panel,
 )
 
 #: The Display row's title, and its page's.
 LABELS_TITLE = "Labels"
+
+#: The path prefix the Labels page's fields bind, read and written by ``controls.HeatmapStore``.
+LABEL_PATH = "heatmap.label"
+
+
+def label_specs(kind: str, count: int) -> tuple[ControlSpec, ...]:
+    """The Labels page's fields for one axis (*kind* ``"row"`` or ``"col"``) of a grid *count* ticks long: one text
+    field per tick, captioned and filled underneath with the tick's number, which an empty field restores."""
+    return tuple(ControlSpec(id=f"hm_label_{kind}_{i}", kind=k.TEXT, label=str(i + 1), place=k.appearance("Labels"),
+                             bind=f"{LABEL_PATH}.{kind}.{i}", placeholder=str(i + 1))
+                 for i in range(count))
+
+
+def label_path(path: str) -> tuple[str, int] | None:
+    """``("row", 0)`` for ``heatmap.label.row.0``; ``None`` for any other path."""
+    if not path.startswith(LABEL_PATH + "."):
+        return None
+    kind, idx = path[len(LABEL_PATH) + 1:].split(".")
+    return kind, int(idx)
 
 #: The line at the top of the page.
 NOTE = ("Name a row or a column; leave a field empty for the grid's own label. "
@@ -133,8 +154,7 @@ class _FormRows:
 
 def _build_page(ctx, page: QWidget, lay: QVBoxLayout) -> None:
     """The page: the note, then a field per row and per column of the grid as it stands, rendered from
-    ``controls.label_specs`` on the page's binder."""
-    from review.features.heatmap import controls
+    :func:`label_specs` on the page's binder."""
     from ui.controls.build import render_rows
 
     binder = ctx.widgets.get("_heatmap_binder")
@@ -150,7 +170,7 @@ def _build_page(ctx, page: QWidget, lay: QVBoxLayout) -> None:
         block = QWidget(page)
         form = QFormLayout(block)
         form.setContentsMargins(0, 0, 0, 0)
-        render_rows(_FormRows(block, form), controls.label_specs(kind, count), binder)
+        render_rows(_FormRows(block, form), label_specs(kind, count), binder)
         lay.addWidget(block)
     # Registered before the refresh below, which runs :func:`refresh_labels_page` and must find the page current.
     ctx.widgets.register(_PAGE_KEY, (page, lay))

@@ -8,7 +8,7 @@ the page, and assert what reached the layout model.
 
 The page is the inspector's own (``inspector_panels.make_spec_panel``), built
 when the row is pressed from text specs generated from the grid
-(``controls.label_specs``), so its fields are found by their ``specId``.
+(``labels_view.label_specs``), so its fields are found by their ``specId``.
 """
 
 from __future__ import annotations

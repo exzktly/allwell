@@ -2720,7 +2720,9 @@ so do its caption (*ON threshold* / *ON spots*), tooltip, minimum (0 / −1) and
 decimal places (1 / 0), each a function of the store — `ControlSpec.minimum` and
 `decimals` may be, like `step`, and the binder sets a number's range and places
 before its value on every refresh, because the value is clamped to the range and
-the count cutoff's default, −1, lies below the intensity range. The row reads the
+the count cutoff's default, −1, lies below the intensity range. The box is the
+app's `Stepper`, adopted on the binder (`ui.controls.build.adopt`), which takes
+the store's range and places through `Stepper.bindingSetBounds`. The row reads the
 cutoff to the places in force, and the binder's after-refresh hook titles the
 row and its page what the caption says, so a spot-count Property reads
 "ON spots: -1 ›". `refresh_thresh_frac_quick_edit` re-reads the binder

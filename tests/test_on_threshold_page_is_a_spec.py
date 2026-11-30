@@ -66,6 +66,8 @@ def test_the_on_threshold_page_is_owned_and_its_box_writes_the_cutoff(qtbot, min
 
     page = _press(ctx, row)
     box = spec_widget(page, SPEC_ID)
+    from widgets.stepper import Stepper
+    assert isinstance(box, Stepper), "the ON threshold box is the app's Stepper, as it has always been"
     assert page is panel.content and page.isAncestorOf(box)
     # Read from the state: the active channel's intensity cutoff, captioned and ranged for it.
     assert box.value() == csc.get_thresh_frac_on(ctx)

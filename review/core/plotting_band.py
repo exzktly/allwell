@@ -23,6 +23,9 @@ titled what the caption says (review row C4).
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel
+
 from core.safe import swallow
 from review.core import channel_state_controller as csc
 from review.core import decoration_specs
@@ -31,8 +34,9 @@ from review.domain.observation import CELLS, NANOWELLS, OBSERVATION_LABELS
 from ui import theme
 from ui.controls import spec as k
 from ui.controls.binding import Binder
-from ui.controls.build import ColumnRows, render_band, render_rows
+from ui.controls.build import ColumnRows, adopt, render_band, render_rows
 from ui.controls.spec import ControlSpec, Option
+from widgets.stepper import Stepper
 
 #: The Points switch's two modes, as the Scatter page names them (``ctx.state.scatter.mode``).
 POINTS_LABELS = {"cells": "Each observation", "aggregate": "Per well"}
@@ -187,7 +191,17 @@ def make_on_cutoff_row(ctx, band):
     store = binder.store
 
     def build(panel, layout) -> None:
-        render_rows(ColumnRows(panel, layout), [ON_CUTOFF], binder)
+        # The app's Stepper, as the box has always been (stacked arrows, a value applied as it is typed), adopted on the
+        # band's binder: its range and places follow the store through ``bindingSetBounds``.
+        box = Stepper(value=0.0, minimum=0.0, maximum=ON_CUTOFF.maximum, single_step=1.0, decimals=1)
+        box.pinWidth(theme.Metrics.stepper_w)
+        box.setFocusPolicy(Qt.ClickFocus)          # never takes focus on its own, only on a click
+        edit = getattr(box, "_edit", None)
+        if edit is not None:
+            edit.setFocusPolicy(Qt.ClickFocus)
+        row = ColumnRows(panel, layout).add_row(ON_CUTOFF.label_for(store), box)
+        caption = next(iter(row.findChildren(QLabel)), None)
+        adopt(ON_CUTOFF, box, binder, item=row, label=caption)
         binder.refresh()
 
     row = inspector_panels.make_spec_panel(

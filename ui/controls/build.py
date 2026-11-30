@@ -755,11 +755,19 @@ class _WidgetAdapter:
     def shown(self):
         return self._get()
 
+    def set_bounds(self, minimum: float, maximum: float, decimals: int) -> None:
+        """A number whose range and places follow the store: forwarded to the widget's ``bindingSetBounds``
+        (``Stepper``); a widget without one keeps the bounds it was built with."""
+        setter = getattr(self.w, "bindingSetBounds", None)
+        if callable(setter):
+            setter(minimum, maximum, decimals)
+
     def connect(self, on_user_change) -> None:
         self._signal.connect(lambda *_a: on_user_change(self._get()))
 
 
-def adopt(spec: ControlSpec, widget: QWidget, binder: Binder, *, item: QWidget | None = None, registry=None) -> Bound:
+def adopt(spec: ControlSpec, widget: QWidget, binder: Binder, *, item: QWidget | None = None, registry=None,
+          label: QWidget | None = None) -> Bound:
     """Bind a widget the page built itself — a kind the builder has no widget for (a slider, a colour map picker) —
     to *spec* through its ``bindingAdapter()``, so the binder fills it, keeps it on its state and writes the user's
     changes exactly as it does a spec-built control. The spec still says what the control is; only the widget is
@@ -768,4 +776,4 @@ def adopt(spec: ControlSpec, widget: QWidget, binder: Binder, *, item: QWidget |
         raise TypeError(f"{type(widget).__name__} offers no bindingAdapter(); give the spec a kind the builder renders")
     _register(registry, spec, widget)
     widget.setProperty("specId", spec.id)
-    return binder.attach(spec, widget, _WidgetAdapter(widget), item=item)
+    return binder.attach(spec, widget, _WidgetAdapter(widget), item=item, label=label)

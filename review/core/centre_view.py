@@ -245,38 +245,20 @@ def build_centre(win, parent: QWidget) -> None:
         # what is plotted, which is what it is. Driven through
         # ``ctx.runtime.scatter.set_mode`` so the core never imports the
         # feature; the group is shown only while a Scatter sub-tab is current.
-        from widgets.segmented_control import SegmentedControl as _Segmented
-        scatter_view = _Segmented()
         # "Points": each observation (a cell, or a nanowell under Observations: Nanowells) or one per well.
-        # The band's Observations toggle says what a point is; this one says whether points are summarised.
-        scatter_view.addSegment("Each observation", data="cells")
-        scatter_view.addSegment("Per well", data="aggregate")
+        # The band's Observations switch says what a point is; this one says whether points are summarised. A Data
+        # row, "Points: Each observation ›", whose page holds the switch (a spec on the band's binder, written through
+        # the feature's own set-mode hook, built for the inspector when the row opens), rather than a band item (the
+        # user's decision, #1375).
+        from review.core.plotting_band import POINTS, POINTS_LABELS, make_mode_row
 
-        def _on_scatter_view(_idx: int) -> None:
-            set_mode = getattr(getattr(win._ctx.runtime, "scatter", None),
-                               "set_mode", None)
-            if set_mode is None:
-                return          # the Scatter page has not been built yet
-            try:
-                set_mode(scatter_view.currentData())
-            except Exception:
-                swallowed()
+        def _points_summary() -> str:
+            mode = getattr(getattr(win._ctx.state, "scatter", None), "mode", None) or "cells"
+            return POINTS_LABELS.get(mode, POINTS_LABELS["cells"])
 
-        scatter_view.currentChanged.connect(_on_scatter_view)
-        win._plotting_scatter_view = win._ctx.widgets.register(
-            "_plotting_scatter_view", scatter_view)
-        # A Data row, "Points: Each observation ›", whose page holds the switch, rather than a band item (the user's
-        # decision, #1375).
-        from review.core import inspector_panels as _points_panels
-
-        _points_btn, _points_panel, _points_lay = _points_panels.make_popover_button(
-            "Points", band, ctx=win._ctx, tab="data", summary=lambda: scatter_view.segmentText(
-                max(0, scatter_view.currentIndex())))
-        _points_btn.setToolTip("Each observation is a point, or one point per well")
-        scatter_view.setParent(_points_panel)
-        _points_lay.addWidget(scatter_view)
-        _points_lay.addStretch(1)
-        scatter_view.currentChanged.connect(lambda _i: _points_panels.refresh(_points_btn))
+        _points_btn = make_mode_row(
+            win._ctx, band, POINTS, tooltip="Each observation is a point, or one point per well",
+            summary=_points_summary)
         win._ctx.widgets.register("_plotting_scatter_points_btn", _points_btn)
         win._plotting_scatter_grp = band.add_scope("", _points_btn)
         win._plotting_scatter_grp.setVisible(False)
@@ -546,14 +528,10 @@ def build_centre(win, parent: QWidget) -> None:
             # window in which the feature's runtime hook does not exist yet.
             # Mirror whichever mode the page settled on rather than assuming
             # the toggle's own index is authoritative.
-            toggle = getattr(win, "_plotting_scatter_view", None)
             mode = getattr(getattr(win._ctx.state, "scatter", None), "mode", None)
-            if is_scatter and toggle is not None and mode:
-                blocked = toggle.blockSignals(True)
-                try:
-                    toggle.setCurrentByData(mode)
-                finally:
-                    toggle.blockSignals(blocked)
+            binder = win._ctx.widgets.get_or_none("_plotting_binder")
+            if is_scatter and binder is not None:
+                binder.refresh()
             # Swap in the sub-tab's own controls. Every Plotting leaf adds its
             # scope groups and actions to this one band through a slot of its
             # own (see ``ui_helpers.plotting_band_slot``), so switching sub-tab

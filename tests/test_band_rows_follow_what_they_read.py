@@ -15,17 +15,19 @@ pytest.importorskip("PySide6")
 def test_the_features_row_follows_a_refill(loaded_app):
     from review.core import inspector_panels
 
+    from review.features.multivariate import controller as mvc
+
     app = loaded_app
     ctx = app._ctx
     assert app._notebook.setCurrentByName("Multivariate")
-    ctx.runtime.multivariate.refresh_feature_picker()
+    mvc.mv_refresh_inputs(ctx)
     row = ctx.widgets.get("_mv_features_btn")
     st = ctx.state.feature_slice("multivariate")
     present = list(st.feature_cols)
     st.feature_cols = present + ["a column this dataset does not have"]
     inspector_panels.refresh(row)
     stale = row.text()
-    ctx.runtime.multivariate.refresh_feature_picker()     # what a load or a channel change runs
+    mvc.mv_refresh_inputs(ctx)     # what a load or a channel change runs
     assert st.feature_cols == present
     assert row.text() != stale, f"the row still reads {stale!r} after the list was refilled"
 
@@ -43,5 +45,11 @@ def test_the_on_threshold_row_is_titled_what_its_page_says(loaded_app, monkeypat
     # The mini dataset has no spot-count Property, so the answer a spot count would give is given here.
     monkeypatch.setattr(csc, "quick_edit_cutoff_is_count", lambda *_a, **_k: True)
     csc.refresh_thresh_frac_quick_edit(ctx)
-    assert ctx.widgets.get("_plotting_thresh_frac_lbl").text() == "ON spots"
     assert row.text().startswith("ON spots") and inspector_panels.panel_of(row).title == "ON spots"
+    # And the page the row opens says the same: its box is captioned "ON spots" (a spec on the band's binder, built
+    # when the row is pressed).
+    from tests._fold_change_page import open_row, spec_widget
+    from ui.controls.binding import bound_of
+
+    box = spec_widget(open_row(ctx, "ON spots"), "plotting_on_cutoff")
+    assert bound_of(box).label.text() == "ON spots"

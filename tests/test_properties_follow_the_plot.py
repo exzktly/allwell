@@ -9,6 +9,8 @@ the declaration (offering everything, as it did before) fails here even though t
 
 from __future__ import annotations
 
+from tests._properties_access import get, put  # noqa: F401
+
 import types
 
 import pytest
@@ -213,11 +215,15 @@ def test_a_hidden_control_never_writes_its_setting(qtbot, monkeypatch):
     sb._prefs["legend_font_size"] = 9
     mark_style_view(app._ctx, fig, "quiet")
     assert "Legend" not in _shown_sections(sb)
-    sb._setters["legend_font_size"](17)
+    put(sb, "legend_font_size", 17)
     sb._persist()
     assert sb._prefs["legend_font_size"] == 9
+    assert get(sb, "legend_font_size") == 9, "the hidden control shows the stored value, not the edit it dropped"
     mark_style_view(app._ctx, fig, "")
     assert "Legend" in _shown_sections(sb)
+    # A spec control writes as it is edited, through the store, which drops a hidden facet's write: the same edit made
+    # while the row is shown writes, so a store that wrote nothing at all could not pass.
+    put(sb, "legend_font_size", 17)
     sb._persist()
     assert sb._prefs["legend_font_size"] == 17
 

@@ -20,36 +20,16 @@ Moved out of ``analyze/tab.py``, which was at its line budget.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QPushButton, QWidget
 
+from analyze import advanced_controls as adv
+from analyze.form_controls import ADD_CHANNEL, CHANNEL_ROLES, channel_specs
+from analyze.form_state import ChannelState
+from ui.controls.build import adopt, build_control, render_actions
 from widgets.value_combo import ValueCombo
 from widgets.wrap_checkbox import WrapCheckBox
 from ui import buttons
 from ui import theme
-
-#: A channel's roles, ``(value, label)``.
-CHANNEL_ROLES = (
-    ("quantify", "Quantify"),
-    ("smfish", "smFISH"),
-    ("phase", "Phase"),
-)
-
-ROLE_TIP = (
-    "Quantify: measure the channel's intensities (every channel is measured).\n"
-    "smFISH: also count spots in it.\n"
-    "Phase: the brightfield / phase-contrast image. It skips all background "
-    "correction, and the Label-free method segments it. At most one channel.")
-
-
-#: The run-time channel option's tooltip.
-ADD_DETECTED_TIP = (
-    "When the run starts, read every filename in the input and add each channel "
-    "it carries that is not listed above, using the filename schema the run "
-    "uses. The channels listed above are always kept, in their order and with "
-    "their roles; a channel added this way is quantified only. Use it when "
-    "some plates carry extra channels, or when the input does not exist yet. "
-    "If the filenames cannot be read for channels, the run fails and says why.")
-
 
 class AnalyzeChannelRowsMixin:
     """The channel rows' builders and readers. Binds to the ``AnalyzeTab``."""
@@ -58,18 +38,16 @@ class AnalyzeChannelRowsMixin:
         """Under the rows: "Add channel", and the option that adds the
         input's own channels to the rows when the run starts
         (``services.run_detect.add_detected_channels``)."""
-        add_btn = buttons.default("Add channel", sec)
+        (add_btn,) = render_actions([ADD_CHANNEL], self._form_binder)
         add_btn.setFixedWidth(self._ADD_BTN_W)
-        add_btn.clicked.connect(lambda _=False: self._fluor_add_row())
         sec.layout().addWidget(add_btn)
         self._fluor_add_btn = add_btn  # for an OME-mode hide nothing performs yet
 
         # A WrapCheckBox for the reason the schema section's run-time box is
         # one: a plain QCheckBox's minimum width is its whole label, which
         # holds the form wider than phone layout's drawer.
-        self._add_detected_channels_cb = WrapCheckBox(
-            "Also add channels found in the input at run time", sec)
-        self._add_detected_channels_cb.setToolTip(ADD_DETECTED_TIP)
+        self._add_detected_channels_cb = self._adopt_control(
+            adv.ADD_DETECTED_CHANNELS, WrapCheckBox(adv.ADD_DETECTED_CHANNELS.label, sec))
         # The rows may be left blank with this on, and the channel-naming
         # options are checked against the merged list at run time instead.
         self._add_detected_channels_cb.toggled.connect(
@@ -77,8 +55,7 @@ class AnalyzeChannelRowsMixin:
         sec.layout().addWidget(self._add_detected_channels_cb)
 
     def _add_detected_channels_on(self) -> bool:
-        box = getattr(self, "_add_detected_channels_cb", None)
-        return bool(box is not None and box.isChecked())
+        return bool(self._form_state.add_detected_channels)
 
     def _channels_settled_at_run(self) -> bool:
         """Whether the channel list the run uses is decided when it starts —
@@ -92,14 +69,20 @@ class AnalyzeChannelRowsMixin:
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(theme.Spacing.xs)
 
-        edit = QLineEdit(default_token, row)
-        edit.setPlaceholderText("channel name")
+        # The row is the state's: a ChannelState, and the name box and Role dropdown are specs over it. The state follows
+        # every change (typed, or set by a restore) before anything reacts to it.
+        chan = ChannelState(name=default_token)
+        self._form_state.channels.append(chan)
+        name_spec, role_spec = channel_specs(chan.uid)
+        edit, name_adapter = build_control(name_spec, None, store=self._form_binder.store)
+        edit.setText(default_token)
         edit.setMinimumWidth(0)
+        self._form_binder.attach(name_spec, edit, name_adapter, home=name_spec.place.home)
         edit.textChanged.connect(lambda _: self._refresh_channel_dependents())
         rl.addWidget(edit, 1)
 
         role = ValueCombo(CHANNEL_ROLES, row)
-        role.setToolTip(ROLE_TIP)
+        adopt(role_spec, role, self._form_binder)
         rl.addWidget(role)
 
         remove_btn = buttons.icon_button("x", "Remove this channel", row)
@@ -112,6 +95,8 @@ class AnalyzeChannelRowsMixin:
         phase_cb = QCheckBox("Phase", row)
         smfish_cb.hide()
         phase_cb.hide()
+        smfish_cb.toggled.connect(lambda on, c=chan: setattr(c, "smfish", bool(on)))
+        phase_cb.toggled.connect(lambda on, c=chan: setattr(c, "phase", bool(on)))
 
         self._fluor_rows.append((edit, smfish_cb, phase_cb, remove_btn))
 
@@ -153,6 +138,7 @@ class AnalyzeChannelRowsMixin:
             lambda _=False, r=row, b=remove_btn: self._fluor_remove_row(r, b)
         )
         self._fluor_frame_layout.addWidget(row)
+        self._form_binder.refresh()          # the new row's controls show their state (value, tooltip) from the start
         self._fluor_refresh_remove_buttons()
         # The same call the other two sites make. Adding a row is as much a
         # change to the channel set as removing one or retyping a token, and
@@ -164,7 +150,9 @@ class AnalyzeChannelRowsMixin:
     def _fluor_remove_row(self, row: QWidget, remove_btn: QPushButton) -> None:
         if len(self._fluor_rows) <= 1:
             return
-        self._fluor_rows = [(e, s, p, b) for e, s, p, b in self._fluor_rows if b is not remove_btn]
+        keep = [i for i, (_e, _s, _p, b) in enumerate(self._fluor_rows) if b is not remove_btn]
+        self._fluor_rows = [self._fluor_rows[i] for i in keep]
+        self._form_state.channels = [self._form_state.channels[i] for i in keep]
         row.deleteLater()
         self._fluor_refresh_remove_buttons()
         self._refresh_channel_dependents()
@@ -197,14 +185,11 @@ class AnalyzeChannelRowsMixin:
             btn.setEnabled(not only_one)
 
     def _fluor_tokens_list(self) -> list[str]:
-        return [e.text().strip() for e, _, _, _ in self._fluor_rows if e.text().strip()]
+        return self._form_state.fluor_tokens()
 
     def _smfish_tokens_list(self) -> list[str]:
-        return [e.text().strip() for e, s, _, _ in self._fluor_rows if s.isChecked() and e.text().strip()]
+        return self._form_state.smfish_tokens()
 
     def _phase_token(self) -> str:
         """The single channel token flagged as the phase/brightfield image (or '')."""
-        for e, _s, p, _b in self._fluor_rows:
-            if p.isChecked() and e.text().strip():
-                return e.text().strip()
-        return ""
+        return self._form_state.phase_token()

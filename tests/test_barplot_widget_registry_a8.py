@@ -22,7 +22,7 @@ from tests.widget_registry_helpers import assert_handles_registered
 _HANDLES = (
     "_chan_cb_bar", "_metric_selector_frame_bar", "_metric_cb_bar",
     "_bar_reset_order_btn", "_bar_tp_button", "_bar_tp_cb", "_bar_tp_var",
-    "_bar_group_mode_btn", "_bar_pool_reps_btn",
+    "_bar_group_mode_btn", "_bar_statistics_btn",   # Pool replicates is on the page built when that row opens
     "_bar_show_seg", "_violin_slider", "_hist_bins_spin", "_bar_significance_btn",
     "_bar_significance_label_cb",
     "_bar_card", "_bar_fig", "_ax_bar_mean", "_ax_bar_frac", "_ax_bar_n",

@@ -17,15 +17,10 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QCheckBox,
-    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QListWidget,
     QMenu,
     QToolButton,
     QMessageBox,
@@ -44,7 +39,6 @@ from review.features.batch_export._common import (
     _PLATE_ROWS,
     apply_ax_style,
     ask_name_dialog,
-    btn_secondary,
     _clear_layout_helper,
     _logger,
     unique_export_stem,
@@ -71,7 +65,11 @@ from review.core.lazy import lazy as _lazy
 _capture_params = _lazy("review.features.saved_plots.collect",
                         "capture_params")
 from widgets.form_grid import FormGrid
+from review.features.batch_export import controls
+from review.features.batch_export.state import FORMAT_HINTS, FORMATS, AxesState, AxisFields, ChannelPick, OutputState, TimepointsState
 from review.features.batch_export._page import form_row, form_wide, hug
+from ui.controls.binding import Binder
+from ui.controls.build import build_control, render_actions, render_rows
 from review.core.channel_state_controller import (
     get_all_fluor_gates as _get_all_fluor_gates,
     on_cutoff_for_column as _on_cutoff_for_column,
@@ -127,16 +125,6 @@ def _parse_limit(text: str) -> float | None:
         return float(text)
     except ValueError:
         return None
-
-
-def _scale_choice(combo) -> bool | None:
-    """The scale a combo is on — ``None`` for Auto. See :data:`_SCALE_CHOICES`."""
-    if combo is None:
-        return None
-    index = combo.currentIndex()
-    if 0 <= index < len(_SCALE_CHOICES):
-        return _SCALE_CHOICES[index][1]
-    return None
 
 
 def _summarise_notes(notes) -> str:
@@ -250,6 +238,40 @@ def _scroll_into_view(widget) -> None:
         g = g.parentWidget()
     if g is not None:
         g.ensureWidgetVisible(widget)
+
+
+class _AttrRegistry:
+    """What ``ui.controls.build`` calls ``registry``: names a built widget on the panel, as its builders always did."""
+
+    def __init__(self, panel) -> None:
+        self._panel = panel
+
+    def register(self, name: str, widget):
+        setattr(self._panel, name, widget)
+        return widget
+
+
+class _FormRows:
+    """A form's rows as a host for ``render_rows``: the control (or the controls of one group) under its label.
+
+    *label* overrides a row's own caption (a row of checkboxes is captioned by what they are, "Write to"); *hugged*
+    puts the controls at their own widths from the left (a pick, a row of boxes) rather than the first taking the
+    slack (a folder field beside its Browse); *extra* is one more widget, a description, after the controls."""
+
+    def __init__(self, form: FormGrid) -> None:
+        self._form = form
+        self.label = ""
+        self.hugged = False
+        self.extra: QWidget | None = None
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        """The row's caption, which ``render_rows`` records as its first control's label and shows and hides with
+        the row's controls."""
+        parts = list(widgets) + ([self.extra] if self.extra is not None else [])
+        label = self.label or caption
+        if self.hugged:
+            return form_row(self._form, label, hug(*parts))
+        return form_row(self._form, label, *parts)
 
 
 class _Destination(NamedTuple):
@@ -388,9 +410,16 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         #: The Style Preset chosen here, as the preferences it overrides: laid over the source plot's style for this
         #: panel's figures only, never written into any plot's settings.
         self._profile_overrides: dict = {}
-        self._out_dir_value: str = default_out
-        self._fmt_value: str = default_fmt
-        self._export_profile_value: str = default_profile
+        #: What the Output form holds (``state.OutputState``): the folder, the format, the style preset and the
+        #: destinations. The form's controls are bound to it (``controls.py``) and a run reads it.
+        self._out = OutputState(out_dir=default_out, fmt=default_fmt, profile=default_profile)
+        #: The Plot form's Channel / Property pairs, keyed by the attribute their widgets are registered under.
+        self._picks: dict[str, ChannelPick] = {}
+        #: The Axes block's fields (``state.AxesState``); the run's ``AxesSpec`` is parsed from it once, at the start.
+        self._axes = AxesState()
+        #: The Timepoints list (``state.TimepointsState``): what the plate offers and which of it this run exports.
+        self._tps = TimepointsState()
+        self._summary_key: tuple | None = None
 
         # Panel-local fold-change normalization state. Independent of the
         # plot-tab state so a batch run isn't tied to whatever the on-screen
@@ -465,6 +494,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         from widgets.card import Card
         from widgets.form_grid import FormGrid
 
+        # Sync from app, Clear all and Add group are specs (``controls.SPECS``) kept on the panel by one binder.
+        self._cmd_binder = Binder(controls.PanelStore(self))
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(theme.Spacing.md)
@@ -508,10 +539,13 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """"Batch Export · <mode>", with a quiet Sync from app and the primary Export."""
         from ui.page_chrome import PageHeader
 
-        sync = buttons.quiet("Sync from app", on_click=self._sync_from_app)
-        sync.setToolTip("Replace the export groups with the app's replicate sets.")
-        self._run_btn = buttons.primary("Export")
-        self._run_btn.clicked.connect(self._run_batch)
+        (sync,) = render_actions([spec for spec in controls.SPECS if spec.id == "sync"], self._cmd_binder)
+        # The page's one primary: a spec (``controls.SPECS``), greyed with its reason for the length of a run. A
+        # primary is refused by ``render_actions`` (a foot row owns it), so it is built and attached here.
+        export = next(spec for spec in controls.SPECS if spec.id == "export")
+        widget, adapter = build_control(export, None, store=self._cmd_binder.store)
+        self._cmd_binder.attach(export, widget, adapter, home=export.place.home)
+        _AttrRegistry(self).register(export.registry, widget)
         return PageHeader(f"Batch Export \u00b7 {self._mode_title()}", self, commands=(sync, self._run_btn))
 
     def resizeEvent(self, event) -> None:  # Qt override
@@ -581,7 +615,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """The Groups card's heading: a quiet Clear all, a quiet Quick setup menu, and Add group. Clear all is kept
         apart from Add group by the menu between them, so it is not pressed for its neighbour. Groups autosave to
         the dataset's persistence.json, so there is no Save or Load."""
-        clear = buttons.quiet("Clear all", on_click=self._grp_clear_all)
+        clear, add = render_actions([spec for spec in controls.SPECS if spec.id in ("clear_all", "add_group")],
+                                    self._cmd_binder)
         # A menu button draws one arrow: the theme's shared chevron, through ``hasMenu`` (CLAUDE.md §7.12).
         qs_btn = buttons.tool_button(self, buttons.QUIET)
         qs_btn.setText("Quick setup")
@@ -592,7 +627,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         qs_menu.addAction("One group per row  (row A = all A wells, \u2026)", self._quick_by_row)
         qs_menu.addAction("One group per column  (column 01 = all column-01 wells, \u2026)", self._quick_by_col)
         self._vsel_add_quick_setup_menu(qs_menu)
-        add = buttons.default("Add group", on_click=self._grp_add)
         return clear, qs_btn, add
 
     def _build_group_editor(self, layout: QVBoxLayout) -> None:
@@ -701,38 +735,24 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         "_metric">`` so the panel's ``_run_batch`` can read them.
         """
         channels = self._all_export_channels()
-        cb = QComboBox()
-        cb.addItems(channels)
         default = str(self._ctx.state.channel.active_channel or "")
-        if default and default in channels:
-            cb.setCurrentText(default)
-        else:
-            cb.setCurrentIndex(0)
-        cb.setMinimumWidth(theme.Metrics.combo_min_w)
-        # Whether this row's Property combo offers ``Fraction above threshold``
-        # and ``Events above threshold`` — the entries that are not intensity
-        # columns. Stashed on the combo
-        # rather than passed to ``_refresh_property_combo_for``, because that
-        # method is also called from the channel's own ``currentIndexChanged``
-        # and from ``_refresh_channel_combos``, neither of which is holding the
-        # flag. A flag only the build path knew would give the row the fraction
-        # once and drop it the first time the channel moved.
-        cb._include_fraction = bool(include_fraction)
-        setattr(self, attr, cb)
-        form_row(form, "Channel", hug(cb))
-
-        prop_cb = QComboBox()
-        prop_cb.setMinimumWidth(theme.Metrics.combo_min_w)
-        prop_attr = f"{attr}_metric"
-        setattr(self, prop_attr, prop_cb)
-        # Populate the property combo based on the channel's nature
-        # (ratio → only "Calculated Val", else full METRIC_ORDER) and
-        # keep it in sync as the user changes channel.
-        self._refresh_property_combo_for(attr)
-        cb.currentIndexChanged.connect(
-            lambda _i, _a=attr: self._refresh_property_combo_for(_a)
-        )
-        form_row(form, "Property", hug(prop_cb))
+        # Whether this row's Property list offers ``Fraction above threshold`` and ``Events above threshold`` — the
+        # entries that are not intensity columns. It is part of the pair's state rather than an argument to the
+        # builder, because the list is also rebuilt from the channel's own change and from
+        # ``_refresh_channel_combos``, neither of which is holding the flag; a flag only the build path knew would give
+        # the row the fraction once and drop it the first time the channel moved.
+        pick = ChannelPick(channel=default if default in channels else channels[0],
+                           include_fraction=bool(include_fraction))
+        self._picks[attr] = pick
+        self._reconcile_metric(attr)
+        channel_spec, property_spec = controls.channel_specs(attr)
+        rows = _FormRows(form)
+        rows.hugged = True
+        render_rows(rows, [channel_spec], self._cmd_binder, registry=_AttrRegistry(self))
+        getattr(self, attr).setMinimumWidth(theme.Metrics.combo_min_w)
+        render_rows(rows, [property_spec], self._cmd_binder, registry=_AttrRegistry(self))
+        getattr(self, f"{attr}_metric").setMinimumWidth(theme.Metrics.combo_min_w)
+        self._cmd_binder.refresh()
 
         # Fold-change controls get their own row below the Channel/Property
         # row — keeping them on the same line caused widget overlap on
@@ -753,6 +773,11 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         fc_row.addStretch(1)
         form_row(form, "Fold change", fc_row)
 
+    def _channel_options_for(self, attr: str) -> list[str]:
+        """What the Channel list of the pair kept under *attr* offers: every export channel, unless the mode's own
+        axis rows list another set (Scatter's)."""
+        return self._all_export_channels()
+
     def _all_export_channels(self) -> list[str]:
         """Fluorescence channels + ratio metrics available for batch export."""
         channels = list(self._ctx.state.channel.fluor_channels or [])
@@ -764,68 +789,45 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
                 channels.append(lbl)
         return channels
 
-    def _refresh_property_combo_for(self, channel_attr: str) -> None:
-        """Reshape the Property combo that pairs with ``channel_attr``.
+    def _property_items(self, attr: str) -> list[tuple[str, bool]]:
+        """The Property list of the pair kept under *attr*: ``(label, offered)`` for the channel it now names.
 
-        Mirrors :py:meth:`runtime_app.ReviewApp._populate_metric_combo`:
-        ratio channels collapse to a single ``Calculated Val`` entry, real
-        channels show the full ``METRIC_ORDER`` set with ``smFISH Count``
-        greyed out when the channel isn't an smFISH one.
-        """
+        Mirrors :py:meth:`runtime_app.ReviewApp._populate_metric_combo`: a ratio channel collapses to the single
+        ``Calculated Val`` entry; a real channel shows the full ``METRIC_ORDER`` set (and, where the row offers them,
+        the fraction entries), with ``smFISH Count`` not offered unless the channel is an smFISH one."""
         from review.data.metric_labels import (
-            METRIC_ORDER, METRIC_KEY_TO_LABEL, CALCULATED_VAL_LABEL,
-            SYNTHETIC_METRIC_LABEL_TO_KEY,
+            CALCULATED_VAL_LABEL, METRIC_ORDER, SYNTHETIC_METRIC_LABEL_TO_KEY,
         )
-        ch_cb = getattr(self, channel_attr, None)
-        prop_cb = getattr(self, f"{channel_attr}_metric", None)
-        if ch_cb is None or prop_cb is None:
-            return
-        channel = str(ch_cb.currentText() or "")
-        ratio_key = (
-            self._ctx.state.channel.label_to_channel_key
-        ).get(channel)
+        from review.domain.metric_registry import channel_supports_smfish
         from review.domain.ratio_models import is_ratio_key as _is_ratio_key
-        is_ratio = bool(ratio_key and _is_ratio_key(ratio_key))
 
-        prev = str(prop_cb.currentText() or "")
-        blocked = prop_cb.blockSignals(True)
-        try:
-            prop_cb.clear()
-            if is_ratio:
-                prop_cb.addItem(CALCULATED_VAL_LABEL)
-                prop_cb.setCurrentIndex(0)
-                prop_cb.setEnabled(True)
-                return
-            items = list(METRIC_ORDER)
-            if getattr(ch_cb, "_include_fraction", False):
-                items += list(SYNTHETIC_METRIC_LABEL_TO_KEY)
-            prop_cb.addItems(items)
-            prop_cb.setEnabled(True)
-            if prev in items:
-                prop_cb.setCurrentText(prev)
-            else:
-                fallback = METRIC_KEY_TO_LABEL.get(
-                    self._ctx.state.channel.active_metric,
-                    "Mean Intensity",
-                )
-                idx = prop_cb.findText(fallback)
-                if idx >= 0:
-                    prop_cb.setCurrentIndex(idx)
-            sm_idx = prop_cb.findText("smFISH Count")
-            if sm_idx >= 0:
-                model = prop_cb.model()
-                item = model.item(sm_idx) if model is not None else None
-                if item is not None:
-                    # Case-insensitive: this combo holds the displayed label
-                    # ("GFP") while ``smfish_channels`` holds normalised tokens.
-                    from review.domain.metric_registry import (
-                        channel_supports_smfish,
-                    )
-                    item.setEnabled(channel_supports_smfish(
-                        channel, self._ctx.state.channel.smfish_channels,
-                    ))
-        finally:
-            prop_cb.blockSignals(blocked)
+        pick = self._picks[attr]
+        ratio_key = self._ctx.state.channel.label_to_channel_key.get(pick.channel)
+        if ratio_key and _is_ratio_key(ratio_key):
+            return [(CALCULATED_VAL_LABEL, True)]
+        items = list(METRIC_ORDER)
+        if pick.include_fraction:
+            items += list(SYNTHETIC_METRIC_LABEL_TO_KEY)
+        smfish = channel_supports_smfish(pick.channel, self._ctx.state.channel.smfish_channels)
+        return [(label, smfish or label != "smFISH Count") for label in items]
+
+    def _reconcile_metric(self, attr: str) -> None:
+        """Keep the pair's Property inside what its channel offers: the one it had if still listed, else the
+        shared band's metric (``Mean Intensity`` when that names none)."""
+        from review.data.metric_labels import METRIC_KEY_TO_LABEL
+
+        pick = self._picks[attr]
+        labels = [label for label, _offered in self._property_items(attr)]
+        if pick.metric in labels:
+            return
+        fallback = METRIC_KEY_TO_LABEL.get(self._ctx.state.channel.active_metric, "Mean Intensity")
+        pick.metric = fallback if fallback in labels else labels[0]
+
+    def _set_pick(self, attr: str, field: str, value: str) -> None:
+        """The state half of the Channel / Property controls: set the field, then settle the Property list."""
+        setattr(self._picks[attr], field, value)
+        if field == "channel":
+            self._reconcile_metric(attr)
 
     def _selected_export_metric_key(self, channel_attr: str) -> str:
         """Return the metric key (``mean_intensity`` / ``total_intensity`` / …)
@@ -836,10 +838,10 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         from review.data.metric_labels import (
             METRIC_LABEL_TO_KEY, SYNTHETIC_METRIC_LABEL_TO_KEY,
         )
-        prop_cb = getattr(self, f"{channel_attr}_metric", None)
-        if prop_cb is None:
+        pick = self._picks.get(channel_attr)
+        if pick is None:
             return self._ctx.state.channel.active_metric or "mean_intensity"
-        label = str(prop_cb.currentText() or "")
+        label = pick.metric
         # The fraction (and the events count beside it) is not one of the
         # intensity flavours and is absent from
         # ``METRIC_LABEL_TO_KEY`` by design, so a plain ``.get`` on it falls
@@ -1027,10 +1029,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         per-tab plot uses) so ratio labels become ``ratio:<name>`` and
         real channels become ``<channel>_<metric>``.
         """
-        ch_cb = getattr(self, channel_attr, None)
-        channel = str(ch_cb.currentText() or "") if ch_cb is not None else (
-            self._ctx.state.channel.active_channel or ""
-        )
+        pick = self._picks.get(channel_attr)
+        channel = pick.channel if pick is not None else (self._ctx.state.channel.active_channel or "")
         metric_key = self._selected_export_metric_key(channel_attr)
         return _col_for_scatter_axis(self._ctx, channel, metric_key)
 
@@ -1059,52 +1059,38 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         first constructed (e.g. after the user opens a data directory) appear
         without requiring a restart.
         """
-        channels = self._all_export_channels()
-        for attr in self._CHANNEL_COMBO_ATTRS:
-            cb = getattr(self, attr, None)
-            if cb is None:
+        self._refresh_pick_channels(self._CHANNEL_COMBO_ATTRS)
+
+    def _refresh_pick_channels(self, attrs) -> None:
+        """Keep each pair in *attrs* on a channel its list still offers, and its Property inside what that channel
+        offers, then refresh the controls."""
+        for attr in attrs:
+            pick = self._picks.get(attr)
+            if pick is None:
                 continue
-            prev = cb.currentText()
-            cb.blockSignals(True)
-            cb.clear()
-            cb.addItems(channels)
-            if prev in channels:
-                cb.setCurrentText(prev)
-            elif channels:
-                cb.setCurrentIndex(0)
-            cb.blockSignals(False)
-            # Channel may now resolve to a ratio key — refresh the paired
-            # Property combo's item set accordingly.
-            self._refresh_property_combo_for(attr)
+            channels = self._channel_options_for(attr)
+            if pick.channel not in channels and channels:
+                pick.channel = channels[0]
+            # The channel may now resolve to a ratio key: the Property list follows.
+            self._reconcile_metric(attr)
+        self._cmd_binder.refresh()
 
     def showEvent(self, event) -> None:  # type: ignore[override]
         super().showEvent(event)
         self._refresh_channel_combos()
         # Variables arrive with a dataset, often opened after this panel was built.
         self._vsel_refresh_variables()
-        if hasattr(self, "_fc_ctrl_combo"):
+        if getattr(self, "_fc_ctrl_combo", None) is not None:
             self._repopulate_fc_control_combo()
 
     def _selected_export_channel(self) -> str:
         """Return the channel currently picked in the channel row, falling
         back to ``app._app_state.channel.active_channel`` when the row hasn't been built."""
         for attr in self._CHANNEL_COMBO_ATTRS:
-            cb = getattr(self, attr, None)
-            if cb is not None:
-                text = str(cb.currentText() or "").strip()
-                if text:
-                    return text
+            pick = self._picks.get(attr)
+            if pick is not None and pick.channel.strip():
+                return pick.channel.strip()
         return str(self._ctx.state.channel.active_channel or "")
-
-    def _build_export_profile_row(self, form: FormGrid) -> None:
-        self._profile_combo = QComboBox()
-        self._profile_combo.addItems(self._export_profile_names())
-        if self._export_profile_value not in self._export_profile_names():
-            self._export_profile_value = "Custom"
-        self._profile_combo.setCurrentText(self._export_profile_value)
-        self._profile_combo.currentTextChanged.connect(self._on_export_profile_selected)
-        form_row(form, "Style preset", hug(self._profile_combo))
-        self._apply_export_profile_to_prefs(self._export_profile_value)
 
     def _export_profile_names(self) -> list[str]:
         names = _get_all_profile_names(self._ctx)
@@ -1122,10 +1108,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         custom_profiles = _ensure_custom_export_profiles(self._ctx)
         overrides = EXPORT_PROFILES.get(name) or custom_profiles.get(name) or {}
         self._profile_overrides = {**overrides, "export_profile": name}
-        fmt = str(self._batch_style().get("format", self._fmt_cb.currentText() or "png")).lower()
-        if fmt in {"png", "svg", "eps", "pdf"}:
-            self._fmt_cb.setCurrentText(fmt)
-            self._on_fmt_change(fmt)
+        fmt = str(self._batch_style().get("format", self._out.fmt or "png")).lower()
+        if fmt in FORMATS:
+            self._out.fmt = fmt
 
     def _batch_style(self) -> dict:
         """The style this panel's figures are drawn with: the source plot's Properties style, and the Style Preset
@@ -1133,164 +1118,88 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         return {**plot_style_of(self._ctx, self._mode_key()), **self._profile_overrides}
 
     def _on_export_profile_selected(self, text: str) -> None:
-        self._export_profile_value = text
+        self._out.profile = text
         self._apply_export_profile_to_prefs(text)
 
-    def _on_fmt_change(self, text: str = None) -> None:
-        if text is None:
-            text = self._fmt_cb.currentText()
-        hints = {"png": "300 DPI raster", "svg": "vector \u2014 text editable",
-                 "eps": "vector \u2014 text editable", "pdf": "vector"}
-        self._fmt_hint.setText(hints.get(text, ""))
-
     def _browse_out_dir(self) -> None:
-        current = self._out_dir_edit.text() or ""
+        current = self._out.out_dir or ""
         chosen = QFileDialog.getExistingDirectory(self, "Select output directory", current)
         if chosen:
-            self._out_dir_edit.setText(chosen)
+            self._cmd_binder.write("batch.out_dir", chosen)
 
     #: Whether the mode offers the raw per-cell CSV (*Also write*). Nanowells does not: a nanowell's cells are in
     #: the run's own cell table, and the figure's numbers are the summary CSV the mode always writes.
     _WRITES_CELL_ROWS = True
 
     def _build_output_header_and_io(self, form: FormGrid) -> None:
-        """The Output form: Write to, Folder, Format, Style preset, Also write."""
-        self._build_write_to_row(form)
+        """The Output form: Write to, Folder, Format, Style preset, Also write.
 
-        self._out_dir_edit = QLineEdit(self._out_dir_value)
-        self._out_dir_edit.setMinimumWidth(_OUT_DIR_EDIT_MIN_W)
-        self._out_dir_browse_btn = btn_secondary(None, "Browse\u2026",
-                                                 self._browse_out_dir)
-        form_row(form, "Folder", self._out_dir_edit, self._out_dir_browse_btn)
-
-        self._fmt_cb = QComboBox()
-        self._fmt_cb.addItems(["png", "svg", "eps", "pdf"])
-        self._fmt_cb.setCurrentText(self._fmt_value)
-        self._fmt_cb.currentTextChanged.connect(self._on_fmt_change)
-        self._fmt_hint = QLabel("300 DPI raster")
-        self._fmt_hint.setProperty("textRole", "help")
-        form_row(form, "Format", hug(self._fmt_cb, self._fmt_hint))
-
-        self._build_export_profile_row(form)
-        if self._WRITES_CELL_ROWS:
-            self._build_also_write_row(form)
-        else:
-            self._cell_rows_cb = None
-        self._sync_destination_widgets()
-
-    def _build_write_to_row(self, form: FormGrid) -> None:
-        """Where this run's figures go — the first question, asked first.
-
-        Three destinations, none of them privileged. A folder of image files
-        used to be the base every run paid for, with the deck and the gallery
-        as switches beneath **Format:** that could only *add* to it; so a user
-        who wanted a deck got a folder of PNGs they had not asked for, and a
-        user who wanted the gallery got the same. Nothing forced that. The
-        deck and the gallery each render their own copy straight from the
-        figure in memory (``DestinationSpool.capture``) and never open the
-        file the folder write produces, so no destination depends on another.
-
-        **Folder:** and **Format:** are consequences of this row rather than
-        settings above it, and are disabled when nothing needs them — Format
-        describes the image files alone, and the folder is needed by those and
-        by the deck, but not by the gallery, whose records live in the
-        dataset's own ``saved_plots/``.
-
-        The image-files box is what the per-group summary CSVs follow: they
-        are files in that folder like the figures are. A run without it saves
-        no numbers, which the run summary says in as many words rather than
-        leaving it to be discovered afterwards.
+        Each row is a spec (``controls.SPECS``) bound to ``self._out`` and rendered here under its label, the widgets
+        registered under the names the panel has always given them. **Write to** is where this run's figures go —
+        the first question, asked first — and three destinations, none of them privileged: a folder of image files
+        used to be the base every run paid for, with the deck and the gallery as switches that could only *add* to
+        it. The deck and the gallery each render their own copy straight from the figure in memory
+        (``DestinationSpool.capture``) and never open the file the folder write produces, so no destination depends
+        on another. **Folder** and **Format** are consequences of that row rather than settings above it, and are
+        greyed — with the reason — when nothing needs them: Format describes the image files alone, and the folder is
+        needed by those and by the deck, but not by the gallery, whose records live in the dataset's own
+        ``saved_plots/``. The image-files box is what the per-group summary CSVs follow: they are files in that folder
+        like the figures are, so a run without it saves no numbers, which the run summary says in as many words.
         """
-        row = QHBoxLayout()
-        row.setSpacing(theme.Spacing.md)
-        self._to_files_cb = QCheckBox("Image files")
-        self._to_files_cb.setChecked(True)
-        self._to_files_cb.setToolTip(
-            "One figure per export group in the folder below, in the chosen "
-            "format, with the summary CSV of its plotted numbers beside it.\n"
-            "Untick for a run that produces only a deck or only gallery "
-            "records \u2014 no images, and no CSVs.")
-        row.addWidget(self._to_files_cb)
+        specs = {spec.id: spec for spec in controls.SPECS}
+        binder = self._cmd_binder
+        registry = _AttrRegistry(self)
         self._to_deck_cb = None
         self._to_gallery_cb = None
-        if self._has_saved_plots():
-            self._to_deck_cb = QCheckBox("PowerPoint deck")
-            self._to_deck_cb.setToolTip(
-                "One deck in the folder below \u2014 a slide per group, each "
-                "figure as editable PowerPoint shapes rather than a "
-                "picture.\n"
-                "Named per mode (batch_export_line.pptx and so on), not per "
-                "run, so a later run into the same folder replaces it.\n"
-                "A figure whose vector capture fails is placed as a picture "
-                "and the slide says so.")
-            row.addWidget(self._to_deck_cb)
-            self._to_gallery_cb = QCheckBox("Saved Plots gallery")
-            self._to_gallery_cb.setToolTip(
-                "File each exported figure in the Saved Plots gallery, with "
-                "the export group's own settings, so it can be restored, "
-                "reordered and included in the gallery's PDF report.\n"
-                "A record, not a file: it stays with the dataset rather than "
-                "with the output folder, so a gallery-only run writes nothing "
-                "to disk at all.\n"
-                "Records are added only if the whole run succeeds.")
-            row.addWidget(self._to_gallery_cb)
-        row.addStretch(1)
-        form_row(form, "Write to", row)
-        for box in (self._to_files_cb, self._to_deck_cb, self._to_gallery_cb):
-            if box is not None:
-                box.toggled.connect(
-                    lambda _on: self._sync_destination_widgets())
+        self._cell_rows_cb = None
+        names = self._export_profile_names()
+        if self._out.profile not in names:
+            self._out.profile = "Custom"
+        self._apply_export_profile_to_prefs(self._out.profile)
+        self._fmt_hint = QLabel(FORMAT_HINTS.get(self._out.fmt, ""))
+        self._fmt_hint.setProperty("textRole", "help")
+
+        rows = _FormRows(form)
+        destinations = ["to_files"] + (["to_deck", "to_gallery"] if self._has_saved_plots() else [])
+        rows.label, rows.hugged = "Write to", True
+        render_rows(rows, [specs[i] for i in destinations], binder, registry=registry)
+        rows.label, rows.hugged = "", False
+        render_rows(rows, [specs["out_dir"], specs["out_dir_browse"]], binder, registry=registry)
+        self._out_dir_edit.setMinimumWidth(_OUT_DIR_EDIT_MIN_W)
+        rows.hugged, rows.extra = True, self._fmt_hint
+        render_rows(rows, [specs["fmt"]], binder, registry=registry)
+        rows.extra = None
+        render_rows(rows, [specs["profile"]], binder, registry=registry)
+        if self._WRITES_CELL_ROWS:
+            rows.label = "Also write"
+            render_rows(rows, [specs["cell_rows"]], binder, registry=registry)
+        binder.after_refresh(self._on_output_refreshed)
+        binder.refresh()
+
+    def _on_output_refreshed(self) -> None:
+        """What follows the Output state: the format's description, and the run summary once a destination changed."""
+        hint = getattr(self, "_fmt_hint", None)
+        if hint is not None:
+            hint.setText(FORMAT_HINTS.get(self._out.fmt, ""))
+            hint.setEnabled(bool(self._out.to_files))
+        o = self._out
+        key = (o.to_files, o.to_deck, o.to_gallery, o.cell_rows)
+        if key != self._summary_key:
+            self._summary_key = key
+            self._refresh_run_summary()
 
     def _set_destination_row_enabled(self, on: bool) -> None:
-        """Lock the Write to: row (and the per-cell box) for a run's duration.
+        """Lock the Write to row (and the per-cell box) for a run's duration.
 
-        The snapshot in :meth:`_destinations` is what makes a mid-run click
-        harmless; this is what makes it *look* harmless, so the panel never
-        shows a destination that is not the one the run is using.
+        The snapshot in :meth:`_destinations` is what makes a mid-run click harmless; this is what makes it *look*
+        harmless, so the panel never shows a destination that is not the one the run is using. The locked controls
+        say why (``controls.RUNNING``); re-enabling hands back only what the state allows, because greying is a
+        predicate of the state and not a flag set on a widget.
         """
-        for name in ("_to_files_cb", "_to_deck_cb", "_to_gallery_cb",
-                     "_cell_rows_cb"):
-            box = getattr(self, name, None)
-            if box is not None:
-                box.setEnabled(on and (name == "_to_files_cb"
-                                       or self._enabled_when_idle(name)))
-
-    def _enabled_when_idle(self, name: str) -> bool:
-        """Whether *name* would be enabled with no run in flight.
-
-        Re-derived rather than remembered, so re-enabling after a run cannot
-        hand back a control that ``_sync_destination_widgets`` had greyed for
-        a reason that still holds.
-        """
-        if name == "_cell_rows_cb":
-            return "files" in self._ticked_destinations()
-        return True
-
-    def _sync_destination_widgets(self) -> None:
-        """Grey out what the chosen destinations do not use, and re-summarise.
-
-        A control that cannot affect the run it sits above is worse than an
-        absent one: **Format:** over a gallery-only run offers four answers to
-        a question nobody asked, and the per-cell CSV is a file in a folder
-        this run is not filling. Disabled rather than hidden, because these
-        come back the moment the box above is re-ticked and a row that
-        appears and vanishes under the cursor is harder to read than one that
-        greys.
-        """
-        files = self._wants_image_files()
-        for name in ("_fmt_cb", "_fmt_hint"):
-            widget = getattr(self, name, None)
-            if widget is not None:
-                widget.setEnabled(files)
-        disk = self._wants_disk_output()
-        for name in ("_out_dir_edit", "_out_dir_browse_btn"):
-            widget = getattr(self, name, None)
-            if widget is not None:
-                widget.setEnabled(disk)
-        box = getattr(self, "_cell_rows_cb", None)
-        if box is not None:
-            box.setEnabled(files)
-        self._refresh_run_summary()
+        self._out.running = not on
+        binder = getattr(self, "_cmd_binder", None)
+        if binder is not None:
+            binder.refresh()
 
     def _build_output_tail(self, form: FormGrid) -> None:
         """The spread rows and the Axes block, at the end of the Plot form.
@@ -1347,30 +1256,49 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         layout.addLayout(head)
 
         self._x_min_edit = self._x_max_edit = self._x_scale_cb = None
-        if not self._X_IS_NUMERIC:
-            # No X row at all on a categorical axis — see ``_X_IS_NUMERIC``.
-            self._build_panel_rows(layout)
-            form_wide(form, layout)
-            return
-        x_row = QHBoxLayout()
-        # ``setFixedWidth``, not a minimum: a minimum let the widest row's
-        # label push its own fields right, so a five-row grid meant to be
-        # scanned down a column started its fields at three different x
-        # positions.
-        x_label = text_roles.field_label(self._x_row_label())
-        x_label.setFixedWidth(self._axes_label_w())
-        x_row.addWidget(x_label)
-        self._x_min_edit = self._limit_edit("min")
-        x_row.addWidget(self._x_min_edit)
-        self._x_max_edit = self._limit_edit("max")
-        x_row.addWidget(self._x_max_edit)
-        if self._AXES_SCALE_OFFERED:
-            self._x_scale_cb = self._scale_combo()
-            x_row.addWidget(self._x_scale_cb)
-        x_row.addStretch(1)
-        layout.addLayout(x_row)
+        self._axes = AxesState()
+        if self._X_IS_NUMERIC:
+            # The x row is shared, and the bar stack's categorical x has none — see ``_X_IS_NUMERIC``.
+            x_row = QHBoxLayout()
+            # ``setFixedWidth``, not a minimum: a minimum let the widest row's label push its own fields right, so a
+            # five-row grid meant to be scanned down a column started its fields at three different x positions.
+            x_label = text_roles.field_label(self._x_row_label())
+            x_label.setFixedWidth(self._axes_label_w())
+            x_row.addWidget(x_label)
+            self._render_axes_row(x_row, "x", self._x_row_label(), ticked=False)
+            self._x_min_edit, self._x_max_edit = self._axes_x_low, self._axes_x_high
+            self._x_scale_cb = getattr(self, "_axes_x_scale", None)
+            x_row.addStretch(1)
+            layout.addLayout(x_row)
         self._build_panel_rows(layout)
         form_wide(form, layout)
+        self._cmd_binder.refresh()
+
+    def _axes_fields(self, key: str) -> AxisFields:
+        """The fields of the Axes row *key* (``x`` or a panel's key), made on first use."""
+        if key == "x":
+            return self._axes.x
+        return self._axes.panels.setdefault(key, AxisFields())
+
+    def _render_axes_row(self, row: QHBoxLayout, key: str, label: str, *, ticked: bool,
+                         lead: QWidget | None = None) -> None:
+        """Render the Axes row *key* into *row*: the specs bound to ``self._axes``, widgets after any *lead*."""
+        class _Row:
+            def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
+                for w in widgets:
+                    row.addWidget(w)
+                return widgets[0]
+
+        self._axes_fields(key)
+        specs = controls.axes_row_specs(
+            key, label=label, ticked=ticked,
+            scale_labels=self._scale_combo_labels() if self._AXES_SCALE_OFFERED else None,
+            limit_width=_LIMIT_EDIT_W)
+        render_rows(_Row(), specs, self._cmd_binder, registry=_AttrRegistry(self))
+        for name in ("low", "high"):
+            getattr(self, f"_axes_{key}_{name}").setFixedWidth(_LIMIT_EDIT_W)
+        if ticked:
+            getattr(self, f"_axes_{key}_included").setFixedWidth(self._axes_label_w())
 
     def _axes_label_w(self) -> int:
         """Width of the Axes block's first column, measured not guessed.
@@ -1407,54 +1335,28 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
     def _build_panel_rows(self, layout: QVBoxLayout) -> None:
         """One row per panel this mode declares. See ``_build_axes_rows``."""
-        #: ``{panel key: (include checkbox, min edit, max edit, scale combo)}``.
-        #: Built from ``_PANELS`` rather than written out, so a mode that
-        #: declares a panel gets its row by declaring it.
+        #: ``{panel key: (include checkbox, min edit, max edit, scale combo)}``, the widgets of each row's controls.
+        #: Built from ``_PANELS`` rather than written out, so a mode that declares a panel gets its row by declaring it.
         self._panel_rows: dict = {}
         single = len(self._PANELS) == 1
         for panel in self._PANELS:
             row = QHBoxLayout()
-            # A single-panel mode has nothing to select between, so the
-            # checkbox would be one that can only be wrong: unticking it asks
-            # for a figure with no panels. Its label still names the row, so
-            # the layout matches the stacked modes'.
+            # A single-panel mode has nothing to select between, so a tick would be one that can only be wrong:
+            # unticking it asks for a figure with no panels. Its label still names the row, so the layout matches the
+            # stacked modes'. "Y:", not the panel's own name — under a row called "X:" the only reading that makes
+            # the pairing obvious is "Y:", and calling it "Plot:" actively obstructed it.
             if single:
-                box = None
-                # "Y:", not the panel's own name. Under a row called "X:" the
-                # only reading that makes the pairing obvious is "Y:", and
-                # calling it "Plot:" actively obstructed it — nothing else in
-                # the block said these were the *y* limits.
                 label = text_roles.field_label(self._Y_ROW_LABEL)
                 label.setFixedWidth(self._axes_label_w())
                 row.addWidget(label)
-            else:
-                box = QCheckBox(panel.label)
-                box.setChecked(True)
-                box.setFixedWidth(self._axes_label_w())
-                box.setToolTip(
-                    f"Draw the {panel.label} panel, and set its y range.\n"
-                    "Unticked, the figure comes out with one fewer row rather "
-                    "than with an empty frame where it was.")
-                row.addWidget(box)
-            lo = self._limit_edit("min")
-            hi = self._limit_edit("max")
-            scale = self._scale_combo() if self._AXES_SCALE_OFFERED else None
-            for widget in (lo, hi, scale):
-                if widget is not None:
-                    row.addWidget(widget)
-            if box is not None:
-                # F6: an unticked panel is not drawn, so its three fields mean
-                # nothing. Left enabled they were visually identical to a
-                # ticked row's, which is the one cue that says what unticking
-                # did.
-                def _sync(on, _widgets=tuple(
-                        w for w in (lo, hi, scale) if w is not None)):
-                    for w in _widgets:
-                        w.setEnabled(bool(on))
-                box.toggled.connect(_sync)
+            self._render_axes_row(row, panel.key, panel.label, ticked=not single)
+            key = panel.key
+            self._panel_rows[key] = (
+                None if single else getattr(self, f"_axes_{key}_included"),
+                getattr(self, f"_axes_{key}_low"), getattr(self, f"_axes_{key}_high"),
+                getattr(self, f"_axes_{key}_scale", None))
             row.addStretch(1)
             layout.addLayout(row)
-            self._panel_rows[panel.key] = (box, lo, hi, scale)
 
     #: What this mode's x axis actually is, for the X row's label. Named per
     #: mode because "X:" over a row of numbers says nothing about what unit to
@@ -1486,14 +1388,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         return self._X_ROW_LABEL
 
     @staticmethod
-    def _limit_edit(which: str) -> QLineEdit:
-        edit = QLineEdit()
-        edit.setFixedWidth(_LIMIT_EDIT_W)
-        edit.setPlaceholderText(which)
-        edit.setToolTip("Leave blank to autoscale this bound.")
-        return edit
-
-    @staticmethod
     def _scale_combo_labels() -> tuple[str, ...]:
         """What this mode's scale entries are called.
 
@@ -1504,16 +1398,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """
         return tuple(label for label, _value in _SCALE_CHOICES)
 
-    def _scale_combo(self) -> QComboBox:
-        combo = QComboBox()
-        for label in self._scale_combo_labels():
-            combo.addItem(label)
-        combo.setToolTip(
-            "Auto leaves the scale to the figure — which for a dose axis means "
-            "the one it derives from the doses, and elsewhere the app-wide "
-            "Export Style setting.")
-        return combo
-
     def _snapshot_axes(self) -> AxesSpec:
         """Read the Axes block once, for the whole of one run.
 
@@ -1523,29 +1407,52 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         directory, one manifest, two different sets of axes and nothing in
         either file saying which it got.
         """
-        rows = getattr(self, "_panel_rows", None)
-        if not rows:
+        axes = getattr(self, "_axes", None)
+        if axes is None or not axes.panels:
             return AxesSpec()
+        self._flush_text_fields()
+
+        def scale(fields: AxisFields) -> bool | None:
+            # ``None`` where the mode declined the column — its own control owns the scale, and Auto is what leaves
+            # that alone.
+            if not self._AXES_SCALE_OFFERED or not 0 <= fields.scale < len(_SCALE_CHOICES):
+                return None
+            return _SCALE_CHOICES[fields.scale][1]
+
         panels = tuple(
             (panel.key, PanelAxis(
-                included=(rows[panel.key][0] is None
-                          or rows[panel.key][0].isChecked()),
-                y_min=_parse_limit(rows[panel.key][1].text()),
-                y_max=_parse_limit(rows[panel.key][2].text()),
-                # ``None`` where the mode declined the column — its own control
-                # owns the scale, and Auto is what leaves that alone.
-                y_log=_scale_choice(rows[panel.key][3]),
+                included=axes.panels[panel.key].included,
+                y_min=_parse_limit(axes.panels[panel.key].low),
+                y_max=_parse_limit(axes.panels[panel.key].high),
+                y_log=scale(axes.panels[panel.key]),
             ))
-            for panel in self._PANELS if panel.key in rows
+            for panel in self._PANELS if panel.key in axes.panels
         )
+        x = axes.x if self._X_IS_NUMERIC else None
         return AxesSpec(
-            x_min=(_parse_limit(self._x_min_edit.text())
-                   if self._x_min_edit is not None else None),
-            x_max=(_parse_limit(self._x_max_edit.text())
-                   if self._x_max_edit is not None else None),
-            x_log=_scale_choice(self._x_scale_cb),
+            x_min=_parse_limit(x.low) if x is not None else None,
+            x_max=_parse_limit(x.high) if x is not None else None,
+            x_log=scale(x) if x is not None else None,
             panels=panels,
         )
+
+    def _flush_text_fields(self) -> None:
+        """Write what the text fields show into the state, for a run that starts before a field has finished.
+
+        A field commits on Enter or on leaving it, and a button press does not always take the focus off a field (a
+        macOS push button does not take focus when clicked), so a figure's limit typed last would otherwise be one the
+        run never saw."""
+        binder = getattr(self, "_cmd_binder", None)
+        if binder is None:
+            return
+        # Every field's text is taken before any is written: a write refreshes the controls, which would put the state's
+        # older value back into a field not yet flushed.
+        pending = [(b.spec.bind, b.adapter.value()) for b in binder.controls()
+                   if b.spec.kind == "text" and b.spec.bind and binder.store.read(b.spec.bind) != b.adapter.value()]
+        for path, value in pending:
+            binder.store.write(path, value)
+        if pending:
+            binder.refresh()
 
     def _axes_spec(self) -> AxesSpec:
         """This run's axes answer, or a neutral one outside a run.
@@ -1592,29 +1499,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         are different sentences and only one of them is true.
         """
         return self._ctx.features.get("Saved Plots") is not None
-
-    def _build_also_write_row(self, form: FormGrid) -> None:
-        """The opt-in for the raw per-cell CSV beside each figure.
-
-        Its own row rather than a fourth box on **Write to:**, because it is
-        not a destination: it does not choose where the figures go, it adds a
-        file next to them. It is also the only control here that can add
-        hundreds of megabytes to a run, which is worth a row of its own to
-        say.
-
-        Off by default. The summary CSV every run already writes is the file
-        most runs want; this one is every cell of every well, and a user who
-        did not ask for it should not find their export ten times the size.
-        Greyed out when **Image files** is off, since there is then no folder
-        of files for it to sit beside.
-        """
-        self._cell_rows_cb = QCheckBox("Raw per-cell CSV")
-        self._cell_rows_cb.setToolTip(
-            "Beside each group's figure, write every cell row the figure was "
-            "computed from — the same file the plot tabs' “Save cell data…” "
-            "produces, with its scope block and marker columns.\n"
-            "Large: one row per cell per well, not one per group.")
-        form_row(form, "Also write", hug(self._cell_rows_cb))
 
     def _refresh_run_summary(self) -> None:
         """Rewrite what a run produces, from the controls as they are.
@@ -1755,10 +1639,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
     def _wire_run_summary(self) -> None:
         """Recompute the summary whenever something it states can change."""
-        widgets = [self._cell_rows_cb, self._to_gallery_cb, self._to_deck_cb]
-        for box in widgets:
-            if box is not None:
-                box.toggled.connect(lambda _on: self._refresh_run_summary())
         for box, _lo, _hi, _scale in (getattr(self, "_panel_rows", None)
                                       or {}).values():
             if box is not None:
@@ -1768,16 +1648,13 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._refresh_run_summary()
 
     def _ticked_destinations(self) -> frozenset:
-        """What the checkboxes say **right now**. See :meth:`_destinations`."""
+        """What the Output state says **right now**. See :meth:`_destinations`."""
+        o = self._out
         out = set()
-        box = getattr(self, "_to_files_cb", None)
-        if box is None or box.isChecked():
+        if o.to_files:
             out.add("files")
-        for name, key in (("_to_deck_cb", "deck"),
-                          ("_to_gallery_cb", "gallery"),
-                          ("_cell_rows_cb", "cells")):
-            box = getattr(self, name, None)
-            if box is not None and box.isChecked():
+        for on, key in ((o.to_deck, "deck"), (o.to_gallery, "gallery"), (o.cell_rows, "cells")):
+            if on:
                 out.add(key)
         return frozenset(out)
 
@@ -1985,18 +1862,29 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
         Line & bar only. Previously a separate top button row above the panels;
         moved here so the spread controls sit with the rest of the export config,
-        aligned like Folder / Format. The buttons still register into the shared
-        ``ctx.runtime.sem.btns`` / ``fov.btns`` banks so they stay in sync with
-        the plot toolbars."""
-        from review.core.plot_toggles import make_fov_switch, make_spread_choice
-        ctx = self._ctx
+        aligned like Folder / Format. They are the shared Statistics specs
+        (``review.core.statistics_specs``) over the app's plot state, not batch state, on this panel's binder: the
+        binder follows the state (``statistics_specs.follow``), so the rows stay in sync with the plots' own."""
+        import dataclasses
 
-        sem_choice = make_spread_choice(ctx, None)
-        sem_choice.setToolTip(
-            "The spread used by line/bar batch exports: SEM (standard error of the\n"
-            "mean) or SD (standard deviation). The same choice as the plots' own.")
-        form_row(form, "Error band", hug(sem_choice))
-        form_row(form, "Points", hug(make_fov_switch(ctx, None)))
+        from review.core import statistics_specs
+        from ui.controls.build import render_rows
+
+        class _SpreadRows:
+            """A row of the Plot form per spec; the switch has no caption of its own, and this form calls it Points."""
+
+            def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+                form_row(form, caption or "Points", hug(*widgets))
+                return widgets[0]
+
+        spread, fov = statistics_specs.specs(grouped=False)
+        # This form words the segmented control's tooltip for what a batch export draws.
+        spread = dataclasses.replace(
+            spread, tooltip="The spread used by line/bar batch exports: SEM (standard error of the\n"
+                            "mean) or SD (standard deviation). The same choice as the plots' own.")
+        render_rows(_SpreadRows(), [spread, fov], self._cmd_binder)
+        statistics_specs.follow(self._ctx, self._cmd_binder)
+        self._cmd_binder.refresh()
 
     def _build_foot(self, layout: QVBoxLayout) -> None:
         """Under the forms: what each export group produces (re-derived as the controls change), and the run's
@@ -2016,15 +1904,17 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         row.addWidget(self._prog_bar)
         layout.addLayout(row)
 
-    def _tp_select_all(self) -> None:
-        for i in range(self._tp_lb.count()):
-            self._tp_lb.item(i).setSelected(True)
-
-    def _tp_clear_all(self) -> None:
-        self._tp_lb.clearSelection()
+    def _set_timepoints(self, texts) -> None:
+        """Offer *texts* as the Timepoints list, all of them ticked: a batch run writes one file per group and the
+        reader is choosing what to export rather than what to look at, so the default that loses least is all of
+        them; the list's All / None are one click either way."""
+        self._tps.options = [str(t) for t in texts]
+        self._tps.chosen = frozenset(self._tps.options)
+        self._cmd_binder.refresh()
 
     def _selected_tps(self) -> list[str]:
-        return [it.text() for it in self._tp_lb.selectedItems()]
+        """The ticked timepoints, in the list's own order."""
+        return [t for t in self._tps.options if t in self._tps.chosen]
 
     #: The entry that turns fold change off on its axis, named for what it means (review row F11b: it read "—").
     #: Read back by its data (``None``) and by its index, never by these words.
@@ -2048,90 +1938,36 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
     def _build_fold_change_widgets(self, row: QHBoxLayout) -> None:
         """Append the Control + Baseline dropdowns to *row*.
 
-        Two parallel combos — Control selects the well / rep-set whose
-        mean each bar is divided by, Baseline picks a per-member
-        reference timepoint. ``—`` in either combo disables that axis.
+        Two specs (``controls.FOLD_CHANGE_SPECS``) over the panel's own fold-change state — Control selects the
+        well / replicate set whose mean each bar is divided by, Baseline picks a per-member reference timepoint, and
+        *No control* / *No baseline* turns that axis off. The widgets are ``_fc_ctrl_combo`` and
+        ``_fc_baseline_combo``; the run reads ``_fc_state()``, which is the same fields the controls write.
         """
-        row.addWidget(QLabel("Control"))
-        self._fc_ctrl_combo = QComboBox()
+        class _Inline:
+            """A row of the form as a host for ``render_rows``: each control after its caption, in one line."""
+
+            def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+                row.addWidget(QLabel(caption))
+                for w in widgets:
+                    row.addWidget(w)
+                return widgets[0]
+
+        ctrl, baseline = controls.FOLD_CHANGE_SPECS
+        render_rows(_Inline(), [ctrl], self._cmd_binder, registry=_AttrRegistry(self))
         self._fc_ctrl_combo.setMinimumWidth(_FC_CTRL_COMBO_MIN_W)
-        self._fc_ctrl_combo.setToolTip(
-            "Divide each bar / curve by the picked well or replicate "
-            "set's mean at the same timepoint. No control turns this axis off. "
-            "\"Per-sample\" means the panel inherited a different control per "
-            "member from the plot tab; picking any single entry here replaces "
-            "that mapping for this export."
-        )
-        self._repopulate_fc_control_combo()
-        row.addWidget(self._fc_ctrl_combo)
-
-        row.addWidget(QLabel("Baseline"))
-        self._fc_baseline_combo = QComboBox()
+        render_rows(_Inline(), [baseline], self._cmd_binder, registry=_AttrRegistry(self))
         self._fc_baseline_combo.setMinimumWidth(_FC_BASELINE_COMBO_MIN_W)
-        self._fc_baseline_combo.setToolTip(
-            "Divide each bar / curve by its own value at the reference "
-            "timepoint. No baseline turns this axis off."
-        )
-        self._fc_baseline_combo.addItem(self._FC_NO_BASELINE_LABEL)
-        self._fc_baseline_combo.addItem(self._FC_T0_LABEL)
-        self._fc_baseline_combo.setCurrentIndex(1 if self._fc_vs_t0_on else 0)
-        row.addWidget(self._fc_baseline_combo)
+        self._cmd_binder.refresh()
 
-        def _on_ctrl_change(_i: int) -> None:
-            # Read the reference the item carries, not its text.
-            ref = self._fc_ctrl_combo.currentData()
-            if ref is self._FC_PER_SAMPLE:
-                # Re-selecting the inherited mapping is not a control pick — it
-                # leaves the panel exactly as it was seeded.
-                return
-            self._fc_vs_control_on = ref is not None
-            self._fc_control = ref
-            # Naming one control here is a request for one control. Leaving the
-            # inherited per-sample mapping on would ignore the pick silently.
-            self._fc_control_mode = "single"
-            self._fc_control_map = {}
-            # The inherited mapping is gone, so the entry that named it must go
-            # too — leaving it listed would let the user re-select a mode the
-            # panel is no longer in. Removed in place rather than by a full
-            # repopulate: this runs inside the combo's own currentIndexChanged,
-            # and clearing a combo from its own signal handler is re-entrant.
-            self._drop_per_sample_entry()
-
-        def _on_baseline_change(_i: int) -> None:
-            self._fc_vs_t0_on = (
-                self._fc_baseline_combo.currentText() == self._FC_T0_LABEL
-            )
-
-        self._fc_ctrl_combo.currentIndexChanged.connect(_on_ctrl_change)
-        self._fc_baseline_combo.currentIndexChanged.connect(_on_baseline_change)
-
-    def _drop_per_sample_entry(self) -> None:
-        """Remove the inherited per-sample entry from the Control combo, if listed.
-
-        Signals stay blocked: the caller is the combo's own change handler, and
-        the removal must not look like a second pick."""
-        combo = getattr(self, "_fc_ctrl_combo", None)
-        if combo is None:
-            return
-        for i in range(combo.count()):
-            if combo.itemData(i) is self._FC_PER_SAMPLE:
-                blocked = combo.blockSignals(True)
-                try:
-                    combo.removeItem(i)
-                finally:
-                    combo.blockSignals(blocked)
-                return
-
-    def _repopulate_fc_control_combo(self) -> None:
-        combo = getattr(self, "_fc_ctrl_combo", None)
-        if combo is None:
-            return
+    def _fc_control_entries(self) -> list[tuple[str, object]]:
+        """What the Control list offers beyond *No control*: ``(label, ControlRef)`` for each replicate set and solo
+        well of the export groups (plate wells until there are groups), and the inherited per-sample entry first when
+        that mode is in force — a statement about the panel's inherited state, not a mode the user can switch into."""
         from review.domain.control_ref import ControlRef
 
-        # Replicate-set names and well tokens are tracked apart. One shared
-        # "seen" set made a solo well whose token equalled a group name look
-        # like a duplicate of it, so the well vanished from the list entirely —
-        # the same collision the plot tab's combo had.
+        # Replicate-set names and well tokens are tracked apart. One shared "seen" set made a solo well whose token
+        # equalled a group name look like a duplicate of it, so the well vanished from the list entirely — the same
+        # collision the plot tab's combo had.
         entries: list[tuple[str, object]] = []
         set_names: set = set()
         seen_wells: set = set()
@@ -2145,37 +1981,37 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
                     ref = ControlRef.for_well(w)
                     entries.append((ref.combo_text(disambiguate=w in set_names), ref))
                     seen_wells.add(w)
-        # Fall back to plate-loaded wells when no groups are defined yet —
-        # users may want to pick a control before they've finished building
-        # the group editor.
+        # Fall back to plate-loaded wells when no groups are defined yet — users may want to pick a control before
+        # they've finished building the group editor.
         if not entries:
             for w in sorted((self._ctx.state.dataset.well_paths or {})):
                 entries.append((w, ControlRef.for_well(w)))
-        saved = self._fc_control
-        # A per-sample mapping inherited from the plot tab is a real control
-        # setting that no concrete entry in this list can stand for, so it gets
-        # its own entry and the combo selects it. Offered ONLY while that mode is
-        # actually in force: it is a statement about the panel's inherited state,
-        # not a mode the user can switch into from here.
-        per_sample = (str(self._fc_control_mode or "single") == "per_sample"
-                      and bool(self._fc_control_map))
-        blocked = combo.blockSignals(True)
-        try:
-            combo.clear()
-            combo.addItem(self._FC_NO_CONTROL_LABEL, None)
-            if per_sample:
-                combo.addItem(self._FC_PER_SAMPLE_LABEL, self._FC_PER_SAMPLE)
-            for text, ref in entries:
-                combo.addItem(text, ref)
-            if per_sample:
-                combo.setCurrentIndex(1)
-            elif saved is not None:
-                for i in range(combo.count()):
-                    if combo.itemData(i) == saved:
-                        combo.setCurrentIndex(i)
-                        break
-        finally:
-            combo.blockSignals(blocked)
+        return entries
+
+    def _fc_per_sample_in_force(self) -> bool:
+        return str(self._fc_control_mode or "single") == "per_sample" and bool(self._fc_control_map)
+
+    def _fc_control_value(self):
+        """The Control list's value: the inherited per-sample sentinel while that mapping is in force, else the one
+        control (``None`` for no control)."""
+        return self._FC_PER_SAMPLE if self._fc_per_sample_in_force() else self._fc_control
+
+    def _set_fc_control(self, ref) -> None:
+        """The state half of the Control list."""
+        if ref is self._FC_PER_SAMPLE:
+            # Re-selecting the inherited mapping is not a control pick — it leaves the panel exactly as it was seeded.
+            return
+        self._fc_vs_control_on = ref is not None
+        self._fc_control = ref
+        # Naming one control here is a request for one control. Leaving the inherited per-sample mapping on would
+        # ignore the pick silently — and clearing it also takes the per-sample entry out of the list.
+        self._fc_control_mode = "single"
+        self._fc_control_map = {}
+
+    def _repopulate_fc_control_combo(self) -> None:
+        """Re-read the Control list (the groups changed, or a dataset opened after the panel was built)."""
+        if getattr(self, "_fc_ctrl_combo", None) is not None:
+            self._cmd_binder.refresh()
 
     def _fc_state(self):
         """This panel's own fold-change request.
@@ -2198,16 +2034,15 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """The Timepoints block: a multi-select list under an eyebrow, with quiet All and None above it (Bar,
         Scatter, Response). Under an eyebrow across the form, like the Axes block, rather than beside a label: a
         label beside a list this tall would sit at its middle."""
-        col = QVBoxLayout()
-        col.setSpacing(theme.Spacing.xs)
-        col.addLayout(hug(buttons.quiet("All", on_click=self._tp_select_all),
-                          buttons.quiet("None", on_click=self._tp_clear_all)))
-        self._tp_lb = QListWidget()
-        self._tp_lb.setSelectionMode(QAbstractItemView.MultiSelection)
-        self._tp_lb.setMinimumHeight(_TP_LB_MIN_H)
-        col.addWidget(self._tp_lb, 1)
         form.add_eyebrow("Timepoints")
-        form_wide(form, col)
+
+        class _Wide:
+            def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
+                return form_wide(form, *widgets)
+
+        render_rows(_Wide(), [controls.TIMEPOINTS_SPEC], self._cmd_binder, registry=_AttrRegistry(self))
+        self._tp_lb.setMinimumHeight(_TP_LB_MIN_H)
+        self._cmd_binder.refresh()
 
     def _active_group(self) -> BarGroup | None:
         if 0 <= self._active_grp < len(self._groups):
@@ -2326,6 +2161,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         # Groups changed → mirror them into persistence.json (no-op while the
         # panel is still building or hydrating from disk).
         self._persist_groups()
+        binder = getattr(self, "_cmd_binder", None)
+        if binder is not None:
+            binder.refresh()        # Clear all is offered while there is a group
         # Remove everything except the trailing stretch
         while self._grp_inner_layout.count() > 1:
             item = self._grp_inner_layout.takeAt(0)
@@ -2650,7 +2488,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         own care not to create it (staging elsewhere, discarding rather than
         committing) was measured at a seam one step past this call.
         """
-        val = self._out_dir_edit.text().strip()
+        self._flush_text_fields()
+        val = self._out.out_dir.strip()
         writing = self._wants_disk_output()
         if val:
             p = Path(val)
@@ -2702,7 +2541,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._prog_bar.setVisible(True)
         self._prog_bar.setMaximum(max(len(jobs), 1))
         self._prog_bar.setValue(0)
-        self._run_btn.setEnabled(False)
         _scroll_into_view(self._prog_bar)
         # Fixed before the first job, and before the staging directory is
         # chosen from it. Everything downstream — ``_out_path``, the spool, the
@@ -2808,7 +2646,6 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
                 run_notes = list(self._run_notes or [])
                 self._run_notes = None
                 self._run_dests = None
-            self._run_btn.setEnabled(True)
             self._set_destination_row_enabled(True)
             self._prog_bar.setVisible(False)
 
@@ -3139,7 +2976,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         )
         use_sem = self._ctx.state.plot.use_sem
         band_lbl = spread_label(use_sem)
-        fmt = self._fmt_cb.currentText()
+        fmt = self._out.fmt
 
         def _progress(grp: BarGroup, step: int, total: int) -> str:
             return f"Exporting '{grp.name}' ({step}/{total})\u2026"

@@ -601,6 +601,11 @@ def mirror_tab_widget(win, name: str, tab_widget):
 
 
 def build_ui(win) -> None:
+    # The shell's controls — the title bar's, the rail's, the phone strip's — keep their values on one typed state behind
+    # one binder (``ui/shell_controls.py``); whoever builds a control adopts it there. Made first, so the rail below can.
+    from ui.shell_controls import ShellControls
+
+    win._shell = ShellControls()
     outer = QVBoxLayout(win)
     outer.setContentsMargins(0, 0, 0, 0)
     outer.setSpacing(0)
@@ -693,7 +698,6 @@ def build_ui(win) -> None:
     # toggle; section nav starts immediately below the rail's top edge.
     win._section_nav = _RailNav(sidebar)
     win._section_nav_keys = []
-    win._section_nav_building = False
     # The rail head is the dataset control, not a "SECTION" caption. The rail's
     # items are self-evidently sections; what the window had nowhere was a
     # durable statement of *which dataset* is loaded — the folder name lived in

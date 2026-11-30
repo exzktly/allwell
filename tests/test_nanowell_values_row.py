@@ -56,10 +56,11 @@ def test_the_values_are_not_offered_on_a_view_that_draws_no_value(page, qtbot): 
 
 def test_the_display_tab_holds_the_one_display_range_row(page, qtbot):  # noqa: F811
     from review.core import inspector_panels as panels
-    from review.features.nanowell.display_range_view import DISPLAY_RANGE_BUTTONS
 
     _loaded(qtbot, page)
-    assert DISPLAY_RANGE_BUTTONS == ("_nw_display_range_btn",)
+    from review.features.nanowell._section_controls import DISPLAY_SPECS
+
+    assert [spec.registry for spec in DISPLAY_SPECS] == ["_nw_display_range_btn"]
     display = page.widgets.get("_nw_display_btn")
     panel = panels.panel_of(display)
     assert panel is not None and panel.root and panel.tab == "appearance"

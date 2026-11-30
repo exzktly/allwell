@@ -5476,23 +5476,38 @@ def test_hold_literal_guard_catches_a_bare_reason(tmp_path, monkeypatch, shape):
     assert exc is not None and f"bad_hold_{shape}.py" in str(exc), shape
 
 
-def test_fov_bank_guard_catches_a_direct_append(tmp_path, monkeypatch):
-    # The shape both registrants had: append straight onto the bank.
-    bad = _write(tmp_path, "bad_fov_bank.py",
-                 "def wire(ctx, btn):\n    ctx.runtime.fov.btns.append(btn)\n")
-    exc = _run_scan(monkeypatch, "tests.test_fov_button_bank_is_typed",
-                    "test_nothing_outside_plot_toggles_appends_to_the_fov_bank", [bad])
-    assert exc is not None and "bad_fov_bank.py" in str(exc)
+STATISTICS_BANK_VIOLATIONS = {
+    # The shape both registrants had: append straight onto the bank of buttons.
+    "fov_append": "def wire(ctx, btn):\n    ctx.runtime.fov.btns.append(btn)\n",
+    "sem_append": "def wire(ctx, seg):\n    ctx.runtime.sem.btns.append(seg)\n",
+    # Reading the bank to set each member by hand.
+    "sem_read": "def sync(ctx):\n    return [b for b in ctx.runtime.sem.btns]\n",
+}
 
 
-def test_fov_bank_guard_clears_the_register_call_and_other_banks(tmp_path, monkeypatch):
-    good = _write(tmp_path, "good_fov_bank.py",
-                  "def wire(ctx, btn, sem_btn):\n"
-                  "    register_fov_button(ctx, btn)\n"
-                  "    ctx.runtime.sem.btns.append(sem_btn)\n")
-    assert _run_scan(monkeypatch, "tests.test_fov_button_bank_is_typed",
-                     "test_nothing_outside_plot_toggles_appends_to_the_fov_bank",
-                     [good]) is None
+@pytest.mark.parametrize("shape", sorted(STATISTICS_BANK_VIOLATIONS))
+def test_statistics_bank_guard_catches_a_bank_of_buttons(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, f"bad_{shape}.py", STATISTICS_BANK_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_the_statistics_controls_are_specs",
+                    "test_nothing_keeps_a_bank_of_statistics_buttons", [bad])
+    assert exc is not None and f"bad_{shape}.py" in str(exc), shape
+
+
+def test_statistics_bank_guard_clears_the_observer_banks(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_observers.py",
+                  "def wire(ctx, f):\n    ctx.runtime.sem.observers.append(f)\n"
+                  "    ctx.runtime.fov.observers.append(f)\n")
+    assert _run_scan(monkeypatch, "tests.test_the_statistics_controls_are_specs",
+                     "test_nothing_keeps_a_bank_of_statistics_buttons", [good]) is None
+
+
+def test_statistics_switch_guard_catches_a_second_switch_by_hand(tmp_path, monkeypatch):
+    bad = _write(tmp_path, "bad_switch.py",
+                 "from widgets.toggle_switch import ToggleSwitch\n\n\n"
+                 "def make(parent):\n    return ToggleSwitch('Spread across FOVs', parent)\n")
+    exc = _run_scan(monkeypatch, "tests.test_the_statistics_controls_are_specs",
+                    "test_nothing_builds_the_per_fov_switch_by_hand", [bad])
+    assert exc is not None and "bad_switch.py" in str(exc)
 
 
 def test_hold_literal_guard_clears_the_constant_and_the_empty_default(tmp_path, monkeypatch):
@@ -6439,3 +6454,184 @@ def test_the_checkable_action_guard_sees_an_owned_action(tmp_path):
         "    act.setCheckable(True)\n")
     sites = scan.checkable_menu_actions([("fake.py", ast.parse(source))])
     assert [s[1] for s in sites] == ["fill"]
+
+
+# ── the control specs' measured checks (``tests/_layout_checks.py``, ``SPEC_CHECKS``) ──
+# Each is handed a few spec-rendered widgets in the state it exists to catch, then in the state it must pass. They
+# read rendered widgets, so the violation is made by breaking a widget after the binder painted it — the way a
+# hand-written sync or a lent-and-returned widget broke one.
+
+def _spec_window(qtbot, specs, values, *, dialog=False):
+    from PySide6.QtWidgets import QApplication, QDialog, QVBoxLayout, QWidget
+
+    from ui.controls.binding import Binder, MappingStore
+    from ui.controls.build import render_band
+    from widgets.control_band import ControlBand
+
+    win = QDialog() if dialog else QWidget()
+    qtbot.addWidget(win)
+    lay = QVBoxLayout(win)
+    band = ControlBand(win)
+    lay.addWidget(band)
+    binder = Binder(MappingStore(values))
+    built = render_band(band, specs, binder)
+    binder.refresh()
+    win.resize(900, 300)
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    return win, binder, built
+
+
+def _metric_spec(**kw):
+    from ui.controls import spec as k
+    from ui.controls.spec import ControlSpec, Option
+
+    base = dict(id="metric", kind=k.CHOICE, label="Metric", place=k.band(), bind="p.metric",
+                options=(Option("n", "Cell count"), Option("c", "Confluence")))
+    base.update(kw)
+    return ControlSpec(**base)
+
+
+def test_spec_value_check_catches_a_control_showing_other_than_its_state(qtbot):
+    from tests import _layout_checks as lc
+
+    win, binder, built = _spec_window(qtbot, [_metric_spec()], {"p.metric": "c"})
+    assert lc.spec_values_wrong(win) == []
+    combo = built["metric"].widget
+    combo.blockSignals(True)
+    combo.setCurrentIndex(0)                # a hand-written sync that forgot one control
+    combo.blockSignals(False)
+    assert [f.check for f in lc.spec_values_wrong(win)] == ["spec value"]
+
+
+def test_spec_value_check_reads_a_switch_s_knob_not_its_checked_flag(qtbot):
+    """The review's F1: a switch synced with its signals blocked showed the opposite of its state."""
+    from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+    from ui.controls import spec as k
+    from ui.controls.binding import Binder, MappingStore
+    from ui.controls.build import render_rows
+    from ui.controls.spec import ControlSpec
+
+    class Rows(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.lay = QVBoxLayout(self)
+
+        def add_row(self, caption, *widgets):
+            for w in widgets:
+                self.lay.addWidget(w)
+            return widgets[0]
+
+    host = Rows()
+    qtbot.addWidget(host)
+    spec = ControlSpec(id="sig", kind=k.SWITCH, label="Show significance", place=k.appearance("Plot"), bind="p.sig")
+    store = MappingStore({"p.sig": True})
+    binder = Binder(store)
+    built = render_rows(host, [spec], binder)
+    binder.refresh()
+    host.show()
+    QApplication.processEvents()
+    assert lc.spec_values_wrong(host) == []
+    built["sig"].widget._set_knob_position(0.0)       # the knob left where the blocked toggle would have moved it
+    assert [f.check for f in lc.spec_values_wrong(host)] == ["spec value"]
+
+
+def test_spec_reason_check_catches_a_control_greyed_without_a_reason(qtbot):
+    from tests import _layout_checks as lc
+
+    win, _binder, built = _spec_window(
+        qtbot, [_metric_spec(disabled=lambda s: "No layer draws a value.")], {"p.metric": "n"})
+    assert lc.spec_disabled_without_reason(win) == []
+    built["metric"].widget.setToolTip("What each dot is.")     # the reason dropped by a later setToolTip
+    assert [f.check for f in lc.spec_disabled_without_reason(win)] == ["spec reason"]
+
+
+def test_spec_label_check_catches_a_hidden_or_cut_label(qtbot):
+    from tests import _layout_checks as lc
+
+    win, _binder, built = _spec_window(qtbot, [_metric_spec()], {"p.metric": "n"})
+    assert lc.spec_labels_clipped(win) == []
+    caption = lc._caption_of(built["metric"].widget, built["metric"])
+    caption.setFixedWidth(4)                                   # a label squeezed to nothing
+    assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
+    caption.hide()                                             # a caption the phone form lost
+    assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
+
+
+def test_spec_label_check_reads_a_form_s_buddy_label_and_only_one_naming_the_control(qtbot):
+    """A control placed in a ``FormGrid`` by a host that records no caption is named by the label whose Qt buddy is
+    its field — counted when its text is the spec's label, and only then."""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from tests import _layout_checks as lc
+    from ui.controls.binding import Binder, MappingStore
+    from ui.controls.build import build_control
+    from widgets.form_grid import FormGrid
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    form = FormGrid(win)
+    spec = _metric_spec()
+    binder = Binder(MappingStore({"p.metric": "n"}))
+    widget, adapter = build_control(spec, None, store=binder.store)
+    binder.attach(spec, widget, adapter, home="card")                 # no label recorded
+    from PySide6.QtWidgets import QLabel
+
+    caption = form.add_row(spec.label, widget, QLabel("units"))    # two controls: the form holds them in a field
+    binder.refresh()
+    win.resize(500, 200)
+    win.show()
+    QApplication.processEvents()
+    assert lc.spec_labels_clipped(win) == []
+    caption.setText("Something else")                                 # a buddy that names another thing
+    assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
+
+
+def test_dialog_default_check_catches_enter_going_elsewhere(qtbot):
+    from tests import _layout_checks as lc
+    from ui.controls import spec as k
+    from ui.controls.spec import ControlSpec, Placement
+
+    specs = [ControlSpec(id="save", kind=k.ACTION, label="Save", place=Placement(k.DIALOG_FOOT), button=k.PRIMARY,
+                         on_press=lambda s: None)]
+    win, _binder, built = _spec_window(qtbot, specs, {}, dialog=True)
+    built["save"].widget.setDefault(True)
+    assert lc.dialog_primary_is_default(win) == []
+    built["save"].widget.setDefault(False)
+    assert [f.check for f in lc.dialog_primary_is_default(win)] == ["default"]
+
+
+def test_spec_value_check_skips_a_separator_and_still_catches_a_wrong_entry(qtbot):
+    """A choice with a rule between its entries: the check must neither read the rule as a value nor miss a control
+    showing the wrong entry across it."""
+    from tests import _layout_checks as lc
+    from ui.controls.spec import Option, separator
+
+    spec = _metric_spec(options=(Option("n", "Cell count"), separator(), Option("c", "Confluence")))
+    win, binder, built = _spec_window(qtbot, [spec], {"p.metric": "c"})
+    assert lc.spec_values_wrong(win) == []
+    combo = built["metric"].widget
+    combo.blockSignals(True)
+    combo.setCurrentIndex(0)
+    combo.blockSignals(False)
+    assert [f.check for f in lc.spec_values_wrong(win)] == ["spec value"]
+
+
+def test_spec_value_check_skips_a_heading_and_still_catches_a_wrong_entry(qtbot):
+    """A choice with a caption row among its entries: the check must neither read the caption as a value nor miss a
+    control showing the wrong entry beneath it."""
+    from tests import _layout_checks as lc
+    from ui.controls.spec import Option, heading
+
+    spec = _metric_spec(options=(heading("Counts"), Option("n", "Cell count"), heading("Areas"),
+                                 Option("c", "Confluence")))
+    win, binder, built = _spec_window(qtbot, [spec], {"p.metric": "c"})
+    assert lc.spec_values_wrong(win) == []
+    combo = built["metric"].widget
+    combo.blockSignals(True)
+    combo.setCurrentIndex(1)
+    combo.blockSignals(False)
+    assert [f.check for f in lc.spec_values_wrong(win)] == ["spec value"]

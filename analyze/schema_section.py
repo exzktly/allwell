@@ -23,6 +23,10 @@ widget still lands on the ``AnalyzeTab`` instance under the same
 
 from __future__ import annotations
 
+from analyze import advanced_controls as adv
+from analyze.form_controls import SCHEMA
+from ui.controls.build import adopt
+
 from PySide6.QtWidgets import QLabel, QWidget
 
 from widgets.schema_picker import SchemaPicker
@@ -63,6 +67,13 @@ class AnalyzeSchemaSectionMixin:
             schema_edit_min_width=self._SCHEMA_STR_EDIT_MIN_W,
         )
         sec.layout().addWidget(self._schema_picker)
+        # A spec bound through the picker's own adapter: the state holds the schema string and follows every change
+        # (typed, picked or set by a restore) before anything below reacts to it; the separator follows its box.
+        adopt(SCHEMA, self._schema_picker, self._form_binder)
+        self._form_state.filename_schema = self._schema_picker.schema()
+        self._form_state.filename_sep = self._schema_picker.separator()
+        self._schema_picker.separator_edit.textChanged.connect(
+            lambda _t, st=self._form_state, picker=self._schema_picker: setattr(st, "filename_sep", picker.separator()))
         self._schema_picker.changed.connect(self._refresh_schema_preview)
         self._schema_picker.detectRequested.connect(self._detect_schema_from_input)
         # A standing line, so the control says what it is for before it is
@@ -84,18 +95,7 @@ class AnalyzeSchemaSectionMixin:
         # A WrapCheckBox: a plain QCheckBox reports its whole label as its
         # minimum width, which pinned the form wider than phone layout's
         # drawer, so every section was cut off at its right edge.
-        self._auto_detect_cb = WrapCheckBox(
-            "Detect schema & channels at run time", sec)
-        self._auto_detect_cb.setToolTip(
-            "For a queued run whose input does not exist yet. When the run "
-            "starts, the filename schema and the channels are read from the "
-            "input's filenames — or taken from the converter this job runs "
-            "after — replacing what this form shows. The Segmentation channel "
-            "below is segmented if the input carries it; otherwise one is "
-            "chosen from the channel names (label-free runs segment the phase "
-            "channel). If any of this cannot be decided, the run fails and "
-            "says why. smFISH marks, the cytoplasm channel and the Cellpose "
-            "nuclei channel are kept, and must name channels the input carries.")
+        self._auto_detect_cb = self._adopt_control(adv.AUTO_DETECT, WrapCheckBox(adv.AUTO_DETECT.label, sec))
         self._auto_detect_cb.toggled.connect(self._on_auto_detect_toggled)
         sec.layout().addWidget(self._auto_detect_cb)
 
@@ -128,7 +128,7 @@ class AnalyzeSchemaSectionMixin:
         both are checked against the detected channels when the run starts
         rather than replaced outright.
         """
-        self._schema_picker.setEnabled(not on)
+        del on                               # the state holds it, and the binder has already greyed the picker with its reason
         self._refresh_schema_preview()
         # The readout under the input field counts loose files to fold with the
         # form's schema; with detection on it counts by suffix instead
@@ -156,10 +156,10 @@ class AnalyzeSchemaSectionMixin:
         return self._schema_picker.errors()
 
     def _build_schema_arg(self) -> str:
-        return self._schema_picker.schema()
+        return self._form_state.filename_schema
 
     def _filename_sep(self) -> str:
-        return self._schema_picker.separator()
+        return self._form_state.filename_sep
 
     def _refresh_schema_preview(self) -> None:
         if not hasattr(self, "_schema_picker") or not hasattr(self, "_schema_err_lbl"):
@@ -186,19 +186,16 @@ class AnalyzeSchemaSectionMixin:
             self._schema_preview_lbl.setText(
                 "Read from the input's filenames when the run starts.")
             if hasattr(self, "_run_btn"):
-                self._run_btn.setEnabled(not self._running and not self.has_pending_inputs())
+                self._refresh_run_state()
             return
         if hasattr(self, "_run_btn"):
-            # A valid schema is necessary, not sufficient. This runs from four
-            # controls that stay live during a run — the segmentation-channel
-            # edit, every fluorescent row's edit, add/remove row, and the
-            # schema picker — so enabling unconditionally re-armed Run while a
-            # plate was still going, and pressing it started a second pipeline
-            # into the same output directory. `_set_running_ui_state` owns the
-            # other half of this flag; both must agree.
-            self._run_btn.setEnabled(not self._running and not self.has_pending_inputs())
+            # A valid schema is necessary, not sufficient. This runs from four controls that stay live during a run —
+            # the segmentation-channel edit, every fluorescent row's edit, add/remove row, and the schema picker — so
+            # arming Run unconditionally re-armed it while a plate was still going; the run row's state knows a run
+            # is going (``_refresh_run_state``).
+            self._refresh_run_state()
 
-        nuclear_tok = (self._nuclear_token_edit.text().strip() if hasattr(self, "_nuclear_token_edit") else "NIR") or "NIR"
+        nuclear_tok = (self._form_state.nuclear_token.strip() if hasattr(self, "_nuclear_token_edit") else "NIR") or "NIR"
         fluor_toks  = self._fluor_tokens_list() if self._fluor_rows else ["GFP"]
         fluor_toks  = fluor_toks or ["GFP"]
 
@@ -225,7 +222,7 @@ class AnalyzeSchemaSectionMixin:
         An empty field is its own answer and says so, rather than scanning the
         process's working directory.
         """
-        folder = self._input_edit.text().strip() if hasattr(self, "_input_edit") else ""
+        folder = self._form_state.input_dir.strip() if hasattr(self, "_input_edit") else ""
         if not folder:
             self._set_schema_detection(
                 "Choose an input folder first — there are no filenames to read.",

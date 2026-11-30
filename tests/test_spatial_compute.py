@@ -307,7 +307,7 @@ def test_the_per_colony_tooltip_names_the_icc_the_callout_prints():
     ICC(1) the callout prints."""
     pytest.importorskip("PySide6")
     from review.features.spatial import state as sp_state
-    from review.features.spatial.tab_view import _VIZ_TOOLTIPS
+    from review.features.spatial.controls import VIZ_TOOLTIPS as _VIZ_TOOLTIPS
 
     tip = _VIZ_TOOLTIPS[sp_state.VIZ_COLONY_METRIC_DIST]
     assert "ICC(1), the one-way ANOVA estimate (MSB − MSW) / (MSB + (n₀ − 1)·MSW)" in tip

@@ -10,29 +10,11 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QLabel
 
 from review.features.nanowell import _anchor_queue as aq
+from review.features.nanowell._section_controls import render_setting
 from ui import buttons
-
-
-def _button(text: str, tip: str, on_click) -> QPushButton:
-    button = buttons.default(text)
-    button.setToolTip(tip)
-    button.clicked.connect(lambda _=False: on_click())
-    return button
-
-
-QUEUE_TIP = ("Step through every timepoint of the class chosen under Problem. Each opens where it is fixed, with a "
-             "card above the figure saying what is wrong, what to click and where, and what happens next — for an "
-             "anchor, click the central square and the next one opens. Back, Skip, One per well and Stop sit on the "
-             "card and at the left of the view's controls while it runs (← → Esc), and you come back here at the "
-             "end, with the selection it started with restored.")
-
-
-PER_WELL_TIP = ("Only each well's first waiting timepoint. One anchor per well is usually enough: the re-run addresses "
-                 "the well's other timepoints from it through the rest of the plate, and any it still cannot address "
-                 "says so and waits for the next queue.")
 
 
 #: The keys for Back, Skip and Stop. A walk is fifty clicks on the canvas, and reaching for a button between each is
@@ -59,17 +41,10 @@ def build_queue_controls(ctx, band) -> SimpleNamespace:
     back = buttons.icon_button("arrow-left", f"Back: show the previous timepoint in the queue; a click there "
                                f"replaces its anchor ({_KEY_NAMES['back']}).", kind=buttons.DEFAULT,
                                on_click=lambda: aq.step(ctx, -1))
-    skip = _button("Skip", f"Leave this timepoint without an anchor and show the next one ({_KEY_NAMES['skip']}).",
-                   lambda: aq.step(ctx, +1))
-    stop = _button("Stop", f"End the queue here and restore the selection it started with ({_KEY_NAMES['stop']}).",
-                   lambda: aq.stop(ctx))
-    # A setting that acts at once: a switch (ARCHITECTURE.md §8, *Choosing a control*).
-    from widgets.toggle_switch import ToggleSwitch
-    per_well = ToggleSwitch("One per well")
-    per_well.setToolTip(PER_WELL_TIP)
-    per_well.toggled.connect(lambda on: aq.set_per_well(ctx, on))
-    for name, widget in (("_nw_queue_lbl", position), ("_nw_queue_back_btn", back), ("_nw_queue_skip_btn", skip),
-                         ("_nw_queue_stop_btn", stop), ("_nw_queue_per_well_btn", per_well)):
+    skip = render_setting(ctx, "queue_skip", "_nw_queue_skip_btn")
+    stop = render_setting(ctx, "queue_stop", "_nw_queue_stop_btn")
+    per_well = render_setting(ctx, "queue_per_well", "_nw_queue_per_well_btn")
+    for name, widget in (("_nw_queue_lbl", position), ("_nw_queue_back_btn", back)):
         ctx.widgets.register(name, widget)
     group = band.add_scope("Queue", position, back, skip, per_well, stop)
     group.setVisible(False)
@@ -89,6 +64,3 @@ def refresh_queue_controls(ctx, on_walk_view: bool, c: SimpleNamespace) -> None:
     if queue is not None:
         c.position.setText(queue.position_text())
         c.back.setEnabled(queue.index > 0)
-        c.per_well.blockSignals(True)
-        c.per_well.setChecked(queue.per_well)
-        c.per_well.blockSignals(False)

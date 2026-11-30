@@ -109,6 +109,9 @@ class PhoneHandles:
     header: QWidget | None = None
     band: QWidget | None = None
     mode_bar: QWidget | None = None
+    #: The window's shell controls (``ui.shell_controls.ShellControls``): the strip's ☰, Wells, Controls and Share are
+    #: adopted into its binder. A window with none (a test) gets a set of the phone shell's own.
+    shell: object | None = None
     #: Inserted before the mode bar / after it, in the band's layout.
     band_insert_at: int = 0
     #: Shown on the desktop, hidden in phone layout.
@@ -1139,6 +1142,9 @@ class PhoneShell(QObject):
         # phone form every other window of the app takes (ui/phone_window.py).
         window.setProperty(phone_window.MAIN_WINDOW_PROP, True)
         self._h = handles
+        from ui.shell_controls import ShellControls
+
+        self._chrome = handles.shell if handles.shell is not None else ShellControls()
         self._settings = settings
         self._filter = _PhoneEventFilter(self)
         self._desk_state: dict | None = None
@@ -1335,7 +1341,6 @@ class PhoneShell(QObject):
         self.menu_button.setObjectName("PhoneMenuButton")
         self.menu_button.setText("☰")
         self.menu_button.setCheckable(True)
-        self.menu_button.clicked.connect(self._on_menu_clicked)
 
         # Back beside ☰ — and Forward with it sideways; upright the bar has no
         # room for both at a touch size, and Forward is in ⋯ (``_fill_menu``).
@@ -1362,7 +1367,6 @@ class PhoneShell(QObject):
         # It keeps its name while its sheet is open, and shows that it is by
         # being checked: closing is the sheet's own Close, and this again.
         self.controls_button.setCheckable(True)
-        self.controls_button.clicked.connect(self.toggle_controls)
 
         # The well picker, one tap from the page: the page's plate and its
         # All / None slide up in a sheet of their own, with the plot left in
@@ -1371,7 +1375,6 @@ class PhoneShell(QObject):
         self.wells_button.setObjectName("PhoneWellsButton")
         self.wells_button.setText("Wells")
         self.wells_button.setCheckable(True)
-        self.wells_button.clicked.connect(self.toggle_wells)
 
         # Share, the fourth permanent slot: it opens the menu of commands the
         # page's own Share button holds (save the figure, copy it, save its
@@ -1380,9 +1383,18 @@ class PhoneShell(QObject):
         self.share_button = buttons.tool_button()
         self.share_button.setObjectName("PhoneShareButton")
         self.share_button.setText(SHARE_TEXT)
-        self.share_button.setToolTip("Share: save the figure, copy it, or save its data")
         self.share_button.setAccessibleName("Share")
-        self.share_button.clicked.connect(self.open_share)
+        # ☰, Wells and Controls are the shell's valued toggles and Share one of its commands: adopted into the shell
+        # binder (``ui/shell_controls.py``), which writes a press through the actions below and shows the state the
+        # strip reports with ``_note_state`` — no button is checked by hand.
+        chrome = self._chrome
+        chrome.on("navigator", self._want_navigator)
+        chrome.on("wells", self._want_wells)
+        chrome.on("controls", self._want_controls)
+        chrome.on("share", self.open_share)
+        for key, button in (("navigator", self.menu_button), ("wells", self.wells_button),
+                            ("controls", self.controls_button), ("share", self.share_button)):
+            chrome.adopt(key, button)
 
         self._band_spacer = QWidget()
         self._band_spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
@@ -1524,7 +1536,6 @@ class PhoneShell(QObject):
         self.controls_button.setText(CONTROLS_TEXT if landscape else "")
         self.controls_button.setToolButtonStyle(
             Qt.ToolButtonTextBesideIcon if landscape else Qt.ToolButtonIconOnly)
-        self.controls_button.setToolTip(CONTROLS_TEXT)
         self.controls_button.setAccessibleName(CONTROLS_TEXT)
 
     def strip_buttons(self) -> list[QWidget]:
@@ -1538,7 +1549,10 @@ class PhoneShell(QObject):
         band = self._current_band()
         if band is None:
             return None
-        for b in band.findChildren(QToolButton):
+        # While the Controls sheet is open the band's items are in its form, which has a page of its own.
+        form = band.form() if hasattr(band, "form") else None
+        found = band.findChildren(QToolButton) + (form.host.findChildren(QToolButton) if form is not None else [])
+        for b in found:
             if (b.property("bandRole") == "share" and not b.isHidden() and b.isEnabled()
                     and not b.property("bandPlaceholder") and b.menu() is not None):
                 return b
@@ -2497,21 +2511,28 @@ class PhoneShell(QObject):
         phone_inspector.mount(sheet._aw_mount, insp)
         self._sheet_band = band
         self._sheet_home = band.parentWidget()
-        # Lent as the inspector's Data tab: the inspector reads the band's
-        # place before it moves and puts it back there (``_give_band_back``).
-        insp.setTabWidget("data", band)
-        self._fill_inspector()
-        insp.showTab("data")
-        # A control band is read down as a form — one control per row, label
-        # column, Data / Display / Actions; a page's own block of controls
-        # (declared as ``controls``) takes its own stacked form.
+        # A control band is read down as a form — one control per row, label column, Data / Display / Actions — laid
+        # out in a page of the sheet's own, which the inspector owns as its Data tab and deletes when the sheet
+        # closes; the band stays where its page put it. A control the band rendered from a spec is built again for
+        # the sheet, on the page's binder (``ui/controls/sheet``); a hand-built item moves into the form and back
+        # (``_give_band_back`` undoes the form before the page goes). A page's own block of controls (declared as
+        # ``controls``) has no form: it is lent as the Data tab and takes its own stacked form.
         if hasattr(band, "setForm"):
+            from ui.controls.sheet import rebuild_for_sheet
+
+            page = QWidget()
             band.setForm(True, label_width=self.pt(phone_layout.SHEET_LABEL_PT),
                          row_height=self.pt(phone_layout.TOUCH_ROW_PT),
-                         gap=self.pt(phone_layout.TOUCH_GAP_PT))
+                         gap=self.pt(phone_layout.TOUCH_GAP_PT), rebuild=rebuild_for_sheet, host=page)
+            insp.setTabWidget("data", page, owned=True)
         else:
+            # Lent as the inspector's Data tab: the inspector reads the block's place before it moves and puts it
+            # back there.
+            insp.setTabWidget("data", band)
             band.setStacked(True)
-        band.show()
+            band.show()
+        self._fill_inspector()
+        insp.showTab("data")
         scope = getattr(band, "_scope", None)       # a ControlBand's flow
         if scope is not None:
             scope.setSpacing(self.pt(phone_layout.TOUCH_GAP_PT))
@@ -2520,7 +2541,7 @@ class PhoneShell(QObject):
         fit = getattr(sheet, "_aw_fit", None)
         if fit is not None:
             fit.refit_now()
-        self.controls_button.setChecked(True)
+        self._chrome.note(controls_open=True)
         return True
 
     def _fill_inspector(self) -> None:
@@ -2542,7 +2563,7 @@ class PhoneShell(QObject):
         phone_inspector.mount(sheet._aw_mount, self._inspector())
         self._fill_inspector()
         sheet.open()
-        self.controls_button.setChecked(True)
+        self._chrome.note(controls_open=True)
         return True
 
     def inspector_is_open(self) -> bool:
@@ -2649,7 +2670,7 @@ class PhoneShell(QObject):
         """"Wells · 4" — the count is what the plot shows, so it is worth a
         glance from the foot of the screen — checked while the sheet is open."""
         sheet = self._wells_sheet
-        self.wells_button.setChecked(sheet is not None and sheet.isOpen())
+        self._chrome.note(wells_open=sheet is not None and sheet.isOpen())
         fn = self._h.wells_count
         try:
             n = fn() if fn is not None else None
@@ -2660,16 +2681,21 @@ class PhoneShell(QObject):
 
     def _give_band_back(self) -> None:
         band, self._sheet_band = self._sheet_band, None
-        self.controls_button.setChecked(False)
+        self._chrome.note(controls_open=False)
         insp = self._wired_inspector
         if band is None:
             if insp is not None:
                 insp.giveBackAll()
             return
+        # Each step has its own guard: the band can be gone (its page went while the controls were out), and that must
+        # not stop the inspector's pages and widgets from going home, which are the inspector's and still alive.
         try:
             fit = getattr(self._sheet, "_aw_fit", None) if self._sheet is not None else None
             if fit is not None:
                 fit.release()        # before the form is undone: the fit marked its rows
+        except RuntimeError:
+            swallowed()  # the sheet went too
+        try:
             if hasattr(band, "setForm"):
                 band.setForm(False)
             else:
@@ -2677,16 +2703,22 @@ class PhoneShell(QObject):
             scope = getattr(band, "_scope", None)
             if scope is not None:
                 scope.setSpacing(-1)
-            # Every page and every tab's widget goes home, the band to the
-            # index the inspector read when it was lent.
+        except RuntimeError:
+            swallowed()  # the band is gone
+        # Every page and every tab's widget goes home, the band to the
+        # index the inspector read when it was lent.
+        try:
             if insp is not None:
                 insp.giveBackAll()
+        except RuntimeError:
+            swallowed()  # the inspector's own page went
+        try:
             if phone_layout.is_on():
                 band.hide()          # already in self._hid from entering
             else:
                 band.show()
         except RuntimeError:
-            swallowed()  # the page went while its controls were out
+            swallowed()  # the band is gone
 
     # ── menus and the drawer ──────────────────────────────────────────────
     def refresh(self) -> None:
@@ -2694,7 +2726,7 @@ class PhoneShell(QObject):
         if not phone_layout.is_on():
             return
         open_ = self._h.navigator_open()
-        self.menu_button.setChecked(open_)
+        self._chrome.note(navigator_open=bool(open_))
         buttons.set_icon(self.menu_button, "x" if open_ else "menu")
         self.menu_button.setToolTip("Close the menu" if open_ else "Menu")
         review = self._h.mode() == "review"
@@ -2717,12 +2749,12 @@ class PhoneShell(QObject):
         # disabled, never removed, so each is where the thumb last found it.
         wells_open = self._wells_sheet is not None and self._wells_sheet.isOpen()
         controls_open = self._sheet is not None and self._sheet.isOpen()
-        for button, usable in (
-                (self.wells_button, wells_open or bool(self._well_picker())),
-                (self.controls_button, controls_open or self._current_band() is not None),
-                (self.share_button, self._current_share() is not None)):
+        # What each can do is the shell state's (``ShellState.*_usable``); its binder greys the button and says why.
+        self._chrome.note(wells_usable=bool(wells_open or self._well_picker()),
+                          controls_usable=bool(controls_open or self._current_band() is not None),
+                          share_usable=self._current_share() is not None)
+        for button in (self.wells_button, self.controls_button, self.share_button):
             button.setVisible(review)
-            button.setEnabled(bool(usable))
         if review and bar is None:
             # A section with no pages of its own: the slot stays, naming the
             # section, with nothing to pick.
@@ -2766,6 +2798,19 @@ class PhoneShell(QObject):
         fn = self._h.current_page_bar
         bar = fn() if fn is not None else None
         return bar if bar is not None and bar.count() > 0 else None
+
+    def _want_navigator(self, open_: bool) -> None:
+        """☰ chose *open_*: toggle the left panel when it is not already so."""
+        if bool(open_) != bool(self._h.navigator_open()):
+            self._on_menu_clicked()
+
+    def _want_wells(self, open_: bool) -> None:
+        if bool(open_) != bool(self._wells_sheet is not None and self._wells_sheet.isOpen()):
+            self.toggle_wells()
+
+    def _want_controls(self, open_: bool) -> None:
+        if bool(open_) != bool(self._sheet is not None and self._sheet.isOpen()):
+            self.toggle_controls()
 
     def _on_menu_clicked(self) -> None:
         self.close_sheets()

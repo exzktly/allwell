@@ -38,7 +38,7 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QComboBox, QHBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QWidget,
 )
 
 from review.features.batch_export.base_panel import BatchExportPanel  # noqa: E402
@@ -101,10 +101,10 @@ def test_the_channel_and_the_column_are_read_together(qapp):
         active_channel="gfp", active_metric="mean_intensity",
         ratio_metrics=[], smfish_channels=set(), label_to_channel_key={},
     )))
-    s._line_channel_cb = QComboBox()
-    s._line_channel_cb.addItems(["gfp", "mcherry"])
-    s._line_channel_cb_metric = QComboBox()
-    s._line_channel_cb_metric.addItems(["Mean Intensity", "Total Intensity"])
+    from review.features.batch_export.state import ChannelPick
+
+    pick = ChannelPick(channel="gfp", metric="Mean Intensity")
+    s._picks = {"_line_channel_cb": pick}
 
     # What ``_run_line_batch_export`` does: read the whole selection once,
     # before the job loop.
@@ -113,8 +113,7 @@ def test_the_channel_and_the_column_are_read_together(qapp):
     metric = s._selected_export_metric_key("_line_channel_cb")
 
     # processEvents() between jobs lets the user move the combos.
-    s._line_channel_cb.setCurrentText("mcherry")
-    s._line_channel_cb_metric.setCurrentText("Total Intensity")
+    pick.channel, pick.metric = "mcherry", "Total Intensity"
 
     # Every later job still uses the snapshot, so the pair stays consistent.
     assert val_col.startswith(ch), (
@@ -242,7 +241,10 @@ class _FcStub:
     _FC_PER_SAMPLE = BatchExportPanel._FC_PER_SAMPLE
     _build_fold_change_widgets = BatchExportPanel._build_fold_change_widgets
     _repopulate_fc_control_combo = BatchExportPanel._repopulate_fc_control_combo
-    _drop_per_sample_entry = BatchExportPanel._drop_per_sample_entry
+    _fc_control_entries = BatchExportPanel._fc_control_entries
+    _fc_per_sample_in_force = BatchExportPanel._fc_per_sample_in_force
+    _fc_control_value = BatchExportPanel._fc_control_value
+    _set_fc_control = BatchExportPanel._set_fc_control
     _fc_state = BatchExportPanel._fc_state
 
 
@@ -259,6 +261,10 @@ def _fc_panel(mode, control_map):
     s._fc_control_map = {k: ControlRef.for_well(v) for k, v in control_map.items()}
     s._fc_control_render = "self"
     s._fc_vs_t0_on = False
+    from review.features.batch_export.controls import PanelStore
+    from ui.controls.binding import Binder
+
+    s._cmd_binder = Binder(PanelStore(s))
     holder = QWidget()
     s._build_fold_change_widgets(QHBoxLayout(holder))
     s._holder = holder          # keep the parent alive for the test's lifetime
@@ -315,7 +321,7 @@ _LIVE_AXIS_READS = frozenset({
     "_sc_cells_metric_x_cb", "_sc_cells_metric_y_cb",
     "_sc_agg_x_cb", "_sc_agg_y_cb",
     "_sc_agg_metric_x_cb", "_sc_agg_metric_y_cb",
-    "_scatter_axis_col", "_scatter_axis_stat",
+    "_scatter_axis_col", "_scatter_axis_stat", "_scatter_metric_key", "_picks",
     "_scatter_mode",
 })
 

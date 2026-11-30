@@ -25,8 +25,13 @@ from PySide6.QtWidgets import (
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ui.theme import Colors, Spacing
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import render_foot
+from ui.controls.spec import ControlSpec, Placement
 from ui import buttons as ui_buttons
+from ui.dialog_store import DialogState
+from ui.theme import Colors, Spacing
 
 #: Mark kind -> colour token. Found and dark sites are told apart at a glance; the origin and the square are the
 #: two marks addressing hangs on.
@@ -134,6 +139,15 @@ def _fill_table(table: QTableWidget, suggestion) -> None:
     table.resizeRowsToContents()
 
 
+COPY_TIP = "Put the suggested settings and the measurements behind them on the clipboard as text."
+NOTHING_TO_COPY = "No array was found, so there are no settings to copy."
+
+COPY_SPEC = ControlSpec(
+    id="copy", kind=k.ACTION, label="Copy settings", place=Placement(k.DIALOG_FOOT), button=k.PRIMARY,
+    tooltip=COPY_TIP, disabled=lambda s: None if s.context.get("ok") else NOTHING_TO_COPY,
+    on_press=lambda s: QApplication.clipboard().setText(s.dialog._text))
+
+
 def _build_popup(ctx) -> QDialog:
     popup = QDialog(ctx.window)
     popup.setWindowTitle("Nanowell array")
@@ -182,19 +196,20 @@ def _build_popup(ctx) -> QDialog:
     facts_scroll.setWidgetResizable(True)
     facts_scroll.setWidget(popup._facts)
     rl.addWidget(facts_scroll, 2)
-    buttons = QHBoxLayout()
-    popup._copy = ui_buttons.default("Copy settings", right)
-    popup._copy.setToolTip("Put the suggested settings and the measurements behind them on the clipboard as text.")
-    popup._copy.clicked.connect(lambda _=False: QApplication.clipboard().setText(popup._text))
-    buttons.addWidget(popup._copy)
-    buttons.addStretch(1)
-    rl.addLayout(buttons)
     split.addWidget(left)
     split.addWidget(right)
     split.setStretchFactor(0, 1)
     split.setStretchFactor(1, 1)
     outer.addWidget(split, 1)
     popup._text = ""
+    # The window's one command, Copy settings, is its primary: the default, so Enter does it. The state holds
+    # whether a suggestion was found to copy; the window is reached through the state, not closed over.
+    popup.state = DialogState(ok=False).attach(popup)
+    popup.binder = Binder(popup.state)
+    foot, built = render_foot(popup, (COPY_SPEC,), popup.binder)
+    popup._copy = built["copy"].widget
+    outer.addWidget(foot)
+    popup.binder.refresh()
     popup.finished.connect(lambda _r: setattr(ctx.runtime.playground, "nanowell_popup", None))
     return popup
 
@@ -219,7 +234,8 @@ def show_nanowell_suggestion(ctx, suggestion) -> QDialog:
     lines = [f"<b>{what}</b>: {value}" for what, value in suggestion.facts]
     lines += [f"<i>{note}</i>" for note in suggestion.notes]
     popup._facts.setText("<br>".join(lines))
-    popup._copy.setEnabled(bool(suggestion.ok))
+    popup.state.context["ok"] = bool(suggestion.ok)
+    popup.binder.refresh()
     popup.raise_()
     return popup
 

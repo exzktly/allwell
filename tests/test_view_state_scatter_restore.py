@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from review.persistence import view_state as vs
+from tests._scatter_axes import open_axes
 
 pytestmark = pytest.mark.qt
 
@@ -22,27 +23,30 @@ def test_scatter_axes_round_trip(loaded_app):
     app._ctx.runtime.tab.last_tab_name = "Line Graphs"
     on_tab_change(app._ctx)
 
-    items = _selectable(app._scatter_ch_x_cb)
+    reg = open_axes(app._ctx)               # the Axes page holds the pickers only while it is open
+    items = _selectable(reg.get("_scatter_ch_x_cb"))
     if len(items) < 2:
         pytest.skip("dataset has <2 scatter channels")
     want_x, want_y = items[1], items[0]
-    app._scatter_ch_x_cb.setCurrentText(want_x)
-    app._scatter_ch_y_cb.setCurrentText(want_y)
+    reg.get("_scatter_ch_x_cb").setCurrentText(want_x)
+    reg.get("_scatter_ch_y_cb").setCurrentText(want_y)
 
     snap = vs.snapshot(app._ctx)
     assert snap["tabs"].get("Scatter Plot", {}).get("ch_x") == want_x, snap.get("tabs")
 
     # New session: reset to defaults, then restore + activate.
-    app._scatter_ch_x_cb.setCurrentText(items[0])
-    app._scatter_ch_y_cb.setCurrentText(items[0])
+    reg.get("_scatter_ch_x_cb").setCurrentText(items[0])
+    reg.get("_scatter_ch_y_cb").setCurrentText(items[0])
     vs.restore(app._ctx, snap)
     app._ctx.runtime.tab.last_tab_name = "Line Graphs"
     app._notebook.setCurrentByName("Plotting")
     app._plotting_notebook.setCurrentByName("Scatter Plot")
     on_tab_change(app._ctx)
 
-    assert app._scatter_ch_x_cb.currentText() == want_x
-    assert app._scatter_ch_y_cb.currentText() == want_y
+    assert app._ctx.state.scatter.ch_x == want_x and app._ctx.state.scatter.ch_y == want_y
+    reg = open_axes(app._ctx)               # a page opened now shows the restored choice
+    assert reg.get("_scatter_ch_x_cb").currentText() == want_x
+    assert reg.get("_scatter_ch_y_cb").currentText() == want_y
 
 
 def test_scatter_metric_round_trip(loaded_app):
@@ -54,26 +58,28 @@ def test_scatter_metric_round_trip(loaded_app):
     app._ctx.runtime.tab.last_tab_name = "Line Graphs"
     on_tab_change(app._ctx)
 
-    mx = _selectable(app._scatter_metric_x_cb)
+    reg = open_axes(app._ctx)
+    mx = _selectable(reg.get("_scatter_metric_x_cb"))
     if len(mx) < 2:
         pytest.skip("dataset has <2 scatter metrics")
     want_mx, want_my = mx[1], mx[1]
-    app._scatter_metric_x_cb.setCurrentText(want_mx)
-    app._scatter_metric_y_cb.setCurrentText(want_my)
+    reg.get("_scatter_metric_x_cb").setCurrentText(want_mx)
+    reg.get("_scatter_metric_y_cb").setCurrentText(want_my)
 
     snap = vs.snapshot(app._ctx)
     assert snap["tabs"].get("Scatter Plot", {}).get("metric_x") == want_mx, snap.get("tabs")
 
-    app._scatter_metric_x_cb.setCurrentText(mx[0])
-    app._scatter_metric_y_cb.setCurrentText(mx[0])
+    reg.get("_scatter_metric_x_cb").setCurrentText(mx[0])
+    reg.get("_scatter_metric_y_cb").setCurrentText(mx[0])
     vs.restore(app._ctx, snap)
     app._ctx.runtime.tab.last_tab_name = "Line Graphs"
     app._notebook.setCurrentByName("Plotting")
     app._plotting_notebook.setCurrentByName("Scatter Plot")
     on_tab_change(app._ctx)
 
-    assert app._scatter_metric_x_cb.currentText() == want_mx
-    assert app._scatter_metric_y_cb.currentText() == want_my
+    reg = open_axes(app._ctx)
+    assert reg.get("_scatter_metric_x_cb").currentText() == want_mx
+    assert reg.get("_scatter_metric_y_cb").currentText() == want_my
 
 
 def test_scatter_agg_round_trip(loaded_app):
@@ -85,7 +91,7 @@ def test_scatter_agg_round_trip(loaded_app):
     app._ctx.runtime.tab.last_tab_name = "Line Graphs"
     on_tab_change(app._ctx)
 
-    cb = getattr(app, "_scatter_agg_ch_x_cb", None)
+    cb = open_axes(app._ctx, "aggregate").get_or_none("_scatter_agg_ch_x_cb")
     if cb is None:
         pytest.skip("no aggregate scatter channel combo")
     items = _selectable(cb)
@@ -103,4 +109,5 @@ def test_scatter_agg_round_trip(loaded_app):
     app._plotting_notebook.setCurrentByName("Scatter Plot")
     on_tab_change(app._ctx)
 
-    assert app._scatter_agg_ch_x_cb.currentText() == want
+    assert app._ctx.state.scatter.agg_ch_x == want
+    assert open_axes(app._ctx, "aggregate").get("_scatter_agg_ch_x_cb").currentText() == want

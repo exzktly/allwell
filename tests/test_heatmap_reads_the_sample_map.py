@@ -168,9 +168,6 @@ def drawn(monkeypatch):
         widgets = {
             "_heatmap_fig": fig, "_heatmap_ax": ax, "_heatmap_canvas": canvas,
             "_heatmap_cax": None,
-            "_heatmap_metric_cb": types.SimpleNamespace(
-                currentText=lambda: HM.METRIC_MEAN),
-            "_heatmap_tp_cb": types.SimpleNamespace(currentIndex=lambda: 0),
         }
         ctx = types.SimpleNamespace(
             window=None,
@@ -188,7 +185,7 @@ def drawn(monkeypatch):
                     use_scatter_thresh=False, use_scatter_gates=False,
                     scatter_gates=[], thresh_choices=None, selected_gate=None),
                 heatmap=types.SimpleNamespace(
-                    tp_values=[_TP], scale_mode="Auto", vmin=None, vmax=None,
+                    tp_values=[_TP], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                     repset_avg=False, log_scale=False, show_error=False,
                     label_from_sample_map=from_sample_map),
             ),

@@ -28,7 +28,7 @@ from review.domain.metric_registry import column_gating_exempt
 from review.features.export.cell_scope_compute import CellScope, MarkerFn, plotted_wells, scope_from_ctx
 from review.features.scatter.collect import gates_for_axes
 from review.features.scatter.controller import (
-    col_for_scatter_axis, scatter_axis_metric_key,
+    col_for_scatter_axis, scatter_axis_channel, scatter_axis_metric_key,
 )
 from review.domain.gates import compute_gate_inclusion
 
@@ -124,12 +124,10 @@ def cell_scope(ctx, *, entry_x: str | None = None, entry_y: str | None = None,
     from review.core.channel_state_controller import get_fluor_gate
 
     if entry_x is None or entry_y is None:
-        ch_x_cb = ctx.widgets.get_or_none("_scatter_ch_x_cb")
-        ch_y_cb = ctx.widgets.get_or_none("_scatter_ch_y_cb")
-        if ch_x_cb is None or ch_y_cb is None:
+        if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built
             return None
-        entry_x = entry_x if entry_x is not None else ch_x_cb.currentText()
-        entry_y = entry_y if entry_y is not None else ch_y_cb.currentText()
+        entry_x = entry_x if entry_x is not None else scatter_axis_channel(ctx, "x")
+        entry_y = entry_y if entry_y is not None else scatter_axis_channel(ctx, "y")
     if not entry_x or not entry_y:
         return None
 
@@ -181,7 +179,7 @@ def cell_scope(ctx, *, entry_x: str | None = None, entry_y: str | None = None,
             *((saved,) if (saved := saved_cells_marker(ctx)) else ()),
         ),
         drawn_subset="plot_x_above_floor=1 AND plot_y_above_floor=1 AND "
-                     "plot_axes_finite=1 (AND plot_in_gate=1 with Plot only the gated cells on)",
+                     "plot_axes_finite=1 (AND plot_in_gate=1 with Cells: In gates on)",
         notes=(
             ("axes", f"x={col_x}, y={col_y}"),
             ("gate layer",
@@ -233,10 +231,9 @@ def agg_cell_scope(ctx, *, entry_x: str | None = None,
     defaults to what this tab says, so the tab's call is unchanged.
     """
     if entry_x is None:
-        ch_x_cb = ctx.widgets.get_or_none("_scatter_agg_ch_x_cb")
-        if ch_x_cb is None:
+        if ctx.widgets.get_or_none("_scatter_agg_canvas") is None:     # the tab is not built
             return None
-        entry_x = ch_x_cb.currentText()
+        entry_x = scatter_axis_channel(ctx, "x", agg=True)
     if not entry_x:
         return None
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._repo_scan import parse_source, python_sources
+from tests._repo_scan import REPO_ROOT, parse_source, python_sources
 
 #: Registry keys that name a channel selector: ``_response_ch_cb``,
 #: ``_scatter_ch_x_cb``, ``_scatter_agg_ch_y_cb``. Deliberately *not* matching
@@ -59,6 +59,24 @@ def _registered_vars(func) -> dict[str, str]:
     return out
 
 
+def _spec_channel_keys(tab_view_path) -> list[str]:
+    """The channel keys a leaf's *specs* put on its band: ``controls.SPECS`` beside the builder, placed in the band, whose
+    registry name names a channel selector. A leaf that converted its channel combo to a spec adds no ``add_scope``
+    call for the scan above to see."""
+    import importlib
+
+    controls = tab_view_path.with_name("controls.py")
+    if not controls.exists():
+        return []
+    dotted = ".".join(controls.relative_to(REPO_ROOT).with_suffix("").parts)
+    try:
+        module = importlib.import_module(dotted)
+    except ImportError:
+        return []
+    return [s.registry for s in getattr(module, "SPECS", ()) if s.registry and s.place.home == "band"
+            and _CHANNEL_KEY.search(s.registry)]
+
+
 def _leaf_channel_scopes() -> dict[str, list[str]]:
     """``{band title: [channel keys it adds to its own slot]}``.
 
@@ -91,6 +109,7 @@ def _leaf_channel_scopes() -> dict[str, list[str]]:
             found.setdefault(title, []).extend(
                 key for key in (registered.get(var, "") for var in scoped)
                 if key and _CHANNEL_KEY.search(key))
+            found[title].extend(_spec_channel_keys(path))
     return found
 
 

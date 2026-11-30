@@ -55,6 +55,12 @@ def tab(qapp):
     return t
 
 
+def choose_blanks(tab):
+    """Press *Choose blank wells*, the first segment of the mode control, as a user does."""
+    tab._bg_map_mode._buttons[0].click()
+    assert tab._bg_map_state.read("bgmap.mode") == "blanks"
+
+
 def rows(tab):
     """The blank list as a user reads it: the radio in each row, in order.
 
@@ -738,8 +744,7 @@ def test_clicking_a_well_makes_it_a_blank_and_the_field_follows(tab):
     the first time. Driven through the plate's own paint signals.
     """
     tab._bg_map_btn.click()
-    tab._bg_map_mode_blanks.setChecked(True)
-    tab._bg_map_mode_changed()
+    choose_blanks(tab)
 
     drag(tab, "H12")
     assert tab._background_well_edit.text() == "H12"
@@ -762,14 +767,13 @@ def test_the_two_modes_do_different_things_with_the_same_gesture(tab):
     tab._bg_map_btn.click()
 
     # Blocks mode (the default): a drag gives wells to the picked blank.
-    assert tab._bg_map_mode_blocks.isChecked()
+    assert tab._bg_map_state.read("bgmap.mode") == "blocks"
     drag(tab, "A01", "A02")
     assert tab._background_map["H12"] == ["A01", "A02"]
     assert tab._background_well_edit.text() == "H12", "blocks mode named a blank"
 
     # Blanks mode: the same gesture names blanks and leaves the blocks alone.
-    tab._bg_map_mode_blanks.setChecked(True)
-    tab._bg_map_mode_changed()
+    choose_blanks(tab)
     drag(tab, "G12")
     assert tab._background_well_edit.text() == "H12, G12"
     assert tab._background_map["H12"] == ["A01", "A02"], "blanks mode moved a block"

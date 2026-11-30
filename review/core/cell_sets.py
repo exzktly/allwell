@@ -73,7 +73,7 @@ def describe(ctx, cell_set: CellSet) -> str:
 
 
 #: Widgets that list the sets, or show where one is in force, and refresh when they change.
-REFRESH_KEYS = ("_saved_cells_panel", "_scatter_highlight_cb", "_saved_cells_page",
+REFRESH_KEYS = ("_saved_cells_panel", "_scatter_binder", "_saved_cells_page",
                 "_cell_browser_source_cb")
 
 #: The places a set can be in force, in the words ``in_force`` reports them.

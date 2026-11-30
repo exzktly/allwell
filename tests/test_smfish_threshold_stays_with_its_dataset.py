@@ -68,7 +68,6 @@ def harness(monkeypatch, tmp_path):
     smfish = types.SimpleNamespace(
         out_dir=plate_a,
         apply_running=False,
-        channel_cb=types.SimpleNamespace(currentText=lambda: "w3cy5"),
         frame=None,
         cancel_event=None,
         well_to_zip={"A01": plate_a / "A01.zip"},
@@ -85,6 +84,8 @@ def harness(monkeypatch, tmp_path):
         runtime=types.SimpleNamespace(smfish=smfish),
         state=types.SimpleNamespace(
             dataset=types.SimpleNamespace(data_dir=plate_a, well_paths={}, cache={}),
+            # The channel the page shows is state (``controls.selected``), not a widget's text.
+            smfish=types.SimpleNamespace(channel="w3cy5", channel_options=["w3cy5"]),
         ),
     )
     monkeypatch.setattr(tab_view, "_smfish_get_threshold", lambda _ctx: 12.5)

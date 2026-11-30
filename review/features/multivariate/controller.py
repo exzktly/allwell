@@ -105,17 +105,37 @@ def mv_on_channel_changed(ctx) -> None:
 
 
 def mv_refresh_inputs(ctx) -> None:
-    """Rebuild the feature picker + timepoint menu from the live dataset."""
-    if ctx.runtime.multivariate.refresh_feature_picker is not None:
+    """Rebuild the feature picker + the page's pickers (the loaded timepoints, the feature columns a facet can take as
+    its Value) from the live dataset, then re-read the controls."""
+    binder = ctx.widgets.get_or_none("_mv_binder")
+    st = _state(ctx)
+    if binder is not None and st is not None:
+        reloaded = False
         try:
-            ctx.runtime.multivariate.refresh_feature_picker()
+            binder.store.reload()
+            reloaded = True
         except Exception:
             swallowed()
-    if ctx.runtime.multivariate.refresh_timepoints is not None:
-        try:
-            ctx.runtime.multivariate.refresh_timepoints()
-        except Exception:
-            swallowed()
+        # Selections persisted for columns this dataset does not have are dropped; the Features page and its row read
+        # what is left through the binder. Only against a column list that was just read: after a failed reload the list
+        # is the empty one the store was built with, and pruning against it would erase a selection the dataset has.
+        if reloaded:
+            present = {col for col, _label in binder.store.feature_columns}
+            kept = [c for c in st.feature_cols if c in present]
+            if kept != st.feature_cols:
+                st.feature_cols = kept
+        # A facet has a Value once there is one to take: the first column, until the user picks another.
+        if not st.facet_value_col and binder.store.feature_columns:
+            st.facet_value_col = binder.store.feature_columns[0][0]
+    refresh_controls(ctx)
+
+
+def refresh_controls(ctx) -> None:
+    """Re-read every control of the page from the state (``ui.controls.binding.Binder``): which of them the mode
+    offers, the choice each shows — a restored view or a mode change included — and the mode tab."""
+    binder = ctx.widgets.get_or_none("_mv_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 # ── recompute pipeline ───────────────────────────────────────────────────────
@@ -326,11 +346,7 @@ def _apply(ctx, **changes) -> None:
         ctx.persistence.schedule_save("multivariate")
     except Exception:
         swallowed()
-    if ctx.runtime.multivariate.sync_controls is not None:
-        try:
-            ctx.runtime.multivariate.sync_controls()
-        except Exception:
-            swallowed()
+    refresh_controls(ctx)
     mv_recompute(ctx)
 
 

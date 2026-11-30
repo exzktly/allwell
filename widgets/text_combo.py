@@ -38,6 +38,10 @@ class TextCombo(QComboBox):
     def text(self) -> str:
         return self.lineEdit().text()
 
+    def bindingAdapter(self):  # Qt naming
+        """``(getter, setter, signal)`` for ``ui.controls.build.adopt``: the text, set from the host, and its change."""
+        return self.text, self.setText, self.textChanged
+
     def setText(self, text: str) -> None:  # noqa: N802 — QLineEdit's name
         self.setEditText(text)
 

@@ -32,10 +32,12 @@ import logging
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QLabel, QLineEdit, QMessageBox, QVBoxLayout, QWidget,
+    QDialog, QLabel, QMessageBox, QVBoxLayout, QWidget,
 )
 
 from ui import theme
+from review.features.smfish import controls
+from review.features.smfish.controls import selected as _selected
 from review.data.image_resolver import resolve_ref_by_fov_tp
 from review.features.smfish.controller import (
     SmfishImgRef as _ImgRef,  # noqa: F401 - re-exported for callers
@@ -49,6 +51,7 @@ from review.core.channel_state_controller import recalculate_threshold
 from review.data.data_loading import load_and_project
 from core.safe import swallowed
 from ui import buttons
+from ui.controls.build import ColumnRows, render_band, render_form, render_rows
 
 logger = logging.getLogger("smfish_tab")
 
@@ -89,15 +92,9 @@ _NO_SIDECAR_MESSAGE = (
 
 
 from widgets.canvas import make_canvas
-from widgets.labeled_combo import unlabelled
 
 from widgets.page_body import build_page_body
 from util.well_token import canonical_well_label
-
-# Pixel geometry for this module's controls. Named rather than written
-# inline so the number is stated once and a reader can see what it sizes
-# (ARCHITECTURE §8: never hardcode a pixel size at a call site).
-_THRESHOLD_EDIT_W = 90
 
 
 def _smfish_empty_reason(ctx) -> EmptyReason | None:
@@ -200,28 +197,20 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     ctrl, body = build_page_body(parent, content_margins=(12, 12, 12))
     root = body.layout()
 
-    channel_cb = reg.register("_smfish_channel_cb", QComboBox())
-    channel_cb.currentIndexChanged.connect(
-        lambda _i: _smfish_on_channel_changed(ctx)
-    )
-    ctrl.add_scope("Channel", channel_cb)
-
-    fov_cb = reg.register("_smfish_fov_cb", unlabelled("FOV"))
-    fov_cb.currentIndexChanged.connect(
-        lambda _i: _smfish_load_selected_images(ctx)
-    )
-    ctrl.add_scope("FOV", fov_cb)
-
-    tp_cb = reg.register("_smfish_tp_cb", unlabelled("Timepoint"))
-    tp_cb.currentIndexChanged.connect(
-        lambda _i: _smfish_load_selected_images(ctx)
-    )
-    ctrl.add_scope("Timepoint", tp_cb)
-
-    threshold_edit = reg.register("_smfish_threshold_edit", QLineEdit("1500"))
-    threshold_edit.setFixedWidth(_THRESHOLD_EDIT_W)
-    threshold_edit.editingFinished.connect(lambda: _smfish_redraw(ctx))
-    ctrl.add_scope("Threshold", threshold_edit, trailing=True)
+    # Channel, FOV, Timepoint, Threshold, the LUT range and Show overlays are specs (``controls.SPECS``), rendered into
+    # their homes here and kept on ``SmfishState`` by one binder. Each write runs the page's own handler for it.
+    binder = controls.binder_for(ctx, {
+        "smfish.channel": _smfish_on_channel_changed,
+        "smfish.fov": _smfish_load_selected_images,
+        "smfish.timepoint": _smfish_load_selected_images,
+        "smfish.threshold": _smfish_redraw,
+        "smfish.lut_min": _smfish_redraw,
+        "smfish.lut_max": _smfish_redraw,
+        "smfish.show_overlays": _smfish_redraw,
+        "smfish.apply": _smfish_apply_to_all,
+        "smfish.refresh": _smfish_redraw,
+    })
+    render_band(ctrl, controls.placed("channel", "fov", "timepoint", "threshold"), binder, registry=reg)
 
     # How the frame is drawn — its LUT range, the overlays, the frame's CDF — is on the inspector's Display page
     # (ARCHITECTURE.md §8, *The page skeleton*): the band keeps what is shown (channel, field, timepoint, threshold) on one row.
@@ -234,31 +223,12 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     lut_form = FormGrid(display_panel)
     display_lay.addWidget(lut_form)
 
-    lut_min_edit = reg.register("_smfish_lut_min_edit", QLineEdit(""))
-    lut_min_edit.setMaximumWidth(theme.Metrics.num_field_w)
-    lut_min_edit.editingFinished.connect(lambda: _smfish_redraw(ctx))
-    lut_form.add_row("LUT min", lut_min_edit)
+    render_form(lut_form, controls.placed("lut_min", "lut_max"), binder, registry=reg)
 
-    lut_max_edit = reg.register("_smfish_lut_max_edit", QLineEdit(""))
-    lut_max_edit.setMaximumWidth(theme.Metrics.num_field_w)
-    lut_max_edit.editingFinished.connect(lambda: _smfish_redraw(ctx))
-    lut_form.add_row("LUT max", lut_max_edit)
-
-    apply_btn = buttons.default("Apply global threshold", ctrl)
-    apply_btn.clicked.connect(lambda _=False: _smfish_apply_to_all(ctx))
-    ctrl.add_action(apply_btn)
-
-    refresh_btn = buttons.default("Refresh", ctrl)
-    refresh_btn.clicked.connect(lambda _=False: _smfish_redraw(ctx))
-    ctrl.add_action(refresh_btn)
+    render_band(ctrl, controls.placed("apply", "refresh"), binder, registry=reg)
 
     # A setting that acts at once: a switch named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
-    from widgets.toggle_switch import ToggleSwitch
-    overlay_btn = reg.register("_smfish_overlay_btn",
-                               ToggleSwitch("Show overlays", display_panel,
-                                            checked=bool(ctx.state.smfish.show_overlays)))
-    overlay_btn.clicked.connect(lambda _=False: _smfish_toggle_overlays(ctx))
-    display_lay.addWidget(overlay_btn)
+    render_rows(ColumnRows(display_panel, display_lay), controls.placed("overlays"), binder, registry=reg)
 
     cdf_btn = buttons.default("This frame CDF", display_panel)
     cdf_btn.clicked.connect(lambda _=False: _smfish_open_cdf_popup(ctx))
@@ -339,6 +309,9 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     canvas_img.mpl_connect(
         "motion_notify_event", lambda ev: _smfish_on_img_drag(ctx, ev)
     )
+    # Seeded from the state, not left at the constructors' defaults: the tab builds lazily, routinely after a dataset
+    # (and a saved threshold) is already loaded.
+    _smfish_refresh_controls(ctx)
 
 
 # ── public API ────────────────────────────────────────────────────────────
@@ -441,11 +414,10 @@ def smfish_sync_from_app(ctx) -> None:
             "position: %s", len(skipped), ", ".join(sorted(skipped)),
         )
 
-    channels = ctx.runtime.smfish.tokens
-    ctx.runtime.smfish.channel_cb.blockSignals(True)
-    ctx.runtime.smfish.channel_cb.clear()
-    ctx.runtime.smfish.channel_cb.addItems(channels)
-    ctx.runtime.smfish.channel_cb.blockSignals(False)
+    channels = list(ctx.runtime.smfish.tokens)
+    sm = ctx.state.smfish
+    sm.channel_options = channels
+    sm.channel = channels[0] if channels else ""
     if channels:
         # Prefer a channel that has a saved threshold so the spinbox
         # shows the previously-applied value the moment the tab opens
@@ -462,7 +434,8 @@ def smfish_sync_from_app(ctx) -> None:
                 if str(ch).strip().lower() in saved:
                     preferred_idx = i
                     break
-        ctx.runtime.smfish.channel_cb.setCurrentIndex(preferred_idx)
+        sm.channel = channels[preferred_idx]
+    _smfish_refresh_controls(ctx)
     # Restore the saved threshold for the now-current channel before
     # the FOV / TP combos finish populating; otherwise the first
     # _smfish_redraw uses the stale hardcoded "1500" default.
@@ -535,7 +508,7 @@ def _smfish_hide_progress(ctx) -> None:
 def _smfish_toggle_overlays(ctx) -> None:
     sm = ctx.state.smfish
     sm.show_overlays = not sm.show_overlays
-    ctx.runtime.smfish.overlay_btn.setChecked(bool(sm.show_overlays))
+    _smfish_refresh_controls(ctx)
     _smfish_redraw(ctx)
 
 
@@ -628,14 +601,20 @@ def _smfish_update_cdf_plot(ctx) -> None:
         ctx.runtime.smfish.cdf_canvas.draw_idle()
 
 
+def _smfish_refresh_controls(ctx) -> None:
+    """Re-read every control of the page from ``SmfishState`` (``ui.controls.binding.Binder``)."""
+    binder = ctx.widgets.get_or_none("_smfish_binder")
+    if binder is not None:
+        binder.refresh()
+
+
+#: What a greyed control says when the run has no smFISH data to show.
+_NO_DATA_REASON = "This dataset has no smFISH data to show."
+
+
 def _smfish_set_controls_enabled(ctx, enabled: bool) -> None:
-    for w in (ctx.runtime.smfish.channel_cb, ctx.runtime.smfish.fov_cb, ctx.runtime.smfish.tp_cb,
-              ctx.runtime.smfish.threshold_edit, ctx.runtime.smfish.lut_min_edit,
-              ctx.runtime.smfish.lut_max_edit):
-        try:
-            w.setEnabled(enabled)
-        except Exception:
-            swallowed()  # was: pass (silent except)
+    ctx.state.smfish.controls_off = "" if enabled else _NO_DATA_REASON
+    _smfish_refresh_controls(ctx)
 
 
 def _smfish_paint_empty(ctx, message: str) -> None:
@@ -684,10 +663,9 @@ def _smfish_show_no_smfish_state(ctx, message: str = _NO_SMFISH_MESSAGE) -> None
     _smfish_set_status(
         ctx, "smFISH not enabled for this dataset."
         if message is _NO_SMFISH_MESSAGE else "Could not read pipeline_info.json.")
-    for cb in (ctx.runtime.smfish.channel_cb, ctx.runtime.smfish.fov_cb, ctx.runtime.smfish.tp_cb):
-        cb.blockSignals(True)
-        cb.clear()
-        cb.blockSignals(False)
+    sm = ctx.state.smfish
+    sm.channel_options, sm.fov_options, sm.tp_options = [], [], []
+    sm.channel = sm.fov = sm.timepoint = ""
     _smfish_set_controls_enabled(ctx, False)
     ctx.runtime.smfish.well_to_zip = {}
     ctx.runtime.smfish.current_log_img = None
@@ -708,7 +686,7 @@ def _smfish_scan_selected_zip(ctx):
     if ctx.runtime.smfish.out_dir is None:
         return {}, {}
     well = _smfish_selected_well_token(ctx)
-    channel = ctx.runtime.smfish.channel_cb.currentText().strip().lower()
+    channel = _selected(ctx, "channel").strip().lower()
     zip_path = ctx.runtime.smfish.well_to_zip.get(well)
     if not well or not channel or zip_path is None:
         return {}, {}
@@ -726,18 +704,18 @@ def _smfish_refresh_fov_tp_values(ctx) -> None:
     fovs = sorted({k[0] for k in keys})
     tps = sorted({k[1] for k in keys})
 
-    for cb, values in ((ctx.runtime.smfish.fov_cb, fovs), (ctx.runtime.smfish.tp_cb, tps)):
-        cb.blockSignals(True)
-        cb.clear()
-        cb.addItems(values)
-        cb.blockSignals(False)
+    # A new list starts on its first entry, as the combos always did.
+    sm = ctx.state.smfish
+    sm.fov_options, sm.tp_options = list(fovs), list(tps)
+    sm.fov, sm.timepoint = (fovs[0] if fovs else ""), (tps[0] if tps else "")
+    _smfish_refresh_controls(ctx)
     _smfish_load_selected_images(ctx)
 
 
 def _smfish_load_selected_images(ctx) -> None:
     smfish, mask = _smfish_scan_selected_zip(ctx)
-    fov_raw = ctx.runtime.smfish.fov_cb.currentText().strip()
-    tp_raw = ctx.runtime.smfish.tp_cb.currentText().strip()
+    fov_raw = _selected(ctx, "fov").strip()
+    tp_raw = _selected(ctx, "timepoint").strip()
     sm_ref = resolve_ref_by_fov_tp(
         smfish,
         fov_raw=fov_raw,
@@ -779,7 +757,7 @@ def _smfish_get_threshold(ctx) -> float:
     parsed keeps the preview honest while the user is mid-edit, and the status
     line says the box is not a number.
     """
-    raw = ctx.runtime.smfish.threshold_edit.text().strip()
+    raw = str(ctx.state.smfish.threshold or "").strip()
     try:
         value = float(raw)
     except ValueError:
@@ -801,8 +779,8 @@ def _smfish_redraw(ctx) -> None:
     labels = ctx.runtime.smfish.current_labels
     prev_xlim = ctx.runtime.smfish.ax_img.get_xlim()
     prev_ylim = ctx.runtime.smfish.ax_img.get_ylim()
-    lut_min_txt = ctx.runtime.smfish.lut_min_edit.text().strip()
-    lut_max_txt = ctx.runtime.smfish.lut_max_edit.text().strip()
+    lut_min_txt = str(ctx.state.smfish.lut_min or "").strip()
+    lut_max_txt = str(ctx.state.smfish.lut_max or "").strip()
     try:
         lut_min = float(lut_min_txt) if lut_min_txt else None
     except ValueError:
@@ -941,7 +919,7 @@ def _smfish_apply_to_all(ctx) -> None:
     if ctx.runtime.smfish.apply_running:
         _smfish_set_status(ctx, "“Apply global threshold” is already running.")
         return
-    channel = ctx.runtime.smfish.channel_cb.currentText().strip().lower()
+    channel = _selected(ctx, "channel").strip().lower()
     thr = _smfish_get_threshold(ctx)
     frame = ctx.runtime.smfish.frame
     # The dataset this run belongs to, captured before the worker starts.

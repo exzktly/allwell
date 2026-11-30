@@ -8,11 +8,24 @@ import pytest
 pytest.importorskip("PySide6")
 
 
+
+def _pool_switch(ctx):
+    """The Pool switch, on the Replicates panel the inspector builds when the panel opens
+    (``inspector_panels.make_spec_panel``): pressed open, as a user does, before it is read."""
+    from review.core import inspector_panels
+    from review.core import inspector_service
+
+    if not inspector_service.is_showing(ctx, inspector_panels.panel_of(
+            ctx.widgets.get("_distribution_replicates_btn")).content):
+        inspector_panels.press(ctx.widgets.get("_distribution_replicates_btn"))
+    return ctx.widgets.get("_distribution_pool_cb")
+
 def test_distribution_s_inspector_rows_are_switches_named_for_what_is_true(qtbot, mini_dataset):
     from tests._minimal_shell import build_page
     from widgets.toggle_switch import ToggleSwitch
 
     ctx, _window, _frame, _bands = build_page(qtbot, "Distribution", mini_dataset)
+    _pool_switch(ctx)                  # the Replicates panel, built when it opens
     for name, text in (("_distribution_log_x_cb", "Log x axis"), ("_distribution_log_y_cb", "Log y axis"),
                        ("_distribution_pool_cb", "Pool replicates")):
         switch = ctx.widgets.get(name)
@@ -32,12 +45,13 @@ def test_a_switch_synced_with_its_signals_blocked_paints_its_state(qtbot, mini_d
     """Distribution syncs Log x axis to a log turned on elsewhere (the Properties sidebar) with its signals blocked,
     and the switch must then look on. It painted off — the knob moved only on ``toggled`` — so pressing it to turn
     log on turned it off (review row F1)."""
-    from review.features.distribution.controller import _sync_log_checkbox
+    from review.features.distribution import controller as dc
     from tests._minimal_shell import build_page
     ctx, _window, _frame, _bands = build_page(qtbot, "Distribution", mini_dataset)
     switch = ctx.widgets.get("_distribution_log_x_cb")
     assert not switch.isChecked()
-    _sync_log_checkbox(ctx, "_distribution_log_x_cb", True)
+    dc.set_distribution_axis_log(ctx, "x", True)       # the Properties sidebar's X log, elsewhere
+    dc.refresh_controls(ctx)                           # the binder re-reads it, its signals blocked
     synced = _pixels(switch)
     switch._set_knob_position(1.0)          # the knob where an on switch draws it
     assert switch.isChecked() and synced == _pixels(switch), "the synced switch does not look on"
@@ -52,6 +66,7 @@ def test_pressing_a_switch_turns_its_setting_on(qtbot, mini_dataset):
     from tests._minimal_shell import build_page
 
     ctx, _window, _frame, _bands = build_page(qtbot, "Distribution", mini_dataset)
+    _pool_switch(ctx)                  # the Replicates panel, built when it opens
     st = ctx.state.distribution
     before = (st.log_y, st.pool_replicates)
     for name in ("_distribution_log_y_cb", "_distribution_pool_cb"):

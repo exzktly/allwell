@@ -132,7 +132,9 @@ FEATURE_PREFIX = "review.features"
 # deferred ``export.style`` imports went with it. ``bar_panel``'s render method
 # gained one, because its bar helpers now come from the two modules that own
 # them instead of through ``barplot.controller``.
-MAX_DEFERRED_FEATURE_IMPORTS = 71
+# 71 -> 67: the pages converted to control specs import their own controller at module scope where nothing cycled
+# (Heat Map's tab view lost seven deferred controller imports; the new ``controls.py`` modules defer none).
+MAX_DEFERRED_FEATURE_IMPORTS = 67
 
 
 def _is_feature_import(node: ast.ImportFrom) -> bool:

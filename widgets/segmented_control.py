@@ -242,6 +242,12 @@ class SegmentedControl(QWidget):
             return self._buttons[index].text()
         return ""
 
+    def setSegmentText(self, index: int, text: str) -> None:
+        """Re-word segment *index* (a count that changes while the choices stay the same)."""
+        if 0 <= index < len(self._buttons) and self._buttons[index].text() != text:
+            self._buttons[index].setText(text)
+            self._buttons[index].updateGeometry()
+
     def setSegmentToolTip(self, index: int, tip: str) -> None:
         """Name segment *index* in its tooltip — the words for a segment drawn as an icon alone."""
         if 0 <= index < len(self._buttons):

@@ -43,6 +43,7 @@ from pipeline.shape_features import is_shape_column
 from review.domain.size_classes import shape_column_label
 from core.safe import swallowed
 from ui import theme
+from ui.controls.spec import Option
 
 _logger = logging.getLogger("review")
 
@@ -265,8 +266,7 @@ def set_active_channel(ctx, channel: str) -> None:
         # freshly-visible non-ratio channel shows the right Property label.
         from review.data.metric_labels import METRIC_KEY_TO_LABEL
         label = METRIC_KEY_TO_LABEL.get(channel_state.active_metric, "Mean Intensity")
-        for cb_attr in ("_metric_var", "_metric_cb", "_metric_cb_bar",
-                        "_plotting_metric_cb"):
+        for cb_attr in ("_metric_var", "_metric_cb", "_metric_cb_bar"):
             cb = ctx.widgets.get_or_none(cb_attr)
             if cb is None:
                 continue
@@ -281,8 +281,7 @@ def set_active_channel(ctx, channel: str) -> None:
     # Keep all plot-tab channel selectors in sync so switching channel on
     # one tab is reflected on the others.
     target_label = active_channel_label(ctx)
-    for attr in ("_chan_cb_line", "_chan_cb_bar", "_chan_cb_distribution",
-                 "_chan_cb_heatmap", "_plotting_channel_cb"):
+    for attr in ("_chan_cb_line", "_chan_cb_bar", "_chan_cb_distribution", "_chan_cb_heatmap"):
         cb = ctx.widgets.get_or_none(attr)
         if cb is None:
             continue
@@ -336,12 +335,14 @@ def refresh_metric_combo_for_channel(ctx) -> None:
     except Exception:
         channel_label = ""
     smfish_chan = ctx.state.channel.active_channel
-    for attr in ("_plotting_metric_cb", "_metric_cb", "_metric_cb_bar"):
+    for attr in ("_metric_cb", "_metric_cb_bar"):
         populate_metric_combo(ctx,
             ctx.widgets.get_or_none(attr),
             channel_entry=channel_label,
             smfish_channel=smfish_chan,
         )
+    # The band's pair is specs: their lists and their choice are re-read from the state.
+    refresh_plotting_band(ctx)
     # Stats has its own channel combo, so its Property combo follows that one.
     refresh_stats_property_combo(ctx)
 
@@ -428,14 +429,10 @@ def update_channel_selector(ctx) -> None:
     if shape_labels:
         plot_sections.append(("Shape Features", shape_labels))
     have_any = bool(real_labels or ratio_labels or shape_labels)
-    # ``_response_ch_cb`` is here and **deliberately not** in the
-    # sync-to-active roster in ``set_active_channel``. Response owns its
-    # channel the way the aggregate Scatter tab does, so it takes the same
-    # *entries* as every other plot combo and keeps its own *selection*; adding
-    # it above would drag the tab back onto the shared channel on every switch,
-    # which is precisely what a tab-local control exists not to do.
-    for attr in ("_chan_cb_line", "_chan_cb_bar", "_chan_cb_distribution",
-                 "_chan_cb_heatmap", "_plotting_channel_cb", "_response_ch_cb"):
+    # Response's Channel is not here: it is a spec whose options are :func:`plot_channel_options` (the same entries as
+    # every plot combo) and whose selection is the tab's own, re-read by its binder on the redraw this refresh leads to.
+    # The band's Channel is not here either: it is a spec whose options are the same list, re-read by ``refresh_plotting_band``.
+    for attr in ("_chan_cb_line", "_chan_cb_bar", "_chan_cb_distribution", "_chan_cb_heatmap"):
         cb = ctx.widgets.get_or_none(attr)
         if cb is not None:
             if have_any:
@@ -502,28 +499,7 @@ def update_channel_selector(ctx) -> None:
             # No valid plot channel — clear active state explicitly.
             ctx.state.channel.active_channel = ""
 
-    # Force the visible Plotting's band combo to track the (now-valid)
-    # active label.
-    global_cb = ctx.widgets.get_or_none("_plotting_channel_cb")
-    if global_cb is not None:
-        active_label_final = active_channel_label(ctx)
-        if not active_label_final:
-            # Empty-state: deselect the combo so it can't display a
-            # stale label left over from the previous channel list.
-            if global_cb.currentIndex() != -1:
-                blocked = global_cb.blockSignals(True)
-                try:
-                    global_cb.setCurrentIndex(-1)
-                finally:
-                    global_cb.blockSignals(blocked)
-        else:
-            idx = global_cb.findText(active_label_final)
-            if idx >= 0 and global_cb.currentIndex() != idx:
-                blocked = global_cb.blockSignals(True)
-                try:
-                    global_cb.setCurrentIndex(idx)
-                finally:
-                    global_cb.blockSignals(blocked)
+    # The band's Channel and Property are specs: re-read them against the (now-valid) active channel.
     # Refresh the global Property combo's per-item enable state now that
     # the channel list has changed.
     refresh_metric_combo_for_channel(ctx)
@@ -590,15 +566,10 @@ def set_active_image_channel(ctx, channel: str, *, preserve_review_view: bool = 
     ri_chan_var = ctx.widgets.get_or_none("_review_image_chan_var")
     if ri_chan_var is not None:
         ri_chan_var.setCurrentText(ch_upper)
-    ri_lut_lbl = ctx.widgets.get_or_none("_review_lut_chan_lbl")
-    if ri_lut_lbl is not None:
-        ri_lut_lbl.setText(f"{ch_upper} channel")
-    saved_review_lut = ctx.state.image_view.lut_by_channel.get(channel)
-    ri_lmin = ctx.widgets.get_or_none("_review_lmin_entry")
-    ri_lmax = ctx.widgets.get_or_none("_review_lmax_entry")
-    if saved_review_lut and ri_lmin is not None and ri_lmax is not None:
-        ri_lmin.setText(f"{saved_review_lut[0]:.0f}")
-        ri_lmax.setText(f"{saved_review_lut[1]:.0f}")
+    # The Brightness page (when open) follows the channel's saved range through its binder, caption included.
+    lut_binder = ctx.widgets.get_or_none("_review_image_binder")
+    if lut_binder is not None:
+        lut_binder.refresh()
     if preserve_review_view and _review_image is not None:
         _review_image.preserve_view_on_refresh = True
     if _preview is not None and _preview.selected_well:
@@ -635,8 +606,7 @@ def sync_metric_combos(ctx, metric: str) -> None:
     """
     from review.data.metric_labels import METRIC_KEY_TO_LABEL
     label = METRIC_KEY_TO_LABEL.get(metric, "Mean Intensity")
-    for attr in ("_metric_var", "_metric_cb", "_metric_cb_bar",
-                 "_plotting_metric_cb", "_stats_property_cb"):
+    for attr in ("_metric_var", "_metric_cb", "_metric_cb_bar"):
         cb = ctx.widgets.get_or_none(attr)
         if cb is None:
             continue
@@ -655,6 +625,10 @@ def sync_metric_combos(ctx, metric: str) -> None:
             cb.setCurrentIndex(idx)
         finally:
             cb.blockSignals(blocked)
+    # The band's Property and the Statistics Property are specs whose value is the active metric: they re-read rather than
+    # being set.
+    refresh_plotting_band(ctx)
+    refresh_stats_property_combo(ctx)
 
 
 def set_active_metric(ctx, metric: str) -> None:
@@ -805,6 +779,81 @@ def populate_metric_combo(
 
 
 
+#: A section header in an :class:`Option` list: shown, never chosen (its value cannot match a state value).
+HEADER_PREFIX = "header:"
+NO_CHANNEL = "—"
+SHAPE_HEADER = "Shape Features"
+NO_SMFISH_TIP = "This channel has no smFISH count column."
+NO_PROPERTY_CHOICE = "A calculated value has one property, so there is nothing to choose."
+
+
+def plot_channel_options(ctx) -> list[Option]:
+    """The Channel list of a plot tab as :class:`Option` entries — what :func:`update_channel_selector` puts in the
+    plot combos: the fluorescence channels and the ratios inline (upper-case, as the rest of the app shows them), the
+    shape features under a ``— Shape Features —`` header that cannot be chosen; ``—`` when the dataset has none."""
+    real = [ch.upper() for ch in (ctx.state.channel.fluor_channels or [])]
+    ratios = [ratio_label_for(ctx, r) for r in (ctx.state.channel.ratio_metrics or [])]
+    shapes = [shape_column_label(c) for c in (ctx.state.channel.shape_features or [])]
+    out = [Option(label, label) for label in real + ratios]
+    if shapes:
+        out.append(Option(HEADER_PREFIX + SHAPE_HEADER, f"— {SHAPE_HEADER} —", enabled=False))
+        out += [Option(label, label) for label in shapes]
+    return out or [Option(NO_CHANNEL, NO_CHANNEL)]
+
+
+def stats_channel_options(ctx) -> list[Option]:
+    """The Statistics Channel list: every measurement column, so any value can be compared — the channels, an smFISH
+    channel's ``(spots)`` entry, the ratios, and the shape features (no header: the list is flat)."""
+    out: list[str] = []
+    for ch in list(ctx.state.channel.fluor_channels or []):
+        out.append(ch.upper())
+        if ch in ctx.state.channel.smfish_channels:
+            out.append(f"{ch.upper()} (spots)")
+    out.extend(ratio_label_for(ctx, r) for r in (ctx.state.channel.ratio_metrics or []))
+    out.extend(shape_column_label(c) for c in (ctx.state.channel.shape_features or []))
+    return [Option(label, label) for label in (out or [NO_CHANNEL])]
+
+
+def metric_options(ctx, *, channel_entry: str, smfish_channel: str | None = None,
+                   include_fraction: bool = False) -> list[Option]:
+    """The Property list for *channel_entry* as :class:`Option` entries — what :func:`populate_metric_combo` puts in
+    a Property combo. A ratio or shape feature has one computed value per cell, so its list is the single
+    ``Calculated Val`` entry; a real channel gets every metric (and, with *include_fraction*, the fraction and the
+    count of cells above the ON cutoff), with ``smFISH Count`` greyed — and saying why — for a channel that carries no
+    count column."""
+    from review.data.metric_labels import CALCULATED_VAL_LABEL, EVENTS_LABEL, FRACTION_LABEL, METRIC_ORDER
+
+    channel = ctx.state.channel
+    mapped = channel.label_to_channel_key.get(channel_entry)
+    if mapped and (is_ratio_key(mapped) or is_shape_column(mapped)):
+        return [Option(CALCULATED_VAL_LABEL, CALCULATED_VAL_LABEL)]
+    supports = channel_supports_smfish(smfish_channel or "", channel.smfish_channels)
+    labels = list(METRIC_ORDER) + ([FRACTION_LABEL, EVENTS_LABEL] if include_fraction else [])
+    return [Option(label, label, enabled=(supports or label != "smFISH Count"),
+                   tip=("" if (supports or label != "smFISH Count") else NO_SMFISH_TIP)) for label in labels]
+
+
+def metric_disabled_reason(ctx, *, channel_entry: str) -> str | None:
+    """Why the Property list is inert for *channel_entry*, or ``None``: a shape feature has no property choice at
+    all, so the control is greyed rather than a one-entry list."""
+    mapped = ctx.state.channel.label_to_channel_key.get(channel_entry)
+    return NO_PROPERTY_CHOICE if mapped and is_shape_column(mapped) else None
+
+
+def metric_choice(ctx, current: str, options: list[Option]) -> str:
+    """The Property label to show over *options*: *current* while it is on offer (and enabled), else the label of the
+    active metric, else the first entry — the fallback :func:`populate_metric_combo` applies."""
+    from review.data.metric_labels import METRIC_KEY_TO_LABEL
+
+    usable = [o.value for o in options if o.enabled]
+    if current in usable:
+        return current
+    fallback = METRIC_KEY_TO_LABEL.get(ctx.state.channel.active_metric, "Mean Intensity")
+    if fallback in usable:
+        return fallback
+    return usable[0] if usable else ""
+
+
 def refresh_heatmap_aggregation_options(ctx) -> None:
     """Grey out the threshold-based heatmap aggregations for metrics that have
     no cutoff of their own.
@@ -823,54 +872,37 @@ def refresh_heatmap_aggregation_options(ctx) -> None:
     premise that the only per-channel cutoff was a brightness, which stopped
     being true when counts got their own.
 
-    A8: takes ``ctx``; the heatmap metric combo comes from ``ctx.widgets`` and
-    the active metric from typed state, so it names no god-object.
+    The aggregation is ``HeatmapState.aggregation`` and its control is a spec
+    (``review/features/heatmap/controls.py``) whose options offer these rows
+    only while the active Property has a cutoff, by the same rule; this
+    function is the part that moves the *state*: if the chosen aggregation
+    just became unavailable it falls back to "Mean (all cells)", and the
+    page's controls are re-read so the list and the choice show it.
+
+    A8: takes ``ctx``; the slice comes from ``ctx.state`` and the binder from
+    ``ctx.widgets``, so it names no god-object.
     """
-    cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
-    if cb is None:
+    hm = ctx.state.feature_slice("heatmap")
+    if hm is None:
         return
     from review.domain.metric_registry import metric_has_own_cutoff
     thresholdable = metric_has_own_cutoff(ctx.state.channel.active_metric)
-    model = cb.model()
-    if model is None:
-        return
-    for label in METRICS_NEEDING_CUTOFF:
-        idx = cb.findText(label)
-        if idx < 0:
-            continue
-        item = model.item(idx)
-        if item is not None:
-            item.setEnabled(thresholdable)
     # If the currently selected aggregation just went unavailable, fall
     # back to "Mean (all cells)" so the heatmap stays valid.
-    if not thresholdable:
-        current = str(cb.currentText() or "")
-        if current in METRICS_NEEDING_CUTOFF:
-            alt = cb.findText(METRIC_MEAN_ALL)
-            if alt >= 0:
-                blocked = cb.blockSignals(True)
-                try:
-                    cb.setCurrentIndex(alt)
-                finally:
-                    cb.blockSignals(blocked)
+    if not thresholdable and str(hm.aggregation or "") in METRICS_NEEDING_CUTOFF:
+        hm.aggregation = METRIC_MEAN_ALL
+    binder = ctx.widgets.get_or_none("_heatmap_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 
 def refresh_stats_property_combo(ctx) -> None:
-    """Reshape the stats Property combo to match the stats channel combo.
-
-    A8 teardown: takes ``ctx`` — both combos come from ``ctx.widgets`` and the
-    channel fallback from typed state, so it names no god-object."""
-    ch_cb = ctx.widgets.get_or_none("_stats_channel_cb")
-    m_cb = ctx.widgets.get_or_none("_stats_property_cb")
-    if m_cb is None:
-        return
-    channel = str(ch_cb.currentText() or "") if ch_cb is not None else ""
-    # Strip the " (spots)" suffix so smfish-enable matching works.
-    smf_base = channel.split(" ")[0] if channel else ctx.state.channel.active_channel
-    populate_metric_combo(ctx,
-        m_cb, channel_entry=channel, smfish_channel=smf_base,
-    )
+    """Re-read the Statistics page's controls: its Property list follows its Channel, and its value is the app's
+    active metric (``features/stats/controls.py``). A no-op while the tab is unbuilt."""
+    binder = ctx.widgets.get_or_none("_stats_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 
@@ -958,22 +990,24 @@ def set_ratio_metrics(ctx, ratios: Iterable[RatioMetric]) -> None:
 
 
 
-def on_metric_selected_global(ctx) -> None:
-    app = ctx.window  # transitional bridge (A3)
-    """Handle the global Property combo (Plotting's band) change."""
+def set_band_metric(ctx, metric_label: str) -> None:
+    """Handle a choice in the Plotting band's Property: switch the active metric to the one *metric_label* names."""
     from review.data.metric_labels import METRIC_LABEL_TO_KEY
-    cb = getattr(app, "_plotting_metric_cb", None)
-    if cb is None:
-        return
-    metric_label = str(cb.currentText() or "")
-    metric = METRIC_LABEL_TO_KEY.get(metric_label, "mean_intensity")
-    # smFISH count only makes sense on smfish channels; gracefully fall
-    # back to mean intensity so the user sees a redraw instead of an
-    # empty plot.
-    if metric == "smfish_count" and app._app_state.channel.active_channel not in app._app_state.channel.smfish_channels:
+
+    metric = METRIC_LABEL_TO_KEY.get(str(metric_label or ""), "mean_intensity")
+    # smFISH count only makes sense on smfish channels; gracefully fall back to mean intensity so the user sees a redraw
+    # instead of an empty plot.
+    if metric == "smfish_count" and ctx.state.channel.active_channel not in ctx.state.channel.smfish_channels:
         metric = "mean_intensity"
     set_active_metric(ctx, metric)
 
+
+def refresh_plotting_band(ctx) -> None:
+    """Re-read the Plotting band's Channel and Property (specs: ``review/core/plotting_band.py``) from the channel state.
+    A no-op while the band is unbuilt."""
+    binder = ctx.widgets.get_or_none("_plotting_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 def col_for_scatter_axis(ctx, channel_entry: str, metric_key: str) -> str:
@@ -1349,38 +1383,63 @@ def quick_edit_cutoff_is_count(ctx, channel: str | None = None) -> bool:
     return channel_supports_smfish(channel, ctx.state.channel.smfish_channels)
 
 
+def quick_edit_cutoff(ctx, channel: str | None = None) -> float:
+    """The cutoff an ON-cutoff quick-edit shows and edits: ThreshCountOn while
+    :func:`quick_edit_cutoff_is_count` says so, else ThreshFracOn — picked by
+    the same predicate :func:`set_on_cutoff` writes by, so the number shown is
+    the number written. The read half of the Plotting band's ON cutoff spec
+    (``review/core/plotting_band.py``)."""
+    count = quick_edit_cutoff_is_count(ctx, channel)
+    return float((get_thresh_count_on if count else get_thresh_frac_on)(ctx, channel))
+
+
+#: The ON-cutoff quick-edits' tooltip while they edit the spot-count cutoff (ThreshCountOn).
+ON_COUNT_TIP = (
+    "A cell is ON when its spot count is above this — drives the "
+    "fraction-on series and the binary overlay. -1 counts every cell, "
+    "including the ones carrying no spots. Same value as the Cell Gating "
+    "tab's ThreshCountOn."
+)
+#: The ON-cutoff quick-edits' tooltip while they edit the intensity cutoff (ThreshFracOn).
+ON_INTENSITY_TIP = (
+    "ON/OFF intensity threshold for the active channel — cells above it "
+    "count toward the fraction-above- and mean-above-threshold series. "
+    "Edits the same value as the Cell Gating tab's ThreshFracOn."
+)
+
+
+def on_cutoff_caption(count: bool) -> str:
+    """What an ON-cutoff quick-edit is called while it edits the count cutoff (*count*) or the intensity one."""
+    return "ON spots" if count else "ON threshold"
+
+
 def refresh_thresh_frac_quick_edit(ctx) -> None:
-    """Sync the ON-cutoff quick-edit Steppers to the active channel's cutoff.
+    """Sync the ON-cutoff quick-edits to the active channel's cutoff.
 
     There are three of these quick-edits — Plotting's band, the Segmentation
     (Review Image) controls row, and the Image Table controls row — all editing
     one per-channel value. *Which* value follows the selected Property: an
     intensity metric edits ThreshFracOn, a spot count edits ThreshCountOn. The
     caption and the range move with the target in the same pass, so the number on
-    screen is always the number being written; the range has to widen *before*
-    the value is set, because ``Stepper.setValue`` clamps to it and the count
-    default is negative — a stepper still pinned at ``minimum=0`` would silently
-    display 0, which means "cells with at least one spot" rather than "every
-    cell".
+    screen is always the number being written.
 
-    Signals are blocked so this display sync doesn't loop back through the write
-    handler (``Stepper.setValue`` emits ``valueChanged``). No-op for any stepper
-    that hasn't been built yet.
+    The Plotting band's is a control spec (``review/core/plotting_band.py``,
+    ``ON_CUTOFF``) on the band's binder: its caption, range, places, tooltip and
+    value are read from the state by the binder, which sets the range before the
+    value, and its row and page are retitled by the binder's own after-refresh
+    hook. So for it this re-reads the binder (:func:`refresh_plotting_band`).
+
+    The other two are hand-built ``Stepper``s, synced here: the range has to
+    widen *before* the value is set, because ``Stepper.setValue`` clamps to it
+    and the count default is negative — a stepper still pinned at ``minimum=0``
+    would silently display 0, which means "cells with at least one spot" rather
+    than "every cell". Signals are blocked so this display sync doesn't loop
+    back through the write handler (``Stepper.setValue`` emits
+    ``valueChanged``). No-op for any stepper that hasn't been built yet.
 
     A8/D-thresh: ctx-native — the status-chip refresh and the cutoff read both
     take ``ctx``, and each quick-edit stepper resolves through ``ctx.widgets``.
     """
-    _COUNT_TIP = (
-        "A cell is ON when its spot count is above this — drives the "
-        "fraction-on series and the binary overlay. -1 counts every cell, "
-        "including the ones carrying no spots. Same value as the Cell Gating "
-        "tab's ThreshCountOn."
-    )
-    _INTENSITY_TIP = (
-        "ON/OFF intensity threshold for the active channel — cells above it "
-        "count toward the fraction-above- and mean-above-threshold series. "
-        "Edits the same value as the Cell Gating tab's ThreshFracOn."
-    )
 
     def _sync(attr: str, *, channel: str | None = None,
               label_attr: str | None = None) -> None:
@@ -1398,7 +1457,7 @@ def refresh_thresh_frac_quick_edit(ctx) -> None:
             # spots", so a suffix repeats in the one place the user is typing.
             stepper.setSuffix("")
             stepper.setValue(float(value))
-            stepper.setToolTip(_COUNT_TIP if count else _INTENSITY_TIP)
+            stepper.setToolTip(ON_COUNT_TIP if count else ON_INTENSITY_TIP)
             # setRange / setDecimals / setSuffix each re-run Stepper._update_size,
             # which resets the width bounds — undoing the setFixedWidth its host
             # row applied at build time and reflowing the band. Re-pin it —
@@ -1409,24 +1468,12 @@ def refresh_thresh_frac_quick_edit(ctx) -> None:
             stepper.blockSignals(blocked)
         lbl = ctx.widgets.get_or_none(label_attr) if label_attr else None
         if lbl is not None:
-            lbl.setText("ON spots" if count else "ON threshold")
+            lbl.setText(on_cutoff_caption(count))
 
-    # Plotting + Segmentation quick-edits have no channel picker of their own —
-    # they edit the app's ACTIVE channel, so they follow it.
-    _sync("_plotting_thresh_frac_stepper", label_attr="_plotting_thresh_frac_lbl")
-    # The Plotting box sits on an inspector page behind the band's "ON threshold: … ›" row, which reads its value:
-    # the value was set with signals blocked, so the row is told.
-    thr_row = ctx.widgets.get_or_none("_plotting_thresh_frac_btn")
-    if thr_row is not None:
-        from review.core import inspector_panels
-
-        # The row and its page are titled what the caption says — "ON spots" for a spot count — not the title they
-        # were built with (review row C4).
-        caption = ctx.widgets.get_or_none("_plotting_thresh_frac_lbl")
-        panel = inspector_panels.panel_of(thr_row)
-        if caption is not None and panel is not None:
-            panel.title = caption.text()
-        inspector_panels.refresh(thr_row)
+    # The Plotting band's quick-edit has no channel picker of its own — it edits
+    # the app's ACTIVE channel; its binder re-reads it, its row and its page.
+    refresh_plotting_band(ctx)
+    # The Segmentation quick-edit follows the active channel too.
     _sync("_review_thresh_frac_stepper", label_attr="_review_thresh_frac_lbl")
 
     # The Image Table quick-edit has its OWN channel dropdown, so it must follow

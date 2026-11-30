@@ -33,7 +33,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QComboBox, QPlainTextEdit  # noqa: E402
+from PySide6.QtWidgets import QPlainTextEdit  # noqa: E402
 
 from review.features.stats.controller import (  # noqa: E402
     stats_on_test_change,
@@ -56,6 +56,10 @@ class _Widgets:
 
     def has(self, name):
         return self._m.get(name) is not None
+
+    def register(self, name, widget):
+        self._m[name] = widget
+        return widget
 
 
 def _ctx(widgets, *, show_significance=True, pairwise=None):
@@ -165,11 +169,21 @@ def _tp_menu_ctx(qtbot, monkeypatch, timepoints, *, current=None):
 
     from review.features.stats import controller as ctrl
 
-    cb = QComboBox(); qtbot.addWidget(cb)
-    ch_cb = QComboBox(); qtbot.addWidget(ch_cb)
-    ctx, _emitted = _ctx({"_stats_tp_cb": cb, "_stats_channel_cb": ch_cb})
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.features.stats import controls
+    from ui.controls.build import ColumnRows, render_rows
+
+    ctx, _emitted = _ctx({})
     ctx.state.dataset.well_paths = {"A01": None}
     ctx.state.channel.fluor_channels = ["gfp"]
+    # The Timepoint and Channel controls are the page's own specs, kept on the state by the real binder; the host is
+    # held on the ctx (qtbot keeps only a weak reference).
+    ctx._host = QWidget()
+    qtbot.addWidget(ctx._host)
+    render_rows(ColumnRows(ctx._host, QVBoxLayout(ctx._host)), controls.placed("channel", "timepoint"),
+                controls.binder_for(ctx), registry=ctx.widgets)
+    cb = ctx.widgets.get_or_none("_stats_tp_cb")
 
     frame = pd.DataFrame({"timepoint_hours": list(timepoints)})
     monkeypatch.setattr(ctrl, "get_rows", lambda _c, _l: frame, raising=False)
@@ -273,9 +287,10 @@ def _built_panel(qtbot, monkeypatch, timepoints=(0.0, 24.0, 48.0)):
 
     # ``set_active_metric`` propagates the Property to global channel state and
     # has its own tests; what is under test here is the invalidation that runs
-    # before it, so it is recorded rather than executed.
-    monkeypatch.setattr(ctrl, "set_active_metric", lambda _c, _m: None,
-                        raising=False)
+    # before it, so only its effect on the state is kept: the Property control *is* the active metric, so a stand-in
+    # that changed nothing would have the control read back the old one.
+    monkeypatch.setattr(ctrl, "set_active_metric",
+                        lambda c, m: setattr(c.state.channel, "active_metric", m), raising=False)
 
     stats = StatsState()
     emitted: list[object] = []
@@ -285,7 +300,7 @@ def _built_panel(qtbot, monkeypatch, timepoints=(0.0, 24.0, 48.0)):
         plot=SimpleNamespace(show_significance=True, use_fov_replicates=False),
         channel=SimpleNamespace(active_channel="gfp",
                                 fluor_channels=["gfp", "cy5"],
-                                smfish_channels=[], ratio_metrics=[],
+                                smfish_channels=[], ratio_metrics=[], label_to_channel_key={},
                                 shape_features=[], active_metric="mean_intensity"),
         dataset=SimpleNamespace(well_paths={"A01": None}),
     )

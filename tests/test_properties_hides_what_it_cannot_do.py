@@ -31,6 +31,8 @@ import hashlib
 import io
 import types
 
+from tests._properties_access import keys
+
 import pytest
 
 from review.core.cell_gating_state import CellGatingState
@@ -205,7 +207,7 @@ def test_the_group_label_size_row_is_still_offered_on_a_bar_plot(
 def test_no_axis_limits_or_log_rows_are_offered(qtbot, monkeypatch):
     _app, sb = _sidebar(qtbot, monkeypatch, kind="_heatmap_fig")
     assert _row_labels(sb, "Limits & scale") == []
-    assert not {"x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max", "x_log", "y_log"} & set(sb._getters), sb._getters
+    assert not {"x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max", "x_log", "y_log"} & keys(sb), keys(sb)
 
 
 def test_the_axis_limit_rows_are_still_offered_on_a_line_plot(qtbot, monkeypatch):
@@ -217,7 +219,7 @@ def test_the_axis_limit_rows_are_still_offered_on_a_line_plot(qtbot, monkeypatch
 def test_the_colour_limits_row_is_offered_on_the_nanowells_figure(qtbot, monkeypatch):
     _app, sb = _sidebar(qtbot, monkeypatch, kind="_nw_fig")
     assert "Color limits" in _row_labels(sb, "Limits & scale")
-    assert {"c_lim_min", "c_lim_max"} <= set(sb._getters)
+    assert {"c_lim_min", "c_lim_max"} <= keys(sb)
 
 
 def test_the_log_scale_rows_are_still_offered_on_a_line_plot(
@@ -318,9 +320,6 @@ def _drawn_heatmap(monkeypatch):
         "_heatmap_fig": fig, "_heatmap_ax": ax,
         "_heatmap_canvas": types.SimpleNamespace(draw_idle=lambda: None),
         "_heatmap_cax": cax,
-        "_heatmap_metric_cb": types.SimpleNamespace(
-            currentText=lambda: HM.METRIC_MEAN),
-        "_heatmap_tp_cb": types.SimpleNamespace(currentIndex=lambda: 0),
     }
     ctx = types.SimpleNamespace(
         window=None,
@@ -336,7 +335,7 @@ def _drawn_heatmap(monkeypatch):
                 use_scatter_thresh=False, use_scatter_gates=False,
                 scatter_gates=[], thresh_choices=None, selected_gate=None),
             heatmap=types.SimpleNamespace(
-                tp_values=[0.0], scale_mode="Auto", vmin=None, vmax=None,
+                tp_values=[0.0], aggregation=HM.METRIC_MEAN, scale_mode="Auto", vmin=None, vmax=None,
                 repset_avg=False, log_scale=False, show_error=False,
                 label_from_sample_map=False, active_layout_name="Block"),
         ),

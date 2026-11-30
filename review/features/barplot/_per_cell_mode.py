@@ -4,7 +4,7 @@
 shape saved views have always had. :func:`per_cell_mode` is the one reading of them: every site that asks "is a
 per-cell mode on, and which" — the renderer's dispatch, its declines, the cell-scope note — asks it, so a fourth mode
 cannot be forgotten by one of them. :func:`set_per_cell_mode` is the one writer, and :func:`sync_controls` puts the
-popover's **Show** selector, **Smooth** slider and **Bins** box back in step with the state; ``redraw_bars`` calls it
+popover's controls back in step with the state through the page's binder (**Show**, **Smooth**, **Bins**); ``redraw_bars`` calls it
 through ``refresh_bar_layout_btn_state`` so a restored view, a reset or a toggle all leave the controls telling the
 truth.
 
@@ -21,6 +21,13 @@ MODES = ((BARS, "Bars"), (BEESWARM, "Beeswarm"), (VIOLIN, "Violin"), (HISTOGRAM,
 MODE_KEYS = tuple(key for key, _label in MODES)
 #: How each per-cell mode is named where a figure or a note points at the control.
 MODE_NAMES = {BEESWARM: "Beeswarm", VIOLIN: "Violin", HISTOGRAM: "Histogram"}
+#: The Smooth slider's range, in percent of the default kernel bandwidth.
+SMOOTH_MIN, SMOOTH_MAX = 5, 200
+
+
+def clamp_smooth(value) -> int:
+    """*value* as a Smooth percentage inside the slider's range."""
+    return max(SMOOTH_MIN, min(SMOOTH_MAX, int(value)))
 
 
 def per_cell_mode(bar) -> str:
@@ -64,21 +71,19 @@ def set_hist_bins(ctx, bins, redraw=None) -> None:
         redraw(ctx)
 
 
+def set_violin_smooth(ctx, value, redraw=None) -> None:
+    """The Smooth slider's handler: store the percentage, and *redraw(ctx)* when a violin is drawn."""
+    value = clamp_smooth(value)
+    if ctx.state.bar.violin_smooth == value:
+        return
+    ctx.state.bar.violin_smooth = value
+    if redraw is not None and per_cell_mode(ctx.state.bar) == VIOLIN:
+        redraw(ctx)
+
+
 def sync_controls(ctx) -> None:
-    """The Show selector on the state's mode; Smooth usable only under Violin, Bins only under Histogram."""
-    mode = per_cell_mode(ctx.state.bar) or BARS
-    seg = ctx.widgets.get_or_none("_bar_show_seg")
-    slider = ctx.widgets.get_or_none("_violin_slider")
-    spin = ctx.widgets.get_or_none("_hist_bins_spin")
-    if seg is not None and seg.currentData() != mode:
-        blocked = seg.blockSignals(True)
-        seg.setCurrentByData(mode)
-        seg.blockSignals(blocked)
-    if slider is not None:
-        slider.setEnabled(mode == VIOLIN)
-    if spin is not None:
-        spin.setEnabled(mode == HISTOGRAM)
-        if spin.value() != ctx.state.bar.hist_bins:
-            blocked = spin.blockSignals(True)
-            spin.setValue(ctx.state.bar.hist_bins)
-            spin.blockSignals(blocked)
+    """Every control of the page back on the state, through the binder (Show; Smooth, usable only under Violin; Bins,
+    usable only under Histogram)."""
+    binder = ctx.widgets.get_or_none("_bar_binder")
+    if binder is not None:
+        binder.refresh()

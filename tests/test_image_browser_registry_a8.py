@@ -30,8 +30,8 @@ _IMAGE_TABLE = (
 )
 
 _CELL_BROWSER = (
-    "_cell_browser_channel_host", "_cell_browser_lut_btn", "_cell_browser_lut_panel",
-    "_cell_browser_lut_layout", "_cell_browser_boundary_cb", "_cell_browser_label_spot_cb",
+    "_cell_browser_channel_host", "_cell_browser_lut_btn",
+    "_cell_browser_boundary_cb", "_cell_browser_label_spot_cb",
     "_cell_browser_source_seg", "_cell_browser_pagesize_edit", "_cell_browser_load_more_btn",
     "_cell_browser_generate_btn", "_cell_browser_count_label", "_cell_browser_grid",
     "_cell_browser_grid_host",

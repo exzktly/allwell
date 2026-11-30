@@ -10,6 +10,8 @@ fresh form's, so a field the load fails to restore shows as a difference.
 
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 import copy
 import json
 
@@ -39,7 +41,7 @@ def _tab(qtbot):
 
     t = AnalyzeTab()
     qtbot.addWidget(t)
-    t._remote_cb.addItem("bench-box", userData="bench-box")
+    add_remote(t, "bench-box")
     return t
 
 

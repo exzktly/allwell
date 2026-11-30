@@ -256,8 +256,8 @@ def test_the_checklist_disables_what_cannot_be_copied(qtbot, tmp_path):
     dialog = CopyAnalysisDialog(fits, "plateA")
     qtbot.addWidget(dialog)
     assert dialog.selected_keys() == ["sample_definitions", "gating", "ratios", "saved_plots"]
-    assert not dialog._boxes["export_groups"].isEnabled()
-    dialog._boxes["saved_plots"].setChecked(False)
+    assert not dialog.binder.widget("copy_export_groups").isEnabled()
+    dialog.binder.widget("copy_saved_plots").setChecked(False)
     assert "saved_plots" not in dialog.selected_keys()
 
 

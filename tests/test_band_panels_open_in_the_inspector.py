@@ -101,14 +101,18 @@ def test_multivariate_features_is_the_one_multi_select_and_a_tick_reaches_the_ma
     (features,) = [b for b in _buttons(ctx, window) if panels.panel_of(b).title == "Features"]
     st = ctx.state.feature_slice("multivariate")
     features.click()
-    picker = ctx.widgets.get("_mv_feature_list")
+    from tests._fold_change_page import spec_widget
+
+    picker = spec_widget(svc.inspector(ctx).currentWidget(), "features")     # a spec, built when the row opens
     assert isinstance(picker, MultiSelect) and svc.inspector(ctx).isAncestorOf(picker)
     assert picker.headings(), "the columns are not captioned by family"
     boxes, keys = picker.boxes(), picker.keys()
     assert len(boxes) >= 3
     # A saved choice is shown ticked when the page is filled — the second column, so "none" and "the first" differ.
     st.feature_cols = [keys[1]]
-    ctx.runtime.multivariate.refresh_feature_picker()
+    from review.features.multivariate import controller as mvc
+
+    mvc.mv_refresh_inputs(ctx)
     boxes, keys = picker.boxes(), picker.keys()
     assert [b.isChecked() for b in boxes] == [i == 1 for i in range(len(boxes))]
     before = list(st.feature_cols)
@@ -157,7 +161,7 @@ def test_line_fold_change_inside_the_inspector_writes_the_shared_fold_change_sta
     fold.click()
     QApplication.processEvents()
     content = panels.panel_of(fold).content
-    baseline = next(c for c in content.findChildren(QComboBox) if type(c).__name__ == "_BaselineCombo")
+    baseline = next(c for c in content.findChildren(QComboBox) if c.property("specId") == "fc_baseline")
     assert baseline.isVisibleTo(window), "the Fold change page does not show its baseline control"
     assert ctx.state.plot.fc_vs_t0_on is False
     baseline.setCurrentIndex(baseline.findText(_EARLIEST_LABEL))
@@ -401,5 +405,6 @@ def test_multivariate_s_modes_are_its_tabs(qtbot, mini_dataset):
     bar.setCurrentIndex(2)
     assert ctx.state.feature_slice("multivariate").mode == mv_state.MODE_CLUSTERING
     ctx.state.feature_slice("multivariate").mode = mv_state.MODE_FACET
-    ctx.runtime.multivariate.sync_controls()                # a restore writes the state, then syncs
+    from review.features.multivariate.controller import refresh_controls
+    refresh_controls(ctx)                                   # a restore writes the state, then re-reads the controls
     assert bar.tabData(bar.currentIndex()) == mv_state.MODE_FACET

@@ -212,57 +212,66 @@ def heatmap_empty_reason(ctx) -> EmptyReason | None:
 
 
 def _selected_metric(ctx) -> str:
-    cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
-    if cb is None:
-        return METRIC_MEAN
-    return str(cb.currentText() or METRIC_MEAN)
+    """The aggregation the grid draws: ``HeatmapState.aggregation`` (its control is
+    ``controls.SPECS['aggregation']``)."""
+    return str(ctx.state.heatmap.aggregation or METRIC_MEAN)
 
 
-def _selected_cmap(ctx) -> str:
-    cb = ctx.widgets.get_or_none("_heatmap_cmap_cb")
-    if cb is None:
-        return "viridis"
-    # v2 LutSelector exposes lut() + isReversed() rather than currentText().
-    if hasattr(cb, "lut"):
-        name = cb.lut() or "viridis"
-        if hasattr(cb, "isReversed") and cb.isReversed():
-            name = f"{name}_r"
-        return name
-    return str(cb.currentText() or "viridis")
+def selected_cmap(ctx) -> str:
+    """The colour map the grid draws, ``name`` or ``name_r`` for a reversed one: ``HeatmapState.cmap_name`` (its control
+    is ``controls.SPECS['cmap']``), viridis until one is set."""
+    return str(getattr(ctx.state.heatmap, "cmap_name", None) or "viridis")
 
 
-def _selected_tp(ctx) -> float | None:
-    cb = ctx.widgets.get_or_none("_heatmap_tp_cb")
-    tps: list[float] = list(ctx.state.heatmap.tp_values or [])
-    if cb is None or not tps:
+def shown_timepoint(ctx) -> float | None:
+    """The timepoint the page draws: the page's timepoint nearest the shared focus timepoint (N5, shared with
+    Distribution through ``review/core/timepoint_sync.py``), or the first when none is set — what its Timepoint
+    control shows (``controls.HeatmapStore``), the export writes, the cell export scope names and the saved view
+    stores. ``None`` with no timepoint loaded."""
+    tps = [float(t) for t in (ctx.state.heatmap.tp_values or [])]
+    if not tps:
         return None
-    idx = max(0, min(cb.currentIndex(), len(tps) - 1))
-    return tps[idx]
+    i = nearest_index(tps, current_focus_tp(ctx))
+    return tps[i if i is not None else 0]
 
 
-def sync_heatmap_timepoint_to_focus(ctx) -> None:
-    """Move the combo to the shared focus timepoint (N5) when one is set and
-    present in this tab's timepoints — so a timepoint chosen on another
-    plotting tab (Distribution) is reflected here. Signals are blocked so this
-    silent sync never re-fires ``_on_tp_changed``. No-op when no focus is set.
+def set_timepoint(ctx, tp) -> None:
+    """The page's Timepoint chosen: publish it as the shared focus timepoint (N5). In Split View the other pane redraws
+    live from the signal; otherwise the value is set silently, this page redraws, and the other tabs pick it up on
+    their next show."""
+    from review.core.timepoint_sync import set_focus_tp
 
-    ``setCurrentIndex`` alone repaints the combo's own "Timepoint: …" text —
-    it's a LabeledComboBox reading its item text, not a separate label to
-    update in step."""
-    focus = current_focus_tp(ctx)
-    if focus is None:
-        return
-    tps: list[float] = list(ctx.state.heatmap.tp_values or [])
-    i = nearest_index(tps, focus)
-    if i is None:
-        return
-    cb = ctx.widgets.get_or_none("_heatmap_tp_cb")
-    if cb is not None and cb.currentIndex() != i:
-        blocked = cb.blockSignals(True)
-        try:
-            cb.setCurrentIndex(i)
-        finally:
-            cb.blockSignals(blocked)
+    if ctx.runtime.split.active:
+        set_focus_tp(ctx, tp)
+    else:
+        set_focus_tp(ctx, tp, emit=False)
+        redraw_heatmap(ctx)
+
+
+def refresh_controls(ctx) -> None:
+    """Re-read every control of the page from the state (``ui.controls.binding.Binder``)."""
+    binder = ctx.widgets.get_or_none("_heatmap_binder")
+    if binder is not None:
+        binder.refresh()
+
+
+def persist_settings(ctx) -> None:
+    """Save the page's display settings to disk (debounced by the persistence registry)."""
+    try:
+        ctx.persistence.schedule_save("heatmap_layouts")
+    except Exception:
+        swallowed()  # was: pass (silent except)
+
+
+def transpose_layout(ctx) -> None:
+    """Swap the rows and columns of the active layout, then redraw and refresh the layout panel."""
+    from review.features.heatmap.layout_view import (
+        _ensure_sidebar_layout, _persist_and_redraw, refresh_heatmap_layout_panel,
+    )
+    layout = _ensure_sidebar_layout(ctx)
+    layout.transpose()
+    _persist_and_redraw(ctx)
+    refresh_heatmap_layout_panel(ctx)
 
 
 def _repsets_loaded(ctx) -> list:
@@ -727,9 +736,11 @@ def _draw_heatmap(ctx) -> None:
     if ax is None or canvas is None or fig is None:
         return
 
+    # The controls follow what is about to be drawn: the timepoint the shared focus moved to, the aggregations the
+    # active Property can offer.
+    refresh_controls(ctx)
     layout = active_layout(ctx)
-    sync_heatmap_timepoint_to_focus(ctx)
-    tp = _selected_tp(ctx)
+    tp = shown_timepoint(ctx)
     if tp is None:
         # Try to derive from the data; if still none, leave the canvas blank.
         ax.clear()
@@ -759,7 +770,7 @@ def _draw_heatmap(ctx) -> None:
         ctx, val_col, channel=ctx.state.channel.active_channel)
     fluor_gates = get_all_fluor_gates(ctx)
     ratios = ctx.state.channel.ratio_index
-    cmap_name = _selected_cmap(ctx)
+    cmap_name = selected_cmap(ctx)
 
     nw = nanowell_grid(ctx, layout, tp, lambda ws: _expand_repset_wells(ctx, ws))
     arr, err, cell_well_index = _grid_values(ctx, layout, tp, metric, val_col, threshold, fluor_gates, nw)

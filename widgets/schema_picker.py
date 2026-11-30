@@ -292,6 +292,11 @@ class SchemaPicker(QWidget):
         """Set the separator. Emits ``changed``."""
         self._sep_edit.setText(sep or DEFAULT_SEP)
 
+    def bindingAdapter(self):  # Qt naming
+        """``(getter, setter, signal)`` for ``ui.controls.build.adopt``: the schema string, set from the host, and the
+        picker's own change signal."""
+        return self.schema, self.setSchema, self.changed
+
     # ── the widgets themselves, for a host that must reach one ───────────────
     @property
     def schema_edit(self) -> QLineEdit:

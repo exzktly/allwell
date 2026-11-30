@@ -459,7 +459,9 @@ def test_the_display_tab_s_picker_moves_the_state(loaded_app, qtbot,
     from review.features.barplot import tab_view as bar_tab_view
 
     redraws: list[int] = []
-    monkeypatch.setattr(bar_tab_view, "redraw_bars",
+    from review.features.barplot import controls as bar_controls
+
+    monkeypatch.setattr(bar_controls, "redraw_bars",
                         lambda _ctx: redraws.append(1))
 
     # A dataset is loaded: the band — and with it the panels its buttons

@@ -76,7 +76,7 @@ class AnalyzeRunProblemsMixin:
                       live: bool = False) -> list[RunProblem]:
         """Every reason the form cannot run now, in the order to fix them."""
         problems: list[RunProblem] = []
-        raw = self._input_edit.text().strip()
+        raw = self._form_state.input_dir.strip()
         detect = self._auto_detect_on()
         if not raw and not for_queue:
             problems.append(RunProblem("Data", "Input Error", "No input folder selected."))

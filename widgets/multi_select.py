@@ -197,9 +197,12 @@ class MultiSelectButton(QWidget):
 
     def __init__(self, parent: QWidget | None = None, *,
                  noun: str = "selected", empty_text: str = "None selected",
-                 title: str = "") -> None:
+                 title: str = "", plain: bool = False) -> None:
         super().__init__(parent)
         self.setObjectName("MultiSelectButton")
+        #: A plain button reads exactly what its face formatter says — no ``›`` after it — and keeps the tooltip it was
+        #: given rather than listing the ticked labels (a band control whose caller words the whole face).
+        self._plain = bool(plain)
         self._noun = noun
         self._empty_text = empty_text
         self._title = title or noun.capitalize()
@@ -267,6 +270,11 @@ class MultiSelectButton(QWidget):
         """What the button reads now."""
         return self._button.text()
 
+    def faceButton(self) -> QPushButton:  # noqa: N802 — Qt naming
+        """The button the picker is drawn as: a form that lays controls out as labelled rows reads its "Label: value"
+        face, puts the label in its label column and paints the face as the value."""
+        return self._button
+
     def checkedIndices(self) -> list[int]:
         return [i for i, on in enumerate(self._checked) if on]
 
@@ -294,6 +302,26 @@ class MultiSelectButton(QWidget):
         self._locked = list(keys or [])
         self._sync_page()
 
+    # ── binding (``ui.controls.build.adopt``) ────────────────────────────────
+    def bindingAdapter(self):
+        """``(getter, setter, change_signal)``: the value is the list of ticked data, in option order. A bare widget:
+        it knows nothing of the app that binds it."""
+        return self.checkedData, self.setCheckedData, self.changed
+
+    def bindingSetOptions(self, options) -> None:
+        """Make *options* (objects with ``.value`` and ``.label``) the entries, keeping the ticks of those still listed.
+        Never emits ``changed``: the list is not the selection."""
+        entries = [(o.value, o.label) for o in options]
+        if entries == [(d, t) for d, t in zip(self._data, self._labels)]:
+            return
+        kept = set(self.checkedData())
+        self.clear()
+        for value, label in entries:
+            self.addItem(label, value)
+        self._checked = [value in kept for value, _label in entries]
+        self._refresh_summary()
+        self._sync_page()
+
     def setOpener(self, opener: Callable[[MultiSelectButton], None] | None) -> None:
         """Show the page through *opener* (an inspector's push) instead of in
         a window of this button's own."""
@@ -318,12 +346,26 @@ class MultiSelectButton(QWidget):
         self._apply([bool(value)] * len(self._checked))
 
     def _set_face(self, text: str) -> None:
-        self._button.setText(f"{text} {CHEVRON}")
+        self._button.setText(text if self._plain else f"{text} {CHEVRON}")
+
+    def click(self) -> None:
+        """Press the button: show the list (a person's click, for a caller that drives it as one)."""
+        self._button.click()
+
+    def refreshFace(self) -> None:
+        """Word the face again: for a formatter that reads state this widget does not hold."""
+        self._refresh_summary()
+
+    def setToolTip(self, text: str) -> None:  # noqa: N802 — Qt's name
+        super().setToolTip(text)
+        if self._plain:
+            self._button.setToolTip(text)         # the face covers the widget: it carries the tip too
 
     def _refresh_summary(self) -> None:
         if self._face is not None:
             self._set_face(self._face(self.checkedData(), list(self._data)))
-            self._button.setToolTip(", ".join(self.checkedLabels()))
+            if not self._plain:
+                self._button.setToolTip(", ".join(self.checkedLabels()))
             return
         total = len(self._labels)
         n = sum(self._checked)

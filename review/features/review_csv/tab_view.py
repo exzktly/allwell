@@ -17,10 +17,9 @@ refresh_review_csv_rows = _lazy(_RCSV, "refresh_review_csv_rows")
 from widgets.labeled_combo import unlabelled
 
 from widgets.page_body import build_page_body
-from ui import buttons
-
-#: The button that does what double-clicking a row does.
-OPEN_ROW_TEXT = "Open in Segmentation"
+from review.features.review_csv import controls
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
 
 
 def open_selected_row(ctx) -> None:
@@ -58,17 +57,15 @@ def build_review_csv_tab(ctx, parent: QWidget) -> None:
     )
     ctrl.add_scope("Timepoint", tp_cb)
 
-    refresh_btn = buttons.default("Refresh", ctrl)
-    refresh_btn.clicked.connect(lambda _=False: refresh_review_csv(ctx))
-    ctrl.add_action(refresh_btn)
-
-    # What double-clicking a row does, as a button a user can see: open the
-    # selected row's cell in Segmentation. Enabled while a row is selected.
-    open_btn = reg.register("_review_csv_open_btn", buttons.default(OPEN_ROW_TEXT, ctrl))
-    open_btn.setToolTip("Show the selected row's cell in Segmentation "
-                        "(double-clicking the row does the same)")
-    open_btn.setEnabled(False)
-    ctrl.add_action(open_btn)
+    # Refresh and Open in Segmentation are specs (``controls.SPECS``) kept on the table's selection by one binder:
+    # Open does what double-clicking a row does, as a button a user can see, and is greyed saying why until a row is
+    # selected.
+    store = controls.ReviewCsvStore(ctx)
+    store.on_refresh = lambda: refresh_review_csv(ctx)
+    store.on_open = lambda: open_selected_row(ctx)
+    binder = reg.register("_review_csv_binder", Binder(store))
+    for button in render_actions(controls.SPECS, binder, registry=reg):
+        ctrl.add_action(button)
 
     table = reg.register("_review_csv_table", QTableWidget(0, 0, parent))
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
@@ -84,9 +81,8 @@ def build_review_csv_tab(ctx, parent: QWidget) -> None:
     table.itemDoubleClicked.connect(
         lambda item: on_review_csv_row_double_click(ctx, item)
     )
-    open_btn.clicked.connect(lambda _=False: open_selected_row(ctx))
-    table.itemSelectionChanged.connect(
-        lambda: open_btn.setEnabled(bool(table.selectedItems())))
+    table.itemSelectionChanged.connect(binder.refresh)
+    binder.refresh()
     from review.core.ui_helpers import no_selection_reason, wrap_with_empty_state
     layout.addWidget(wrap_with_empty_state(
         ctx.window, table, icon="file-spreadsheet",

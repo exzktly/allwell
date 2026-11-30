@@ -206,9 +206,9 @@ def draw_violin(
     blank with no violin shape.
 
     *bw* — explicit KDE bandwidth (matches the on-tab slider value /
-    100). When None, falls back to the on-tab ``_violin_slider`` widget;
-    the batch export passes its own bw so the figure does not depend on
-    the live tab's slider state.
+    100). When None, falls back to the tab's Smooth setting
+    (``BarPlotState.violin_smooth``); the batch export passes its own bw so
+    the figure does not depend on the live tab's state.
     """
     try:
         from scipy.stats import gaussian_kde  # noqa: F401 — the violin's one dependency, checked before any read
@@ -219,9 +219,7 @@ def draw_violin(
                          color=tokens_for(ax_mean)[2], fontsize=9), muted=True)
         return
     if bw is None:
-        slider = ctx.widgets.get_or_none("_violin_slider")
-        bw_raw = float(slider.value()) / 100.0 if slider is not None else 1.0
-        bw = max(0.05, bw_raw)
+        bw = max(0.05, float(ctx.state.bar.violin_smooth) / 100.0)
     else:
         bw = max(0.05, float(bw))
     _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t, tp_str, threshold,

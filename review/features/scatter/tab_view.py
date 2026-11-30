@@ -98,14 +98,14 @@ def build_scatter_tab(ctx, parent: QWidget) -> None:
         # toggle — restoring a saved view calls this directly — and a toggle
         # left showing the other mode is worse than no toggle. Reached through
         # the widget registry so the feature still does not import the shell.
-        toggle = ctx.widgets.get_or_none("_plotting_scatter_view")
-        if toggle is not None:
-            blocked = toggle.blockSignals(True)
-            try:
-                toggle.setCurrentByData(mode)
-            finally:
-                toggle.blockSignals(blocked)
+        band_binder = ctx.widgets.get_or_none("_plotting_binder")
+        if band_binder is not None:
+            band_binder.refresh()
         _show_mode_controls(ctx, mode)
+        # Which controls the page offers is a predicate of its mode (``controls.ScatterStore.in_mode``).
+        binder = ctx.widgets.get_or_none("_scatter_binder")
+        if binder is not None:
+            binder.refresh()
         # The inspector holds the last mode's pages and figure style until told; a page change would refill it, a
         # mode change is not one (review row C1).
         from review.core import inspector_service

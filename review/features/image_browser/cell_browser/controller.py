@@ -154,12 +154,11 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     st.fovs = read_fovs(ctx)
     st.sort_keys = read_sort_keys(ctx)
     st.channels_on = read_channels(ctx)
-    bcb = getattr(ctx.runtime.cell_browser, "boundary_cb", None)
-    st.show_boundaries = bool(bcb.isChecked()) if bcb is not None else True
-    src = getattr(ctx.runtime.cell_browser, "source_seg", None)
-    st.use_tophat = (src.currentData() == "corrected") if src is not None else False
-    lcb = getattr(ctx.runtime.cell_browser, "label_spot_cb", None)
-    st.label_spot_count = bool(lcb.isChecked()) if lcb is not None else False
+    # The display controls were staged until now (``controls.py``): this is the press that applies them.
+    st.show_boundaries = bool(st.want_boundaries)
+    st.use_tophat = bool(st.want_tophat)
+    st.label_spot_count = bool(st.want_spot_counts)
+    st.page_size = max(1, int(st.want_page_size))
     source = getattr(ctx.runtime.cell_browser, "source_cb", None)
     data = str(source.currentData() or "criteria") if source is not None else "criteria"
     st.scatter_gate_mode = data == "gates"
@@ -167,7 +166,6 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     # Tell the saved-cell store, so Saved Cells can say the set is shown here.
     from review.core.cell_sets import set_browsing
     set_browsing(ctx, st.saved_cells)
-    st.page_size = _page_size(ctx)
 
     # Sort happens inside collect_cells (before the MAX_TOTAL cap, so the cap
     # keeps the top-ordered cells).
@@ -211,9 +209,8 @@ def load_next_page(ctx) -> None:
     # Optimistically advance; on_page_finished reconciles the count.
     st.loaded += len(page)
     _update_count(ctx)
-    btn = getattr(ctx.runtime.cell_browser, "load_more_btn", None)
-    if btn is not None:
-        btn.setEnabled(False)  # re-enabled when the page finishes
+    st.loading_page = True      # Load next is greyed (saying why) until the page finishes
+    refresh_controls(ctx)
 
 
 def on_cell_ready(ctx, payload: dict) -> None:
@@ -241,9 +238,8 @@ def on_page_finished(ctx, payload: dict) -> None:
     st = ctx.runtime.cell_browser.state
     # The same sentence as the count label, so the two cannot disagree about the total.
     _set_status(ctx, count_text(st) + ".")
-    btn = getattr(ctx.runtime.cell_browser, "load_more_btn", None)
-    if btn is not None:
-        btn.setEnabled(ctx.runtime.cell_browser.state.remaining > 0)
+    st.loading_page = False
+    refresh_controls(ctx)
     _set_apply_busy(ctx, False)
 
 
@@ -316,14 +312,11 @@ def rgb_to_pixmap(rgb) -> QPixmap:
     return QPixmap.fromImage(img)
 
 
-def _page_size(ctx) -> int:
-    edit = getattr(ctx.runtime.cell_browser, "pagesize_edit", None)
-    if edit is None:
-        return ctx.runtime.cell_browser.state.page_size
-    try:
-        return max(1, int(float(edit.text().strip())))
-    except (TypeError, ValueError):
-        return ctx.runtime.cell_browser.state.page_size
+def refresh_controls(ctx) -> None:
+    """Re-read the page's spec controls from the state (``ui.controls.binding.Binder``)."""
+    binder = getattr(ctx.runtime.cell_browser, "binder", None)
+    if binder is not None:
+        binder.refresh()
 
 
 def _sync_empty_state(ctx) -> None:
@@ -351,6 +344,7 @@ def _clear_grid(ctx) -> None:
 
 
 def _update_count(ctx) -> None:
+    refresh_controls(ctx)       # what is left to load is what "Load next" offers
     lbl = getattr(ctx.runtime.cell_browser, "count_label", None)
     if lbl is None:
         return

@@ -376,6 +376,7 @@ def _run_line_batch(ctx, groups, out_dir):
     panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._groups = list(groups)
     panel._out_dir_edit.setText(str(out_dir))
+    panel._out_dir_edit.editingFinished.emit()
     panel._run_batch()
     return panel
 
@@ -479,19 +480,22 @@ def test_batch_line_solo_well_error_matches_within_well(ctx, tmp_path):
 # 5. BATCH BAR EXPORT  (bar_panel._run_batch) — pooled and expanded
 # =============================================================================
 
+def _tick_timepoints(panel, wanted):
+    """Tick exactly the *wanted* timepoints in the panel's Timepoints list, as a user ticking its rows does."""
+    for box, key in zip(panel._tp_lb.boxes(), panel._tp_lb.keys(), strict=True):
+        box.setChecked(key in wanted)
+
+
 def _run_bar_batch(ctx, groups, out_dir, *, pool_replicates=True, tps=("0",)):
     from review.features.batch_export import BarBatchExportPanel
 
     panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._groups = list(groups)
     panel._out_dir_edit.setText(str(out_dir))
+    panel._out_dir_edit.editingFinished.emit()
     panel._pool_reps_cb.setChecked(pool_replicates)
     # Restrict to the requested timepoint(s) for tight assertions.
-    panel._tp_lb.clearSelection()
-    for i in range(panel._tp_lb.count()):
-        it = panel._tp_lb.item(i)
-        if it.text() in tps:
-            it.setSelected(True)
+    _tick_timepoints(panel, tps)
     panel._run_batch()
     return panel
 
@@ -615,11 +619,8 @@ def _run_scatter_cells_batch(ctx, groups, out_dir, *, tps=("0.0",)):
                                     use_sidebar_groups=False)
     panel._groups = list(groups)
     panel._out_dir_edit.setText(str(out_dir))
-    panel._tp_lb.clearSelection()
-    for i in range(panel._tp_lb.count()):
-        it = panel._tp_lb.item(i)
-        if it.text() in tps:
-            it.setSelected(True)
+    panel._out_dir_edit.editingFinished.emit()
+    _tick_timepoints(panel, tps)
     panel._run_batch()
     return panel
 
@@ -642,11 +643,7 @@ def test_batch_scatter_cells_replicates_and_single_wells(ctx, tmp_path):
 
 
 def _select_tps(panel, tps) -> None:
-    panel._tp_lb.clearSelection()
-    for i in range(panel._tp_lb.count()):
-        it = panel._tp_lb.item(i)
-        if it.text() in tps:
-            it.setSelected(True)
+    _tick_timepoints(panel, tps)
 
 
 def test_a_mid_run_axis_change_does_not_split_one_scatter_batch(ctx, tmp_path,
@@ -669,6 +666,7 @@ def test_a_mid_run_axis_change_does_not_split_one_scatter_batch(ctx, tmp_path,
                                     use_sidebar_groups=False)
     panel._groups = [_make_mixed_group("Cond1"), _make_mixed_group("Cond2")]
     panel._out_dir_edit.setText(str(tmp_path / "batch_axis"))
+    panel._out_dir_edit.editingFinished.emit()
     _select_tps(panel, ("0.0",))
 
     metric_cb = panel._sc_cells_metric_x_cb
@@ -700,11 +698,8 @@ def _run_scatter_agg_batch(ctx, groups, out_dir, *, tps=("0.0",)):
                                     use_sidebar_groups=False)
     panel._groups = list(groups)
     panel._out_dir_edit.setText(str(out_dir))
-    panel._tp_lb.clearSelection()
-    for i in range(panel._tp_lb.count()):
-        it = panel._tp_lb.item(i)
-        if it.text() in tps:
-            it.setSelected(True)
+    panel._out_dir_edit.editingFinished.emit()
+    _tick_timepoints(panel, tps)
     panel._run_batch()
     return panel
 
@@ -778,8 +773,8 @@ def test_batch_scatter_cells_honors_display_options(ctx, tmp_path, monkeypatch):
 
     grp = BarGroup("Cond1", members=[ReplicateSet("RepA", ["A01", "A02"])],
                    solo_wells=["B01"])
-    col_x = panel._scatter_axis_col(panel._sc_cells_x_cb, panel._sc_cells_metric_x_cb)
-    col_y = panel._scatter_axis_col(panel._sc_cells_y_cb, panel._sc_cells_metric_y_cb)
+    col_x = panel._scatter_axis_col("_sc_cells_x_cb")
+    col_y = panel._scatter_axis_col("_sc_cells_y_cb")
     with panel._app_group_scope(grp):
         data = collect_scatter_data(ctx, col_x, col_y, [0.0],
                                     well_colors=["#888", "#aaa", "#ccc"])
@@ -881,6 +876,7 @@ def _deck_only(panel, out):
     PNGs and CSVs.
     """
     panel._out_dir_edit.setText(str(out))
+    panel._out_dir_edit.editingFinished.emit()
     panel._to_files_cb.setChecked(False)
     panel._to_deck_cb.setChecked(True)
 
@@ -921,6 +917,7 @@ def test_a_line_batch_with_no_destination_but_the_gallery_writes_nothing(
     panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._groups = [_make_mixed_group("Cond1")]
     panel._out_dir_edit.setText(str(out))
+    panel._out_dir_edit.editingFinished.emit()
     panel._to_files_cb.setChecked(False)
     panel._to_gallery_cb.setChecked(True)
     panel._run_batch()
@@ -941,6 +938,7 @@ def test_the_same_batch_with_image_files_on_writes_them(ctx, tmp_path):
     panel = BatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._groups = [_make_mixed_group("Cond1")]
     panel._out_dir_edit.setText(str(out))
+    panel._out_dir_edit.editingFinished.emit()
     panel._to_files_cb.setChecked(True)
     panel._run_batch()
 
@@ -962,13 +960,10 @@ def test_a_bar_batch_with_image_files_off_writes_only_the_deck(ctx, tmp_path):
     panel = BarBatchExportPanel(ctx, None, use_sidebar_groups=False)
     panel._groups = [_make_mixed_group("Cond1")]
     panel._out_dir_edit.setText(str(out))
+    panel._out_dir_edit.editingFinished.emit()
     # The bar list spells its timepoints without a decimal — see
     # ``_run_bar_batch`` above, whose selection this mirrors.
-    panel._tp_lb.clearSelection()
-    for i in range(panel._tp_lb.count()):
-        item = panel._tp_lb.item(i)
-        if item.text() == "0":
-            item.setSelected(True)
+    _tick_timepoints(panel, ("0",))
     panel._to_files_cb.setChecked(False)
     panel._to_deck_cb.setChecked(True)
     panel._run_batch()

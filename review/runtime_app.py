@@ -154,13 +154,13 @@ stats_refresh_map = _lazy("review.features.stats.controller", "stats_refresh_map
 from review.core.ui_helpers import refresh_plot_empty_states
 update_bar_tp_menu, rep_sets_active, refresh_bar_layout_btn_state = _lazy_names("review.features.barplot.controller", "update_bar_tp_menu", "rep_sets_active", "refresh_bar_layout_btn_state")
 bar_well_display_label, collect_bar_items_for_app = _lazy_names("review.features.barplot.collect", "bar_well_display_label", "collect_bar_items_for_app")
-from review.core.channel_state_controller import get_fluor_gate, get_all_fluor_gates, get_thresh_frac_on, set_thresh_frac_on, refresh_thresh_frac_quick_edit, ratio_label_for, active_channel_label, set_ratio_metrics, on_plot_channel_selected, on_metric_selected_global
+from review.core.channel_state_controller import get_fluor_gate, get_all_fluor_gates, get_thresh_frac_on, set_thresh_frac_on, refresh_thresh_frac_quick_edit, ratio_label_for, active_channel_label, set_ratio_metrics
 from review.domain.selections_model import color_for_replicate_set, replicate_display_label, well_display_label
 from review.core.load_controller import load_path_shim
 from review.core.plot_orchestrator import redraw_app
 from review.features.preview.controller import refresh_preview_picker_shim
 review_row_keys, review_norm_fov, review_collect_timepoints, refresh_review_csv, refresh_review_csv_rows, review_effective_included, review_load_rows = _lazy_names("review.features.image_browser.review_image.controller", "review_row_keys", "review_norm_fov", "review_collect_timepoints", "refresh_review_csv", "refresh_review_csv_rows", "review_effective_included", "review_load_rows")
-set_review_image_source, refresh_review_image_source_btn, review_image_set_color, review_image_refresh_color_swatch, reset_review_image_colors, toggle_review_image_binary_mask, refresh_review_image_binary_btn, toggle_review_image_outline, refresh_review_image_outline_btn, toggle_review_image_exclusion_layers, refresh_review_image_layers_btn, draw_review_image, render_review_image_display, review_image_resolve_lut, review_image_auto_lut, review_image_commit_lut, review_image_zoom_step, apply_review_image_cursor, set_review_image_include_mode, invalidate_review_image_frame_cache, review_image_get_color = _lazy_names("review.features.image_browser.review_image.renderer", "set_review_image_source", "refresh_review_image_source_btn", "review_image_set_color", "review_image_refresh_color_swatch", "reset_review_image_colors", "toggle_review_image_binary_mask", "refresh_review_image_binary_btn", "toggle_review_image_outline", "refresh_review_image_outline_btn", "toggle_review_image_exclusion_layers", "refresh_review_image_layers_btn", "draw_review_image", "render_review_image_display", "review_image_resolve_lut", "review_image_auto_lut", "review_image_commit_lut", "review_image_zoom_step", "apply_review_image_cursor", "set_review_image_include_mode", "invalidate_review_image_frame_cache", "review_image_get_color")
+set_review_image_source, review_image_set_color, reset_review_image_colors, toggle_review_image_binary_mask, refresh_review_image_binary_btn, toggle_review_image_outline, refresh_review_image_outline_btn, toggle_review_image_exclusion_layers, refresh_review_image_layers_btn, draw_review_image, render_review_image_display, review_image_resolve_lut, review_image_auto_lut, review_image_set_lut, review_image_zoom_step, apply_review_image_cursor, set_review_image_include_mode, invalidate_review_image_frame_cache, review_image_get_color = _lazy_names("review.features.image_browser.review_image.renderer", "set_review_image_source", "review_image_set_color", "reset_review_image_colors", "toggle_review_image_binary_mask", "refresh_review_image_binary_btn", "toggle_review_image_outline", "refresh_review_image_outline_btn", "toggle_review_image_exclusion_layers", "refresh_review_image_layers_btn", "draw_review_image", "render_review_image_display", "review_image_resolve_lut", "review_image_auto_lut", "review_image_set_lut", "review_image_zoom_step", "apply_review_image_cursor", "set_review_image_include_mode", "invalidate_review_image_frame_cache", "review_image_get_color")
 open_scatter_cell_viewer = _lazy("review.features.scatter.cell_viewer_view", "open_scatter_cell_viewer")
 col_for_scatter_axis, col_for_scatter_entry, scatter_axis_metric_key, refresh_scatter_metric_for_axis, refresh_scatter_agg_metric_for_axis, sync_scatter_agg_stat_combos, compose_scatter_agg_stat, update_tp_selection_display, update_scatter_tp_selection_display, on_scatter_axis_change, on_scatter_agg_axis_change = _lazy_names("review.features.scatter.controller", "col_for_scatter_axis", "col_for_scatter_entry", "scatter_axis_metric_key", "refresh_scatter_metric_for_axis", "refresh_scatter_agg_metric_for_axis", "sync_scatter_agg_stat_combos", "compose_scatter_agg_stat", "update_tp_selection_display", "update_scatter_tp_selection_display", "on_scatter_axis_change", "on_scatter_agg_axis_change")
 from review.core.selection_controller import sel_by_id, sel_add, sel_set_hidden, groups_centre_refresh, rebuild_all, sel_color, refresh_sidebar_map_now, plate_commit_deferred, set_selected_wells, invalidate_stats_cache
@@ -303,21 +303,16 @@ class ReviewApp(QWidget):
         # _on_tab_change → view_state.apply_pending_tab_state).
         self._runtime.view_state.pending = None
 
-        # Plot controls — widgets are assigned in _build_ui; keep placeholders
-        # until then so callers can inspect default state. Plot options
-        # (SEM/SD, per-FOV replicates, legend visibility, draw order,
-        # fold-change) live in ``self._app_state.plot`` — see the shims below.
-        # The button/observer lists below stay here: they are widget handles,
-        # not state. attach_plot_toolbar() registers each SEM button in
-        # _sem_btns, so these must exist BEFORE any plot tab is built.
-        self._runtime.sem.btns = []
-        self._runtime.sem.btn = None
-        # Observers notified after _toggle_sem flips the state — for v2 widgets
-        # (e.g. the Statistics SegmentedControl in ExportStyleSidebar) that don't
-        # share the QPushButton API _sem_btns assumes.
+        # Plot controls. Plot options (SEM/SD, per-FOV replicates, legend
+        # visibility, draw order, fold-change) live in ``self._app_state.plot``
+        # — see the shims below. The SEM/SD and per-FOV controls are specs held
+        # by each page's binder (``review.core.statistics_specs``), so there is
+        # no list of buttons here. The observer lists stay: callables notified
+        # after ``toggle_sem`` / ``toggle_fov_replicates`` change the state, for
+        # a listener that is not one of those specs (the Properties sidebar's own
+        # Statistics segment in ExportStyleSidebar). They must exist BEFORE any
+        # plot tab is built.
         self._runtime.sem.observers = []   # callables (use_sem: bool) -> None
-        self._runtime.fov.btns = []
-        self._runtime.fov.btn = None
         self._runtime.fov.observers = []   # callables (use_fov: bool) -> None
         # Channel / timepoint / edit widget handles (_plot_chan_cb,
         # _review_image_chan_cb, _bar_tp_cb, _bar_swarm_cb, _bar_violin_cb,
@@ -354,7 +349,6 @@ class ReviewApp(QWidget):
         # Notes sub-tab text buffer now lives in the typed selection slice
         # (self._app_state.selection.notes_text). Data-dir autosave debouncing
         # lives in the PersistenceRegistry (self._persistence, built below).
-        self._runtime.review_image.source_seg = None
         self._runtime.review_image.color_swatches = {}
         self._runtime.review.focus_curve_popup = None
         for _btn in ("binary_btn", "layers_btn", "outline_btn"):
@@ -429,8 +423,9 @@ class ReviewApp(QWidget):
     def _sync_section_nav_from_notebook(self) -> None: return sync_section_nav_from_notebook(self._ctx)
 
     def _on_section_nav_changed(self, key: str) -> None:
-        if self._section_nav_building:
-            return
+        """What choosing a row of the rail does (the shell's ``section`` action, ``ui/shell_controls.py``): the
+        notebook shows that section, whose own change reports back to the shell state — and the rail follows the state,
+        so a choice Split View intercepts leaves the rail where it was."""
         # Inert Split-View hook (None unless split_view is installed): lets the
         # feature leave split before the rail navigates. Returns False ⇒ proceed.
         hook = _tabctl.split_nav_intercept
@@ -614,15 +609,13 @@ class ReviewApp(QWidget):
 
     # ── Active channel ───────────────────────────────────────────────────────
 
-    def _on_plot_channel_selected(self, source = None) -> None: return on_plot_channel_selected(self._ctx, source)
 
-    def _on_metric_selected_global(self) -> None: return on_metric_selected_global(self._ctx)
 
     # Named ``_stats_property_change`` (not ``_on_stats_property_change``) so the
     # stats results-panel builder can wire the Property combo through the
     # ``ctx.runtime.stats`` namespace (prefix ``_stats_``) without naming the
     # god-object; the body stays fully app-side.
-    def _stats_property_change(self) -> None: return on_stats_property_change(self._ctx)
+    def _stats_property_change(self, label: str = "") -> None: return on_stats_property_change(self._ctx, label)
         # Stats display refreshes on its own when run; nothing to redraw here.
 
     def _toggle_sem(self) -> None: return toggle_sem(self._ctx)

@@ -30,7 +30,7 @@ from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QToolButton, QWidget
 
 from review.core import inspector_service
-from widgets.control_band import ControlBand, ControlBandSlot
+from widgets.control_band import ControlBand, ControlBandSlot, band_of
 from widgets.control_band_form import ROLE_PROPERTY
 from widgets.page_tabs import PageTabs
 
@@ -117,9 +117,7 @@ class _RefreshOnShow(QObject):
 
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802 — Qt naming
         if ev.type() == QEvent.Show:
-            band = obj.parentWidget()
-            while band is not None and not isinstance(band, ControlBand):
-                band = band.parentWidget()
+            band = band_of(obj.parentWidget())
             refresh(getattr(band, "_aw_ctx", None) if band is not None else None)
         return False
 

@@ -110,6 +110,7 @@ def test_the_reported_control_is_covered_by_that(qtbot, qapp):
     qapp.setStyleSheet(theme.qss())
     ctx = SimpleNamespace(
         widgets=_Registry(), window=None,
+        runtime=SimpleNamespace(groups=SimpleNamespace(pair_dir=None, iter_order=None, rep_size=None)),
         state=SimpleNamespace(selection=SelectionState(),
                               dataset=SimpleNamespace(well_paths={})),
         persistence=SimpleNamespace(schedule_save=lambda *_: None),

@@ -352,12 +352,13 @@ def on_notebook_current_changed(ctx, _idx) -> None:
     title = nb.currentName()
     from review.core.app_shell_view import show_page_tabs
     show_page_tabs(app, title)
-    if title and nav.currentKey() != title:
-        app._section_nav_building = True
-        try:
+    if title:
+        # The rail shows the section the notebook shows: the shell's state records it and its binder moves the rail.
+        shell = getattr(app, "_shell", None)
+        if shell is not None:
+            shell.note(section=title)
+        elif nav.currentKey() != title:
             nav.setCurrentKey(title)
-        finally:
-            app._section_nav_building = False
     # Drain any redraws that were deferred while this tab was off-screen --
     # fold-change state mutations (and active-channel changes) now mark
     # non-visible scopes dirty rather than eagerly redrawing both.
@@ -536,23 +537,24 @@ def sync_section_nav_from_notebook(ctx) -> None:
     nb = getattr(app, "_notebook", None)
     if nav is None or nb is None:
         return
-    app._section_nav_building = True
-    try:
-        existing = set(nav.items())
-        for title in nb.pageNames():
-            if title in existing:
-                continue
-            desc = ctx.features.get(title)
-            group = _rail_group_caption(ctx, nav, desc)
-            if group:
-                nav.addCaption(group)
-            nav.addItem(title, icon=(desc.icon or None) if desc else None, key=title)
-            app._section_nav_keys.append(title)
-        cur = nb.currentName() if nb.count() else None
-        if cur:
+    existing = set(nav.items())
+    for title in nb.pageNames():
+        if title in existing:
+            continue
+        desc = ctx.features.get(title)
+        group = _rail_group_caption(ctx, nav, desc)
+        if group:
+            nav.addCaption(group)
+        nav.addItem(title, icon=(desc.icon or None) if desc else None, key=title)
+        app._section_nav_keys.append(title)
+    cur = nb.currentName() if nb.count() else None
+    if cur:
+        # The rail shows the section on show: through the shell's state, whose binder moves the rail.
+        shell = getattr(app, "_shell", None)
+        if shell is not None:
+            shell.note(section=cur)
+        else:
             nav.setCurrentKey(cur)
-    finally:
-        app._section_nav_building = False
 
 
 
@@ -694,6 +696,8 @@ def build_centre_shim(ctx, parent) -> None:
     # currentChanged signal keeps the nav in sync if anything else
     # changes the index (deferred builders, programmatic select_by_text).
     app._sync_section_nav_from_notebook()
-    app._section_nav.currentChanged.connect(app._on_section_nav_changed)
+    # The rail is a spec on the shell binder: choosing a row writes the section, the notebook's change reports it back.
+    app._shell.on("section", app._on_section_nav_changed)
+    app._shell.adopt("section", app._section_nav)
     app._notebook.currentChanged.connect(partial(on_notebook_current_changed, ctx))
 

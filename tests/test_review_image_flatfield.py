@@ -19,16 +19,17 @@ def _set_flatfield_mode(app, mode, background_well=""):
 
 
 def _build_segmentation_panel(app):
-    """Build the Segmentation control strip, which owns the Stage control.
+    """Build the Segmentation control strip and open its Stage page, which holds the Stage control.
 
-    Tab bodies build lazily, so ``loaded_app`` alone leaves
-    ``ctx.runtime.review_image.source_seg`` at its ``None`` default — the
-    builder in ``preview/panel_view.build_review_image_panel`` is what assigns
-    it. Every other Image Browser sub-tab test does the same thing.
+    Tab bodies build lazily, so ``loaded_app`` alone has no Segmentation page; and the Stage page holds only specs,
+    so it is built for the inspector when its row is pressed (``inspector_panels.make_spec_panel``) — the control
+    exists only while the page is on show.
     """
+    from review.core import inspector_panels
     from review.features.image_browser.controller import show_image_browser_subtab
     assert show_image_browser_subtab(app._ctx, "Segmentation")
-    return app._ctx.runtime.review_image.source_seg
+    assert inspector_panels.press(app._ctx.widgets.get("_review_image_stage_btn")), "the Stage page did not open"
+    return app._ctx.widgets.get("_review_image_binder").widget("stage")
 
 
 def test_source_segmented_control_built(loaded_app):
@@ -52,21 +53,22 @@ def test_flatfield_field_for_gaussian_and_none(loaded_app):
     assert C.flatfield_field_for(app._ctx, "GFP", arr) is None  # identity → no-op
 
 
-def test_set_source_updates_state_syncs_control_and_clears_lut(loaded_app):
+def test_choosing_a_stage_updates_state_and_control_and_clears_lut(loaded_app):
     app = loaded_app
-    _build_segmentation_panel(app)
+    seg = _build_segmentation_panel(app)
     chan = str(app._app_state.channel.active_image_channel or "").lower()
     app._app_state.image_view.lut_by_channel[chan] = (10.0, 200.0)
 
-    set_review_image_source(app._ctx, "flatfield")
+    # Chosen through the control, as a user chooses it: the binder writes the state through the renderer's setter.
+    seg.setCurrentByData("flatfield")
     assert app._app_state.review_image.image_source == "flatfield"
-    assert app._ctx.runtime.review_image.source_seg.currentData() == "flatfield"
+    assert seg.currentData() == "flatfield"
     # Switching stages drops the active channel's cached LUT (ranges differ).
     assert chan not in app._app_state.image_view.lut_by_channel
 
-    set_review_image_source(app._ctx, "corrected")
+    seg.setCurrentByData("corrected")
     assert app._app_state.review_image.image_source == "corrected"
-    assert app._ctx.runtime.review_image.source_seg.currentData() == "corrected"
+    assert seg.currentData() == "corrected"
 
     set_review_image_source(app._ctx, "bogus")  # invalid → ignored
     assert app._app_state.review_image.image_source == "corrected"

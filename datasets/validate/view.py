@@ -22,20 +22,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from datasets.core.tool_page import cards, foot_row, tool_page
+from datasets.core.tool_page import foot_row, tool_page
 from datasets.core.log_panel import LogPanelMixin
-from widgets.path_field import PathField, folder_picker
+from widgets.card import Card
+from widgets.form_grid import FormGrid
 from datasets.core.pending_inputs import RUN_WAITS, any_pending, apply_pending
 from datasets.core.dataset_paths import preview_wells
 from datasets.validate.dashboard import ValidateDashboard
 from datasets.validate.validate_compute import DatasetReport, wells_needing_force
-from datasets.core.dataset_fields import is_dataset
-from ui import buttons
+from datasets.validate.controls import CARD, DATASET, SPECS, ValidateStore
+from datasets.validate.state import ValidateState
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions, render_form
 
 
 
 
-_is_dataset = is_dataset
 
 
 #: Each finding's severity as an icon from the drawn set and the ink it is drawn in — not a ✗ / ⚠ / ℹ glyph in
@@ -61,8 +63,11 @@ class ValidatePage(LogPanelMixin, QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._dataset_root = ""
         self._running = False
+        self._state = ValidateState()
+        self._binder = Binder(ValidateStore(
+            self._state, apply_repairs=self.applyRepairsRequested.emit,
+            complete_run=self.completeRunRequested.emit))
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -79,27 +84,25 @@ class ValidatePage(LogPanelMixin, QWidget):
                      "availability lists, stale cell overrides, and leftover staging "
                      "files.")
 
-        self._dataset_field = PathField(
-            "Dataset folder", pick=folder_picker("Select dataset folder"),
-            validator=_is_dataset)
+        card = Card(CARD, self)
+        grid = FormGrid(card)
+        card.body().addWidget(grid)
+        outer.addWidget(card)
+        self._dataset_field = render_form(grid, [DATASET], self._binder)["validate_dataset"].widget
+        # The field owns what a path is (pending, refused); the state follows it, whoever set it.
+        self._dataset_field.stateChanged.connect(lambda: setattr(self._state, "dataset", self._dataset_field.path()))
         self._dataset_field.changed.connect(self._on_dataset_changed)
-        outer.addWidget(self._dataset_field)
 
         # The two follow-ups a check can offer sit between Add to queue and the primary Check, which is last
         # (the foot row, datasets/core/tool_page.py).
-        self._repair_btn = buttons.default("Apply repairs", self)
-        self._repair_btn.setEnabled(False)
-        self._repair_btn.clicked.connect(self.applyRepairsRequested)
-        self._complete_btn = buttons.default("Complete this run in Analyze", self)
-        self._complete_btn.setVisible(False)
-        self._complete_btn.clicked.connect(
-            lambda: self.completeRunRequested.emit(self._dataset_root))
+        follow_ups = render_actions(SPECS, self._binder)
+        self._repair_btn, self._complete_btn = follow_ups
         self._action_row = foot_row(self, "Check", on_run=self.checkRequested, on_queue=self.queueRequested,
                                     queue_tip="Add this check to the Job Queue instead of running it now.",
-                                    after=(self._repair_btn, self._complete_btn))
+                                    after=tuple(follow_ups))
         outer.addWidget(self._action_row)
         # The page's rows in cards, as the design language's tool page has them (datasets/core/tool_page.py).
-        cards(outer, ("Dataset", 1, 1))
+        self._binder.refresh()
 
         self._build_status_section(outer)
 
@@ -173,14 +176,13 @@ class ValidatePage(LogPanelMixin, QWidget):
         untouched. The failure is now what the list says, and the completion
         offer goes with the report it belonged to.
         """
-        self._dataset_root = ""
         self._findings_list.clear()
         item = _finding_item(f"Check failed — {message}", "error")
         item.setFlags(item.flags() & ~Qt.ItemIsSelectable)
         self._findings_list.addItem(item)
         self._show_findings()
-        self._repair_btn.setEnabled(False)
-        self._complete_btn.setVisible(False)
+        self._state.clear()
+        self._binder.refresh()
 
     def show_note(self, message: str) -> None:
         """Add a line to the findings list without disturbing what's there.
@@ -218,7 +220,8 @@ class ValidatePage(LogPanelMixin, QWidget):
             # stop, since show_report() (driven by the worker's `succeeded`,
             # which the QThread's own `finished` always fires after) has
             # already set the correct enabled state for the fresh report.
-            self._repair_btn.setEnabled(False)
+            self._state.repairable = False
+        self._binder.refresh()
         self._run_btn.setText("Checking…" if running else "Check")
         # Locked for the run's duration — picking a new dataset mid-run would
         # let the running worker's report land against a path the user has
@@ -229,7 +232,7 @@ class ValidatePage(LogPanelMixin, QWidget):
         self._dataset_field.setLocked(running)
 
     def show_report(self, report: DatasetReport) -> None:
-        self._dataset_root = str(report.root)
+        self._state.root = str(report.root)
         self._findings_list.clear()
         if not report.findings:
             item = QListWidgetItem("No issues found.")
@@ -237,24 +240,18 @@ class ValidatePage(LogPanelMixin, QWidget):
         for f in report.findings:
             self._findings_list.addItem(_finding_item(f.message, f.severity))
         self._show_findings()
-        self._repair_btn.setEnabled(report.repairable)
-        # A greyed button with findings still listed above it looks broken
-        # ("it found problems, why won't it fix them?") with nothing on the
-        # page saying why not — state it directly rather than leaving the
-        # user to guess between "nothing to repair" and "can't repair this".
-        if report.findings and not report.repairable:
-            self._repair_btn.setToolTip("These findings can't be repaired automatically.")
-        else:
-            self._repair_btn.setToolTip("")
-        # Missing (fov, timepoint) pairs are not the only thing a completion
-        # run fixes. A well with images and no measurements CSV has no missing
-        # pairs at all — its own output archive covers them — yet it is the one
-        # kind of well an incremental run can never repair on its own, so the
-        # offer has to be on screen for a dataset whose only fault is that.
-        needs_completion = (
+        # A greyed button with findings still listed above it looks broken ("it found problems, why won't it fix
+        # them?"): the spec's reason says whether it is "nothing to repair" or "can't repair this".
+        self._state.repairable = report.repairable
+        self._state.has_findings = bool(report.findings)
+        # Missing (fov, timepoint) pairs are not the only thing a completion run fixes. A well with images and no
+        # measurements CSV has no missing pairs at all — its own output archive covers them — yet it is the one
+        # kind of well an incremental run can never repair on its own, so the offer has to be on screen for a
+        # dataset whose only fault is that.
+        self._state.needs_completion = (
             any(w.missing for w in report.wells) or bool(wells_needing_force(report))
         )
-        self._complete_btn.setVisible(needs_completion)
+        self._binder.refresh()
         self._run_btn.setEnabled(self._can_run())
         self._run_btn.setToolTip(RUN_WAITS if self.has_pending_inputs() else "")
         self._queue_btn.setEnabled(self._inputs_ready())
@@ -285,8 +282,8 @@ class ValidatePage(LogPanelMixin, QWidget):
         self._run_btn.setEnabled(self._can_run())
         self._run_btn.setToolTip(RUN_WAITS if self.has_pending_inputs() else "")
         self._queue_btn.setEnabled(self._inputs_ready())
-        self._repair_btn.setEnabled(False)
-        self._complete_btn.setVisible(False)
+        self._state.clear()
+        self._binder.refresh()
         self._hide_findings()
         self._update_status_preview()
 

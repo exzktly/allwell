@@ -14,6 +14,8 @@ over defaults passes without restoring anything at all.
 
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 import copy
 
 import pytest
@@ -193,7 +195,7 @@ def tab(qtbot):
     qtbot.addWidget(t)
     # A remote the form can select without a remotes.toml on disk, added the
     # same way AnalyzeTab._refresh_remotes adds the real ones.
-    t._remote_cb.addItem("bench-box", userData="bench-box")
+    add_remote(t, "bench-box")
     return t
 
 

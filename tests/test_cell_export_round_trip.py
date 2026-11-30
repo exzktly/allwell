@@ -377,7 +377,11 @@ def test_heatmap_count_cells_recompute_from_the_exported_cells(
     # Switch to the one metric that IS a row count, and compare the recomputed
     # count per grid cell against the drawn image. ``get_array()`` is a masked
     # array — the NaN cells are masked, not zero — so it is filled first.
+    from tests._fold_change_page import open_row
+
+    open_row(ctx, "Statistics")                 # Aggregation is on the page built when its row opens
     metric_cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
+    assert metric_cb is not None, "the Statistics page did not build the Aggregation choice"
     if metric_cb is not None:
         metric_cb.setCurrentText(METRIC_COUNT)
         redraw_heatmap(ctx)
@@ -655,14 +659,20 @@ def test_the_aggregate_scatter_exports_its_own_axes_not_the_cells_tabs(
     )
 
     ctx = two_wells._ctx
-    agg_x = ctx.widgets.get_or_none("_scatter_agg_ch_x_cb")
-    cells_x = ctx.widgets.get_or_none("_scatter_ch_x_cb")
-    if agg_x is None or cells_x is None or agg_x.count() < 2:
+    from review.features.scatter import _axes
+
+    # The axis pickers are specs of an Axes page that exists only while open: the two tabs' channels are put on the
+    # state they are bound to (``ScatterState.ch_x`` / ``agg_ch_x``).
+    cells_options = [o.value for o in _axes.channel_options(ctx, False) if o.enabled]
+    agg_options = [o.value for o in _axes.channel_options(ctx, True) if o.enabled]
+    if ctx.widgets.get_or_none("_scatter_canvas") is None or ctx.widgets.get_or_none("_scatter_agg_canvas") is None \
+            or len(agg_options) < 2:
         pytest.skip("the scatter tabs have fewer than two channels")
 
     # Put the two tabs on different channels — the whole point.
-    cells_x.setCurrentIndex(0)
-    agg_x.setCurrentIndex(1)
+    ctx.state.scatter.ch_x = cells_options[0]
+    ctx.state.scatter.agg_ch_x = agg_options[1]
+    ctx.widgets.get("_scatter_binder").refresh()
     redraw_scatter_agg_orchestrate(ctx)
 
     agg = agg_cell_scope(ctx)

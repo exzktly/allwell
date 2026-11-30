@@ -1,7 +1,7 @@
 """Characterization + ctx-native pin for ``refresh_metric_combo_for_channel``.
 
 ``refresh_metric_combo_for_channel(ctx)`` reshapes every per-tab Property combo
-(``_plotting_metric_cb`` / ``_metric_cb`` / ``_metric_cb_bar``) to match the
+(``_metric_cb`` / ``_metric_cb_bar``; the band's Property is a spec, re-read through ``_plotting_binder``) to match the
 active channel. This test pins the *data path*: given a ctx whose channel slice
 names a real channel, each registered Property combo is repopulated with the
 full ``METRIC_ORDER`` intensity set, and the composed channel label comes off
@@ -81,7 +81,7 @@ def _make_ctx():
     reg = WidgetRegistry(app)
     combos = {
         name: reg.register(name, _FakeCombo())
-        for name in ("_plotting_metric_cb", "_metric_cb", "_metric_cb_bar")
+        for name in ("_metric_cb", "_metric_cb_bar")
     }
     ctx = SimpleNamespace(app=app, state=state, widgets=reg)
     app._ctx = ctx

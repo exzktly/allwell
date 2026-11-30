@@ -69,3 +69,23 @@ def test_toggle_back_to_screen_flips_every_card_too():
     assert stub._present_mode == "screen"
     for name, card in cards.items():
         assert card.themes == ["screen"], f"{name} was never flipped"
+
+
+def test_choosing_the_presentation_already_in_force_re_themes_nothing():
+    """``_set_presentation`` is the toggle's action; writing the look the plots already have must not walk every card again
+    (tracker row V11). The edit that breaks it: drop the early return."""
+    from allwell import AllWellApp
+
+    calls: list[bool] = []
+    noted: list[dict] = []
+    stub = SimpleNamespace(
+        _present_mode="publication",
+        _on_present_toggled=calls.append,
+        _shell=SimpleNamespace(note=lambda **fields: noted.append(fields)),
+    )
+
+    AllWellApp._set_presentation(stub, "publication")
+    assert calls == [] and noted == []
+
+    AllWellApp._set_presentation(stub, "screen")
+    assert calls == [False] and noted == [{"presentation": "screen"}]

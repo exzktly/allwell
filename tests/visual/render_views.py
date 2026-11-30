@@ -735,15 +735,14 @@ def _capture_scatter_modes(app, w, rev) -> None:
     ``NamedPageStack``, not an inner ``QTabWidget``, so the tab-widget search
     finds nothing here. Degrades to one plain grab if the toggle is absent.
     """
-    toggle = getattr(rev, "_plotting_scatter_view", None)
-    if toggle is None:
+    set_mode = getattr(rev._ctx.runtime.scatter, "set_mode", None)
+    if set_mode is None:
         grab(w, "11-scatter", "Scatter Plot")
         return
-    for i in range(toggle.count()):
-        toggle.setCurrentIndex(i)
+    for mode, label in (("cells", "Each observation"), ("aggregate", "Per well")):
+        set_mode(mode)
         rev._drain_pending_centre_builders()
         settle(app, 300)
-        label = toggle.segmentText(i)
         grab(w, f"11-scatter-{_slug(label)}", f"Scatter Plot → {label}")
 
 

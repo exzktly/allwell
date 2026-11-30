@@ -1,0 +1,54 @@
+"""The band's timepoint (and series) pickers: a plain ``MultiSelectButton`` adopted by a page's binder.
+
+Response, Bar and the two Scatter tabs keep their ticks as a ``{timepoint: bool}`` dict on their state and word the
+whole button ("Timepoints: 2 of 5"). The button is *plain* (its face reads exactly what the page words, no chevron, the
+tooltip it was given), opens the page's own checkbox page of the inspector, and is bound by a ``multi`` spec so the binder
+lists its options and keeps its ticks on the state.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+
+from ui.controls.build import adopt
+from ui.controls.spec import ControlSpec, Option
+from widgets.multi_select import MultiSelectButton
+
+
+def plain_picker(ctx, binder, spec: ControlSpec, parent, face: Callable[[], str],
+                 opener: Callable[[], None]) -> MultiSelectButton:
+    """The button for *spec*: *face* words it, *opener* shows its page, the binder keeps it on the state."""
+    button = MultiSelectButton(parent, noun=spec.label, title=spec.label, plain=True)
+    button._button.setProperty("variant", "default")
+    button.setFaceFormatter(lambda _checked, _every: face())
+    button.setOpener(lambda _b: opener())
+    adopt(spec, button, binder, registry=ctx.widgets)
+    return button
+
+
+def refresh_face(button, text: str) -> None:
+    """Put *text* on a picker's face: a ``MultiSelectButton`` words its own face from the formatter its page gave it, so
+    it is asked to read again; a plain button is written."""
+    refresh = getattr(button, "refreshFace", None)
+    if callable(refresh):
+        refresh()
+    else:
+        button.setText(text)
+
+
+def timepoint_options(selections: Mapping | None) -> list[Option]:
+    """One option per timepoint of a ``{timepoint: bool}`` selection, in time order."""
+    return [Option(tp, tp) for tp in sorted((selections or {}).keys(), key=float)]
+
+
+def ticked(selections: Mapping | None) -> list[str]:
+    """The ticked timepoints of a selection, in time order."""
+    sel = selections or {}
+    return [tp for tp in sorted(sel.keys(), key=float) if sel.get(tp)]
+
+
+def set_ticks(selections: dict, chosen) -> None:
+    """Make the timepoints in *chosen* the ticked ones, in place (the dict is the page's state)."""
+    picked = set(chosen)
+    for tp in list(selections):
+        selections[tp] = tp in picked

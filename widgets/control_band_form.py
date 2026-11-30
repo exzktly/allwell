@@ -181,8 +181,12 @@ class BandForm:
     ``ControlBand.setForm(True)``, undone by :meth:`undo`."""
 
     def __init__(self, host: QWidget, scope: list[QWidget], actions: list[QWidget], *,
-                 label_width: int, row_height: int, gap: int) -> None:
+                 label_width: int, row_height: int, gap: int, rebuild=None) -> None:
         self.host = host
+        #: ``rebuild(item) -> (widget, label) | None``: a fresh control for *item*, made for the form, or ``None`` to
+        #: move *item* itself. The host passes it (phone layout's sheet builds a control rendered from a spec anew on
+        #: its page's binder); this module knows nothing of what it builds.
+        self._rebuild = rebuild
         self._label_width = label_width
         self._row_height = row_height
         self._gap = gap
@@ -267,6 +271,10 @@ class BandForm:
                 i.setWordWrap(w), i.setProperty("sheetHint", None), self._repolish(i)))
             self._watch(item)
             return
+        fresh = self._rebuild(item) if self._rebuild is not None else None
+        if fresh is not None:
+            self._add_rebuilt(item, *fresh)
+            return
         label = self._take_label(item)
         row = QWidget(sec["box"])
         row.setObjectName("ControlSheetRow")
@@ -290,6 +298,33 @@ class BandForm:
         self._let_combos_shrink(item)
         rl.addWidget(item, 1)
         item.setHidden(hidden)
+        sec["body"].addWidget(row)
+        sec["rows"].append((row, item))
+        self._watch(item)
+
+    def _add_rebuilt(self, item: QWidget, widget: QWidget, label: str) -> None:
+        """A row holding a control built for the form: *item* stays the band's, parked out of sight, and the row
+        follows its visibility (the page shows and hides *item* as before, and :meth:`sync` mirrors it)."""
+        sec = self._sections["Data"]
+        hidden = item.isHidden()
+        item.setParent(self._park)
+        item.setHidden(hidden)          # setParent hides; the page's choice is kept
+        row = QWidget(sec["box"])
+        row.setObjectName("ControlSheetRow")
+        row.setMinimumHeight(self._row_height)
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(self._gap)
+        if label:
+            cap = QLabel(label, row)
+            cap.setObjectName("ControlSheetLabel")
+            cap.setWordWrap(True)
+            cap.setFixedWidth(self._label_width)
+            rl.addWidget(cap, 0, Qt.AlignVCenter)
+        widget.setParent(row)
+        self._stretch(widget)
+        self._let_combos_shrink(widget)
+        rl.addWidget(widget, 1)
         sec["body"].addWidget(row)
         sec["rows"].append((row, item))
         self._watch(item)
@@ -329,6 +364,10 @@ class BandForm:
         into the label column (returned as the label itself), a combo's painted
         prefix dropped, a button painted as its value only. ``""`` for an item
         that describes itself."""
+        face = getattr(item, "faceButton", None)
+        if callable(face):
+            # A widget round one face button (a multi-select picker): the face reads "Label: value", as a button does.
+            return self._label_from_button(face())
         lay = item.layout()
         if isinstance(lay, QBoxLayout):
             first = lay.itemAt(0).widget() if lay.count() else None
@@ -348,35 +387,45 @@ class BandForm:
             self._undo.append(lambda i=item: i.setLabelShown(True))
             return item.label()
         if isinstance(item, QAbstractButton) and not isinstance(item, QCheckBox):
-            parts = split_labelled_text(item.text())
-            if parts is None and item.property(PANEL_PROPERTY) == PANEL_ROW:
-                # "Fit ›": the title is the label, the chevron the value.
-                bare = item.text().rstrip(_CHEVRON).strip()
-                parts = (bare, _CHEVRON) if bare else None
-            if parts is not None:
-                painter = _ValueOnly(item, parts[0])
-                item.installEventFilter(painter)
-                item.setProperty("sheetValue", True)
-                self._repolish(item)
-                item.update()
-                self._undo.append(lambda i=item, f=painter: (
-                    i.removeEventFilter(f), f.deleteLater(),
-                    i.setProperty("sheetValue", None), self._repolish(i), i.update()))
-                # A button's text doubles a literal "&" (a lone one marks a shortcut letter); the form's label is a
-                # QLabel, which would show both.
-                return parts[0].replace("&&", "&")
+            return self._label_from_button(item)
+        return ""
+
+    def _label_from_button(self, item: QAbstractButton) -> str:
+        """A "Label: value" button's label, the button painted as its value only (``""`` when it has none)."""
+        parts = split_labelled_text(item.text())
+        if parts is None and item.property(PANEL_PROPERTY) == PANEL_ROW:
+            # "Fit ›": the title is the label, the chevron the value.
+            bare = item.text().rstrip(_CHEVRON).strip()
+            parts = (bare, _CHEVRON) if bare else None
+        if parts is not None:
+            painter = _ValueOnly(item, parts[0])
+            item.installEventFilter(painter)
+            item.setProperty("sheetValue", True)
+            self._repolish(item)
+            item.update()
+            self._undo.append(lambda i=item, f=painter: (
+                i.removeEventFilter(f), f.deleteLater(),
+                i.setProperty("sheetValue", None), self._repolish(i), i.update()))
+            # A button's text doubles a literal "&" (a lone one marks a shortcut letter); the form's label is a
+            # QLabel, which would show both.
+            return parts[0].replace("&&", "&")
         return ""
 
     def _stretch(self, w: QWidget) -> None:
-        """Let *w* fill the row's control column: expanding, and with a width
-        pin lifted (a touch stepper pins its width), both given back after."""
+        """Let *w* fill the row's control column: expanding, and with any width
+        limit lifted — a pin (a touch stepper pins its width) or a ceiling the
+        desk band keeps a field under — every one given back after. Every
+        control of the form starts and ends where the column does."""
         policy = w.sizePolicy()
         w.setSizePolicy(QSizePolicy.Expanding, policy.verticalPolicy())
         self._undo.append(lambda i=w, p=policy: i.setSizePolicy(p))
         hi = w.maximumWidth()
-        if 0 < w.minimumWidth() == hi:
+        if hi < _QWIDGETSIZE_MAX:
+            lo = w.minimumWidth()
+            if lo == hi:
+                w.setMinimumWidth(0)
             w.setMaximumWidth(_QWIDGETSIZE_MAX)
-            self._undo.append(lambda i=w, m=hi: i.setMaximumWidth(m))
+            self._undo.append(lambda i=w, a=lo, b=hi: (i.setMaximumWidth(b), i.setMinimumWidth(a)))
 
     def _let_combos_shrink(self, item: QWidget) -> None:
         """A combo sized to its longest entry holds a narrow row wider than the

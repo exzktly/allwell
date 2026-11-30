@@ -11,7 +11,7 @@ Qt-free: imports only stdlib.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -22,9 +22,19 @@ class DistributionState:
     respective axis on a log scale. ``pool_replicates`` — with replicate sets
     active, draw each set as one series of its wells' pooled values (on) or
     each of its wells as its own series (off); no effect without sets.
+    ``mode`` / ``layout`` — how the distribution is drawn, as the Mode and Layout
+    lists name it (``controls.MODES`` / ``controls.LAYOUTS``): read by the
+    renderer and written by the controls, never fished out of a widget.
+    ``tp_options`` — the loaded timepoints the Timepoint control offers, read from
+    the plate when the tab is shown or the channel changes
+    (``tab_view.refresh_distribution_timepoints``) and not on every redraw, which
+    would read every well again; not saved.
     """
 
     bins: int = 40
     log_x: bool = False
     log_y: bool = False
     pool_replicates: bool = True
+    mode: str = "Histogram + KDE"
+    layout: str = "Overlay"
+    tp_options: list = field(default_factory=list)

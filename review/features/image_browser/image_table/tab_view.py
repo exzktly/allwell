@@ -20,7 +20,7 @@ from __future__ import annotations
 
 
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFrame, QGridLayout, QLabel,
+    QAbstractSpinBox, QComboBox, QFrame, QGridLayout, QLabel,
     QMenu, QProgressBar, QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
 from PySide6.QtCore import Qt
@@ -42,8 +42,6 @@ from review.features.image_browser.image_table.controller import (
     image_table_repopulate_dropdowns,
     image_table_rebuild_grid,
     image_table_save_to_gallery,
-    image_table_set_display,
-    image_table_set_spacing,
     image_table_set_thresh_frac,
     image_table_set_zoom,
 )
@@ -57,8 +55,10 @@ from review.features.image_browser.image_table.builder_view import (
     build_shelf, builder_mark_inclusion_stale, builder_notify_rendered,
     builder_flush_pending, builder_set_stacked, builder_transpose,
 )
-from review.features.image_browser.image_table.export import build_export_settings
-from review.features.image_browser.image_table.grid_ops import build_cell_row
+from review.features.image_browser.image_table import controls
+from ui.controls.binding import Binder
+from ui.controls.build import render_rows
+from review.features.image_browser.image_table._cell_controls import build_cell_row
 from ui import theme
 from widgets.owned_action import owned_action
 from ui import buttons
@@ -66,9 +66,9 @@ from ui import buttons
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
-_CB_MIN_W = 132
 _EMPTY_STATE_MIN_H = 180
 _THRESH_CHAN_CB_MIN_W = 96
+_STYLE_CAPTION_W = 104
 #: The Crop view menu's first command, as it reads with the crop tool off and on.
 CROP_START_TEXT = "Start cropping (drag on an image)"
 CROP_STOP_TEXT = "Stop cropping"
@@ -145,150 +145,58 @@ def toggle_style_panel(ctx) -> None:
         inspector_panels.press(button)
 
 
+class _GridRows:
+    """The style page's rows: a caption in the first column (the control's own tip on it), the control in the second;
+    a control that labels itself (a switch) spans both. Captions of the page's sections are ``cap`` rows. A host with
+    ``add_row(caption, *widgets)``, as ``ui.controls.build.render_rows`` takes."""
+
+    def __init__(self, panel: QWidget) -> None:
+        self.panel = panel
+        self.grid = QGridLayout()
+        self.grid.setColumnMinimumWidth(0, _STYLE_CAPTION_W)
+        self.grid.setColumnStretch(0, 0)
+        self.grid.setColumnStretch(1, 1)
+        self.grid.setHorizontalSpacing(theme.Spacing.sm)
+        self.grid.setVerticalSpacing(theme.Spacing.xs)
+        self._row = 0
+
+    def cap(self, text: str) -> None:
+        cap = QLabel(text, self.panel)
+        cap.setProperty("textRole", "help")
+        self.grid.addWidget(cap, self._row, 0, 1, 2)
+        self._row += 1
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        w = widgets[0]
+        if not caption:
+            self.grid.addWidget(w, self._row, 0, 1, 2)
+        else:
+            lab = QLabel(caption, self.panel)
+            lab.setToolTip(w.toolTip())
+            self.grid.addWidget(lab, self._row, 0)
+            # A number sizes to its value and sits by its label; a pick fills the column.
+            if isinstance(w, QAbstractSpinBox):
+                self.grid.addWidget(w, self._row, 1, Qt.AlignLeft)
+            else:
+                self.grid.addWidget(w, self._row, 1)
+        self._row += 1
+        return w
+
+
 def _build_style_panel(ctx, panel: QWidget, pl) -> None:
     """Fill the page's Appearance tab: the grouped-view spacing gaps, label font
-    sizes, scale bar and cell labels, as ``Label: [Stepper]`` rows that
-    re-render live. The inspector's header carries the title and Close."""
-    grid = QGridLayout()
-    grid.setColumnMinimumWidth(0, 104)
-    grid.setColumnStretch(0, 0)
-    grid.setColumnStretch(1, 1)
-    grid.setHorizontalSpacing(theme.Spacing.sm)
-    grid.setVerticalSpacing(theme.Spacing.xs)
-    its = ctx.state.image_table
-    r = [0]
-
-    def _cap(text: str) -> None:
-        cap = QLabel(text, panel)
-        cap.setProperty("textRole", "help")
-        grid.addWidget(cap, r[0], 0, 1, 2)
-        r[0] += 1
-
-    def _prop(label: str, key: str, default: int, lo: int, hi: int, tip: str) -> None:
-        lab = QLabel(label, panel)
-        lab.setToolTip(tip)
-        grid.addWidget(lab, r[0], 0)
-        st = Stepper(panel, value=float(getattr(its, key, default)),
-                     minimum=float(lo), maximum=float(hi), single_step=1.0, decimals=0)
-        st.setToolTip(tip)
-        # The Stepper self-sizes to its value width; left-align it so it sits by
-        # the label rather than stretching across the column to the panel edge.
-        st.valueChanged.connect(lambda v, k=key: image_table_set_spacing(ctx, k, v))
-        grid.addWidget(st, r[0], 1, Qt.AlignLeft)
-        r[0] += 1
-
-    def _propf(label: str, key: str, default: float, lo: float, hi: float,
-               step: float, decimals: int, tip: str) -> None:
-        lab = QLabel(label, panel)
-        lab.setToolTip(tip)
-        grid.addWidget(lab, r[0], 0)
-        st = Stepper(panel, value=float(getattr(its, key, default)),
-                     minimum=float(lo), maximum=float(hi), single_step=step,
-                     decimals=decimals)
-        st.setToolTip(tip)
-        # The Stepper self-sizes to its value width (incl. decimals); left-align it.
-        st.valueChanged.connect(lambda v, k=key: image_table_set_display(ctx, k, v))
-        grid.addWidget(st, r[0], 1, Qt.AlignLeft)
-        r[0] += 1
-
-    def _combo(label: str, key: str, choices, tip: str) -> None:
-        lab = QLabel(label, panel)
-        lab.setToolTip(tip)
-        grid.addWidget(lab, r[0], 0)
-        cb = QComboBox(panel)
-        cb.setToolTip(tip)
-        # Fit the longest option ("Bottom-right") plus the dropdown arrow without
-        # truncating the current text.
-        cb.setMinimumWidth(_CB_MIN_W)
-        for disp, val in choices:
-            cb.addItem(disp, val)
-        ix = cb.findData(getattr(its, key, None))
-        if ix >= 0:
-            cb.setCurrentIndex(ix)
-        cb.currentIndexChanged.connect(
-            lambda _i, k=key, _cb=cb: image_table_set_display(ctx, k, _cb.currentData()))
-        grid.addWidget(cb, r[0], 1)
-        r[0] += 1
-
-    def _check(label: str, key: str, tip: str) -> None:
-        lab = QLabel(label, panel)
-        lab.setToolTip(tip)
-        grid.addWidget(lab, r[0], 0)
-        chk = QCheckBox(panel)
-        chk.setChecked(bool(getattr(its, key, False)))
-        chk.setToolTip(tip)
-        chk.toggled.connect(lambda v, k=key: image_table_set_display(ctx, k, bool(v)))
-        grid.addWidget(chk, r[0], 1)
-        r[0] += 1
-
-    _CELLS = [("All cells", "all"), ("Top-left", "tl"), ("Top-right", "tr"),
-              ("Bottom-left", "bl"), ("Bottom-right", "br")]
-    _CORNERS = [("Top-left", "tl"), ("Top-right", "tr"),
-                ("Bottom-left", "bl"), ("Bottom-right", "br")]
-    _COLORS = [("White", "white"), ("Black", "black"), ("Yellow", "yellow"),
-               ("Cyan", "cyan"), ("Magenta", "magenta")]
-    _BAR_COLORS = [("Auto (contrast)", "auto")] + _COLORS
-
-    _cap("Spacing (px)")
-    _prop("Cell gap", "cell_gap", 2, 0, 200,
-          "Gap between adjacent images within a group.")
-    _prop("Row-group gap", "row_group_gap", 18, 0, 400,
-          "Vertical gap between row facet groups. Only applies when the Rows axis "
-          "nests a root + channels (≥2 dimensions).")
-    _prop("Col-group gap", "col_group_gap", 18, 0, 400,
-          "Horizontal gap between column facet groups. Only applies when the "
-          "Columns axis nests a root + channels (≥2 dimensions).")
-    _cap("Label font (px)")
-    _prop("Axis labels", "label_font_pt", 11, 6, 48,
-          "Font size of the row / column axis value labels.")
-    _prop("Group labels", "group_font_pt", 11, 6, 48,
-          "Font size of the facet-group band labels (nested axes only).")
-
-    _cap("Scale bar")
-    _check("Show scale bar", "scale_bar_show",
-           "Burn a scale bar into the rendered images (on by default). Enter the "
-           "Pixel µm/px below to make it appear; untick to hide it without clearing "
-           "the values.")
-    _propf("Pixel µm/px", "pixel_size_um", 0.0, 0.0, 100.0, 0.05, 3,
-           "Physical size of one pixel in microns — the one value the pipeline "
-           "can't supply. Set it to your objective's value; the bar appears once "
-           "it's > 0. 0 = no bar.")
-    _propf("Bar length µm", "scale_bar_um", 50.0, 0.0, 5000.0, 1.0, 1,
-           "Scale-bar length in microns. Bar pixels = length ÷ pixel size. 0 = no bar.")
-    _propf("Bar thickness px", "scale_bar_thickness_px", 4, 1, 40, 1.0, 0,
-           "Bar thickness (px, relative to a 240 px cell). Increase it if the bar "
-           "is too thin to see once cells are downscaled.")
-    _check("Label the bar", "scale_bar_label",
-           "Write the bar's length (e.g. 50 µm) beside it, in the bar's color.")
-    _combo("Show on", "scale_bar_cells", _CELLS,
-           "Which cell(s) show the scale bar: every cell, or one grid corner.")
-    _combo("Position", "scale_bar_img_corner", _CORNERS,
-           "Where in the image the bar sits.")
-    _combo("Color", "scale_bar_color", _BAR_COLORS,
-           "Scale-bar color. 'Auto' picks black or white per cell for contrast "
-           "(so a white bar isn't lost on a light 'Greys' background).")
-
-    _cap("Cell labels")
-    _combo("Mode", "label_mode", [("None", "none"), ("Identity", "identity")],
-           "Burn a well · channel · timepoint label into the image.")
-    _combo("Show on", "label_cells", _CELLS,
-           "Which cell(s) show the label: every cell, or one grid corner.")
-    _combo("Position", "label_img_corner", _CORNERS,
-           "Where in the image the label sits.")
-    _propf("Font (px)", "label_font_px", 12, 6, 48, 1.0, 0,
-           "Label font size (relative to a 240 px cell, so live and export match).")
-    _combo("Color", "label_color", _COLORS, "Label text color.")
-    _check("Background box", "label_bg",
-           "Draw a translucent dark box behind the label for legibility.")
-
-    pl.addLayout(grid)
-    # What the "Export settings…" dialog and the Saved Plots quality submenu
-    # held: rows of this page, applied as they are changed.
-    _cap_export = QLabel("Export", panel)
-    _cap_export.setProperty("textRole", "help")
-    pl.addWidget(_cap_export)
-    pl.addWidget(build_export_settings(ctx, panel))
+    sizes, scale bar, cell labels and export options, as ``Label  control`` rows
+    that re-render live. They are specs (``controls.SPECS``) kept on the state by
+    one binder. The inspector's header carries the title and Close."""
+    binder = ctx.widgets.register("_image_table_binder", Binder(controls.ImageTableStore(ctx)))
+    host = _GridRows(panel)
+    for section in controls.SECTIONS:
+        host.cap(section)
+        render_rows(host, [spec for spec in controls.SPECS if spec.place.section == section], binder,
+                    registry=ctx.widgets)
+    pl.addLayout(host.grid)
     pl.addStretch(1)
+    binder.refresh()
 
 
 def build_image_table_tab(ctx, parent: QWidget) -> None:

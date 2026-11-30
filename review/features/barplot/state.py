@@ -54,6 +54,9 @@ class BarPlotState:
     histogram: bool = False
     #: The histogram's bin count (``column_histogram.BINS_MIN``–``BINS_MAX``).
     hist_bins: int = 30
+    #: The violin's kernel bandwidth as a percentage (``_per_cell_mode.SMOOTH_MIN``-``SMOOTH_MAX``); the figure
+    #: draws ``violin_smooth / 100`` of the default bandwidth. It lived only in the Smooth slider.
+    violin_smooth: int = 100
 
     # *Then relative to* — the second fold-change stage (``_baseline_ratio``).
     # Each bar is divided by its baseline bar: the bar that agrees with it on

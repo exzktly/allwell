@@ -39,6 +39,8 @@ from ui import theme
 from widgets.footer_scroll_area import FooterScrollArea
 from core.safe import swallowed
 from analyze.bg_map import AnalyzeBackgroundMapMixin
+from analyze.form_controls import SEG_METHODS, make_form_binder
+from analyze.form_state import AnalyzeFormState
 from analyze.channel_rows import AnalyzeChannelRowsMixin
 from analyze.domain.input import AnalyzeInputMixin
 from analyze.domain.run_log import RunLogFile
@@ -110,7 +112,6 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         # Every line the log pane is given, written to the run's output folder too (analyze.domain.run_log).
         self._run_log = RunLogFile()
         self._progress_tracker = ProgressTracker()
-        self._running = False
         # Cleared on app close so the self-rescheduling log poller stops
         # re-arming its QTimer (audit L2) — AnalyzeTab is a child widget whose
         # own closeEvent never fires.
@@ -131,7 +132,9 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         self._zipper_done = 0
         self._on_pipeline_complete = on_pipeline_complete
         self._fluor_rows: list[tuple[QLineEdit, QCheckBox, QCheckBox, QPushButton]] = []
-
+        # The form's converted cards as typed state, and the binder keeping its spec-rendered controls on it.
+        self._form_state = AnalyzeFormState()
+        self._form_binder = make_form_binder(self)
         self._build_ui()
         # Both strips are built hidden and were only ever refreshed by a run
         # ending or the folder changing, so a record written in a previous
@@ -198,17 +201,11 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
 
     # Segmentation routines: (CLI value, friendly label). The combo stores the
     # value in userData so the label can read naturally without changing argv.
-    _SEG_METHODS = (
-        ("stardist_nuclei", "StarDist — nuclei"),
-        ("stardist_seeded_watershed_cell", "StarDist + watershed — cell"),
-        ("cellpose", "Cellpose (general)"),
-        ("cellpose_labelfree", "Label-free (Cellpose, brightfield)"),
-        ("classical_threshold", "Classical (Otsu + watershed)"),
-    )
+    _SEG_METHODS = SEG_METHODS
 
     def _seg_method(self) -> str:
         """The canonical segmentation-method value behind the combo selection."""
-        return self._seg_method_cb.currentData() or "stardist_nuclei"
+        return self._form_state.seg_method or "stardist_nuclei"
 
 
     # Sensible default morphology features (centroids are always emitted by the
@@ -217,8 +214,10 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
 
 
     def _refresh_remote_controls(self) -> None:
-        """Show the remote-only parameter group only while a remote is selected,
-        and enable the dry-run-cleanup checkbox only while auto-delete is on.
+        """Show the remote-only parameter group only while a remote is selected. The
+        dry-run-cleanup checkbox is enabled only while auto-delete is on and a remote
+        is chosen: its spec says so, and the binder (refreshed by the state's write)
+        keeps it.
 
         It changes what is *reachable* and never what is *set*. Forcing
         auto-delete back on for Local, and clearing dry-run whenever it was
@@ -232,10 +231,9 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         ``verify_and_cleanup`` returns before touching anything for
         ``cleanup_mode="none"`` — so resetting them bought nothing.
         """
-        is_remote = self._remote_cb.currentData() is not None
+        is_remote = self._form_state.remote_name is not None
         self._remote_params_widget.setVisible(is_remote)
-        self._dry_run_cleanup_cb.setEnabled(
-            is_remote and self._cleanup_remote_cb.isChecked())
+        self._form_binder.refresh()
 
     def open_manage_remotes(self) -> None:
         """Open the Manage Remotes dialog and rebuild "Run on" from disk after.
@@ -277,30 +275,20 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         ``blockSignals(True)``, so nothing was emitted and nothing was logged,
         and the next Run rsync'd the whole plate to the cluster.
         """
-        prev = self._remote_cb.currentData()
-        self._remote_cb.blockSignals(True)
         try:
-            self._remote_cb.clear()
-            self._remote_cb.addItem("Local", userData=None)
-            try:
-                from services.remote_config import load_remotes
-                for name in load_remotes():
-                    self._remote_cb.addItem(name, userData=name)
-            except (ValueError, OSError) as exc:
-                self._log_q.put((
-                    "line",
-                    f"[warn] could not reload remotes.toml: {exc}\n",
-                ))
-            index = 0           # Local, and the fallback for a deleted remote
-            for i in range(1, self._remote_cb.count()):
-                if self._remote_cb.itemData(i) == prev:
-                    index = i
-                    break
-            self._remote_cb.setCurrentIndex(index)
-        finally:
-            self._remote_cb.blockSignals(False)
-        # Manually re-fire the dependent-control refresh since we
-        # silenced the signal during the rebuild.
+            from services.remote_config import load_remotes
+            names = list(load_remotes())
+        except (ValueError, OSError) as exc:
+            names = []
+            self._log_q.put((
+                "line",
+                f"[warn] could not reload remotes.toml: {exc}\n",
+            ))
+        state = self._form_state
+        state.remotes = names
+        if state.remote_name not in names:
+            state.remote_name = None            # a deleted remote falls back to Local, in the state as on screen
+        self._form_binder.refresh()             # the pop-up lists the new remotes and shows the chosen one
         self._refresh_remote_controls()
 
     # Segmentation hints (_segmentation_validation_errors /

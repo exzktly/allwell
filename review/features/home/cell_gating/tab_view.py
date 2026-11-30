@@ -59,7 +59,6 @@ from review.features.home.cell_gating.controller import (
     _cell_gating_refresh_optimizer_controls,
     _cell_gating_set_gate_choices,
     _hold_jobs_for_outside_passes,
-    cell_gating_auto_threshold,
     cell_gating_load_cell_areas,
     cell_gating_load_threshold_frac_on,
     cell_gating_on_use_scatter_gates_change,
@@ -70,9 +69,10 @@ from review.features.home.cell_gating.controller import (
     logger,
 )
 from review.features.home.cell_gating.fov_view import build_fov_selection_row
-from review.features.home.cell_gating.optimizer_view import (
-    build_optimizer_window, show_optimizer_window,
-)
+from review.features.home.cell_gating import controls
+from review.features.home.cell_gating.optimizer_view import build_optimizer_window
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions
 from review.features.home.cell_gating.renderer import _cell_gating_plot_cdf
 from ui import buttons
 from ui import theme
@@ -169,6 +169,17 @@ def build_cell_gating_tab(ctx, parent: QWidget) -> None:
     root = QVBoxLayout(content)
     root.setContentsMargins(theme.Spacing.md, theme.Spacing.md, theme.Spacing.md, theme.Spacing.md)
 
+    # Jump to the CDFs and Optimize ON cutoff are specs (``controls.SPECS``) kept by one binder.
+    store = controls.CellGatingStore(ctx)
+    ctx.widgets.register("_cell_gating_binder", Binder(store))
+
+    def _scroll_to_cdfs() -> None:
+        target = ctx.widgets.get_or_none("_cell_gating_plot_scroll")
+        if target is not None:
+            outer_scroll.verticalScrollBar().setValue(target.mapTo(outer_scroll.widget(), target.rect().topLeft()).y())
+
+    store.scroll_to_cdfs = _scroll_to_cdfs
+
     control_frame = QWidget(parent)
     control_frame.setObjectName("TabCtrl")
     cf_layout = QVBoxLayout(control_frame)
@@ -178,7 +189,7 @@ def build_cell_gating_tab(ctx, parent: QWidget) -> None:
     build_saved_cells_section(ctx, control_frame, cf_layout)
     _build_fraction_on_section(ctx, control_frame, cf_layout)
     _build_readout_section(ctx, control_frame, cf_layout)
-    root.addWidget(_jump_row(ctx, parent, outer_scroll))
+    root.addWidget(_jump_row(ctx, parent))
     root.addWidget(control_frame)
 
     # QC edits rewrite QC_Pass without running the gating pass, and the QC
@@ -190,7 +201,7 @@ def build_cell_gating_tab(ctx, parent: QWidget) -> None:
     # cleared on the Scatter Plot tab: refresh the summary AND recompute Included
     # immediately so every other view tracks the gates without waiting for a tab
     # switch. (Safe: the per-cell scatter shows the full cloud by default, and
-    # its opt-in "Plot only the gated cells" filter is suppressed mid-draw — see
+    # its opt-in "Cells: In gates" filter is suppressed mid-draw — see
     # scatter.collect.scatter_points_gated.)
     ctx.runtime.scatter.gates_changed_cb = lambda: cell_gating_sync_scatter_gates(ctx)
     _cell_gating_refresh_gate_filter(ctx)
@@ -210,19 +221,12 @@ def build_cell_gating_tab(ctx, parent: QWidget) -> None:
     _cell_gating_plot_cdf(ctx)
 
 
-def _jump_row(ctx, parent: QWidget, scroll: QScrollArea) -> QWidget:
+def _jump_row(ctx, parent: QWidget) -> QWidget:
     """A button at the top of the page that scrolls to the CDFs, which sit under every control they are read against —
     on a phone that is more than two screens down, and nothing at the top said the plot was there at all."""
-    button = buttons.default("Jump to the CDFs ↓", parent)
-    button.setToolTip("Scroll down to the cumulative distributions the thresholds below are read against.")
-
-    def jump() -> None:
-        target = ctx.widgets.get_or_none("_cell_gating_plot_scroll")
-        if target is not None:
-            scroll.verticalScrollBar().setValue(target.mapTo(scroll.widget(), target.rect().topLeft()).y())
-
-    button.clicked.connect(lambda _=False: jump())
-    ctx.widgets.register("_cell_gating_jump_cdf_btn", button)
+    binder = ctx.widgets.get("_cell_gating_binder")
+    (button,) = render_actions([spec for spec in controls.SPECS if spec.id == "jump_cdf"], binder,
+                               registry=ctx.widgets)
     host = QWidget(parent)
     row = QHBoxLayout(host)
     row.setContentsMargins(0, 0, 0, 0)
@@ -388,24 +392,10 @@ def _build_fraction_on_section(ctx, frame: QWidget, layout: QVBoxLayout) -> None
     auto_row = QWidget(frame)
     auto_row_layout = FlowLayout(auto_row)
     auto_row_layout.setContentsMargins(_RADIO_INDENT, theme.Spacing.xs, 0, 0)
-    auto_btn = buttons.default("Auto-threshold all channels", auto_row)
-    auto_btn.setToolTip(
-        "Compute a default ON cutoff per channel via Otsu on "
-        "a per-cell + matched-background-pixel distribution sampled from "
-        "the first, middle, and last timepoint of every FOV. The "
-        "per-cell inclusion floors are NOT modified.\n\n"
-        "Progress + per-channel results are written to the log drawer."
-    )
-    auto_btn.clicked.connect(lambda _=False: cell_gating_auto_threshold(ctx))
-    auto_row_layout.addWidget(auto_btn)
-    opt_btn = buttons.default("Optimize ON cutoff…", auto_row)
-    opt_btn.setToolTip(
-        "Open the optimizer: scan a range of cutoffs for one channel and apply "
-        "the one that best separates two wells' fraction-on.")
-    opt_btn.clicked.connect(lambda _=False: show_optimizer_window(ctx))
-    auto_row_layout.addWidget(opt_btn)
-    ctx.widgets.register("_cell_gating_auto_btn", auto_btn)
-    ctx.widgets.register("_cell_gating_open_optimizer_btn", opt_btn)
+    # Auto-threshold's label and enabled state follow ``CellGatingStore.auto_busy``; Optimize opens the optimizer.
+    for button in render_actions([spec for spec in controls.SPECS if spec.id in ("auto_threshold", "optimize")],
+                                 ctx.widgets.get("_cell_gating_binder"), registry=ctx.widgets):
+        auto_row_layout.addWidget(button)
     layout.addWidget(auto_row)
 
 

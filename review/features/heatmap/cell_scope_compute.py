@@ -25,7 +25,7 @@ same precondition the tab's summary export already has.
 from __future__ import annotations
 
 from review.features.export.cell_scope_compute import CellScope, scope_from_ctx
-from review.features.heatmap.controller import _selected_metric, _selected_tp
+from review.features.heatmap.controller import _selected_metric, shown_timepoint
 
 
 def cell_scope(ctx) -> CellScope | None:
@@ -44,7 +44,7 @@ def cell_scope(ctx) -> CellScope | None:
             cell_of[well] = f"r{row}c{col}"
             wells.append((f"r{row}c{col}", well))
 
-    tp = _selected_tp(ctx)
+    tp = shown_timepoint(ctx)
     timepoints = (float(tp),) if tp is not None else ()
 
     metric = str(_selected_metric(ctx) or "")

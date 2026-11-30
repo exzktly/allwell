@@ -8,8 +8,11 @@ tests.
 
 from __future__ import annotations
 
+from review.core.multi_pickers import refresh_face as _face
 from review.domain.fold_change_scopes import plots_held
 import logging
+
+import shiboken6
 
 from review.core.channel_state_controller import col_for_scatter_axis
 from review.core.csv_export import write_csv_rows
@@ -35,7 +38,11 @@ NO_VARIABLE_HINT = "No Number variable — define one on Home → Variables"
 
 
 def _widget(ctx, name):
-    return ctx.widgets.get_or_none(name)
+    """The widget registered under *name*, or ``None`` when there is none or it is gone: the Curves and Fit pages are
+    built for the inspector when they open and deleted when they leave, so a control on them is live only while its
+    page is on show."""
+    widget = ctx.widgets.get_or_none(name)
+    return widget if widget is not None and shiboken6.isValid(widget) else None
 
 
 def numeric_variables(ctx) -> list:
@@ -51,8 +58,24 @@ def numeric_variables(ctx) -> list:
 
 
 def selected_variable_id(ctx) -> str:
-    combo = _widget(ctx, "_response_x_cb")
-    return (combo.currentData() or "") if combo is not None else ""
+    """The variable on the x axis: the slice's, kept in step with what the plate offers by
+    :func:`reconcile_x_variable`. State, not the X control, so a headless path (an export, a restore) reads it too."""
+    slice_ = ctx.state.feature_slice("response")
+    return str(getattr(slice_, "x_variable_id", "") or "") if slice_ is not None else ""
+
+
+def x_variable_label(variable) -> str:
+    """How the X list names a Number variable: ``Dose (µM)``, or the bare name without a unit."""
+    return f"{variable.name} ({variable.unit})" if variable.unit else variable.name
+
+
+def selected_x_text(ctx) -> str:
+    """What the X control reads now: the chosen variable's label, or the hint when the plate has none to offer."""
+    chosen = selected_variable_id(ctx)
+    for variable in numeric_variables(ctx):
+        if variable.id == chosen:
+            return x_variable_label(variable)
+    return NO_VARIABLE_HINT if not numeric_variables(ctx) else ""
 
 
 #: What the Series combo says when no split is wanted. Kept first in the list so
@@ -123,6 +146,28 @@ def series_button_text(ctx) -> str:
     return f"Series: {NAME_JOIN.join(names)}" if names else f"Series: {NO_SERIES_LABEL.lower()}"
 
 
+def set_series_variables(ctx, chosen) -> None:
+    """The Series list's ticks, as the order the user picked in.
+
+    The list hands back the ticked variables in *its* order, which is the variable list's; the curve labels read in
+    the order of the picks (a figure split by cell line and then by RNA labels its curves ``HeLa · shGFP``), and
+    reversing that pair would relabel every curve on a redraw. So a variable still ticked keeps its place, one newly
+    ticked goes to the end (in the list's order when several arrive at once, as All does), and one unticked leaves.
+    """
+    wanted, have = set(chosen), set(selected_series_ids(ctx))
+    on_x = selected_variable_id(ctx)
+    for variable in [v for v in series_variables(ctx) if v.id != on_x]:
+        if (variable.id in wanted) != (variable.id in have):
+            toggle_series_variable(ctx, variable.id, variable.id in wanted)
+
+
+def apply_series_choice(ctx, chosen) -> None:
+    """A change in the Series list: the order rule, then the controls and the figure follow."""
+    set_series_variables(ctx, chosen)
+    refresh_series_control(ctx)
+    redraw_response(ctx)
+
+
 def refresh_series_control(ctx) -> None:
     """Drop any series variable that is no longer offered, and repaint the button.
 
@@ -138,7 +183,7 @@ def refresh_series_control(ctx) -> None:
             slice_.series_variable_ids = kept
     button = _widget(ctx, "_response_series_btn")
     if button is not None:
-        button.setText(series_button_text(ctx))
+        _face(button, series_button_text(ctx))
     curves = _widget(ctx, "_response_curves_btn")      # the Data row that reads X and the series
     if curves is not None:
         from review.core import inspector_panels
@@ -163,12 +208,7 @@ def open_series_selector(ctx) -> None:
     items = [(v.id, f"{v.name} ({v.unit})" if v.unit else v.name) for v in offered]
 
     def _apply(chosen: list) -> None:
-        wanted, have = set(chosen), set(selected_series_ids(ctx))
-        for variable in offered:
-            if (variable.id in wanted) != (variable.id in have):
-                toggle_series_variable(ctx, variable.id, variable.id in wanted)
-        refresh_series_control(ctx)
-        redraw_response(ctx)
+        apply_series_choice(ctx, chosen)
 
     open_multi_select(ctx, button, key="response/series", title="Series", items=items,
                       checked=list(selected_series_ids(ctx)), on_change=_apply,
@@ -212,11 +252,10 @@ def response_channel_label(ctx) -> str:
 
 
 def _offered_channel_labels(ctx) -> set[str]:
-    """The labels the Channel combo currently holds."""
-    combo = _widget(ctx, "_response_ch_cb")
-    if combo is None:
-        return set()
-    return {combo.itemText(i) for i in range(combo.count())}
+    """The labels the Channel list offers (every plot tab's: ``channel_state_controller.plot_channel_options``)."""
+    from review.core.channel_state_controller import plot_channel_options
+
+    return {o.value for o in plot_channel_options(ctx) if o.enabled}
 
 
 #: Back-compat alias. ``response_channel`` returned a label and is still read
@@ -300,92 +339,64 @@ def response_channel_key(ctx) -> str:
     return channel_key_for_label(ctx, label) if label else ""
 
 
-def on_response_channel_changed(ctx) -> None:
-    """Store the tab's own channel, then reshape its Property list for it.
+def on_response_channel_changed(ctx, label: str) -> None:
+    """Store the tab's own channel (the label the Channel control chose); its Property list is reshaped for it on the
+    redraw.
 
     Its own, and deliberately **not** written back to
     ``ctx.state.channel.active_channel``: this control moving Bar and Line is
     the surprise a tab-local control exists to avoid, and it is how the
     aggregate Scatter tab's pair already behaves.
     """
-    combo = _widget(ctx, "_response_ch_cb")
     slice_ = ctx.state.feature_slice("response")
-    if combo is None or slice_ is None:
+    if slice_ is None:
         return
-    slice_.channel = str(combo.currentText() or "")
-    refresh_response_metric_combo(ctx)
+    slice_.channel = str(label or "")
     redraw_response(ctx)
 
 
-def on_response_metric_changed(ctx) -> None:
-    combo = _widget(ctx, "_response_metric_cb")
+def on_response_metric_changed(ctx, label: str) -> None:
     slice_ = ctx.state.feature_slice("response")
-    if combo is None or slice_ is None:
+    if slice_ is None:
         return
-    slice_.metric_label = str(combo.currentText() or "")
+    slice_.metric_label = str(label or "")
     redraw_response(ctx)
 
 
 def refresh_response_metric_combo(ctx) -> None:
-    """Reshape the Property list for the chosen channel, fraction included.
+    """Reshape the Property list for the chosen channel, fraction included: the Property control's options follow
+    the channel (``controls.ResponseStore.metric_options``, through the shared ``metric_options`` with
+    ``include_fraction=True`` — the same rules the aggregate Scatter tab's lists follow), so this is a re-read."""
+    refresh_controls(ctx)
 
-    Through the shared ``populate_metric_combo`` with ``include_fraction=True``
-    — the same call the aggregate Scatter tab makes — so the ratio and shape
-    collapses, the smFISH gating and the fallback all behave identically here
-    and this tab holds no second copy of those rules.
+
+def reconcile_x_variable(ctx) -> None:
+    """Keep the user's pick of X where it survives, else the first Number variable, else none.
+
+    ``domain/plot_members`` needs the axis variable — under a *Group by* this tab pools into the cross of the axis
+    with what splits its curves — and reads it off the slice. The slice is where the choice lives (the X control is
+    a spec bound to it), and this is the one place that decides it falls back: it runs on every redraw and after a
+    restore, because the plate's variables can change under a stored pick.
     """
-    from review.core.channel_state_controller import populate_metric_combo
-
-    combo = _widget(ctx, "_response_metric_cb")
-    if combo is None:
+    slice_ = ctx.state.feature_slice("response")
+    if slice_ is None:
         return
-    channel = response_channel(ctx)
-    populate_metric_combo(ctx, combo, channel_entry=channel,
-                          smfish_channel=channel, include_fraction=True)
+    offered = [v.id for v in numeric_variables(ctx)]
+    keep = str(slice_.x_variable_id or "")
+    slice_.x_variable_id = keep if keep in offered else (offered[0] if offered else "")
+
+
+def refresh_controls(ctx) -> None:
+    """Re-read every spec-built control of the page from the state (``ui.controls.binding.Binder``)."""
+    binder = _widget(ctx, "_response_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 def refresh_x_combo(ctx) -> None:
-    """List the Number variables, keeping the user's pick where it survives."""
-    combo = _widget(ctx, "_response_x_cb")
-    if combo is None:
-        return
-    variables = numeric_variables(ctx)
-    keep = combo.currentData()
-
-    combo.blockSignals(True)
-    combo.clear()
-    if not variables:
-        # A disabled combo carrying the reason, rather than an empty one: an
-        # empty dropdown says the app is broken, and this state is ordinary on
-        # a plate whose variables are all text.
-        combo.addItem(NO_VARIABLE_HINT, "")
-        combo.setEnabled(False)
-    else:
-        combo.setEnabled(True)
-        for variable in variables:
-            label = (f"{variable.name} ({variable.unit})" if variable.unit
-                     else variable.name)
-            combo.addItem(label, variable.id)
-    index = combo.findData(keep)
-    combo.setCurrentIndex(index if index >= 0 else 0)
-    combo.blockSignals(False)
-    _store_x_variable(ctx)
-
-
-def _store_x_variable(ctx) -> None:
-    """Mirror the X combo's pick onto the slice.
-
-    ``domain/plot_members`` needs the axis variable — under a *Group by* this
-    tab pools into the cross of the axis with what splits its curves — and it
-    cannot read a widget. Written here as well as in the change handler because
-    this function decides the selection too: it re-lists the variables on every
-    redraw and falls back to the first when the user's pick has gone, with
-    signals blocked, so the handler does not fire for the fall-back and the
-    slice would keep naming a variable the combo no longer shows.
-    """
-    slice_ = ctx.state.feature_slice("response")
-    if slice_ is not None:
-        slice_.x_variable_id = selected_variable_id(ctx)
+    """List the Number variables, keeping the user's pick where it survives: reconcile the slice, show it."""
+    reconcile_x_variable(ctx)
+    refresh_controls(ctx)
 
 
 def _tp_state(ctx) -> dict:
@@ -473,6 +484,16 @@ def timepoints_for(ctx) -> list[float]:
     return sorted(float(tp) for tp, on in _tp_state(ctx).items() if on)
 
 
+def apply_timepoint_choice(ctx, chosen) -> None:
+    """A change in the Timepoints list. One repaint per change, from the state the user asked for: All and None arrive
+    here once, not once per timepoint."""
+    picked = set(chosen)
+    for tp in list(_tp_state(ctx)):
+        _tp_state(ctx)[tp] = tp in picked
+    update_timepoint_button(ctx)
+    redraw_response(ctx)
+
+
 def open_timepoint_selector(ctx) -> None:
     """The Bar tab's checkbox menu, over this tab's own selection.
 
@@ -490,13 +511,7 @@ def open_timepoint_selector(ctx) -> None:
     order = sorted(_tp_state(ctx).keys(), key=float)
 
     def _apply(chosen: list) -> None:
-        # One repaint per change, from the state the user asked for: All and
-        # None arrive here once, not once per timepoint.
-        picked = set(chosen)
-        for tp in list(_tp_state(ctx)):
-            _tp_state(ctx)[tp] = tp in picked
-        update_timepoint_button(ctx)
-        redraw_response(ctx)
+        apply_timepoint_choice(ctx, chosen)
 
     open_multi_select(ctx, button, key="response/timepoints", title="Timepoints", items=order,
                       checked=[tp for tp in order if _tp_state(ctx).get(tp)], on_change=_apply,
@@ -512,12 +527,17 @@ def update_timepoint_button(ctx) -> None:
     exactly that: a picker with nothing in it, reading "0 selected", which is
     also what a user who unticked everything sees.
     """
-    from review.core.ui_helpers import multiselect_button_text
-
     button = _widget(ctx, "_response_tp_button")
     if button is None:
         return
-    button.setText(multiselect_button_text("Timepoints", _tp_state(ctx)))
+    _face(button, timepoint_button_text(ctx))
+
+
+def timepoint_button_text(ctx) -> str:
+    """What the Timepoints button says: ``Timepoints: 2 of 5`` (``ui_helpers.multiselect_button_text``)."""
+    from review.core.ui_helpers import multiselect_button_text
+
+    return multiselect_button_text("Timepoints", _tp_state(ctx))
 
 
 def response_data(ctx):
@@ -566,7 +586,7 @@ def redraw_response(ctx) -> None:
     canvas = _widget(ctx, "_response_canvas")
     if ax is None or canvas is None:
         return
-    refresh_x_combo(ctx)
+    reconcile_x_variable(ctx)
     refresh_series_control(ctx)
     data = response_data(ctx)
     update_timepoint_button(ctx)
@@ -577,7 +597,9 @@ def redraw_response(ctx) -> None:
             f"in use — set it in Properties to override")
 
     fits = response_fits(ctx, data)
-    refresh_compare_combo(ctx, data)
+    # The controls follow what is about to be drawn: the series on offer to compare against, the X the plate still has.
+    remember_compare_choices(ctx, data)
+    refresh_controls(ctx)
     draw_response(ctx, ax, data,
                   log_x=log_x,
                   log_base=resolved_log_base(ctx, ax.figure),
@@ -596,7 +618,7 @@ def redraw_response(ctx) -> None:
 
 
 def on_x_variable_changed(ctx) -> None:
-    _store_x_variable(ctx)
+    reconcile_x_variable(ctx)
     redraw_response(ctx)
 
 
@@ -701,10 +723,6 @@ def response_shift_rows(data, shifts: dict) -> list[list[str]]:
 
 # ── comparing curves ─────────────────────────────────────────────────────────
 
-#: What the comparison combo says when nothing is compared.
-NO_COMPARE_LABEL = "None"
-
-
 def compare_series_id(ctx) -> str:
     """The reference series id from this tab's slice, or ``""``."""
     slice_ = ctx.state.feature_slice("response")
@@ -716,7 +734,7 @@ def response_shifts(ctx, data, fits: dict) -> dict:
 
     Empty when the reference series is not among the curves drawn: a saved
     reference whose value has since been hidden or unassigned compares nothing,
-    and the combo then reads ``None`` (``refresh_compare_combo``) so the
+    and the control then reads ``None`` (``controls.ResponseStore``) so the
     control and the figure agree.
     """
     reference = compare_series_id(ctx)
@@ -742,30 +760,16 @@ def set_compare_series(ctx, series_id: str) -> None:
     redraw_response(ctx)
 
 
-def refresh_compare_combo(ctx, data) -> None:
-    """Offer the series being drawn; disable the combo when there is no fit.
+def remember_compare_choices(ctx, data) -> None:
+    """Record the series being drawn as the ones the Compare EC50 to control offers.
 
-    Enabled only with a fit model and at least two series, because an EC50
-    shift needs two fitted curves. The stored choice is left alone when it is
-    not on offer (the series may come back on the next redraw); the combo shows
-    ``None`` meanwhile, which is what :func:`response_shifts` draws.
+    The control (``controls.py``) is disabled — and says why — without a fit model and at least two series, because
+    an EC50 shift needs two fitted curves. The stored choice is left alone when it is not on offer (the series may
+    come back on the next redraw); the control shows ``None`` meanwhile, which is what :func:`response_shifts` draws.
     """
-    combo = _widget(ctx, "_response_compare_cb")
-    if combo is None:
-        return
-    choices = compare_choices(data)
-    model, _top, _bottom = fit_settings(ctx)
-    combo.blockSignals(True)
-    try:
-        combo.clear()
-        combo.addItem(NO_COMPARE_LABEL, "")
-        for label, sid in choices:
-            combo.addItem(label, sid)
-        index = combo.findData(compare_series_id(ctx))
-        combo.setCurrentIndex(index if index >= 0 else 0)
-    finally:
-        combo.blockSignals(False)
-    combo.setEnabled(model != FIT_NONE and len(choices) >= 2)
+    slice_ = ctx.state.feature_slice("response")
+    if slice_ is not None:
+        slice_.compare_offered = compare_choices(data)
 
 
 def response_fit_rows(data, fits: dict) -> list[list[str]]:

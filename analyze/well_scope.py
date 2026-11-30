@@ -26,55 +26,18 @@ is: that file sits at its line budget.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QLineEdit, QWidget
+from PySide6.QtWidgets import QWidget
 
-from analyze.domain.well_list import parse_well_list, well_scope_error
-from ui.text_roles import NOT_SET
-from widgets.value_combo import ValueCombo
-
-#: The existing-output choice, ``(value, label)``. ``skip`` is the pipeline's
-#: default (neither flag); ``incremental`` and ``force`` are its two flags.
-EXISTING_OUTPUT_OPTIONS = (
-    ("skip", "Skip it"),
-    ("incremental", "Fill in what's missing"),
-    ("force", "Redo it"),
+from analyze import advanced_controls as adv
+from analyze.advanced_controls import (  # noqa: F401 — the choice and the tips other code and tests read from here
+    EXISTING_OUTPUT_OPTIONS,
+    EXISTING_OUTPUT_TIP,
+    FORCE_WELLS_TIP,
+    ONLY_WELLS_TIP,
+    SKIP_WELLS_TIP,
 )
-
-EXISTING_OUTPUT_TIP = (
-    "What a run does to a well whose output is already in the output folder.\n"
-    "• Skip it (default): leave the well as it is.\n"
-    "• Fill in what's missing: process only the fields and timepoints its "
-    "output lacks and merge them in — how a crashed or partial run is "
-    "finished.\n"
-    "• Redo it: process every well from scratch and overwrite its output.")
-
-ONLY_WELLS_TIP = (
-    "Comma-separated wells to process — and no others. Every other well's "
-    "output, and its records in pipeline_info.json, are left exactly as they "
-    "are. The run refuses to start if a named well is not in the input. Empty "
-    "means the whole plate.\n"
-    "Combine with Fill in what's missing to finish partial wells, and with Force these "
-    "wells to regenerate named ones. This field is never restored from a "
-    "previous run's settings: a subset is a decision for this run only.\n"
-    "A colon writes a rectangle of wells: A01:C06 is rows A–C, columns 1–6.")
-
-SKIP_WELLS_TIP = (
-    "Comma-separated wells to leave out of this run: they are not processed, "
-    "and their output and records in pipeline_info.json are left exactly as "
-    "they are. Every other well runs (or, with Only these wells, every well "
-    "named there that is not skipped). A skipped well is skipped even if Force "
-    "these wells names it. A named well the input does not hold is reported "
-    "in the log. Never restored from a previous run's settings.\n"
-    "A colon writes a rectangle of wells: A01:C06 is rows A–C, columns 1–6.")
-
-FORCE_WELLS_TIP = (
-    "Comma-separated wells to reprocess in full, whatever else the run "
-    "decides. A well whose <WELL>_out.zip exists but whose measurements "
-    "CSV is missing looks complete to an incremental run — its archive "
-    "members are counted as already done — so only forcing it "
-    "regenerates the CSV. Re-segments those wells and overwrites their "
-    "outputs; everything else is unaffected.\n"
-    "A colon writes a rectangle of wells: A01:C06 is rows A–C, columns 1–6.")
+from analyze.domain.well_list import parse_well_list, well_scope_error
+from widgets.value_combo import ValueCombo
 
 
 class AnalyzeRunScopeMixin:
@@ -85,7 +48,9 @@ class AnalyzeRunScopeMixin:
                             summary=self._run_scope_summary)
         row = self._row(sec, "If a well already has output", tooltip=EXISTING_OUTPUT_TIP)
         self._existing_output_cb = ValueCombo(EXISTING_OUTPUT_OPTIONS, row)
-        self._existing_output_cb.setToolTip(EXISTING_OUTPUT_TIP)
+        # The state starts on what the pop-up's first choice means; the binder keeps the two equal from here on.
+        self._form_state.existing_output = self._existing_output_cb.value()
+        self._adopt_control(adv.EXISTING_OUTPUT, self._existing_output_cb)
         row.layout().addWidget(self._existing_output_cb, 1)
         build_well_scope_rows(self, sec)
 
@@ -93,16 +58,16 @@ class AnalyzeRunScopeMixin:
         """The folded header's line: anything that is not "every well, skip
         what is done"."""
         parts = []
-        choice = self._existing_output_cb.value()
+        choice = self._form_state.existing_output
         if choice != "skip":
             parts.append(self._existing_output_cb.currentText())
-        only = self._only_wells_edit.text().strip()
+        only = self._form_state.only_wells.strip()
         if only:
             parts.append(f"only {only}")
-        skipped = self._skip_wells_edit.text().strip()
+        skipped = self._form_state.skip_wells.strip()
         if skipped:
             parts.append(f"skip {skipped}")
-        forced = self._force_wells_edit.text().strip()
+        forced = self._form_state.force_wells.strip()
         if forced:
             parts.append(f"redo {forced}")
         return " · ".join(parts)
@@ -114,12 +79,13 @@ class AnalyzeRunScopeMixin:
         about the text alone.
         """
         del check_input
+        state = self._form_state
         fields = {}
-        for label, attr in (("Only these wells", "_only_wells_edit"), ("Skip these wells", "_skip_wells_edit"),
-                            ("Force these wells", "_force_wells_edit")):
-            edit = getattr(self, attr, None)
-            if edit is not None:
-                fields[label] = edit.text()
+        for label, attr, value in (("Only these wells", "_only_wells_edit", state.only_wells),
+                                   ("Skip these wells", "_skip_wells_edit", state.skip_wells),
+                                   ("Force these wells", "_force_wells_edit", state.force_wells)):
+            if getattr(self, attr, None) is not None:
+                fields[label] = value
         return well_scope_error(fields)
 
     def _set_existing_output(self, *, force=None, incremental=None) -> None:
@@ -139,19 +105,15 @@ class AnalyzeRunScopeMixin:
 def build_well_scope_rows(form, sec: QWidget) -> None:
     """Add the three rows to *sec*, storing ``_only_wells_edit``,
     ``_skip_wells_edit`` and ``_force_wells_edit`` on *form* (the ``AnalyzeTab``)."""
-    for label, attr, tip in (("Only these wells", "_only_wells_edit", ONLY_WELLS_TIP),
-                             ("Skip these wells", "_skip_wells_edit", SKIP_WELLS_TIP),
-                             ("Force these wells", "_force_wells_edit", FORCE_WELLS_TIP)):
+    for label, attr, spec in (("Only these wells", "_only_wells_edit", adv.ONLY_WELLS),
+                              ("Skip these wells", "_skip_wells_edit", adv.SKIP_WELLS),
+                              ("Force these wells", "_force_wells_edit", adv.FORCE_WELLS)):
         row = form._row(sec, label)
-        edit = QLineEdit(row)
-        edit.setPlaceholderText("all wells" if attr == "_only_wells_edit" else NOT_SET)
-        edit.setToolTip(tip)
-        row.layout().addWidget(edit, 1)
-        setattr(form, attr, edit)
+        setattr(form, attr, form._spec_control(row, spec, stretch=1))
 
 
 def well_scope_options(form) -> dict:
     """The run options the three fields contribute."""
-    return {"only_wells": parse_well_list(form._only_wells_edit.text()),
-            "skip_wells": parse_well_list(form._skip_wells_edit.text()),
-            "force_wells": parse_well_list(form._force_wells_edit.text())}
+    state = form._form_state
+    return {"only_wells": parse_well_list(state.only_wells), "skip_wells": parse_well_list(state.skip_wells),
+            "force_wells": parse_well_list(state.force_wells)}

@@ -13,6 +13,8 @@ The band's geometry (one row at the desk) is ``test_nanowell_array_band_layout.p
 
 from __future__ import annotations
 
+from tests._nanowell_layers import open_layer
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -139,9 +141,13 @@ def test_resolve_is_on_the_qc_band_and_nowhere_else(page, qtbot):  # noqa: F811
     on the Display page (the user's decision in #1375); it is offered on QC only."""
     _loaded(qtbot, page)
     nwc.set_view(page, "qc")
-    band, panel = _band_of(page), page.widgets.get("_nw_display_panel")
+    panel = page.widgets.get("_nw_display_panel")
+    band = _band_of(page).parentWidget()
+    while type(band).__name__ != "ControlBand":
+        band = band.parentWidget()
     resolve = page.widgets.get("_nw_queue_btn")
-    assert band.isAncestorOf(resolve) and not panel.isAncestorOf(resolve)
+    # An action spec on the band sits in the band's action zone, beside its scope zone.
+    assert any(w is resolve or w.isAncestorOf(resolve) for w in band.actions()) and not panel.isAncestorOf(resolve)
     assert resolve.isVisibleTo(page.widgets.get("_nw_metric_cb").window())
     nwc.set_view(page, "distribution")
     assert not is_offered(page, resolve)
@@ -189,7 +195,7 @@ def test_exclude_on_the_data_page_and_the_array_controls_on_the_display_page_wor
     positions = page.widgets.get("_nw_positions_seg")
     positions.setCurrentIndex(1)
     assert st.layers.positions == "lattice"
-    page.widgets.get("_nw_layer_addresses").setChecked(True)
+    open_layer(page, "_nw_layer_addresses").setChecked(True)
     assert st.layers.addresses is True
 
 
@@ -199,7 +205,7 @@ def test_the_layers_row_opens_its_page_from_the_display_page(page, qtbot):  # no
     _open_display(page, qtbot)
     layers = page.widgets.get("_nw_layers_btn")
     qtbot.mouseClick(layers, Qt.LeftButton)
-    assert svc.is_showing(page, page.widgets.get("_nw_layer_nanowells").parentWidget())
+    assert svc.is_showing(page, open_layer(page, "_nw_layer_nanowells").parentWidget())
 
 
 def test_the_subset_list_and_its_conditions_row_are_on_the_data_page_and_open_the_editor(page, qtbot):  # noqa: F811

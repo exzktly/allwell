@@ -89,6 +89,8 @@ class _Loan:
     children: list[tuple[QWidget, tuple[int, int]]] = field(default_factory=list)
     #: The box a widget lent with ``fill`` sits in (:class:`_FillBox`).
     box: QWidget | None = None
+    #: The inspector's own page, built for it and for no one else: deleted on leave, never given back.
+    owned: bool = False
 
 
 @dataclass
@@ -320,11 +322,12 @@ class Inspector(QWidget):
         return dict(self._tabs).get(key, "")
 
     def setTabWidget(self, key: str, widget: QWidget | None, *,
-                     free_children: bool = False, fill: bool = False) -> None:
+                     free_children: bool = False, fill: bool = False, owned: bool = False) -> None:
         """Lend *widget* to tab *key* as its first page; ``None`` gives the
         tab's widget back and leaves the tab disabled. *fill* gives the widget
         the tab's whole height (a panel that scrolls its own content) rather
-        than the height it asks for."""
+        than the height it asks for. *owned* hands the inspector a page built
+        for it: it is deleted when it leaves, never given back."""
         if key not in self._tab_slots:
             raise KeyError(key)
         old = self._tab_widgets.get(key)
@@ -334,7 +337,7 @@ class Inspector(QWidget):
             del self._tab_widgets[key]
             self._give_back(old)
         if widget is not None:
-            self._lend(widget, self._tab_slots[key], free_children=free_children, fill=fill)
+            self._lend(widget, self._tab_slots[key], free_children=free_children, fill=fill, owned=owned)
             self._tab_widgets[key] = widget
         self._sync_tab_bar()
         if key == self._current and not self._tab_usable(key) and not self._pages[key]:
@@ -371,12 +374,13 @@ class Inspector(QWidget):
     # ── pages ────────────────────────────────────────────────────────────
     def pushPage(self, key: str, title: str, widget: QWidget, *,
                  tab: str | None = None, large: bool = False,
-                 free_children: bool = False) -> None:
+                 free_children: bool = False, owned: bool = False) -> None:
         """Lend *widget* and show it as a page on top of *tab* (the tab on show
         when ``None``). Pushing a key that is already on that tab's stack pops
         back to it instead of stacking a second copy — and when the key's page
         is now a different widget (its owner rebuilt it), the old page and
-        everything above it are given back and the new one takes its place."""
+        everything above it are given back and the new one takes its place.
+        *owned*: the page was built for the inspector, which deletes it on leave."""
         tab = tab or self._current
         if tab is None or tab not in self._pages:
             raise KeyError(tab)
@@ -395,7 +399,7 @@ class Inspector(QWidget):
             break
         slot = self._new_slot()
         self._stack.addWidget(slot)
-        self._lend(widget, slot, free_children=free_children)
+        self._lend(widget, slot, free_children=free_children, owned=owned)
         stack.append(_Page(str(key), str(title), widget, slot, bool(large)))
         changed = tab != self._current
         self._current = tab
@@ -597,7 +601,7 @@ class Inspector(QWidget):
         return None
 
     def _lend(self, widget: QWidget, slot: QScrollArea, *, free_children: bool,
-              fill: bool = False) -> None:
+              fill: bool = False, owned: bool = False) -> None:
         home = widget.parentWidget()
         layout, index = _place_in(home, widget)
         if index >= 0:
@@ -611,7 +615,7 @@ class Inspector(QWidget):
             layout = None
         children = ([(c, _widths(c)) for c in widget.findChildren(QWidget)
                      if c.parentWidget() is widget] if free_children else [])
-        loan = _Loan(widget, home, layout, index, _widths(widget), widget.isHidden(), children)
+        loan = _Loan(widget, home, layout, index, _widths(widget), widget.isHidden(), children, owned=owned)
         self._loans.append(loan)
         if fill:
             loan.box = _FillBox(widget, slot.widget())
@@ -643,6 +647,15 @@ class Inspector(QWidget):
                 loan.home.destroyed.disconnect(self._on_home_destroyed)
             except (RuntimeError, TypeError):
                 pass  # never connected: nothing to undo
+        if loan.owned:
+            # Built for this inspector and for nothing else: nowhere to go back to, so it goes. Its controls' records
+            # leave the page's binder on its next refresh (``Binder`` drops a deleted widget's record).
+            widget.hide()
+            widget.deleteLater()
+            if loan.box is not None and _alive(loan.box):
+                loan.box.hide()
+                loan.box.deleteLater()
+            return
         try:
             lo, hi = loan.widths
             widget.setMinimumWidth(lo)

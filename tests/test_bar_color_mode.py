@@ -255,21 +255,21 @@ def _persist_ctx(plot):
 
 @pytest.mark.parametrize("mode", BAR_COLOR_MODES)
 def test_the_mode_survives_a_save_and_reload(mode):
-    from review.persistence import view_state as vs
+    from review.features.barplot import view_state_io as bio
 
     plot = PlotState()
     plot.bar_color_mode = mode
-    snap = vs._snapshot_bar(_persist_ctx(plot))
+    snap = bio.snapshot_bar(_persist_ctx(plot))
     assert snap["bar_color_mode"] == mode
 
     restored = PlotState()
-    vs._apply_bar(_persist_ctx(restored), snap)
+    bio.apply_bar(_persist_ctx(restored), snap)
     assert restored.bar_color_mode == mode
 
 
 def test_a_junk_value_on_disk_does_not_reach_the_state():
-    from review.persistence import view_state as vs
+    from review.features.barplot import view_state_io as bio
 
     plot = PlotState()
-    vs._apply_bar(_persist_ctx(plot), {"bar_color_mode": "chartreuse"})
+    bio.apply_bar(_persist_ctx(plot), {"bar_color_mode": "chartreuse"})
     assert plot.bar_color_mode == "plate"

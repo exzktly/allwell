@@ -52,6 +52,7 @@ Three habits borrowed from the editors this is modelled on, all load-bearing:
 
 from __future__ import annotations
 
+import weakref
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -72,8 +73,12 @@ from core.safe import swallow
 from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
 from widgets.well_plate_selector import WellPlateSelector
 from widgets.color_mark import ColorMark
+from analyze.bg_map_controls import FOOT, MODE, MODE_BLANKS, MODE_BLOCKS, PAIR_BLANKS
 from ui import buttons
 from ui import theme
+from ui.controls.binding import Binder
+from ui.controls.build import ColumnRows, build_control, render_foot, render_rows
+from ui.dialog_store import DialogState
 
 #: Every position on a 96-well plate, for the editor's fallback when no input
 #: folder has been picked yet. Offering the whole plate is better than offering
@@ -156,18 +161,14 @@ class AnalyzeBackgroundMapMixin:
         self._bg_map_window = None
         self._bg_map_undo = []
         row = self._row(sec, "Blank pairing")
-        self._bg_map_btn = buttons.default("Pair blanks…", row)
-        self._bg_map_btn.setToolTip(
-            "Pair each blank with the wells it corrects, instead of pooling "
-            "every Background well into one plate-wide reference. Use this when "
-            "the blanks differ because of the treatment — a compound that "
-            "fluoresces puts real signal into its own blank, and pooling "
-            "spreads it over the whole plate. With a pairing in force every "
-            "well the run processes must be named by exactly one blank, or the "
-            "run refuses to start.")
-        self._bg_map_btn.clicked.connect(self._open_background_map_editor)
-        row.layout().addWidget(self._bg_map_btn)
+        # A spec (analyze/bg_map_controls.py) on the form's binder: offered, hidden rather than greyed, while a
+        # correction reads a blank well. The row it sits in and the summary line under it are hidden with it.
+        widget, adapter = build_control(PAIR_BLANKS, row, store=self._form_binder.store)
+        self._bg_map_btn = widget
+        row.layout().addWidget(widget)
         row.layout().addStretch(1)
+        self._bg_map_pair_bound = self._form_binder.attach(
+            PAIR_BLANKS, widget, adapter, item=row.parentWidget(), home=PAIR_BLANKS.place.home)
 
         # The summary reads *under* the button on a line of its own. Beside it,
         # it was competing with the button for one row's width — which is what
@@ -187,6 +188,7 @@ class AnalyzeBackgroundMapMixin:
         under_layout.addWidget(self._bg_map_summary, 1)
         sec.layout().addWidget(under)
         self._bg_map_rows = (row.parentWidget(), under)
+        self._form_binder.attach_group(under, [self._bg_map_pair_bound])
         # Connected here, not on the editor's first open: this label lives in
         # the form and has to track the field whether or not the window has ever
         # been shown. Wired lazily, naming a blank left the summary reading "No
@@ -194,17 +196,6 @@ class AnalyzeBackgroundMapMixin:
         self._background_well_edit.textChanged.connect(
             lambda _text: self._bg_map_on_field_changed())
         self._refresh_background_map_summary()
-
-    def _sync_background_map_enabled(self) -> None:
-        """Enabled on the same condition as the Background well field itself."""
-        on = "empty_well" in (self._flatfield_cb.value(),
-                              self._background_cb.value())
-        for widget in (self._bg_map_btn, self._bg_map_summary):
-            widget.setEnabled(on)
-        # Hidden with the field, for the field's reason: a pairing nothing reads
-        # is not a control.
-        for row in self._bg_map_rows:
-            row.setVisible(on)
 
     # ── what the run and the sidecar see ─────────────────────────────────
     def _background_map_value(self) -> str:
@@ -394,7 +385,7 @@ class AnalyzeBackgroundMapMixin:
         """
         from services.input_resolution_service import iter_all_well_tokens
 
-        raw = getattr(self, "_preflight_input", "") or self._input_edit.text().strip()
+        raw = getattr(self, "_preflight_input", "") or self._form_state.input_dir.strip()
         if not raw:
             return list(_ALL_WELLS)
         wells: list[str] = []
@@ -435,23 +426,22 @@ class AnalyzeBackgroundMapMixin:
         # blank, or being given to one? — and the editor previously answered that
         # by offering only the second, which left naming a blank possible in the
         # text field alone.
-        modes = QHBoxLayout()
-        self._bg_map_mode_blanks = QRadioButton("Choose blank wells", win)
-        self._bg_map_mode_blanks.setToolTip(
-            "Click a well to make it a blank, or click a blank to stop it being "
-            "one. The Background well field follows.")
-        self._bg_map_mode_blocks = QRadioButton("Assign wells to a blank", win)
-        self._bg_map_mode_blocks.setToolTip(
-            "Pick a blank below, then drag across the wells it corrects.")
-        self._bg_map_mode_blocks.setChecked(True)
-        group = QButtonGroup(win)
-        group.setExclusive(True)
-        for button in (self._bg_map_mode_blanks, self._bg_map_mode_blocks):
-            group.addButton(button)
-            button.clicked.connect(self._bg_map_mode_changed)
-            modes.addWidget(button)
-        modes.addStretch(1)
-        outer.addLayout(modes)
+        # The mode is a spec bound to the window's state (analyze/bg_map_controls.py); a change of it re-hints and
+        # repaints, so the state is the one place the mode lives.
+        me = weakref.ref(self)
+
+        def _written(path: str, _value) -> None:
+            tab = me()
+            if tab is not None and path == "bgmap.mode":
+                tab._bg_map_mode_changed()
+
+        def _call(name: str):
+            return lambda: getattr(me(), name)()
+        self._bg_map_state = DialogState(
+            {"bgmap.mode": MODE_BLOCKS}, on_write=_written, can_undo=lambda: bool(me()._bg_map_undo),
+            undo=_call("_bg_map_undo_last"), clear=_call("_bg_map_clear")).attach(win)
+        self._bg_map_binder = Binder(self._bg_map_state)
+        self._bg_map_mode = render_rows(ColumnRows(win, outer), [MODE], self._bg_map_binder)["bg_map_mode"].widget
 
         self._bg_map_plate = WellPlateSelector()
         apply_plate_geometry(self._bg_map_plate, role="editor")
@@ -494,16 +484,12 @@ class AnalyzeBackgroundMapMixin:
         scroll.setMinimumHeight(_BG_MAP_ROW_PX * self._BG_MAP_VISIBLE_ROWS)
         outer.addWidget(scroll, 1)
 
-        footer = QHBoxLayout()
         # No "add a blank" control: a blank is declared in the Background well
         # field and nowhere else. The button that used to be here invented one
         # off the end of the plate when the field named none, which turns a
         # sample well into the reference for the rest of the plate.
-        self._bg_map_undo_btn = buttons.default("Undo", win)
-        self._bg_map_undo_btn.setToolTip(
-            "Step back one drag, split or clear (Ctrl+Z).")
-        self._bg_map_undo_btn.clicked.connect(self._bg_map_undo_last)
-        footer.addWidget(self._bg_map_undo_btn)
+        row, foot = render_foot(win, FOOT, self._bg_map_binder)
+        self._bg_map_undo_btn = foot["bg_map_undo"].widget
         undo_key = QShortcut(QKeySequence.StandardKey.Undo, win)
         undo_key.activated.connect(self._bg_map_undo_last)
 
@@ -519,18 +505,11 @@ class AnalyzeBackgroundMapMixin:
         self._bg_map_split_menu.aboutToShow.connect(self._bg_map_rebuild_split_menu)
         self._bg_map_rebuild_split_menu()
         split.setMenu(self._bg_map_split_menu)
-        footer.addWidget(split)
-
-        clear = buttons.default("Clear pairing", win)
-        clear.setToolTip("Drop the map and pool every blank into one reference.")
-        clear.clicked.connect(self._bg_map_clear)
-        footer.addWidget(clear)
-
-        footer.addStretch(1)
-        close = buttons.default("Close", win)
-        close.clicked.connect(win.hide)
-        footer.addWidget(close)
-        outer.addLayout(footer)
+        # A menu button is not a spec kind: it sits between Undo and Clear pairing in the row the foot made.
+        split.setParent(row)
+        row.layout().insertWidget(row.layout().indexOf(foot["bg_map_clear"].widget), split)
+        outer.addWidget(row)
+        self._bg_map_binder.refresh()
         return win
 
     def _bg_map_rebuild_split_menu(self) -> None:
@@ -652,10 +631,10 @@ class AnalyzeBackgroundMapMixin:
 
     # ── choosing which wells are blanks, on the plate ────────────────────
     def _bg_map_choosing_blanks(self) -> bool:
-        return bool(getattr(self, "_bg_map_mode_blanks", None)
-                    and self._bg_map_mode_blanks.isChecked())
+        state = getattr(self, "_bg_map_state", None)
+        return bool(state is not None and state.read("bgmap.mode") == MODE_BLANKS)
 
-    def _bg_map_mode_changed(self, _checked: bool = False) -> None:
+    def _bg_map_mode_changed(self) -> None:
         self._bg_map_say()
         self._refresh_background_map_editor()
 
@@ -772,7 +751,7 @@ class AnalyzeBackgroundMapMixin:
         """The canonical blanks the Background well field names, in its order."""
         seen: list[str] = []
         for candidate in split_background_wells(
-                self._background_well_edit.text()):
+                self._form_state.background_well):
             well = canonical_well_label(candidate)
             if well and well not in seen:
                 seen.append(well)
@@ -897,9 +876,7 @@ class AnalyzeBackgroundMapMixin:
         self._bg_map_rebuild_rows()
         self._bg_map_refresh_uncovered()
         self._bg_map_refresh_hint()
-        undo = getattr(self, "_bg_map_undo_btn", None)
-        if undo is not None:
-            undo.setEnabled(bool(self._bg_map_undo))
+        self._bg_map_binder.refresh()          # Undo is offered while there is something to step back to
 
     def _bg_map_refresh_hint(self) -> None:
         """Say what to do *next*, which is not the same in both states.
@@ -1044,9 +1021,9 @@ class AnalyzeBackgroundMapMixin:
         if self._corrections_unused():
             return None                     # a nanowell run applies neither, so its blank is not asked for
         uses = []
-        if self._flatfield_cb.value() == "empty_well":
+        if self._form_state.flatfield == "empty_well":
             uses.append("flat-field correction")
-        if self._background_cb.value() == "empty_well":
+        if self._form_state.background == "empty_well":
             uses.append("background subtraction")
         if not uses:
             return None
@@ -1056,7 +1033,7 @@ class AnalyzeBackgroundMapMixin:
         from util.well_token import blank_wells_for_run
 
         mapping = self._background_map_value()
-        wells = blank_wells_for_run(self._background_well_edit.text().strip(),
+        wells = blank_wells_for_run(self._form_state.background_well.strip(),
                                     mapping)
         if not wells:
             return (f"Empty-well {which} requires a Background well.\n\n"
@@ -1070,7 +1047,7 @@ class AnalyzeBackgroundMapMixin:
             # parse its filenames with the form's schema, so neither can be
             # asked. The pipeline refuses the same two things at run start.
             return None
-        input_dir = Path(self._input_edit.text().strip())
+        input_dir = Path(self._form_state.input_dir.strip())
         missing = [w for w in wells if not well_present_in_input(input_dir, w)]
         if missing:
             label = ", ".join(f"'{w}'" for w in missing)
@@ -1078,7 +1055,7 @@ class AnalyzeBackgroundMapMixin:
                     f"\n\nEmpty-well {which} reads its reference images from the "
                     f"named well(s) — confirm they exist in:\n{input_dir}")
         return self._background_map_coverage_error(
-            mapping, self._background_well_edit.text().strip())
+            mapping, self._form_state.background_well.strip())
 
     def _background_map_coverage_error(self, mapping: str,
                                        named: str = "") -> str | None:

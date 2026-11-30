@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
-    QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget,
+    QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
 from review.data.field_quality_cache import (
@@ -34,7 +34,7 @@ from review.data.focus_gate import (
 from review.data.border_gate import border_status
 from review.data.data_loading import held_wells_note
 
-from . import nanowell_focus_view, size_class_view
+from . import controls, nanowell_focus_view, size_class_view
 from .controller import (
     get_qc_params, only_size_classes_differ, qc_excluded_count, set_qc_params_with_progress, set_size_classes,
 )
@@ -45,36 +45,15 @@ from ui import theme
 from widgets.capped_label import CappedLabel
 from widgets.flow_layout import FlowLayout, flow_group
 from ui import text_roles
-from ui import buttons
+from ui.controls import spec as k
+from ui.controls.binding import Binder, bound_of
+from ui.controls.build import build_control
 
 # Pixel geometry for this module's controls (ARCHITECTURE §8: named once, never
 # written inline at a call site).
-_FQ_TOOLTIP = (
-    "Drop every cell from a field this dataset's own run flagged on image "
-    "quality — focus, saturation, contrast, or measurements that do not look "
-    "like the rest of the well.\n"
-    "Off by default: the flags are reported either way, and turning this on "
-    "changes every number in the app.")
-
-_FOCUS_TOOLTIP = (
-    "Drop the individual cells whose own outline read as soft, rather than "
-    "whole fields.\n"
-    "This is what removes a focus gradient across one field or a coverslip "
-    "tilt — a field whose overall focus is fine can still have a soft third, "
-    "and no whole-field verdict can say so.\n"
-    "The cut is absolute, not relative to the field: a score relative to its "
-    "own frame cannot see a frame that is uniformly soft, because every cell "
-    "in it deviates from its neighbours by nothing.\n"
-    "Off by default — turning it on changes every number in the app.")
-
-_BORDER_TOOLTIP = (
-    "Drop every cell whose outline reaches the edge of the image — the same "
-    "rule as MATLAB's imclearborder.\n"
-    "A cell the field of view cuts is partial: its area, intensity totals and "
-    "shape describe the visible fragment rather than the cell.\n"
-    "Independent of the debris gate above. On by default, except for a "
-    "nanowell run, where a tile's edge is not a well's edge and the nanowell "
-    "measurement assigns cells to wells itself.")
+_FQ_TOOLTIP = controls.FQ_TOOLTIP
+_FOCUS_TOOLTIP = controls.FOCUS_TOOLTIP
+_BORDER_TOOLTIP = controls.BORDER_TOOLTIP
 
 _GRID_INDENT = theme.Spacing.lg
 _QUANTITY_LBL_W = 92
@@ -97,13 +76,6 @@ _FQ_TEXT_W = 700
 #: "Then include cells by (choose one):". It read as that group's heading.
 _FQ_TEXT_INDENT = 27
 
-#: The focus cut's box. Narrower than the debris bounds' 80 px because it holds
-#: a value under 2 with two or three decimals -- "0.083" -- where an area bound
-#: holds five digits. Sized to its content rather than to its neighbours, since
-#: it sits on a checkbox's row and a box wider than its text reads as an empty
-#: field somebody forgot.
-_FOCUS_EDIT_W = 64
-
 #: How long typing must pause before a typed bound applies on its own. Enter
 #: and leaving the box apply at once; this is for the click that moves no focus
 #: — a plot canvas, a tool button, a tab bar, a chip — after which
@@ -113,8 +85,7 @@ _FOCUS_EDIT_W = 64
 _TYPING_PAUSE_MS = 1000
 
 
-def _fmt(v: float | None) -> str:
-    return "" if v is None else f"{v:g}"
+_fmt = controls.fmt
 
 
 def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
@@ -138,15 +109,22 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
 
     params = get_qc_params(ctx)
 
+    # The gates' checkboxes, the bounds' and the cut's text fields and the Distribution command are specs
+    # (``controls.specs``) kept by one binder; this function only places them. They are filled by the refresh at the end.
+    store = controls.QcGateStore(ctx)
+    binder = ctx.widgets.register(controls.BINDER, Binder(store))
+    by_id = {spec.id: spec for spec in controls.specs()}
+
+    def _spec_widget(spec_id: str, parent: QWidget) -> QWidget:
+        spec = by_id[spec_id]
+        widget, adapter = build_control(spec, parent, store=store)
+        binder.attach(spec, widget, adapter, home=k.CARD)
+        return widget
+
     head = QWidget(row)
     head_layout = QHBoxLayout(head)
     head_layout.setContentsMargins(0, 0, 0, 0)
-    enable_cb = QCheckBox("QC debris gate", head)
-    enable_cb.setChecked(bool(params.enabled))
-    enable_cb.setToolTip(
-        "Flag cells outside the size / solidity / circularity bounds as debris "
-        "(non-destructive). Applies to the whole dataset; excluded cells show "
-        "here and drop out of every plot/stat. Composes with manual deletes.")
+    enable_cb = _spec_widget("qc_enabled", head)
     head_layout.addWidget(enable_cb)
     head_layout.addSpacing(12)
     status = QLabel("", head)
@@ -162,22 +140,8 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     # beside the thing it bounds. Quantities that admit only one bound show an
     # em-dash in the other column, so "no such bound" is visibly different from
     # "a bound I have not filled in".
-    _circ_tip = (
-        "Circularity = 4π·area/perimeter² (1.0 = perfect circle). Min rejects "
-        "jagged / non-round debris. Needs circularity in the data — collected "
-        "automatically by the current pipeline; datasets processed before that "
-        "must be reprocessed (or have shape perimeter present so it can be "
-        "derived on load).")
-    _area_tip = "Cell area in pixels; the primary size gate."
-    _sol_tip = (
-        "Solidity = area / convex-hull area. Low values are ragged or "
-        "fragmented objects. There is no upper bound: a perfectly convex cell "
-        "is not a defect.")
-    _region_tip = (
-        "Reject cells sitting in an over-large bright region (px²) — catches "
-        "debris StarDist shattered into many small cells that per-cell size "
-        "can't, since each fragment is individually small. There is no lower "
-        "bound: a small bright region is just a cell.")
+    _circ_tip, _area_tip, _sol_tip, _region_tip = (
+        controls.CIRC_TIP, controls.AREA_TIP, controls.SOLIDITY_TIP, controls.REGION_TIP)
 
     grid = QWidget(row)
     gl = QGridLayout(grid)
@@ -191,13 +155,6 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         head_lbl.setProperty("textRole", "help")
         gl.addWidget(head_lbl, 0, col)
 
-    def _field(value, tip: str) -> QLineEdit:
-        edit = QLineEdit(_fmt(value), grid)
-        edit.setFixedWidth(theme.Metrics.num_field_w)
-        edit.setPlaceholderText(text_roles.NOT_SET)
-        edit.setToolTip(tip)
-        return edit
-
     def _absent() -> QLabel:
         """The column a quantity has no bound for. Marked, not a gap: a bound
         that does not exist should not look like one left blank, nor like one
@@ -207,12 +164,12 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         text_roles.show_not_applicable(lbl)
         return lbl
 
-    min_area_edit = _field(params.min_area, _area_tip)
-    max_area_edit = _field(params.max_area, _area_tip)
-    min_sol_edit = _field(params.min_solidity, _sol_tip)
-    max_region_edit = _field(params.max_region_area, _region_tip)
-    min_circ_edit = _field(params.min_circularity, _circ_tip)
-    max_circ_edit = _field(params.max_circularity, _circ_tip)
+    min_area_edit = _spec_widget("qc_min_area", grid)
+    max_area_edit = _spec_widget("qc_max_area", grid)
+    min_sol_edit = _spec_widget("qc_min_solidity", grid)
+    max_region_edit = _spec_widget("qc_max_region_area", grid)
+    min_circ_edit = _spec_widget("qc_min_circularity", grid)
+    max_circ_edit = _spec_widget("qc_max_circularity", grid)
 
     rows = (
         ("Area", _area_tip, min_area_edit, max_area_edit),
@@ -260,9 +217,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     fq_head = QWidget(fq)
     fq_head_layout = QHBoxLayout(fq_head)
     fq_head_layout.setContentsMargins(0, 0, 0, 0)
-    fq_cb = QCheckBox("Exclude fields the run flagged", fq_head)
-    fq_cb.setChecked(bool(params.exclude_flagged_fields))
-    fq_cb.setToolTip(_FQ_TOOLTIP)
+    fq_cb = _spec_widget("qc_flagged_fields", fq_head)
     fq_head_layout.addWidget(fq_cb)
     fq_head_layout.addStretch(1)
     fq_layout.addWidget(fq_head)
@@ -312,9 +267,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     # than a phone, and a horizontal row would hold the whole page that wide.
     foc_head_layout = FlowLayout(foc_head)
     foc_head_layout.setContentsMargins(0, 0, 0, 0)
-    foc_cb = QCheckBox("Exclude out-of-focus cells", foc_head)
-    foc_cb.setChecked(bool(params.exclude_soft_cells))
-    foc_cb.setToolTip(_FOCUS_TOOLTIP)
+    foc_cb = _spec_widget("qc_soft_cells", foc_head)
     foc_head_layout.addWidget(foc_cb)
     foc_below = QLabel("below", foc_head)
     foc_below.setProperty("textRole", "help")
@@ -322,20 +275,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     # checkbox's operand, and every other number on this panel that qualifies
     # a rule sits beside the rule. A row of its own read as a fifth debris
     # bound, which is a rule about cells rather than about the imaging.
-    foc_edit = QLineEdit(_fmt(params.focus_min), foc_head)
-    foc_edit.setFixedWidth(_FOCUS_EDIT_W)
-    foc_edit.setPlaceholderText(text_roles.NOT_SET)
-    foc_edit.setToolTip(
-        "The per-cell focus value below which a cell counts as out of focus. "
-        "Seeded from this dataset's own run when it recorded one.\n"
-        "Blank means no cut, and nothing here can supply a default: the "
-        "number depends mostly on the microscope — the point-spread function, "
-        "the pixel size, the nuclear contrast — rather than on the plate. It "
-        "is a transition width in pixels, so brightness, cell size and "
-        "crowding each move it under 5 %; clipping is the exception, and a "
-        "saturated plate reads sharper than it is.\n"
-        "Distribution… beside this box draws the selected well's own curve "
-        "with a live count of what a cut would keep and drop.")
+    foc_edit = _spec_widget("qc_focus_min", foc_head)
     # "below" stays glued to the box it qualifies when the row wraps.
     foc_head_layout.addWidget(flow_group(foc_head, foc_below, foc_edit))
     # The evidence for the number, beside the box it goes in. The Playground
@@ -343,16 +283,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     # a per-WELL curve is the one that answers "what will this do to my data".
     # Pooling every field and timepoint the well holds, from the column the
     # run already wrote -- no image decode.
-    foc_curve_btn = buttons.default("Distribution…", foc_head)
-    foc_curve_btn.setToolTip(
-        "Plot the selected well's per-cell focus as a cumulative curve, with "
-        "your cut marked and a live count of what it keeps and drops.\n"
-        "\n"
-        "Pools every field and timepoint in the well, which is the scope the "
-        "cut actually applies at — the Image Playground's version measures a "
-        "single field of whichever channel is on screen there.")
-    foc_curve_btn.clicked.connect(
-        lambda _=False: _show_well_focus_curve(ctx))
+    foc_curve_btn = _spec_widget("qc_focus_curve", foc_head)
     foc_head_layout.addWidget(foc_curve_btn)
     foc_layout.addWidget(foc_head)
     foc_status = CappedLabel("", foc)
@@ -387,9 +318,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     brd_layout = QVBoxLayout(brd)
     brd_layout.setContentsMargins(0, theme.Spacing.xs, 0, 0)
     brd_layout.setSpacing(theme.Spacing.xs)
-    brd_cb = QCheckBox("Exclude cells touching the image border", brd)
-    brd_cb.setChecked(bool(params.exclude_border_cells))
-    brd_cb.setToolTip(_BORDER_TOOLTIP)
+    brd_cb = _spec_widget("qc_border_cells", brd)
     brd_layout.addWidget(brd_cb)
     brd_status = CappedLabel("", brd)
     brd_status.setProperty("textRole", "help")
@@ -434,26 +363,21 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         # From the parameters in force rather than from the constructor's defaults: a field this panel's boxes do
         # not hold must survive an edit of one they do.
         return get_qc_params(ctx).with_updates(
-            enabled=enable_cb.isChecked(),
-            exclude_flagged_fields=fq_cb.isChecked(),
-            exclude_soft_cells=foc_cb.isChecked(),
-            exclude_border_cells=brd_cb.isChecked(),
+            enabled=store.flag("enabled"),
+            exclude_flagged_fields=store.flag("exclude_flagged_fields"),
+            exclude_soft_cells=store.flag("exclude_soft_cells"),
+            exclude_border_cells=store.flag("exclude_border_cells"),
             exclude_soft_nanowells=nw_widgets["exclude_soft_nanowells"].isChecked(),
             nanowell_focus_fraction=nw_widgets["nanowell_focus_fraction"].value() / 100.0,
-            focus_min=foc_edit.text(),
-            min_area=min_area_edit.text(),
-            max_area=max_area_edit.text(),
-            min_solidity=min_sol_edit.text(),
-            max_region_area=max_region_edit.text(),
-            min_circularity=min_circ_edit.text(),
-            max_circularity=max_circ_edit.text(),
+            focus_min=store.text("focus_min"),
+            min_area=store.text("min_area"),
+            max_area=store.text("max_area"),
+            min_solidity=store.text("min_solidity"),
+            max_region_area=store.text("max_region_area"),
+            min_circularity=store.text("min_circularity"),
+            max_circularity=store.text("max_circularity"),
             size_classes=size_class_view.rule_from(sc_widgets),
         )
-
-    def _sync_enabled() -> None:
-        on = enable_cb.isChecked()
-        for w in _edits:
-            w.setEnabled(on)
 
     def _update_status(counts: tuple[int, int] | None = None) -> None:
         """Repaint the flagged count — from *counts* when the apply measured it."""
@@ -478,7 +402,13 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         size_class_view.refresh(ctx, sc_widgets, get_qc_params(ctx))
 
     def _apply() -> None:
-        _sync_enabled()
+        try:
+            _apply_params()
+        finally:
+            store.editing.clear()       # what was typed is in force now: the box reads back from the state
+            binder.refresh()
+
+    def _apply_params() -> None:
         params = _fields_params()
         current = get_qc_params(ctx)
         if only_size_classes_differ(params, current):
@@ -527,10 +457,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         if edit.hasFocus():
             _pause.start()
 
-    enable_cb.toggled.connect(lambda _=None: _apply())
-    fq_cb.toggled.connect(lambda _=None: _apply())
-    foc_cb.toggled.connect(lambda _=None: _apply())
-    brd_cb.toggled.connect(lambda _=None: _apply())
+    # The four gate checkboxes apply through the binder (``QcGateStore.write``).
     nw_widgets["exclude_soft_nanowells"].toggled.connect(lambda _=None: _apply())
     nw_widgets["nanowell_focus_fraction"].valueChanged.connect(lambda _=None: _apply())
     # A percentage outside the range is put back by the box on Enter or on leaving it; say so where the row's own
@@ -578,12 +505,8 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         typed = foc_edit.text().strip()
         parsed = _pos(typed)
         if parsed != cut or (typed and parsed is None):
-            shown = _fmt(cut)
-            blocked = foc_edit.blockSignals(True)
-            try:
-                foc_edit.setText(shown)
-            finally:
-                foc_edit.blockSignals(blocked)
+            store.typed.pop("focus_min", None)
+            binder.refresh()
 
     def _finish(handler) -> None:
         _pause.stop()
@@ -625,7 +548,9 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     # no-ops when the row was never built (persistence/reset_scopes.py).
     ctx.runtime.qc.refresh_widgets_cb = lambda: qc_gate_refresh_widgets(ctx.window)
 
-    _sync_enabled()
+    store.apply = _apply
+    store.show_curve = lambda: _show_well_focus_curve(ctx)
+    binder.refresh()
     _update_status()
     _update_field_quality_status()
     return row
@@ -650,6 +575,21 @@ def _arm_state(box, can_apply: bool) -> None:
         box.setEnabled(True)
         return
     box.setEnabled(bool(can_apply))
+
+
+def _arm(ctx, which: str, box, can_apply: bool, ok_tip: str, nothing_tip: str) -> None:
+    """Tell a gate's checkbox whether ticking it would exclude anything. A spec-bound box (every one the panel builds)
+    takes it from the store, which greys it with the reason and words its tooltip; a bare box handed in by a caller
+    that built its own is armed by :func:`_arm_state`."""
+    binder = ctx.widgets.get_or_none(controls.BINDER)
+    if binder is not None and bound_of(box) is not None:
+        binder.store.can_apply[which] = bool(can_apply)
+        binder.refresh()
+        return
+    _arm_state(box, can_apply)
+    # Keyed on ``can_apply`` rather than on ``isEnabled()``: a ticked box stays enabled so it can be unticked, and asking
+    # the widget would then give it the tooltip for a control that IS doing something.
+    box.setToolTip(ok_tip if can_apply else nothing_tip)
 
 
 def _refresh_field_quality_status(ctx, w) -> None:
@@ -691,15 +631,7 @@ def _refresh_field_quality_status(ctx, w) -> None:
     # ``exclusion_can_apply``. Gating on "is there a block" left the box live
     # on a plate the scorer refuses, where a tick stays ticked and drops
     # nothing.
-    can_apply = exclusion_can_apply(ctx)
-    _arm_state(box, can_apply)
-    # Keyed on ``can_apply`` rather than on ``isEnabled()``: a ticked box stays
-    # enabled so it can be unticked, and asking the widget would then give it
-    # the tooltip for a control that IS doing something.
-    box.setToolTip(_FQ_TOOLTIP if can_apply else
-                   "Nothing to exclude on this dataset — the line below says "
-                   "why. Untick it if you do not want it to start excluding "
-                   "again when the dataset or the gate changes.")
+    _arm(ctx, "fq", box, exclusion_can_apply(ctx), _FQ_TOOLTIP, controls.FQ_NOTHING)
 
 
 def _selected_well(ctx) -> str:
@@ -770,12 +702,7 @@ def _refresh_focus_status(ctx, w) -> None:
     # is the weaker predicate that leaves the box live on a dataset with no
     # threshold, where the tick stays ticked and drops nothing -- and every
     # number is then read by someone who believes a focus filter is on.
-    can_apply = focus_gate_can_apply(ctx)
-    _arm_state(box, can_apply)
-    box.setToolTip(_FOCUS_TOOLTIP if can_apply else
-                   "Nothing to exclude at this threshold — the line below "
-                   "says why. Untick it if you do not want it to start "
-                   "excluding again when the cut moves.")
+    _arm(ctx, "foc", box, focus_gate_can_apply(ctx), _FOCUS_TOOLTIP, controls.FOCUS_NOTHING)
 
 
 def _refresh_border_status(ctx, w) -> None:
@@ -810,35 +737,24 @@ def qc_gate_refresh_widgets(win) -> None:
     if not w:
         return
     p = get_qc_params(win._ctx)
-    edit_keys = ("min_area", "max_area", "min_solidity", "max_region_area",
-                 "min_circularity", "max_circularity")
-    fields = [w["enable"], w["exclude_flagged_fields"],
-              w["exclude_soft_cells"], w["exclude_border_cells"],
-              w["focus_min"], w["exclude_soft_nanowells"], w["nanowell_focus_fraction"]] + [
-        w[k] for k in edit_keys]
+    # The spec-bound controls (the gate checkboxes, the bounds and the cut) are read back from the state by the binder,
+    # which fills them with their signals blocked: these are programmatic updates that *mirror* already-applied
+    # params, so they must not fire the gate's change handlers. In particular a tick fires ``_apply``, which would
+    # read the not-yet-populated bounds and clobber the freshly loaded ones back to ``None`` — the bug where a
+    # reopened set's QC filter showed its values but didn't apply until a field was re-entered.
+    binder = win._ctx.widgets.get_or_none(controls.BINDER)
+    if binder is not None:
+        binder.store.reset()
+        binder.refresh()
+    # The nanowell pair is the panel's own.
+    fields = [w["exclude_soft_nanowells"], w["nanowell_focus_fraction"]]
     blocked = [f.blockSignals(True) for f in fields]
     try:
-        w["enable"].setChecked(bool(p.enabled))
-        w["exclude_flagged_fields"].setChecked(bool(p.exclude_flagged_fields))
-        w["exclude_soft_cells"].setChecked(bool(p.exclude_soft_cells))
-        w["exclude_border_cells"].setChecked(bool(p.exclude_border_cells))
         w["exclude_soft_nanowells"].setChecked(bool(p.exclude_soft_nanowells))
         w["nanowell_focus_fraction"].show_value(int(round(100 * p.nanowell_focus_fraction)))
-        w["focus_min"].setText(_fmt(p.focus_min))
-        w["min_area"].setText(_fmt(p.min_area))
-        w["max_area"].setText(_fmt(p.max_area))
-        w["min_solidity"].setText(_fmt(p.min_solidity))
-        w["max_region_area"].setText(_fmt(p.max_region_area))
-        w["min_circularity"].setText(_fmt(p.min_circularity))
-        w["max_circularity"].setText(_fmt(p.max_circularity))
     finally:
         for f, b in zip(fields, blocked):
             f.blockSignals(b)
-    # Re-sync the edit fields' enabled state by hand (the toggle handler that
-    # normally does this was just blocked).
-    on = bool(p.enabled)
-    for k in edit_keys:
-        w[k].setEnabled(on)
     # And the field-quality sentence, which is a fact about the **dataset**
     # rather than about the params — so it is the one thing on this panel that
     # a load changes without any control moving. Refilling only the widget

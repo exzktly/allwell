@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -175,7 +174,7 @@ class AnalyzeSuspendMixin:
     """Suspend / resume behaviour for ``AnalyzeTab``.
 
     Expects the host to provide ``_runner``, ``_collect_run_spec``,
-    ``_log_line``, ``_input_edit``, ``_well_done`` / ``_well_total``,
+    ``_log_line``, ``_form_state``, ``_well_done`` / ``_well_total``,
     ``start_run``, and ``_suspend_btn`` / ``_resume_banner`` widgets.
     """
 
@@ -306,7 +305,7 @@ class AnalyzeSuspendMixin:
         raw = str((spec_json.get("opts") or {}).get("raw") or "").strip()
         run = SuspendedRun(
             spec=spec_json,
-            input_dir=raw or self._input_edit.text().strip(),
+            input_dir=raw or self._form_state.input_dir.strip(),
             output_dir=str(out_dir),
             suspended_at=time.time(),
             # Both pointers carry it, because a suspend writes both. Filtering
@@ -324,24 +323,6 @@ class AnalyzeSuspendMixin:
                 "checked will pick up where it left off.\n",
                 "WARNING",
             )
-
-    def _build_suspend_button(self, parent: QWidget) -> QPushButton:
-        """The Suspend button, built here rather than in the form monolith.
-
-        It sits *before* Stop in the run-controls row because it is the one you
-        want in the common case — the run is fine, you just need the machine
-        back — and Stop is the escape hatch beside it. Disabled until a run is
-        going, in step with Stop.
-        """
-        self._suspend_btn = buttons.default("Suspend", parent)
-        self._suspend_btn.setEnabled(False)
-        self._suspend_btn.setToolTip(
-            "Wind the run down at the next field boundary and remember where it "
-            "got to. Every well that has done any work keeps its results, and "
-            "All-Well offers to carry on — after a restart if you like. Stop, by "
-            "contrast, discards whatever is in flight.")
-        self._suspend_btn.clicked.connect(self._suspend)
-        return self._suspend_btn
 
     # ── the banner ───────────────────────────────────────────────────────
     def _build_resume_banner(self, parent: QWidget) -> QWidget:
@@ -640,7 +621,7 @@ class AnalyzeSuspendMixin:
         """
         raw = ""
         with swallow("reading the input field for the resume banner"):
-            raw = self._input_edit.text().strip()
+            raw = self._form_state.input_dir.strip()
         if not raw:
             return ""
         resolved = self.UNRESOLVED

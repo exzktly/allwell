@@ -164,8 +164,9 @@ def test_the_row_is_offered_exactly_where_a_colour_bar_is_drawn():
 @pytest.mark.parametrize("kind", ["_line_fig", "_bar_fig", "_scatter_fig", "_heatmap_fig"])
 def test_a_figure_without_a_colour_scale_is_not_offered_the_row(qtbot, monkeypatch, kind):
     pytest.importorskip("PySide6")
+    from tests._properties_access import keys
     from tests.test_properties_hides_what_it_cannot_do import _row_labels, _sidebar
 
     _app, sb = _sidebar(qtbot, monkeypatch, kind=kind)
     assert "Color limits" not in _row_labels(sb, "Limits & scale")
-    assert not {"c_lim_min", "c_lim_max"} & set(sb._getters)
+    assert not {"c_lim_min", "c_lim_max"} & keys(sb)

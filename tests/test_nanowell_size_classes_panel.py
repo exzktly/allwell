@@ -219,7 +219,7 @@ def test_batch_export_names_the_classes_as_they_stand_when_it_is_shown(qtbot, tm
     load_dataset(ctx, _dataset(tmp_path))
     panel = NanowellBatchExportPanel(ctx, window)
     qtbot.addWidget(panel)
-    names = lambda: [panel._metric_list.item(i).text() for i in range(panel._metric_list.count())]  # noqa: E731
+    names = lambda: [box.text() for box in panel._metric_list.boxes()]  # noqa: E731
     assert "Size class 1 count" in names()
     ctx.state.qc.params = replace(get_qc_params(ctx),
                                   size_classes=SizeClassRule.of(("T cells", 80, 250), ("DCs", 350, 1200)))

@@ -10,14 +10,13 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QVBoxLayout,
+    QDialog, QLabel, QLineEdit, QMessageBox, QVBoxLayout,
 )
 
 from core.safe import swallowed
 from review.domain.batch_models import ReplicateSet
 from review.domain.plate_layout import PLATE_COLS, PLATE_ROWS
 from review.domain.viewer_state import extract_well_token as _extract_well_token
-from ui import buttons
 
 
 # Pixel geometry for the New Replicate Set dialog. Named rather than written
@@ -38,6 +37,13 @@ class RepAddDialog(NamedTuple):
     dialog: QDialog
     name_edit: QLineEdit
     plate: object          # a ``widgets.WellPlateSelector``, imported lazily
+
+
+from ui.controls import spec as k  # noqa: E402
+from ui.controls.binding import Binder  # noqa: E402
+from ui.controls.build import render_foot, render_rows  # noqa: E402
+from ui.controls.spec import ControlSpec, Placement  # noqa: E402
+from ui.dialog_store import DialogState  # noqa: E402
 
 
 def make_replicate_pairs(toks, size=2):
@@ -120,7 +126,7 @@ def _variable_name_for(ctx, wells) -> str:
 
 
 def rep_quick_pairs(ctx) -> None:
-    """Generate quick replicate pairs using current dropdown selections."""
+    """Generate quick replicate groups from the Quick Replicates settings (``controls.GroupsStore``)."""
     pair_dir = ctx.runtime.groups.pair_dir or "row"
     iter_order = ctx.runtime.groups.iter_order or "row"
     size = ctx.runtime.groups.rep_size or 2
@@ -310,6 +316,17 @@ def refresh_replicates_button(ctx) -> None:
         "Define a variable on Home → Sample Map → Variables first.")
 
 
+NAME_SPEC = ControlSpec(id="name", kind=k.TEXT, label="Name", place=Placement(k.DIALOG_BODY), bind="rep.name",
+                        commit="set")
+
+
+class _Held:
+    """A rows host that hands the widget back for the dialog to place."""
+
+    def add_row(self, _caption, *widgets):
+        return widgets[0]
+
+
 def build_rep_add_dialog(ctx) -> RepAddDialog:
     """Build the New Replicate Set dialog, fully wired, without showing it.
 
@@ -357,9 +374,13 @@ def build_rep_add_dialog(ctx) -> RepAddDialog:
     dlg.setModal(True)
     dlg.setMinimumSize(_DLG_MIN_W, _DLG_MIN_H)
     v = QVBoxLayout(dlg)
-    v.addWidget(QLabel("Name"))
     fallback_name = f"Rep {len(sel_state.selections)+1}"
-    name_edit = QLineEdit(fallback_name)
+    # The name is a text spec on the dialog's state, and Create / Cancel its foot's: the dialog is reached through
+    # the state (held weakly), never closed over.
+    state = DialogState({"rep.name": fallback_name}).attach(dlg)
+    binder = Binder(state)
+    v.addWidget(QLabel("Name"))
+    name_edit = render_rows(_Held(), [NAME_SPEC], binder)["name"].widget
     v.addWidget(name_edit)
     v.addWidget(QLabel("Choose wells for this group"))
 
@@ -404,21 +425,13 @@ def build_rep_add_dialog(ctx) -> RepAddDialog:
 
     plate.selectionChanged.connect(_offer_name)
 
-    btn_row = QHBoxLayout()
-    v.addLayout(btn_row)
-    ok_btn = buttons.primary("Create")
-    cancel_btn = buttons.default("Cancel")
-    btn_row.addWidget(ok_btn)
-    btn_row.addWidget(cancel_btn)
-    btn_row.addStretch(1)
-
     def _ok():
         picked = sorted((w for w in plate.selectedWellIds() if w in well_paths),
                         key=parse_rc)
         if not picked:
-            QMessageBox.warning(dlg, "No wells", "Select at least one well.")
+            QMessageBox.warning(state.dialog, "No wells", "Select at least one well.")
             return
-        name = name_edit.text().strip() or offered[0]
+        name = str(state.read("rep.name") or "").strip() or offered[0]
         # Verbatim only while the field still holds the name the variables
         # composed. A name the user typed over it is theirs, and a `Dose` group
         # they chose to call ``3`` is exactly the auto-generated-looking name the
@@ -429,14 +442,19 @@ def build_rep_add_dialog(ctx) -> RepAddDialog:
         # so the composed name is what Create should store — falling back to
         # ``Rep 1`` there would discard a name the dialog had already worked out.
         verbatim = offered[1] and name == offered[0]
-        dlg.accept()
+        state.accept()
         # sel_add enforces well-exclusivity (the new group takes the wells).
         # A group is one condition; its wells are implicitly its replicate set.
         sel_add(ctx, name, list(picked), replicates=None, source="rep_set",
                 name_is_verbatim=verbatim)
 
-    ok_btn.clicked.connect(_ok)
-    cancel_btn.clicked.connect(dlg.reject)
+    foot, _built = render_foot(dlg, [
+        ControlSpec(id="create", kind=k.ACTION, label="Create", place=Placement(k.DIALOG_FOOT), button=k.PRIMARY,
+                    on_press=lambda s: _ok()),
+        ControlSpec(id="cancel", kind=k.ACTION, label="Cancel", place=Placement(k.DIALOG_FOOT), button=k.DEFAULT,
+                    on_press=lambda s: s.reject())], binder)
+    v.addWidget(foot)
+    binder.refresh()
     return RepAddDialog(dlg, name_edit, plate)
 
 
@@ -486,18 +504,3 @@ def rep_refresh_map(ctx) -> None:
     # definition edit already reaches, so the button's enabled state follows
     # the variables being created or deleted.
     refresh_replicates_button(ctx)
-
-
-def rep_quick_pairs_from_dropdowns(ctx) -> None:
-    """Read dropdown values and update state, then call rep_quick_pairs()."""
-    grp = ctx.runtime.groups
-    pair_cb = ctx.widgets.get_or_none("_rep_quick_pair_dir_var")
-    iter_cb = ctx.widgets.get_or_none("_rep_quick_iter_order_var")
-    size_sb = ctx.widgets.get_or_none("_rep_quick_size_var")
-    if pair_cb is None or iter_cb is None:
-        return
-    # Map dropdown display values to internal values
-    grp.pair_dir = "row" if "Rows" in pair_cb.currentText() else "col"
-    grp.iter_order = "row" if "Across" in iter_cb.currentText() else "col"
-    grp.rep_size = size_sb.value() if size_sb is not None else 2
-    rep_quick_pairs(ctx)

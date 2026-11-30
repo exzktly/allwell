@@ -224,7 +224,7 @@ IMAGE_TABLE_CONTROLLER_BUDGET = 1086
 # for the sampled-figure note and the drawing cap.
 # 823 -> 808: the whisker helpers moved to scatter/_annotations.py, beside the agg annotations they serve,
 # and the nanowell branches sit in scatter/_observations.py behind one call each.
-SCATTER_CONTROLLER_BUDGET = 808
+SCATTER_CONTROLLER_BUDGET = 738
 # The drag-to-reorder handlers (press / motion / release, the Reset Order
 # button, and the event-to-data-x helper) moved into
 # ``barplot/_drag_reorder.py``. A clean seam: nothing there draws a bar or
@@ -242,7 +242,9 @@ SCATTER_CONTROLLER_BUDGET = 808
 # builders beside it already ask through ``well_display_label`` — and it now
 # has to know which of the naming rungs answered, so keeping it here meant this
 # module importing the naming vocabulary for one predicate.
-BARPLOT_CONTROLLER_BUDGET = 560
+# 560 -> 472: the group / pool / reset-order widget sync is the page's binder now (``barplot/controls.py``).
+# 472 -> 470: the timepoint picker's ticks go through the shared ``review/core/multi_pickers`` helpers.
+BARPLOT_CONTROLLER_BUDGET = 470
 # 963 -> 980: A8 ctx-seam. review_csv/tab_view stopped naming ctx.app (4 -> 0) by
 # calling refresh_review_csv[_rows] / on_review_csv_row_double_click with ctx; those
 # three fns gained thin ctx-adapter wrappers here that delegate to their unchanged
@@ -300,7 +302,7 @@ REVIEW_IMAGE_CONTROLLER_BUDGET = 870
 # analyze.domain.input.AnalyzeInputMixin beside the folder scan it reports on,
 # when it learned to show a queued job's not-yet-written output. Genuine
 # extraction -- the whole method moved.
-ANALYZE_TAB_BUDGET = 583
+ANALYZE_TAB_BUDGET = 568
 
 # analyze/form.py carried no budget while analyze/tab.py did, so every
 # addition to the pair landed here by default. Opened at its measured size so it
@@ -336,7 +338,10 @@ ANALYZE_TAB_BUDGET = 583
 # analyze.advanced_section.AnalyzeAdvancedSectionMixin, the run controls to
 # analyze.run_footer, and Run scope to analyze.well_scope, when the form was
 # re-sectioned. Genuine extraction -- whole builders moved.
-ANALYZE_TAB_FORM_BUDGET = 453
+# 447 -> 408: the Auto-threshold section's boxes became control specs
+# (analyze/advanced_controls.py) and the handlers that mirrored them went.
+# 408 -> 406: the follow_form call and its import went with the last mirrors.
+ANALYZE_TAB_FORM_BUDGET = 406
 
 
 def _line_count(rel: str) -> int:

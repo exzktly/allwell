@@ -41,7 +41,9 @@ def test_persistence_round_trip_through_slice(viewer_app):
     # Flip the live slice, then apply the saved state — the slice must follow.
     app._app_state.distribution.bins = 40
     app._app_state.distribution.log_x = False
-    vs._apply_distribution(app._ctx, dist_snap)
+    # Through the page's own view_state_io block, reached by the hook as a lazily built tab reaches it.
+    app._ctx.runtime.view_state.pending = {"Distribution": dict(dist_snap)}
+    assert vs.apply_pending_tab_state(app._ctx, "Distribution")
     assert app._app_state.distribution.bins == 128
     assert app._app_state.distribution.log_x is True
     assert app._app_state.distribution.log_y is False

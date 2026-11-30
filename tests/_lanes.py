@@ -49,6 +49,7 @@ from __future__ import annotations
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
+    "test_a_spec_page_fits_once_its_row_is_pressed.py": "every make_spec_panel page, opened by its row, measured at the desk and on a phone",
     "test_bar_relative_to_popover_fit.py": "the Fold change popover grows with the Then relative to row",
     "test_review_bands_fit_one_row.py": "a band's height at the desk width, in the drawn font",
     # ── reusable widgets (widgets/), no app knowledge ──────────────────────
@@ -258,6 +259,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_metric_labels.py": "The Nanowells page's two fluorescence metrics say on every axis whether the …",
     "test_nanowell_fluorescence_channel.py": "Fluorescence on the Nanowells page: the page's own *Channel* control for Brightness and …",
     "test_nanowell_form.py": "The Nanowells section, driven through the real ``AnalyzeTab`` (tracker A1, A2, A3, A5; …",
+    "test_nanowell_form_controls_are_specs.py": "The Analyze form's Nanowells section is control specs on the typed state (tracker A4)",
     "test_nanowell_form_grid.py": "The Analyze form's custom plate format (tracker A7) and tile grid for a dataset with no …",
     "test_nanowell_form_registration.py": "The Analyze form's *Reuse registration* field: an earlier nanowell run's output folder …",
     "test_nanowell_form_review.py": "Behaviour of the Nanowells section that a reviewer found missing, each driven through the …",
@@ -270,6 +272,8 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_measure_fast_paths.py": "The measuring's fast paths compute exactly what the code they replaced did",
     "test_nanowell_ownership.py": "Ownership checks calculate seam geometry without using the implementation",
     "test_nanowell_page.py": "The Nanowells page driven through its real builder, worker and canvas, in a minimal shell …",
+    "test_nanowell_controls_are_specs.py": "The Nanowells band and Data-page rows rendered from specs, through the real builder",
+    "test_every_spec_shows_its_state.py": "every spec-built control shows its state in every home; its one page so far is Nanowells",
     "test_nanowell_goto_every_view.py": "The band's Nanowell box selects, details and frames one nanowell on every view",
     "test_nanowell_distribution_style.py": "The Distribution view's Show (Auto / Beeswarm / Violin) and violin Smoothing, …",
     "test_nanowell_selection_redraws_rings_only.py": "Selecting a nanowell or closing the site detail re-rings the Distribution figure, not rebuilds it",

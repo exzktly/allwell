@@ -234,9 +234,17 @@ def _image_combos(ctx):
 
 
 def test_the_image_channel_controls_offer_phase_and_every_channel_the_run_read(page):
-    for combo in _image_combos(page):
+    from review.features.nanowell._section_controls import MONTAGE_IS_PHASE
+
+    strip_combo, extremes_combo, array_combo = _image_combos(page)
+    for combo in (strip_combo, extremes_combo, array_combo):
         assert [combo.itemText(i) for i in range(combo.count())] == ["Phase (PHASE)", "GFP", "RFP", "CY5"]
-        assert combo.isEnabled() and combo.currentData() == ""
+        assert combo.currentData() == ""
+    assert strip_combo.isEnabled() and extremes_combo.isEnabled()
+    # The Array view's own copy is greyed while its Image is the run montage, which is the phase image only — the
+    # greying the page always applied on the Array view, now held whatever view is showing.
+    assert page.state.feature_slice("nanowell").layers.image == "montage"
+    assert not array_combo.isEnabled() and array_combo.property("disabledReason") == MONTAGE_IS_PHASE
 
 
 def test_choosing_gfp_beside_the_strip_cuts_the_crops_from_the_gfp_tiles_and_says_so(page, qtbot):

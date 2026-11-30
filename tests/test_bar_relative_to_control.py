@@ -103,3 +103,11 @@ def test_changing_the_value_writes_the_new_value(built):
     vset = built.ctx.state.selection.variables
     assert built.ctx.state.feature_slice("bar").rel_value_id == _value(
         vset, built.ids["treat"], "Drug")
+
+
+def test_the_value_is_greyed_until_a_variable_is_chosen_and_says_which_control_to_set(built):
+    """The value combo has nothing to offer until *Then relative to* names a variable; greyed, it names that control."""
+    value = built.row.findChild(QComboBox, "barRelValue")
+    assert not value.isEnabled() and value.toolTip().endswith("Pick 'Then relative to' first")
+    _choose(built.row, "barRelVariable", "Treatment")
+    assert value.isEnabled() and not value.toolTip().endswith("Pick 'Then relative to' first")

@@ -13,6 +13,8 @@ Layers menu chosen, its canvas clicked, dragged and scrolled, its anchor buttons
 
 from __future__ import annotations
 
+from tests._nanowell_layers import open_layer
+
 import io
 import json
 import zipfile
@@ -436,7 +438,7 @@ def test_on_lattice_positions_the_well_frame_layers_are_greyed_and_not_drawn(mon
     ctx.widgets.get("_nw_positions_seg").setCurrentIndex(1)            # Lattice
     assert st.layers.positions == "lattice" and st.tile_store is None
     assert not ctx.widgets.get("_nw_image_cb").isEnabled()
-    assert not ctx.widgets.get("_nw_layer_tiles").isEnabled() and not ctx.widgets.get("_nw_layer_anchor").isEnabled()
+    assert not open_layer(ctx, "_nw_layer_tiles").isEnabled() and not open_layer(ctx, "_nw_layer_anchor").isEnabled()
     # Greyed, not hidden: the anchor's buttons keep their place on the band whatever the layers say.
     anchor_btn = ctx.widgets.get("_nw_anchor_btn")
     assert is_offered(ctx, anchor_btn) and not anchor_btn.isEnabled()

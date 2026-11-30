@@ -8,8 +8,7 @@ Root cause: ``persistence.view_state.apply_state`` assigned
 ``active_metric`` directly to the channel-state field, then called
 ``set_active_metric(...)`` — which early-returns when the field already
 matches the target value, skipping the combo-sync loop. The
-``_plotting_metric_cb`` combo (built early during centre-view
-construction) therefore stayed at its default first item ("Mean
+``_metric_cb`` per-tab combo (the band's own Property is a spec, re-read through its binder) therefore stayed at its default first item ("Mean
 Intensity") on app reopen, mismatched against the saved metric.
 
 Fix: extract the combo-sync loop into ``sync_metric_combos`` and call it
@@ -78,15 +77,15 @@ def test_sync_metric_combos_pushes_value_into_global_combo():
     from review.core.channel_state_controller import sync_metric_combos
 
     app = _make_app(metric="smfish_count")
-    app._ctx.widgets.register("_plotting_metric_cb", _FakeCombo(
+    app._ctx.widgets.register("_metric_cb", _FakeCombo(
         items=["Mean Intensity", "smFISH Count"], current_index=0,
     ))
 
     sync_metric_combos(app._ctx, "smfish_count")
 
-    assert app._plotting_metric_cb.currentText() == "smFISH Count"
+    assert app._metric_cb.currentText() == "smFISH Count"
     # blockSignals was used — no change handler should have re-fired.
-    assert app._plotting_metric_cb.signal_emissions == []
+    assert app._metric_cb.signal_emissions == []
 
 
 def test_sync_metric_combos_is_noop_when_already_correct():
@@ -95,13 +94,13 @@ def test_sync_metric_combos_is_noop_when_already_correct():
     from review.core.channel_state_controller import sync_metric_combos
 
     app = _make_app()
-    app._ctx.widgets.register("_plotting_metric_cb", _FakeCombo(
+    app._ctx.widgets.register("_metric_cb", _FakeCombo(
         items=["Mean Intensity", "smFISH Count"], current_index=0,
     ))
     sync_metric_combos(app._ctx, "mean_intensity")
     # Still at index 0 (Mean Intensity); no emission either.
-    assert app._plotting_metric_cb.currentText() == "Mean Intensity"
-    assert app._plotting_metric_cb.signal_emissions == []
+    assert app._metric_cb.currentText() == "Mean Intensity"
+    assert app._metric_cb.signal_emissions == []
 
 
 def test_sync_metric_combos_skips_combo_that_lacks_the_label():
@@ -127,11 +126,11 @@ def test_sync_metric_combos_handles_missing_combos():
 
     app = _make_app()
     # Only one combo present — _metric_cb, _metric_cb_bar, _stats_property_cb absent.
-    app._ctx.widgets.register("_plotting_metric_cb", _FakeCombo(
+    app._ctx.widgets.register("_metric_cb", _FakeCombo(
         items=["Mean Intensity", "smFISH Count"], current_index=0,
     ))
     sync_metric_combos(app._ctx, "smfish_count")  # must not raise
-    assert app._plotting_metric_cb.currentText() == "smFISH Count"
+    assert app._metric_cb.currentText() == "smFISH Count"
 
 
 def test_set_active_metric_still_delegates_to_sync():

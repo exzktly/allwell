@@ -13,7 +13,7 @@ import logging
 from ui import theme
 from util.fov import sort_key as fov_sort_key
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtGui import QImage, QPixmap
 
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
@@ -623,23 +623,10 @@ def draw_review_image(
         state.image_view.lut_by_channel[str(state.channel.active_image_channel or "").lower()] = (lo, hi)
     else:
         lo, hi = review_image_resolve_lut(ctx, arr)
-    lut_chan_lbl = getattr(ctx.window, "_review_lut_chan_lbl", None)
-    if lut_chan_lbl is not None:
-        lut_chan_lbl.setText(f"{state.channel.active_image_channel.upper()} channel")
-    # Keep the min/max boxes in sync with the LUT actually applied, so the
-    # user always sees the real numbers (not a stale "auto") and edits start
-    # from the current range. (These are ``_review_lmin_entry`` /
-    # ``_review_lmax_entry`` — the previous ``_review_lut_min_edit`` names
-    # never matched a real widget, so the boxes never updated.)
-    lmin_entry = getattr(ctx.window, "_review_lmin_entry", None)
-    lmax_entry = getattr(ctx.window, "_review_lmax_entry", None)
-    if lmin_entry is not None and lmax_entry is not None:
-        for _entry, _val in ((lmin_entry, lo), (lmax_entry, hi)):
-            _blocked = _entry.blockSignals(True)
-            try:
-                _entry.setText(f"{_val:.0f}")
-            finally:
-                _entry.blockSignals(_blocked)
+    # The Brightness page, when it is open, shows the range actually applied and the channel's name: the binder reads
+    # both from the state (``controls.LUT``), so the user always sees the real numbers (not a stale "auto") and edits
+    # start from the current range.
+    _refresh_image_page(ctx)
     base = ((_np.clip(arr, lo, hi) - lo) / (hi - lo) * 255).astype(_np.uint8)
     h, w = base.shape
 
@@ -971,30 +958,9 @@ def refresh_review_image_zoom_label(ctx) -> None:
 
 
 def review_image_resolve_lut(ctx, arr) -> tuple[float, float]:
-    # A8 D4: ctx-native — active channel + the per-channel LUT cache read off
-    # typed ``ctx.state``; the LUT min/max boxes are the (unregistered) Qt
-    # widgets reached through ``ctx.window``.
+    """The brightness window to draw *arr* in: the channel's saved range (``image_view.lut_by_channel``, the one the
+    other image viewers share and the Brightness page edits), else the data's own, which is then saved."""
     chan = str(ctx.state.channel.active_image_channel or "").lower()
-    lmin_entry = getattr(ctx.window, "_review_lmin_entry", None)
-    lmax_entry = getattr(ctx.window, "_review_lmax_entry", None)
-    if lmin_entry is not None and lmax_entry is not None:
-        # Parse each box independently so editing just one (leaving the other
-        # at "auto"/blank) still takes effect — the missing side falls back to
-        # the data min/max rather than discarding the typed value entirely.
-        def _num(text, fallback):
-            text = (text or "").strip().lower()
-            if not text or text == "auto":
-                return fallback
-            try:
-                return float(text)
-            except ValueError:
-                return fallback
-
-        lo = _num(lmin_entry.text(), float(arr.min()))
-        hi = _num(lmax_entry.text(), float(arr.max()))
-        if hi > lo:
-            ctx.state.image_view.lut_by_channel[chan] = (lo, hi)
-            return lo, hi
     saved = ctx.state.image_view.lut_by_channel.get(chan)
     if saved is not None and saved[1] > saved[0]:
         return saved
@@ -1005,6 +971,21 @@ def review_image_resolve_lut(ctx, arr) -> tuple[float, float]:
     ctx.state.image_view.lut_by_channel[chan] = (lo, hi)
     return lo, hi
 
+
+def review_image_set_lut(ctx, low, high) -> None:
+    """Apply a range typed on the Brightness page. A bound left open (``None``) falls back to the data's own, so editing
+    one side alone still takes effect; a range whose high is not above its low is refused and the window stays as it
+    was."""
+    arr = ctx.state.review_image.last_fluor_arr
+    if arr is None:
+        return
+    arr_np = _np.asarray(arr, dtype=_np.float32)
+    lo = float(arr_np.min()) if low is None else float(low)
+    hi = float(arr_np.max()) if high is None else float(high)
+    if hi > lo:
+        ctx.state.image_view.lut_by_channel[str(ctx.state.channel.active_image_channel or "").lower()] = (lo, hi)
+    ctx.state.review_image.preserve_view_on_refresh = True
+    refresh_review_image_ctx(ctx)
 
 
 # Default swatch colours for the Review Image overlays (boundary / selected /
@@ -1018,14 +999,9 @@ _REVIEW_IMAGE_COLOR_DEFAULTS = {
 
 
 def review_image_get_color(ctx, which: str) -> tuple[int, int, int]:
-    """The current RGB for a Review Image overlay slot (boundary/selected/tint).
-
-    Stored as ``ctx.runtime.review_image.<which>_color`` scratch; falls back to
-    the module default when unset."""
-    return tuple(
-        getattr(ctx.runtime.review_image, f"{which}_color", None)
-        or _REVIEW_IMAGE_COLOR_DEFAULTS[which]
-    )
+    """The current RGB for a Review Image overlay slot (boundary/selected/tint): ``ReviewImageState.<which>_color``,
+    the field the drawing reads."""
+    return tuple(getattr(ctx.state.review_image, f"{which}_color"))
 
 
 def review_image_zoom_fit(ctx) -> None:
@@ -1041,19 +1017,6 @@ def toggle_selected_review_cell(ctx) -> None:
     set_review_image_include_mode(
         ctx, not ctx.state.review_image.include_edit_mode
     )
-
-
-def refresh_review_image_source_btn(ctx) -> None:
-    """Sync the Raw / Flat-field / Corrected segmented control with state."""
-    seg = ctx.runtime.review_image.source_seg
-    if seg is None:
-        return
-    blocked = seg.blockSignals(True)
-    try:
-        seg.setCurrentByData(ctx.state.review_image.image_source)
-    finally:
-        seg.blockSignals(blocked)
-
 
 
 def apply_review_image_cursor(ctx) -> None:
@@ -1111,23 +1074,8 @@ def review_image_auto_lut(ctx) -> None:
     if hi <= lo:
         hi = lo + 1.0
     ctx.state.image_view.lut_by_channel[str(ctx.state.channel.active_image_channel or "").lower()] = (lo, hi)
-    lmin = ctx.runtime.review.lmin_entry
-    lmax = ctx.runtime.review.lmax_entry
-    if lmin is not None and lmax is not None:
-        lmin.setText(f"{lo:.0f}")
-        lmax.setText(f"{hi:.0f}")
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
-
-
-
-def review_image_refresh_color_swatch(ctx, which: str) -> None:
-    swatches = ctx.runtime.review_image.color_swatches or {}
-    btn = swatches.get(which)
-    if btn is None:
-        return
-    r, g, b = review_image_get_color(ctx, which)
-    btn.setColor(QColor(r, g, b))                  # a ``widgets.color_mark.ColorButton``: the fill is painted
 
 
 
@@ -1147,7 +1095,6 @@ def set_review_image_source(ctx, mode: str) -> None:
     # so the new stage gets a fresh auto-fit instead of a stale clip.
     chan = str(ctx.state.channel.active_image_channel or "").lower()
     ctx.state.image_view.lut_by_channel.pop(chan, None)
-    refresh_review_image_source_btn(ctx)
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
 
@@ -1174,21 +1121,6 @@ def set_review_image_include_mode(ctx, enabled: bool) -> None:
         )
     else:
         ctx.notify.set_status("Delete mode OFF.")
-
-
-
-def review_image_commit_lut(ctx) -> None:
-    arr = ctx.state.review_image.last_fluor_arr
-    if arr is None:
-        return
-    lo, hi = review_image_resolve_lut(ctx, _np.asarray(arr, dtype=_np.float32))
-    lmin = ctx.runtime.review.lmin_entry
-    lmax = ctx.runtime.review.lmax_entry
-    if lmin is not None and lmax is not None:
-        lmin.setText(f"{lo:.0f}")
-        lmax.setText(f"{hi:.0f}")
-    ctx.state.review_image.preserve_view_on_refresh = True
-    refresh_review_image_ctx(ctx)
 
 
 
@@ -1460,10 +1392,17 @@ def toggle_review_image_outline(ctx) -> None:
 
 
 
+def _refresh_image_page(ctx) -> None:
+    """The Segmentation page's controls show the state again (an open Brightness or Colors page included)."""
+    binder = ctx.widgets.get_or_none("_review_image_binder")
+    if binder is not None:
+        binder.refresh()
+
+
 def review_image_set_color(ctx, which: str, rgb: tuple[int, int, int]) -> None:
     rgb_clamped = tuple(max(0, min(255, int(c))) for c in rgb)
-    setattr(ctx.runtime.review_image, f"{which}_color", rgb_clamped)
-    review_image_refresh_color_swatch(ctx, which)
+    setattr(ctx.state.review_image, f"{which}_color", rgb_clamped)
+    _refresh_image_page(ctx)                        # the swatch shows the colour it holds
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
 
@@ -1472,8 +1411,8 @@ def review_image_set_color(ctx, which: str, rgb: tuple[int, int, int]) -> None:
 def reset_review_image_colors(ctx) -> None:
     """Restore the default colors for boundary / selection / tint."""
     for which, default in _REVIEW_IMAGE_COLOR_DEFAULTS.items():
-        setattr(ctx.runtime.review_image, f"{which}_color", tuple(default))
-        review_image_refresh_color_swatch(ctx, which)
+        setattr(ctx.state.review_image, f"{which}_color", tuple(default))
+    _refresh_image_page(ctx)
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
 

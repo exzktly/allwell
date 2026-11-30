@@ -455,7 +455,7 @@ def test_a_run_converts_the_plate_and_offers_it_to_analyze(controller,
     assert sorted(p.name for p in (dest / "in").glob("*.zip")) == [
         "A02.zip", "C07.zip"]
     assert page._dashboard.outcome() == "done"
-    assert page._open_btn.isVisible() or page._dest_root == str(dest)
+    assert page._open_btn.isVisible() or page._state.dest_root == str(dest)
     assert not (dest / ".aw_nd2_in_progress").exists()
 
 
@@ -826,7 +826,7 @@ def test_open_in_analyze_hands_over_the_folder_and_the_channel_tokens(
     """Driven through the **button**, not through the method behind it.
 
     The assertion this replaces was ``page._open_btn.isVisible() or
-    page._dest_root == str(dest)``, whose right-hand side is set
+    page._state.dest_root == str(dest)``, whose right-hand side is set
     unconditionally and is therefore always true. Deleting the promote call,
     emitting the empty string, and handing over an empty token dict all left
     the file green, and no test ever clicked the button.

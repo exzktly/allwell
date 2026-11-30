@@ -1019,7 +1019,7 @@ def _channel_spatial(ctx) -> None:
 
 
 def _channel_scatter(ctx) -> None:
-    if ctx.widgets.has("_scatter_ch_x_cb"):
+    if ctx.widgets.has("_scatter_canvas"):
         try:
             from review.features.scatter.controller import (
                 redraw_scatter_agg_orchestrate,
@@ -1122,6 +1122,27 @@ def _response_view_state_io():
         apply_response, snapshot_response,
     )
     return snapshot_response, apply_response
+
+
+def _barplot_view_state_io():
+    """Bar Plots' (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
+    never read off its controls."""
+    from review.features.barplot.view_state_io import apply_bar, snapshot_bar
+    return snapshot_bar, apply_bar
+
+
+def _scatter_view_state_io():
+    """Scatter Plot's (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
+    never read off its controls."""
+    from review.features.scatter.view_state_io import apply_scatter, snapshot_scatter
+    return snapshot_scatter, apply_scatter
+
+
+def _distribution_view_state_io():
+    """Distribution's (snapshot, apply) view-state pair (lazy): taken from the page's state and written back into it,
+    never read off its controls."""
+    from review.features.distribution.view_state_io import apply_distribution, snapshot_distribution
+    return snapshot_distribution, apply_distribution
 
 
 def _image_table_view_state_io():
@@ -1335,6 +1356,9 @@ def _features() -> list[FeatureDescriptor]:
                 "heatmap.refresh_layout_panel":
                     _svc_heatmap_refresh_layout_panel,
                 "heatmap.well_dropped": _svc_heatmap_well_dropped,
+                # The timepoint the page draws, for the export that writes it (``export.service``).
+                "heatmap.shown_timepoint": lambda: _import_attr(
+                    "review.features.heatmap.controller", "shown_timepoint"),
             },
             # Well medians over nanowells under Observations: Nanowells (<feature>/_observations.py).
             observations=("cells", "nanowells"),
@@ -1349,6 +1373,13 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_bar,
             redraw=_redraw_bar_plots,
             fold_change_scope_factory=_fold_change_scope_bar,
+            # A view reset (``view_state.reset``) puts the page's choices back, and a restored plot-level significance
+            # setting is shown, without naming the page.
+            services={"barplot.reset_view": lambda: _import_attr(
+                "review.features.barplot.view_state_io", "reset_bar"),
+                      "barplot.refresh_controls": lambda: _import_attr(
+                          "review.features.barplot.controller", "refresh_controls")},
+            view_state_io=_barplot_view_state_io,
             # Well medians over nanowells under Observations: Nanowells (<feature>/_observations.py).
             observations=("cells", "nanowells"),
         ),
@@ -1378,6 +1409,10 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_scatter,
             redraw=_redraw_scatter,
             states=(StateSpec("scatter", _state_scatter),),
+            # A view reset (``view_state.reset``) puts the page's axis choices back without naming the page.
+            services={"scatter.reset_view": lambda: _import_attr(
+                "review.features.scatter.view_state_io", "reset_scatter")},
+            view_state_io=_scatter_view_state_io,
             # Any nanowell metric against any other, per nanowell or as well medians (scatter/_observations.py).
             observations=("cells", "nanowells"),
         ),
@@ -1389,6 +1424,13 @@ def _features() -> list[FeatureDescriptor]:
             on_channel_changed=_channel_distribution,
             redraw=_redraw_distribution,
             states=(StateSpec("distribution", _state_distribution),),
+            # The timepoint the page draws, for the export that writes it (``export.service``).
+            services={"distribution.shown_timepoint": lambda: _import_attr(
+                "review.features.distribution.controller", "shown_timepoint"),
+                      # A view reset (``view_state.reset``) puts the page's choices back without naming the page.
+                      "distribution.reset_view": lambda: _import_attr(
+                          "review.features.distribution.view_state_io", "reset_distribution")},
+            view_state_io=_distribution_view_state_io,
             # Each nanowell's value of the band's metric under Observations: Nanowells (distribution/_observations.py).
             observations=("cells", "nanowells"),
         ),

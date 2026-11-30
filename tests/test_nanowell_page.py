@@ -9,6 +9,8 @@ figure's text artists, not from the model the figure was drawn from (CLAUDE.md Â
 
 from __future__ import annotations
 
+from tests._nanowell_layers import open_layer
+
 import json
 import re
 import time
@@ -623,7 +625,7 @@ def test_the_array_footer_is_short_until_notes_is_turned_on(qtbot, page):
     placed = [t.get_position()[1] for t in fig.texts if t.get_gid() == "nw-array-footer"]
     button = page.widgets.get("_nw_notes_btn")
     button.click()                                                     # the band's button
-    assert st.layers.notes and page.widgets.get("_nw_layer_notes").isChecked()
+    assert st.layers.notes and open_layer(page, "_nw_layer_notes").isChecked()
     assert _texts(page, "nw-array-footer") == short                    # the footer itself is unchanged
     assert tuple(st.drawn.ax.get_position().bounds) == pytest.approx(where)
     # The footer's lines stay where they were, the notes going under them (UX review, round 3: a guide between the
@@ -640,7 +642,7 @@ def test_the_array_footer_is_short_until_notes_is_turned_on(qtbot, page):
                if t.get_gid() == "nw-array-notes")
     nwc.apply_array_preset(page, "qc")                                 # a preset keeps the reader's choice
     assert st.layers.notes and button.isChecked()
-    page.widgets.get("_nw_layer_notes").click()                      # and the menu entry turns both off
+    open_layer(page, "_nw_layer_notes").click()                      # and the menu entry turns both off
     assert not st.layers.notes and not button.isChecked() and not _texts(page, "nw-array-notes")
 
 

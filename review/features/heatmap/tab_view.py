@@ -6,12 +6,16 @@ slider to scrub through time and click-to-select wells.
 
 from __future__ import annotations
 
+from review.features.heatmap.controller import (  # module level: the controller imports no view
+    heatmap_empty_reason, on_heatmap_click, on_heatmap_label_drag_motion, on_heatmap_label_drag_press, on_heatmap_label_drag_release, redraw_heatmap, refresh_controls,
+)
+from review.features.heatmap import controls
 from review.core.channel_state_controller import on_plot_channel_selected
 
 
 
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QInputDialog, QLabel, QLineEdit,
+    QComboBox, QInputDialog, QLabel,
     QVBoxLayout, QWidget,
 )
 
@@ -30,8 +34,6 @@ from review.features.heatmap.labels_view import build_labels_row, label_text, re
 from review.features.heatmap.layout_view import build_heatmap_layout_editor
 from review.core.channel_state_controller import refresh_heatmap_aggregation_options
 from core.safe import swallowed
-from ui import theme
-from ui import buttons
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -40,9 +42,6 @@ _CHAN_CB_MIN_W = 220
 _CMAP_CB_MAX_W = 220
 
 
-_CMAP_OPTIONS = ["viridis", "magma", "coolwarm", "RdYlBu_r", "Greys"]
-_SCALE_OPTIONS = ["Auto", "Fixed"]
-
 
 
 def build_heatmap_tab(ctx, parent: QWidget) -> None:
@@ -50,9 +49,6 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # builds. heatmap_controller pulls in matplotlib.patches and numpy at
     # module load, so importing it lazily keeps utility entry points like
     # ``refresh_heatmap_timepoints`` cheap.
-    from review.features.heatmap.controller import (
-        METRIC_OPTIONS, heatmap_empty_reason,
-    )
     # A8 burn-down: widget handles go through the WidgetRegistry (``ctx.widgets``),
     # which also stamps ``app._<name>`` so legacy ``app._heatmap_*`` readers in the
     # heatmap controller keep resolving. Non-widget state (scale mode / flags /
@@ -90,24 +86,21 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     )
     chan_cb.hide()
 
-    # The Plotting band's Property combo is the single source of truth for
-    # which CSV column drives the heatmap — the per-tab Property combo
-    # used to live here, but the duplicate was confusing. Only the
-    # Aggregation combo stays local.
-    metric_cb = reg.register("_heatmap_metric_cb", QComboBox())
-    metric_cb.addItems(METRIC_OPTIONS)
-    metric_cb.currentIndexChanged.connect(lambda _i: _redraw(ctx))
+    # The controls written as specs (``controls.SPECS``), rendered into their homes below and kept on the state by one
+    # binder (``controller.refresh_controls``). The Plotting band's Property combo is the single source of truth for
+    # which CSV column drives the heatmap — the per-tab Property combo that used to live here was confusing — so only
+    # the Aggregation stays local. The Timepoint is a band control like every other Review page's: the shared focus
+    # timepoint, which this page and Distribution agree on.
+    from ui.controls.binding import Binder
+    from ui.controls.build import ColumnRows, render_band, render_rows
 
-    # The timepoint picker — a LabeledComboBox like every other Timepoint
-    # control in Review, painting its own "Timepoint: 4.0h" prefix. Was a
-    # StyledSlider; unified to a combo so scrubbing to an exact timepoint
-    # doesn't depend on pixel-precise dragging and the control matches its
-    # siblings (Stats, Distribution, …) instead of being the one holdout.
-    from widgets.labeled_combo import unlabelled
-    tp_cb = reg.register("_heatmap_tp_cb", unlabelled("Timepoint"))
-    tp_cb.addItem("—")
-    tp_cb.currentIndexChanged.connect(lambda _i: _on_tp_changed(ctx))
-    band.add_scope("Timepoint", tp_cb)
+    specs = controls.SPECS
+    binder = reg.register("_heatmap_binder", Binder(controls.HeatmapStore(ctx)))
+
+    def placed(home, section=""):
+        return [s for s in specs if s.place.home == home and (not section or s.place.section == section)]
+
+    render_band(band, placed("band"), binder, registry=reg)
 
     # ── Display popover: everything about how the grid is drawn ─────────────
     # These change the figure's appearance rather than what it is showing, and
@@ -118,100 +111,35 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     display_btn.setToolTip(
         "Color map, scale, transpose, log scale, per-cell error and tick labels")
 
-    disp_l.addWidget(QLabel("Color map", disp))
-    # v2: LutSelector (gradient strip + name + searchable popover + reverse-LUT
-    # button) in place of the legacy QComboBox of mpl colormap names.
+    # The colour-map picker is the spec ``controls.SPECS['cmap']``: a ``LutSelector`` (gradient strip, searchable list,
+    # reverse toggle and its own reset), built here and bound by ``adopt`` through its ``bindingAdapter()``.
     from widgets.lut_selector import LutSelector
-    cmap_cb = reg.register("_heatmap_cmap_cb", LutSelector(disp))
+    from ui.controls.build import adopt
     from review.core.inspector_pages import wire_lut_selector
+    cmap_spec = next(s for s in specs if s.id == "cmap")
+    disp_l.addWidget(QLabel(cmap_spec.label, disp))
+    cmap_cb = LutSelector(disp)
     wire_lut_selector(ctx, cmap_cb, key="heatmap/colour_map")
-    # Seed with the first option (matches the legacy default).
-    _initial_cmap = _CMAP_OPTIONS[0] if _CMAP_OPTIONS else "viridis"
-    _initial_rev = _initial_cmap.endswith("_r")
-    cmap_cb.setLut(_initial_cmap[:-2] if _initial_rev else _initial_cmap,
-                   reversed=_initial_rev)
     cmap_cb.setMaximumWidth(_CMAP_CB_MAX_W)
-    cmap_cb.lutChanged.connect(lambda *_a: _on_cmap_changed(ctx))
     disp_l.addWidget(cmap_cb)
+    adopt(cmap_spec, cmap_cb, binder, registry=reg)
 
-    disp_l.addWidget(QLabel("Scale", disp))
-    scale_cb = reg.register("_heatmap_scale_cb", QComboBox(disp))
-    scale_cb.addItems(_SCALE_OPTIONS)
-    scale_cb.currentIndexChanged.connect(lambda _i: _on_scale_changed(ctx))
-    disp_l.addWidget(scale_cb)
-
-    disp_l.addWidget(QLabel("vmin", disp))
-    vmin_edit = reg.register("_heatmap_vmin_edit", QLineEdit(disp))
-    vmin_edit.setFixedWidth(theme.Metrics.num_field_w)
-    vmin_edit.editingFinished.connect(lambda: _on_vminmax_changed(ctx))
-    disp_l.addWidget(vmin_edit)
-
-    disp_l.addWidget(QLabel("vmax", disp))
-    vmax_edit = reg.register("_heatmap_vmax_edit", QLineEdit(disp))
-    vmax_edit.setFixedWidth(theme.Metrics.num_field_w)
-    vmax_edit.editingFinished.connect(lambda: _on_vminmax_changed(ctx))
-    disp_l.addWidget(vmax_edit)
-
-    transpose_btn = buttons.default("Transpose", disp)
-    transpose_btn.setToolTip("Swap rows and columns of the heatmap layout")
-    transpose_btn.clicked.connect(lambda _=False: _on_transpose(ctx))
-    disp_l.addWidget(transpose_btn)
+    render_rows(ColumnRows(disp, disp_l), [s for s in placed("appearance") if s.id != "cmap"], binder, registry=reg)
 
     # Statistics, on the Data tab: the replicate-set average changes the number each cell of the grid holds, and
     # the error statistic and its replicate unit decide the ``±`` that Show ± error prints — all three change
-    # what is computed, not how it is drawn (``review/core/statistics_panel.py``).
+    # what is computed, not how it is drawn (``review/core/statistics_panel.py``). The page's own two controls
+    # (Aggregation, then Rep-set avg) sit above the shared toggles. All specs, so the page is built for the inspector
+    # each time the row opens and deleted when it leaves.
     from review.core.statistics_panel import make_statistics_panel
-    stats_btn, stats_panel, stats_l = make_statistics_panel(
-        ctx, band, tooltip="How each cell's number is computed: a replicate set's average in place of its wells', "
-                           "and the statistic (SEM or SD) and replicate unit of the ± that Show ± error prints")
-    repset_avg_cb = reg.register("_heatmap_repset_avg_cb", QCheckBox("Rep-set avg", stats_panel))
-    repset_avg_cb.setToolTip(
-        "When checked, cells whose well belongs to a rep-set show the "
-        "average of the whole rep-set instead of the single well."
-    )
-    repset_avg_cb.toggled.connect(lambda _v: _on_repset_avg_changed(ctx))
-    stats_l.insertWidget(0, repset_avg_cb)
-    # Aggregation — how each well's cells are summarised — changes the numbers, so it is a Data choice on the
-    # Statistics row with the replicate-set average, not a Display one (and not a band item, so the band is one row).
-    _agg_lbl = QLabel("Aggregation", stats_panel)
-    _agg_lbl.setProperty("textRole", "label")
-    metric_cb.setParent(stats_panel)
-    stats_l.insertWidget(0, _agg_lbl)
-    stats_l.insertWidget(1, metric_cb)
 
-    log_scale_cb = reg.register("_heatmap_log_scale_cb", QCheckBox("Log scale", disp))
-    log_scale_cb.setToolTip(
-        "Color the heatmap on a log scale (values ≤ 0 are masked)."
-    )
-    log_scale_cb.toggled.connect(lambda _v: _on_log_scale_changed(ctx))
-    disp_l.addWidget(log_scale_cb)
-
-    show_error_cb = reg.register("_heatmap_show_error_cb", QCheckBox("Show ± error", disp))
-    show_error_cb.setToolTip(
-        "Print each cell's spread across replicates under its value — the same "
-        "replicates and the same SD/SEM choice the bar and line plots use, so "
-        "the per-FOV toggle governs it here too. Cells with a single replicate "
-        "have no spread and print none; the Cell count metric is a total rather "
-        "than an average and never prints one."
-    )
-    show_error_cb.toggled.connect(lambda _v: _on_show_error_changed(ctx))
-    disp_l.addWidget(show_error_cb)
-
-    sample_labels_cb = reg.register(
-        "_heatmap_sample_labels_cb", QCheckBox("Label ticks from sample map", disp))
-    sample_labels_cb.setToolTip(
-        "Name each row and column by the sample-map values every well on it "
-        "shares — the dose that changes across the columns, the cell line that "
-        "changes down the rows. A variable that is the same everywhere names "
-        "nothing, and a row or column whose wells disagree keeps its grid label."
-    )
-    # Seeded before the connection, not after: this is the one toggle in the
-    # popover whose state default is True, and a ``setChecked`` after the
-    # ``connect`` would fire the handler during the build — persisting a
-    # setting and redrawing a figure that does not exist yet.
-    sample_labels_cb.setChecked(bool(ctx.state.heatmap.label_from_sample_map))
-    sample_labels_cb.toggled.connect(lambda _v: _on_sample_labels_changed(ctx))
-    disp_l.addWidget(sample_labels_cb)
+    stats_btn = make_statistics_panel(
+        ctx, band, binder,
+        lead=lambda panel, lay: render_rows(ColumnRows(panel, lay), placed("data", "Statistics"), binder,
+                                            registry=reg),
+        tooltip="How each cell's number is computed: a replicate set's average in place of its wells', "
+                "and the statistic (SEM or SD) and replicate unit of the ± that Show ± error prints")
+    reg.register("_heatmap_statistics_btn", stats_btn)
 
     # The Layout toggle first in the action zone, so Display / Save /
     # Properties stay flush to the right edge where every other tab has them.
@@ -303,6 +231,7 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
                        lambda evt: _on_canvas_release(ctx, evt))
 
     refresh_heatmap_timepoints(ctx)
+    binder.refresh()
 
     # Push any settings loaded from heatmap_layouts.json into the widgets.
     try:
@@ -340,12 +269,14 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
 # ── helpers attached or referenced from runtime_app ─────────────────────────
 
 def refresh_heatmap_timepoints(ctx, *, redraw: bool = True) -> None:
-    # A8-teardown T3: modern infrastructure — the combo via ``ctx.widgets``,
-    # the timepoint-value cache via ``ctx.runtime.heatmap``, timepoints/focus via
-    # the ctx leaves. The onward ``_redraw`` is the one render handoff residual
-    # (the heatmap render tree still takes ``app`` — a later one-feature pass).
-    cb = ctx.widgets.get_or_none("_heatmap_tp_cb")
-    if cb is None:
+    """The timepoints of a newly loaded dataset: the page's timepoint list is re-read from the plate, and its controls
+    re-read from the state (``controller.refresh_controls``), the Timepoint among them. The timepoint shown is the one
+    nearest the shared focus timepoint (N5) when one is set, so opening Heat Map after picking a timepoint on
+    Distribution lands on the same point; else the first."""
+    # A8-teardown T3: modern infrastructure — the binder via ``ctx.widgets``, the timepoint values via the heatmap
+    # slice, focus via the ctx leaves. The onward ``_redraw`` is the one render handoff residual (the heatmap render
+    # tree still takes ``app`` — a later one-feature pass).
+    if not ctx.widgets.has("_heatmap_binder"):
         return
     try:
         from review.features.scatter.controller import get_all_timepoints
@@ -353,159 +284,10 @@ def refresh_heatmap_timepoints(ctx, *, redraw: bool = True) -> None:
     except Exception:
         tps = []
     ctx.state.heatmap.tp_values = tps
-    # Seed from the shared focus timepoint (N5) when one is set and present,
-    # so opening Heat Map after picking a timepoint on Distribution lands on
-    # the same point; else default to the first timepoint.
-    from review.core.timepoint_sync import current_focus_tp, nearest_index
-    focus_idx = nearest_index(tps, current_focus_tp(ctx)) if tps else None
-    start_idx = focus_idx if focus_idx is not None else 0
-    blocked = cb.blockSignals(True)
-    try:
-        cb.clear()
-        if tps:
-            cb.addItems([f"{v:g} h" for v in tps])
-            cb.setCurrentIndex(start_idx)
-        else:
-            cb.addItem("—")
-    finally:
-        cb.blockSignals(blocked)
+    refresh_controls(ctx)
     # ``redraw=False`` from the tab's own activation, which draws right after.
     if redraw:
         _redraw(ctx)
-
-
-def _on_tp_changed(ctx) -> None:
-    tps: list[float] = list(ctx.state.heatmap.tp_values or [])
-    cb = ctx.widgets.get_or_none("_heatmap_tp_cb")
-    if not tps or cb is None:
-        return
-    idx = max(0, min(cb.currentIndex(), len(tps) - 1))
-    # Publish the shared focus timepoint (N5). In Split View, emit so the other
-    # pane (Distribution) redraws live; otherwise update the value silently and
-    # redraw only this tab — keeps switching timepoints as cheap as before (no
-    # offscreen fan-out). Other tabs pick the value up on next show.
-    from review.core.timepoint_sync import set_focus_tp
-    if ctx.runtime.split.active:
-        set_focus_tp(ctx, tps[idx])
-    else:
-        set_focus_tp(ctx, tps[idx], emit=False)
-        _redraw(ctx)
-
-
-def _on_scale_changed(ctx) -> None:
-    import math as _math
-    cb = ctx.widgets.get_or_none("_heatmap_scale_cb")
-    if cb is not None:
-        ctx.state.heatmap.scale_mode = str(cb.currentText() or "Auto")
-    # When the user picks Fixed but the vmin/vmax fields are blank, seed them
-    # with the current global range so they have concrete numbers to tweak.
-    if ctx.state.heatmap.scale_mode == "Fixed":
-        vmin_edit = ctx.widgets.get_or_none("_heatmap_vmin_edit")
-        vmax_edit = ctx.widgets.get_or_none("_heatmap_vmax_edit")
-        g_vmin = ctx.runtime.heatmap.global_vmin
-        g_vmax = ctx.runtime.heatmap.global_vmax
-        if vmin_edit is not None and not (vmin_edit.text() or "").strip():
-            if g_vmin is not None and _math.isfinite(g_vmin):
-                vmin_edit.setText(f"{g_vmin:g}")
-                ctx.state.heatmap.vmin = float(g_vmin)
-        if vmax_edit is not None and not (vmax_edit.text() or "").strip():
-            if g_vmax is not None and _math.isfinite(g_vmax):
-                vmax_edit.setText(f"{g_vmax:g}")
-                ctx.state.heatmap.vmax = float(g_vmax)
-    _persist_settings(ctx)
-    _redraw(ctx)
-
-
-def _on_vminmax_changed(ctx) -> None:
-    import math as _math
-    vmin_edit = ctx.widgets.get_or_none("_heatmap_vmin_edit")
-    vmax_edit = ctx.widgets.get_or_none("_heatmap_vmax_edit")
-    try:
-        ctx.state.heatmap.vmin = float((vmin_edit.text() if vmin_edit else "") or "nan")
-    except (TypeError, ValueError):
-        ctx.state.heatmap.vmin = float("nan")
-    try:
-        ctx.state.heatmap.vmax = float((vmax_edit.text() if vmax_edit else "") or "nan")
-    except (TypeError, ValueError):
-        ctx.state.heatmap.vmax = float("nan")
-    # If the user typed a usable number, force scale mode to Fixed so the
-    # value actually takes effect — otherwise the heatmap silently ignores
-    # vmin/vmax while Scale stays on Auto.
-    if _math.isfinite(ctx.state.heatmap.vmin) or _math.isfinite(ctx.state.heatmap.vmax):
-        ctx.state.heatmap.scale_mode = "Fixed"
-        cb = ctx.widgets.get_or_none("_heatmap_scale_cb")
-        if cb is not None and cb.currentText() != "Fixed":
-            blocked = cb.blockSignals(True)
-            try:
-                cb.setCurrentText("Fixed")
-            finally:
-                cb.blockSignals(blocked)
-    _persist_settings(ctx)
-    _redraw(ctx)
-
-
-def _on_transpose(ctx) -> None:
-    from review.features.heatmap.layout_view import (
-        _ensure_sidebar_layout, _persist_and_redraw, refresh_heatmap_layout_panel,
-    )
-    layout = _ensure_sidebar_layout(ctx)
-    layout.transpose()
-    _persist_and_redraw(ctx)
-    refresh_heatmap_layout_panel(ctx)
-
-
-def _on_repset_avg_changed(ctx) -> None:
-    cb = ctx.widgets.get_or_none("_heatmap_repset_avg_cb")
-    if cb is not None:
-        ctx.state.heatmap.repset_avg = bool(cb.isChecked())
-    _persist_settings(ctx)
-    _redraw(ctx)
-
-
-def _on_log_scale_changed(ctx) -> None:
-    cb = ctx.widgets.get_or_none("_heatmap_log_scale_cb")
-    if cb is not None:
-        ctx.state.heatmap.log_scale = bool(cb.isChecked())
-    _persist_settings(ctx)
-    _redraw(ctx)
-
-
-def _on_show_error_changed(ctx) -> None:
-    cb = ctx.widgets.get_or_none("_heatmap_show_error_cb")
-    if cb is not None:
-        ctx.state.heatmap.show_error = bool(cb.isChecked())
-    _persist_settings(ctx)
-    _redraw(ctx)
-
-
-def _on_sample_labels_changed(ctx) -> None:
-    cb = ctx.widgets.get_or_none("_heatmap_sample_labels_cb")
-    if cb is not None:
-        ctx.state.heatmap.label_from_sample_map = bool(cb.isChecked())
-    _persist_settings(ctx)
-    _redraw(ctx)
-
-
-def _on_cmap_changed(ctx) -> None:
-    cb = ctx.widgets.get_or_none("_heatmap_cmap_cb")
-    if cb is not None:
-        if hasattr(cb, "lut"):
-            name = cb.lut() or ""
-            if hasattr(cb, "isReversed") and cb.isReversed():
-                name = f"{name}_r"
-        else:
-            name = str(cb.currentText() or "")
-        ctx.state.heatmap.cmap_name = name
-    _persist_settings(ctx)
-    _redraw(ctx)
-
-
-def _persist_settings(ctx) -> None:
-    """Save heatmap visual settings to disk (debounced via the registry)."""
-    try:
-        ctx.persistence.schedule_save("heatmap_layouts")
-    except Exception:
-        swallowed()  # was: pass (silent except)
 
 
 def _on_label_double_click(ctx, evt) -> None:
@@ -554,7 +336,6 @@ def _on_label_double_click(ctx, evt) -> None:
 
 
 def _on_canvas_press(ctx, evt) -> None:
-    from review.features.heatmap.controller import on_heatmap_label_drag_press, on_heatmap_click
     # Label drag takes priority; double-click rename is next; cell select last.
     if on_heatmap_label_drag_press(ctx, evt):
         return
@@ -569,15 +350,12 @@ def _on_canvas_motion(ctx, evt) -> None:
     # Hovering a cell deliberately writes no readout: the control band is a row
     # of persistent controls, and a per-cell well/value string appearing in it
     # resized the row and pushed the threshold control out of reach.
-    from review.features.heatmap.controller import on_heatmap_label_drag_motion
     on_heatmap_label_drag_motion(ctx, evt)
 
 
 def _on_canvas_release(ctx, evt) -> None:
-    from review.features.heatmap.controller import on_heatmap_label_drag_release
     on_heatmap_label_drag_release(ctx, evt)
 
 
 def _redraw(ctx) -> None:
-    from review.features.heatmap.controller import redraw_heatmap
     redraw_heatmap(ctx)

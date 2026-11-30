@@ -21,7 +21,6 @@ from tests.test_nanowell_review_load import run_with_a_cell  # noqa: E402,F401  
 
 @pytest.fixture
 def panel(qtbot, run_with_a_cell, tmp_path):  # noqa: F811
-    from PySide6.QtCore import Qt
 
     from review.features.batch_export.nanowell_panel import NanowellBatchExportPanel
     from tests._minimal_shell import load_dataset, minimal_shell
@@ -32,11 +31,13 @@ def panel(qtbot, run_with_a_cell, tmp_path):  # noqa: F811
     p = NanowellBatchExportPanel(ctx, window)
     p._groups = [BarGroup("Drug A", solo_wells=["A01", "B07"])]   # B07 has no nanowell table
     p._out_dir_edit.setText(str(tmp_path / "export"))
-    for i in range(p._metric_list.count()):
-        item = p._metric_list.item(i)
-        item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in ("n", "c") else Qt.Unchecked)
+    p._out_dir_edit.editingFinished.emit()
+    for box, key in zip(p._metric_list.boxes(), p._metric_list.keys(), strict=True):
+        box.setChecked(key in ("n", "c"))
     p._threshold_edits["n"].setText("2")             # every ticked metric needs its cut (tracker I9)
+    p._threshold_edits["n"].editingFinished.emit()
     p._threshold_edits["c"].setText("0.15")
+    p._threshold_edits["c"].editingFinished.emit()
     return p, ctx
 
 
@@ -165,8 +166,9 @@ def test_an_array_map_at_a_timepoint_the_well_lacks_says_so(panel, tmp_path, mon
     messages = []
     monkeypatch.setattr(nanowell_panel, "_render_message", lambda fig, text, gid: messages.append(text))
     p._view_cb.setCurrentIndex(p._view_cb.findData("array"))
-    p._tp_cb.addItem("48h", "48h")
-    p._tp_cb.setCurrentIndex(p._tp_cb.findData("48h"))
+    # The list offers the dataset's own timepoints once the Nanowells page has read them; this fixture's page has not,
+    # so the run's one timepoint is put to the state as the page's list would offer it.
+    p._cmd_binder.write("nanowell.timepoint", "48h")
     p._run_batch()
     assert calls == []
     assert messages == ["A01 has no timepoint 48h: it was not imaged then, so there is no map to draw."] * 2
@@ -335,7 +337,6 @@ def test_the_baseline_s_window_reaches_the_figure_and_the_csv_says_which_window_
     is not a fold change says none."""
     from review.features.nanowell.collect import load_nanowell_data
     from review.features.nanowell.distribution_compute import wells_summary
-    from PySide6.QtCore import Qt
 
     from review.features.batch_export import nanowell_panel
     from review.features.nanowell.series_compute import site_metrics
@@ -346,15 +347,14 @@ def test_the_baseline_s_window_reaches_the_figure_and_the_csv_says_which_window_
     real = controller.draw_view
     monkeypatch.setattr(nanowell_panel, "_draw_view", lambda fig, view, *a, **kw: (
         calls.append(kw["baseline_moving"]), real(fig, view, *a, **kw))[1])
-    for i in range(p._metric_list.count()):
-        item = p._metric_list.item(i)
-        item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in ("n", "count_fc") else Qt.Unchecked)
+    for box, key in zip(p._metric_list.boxes(), p._metric_list.keys(), strict=True):
+        box.setChecked(key in ("n", "count_fc"))
     p._threshold_edits["count_fc"].setText("1")
+    p._threshold_edits["count_fc"].editingFinished.emit()
     # The combo lists the dataset's own timepoints once the Nanowells page has read them; this fixture's page has
     # not, so the run's one timepoint is offered as the page would offer it.
     later = nanowell_panel._baseline_at("0h")
-    p._baseline_cb.addItem("Timepoint 0h", later)
-    p._baseline_cb.setCurrentIndex(p._baseline_cb.findData(later))
+    p._cmd_binder.write("nanowell.baseline", later)
     p._moving_spin.setValue(2)
     p._baseline_moving_spin.setValue(2)
     assert p._run_settings()["baseline_moving"] == 2
@@ -425,3 +425,26 @@ def test_a_batch_figure_names_the_page_s_saved_subset_on_itself(panel, tmp_path,
     monkeypatch.setattr(nanowell_panel, "_draw_view", spy)
     p._run_batch()
     assert stamps == [["Subset: “Occupied”"]] * 2
+
+
+def test_the_nanowell_rows_write_the_options_a_run_reads_and_grey_what_a_view_does_not_use(panel):
+    from review.features.batch_export.controls import NOT_THIS_VIEW
+
+    p, _ctx = panel
+    nw = p._nw
+    assert (nw.view, nw.axis, nw.baseline, nw.moving, nw.subset, nw.metrics) == (
+        "distribution", "time", "earliest", 1, True, frozenset({"n", "c"}))
+    p._view_cb.setCurrentIndex(p._view_cb.findData("array"))
+    assert nw.view == "array"
+    for widget in (p._axis_cb, p._cohort_box, p._moving_spin, p._moving_kind_cb, p._baseline_moving_spin):
+        assert not widget.isEnabled() and widget.toolTip().endswith(NOT_THIS_VIEW)
+    assert p._tp_cb.isEnabled()
+    p._view_cb.setCurrentIndex(p._view_cb.findData("trajectories"))
+    p._moving_kind_cb.setCurrentIndex(p._moving_kind_cb.findData(True))
+    assert nw.centred and p._moving_spin.singleStep() == 2
+    p._moving_spin.setValue(3)
+    p._subset_box.setChecked(False)
+    settings = p._run_settings()
+    assert (settings["view"], settings["moving"], settings["moving_centred"], settings["metrics"]) == (
+        "trajectories", 3, True, ["n", "c"]) and not nw.subset
+    assert set(p._threshold_edits) >= {"n", "c"} and not p._threshold_edits["count_fc"].isVisibleTo(p)

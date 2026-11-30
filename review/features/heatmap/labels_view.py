@@ -5,24 +5,69 @@ click is a shortcut nobody finds by looking, and phone layout has none, so the
 same rename is a row of the Appearance tab: **Labels** opens a page with one field
 per row and per column of the grid, and a field left empty puts the grid's own
 label back. Both routes end in :func:`rename_label`.
+
+The page is the inspector's own (``inspector_panels.make_spec_panel``): built
+when the row is pressed and deleted when it leaves. Its fields are text specs
+(:func:`label_specs`) generated from the grid as it stands when the page is
+built, bound on the page's binder (``_heatmap_binder``) to the paths
+``heatmap.label.<row|col>.<i>``, which ``controls.HeatmapStore`` reads as the
+user's name for that tick and writes through :func:`rename_label`. Every rename
+refreshes that binder, so a double-click rename shows in an open page; a grid
+whose size changes while the page is open has the page built again where it
+stands (:func:`refresh_labels_page`, run after every refresh of the binder).
 """
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QFormLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+import shiboken6
+from PySide6.QtWidgets import QFormLayout, QLabel, QVBoxLayout, QWidget
 
 from review.core import inspector_panels
-from review.core.ui_helpers import clear_layout
+from ui.controls import spec as k
+from ui.controls.spec import ControlSpec
 from review.features.heatmap.layout_view import (
-    _ensure_sidebar_layout, _persist_and_redraw, refresh_heatmap_layout_panel,
+    SIDEBAR_LAYOUT_NAME, _ensure_sidebar_layout, _persist_and_redraw, refresh_heatmap_layout_panel,
 )
 
 #: The Display row's title, and its page's.
 LABELS_TITLE = "Labels"
 
+#: The path prefix the Labels page's fields bind, read and written by ``controls.HeatmapStore``.
+LABEL_PATH = "heatmap.label"
+
+
+def label_specs(kind: str, count: int) -> tuple[ControlSpec, ...]:
+    """The Labels page's fields for one axis (*kind* ``"row"`` or ``"col"``) of a grid *count* ticks long: one text
+    field per tick, captioned and filled underneath with the tick's number, which an empty field restores."""
+    return tuple(ControlSpec(id=f"hm_label_{kind}_{i}", kind=k.TEXT, label=str(i + 1), place=k.appearance("Labels"),
+                             bind=f"{LABEL_PATH}.{kind}.{i}", placeholder=str(i + 1))
+                 for i in range(count))
+
+
+def label_path(path: str) -> tuple[str, int] | None:
+    """``("row", 0)`` for ``heatmap.label.row.0``; ``None`` for any other path."""
+    if not path.startswith(LABEL_PATH + "."):
+        return None
+    kind, idx = path[len(LABEL_PATH) + 1:].split(".")
+    return kind, int(idx)
+
+#: The line at the top of the page.
+NOTE = ("Name a row or a column; leave a field empty for the grid's own label. "
+        "Double-clicking a label on the heat map renames it too.")
+
+#: What the open page is registered under: ``(page, layout)``, and the ``(rows, cols)`` it was built for.
+_PAGE_KEY = "_heatmap_labels_page"
+_BUILT_FOR_KEY = "_heatmap_labels_built_for"
+
 
 def _layout(ctx):
     return _ensure_sidebar_layout(ctx)
+
+
+def _sidebar_or_none(ctx):
+    """The Sidebar layout when it exists. Read, never made: ``_ensure_sidebar_layout`` makes the layout it creates
+    the active one, which a read on every refresh of the page's controls must not do."""
+    return next((lay for lay in (ctx.runtime.heatmap.layouts or []) if lay.name == SIDEBAR_LAYOUT_NAME), None)
 
 
 def label_text(ctx, kind: str, idx: int) -> str:
@@ -30,6 +75,27 @@ def label_text(ctx, kind: str, idx: int) -> str:
     layout = _layout(ctx)
     labels = list((layout.row_labels if kind == "row" else layout.col_labels) or [])
     return labels[idx] if 0 <= idx < len(labels) else str(idx + 1)
+
+
+def field_text(ctx, kind: str, idx: int) -> str:
+    """What the page's field for tick *idx* shows: the name the tick carries, or nothing for an unnamed tick, so
+    what the user typed and what the grid supplies can be told apart (the field reads its number underneath)."""
+    layout = _sidebar_or_none(ctx)
+    if layout is None:
+        return ""
+    labels = list((layout.row_labels if kind == "row" else layout.col_labels) or [])
+    typed = set((layout.row_labels_typed if kind == "row" else layout.col_labels_typed) or [])
+    current = labels[idx] if 0 <= idx < len(labels) else str(idx + 1)
+    return current if idx in typed or current != str(idx + 1) else ""
+
+
+def commit_field(ctx, kind: str, idx: int, text) -> None:
+    """A field of the page finished with *text*: rename the tick, unless the text is what it carries already (focus
+    left a field nobody changed)."""
+    text = str(text or "").strip()
+    if (text or str(idx + 1)) == label_text(ctx, kind, idx):
+        return
+    rename_label(ctx, kind, idx, text)
 
 
 def rename_label(ctx, kind: str, idx: int, text: str) -> None:
@@ -57,6 +123,8 @@ def rename_label(ctx, kind: str, idx: int, text: str) -> None:
         layout.col_labels = labels
     layout.mark_label_typed(kind, idx, bool(text))
     _persist_and_redraw(ctx)
+    # Re-renders the Layout grid and refreshes the page's binder (``layout_view._refresh_controls``), which holds the
+    # Labels page's fields: a rename made by a double click shows in a page that is open.
     refresh_heatmap_layout_panel(ctx)
     button = ctx.widgets.get_or_none("_heatmap_labels_button")
     if button is not None:
@@ -70,56 +138,72 @@ def summary(ctx) -> str:
     return f"{named} named" if named else ""
 
 
-def _fill(ctx, form_host: QWidget) -> None:
-    """One field per row and per column, read from the grid as it stands."""
-    outer = form_host.layout()
-    clear_layout(outer)
+class _FormRows:
+    """The rows host of ``render_rows`` over one form: the tick's number in the label column, its field beside it."""
+
+    def __init__(self, parent: QWidget, form: QFormLayout) -> None:
+        self._parent, self._form = parent, form
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        (field,) = widgets
+        label = QLabel(caption, self._parent)
+        label.setBuddy(field)
+        self._form.addRow(label, field)
+        return label
+
+
+def _build_page(ctx, page: QWidget, lay: QVBoxLayout) -> None:
+    """The page: the note, then a field per row and per column of the grid as it stands, rendered from
+    :func:`label_specs` on the page's binder."""
+    from ui.controls.build import render_rows
+
+    binder = ctx.widgets.get("_heatmap_binder")
     layout = _layout(ctx)
+    note = QLabel(NOTE, page)
+    note.setProperty("textRole", "help")
+    note.setWordWrap(True)
+    lay.addWidget(note)
     for kind, heading, count in (("row", "Rows", layout.rows), ("col", "Columns", layout.cols)):
-        head = QLabel(heading, form_host)
+        head = QLabel(heading, page)
         head.setProperty("textRole", "label")
-        outer.addWidget(head)
-        block = QWidget(form_host)
+        lay.addWidget(head)
+        block = QWidget(page)
         form = QFormLayout(block)
         form.setContentsMargins(0, 0, 0, 0)
-        typed = set((layout.row_labels_typed if kind == "row" else layout.col_labels_typed) or [])
-        for idx in range(count):
-            edit = QLineEdit(block)
-            edit.setObjectName(f"HeatmapLabel_{kind}_{idx}")
-            edit.setPlaceholderText(str(idx + 1))
-            # An unnamed tick shows as an empty field over its number, so what
-            # the user typed and what the grid supplies can be told apart.
-            current = label_text(ctx, kind, idx)
-            edit.setText(current if idx in typed or current != str(idx + 1) else "")
-            edit.editingFinished.connect(
-                lambda k=kind, i=idx, e=edit: _commit(ctx, k, i, e))
-            form.addRow(str(idx + 1), edit)
-        outer.addWidget(block)
-    outer.addStretch(1)
+        render_rows(_FormRows(block, form), label_specs(kind, count), binder)
+        lay.addWidget(block)
+    # Registered before the refresh below, which runs :func:`refresh_labels_page` and must find the page current.
+    ctx.widgets.register(_PAGE_KEY, (page, lay))
+    ctx.widgets.register(_BUILT_FOR_KEY, (layout.rows, layout.cols))
+    binder.refresh()
 
 
-def _commit(ctx, kind: str, idx: int, edit: QLineEdit) -> None:
-    text = edit.text().strip()
-    if (text or str(idx + 1)) == label_text(ctx, kind, idx):
-        return                                   # focus left a field nobody changed
-    rename_label(ctx, kind, idx, text)
+def refresh_labels_page(ctx) -> None:
+    """The grid's size changed: a Labels page that is open has a field per row and column of the old grid, so it is
+    built again where it stands (a page pushed over it stays on top). A closed page is built from the grid each time
+    its row is pressed, so has nothing to refresh."""
+    built = ctx.widgets.get_or_none(_PAGE_KEY)
+    if built is None or not (shiboken6.isValid(built[0]) and shiboken6.isValid(built[1])):
+        return
+    layout = _sidebar_or_none(ctx)
+    if layout is None or ctx.widgets.get_or_none(_BUILT_FOR_KEY) == (layout.rows, layout.cols):
+        return
+    page, lay = built
+    while lay.count():
+        item = lay.takeAt(0)
+        widget = item.widget()
+        if widget is not None:
+            shiboken6.delete(widget)
+    _build_page(ctx, page, lay)
+    lay.addStretch(1)                           # as ``inspector_panels`` ends a page it builds
 
 
 def build_labels_row(ctx, parent: QWidget) -> QWidget:
-    """The Appearance tab's **Labels** row; pressing it shows the page of fields."""
-    button, content, content_layout = inspector_panels.make_popover_button(
-        LABELS_TITLE, parent, ctx=ctx, tab="appearance", summary=lambda: summary(ctx))
+    """The Appearance tab's **Labels** row; pressing it builds the page of fields."""
+    button = inspector_panels.make_spec_panel(
+        LABELS_TITLE, parent, lambda page, lay: _build_page(ctx, page, lay), ctx=ctx, tab="appearance",
+        summary=lambda: summary(ctx))
     button.setToolTip("Name the heat map's rows and columns")
-    note = QLabel(
-        "Name a row or a column; leave a field empty for the grid's own label. "
-        "Double-clicking a label on the heat map renames it too.", content)
-    note.setProperty("textRole", "help")
-    note.setWordWrap(True)
-    content_layout.addWidget(note)
-    host = QWidget(content)
-    QVBoxLayout(host).setContentsMargins(0, 0, 0, 0)
-    content_layout.addWidget(host)
-    inspector_panels.on_open(button, lambda: _fill(ctx, host))
     ctx.widgets.register("_heatmap_labels_button", button)
-    ctx.widgets.register("_heatmap_labels_form", host)
+    ctx.widgets.get("_heatmap_binder").after_refresh(lambda: refresh_labels_page(ctx))
     return inspector_panels.as_display_row(button)

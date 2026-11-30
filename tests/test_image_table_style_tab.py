@@ -15,6 +15,8 @@ pytest.importorskip("PySide6")
 @pytest.mark.qt
 def test_style_opens_in_the_inspector_not_in_a_dock_or_the_sidebar(image_table_app):
     from review.core import inspector_service as svc
+    from PySide6.QtWidgets import QAbstractSpinBox
+
     from widgets.stepper import Stepper
 
     ctx = image_table_app._ctx
@@ -24,8 +26,11 @@ def test_style_opens_in_the_inspector_not_in_a_dock_or_the_sidebar(image_table_a
     assert button.text() == "Style"
     assert not svc.is_open(ctx)                       # closed by default
     # 3 spacing gaps + 2 axis label font sizes + scale-bar (pixel size, bar length,
-    # bar thickness) + cell-label font size = 9 steppers.
-    assert len(panel.findChildren(Stepper)) == 9
+    # bar thickness) + cell-label font size = 9 number specs, and the four export numbers.
+    numbers = {w.property("specId") for w in panel.findChildren(QAbstractSpinBox) if w.property("specId")}
+    assert numbers == {"cell_gap", "row_group_gap", "col_group_gap", "label_font_pt", "group_font_pt",
+                       "pixel_size_um", "scale_bar_um", "scale_bar_thickness_px", "label_font_px",
+                       "pad_inches", "cell_pad", "title_fontsize", "dpi"}
 
     button.click()
     insp = svc.inspector(ctx)
@@ -89,16 +94,12 @@ def test_export_settings_are_rows_of_the_style_page_and_reach_the_exporter(image
     """The "Export settings…" dialog and the Saved Plots quality submenu are
     rows of the Style page now, applied as they change — and what they write is
     what the exporter reads."""
-    from PySide6.QtWidgets import QCheckBox, QComboBox, QSpinBox
-
     from review.features.image_browser.image_table import export as E
 
     ctx = image_table_app._ctx
-    panel = ctx.widgets.get("_image_table_style_panel")
-    quality = panel.findChild(QComboBox, "ImageTableGalleryQuality")
-    dpi = panel.findChild(QSpinBox, "ImageTableDpi")
-    transparent = panel.findChild(QCheckBox, "ImageTableTransparent")
-    assert quality is not None and dpi is not None and transparent is not None
+    quality = ctx.widgets.get("_image_table_export_quality")
+    dpi = ctx.widgets.get("_image_table_export_dpi")
+    transparent = ctx.widgets.get("_image_table_export_transparent")
     keys = list(E.GALLERY_QUALITY_PRESETS)
     other = next(k for k in keys if k != quality.currentData())
     quality.setCurrentIndex(keys.index(other))

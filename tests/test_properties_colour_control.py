@@ -311,7 +311,7 @@ def test_a_stale_segment_is_re_seeded_when_the_panel_is_reopened(qtbot, monkeypa
     re-seed the segment still reads Grey over plate-coloured bars, and the click
     that should fix it is swallowed as a no-op.
     """
-    from review.persistence import view_state as vs
+    from review.features.barplot import view_state_io as bio
 
     app, sb, _r = _build_sidebar(qtbot, monkeypatch, is_bar=True)
     seg = _colour_segment(sb)
@@ -319,7 +319,7 @@ def test_a_stale_segment_is_re_seeded_when_the_panel_is_reopened(qtbot, monkeypa
     assert app._app_state.plot.bar_color_mode == "grey"
 
     # What landing on the Bar tab after loading another dataset does.
-    vs._apply_bar(
+    bio.apply_bar(
         SimpleNamespace(
             state=SimpleNamespace(plot=app._app_state.plot,
                                   bar=SimpleNamespace(tp_selections={}),

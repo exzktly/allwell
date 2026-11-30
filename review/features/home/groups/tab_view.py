@@ -14,20 +14,21 @@ band and the Import action; this supplies one tab's body. Well Labels is
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QBoxLayout, QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QBoxLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
 from ui import theme
 
-from review.domain.plate_layout import PLATE_COLS
-from review.core.ui_helpers import btn_primary, btn_secondary
+from review.core.ui_helpers import btn_secondary
 from widgets.separator import build_hline_separator
+from review.features.home.groups import controls
 from review.features.home.groups.controller import (
     refresh_replicates_button, rep_add, rep_replicates_from_variables,
-    rep_quick_pairs_from_dropdowns,
 )
+from review.features.home.groups.controls import GroupsStore
+from ui.controls.binding import Binder
+from ui.controls.build import render_rows
 from review.features.home.groups.panel_view import build_replicate_panel
-from widgets.spin_box import SpinBox
 from ui import theme as _theme
 
 
@@ -97,32 +98,15 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
     hdr2r_l.setContentsMargins(0, _theme.Spacing.xs, 0, _theme.Spacing.xs)
     layout.addWidget(hdr2r)
 
-    pair_cb = QComboBox(hdr2r)
-    pair_cb.addItems(["Rows (A01+A02)", "Columns (A01+B01)"])
-    pair_cb.setCurrentText("Rows (A01+A02)")
-    hdr2r_l.addWidget(_field_pair(hdr2r, "Group along", pair_cb))
-    ctx.widgets.register("_rep_quick_pair_dir_var", pair_cb)
-
-    size_sb = SpinBox(hdr2r)
-    size_sb.setRange(1, len(PLATE_COLS))
-    size_sb.setValue(2)
-    size_sb.setToolTip(
-        "How many consecutive wells form one replicate group "
-        "(2 = pairs, 3 = triplicates, …). A partial trailing run becomes a "
-        "smaller group.")
-    hdr2r_l.addWidget(_field_pair(hdr2r, "Replicates per group", size_sb))
-    ctx.widgets.register("_rep_quick_size_var", size_sb)
-
-    iter_cb = QComboBox(hdr2r)
-    iter_cb.addItems(["Across rows", "Down columns"])
-    iter_cb.setCurrentText("Across rows")
-    hdr2r_l.addWidget(_field_pair(hdr2r, "Order", iter_cb))
-    ctx.widgets.register("_rep_quick_iter_order_var", iter_cb)
+    # The three settings and the button are specs (``controls``), kept on the Groups tab's session scratch by one binder.
+    binder = Binder(GroupsStore(ctx))
+    ctx.widgets.register("_rep_quick_binder", binder)
+    built = render_rows(_Held(), [spec for spec in controls.SPECS], binder, registry=ctx.widgets)
+    for spec_id, text in (("pair_dir", "Group along"), ("rep_size", "Replicates per group"), ("iter_order", "Order")):
+        hdr2r_l.addWidget(_field_pair(hdr2r, text, built[spec_id].widget))
     hdr2r_l.addStretch(1)
-    hdr2r_l.addWidget(ctx.widgets.register(
-        "_rep_quick_apply",
-        btn_primary(hdr2r, "Apply quick replicates",
-                    lambda: rep_quick_pairs_from_dropdowns(ctx))))
+    hdr2r_l.addWidget(built["apply"].widget)
+    binder.refresh()
 
     _build_from_variables_row(ctx, parent, layout)
 
@@ -182,6 +166,13 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
     hint.setWordWrap(True)
     hint.setContentsMargins(0, _theme.Spacing.xs, 0, _theme.Spacing.sm)
     layout.addWidget(hint)
+
+
+class _Held:
+    """A rows host that keeps each widget for the caller to place: the page lays the Quick Replicates row out itself."""
+
+    def add_row(self, _caption, *widgets):
+        return widgets[0]
 
 
 def _field_pair(parent: QWidget, text: str, field: QWidget) -> QWidget:

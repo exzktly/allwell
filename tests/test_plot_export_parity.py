@@ -29,7 +29,7 @@ def _gate_stats(scatter_data, gate, tps):
 
 
 def test_gate_percentage_is_not_denominated_by_the_filtered_cloud():
-    """With "Plot only the gated cells" on, the drawn cloud *is* the gate's contents, so a
+    """With "Cells: In gates" chosen, the drawn cloud *is* the gate's contents, so a
     percentage taken against it reads 100.0% for every gate — arithmetically
     true and useless. The pre-gate arrays collect stashes are what it counts
     against."""
@@ -461,13 +461,6 @@ def test_an_ordinary_grid_keeps_every_column_label():
 
     cells = [[{"tp": "T1"}, {"tp": "T2"}]] * 3
     assert fv._disagreeing_columns(cells, ["timepoint"], [("T1",), ("T2",)]) == set()
-
-
-def test_a_sem_flip_does_not_switch_error_bars_back_on():
-    """"None" is a choice about whether to draw error bars at all, not about
-    which one; a SEM/SD flip made from a plot card must not override it."""
-    src = (REPO_ROOT / "review" / "features" / "export" / "properties_view.py").read_text()
-    assert 'if _sc.currentData() == "none":' in src
 
 
 def test_derived_error_columns_cannot_collide():

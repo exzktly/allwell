@@ -27,12 +27,14 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
+from review.features.home.variables import controls
 from ui import theme
-from review.domain.sample_variables import NUMBER, TEXT
+from ui.controls.binding import Binder
+from ui.controls.build import render_rows
 from ui import buttons as ui_buttons
 
 #: Side of the square swatch on a value row, in pixels.
@@ -80,15 +82,18 @@ def build_editor_column(ctx, parent: QWidget, reg) -> QWidget:
     listing.setMaximumHeight(_RAIL_H)
     column.addWidget(listing)
 
-    add = reg.register("_var_add", ui_buttons.default("Add variable", host))
-    column.addWidget(add)
+    # The page's one binder over the selected variable's definition (``controls``): Add variable, Name, Type, Unit and
+    # the value commands are specs on it, and ``controller.refresh_variables`` refreshes it.
+    binder = reg.register("_variables_binder", Binder(controls.VariablesStore(ctx)))
+    specs = {spec.id: spec for spec in controls.SPECS}
+    render_rows(_Column(column), [specs["var_add"]], binder, registry=reg)
 
     body = reg.register("_var_body", QWidget(host))
     body_column = QVBoxLayout(body)
     body_column.setContentsMargins(0, 0, 0, 0)
     body_column.setSpacing(theme.Spacing.sm)
-    _build_definition_form(ctx, body, body_column, reg)
-    _build_value_list(ctx, body, body_column, reg)
+    _build_definition_form(ctx, body, body_column, reg, binder, specs)
+    _build_value_list(ctx, body, body_column, reg, binder, specs)
 
     column.addWidget(body)
     # The block sits at the top of the rail. Handing the definition the column's
@@ -98,7 +103,7 @@ def build_editor_column(ctx, parent: QWidget, reg) -> QWidget:
     return host
 
 
-def _build_definition_form(ctx, body: QWidget, column, reg) -> None:
+def _build_definition_form(ctx, body: QWidget, column, reg, binder, specs) -> None:
     """Name, type and unit, as a form rather than a run-on row.
 
     A ``QFormLayout`` because the three fields are labelled inputs of very
@@ -110,27 +115,11 @@ def _build_definition_form(ctx, body: QWidget, column, reg) -> None:
     form.setSpacing(theme.Spacing.xs)
     form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
-    form.addRow("Name", reg.register("_var_name", QLineEdit(body)))
-
-    kind = reg.register("_var_kind", QComboBox(body))
-    # The user-facing words, with the stored token on the item. "Number" is what
-    # makes a variable usable as an axis, and is the only kind with a unit.
-    for token, label in ((TEXT, "Text"), (NUMBER, "Number")):
-        kind.addItem(label, token)
-    kind.setToolTip("Number is what lets this variable be a plot's x axis, and "
-                    "is the only type that takes a unit.")
-    form.addRow("Type", kind)
-
-    unit = reg.register("_var_unit", QLineEdit(body))
-    unit.setFixedWidth(_UNIT_W)
-    unit.setPlaceholderText("µM")
-    # Disabled rather than hidden on a text variable: a field that vanishes
-    # reads as a bug, one that greys out reads as a rule.
-    form.addRow("Unit", unit)
+    render_rows(_FormRows(form), [specs[i] for i in ("var_name", "var_kind", "var_unit")], binder, registry=reg)
     column.addLayout(form)
 
 
-def _build_value_list(ctx, body: QWidget, column, reg) -> None:
+def _build_value_list(ctx, body: QWidget, column, reg, binder, specs) -> None:
     from .tab_view import section_label
 
     column.addWidget(section_label(body, "Values, in order"))
@@ -163,15 +152,7 @@ def _build_value_list(ctx, body: QWidget, column, reg) -> None:
 
     buttons = QHBoxLayout()
     buttons.setSpacing(theme.Spacing.xs)
-    for name, text, tip in (
-        ("_var_value_up", "▲", "Move this value earlier in the order."),
-        ("_var_value_down", "▼", "Move this value later in the order."),
-        ("_var_value_remove", "Remove value",
-         "Drop this value. Wells holding it become unassigned."),
-    ):
-        button = reg.register(name, ui_buttons.default(text, body))
-        button.setToolTip(tip)
-        buttons.addWidget(button)
+    render_rows(_Column(buttons), [specs[i] for i in ("value_up", "value_down", "value_remove")], binder, registry=reg)
     buttons.addStretch(1)
     column.addLayout(buttons)
 
@@ -179,6 +160,29 @@ def _build_value_list(ctx, body: QWidget, column, reg) -> None:
     note.setProperty("textRole", "help")
     note.setWordWrap(True)
     column.addWidget(note)
+
+
+class _Column:
+    """A layout as a host for ``render_rows``: each control added to it, after any caption."""
+
+    def __init__(self, layout) -> None:
+        self._layout = layout
+
+    def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
+        for w in widgets:
+            self._layout.addWidget(w)
+        return widgets[0]
+
+
+class _FormRows:
+    """A ``QFormLayout`` as a host for ``render_rows``: the control beside its caption."""
+
+    def __init__(self, form: QFormLayout) -> None:
+        self._form = form
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        self._form.addRow(caption, widgets[0])
+        return widgets[0]
 
 
 def swatch_icon(colour: str) -> QIcon:

@@ -23,10 +23,12 @@ from core.safe import swallowed
 _logger = logging.getLogger("review")
 
 
-# The three widgets ``apply_persisted_settings`` treats as proof that the Heat
-# Map tab has been built. Named once so the save side and the restore side
-# cannot come to disagree about what "built" means.
-_BUILT_MARKERS = ("_heatmap_cmap_cb", "_heatmap_scale_cb", "_heatmap_repset_avg_cb")
+# The widgets ``apply_persisted_settings`` treats as proof that the Heat Map tab
+# has been built. Named once so the save side and the restore side cannot come to
+# disagree about what "built" means. Both live on the page's Display root, which
+# is built with the page; the Statistics page's controls are not markers, being
+# built for the inspector when that row opens.
+_BUILT_MARKERS = ("_heatmap_cmap_cb", "_heatmap_scale_cb")
 
 
 def _tab_was_built(app) -> bool:
@@ -63,17 +65,17 @@ def _collect_settings(app) -> dict:
         if isinstance(v, (int, float)) and math.isfinite(float(v)):
             return float(v)
         return None
-    tp_cb = getattr(app, "_heatmap_tp_cb", None)
-    tp_index = int(tp_cb.currentIndex()) if tp_cb is not None else 0
-    # The timepoint the index is *pointing at*. The combo is rebuilt from
-    # ``tp_values`` every time the plate's timepoints change, so an index alone
-    # names a different hour after the add-timepoints workflow extends a run —
-    # the value is what the user chose and the index is only where it happened
-    # to sit. ``None`` when the tab has never been built (no combo, no values).
+    # The timepoint the page shows, by value and by position. The page draws the timepoint nearest the shared focus
+    # timepoint (``review/core/timepoint_sync.py``), else the first; its list is rebuilt from the plate's timepoints
+    # every time they change, so a position alone names a different hour after the add-timepoints workflow extends a
+    # run — the value is what the user chose and the position is only where it happened to sit. ``None`` and ``0``
+    # when the tab has never been built (no values).
+    from review.core.timepoint_sync import nearest_index
+
     tp_values = list(hm.tp_values or []) if hm is not None else []
-    tp_value = (
-        float(tp_values[tp_index]) if 0 <= tp_index < len(tp_values) else None
-    )
+    shown = nearest_index(tp_values, app._app_state.plot.focus_timepoint)
+    tp_index = shown if shown is not None else 0
+    tp_value = float(tp_values[tp_index]) if 0 <= tp_index < len(tp_values) else None
     return {
         # cmap / vmin / vmax are the typed HeatmapState display stamps (D-persist;
         # they moved off the loose ``app._heatmap_*`` runtime attrs).
@@ -142,69 +144,30 @@ def load_from_data_dir(ctx) -> None:
 
 
 def sync_widgets_to_slice(ctx) -> None:
-    """Push the heat-map slice's current display settings into its widgets.
+    """Re-read the heat-map page's controls from its slice.
 
     The slice and the controls have to agree, and only one of the two paths
     that write the slice was pushing. ``apply_persisted_settings`` sets both as
     it reads a saved block; ``reset_scopes.reset_view`` called
     ``restore_slice_defaults`` and stopped, so after a Reset View every heat-map
     control still showed what the user had set while the slice held the
-    default. That was survivable for as long as every setting defaulted to
-    ``False`` — a checked box over a ``False`` slice is a control that has
-    stopped working, but the *figure* was at least drawn from the default.
-    ``label_from_sample_map`` is the first setting on this slice that defaults
-    to ``True``, so the same gap now turns a feature back **on** underneath an
+    default. ``label_from_sample_map`` is the first setting on this slice that
+    defaults to ``True``, so that gap turns a feature back **on** underneath an
     unchecked box, which reads as the feature ignoring its own control.
 
-    Safe before the tab is built: every handle resolves through
-    ``ctx.widgets`` and a missing one is skipped. Signals are blocked
-    throughout — this reflects state the caller has already decided, and a
-    handler firing here would persist and redraw in the middle of it.
+    The page's controls are specs kept on the slice by one binder
+    (``review/features/heatmap/controls.py``), so re-reading them is one
+    refresh of it; the Colour map, which is no spec, is the one widget the slice
+    does not drive. Safe before the tab is built: with no binder there is
+    nothing to refresh.
     """
-    hm = ctx.state.feature_slice("heatmap")
-    if hm is None:
-        return
-
-    def _check(name: str, value: bool) -> None:
-        cb = ctx.widgets.get_or_none(name)
-        if cb is None:
-            return
-        blocked = cb.blockSignals(True)
-        try:
-            cb.setChecked(bool(value))
-        finally:
-            cb.blockSignals(blocked)
-
-    _check("_heatmap_repset_avg_cb", hm.repset_avg)
-    _check("_heatmap_log_scale_cb", hm.log_scale)
-    _check("_heatmap_show_error_cb", hm.show_error)
-    _check("_heatmap_sample_labels_cb", hm.label_from_sample_map)
-
-    scale_cb = ctx.widgets.get_or_none("_heatmap_scale_cb")
-    if scale_cb is not None:
-        idx = scale_cb.findText(str(hm.scale_mode or "Auto"))
-        if idx >= 0:
-            blocked = scale_cb.blockSignals(True)
-            try:
-                scale_cb.setCurrentIndex(idx)
-            finally:
-                scale_cb.blockSignals(blocked)
-
-    for name, value in (("_heatmap_vmin_edit", hm.vmin),
-                        ("_heatmap_vmax_edit", hm.vmax)):
-        edit = ctx.widgets.get_or_none(name)
-        if edit is None:
-            continue
-        blocked = edit.blockSignals(True)
-        try:
-            edit.setText("" if value is None or not math.isfinite(float(value))
-                         else f"{float(value):g}")
-        finally:
-            edit.blockSignals(blocked)
+    binder = ctx.widgets.get_or_none("_heatmap_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 def apply_persisted_settings(ctx) -> None:
-    """Push any settings loaded from disk into the heatmap UI widgets.
+    """Put any settings loaded from disk onto the heat-map slice and its controls.
 
     Safe to call before the heatmap tab is built — does nothing in that case.
 
@@ -213,6 +176,10 @@ def apply_persisted_settings(ctx) -> None:
     widget handle resolves through ``ctx.widgets`` (they self-register at their
     heatmap tab build sites). Persistence names neither the god-object nor the
     never-serialised ``AppRuntime`` namespace.
+
+    The settings are written to the slice, never into a widget: the page's
+    controls are specs that read it (``sync_widgets_to_slice``). The Colour map
+    is the one widget with no spec, so it is set directly.
     """
     hm = ctx.state.feature_slice("heatmap")
     settings = hm.persisted_settings if hm is not None else None
@@ -220,11 +187,8 @@ def apply_persisted_settings(ctx) -> None:
         return
     cmap_cb = ctx.widgets.get_or_none("_heatmap_cmap_cb")
     scale_cb = ctx.widgets.get_or_none("_heatmap_scale_cb")
-    vmin_edit = ctx.widgets.get_or_none("_heatmap_vmin_edit")
-    vmax_edit = ctx.widgets.get_or_none("_heatmap_vmax_edit")
-    rs_cb = ctx.widgets.get_or_none("_heatmap_repset_avg_cb")
     # Bail until the tab is built; init/build will call us again.
-    if cmap_cb is None and scale_cb is None and rs_cb is None:
+    if cmap_cb is None and scale_cb is None:
         return
 
     cmap = str(settings.get("cmap") or "")
@@ -242,86 +206,30 @@ def apply_persisted_settings(ctx) -> None:
         if hm is not None:
             hm.cmap_name = cmap
 
-    scale_mode = str(settings.get("scale_mode") or "Auto")
-    if scale_cb is not None:
-        idx = scale_cb.findText(scale_mode)
-        if idx >= 0:
-            blocked = scale_cb.blockSignals(True)
-            try:
-                scale_cb.setCurrentIndex(idx)
-            finally:
-                scale_cb.blockSignals(blocked)
     if hm is not None:
-        hm.scale_mode = scale_mode
-
-    def _set_edit(edit, key):
-        v = settings.get(key)
-        if edit is not None and isinstance(v, (int, float)) and math.isfinite(float(v)):
-            blocked = edit.blockSignals(True)
-            try:
-                edit.setText(f"{float(v):g}")
-            finally:
-                edit.blockSignals(blocked)
-            if hm is not None:
+        # A mode this build does not list (a file from a build that offered "Manual") is kept on the slice as saved,
+        # as it always was; its control then keeps showing what it showed rather than a wrong one.
+        hm.scale_mode = str(settings.get("scale_mode") or "Auto")
+        for key in ("vmin", "vmax"):
+            v = settings.get(key)
+            if isinstance(v, (int, float)) and math.isfinite(float(v)):
                 setattr(hm, key, float(v))
+        hm.repset_avg = bool(settings.get("repset_avg", False))
+        hm.log_scale = bool(settings.get("log_scale", False))
+        # The per-cell ``±`` and the sample-map tick labels. The defaults here are
+        # the dataclass defaults on ``HeatmapState`` and differ from each other —
+        # a file that predates either key restores the tab's own behaviour rather
+        # than a blanket False, which for the tick labels would silently turn the
+        # feature off for every plate saved before it existed.
+        hm.show_error = bool(settings.get("show_error", False))
+        hm.label_from_sample_map = bool(settings.get("label_from_sample_map", True))
 
-    _set_edit(vmin_edit, "vmin")
-    _set_edit(vmax_edit, "vmax")
-
-    repset_avg = bool(settings.get("repset_avg", False))
-    if hm is not None:
-        hm.repset_avg = repset_avg
-    if rs_cb is not None:
-        blocked = rs_cb.blockSignals(True)
-        try:
-            rs_cb.setChecked(repset_avg)
-        finally:
-            rs_cb.blockSignals(blocked)
-
-    log_scale = bool(settings.get("log_scale", False))
-    if hm is not None:
-        hm.log_scale = log_scale
-    log_cb = ctx.widgets.get_or_none("_heatmap_log_scale_cb")
-    if log_cb is not None:
-        blocked = log_cb.blockSignals(True)
-        try:
-            log_cb.setChecked(log_scale)
-        finally:
-            log_cb.blockSignals(blocked)
-
-    # The per-cell ``±`` and the sample-map tick labels. The defaults here are
-    # the dataclass defaults on ``HeatmapState`` and differ from each other —
-    # a file that predates either key restores the tab's own behaviour rather
-    # than a blanket False, which for the tick labels would silently turn the
-    # feature off for every plate saved before it existed.
-    show_error = bool(settings.get("show_error", False))
-    if hm is not None:
-        hm.show_error = show_error
-    err_cb = ctx.widgets.get_or_none("_heatmap_show_error_cb")
-    if err_cb is not None:
-        blocked = err_cb.blockSignals(True)
-        try:
-            err_cb.setChecked(show_error)
-        finally:
-            err_cb.blockSignals(blocked)
-
-    from_sample_map = bool(settings.get("label_from_sample_map", True))
-    if hm is not None:
-        hm.label_from_sample_map = from_sample_map
-    sm_cb = ctx.widgets.get_or_none("_heatmap_sample_labels_cb")
-    if sm_cb is not None:
-        blocked = sm_cb.blockSignals(True)
-        try:
-            sm_cb.setChecked(from_sample_map)
-        finally:
-            sm_cb.blockSignals(blocked)
-
-    # Selected timepoint. The combo's items are populated by
+    # Selected timepoint. The page's timepoints are filled by
     # ``refresh_heatmap_timepoints`` (called just before this on tab build);
     # the caller's ``_redraw`` then renders the restored timepoint.
-    tp_cb = ctx.widgets.get_or_none("_heatmap_tp_cb")
-    if tp_cb is not None and tp_cb.count():
-        _restore_timepoint(hm, tp_cb, settings)
+    if hm is not None and hm.tp_values:
+        _restore_timepoint(ctx, hm, settings)
+    sync_widgets_to_slice(ctx)
 
     # Successfully applied — keep the dict around in case the tab rebuilds.
     # (No need to clear it; a subsequent save_to_data_dir overwrites the file
@@ -332,8 +240,8 @@ def _timepoint_index(tp_values: list, target: float) -> int | None:
     """Index of *target* in *tp_values*, or ``None`` when it is not there.
 
     Compared with a tolerance rather than ``==``: the values make a round trip
-    through JSON and through ``f"{v:g} h"`` item text, and a timepoint read
-    back from a CSV as ``23.999999999999996`` is the same hour the user chose.
+    through JSON and a timepoint read back from a CSV as ``23.999999999999996``
+    is the same hour the user chose.
     """
     for i, value in enumerate(tp_values):
         try:
@@ -344,8 +252,8 @@ def _timepoint_index(tp_values: list, target: float) -> int | None:
     return None
 
 
-def _restore_timepoint(hm, tp_cb, settings: dict) -> None:
-    """Put the timepoint combo back on the saved timepoint.
+def _restore_timepoint(ctx, hm, settings: dict) -> None:
+    """Put the page back on the saved timepoint.
 
     By **value** whenever the saved settings carry one. The index this used to
     restore from is a position in a list the dataset owns, and the documented
@@ -354,17 +262,23 @@ def _restore_timepoint(hm, tp_cb, settings: dict) -> None:
     silently, on a tab whose whole output is one timepoint.
 
     A saved value that this plate no longer has is *not* fallen back to the
-    index: the combo is left where ``refresh_heatmap_timepoints`` put it (the
-    shared focus timepoint, else the first), and the mismatch is logged. Falling
-    back would restore an arbitrary timepoint that looks exactly like a restored
-    one. Only a file written before ``tp_value`` existed uses the index.
+    index: the page is left where it was (the shared focus timepoint, else the
+    first), and the mismatch is logged. Falling back would restore an arbitrary
+    timepoint that looks exactly like a restored one. Only a file written before
+    ``tp_value`` existed uses the index.
+
+    The timepoint the page draws is the shared focus timepoint
+    (``review/core/timepoint_sync.py``), so restoring it sets that, silently:
+    Distribution agrees with the restored view, and nothing redraws here.
     """
+    from review.core.timepoint_sync import set_focus_tp
+
     tp_value = settings.get("tp_value")
+    tp_values = list(hm.tp_values or [])
     if isinstance(tp_value, (int, float)) and not isinstance(tp_value, bool):
         target = float(tp_value)
         if not math.isfinite(target):
             return
-        tp_values = list(hm.tp_values or []) if hm is not None else []
         index = _timepoint_index(tp_values, target)
         if index is None:
             _logger.info(
@@ -377,14 +291,5 @@ def _restore_timepoint(hm, tp_cb, settings: dict) -> None:
         tp_idx = settings.get("tp_index")
         if not isinstance(tp_idx, int) or isinstance(tp_idx, bool):
             return
-        index = max(0, min(tp_idx, tp_cb.count() - 1))
-    if index >= tp_cb.count():
-        return
-    # Signals are blocked so we don't re-enter the redraw path here —
-    # ``setCurrentIndex`` alone repaints the combo's own "Timepoint: …" text,
-    # it isn't a separate label to update in step.
-    blocked = tp_cb.blockSignals(True)
-    try:
-        tp_cb.setCurrentIndex(index)
-    finally:
-        tp_cb.blockSignals(blocked)
+        index = max(0, min(tp_idx, len(tp_values) - 1))
+    set_focus_tp(ctx, tp_values[index], emit=False)

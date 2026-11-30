@@ -27,17 +27,18 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFrame, QHeaderView, QLabel, QLineEdit, QPushButton, QScrollArea,
+    QAbstractItemView, QFrame, QHeaderView, QLabel, QScrollArea,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from review.core.ui_helpers import build_section_header
-from review.features.saved_cells import collect
+from review.features.saved_cells import collect, controls
 from review.features.saved_cells import controller as ctl
 from ui import theme
 from widgets.page_body import build_bandless_body
 from widgets.flow_layout import FlowLayout
-from ui import buttons
+from ui.controls.binding import Binder
+from ui.controls.build import render_rows
 
 _SET_COLUMNS = ("Name", "Cells", "From", "In use")
 #: A frame or a padding is drawn on both sides of what it surrounds.
@@ -138,11 +139,17 @@ def _button_row(parent: QWidget, lay: QVBoxLayout) -> FlowLayout:
     return row
 
 
-def _button(parent: QWidget, text: str, tip: str, *, checkable: bool = False) -> QPushButton:
-    btn = buttons.default(text, parent)
-    btn.setToolTip(tip)
-    btn.setCheckable(checkable)
-    return btn
+class _FlowRows:
+    """A wrapping row of the page's buttons as a host for ``render_rows``: each control is added to the flow in turn
+    (a row's caption is the control's own label or placeholder, so none is drawn)."""
+
+    def __init__(self, flow: FlowLayout) -> None:
+        self._flow = flow
+
+    def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+        for w in widgets:
+            self._flow.addWidget(w)
+        return widgets[0]
 
 
 class SavedCellsPage(QWidget):
@@ -151,6 +158,10 @@ class SavedCellsPage(QWidget):
     def __init__(self, ctx, parent: QWidget) -> None:
         super().__init__(parent)
         self.ctx = ctx
+        self._set_rows: list = []
+        # The row commands are specs (``controls.SPECS``) kept on the tables' selections by one binder.
+        self._binder = Binder(controls.SavedCellsStore(self))
+        self._binder.after_refresh(self._sync_details)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.md)
@@ -176,65 +187,29 @@ class SavedCellsPage(QWidget):
         self.sets_empty.setWordWrap(True)
         lay.addWidget(self.sets_empty)
         self.sets = _table(self, _SET_COLUMNS)
-        self.sets.itemSelectionChanged.connect(self._sync_set_buttons)
+        self.sets.itemSelectionChanged.connect(self._binder.refresh)
         lay.addWidget(self.sets)
         self.set_detail = QLabel("", self)
         self.set_detail.setProperty("textRole", "help")
         self.set_detail.setWordWrap(True)
         lay.addWidget(self.set_detail)
-        row = _button_row(self, lay)
-        self.view_set = _button(self, "View in Cell Browser",
-                                "Open Image Browser → Cell Browser showing this set's cells.")
-        self.view_set.clicked.connect(lambda: self._on_set(ctl.view_set))
-        self.highlight = _button(
-            self, "Highlight on scatter",
-            "Draw this set's cells solid over a faded cloud on the per-cell Scatter. "
-            "Changes no number. Click again to stop.", checkable=True)
-        self.highlight.clicked.connect(lambda: self._on_set(ctl.toggle_highlight, refresh=True))
-        self.exclude = _button(
-            self, "Exclude from analysis",
-            "Leave this set's cells out of every plot, statistic and export. One set at a time; "
-            "click again to bring them back.", checkable=True)
-        self.exclude.clicked.connect(lambda: self._on_set(ctl.toggle_exclude, refresh=True))
-        for btn in (self.view_set, self.highlight, self.exclude):
-            row.addWidget(btn)
+        render_rows(_FlowRows(_button_row(self, lay)), self._specs("view_set", "highlight", "exclude"), self._binder)
         edit = _button_row(self, lay)
-        self.name = QLineEdit(self)
-        self.name.setPlaceholderText("Rename the selected set")
+        render_rows(_FlowRows(edit), self._specs("rename", "delete"), self._binder)
+        self.view_set, self.highlight, self.exclude, self.name, self.delete = (
+            self._binder.widget(i) for i in ("view_set", "highlight", "exclude", "rename", "delete"))
         # Wide enough for its placeholder, so a name is read from its start.
         self.name.setMinimumWidth(self.name.fontMetrics().horizontalAdvance(
             self.name.placeholderText()) + _BOTH_SIDES * theme.Spacing.md)
-        self.name.editingFinished.connect(self._rename)
-        edit.addWidget(self.name)
-        self.delete = _button(self, "Delete", "Delete the selected set. Its cells are not changed.")
-        self.delete.clicked.connect(lambda: self._on_set(ctl.delete, refresh=True))
-        edit.addWidget(self.delete)
 
-    def _on_set(self, action, *, refresh: bool = False) -> None:
-        name = _selected(self.sets)
-        if name:
-            action(self.ctx, name)
-            if refresh:
-                self.refresh()
+    @staticmethod
+    def _specs(*ids: str) -> list:
+        return [spec for i in ids for spec in controls.SPECS if spec.id == i]
 
-    def _rename(self) -> None:
-        old = _selected(self.sets)
-        new = self.name.text().strip()
-        if old and new and new != old and ctl.rename(self.ctx, old, new):
-            self._keep_set = new
-            self.refresh()
-        else:
-            self._sync_set_buttons()
-
-    def _sync_set_buttons(self) -> None:
+    def _sync_details(self) -> None:
+        """What the selected set is: when it was saved, its note, its wells, why it is stale."""
         name = _selected(self.sets)
         row = next((r for r in self._set_rows if r.name == name), None)
-        for btn in (self.view_set, self.highlight, self.exclude, self.name, self.delete):
-            btn.setEnabled(row is not None)
-        self.highlight.setChecked(bool(row and row.highlighted))
-        self.exclude.setChecked(bool(row and row.excluded))
-        self.name.setText(row.name if row else "")
-        self.name.setCursorPosition(0)
         detail = []
         if row is not None:
             if row.created:
@@ -246,6 +221,7 @@ class SavedCellsPage(QWidget):
                 detail.append(row.stale)
         self.set_detail.setText(" · ".join(detail))
         self.set_detail.setVisible(bool(detail))
+        self.name.setCursorPosition(0)
 
     # ── gates ───────────────────────────────────────────────────────────────
     def _build_gates(self, lay: QVBoxLayout) -> None:
@@ -261,31 +237,14 @@ class SavedCellsPage(QWidget):
         self.gates_empty.setWordWrap(True)
         lay.addWidget(self.gates_empty)
         self.gates = _table(self, _GATE_COLUMNS)
-        self.gates.itemSelectionChanged.connect(self._sync_gate_buttons)
+        self.gates.itemSelectionChanged.connect(self._binder.refresh)
         lay.addWidget(self.gates)
-        row = _button_row(self, lay)
-        self.view_gate = _button(self, "View in Cell Browser",
-                                 "Open Image Browser → Cell Browser showing the cells inside "
-                                 "this gate alone.")
-        self.view_gate.clicked.connect(self._on_view_gate)
-        row.addWidget(self.view_gate)
-        self.manage = _button(self, "Manage on Cell Gating",
-                              "Go to Home → Cell Gating, where gates are applied to the Included "
-                              "or ON cells.")
-        self.manage.clicked.connect(lambda: ctl.open_cell_gating(self.ctx))
-        row.addWidget(self.manage)
+        render_rows(_FlowRows(_button_row(self, lay)), self._specs("view_gate", "manage"), self._binder)
+        self.view_gate, self.manage = self._binder.widget("view_gate"), self._binder.widget("manage")
         self.intensity = QLabel("", self)
         self.intensity.setProperty("textRole", "help")
         self.intensity.setWordWrap(True)
         lay.addWidget(self.intensity)
-
-    def _on_view_gate(self) -> None:
-        name = _selected(self.gates)
-        if name:
-            ctl.view_gate(self.ctx, name)
-
-    def _sync_gate_buttons(self) -> None:
-        self.view_gate.setEnabled(_selected(self.gates) is not None)
 
     # ── nanowell subsets ────────────────────────────────────────────────────
     def _build_subsets(self, lay: QVBoxLayout) -> None:
@@ -301,21 +260,11 @@ class SavedCellsPage(QWidget):
         self.subsets_empty.setWordWrap(True)
         lay.addWidget(self.subsets_empty)
         self.subsets = _table(self, _SUBSET_COLUMNS)
-        self.subsets.itemSelectionChanged.connect(self._sync_subset_buttons)
+        self.subsets.itemSelectionChanged.connect(self._binder.refresh)
         lay.addWidget(self.subsets)
         self.subset_row = _button_row(self, lay)
-        self.use_subset = _button(self, "Use on Nanowells page",
-                                  "Make this the Nanowells page's Subset and go to that page.")
-        self.use_subset.clicked.connect(self._on_use_subset)
-        self.subset_row.addWidget(self.use_subset)
-
-    def _on_use_subset(self) -> None:
-        name = _selected(self.subsets)
-        if name:
-            ctl.use_subset(self.ctx, name)
-
-    def _sync_subset_buttons(self) -> None:
-        self.use_subset.setEnabled(_selected(self.subsets) is not None)
+        render_rows(_FlowRows(self.subset_row), self._specs("use_subset"), self._binder)
+        self.use_subset = self._binder.widget("use_subset")
 
     def _refresh_subsets(self) -> None:
         rows = collect.subset_rows(self.ctx)
@@ -330,7 +279,6 @@ class SavedCellsPage(QWidget):
         self.subsets.setVisible(shown and bool(rows))
         if rows and _selected(self.subsets) is None:
             self.subsets.selectRow(0)
-        self._sync_subset_buttons()
 
     # ── all three ───────────────────────────────────────────────────────────
     def refresh(self) -> None:
@@ -347,7 +295,6 @@ class SavedCellsPage(QWidget):
         self.sets.setVisible(has_sets)
         if has_sets and _selected(self.sets) is None:
             self.sets.selectRow(0)
-        self._sync_set_buttons()
 
         keep_gate = _selected(self.gates)
         gate_rows = collect.gate_rows(self.ctx)
@@ -361,10 +308,10 @@ class SavedCellsPage(QWidget):
         self.gates.setVisible(has_gates)
         if has_gates and _selected(self.gates) is None:
             self.gates.selectRow(0)
-        self._sync_gate_buttons()
         floors = collect.intensity_gates(self.ctx)
         self.intensity.setText(collect.intensity_gates_text(floors))
         self._refresh_subsets()
+        self._binder.refresh()
 
 
 def build_saved_cells_tab(ctx, parent: QWidget) -> None:

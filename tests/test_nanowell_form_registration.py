@@ -4,6 +4,8 @@ run validation, a sidecar restoring it — and what becomes of it on a remote ho
 
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 from pathlib import Path
 
 import pytest
@@ -84,7 +86,7 @@ def test_on_a_remote_host_the_run_goes_and_the_log_says_the_records_are_sent(  #
     tab._nanowell_registration_edit.setText(str(_earlier_run(tmp_path)))
     logged = []
     tab._log_line = lambda text, tag="INFO": logged.append((text, tag))
-    tab._remote_cb.addItem("bench-box", userData="bench-box")
+    add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
     assert tab._validate_run_request() is not None
     assert ("Nanowells: Reuse registration names a folder on this computer: its wells' located timepoints are sent "

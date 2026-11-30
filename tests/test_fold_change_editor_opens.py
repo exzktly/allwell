@@ -92,7 +92,7 @@ def installed(qapp, shown):
     app = MockApp(
         per_well_pts={"A01": [make_agg(0.0, 100.0)],
                       "B01": [make_agg(0.0, 200.0)]},
-        selections=_SETS,
+        selections=[dict(s) for s in _SETS],    # each test's own: one that adds a set must not add it to the next
     )
     ctx = app._ctx
     ctx.bus = _StubBus()

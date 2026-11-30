@@ -323,6 +323,7 @@ def apply_image_table(ctx, state: dict) -> None:
 
     _restore_spacing(ctx, state)
     _restore_display(ctx, state)
+    _refresh_style_page(ctx)        # the style page shows what was just restored
     # What the table is *of* — before the shelf refresh below, which reads these
     # through ``spec_from_state``'s filters.
     _restore_scope(ctx, state)
@@ -353,3 +354,10 @@ def apply_image_table(ctx, state: dict) -> None:
     # it back to fresh-tab defaults. Reset to False once per dataset load in
     # load_controller.load_directory.
     ctx.runtime.image_table.restored_this_load = True
+
+
+def _refresh_style_page(ctx) -> None:
+    """Re-read the Appearance page's spec controls, when the page has been built."""
+    binder = ctx.widgets.get_or_none("_image_table_binder")
+    if binder is not None:
+        binder.refresh()

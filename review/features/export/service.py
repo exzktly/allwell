@@ -28,6 +28,7 @@ _scatter_collect_data = _lazy("review.features.scatter.collect", "collect_scatte
 _scatter_points_gated = _lazy("review.features.scatter.collect", "scatter_points_gated")
 _scatter_gates_for_axes = _lazy("review.features.scatter.collect", "gates_for_axes")
 _scatter_axis_metric_key = _lazy("review.features.scatter.controller", "scatter_axis_metric_key")
+_scatter_axis_channel = _lazy("review.features.scatter.controller", "scatter_axis_channel")
 _scatter_col_for_axis = _lazy("review.features.scatter.controller", "col_for_scatter_axis")
 _scatter_sync_agg_stat_combos = _lazy("review.features.scatter.controller", "sync_scatter_agg_stat_combos")
 resolve_bar_timepoints = _lazy("review.features.barplot.renderer", "resolve_bar_timepoints")
@@ -851,14 +852,11 @@ def _axis_column_names(name_x: str, name_y: str) -> tuple[str, str]:
 def export_scatter_data(ctx) -> None:
     """Export scatter plot data to CSV."""
     from review.core.channel_state_controller import get_fluor_gate
-    ch_x_cb = ctx.widgets.get_or_none("_scatter_ch_x_cb")
-    ch_y_cb = ctx.widgets.get_or_none("_scatter_ch_y_cb")
-    try:
-        ch_x_entry = ch_x_cb.currentText()
-        ch_y_entry = ch_y_cb.currentText()
-    except (ValueError, AttributeError):
+    if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built
         _warn(ctx.window, "Export", "Select channels and timepoint first.")
         return
+    ch_x_entry = _scatter_axis_channel(ctx, "x")
+    ch_y_entry = _scatter_axis_channel(ctx, "y")
 
     # Pick every active timepoint from the multi-tp selector, falling
     # back to the legacy single-tp combo when the picker hasn't been
@@ -895,7 +893,7 @@ def export_scatter_data(ctx) -> None:
     fluor_gate_y = get_fluor_gate(ctx, ch_y_base)
 
     # This is the *tab's* Export CSV button, so it exports what the tab is
-    # drawing. With "Plot only the gated cells" on, the plot shows only the cells inside the
+    # drawing. With "Cells: In gates" on, the plot shows only the cells inside the
     # gate boxes and the CSV used to carry the whole cloud — the two disagreed
     # about which cells the figure is about, which is the one thing an export
     # beside a plot must not do. (Batch export deliberately does not inherit
@@ -1063,15 +1061,11 @@ def export_heatmap_data(ctx) -> None:
     if arr is None or layout is None:
         _warn(ctx.window, "Export", "No heatmap data — draw the heatmap first.")
         return
-    tp_values = list(ctx.state.heatmap.tp_values or [])
-    tp_cb = ctx.widgets.get_or_none("_heatmap_tp_cb")
-    tp = None
-    if tp_cb is not None and tp_values:
-        idx = max(0, min(tp_cb.currentIndex(), len(tp_values) - 1))
-        tp = tp_values[idx]
+    # The timepoint the page draws and the aggregation it draws with, from the page's state (its controls show the
+    # same), never read off a control: the timepoint asked of the registry, since export may not import the page.
+    tp = ctx.features.query("heatmap.shown_timepoint", ctx, default=None)
     ch = ctx.state.channel.active_channel
-    metric_cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
-    metric = str(metric_cb.currentText()) if metric_cb else "metric"
+    metric = str(ctx.state.heatmap.aggregation or "metric")
     col_name = f"{ch}_{metric.lower().replace(' ', '_')}"
     # The spread the last redraw *computed*, carried across rather than
     # reduced a second time, so the number in the file and the number on the
@@ -1165,12 +1159,10 @@ def export_distribution_data(ctx) -> None:
     fluor_gates = get_all_fluor_gates(ctx)
     ratios = ctx.state.channel.ratio_index
 
-    tp_var = ctx.widgets.get_or_none("_distribution_tp_var")
-    tp_str = tp_var.currentText() if tp_var is not None else ""
-    try:
-        tp_h = float(tp_str) if tp_str not in ("", "—", None) else float("nan")
-    except (ValueError, TypeError):
-        tp_h = float("nan")
+    # The timepoint the page draws, from the page's state (its Timepoint control shows the same), never read off the
+    # control: asked of the registry, since export may not import the page.
+    shown = ctx.features.query("distribution.shown_timepoint", ctx, default=None)
+    tp_h = float("nan") if shown is None else float(shown)
     tp_filter = tp_h if _math.isfinite(tp_h) else None
 
     ch = ctx.state.channel.active_channel

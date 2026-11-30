@@ -33,14 +33,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -48,6 +45,12 @@ from PySide6.QtWidgets import (
 from core.safe import swallow
 from core.worker_bridge import run_off_thread
 from datasets.core.channel_roles_row import ChannelRolesMixin
+from datasets.core.import_form import FormStore, follow
+from datasets.core.packed_form import PackedFormState
+from datasets.nd2_import.controls import build_specs
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import build_control, render_actions
 from datasets.core.dataset_fields import promote_open_button
 from datasets.core.log_panel import LogPanelMixin
 from datasets.core.timepoint_picker import TimepointPicker
@@ -62,15 +65,14 @@ from datasets.nd2_import.nd2_import_compute import (
     read_source,
     resume_state,
 )
-from pipeline.nd2_explode import WELL_SOURCES, timepoint_tokens
+from pipeline.nd2_explode import timepoint_tokens
 from pipeline.nd2_read import Nd2Layout
 from datasets.core.tool_page import cards, foot_row, tool_page
 from widgets.form_grid import FormGrid
 from ui import theme
 from widgets._support import set_variant
-from widgets.path_field import PathField, folder_picker
+from widgets.path_field import folder_picker
 from ui import text_roles
-from ui import buttons
 from widgets.field_fit import fit_field_width
 
 #: Widths of the small numeric boxes. Named rather than written at the call
@@ -112,7 +114,12 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._dest_root = ""
+        self._state = PackedFormState()
+        self._binder = Binder(FormStore(
+            self._state, "packed",
+            intents={"open": lambda: self.openInAnalyzeRequested.emit(self._state.dest_root)}))
+        self._specs = build_specs(pick_source=self._pick_source, source_rule=self._source_rule,
+                                  pick_dest=folder_picker("Select destination folder"), dest_rule=self._dest_rule)
         self._dest_user_set = False
         self._running = False
         #: What the last scan was of. Just the source path: an ND2 is one file
@@ -149,6 +156,30 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._build_ui()
         self.refresh_readout()
 
+    def _spec_widget(self, spec_id: str, *, after=None, width: int = 0):
+        """The widget for the spec *spec_id*, bound to the page's binder and followed into the state on every
+        change (a path field reports its own through ``stateChanged``)."""
+        spec = self._specs[spec_id]
+        widget, adapter = build_control(spec, None, store=self._binder.store)
+        bound = self._binder.attach(spec, widget, adapter, home=spec.place.home)
+        name = spec.bind.split(".", 1)[1]
+        if spec.kind == k.PATH:
+            widget.stateChanged.connect(lambda: setattr(self._state, name, widget.path()))
+        else:
+            follow(bound, self._binder.store, after or self.refresh_readout)
+        if width:
+            fit_field_width(widget, width)      # no narrower than "auto" or its value needs, at any text size
+        return widget
+
+    def _put(self, name: str, value) -> None:
+        """Set a form field from code (a queued job being shown): the state, the control showing it, and — when it
+        changed — the readout, as the box's own change signal used to."""
+        path = f"packed.{name}"
+        changed = self._binder.store.read(path) != value
+        self._binder.write(path, value)
+        if changed:
+            self.refresh_readout()
+
     # ── construction ─────────────────────────────────────────────────────────
     def _build_ui(self) -> None:
         # Wrapped in a scroll area for the same reason every other Datasets
@@ -164,14 +195,11 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             "NIS-Elements saved with the acquisition; a file whose positions "
             "are unnamed can be laid over a plate grid instead.", rich=True)
 
-        self._src_field = PathField("ND2 file", pick=self._pick_source,
-                                    validator=self._source_rule)
+        self._src_field = self._spec_widget("packed_source")
         self._src_field.changed.connect(self._on_source_changed)
         outer.addWidget(self._src_field)
 
-        self._dest_field = PathField(
-            "Destination folder", pick=folder_picker("Select destination folder"),
-            validator=self._dest_rule)
+        self._dest_field = self._spec_widget("packed_destination")
         self._dest_field.changed.connect(self._on_dest_changed)
         outer.addWidget(self._dest_field)
 
@@ -188,15 +216,6 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         outer.addWidget(label)
         return label
 
-    def _small(self, default: str, width: int = _FIELD_W,
-               placeholder: str = "") -> QLineEdit:
-        edit = QLineEdit(default, self)
-        if placeholder:
-            edit.setPlaceholderText(placeholder)
-        fit_field_width(edit, width)            # no narrower than "auto" or its value needs, at any text size
-        edit.textChanged.connect(self._on_readout_input_changed)
-        return edit
-
     def _build_params(self, outer: QVBoxLayout) -> None:
         self._sub_heading("Which well is which?", outer)
 
@@ -205,12 +224,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         source_layout.setContentsMargins(0, 0, 0, 0)
         source_layout.setSpacing(theme.Spacing.sm)
         source_layout.addWidget(QLabel("Well labels from", source_row))
-        self._well_source_cb = QComboBox(source_row)
-        for source in WELL_SOURCES:
-            self._well_source_cb.addItem(_WELL_SOURCE_LABELS[source],
-                                         userData=source)
-        self._well_source_cb.currentIndexChanged.connect(
-            self._on_well_source_changed)
+        self._well_source_cb = self._spec_widget("packed_well_source", after=self._on_well_source_changed)
         source_layout.addWidget(self._well_source_cb)
         source_layout.addStretch(1)
         outer.addWidget(source_row)
@@ -237,29 +251,18 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(theme.Spacing.sm)
         grid.addWidget(QLabel("Rows", self._grid_row))
-        self._rows_edit = self._small("")
+        self._rows_edit = self._spec_widget("packed_rows", width=_FIELD_W)
         grid.addWidget(self._rows_edit)
         grid.addWidget(QLabel("Columns", self._grid_row))
-        self._cols_edit = self._small("")
+        self._cols_edit = self._spec_widget("packed_cols", width=_FIELD_W)
         grid.addWidget(self._cols_edit)
         grid.addWidget(QLabel("Origin well", self._grid_row))
-        self._origin_edit = self._small("A01", _ORIGIN_W)
+        self._origin_edit = self._spec_widget("packed_origin", width=_ORIGIN_W)
         grid.addWidget(self._origin_edit)
         grid.addWidget(QLabel("Order", self._grid_row))
-        self._direction_cb = QComboBox(self._grid_row)
-        self._direction_cb.addItem("Along rows", userData="row")
-        self._direction_cb.addItem("Down columns", userData="col")
-        self._direction_cb.currentIndexChanged.connect(
-            self._on_readout_input_changed)
+        self._direction_cb = self._spec_widget("packed_direction")
         grid.addWidget(self._direction_cb)
-        self._serpentine_cb = QCheckBox("Serpentine", self._grid_row)
-        self._serpentine_cb.setChecked(True)
-        self._serpentine_cb.setToolTip(
-            "Ticked, the stage snakes: each line is swept the opposite way to "
-            "the last. Unticked, it rasters: every line is swept the same way. "
-            "A raster read as a snake labels every second line backwards, with "
-            "the well count still correct.")
-        self._serpentine_cb.toggled.connect(self._on_readout_input_changed)
+        self._serpentine_cb = self._spec_widget("packed_serpentine")
         grid.addWidget(self._serpentine_cb)
         grid.addStretch(1)
         grid_outer.addWidget(self._grid_row)
@@ -273,30 +276,18 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # A form grid, one setting a row (widgets.form_grid): beside each other in one line they held the page
         # wider than a tool page's column (Metrics.tool_page_w).
         options = FormGrid(self)
-        self._experiment_edit = QLineEdit("", options)
-        self._experiment_edit.setPlaceholderText("from the filename")
-        self._experiment_edit.textChanged.connect(self._on_readout_input_changed)
+        self._experiment_edit = self._spec_widget("packed_experiment")
         options.add_row("Experiment name", self._experiment_edit)
-        self._fovs_edit = self._small("", placeholder="auto")
-        self._fovs_edit.setToolTip(
-            "Leave blank to use the positions the file holds per well. Only a "
-            "grid-mapped file needs this set, and then only when its positions "
-            "do not divide evenly by themselves.")
+        self._fovs_edit = self._spec_widget("packed_fovs", width=_FIELD_W)
         options.add_row("FOVs per well", self._fovs_edit)
-        self._stride_edit = self._small("", placeholder="all")
-        self._stride_edit.setToolTip(
-            "Leave blank to convert every timepoint. Set 3 to convert the "
-            "first and then every third one after it, which is how a "
-            "densely-sampled timelapse is converted at a coarser resolution "
-            "without re-acquiring it. The kept timepoints keep their own "
-            "names, so t0, t3, t6 stay three hours apart in Review.")
+        self._stride_edit = self._spec_widget("packed_stride", width=_FIELD_W)
         options.add_row("Keep every nth timepoint", self._stride_edit)
         # Lists the source's own tokens once a plan resolves; until then it
         # holds whatever selection was restored, which the plan then checks.
         self._timepoint_pick = TimepointPicker(options)
         self._timepoint_pick.changed.connect(self._on_readout_input_changed)
         options.add_row("Timepoints", self._timepoint_pick)
-        self._workers_edit = self._small("", placeholder="auto")
+        self._workers_edit = self._spec_widget("packed_workers", width=_FIELD_W)
         options.add_row("Worker threads", self._workers_edit)
         outer.addWidget(options)
 
@@ -331,14 +322,12 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
     def _build_actions(self, outer: QVBoxLayout) -> None:
         # The foot row (datasets/core/tool_page.py): why it cannot convert yet, Add to queue, then Convert last;
         # "Open dataset in Analyze", shown once a conversion has finished, sits between them.
-        self._open_btn = buttons.default("Open dataset in Analyze", self)
-        self._open_btn.setVisible(False)
-        self._open_btn.clicked.connect(
-            lambda: self.openInAnalyzeRequested.emit(self._dest_root))
+        (self._open_btn,) = render_actions([self._specs["packed_open"]], self._binder)
         self._action_row = foot_row(self, "Convert", on_run=self.runRequested.emit, on_queue=self.queueRequested.emit,
                                     queue_tip="Add this conversion to the Job Queue instead of running it now",
                                     after=(self._open_btn,))
         outer.addWidget(self._action_row)
+        self._binder.refresh()
 
     def _build_status_section(self, outer: QVBoxLayout) -> None:
         self.build_log_header(outer, "Convert ND2 output")
@@ -366,7 +355,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
 
     # ── field plumbing ───────────────────────────────────────────────────────
     def _on_source_changed(self) -> None:
-        src = self._src_field.path()
+        src = self._state.source
         # Always rescan, even onto the same path. The scan key carries no mtime
         # on purpose, so re-picking the source is the one moment a file
         # re-exported in place gets noticed. Without this the readout could
@@ -381,7 +370,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self.refresh_readout()
 
     def _on_dest_changed(self) -> None:
-        self._dest_user_set = bool(self._dest_field.path().strip())
+        self._dest_user_set = bool(self._state.destination.strip())
         self.refresh_readout()
 
     def _on_readout_input_changed(self, *_args) -> None:
@@ -392,7 +381,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self.refresh_readout()
 
     def well_source(self) -> str:
-        return str(self._well_source_cb.currentData() or "file")
+        return str(self._state.well_source or "file")
 
     def _source_rule(self, root) -> str:
         """The source field's verdict, from facts gathered when it last changed.
@@ -420,10 +409,10 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         return list(self._dashboard.well_ids())
 
     def source_path(self) -> str:
-        return self._src_field.path().strip()
+        return self._state.source.strip()
 
     def destination_path(self) -> str:
-        return self._dest_field.path().strip()
+        return self._state.destination.strip()
 
     def set_source_path(self, path: str) -> None:
         self._src_field.set_path(path or "")
@@ -440,17 +429,17 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         """The fields exactly as typed, for validation that can say what is missing."""
         return RawFields(
             well_source=self.well_source(),
-            rows=self._rows_edit.text(),
-            cols=self._cols_edit.text(),
-            fovs=self._fovs_edit.text(),
-            origin=self._origin_edit.text(),
-            workers=self._workers_edit.text(),
-            timepoint_stride=self._stride_edit.text(),
+            rows=self._state.rows,
+            cols=self._state.cols,
+            fovs=self._state.fovs,
+            origin=self._state.origin,
+            workers=self._state.workers,
+            timepoint_stride=self._state.stride,
             timepoint_subset=self._timepoint_pick.subset() or (),
             timepoints_ticked=self._timepoint_pick.subset() is not None,
-            direction=str(self._direction_cb.currentData() or "row"),
-            serpentine=self._serpentine_cb.isChecked(),
-            experiment=self._experiment_edit.text(),
+            direction=str(self._state.direction or "row"),
+            serpentine=self._state.serpentine,
+            experiment=self._state.experiment,
             well_subset=tuple(self._dashboard.selected_wells()),
         )
 
@@ -459,25 +448,22 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
 
     def set_params(self, params: ConversionParams) -> None:
         """Repopulate every field from *params* — the Job Queue's edit path."""
-        index = self._well_source_cb.findData(params.well_source)
-        if index >= 0:
-            with QSignalBlocker(self._well_source_cb):
-                self._well_source_cb.setCurrentIndex(index)
-        self._rows_edit.setText(str(params.grid_rows or ""))
-        self._cols_edit.setText(str(params.grid_cols or ""))
-        self._origin_edit.setText(params.origin or "A01")
-        self._fovs_edit.setText("" if params.fovs_per_well is None
+        if params.well_source in ("file", "grid"):
+            self._put("well_source", params.well_source)
+        self._put("rows", str(params.grid_rows or ""))
+        self._put("cols", str(params.grid_cols or ""))
+        self._put("origin", params.origin or "A01")
+        self._put("fovs", "" if params.fovs_per_well is None
                                 else str(params.fovs_per_well))
-        self._workers_edit.setText(str(params.workers or ""))
-        self._stride_edit.setText(
+        self._put("workers", str(params.workers or ""))
+        self._put("stride",
             "" if params.timepoint_stride in (0, 1)
             else str(params.timepoint_stride))
         self._timepoint_pick.set_subset(params.timepoint_subset)
-        direction = self._direction_cb.findData(params.direction)
-        if direction >= 0:
-            self._direction_cb.setCurrentIndex(direction)
-        self._serpentine_cb.setChecked(bool(params.serpentine))
-        self._experiment_edit.setText(params.experiment or "")
+        if params.direction in ("row", "col"):
+            self._put("direction", params.direction)
+        self._put("serpentine", bool(params.serpentine))
+        self._put("experiment", params.experiment or "")
         self._dashboard.set_selected_wells(params.well_subset)
         self._grid_host.setVisible(self.well_source() == "grid")
         self.refresh_readout()
@@ -522,13 +508,13 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._run_btn.setEnabled(not running and self._can_convert())
         self._queue_btn.setEnabled(not running and self._can_convert())
         if running:
-            self._open_btn.setVisible(False)
+            self._state.dest_root = ""
             set_variant(self._run_btn, "primary")
-        for widget in (self._well_source_cb, self._grid_host,
-                       self._experiment_edit, self._fovs_edit,
-                       self._stride_edit, self._timepoint_pick,
-                       self._workers_edit):
+        # The form's boxes are specs and say so through their disabled reasons; these are what the page built.
+        for widget in (self._timepoint_pick,):
             widget.setEnabled(not running)
+        self._state.running = bool(running)
+        self._binder.refresh()
         # Path fields lock rather than disable: ``setEnabled(False)`` dims the
         # path text too, which is the one piece of context someone watching a
         # long run most wants to read (see ``widgets/path_field.py``).
@@ -537,7 +523,8 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._dest_field.setLocked(running)
 
     def show_open_in_analyze(self, dest_root: str) -> None:
-        self._dest_root = dest_root
+        self._state.dest_root = dest_root
+        self._binder.refresh()
         promote_open_button(self._open_btn, self._run_btn)
 
     # ── readout ──────────────────────────────────────────────────────────────

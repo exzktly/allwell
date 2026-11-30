@@ -272,7 +272,7 @@ class NanowellPreviewWindow(QWidget):
         return {"zip": self._wells[well], "well": well, "timepoint": self._tp_cb.currentText(),
                 "settings": settings_from_opts(opts), "pattern": pattern_from_opts(opts),
                 "schema": self._tab._build_schema_arg(),
-                "sep": self._tab._schema_picker.separator(), "phase_token": self._tab._phase_token()}
+                "sep": self._tab._form_state.filename_sep, "phase_token": self._tab._phase_token()}
 
     def run(self) -> None:
         if self._bridge is not None:
@@ -369,7 +369,7 @@ def _wells_and_timepoints(tab) -> tuple[dict[str, Path], dict[str, list[str]], s
     from pipeline.nanowell_task import timepoint_order
     from util.acquisition_record import AcquisitionRecordError, read_record_file
 
-    raw = tab._input_edit.text().strip()
+    raw = tab._form_state.input_dir.strip()
     if not raw:
         return {}, {}, "No input folder selected."
     folder = wells_directory(raw)
@@ -406,7 +406,7 @@ def _archive_timepoints(path: Path, tab) -> list[str]:
     except (OSError, zipfile.BadZipFile):
         return []
     found = {tp for _fov, tp in fov_keys_from_member_names(names, schema=tab._build_schema_arg(),
-                                                            sep=tab._schema_picker.separator(), skip_hidden=True,
+                                                            sep=tab._form_state.filename_sep, skip_hidden=True,
                                                             images_only=True)}
     return sorted(found, key=lambda tp: (parse_hours(tp) is None, parse_hours(tp) or 0.0, tp))
 

@@ -46,6 +46,7 @@ from review.core.channel_state_controller import (
     seg_channel_token_of,
 )
 from review.core.plot_orchestrator import redraw_app
+from ui.controls.spec import Option
 from core.safe import swallow, swallowed
 from review.core.selection_controller import invalidate_stats_cache, invalidate_threshold_results
 from review.data.curation import apply_curation_to_cache
@@ -58,7 +59,6 @@ from review.domain.gating_state import (
 from review.domain.metric_registry import channel_supports_smfish
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
-from pipeline.threshold_optimize import DEFAULT_SPECIFICITY_WEIGHT
 from review.features.home.cell_gating.gating_compute import (
     _cell_gating_first_frame_rows,
     _cell_gating_valid_rows,
@@ -1307,6 +1307,16 @@ class _AutoThresholdWorker(QThread):
         self.done.emit(result or {})
 
 
+def set_auto_threshold_busy(ctx, busy: bool) -> None:
+    """Say whether an Auto-threshold pass is running: the page's button reads "Auto-thresholding…" and is greyed while
+    it is (a spec over ``CellGatingStore.auto_busy``). A no-op while the page is unbuilt."""
+    binder = ctx.widgets.get_or_none("_cell_gating_binder")
+    if binder is None or binder.store.auto_busy == bool(busy):
+        return
+    binder.store.auto_busy = bool(busy)
+    binder.refresh()
+
+
 def cell_gating_auto_threshold(ctx) -> None:
     """Kick off the Auto-threshold pass for every loaded fluorescence channel.
 
@@ -1358,10 +1368,7 @@ def cell_gating_auto_threshold(ctx) -> None:
             prev.wait(50)
         except Exception:
             swallowed()  # was: pass (silent except)
-    btn = ctx.runtime.cell_gating.auto_btn
-    if btn is not None:
-        btn.setEnabled(False)
-        btn.setText("Auto-thresholding…")
+    set_auto_threshold_busy(ctx, True)
 
     def _on_progress(msg: str) -> None:
         try:
@@ -1370,9 +1377,7 @@ def cell_gating_auto_threshold(ctx) -> None:
             swallowed()  # was: pass (silent except)
 
     def _on_done(result) -> None:
-        if btn is not None:
-            btn.setEnabled(True)
-            btn.setText("Auto-threshold all channels")
+        set_auto_threshold_busy(ctx, False)
         if not isinstance(result, dict) or not result:
             try:
                 ctx.notify.set_status(
@@ -1435,9 +1440,7 @@ def cell_gating_auto_threshold(ctx) -> None:
     def _on_finish(handle) -> None:
         # ``_on_done`` puts the button back on every end that reaches it; a
         # cancelled pass, or one whose thread never started, does not.
-        if btn is not None and not btn.isEnabled():
-            btn.setEnabled(True)
-            btn.setText("Auto-threshold all channels")
+        set_auto_threshold_busy(ctx, False)
         if handle.cancelled:
             with swallow("auto-threshold cancelled status"):
                 ctx.notify.set_status(
@@ -1473,18 +1476,26 @@ def _cell_gating_opt_fc_settings(ctx) -> dict:
     Split from :func:`_cell_gating_opt_fc_inputs` so the part that reads wells
     can run on the optimizer's thread without touching a widget.
     """
-    ctrl_combo = ctx.runtime.cell_gating.opt_fc_control_combo
-    base_combo = ctx.runtime.cell_gating.opt_fc_baseline_combo
+    state = _opt_state(ctx)
     return {
-        "ctrl_label": str(ctrl_combo.currentText()).strip() if ctrl_combo is not None else "",
-        "baseline": base_combo.currentData() if base_combo is not None else None,
-        "op_ctrl": (ctx.runtime.cell_gating.opt_fc_ctrl_op_combo.currentData()
-                    if ctx.runtime.cell_gating.opt_fc_ctrl_op_combo else "ratio") or "ratio",
-        "op_t0": (ctx.runtime.cell_gating.opt_fc_t0_op_combo.currentData()
-                  if ctx.runtime.cell_gating.opt_fc_t0_op_combo else "ratio") or "ratio",
-        "order": (ctx.runtime.cell_gating.opt_fc_order_combo.currentData()
-                  if ctx.runtime.cell_gating.opt_fc_order_combo else "ctrl_first") or "ctrl_first",
+        "ctrl_label": str(state.read("opt.fc_control") or "").strip() if state is not None else "",
+        "baseline": state.read("opt.fc_baseline") if state is not None else None,
+        "op_ctrl": (state.read("opt.op_ctrl") if state is not None else "ratio") or "ratio",
+        "op_t0": (state.read("opt.op_t0") if state is not None else "ratio") or "ratio",
+        "order": (state.read("opt.order") if state is not None else "ctrl_first") or "ctrl_first",
     }
+
+
+def _opt_state(ctx):
+    """The optimizer window's state (``optimizer_view``): what its pickers hold and the options they list."""
+    return ctx.widgets.get_or_none("_cell_gating_opt_state")
+
+
+def _opt_apply(ctx) -> None:
+    """Show the optimizer window's state on its widgets, and the Optimize button's reason."""
+    binder = ctx.widgets.get_or_none("_cell_gating_opt_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 def _cell_gating_opt_fc_inputs(ctx, settings, *, channel_key, well_a, well_b, timepoint, ratios):
@@ -1552,12 +1563,10 @@ def cell_gating_optimize_thresh_frac_on(ctx) -> None:
             swallowed()
 
     try:
-        channel_combo = ctx.runtime.cell_gating.opt_channel_combo
-        well_a_combo = ctx.runtime.cell_gating.opt_well_a_combo
-        well_b_combo = ctx.runtime.cell_gating.opt_well_b_combo
-        channel_key = str(channel_combo.currentData() or channel_combo.currentText()).strip()
-        well_a = str(well_a_combo.currentText()).strip()
-        well_b = str(well_b_combo.currentText()).strip()
+        state = _opt_state(ctx)
+        channel_key = str(state.read("opt.channel") or "").strip()
+        well_a = str(state.read("opt.well_a") or "").strip()
+        well_b = str(state.read("opt.well_b") or "").strip()
         if not channel_key:
             _status("Optimize ThreshFracOn: choose a channel first.")
             return
@@ -1567,14 +1576,11 @@ def cell_gating_optimize_thresh_frac_on(ctx) -> None:
         if well_a == well_b:
             _status("Optimize ThreshFracOn: choose two different wells.")
             return
-        lo = float(ctx.runtime.cell_gating.opt_min_edit.text())
-        hi = float(ctx.runtime.cell_gating.opt_max_edit.text())
-        steps = int(float(ctx.runtime.cell_gating.opt_steps_edit.text()))
-        weight_edit = ctx.runtime.cell_gating.opt_weight_edit
-        weight = (DEFAULT_SPECIFICITY_WEIGHT if weight_edit is None
-                  else float(weight_edit.text()))
-        tp_combo = ctx.runtime.cell_gating.opt_timepoint_combo
-        timepoint = tp_combo.currentData() if tp_combo is not None else None
+        lo = float(state.read("opt.min"))
+        hi = float(state.read("opt.max"))
+        steps = int(float(state.read("opt.steps")))
+        weight = float(state.read("opt.weight"))
+        timepoint = state.read("opt.timepoint")
     except ValueError:
         _status("Optimize ThreshFracOn: “Min”, “Max”, “Max points” and “Spec. weight” "
                 "must be numeric.")
@@ -1942,40 +1948,24 @@ def _cell_gating_refresh_optimizer_controls(ctx, *, read: bool = True) -> None:
     baseline lists and the Min/Max fit — the parts that read wells — to a later
     call (a refresh during a load, :func:`_owed_to_the_load`).
     """
-    channel_combo = ctx.runtime.cell_gating.opt_channel_combo
-    well_a_combo = ctx.runtime.cell_gating.opt_well_a_combo
-    well_b_combo = ctx.runtime.cell_gating.opt_well_b_combo
-    if channel_combo is None or well_a_combo is None or well_b_combo is None:
+    state = _opt_state(ctx)
+    if state is None:
         return
-
-    prev_channel = channel_combo.currentData()
-    channel_combo.blockSignals(True)
-    channel_combo.clear()
-    for key, label in _cell_gating_optimizer_channel_specs(ctx):
-        channel_combo.addItem(label, key)
-    if prev_channel:
-        idx = channel_combo.findData(prev_channel)
-        if idx >= 0:
-            channel_combo.setCurrentIndex(idx)
-    channel_combo.blockSignals(False)
+    # The window's own changes are set on ``state.values`` (a person's choice is ``state.write``, which re-derives).
+    channels = _cell_gating_optimizer_channel_specs(ctx)
+    state.context["channel_options"] = [Option(key, label) for key, label in channels]
+    keys = [key for key, _label in channels]
+    prev = state.read("opt.channel")
+    state.values["opt.channel"] = prev if prev in keys else (keys[0] if keys else None)
 
     wells = sorted(list(ctx.state.dataset.well_paths or {}), key=parse_rc)
-    for combo in (well_a_combo, well_b_combo):
-        prev = combo.currentText()
-        combo.blockSignals(True)
-        combo.clear()
-        combo.addItems(wells)
-        if prev:
-            idx = combo.findText(prev)
-            if idx >= 0:
-                combo.setCurrentIndex(idx)
-        combo.blockSignals(False)
-    if well_b_combo.count() > 1 and well_b_combo.currentIndex() == well_a_combo.currentIndex():
-        well_b_combo.setCurrentIndex(1)
-
-    btn = ctx.runtime.cell_gating.opt_btn
-    if btn is not None:
-        btn.setEnabled(bool(channel_combo.count() and len(wells) >= 2))
+    state.context["well_options"] = [Option(w, w) for w in wells]
+    for path in ("opt.well_a", "opt.well_b"):
+        prev = state.read(path)
+        state.values[path] = prev if prev in wells else (wells[0] if wells else "")
+    if len(wells) > 1 and state.read("opt.well_b") == state.read("opt.well_a"):
+        state.values["opt.well_b"] = wells[1]
+    _opt_apply(ctx)                               # Optimize is on when a channel and two wells are listed
 
     if not read:
         return
@@ -2006,49 +1996,37 @@ def _cell_gating_refresh_opt_fc_controls(ctx) -> None:
     """
     from review.core.fold_change_controls_view import _all_member_labels
 
-    ctrl = ctx.runtime.cell_gating.opt_fc_control_combo
-    base = ctx.runtime.cell_gating.opt_fc_baseline_combo
-    if ctrl is not None:
-        prev = ctrl.currentText()
-        items = ["—", *_all_member_labels(ctx)]
-        if [ctrl.itemText(i) for i in range(ctrl.count())] != items:
-            blocked = ctrl.blockSignals(True)
-            try:
-                ctrl.clear()
-                ctrl.addItems(items)
-                idx = ctrl.findText(prev)
-                ctrl.setCurrentIndex(idx if idx >= 0 else 0)
-            finally:
-                ctrl.blockSignals(blocked)
+    state = _opt_state(ctx)
+    if state is None:
+        return
+    items = ["—", *_all_member_labels(ctx)]
+    state.context["control_options"] = [Option(label, label) for label in items]
+    prev = state.read("opt.fc_control")
+    state.values["opt.fc_control"] = prev if prev in items else "—"
 
-    if base is not None:
-        well_a_combo = ctx.runtime.cell_gating.opt_well_a_combo
-        well_b_combo = ctx.runtime.cell_gating.opt_well_b_combo
-        seen: set = set()
-        tps: list = []
-        for combo_w in (well_a_combo, well_b_combo):
-            if combo_w is None:
-                continue
-            label = str(combo_w.currentText()).strip()
-            if not label or label not in (ctx.state.dataset.well_paths or {}):
-                continue
-            for tp in _well_timepoints(ctx, label):
-                if tp not in seen:
-                    seen.add(tp)
-                    tps.append(tp)
-        tps.sort(key=lambda t: (0, t[1]) if t[0] == "hours" else (1, str(t[1])))
-        prev = base.currentData()
-        blocked = base.blockSignals(True)
-        try:
-            base.clear()
-            base.addItem("—", None)
-            base.addItem("t0 (first timepoint)", _OPT_FC_T0_TOKEN)
-            for tp in tps:
-                base.addItem(_timepoint_label(tp), tp)
-            idx = base.findData(prev) if prev is not None else 0
-            base.setCurrentIndex(idx if idx >= 0 else 0)
-        finally:
-            base.blockSignals(blocked)
+    tps = _opt_wells_timepoints(ctx, state)
+    state.context["baseline_options"] = [Option(None, "—"), Option(_OPT_FC_T0_TOKEN, "t0 (first timepoint)"),
+                                         *[Option(tp, _timepoint_label(tp)) for tp in tps]]
+    values = [o.value for o in state.context["baseline_options"]]
+    prev = state.read("opt.fc_baseline")
+    state.values["opt.fc_baseline"] = prev if prev in values else None
+    _opt_apply(ctx)
+
+
+def _opt_wells_timepoints(ctx, state) -> list:
+    """The distinct timepoints of the two wells the optimizer has chosen, in order."""
+    seen: set = set()
+    tps: list = []
+    for path in ("opt.well_a", "opt.well_b"):
+        label = str(state.read(path) or "").strip()
+        if not label or label not in (ctx.state.dataset.well_paths or {}):
+            continue
+        for tp in _well_timepoints(ctx, label):
+            if tp not in seen:
+                seen.add(tp)
+                tps.append(tp)
+    tps.sort(key=lambda t: (0, t[1]) if t[0] == "hours" else (1, str(t[1])))
+    return tps
 
 
 def _well_timepoints(ctx, label: str) -> list:
@@ -2091,37 +2069,15 @@ def _well_value_extent(ctx, label: str, channel_key: str, ratios, timepoint) -> 
 
 def _cell_gating_refresh_opt_timepoints(ctx) -> None:
     """Populate the optimizer timepoint dropdown from the two selected wells."""
-    combo = ctx.runtime.cell_gating.opt_timepoint_combo
-    well_a_combo = ctx.runtime.cell_gating.opt_well_a_combo
-    well_b_combo = ctx.runtime.cell_gating.opt_well_b_combo
-    if combo is None or well_a_combo is None or well_b_combo is None:
+    state = _opt_state(ctx)
+    if state is None:
         return
-    seen: set = set()
-    tps: list = []
-    for combo_w in (well_a_combo, well_b_combo):
-        label = str(combo_w.currentText()).strip()
-        if not label or label not in (ctx.state.dataset.well_paths or {}):
-            continue
-        for tp in _well_timepoints(ctx, label):
-            if tp not in seen:
-                seen.add(tp)
-                tps.append(tp)
-    tps.sort(key=lambda t: (0, t[1]) if t[0] == "hours" else (1, str(t[1])))
-
-    prev = combo.currentData()
-    combo.blockSignals(True)
-    combo.clear()
-    combo.addItem("All timepoints", None)
-    for tp in tps:
-        combo.addItem(_timepoint_label(tp), tp)
-    if prev is not None:
-        # Qt's findData can't match a Python tuple stored as itemData, so search
-        # by value to preserve the user's timepoint across refreshes.
-        restored = next(
-            (i for i in range(combo.count()) if combo.itemData(i) == prev), 0
-        )
-        combo.setCurrentIndex(restored)
-    combo.blockSignals(False)
+    tps = _opt_wells_timepoints(ctx, state)
+    state.context["timepoint_options"] = [Option(None, "All timepoints"),
+                                          *[Option(tp, _timepoint_label(tp)) for tp in tps]]
+    prev = state.read("opt.timepoint")
+    state.values["opt.timepoint"] = prev if prev in [o.value for o in state.context["timepoint_options"]] else None
+    _opt_apply(ctx)
 
 
 def _cell_gating_autofill_opt_range(ctx) -> None:
@@ -2131,21 +2087,16 @@ def _cell_gating_autofill_opt_range(ctx) -> None:
     timepoint) and writes their min/max into the Min/Max edits, so the scan spans
     where fraction-on actually changes rather than the hardcoded 0–100 default.
     """
-    min_edit = ctx.runtime.cell_gating.opt_min_edit
-    max_edit = ctx.runtime.cell_gating.opt_max_edit
-    channel_combo = ctx.runtime.cell_gating.opt_channel_combo
-    well_a_combo = ctx.runtime.cell_gating.opt_well_a_combo
-    well_b_combo = ctx.runtime.cell_gating.opt_well_b_combo
-    tp_combo = ctx.runtime.cell_gating.opt_timepoint_combo
-    if not all((min_edit, max_edit, channel_combo, well_a_combo, well_b_combo)):
+    state = _opt_state(ctx)
+    if state is None:
         return
-    channel_key = str(channel_combo.currentData() or channel_combo.currentText()).strip()
-    well_a = str(well_a_combo.currentText()).strip()
-    well_b = str(well_b_combo.currentText()).strip()
+    channel_key = str(state.read("opt.channel") or "").strip()
+    well_a = str(state.read("opt.well_a") or "").strip()
+    well_b = str(state.read("opt.well_b") or "").strip()
     valid = ctx.state.dataset.well_paths or {}
     if not channel_key or well_a not in valid or well_b not in valid:
         return
-    timepoint = tp_combo.currentData() if tp_combo is not None else None
+    timepoint = state.read("opt.timepoint")
     ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
     try:
         extents = [e for e in (_well_value_extent(ctx, well, channel_key, ratios, timepoint)
@@ -2161,8 +2112,9 @@ def _cell_gating_autofill_opt_range(ctx) -> None:
         return
     if hi <= lo:
         hi = lo + 1.0
-    min_edit.setText(f"{lo:.6g}")
-    max_edit.setText(f"{hi:.6g}")
+    state.values["opt.min"] = f"{lo:.6g}"
+    state.values["opt.max"] = f"{hi:.6g}"
+    _opt_apply(ctx)
 
 
 def _cell_gating_source_wells(ctx) -> list[str]:

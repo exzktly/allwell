@@ -21,7 +21,7 @@ No All-Well coupling — a plain reusable widget.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 
@@ -178,6 +178,9 @@ class ColorButton(QPushButton):
     than styled: its fill is the data colour, its edge the strong border token, round (``round=True``) or with the
     small corner radius. Pressable and focusable like any button; :meth:`color` reads the fill back."""
 
+    #: The colour a person picked for it (:meth:`pick`): what ``bindingAdapter`` watches.
+    colorPicked = Signal(object)
+
     def __init__(self, color="", parent: QWidget | None = None, *, round: bool = False,  # noqa: A002
                  size: QSize | None = None) -> None:
         super().__init__(parent)
@@ -193,6 +196,16 @@ class ColorButton(QPushButton):
     def setColor(self, color) -> None:  # noqa: N802 — Qt naming
         self._color = QColor(color)
         self.update()
+
+    def pick(self, color) -> None:
+        """A person chose *color* (in whatever picker the button opens): show it and say so."""
+        self.setColor(color)
+        self.colorPicked.emit(QColor(color))
+
+    def bindingAdapter(self):  # Qt naming
+        """``(getter, setter, change_signal)`` for ``ui.controls.build.adopt``: the value is the colour as ``#rrggbb``,
+        changed by :meth:`pick`. The button's own press opens its picker, which the page wires. A bare widget."""
+        return (lambda: self._color.name(), self.setColor, self.colorPicked)
 
     def paintEvent(self, _event) -> None:  # noqa: N802 — Qt naming
         p = QPainter(self)

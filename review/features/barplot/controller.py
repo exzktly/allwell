@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from review.core.multi_pickers import refresh_face, set_ticks
 from review.core.plot_annotations import value_label_settings
 from review.features.barplot._annotations import (
     annotate_bar_values,
@@ -331,10 +332,6 @@ def update_bar_tp_menu(ctx) -> None:
     update_bar_tp_selection_display(ctx)
 
 
-
-
-
-
 def toggle_swarm(ctx) -> None:
     """Beeswarm on, or back to bars when it already is (``_per_cell_mode``: the modes are exclusive)."""
     from review.features.barplot.renderer import redraw_bars
@@ -374,9 +371,11 @@ def set_bar_group_mode(ctx, mode) -> None:
     redraw_bars(ctx)
 
 
-def toggle_bar_pool_replicates(ctx) -> None:
-    """Flip whether replicate-set wells collapse to a single column."""
+def set_bar_pool_replicates(ctx, pooled: bool) -> None:
+    """Whether replicate-set wells collapse to a single column; nothing when it already is so."""
     from review.features.barplot.renderer import redraw_bars
+    if bool(ctx.state.plot.bar_pool_replicates) == bool(pooled):
+        return
     ctx.state.plot.toggle_bar_pool_replicates()
     refresh_bar_layout_btn_state(ctx)
     redraw_bars(ctx)
@@ -387,7 +386,7 @@ def update_bar_tp_selection_display(ctx) -> None:
     btn = getattr(ctx.runtime.barplot, "tp_button", None)
     if btn is None:
         return
-    btn.setText(multiselect_button_text("Timepoints", ctx.state.bar.tp_selections))
+    refresh_face(btn, multiselect_button_text("Timepoints", ctx.state.bar.tp_selections))
 
 
 def sync_hidden_bar_tp_combo(ctx) -> None:
@@ -400,14 +399,22 @@ def sync_hidden_bar_tp_combo(ctx) -> None:
     text to the first checked tp here.
     """
     sels = ctx.state.bar.tp_selections
-    if not (ctx.runtime.barplot.tp_cb is not None):
-        return
-    if not sels:
+    if ctx.runtime.barplot.tp_cb is None or not sels:
         return
     for tp_str in sorted(sels.keys(), key=float):
         if sels[tp_str]:
             ctx.runtime.barplot.tp_cb.setCurrentText(tp_str)
             return
+
+
+def apply_bar_timepoints(ctx, chosen) -> None:
+    """A Timepoints change: ticks, legacy combo and face, one repaint (All and None arrive once, not per timepoint)."""
+    from review.features.barplot.renderer import redraw_bars
+
+    set_ticks(ctx.state.bar.tp_selections, chosen)
+    sync_hidden_bar_tp_combo(ctx)
+    update_bar_tp_selection_display(ctx)
+    redraw_bars(ctx)
 
 
 def open_bar_timepoint_selector(ctx) -> None:
@@ -419,18 +426,12 @@ def open_bar_timepoint_selector(ctx) -> None:
     behaviour stays in one module (§5.5).
     """
     from review.core.inspector_pages import open_multi_select
-    from review.features.barplot.renderer import redraw_bars
 
     sels = ctx.state.bar.tp_selections
     order = sorted(sels.keys(), key=float)
 
     def _apply(chosen: list) -> None:
-        picked = set(chosen)
-        for tp in list(ctx.state.bar.tp_selections):
-            ctx.state.bar.tp_selections[tp] = tp in picked
-        sync_hidden_bar_tp_combo(ctx)
-        update_bar_tp_selection_display(ctx)
-        redraw_bars(ctx)
+        apply_bar_timepoints(ctx, chosen)
 
     open_multi_select(ctx, ctx.runtime.barplot.tp_button, key="bar/timepoints",
                       title="Timepoints", items=order,
@@ -438,43 +439,24 @@ def open_bar_timepoint_selector(ctx) -> None:
                       empty_text="No timepoints in this dataset.")
 
 
+def refresh_controls(ctx) -> None:
+    """Re-read every control of the page from the state, through the binder (``controls.py``)."""
+    pcm.sync_controls(ctx)
+
+
 def refresh_bar_layout_btn_state(ctx) -> None:
-    """Sync the bar-tab layout toggle buttons with PlotState.
+    """Repaint the page's readouts and controls from the state.
 
-    Sets the *Group by* segmented control and the *Pool replicates* switch from
-    the state. The switch stays visible in the Display ▾ popover and is enable-gated
-    instead of visibility-toggled (toggling a child's visibility inside a closed
-    QMenu widget-action does not surface reliably); it is enabled only when ≥1
-    replicate set is active. It governs pooling for bars *and* violin/beeswarm:
-    on collapses each set into one column (its cells pooled for the per-cell
-    views), off keeps one column per well.
+    The *Group by* segmented control, the *Pool replicates* switch (greyed, with its reason, unless a replicate set is
+    active), *Show*, *Bins*, the significance pair and *Reset order* are specs kept on the state by one binder; this is
+    the refresh every redraw, restore and toggle goes through. Pooling governs bars *and* violin/beeswarm: on collapses
+    each set into one column (its cells pooled for the per-cell views), off keeps one column per well.
 
-    The band's pooling sentence names this button, so it is repainted here
-    rather than in the toggle (``group_by_controller._unpooled_clause``)."""
+    The band's pooling sentence names the switch, so it is repainted here rather than in the toggle
+    (``group_by_controller._unpooled_clause``)."""
     from review.core.group_by_controller import refresh_grouping_readouts
     refresh_grouping_readouts(ctx)
-    pcm.sync_controls(ctx)                  # Show / Smooth / Bins, so a restored or reset mode is what the popover says
-    plot = ctx.state.plot
-    group_btn = getattr(ctx.runtime.barplot, "group_mode_btn", None)
-    pool_btn = getattr(ctx.runtime.barplot, "pool_reps_btn", None)
-    has_rsets = bool(plot_replicate_sets(ctx))
-    if group_btn is not None:
-        group_btn.setCurrentByData(str(plot.bar_group_mode or "well"))
-        group_btn.setEnabled(True)
-    if pool_btn is not None:
-        pool_btn.setVisible(True)
-        pool_btn.setEnabled(has_rsets)
-        pool_btn.setChecked(bool(plot.bar_pool_replicates))
-        pool_btn.setToolTip(
-            "Collapse each replicate set's wells into one pooled column "
-            "(off = one column per well)." if has_rsets
-            else "Define replicate groups (Home → Sample Map → Replicates) to "
-            "pool them.")
-    # Reset order is enabled while a custom order is in force — and an order also arrives by a restored view or
-    # saved plot, and leaves by a reset of the plot state, neither of which passes the drag or the button.
-    reset_btn = ctx.widgets.get_or_none("_bar_reset_order_btn")
-    if reset_btn is not None:
-        reset_btn.setEnabled(plot.bar_order is not None)
+    refresh_controls(ctx)
 
 
 def _draws_headers(ctx, items, xs) -> bool:

@@ -197,8 +197,7 @@ def test_heat_map_placeholder_retracts_on_a_dataset_with_no_timepoints(loaded_ap
 
     ctx.runtime.heatmap.layouts = []
     _ensure_sidebar_layout(ctx).cells.clear()          # the empty layout the sidebar seeds
-    ctx.state.heatmap.tp_values = []
-    ctx.widgets.get("_heatmap_tp_cb").clear()          # no timepoint to select
+    ctx.state.heatmap.tp_values = []                   # no timepoint to select: the page's Timepoint reads "—"
     app._set_selected_wells(set(WELLS), commit=True)
     ctx.features.redraw(ctx, "Heat Map")
     refresh_empty_state_pages(app)

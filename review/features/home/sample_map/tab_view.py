@@ -15,6 +15,9 @@ from __future__ import annotations
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from ui import theme
+from ui.controls.binding import Binder
+from ui.controls.build import adopt
+from review.features.home.sample_map import controls
 from review.features.home.import_view import build_import_button
 from review.features.home.sample_map._phone import (
     BODY_KEY, LayerPage, install as install_phone_form, on_layer_shown,
@@ -87,9 +90,10 @@ def build_sample_map_subtab(ctx, frame: QWidget) -> None:
         module, builder = LAYER_BUILDERS[layer]
         getattr(importlib.import_module(module), builder)(ctx, page)
 
-    switch.currentChanged.connect(
-        lambda index: set_layer(ctx, LAYERS[index] if 0 <= index < len(LAYERS)
-                               else LAYERS[0]))
+    # The switch is a spec (``controls.SPEC``) bound to the layer on typed state: a press calls ``set_layer`` with the
+    # layer moved to, and one binder keeps the switch on it.
+    binder = reg.register("_sample_map_binder", Binder(controls.SampleMapStore(ctx)))
+    adopt(controls.SPEC, switch, binder)
     # In phone layout only the layer on screen may size the stack, and it is
     # fitted to the phone's width as it arrives (``_phone.on_layer_shown``).
     stack.currentChanged.connect(lambda _i: on_layer_shown(ctx))

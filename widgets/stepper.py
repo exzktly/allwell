@@ -104,6 +104,7 @@ class Stepper(QFrame):
                  minimum: float = -1e9, maximum: float = 1e9,
                  single_step: float = 1.0, decimals: int = 0) -> None:
         super().__init__(parent)
+        self._pinned_w: int | None = None
         self.setObjectName("Stepper")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
@@ -202,6 +203,15 @@ class Stepper(QFrame):
     def stepBy(self, steps: int) -> None:
         self.setValue(self._value + steps * self._step)
 
+    def minimum(self) -> float:
+        return self._min
+
+    def maximum(self) -> float:
+        return self._max
+
+    def decimals(self) -> int:
+        return self._decimals
+
     def setRange(self, lo: float, hi: float) -> None:
         self._min, self._max = float(lo), float(hi)
         self._validator.setRange(self._min, self._max, self._decimals)
@@ -273,6 +283,7 @@ class Stepper(QFrame):
         buttons alone are wider, and the number vanished between them the
         moment − or + was tapped.
         """
+        self._pinned_w = int(width)
         if self._touch:
             self._pre_touch_w = int(width)
             self.setFixedWidth(max(int(width), self._full_width()))
@@ -282,6 +293,20 @@ class Stepper(QFrame):
     def bindingAdapter(self):
         """``(getter, setter, change_signal)`` for binding-driven panels."""
         return (self.value, self.setValue, self.valueChanged)
+
+    def bindingSetBounds(self, minimum: float, maximum: float, decimals: int) -> None:
+        """Range and places a binder reads from its store: the places first, then the range, so the value is clamped to
+        the range it now has. Each is set only when it changes, since both rewrite the box's text and a refresh must not
+        drop a number being typed. A width pinned with :meth:`pinWidth` is pinned again, because both re-size the box."""
+        changed = False
+        if self._decimals != max(0, int(decimals)):
+            self.setDecimals(decimals)
+            changed = True
+        if (self._min, self._max) != (float(minimum), float(maximum)):
+            self.setRange(minimum, maximum)
+            changed = True
+        if changed and self._pinned_w is not None:
+            self.pinWidth(self._pinned_w)
 
     # ── internals ────────────────────────────────────────────────────────
     def _update_size(self) -> None:

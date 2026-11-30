@@ -198,16 +198,19 @@ def test_the_quick_edit_writes_the_cutoff_it_is_showing(loaded_app_smfish):
     assert get_thresh_frac_on(ctx, SMFISH_CHANNEL) == 500.0, (
         "the intensity cutoff was overwritten by a spot count"
     )
-    stepper = ctx.widgets.get_or_none("_plotting_thresh_frac_stepper")
-    if stepper is not None:
-        assert stepper.value() == 3.0
-        # The box holds a bare count. The unit is stated once, in the caption
-        # beside it (asserted below) — repeating it inside the field put it in
-        # the one place the user is typing, and made the box clip its own text.
-        assert stepper._edit.text() == "3"
-    caption = ctx.widgets.get_or_none("_plotting_thresh_frac_lbl")
-    if caption is not None:
-        assert caption.text() == "ON spots"
+    # The box the user types into: the Plotting band's ON cutoff, on the page its row opens.
+    from tests._fold_change_page import open_row, spec_widget
+    from ui.controls.binding import bound_of
+
+    assert loaded_app_smfish._notebook.setCurrentByName("Plotting")
+    box = spec_widget(open_row(ctx, "ON spots"), "plotting_on_cutoff")
+    assert box.value() == 3.0
+    # The box holds a bare count. The unit is stated once, in the caption
+    # beside it (asserted below) — repeating it inside the field put it in
+    # the one place the user is typing, and made the box clip its own text.
+    assert box._edit.text() == "3"
+    caption = bound_of(box).label
+    assert caption.text() == "ON spots"
 
     # And back the other way: an intensity Property edits the intensity cutoff.
     set_active_metric(ctx, "mean_intensity")
@@ -215,8 +218,8 @@ def test_the_quick_edit_writes_the_cutoff_it_is_showing(loaded_app_smfish):
     set_on_cutoff(ctx, 250.0)
     assert get_thresh_frac_on(ctx, SMFISH_CHANNEL) == 250.0
     assert get_thresh_count_on(ctx, SMFISH_CHANNEL) == 3.0
-    if caption is not None:
-        assert caption.text() == "ON threshold"
+    # The page stays open: its caption follows the Property.
+    assert caption.text() == "ON threshold"
 
 
 def test_only_smfish_channels_get_a_count_field(loaded_app_smfish):
@@ -273,15 +276,24 @@ def test_heat_map_fraction_matches_the_bar_plot(loaded_app_smfish):
 
     # The gate now admits the count Property...
     assert metric_has_own_cutoff("smfish_count") is True
+
+    # Aggregation is on the page built when the Heat Map's Statistics row opens. Every plot page has a Statistics row
+    # of its own, so the Heat Map's is pressed by its registered name.
+    from review.core import inspector_panels
+    from review.core import inspector_service
+
+    inspector_service.pop(ctx)
+    assert inspector_panels.press(ctx.widgets.get("_heatmap_statistics_btn")), "the Statistics page did not open"
     refresh_heatmap_aggregation_options(ctx)
     cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
-    if cb is not None:
-        model = cb.model()
-        item = model.item(cb.findText(HM.METRIC_FRACTION))
-        assert item is None or item.isEnabled(), (
-            "the heat map still refuses fraction-on for a metric that has a "
-            "cutoff of its own"
-        )
+    assert cb is not None, "the Statistics page did not build the Aggregation choice"
+    from PySide6.QtCore import Qt
+
+    row = cb.findText(HM.METRIC_FRACTION)
+    assert row >= 0 and cb.model().flags(cb.model().index(row, 0)) & Qt.ItemIsEnabled, (
+        "the heat map still refuses fraction-on for a metric that has a "
+        "cutoff of its own"
+    )
 
     # ...and the number behind it is the one the other plots already report.
     from review.core.channel_state_controller import (
@@ -308,11 +320,12 @@ def _agg_axes_on_counts(ctx):
     so setting the composed stat combo directly is overwritten before the redraw
     reads it.
     """
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(ctx, "aggregate")           # the Axes page holds the pickers only while it is open
     for axis in ("x", "y"):
-        ctx.widgets.get_or_none(f"_scatter_agg_ch_{axis}_cb").setCurrentText(
-            SMFISH_CHANNEL.upper())
-        ctx.widgets.get_or_none(f"_scatter_agg_metric_{axis}_cb").setCurrentText(
-            "smFISH Count")
+        reg.get_or_none(f"_scatter_agg_ch_{axis}_cb").setCurrentText(SMFISH_CHANNEL.upper())
+        reg.get_or_none(f"_scatter_agg_metric_{axis}_cb").setCurrentText("smFISH Count")
 
 
 def test_the_cut_cells_notice_does_not_outlive_its_plot(loaded_app_smfish):

@@ -432,11 +432,13 @@ B4b (load-path convergence) has not been started.**
   fully `ctx`-native, and Image Table (`features/image_browser/image_table/view_state_io.py`)
   and Heatmap (`features/heatmap/view_state_io.py`) own their snapshot/restore behind the
   `view_state_io` hook. Of the two remaining narrow items, (b) has landed and (a) has not:
-  - **(a) — still open.** Move the inline Bar/Distribution/Scatter blocks in
-    `view_state.py` (`_snapshot_bar`, `_snapshot_distribution`, `_snapshot_scatter`,
-    `_apply_bar`, `_apply_distribution`, `_apply_scatter`) behind the **same
-    `view_state_io` hook** (one descriptor factory per feature — reuse, don't invent).
-    Nothing meters this, so it is invisible to the ratchets: it is tracked only here.
+  - **(a) — open for Bar and Scatter.** Distribution's block has moved behind the
+    hook (`features/distribution/view_state_io.py`, reading and writing the page's
+    state, never its controls). The inline Bar and Scatter blocks in `view_state.py`
+    (`_snapshot_bar`, `_snapshot_scatter`, `_apply_bar`, `_apply_scatter`) are to go
+    behind the **same `view_state_io` hook** (one descriptor factory per feature —
+    reuse, don't invent). Nothing meters this, so it is invisible to the ratchets: it
+    is tracked only here.
   - **(b) — landed.** The three outer boundary functions
     `save_to_data_dir(app)`/`load_from_data_dir(app)`/`reset(app)` now take `ctx`
     (`PERSIST_APP_PARAM_BUDGET == 0`).

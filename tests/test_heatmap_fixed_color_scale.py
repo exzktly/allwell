@@ -82,14 +82,6 @@ def drawn(monkeypatch):
         widgets = {
             "_heatmap_fig": fig, "_heatmap_ax": ax, "_heatmap_canvas": canvas,
             "_heatmap_cax": None,
-            "_heatmap_metric_cb": types.SimpleNamespace(
-                currentText=lambda: HM.METRIC_MEAN),
-            "_heatmap_tp_cb": types.SimpleNamespace(currentIndex=lambda: 0),
-            # The two Fixed-scale fields, as the tab's own handler reads them:
-            # by ``text()``, off ``ctx.widgets``.
-            "_heatmap_vmin_edit": _Edit(),
-            "_heatmap_vmax_edit": _Edit(),
-            "_heatmap_scale_cb": _Combo(),
         }
         ctx = types.SimpleNamespace(
             window=None,
@@ -105,7 +97,7 @@ def drawn(monkeypatch):
                     use_scatter_thresh=False, use_scatter_gates=False,
                     scatter_gates=[], thresh_choices=None, selected_gate=None),
                 heatmap=types.SimpleNamespace(
-                    tp_values=[_TP], scale_mode=scale_mode, vmin=vmin, vmax=vmax,
+                    tp_values=[_TP], aggregation=HM.METRIC_MEAN, scale_mode=scale_mode, vmin=vmin, vmax=vmax,
                     repset_avg=False, log_scale=log_scale, show_error=False,
                     label_from_sample_map=False),
             ),
@@ -137,38 +129,6 @@ def drawn(monkeypatch):
         return ax, statuses
 
     return _draw
-
-
-class _Edit:
-    """The part of ``QLineEdit`` the Fixed-scale handler touches."""
-
-    def __init__(self, text: str = "") -> None:
-        self._text = text
-
-    def text(self) -> str:
-        return self._text
-
-    def setText(self, text: str) -> None:
-        self._text = str(text)
-
-    def blockSignals(self, _blocked: bool) -> bool:
-        return False
-
-
-class _Combo:
-    """The part of ``QComboBox`` the Fixed-scale handler touches."""
-
-    def __init__(self, text: str = "Auto") -> None:
-        self._text = text
-
-    def currentText(self) -> str:
-        return self._text
-
-    def setCurrentText(self, text: str) -> None:
-        self._text = str(text)
-
-    def blockSignals(self, _blocked: bool) -> bool:
-        return False
 
 
 def _clim(ax) -> tuple[float, float]:
@@ -322,15 +282,15 @@ def test_a_blank_limit_is_none_and_every_finite_number_is_a_limit(value, expecte
 # ── from the typed characters to the drawn limits ───────────────────────────
 
 def _type_limits(ctx, vmin_text: str, vmax_text: str) -> None:
-    """Put *vmin_text* / *vmax_text* in the edits and run the tab's handler."""
-    from review.features.heatmap import tab_view
+    """Commit *vmin_text* / *vmax_text* as the two fields do: each field's text becomes a number
+    (``controls.limit_from_text``) and is written to the state through the store the controls are bound to."""
+    from review.features.heatmap.controls import HeatmapStore, limit_from_text
 
-    ctx.widgets.get_or_none("_heatmap_vmin_edit").setText(vmin_text)
-    ctx.widgets.get_or_none("_heatmap_vmax_edit").setText(vmax_text)
     ctx.persistence = types.SimpleNamespace(schedule_save=lambda _s: None)
-    # ``_on_vminmax_changed`` redraws at the end; the fixture draws again right
-    # after, and the assertion is on the second figure either way.
-    tab_view._on_vminmax_changed(ctx)
+    store = HeatmapStore(ctx)
+    # Each write redraws; the fixture draws again right after, and the assertion is on the second figure either way.
+    store.write("heatmap.vmin", limit_from_text(vmin_text))
+    store.write("heatmap.vmax", limit_from_text(vmax_text))
 
 
 def test_a_zero_typed_into_the_vmin_field_is_the_limit_the_grid_draws(drawn):
@@ -356,10 +316,9 @@ def test_typing_a_limit_switches_the_mode_to_fixed(drawn):
     def _act(ctx):
         _type_limits(ctx, "0", "900")
         seen.append(ctx.state.heatmap.scale_mode)
-        seen.append(ctx.widgets.get_or_none("_heatmap_scale_cb").currentText())
 
     drawn(before_draw=_act)
-    assert seen == ["Fixed", "Fixed"]
+    assert seen == ["Fixed"]
 
 
 def test_clearing_both_fields_hands_the_scale_back_to_the_data(drawn):

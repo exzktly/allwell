@@ -13,6 +13,8 @@ edit".
 
 from __future__ import annotations
 
+from tests._properties_access import get, put  # noqa: F401
+
 import pytest
 
 from review.core.export_prefs_state import ExportPrefsState
@@ -54,7 +56,7 @@ def test_a_font_size_set_in_one_plot_s_properties_leaves_another_plot_as_it_was(
     before = figure_prefs(app._ctx, bar)["axis_label_size"]
     sb = _sidebar(qtbot, monkeypatch, app, line)
 
-    sb._setters["axis_label_size"](BIG)
+    put(sb, "axis_label_size", BIG)
 
     assert figure_prefs(app._ctx, line)["axis_label_size"] == BIG
     assert figure_prefs(app._ctx, bar)["axis_label_size"] == before
@@ -82,17 +84,17 @@ def test_a_figure_s_views_each_keep_their_own_settings_and_the_open_panel_follow
     app._nw_fig = fig
     sb = _sidebar(qtbot, monkeypatch, app, fig, name="nanowell")
 
-    sb._setters["y_lim_max"]("4")
-    sb._setters["axis_label_size"](BIG)
+    put(sb, "y_lim_max", "4")
+    put(sb, "axis_label_size", BIG)
     set_pref_scope(app._ctx, fig, "array")
 
     assert figure_prefs(app._ctx, fig).get("y_lim_max") in (None, "")
     assert figure_prefs(app._ctx, fig)["axis_label_size"] != BIG
-    assert sb._getters["y_lim_max"]() in (None, ""), "the open panel still shows the previous view's range"
-    sb._setters["y_lim_max"]("9")                                       # an edit made on the Array view
+    assert get(sb, "y_lim_max") in (None, ""), "the open panel still shows the previous view's range"
+    put(sb, "y_lim_max", "9")                                       # an edit made on the Array view
 
     set_pref_scope(app._ctx, fig, "")
-    assert sb._getters["y_lim_max"]() == "4"
+    assert get(sb, "y_lim_max") == "4"
     assert figure_prefs(app._ctx, fig)["axis_label_size"] == BIG
     store = app._app_state.export_prefs.axis_prefs
     assert store["nanowell"]["y_lim_max"] == "4" and store["nanowell:array"]["y_lim_max"] == "9"
@@ -108,24 +110,20 @@ class _BatchStub:
     _batch_style = _P._batch_style
 
     def __init__(self, ctx, mode):
-        from PySide6.QtWidgets import QComboBox
+        from review.features.batch_export.state import OutputState
 
         self._ctx, self._mode, self._profile_overrides = ctx, mode, {}
-        self._fmt_cb = QComboBox()
-        self._fmt_cb.addItems(["png", "svg", "eps", "pdf"])
-        self.formats = []
+        self._out = OutputState()                 # the format a preset implies lands here
 
     def _mode_key(self):
         return self._mode
 
-    def _on_fmt_change(self, fmt):
-        self.formats.append(fmt)
 
 
 def test_batch_export_draws_with_its_source_plot_s_style_not_another_plot_s(qtbot, monkeypatch):
     app, line, bar = _two_plots()
     sb = _sidebar(qtbot, monkeypatch, app, line)
-    sb._setters["axis_label_size"](BIG)
+    put(sb, "axis_label_size", BIG)
 
     assert _BatchStub(app._ctx, "line")._batch_style()["axis_label_size"] == BIG
     assert _BatchStub(app._ctx, "bar")._batch_style()["axis_label_size"] == figure_prefs(app._ctx, bar)[
@@ -139,11 +137,12 @@ def test_a_batch_style_preset_styles_the_batch_figures_and_no_plot(qtbot):
     app._ctx.runtime = AppRuntime(app)
     panel = _BatchStub(app._ctx, "bar")
 
-    panel._apply_export_profile_to_prefs("Helvetica 22")
-    panel._apply_export_profile_to_prefs("Print PDF")
-    panel._apply_export_profile_to_prefs("Helvetica 22")
+    formats = []
+    for preset in ("Helvetica 22", "Print PDF", "Helvetica 22"):
+        panel._apply_export_profile_to_prefs(preset)
+        formats.append(panel._out.fmt)
 
-    assert panel._batch_style()["tick_label_size"] == 22 and panel.formats[-2] == "pdf"
+    assert panel._batch_style()["tick_label_size"] == 22 and formats[-2] == "pdf"
     for fig in (line, bar):
         assert figure_prefs(app._ctx, fig)["tick_label_size"] == DEFAULT_EXPORT_STYLE_PREFS["tick_label_size"]
     assert app._app_state.export_prefs.style_prefs.get("tick_label_size") in (

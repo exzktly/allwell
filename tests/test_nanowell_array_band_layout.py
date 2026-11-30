@@ -14,6 +14,8 @@ so every greyed button of that variant once painted exactly as an enabled one; e
 
 from __future__ import annotations
 
+from tests._nanowell_layers import choose_colour
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -65,10 +67,14 @@ def _settle(qtbot, ctx, width: int) -> None:
 
 def _place_of(ctx, name: str) -> tuple[int, int]:
     """Where the control *name* is read on the band: its line (``_row_of``), then how far along it."""
-    host = _band(ctx)._scope_host
+    band = _band(ctx)
+    host = band._scope_host
     widget = ctx.widgets.get(name)
-    while widget.parentWidget() is not host:
+    while widget.parentWidget() not in (host, band):
         widget = widget.parentWidget()
+    if widget.parentWidget() is band:
+        # In the band's action zone (QC's *Resolve*, a band action spec): the band is one row, asserted by the caller.
+        return 0, widget.x()
     return _row_of(ctx, name), widget.x()
 
 
@@ -141,7 +147,9 @@ def test_the_band_holds_no_control_of_a_view_but_its_central_ones(qc_page, theme
     extra = [f"{type(w).__name__} {getattr(w, 'text', lambda: '')()!r}" for w in shown
              if not any(w is e or e.isAncestorOf(w) for e in expected)]
     assert not extra, f"{view}: controls on the band that belong on the Display page: {extra}"
-    assert all(any(w is e or e.isAncestorOf(w) for w in shown) for e in expected), (view, shown)
+    # A command the view keeps on the band (QC's Resolve, the user's decision in #1375) is in its action zone.
+    actions = [w for w in _band(ctx).actions() if w.isVisibleTo(_band(ctx))]
+    assert all(any(w is e or e.isAncestorOf(w) for w in shown + actions) for e in expected), (view, shown)
     for name in _BAND_BY_VIEW[view]:
         assert is_offered(ctx, ctx.widgets.get(name)), (view, name)
 
@@ -186,7 +194,7 @@ def test_no_layer_choice_moves_a_band_control(qc_page, themed, qtbot):
         assert where() == before, key
         _toggle(ctx, key)
     for colour in ("state", "metric"):
-        ctx.widgets.get(f"_nw_colour_{colour}").click()
+        choose_colour(ctx, colour)
         assert where() == before, colour
     image = ctx.widgets.get("_nw_image_cb")
     for key in ("off", "tiles", "montage"):

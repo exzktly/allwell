@@ -21,12 +21,17 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
+    QHBoxLayout, QLabel, QLineEdit,
     QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from analyze.advanced_section import AnalyzeAdvancedSectionMixin
 from analyze.form_chrome import AnalyzeFormChromeMixin
+from analyze.form_state import DEFAULT_SEG_METHOD
+from analyze.form_controls import AUTO_THRESHOLD_METHODS as _AUTO_THRESHOLD_METHODS
+from analyze.form_controls import COPY_FROM_RUN, INPUT_BROWSE, SEG_METHOD
+from analyze import advanced_controls as adv
+from ui.controls.build import build_control, render_actions
 from analyze.storage_options import storage_options
 from analyze.well_scope import AnalyzeRunScopeMixin, well_scope_options
 from analyze.domain.fields import (  # noqa: F401 — re-exported for analyze.tab
@@ -92,6 +97,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         # Shown only while a remote is chosen in the run footer.
         self._build_remote_options_section(parent)
         parent.layout().addStretch(1)
+        self._form_binder.refresh()
         self._normalise_field_widths(parent)
         self._snapshot_form_defaults()
         # The wheel scrolls the form rather than changing the field under the pointer — a filter on each of this
@@ -105,11 +111,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         new data) and the user's own named presets (``analyze/presets.py``)."""
         from ui.page_chrome import PageHeader
 
-        self._open_pinfo_btn = buttons.quiet("Copy from a run…")
-        self._open_pinfo_btn.setToolTip(
-            "Open a run's pipeline_info.json and fill the whole form from it, "
-            "input folder included.")
-        self._open_pinfo_btn.clicked.connect(self._open_pipeline_info)
+        (self._open_pinfo_btn,) = render_actions([COPY_FROM_RUN], self._form_binder)
         presets = self._build_presets_button(None)
         buttons.set_kind(presets, buttons.QUIET)
         parent.layout().addWidget(PageHeader("New run", parent, commands=(self._open_pinfo_btn, presets)))
@@ -129,8 +131,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         # Never disabled: choosing a folder is what lets the schema be detected,
         # so a lock on the folder until the schema was valid pointed each half
         # of the form at the other. A schema problem stops Run instead.
-        self._browse_btn = buttons.default("Browse…", in_pick)
-        self._browse_btn.clicked.connect(self._browse_input)
+        (self._browse_btn,) = render_actions([INPUT_BROWSE], self._form_binder)
         ipl.addWidget(self._browse_btn)
 
         # Where the run writes, once the input resolves to an output folder:
@@ -155,7 +156,11 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._set_status(self._layout_lbl, "", quiet=False)
 
 
+        # The state follows the display on every change, typed or set (a pick, a preset, a sidecar, a queued job),
+        # before anything reacts to it; every reader reads the state.
+        self._input_edit.textChanged.connect(lambda text: setattr(self._form_state, "input_dir", text))
         self._input_edit.textChanged.connect(lambda _: (self.forget_carried_run_problems(), self._refresh_output()))
+        self._form_binder.refresh()
 
     def _build_channels_section(self, parent: QWidget) -> None:
         """What the plate is, and its channels: one row each, with its role."""
@@ -182,27 +187,24 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._fluor_add_row("GFP")
         self._build_channel_list_controls(sec)
 
+    def _follow_seg_method(self, _index: int = 0) -> None:
+        """The method picker changed (a person, a restore or the nanowell mode): the state follows, before anything reacts."""
+        self._form_state.seg_method = self._seg_method_cb.currentData() or DEFAULT_SEG_METHOD
+        self._form_binder.refresh()          # the tooltip names the chosen method
+
     def _build_segmentation_section(self, parent: QWidget) -> None:
         """The method, the channel it segments, and the method's own settings."""
         sec = self._section(parent, "Segmentation")
 
         seg_row = self._row(sec, "Method")
-        self._seg_method_cb = QComboBox(seg_row)
-        # Cellpose is a removable, torch-backed segmenter (profiles/full.toml). A
-        # profile that doesn't list "Cellpose" (e.g. the StarDist-only thin build)
-        # ships no torch/cellpose, so its methods can't run — drop them from the
-        # picker instead of offering a choice that would fail at pipeline start.
-        from core.profile import active_profile
-        _prof = active_profile()
-        _cellpose_ok = _prof.features is None or "Cellpose" in _prof.features
-        for _value, _label in self._SEG_METHODS:
-            if not _cellpose_ok and _value.startswith("cellpose"):
-                continue
-            self._seg_method_cb.addItem(_label, userData=_value)
-        self._seg_method_cb.currentIndexChanged.connect(
-            lambda _i: self._seg_method_cb.setToolTip(self._seg_method_cb.currentText()))
-        self._seg_method_cb.setToolTip(self._seg_method_cb.currentText())
+        # A spec (analyze/form_controls.py): the methods this build can run, the tooltip naming the chosen one, and
+        # the reason the picker is fixed in nanowell mode. The state follows the picker on every change.
+        widget, adapter = build_control(SEG_METHOD, seg_row, store=self._form_binder.store)
+        self._form_binder.attach(SEG_METHOD, widget, adapter, home=SEG_METHOD.place.home)
+        self._seg_method_cb = widget
+        self._seg_method_cb.currentIndexChanged.connect(self._follow_seg_method)
         seg_row.layout().addWidget(self._seg_method_cb, 1)
+        self._form_binder.refresh()          # fills the methods and shows the state's, now that it is in its row
         # The method's "use when…" line sits under the picker it describes. It
         # turns into the segmentation error, in the error style, while the
         # method cannot run.
@@ -239,12 +241,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         """
         # The switch sits in the section header, so whether thresholds will be
         # calculated can be read — and changed — with the section folded.
-        self._auto_threshold_cb = QCheckBox("On")
-        self._auto_threshold_cb.setChecked(True)
-        self._auto_threshold_cb.setToolTip(
-            "Calculate cell-gating thresholds when the run finishes. On "
-            "(default): a per-channel threshold is written with the dataset. "
-            "Off: none are written and Cell Gating starts from its own defaults.")
+        self._auto_threshold_cb = self._spec_control(None, adv.AUTO_THRESHOLD)
         sec = self._section(
             parent, "Auto-threshold",
             collapsible=True, collapsed=True,
@@ -263,67 +260,37 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         )
 
         rmethod = self._row(sec, "Method")
-        self._auto_threshold_method_cb = QComboBox(rmethod)
-        self._auto_threshold_method_cb.addItem("Otsu (whole dataset)", "otsu")
-        self._auto_threshold_method_cb.addItem("Positive / negative controls",
-                                               "controls")
-        self._auto_threshold_method_cb.setToolTip(
-            "Otsu: split each channel's per-cell signal from image background, "
-            "pooled across the dataset — no controls needed, but it cannot tell "
-            "which cells are biologically positive.\n"
-            "Positive / negative controls: sweep for the cut that best separates "
-            "the two named wells."
-        )
-        rmethod.layout().addWidget(self._auto_threshold_method_cb)
-        rmethod.layout().addStretch(1)
         self._auto_threshold_method_row = rmethod.parentWidget()
+        self._auto_threshold_method_cb = self._spec_control(rmethod, adv.AUTO_THRESHOLD_METHOD,
+                                                            item=self._auto_threshold_method_row)
+        rmethod.layout().addStretch(1)
 
+        # Each row's spec says when it is offered (the method while the pass is on, the wells while it compares
+        # controls). The text is left alone when they hide — switching to Otsu and back must not cost the user
+        # their wells.
         rpos = self._row(sec, "Positive control well")
-        self._pos_control_well_edit = self._entry(rpos, "", width=160)
-        self._pos_control_well_edit.setPlaceholderText("e.g. B02")
-        self._pos_control_well_edit.setToolTip(
-            "A well where the signal is known to be ON. Optional — but if you "
-            "give one you must give the negative control too."
-        )
+        self._pos_control_well_edit = self._spec_entry(rpos, adv.POS_CONTROL_WELL, item=rpos.parentWidget())
         rpos.layout().addStretch(1)
 
         rneg = self._row(sec, "Negative control well")
-        self._neg_control_well_edit = self._entry(rneg, "", width=160)
-        self._neg_control_well_edit.setPlaceholderText("e.g. B11")
-        self._neg_control_well_edit.setToolTip(
-            "A well where the signal is known to be OFF. The threshold chosen "
-            "for each channel is the one that best separates this well from the "
-            "positive control."
-        )
+        self._neg_control_well_edit = self._spec_entry(rneg, adv.NEG_CONTROL_WELL, item=rneg.parentWidget())
         rneg.layout().addStretch(1)
 
         # ``_row`` returns the right-hand cell; the labels live in its parent,
-        # so hide the parents or the labels stay behind on their own.
+        # so the rows are the parents or the labels stay behind on their own.
         self._auto_threshold_rows = (rpos.parentWidget(), rneg.parentWidget())
-
-        def _sync_auto_threshold(_=None) -> None:
-            on = self._auto_threshold_cb.isChecked()
-            self._auto_threshold_method_row.setVisible(on)
-            self._refresh_section_summary("Auto-threshold")
-            # Text is left alone — switching to Otsu and back must not cost the
-            # user their wells.
-            wells = on and self._auto_threshold_method() == "controls"
-            for row in self._auto_threshold_rows:
-                row.setVisible(wells)
-
-        self._auto_threshold_cb.toggled.connect(_sync_auto_threshold)
-        self._auto_threshold_method_cb.currentIndexChanged.connect(_sync_auto_threshold)
-        _sync_auto_threshold()
+        # The folded header says what the pass will do; it follows the binder's state.
+        self._after_form_refresh(lambda page: page._refresh_section_summary("Auto-threshold"))
 
     def _auto_threshold_summary(self) -> str:
         """The folded header's line: what the pass will do."""
-        if not self._auto_threshold_cb.isChecked():
+        if not self._form_state.auto_threshold:
             return ""
-        return self._auto_threshold_method_cb.currentText()
+        return _AUTO_THRESHOLD_METHODS.get(self._form_state.auto_threshold_method, "")
 
     def _auto_threshold_method(self) -> str:
         """``"otsu"`` or ``"controls"`` — the selected estimator."""
-        return str(self._auto_threshold_method_cb.currentData() or "otsu")
+        return str(self._form_state.auto_threshold_method or "otsu")
 
     def _auto_threshold_validation_error(self, *, check_input: bool = True) -> str | None:
         """Block the run when the control wells are half-given or unusable.
@@ -331,12 +298,12 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         ``None`` when valid — including the pass being off or Otsu selected,
         neither of which reads the well fields.
         """
-        if not self._auto_threshold_cb.isChecked():
+        if not self._form_state.auto_threshold:
             return None
         if self._auto_threshold_method() != "controls":
             return None       # Otsu needs no wells; any text is dormant
-        pos = self._pos_control_well_edit.text().strip()
-        neg = self._neg_control_well_edit.text().strip()
+        pos = self._form_state.pos_control_well.strip()
+        neg = self._form_state.neg_control_well.strip()
         if not pos or not neg:
             missing = "positive" if not pos else "negative"
             return (
@@ -356,7 +323,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             return ("The positive and negative control wells are the same well "
                     f"('{pos}').\n\nThey have to differ — the threshold comes "
                     "from the separation between them.")
-        input_dir = Path(self._input_edit.text().strip())
+        input_dir = Path(self._form_state.input_dir.strip())
         from services.input_resolution_service import well_present_in_input
         missing_wells = [w for w in (pos, neg) if check_input  # False: input not readable yet
                          and not well_present_in_input(input_dir, w)]
@@ -375,65 +342,65 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         ``build_pipeline_args`` coerces once, after validation has had its say.
         """
         method = self._seg_method()
-        cyto = self._cytoplasm_edit.text().strip()
+        cyto = self._form_state.cytoplasm_token.strip()
         if method != "stardist_seeded_watershed_cell":
             cyto = ""
         sd_prob, sd_nms = self._stardist_threshold_values()
         opts = dict(
-            raw=Path(raw_text) if (raw_text := self._input_edit.text().strip()) else "",
-            scratch_dir=self._scratch_edit.text().strip() or None,
-            nuclear_token=self._nuclear_token_edit.text().strip() or "NIR",
+            raw=Path(raw_text) if (raw_text := self._form_state.input_dir.strip()) else "",
+            scratch_dir=self._form_state.scratch_dir.strip() or None,
+            nuclear_token=self._form_state.nuclear_token.strip() or "NIR",
             fluor_tokens=self._fluor_tokens_list(),
-            csv_prefix=self._csv_prefix_edit.text().strip() or "measurements",
-            tophat_radius_nir=self._tophat_radius_nir_edit.text(),
-            tophat_radius_fluor=self._tophat_radius_fluor_edit.text(),
-            fft_small_nir=self._fft_small_nir_edit.text(),
-            fft_small_fluor=self._fft_small_fluor_edit.text(),
-            mesh_ratio=self._mesh_ratio_edit.text(),
-            mesh_sigma=self._mesh_sigma_edit.text(),
-            no_tophat_nir=self._no_tophat_nir_cb.isChecked(),
-            no_tophat_fluor=self._no_tophat_fluor_cb.isChecked(),
+            csv_prefix=self._form_state.csv_prefix.strip() or "measurements",
+            tophat_radius_nir=self._form_state.tophat_radius_nir,
+            tophat_radius_fluor=self._form_state.tophat_radius_fluor,
+            fft_small_nir=self._form_state.fft_small_nir,
+            fft_small_fluor=self._form_state.fft_small_fluor,
+            mesh_ratio=self._form_state.mesh_ratio,
+            mesh_sigma=self._form_state.mesh_sigma,
+            no_tophat_nir=self._form_state.no_tophat_nir,
+            no_tophat_fluor=self._form_state.no_tophat_fluor,
             # Always-on (no longer user options): zip in/out.
             compress_input_well_folders=True,
             compress_output_well_folders=True,
-            remote_batch_size=self._remote_batch_size_edit.text(),
-            remote_upload_ahead=self._remote_upload_ahead_cb.value(),
-            force=self._existing_output_cb.value() == "force",
-            incremental=self._existing_output_cb.value() == "incremental",
+            remote_batch_size=self._form_state.remote_batch_size,
+            remote_upload_ahead=self._form_state.remote_upload_ahead,
+            force=self._form_state.existing_output == "force",
+            incremental=self._form_state.existing_output == "incremental",
             **well_scope_options(self),
             **storage_options(self),
-            cpu_only=self._cpu_only_cb.isChecked(),
-            allow_low_disk=self._allow_low_disk_cb.isChecked(),
-            tf_threads=self._tf_threads_edit.text(),
-            workers=self._workers_edit.text(),
-            stardist_tile_px=self._stardist_tile_px_edit.text(),
+            cpu_only=self._form_state.cpu_only,
+            allow_low_disk=self._form_state.allow_low_disk,
+            tf_threads=self._form_state.tf_threads,
+            workers=self._form_state.workers,
+            stardist_tile_px=self._form_state.stardist_tile_px,
             stardist_prob_thresh=sd_prob,
             stardist_nms_thresh=sd_nms,
             filename_schema=self._build_schema_arg(),
-            filename_sep=self._schema_picker.separator(),
+            filename_sep=self._form_state.filename_sep,
             smfish_tokens=self._smfish_tokens_list(),
-            shape_features=list(self._shape_chips.checkedData()),
+            shape_features=list(self._form_state.shape_features),
             **self._correction_options(),
-            auto_threshold=self._auto_threshold_cb.isChecked(),
-            run_check=self._run_check_cb.isChecked(),
+            auto_threshold=self._form_state.auto_threshold,
+            run_check=self._form_state.run_check,
             auto_threshold_method=self._auto_threshold_method(),
-            pos_control_well=self._pos_control_well_edit.text().strip(),
-            neg_control_well=self._neg_control_well_edit.text().strip(),
-            qc_remove_debris=self._qc_remove_debris_cb.isChecked(),
-            qc_min_area=self._qc_min_area_edit.text().strip(),
-            qc_max_area=self._qc_max_area_edit.text().strip(),
-            qc_min_solidity=self._qc_min_solidity_edit.text().strip(),
-            measure_focus=self._focus_metric_cb.isChecked(),
-            focus_min=self._focus_min_edit.text().strip(),
+            pos_control_well=self._form_state.pos_control_well.strip(),
+            neg_control_well=self._form_state.neg_control_well.strip(),
+            qc_remove_debris=self._form_state.qc_remove_debris,
+            qc_min_area=self._form_state.qc_min_area.strip(),
+            qc_max_area=self._form_state.qc_max_area.strip(),
+            qc_min_solidity=self._form_state.qc_min_solidity.strip(),
+            measure_focus=self._form_state.measure_focus,
+            focus_min=self._form_state.focus_min.strip(),
             phase_token=self._phase_token(),
             segmentation_method=method,
             cytoplasm_token=cyto,
-            min_nucleus_area_px=self._min_nucleus_area_edit.text().strip(),
-            cellpose_model=self._cellpose_model_cb.value(),
-            cellpose_diameter=self._cellpose_diameter_edit.text().strip(),
-            cellpose_flow_threshold=self._cellpose_flow_thr_edit.text().strip(),
-            cellpose_cellprob_threshold=self._cellpose_cellprob_thr_edit.text().strip(),
-            cellpose_nuclei_channel=self._cellpose_nuclei_channel_edit.text().strip(),
+            min_nucleus_area_px=self._form_state.min_nucleus_area.strip(),
+            cellpose_model=self._form_state.cellpose_model,
+            cellpose_diameter=self._form_state.cellpose_diameter.strip(),
+            cellpose_flow_threshold=self._form_state.cellpose_flow_threshold.strip(),
+            cellpose_cellprob_threshold=self._form_state.cellpose_cellprob_threshold.strip(),
+            cellpose_nuclei_channel=self._form_state.cellpose_nuclei_channel.strip(),
             **self._nanowell_option_values(),
         )
         return opts

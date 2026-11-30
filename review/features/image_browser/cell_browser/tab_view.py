@@ -17,8 +17,7 @@ from widgets.color_mark import ColorButton
 from ui import theme
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QScrollArea, QVBoxLayout, QWidget,
+    QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from widgets.control_band import ControlBand
@@ -31,14 +30,19 @@ from review.features.image_browser.cell_browser.criteria_view import (  # re-exp
 from review.features.image_browser.cell_browser.collect import cell_browser_channels
 from review.features.image_browser.cell_browser.state import CellBrowserState
 from review.features.image_browser.cell_browser.worker import CellImageLoader
-from widgets.lut_cmaps import resolve_channel_tint
 from ui import buttons
+from ui.controls.binding import Binder
+from ui.controls.build import ColumnRows, render_actions, render_band, render_rows
+from review.features.image_browser.cell_browser import controls
+from review.features.image_browser.cell_browser import controls as cb_controls
+from review.features.image_browser.cell_browser.controls import (  # noqa: F401  (tests read them here)
+    _apply_cell_browser_lut, _cb_effective_tint, _cb_fmt, _cb_num,
+)
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 _SWATCH_H = 18
-_PAGESIZE_EDIT_W = 48
 _RESET_C_W = 22
 
 __all__ = [
@@ -75,14 +79,13 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     # per-channel display LUT (AppState.image_view, S4), so brightness tuned
     # here also applies in Review Image / Image Table; the rows are rebuilt to
     # track the dataset's channels in ``cell_browser_refresh``.
-    from review.core.inspector_panels import as_display_row, make_popover_button
-    lut_btn, lut_panel, lut_lay = make_popover_button("Brightness", ctrl, ctx=ctx)
+    from review.core.inspector_panels import as_display_row, make_popover_button, make_spec_panel
+    lut_btn = make_spec_panel("Brightness", ctrl, lambda panel, lay: _build_lut_page(ctx, panel, lay), ctx=ctx,
+                            tab="appearance")
     lut_btn.setToolTip(
         "Per-channel display brightness (min/max). Blank / Auto = auto-scale each "
         "cell. Shared with the other image viewers.")
     reg.register("_cell_browser_lut_btn", lut_btn)
-    reg.register("_cell_browser_lut_panel", lut_panel)
-    reg.register("_cell_browser_lut_layout", lut_lay)
     ctx.runtime.cell_browser.lut_rows = {}
 
     # How the crops are drawn (Brightness / Boundaries / Spot counts) is the Appearance tab, so the row stays
@@ -94,52 +97,25 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     # Brightness is a row of the Appearance tab, opening its own page.
     disp_lay.addWidget(as_display_row(lut_btn))
 
-    boundary_cb = QCheckBox("Boundaries", disp_panel)
-    boundary_cb.setChecked(True)
-    disp_lay.addWidget(boundary_cb)
-    reg.register("_cell_browser_boundary_cb", boundary_cb)
-
-    # N9: caption each crop with the active channel's smFISH spot count. Staged
-    # like the other display controls — applied on Generate.
-    label_spot_cb = QCheckBox("Spot counts", disp_panel)
-    label_spot_cb.setChecked(False)
-    label_spot_cb.setToolTip(
-        "Label each cell with the active channel's smFISH spot count "
-        "(its <channel>_smfish_count). Sort by that metric to rank cells by count.")
-    disp_lay.addWidget(label_spot_cb)
-    reg.register("_cell_browser_label_spot_cb", label_spot_cb)
+    # The display controls are specs (``controls.SPECS``) bound to staged fields of the state and kept by one binder:
+    # nothing here reaches the gallery until Generate applies it.
+    store = controls.CellBrowserStore(ctx)
+    binder = reg.register("_cell_browser_binder", Binder(store))
+    render_rows(ColumnRows(disp_panel, disp_lay), [s for s in controls.SPECS if s.place.home == "appearance"],
+                binder, registry=reg)
 
     # Image: which stage of the fluorescence image to crop from. Raw (default) or Corrected (top-hat). It chooses
     # which image is shown, not how it is drawn, so it is a band control beside Channels — the Data side of the
-    # inspector's split. Staged like the rest — applied on Generate.
-    from widgets.segmented_control import SegmentedControl as _SegmentedControl
-    source_seg = _SegmentedControl(ctrl)
-    for _lbl, _data in (("Raw", "raw"), ("Corrected", "corrected")):
-        source_seg.addSegment(_lbl, data=_data)
-    source_seg.setCurrentByData("raw")
-    source_seg.setToolTip(
-        "Image stage cropped for each cell:\n"
-        "• Raw — unprocessed fluorescence.\n"
-        "• Corrected — top-hat / background-subtracted image.")
-    # Labelled "Image", not "Source": the sidebar's Source menu already chooses which *cells* are shown.
-    ctrl.add_scope("Image", source_seg)
-    reg.register("_cell_browser_source_seg", source_seg)
-
-    pagesize_edit = QLineEdit("50")
-    pagesize_edit.setFixedWidth(_PAGESIZE_EDIT_W)
-    ctrl.add_scope("Per page", pagesize_edit)
-    reg.register("_cell_browser_pagesize_edit", pagesize_edit)
+    # inspector's split. Per page sits beside it.
+    render_band(ctrl, [s for s in controls.SPECS if s.id in ("image", "page_size")], binder, registry=reg)
 
     count_lbl = QLabel("Showing 0 / 0 cells")
     count_lbl.setProperty("textRole", "help")
     ctrl.add_scope("", count_lbl)
     reg.register("_cell_browser_count_label", count_lbl)
 
-    load_more = buttons.default("Load next", ctrl)
-    load_more.clicked.connect(lambda _=False: ctl.load_next_page(ctx))
-    load_more.setEnabled(False)
+    (load_more,) = render_actions([s for s in controls.SPECS if s.id == "load_next"], binder, registry=reg)
     ctrl.add_action(load_more)
-    reg.register("_cell_browser_load_more_btn", load_more)
 
     # Generate: the display controls (channels / LUT / color / source /
     # boundaries) only *stage* their state; pressing Generate re-composites the
@@ -205,6 +181,7 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     finish_band(ctrl)
 
     cell_browser_refresh(ctx)
+    binder.refresh()
 
 
 def _dispatch_cell_ready(ctx, payload) -> None:
@@ -248,48 +225,6 @@ def cell_browser_refresh(ctx) -> None:
     cell_browser_refresh_lut_rows(ctx)
 
 
-def _cb_num(text) -> float | None:
-    """Parse a LUT field → float, or None for blank / 'auto' / unparseable."""
-    text = (text or "").strip().lower()
-    if not text or text == "auto":
-        return None
-    try:
-        return float(text)
-    except ValueError:
-        return None
-
-
-def _cb_fmt(v) -> str:
-    """Format a LUT bound for a field; blank for None."""
-    if v is None:
-        return ""
-    return f"{v:g}"
-
-
-def _apply_cell_browser_lut(ctx, channel: str, lo_text: str, hi_text: str) -> None:
-    """Write a channel's bounds into the shared LUT (or clear → auto).
-
-    Staged only: the gallery re-composites on the next Generate, not on edit."""
-    iv = getattr(ctx.state, "image_view", None)
-    if iv is None:
-        return
-    lo, hi = _cb_num(lo_text), _cb_num(hi_text)
-    if lo is not None and hi is not None and hi > lo:
-        iv.set_lut(channel, lo, hi)
-    else:
-        iv.lut_by_channel.pop(str(channel).strip().lower(), None)  # back to auto
-
-
-def _cb_effective_tint(iv, channel: str, index: int):
-    """The ``(r, g, b)`` 0–255 colour shown for a channel: override, else the
-    default per-index palette colour."""
-    override = iv.get_tint(channel) if iv is not None else None
-    if override is not None:
-        return tuple(int(c) for c in override)
-    r, g, b = resolve_channel_tint(channel, index, None)  # 0..1 default
-    return (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))
-
-
 def _paint_cb_swatch(btn, rgb) -> None:
     """Show *rgb* on the channel's swatch, a ``widgets.color_mark.ColorButton`` that paints its fill."""
     btn.setColor(QColor(*rgb))
@@ -307,36 +242,31 @@ def _cb_pick_color(ctx, channel: str, index: int, swatch_btn) -> None:
         return
     r, g, b = _cb_effective_tint(iv, channel, index)
 
-    def _apply(c, _ch=channel, _btn=swatch_btn) -> None:
+    def _apply(c, _btn=swatch_btn) -> None:
         if not c.isValid():
             return
-        iv.set_tint(_ch, (c.red(), c.green(), c.blue()))
-        _paint_cb_swatch(_btn, (c.red(), c.green(), c.blue()))
+        _btn.pick(c)                                    # shown, and written by the binder (``cell_browser.tint.<channel>``)
 
     open_colour(ctx, swatch_btn, key=f"cell_browser/colour/{channel}", title=f"{channel} colour",
                 color=QColor(r, g, b), on_pick=_apply)
 
 
-def cell_browser_refresh_lut_rows(ctx) -> None:
-    """(Re)build the per-channel LUT editor rows from the dataset's channels.
+def _build_lut_page(ctx, panel, lay) -> None:
+    """The Brightness page, built for the inspector when its row is pressed from the dataset's channels, each with its
+    range and its colour, on the page's binder; deleted when it leaves.
 
-    Each row edits the SHARED per-channel LUT; fields are seeded from it (blank
-    when unset = auto). Called alongside the channel-chip refresh."""
-    lay = getattr(ctx.runtime.cell_browser, "lut_layout", None)
-    panel = getattr(ctx.runtime.cell_browser, "lut_panel", None)
-    if lay is None or panel is None:
-        return
-    channels = cell_browser_channels(ctx)
-    if not channels:
-        return
-    while lay.count():
-        item = lay.takeAt(0)
-        w = item.widget()
-        if w is not None:
-            w.deleteLater()
+    Each row edits the SHARED per-channel LUT; fields are seeded from it (blank when unset = auto). Staged only: the
+    gallery re-composites on the next Generate."""
+    from ui.controls.build import adopt
+
+    binder = ctx.widgets.get("_cell_browser_binder")
     iv = getattr(ctx.state, "image_view", None)
     rows = {}
+    channels = tuple(cell_browser_channels(ctx))
+    ctx.widgets.register("_cell_browser_lut_built_for", channels)       # what the open page shows (see the refresh below)
+    ctx.widgets.register("_cell_browser_lut_page", (panel, lay))         # what the refresh below builds again in place
     for i, tok in enumerate(channels):
+        lut_spec, tint_spec = cb_controls.channel_specs(tok)
         # The channel's range is the one range component (``widgets.range_page``):
         # minimum, maximum, Auto, and Reset back to what the page opened with.
         lut = iv.get_lut(tok) if iv is not None else None
@@ -345,7 +275,7 @@ def cell_browser_refresh_lut_rows(ctx) -> None:
         range_page.setCaption(tok.upper())
         range_page.setRange(None if lut is None else lut[0], None if lut is None else lut[1])
         lay.addWidget(range_page)
-        lo_e, hi_e = range_page.low_edit, range_page.high_edit
+        adopt(lut_spec, range_page, binder)
         row = QWidget(panel)
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 0, 0, 0)
@@ -356,28 +286,46 @@ def cell_browser_refresh_lut_rows(ctx) -> None:
         rl.addWidget(QLabel("color", row))
         swatch = ColorButton("", row)
         swatch.setFixedSize(theme.Metrics.swatch_w, _SWATCH_H)
-        swatch.setToolTip("Display color for this channel. Applied on Generate.")
-        _paint_cb_swatch(swatch, _cb_effective_tint(iv, tok, i))
         rl.addWidget(swatch)
+        adopt(tint_spec, swatch, binder)
         reset_c = buttons.icon_button("x", "Reset this channel's color to the default.", row)
         reset_c.setFixedWidth(_RESET_C_W)
         reset_c.setToolTip("Reset this channel's color to the default.")
         rl.addWidget(reset_c)
 
-        def _commit(low, high, _t=tok):
-            _apply_cell_browser_lut(ctx, _t, _cb_fmt(low), _cb_fmt(high))
-
         def _pick(_=None, _t=tok, _i=i, _sw=swatch):
             _cb_pick_color(ctx, _t, _i, _sw)
 
-        def _reset_color(_=None, _t=tok, _i=i, _sw=swatch):
+        def _reset_color(_=None, _t=tok):
             if iv is not None:
                 iv.set_tint(_t, None)
-            _paint_cb_swatch(_sw, _cb_effective_tint(iv, _t, _i))
+            binder.refresh()
 
-        range_page.changed.connect(_commit)
         swatch.clicked.connect(_pick)
         reset_c.clicked.connect(_reset_color)
         lay.addWidget(row)
-        rows[tok] = (lo_e, hi_e)
+        rows[tok] = (range_page.low_edit, range_page.high_edit)
     ctx.runtime.cell_browser.lut_rows = rows
+    binder.refresh()
+
+
+def cell_browser_refresh_lut_rows(ctx) -> None:
+    """The dataset's channels changed: a Brightness page that is open shows the old ones, so it is built again for the
+    new (a closed page is built from the channels each time it is pressed, so has nothing to refresh)."""
+    import shiboken6
+
+    binder = ctx.widgets.get_or_none("_cell_browser_binder")
+    built = ctx.widgets.get_or_none("_cell_browser_lut_page")           # (page, layout) while the page is in the inspector
+    if (built is not None and shiboken6.isValid(built[0]) and shiboken6.isValid(built[1])
+            and ctx.widgets.get_or_none("_cell_browser_lut_built_for") != tuple(cell_browser_channels(ctx))):
+        # Rebuilt where it stands: another page (the colour page) may be on top of it, and leaving that would close it.
+        page, layout = built
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                shiboken6.delete(widget)
+        _build_lut_page(ctx, page, layout)
+        return
+    if binder is not None:
+        binder.refresh()

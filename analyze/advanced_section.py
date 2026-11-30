@@ -17,35 +17,15 @@ under the name the rest of the pane reads (``_csv_prefix_edit``,
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QSizePolicy, QWidget,
-)
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QSizePolicy, QWidget
 
+from analyze import advanced_controls as adv
+from analyze.advanced_controls import SCRATCH_HELP, TILE_HELP
 from analyze.storage_options import build_storage_rows
+from ui.controls.build import render_actions
 from util.state_dir import default_scratch_label
 from widgets.wrap_checkbox import WrapCheckBox
-from ui import buttons
 from ui import theme
-
-SCRATCH_HELP = (
-    "Where per-well working files (zip extraction and intermediate images) are "
-    "written during a run. Blank uses {default}, the scratch folder in the "
-    "app's own folder. Keep it on fast local storage: on a network drive a "
-    "dropped session makes wells fail with 'Bad file descriptor'.")
-
-#: The form's short version of ``pipeline.capacity.ALLOW_LOW_DISK_HELP``, which
-#: is also the command line's --help text and says the same at length.
-LOW_DISK_TIP = (
-    "Start even when the disk check estimates the run will not fit. The "
-    "estimate sizes from the largest image and gives no credit for "
-    "compression, so it can refuse a run that would finish. When space really "
-    "is tight, a roomier scratch folder or fewer wells in parallel is the fix.")
-
-TILE_HELP = (
-    "The largest tile side, in pixels, StarDist predicts on; a larger frame is "
-    "split into tiles and stitched. 0 predicts the whole frame at once. An "
-    "untiled ~4K frame can use several GB per worker, so lower this when "
-    "parallel workers run out of memory (2048 splits a 4096-px frame 2×2).")
 
 
 class AnalyzeAdvancedSectionMixin:
@@ -66,20 +46,10 @@ class AnalyzeAdvancedSectionMixin:
     def _build_output_rows(self, sec: QWidget) -> None:
         self._subheading(sec, "Output")
         r = self._row(sec, "CSV prefix")
-        self._csv_prefix_edit = self._entry(r, "measurements", width=160)
+        self._csv_prefix_edit = self._spec_entry(r, adv.CSV_PREFIX)
 
-        # On by default. The check reads back what the run wrote and records
-        # whether each well's output covers its input, which is what the Review
-        # Home page reports — without it a dataset carries no record of its own
-        # completeness and a partly-failed well is indistinguishable from a
-        # whole one on disk.
-        self._run_check_cb = WrapCheckBox(
-            "Check completeness when the run finishes", sec)
-        self._run_check_cb.setChecked(True)
-        self._run_check_cb.setToolTip(
-            "Compare what each well's input held with what its CSV and output "
-            "archive cover, and record the result with the dataset. Takes "
-            "seconds. Off, the dataset carries no completeness record.")
+        # On by default (the spec says why: ``analyze.advanced_controls.RUN_CHECK``).
+        self._run_check_cb = self._adopt_control(adv.RUN_CHECK, WrapCheckBox(adv.RUN_CHECK.label, sec))
         sec.layout().addWidget(self._run_check_cb)
         build_storage_rows(self, sec)
         self._refresh_storage_rows()      # the phase box shows only with a Phase channel
@@ -91,7 +61,7 @@ class AnalyzeAdvancedSectionMixin:
             sec, "Threads per worker",
             tooltip="TensorFlow threads each worker may use. 0 picks 4 (2 on a "
                     "Mac using Metal), capped at the cores available.")
-        self._tf_threads_edit = self._entry(tf_row, "0", width=40)
+        self._tf_threads_edit = self._spec_entry(tf_row, adv.TF_THREADS)
         self._field_note(tf_row, "0 = auto")
         tf_row.layout().addStretch(1)
 
@@ -99,23 +69,19 @@ class AnalyzeAdvancedSectionMixin:
             sec, "Wells in parallel",
             tooltip="How many worker processes run at once, each on one well. "
                     "0 divides the available cores by the threads per worker.")
-        self._workers_edit = self._entry(w_row, "0", width=40)
+        self._workers_edit = self._spec_entry(w_row, adv.WORKERS)
         self._field_note(w_row, "0 = auto")
         w_row.layout().addStretch(1)
 
         # StarDist prediction tiling — caps per-worker peak RAM on large frames.
         # The value is the MAX pixels per tile SIDE (not the number of tiles).
         tile_row = self._row(sec, "Max tile size", tooltip=TILE_HELP)
-        self._stardist_tile_px_edit = self._entry(tile_row, "0", width=40)
+        self._stardist_tile_px_edit = self._spec_entry(tile_row, adv.STARDIST_TILE_PX)
         self._field_note(tile_row, "px · 0 = off")
         tile_row.layout().addStretch(1)
 
-        self._cpu_only_cb = QCheckBox("CPU only (disable GPU)", sec)
-        sec.layout().addWidget(self._cpu_only_cb)
-        self._allow_low_disk_cb = QCheckBox(
-            "Start even if the disk looks too small", sec)
-        self._allow_low_disk_cb.setToolTip(LOW_DISK_TIP)
-        sec.layout().addWidget(self._allow_low_disk_cb)
+        self._cpu_only_cb = self._spec_control(sec, adv.CPU_ONLY)
+        self._allow_low_disk_cb = self._spec_control(sec, adv.ALLOW_LOW_DISK)
 
     # ── scratch ─────────────────────────────────────────────────────────────
     def _build_scratch_rows(self, sec: QWidget) -> None:
@@ -136,13 +102,10 @@ class AnalyzeAdvancedSectionMixin:
         pl = QHBoxLayout(pick)
         pl.setContentsMargins(0, 0, 0, theme.Spacing.xs)
         pl.setSpacing(theme.Spacing.xs)
-        self._scratch_edit = QLineEdit(pick)
-        self._scratch_edit.setPlaceholderText(f"(defaults to {default_scratch_label()})")
+        self._scratch_edit = self._spec_control(pick, adv.scratch_spec(default_scratch_label()), stretch=1)
         self._scratch_edit.setMinimumWidth(0)
         self._scratch_edit.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        pl.addWidget(self._scratch_edit, 1)
-        self._scratch_browse_btn = buttons.default("Browse…", pick)
-        self._scratch_browse_btn.clicked.connect(self._browse_scratch)
+        (self._scratch_browse_btn,) = render_actions([adv.SCRATCH_BROWSE], self._form_binder)
         pl.addWidget(self._scratch_browse_btn)
         sec.layout().addWidget(pick)
         # Typing / browsing pins the value; blank means the pipeline default.

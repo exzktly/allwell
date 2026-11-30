@@ -35,8 +35,11 @@ def ctx(qtbot, mini_dataset_shape):
     build_scatter_tab(ctx, frame)
     update_scatter_menus(ctx)
     ctx.state.selection.selected_wells = {"A01"}
-    ctx.widgets.get("_scatter_ch_x_cb").setCurrentText("GFP")
-    ctx.widgets.get("_scatter_ch_y_cb").setCurrentText("MCHERRY")
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(ctx)
+    reg.get("_scatter_ch_x_cb").setCurrentText("GFP")
+    reg.get("_scatter_ch_y_cb").setCurrentText("MCHERRY")
     return ctx
 
 
@@ -124,7 +127,7 @@ def test_a_cell_off_this_plot_is_counted_with_its_reason(ctx):
 
 def test_deleting_the_set_clears_the_highlight_and_a_restored_plot_names_a_missing_set(ctx):
     from review.core.cell_sets import delete_set
-    from review.persistence.view_state import _restore_highlight
+    from review.features.scatter.view_state_io import _restore_highlight
 
     s = _highlight(ctx)
     delete_set(ctx, s.name)

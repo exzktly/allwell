@@ -12,6 +12,21 @@ pipeline-info restore in ``analyze/pinfo.py`` and the option collection in
 
 from __future__ import annotations
 
+from analyze.form_controls import (
+    CELLPOSE_CELLPROB,
+    CELLPOSE_DIAMETER,
+    CELLPOSE_FLOW,
+    CELLPOSE_MODEL,
+    CELLPOSE_MODEL_OPTIONS,
+    CELLPOSE_NUCLEI_CHANNEL,
+    CYTOPLASM,
+    MIN_NUCLEUS_AREA,
+    SEG_CHANNEL,
+    STARDIST_NMS,
+    STARDIST_PROB,
+)
+from ui.controls.build import adopt
+
 from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts
@@ -22,17 +37,6 @@ from ui import theme
 #: The widths of the Segmentation channel and Cytoplasm channel fields, in pixels.
 _SEG_CHANNEL_FIELD_W = 160
 _CYTOPLASM_FIELD_W = 120
-
-#: General-Cellpose models, ``(--cellpose_model value, label)``. The label says
-#: which Cellpose each model needs, which the old bare list left to a tooltip:
-#: the app installs Cellpose 4, and a run refuses the Cellpose 3 models by name.
-CELLPOSE_MODEL_OPTIONS = (
-    ("cpsam", "cpsam (Cellpose-SAM)"),
-    ("cyto3", "cyto3 (needs Cellpose 3)"),
-    ("cyto2", "cyto2 (needs Cellpose 3)"),
-    ("cyto", "cyto (needs Cellpose 3)"),
-    ("nuclei", "nuclei (needs Cellpose 3)"),
-)
 
 # The two routines that run StarDist, and therefore take its thresholds. Kept
 # next to the controls that depend on it rather than imported from the pipeline:
@@ -124,13 +128,12 @@ class AnalyzeSegParamsMixin:
         cyto_cell = self._row(ws, "Cytoplasm channel")
         self._cytoplasm_edit = TextCombo(cyto_cell)
         self._cytoplasm_edit.setFixedWidth(_CYTOPLASM_FIELD_W)
-        self._cytoplasm_edit.setToolTip("The cytoplasm stain as it appears in the filenames: type it, or pick one of the "
-                                        "channels listed above.")
+        adopt(CYTOPLASM, self._cytoplasm_edit, self._form_binder)
         cyto_cell.layout().addWidget(self._cytoplasm_edit)
         cyto_cell.layout().addStretch(1)
         self._cytoplasm_edit.textChanged.connect(lambda _: self._refresh_segmentation_hints())
         area_cell = self._row(ws, "Min nucleus area")
-        self._min_nucleus_area_edit = self._entry(area_cell, "50", width=60)
+        self._min_nucleus_area_edit = self._spec_entry(area_cell, MIN_NUCLEUS_AREA)
         _px = QLabel("pixels", area_cell)
         _px.setProperty("textRole", "help")
         area_cell.layout().addWidget(_px)
@@ -146,13 +149,12 @@ class AnalyzeSegParamsMixin:
         m_cell = self._row(cp, "Model")
         self._cellpose_model_cb = ValueCombo(CELLPOSE_MODEL_OPTIONS, cp)
         self._cellpose_model_cb.setFixedWidth(self._SEG_METHOD_CB_W)
-        self._cellpose_model_cb.setToolTip(
-            "cpsam: Cellpose-SAM, Cellpose 4's model, which the app installs. cyto3, cyto2, cyto and nuclei are "
-            "Cellpose 3's and run only where Cellpose 3 is installed; on Cellpose 4 a run refuses them by name.")
+        self._form_state.cellpose_model = self._cellpose_model_cb.value()
+        adopt(CELLPOSE_MODEL, self._cellpose_model_cb, self._form_binder)
         m_cell.layout().addWidget(self._cellpose_model_cb)
         m_cell.layout().addStretch(1)
         n_cell = self._row(cp, "Nucleus channel (optional)")
-        self._cellpose_nuclei_channel_edit = self._entry(n_cell, "", width=80)
+        self._cellpose_nuclei_channel_edit = self._spec_entry(n_cell, CELLPOSE_NUCLEI_CHANNEL)
         n_cell.layout().addStretch(1)
         self._seg_param_stack.addPage("cellpose", cp)
 
@@ -220,13 +222,13 @@ class AnalyzeSegParamsMixin:
 
     def _hand_segmentation_channel_to_rows(self) -> None:
         """List the segmentation channel among the fluorescent channels, if it is real and not there yet."""
-        token = self._nuclear_token_edit.text().strip()
+        token = self._form_state.nuclear_token.strip()
         if not token or not getattr(self, "_seg_channel_known", False):
             return
         if token.lower() in {t.lower() for t in self._fluor_tokens_list()}:
             return
         first = self._fluor_rows[0][0] if self._fluor_rows else None
-        if first is not None and len(self._fluor_rows) == 1 and not first.text().strip():
+        if first is not None and len(self._fluor_rows) == 1 and not self._form_state.channels[0].name.strip():
             first.setText(token)
         else:
             self._fluor_add_row(token)
@@ -238,8 +240,8 @@ class AnalyzeSegParamsMixin:
         self._labelfree_moved_token = ""
         if not token or len(self._fluor_rows) <= 1:
             return
-        for edit, smfish, phase, remove_btn in self._fluor_rows:
-            if edit.text().strip() == token and not smfish.isChecked() and not phase.isChecked():
+        for (edit, _smfish, _phase, remove_btn), chan in zip(self._fluor_rows, self._form_state.channels):
+            if chan.name.strip() == token and not chan.smfish and not chan.phase:
                 self._fluor_remove_row(edit.parentWidget(), remove_btn)
                 return
 
@@ -299,8 +301,7 @@ class AnalyzeSegParamsMixin:
                "smaller values are slower (15 px: about 4x) and larger ones "
                "faster. 0 skips the resize and segments as if cells were 30 px.")
         d_cell = self._row(sec, "Cell diameter", tooltip=tip)
-        self._cellpose_diameter_edit = self._entry(d_cell, "0", width=70)
-        self._cellpose_diameter_edit.setToolTip(tip)
+        self._cellpose_diameter_edit = self._spec_entry(d_cell, CELLPOSE_DIAMETER)
         self._field_note(d_cell, "px · 0 = 30")
         d_cell.layout().addStretch(1)
         # _row() returns the right-hand cell; the label is in its parent, so the
@@ -320,15 +321,13 @@ class AnalyzeSegParamsMixin:
         flow_tip = ("How far a mask's shape may disagree with the flows Cellpose predicted before the mask is "
                     "thrown away. Higher keeps more, and more irregular, cells. Cellpose's default is 0.4.")
         f_cell = self._row(sec, "Flow threshold", tooltip=flow_tip)
-        self._cellpose_flow_thr_edit = self._entry(f_cell, "0.4", width=70)
-        self._cellpose_flow_thr_edit.setToolTip(flow_tip)
+        self._cellpose_flow_thr_edit = self._spec_entry(f_cell, CELLPOSE_FLOW)
         f_cell.layout().addStretch(1)
         prob_tip = ("The cell-probability floor for calling a pixel part of a cell. Lower (-1, -2) finds faint or "
                     "low-contrast cells the default misses, at the risk of more background objects. Cellpose's "
                     "default is 0.")
         c_cell = self._row(sec, "Cell-prob threshold", tooltip=prob_tip)
-        self._cellpose_cellprob_thr_edit = self._entry(c_cell, "0.0", width=70)
-        self._cellpose_cellprob_thr_edit.setToolTip(prob_tip)
+        self._cellpose_cellprob_thr_edit = self._spec_entry(c_cell, CELLPOSE_CELLPROB)
         c_cell.layout().addStretch(1)
         # As with the diameter, the label sits in the parent of the cell _row() returns.
         self._cellpose_threshold_rows = (f_cell.parentWidget(), c_cell.parentWidget())
@@ -338,9 +337,7 @@ class AnalyzeSegParamsMixin:
         mode, whose count takes its cell size in micrometres and its two thresholds from its own rows
         (``nanowell_cell_diameter_um``, ``nanowell_flow_threshold``, ``nanowell_cellprob_threshold``) and reads none
         of these."""
-        nanowell = getattr(self, "_nanowell_cb", None)
-        shown = (self._seg_method() in _CELLPOSE_DIAMETER_METHODS
-                 and not (nanowell is not None and nanowell.isChecked()))
+        shown = (self._seg_method() in _CELLPOSE_DIAMETER_METHODS and not self._form_state.nanowell_on)
         rows = (getattr(self, "_cellpose_diameter_row", None), *getattr(self, "_cellpose_threshold_rows", ()))
         for row in rows:
             if row is not None:
@@ -363,17 +360,12 @@ class AnalyzeSegParamsMixin:
         # The help goes on the row too, so hovering the words "Nucleus
         # probability" answers — not only hovering the narrow entry box.
         prob_cell = self._row(sec, "Nucleus probability", tooltip=prob_help)
-        self._stardist_prob_thresh_edit = self._entry(
-            prob_cell, DEFAULT_PROB_THRESH_TEXT, width=70)
-        self._stardist_prob_thresh_edit.setPlaceholderText("auto")
-        self._stardist_prob_thresh_edit.setToolTip(prob_help)
+        self._stardist_prob_thresh_edit = self._spec_entry(prob_cell, STARDIST_PROB)
         prob_cell.layout().addWidget(self._info_icon(prob_cell, prob_help))
         prob_cell.layout().addStretch(1)
 
         nms_cell = self._row(sec, "Overlap (NMS)", tooltip=nms_help)
-        self._stardist_nms_thresh_edit = self._entry(nms_cell, "", width=70)
-        self._stardist_nms_thresh_edit.setPlaceholderText("auto")
-        self._stardist_nms_thresh_edit.setToolTip(nms_help)
+        self._stardist_nms_thresh_edit = self._spec_entry(nms_cell, STARDIST_NMS)
         nms_cell.layout().addWidget(self._info_icon(nms_cell, nms_help))
         nms_cell.layout().addStretch(1)
 
@@ -427,14 +419,14 @@ class AnalyzeSegParamsMixin:
         errors: list[str] = []
         method = self._seg_method()
         if method == "stardist_seeded_watershed_cell":
-            cyto = self._cytoplasm_edit.text().strip()
-            nuc = self._nuclear_token_edit.text().strip()
+            cyto = self._form_state.cytoplasm_token.strip()
+            nuc = self._form_state.nuclear_token.strip()
             if not cyto:
                 errors.append("Watershed mode requires a cytoplasm channel.")
             if channels and cyto and cyto == nuc:
                 errors.append("The cytoplasm channel must differ from the segmentation channel.")
             try:
-                area = int(self._min_nucleus_area_edit.text().strip())
+                area = int(self._form_state.min_nucleus_area.strip())
                 if area <= 0:
                     errors.append("Minimum nucleus area must be a positive integer.")
             except ValueError:
@@ -458,8 +450,8 @@ class AnalyzeSegParamsMixin:
         phase = self._phase_token()
         slots = phase_role_conflicts(
             method, phase_token=phase,
-            nuclear_token=self._nuclear_token_edit.text(),
-            cytoplasm_token=self._cytoplasm_edit.text(),
+            nuclear_token=self._form_state.nuclear_token,
+            cytoplasm_token=self._form_state.cytoplasm_token,
         )
         label = {"nuclear": "segmentation channel", "cytoplasm": "cytoplasm channel"}
         return [
@@ -503,10 +495,9 @@ class AnalyzeSegParamsMixin:
         separate one (a nuclear stain no row lists), so any name can be typed, and a listed channel can be picked."""
         self._nuclear_token_edit = TextCombo(row)
         self._nuclear_token_edit.setText("NIR")
+        # The state follows the field on every change, typed or set, before anything reacts to it.
+        adopt(SEG_CHANNEL, self._nuclear_token_edit, self._form_binder)    # a spec: the state follows every change
         self._nuclear_token_edit.setFixedWidth(_SEG_CHANNEL_FIELD_W)
-        self._nuclear_token_edit.setToolTip(
-            "The channel the cells are found in. Type its name as it appears in the filenames, or pick one of the "
-            "channels listed above. A name that is not listed above is a separate channel, used only to find the cells.")
         row.layout().addWidget(self._nuclear_token_edit)
         # What the typed name is, as a notice (``widgets.notice``): a caution in the attention severity when the
         # name is not a listed channel, plain information when it is.
@@ -530,7 +521,7 @@ class AnalyzeSegParamsMixin:
                 field.set_options(listed)
         if phase_locked is None:
             phase_locked = self._seg_method() == "cellpose_labelfree" if hasattr(self, "_seg_method_cb") else False
-        token = edit.text().strip()
+        token = self._form_state.nuclear_token.strip()
         if not token or phase_locked:
             note.setVisible(False)
             return
@@ -570,8 +561,7 @@ class AnalyzeSegParamsMixin:
         if errors:
             self._set_status(self._segmentation_hint_lbl, "  ".join(errors), error=True)
             return
-        nanowell = getattr(self, "_nanowell_cb", None)
-        if nanowell is not None and nanowell.isChecked():
+        if self._form_state.nanowell_on:
             # The method selector is hidden in nanowell mode, so a hint on when to pick it is a hint about
             # nothing on screen. What still matters — no channel marked Phase — is an error, shown above.
             self._set_status(self._segmentation_hint_lbl, "")
@@ -612,5 +602,4 @@ class AnalyzeSegParamsMixin:
         the one blank/auto/out-of-range rule for every caller, instead of this
         form inventing a second one.
         """
-        return (self._stardist_prob_thresh_edit.text().strip(),
-                self._stardist_nms_thresh_edit.text().strip())
+        return (self._form_state.stardist_prob_thresh.strip(), self._form_state.stardist_nms_thresh.strip())

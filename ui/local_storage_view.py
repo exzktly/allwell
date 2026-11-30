@@ -23,10 +23,57 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QMessageBox
 
 from core import local_storage as ls
 from core.worker_bridge import run_off_thread
-from ui import buttons as ui_buttons
 from ui import dialog_chrome, text_roles, theme
+from ui.controls import spec as k
+from ui.controls.binding import Binder
+from ui.controls.build import render_actions, render_rows
+from ui.controls.spec import ControlSpec, Placement
+from ui.dialog_checklist import OptionRows
+from ui.dialog_store import DialogState
 from util.state_dir import gui_state_dir
 from widgets.card import Card
+
+
+def _ticked_areas(s) -> list:
+    return [a for a in s.context["areas"] if s.read(f"storage.{a.key}")]
+
+
+def _busy_reason(s) -> str | None:
+    return "Wait for the measuring or clearing in progress to finish." if s.context["working"] else None
+
+
+def _clear_label(s) -> str:
+    total = sum(s.context["sizes"].get(a.key, 0) for a in _ticked_areas(s))
+    return f"Clear {ls.format_bytes(total)}" if total else "Clear selected"
+
+
+def _clear_reason(s) -> str | None:
+    """Clear is on when a ticked area holds anything — a file of zero bytes or an empty leftover folder is still
+    something to clear."""
+    return _busy_reason(s) or (None if any(a.paths for a in _ticked_areas(s)) else "Tick an area that holds something.")
+
+
+def _open_folder() -> None:
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(gui_state_dir())))
+
+
+class _AreaRows(OptionRows):
+    """The rows host: each area's checkbox with its detail under it, and the warning of one that carries one."""
+
+    def __init__(self, card, layout, areas) -> None:
+        super().__init__(card, layout, [a.detail for a in areas])
+        self._areas = list(areas)
+
+    def add_row(self, caption, *widgets):
+        row = super().add_row(caption, *widgets)
+        area = self._areas.pop(0)
+        if area.confirm:
+            # The warning's first sentence; the whole of it is asked on Clear.
+            warn = text_roles.help_text(f"{area.confirm.split('. ')[0]}.", row)
+            text_roles.set_role(warn, text_roles.HELP, tone=text_roles.ATTENTION)
+            warn.setContentsMargins(theme.Spacing.lg + theme.Spacing.sm, theme.Spacing.xs, 0, 0)
+            row.layout().addWidget(warn)
+        return row
 
 
 class StorageDialog(QDialog):
@@ -55,18 +102,18 @@ class StorageDialog(QDialog):
         self._run_active = run_active
         #: The dataset folder the rows on screen describe.
         self._listed_dataset: Path | None = None
+        #: What the dialog's specs read — the areas, their sizes, whether it is busy — lives on its state, which the
+        #: specs reach without the dialog (a strong reference back would outlive Qt's deletion of it).
+        self.state = DialogState(areas=[], sizes={}, working=False).attach(self)
         #: The last clear's outcome, for the status line and for tests.
         self.last_result: ls.ClearResult | None = None
         #: The sentence describing that outcome. Kept, because a clear is
         #: followed by a re-survey, and the line must still say what the clear
         #: did once the new sizes are in.
         self._note = ""
-        self._working = False
         self._bridge = None
-        self._sizes: dict[str, int] = {}
-        self._areas: list[ls.CacheArea] = []
         self._boxes: dict[str, QCheckBox] = {}
-        self._ticked: dict[str, bool] = {}
+        self.binder = None
 
         layout = dialog_chrome.frame(self, "Storage", detail=str(gui_state_dir()))
         layout.addWidget(text_roles.help_text(
@@ -83,15 +130,43 @@ class StorageDialog(QDialog):
         layout.addWidget(self._status)
         layout.addStretch(1)
 
-        self._open_btn = ui_buttons.default("Open folder", self)
-        self._open_btn.clicked.connect(self._open_folder)
-        self._clear_btn = ui_buttons.destructive("Clear selected", self)
-        self._clear_btn.clicked.connect(self.clear_selected)
-        close = ui_buttons.default("Close", self)
-        close.clicked.connect(self.close)
+        # The foot has no primary: Clear throws files away, so it is the destructive kind and never the default.
+        self._foot_binder = Binder(self.state)
+        self._open_btn, self._clear_btn, close = render_actions([
+            ControlSpec(id="open", kind=k.ACTION, label="Open folder", place=Placement(k.DIALOG_FOOT),
+                        button=k.DEFAULT, on_press=lambda s: _open_folder()),
+            ControlSpec(id="clear", kind=k.ACTION, label=_clear_label, place=Placement(k.DIALOG_FOOT),
+                        button=k.DESTRUCTIVE, disabled=_clear_reason, on_press=lambda s: s.call("clear_selected")),
+            ControlSpec(id="close", kind=k.ACTION, label="Close", place=Placement(k.DIALOG_FOOT),
+                        button=k.DEFAULT, on_press=lambda s: s.call("close"))], self._foot_binder)
         layout.addWidget(dialog_chrome.footer(self, None, self._open_btn, self._clear_btn, close))
+        self._foot_binder.refresh()
 
         self.refresh()
+
+    @property
+    def _areas(self) -> list:
+        return self.state.context["areas"]
+
+    @_areas.setter
+    def _areas(self, value) -> None:
+        self.state.context["areas"] = list(value)
+
+    @property
+    def _sizes(self) -> dict:
+        return self.state.context["sizes"]
+
+    @_sizes.setter
+    def _sizes(self, value) -> None:
+        self.state.context["sizes"] = dict(value)
+
+    @property
+    def _working(self) -> bool:
+        return self.state.context["working"]
+
+    @_working.setter
+    def _working(self, value) -> None:
+        self.state.context["working"] = bool(value)
 
     # ── surveying ──────────────────────────────────────────────────────
 
@@ -128,26 +203,23 @@ class StorageDialog(QDialog):
         self._set_working(False, self._note)
 
     def _build_rows(self) -> None:
-        self._ticked.update({k: b.isChecked() for k, b in self._boxes.items()})
+        """One checkbox spec per area, bound to ``storage.<key>`` of the dialog's state (a tick survives a re-survey:
+        the state keeps it), its label naming the size the survey measured."""
         while self._rows.count():
             item = self._rows.takeAt(0)
             if item.widget() is not None:
                 item.widget().deleteLater()
-        self._boxes = {}
         for area in self._areas:
-            box = QCheckBox(
-                f"{area.label} — {ls.format_bytes(self._sizes.get(area.key, 0))}")
-            box.setChecked(self._ticked.get(area.key, area.default_on))
-            box.toggled.connect(lambda _on: self._sync_clear())
-            row = dialog_chrome.option_row(self._card, box, area.detail)
-            if area.confirm:
-                # The warning's first sentence; the whole of it is asked on Clear.
-                warn = text_roles.help_text(f"{area.confirm.split('. ')[0]}.", row)
-                text_roles.set_role(warn, text_roles.HELP, tone=text_roles.ATTENTION)
-                warn.setContentsMargins(theme.Spacing.lg + theme.Spacing.sm, theme.Spacing.xs, 0, 0)
-                row.layout().addWidget(warn)
-            self._rows.addWidget(row)
-            self._boxes[area.key] = box
+            if self.state.read(f"storage.{area.key}") is None:
+                self.state.values[f"storage.{area.key}"] = area.default_on
+        self.binder = Binder(self.state)
+        specs = [ControlSpec(id=f"area_{a.key}", kind=k.CHECKBOX, place=k.card("What to clear"),
+                             label=lambda s, a=a: f"{a.label} — {ls.format_bytes(s.context['sizes'].get(a.key, 0))}",
+                             bind=f"storage.{a.key}", disabled=_busy_reason) for a in self._areas]
+        built = render_rows(_AreaRows(self._card, self._rows, self._areas), specs, self.binder)
+        self._boxes = {a.key: built[f"area_{a.key}"].widget for a in self._areas}
+        self.binder.after_refresh(self._foot_binder.refresh)
+        self.binder.refresh()
         # The rows arrive after the window is shown: make room for them rather than draw them over one another.
         dialog_chrome.fit_to_content(self, grow_only=True)
 
@@ -159,24 +231,17 @@ class StorageDialog(QDialog):
 
     def _set_working(self, working: bool, text: str) -> None:
         self._working = working
-        for box in self._boxes.values():
-            box.setEnabled(not working)
         self._status.setText(text)
+        if self.binder is not None:
+            self.binder.refresh()
         self._sync_clear()
 
     def selected_keys(self) -> list[str]:
-        """Keys of the ticked areas, in the order listed."""
-        return [k for k, b in self._boxes.items() if b.isChecked()]
+        """Keys of the ticked areas, in the order listed, read from the state."""
+        return [a.key for a in self._areas if self.state.read(f"storage.{a.key}")]
 
     def _sync_clear(self) -> None:
-        """Enable Clear when a ticked area holds anything — a file of zero bytes
-        or an empty leftover folder is still something to clear."""
-        keys = set(self.selected_keys())
-        has_any = any(a.paths for a in self._areas if a.key in keys)
-        total = sum(self._sizes.get(k, 0) for k in keys)
-        self._clear_btn.setEnabled(not self._working and has_any)
-        self._clear_btn.setText(
-            f"Clear {ls.format_bytes(total)}" if total else "Clear selected")
+        self._foot_binder.refresh()
 
     # ── clearing ───────────────────────────────────────────────────────
 
@@ -234,4 +299,4 @@ class StorageDialog(QDialog):
         self.refresh()
 
     def _open_folder(self) -> None:
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(gui_state_dir())))
+        _open_folder()

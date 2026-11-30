@@ -212,6 +212,7 @@ def test_on_change_corrects_and_renders(playground_app, monkeypatch):
 
     app._playground_bg_cb.setCurrentText("sliding_disk")
     app._playground_radius_edit.setText("12")
+    app._playground_radius_edit.editingFinished.emit()
     st.source = "corrected"
     C.playground_on_change(app._ctx)
     assert st.base_rgb is not None
@@ -298,8 +299,9 @@ def test_qc_size_filter_drops_out_of_range_cells(playground_app, monkeypatch):
     # own colour, so "is this pixel white" no longer means "is this cell in".
     drawn = (st.base_rgb > 0).any(axis=2)
     assert int(drawn.sum()) == 109                              # both cells
-    # qc_min_area is read from the widget each change — drive the widget.
+    # qc_min_area is a spec: the field writes it when its edit finishes — drive the field.
     app._playground_qc_min_area_edit.setText("20")
+    app._playground_qc_min_area_edit.editingFinished.emit()
     C.playground_on_change(app._ctx)
     drawn = (st.base_rgb > 0).any(axis=2)
     assert int(drawn.sum()) == 100                              # small one dropped
@@ -314,8 +316,9 @@ def test_per_source_lut_memory(playground_app, monkeypatch):
     seg = app._playground_source_seg
     seg.setCurrentByData("raw")
     app._playground_lmin_entry.setText("10")
-    app._playground_lmax_entry.setText("800")
     app._playground_lmin_entry.editingFinished.emit()
+    app._playground_lmax_entry.setText("800")
+    app._playground_lmax_entry.editingFinished.emit()
     seg.setCurrentByData("corrected")
     assert app._playground_lmin_entry.text() == "auto"      # corrected: own (auto)
     seg.setCurrentByData("raw")
@@ -381,9 +384,12 @@ def test_auto_lut_stays_live_and_reflects_param_changes(playground_app, monkeypa
     monkeypatch.setattr(C, "_load_mask_array", lambda *a, **k: None)
     app._playground_bg_cb.setCurrentText("robust_mesh")
     app._playground_radius_edit.setText("100")
+    app._playground_radius_edit.editingFinished.emit()
     st.source = "corrected"
 
     app._playground_mesh_sigma_edit.setText("1.0")
+
+    app._playground_mesh_sigma_edit.editingFinished.emit()
     C.playground_on_change(app._ctx)
     a = st.base_rgb.copy()
     # The LUT entries are left as "auto" (live), not clobbered with numbers.
@@ -391,6 +397,8 @@ def test_auto_lut_stays_live_and_reflects_param_changes(playground_app, monkeypa
     assert app._playground_lmax_entry.text() == "auto"
 
     app._playground_mesh_sigma_edit.setText("5.0")
+
+    app._playground_mesh_sigma_edit.editingFinished.emit()
     C.playground_on_change(app._ctx)
     assert not np.array_equal(a, st.base_rgb)
 
@@ -434,8 +442,13 @@ def test_activating_playground_calls_on_change_exactly_once(loaded_app):
         build_pending = app._ctx.runtime.centre.build_pending
         if build_pending is not None:
             build_pending("Image Browser")
+        # The user's path: the Image Browser section is opened, then its Playground sub-tab. Without the first step
+        # the notebook stays on Home and the sub-tab's activation never runs, so a count of one could only come from
+        # some incidental call during the build.
+        assert app._notebook.setCurrentByName("Image Browser")
         sub = app._ctx.runtime.image_browser.subtabs
         idx = next(i for i in range(sub.count()) if sub.tabText(i) == "Playground")
+        calls.clear()
         sub.setCurrentIndex(idx)   # fires on_image_browser_subtab_changed for real
         assert len(calls) == 1
     finally:
@@ -473,8 +486,17 @@ def test_repeat_on_change_with_unchanged_frame_and_params_skips_correction(
 
     # A real change (radius) invokes it again.
     app._playground_radius_edit.setText("99")
+    app._playground_radius_edit.editingFinished.emit()
     C.playground_on_change(app._ctx)
     assert len(calls) == 1
+
+
+def _on_cutoff_box(app):
+    """The Plotting band's ON cutoff box, on the page its row opens (a spec built when the row is pressed)."""
+    from tests._fold_change_page import open_row, spec_widget
+
+    assert app._notebook.setCurrentByName("Plotting")
+    return spec_widget(open_row(app._ctx, "ON threshold"), "plotting_on_cutoff")
 
 
 def test_ctxbar_threshold_box_reflects_set_value(loaded_app):
@@ -484,14 +506,17 @@ def test_ctxbar_threshold_box_reflects_set_value(loaded_app):
     app = loaded_app
     from review.features.home.cell_gating.controller import cell_gating_on_threshold_frac_on_change
     from review.core.channel_state_controller import set_active_channel
+    row = app._ctx.widgets.get("_plotting_thresh_frac_btn")
     set_active_channel(app._ctx, "gfp")
     app._cell_gating_thresh_frac_edits["gfp"].setText("123")
     cell_gating_on_threshold_frac_on_change(app._ctx)
-    assert app._plotting_thresh_frac_stepper.value() == 123.0
+    assert row.text().startswith("ON threshold: 123 ")
+    assert _on_cutoff_box(app).value() == 123.0
     app._cell_gating_thresh_frac_edits["mcherry"].setText("77")
     cell_gating_on_threshold_frac_on_change(app._ctx)
     set_active_channel(app._ctx, "mcherry")
-    assert app._plotting_thresh_frac_stepper.value() == 77.0
+    assert row.text().startswith("ON threshold: 77 ")
+    assert _on_cutoff_box(app).value() == 77.0
 
 
 def test_ctxbar_threshold_box_loads_saved_value(viewer_app, mini_dataset):
@@ -504,17 +529,21 @@ def test_ctxbar_threshold_box_loads_saved_value(viewer_app, mini_dataset):
     pinfo.write_text(json.dumps(info))
     viewer_app._load_path(mini_dataset)
     assert viewer_app._app_state.channel.active_channel == "gfp"
-    assert viewer_app._plotting_thresh_frac_stepper.value() == 200.0
+    assert viewer_app._ctx.widgets.get("_plotting_thresh_frac_btn").text().startswith("ON threshold: 200 ")
+    assert _on_cutoff_box(viewer_app).value() == 200.0
 
 
 def test_ctxbar_threshold_box_does_not_grab_focus(loaded_app):
-    """The threshold box must not auto-grab keyboard focus on show — ClickFocus
-    on the stepper and its inner edit so it only focuses on click."""
-    from PySide6.QtCore import Qt
-    stp = loaded_app._plotting_thresh_frac_stepper
-    assert stp.focusPolicy() == Qt.ClickFocus
-    edit = getattr(stp, "_edit", None)
-    assert edit is not None and edit.focusPolicy() == Qt.ClickFocus
+    """The threshold box must not auto-grab keyboard focus on show. It is
+    built only when its row is pressed (a page of the inspector, built then
+    and deleted when it leaves), so no box exists when the window first
+    shows, and none has the focus."""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    boxes = [w for w in loaded_app.findChildren(QWidget) if w.property("specId") == "plotting_on_cutoff"]
+    assert boxes == [], "the ON cutoff box exists before its row was pressed"
+    focus = QApplication.focusWidget()
+    assert focus is None or focus.property("specId") != "plotting_on_cutoff"
 
 
 def test_threshold_change_redraws_scope_plots(loaded_app, monkeypatch):

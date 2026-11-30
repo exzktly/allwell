@@ -140,12 +140,10 @@ def test_the_nanowells_excluded_button_draws_one_arrow(host):
 
     registered = {}
     ctx = SimpleNamespace(widgets=SimpleNamespace(register=lambda key, w: registered.__setitem__(key, w)))
-    well_cb = SimpleNamespace(currentData=lambda: "A01")
-    controls = build_exclude_controls(ctx, well_cb)
+    controls = build_exclude_controls(ctx)
     button = controls.excluded
     button.setParent(host)
     host.layout().addWidget(button)
     fill_excluded(button, ["A01", "A02"], ctx)
     assert button.text() == "Excluded (2)"
     assert _arrows(button) == 1 and draws_menu_indicator(button)
-    controls.exclude.deleteLater()

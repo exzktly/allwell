@@ -35,27 +35,27 @@ from pathlib import Path
 from ui import theme
 
 from PySide6.QtWidgets import (
-    QComboBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QListWidgetItem,
     QMessageBox,
     QWidget,
 )
 
 from review.core.lazy import lazy as _lazy
 from widgets.form_grid import FormGrid
-from review.features.batch_export._page import form_row, hug
+from review.features.batch_export._page import form_row
 from review.features.batch_export._common import (
     BarGroup,
     _groups_with_loaded_wells,
     _logger as _shared_logger,
     unique_export_stem,
 )
+from review.features.batch_export import controls
 from review.features.batch_export._panels import Panel
+from review.features.batch_export.state import ResponseOptions
+from ui.controls.build import render_rows
 from review.features.batch_export.base_panel import (
-    BatchExportPanel, SkippedJob, _scale_choice,
+    BatchExportPanel, SkippedJob, _AttrRegistry, _FormRows,
 )
 
 # Response Curves is a removable feature, so every symbol comes through a lazy
@@ -86,7 +86,6 @@ _VAR_COMBO_MIN_W = 180
 _BOUND_EDIT_W = 90
 
 #: What the Series combo says when the figure is one curve per timepoint.
-_NO_SERIES = "None"
 
 def _parse_bound(text: str) -> float | None:
     """A pinned plateau, or ``None`` for a blank or unreadable field.
@@ -198,61 +197,50 @@ class ResponseBatchExportPanel(BatchExportPanel):
         ]
 
     def _build_variable_rows(self, form: FormGrid) -> None:
-        """The x variable and the series split."""
-        self._x_var_cb = QComboBox()
-        self._x_var_cb.setMinimumWidth(_VAR_COMBO_MIN_W)
-        self._x_var_cb.setToolTip(
-            "The Number sample variable the curves are plotted against.\n"
-            "Text variables group and color perfectly well but have nowhere to "
-            "sit on a numeric axis, so they are not offered here.")
-        form_row(form, "X variable", hug(self._x_var_cb))
+        """The x variable and the series split, as specs (``controls.RESPONSE_SPECS``) bound to ``self._resp``.
 
-        self._series_var_cb = QComboBox()
-        self._series_var_cb.setMinimumWidth(_VAR_COMBO_MIN_W)
-        self._series_var_cb.setToolTip(
-            "A second variable whose values split each timepoint into separate "
-            "curves — one line per (timepoint, value).\n"
-            "Without it, two conditions dosed on one plate are drawn as a "
-            "single line doubling back at every dose.")
-        form_row(form, "Series", hug(self._series_var_cb))
-        self._x_var_cb.currentIndexChanged.connect(
-            lambda _i: self._refresh_series_combo())
+        No "X scale:" row of its own. The Axes block already carries one control for this axis, and two controls for
+        one setting is worse than either: ``_save_figure`` pins the AXES answer *after* the render, so the AXES combo
+        silently won while this row went on showing whatever it was left on. Its vocabulary moved into that combo
+        instead — see ``_scale_combo_labels``."""
+        self._resp = ResponseOptions()
+        specs = {spec.id: spec for spec in controls.RESPONSE_SPECS}
+        rows = _FormRows(form)
+        rows.hugged = True
+        registry = _AttrRegistry(self)
+        render_rows(rows, [specs["x_var"], specs["series"]], self._cmd_binder, registry=registry)
+        for name in ("_x_var_cb", "_series_var_cb"):
+            getattr(self, name).setMinimumWidth(_VAR_COMBO_MIN_W)
         self._refresh_variable_combos()
 
-        # No "X scale:" row of its own. The Axes block already carries
-        # one control for this axis, and two controls for one setting is worse
-        # than either: ``_save_figure`` pins the AXES answer *after* the render,
-        # so the AXES combo silently won while this row went on showing whatever
-        # it was left on. Its vocabulary moved into that combo instead — see
-        # ``_scale_combo_labels``.
-
     def _build_fit_rows(self, form: FormGrid) -> None:
-        """The fit model and its pinned plateaus, shared by every curve."""
+        """The fit model and its pinned plateaus, shared by every curve, as specs bound to ``self._resp``."""
+        self._fit_models = [model for _label, model in self._fit_model_offer()]
+        if not self._resp.fit_model and self._fit_models:
+            self._resp.fit_model = self._fit_models[0]
         row = QHBoxLayout()
-        self._fit_model_cb = QComboBox()
-        self._fit_models: list[str] = []
-        for label, model in _fit_model_labels():
-            self._fit_model_cb.addItem(label)
-            self._fit_models.append(model)
-        self._fit_model_cb.setToolTip(
-            "Off by default: a fitted line through points is an assertion about "
-            "the shape of the response, and it should be the user who makes "
-            "it.\nA curve that cannot be fitted draws no line and says why, on "
-            "the figure and in the CSV.")
-        row.addWidget(self._fit_model_cb)
 
-        row.addWidget(QLabel("Top"))
-        self._fit_top_edit = QLineEdit()
+        class _Inline:
+            def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
+                if caption:
+                    row.addWidget(QLabel(caption))
+                for w in widgets:
+                    row.addWidget(w)
+                return widgets[0]
+
+        specs = {spec.id: spec for spec in controls.RESPONSE_SPECS}
+        registry = _AttrRegistry(self)
+        for spec_id in ("fit_model", "fit_top", "fit_bottom"):
+            render_rows(_Inline(), [specs[spec_id]], self._cmd_binder, registry=registry)
         self._fit_top_edit.setFixedWidth(_BOUND_EDIT_W)
-        self._fit_top_edit.setPlaceholderText("free")
-        row.addWidget(self._fit_top_edit)
-        row.addWidget(QLabel("Bottom"))
-        self._fit_bottom_edit = QLineEdit()
         self._fit_bottom_edit.setFixedWidth(_BOUND_EDIT_W)
-        self._fit_bottom_edit.setPlaceholderText("free")
-        row.addWidget(self._fit_bottom_edit)
         row.addStretch(1)
         form_row(form, "Fit", row)
+        self._cmd_binder.refresh()
+
+    def _fit_model_offer(self) -> list[tuple[str, str]]:
+        """``(label, model)`` for each fit the tab offers, "no fit" first."""
+        return list(_fit_model_labels())
 
     def _init_timepoints(self) -> None:
         """Fill the timepoint list from the dataset, everything selected.
@@ -266,15 +254,12 @@ class ResponseBatchExportPanel(BatchExportPanel):
         """
         from review.core.timepoint_sync import plottable_timepoints
 
-        self._tp_lb.clear()
         try:
             timepoints = [float(t) for t in plottable_timepoints(self._ctx)]
         except Exception:
             _logger.exception("Response batch export: reading timepoints failed")
             timepoints = []
-        for tp in sorted(set(timepoints)):
-            self._tp_lb.addItem(QListWidgetItem(f"{tp:g}"))
-        self._tp_select_all()
+        self._set_timepoints(f"{tp:g}" for tp in sorted(set(timepoints)))
 
     def showEvent(self, event) -> None:  # type: ignore[override]
         super().showEvent(event)
@@ -284,7 +269,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         # variables of the previous dataset exports against a variable this
         # plate does not have, and the empty figure blames the user's fill.
         self._refresh_variable_combos()
-        if self._tp_lb.count() == 0:
+        if not self._tps.options:
             self._init_timepoints()
 
     # ── variables ────────────────────────────────────────────────────────
@@ -303,54 +288,38 @@ class ResponseBatchExportPanel(BatchExportPanel):
         vset = self._variable_set()
         return list(getattr(vset, "variables", ()) or [])
 
+    def _series_variables(self) -> list:
+        """Every variable but the one on the x axis.
+
+        Excluded because a series on the axis variable draws one curve per dose with a single point on each — every
+        line one point long, which is not a curve. ``collect_response`` filters it out anyway; offering it would be a
+        control whose only effect is to be ignored."""
+        on_x = self._resp.x_var
+        return [v for v in self._all_variables() if v.id != on_x]
+
+    def _reconcile_variables(self) -> None:
+        """Keep the pick where it survives, by **id**: a name is renamed and an index moves the moment another
+        variable is defined, and either would silently re-point the export at a different variable. A lost x falls
+        to the first Number variable; a lost series to *None*."""
+        resp = self._resp
+        numeric = [v.id for v in self._numeric_variables()]
+        if resp.x_var not in numeric:
+            resp.x_var = numeric[0] if numeric else ""
+        if resp.series not in {v.id for v in self._series_variables()}:
+            resp.series = ""
+
+    def _set_response_option(self, name: str, value: str) -> None:
+        """The state half of the Response rows; a new x variable also drops a series that is now the axis."""
+        setattr(self._resp, name, value)
+        if name == "x_var":
+            self._reconcile_variables()
+
     def _refresh_variable_combos(self) -> None:
-        """Repopulate X and Series, keeping the user's pick where it survives.
-
-        By **id**, held as item data. A name is renamed and an index moves the
-        moment another variable is defined, and either would silently re-point
-        the export at a different variable while the combo went on reading the
-        same word.
-        """
-        combo = getattr(self, "_x_var_cb", None)
-        if combo is None:
+        """Re-read the X and Series lists (variables arrive with a dataset, often opened after this panel was built)."""
+        if getattr(self, "_resp", None) is None:
             return
-        previous = combo.currentData()
-        blocked = combo.blockSignals(True)
-        try:
-            combo.clear()
-            for variable in self._numeric_variables():
-                combo.addItem(variable.name, variable.id)
-            index = combo.findData(previous) if previous else -1
-            combo.setCurrentIndex(index if index >= 0 else 0)
-        finally:
-            combo.blockSignals(blocked)
-        self._refresh_series_combo()
-
-    def _refresh_series_combo(self) -> None:
-        """Offer every variable but the one on the x axis.
-
-        Excluded because a series on the axis variable draws one curve per dose
-        with a single point on each — every line one point long, which is not a
-        curve. ``collect_response`` filters it out anyway; offering it here
-        would be a control whose only effect is to be ignored.
-        """
-        combo = getattr(self, "_series_var_cb", None)
-        if combo is None:
-            return
-        on_x = self._x_var_cb.currentData() if self._x_var_cb is not None else ""
-        previous = combo.currentData()
-        blocked = combo.blockSignals(True)
-        try:
-            combo.clear()
-            combo.addItem(_NO_SERIES, "")
-            for variable in self._all_variables():
-                if variable.id == on_x:
-                    continue
-                combo.addItem(variable.name, variable.id)
-            index = combo.findData(previous) if previous else -1
-            combo.setCurrentIndex(index if index >= 0 else 0)
-        finally:
-            combo.blockSignals(blocked)
+        self._reconcile_variables()
+        self._cmd_binder.refresh()
 
     # ── the run ──────────────────────────────────────────────────────────
     @staticmethod
@@ -366,7 +335,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
 
     def _selected_log_x(self) -> bool | None:
         """The x scale this run asked for, from the AXES row."""
-        return _scale_choice(self._x_scale_cb)
+        return self._snapshot_axes().x_log
 
     def _selected_fit(self) -> tuple[str, float | None, float | None]:
         """``(model, fixed_top, fixed_bottom)`` from this panel's own controls.
@@ -378,12 +347,9 @@ class ResponseBatchExportPanel(BatchExportPanel):
         the one making. ``test_the_fit_model_offer_matches_the_tab_s`` pins that
         ordering, so the assumption is held rather than trusted.
         """
-        index = self._fit_model_cb.currentIndex()
-        model = (self._fit_models[index]
-                 if 0 <= index < len(self._fit_models) else self._fit_models[0])
-        return (model,
-                _parse_bound(self._fit_top_edit.text()),
-                _parse_bound(self._fit_bottom_edit.text()))
+        resp = self._resp
+        model = resp.fit_model if resp.fit_model in self._fit_models else self._fit_models[0]
+        return (model, _parse_bound(resp.top), _parse_bound(resp.bottom))
 
     def _run_batch(self) -> None:
         if self._run_is_refused():
@@ -395,7 +361,8 @@ class ResponseBatchExportPanel(BatchExportPanel):
             QMessageBox.warning(self, "No groups",
                                 "Define at least one non-empty group.")
             return
-        variable_id = str(self._x_var_cb.currentData() or "")
+        self._flush_text_fields()
+        variable_id = self._resp.x_var
         if not variable_id:
             QMessageBox.warning(
                 self, "No x variable",
@@ -423,13 +390,13 @@ class ResponseBatchExportPanel(BatchExportPanel):
         # whatever the user has left the panel on by the time it runs. A run
         # exports one configuration or, if the user moves a control, still one:
         # the one that was on screen when they pressed the button.
-        fmt = self._fmt_cb.currentText()
+        fmt = self._out.fmt
         channel = (self._selected_export_channel()
                    or self._ctx.state.channel.active_channel or "")
         metric_key = self._selected_export_metric_key("_response_channel_cb")
         metric_label = self._selected_metric_label()
         val_col = self._export_val_col_for("_response_channel_cb")
-        series_id = str(self._series_var_cb.currentData() or "")
+        series_id = self._resp.series
         log_x = self._selected_log_x()
         fit_model, fit_top, fit_bottom = self._selected_fit()
         use_sem = bool(self._ctx.state.plot.use_sem)
@@ -541,10 +508,8 @@ class ResponseBatchExportPanel(BatchExportPanel):
         return kwargs
 
     def _selected_metric_label(self) -> str:
-        combo = getattr(self, "_response_channel_cb_metric", None)
-        if combo is None:
-            return "Mean Intensity"
-        return str(combo.currentText() or "Mean Intensity")
+        pick = self._picks.get("_response_channel_cb")
+        return (pick.metric if pick is not None else "") or "Mean Intensity"
 
     def _draws_fraction(self, metric_key: str) -> bool:
         from review.data.metric_labels import FRACTION_METRIC_KEY

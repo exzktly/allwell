@@ -61,7 +61,7 @@ class AnalyzeInputMixin:
         fired. Saying so costs a refusal the user can act on; failing open costs
         a run.
         """
-        raw_str = self._input_edit.text().strip() if hasattr(self, "_input_edit") else ""
+        raw_str = self._form_state.input_dir.strip() if hasattr(self, "_input_edit") else ""
         if not raw_str:
             return None
         try:
@@ -124,8 +124,8 @@ class AnalyzeInputMixin:
         for tok in tokens[1:]:
             self._fluor_add_row(tok)
         sm = {str(t).strip().lower() for t in (smfish or [])}
-        for e, s_cb, p_cb, _b in self._fluor_rows:
-            tok = e.text().strip().lower()
+        for (_e, s_cb, p_cb, _b), chan in zip(self._fluor_rows, self._form_state.channels):
+            tok = chan.name.strip().lower()
             s_cb.setChecked(tok in sm)
             p_cb.setChecked(bool(ph) and tok == ph.lower())
 
@@ -268,7 +268,7 @@ class AnalyzeInputMixin:
         """
         if self._suspend_output_refresh:
             return
-        raw_str = self._input_edit.text().strip()
+        raw_str = self._form_state.input_dir.strip()
         pending = getattr(self, "_pending_input", None)
         if pending is not None and pending[0] != raw_str:
             # The user replaced the queued job's output with a real folder.

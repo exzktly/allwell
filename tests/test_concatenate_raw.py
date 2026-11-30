@@ -179,7 +179,7 @@ def test_stray_output_without_a_sidecar_is_named_as_neither_raw_nor_analysed(tmp
 
 
 def test_the_page_field_hint_gives_the_same_specific_reason(tmp_path):
-    from datasets.concatenate.view import _is_dataset
+    from datasets.concatenate.controls import is_dataset as _is_dataset
 
     (tmp_path / "loose").mkdir()
     (tmp_path / "loose" / "E_DAPI_A01_f0_0h.tif").write_bytes(b"x")

@@ -620,8 +620,9 @@ click it. The click is saved in `in/nanowell_anchors.json`
 beside the acquisition record; the run snaps it to the nearest nanowell, so it only has to land on the square.
 When several wells and timepoints need an anchor — the usual state after a run — open the Nanowells page's
 **QC** view, which shows every timepoint needing a look at a glance, and resolve them one class at a time
-instead of picking each one. Choose the class under **Problem** in the Display page's *QC* section (each listed with
-its count — *not addressed*, *contradicted*, *inconclusive*, *partial*, *not located*) and press **Resolve** on the
+instead of picking each one. Choose the class under **Problem** in the Display page's *QC* section (one pop-up list with an entry for each,
+named with its count — *not addressed*, *contradicted*, *inconclusive*, *partial*, *not located*; hover an entry
+for what it means) and press **Resolve** on the
 band (*Resolve: 330 timepoints*), or
 simply **click any cell** that needs a look: that timepoint opens, and the walk goes on through every other
 timepoint of the same class. Each one opens where it is fixed, with the **Resolve** page of the Inspector (opened
@@ -2419,7 +2420,7 @@ because none of it applies:
   again once the host is reachable to bring the rest home. A well whose CSV did
   not arrive is not given the new settings record either, so the next run
   recomputes it rather than taking the old numbers as current.
-- **Dry-run cleanup.** Only selectable while auto-delete is on. Logs the path,
+- **Dry-run cleanup.** Only selectable while auto-delete is on (greyed, with "Turn on Auto-delete remote files when done to dry-run it", while it is off). Logs the path,
   file count and total bytes of every remote directory that *would* be removed
   at end of run, and removes nothing — worth one run on a shared host before
   trusting auto-delete on it.
@@ -5660,7 +5661,8 @@ average intensity of the ON cells and there are none to average.
   **per-FOV spread** toggle, which treats each field of view as a replicate so
   the band reflects field-to-field variability (for a multi-well group every
   FOV across *all* its wells is pooled as an independent replicate — see the
-  pseudo-replication note under [Statistics](#statistics)); the shared
+  pseudo-replication note under [Statistics](#statistics)); with replicate sets active the toggle stays live and
+  computes each set's spread across the FOVs of its wells; the shared
   [Fold-change](#fold-change-normalization) dropdowns (all three panels — mean,
   fraction-on, and N — normalize together).
 - **Optimal use** — turn on FOV spread when you have several fields per well
@@ -6141,7 +6143,7 @@ cells it kept.
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
   well), **Color by time** (one well → a single cloud's trajectory; several
   wells → auto-stacked one panel per well so the time-coloured clouds don't
-  overlap) together under **Display**; **Apply gates** (below) is on the
+  overlap) together under **Display**; **Cells** (below) is on the
   band, beside the timepoints, because it changes which cells are plotted. **Show
   gates** is in the Appearance tab; **draw rectangular gates** by dragging
   on the canvas.
@@ -6165,11 +6167,11 @@ cells it kept.
   changes no number. A saved plot remembers it, and says so if the set has been
   deleted since. The per-cell export gains an `in_saved_cells[<set>]` column (1 /
   0, blank for a well segmented again since the set was saved).
-- **Apply gates** (on the band). This plot is the one place that shows the *whole* cloud even
+- **Cells: All | In gates** (on the band). This plot is the one place that shows the *whole* cloud even
   when your gates are filtering everything else — that is deliberate, because
   you draw the gates here and need to see what falls outside them to judge or
-  resize a box. Switch **Plot only the gated cells** on to plot only the cells inside the
-  boxes shown here; the title gains a `· gate-filtered` tag so a copied or saved
+  resize a box. Choose **In gates** to plot only the cells inside the
+  boxes shown here (**All**, the default, plots the whole cloud); the title gains a `· gate-filtered` tag so a copied or saved
   figure says which it is — and so a filter left on still announces itself. It filters against the boxes on screen, so it always
   agrees with what you are looking at, and it needs nothing switched on
   elsewhere. Two things to know: it is a *view* filter — it changes nothing
@@ -6200,7 +6202,7 @@ cells it kept.
 - **Optimal use** — draw a gate around a population of interest, then open Cell
   Gating and tick *Use scatter-plot gates* to make that gate define which cells
   count in every plot, statistic, and export. Watch the **Included for analysis**
-  count there to confirm it took effect. **Plot only the gated cells** back on the scatter is
+  count there to confirm it took effect. **Cells: In gates** on the scatter is
   a separate, view-only convenience for looking at just the gated cells.
 
 ### Distribution
@@ -6568,7 +6570,7 @@ tab, then:
 4. **Export** / **Copy** / **Save** (row-1 buttons) write the data / figure out
    (see below).
 
-**Standardize (z-score).** The **Standardize** checkbox z-scores every feature
+**Standardize (z-score).** The **Standardize** switch z-scores every feature
 column — subtract its mean, divide by its standard deviation — *before* PCA and
 clustering. This is on by default and almost always what you want: multivariate
 features live on wildly different scales (raw intensities in the thousands next
@@ -11385,7 +11387,9 @@ recognises both screens and offers phone layout on either, whichever way the
 phone is held, and at any display scale the remote desktop uses (100 %,
 125 %, 150 % and so on). If the remote desktop is set to a resolution other than the
 Duo's own and no offer appears, tap the phone icon to switch. Buttons stay a
-thumb's size and text stays at the chosen text size on each.
+thumb's size and text stays at the chosen text size on each. A greyed control
+says why when you tap it: the reason you would see by hovering at a desk
+appears beside it for a few seconds.
 
 - **Folded**, the screen is a little wider than a regular phone's and laid out
   like one: one column, the controls at the bottom.

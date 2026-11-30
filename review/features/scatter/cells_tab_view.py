@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
+from review.core.multi_pickers import plain_picker
+from review.core.ui_helpers import multiselect_button_text
 
 from PySide6.QtWidgets import (
-    QComboBox, QLabel, QVBoxLayout,
+    QComboBox, QVBoxLayout,
     QWidget,
 )
 
 from review.core.inspector_panels import make_popover_button
+from review.features.scatter import controls as scatter_controls
 from review.features.scatter._axes_page import AxesPage
 from review.core.ui_helpers import (
     make_plot_area,
     build_plot_save_menu, make_style_button,
     plotting_band_slot)
-from review.core.saved_set_combo import SavedSetHighlightCombo
 from review.features.scatter._cell_rings import paint_focus_ring
 from review.features.scatter.controller import redraw_scatter_orchestrate
 from review.features.scatter.tp_selector_view import open_timepoint_selector
-from review.features.scatter.controller import on_scatter_axis_change
 from review.features.scatter.controller import update_scatter_tp_selection_display
 from functools import partial
 from review.features.export.service import (
@@ -29,8 +30,10 @@ from review.features.scatter.callbacks import on_scatter_motion
 from review.features.scatter.gating import (
     on_gate_edit_motion, on_gate_edit_press, on_gate_edit_release,
 )
-from review.features.scatter._observations import build_axis_controls
-from ui import buttons
+
+
+#: The per-cell page's four axis specs, in the order its Axes page lists them.
+_CELLS_AXIS_IDS = ("ch_x", "metric_x", "ch_y", "metric_y", "nw_x", "nw_y", "nw_subset", "nw_baseline")
 
 
 def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
@@ -52,51 +55,28 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
     parent = plot_area
 
     ctrl = plotting_band_slot(ctx, "Scatter Plot", "cells")
-    axes = AxesPage(ctx, ctrl)
+    binder = scatter_controls.binder_for(ctx)
 
-    # Per-axis channel + property selectors. The scatter tab overrides
-    # Plotting's band channel/property combos (those are hidden when
-    # Scatter Plot is the active plotting subtab) because each axis
-    # needs to render an independent column.
-    from review.data.metric_labels import METRIC_ORDER as _METRIC_ORDER
-    ch_x_cb = reg.register("_scatter_ch_x_cb", QComboBox(ctrl))
-    ch_x_cb.addItems(["GFP"])
-    ch_x_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    ch_x_cb.currentIndexChanged.connect(lambda _i: on_scatter_axis_change(ctx, "x"))
-    axes.add_scope("X channel", ch_x_cb)
-    reg.register("_scatter_ch_x_var", ch_x_cb)
+    # Per-axis channel + property selectors, on the Axes page. The scatter tab overrides Plotting's band channel/property
+    # combos (those are hidden when Scatter Plot is the active plotting subtab) because each axis needs to render an
+    # independent column. They are specs (``controls.SPECS``) kept on ``ScatterState`` by the page's binder, and the page
+    # holds nothing else, so it is built for the inspector when its row is pressed (``AxesPage``): its combos exist only
+    # while it is on show, and everything reads the state instead.
+    from ui.controls.build import render_rows
+    from review.core import inspector_panels
 
-    metric_x_cb = reg.register("_scatter_metric_x_cb", QComboBox(ctrl))
-    metric_x_cb.addItems(_METRIC_ORDER)
-    metric_x_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    metric_x_cb.currentIndexChanged.connect(lambda _i: redraw_scatter_orchestrate(ctx))
-    axes.add_scope("X property", metric_x_cb)
-    reg.register("_scatter_metric_x_var", metric_x_cb)
-
-    ch_y_cb = reg.register("_scatter_ch_y_cb", QComboBox(ctrl))
-    ch_y_cb.addItems(["GFP"])
-    ch_y_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    ch_y_cb.currentIndexChanged.connect(lambda _i: on_scatter_axis_change(ctx, "y"))
-    axes.add_scope("Y channel", ch_y_cb)
-    reg.register("_scatter_ch_y_var", ch_y_cb)
-
-    metric_y_cb = reg.register("_scatter_metric_y_cb", QComboBox(ctrl))
-    metric_y_cb.addItems(_METRIC_ORDER)
-    metric_y_cb.setSizeAdjustPolicy(QComboBox.AdjustToContents)   # widest entry, refitted when repopulated
-    metric_y_cb.currentIndexChanged.connect(lambda _i: redraw_scatter_orchestrate(ctx))
-    axes.add_scope("Y property", metric_y_cb)
-    reg.register("_scatter_metric_y_var", metric_y_cb)
-    # Under Observations: Nanowells these four give way to an X / Y nanowell-metric pair.
-    build_axis_controls(ctx, axes, "cells")
-    axes.finish()
+    axes = AxesPage(ctx, ctrl, binder, [s for s in scatter_controls.SPECS if s.id in _CELLS_AXIS_IDS], "cells")
+    reg.register("_scatter_axes_btn", axes.button)
+    binder.after_refresh(lambda: inspector_panels.refresh(axes.button))
     ctrl.add_scope("", axes.button)
 
     # Self-describing — the button's own text carries the "Timepoints: …
     # selected" readout (see update_scatter_tp_selection_display), so it needs
     # no separate caption or count label beside it.
-    tp_button = reg.register("_scatter_tp_button", buttons.default("Timepoints: none", ctrl))
-    tp_button.setProperty("variant", "default")
-    tp_button.clicked.connect(lambda _=False: _open_timepoint_selector(ctx))
+    tp_button = plain_picker(
+        ctx, binder, next(s for s in scatter_controls.SPECS if s.id == "timepoints"), ctrl,
+        lambda: multiselect_button_text("Timepoints", ctx.runtime.scatter.tp_selections or {}),
+        lambda: _open_timepoint_selector(ctx))
     ctrl.add_scope("", tp_button)
     # Hidden legacy single-tp combo — kept so export / save-figure paths that
     # still read ``_scatter_tp_var.currentText()`` see a valid timepoint string
@@ -118,63 +98,19 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
         "Scatter display options: layout, color-by-time and a highlighted set of saved cells")
     ctrl.add_action(_disp_btn)
 
-    # Layout: overlay every group on one axis (default, interactive) or stack
-    # one group per axis below the other (view-only comparison) — mirrors the
-    # Distribution tab's Overlay / Faceted choice.
-    _disp_lay.addWidget(QLabel("Layout", _disp_panel))
-    layout_cb = reg.register("_scatter_layout_cb", QComboBox(_disp_panel))
-    layout_cb.addItems(["Overlay", "Separate axes"])
-    layout_cb.currentIndexChanged.connect(
-        lambda _i: redraw_scatter_orchestrate(ctx))
-    _disp_lay.addWidget(layout_cb)
-    reg.register("_scatter_layout_var", layout_cb)
+    # Layout and Color by time are specs (``controls.SPECS``), rendered as rows of the Display page and kept on the
+    # state by the page's binder.
+    from ui.controls.build import ColumnRows, render_band
+    drawn = render_rows(ColumnRows(_disp_panel, _disp_lay),
+                        [s for s in scatter_controls.SPECS if s.place.home == "appearance"], binder, registry=reg)
+    reg.register("_scatter_layout_var", drawn["layout"].widget)   # legacy alias → same widget
+    # Which cells are plotted — all of them, or only those inside the gate boxes — is on the band with the other
+    # choices of what is plotted: it narrows the cloud, a Data choice. A segmented control, acting at once, rather than
+    # the switch it was: a switch lives only in an inspector row (ARCHITECTURE.md §8, *Choosing a control*).
+    render_band(ctrl, [s for s in scatter_controls.SPECS if s.place.home == "band"], binder, registry=reg)
 
-    # "Color by time": colour each point by its timepoint instead of by well
-    # identity, so a well's cloud shows its evolution over time. With more than
-    # one well selected the view auto-stacks into one panel per well (overlaying
-    # several time-coloured clouds on one axis would be unreadable).
-    # Switches, each acting at once, named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
-    from widgets.toggle_switch import ToggleSwitch as _ToggleSwitch
-    color_by_tp_btn = reg.register("_scatter_color_by_tp_btn", _ToggleSwitch("Color by time", ctrl))
-    color_by_tp_btn.setChecked(bool(ctx.state.scatter.color_by_tp))
-    color_by_tp_btn.setToolTip(
-        "Color each point by its timepoint. With multiple wells selected, "
-        "wells are shown as stacked panels.")
-
-    def _toggle_color_by_tp(checked: bool) -> None:
-        on = bool(checked)
-        ctx.state.scatter.color_by_tp = on
-        redraw_scatter_orchestrate(ctx)
-
-    color_by_tp_btn.clicked.connect(_toggle_color_by_tp)
-    _disp_lay.addWidget(color_by_tp_btn)
-
-    # "Apply gates" — in the band, with the other choices of which cells are plotted: on, it keeps only the
-    # cells inside the gate boxes, a subset of the cloud, so it is a Data choice and not one of Display's
-    # options for how the points are drawn. Default off: the per-cell scatter is where gates are drawn, so it
-    # shows the full cloud with the boxes over it (see collect.scatter_points_gated). The axes title carries a
-    # "· gate-filtered" tag whenever it is on, which is what travels into a copied or saved figure, where no
-    # control does.
-    apply_gates_btn = reg.register("_scatter_apply_gates_btn", _ToggleSwitch("Apply gates", ctrl))
-    apply_gates_btn.setChecked(bool(ctx.state.scatter.apply_gates_to_points))
-    apply_gates_btn.setToolTip(
-        "Plot only the cells inside the gate boxes shown on this plot.\n"
-        "Off (default): the full cloud, with the boxes drawn over it, so you "
-        "can see and resize what you selected.\n"
-        "This filters the view only — it does not change which cells any other "
-        "tab counts. That is the Cell Gating tab's job.")
-
-    def _toggle_apply_gates(checked: bool) -> None:
-        on = bool(checked)
-        ctx.state.scatter.apply_gates_to_points = on
-        redraw_scatter_orchestrate(ctx)
-
-    apply_gates_btn.clicked.connect(_toggle_apply_gates)
-    ctrl.add_scope("", apply_gates_btn)
-
-    # One saved set drawn solid over the faded cloud (``_cell_rings``).
-    _disp_lay.addWidget(QLabel("Highlight saved cells", _disp_panel))
-    _disp_lay.addWidget(reg.register("_scatter_highlight_cb", SavedSetHighlightCombo(ctx, _disp_panel)))
+    # *Highlight saved cells* (one saved set drawn solid over the faded cloud, ``_cell_rings``) is the last of the Display
+    # page's specs above.
     # Rectangular-gate state (drawn via the Properties sidebar's Gates section):
     # a list of {x0,y0,x1,y1} data-space boxes, the arm flag, and the live
     # matplotlib RectangleSelector (rebuilt after each redraw).
@@ -251,6 +187,7 @@ def build_scatter_cells_tab(ctx, parent: QWidget) -> None:
         reason=no_selection_reason(),
     ), 1)
 
+    binder.refresh()
     canvas.mpl_connect("button_press_event", partial(on_scatter_click, ctx))
     # The focused cell's ring follows the focus without a redraw of the cloud.
     ctx.bus.focused_cell_changed.connect(lambda *_a: paint_focus_ring(ctx))

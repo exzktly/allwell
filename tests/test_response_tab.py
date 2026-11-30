@@ -48,7 +48,6 @@ def tab(qtbot, monkeypatch):
     import review.core.channel_state_controller as csc
     import review.core.plot_style as ps
     import review.domain.stats_compute as sc
-    from widgets.labeled_combo import LabeledComboBox
 
     monkeypatch.setattr(csc, "on_cutoff_for_column", lambda *a, **k: 0.0)
     monkeypatch.setattr(sc, "compute_rep_stats",
@@ -58,16 +57,6 @@ def tab(qtbot, monkeypatch):
 
     from PySide6.QtWidgets import QPushButton
 
-    combo = LabeledComboBox("X")
-    qtbot.addWidget(combo)
-    # Connected the way ``build_response_tab`` connects it. An unconnected combo
-    # makes every test that changes X a test of ``refresh_x_combo`` alone: the
-    # signal that carries the change to the figure is exactly the part this
-    # repository has shipped dead, and a fixture that leaves it out cannot see
-    # it. It is also what made the restore's ``blockSignals`` untestable — the
-    # mutation that removed it left the whole file green.
-    combo.currentIndexChanged.connect(
-        lambda *_: rctl.on_x_variable_changed(ctx))
     # The Series control is a button over a checkbox menu, registered under the
     # name the builder uses and connected the way the builder connects it — so
     # ``_pick_series`` below can open the real menu and tick the real box
@@ -76,21 +65,6 @@ def tab(qtbot, monkeypatch):
     series_btn = QPushButton("Series: None")
     qtbot.addWidget(series_btn)
     series_btn.clicked.connect(lambda *_: rctl.open_series_selector(ctx))
-    # This tab's own Channel and Property, connected the way the builder
-    # connects them. Populated with plain labels here rather than through
-    # ``populate_metric_combo``, which needs the whole ChannelState; the tests
-    # that care about the real list drive that function directly.
-    ch_combo = LabeledComboBox("Channel")
-    qtbot.addWidget(ch_combo)
-    ch_combo.addItems(["GFP", "RFP"])
-    ch_combo.currentIndexChanged.connect(
-        lambda *_: rctl.on_response_channel_changed(ctx))
-    y_combo = LabeledComboBox("Property")
-    qtbot.addWidget(y_combo)
-    y_combo.addItems(["Mean Intensity", rctl.FRACTION_LABEL,
-                      "Events above threshold"])
-    y_combo.currentIndexChanged.connect(
-        lambda *_: rctl.on_response_metric_changed(ctx))
     tp_button = QPushButton("Timepoints: none")
     qtbot.addWidget(tp_button)
     # A bare ``Figure``, not ``pyplot.subplots``: pyplot would build a Qt canvas
@@ -113,12 +87,10 @@ def tab(qtbot, monkeypatch):
     ctx = SimpleNamespace(
         # ``_response_fig`` too: ``figure_pref_key`` looks the figure up by its
         # registry name, and without it the prefs get an unstable key and warn.
-        widgets=_Registry(_response_x_cb=combo, _response_ax=ax,
+        widgets=_Registry(_response_ax=ax,
                           _response_fig=fig, _response_canvas=canvas,
                           _response_tp_button=tp_button,
-                          _response_series_btn=series_btn,
-                          _response_metric_cb=y_combo,
-                          _response_ch_cb=ch_combo),
+                          _response_series_btn=series_btn),
         notify=SimpleNamespace(set_status=statuses.append),
         state=SimpleNamespace(
             dataset=SimpleNamespace(well_paths={}),
@@ -161,6 +133,7 @@ def tab(qtbot, monkeypatch):
                                     label_to_channel_key={"GFP": "gfp",
                                                           "RFP": "rfp"},
                                     ratio_metrics=(),
+                                    shape_features=(),
                                     smfish_channels=(),
                                     fluor_channels=("gfp", "rfp")),
             feature_slice=slices.get,
@@ -176,7 +149,29 @@ def tab(qtbot, monkeypatch):
         ),
         runtime=SimpleNamespace(barplot=SimpleNamespace(current_keys=lambda: [])),
     )
-    return SimpleNamespace(ctx=ctx, combo=combo, ax=ax, statuses=statuses,
+    # The X control is the page's own spec, rendered the way ``build_response_tab`` renders it and kept on the slice
+    # by the real binder. Nothing here connects it: an unconnected combo makes every test that changes X a test of
+    # ``refresh_x_combo`` alone, and the binder's write-and-redraw is exactly the part this repository has shipped
+    # dead. It is also what made the restore's signal suppression untestable — the mutation that removed it left the
+    # whole file green.
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.features.response import controls as rcontrols
+    from ui.controls.build import ColumnRows, render_rows
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    # This tab's own Channel and Property are specs too, over the real shared option lists
+    # (``channel_state_controller.plot_channel_options`` / ``metric_options``) and the stub's ChannelState.
+    render_rows(ColumnRows(host, QVBoxLayout(host)),
+                [spec for spec in rcontrols.SPECS if spec.id in ("x", "channel", "metric")],
+                rcontrols.binder_for(ctx), registry=ctx.widgets)
+    rcontrols.binder_for(ctx).refresh()          # the lists are the binder's to fill, as the build's last step does
+    combo = ctx.widgets.get_or_none("_response_x_cb")
+    ch_combo = ctx.widgets.get_or_none("_response_ch_cb")
+    y_combo = ctx.widgets.get_or_none("_response_metric_cb")
+    # ``host`` is held here: qtbot keeps only a weak reference, and the X combo dies with its host.
+    return SimpleNamespace(ctx=ctx, combo=combo, host=host, ax=ax, statuses=statuses,
                            series=series_btn, y=y_combo,
                            channel=ch_combo,
                            monkeypatch=monkeypatch,
@@ -881,6 +876,13 @@ def fit_ui(tab, qtbot):
     qtbot.addWidget(band)
     tab.ctx.window = band          # ``_build_fit_popover`` parents into the band
     button = rtv._build_fit_popover(tab.ctx, band.slot("response"))
+    # The Fit page holds only specs, so it is built when it opens (``inspector_panels.make_spec_panel``). This stub
+    # has no inspector to push it into, so its page is built the way a press builds it; the press itself is driven
+    # through the real page in ``tests/test_response_controls_are_specs.py``.
+    from review.core import inspector_panels
+
+    page = inspector_panels._fresh_content(inspector_panels.panel_of(button))
+    qtbot.addWidget(page)
     return SimpleNamespace(button=button,
                            combo=tab.w("_response_fit_cb"),
                            top=tab.w("_response_fit_top"),
@@ -1095,10 +1097,10 @@ def test_the_fold_change_popover_is_built_and_registers_this_tabs_combos(
     """Built through the real installer, so the scope's widget names are the
     ones the cross-tab sync actually looks for.
 
-    ``_sync_widgets_to_state`` finds each scope's combos by
-    ``_fc_ctrl_combo_<scope>`` / ``_fc_baseline_combo_<scope>``. A scope
-    registered under one name whose installer registers another is a control
-    that changes nothing on the other tabs — offered, connected, and inert.
+    The scope's descriptor names its combos ``_fc_ctrl_combo_<scope>`` /
+    ``_fc_baseline_combo_<scope>``, and the specs register their widgets under
+    those names. The cross-tab sync no longer reads them (it refreshes the
+    page's binder, ``_fc_binder_<scope>``), so the binder is held too.
     """
     from widgets.control_band import ControlBand
 
@@ -1120,6 +1122,7 @@ def test_the_fold_change_popover_is_built_and_registers_this_tabs_combos(
 
     assert tab.w("_fc_ctrl_combo_response") is not None
     assert tab.w("_fc_baseline_combo_response") is not None
+    assert tab.w("_fc_binder_response") is not None
     assert layout is not None
 
 
@@ -1560,10 +1563,8 @@ def test_moving_x_onto_the_series_variable_drops_the_series(tab):
     _pick_series(tab, "cl")
     assert rctl.selected_series_ids(tab.ctx) == ["cl"]
 
-    tab.combo.blockSignals(True)
-    tab.combo.clear()
-    tab.combo.addItem("Cell line", "cl")
-    tab.combo.blockSignals(False)
+    # X moves onto the series variable: the slice is where X lives (the X control is bound to it).
+    tab.ctx.state.feature_slice("response").x_variable_id = "cl"
     rctl.refresh_series_control(tab.ctx)
 
     assert rctl.selected_series_ids(tab.ctx) == []

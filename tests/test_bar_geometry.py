@@ -210,17 +210,17 @@ def test_batch_export_draws_the_same_geometry():
 # ── persistence ────────────────────────────────────────────────────────────
 
 def test_the_settings_round_trip_through_a_saved_view():
-    from review.persistence import view_state
+    from review.features.barplot import view_state_io as bio
 
     ctx = _two_tp_ctx("well")
     ctx.widgets = SimpleNamespace(get_or_none=lambda _name: None)
     ctx.state.plot.bar_width = 0.4
     ctx.state.plot.bar_group_spacing = 0.35
-    snap = view_state._snapshot_bar(ctx)
+    snap = bio.snapshot_bar(ctx)
     ctx.state.plot.bar_width = 0.0
     ctx.state.plot.bar_group_spacing = 0.2
 
-    view_state._apply_bar(ctx, snap)
+    bio.apply_bar(ctx, snap)
 
     assert (ctx.state.plot.bar_width, ctx.state.plot.bar_group_spacing) == (
         0.4, 0.35)
@@ -231,10 +231,10 @@ def test_the_settings_round_trip_through_a_saved_view():
     {"bar_width": "wide", "bar_group_spacing": 0.35},
 ])
 def test_a_damaged_width_is_dropped_without_taking_the_spacing(state):
-    from review.persistence import view_state
+    from review.features.barplot import view_state_io as bio
 
     plot = SimpleNamespace(bar_width=0.0, bar_group_spacing=0.2)
-    view_state._restore_bar_geometry(plot, state)
+    bio.restore_bar_geometry(plot, state)
 
     assert (plot.bar_width, plot.bar_group_spacing) == (0.0, 0.35)
 

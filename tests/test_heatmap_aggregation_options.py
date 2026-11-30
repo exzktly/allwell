@@ -19,91 +19,86 @@ is the same units error relocated. So this pins both directions.
 
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 import pytest
-from PySide6.QtGui import QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QApplication, QComboBox
 
 from review.core.channel_state_controller import refresh_heatmap_aggregation_options
 from review.features.heatmap.controller import (
     METRIC_COUNT, METRIC_FRACTION, METRIC_MEAN, METRIC_MEAN_ALL,
 )
+from review.features.heatmap.controls import HeatmapStore, _aggregation_options
+from review.features.heatmap.state import HeatmapState
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
-def _combo(qapp, selected: str) -> QComboBox:
-    """A metric combo carrying the real option list, on *selected*.
-
-    A plain ``QComboBox`` model has no per-item enable/disable, so the real one
-    is backed by a ``QStandardItemModel`` — build the same here or the code
-    under test silently no-ops on ``model.item(idx)``.
-    """
-    cb = QComboBox()
-    model = QStandardItemModel(cb)
-    for label in (METRIC_MEAN, METRIC_MEAN_ALL, METRIC_FRACTION, METRIC_COUNT):
-        model.appendRow(QStandardItem(label))
-    cb.setModel(model)
-    cb.setCurrentIndex(cb.findText(selected))
-    return cb
-
-
-def _ctx(cb, metric: str):
+def _ctx(selected: str, metric: str):
+    """A context whose Heat Map slice holds *selected* and whose active Property is *metric*; the page's binder is
+    a recorder, so what the function asks of the controls is visible."""
+    hm = HeatmapState()
+    hm.aggregation = selected
+    refreshed: list[bool] = []
+    binder = SimpleNamespace(refresh=lambda: refreshed.append(True))
+    slices = {"heatmap": hm}
     return SimpleNamespace(
-        state=SimpleNamespace(channel=SimpleNamespace(active_metric=metric)),
-        widgets=SimpleNamespace(get_or_none=lambda name: cb),
+        state=SimpleNamespace(channel=SimpleNamespace(active_metric=metric), heatmap=hm,
+                              feature_slice=slices.get),
+        widgets=SimpleNamespace(get_or_none=lambda name: binder if name == "_heatmap_binder" else None),
+        refreshed=refreshed,
     )
 
 
-def _enabled(cb, label: str) -> bool:
-    return cb.model().item(cb.findText(label)).isEnabled()
+def _enabled(ctx, label: str) -> bool:
+    """Whether the Aggregation spec offers *label* now (its options follow the active Property)."""
+    return {o.value: o.enabled for o in _aggregation_options(HeatmapStore(ctx))}[label]
 
 
-def test_smfish_counts_may_be_thresholded(qapp):
+def test_smfish_counts_may_be_thresholded():
     """The reported gap: counts have ThreshCountOn, so both are available."""
-    cb = _combo(qapp, METRIC_FRACTION)
-    refresh_heatmap_aggregation_options(_ctx(cb, "smfish_count"))
-    assert _enabled(cb, METRIC_MEAN) is True
-    assert _enabled(cb, METRIC_FRACTION) is True
-    assert cb.currentText() == METRIC_FRACTION, (
+    ctx = _ctx(METRIC_FRACTION, "smfish_count")
+    refresh_heatmap_aggregation_options(ctx)
+    assert _enabled(ctx, METRIC_MEAN) is True
+    assert _enabled(ctx, METRIC_FRACTION) is True
+    assert ctx.state.heatmap.aggregation == METRIC_FRACTION, (
         "a selected fraction aggregation was swapped away from a Property that "
         "does have a cutoff"
     )
 
 
-def test_mean_intensity_may_be_thresholded(qapp):
-    cb = _combo(qapp, METRIC_MEAN)
-    refresh_heatmap_aggregation_options(_ctx(cb, "mean_intensity"))
-    assert _enabled(cb, METRIC_MEAN) is True
-    assert _enabled(cb, METRIC_FRACTION) is True
-    assert cb.currentText() == METRIC_MEAN
+def test_mean_intensity_may_be_thresholded():
+    ctx = _ctx(METRIC_MEAN, "mean_intensity")
+    refresh_heatmap_aggregation_options(ctx)
+    assert _enabled(ctx, METRIC_MEAN) is True
+    assert _enabled(ctx, METRIC_FRACTION) is True
+    assert ctx.state.heatmap.aggregation == METRIC_MEAN
 
 
 @pytest.mark.parametrize("metric", [
     "total_intensity", "max_intensity", "min_intensity", "std_intensity",
 ])
-def test_the_other_intensity_flavours_are_still_refused(qapp, metric):
+def test_the_other_intensity_flavours_are_still_refused(metric):
     """The counter-test. ThreshFracOn is a mean; these are not measured on it."""
-    cb = _combo(qapp, METRIC_FRACTION)
-    refresh_heatmap_aggregation_options(_ctx(cb, metric))
-    assert _enabled(cb, METRIC_MEAN) is False
-    assert _enabled(cb, METRIC_FRACTION) is False
-    assert cb.currentText() == METRIC_MEAN_ALL, (
+    ctx = _ctx(METRIC_FRACTION, metric)
+    refresh_heatmap_aggregation_options(ctx)
+    assert _enabled(ctx, METRIC_MEAN) is False
+    assert _enabled(ctx, METRIC_FRACTION) is False
+    assert ctx.state.heatmap.aggregation == METRIC_MEAN_ALL, (
         "a now-unavailable aggregation stayed selected, so the heat map would "
         "draw a threshold it cannot apply"
     )
+    assert ctx.refreshed, "the page's controls were not re-read, so they still show the refused choice"
 
 
-def test_the_untouched_options_stay_enabled(qapp):
-    """Only the two threshold aggregations are ever gated."""
-    cb = _combo(qapp, METRIC_MEAN_ALL)
-    refresh_heatmap_aggregation_options(_ctx(cb, "total_intensity"))
-    assert _enabled(cb, METRIC_MEAN_ALL) is True
-    assert _enabled(cb, METRIC_COUNT) is True
+def test_a_refused_aggregation_says_why():
+    ctx = _ctx(METRIC_MEAN_ALL, "total_intensity")
+    refused = [o for o in _aggregation_options(HeatmapStore(ctx)) if not o.enabled]
+    assert [o.value for o in refused] == [METRIC_MEAN, METRIC_FRACTION, "Events above threshold"]
+    assert all("no cutoff of its own" in o.tip for o in refused)
+
+
+def test_the_untouched_options_stay_enabled():
+    """Only the threshold aggregations are ever gated."""
+    ctx = _ctx(METRIC_MEAN_ALL, "total_intensity")
+    refresh_heatmap_aggregation_options(ctx)
+    assert _enabled(ctx, METRIC_MEAN_ALL) is True
+    assert _enabled(ctx, METRIC_COUNT) is True
+    assert ctx.state.heatmap.aggregation == METRIC_MEAN_ALL

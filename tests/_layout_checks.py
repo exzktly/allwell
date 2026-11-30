@@ -17,6 +17,9 @@ checks are the defects a manual sweep found, written as measurements:
 * ``sheet`` — the phone's ⚙ Controls sheet with content wider than itself, scroll bar or not;
 * ``menu`` — the phone's page button naming a page that is not the one on screen, or showing a name whose
   ampersand Qt read as a keyboard mnemonic ("Validate & Repair" drawn as "Validate ̲Repair");
+* ``spec label`` / ``spec value`` / ``spec reason`` — a control rendered from a spec (``ui/controls``) whose label
+  is missing or cut off, which shows something other than its bound state, or which is greyed without saying why;
+* ``default`` — a dialog whose one primary button is not its default, so Enter goes elsewhere;
 * ``caret`` — a button with a menu that draws two arrows, one large and one small: a "▾" in its text *and* the
   menu indicator Qt paints for any button with a menu (:func:`draws_two_carets`).
 
@@ -390,9 +393,134 @@ def no_empty_band(window: QWidget) -> list[Finding]:
     return found
 
 
+# ── the control specs' promises, read off the rendered widgets (``ui/controls``) ──
+
+def _spec_controls(window: QWidget, binder=None):
+    """``(widget, bound)`` for every visible control rendered from a spec: those of *binder* when given — a test in
+    the fast lane passes its page's, because walking a window's every child wraps each combo box's popup container,
+    a top-level the widget reaper then deletes a second time (CLAUDE.md §7.10 #6) — else every one in *window*."""
+    from ui.controls.binding import bound_of
+
+    if binder is not None:
+        return [(b.widget, b) for b in binder.controls() if b.widget.isVisibleTo(window)]
+    out = []
+    for w in visible_widgets(window):
+        bound = bound_of(w)
+        if bound is not None:
+            out.append((w, bound))
+    return out
+
+
+def _caption_of(widget: QWidget, bound) -> QLabel | None:
+    """The label drawn for *widget*'s spec: the one its home recorded, else a label in the item round it whose text
+    is the spec's label (a band item, an inspector row)."""
+    if isinstance(bound.label, QLabel):
+        return bound.label
+    want = bound.label_text()
+    for host in (bound.item, widget.parentWidget()):
+        if host is None:
+            continue
+        for label in host.findChildren(QLabel):
+            if _plain(label.text()) == want:
+                return label
+    # A form's label column (``widgets.form_grid.FormGrid``): the caption is the label whose buddy — Qt's own link from
+    # a label to the field it names — is the control or the field holding it, wherever the form placed it.
+    node = widget.parentWidget()
+    for _ in range(6):
+        if node is None:
+            break
+        for label in node.findChildren(QLabel):
+            buddy = label.buddy()
+            if buddy is not None and (buddy is widget or buddy.isAncestorOf(widget)) and _plain(label.text()) == want:
+                return label
+        node = node.parentWidget()
+    return None
+
+
+def _is_multi_select_button(w) -> bool:
+    from widgets.multi_select import MultiSelectButton
+
+    return isinstance(w, MultiSelectButton)
+
+
+def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
+    """Every spec-rendered control's label is on screen and whole: a checkbox's and a switch's in its own text, a
+    button's and a page row's as its text, every other kind's in a label beside or above it — unless the spec writes
+    down why it has none (``ControlSpec.label_hidden``)."""
+    found = []
+    for w, bound in _spec_controls(window, binder):
+        spec = bound.spec
+        if spec.label_hidden:
+            continue
+        want = bound.label_text()
+        # A button names itself in its face; so does a multi-select button, a widget round one ("Timepoints: 2 of 5").
+        if isinstance(w, QAbstractButton) or _is_multi_select_button(w):
+            text = _plain(w.text())
+            # A word-wrapping checkbox breaks its text onto lines (``WrapCheckBox``): compared word for word.
+            if " ".join(want.split()) not in " ".join(text.split()):
+                found.append(Finding("spec label", _name(w), f"{want!r} is not in its text {text!r}"))
+            continue
+        label = _caption_of(w, bound)
+        if label is None or not label.isVisibleTo(window):
+            found.append(Finding("spec label", _name(w), f"no label {want!r} is shown with it"))
+            continue
+        need = _widest_line(label.fontMetrics(), _plain(label.text()))
+        if not label.wordWrap() and need > label.contentsRect().width() + TEXT_SLACK_PX:
+            found.append(Finding("spec label", _name(w),
+                                 f"its label {want!r} needs {need} px, has {label.contentsRect().width()}"))
+    return found
+
+
+def spec_values_wrong(window: QWidget, binder=None) -> list[Finding]:
+    """Every spec-rendered control shows its bound state's value: a switch's knob (not its checked flag), a choice's
+    entry, a number, a page row's summary. A value of ``None`` — or ``""`` on a choice with nothing on offer — is
+    "nothing chosen" and is not compared."""
+    found = []
+    for w, bound in _spec_controls(window, binder):
+        expected = bound.expected()
+        if expected is None:
+            continue
+        shown = bound.adapter.shown()
+        if shown is None and expected == "":
+            continue                    # a choice with nothing on offer, and nothing chosen
+        if shown != expected:
+            found.append(Finding("spec value", _name(w), f"shows {shown!r}, its state {bound.spec.bind or 'summary'} "
+                                                          f"is {expected!r}"))
+    return found
+
+
+def spec_disabled_without_reason(window: QWidget, binder=None) -> list[Finding]:
+    """A spec-rendered control greyed on its own account (not by a greyed parent) says why, in its tooltip."""
+    from ui.controls.binding import REASON_PROPERTY
+
+    found = []
+    for w, _bound in _spec_controls(window, binder):
+        if not w.testAttribute(Qt.WA_ForceDisabled):
+            continue
+        reason = str(w.property(REASON_PROPERTY) or "")
+        if not reason or reason not in (w.toolTip() or ""):
+            found.append(Finding("spec reason", _name(w), "greyed with no reason shown"))
+    return found
+
+
+def dialog_primary_is_default(window: QWidget, binder=None) -> list[Finding]:
+    """In a dialog, the one visible primary button is the default, so Enter does it."""
+    from PySide6.QtWidgets import QDialog, QPushButton
+
+    if not isinstance(window, QDialog):
+        return []
+    primaries = [w for w in visible_widgets(window)
+                 if isinstance(w, QPushButton) and w.property("variant") == "primary"]
+    return [Finding("default", _name(b), f"the primary {_plain(b.text())!r} is not the dialog's default")
+            for b in primaries if len(primaries) == 1 and not b.isDefault()]
+
+
+SPEC_CHECKS = (spec_labels_clipped, spec_values_wrong, spec_disabled_without_reason, dialog_primary_is_default)
+
+
 CHECKS = (clipped_text, clipped_scroll_content, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, scroll_slivers, wide_tables, double_carets,
-          one_primary, labels_outside_controls, no_empty_band)
+          one_primary, labels_outside_controls, no_empty_band, *SPEC_CHECKS)
 
 #: The design language's checks: a finding of one of these is held by ``DESIGN_PENDING`` in
 #: ``tests/test_every_page_renders.py`` until its tracker row converts the page.

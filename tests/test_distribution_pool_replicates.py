@@ -15,6 +15,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("MPLBACKEND", "Agg")
 
 
+
+def _pool_switch(ctx):
+    """The Pool switch, on the Replicates panel the inspector builds when the panel opens
+    (``inspector_panels.make_spec_panel``): pressed open, as a user does, before it is read."""
+    from review.core import inspector_panels
+    from review.core import inspector_service
+
+    if not inspector_service.is_showing(ctx, inspector_panels.panel_of(
+            ctx.widgets.get("_distribution_replicates_btn")).content):
+        inspector_panels.press(ctx.widgets.get("_distribution_replicates_btn"))
+    return ctx.widgets.get("_distribution_pool_cb")
+
 def _drawn_labels(fig) -> list[str]:
     """The legend entries of the overlay figure: one per series drawn."""
     out = []
@@ -55,7 +67,7 @@ def test_unticking_draws_each_well_of_the_set_and_ticking_pools_them_again(tab):
     from review.domain.selections_model import well_display_label
 
     ctx, wells = tab
-    cb = ctx.widgets.get("_distribution_pool_cb")
+    cb = _pool_switch(ctx)
     fig = ctx.widgets.get("_distribution_fig")
     C.redraw_distribution(ctx)
     assert cb.isEnabled() and cb.isChecked()
@@ -81,23 +93,22 @@ def test_the_toggle_is_disabled_without_a_replicate_set(tab):
     ctx.state.selection.selections = []
     ctx.state.selection.selected_wells = set(wells)
     C.redraw_distribution(ctx)
-    assert not ctx.widgets.get("_distribution_pool_cb").isEnabled()
+    assert not _pool_switch(ctx).isEnabled()
 
 
-def test_the_view_state_keeps_it():
-    from types import SimpleNamespace
+def test_the_view_state_keeps_it(tab):
+    """A saved view off, the page turned on, the view restored: the state and the switch both read off again."""
+    from review.features.distribution import view_state_io as V
 
-    from review.features.distribution.state import DistributionState
-    from review.persistence import view_state as V
-
-    dist = DistributionState(pool_replicates=False)
-    ctx = SimpleNamespace(state=SimpleNamespace(feature_slice=lambda name: dist),
-                          widgets=SimpleNamespace(get_or_none=lambda name: None))
-    snap = V._snapshot_distribution(ctx)
+    ctx, _wells = tab
+    cb = _pool_switch(ctx)
+    cb.setChecked(False)
+    snap = V.snapshot_distribution(ctx)
     assert snap["pool_replicates"] is False
-    dist.pool_replicates = True
-    V._apply_distribution(ctx, snap)
-    assert dist.pool_replicates is False
+    cb.setChecked(True)
+    assert ctx.state.distribution.pool_replicates is True
+    V.apply_distribution(ctx, snap)
+    assert ctx.state.distribution.pool_replicates is False and not cb.isChecked()
 
 
 def test_the_nanowell_members_split_the_same_way(tab):

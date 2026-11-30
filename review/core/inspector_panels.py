@@ -54,7 +54,7 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from core.safe import swallowed
 from review.core import inspector_service
-from widgets.control_band import ControlBand
+from widgets.control_band import band_of
 from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROOT, PANEL_ROW, ROLE_PROPERTY
 
 #: What ends a button that opens a page. Not a menu arrow: the button has no
@@ -84,6 +84,9 @@ class Panel:
     #: A Data page (:func:`make_data_page`): the Data tab's root at the desk, a
     #: row of the band on a phone, whose button the desk never shows.
     desk_root: bool = False
+    #: A spec panel (:func:`make_spec_panel`): fills a fresh content widget each time the panel is shown, which the
+    #: inspector owns and deletes on leave. ``content`` is then the one on show, or the last one built.
+    build: Callable[[QWidget, QVBoxLayout], None] | None = None
 
 
 #: Every live panel button. A set of weak references and nothing else: a
@@ -160,6 +163,34 @@ def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "app
     refresh(btn)
     btn.clicked.connect(lambda _=False, b=btn: press(b))
     return btn, content, content_layout
+
+
+def make_spec_panel(text: str, parent: QWidget, build: Callable[[QWidget, QVBoxLayout], None], *, ctx=None,
+                    tab: str = "data", summary: Callable[[], str] | None = None, large: bool = False):
+    """A band button whose panel is built for the inspector each time it is shown, from *build*, and deleted when it
+    leaves — for a panel made of control specs only, whose every value lives on the page's store
+    (``ui.controls``). ``build(content, layout)`` renders the specs into *layout* on the page's own binder, which
+    keeps one record per home a spec is rendered in and drops the deleted ones. A panel with hand-built content uses
+    :func:`make_popover_button`, whose content is kept and lent (ARCHITECTURE.md lists the pages that stay lent and why).
+    Returns the button."""
+    btn, content, _layout = make_popover_button(text, parent, ctx=ctx, tab=tab, summary=summary, large=large)
+    panel = panel_of(btn)
+    panel.build = build
+    content.deleteLater()           # the placeholder: every content is built when the panel is shown
+    return btn
+
+
+def _fresh_content(panel: Panel) -> QWidget:
+    """A spec panel's content, built now for the inspector to own."""
+    content = QWidget()
+    content.setObjectName("InspectorPanel")
+    lay = QVBoxLayout(content)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(theme.Spacing.sm)
+    panel.build(content, lay)
+    lay.addStretch(1)
+    panel.content = content
+    return content
 
 
 def make_data_page(text: str, band: QWidget, *, ctx=None):
@@ -312,8 +343,10 @@ def press(button: QWidget) -> bool:
         inspector_service.pop(ctx)                  # the button is a toggle
         return False
     _run_on_open(panel)
-    panel.shown = inspector_service.push(ctx, panel.title, panel.title, panel.content,
-                                         tab=panel.tab, large=panel.large, anchor=button)
+    owned = panel.build is not None
+    content = _fresh_content(panel) if owned else panel.content
+    panel.shown = inspector_service.push(ctx, panel.title, panel.title, content,
+                                         tab=panel.tab, large=panel.large, anchor=button, owned=owned)
     return panel.shown
 
 
@@ -328,12 +361,8 @@ def _run_on_open(panel: Panel) -> None:
 # ── which page's panel is the root of a tab ──────────────────────────────────
 
 def _band_of(button: QWidget) -> QWidget | None:
-    node = button.parentWidget()
-    while node is not None:
-        if isinstance(node, ControlBand):
-            return node
-        node = node.parentWidget()
-    return None
+    """The band *button* belongs to, counting the phone sheet's form page as its band's (``widgets.control_band.band_of``)."""
+    return band_of(button.parentWidget())
 
 
 def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
@@ -374,7 +403,10 @@ def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
             return False
     if host.isVisibleTo(ctx.window):
         return True
-    return inspector_service.inspector(ctx).holds(host)
+    insp = inspector_service.inspector(ctx)
+    # On a phone the band stays, hidden, on its page while the Controls sheet holds its form page as the Data tab.
+    form = band.form() if band is not None and hasattr(band, "form") else None
+    return insp.holds(host) or (form is not None and insp.holds(form.host))
 
 
 def current_root(ctx, tab: str) -> tuple[QWidget, Panel] | None:

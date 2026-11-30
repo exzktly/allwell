@@ -5,16 +5,15 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from review.features.distribution import view_state_io as vs
 from review.features.distribution.state import DistributionState
-from review.persistence import view_state as vs
 
 
 def _fake_app_with_distribution(**overrides):
     """A ctx-shaped fake that doubles as its own ctx: ``state`` (typed slice +
     ``feature_slice``) and ``widgets`` (+ a ``_ctx`` self-ref) back both the
-    ctx-native ``_snapshot_distribution`` and ``_apply_distribution``. The
-    distribution combos aren't built, so ``widgets.get_or_none`` returns ``None``
-    (both helpers skip them)."""
+    feature's ``snapshot_distribution`` and ``apply_distribution``, which read and write the state only. The
+    page isn't built, so ``widgets.get_or_none`` returns ``None``."""
     slice_ = DistributionState(**overrides)
     state = SimpleNamespace(distribution=slice_,
                             feature_slice=lambda name: slice_ if name == "distribution" else None)
@@ -26,11 +25,11 @@ def _fake_app_with_distribution(**overrides):
 
 def test_distribution_log_y_snapshot_and_restore():
     app = _fake_app_with_distribution(bins=40, log_x=False, log_y=True)
-    snap = vs._snapshot_distribution(app._ctx)
+    snap = vs.snapshot_distribution(app._ctx)
     assert snap["log_y"] is True
 
     restored = _fake_app_with_distribution()
-    vs._apply_distribution(restored._ctx, snap)
+    vs.apply_distribution(restored._ctx, snap)
     assert restored.state.distribution.log_y is True
 
 

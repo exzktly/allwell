@@ -14,9 +14,9 @@ from collections.abc import Iterable, Sequence
 
 import numpy as np
 
-from review.data.data_loading import _all_fluor_values_filtered, iter_plot_groups
+from review.data.data_loading import _all_fluor_values_filtered, get_all_timepoints, iter_plot_groups
 from review.features.distribution._pooled import collect_distribution, exact_range, pool_replicates, sampled_note
-from core.safe import swallow, swallowed
+from core.safe import swallowed
 from review.core.plot_style import (
     apply_export_style_to_current, figure_prefs, relayout, style_legend,
 )
@@ -74,19 +74,6 @@ def set_distribution_axis_log(ctx, axis: str, on: bool) -> None:
     fig = ctx.widgets.get_or_none("_distribution_fig")
     if fig is not None:
         figure_prefs(ctx, fig)[key] = bool(on)
-
-
-def _sync_log_checkbox(ctx, widget_name: str, on: bool) -> None:
-    """Reflect the unified log flag onto an on-plot checkbox without re-emitting
-    its ``stateChanged`` (which would recurse into a redraw)."""
-    cb = ctx.widgets.get_or_none(widget_name)
-    if cb is None or bool(cb.isChecked()) == bool(on):
-        return
-    blocked = cb.blockSignals(True)
-    try:
-        cb.setChecked(bool(on))
-    finally:
-        cb.blockSignals(blocked)
 
 
 def _gaussian_kde(values: Sequence[float], grid: np.ndarray) -> np.ndarray:
@@ -348,55 +335,47 @@ def _setup_axes(ctx, n_axes: int):
     return axes
 
 
-def _sync_distribution_tp_to_focus(ctx) -> None:
-    """Move the timepoint combo to the shared focus timepoint (N5) when one is
-    set and present, so a timepoint chosen on another plotting tab (Heat Map)
-    drives this redraw. Signals blocked so the silent sync never re-fires the
-    combo handler. No-op when no focus is set."""
+def shown_timepoint(ctx) -> float | None:
+    """The timepoint the page draws: the loaded timepoint nearest the shared focus timepoint (N5), or the first when
+    none is set — what its Timepoint control shows (``controls.DistributionStore``), the export writes and the cell
+    export scopes. ``None`` with no timepoint loaded. Offered from ``tp_options`` (``refresh_timepoints``)."""
     from review.core.timepoint_sync import current_focus_tp, nearest_index
-    focus = current_focus_tp(ctx)
-    if focus is None:
-        return
-    cb = ctx.widgets.get_or_none("_distribution_tp_cb")
-    if cb is None:
-        return
-    items = [cb.itemText(i) for i in range(cb.count())]
-    tps = []
-    for t in items:
-        try:
-            tps.append(float(t))
-        except (ValueError, TypeError):
-            tps.append(float("nan"))
-    i = nearest_index(tps, focus)
-    if i is not None and 0 <= i < cb.count() and cb.currentIndex() != i:
-        blocked = cb.blockSignals(True)
-        try:
-            cb.setCurrentIndex(i)
-        finally:
-            cb.blockSignals(blocked)
+
+    tps = list(ctx.state.distribution.tp_options or ())
+    if not tps:
+        return None
+    i = nearest_index(tps, current_focus_tp(ctx))
+    return tps[i if i is not None else 0]
 
 
-def sync_pool_checkbox(ctx) -> None:
-    """Reflect *Pool replicates* onto its checkbox, enabled only while a replicate set is active.
+def set_timepoint(ctx, tp) -> None:
+    """The page's Timepoint chosen: publish it as the shared focus timepoint (N5). In Split View the other pane redraws
+    live from the signal; otherwise the value is set silently, this page redraws, and the other tabs pick it up on
+    their next show."""
+    from review.core.timepoint_sync import set_focus_tp
 
-    Without a set every member is already one well, so the toggle has nothing to split; a solo well (a set of one
-    standing for itself) does not count.
-    """
-    cb = ctx.widgets.get_or_none("_distribution_pool_cb")
-    if cb is None:
-        return
-    from review.domain.plot_members import plot_replicate_sets
+    if ctx.runtime.split.active:
+        set_focus_tp(ctx, tp)
+    else:
+        set_focus_tp(ctx, tp, emit=False)
+        redraw_distribution(ctx)
 
-    with swallow():
-        has_sets = any(not getattr(r, "solo", False) for r in plot_replicate_sets(ctx))
-        on = pool_replicates(ctx)
-        if cb.isChecked() != on:
-            blocked = cb.blockSignals(True)
-            try:
-                cb.setChecked(on)
-            finally:
-                cb.blockSignals(blocked)
-        cb.setEnabled(has_sets)
+
+def refresh_timepoints(ctx) -> None:
+    """Read the plate's timepoints into the state the Timepoint control offers (``DistributionState.tp_options``):
+    on show and on a channel change, never per redraw, because the read touches every well."""
+    try:
+        ctx.state.distribution.tp_options = [float(t) for t in get_all_timepoints(ctx)]
+    except (KeyError, AttributeError, TypeError, ValueError):
+        ctx.state.distribution.tp_options = []
+    refresh_controls(ctx)
+
+
+def refresh_controls(ctx) -> None:
+    """Re-read every control of the page from the state (``ui.controls.binding.Binder``)."""
+    binder = ctx.widgets.get_or_none("_distribution_binder")
+    if binder is not None:
+        binder.refresh()
 
 
 def redraw_distribution(ctx) -> None:
@@ -415,16 +394,9 @@ def redraw_distribution(ctx) -> None:
     fluor_gates = get_all_fluor_gates(ctx)
     ratios = ctx.state.channel.ratio_index
 
-    _sync_distribution_tp_to_focus(ctx)
-    tp_cb = ctx.widgets.get_or_none("_distribution_tp_var")
-    tp_str = tp_cb.currentText() if tp_cb is not None else ""
-    try:
-        tp_h: float = float(tp_str) if tp_str not in ("", "—", None) else float("nan")
-    except (ValueError, TypeError):
-        tp_h = float("nan")
-
-    mode_cb = ctx.widgets.get_or_none("_distribution_mode_var")
-    mode = mode_cb.currentText() if mode_cb is not None else "Histogram + KDE"
+    shown = shown_timepoint(ctx)
+    tp_h: float = float("nan") if shown is None else shown
+    mode = ctx.state.distribution.mode or "Histogram + KDE"
     bins = int(ctx.state.distribution.bins or 40)
     # Read the unified log flags from the per-figure axis pref (single source of
     # truth shared with the Properties sidebar), then reflect them back onto the
@@ -440,11 +412,10 @@ def redraw_distribution(ctx) -> None:
     # pass would force the axis linear against the button).
     set_distribution_axis_log(ctx, "x", log_x)
     set_distribution_axis_log(ctx, "y", log_y)
-    _sync_log_checkbox(ctx, "_distribution_log_x_cb", log_x)
-    _sync_log_checkbox(ctx, "_distribution_log_y_cb", log_y)
-    sync_pool_checkbox(ctx)
-    layout_cb = ctx.widgets.get_or_none("_distribution_layout_var")
-    layout_choice = layout_cb.currentText() if layout_cb is not None else "Overlay"
+    # The controls follow what is about to be drawn: the log axes a Properties-sidebar toggle changed, the pool switch
+    # greyed while no replicate set is on the plate, the timepoint the focus moved to.
+    refresh_controls(ctx)
+    layout_choice = ctx.state.distribution.layout or "Overlay"
 
     tp_filter = tp_h if math.isfinite(tp_h) else None
     nanowell = _nw_dist.nanowell_groups(ctx, tp_filter)

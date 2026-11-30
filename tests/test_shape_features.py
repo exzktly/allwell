@@ -211,20 +211,23 @@ def test_scatter_menus_offer_shape_features(loaded_app_shape):
     """Regression: the per-cell scatter channel dropdowns never listed shape
     features. Both axes now offer them under their own section, and a shape
     selection resolves to the ``shape_*`` column with the Property combo inert."""
+    from tests._scatter_axes import open_axes
+
     app = loaded_app_shape
+    reg = open_axes(app._ctx)               # the Axes page holds the pickers only while it is open
     for cb_attr in ("_scatter_ch_x_cb", "_scatter_ch_y_cb"):
-        cb = getattr(app, cb_attr)
+        cb = reg.get(cb_attr)
         texts = [cb.itemText(i) for i in range(cb.count())]
         assert "— Shape Features —" in texts
         assert "Eccentricity" in texts
 
-    xcb = app._scatter_ch_x_cb
+    xcb = reg.get("_scatter_ch_x_cb")
     xcb.setCurrentIndex(xcb.findText("Eccentricity"))
     app._refresh_scatter_metric_for_axis("x")
     metric_x = app._scatter_axis_metric_key("x")
     assert app._col_for_scatter_axis(xcb.currentText(), metric_x) == "shape_eccentricity"
     # A shape feature carries no per-cell metric — the Property combo collapses.
-    assert app._scatter_metric_x_cb.isEnabled() is False
+    assert reg.get("_scatter_metric_x_cb").isEnabled() is False
 
 
 def test_scatter_draw_with_shape_axis(loaded_app_shape):
@@ -237,10 +240,13 @@ def test_scatter_draw_with_shape_axis(loaded_app_shape):
     app = loaded_app_shape
     app._set_selected_wells(set(WELLS))
     update_scatter_menus(app._ctx)
-    app._scatter_ch_x_cb.setCurrentIndex(app._scatter_ch_x_cb.findText("Eccentricity"))
+    from tests._scatter_axes import open_axes
+
+    reg = open_axes(app._ctx)
+    reg.get("_scatter_ch_x_cb").setCurrentIndex(reg.get("_scatter_ch_x_cb").findText("Eccentricity"))
     # Fluor channels display upper-case now (GFP, not gfp); the column still
     # resolves to gfp_mean_intensity (case-insensitive).
-    app._scatter_ch_y_cb.setCurrentIndex(app._scatter_ch_y_cb.findText("GFP"))
+    reg.get("_scatter_ch_y_cb").setCurrentIndex(reg.get("_scatter_ch_y_cb").findText("GFP"))
     for tp in list(app._ctx.runtime.scatter.tp_selections):
         app._ctx.runtime.scatter.tp_selections[tp] = True
 

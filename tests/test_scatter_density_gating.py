@@ -353,7 +353,7 @@ def test_separate_axes_layout_stacks_one_panel_per_group():
     app._app_state.cell_gating.scatter_gates = []
     app._scatter_gate_draw_mode = False
     app._scatter_gate_selector = None
-    app._scatter_layout_var = SimpleNamespace(currentText=lambda: "Separate axes")
+    app._app_state.scatter.layout = "Separate axes"
 
     cols = ("w3cy5_mean_intensity", "w4gfp_mean_intensity")
     redraw_scatter(app._ctx, *cols, [24.0], well_colors=["#3366cc", "#cc3366"])
@@ -368,7 +368,7 @@ def test_separate_axes_layout_stacks_one_panel_per_group():
     assert cache["col_y"] == "w4gfp_mean_intensity"
 
     # Back to Overlay → collapses to one axis.
-    app._scatter_layout_var = SimpleNamespace(currentText=lambda: "Overlay")
+    app._app_state.scatter.layout = "Overlay"
     redraw_scatter(app._ctx, *cols, [24.0], well_colors=["#3366cc", "#cc3366"])
     assert len(app._scatter_fig.axes) == 1
 
@@ -423,7 +423,7 @@ def test_gates_appear_on_every_separate_axis():
     app._app_state.cell_gating.scatter_gates = [{"x0": 900.0, "y0": 900.0, "x1": 1100.0, "y1": 1100.0}]
     app._scatter_gate_draw_mode = False
     app._scatter_gate_selector = None
-    app._scatter_layout_var = SimpleNamespace(currentText=lambda: "Separate axes")
+    app._app_state.scatter.layout = "Separate axes"
 
     cols = ("w3cy5_mean_intensity", "w4gfp_mean_intensity")
     redraw_scatter(app._ctx, *cols, [24.0], well_colors=["#3366cc", "#cc3366"])
@@ -480,7 +480,7 @@ def test_sidebar_builds_scatter_density_and_gate_sections(qtbot):
 
     # Scatter-only helpers wired and the density pref registered for persistence.
     assert sb._is_scatter_cells_fig() is True
-    assert "scatter_density" in sb._getters
+    assert "scatter_density" in {b.spec.id for b in sb._binder.controls()}       # a spec on the panel's binder
     assert sb._gate_count_text() == "0 gate(s)"
     # Clearing gates through the sidebar updates the count label without raising.
     app._app_state.cell_gating.scatter_gates = [{"x0": 0, "y0": 0, "x1": 1, "y1": 1}]
@@ -733,7 +733,7 @@ def test_edit_drag_repaints_gate_on_all_separate_panels():
     app._app_state.cell_gating.scatter_gates = [{"x0": 900.0, "y0": 900.0, "x1": 1100.0, "y1": 1100.0}]
     app._scatter_gate_draw_mode = False
     app._scatter_gate_selector = None
-    app._scatter_layout_var = SimpleNamespace(currentText=lambda: "Separate axes")
+    app._app_state.scatter.layout = "Separate axes"
 
     cols = ("w3cy5_mean_intensity", "w4gfp_mean_intensity")
     redraw_scatter(app._ctx, *cols, [24.0], well_colors=["#3366cc", "#cc3366"])

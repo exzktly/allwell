@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import types
 
-from review.persistence import view_state as vs
+from review.features.barplot import view_state_io as bio
 
 from tests.conftest import MockApp, make_agg
 
@@ -21,12 +21,12 @@ def test_the_rule_survives_a_save_and_restore_by_id():
     ctx = _ctx()
     bar = ctx.state.feature_slice("bar")
     bar.rel_variable_id, bar.rel_value_id, bar.rel_within = "treat", "veh", ["rna"]
-    saved = vs._snapshot_bar(ctx)
+    saved = bio.snapshot_bar(ctx)
     assert saved["relative_to"] == {"variable_id": "treat", "value_id": "veh",
                                     "within": ["rna"]}
 
     bar.rel_variable_id, bar.rel_value_id, bar.rel_within = "", "", []
-    vs._apply_bar(ctx, saved)
+    bio.apply_bar(ctx, saved)
     assert (bar.rel_variable_id, bar.rel_value_id, bar.rel_within) == (
         "treat", "veh", ["rna"])
 
@@ -35,16 +35,14 @@ def test_a_view_saved_without_it_restores_as_off():
     ctx = _ctx()
     bar = ctx.state.feature_slice("bar")
     bar.rel_variable_id, bar.rel_value_id = "treat", "veh"
-    vs._apply_bar(ctx, {"swarm": False})
+    bio.apply_bar(ctx, {"swarm": False})
     assert not bar.relative_to_on()
-    assert "relative_to" not in vs._snapshot_bar(ctx)
+    assert "relative_to" not in bio.snapshot_bar(ctx)
 
 
 def test_reset_turns_it_off():
-    # ``_reset_bar`` takes the window and reads ``_app_state``; a stand-in that
-    # holds one state object is the window as far as this function is concerned.
-    state = _ctx().state
-    bar = state.feature_slice("bar")
+    ctx = _ctx()
+    bar = ctx.state.feature_slice("bar")
     bar.rel_variable_id, bar.rel_value_id, bar.rel_within = "treat", "veh", ["rna"]
-    vs._reset_bar(types.SimpleNamespace(_app_state=state))
+    bio.reset_bar(ctx)
     assert (bar.rel_variable_id, bar.rel_value_id, bar.rel_within) == ("", "", [])

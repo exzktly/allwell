@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from review.domain.heatmap_metrics import METRIC_MEAN
+
 
 @dataclass
 class HeatmapState:
@@ -24,9 +26,13 @@ class HeatmapState:
     scale (values ≤ 0 masked). ``show_error`` — draw each cell's spread across
     replicates under its value. ``label_from_sample_map`` — take the row/column
     ticks from the sample map wherever it describes a whole line.
+    ``aggregation`` — how each well's cells are summarised into the number a
+    grid cell shows (one of ``review.domain.heatmap_metrics.METRIC_OPTIONS``).
+    It is a session choice and is not part of a saved view.
     """
 
     scale_mode: str = "Auto"
+    aggregation: str = METRIC_MEAN
     repset_avg: bool = False
     log_scale: bool = False
     # Draw ``± err`` under each cell's value, measured across the same

@@ -20,35 +20,35 @@ def _attach_ctx(app):
     return app
 
 
-class _FakeEdit:
-    """Stand-in for the smFISH threshold QLineEdit. ``blockSignals`` matches
-    the QWidget API so apply_saved_to_spinbox can use it transparently."""
+class _Binder:
+    """Stand-in for the page's binder: ``apply_saved_to_spinbox`` writes the state and asks it to re-read."""
 
-    def __init__(self, initial: str = "1500") -> None:
-        self._text = initial
-        self._blocked = False
+    def __init__(self) -> None:
+        self.refreshed = 0
 
-    def text(self) -> str:
-        return self._text
-
-    def setText(self, value: str) -> None:
-        self._text = value
-
-    def blockSignals(self, blocked: bool) -> bool:
-        prev = self._blocked
-        self._blocked = blocked
-        return prev
+    def refresh(self) -> None:
+        self.refreshed += 1
 
 
-class _FakeCombo:
-    def __init__(self, text: str = "") -> None:
-        self._text = text
+class _Widgets:
+    def __init__(self, **widgets) -> None:
+        self._m = widgets
 
-    def currentText(self) -> str:
-        return self._text
+    def get_or_none(self, name):
+        return self._m.get(name)
 
-    def setCurrentText(self, text: str) -> None:
-        self._text = text
+
+def _with_tab(app, channel: str, threshold: str = "1500") -> _Binder:
+    """Put *app* in the state the built smFISH tab leaves it: a smFISH state slice and a binder."""
+    from review.features.smfish.state import SmfishState
+
+    app._app_state.smfish = SmfishState(channel=channel, threshold=threshold)
+    state = app._app_state
+    state.feature_slice = lambda name: getattr(state, name, None)
+    app._ctx.state = app._app_state
+    binder = _Binder()
+    app._ctx.widgets = _Widgets(_smfish_binder=binder)
+    return binder
 
 
 def _make_app(tmp_path: Path) -> SimpleNamespace:
@@ -56,8 +56,6 @@ def _make_app(tmp_path: Path) -> SimpleNamespace:
     info.write_text(json.dumps({"some_other_block": {"x": 1}}))
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(dataset=SimpleNamespace(data_dir=tmp_path))
-    app._smfish_channel_cb = _FakeCombo()
-    app._smfish_threshold_edit = _FakeEdit()
     _attach_ctx(app)
     return app
 
@@ -136,15 +134,15 @@ def test_load_from_pipeline_info_populates_cache_and_spinbox(tmp_path):
     }))
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(dataset=SimpleNamespace(data_dir=tmp_path))
-    app._smfish_channel_cb = _FakeCombo("w3cy5")
-    app._smfish_threshold_edit = _FakeEdit("1500")
     _attach_ctx(app)
+    # Saved 1500.0 against a box reading "900": only a restore that writes the state can make them agree.
+    binder = _with_tab(app, "w3cy5", "900")
 
     applied = _smfish_persist.load_from_pipeline_info(app._ctx)
 
     assert applied is True
     assert app._smfish_thresholds_saved == {"w3cy5": 1500.0, "w4gfp": 800.0}
-    assert app._smfish_threshold_edit.text() == "1500.0"
+    assert app._app_state.smfish.threshold == "1500.0" and binder.refreshed == 1
 
 
 def test_load_with_no_saved_block_clears_cache_and_returns_false(tmp_path):
@@ -156,9 +154,8 @@ def test_load_with_no_saved_block_clears_cache_and_returns_false(tmp_path):
     # cleared on a load that finds no block — otherwise the spinbox would
     # restore a value belonging to a different folder.
     app._smfish_thresholds_saved = {"w3cy5": 9999.0}
-    app._smfish_channel_cb = _FakeCombo("w3cy5")
-    app._smfish_threshold_edit = _FakeEdit("1500")
     _attach_ctx(app)
+    _with_tab(app, "w3cy5")
 
     applied = _smfish_persist.load_from_pipeline_info(app._ctx)
 
@@ -169,12 +166,12 @@ def test_load_with_no_saved_block_clears_cache_and_returns_false(tmp_path):
 def test_apply_saved_to_spinbox_channel_with_no_save(tmp_path):
     """Spinbox stays untouched when the current channel has no saved value."""
     app = SimpleNamespace()
-    app._smfish_channel_cb = _FakeCombo("w4gfp")
-    app._smfish_threshold_edit = _FakeEdit("1500")
+    app._app_state = SimpleNamespace(dataset=SimpleNamespace(data_dir=None))
     app._smfish_thresholds_saved = {"w3cy5": 1234.0}
     _attach_ctx(app)
+    _with_tab(app, "w4gfp")
     assert _smfish_persist.apply_saved_to_spinbox(app._ctx) is False
-    assert app._smfish_threshold_edit.text() == "1500"
+    assert app._app_state.smfish.threshold == "1500"
 
 
 def test_apply_saved_to_spinbox_no_tab_built(tmp_path):
@@ -182,6 +179,7 @@ def test_apply_saved_to_spinbox_no_tab_built(tmp_path):
     app = SimpleNamespace()
     app._smfish_thresholds_saved = {"w3cy5": 1234.0}
     _attach_ctx(app)
+    app._ctx.widgets = _Widgets()
     assert _smfish_persist.apply_saved_to_spinbox(app._ctx) is False
 
 

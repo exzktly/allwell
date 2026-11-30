@@ -601,7 +601,7 @@ FEATURE_NAME_EXCEPTIONS = {
 
 def _feature_name_ok(name: str) -> bool:
     if name in {"controller.py", "renderer.py", "collect.py", "state.py",
-                "worker.py", "callbacks.py", "__init__.py"}:
+                "worker.py", "callbacks.py", "controls.py", "__init__.py"}:
         return True
     # ``_compute.py`` — the documented pure-math suffix (ARCHITECTURE §3;
     # e.g. domain/stats_compute.py, grouping/cell_gating_compute.py from A3).

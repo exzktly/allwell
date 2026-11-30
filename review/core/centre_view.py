@@ -29,13 +29,9 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QHBoxLayout, QVBoxLayout, QWidget,
 )
 from review.core.tab_controller import on_tab_change
-from review.core.group_by_controller import (
-    DECORATION_CONTROLS as _DECORATION_CONTROLS,
-    DECORATION_TITLES as _DECORATION_TITLES,
-)
 from core.safe import swallow, swallowed
 from ui import theme
 from review.core.plot_card_actions import PLOT_CARD_ATTRS
@@ -245,94 +241,29 @@ def build_centre(win, parent: QWidget) -> None:
         # what is plotted, which is what it is. Driven through
         # ``ctx.runtime.scatter.set_mode`` so the core never imports the
         # feature; the group is shown only while a Scatter sub-tab is current.
-        from widgets.segmented_control import SegmentedControl as _Segmented
-        scatter_view = _Segmented()
         # "Points": each observation (a cell, or a nanowell under Observations: Nanowells) or one per well.
-        # The band's Observations toggle says what a point is; this one says whether points are summarised.
-        scatter_view.addSegment("Each observation", data="cells")
-        scatter_view.addSegment("Per well", data="aggregate")
+        # The band's Observations switch says what a point is; this one says whether points are summarised. A Data
+        # row, "Points: Each observation ›", whose page holds the switch (a spec on the band's binder, written through
+        # the feature's own set-mode hook, built for the inspector when the row opens), rather than a band item (the
+        # user's decision, #1375).
+        from review.core.plotting_band import POINTS, POINTS_LABELS, make_mode_row
 
-        def _on_scatter_view(_idx: int) -> None:
-            set_mode = getattr(getattr(win._ctx.runtime, "scatter", None),
-                               "set_mode", None)
-            if set_mode is None:
-                return          # the Scatter page has not been built yet
-            try:
-                set_mode(scatter_view.currentData())
-            except Exception:
-                swallowed()
+        def _points_summary() -> str:
+            mode = getattr(getattr(win._ctx.state, "scatter", None), "mode", None) or "cells"
+            return POINTS_LABELS.get(mode, POINTS_LABELS["cells"])
 
-        scatter_view.currentChanged.connect(_on_scatter_view)
-        win._plotting_scatter_view = win._ctx.widgets.register(
-            "_plotting_scatter_view", scatter_view)
-        # A Data row, "Points: Each observation ›", whose page holds the switch, rather than a band item (the user's
-        # decision, #1375).
-        from review.core import inspector_panels as _points_panels
-
-        _points_btn, _points_panel, _points_lay = _points_panels.make_popover_button(
-            "Points", band, ctx=win._ctx, tab="data", summary=lambda: scatter_view.segmentText(
-                max(0, scatter_view.currentIndex())))
-        _points_btn.setToolTip("Each observation is a point, or one point per well")
-        scatter_view.setParent(_points_panel)
-        _points_lay.addWidget(scatter_view)
-        _points_lay.addStretch(1)
-        scatter_view.currentChanged.connect(lambda _i: _points_panels.refresh(_points_btn))
+        _points_btn = make_mode_row(
+            win._ctx, band, POINTS, tooltip="Each observation is a point, or one point per well",
+            summary=_points_summary)
         win._ctx.widgets.register("_plotting_scatter_points_btn", _points_btn)
         win._plotting_scatter_grp = band.add_scope("", _points_btn)
         win._plotting_scatter_grp.setVisible(False)
 
-        # Phase 11b (A4): the channel selector is now a single global combo
-        # in the band. The per-renderer combos still exist for back-compat
-        # but ``win._on_plot_channel_selected`` mirrors every change back to
-        # all of them, so editing here re-renders every renderer's view
-        # against the new channel.
-        from widgets.labeled_combo import unlabelled as _QComboBox
-        win._plotting_channel_cb = win._ctx.widgets.register(
-            "_plotting_channel_cb", _QComboBox("Channel"))
-        # No min-width / setMinimumContentsLength — the box sizes itself to its current entry, and a floor here
-        # would just re-introduce the wasted space that sizing exists to cut.
-
-        def _on_global_channel(_idx: int) -> None:
-            on_select = getattr(win, "_on_plot_channel_selected", None)
-            if on_select is None:
-                return
-            try:
-                on_select(win._plotting_channel_cb)
-            except Exception:
-                swallowed()  # was: pass (silent except)
-
-        win._plotting_channel_cb.currentIndexChanged.connect(_on_global_channel)
-        # The band labels the combo from outside (ARCHITECTURE.md §8, *The page skeleton*); the box draws only its value.
-        win._plotting_channel_grp = win._ctx.widgets.register(
-            "_plotting_channel_grp", band.add_scope("Channel", win._plotting_channel_cb))
-        # Legacy display-only chip remains as an attribute for code that
-        # still pokes at ``_plotting_channel_chip`` — point it at the new
-        # combo so callers that read its text still work.
-        win._plotting_channel_chip = win._plotting_channel_cb
-
-        # Global Property (intensity-column) combo — mirrors the channel
-        # combo styling. Drives ``win._app_state.channel.active_metric`` so every plot, stat,
-        # and CSV export tracks the user's chosen intensity property.
-        from review.data.metric_labels import METRIC_ORDER as _METRIC_ORDER
-        win._plotting_metric_cb = win._ctx.widgets.register(
-            "_plotting_metric_cb", _QComboBox("Property"))
-        # No min-width / setMinimumContentsLength — see the Channel combo above.
-        win._plotting_metric_cb.addItems(_METRIC_ORDER)
-        # A ceiling, so a long property ("Fraction above threshold") elides rather than pushing the band to two rows.
-        win._plotting_metric_cb.setMaximumWidth(theme.Metrics.form_label_w)
-
-        def _on_global_metric(_idx: int) -> None:
-            handler = getattr(win, "_on_metric_selected_global", None)
-            if handler is None:
-                return
-            try:
-                handler()
-            except Exception:
-                swallowed()  # was: pass (silent except)
-
-        win._plotting_metric_cb.currentIndexChanged.connect(_on_global_metric)
-        win._plotting_metric_grp = win._ctx.widgets.register(
-            "_plotting_metric_grp", band.add_scope("Property", win._plotting_metric_cb))
+        # The Channel and Property every plot tab shares are specs (``review/core/plotting_band.py``): the band labels each combo
+        # from outside (ARCHITECTURE.md §8, *The page skeleton*), a box sizes itself to its current entry, and the Property has
+        # a ceiling so a long entry elides rather than pushing the band to two rows.
+        from review.core.plotting_band import build_channel_property_controls
+        build_channel_property_controls(win._ctx, band)
 
         # Group the plot's members by a sample variable instead of by the user's
         # replicate sets. In the scope zone because that is exactly what it does
@@ -344,6 +275,8 @@ def build_centre(win, parent: QWidget) -> None:
         # that it only ever carries controls that do something, and a "Group by"
         # offering nothing but "Wells / groups" is a control whose every option
         # is the status quo.
+        from widgets.labeled_combo import unlabelled as _QComboBox
+
         win._plotting_groupby_cb = win._ctx.widgets.register(
             "_plotting_groupby_cb", _QComboBox("Group by"))
 
@@ -389,89 +322,35 @@ def build_centre(win, parent: QWidget) -> None:
         # Hidden with the same rule and for the same reason as Group by: two
         # combos whose only option is the status quo are two controls that do
         # nothing.
-        from review.core import inspector_panels as _panels
-        from review.core.inspector_panels import make_popover_button
 
         from review.core.group_by_controller import (
-            NO_VARIABLES_NOTE as _NO_VARIABLES_NOTE,
             decoration_summary as _decoration_summary,
         )
-        _dec_btn, _dec_panel, _dec_lay = make_popover_button(
-            "Color & split", band, ctx=win._ctx, tab="data",
-            summary=lambda: _decoration_summary(win._ctx))
-        _dec_note = win._ctx.widgets.register(
-            "_plotting_decorate_note", _QLabel(_NO_VARIABLES_NOTE, _dec_panel))
-        _dec_note.setWordWrap(True)
-        _dec_note.setProperty("textRole", "help")
-        _dec_lay.addWidget(_dec_note)
-        _dec_btn.setToolTip("Color and split the plot by a sample variable")
+        # The page is the three choices (specs on the band's binder, ``review/core/decoration_specs.py``), built for
+        # the inspector each time the row opens.
+        from review.core import decoration_specs as _decoration_specs
+        from review.core.plotting_band import plotting_binder as _plotting_binder
+
+        _dec_btn = _decoration_specs.make_row(
+            win._ctx, band, _plotting_binder(win._ctx), title="Color & split",
+            note_name="_plotting_decorate_note", summary=lambda: _decoration_summary(win._ctx),
+            tooltip="Color and split the plot by a sample variable")
         win._ctx.widgets.register("_plotting_decorate_btn", _dec_btn)
-        for _field, _name, _label in _DECORATION_CONTROLS:
-            _cb = win._ctx.widgets.register(_name, _QComboBox(
-                _DECORATION_TITLES[_field]))
-
-            def _on_decorate(_idx: int, field=_field, combo=_cb) -> None:
-                from review.core.group_by_controller import (
-                    set_decoration_variable,
-                )
-                with swallow("apply a plot decoration variable"):
-                    set_decoration_variable(win._ctx, field,
-                                            combo.currentData() or "")
-
-            _cb.currentIndexChanged.connect(_on_decorate)
-            _dec_lay.addWidget(_cb)
         band.add_action(_dec_btn)
         _dec_btn.setVisible(False)
 
-        # Quick-edit for the active channel's ThreshFracOn (the per-channel
-        # ON/OFF intensity threshold that drives the fraction-above- and
-        # mean-above-threshold series). Editing here writes through the Cell
-        # Gating tab's field (the single source of truth) and re-renders, so a
-        # user can tune it without leaving the plot. Hidden on scatter sub-tabs
-        # (per-axis channels) by ``_refresh_channel_chip``.
-        from widgets.stepper import Stepper as _Stepper
-        from review.core.channel_state_controller import (
-            set_on_cutoff as _set_on_cutoff,
-        )
-        win._plotting_thresh_frac_stepper = win._ctx.widgets.register(
-            "_plotting_thresh_frac_stepper",
-            _Stepper(value=50.0, minimum=0.0, maximum=1e9, single_step=1.0, decimals=1))
-        win._plotting_thresh_frac_stepper.setFixedWidth(theme.Metrics.stepper_w)
-        # Don't let the threshold box grab keyboard focus when the window first
-        # shows (it auto-focused on load) — only take focus on click.
-        win._plotting_thresh_frac_stepper.setFocusPolicy(Qt.ClickFocus)
-        _thr_edit = getattr(win._plotting_thresh_frac_stepper, "_edit", None)
-        if _thr_edit is not None:
-            _thr_edit.setFocusPolicy(Qt.ClickFocus)
-        win._plotting_thresh_frac_stepper.setToolTip(
-            "ON/OFF intensity threshold for the active channel — cells above it "
-            "count toward the fraction-above- and mean-above-threshold series. "
-            "Edits the same value as the Cell Gating tab's ThreshFracOn."
-        )
-        win._plotting_thresh_frac_stepper.valueChanged.connect(
-            lambda v: _set_on_cutoff(win._ctx, v)
-        )
-        # The box edits whichever cutoff the selected Property is measured
-        # against, so its caption switches with the target like the other two
-        # quick-edits'. The band builds the caption inside the group it returns
-        # rather than handing it back, so it is fished out and registered here —
-        # two of three captions switching and the third not would be worse than
-        # either consistent choice.
-        # A row of the inspector's Data tab, not a field on the band (the user's decision, #1375):
-        # the band reads "ON threshold: 1500 ›" and the page it opens holds the box. The caption on that page is the
-        # one ``refresh_thresh_frac_quick_edit`` rewrites, and it retitles the row and its page to match.
-        _thr_btn, _thr_panel, _thr_lay = make_popover_button(
-            "ON threshold", band, ctx=win._ctx, tab="data",
-            summary=lambda: f"{win._plotting_thresh_frac_stepper.value():g}")
-        _thr_btn.setToolTip(win._plotting_thresh_frac_stepper.toolTip())
-        win._ctx.widgets.register("_plotting_thresh_frac_btn", _thr_btn)
-        _thr_cap = win._ctx.widgets.register("_plotting_thresh_frac_lbl", QLabel("ON threshold", _thr_panel))
-        _thr_cap.setProperty("textRole", "label")
-        _thr_lay.addWidget(_thr_cap)
-        win._plotting_thresh_frac_stepper.setParent(_thr_panel)
-        _thr_lay.addWidget(win._plotting_thresh_frac_stepper)
-        _thr_lay.addStretch(1)
-        win._plotting_thresh_frac_stepper.valueChanged.connect(lambda _v: _panels.refresh(_thr_btn))
+        # Quick-edit for the active channel's ON cutoff: ThreshFracOn (the per-channel ON/OFF intensity threshold
+        # that drives the fraction-above- and mean-above-threshold series), or ThreshCountOn while the Property is a
+        # spot count. Editing it writes through the Cell Gating tab's field (the single source of truth) and
+        # re-renders, so a user can tune it without leaving the plot. Hidden on the leaves that pick their own channels
+        # by ``_refresh_channel_chip``.
+        # A row of the inspector's Data tab, not a field on the band (the user's decision, #1375): the band reads
+        # "ON threshold: 1500 ›" and the page it opens holds the box, a number spec on the band's binder
+        # (``plotting_band.ON_CUTOFF``), built when the row is pressed and deleted when it leaves. The binder
+        # re-captions it, re-ranges it and retitles the row and its page ("ON spots" for a spot count).
+        from review.core.plotting_band import make_on_cutoff_row as _make_on_cutoff_row
+
+        _thr_btn = _make_on_cutoff_row(win._ctx, band)
         win._plotting_thresh_frac_grp = win._ctx.widgets.register("_plotting_thresh_frac_grp", band.add_scope(
             "", _thr_btn, trailing=True))
 
@@ -567,7 +446,6 @@ def build_centre(win, parent: QWidget) -> None:
             View toggle stays scatter-only — that one really is about scatter
             and not about owning a channel.
             """
-            global_cb = getattr(win, "_plotting_channel_cb", None)
             from review.core.ui_helpers import OWN_CHANNEL_LEAVES
             is_scatter = title in ("Scatter Plot", "Scatter Cells", "Scatter Agg")
             owns_channel = title in OWN_CHANNEL_LEAVES
@@ -592,14 +470,10 @@ def build_centre(win, parent: QWidget) -> None:
             # window in which the feature's runtime hook does not exist yet.
             # Mirror whichever mode the page settled on rather than assuming
             # the toggle's own index is authoritative.
-            toggle = getattr(win, "_plotting_scatter_view", None)
             mode = getattr(getattr(win._ctx.state, "scatter", None), "mode", None)
-            if is_scatter and toggle is not None and mode:
-                blocked = toggle.blockSignals(True)
-                try:
-                    toggle.setCurrentByData(mode)
-                finally:
-                    toggle.blockSignals(blocked)
+            binder = win._ctx.widgets.get_or_none("_plotting_binder")
+            if is_scatter and binder is not None:
+                binder.refresh()
             # Swap in the sub-tab's own controls. Every Plotting leaf adds its
             # scope groups and actions to this one band through a slot of its
             # own (see ``ui_helpers.plotting_band_slot``), so switching sub-tab
@@ -614,44 +488,13 @@ def build_centre(win, parent: QWidget) -> None:
             # Keep the quick-edit showing the active channel's value on every
             # sub-tab switch (guarded; no-op before the stepper is built).
             win._refresh_thresh_frac_quick_edit()
-            if global_cb is None:
-                return
-            real_labels = [str(ch).upper() for ch in
-                           (win._app_state.channel.fluor_channels or [])]
-            ratio_labels = list(getattr(win, "_ratio_dropdown_labels",
-                                        lambda: [])() or [])
-            # Shape features are channel-independent virtual channels shown
-            # under their own section — mirror ``_update_channel_selector`` so a
-            # lazily-built sub-tab switch doesn't clobber the Shape Features
-            # group out of the global combo. Rebuilding with the plain
-            # fluor+ratio list (as this did before) dropped the section every
-            # time the user changed plot sub-tabs, so shape metrics only
-            # reappeared after a channel "wiggle" forced ``_update_channel_selector``.
-            from review.domain.size_classes import shape_column_label
-            from review.core.ui_helpers import (
-                set_combo_values as _scv,
-                set_combo_values_sectioned as _scv_sectioned,
-            )
-            shape_cols = list(win._app_state.channel.shape_features or [])
-            shape_labels = [shape_column_label(c) for c in shape_cols]
-            plot_sections = [("", real_labels + ratio_labels)]
-            if shape_labels:
-                plot_sections.append(("Shape Features", shape_labels))
-            inline_labels = real_labels + ratio_labels + shape_labels
-            try:
-                active_label = win._active_channel_label()
-            except Exception:
-                active_label = ""
-            if inline_labels:
-                _scv_sectioned(global_cb, plot_sections)
-            else:
-                _scv(global_cb, ["—"])
-            if active_label and global_cb.findText(active_label) >= 0:
-                blocked = global_cb.blockSignals(True)
-                try:
-                    global_cb.setCurrentIndex(global_cb.findText(active_label))
-                finally:
-                    global_cb.blockSignals(blocked)
+            # The band's Channel and Property are specs on the channel state (``review/core/plotting_band.py``): one
+            # refresh re-reads their entries and choices, so a sub-tab built after the dataset loaded never shows a
+            # stale list. Refilling the combo by hand here (texts only) left its entries without their values, so the
+            # control showed no choice.
+            from review.core.channel_state_controller import refresh_plotting_band
+
+            refresh_plotting_band(win._ctx)
 
         # Configure-subplots / Edit-axes handlers live on ``win`` (kept here
         # as helpers for tab toolbars and the per-plot Export Style sidebar's

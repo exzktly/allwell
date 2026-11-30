@@ -13,12 +13,9 @@ from PySide6.QtWidgets import (
     QFrame, QScrollArea, QWidget,
 )
 
-from core.safe import swallow
-from review.core.fold_change_controls_view import (
-    install_fold_change_controls,
-)
+from review.core.fold_change_controls_view import make_fold_change_panel
 from review.core import inspector_panels as _panels
-from review.core.inspector_panels import make_popover_button
+from review.core.inspector_panels import make_spec_panel
 from review.core.ui_helpers import (
     build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area, make_style_button,
     plotting_band_slot,
@@ -29,14 +26,14 @@ from review.core.ui_helpers import (
 from review.features.export.service import export_cell_data_from
 from review.features.response.cell_scope_compute import cell_scope
 from review.features.response.controller import (
-    series_button_text,
-    export_response_csv, fit_model_labels, fit_settings,
-    on_response_channel_changed, on_response_metric_changed,
-    on_x_variable_changed, open_series_selector, open_timepoint_selector,
-    redraw_response, refresh_response_metric_combo, response_channel,
-    set_compare_series, set_fit_bound, set_fit_model, update_timepoint_button,
+    series_button_text, timepoint_button_text,
+    export_response_csv,
+    open_series_selector, open_timepoint_selector,
+    redraw_response, reconcile_x_variable, selected_x_text,
+    update_timepoint_button,
 )
-from ui import buttons, theme
+from review.features.response import controls
+from ui.controls.build import ColumnRows, render_band, render_form, render_rows
 
 #: The figure. One axes, wide rather than tall — a dose–response is read across.
 _FIG_W, _FIG_H, _DPI = 7.2, 4.6, 100
@@ -44,8 +41,7 @@ _FIG_W, _FIG_H, _DPI = 7.2, 4.6, 100
 
 def _curves_summary(ctx) -> str:
     """What the Curves row reads: the X variable and the series split ("Dose · none")."""
-    x_combo = ctx.widgets.get_or_none("_response_x_cb")
-    x_text = (x_combo.currentText() if x_combo is not None else "") or "—"
+    x_text = selected_x_text(ctx) or "—"
     series = series_button_text(ctx).split(": ", 1)[-1]
     # Nothing splitting the curves is the usual case and says nothing worth the band's room; a split is named.
     if series.strip().lower() in ("none", "—", ""):
@@ -54,7 +50,6 @@ def _curves_summary(ctx) -> str:
 
 
 def build_response_tab(ctx, parent: QWidget) -> None:
-    from widgets.labeled_combo import unlabelled
     from widgets.plot_card import PlotCard
 
     from review.core.ui_helpers import (
@@ -74,17 +69,28 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # keeps Channel, Property, Timepoints and Fold change on one row.
     from widgets.form_grid import FormGrid
 
-    curves_btn, curves_panel, curves_lay = make_popover_button(
-        "Curves", band, ctx=ctx, tab="data",
-        summary=lambda: _curves_summary(ctx))
+    binder = controls.binder_for(ctx)
+
+    # X and Series are both on the page's binder — X a spec the binder fills, Series a picker it adopts — so the
+    # Curves page is made of specs only: it is built for the inspector each time it opens and deleted when it leaves
+    # (``inspector_panels.make_spec_panel``), and the Curves row's summary follows the state after every refresh.
+    # Series is a checkbox menu rather than a combo: the number of variables a figure can be split by is the number
+    # the plate has. One curve per combination of the chosen variables' values per timepoint, so a plate of two cell
+    # lines across a dose series is two curves rather than one line doubling back at every dose.
+    def build_curves(panel, lay):
+        form = FormGrid(panel)
+        lay.addWidget(form)
+        render_form(form, controls.placed("data", "Curves"), binder, registry=reg)
+        series_btn = _picker(ctx, binder, "series", panel, lambda: series_button_text(ctx),
+                             lambda: open_series_selector(ctx))
+        form.add_row("Series", series_btn)
+        binder.refresh()
+
+    curves_btn = make_spec_panel("Curves", band, build_curves, ctx=ctx, tab="data",
+                                 summary=lambda: _curves_summary(ctx))
     curves_btn.setToolTip("What the curves run along (X) and what splits them into series")
     reg.register("_response_curves_btn", curves_btn)
-    curves_form = FormGrid(curves_panel)
-    curves_lay.addWidget(curves_form)
-    x_combo = reg.register("_response_x_cb", unlabelled("X", curves_panel))
-    x_combo.currentIndexChanged.connect(lambda *_: on_x_variable_changed(ctx))
-    x_combo.currentIndexChanged.connect(lambda *_: _panels.refresh(curves_btn))
-    curves_form.add_row("X", x_combo)
+    binder.after_refresh(lambda: _panels.refresh(curves_btn))
 
     # This tab's **own** Channel and Property, as the aggregate Scatter tab has
     # its own: only a tab that owns the pair can offer `Fraction above
@@ -93,59 +99,22 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # fail to read. They fall back to the shared choice until the user touches
     # them, so a tab nobody has configured still follows the plate they picked
     # on the band.
-    ch_combo = reg.register("_response_ch_cb", unlabelled("Channel"))
-    ch_combo.setToolTip("The channel this tab measures — its own, not the band's")
-    ch_combo.currentIndexChanged.connect(
-        lambda *_: on_response_channel_changed(ctx))
-    # A ceiling, as on Property: a long channel name ("ratio: GFP / RFP") elides rather than widening the band.
-    ch_combo.setMaximumWidth(theme.Metrics.form_label_w)
-    band.add_scope("Channel", ch_combo)
+    # Channel and Property are specs (``controls.SPECS``) like X: their lists are the shared plot-tab entries, the
+    # selection is this tab's own (``ResponseState.channel`` / ``metric_label``).
+    render_band(band, controls.placed("band"), binder, registry=reg)
 
-    metric_combo = reg.register("_response_metric_cb", unlabelled("Property"))
-    metric_combo.setToolTip(
-        "What the curves measure, including the fraction and the number of "
-        "cells above the ON cutoff — which is set on Home → Cell Gating, since this tab "
-        "measures its own channel rather than the band's")
-    metric_combo.currentIndexChanged.connect(
-        lambda *_: on_response_metric_changed(ctx))
-    # A ceiling, so a long property ("Fraction above threshold") elides rather than widening the band past one row.
-    metric_combo.setMaximumWidth(theme.Metrics.form_label_w)
-    band.add_scope("Property", metric_combo)
-
-    # Scope, beside X and for the same reason: it says what the figure is *of*.
-    # One curve per combination of the chosen variables' values per timepoint,
-    # so a plate of two cell lines across a dose series is two curves rather
-    # than one line doubling back at every dose — and a plate that also varies
-    # the RNA is four, without spending the plate-wide Group by on the second
-    # one. A checkbox menu rather than a combo for exactly that: the number of
-    # variables a figure can be split by is the number the plate has.
-    # Self-describing, so it needs no caption: the button names what it splits
-    # by, which is what a reader of four curves needs to know.
-    series_btn = reg.register("_response_series_btn", buttons.default(series_button_text(ctx)))
-    series_btn.setProperty("variant", "default")
-    series_btn.setToolTip(
-        "Split the members into one curve per combination of these variables' "
-        "values — color carries the series, dashes carry the timepoint. "
-        "Pick more than one to cross them; None draws one curve per timepoint.")
-    series_btn.clicked.connect(lambda _=False: open_series_selector(ctx))
-    series_btn.setParent(curves_panel)
-    curves_form.add_row("Series", series_btn)
-    curves_lay.addStretch(1)
     band.add_scope("", curves_btn)
 
     # The Bar tab's picker, over this tab's own selection. Self-describing —
     # the button's own text carries the count, so it needs no caption beside it.
-    tp_button = reg.register("_response_tp_button",
-                             buttons.default("Timepoints: none"))
-    tp_button.setProperty("variant", "default")
-    tp_button.clicked.connect(lambda _=False: open_timepoint_selector(ctx))
+    tp_button = _picker(ctx, binder, "timepoints", None, lambda: timepoint_button_text(ctx),
+                        lambda: open_timepoint_selector(ctx))
     band.add_scope("", tp_button)
 
     # Error bars (SEM/SD) and their replicate unit are the Data tab's Statistics row, as on the Bar and Line
     # tabs (``review/core/statistics_panel.py``); the page has no display options of its own.
     from review.core.statistics_panel import make_statistics_panel
-    stats_btn, _stats_panel, _stats_lay = make_statistics_panel(ctx, band)
-    band.add_action(stats_btn)
+    band.add_action(make_statistics_panel(ctx, band, binder))
 
     band.add_action(_build_fit_popover(ctx, band))
 
@@ -153,12 +122,12 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # state — a control picked here is picked there. Its own scope, so a redraw
     # requested while this leaf is on screen reaches this figure rather than
     # being deferred as though the tab were hidden.
-    fc_button, fc_panel, fc_layout = make_popover_button("Fold change", band, ctx=ctx, tab="data")
-    fc_button.setToolTip(
-        "Fold-change normalization (vs a control well/set or a baseline "
-        "timepoint). vs t0 needs more than one timepoint drawn.")
-    install_fold_change_controls(ctx, fc_panel, fc_layout, scope="response")
-    band.add_action(fc_button)
+    # Specs only, so the page is built for the inspector each time the row opens and deleted when it leaves.
+    fc_btn = reg.register("_response_fc_btn", make_fold_change_panel(
+        ctx, band, scope="response", binder=binder,
+        tooltip="Fold-change normalization (vs a control well/set or a baseline "
+                "timepoint). vs t0 needs more than one timepoint drawn."))
+    band.add_action(fc_btn)
 
     # ``cells_cb`` is required rather than optional, deliberately: a tab cannot
     # acquire this menu without offering the cells its plot was drawn from. It
@@ -207,10 +176,18 @@ def build_response_tab(ctx, parent: QWidget) -> None:
         ),
     ), 1)
 
-    _seed_channel_combo(ctx, ch_combo)
-    refresh_response_metric_combo(ctx)
     update_timepoint_button(ctx)
+    # Shown even when the redraw below is held by a load in flight: the controls read the state, not the figure.
+    reconcile_x_variable(ctx)
+    binder.refresh()
     redraw_response(ctx)
+
+
+def _picker(ctx, binder, spec_id: str, parent, face, opener):
+    """One of the two multi-select pickers (``review.core.multi_pickers.plain_picker``)."""
+    from review.core.multi_pickers import plain_picker
+
+    return plain_picker(ctx, binder, next(s for s in controls.SPECS if s.id == spec_id), parent, face, opener)
 
 
 def _build_fit_popover(ctx, band):
@@ -221,79 +198,33 @@ def _build_fit_popover(ctx, band):
     compared, and comparing them is the only reason to overlay them.
 
     An action rather than scope: it does not change what the figure is *of*.
+    Every control on it is a spec on the page's binder, so the page is built for
+    the inspector each time it opens and deleted when it leaves
+    (``inspector_panels.make_spec_panel``).
     """
-    from PySide6.QtWidgets import QLabel, QLineEdit
+    binder = controls.binder_for(ctx)
+    by_id = {s.id: s for s in controls.placed("data", "Fit")}
 
-    from widgets.labeled_combo import LabeledComboBox
+    def build_fit(panel, layout):
+        from PySide6.QtWidgets import QLabel
 
-    button, panel, layout = make_popover_button("Fit", band, ctx=ctx, tab="data")
+        rows = ColumnRows(panel, layout)
+        render_rows(rows, [by_id["fit_model"]], binder, registry=ctx.widgets)
+        hint = QLabel(controls.PLATEAU_HINT, panel)
+        hint.setProperty("textRole", "help")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        render_rows(rows, [by_id["fit_top"], by_id["fit_bottom"]], binder, registry=ctx.widgets)
+        # Which series every other curve's EC50 is compared with. Offered from the curves actually drawn
+        # (``controller.remember_compare_choices``), on each redraw.
+        render_rows(rows, [by_id["compare"]], binder, registry=ctx.widgets)
+        binder.refresh()
+
+    button = make_spec_panel("Fit", band, build_fit, ctx=ctx, tab="data")
     button.setToolTip("Fit a response curve and report its half-maximal value")
-
-    model, top, bottom = fit_settings(ctx)
-    combo = ctx.widgets.register("_response_fit_cb", LabeledComboBox("Model"))
-    for label, model_id in fit_model_labels():
-        combo.addItem(label, model_id)
-    index = combo.findData(model)
-    combo.setCurrentIndex(index if index >= 0 else 0)
-    combo.currentIndexChanged.connect(
-        lambda *_: set_fit_model(ctx, combo.currentData() or ""))
-    layout.addWidget(combo)
-
-    hint = QLabel("Leave a plateau blank to fit it.", panel)
-    hint.setProperty("textRole", "help")
-    hint.setWordWrap(True)
-    layout.addWidget(hint)
-
-    for which, value in (("top", top), ("bottom", bottom)):
-        edit = ctx.widgets.register(f"_response_fit_{which}",
-                                    QLineEdit(panel))
-        edit.setPlaceholderText(f"{which.title()} — free")
-        edit.setText("" if value is None else f"{value:g}")
-        edit.editingFinished.connect(
-            lambda w=which, e=edit: set_fit_bound(ctx, w, e.text()))
-        layout.addWidget(edit)
-
-    # Which series every other curve's EC50 is compared with. Filled on each
-    # redraw from the curves actually drawn (``refresh_compare_combo``).
-    compare = ctx.widgets.register("_response_compare_cb",
-                                   LabeledComboBox("Compare EC50 to"))
-    compare.setToolTip("Report each curve's EC50 as a ratio of this series' "
-                       "EC50 at the same timepoint, with a 95% interval")
-    compare.currentIndexChanged.connect(
-        lambda *_: set_compare_series(ctx, compare.currentData() or ""))
-    layout.addWidget(compare)
-
+    ctx.widgets.register("_response_fit_btn", button)
     return button
 
 
 def _export_response_data(ctx) -> None:
     export_response_csv(ctx)
-
-
-def _seed_channel_combo(ctx, combo) -> None:
-    """Fill the tab's Channel list and select what it is currently measuring.
-
-    The entries are the same ones the shared band offers, read off
-    ``ChannelState`` rather than rebuilt, so a ratio or an smFISH channel
-    appears here exactly as it does there. Signals are blocked: seeding emits
-    ``currentIndexChanged``, and letting that run would write the tab's own
-    channel on first build — turning a tab that should follow the shared
-    choice into one that has silently diverged from it before the user has
-    touched anything.
-    """
-    from review.core.channel_state_controller import update_channel_selector
-
-    # The **entries** come from the shared refresher, which now carries this
-    # combo in its roster — so a ratio, a shape feature and the section headers
-    # appear here exactly as on every other plot tab, from one definition. Only
-    # the *selection* is this tab's.
-    with swallow("fill the response channel list"):
-        update_channel_selector(ctx)
-    blocked = combo.blockSignals(True)
-    try:
-        current = response_channel(ctx)
-        index = combo.findText(current) if current else -1
-        if index >= 0:
-            combo.setCurrentIndex(index)
-    finally:
-        combo.blockSignals(blocked)

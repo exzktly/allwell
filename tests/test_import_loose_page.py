@@ -147,7 +147,7 @@ def test_run_gate_refuses_a_destination_that_already_has_content(qapp, tmp_path)
     # kept its own validator and its own phrasing for the same verdict, which is
     # what `_common/dataset_fields` exists to stop: a user moving between two
     # Datasets tools should not be told the same thing two different ways.
-    from datasets.subset.view import _is_destination as _subset_destination
+    from datasets.subset.controls import is_destination as _subset_destination
     assert page._dest_field.message() == _subset_destination(existing)
     assert "empty folder" in page._dest_field.message()
 

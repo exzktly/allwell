@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QVBoxLayout,
     QWidget,
 )
 
@@ -28,7 +28,11 @@ from review.core import inspector_pages, inspector_panels, inspector_service
 from review.features.nanowell import controller as nwc
 from review.features.nanowell import starting_cells_compute as sc
 from review.features.nanowell import subset_compute as ss
+from review.features.nanowell import _subset_controls as subset_controls
+from review.features.nanowell._subset_controls import UNSAVED_LABEL, SubsetDraft, SubsetStore  # noqa: F401
 from ui import theme
+from ui.controls.binding import Binder
+from ui.controls.build import build_control
 from widgets.flow_layout import FlowLayout, flow_group, sync_flow_height
 from widgets.spin_box import DoubleSpinBox
 from ui import text_roles
@@ -60,17 +64,6 @@ _SUBSET_TIP = ("Which nanowells every view draws and summarises. The presets kee
 _EDIT_TIP = "Show the subset's conditions: add, change or remove any of them, and name and save the subset."
 _APPLY_TIP = "Use the conditions as written: every view redraws with them."
 _RESET_TIP = "Put back the conditions of the subset in use, discarding the edits not applied."
-_NAME_TIP = ("A name for the subset as written, kept with this dataset: it is listed in the Subset box from then on, "
-             "one click to use again. Saving under a name already kept replaces that subset.")
-_SAVE_TIP = "Keep the subset as written under the name typed beside it, in this dataset."
-_RENAME_TIP = "Give the saved subset in use the name typed beside it."
-_DELETE_TIP = "Forget the saved subset in use. The figure keeps using it until you choose another."
-_SAVED_TIP = ("Switch to another subset saved in this dataset: its conditions become the subset in use and every view "
-              "redraws with them. Edits not applied are discarded, as Reset does.")
-#: The saved-subsets dropdown's entry while the subset in use is saved under no name.
-UNSAVED_LABEL = "(not saved)"
-_MATCH_TIP = ("All: a nanowell is used only when it meets every condition.\n"
-              "Any: a nanowell is used when it meets at least one.")
 _FIELD_TIP = ("What the condition tests: the cells at the start (the count at the Baseline), a metric, where the "
               "nanowell sits in its array, the imaging field it was cut from, or whether it lay on a tile seam "
               "(measured from a crop blended from the tiles that cover it). On a tile seam: no at every timepoint "
@@ -367,11 +360,11 @@ class SubsetEditor(QFrame):
         head_host = QWidget(body)
         head = _flow(head_host)
         head.addWidget(QLabel("Use the nanowells that meet"))
-        self.match_cb = QComboBox()
-        self.match_cb.addItem("all", "all")
-        self.match_cb.addItem("any", "any")
-        self.match_cb.setToolTip(_MATCH_TIP)
-        self.match_cb.currentIndexChanged.connect(lambda _i: self.changed())
+        #: What is written beside the rows (the match, the name typed, the saved name the box was filled from), the specs'
+        #: state: the editor outlives each opening of its page, and so does what has not been applied.
+        self.draft = SubsetDraft()
+        self.binder = Binder(SubsetStore(self))
+        self.match_cb = self._spec_widget(subset_controls.MATCH)
         head.addWidget(self.match_cb)
         head.addWidget(QLabel("of these conditions"))
         lay.addWidget(head_host)            # the inspector's header carries the page's title, Back and Close
@@ -379,28 +372,18 @@ class SubsetEditor(QFrame):
         names = _flow(names_host)
         # Every subset saved in this dataset, one choice to switch to: the name row acts on the subset in use, and
         # without this the editor offered no way to reach another saved one.
-        self.saved_cb = _narrow(QComboBox())
-        self.saved_cb.setToolTip(_SAVED_TIP)
-        #: The saved names the dropdown lists now: its entries are rebuilt only when they change (:meth:`_fill_saved`).
-        self._saved_listed: list | None = None
-        self.saved_cb.currentIndexChanged.connect(self._saved_chosen)
+        self.saved_cb = _narrow(self._spec_widget(subset_controls.SAVED))
         names.addWidget(flow_group(names_host, "Saved", self.saved_cb, spacing=8))
-        self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("Name this subset to save it")
+        self.name_edit = self._spec_widget(subset_controls.NAME)
         self.name_edit.setMaxLength(ss.MAX_NAME)
-        self.name_edit.setToolTip(_NAME_TIP)
-        self.name_edit.textChanged.connect(lambda _t: self._enable_names())
         self.name_edit.returnPressed.connect(self.save_named)
-        self.save_btn = self._name_button("Save", _SAVE_TIP, self.save_named)
-        self.rename_btn = self._name_button("Rename", _RENAME_TIP, self.rename_named)
-        self.delete_btn = self._name_button("Delete", _DELETE_TIP, self.delete_named)
+        self.save_btn = self._spec_widget(subset_controls.SAVE)
+        self.rename_btn = self._spec_widget(subset_controls.RENAME)
+        self.delete_btn = self._spec_widget(subset_controls.DELETE)
         names.addWidget(flow_group(names_host, "Name", self.name_edit, spacing=8))
         for button in (self.save_btn, self.rename_btn, self.delete_btn):
             names.addWidget(button)
         lay.addWidget(names_host)
-        #: The saved name the subset in use had when the name box was last filled: the box is refilled only when that
-        #: changes, so a name being typed is never pulled from under the cursor.
-        self._named: str | None = None
         self.rows_box = QVBoxLayout()
         self.rows_box.setSpacing(theme.Spacing.md)         # a condition wrapped onto two lines stays apart from the next
         lay.addLayout(self.rows_box)
@@ -430,11 +413,11 @@ class SubsetEditor(QFrame):
         lay.addWidget(self.status)
         lay.addStretch(1)
 
-    def _name_button(self, text: str, tip: str, slot) -> QPushButton:
-        button = buttons.default(text)
-        button.setToolTip(tip)
-        button.clicked.connect(slot)
-        return button
+    def _spec_widget(self, spec) -> QWidget:
+        """The widget of *spec*, kept on the editor's binder (the draft's store)."""
+        widget, adapter = build_control(spec, None, store=self.binder.store)
+        self.binder.attach(spec, widget, adapter, home=spec.place.home)
+        return widget
 
     # ── names ───────────────────────────────────────────────────────────
     def current_name(self) -> str:
@@ -443,20 +426,20 @@ class SubsetEditor(QFrame):
         return ss.saved_name_of(st.saved_subsets, st.subset) if st is not None else ""
 
     def save_named(self) -> None:
-        said = nwc.save_subset(self._ctx, self.name_edit.text())
+        said = nwc.save_subset(self._ctx, self.draft.name)
         if said:
             self._say(said, warn=True)
             return
-        self._named = None                               # refill from the name now in use
+        self.draft.named = None                               # refill from the name now in use
         self.refresh(self._state())
         self._say(f"Saved as \u201c{self.current_name()}\u201d in this dataset.")
 
     def rename_named(self) -> None:
-        said = nwc.rename_saved_subset(self._ctx, self.current_name(), self.name_edit.text())
+        said = nwc.rename_saved_subset(self._ctx, self.current_name(), self.draft.name)
         if said:
             self._say(said, warn=True)
             return
-        self._named = None
+        self.draft.named = None
         self.refresh(self._state())
         self._say(f"Renamed to \u201c{self.current_name()}\u201d.")
 
@@ -465,69 +448,36 @@ class SubsetEditor(QFrame):
         if not name:
             return
         nwc.delete_saved_subset(self._ctx, name)
-        self._named = None
+        self.draft.named = None
         self.refresh(self._state())
         self._say(f"\u201c{name}\u201d is no longer saved; the figure still uses its conditions.")
 
-    def _fill_saved(self) -> None:
-        """The saved-subsets dropdown lists the dataset's saved subsets, in the order saved, and shows the one in use
-        — or :data:`UNSAVED_LABEL` when the subset in use is saved under no name. Disabled while nothing is saved."""
-        st = self._state()
-        names = list(st.saved_subsets) if st is not None else []
-        combo = self.saved_cb
-        blocked = combo.blockSignals(True)
-        try:
-            if names != self._saved_listed:
-                self._saved_listed = names
-                combo.clear()
-                combo.addItem(UNSAVED_LABEL, "")
-                for name in names:
-                    combo.addItem(name, name)
-            combo.setCurrentIndex(max(0, combo.findData(self.current_name())))
-            combo.setEnabled(bool(names))
-        finally:
-            combo.blockSignals(blocked)
-
-    def _saved_chosen(self, index: int) -> None:
+    def choose_saved(self, name: str) -> None:
         """Make the saved subset chosen in the dropdown the subset in use; the rows are rebuilt from it."""
-        name = self.saved_cb.itemData(index)
         if not name:
-            self._fill_saved()                           # "(not saved)" names no subset: show the one in use again
+            self.binder.refresh()                        # "(not saved)" names no subset: show the one in use again
             return
         self.shown = None                                # rebuild the rows even if it is already the subset in use
-        self._named = None                               # and put its name in the name box
+        self.draft.named = None                          # and put its name in the name box
         if not nwc.apply_saved_subset(self._ctx, name):
             self._say(f"\u201c{name}\u201d is no longer saved.", warn=True)
         self.refresh(self._state())
 
     def _enable_names(self) -> None:
-        """Save needs conditions and a name; Rename and Delete a saved subset in use, Rename a new name for it."""
-        st = self._state()
-        active = st is not None and st.subset.is_active()
-        typed, name = " ".join(self.name_edit.text().split()), self.current_name()
-        waiting = self.pending()
-        self.save_btn.setEnabled(active and bool(typed) and not waiting)
-        self.save_btn.setToolTip(_SAVE_TIP + ("\n\nApply the changes first: Save keeps the subset in use."
-                                              if waiting else ""))
-        self.rename_btn.setEnabled(bool(name) and bool(typed) and typed != name)
-        self.delete_btn.setEnabled(bool(name))
-        self._fill_saved()
+        """Save, Rename, Delete and the Saved list on what is written now: the specs' rules (``_subset_controls``)."""
+        self.binder.refresh()
 
     def _fill_name(self) -> None:
         """The name box shows the saved name in use when that changes — unless the user has typed another name
-        there, which is kept (Apply then Save is how a draft is saved under a new name). ``_named`` ``None`` (after
+        there, which is kept (Apply then Save is how a draft is saved under a new name). ``draft.named`` ``None`` (after
         Save, Rename or Delete) refills it regardless."""
         name = self.current_name()
-        typed = " ".join(self.name_edit.text().split())
-        if name != self._named:
-            keep = self._named is not None and typed and typed != self._named
-            self._named = name
-            if keep:
-                self._enable_names()
-                return
-            blocked = self.name_edit.blockSignals(True)
-            self.name_edit.setText(name)
-            self.name_edit.blockSignals(blocked)
+        typed = " ".join(self.draft.name.split())
+        if name != self.draft.named:
+            keep = self.draft.named is not None and typed and typed != self.draft.named
+            self.draft.named = name
+            if not keep:
+                self.draft.name = name
         self._enable_names()
 
     # ── what the rows may offer ─────────────────────────────────────────
@@ -560,7 +510,7 @@ class SubsetEditor(QFrame):
 
     # ── edits ───────────────────────────────────────────────────────────
     def written(self) -> ss.Subset:
-        return ss.Subset(tuple(r.condition() for r in self.rows), self.match_cb.currentData() or "all")
+        return ss.Subset(tuple(r.condition() for r in self.rows), self.draft.match or "all")
 
     def _draft(self) -> tuple[ss.Subset | None, str]:
         """``(the subset as written, "")``, or ``(None, why it is not one)``."""
@@ -675,9 +625,7 @@ class SubsetEditor(QFrame):
             row.setParent(None)
             row.deleteLater()
         self.rows = []
-        blocked = self.match_cb.blockSignals(True)
-        _select(self.match_cb, st.subset.match)
-        self.match_cb.blockSignals(blocked)
+        self.draft.match = st.subset.match                # the box follows it (the binder, on the next refresh)
         for condition in st.subset.conditions:
             self._add_row(condition)
         self._built = self.written()
@@ -698,35 +646,13 @@ class SubsetEditor(QFrame):
         text_roles.set_role(self.status, text_roles.HELP, tone=text_roles.ATTENTION if warn else None)
 
 
-def _fill_combo(combo, names: list, listed: list) -> None:
-    """The Subset combo's entries: the Starting cells presets, the subsets saved in this dataset by name, then
-    *Custom subset…*. *listed* is the names the combo lists now, kept by the control: the entries are rebuilt only
-    when the saved names change, so a refresh never empties the open list."""
-    if listed == names and combo.count():
-        return
-    listed[:] = names
-    combo.clear()
-    for key, _label, _lo, _hi in sc.PRESETS:
-        combo.addItem(_PRESET_LABELS[key], key)
-    if names:
-        combo.insertSeparator(combo.count())
-        for name in names:
-            combo.addItem(name, SAVED_PREFIX + name)
-        combo.insertSeparator(combo.count())
-    combo.addItem(CUSTOM_LABEL, sc.CUSTOM)
-
-
-def build_subset_control(ctx, tp_text, section) -> SimpleNamespace:
+def build_subset_control(ctx, tp_text, section, combo: QComboBox) -> SimpleNamespace:
     """*Subset*, in *section* (the Data page's first): the list of presets, saved subsets and *Custom subset…*, and
     under it the row that opens the conditions' editor — a full-height page of the inspector. The list is outlined in
     the accent while a subset is set, so one restored with the page's settings is never forgotten. *tp_text* names a
-    timepoint as the page's Timepoint control does."""
+    timepoint as the page's Timepoint control does. *combo* is the list, a spec (``subset_choice`` in
+    ``_section_controls``) rendered by the page; this keeps the outline, the editor and the row beside it."""
     reg = ctx.widgets
-    combo = QComboBox()
-    combo.setToolTip(_SUBSET_TIP)
-    #: The saved names the combo lists now (``_fill_combo``).
-    listed: list = []
-    _fill_combo(combo, [], listed)
     edit_btn, content, content_layout = inspector_panels.make_popover_button(
         CONDITIONS_TITLE, section, ctx=ctx, tab="data", large=True,
         summary=lambda: conditions_summary(ctx))
@@ -741,38 +667,22 @@ def build_subset_control(ctx, tp_text, section) -> SimpleNamespace:
         if bool(on) != showing():
             inspector_panels.press(edit_btn)
 
-    def chosen(_index=None) -> None:
-        key = combo.currentData()
-        if isinstance(key, str) and key.startswith(SAVED_PREFIX):
-            nwc.apply_saved_subset(ctx, key[len(SAVED_PREFIX):])
-            return
-        if key == sc.CUSTOM:
-            show_editor(True)                            # shows the subset that is set, changing nothing
-            return
-        _key, _label, lo, hi = next(p for p in sc.PRESETS if p[0] == key)
-        nwc.set_starting_cells(ctx, lo, hi)
+    reg.register("_nw_subset_show_editor", show_editor)
+
+    def outline() -> None:
+        """The list is outlined in the accent while a subset is set."""
+        active = ctx.state.feature_slice("nanowell").subset.is_active()
+        if combo.property("filterActive") != active:
+            combo.setProperty("filterActive", active)
+            combo.style().unpolish(combo)
+            combo.style().polish(combo)
+
+    ctx.widgets.get("_nw_binder").after_refresh(outline)
 
     def refresh(st) -> None:
-        blocked = combo.blockSignals(True)
-        try:
-            _fill_combo(combo, list(st.saved_subsets), listed)
-            name = ss.saved_name_of(st.saved_subsets, st.subset)
-            preset = SAVED_PREFIX + name if name else preset_of(st.subset)
-            if combo.currentData() != sc.CUSTOM or preset != "any" or st.subset.is_active():
-                _select(combo, preset)
-            combo.setToolTip(_SUBSET_TIP + ("" if not st.subset.is_active() else f"\n\nNow: {st.subset.label()}"))
-            active = st.subset.is_active()
-            if combo.property("filterActive") != active:
-                combo.setProperty("filterActive", active)
-                combo.style().unpolish(combo)
-                combo.style().polish(combo)
-        finally:
-            combo.blockSignals(blocked)
         editor.refresh(st)
         inspector_panels.refresh(edit_btn)
 
-    combo.currentIndexChanged.connect(chosen)
-    reg.register("_nw_subset_cb", combo)
     reg.register("_nw_subset_edit_btn", edit_btn)
     reg.register("_nw_subset_editor", editor)
     group = section.add_scope("Subset", combo)

@@ -54,34 +54,42 @@ def specs() -> dict[str, ControlSpec]:
     return {
         "mode": ControlSpec(
             id="shell_mode", kind=k.SEGMENTED, label="Mode", place=title, bind="shell.mode",
-            options=tuple(Option(m, MODE_LABELS[m]) for m in PANE_MODES), extra=dict(_OWNS)),
+            options=tuple(Option(m, MODE_LABELS[m]) for m in PANE_MODES), label_hidden="its segments are the modes, each named by its own word",
+            extra=dict(_OWNS)),
         "present": ControlSpec(
             id="shell_present", kind=k.CHECKBOX, label="Presentation mode", place=title, bind="shell.present",
+            label_hidden="its icon, tooltip and accessible name name it: an icon button carries no caption",
             extra=dict(_OWNS)),
         "refresh": ControlSpec(
             id="shell_refresh", kind=k.ACTION, label="Reload", place=title, button=k.QUIET,
-            tooltip="Reload the active dataset", on_press=lambda s: s.run("refresh"), extra=dict(_OWNS)),
+            tooltip="Reload the active dataset", on_press=lambda s: s.run("refresh"), label_hidden="its icon, tooltip and accessible name name it: an icon button carries no caption",
+            extra=dict(_OWNS)),
         "help": ControlSpec(
             id="shell_help", kind=k.ACTION, label="Help", place=title, button=k.QUIET,
-            tooltip="Open the help drawer", on_press=lambda s: s.run("help"), extra=dict(_OWNS)),
+            tooltip="Open the help drawer", on_press=lambda s: s.run("help"), label_hidden="its icon, tooltip and accessible name name it: an icon button carries no caption",
+            extra=dict(_OWNS)),
         "remote": ControlSpec(
             id="shell_remote", kind=k.ACTION, label="Remote nodes", place=title, button=k.QUIET,
-            on_press=lambda s: s.run("remote"), extra=dict(_OWNS)),
+            on_press=lambda s: s.run("remote"), label_hidden="its icon, tooltip and accessible name name it: an icon button carries no caption",
+            extra=dict(_OWNS)),
         "section": ControlSpec(
             id="shell_section", kind=k.CHOICE, label="Section", place=rail, bind="shell.section",
             options=lambda s: [], extra=dict(_OWNS),
             label_hidden="the rail's rows are the sections, named by their own words"),
         "navigator": ControlSpec(
             id="shell_navigator", kind=k.CHECKBOX, label="Menu", place=phone, bind="shell.navigator",
+            label_hidden="its icon, tooltip and accessible name name it: an icon button carries no caption",
             extra=dict(_OWNS)),
         "wells": ControlSpec(
             id="shell_wells", kind=k.CHECKBOX, label="Wells", place=phone, bind="shell.wells", extra=dict(_OWNS)),
         "controls": ControlSpec(
             id="shell_controls", kind=k.CHECKBOX, label="Controls", place=phone, bind="shell.controls",
+            label_hidden="upright it is a glyph alone, named by its tooltip and accessible name; sideways its text says Controls",
             extra=dict(_OWNS)),
         "share": ControlSpec(
             id="shell_share", kind=k.ACTION, label="Share", place=phone, button=k.QUIET,
             tooltip="Share: save the figure, copy it, or save its data", on_press=lambda s: s.run("share"),
+            label_hidden="upright it is a glyph alone, named by its tooltip and accessible name",
             extra=dict(_OWNS)),
     }
 

@@ -179,7 +179,7 @@ reason in the row and at the site.
 
 | # | Item | State | Evidence / note |
 |---|---|---|---|
-| X1 | Lower `test_monolith_budgets` / `test_complexity_ratchet` entries as hand-written builders go | doing | Line budgets lowered to the files' sizes (process_microscopy 3005 → 3002, remote_runner 1183 → 1158, remote_process 1400 → 1349, remote_upload 703 → 665, remote_fetch 2028 → 2024, remote_staging 1348 → 796, image_table controller 1086 → 1083, scatter controller 808 → 738, review_image controller 870 → 862, analyze/tab 583 → 568; the others were already at their size). The complexity ratchet is exact already (total 600, no stale entry), so nothing moved there. Lowered per page row from here; never raised |
+| X1 | Lower `test_monolith_budgets` / `test_complexity_ratchet` entries as hand-written builders go | done | `tests/test_monolith_budgets.py`, `tests/test_complexity_ratchet.py`. Lowered for the files this branch shrank: `analyze/form.py` 453 → 406, `barplot/controller.py` 472 → 470, `scatter/controller.py` 808 → 738, `analyze/tab.py` 583 → 568; the allowlisted complexity total 671 → 600 with `centre_view._build_plotting` removed. Files this branch does not touch (the pipeline, the remote services, two image controllers) keep their budgets: cutting another branch's slack to zero is not this branch's change to make. The complexity total is exact, with no stale entry |
 
 ### 4.9 Design: owned inspector pages (I4–I6)
 
@@ -263,8 +263,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 69
-doing: 4
-todo: 9
+done: 70
+doing: 5
+todo: 7
 declined: 5
 <!-- /counts -->

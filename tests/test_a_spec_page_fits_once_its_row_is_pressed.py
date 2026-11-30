@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 
 from tests import _layout_checks as lc  # noqa: E402
 from tests._screens import DESK, PHONE_UPRIGHT, FakeScreen, pump  # noqa: E402
+from ui import theme  # noqa: E402
 from tests.test_nanowell_subset_fits_a_phone import _Sheet  # noqa: E402
 
 #: The checks run on an open page: the spec checks, and the page tour's clipping and overflow checks.
@@ -134,6 +135,7 @@ def test_the_page_fits_at_the_desk(case, build, find_row, qtbot, tmp_path, qapp)
     with FakeScreen(DESK):
         ctx = build(qtbot, tmp_path)
         ctx.window.resize(DESK.width(), DESK.height())
+        ctx.window.setStyleSheet(theme.qss())        # as the app styles it: the theme hides a captioned menu's arrow
         ctx.window.show()
         pump(qapp, 20, 100)
         findings = _measure(ctx, find_row(ctx), ctx.window, qtbot)
@@ -151,8 +153,10 @@ def test_the_page_fits_a_phone(case, build, find_row, qtbot, tmp_path, qapp, mon
         monkeypatch.setattr(phone_layout, "is_on", lambda: True)
         ctx = build(qtbot, tmp_path)
         ctx.window.resize(PHONE_UPRIGHT.width(), PHONE_UPRIGHT.height())
+        ctx.window.setStyleSheet(theme.qss())
         ctx.window.show()
         sheet = _Sheet(qtbot, ctx, (432, 818))
+        sheet.holder.setStyleSheet(theme.qss())
         svc.set_phone_host(ctx, sheet)
         pump(qapp, 20, 100)
         findings = _measure(ctx, find_row(ctx), sheet.holder, qtbot)

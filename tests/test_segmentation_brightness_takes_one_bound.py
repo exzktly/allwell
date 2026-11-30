@@ -24,7 +24,16 @@ def panel(qtbot, monkeypatch):
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     frame = QWidget()
     QVBoxLayout(frame)
-    window.setCentralWidget(frame)
+    # In the splitter the desk inspector docks beside (``app_shell_view``), so the Brightness page can open.
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QSplitter
+
+    split = QSplitter(Qt.Horizontal)
+    split.addWidget(frame)
+    window.setCentralWidget(split)
+    window._h_pane = split
+    window.resize(1400, 900)
+    window.show()
     from review.core import inspector_panels
     from review.features.preview import controls
 

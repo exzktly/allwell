@@ -135,7 +135,8 @@ LUT = ControlSpec(id="lut", kind=k.RANGE, label="Brightness", place=k.appearance
 #: is pressed.
 COLORS: tuple[ControlSpec, ...] = tuple(
     ControlSpec(id=f"color_{which}", kind=k.TEXT, label=label, place=k.appearance("Colors"),
-                bind=f"review_image.{which}_color", tooltip=tip, label_hidden="the row's own word names it")
+                bind=f"review_image.{which}_color", tooltip=tip, label_hidden="the row's own word names it",
+                extra={"sample": "#20a0ff"})          # a colour a user could pick, for the spec walk
     for which, label, tip in (
         ("boundary", "Boundary", "Color used for included cell boundaries."),
         ("selected", "Selected", "Color used for the selected cell highlight."),

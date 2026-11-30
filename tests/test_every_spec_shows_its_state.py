@@ -46,6 +46,10 @@ def _another_value(spec, store, tmp_path):
         return values[:1] if list(current or []) != values[:1] else values[-1:]
     if spec.kind == k.PATH:
         return str(tmp_path) if current != str(tmp_path) else str(tmp_path.parent)
+    if spec.kind == k.RANGE:
+        # A display range a user types: ``(low, high)`` with low below high, different from the one shown (Auto is
+        # ``(None, None)``).
+        return (10, 200) if tuple(current or (None, None)) != (10, 200) else (20, 300)
     if spec.kind == k.TEXT:
         sample = spec.extra.get("sample")
         if sample is not None:

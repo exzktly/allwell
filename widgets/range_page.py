@@ -116,12 +116,27 @@ class RangePage(QWidget):
         self._show(low, high)
         self.changed.emit(low, high)
 
+    # ── binding (``ui.controls.build.adopt``) ────────────────────────────────
+    def bindingAdapter(self):  # Qt naming
+        """``(getter, setter, change_signal)``: the value is ``(low, high)``, ``(None, None)`` for Auto; setting it shows
+        the range without making it what Reset returns to (that is :meth:`setRange`'s, once, when the page opens) and
+        leaves alone a number being typed and not yet committed. A bare widget: it knows nothing of the app."""
+        return self.range, self._bind_show, self.changed
+
+    def _bind_show(self, value) -> None:
+        if self.low_edit.isModified() or self.high_edit.isModified():
+            return                                      # a half-typed number is not the state's to overwrite
+        low, high = value if value is not None else (None, None)
+        self._show(low, high)
+
     # ── internals ────────────────────────────────────────────────────────
     def _show(self, low, high) -> None:
         self.low_edit.setText(format_number(low))
         self.high_edit.setText(format_number(high))
 
     def _commit(self) -> None:
+        self.low_edit.setModified(False)                # what was typed is the page's now
+        self.high_edit.setModified(False)
         if not self.low_edit.text().strip() and not self.high_edit.text().strip():
             self.changed.emit(None, None)
             return

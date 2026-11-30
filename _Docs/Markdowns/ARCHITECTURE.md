@@ -23585,6 +23585,8 @@ and a mid-run click changes nothing. Hand-built, each for a stated reason: *Spre
 toggle banks every plotting tab's toolbar also holds) and *Quick setup* (a menu of commands, and the specs have no
 menu kind).
 
+**Custom widgets that hold a value are adopted, not rebuilt.** `widgets.range_page.RangePage` (min, max, Auto, Reset) offers a `bindingAdapter()` whose value is `(low, high)`, `(None, None)` for Auto: setting it shows the range without moving what Reset returns to (`setRange`, once, when a page opens) and never overwrites a number being typed and not committed (`isModified`). `widgets.color_mark.ColorButton` offers one whose value is `#rrggbb`, changed by `pick` (which the page's picker calls). The Cell Browser's Brightness page binds both per channel (`cell_browser/controls.channel_specs`, paths `cell_browser.lut.<channel>` and `.tint.<channel>`) and is built when its row is pressed.
+
 **Shared panels.** The Plotting band's Channel and Property are specs in `review/core/plotting_band.py`, on
 `_plotting_binder`, re-read by `channel_state_controller.refresh_plotting_band` wherever the channel list, the active
 channel or the active metric changes; `update_channel_selector`, `set_active_channel`, `sync_metric_combos` and

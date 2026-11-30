@@ -78,7 +78,7 @@ reason in the row and at the site.
 | M3 | A disabled spec-built control shows its reason | done | `tests/_layout_checks.py::spec_disabled_without_reason`; bite case in `tests/test_guards_bite.py` |
 | M4 | One primary per page or dialog, and it is the default | doing | One primary per page was already measured (`one_primary`). `dialog_primary_is_default` (bite case in `tests/test_guards_bite.py`) measures "and it is the default" for a dialog window; the page tour visits no dialog, so it bites only where a test opens one — each dialog row (§4.6) adds its case. Cases added: `tests/test_every_converted_dialog_has_its_primary_as_the_default.py` opens G1–G8, G11–G13, G15 and G16 and runs the check (G9 and G10 are in the spec walk; G14, the optimizer, needs `loaded_app` and stays in the slow lane's own `isDefault` test, which does not run the measured check; G17 and G19 have no control). Before it, none of G1–G8, G11–G13, G15, G16 had a case running `dialog_primary_is_default`. Awaiting a test run before `done` |
 | M5 | A band fits one row at the desk; nothing overflows a phone | done | `band_is_one_row` and `off_window` / `clipped_scroll_content` in `tests/_layout_checks.py`, run by `tests/test_every_page_renders.py`; unchanged by this work |
-| M6 | Spec-walking test: every page's specs, each control's bound state set, the rendered control checked in each home | doing | `tests/test_every_spec_shows_its_state.py` walks every module defining `SPECS` (`tests/_spec_pages.py`, held complete by `test_every_spec_module_is_walked`) through its real builder, for the band and inspector-section homes. The phone sheet home joins with I4 |
+| M6 | Spec-walking test: every page's specs, each control's bound state set, the rendered control checked in each home | done | `tests/test_every_spec_shows_its_state.py` walks every module defining `SPECS` (`tests/_spec_pages.py`, held complete by `test_every_spec_module_is_walked`) through its real builder, for the band and inspector homes; `tests/test_every_band_spec_shows_its_state_in_the_phone_sheet.py` walks the third, the phone Controls sheet: each page's bands laid out as the sheet lays them out, every copy the sheet builds again walked against the state (10 pages; a page whose band holds no spec the sheet rebuilds is skipped by name). Copies built off the binder fail all ten |
 | M7 | Surfaces that appear only after a control is pressed get their own measured cases (§7.10 #1) | doing | `tests/test_a_spec_page_fits_once_its_row_is_pressed.py` presses the row of every `make_spec_panel` page through the page's real builder on the minimal shell, at the desk and in a phone's Controls sheet (432 x 818 on a 432 x 936 phone), and runs `SPEC_CHECKS` plus the page tour's clipping and overflow checks on the open page: Distribution Replicates, Scatter Axes (both modes), Response Curves / Fit / Fold change / Statistics, Segmentation Stage, Line Statistics and Fold change, and the aggregate Scatter's Statistics. In the UI lane. Not yet run, so what it finds is not yet known. Not covered: menus, combo lists and dialogs opened from a page, and a sideways phone |
 
 ### 4.3 Review pages (step 6.1; the pilot first)
@@ -263,8 +263,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 72
-doing: 4
+done: 73
+doing: 3
 todo: 6
 declined: 5
 <!-- /counts -->

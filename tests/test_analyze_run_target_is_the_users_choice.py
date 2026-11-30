@@ -154,3 +154,34 @@ def test_a_newly_added_remote_does_not_take_over_a_local_run(tab, monkeypatch):
     tab._reload_remotes_combo()
     assert tab._remote_cb.currentData() is None, (
         "adding the first remote moved the run onto it without being asked")
+
+
+def test_a_remote_deleted_from_the_config_is_gone_from_the_state_as_well_as_from_the_pop_up(tab, monkeypatch):
+    """The pop-up was rebuilt with its signals blocked, so the state kept naming the deleted remote while the pop-up
+    showed Local, and the next run went to a host the user could no longer see. The state is what a run reads."""
+    import services.remote_config as remote_config
+
+    monkeypatch.setattr(remote_config, "load_remotes", lambda: _remotes("hpc", "box"))
+    tab._reload_remotes_combo()
+    _select(tab, "box")
+    assert tab._form_state.remote_name == "box" and tab._collect_run_spec().remote_name == "box"
+    monkeypatch.setattr(remote_config, "load_remotes", lambda: _remotes("hpc"))
+    tab._reload_remotes_combo()
+    assert tab._remote_cb.currentData() is None and tab._remote_cb.currentText() == "Local"
+    assert tab._form_state.remote_name is None
+    assert tab._collect_run_spec().remote_name is None
+    assert [tab._remote_cb.itemText(i) for i in range(tab._remote_cb.count())] == ["Local", "hpc"]
+
+
+def test_run_on_chosen_through_the_real_pop_up_reaches_the_run_spec(tab):
+    from tests._remotes import add_remote
+
+    add_remote(tab, "bench-box")
+    assert [tab._remote_cb.itemText(i) for i in range(tab._remote_cb.count())] == ["Local", "bench-box"]
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
+    assert tab._form_state.remote_name == "bench-box"
+    assert tab._collect_run_spec().remote_name == "bench-box"
+    assert not tab._remote_params_widget.isHidden()
+    tab._remote_cb.setCurrentIndex(0)
+    assert tab._form_state.remote_name is None and tab._collect_run_spec().remote_name is None
+    assert tab._remote_params_widget.isHidden()

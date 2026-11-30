@@ -27,6 +27,8 @@ about from the source.
 
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -128,7 +130,7 @@ def test_focus_reaches_every_single_section(qapp, analyze_tab):
     # is on screen only for a nanowell plate and Image correction only for a
     # standard one, so each plate type is walked and every section must be
     # reached in one of them.
-    analyze_tab._remote_cb.addItem("gpu-box", userData="gpu-box")
+    add_remote(analyze_tab, "gpu-box")
     analyze_tab._remote_cb.setCurrentIndex(analyze_tab._remote_cb.count() - 1)
     reached = {}
     for nanowell in (True, False):

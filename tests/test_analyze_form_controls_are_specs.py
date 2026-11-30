@@ -7,6 +7,8 @@ ones presets, *Copy from a run* and queued jobs serialize.
 
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 from pathlib import Path
 
 import pytest
@@ -218,7 +220,7 @@ def test_the_advanced_and_remote_boxes_the_run_collects_are_the_state(tab):
 
 def test_the_run_on_choice_is_the_state(tab):
     assert tab._form_state.remote_name is None and tab._collect_run_spec().remote_name is None
-    tab._remote_cb.addItem("cluster", userData="cluster")
+    add_remote(tab, "cluster")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.count() - 1)
     assert tab._form_state.remote_name == "cluster" and tab._collect_run_spec().remote_name == "cluster"
 
@@ -291,7 +293,7 @@ def test_the_run_scope_and_storage_the_run_collects_are_the_state(tab):
 
 
 def test_the_remote_group_follows_the_run_on_state(tab):
-    tab._remote_cb.addItem("cluster", userData="cluster")
+    add_remote(tab, "cluster")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.count() - 1)
     assert not tab._remote_params_widget.isHidden()
     tab._cleanup_remote_cb.setChecked(False)

@@ -9708,7 +9708,10 @@ lost by leaving them alone, because nothing reads either on a local run —
 combo from `remotes.toml` after every Manage-Remotes change — including a
 *failed* bootstrap, which emits `remotes_changed` all the same — and re-selects
 whatever was selected before, falling back to `Local` for a remote that has just
-been deleted (which is what its docstring had always promised). It does **not**
+been deleted (which is what its docstring had always promised). *Run on* is a spec over the state's `remote_name` whose
+options are Local and the state's `remotes`; the reload refreshes that list, sends a name that is no longer in it back to
+`Local` **in the state** as on screen (the pop-up used to be rebuilt with its signals blocked, so the state kept naming
+the deleted remote), and refreshes the binder. It does **not**
 re-apply `services.remote_config.default_remote_index`. That default decides the
 pane's opening state, in `_build_run_footer`, and a rebuild is not an opening
 state: re-applying it read `None` — the `userData` of the `Local` item — as
@@ -23539,10 +23542,10 @@ completeness check, the two image-storage boxes, the thread, worker and tile box
 *Browse…*, the existing-output choice and the three well lists, the auto-threshold switch with its method and control
 wells (each row offered by its spec's `visible` rule), and *Detect schema & channels at run time* and *Also add
 channels found in the input at run time*; and the **Remote options** (batch size, upload ahead, auto-delete, and
-dry-run cleanup, greyed by the state's `remote_name` and `cleanup_remote`). Hand-built in the footer, each for a stated
-reason: the *Run on* pop-up (its entries are the remotes in `remotes.toml`, filled when the form is built and after
-*Manage…*, and `form_controls.follow_remote` writes the state's `remote_name` through the binder) and the *Presets* menu
-(a menu of commands whose entries are the presets on disk; the specs have no menu-button kind). The page's `_spec_control` / `_spec_entry` / `_adopt_control` bind a box and
+dry-run cleanup, greyed by the state's `remote_name` and `cleanup_remote`). The footer's *Run on* pop-up is a spec too (`form_controls.RUN_ON`, over `remote_name` and `remotes`); Dry-run cleanup
+says "Turn on Delete remote files after fetch to dry-run it" while auto-delete is off, and every Nanowells box says
+"Turn on Nanowells mode to set this" while the mode is off. Hand-built in the footer, for a stated reason: the *Presets*
+menu (a menu of commands whose entries are the presets on disk; the specs have no menu-button kind). The page's `_spec_control` / `_spec_entry` / `_adopt_control` bind a box and
 show its state at once, so a reader that runs before the first refresh finds the choices in place. The background map's controls are
 `analyze/bg_map_controls.py` (§6, *The editor's controls*).
 

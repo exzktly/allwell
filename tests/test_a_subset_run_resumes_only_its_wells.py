@@ -15,6 +15,8 @@ whole and analysed in full (``tests/test_a_remote_rerun_skips_finished_wells.py`
 
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 import pytest
 
 from pipeline.run_report import COMPLETE_DIRNAME, wells_left_part_way
@@ -56,7 +58,7 @@ def remote_nanowell_run(tab, tmp_path, monkeypatch):  # noqa: F811
     _use_nanowell_schema(tab)
     tab._input_edit.setText(str(root))
     tab._nanowell_cb.setChecked(True)
-    tab._remote_cb.addItem("bench-box", userData="bench-box")
+    add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
     monkeypatch.setattr(remote_config, "get_remote", lambda name: object())
     logged = []

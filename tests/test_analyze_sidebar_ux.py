@@ -16,6 +16,8 @@ fails it — the assertion names the value, not a property the old form also had
 """
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -188,7 +190,7 @@ def test_remote_options_show_only_for_a_remote(tab):
     section = tab._remote_params_widget
     assert section is tab._section_widgets["Remote options"]
     assert section.isHidden()
-    tab._remote_cb.addItem("gpu-box", userData="gpu-box")
+    add_remote(tab, "gpu-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.count() - 1)
     assert not section.isHidden()
 

@@ -267,7 +267,7 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 | V9 | A greyed control's reason is only a tooltip, which a phone never shows (the phone strip; every greyed spec on a touch screen) | todo | Reviewer 1, by reading; a design question for the user |
 | V10 | Band items stranded in the sheet's form page if the band dies while the sheet is open (`_give_band_back`'s one `try` covers `setForm(False)` and `giveBackAll`) | todo | Reviewer 1, by reading |
 | V11 | Presentation written unchanged re-themes every plot (`allwell._set_presentation`) | todo | Reviewer 1, by reading |
-| V12 | Cell Browser Brightness opens on the Data tab: `make_spec_panel` without `tab="appearance"` (`cell_browser/tab_view.py:83`) | todo | Reviewer 3, by reading |
+| V12 | Cell Browser Brightness opens on the Data tab: `make_spec_panel` without `tab="appearance"` (`cell_browser/tab_view.py:83`) | done | Read, not run: `make_spec_panel`'s `tab` defaults to "data". Fixed by passing `tab="appearance"`; `tests/test_cell_browser_lut_editor.py::test_pressing_brightness_opens_it_on_the_appearance_tab` |
 | V13 | Rebuilding Cell Browser Brightness on a channel change closes it when another page is pushed over it (`cell_browser/tab_view.py:310-322`) | todo | Reviewer 3, by reading |
 | V14 | The Segmentation colour tests drive `ColorButton.pick`, which the app's pick path never takes (`pick_review_image_color` → `_apply` → `review_image_set_color`) | todo | Reviewer 3 |
 | V15 | No end-to-end test that a one-bound Brightness edit leaves the data minimum and the typed high in `lut_by_channel` | todo | Reviewer 3 |

@@ -99,3 +99,16 @@ def test_an_open_brightness_page_shows_the_new_channels_when_the_dataset_s_chann
     ids = {b.spec.id for b in binder.controls()}
     assert "cb_lut_NEWCHAN" in ids and "cb_tint_NEWCHAN" in ids
     assert {f"cb_lut_{c}" for c in chans} <= ids
+
+
+def test_pressing_brightness_opens_it_on_the_appearance_tab(loaded_app):
+    """Brightness is a row of the Appearance tab (how the crops are drawn), as it was before it was an owned page: the page
+    it opens must be shown on that tab, not on Data, which is where a page made without a tab opens."""
+    from review.core import inspector_panels, inspector_service
+    from review.features.image_browser.controller import show_image_browser_subtab
+
+    ctx = loaded_app._ctx
+    assert show_image_browser_subtab(ctx, "Cell Browser")
+    inspector_service.pop(ctx)
+    assert inspector_panels.press(ctx.widgets.get("_cell_browser_lut_btn"))
+    assert inspector_service.inspector(ctx).currentTab() == "appearance"

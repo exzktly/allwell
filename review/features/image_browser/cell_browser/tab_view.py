@@ -80,7 +80,8 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     # here also applies in Review Image / Image Table; the rows are rebuilt to
     # track the dataset's channels in ``cell_browser_refresh``.
     from review.core.inspector_panels import as_display_row, make_popover_button, make_spec_panel
-    lut_btn = make_spec_panel("Brightness", ctrl, lambda panel, lay: _build_lut_page(ctx, panel, lay), ctx=ctx)
+    lut_btn = make_spec_panel("Brightness", ctrl, lambda panel, lay: _build_lut_page(ctx, panel, lay), ctx=ctx,
+                            tab="appearance")
     lut_btn.setToolTip(
         "Per-channel display brightness (min/max). Blank / Auto = auto-scale each "
         "cell. Shared with the other image viewers.")

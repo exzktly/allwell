@@ -146,6 +146,24 @@ class ControlBandSlot(QWidget):
             item.setVisible(visible)
 
 
+
+#: The attribute a form page laid out outside its band (``ControlBand.setForm(host=…)``) names that band by.
+_FORM_OF = "_aw_form_of"
+
+
+def band_of(widget: QWidget | None) -> "ControlBand | None":
+    """The band *widget* belongs to: the nearest ``ControlBand`` above it, counting a form page laid out outside its
+    band (the phone sheet's) as that band's. ``None`` for a widget in no band."""
+    node = widget
+    while node is not None:
+        if isinstance(node, ControlBand):
+            return node
+        band = getattr(node, _FORM_OF, None)
+        if band is not None:
+            return band
+        node = node.parentWidget()
+    return None
+
 class ControlBand(QWidget):
     """One row: scope controls left (flowing), actions right (flush)."""
 
@@ -491,6 +509,7 @@ class ControlBand(QWidget):
                 self._scope_host.hide()
                 root.addWidget(host, 1)
             host.setObjectName("ControlBandForm")
+            setattr(host, _FORM_OF, self)       # what is laid out there is still this band's (``band_of``)
             self._form = BandForm(host, scope, actions, label_width=label_width,
                                   row_height=row_height, gap=gap, rebuild=rebuild)
             self._sync_form_floor()
@@ -514,6 +533,8 @@ class ControlBand(QWidget):
                 root.removeWidget(form.host)
                 form.host.deleteLater()
                 root.setContentsMargins(self._row_margins)
+            else:
+                setattr(form.host, _FORM_OF, None)
             self._form_outside = False
             self.setMinimumHeight(self.band_height())
             self._scope_host.show()

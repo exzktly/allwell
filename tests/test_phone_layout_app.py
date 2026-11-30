@@ -156,7 +156,9 @@ def test_phone_layout_round_trip_through_the_real_controls(qapp, win):
     shell.controls_button.click()
     _pump(qapp)
     band = shell._sheet_band
-    assert band is not None and _visible(band) and band.form() is not None
+    # The band's form is laid out in a page of the sheet's own; the band itself stays, hidden, in its page.
+    assert band is not None and band.form() is not None and _visible(band.form().host)
+    assert shell._sheet.isAncestorOf(band.form().host) and not shell._sheet.isAncestorOf(band)
     assert shell._sheet.isOpen()
     shell.controls_button.click()
     _pump(qapp)

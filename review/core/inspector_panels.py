@@ -54,7 +54,7 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from core.safe import swallowed
 from review.core import inspector_service
-from widgets.control_band import ControlBand
+from widgets.control_band import band_of
 from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROOT, PANEL_ROW, ROLE_PROPERTY
 
 #: What ends a button that opens a page. Not a menu arrow: the button has no
@@ -361,12 +361,8 @@ def _run_on_open(panel: Panel) -> None:
 # ── which page's panel is the root of a tab ──────────────────────────────────
 
 def _band_of(button: QWidget) -> QWidget | None:
-    node = button.parentWidget()
-    while node is not None:
-        if isinstance(node, ControlBand):
-            return node
-        node = node.parentWidget()
-    return None
+    """The band *button* belongs to, counting the phone sheet's form page as its band's (``widgets.control_band.band_of``)."""
+    return band_of(button.parentWidget())
 
 
 def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:

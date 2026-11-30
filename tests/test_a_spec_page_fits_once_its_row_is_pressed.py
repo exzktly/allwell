@@ -98,6 +98,121 @@ def _segmentation(qtbot, tmp_path):
     return _shell_with("review.features.preview.panel_view.build_review_image_panel")(qtbot, tmp_path)
 
 
+def _nanowells(qtbot, tmp_path):
+    """The Nanowells page over a nanowell dataset, loaded, with two wells selected."""
+    from tests.test_nanowell_page import _loaded, _page, _write_nanowell_dataset
+
+    ctx = _page(qtbot, _write_nanowell_dataset(tmp_path))
+    ctx.state.selection.selected_wells = {"A01", "B01"}
+    _loaded(qtbot, ctx)
+    return ctx
+
+
+def _nanowells_with_variables(qtbot, tmp_path):
+    """The Nanowells page on a plate that declares sample variables, so *Colour & split* offers its choices."""
+    from tests.test_nanowell_page import _loaded, _page, _write_nanowell_dataset
+    from tests.test_nanowell_page_variables import WELLS, _vset
+
+    counts = {w: {"t_c": [1, 2, 0, 1], "t_a": [2, 3, 1, i]} for i, w in enumerate(WELLS)}
+    ctx = _page(qtbot, _write_nanowell_dataset(tmp_path, counts=counts))
+    ctx.state.selection.selected_wells = set(WELLS)
+    ctx.state.selection.variables = _vset()
+    _loaded(qtbot, ctx)
+    return ctx
+
+
+def _image_table(qtbot, tmp_path):
+    """The Image Table's style panel in the splitter the desk inspector docks beside (``_spec_pages._image_table_page``
+    has none, so no page could open)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
+
+    from review.features.image_browser.image_table.tab_view import _build_style_panel
+    from tests._minimal_shell import minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+    panel = QWidget()
+    layout = QVBoxLayout(panel)
+    split = QSplitter(Qt.Horizontal)
+    split.addWidget(panel)
+    window.setCentralWidget(split)
+    window._h_pane = split
+    _build_style_panel(ctx, panel, layout)
+    window.resize(1400, 900)
+    window.show()
+    return ctx
+
+
+def _cell_browser(qtbot, tmp_path):
+    from tests._spec_pages import _shell_with
+
+    return _shell_with("review.features.image_browser.cell_browser.tab_view.build_cell_browser_tab", "h")(qtbot, tmp_path)
+
+
+def _mode_row(spec_name: str, summary):
+    """The Plotting band's Observations or Points row, built as ``centre_view`` builds it, on the band the minimal shell
+    gives a Plotting page."""
+    def build(qtbot, tmp_path):
+        from review.core import plotting_band
+        from review.core.ui_helpers import PLOTTING_BAND_KEY
+
+        ctx = _distribution(qtbot, tmp_path)
+        band = ctx.widgets.get(PLOTTING_BAND_KEY)
+        spec = getattr(plotting_band, spec_name)
+        band.add_scope("", plotting_band.make_mode_row(ctx, band, spec, tooltip="", summary=lambda: summary(ctx)))
+        return ctx
+    return build
+
+
+def _observations_summary(ctx) -> str:
+    from review.domain.observation import OBSERVATION_LABELS
+
+    return OBSERVATION_LABELS[ctx.state.plot.observations]
+
+
+def _points_summary(ctx) -> str:
+    from review.core.plotting_band import POINTS_LABELS
+
+    return POINTS_LABELS[getattr(ctx.state.scatter, "mode", None) or "cells"]
+
+
+def _bar_colour_and_split(qtbot, tmp_path):
+    """Bar Plots, on a plate with sample variables, with the band's *Color & split* row built as ``centre_view`` builds it."""
+    from review.core import decoration_specs
+    from review.core.group_by_controller import decoration_summary
+    from review.core.plotting_band import plotting_binder
+    from review.core.ui_helpers import PLOTTING_BAND_KEY
+    from tests._spec_pages import _barplot_page
+    from tests.test_nanowell_page_variables import _vset
+
+    ctx = _barplot_page(qtbot, tmp_path)
+    ctx.state.selection.variables = _vset()
+    band = ctx.widgets.get(PLOTTING_BAND_KEY)
+    band.add_action(decoration_specs.make_row(
+        ctx, band, plotting_binder(ctx), title="Color & split", note_name="_plotting_decorate_note",
+        summary=lambda: decoration_summary(ctx), tooltip="Color and split the plot by a sample variable"))
+    return ctx
+
+
+def _heatmap(qtbot, tmp_path):
+    from tests._spec_pages import _heatmap_page
+
+    return _heatmap_page(qtbot, tmp_path)
+
+
+def _multivariate(qtbot, tmp_path):
+    from tests._spec_pages import _multivariate_page
+
+    return _multivariate_page(qtbot, tmp_path)
+
+
+def _bar(qtbot, tmp_path):
+    from tests._spec_pages import _barplot_page
+
+    return _barplot_page(qtbot, tmp_path)
+
+
 #: ``(case, how the page is built, how its row is found)``.
 CASES = [
     ("Distribution / Replicates", _distribution, _named("_distribution_replicates_btn")),
@@ -111,6 +226,24 @@ CASES = [
     ("Line / Statistics", _line, lambda ctx: _row(ctx, "Statistics")),
     ("Line / Fold change", _line, lambda ctx: _row(ctx, "Fold change")),
     ("Scatter wells / Statistics", _scatter("aggregate"), lambda ctx: _row(ctx, "Statistics")),
+    ("Nanowells / Problem", _nanowells, _named("_nw_qc_walk_btn")),
+    ("Nanowells / Layers", _nanowells, _named("_nw_layers_btn")),
+    ("Nanowells / Display range", _nanowells, _named("_nw_display_range_btn")),
+    ("Nanowells / Colour & split", _nanowells_with_variables, _named("_nw_decorate_btn")),
+    ("Image Table / Cell", _image_table, _named("_image_table_cell_btn")),
+    ("Segmentation / Delete scope", _segmentation, _named("_review_delete_scope_btn")),
+    ("Segmentation / Crop scope", _segmentation, _named("_review_crop_scope_btn")),
+    ("Segmentation / Brightness", _segmentation, _named("_review_lut_btn")),
+    ("Segmentation / Colors", _segmentation, _named("_review_colors_btn")),
+    ("Cell Browser / Brightness", _cell_browser, _named("_cell_browser_lut_btn")),
+    ("Plotting band / Observations", _mode_row("OBSERVATIONS", _observations_summary),
+     lambda ctx: _row(ctx, "Observations")),
+    ("Plotting band / Points", _mode_row("POINTS", _points_summary), lambda ctx: _row(ctx, "Points")),
+    ("Bar / Colour & split", _bar_colour_and_split, lambda ctx: _row(ctx, "Color")),
+    ("Heat Map / Statistics", _heatmap, lambda ctx: _row(ctx, "Statistics")),
+    ("Multivariate / Features", _multivariate, lambda ctx: _row(ctx, "Features")),
+    ("Bar / Fold change", _bar, lambda ctx: _row(ctx, "Fold change")),
+    ("Bar / Statistics", _bar, lambda ctx: _row(ctx, "Statistics")),
 ]
 
 
@@ -118,7 +251,10 @@ def _measure(ctx, row, target, qtbot):
     """Press *row*, let the page settle, and return the findings of every check on *target*."""
     from review.core import inspector_panels
 
-    assert inspector_panels.press(row), "the row did not open its page"
+    if inspector_panels.panel_of(row) is not None:
+        assert inspector_panels.press(row), "the row did not open its page"
+    else:
+        row.click()             # a page row of a page (the Nanowells Display range) opens its page through its own press
     qtbot.wait(50)
     pump(QApplication.instance(), 20, 100)
     shown = [w for w in lc.visible_widgets(target) if w.property("specId")]

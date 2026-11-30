@@ -34,7 +34,7 @@ from tests._minimal_shell import build_page
 #: control does not exist until then, so the row's own panel is what is checked.
 DATA_CONTROLS: dict[str, list[tuple[str, str]]] = {
     "Bar Plots": [
-        ("_bar_pool_reps_btn", "pooling a replicate set's wells changes each column's number"),
+        ("panel:_bar_statistics_btn", "pooling a replicate set's wells changes each column's number"),
         ("row:Statistics", "the error band's statistic is computed, not drawn, and the replicate unit changes the "
                            "spread"),
     ],

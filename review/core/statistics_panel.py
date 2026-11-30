@@ -51,18 +51,22 @@ def _tooltip(with_fov: bool, tooltip: str) -> str:
 
 
 def make_statistics_panel(ctx, band: QWidget, binder: Binder | None = None, *, with_fov: bool = True,
-                          tooltip: str = "") -> QWidget:
+                          tooltip: str = "", lead=None) -> QWidget:
     """The Statistics row of *band*, whose page holds the shared controls and nothing else; returns its button (the
     caller adds it to the band).
 
     The page is built for the inspector each time the row is pressed and deleted when it leaves
     (``inspector_panels.make_spec_panel``). *binder* is the host page's, whose store resolves the ``stat.*`` paths
-    (``statistics_specs.read`` / ``write``); a page without one (Line Graphs) gets a binder of just these."""
+    (``statistics_specs.read`` / ``write``); a page without one (Line Graphs) gets a binder of just these. *lead*,
+    when given, is the host's own rows above the shared ones, ``lead(panel, layout)``, rendered on the same binder
+    (the Bar tab's pooling)."""
     if binder is None:
         binder = Binder(statistics_specs.StatisticsStore(ctx))
     specs = statistics_specs.specs(with_fov=with_fov)
 
     def build(panel, layout) -> None:
+        if lead is not None:
+            lead(panel, layout)
         render_rows(ColumnRows(panel, layout), specs, binder)
         binder.refresh()
 

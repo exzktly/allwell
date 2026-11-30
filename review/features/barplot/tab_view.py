@@ -43,22 +43,6 @@ from ui.controls.build import ColumnRows, render_rows
 _FIG_W, _FIG_H, _DPI = 6.2, 11.0, 100
 
 
-class _FrontRows(ColumnRows):
-    """``ColumnRows`` that puts its rows at the top of a panel that already holds the shared controls."""
-
-    def __init__(self, parent, layout, *, at: int = 0) -> None:
-        super().__init__(parent, layout)
-        self._at = at
-
-    def add_row(self, caption, *widgets):
-        row = super().add_row(caption, *widgets)
-        self._layout.removeWidget(row)
-        self._layout.insertWidget(self._at, row)
-        self._at += 1
-        return row
-
-
-
 def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     from widgets.plot_card import PlotCard
 
@@ -110,17 +94,14 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
 
     # Fold-change normalization collapses into a popover button (C1) so it no
     # longer needs its own row; the stretch pushes the action buttons right.
-    from review.core.fold_change_controls_view import install_fold_change_controls
-    from review.core import inspector_panels
+    # Specs only, so the page is built for the inspector each time the row opens and deleted when it leaves: the
+    # shared controls, then the Bar tab's own second stage below them (so a variable defined since is offered).
+    from review.core.fold_change_controls_view import make_fold_change_panel
     from review.core.inspector_panels import make_popover_button
-    _fc_btn, _fc_panel, _fc_lay = make_popover_button("Fold change", bar_ctrl, ctx=ctx, tab="data")
-    _fc_btn.setToolTip("Fold-change normalization (vs a control well/set or a baseline timepoint)")
-    install_fold_change_controls(ctx, _fc_panel, _fc_lay, scope="bar", binder=controls.binder_for(ctx))
-    # The Bar tab's own second stage, below the shared controls; refreshed
-    # each time the page is shown so a variable defined since is offered.
-    _rel_row = build_relative_to_row(ctx, _fc_panel, _fc_lay)
-    inspector_panels.on_open(_fc_btn, _rel_row._aw_refresh)
-    bar_ctrl.add_action(_fc_btn)
+    bar_ctrl.add_action(make_fold_change_panel(
+        ctx, bar_ctrl, scope="bar", binder=controls.binder_for(ctx),
+        tooltip="Fold-change normalization (vs a control well/set or a baseline timepoint)",
+        extra=lambda panel, lay: build_relative_to_row(ctx, panel, lay, controls.binder_for(ctx))))
 
     # Multi-timepoint picker — mirrors the scatter plot's
     # ``_open_timepoint_selector`` popup so the bar plot can show bars/
@@ -155,9 +136,18 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     # Statistics, on the Data tab: what changes the numbers the columns stand for — pooling a replicate set's
     # wells, the error band's statistic and the replicate unit its spread is taken over
     # (``review/core/statistics_panel.py``). Display keeps only how those numbers are drawn.
-    from review.core.statistics_panel import make_kept_statistics_panel
-    _stats_btn, _stats_panel, _stats_lay = make_kept_statistics_panel(
-        ctx, bar_ctrl, controls.binder_for(ctx),
+    from review.core.statistics_panel import make_statistics_panel
+
+    def _pooling_rows(panel, lay) -> None:
+        # Pooling changes what each column's number is, so it is the Statistics page's first row, above the shared
+        # error-band toggles (greyed, with its reason, unless a replicate set is active).
+        render_rows(ColumnRows(panel, lay), controls.placed("data", "Statistics"), controls.binder_for(ctx),
+                    registry=reg)
+        lay.addWidget(build_hline_separator(panel))
+
+    # Specs only, so the page is built for the inspector each time the row opens and deleted when it leaves.
+    _stats_btn = make_statistics_panel(
+        ctx, bar_ctrl, controls.binder_for(ctx), lead=_pooling_rows,
         tooltip="How the columns' numbers are computed: pooling a replicate set's wells, the error "
                 "band's statistic (SEM or SD) and whether its spread is taken per well or per FOV")
 
@@ -179,12 +169,8 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     render_rows(display_rows, controls.placed("appearance", "Display", ("bins", "significance", "significance_label")),
                 binder, registry=reg)
 
-    # Pooling changes what each column's number is, so it is the Statistics page's first row, above the shared
-    # error-band toggles (greyed, with its reason, unless a replicate set is active).
-    render_rows(_FrontRows(_stats_panel, _stats_lay, at=0), controls.placed("data", "Statistics"), binder, registry=reg)
-    _stats_lay.insertWidget(1, build_hline_separator(_stats_panel))
-
     # ── the band's action zone, flush right ─────────────────────────────────
+    reg.register("_bar_statistics_btn", _stats_btn)
     bar_ctrl.add_action(_stats_btn)
     bar_ctrl.add_action(_disp_btn)
 

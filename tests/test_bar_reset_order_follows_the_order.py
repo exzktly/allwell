@@ -43,6 +43,16 @@ def test_pool_replicates_is_greyed_without_a_replicate_set_and_says_why(shell_ct
     QVBoxLayout(parent)
     qtbot.addWidget(parent)
     build_bar_plots_tab(ctx, parent)
+    # The pooling switch is on the Statistics page, built for the inspector when its row opens; the minimal shell has
+    # no inspector, so render its spec as the page does.
+    from PySide6.QtWidgets import QWidget as _Host
+    from review.features.barplot import controls
+    from ui.controls.build import ColumnRows, render_rows
+
+    host = _Host()
+    qtbot.addWidget(host)
+    render_rows(ColumnRows(host, QVBoxLayout(host)), controls.placed("data", "Statistics"),
+                controls.binder_for(ctx), registry=ctx.widgets)
     pool = ctx.widgets.get("_bar_pool_reps_btn")
     pool.setToolTip("")
     ctx.widgets._widgets.pop("_bar_reset_order_btn")    # a build without the reset command

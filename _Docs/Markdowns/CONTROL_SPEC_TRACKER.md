@@ -250,6 +250,31 @@ The form's rules — label column, Data / Display / Actions sections, value-only
 **Order.** I5 step 1 (owned pages in the inspector, with a machinery test that the page is deleted, not returned),
 step 2 (`make_spec_panel`), step 3 (Distribution), then each all-spec panel; then I4 on the same mechanism; I6 last.
 
+## 4.10 Adversarial review of 66ba534..a3ba773ff
+
+Three fresh reviewers, one per cluster, asked to find defects. Each row is reproduced before it is fixed (CLAUDE.md §6.1).
+
+| # | Finding | State | Evidence / note |
+|---|---|---|---|
+| V1 | The FOV switch is greyed with replicate sets active while Line Graphs and Bar still compute from `use_fov_replicates` (`statistics_specs._fov_disabled`; `lineplot/controller.py:299`, `barplot/collect.py:476`); the Properties sidebar's Statistics segment is not greyed | todo | A fork for the user (CLAUDE.md §7.11 #5): the greying was approved as presentation only, which it is not in effect. Reviewer 2, by reading |
+| V2 | FOV greying is not re-read when Group by changes (`group_by_controller.set_group_by_variable` reaches no `refresh_fov_btn_state`) | todo | Reviewer 2, by reading |
+| V3 | Multivariate prunes the persisted feature selection to empty after a failed `store.reload()` (`multivariate/controller.py:113-122`) | todo | Reviewer 2, reproduced (`scratchpad/review/mv_prune.py`) |
+| V4 | `binder.widget(...)` can return the dying copy of a rebuilt page (`fold_change_controls_view.py:385-407`, `multivariate/tab_view.py:99`, `ratio_baseline_view.py:293`) | todo | Reviewer 2, by reading; use the `render_rows` return value |
+| V5 | Stale docs: `install_fold_change_controls`'s docstring, tracker R28's lent Bar / Heat Map text | todo | Reviewer 2 |
+| V6 | The reaper deletes a combo's popup container (and menus) parented to a surviving widget; the combo's next use segfaults (`tests/conftest.delete_new_windows`) | todo | Reviewer 1, reproduced (`scratchpad/review/reaper2.py`, exit 139) |
+| V7 | A heading or separator in a choice's first row is shown as its selection when the value matches nothing (`ui/controls/build.py` `_ComboAdapter`) | todo | Reviewer 1, reproduced (`scratchpad/review/combo.py`); no current app user |
+| V8 | Shell tests set presentation / section through `note`, pinning a screen the app does not hold | todo | Reviewer 1 |
+| V9 | A greyed control's reason is only a tooltip, which a phone never shows (the phone strip; every greyed spec on a touch screen) | todo | Reviewer 1, by reading; a design question for the user |
+| V10 | Band items stranded in the sheet's form page if the band dies while the sheet is open (`_give_band_back`'s one `try` covers `setForm(False)` and `giveBackAll`) | todo | Reviewer 1, by reading |
+| V11 | Presentation written unchanged re-themes every plot (`allwell._set_presentation`) | todo | Reviewer 1, by reading |
+| V12 | Cell Browser Brightness opens on the Data tab: `make_spec_panel` without `tab="appearance"` (`cell_browser/tab_view.py:83`) | todo | Reviewer 3, by reading |
+| V13 | Rebuilding Cell Browser Brightness on a channel change closes it when another page is pushed over it (`cell_browser/tab_view.py:310-322`) | todo | Reviewer 3, by reading |
+| V14 | The Segmentation colour tests drive `ColorButton.pick`, which the app's pick path never takes (`pick_review_image_color` → `_apply` → `review_image_set_color`) | todo | Reviewer 3 |
+| V15 | No end-to-end test that a one-bound Brightness edit leaves the data minimum and the typed high in `lut_by_channel` | todo | Reviewer 3 |
+| V16 | Gate name fields overwrite a half-typed name on a binder refresh (`_order_lists_view.GateNameList.setPairs`, no `isModified` guard) | todo | Reviewer 3, by reading |
+| V17 | A staged draw order is dropped on every line redraw, while its docstring says only when the rows change (pre-existing behaviour, new claim) | todo | Reviewer 3, by reading |
+| V18 | Segmentation Brightness: Reset keeps the previous channel's range after a channel switch; the range reads rounded to whole numbers, so a float image shows 0–1 while 0.02–0.85 is drawn (pre-existing) | todo | Reviewer 3, by reading |
+
 ## 5. Phase 2 — QML (after phase 1, and only on the spike's go)
 
 | # | Item | State | Evidence / note |
@@ -267,6 +292,6 @@ with them. Written as `state: n` per state.
 <!-- counts -->
 done: 75
 doing: 2
-todo: 5
+todo: 23
 declined: 5
 <!-- /counts -->

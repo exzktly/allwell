@@ -247,9 +247,9 @@ every lane collecting the same test ids as before (`ids-base` against
 
 Derived from the rows above by summing their columns, never typed by hand.
 
-- Rows: 7 (1 declined, 4 done, 1 needs decision, 1 recorded)
-- Files touched (summed per row; a file touched by two rows counts twice): 366
-- Net lines removed: 1,610
+- Rows: 8 (1 declined, 5 done, 1 needs decision, 1 recorded)
+- Files touched (summed per row; a file touched by two rows counts twice): 374
+- Net lines removed: 1,739
 - Test ids removed or merged: 0
 - Mutations checked: 1
 

@@ -316,14 +316,21 @@ if __name__ == "__main__":
 
 
 def qss() -> str:
+    """The segmented control's rules, which the application sheet carries (``ui.component_qss.WIDGET_SHEETS``).
+
+    Selected by class, never by object name: a host that names its control (the inspector's tabs are
+    ``InspectorTabs``, the plot card's theme toggle ``PlotCardThemeToggle``) keeps the look. Selected by name, those
+    two matched no rule and drew their segments as separate plain buttons — the phone Controls sheet's Data ·
+    Appearance · Detail among them (``tests/test_segmented_control_is_styled.py``). The chosen segment takes the
+    fill the mode switch and the rail use for their selected item (``Colors.selected``), as the design language asks."""
     c, t, r = theme.Colors, theme.Typography, theme.Radii
     return f"""
-    #SegmentedControl {{
+    SegmentedControl {{
         background-color: {c.card};
         border: 1px solid {c.border_subtle};
         border-radius: {r.sm}px;
     }}
-    #SegmentedControl QToolButton#Segment {{
+    SegmentedControl QToolButton#Segment {{
         background-color: transparent;
         border: 1px solid transparent;
         border-radius: {r.xs}px;
@@ -334,18 +341,22 @@ def qss() -> str:
         text-align: center;
         qproperty-toolButtonStyle: ToolButtonTextBesideIcon;
     }}
-    #SegmentedControl[compact="true"] QToolButton#Segment {{
+    SegmentedControl[compact="true"] QToolButton#Segment {{
         padding: 2px 10px;
     }}
-    #SegmentedControl QToolButton#Segment:hover {{
+    SegmentedControl QToolButton#Segment:hover {{
+        color: {c.text_primary};
+        background-color: transparent;
+        border-color: transparent;
+    }}
+    SegmentedControl QToolButton#Segment:checked {{
+        background-color: {c.selected};
+        border-color: {c.selected};
         color: {c.text_primary};
     }}
-    #SegmentedControl QToolButton#Segment:checked {{
-        background-color: {c.control};
-        border-color: {c.border_subtle};
-        color: {c.text_primary};
-    }}
-    #SegmentedControl QToolButton#Segment:disabled {{
+    SegmentedControl QToolButton#Segment:disabled {{
         color: {c.text_disabled};
+        background-color: transparent;
+        border-color: transparent;
     }}
     """

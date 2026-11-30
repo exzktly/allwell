@@ -1,0 +1,44 @@
+# Phone Controls sheet: fit and the design — tracker
+
+A remediation tracker (CLAUDE.md §6.1), deleted by the PR that closes its last row.
+
+**The report.** On a phone, the user found that many panels do not fit, that buttons and descriptions wrap over
+several lines, and that controls do not look like the design renders. The Nanowells pages are the worst.
+
+**The design** is `_Docs/design/surfaces_mockup.html` (the phone sheet: a header with a grab handle, ‹, a crumb
+above the title and **Close**; rows with the caption on the left and the control or the value and › on the right,
+divided by hairlines) and `_Docs/design/design_language_mockup.html` (a segmented control is one track with the
+chosen segment filled; a switch in an inspector row; controls 28 high, radius 4).
+
+**How it is measured.** `scratchpad/phone_pages.py` (session tooling) runs the every-page harness on a phone held
+upright, opens every page's Controls sheet, shows each of its tabs and presses every row that opens a page, saving
+the window and the sheet's content at full length, and runs the harness's checks on each stop. Before this, the tour
+opened the sheet's pages on the Nanowells page only, and found few of them there (the band lent to the closed sheet
+is hidden, so its rows were skipped); the pressed-open fit test opens them all but without phone layout's touch
+sizes. No check saw a control running off the sheet's right edge inside a scroll area.
+
+## Rows
+
+| # | Item | State | Evidence / note |
+|---|---|---|---|
+| P1 | The sheet's Data · Appearance · Detail (and the plot card's theme toggle) draw as separate bordered buttons: the segmented control's rules select `#SegmentedControl`, which the inspector (`InspectorTabs`) and the plot card (`PlotCardThemeToggle`) rename; and a chosen segment is filled `Colors.control`, not the design language's selected fill | done | The rules select the class; the chosen segment takes `Colors.selected` (the mode switch, the rail and segmented controls share the fill). `tests/test_segmented_control_is_styled.py`: on main the renamed control draws differently from an unrenamed one, and the chosen segment is `#1d2633` |
+| P2 | The phone tour opens no page's Controls-sheet tabs or the pages behind its rows, except two Nanowells pages | todo | `tests/_page_tour.py::_controls_sheet` / `INSPECTOR_PAGES_OF` |
+| P3 | The pressed-open fit test measures desk-sized controls in a phone-sized sheet (no `theme.set_touch_unit`, no UI scale) | todo | `tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone` |
+| P4 | No check sees a control cut off at a scroll area's right edge (the *Show* segmented control on every plot's Appearance tab) | todo | `tests/_layout_checks.py` |
+| P5 | The sheet's header: a boxed ‹, the crumb and title on two loose lines, a tall boxed ×; the design has a grab handle, ‹, a small crumb above the title, and **Close** | todo | `widgets/inspector.py` header |
+| P6 | A row that opens a page is a large boxed button, often with no value (*Color & split ›*, *Fold change ›*); the design's is a list row: caption, value, › | todo | `inspector_panels.make_popover_button` / `make_spec_panel` rows in the phone sheet |
+| P7 | The Nanowells Data and Display pages stack each caption above a half-width control (`sections_panel.PageSection.add_scope`); the design's rows put the caption beside the control | todo | *SUBSET* above *Subset*; the *Rim focus* percentage and the *Smoothing* window as bare number boxes on lines of their own |
+| P8 | The Nanowells *Conditions* page: its sentence wraps round a combo, and *Save / Rename / Delete* and *Add condition / Clear / Reset / Apply* wrap or crowd | todo | wording is the user's to choose |
+| P9 | Every plot's Appearance tab gives its settings a 96–273 px sliver of the sheet (114 px on most); the *Reset / Save preset / Export…* row and the "N settings not offered" line take the rest | todo | `sliver` finding on 19 pages (mini dataset) |
+| P10 | A segmented control wider than the sheet (*Show*: Bars, Beeswarm, Violin, Histogram) is cut off rather than given another form | todo | |
+| P11 | Response Curves ▸ Curves: the X field needs 513 px in a 432 px sheet and its placeholder is cut off | todo | `scroll` / `sheet` findings |
+| P12 | Nanowells Array ▸ Appearance: *Image* is shown with no label; Extremes ▸ Appearance: *Largest & smallest* the same | todo | `spec label` findings |
+
+## Counts
+
+<!-- counts -->
+done: 1
+doing: 0
+todo: 11
+declined: 0
+<!-- /counts -->

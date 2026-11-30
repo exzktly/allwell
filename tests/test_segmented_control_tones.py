@@ -42,7 +42,7 @@ def _qss_colors(qss: str) -> dict[str, str]:
     """Map segment selector suffix (``""``/``"hover"``/…) → declared colour."""
     out: dict[str, str] = {}
     pattern = re.compile(
-        r"#SegmentedControl QToolButton#Segment(?::(\w+))?\s*\{([^}]*)\}"
+        r"SegmentedControl QToolButton#Segment(?::(\w+))?\s*\{([^}]*)\}"
     )
     for state, body in pattern.findall(qss):
         m = re.search(r"(?<!-)\bcolor:\s*([^;]+);", body)

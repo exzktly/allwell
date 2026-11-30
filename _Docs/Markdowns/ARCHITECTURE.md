@@ -7420,16 +7420,21 @@ and an "All" edit writes the baseline and drops every panel's override; an axis 
 (limits, log toggles, the style keys) is mirrored into the targeted axis's bucket.
 `_persist` calls it for the controls that remain hand-built, and `PrefStore.read` is
 the same rule backwards (the bucket, else the baseline for a style key or the
-default for a limit, so a fresh axis does not inherit another's). Hand-built, with
-the reasons in `pref_controls`' docstring: the Profile combo (a preset that writes a
-bundle of other keys), the two editable log-base combos, Density, the heat map's
-value format, the draw-order lists and the gate buttons and list; those are the
-only keys left in `_getters` / `_setters`.
+default for a limit, so a fresh axis does not inherit another's). The remaining
+custom widgets are adopted through their `bindingAdapter()`: the two editable log-base
+combos (`pref.x_log_base` / `pref.y_log_base`, whose value is the base as named, `"10"`, `"e"`,
+`"1.5"`, since that is what is stored), Density and the heat map's value format (preferences whose
+write redraws the figure rather than restyling it, `PrefStore.write`), the gate name list and
+the two draw-order lists (`style.gate_names`, `style.line_order_rsets`, `style.line_order_wells`
+on `StyleStore`, with `_order_lists_view.GateNameList` / `OrderedList`; an order moved and not
+applied is staged and a refresh leaves it alone), and the Profile combo, which is the action
+spec `profile` (a preset writes a bundle of other keys; the combo is its widget). Only the
+Profile key is left in `_getters` / `_setters`; the gate buttons are hand-built.
 `tests/test_properties_control_contract.py` holds every binding,
 `tests/test_properties_hides_what_it_cannot_do.py` which sections each figure
 gets, and `tests/test_properties_panel_frame.py` the header and footer buttons
 (pressed, not looked for) and the grid's geometry. The widget binds to the
-prefs view (a spec's write through `PrefStore`, a hand-built control's through
+prefs view (a spec's write through `PrefStore`, the Profile combo's through
 `_bind_getter_setter`), so changes flow:
 
 ```
@@ -7535,7 +7540,7 @@ key is skipped by `PrefStore.route` (`_hidden_keys`) — it shows the value it w
 with, which the user cannot see to have meant — while `_resync_pref_fields`
 still re-seeds it. Only rows of a facet some view withholds are ever shown or
 hidden by this, so a control another part of the panel shows and hides for its
-own reason (the two draw-order lists) is left to it. A section with no visible
+own reason (the draw-order lists, whose specs show the one that matches the replicate sets) is left to it. A section with no visible
 row is hidden.
 
 The footer says how many settings the figure's current view is not offered

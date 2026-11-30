@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -66,7 +68,7 @@ def test_remote_params_grouped_and_gated_on_selection(qapp):
 
     # Selecting a remote reveals the group. Auto-delete is ON by default, so
     # dry-run — which is gated on it — is available immediately.
-    tab._remote_cb.addItem("fakehost", userData="fakehost")
+    add_remote(tab, "fakehost")
     tab._remote_cb.setCurrentText("fakehost")
     assert not grp.isHidden()
     assert tab._cleanup_remote_cb.isChecked(), "auto-delete defaults to on"

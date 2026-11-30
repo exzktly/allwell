@@ -5,6 +5,8 @@ Shares the fixtures of ``test_nanowell_form``.
 
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 import time
 
 import pytest
@@ -211,7 +213,7 @@ def test_test_detection_opens_with_a_remote_and_incremental_chosen(tab, tmp_path
     """Roll-up review X30: Test detection runs on this computer, so the refusal of a remote incremental *run* does
     not stop it. The run itself is still refused (``test_nanowell_form_grid``)."""
     root, _ = _plate(tmp_path)
-    tab._remote_cb.addItem("bench-box", userData="bench-box")
+    add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
     tab._existing_output_cb.setValue("incremental")
     window = _open(tab, root)

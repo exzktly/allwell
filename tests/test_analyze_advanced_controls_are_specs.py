@@ -7,6 +7,8 @@ reaches the box.
 
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -175,7 +177,7 @@ def test_dry_run_cleanup_is_greyed_until_a_remote_is_chosen_with_auto_delete_on(
     """Both halves of the rule are the state's: the run-on choice (written through the binder by the picker) and the
     auto-delete box."""
     assert not tab._dry_run_cleanup_cb.isEnabled()                               # Local
-    tab._remote_cb.addItem("cluster", userData="cluster")
+    add_remote(tab, "cluster")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.count() - 1)
     assert tab._form_state.remote_name == "cluster" and tab._dry_run_cleanup_cb.isEnabled()
     tab._form_binder.write("analyze.cleanup_remote", False)
@@ -183,3 +185,16 @@ def test_dry_run_cleanup_is_greyed_until_a_remote_is_chosen_with_auto_delete_on(
     tab._remote_cb.setCurrentIndex(0)
     tab._form_binder.write("analyze.cleanup_remote", True)
     assert not tab._dry_run_cleanup_cb.isEnabled()
+
+
+def test_a_greyed_dry_run_says_which_box_to_turn_on(tab):
+    from ui.controls.binding import REASON_PROPERTY
+
+    add_remote(tab, "cluster")
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("cluster"))
+    tab._form_binder.write("analyze.cleanup_remote", False)
+    reason = "Turn on Delete remote files after fetch to dry-run it"
+    box = tab._dry_run_cleanup_cb
+    assert not box.isEnabled() and box.property(REASON_PROPERTY) == reason and box.toolTip().endswith(reason)
+    tab._form_binder.write("analyze.cleanup_remote", True)
+    assert box.isEnabled() and box.property(REASON_PROPERTY) == "" and reason not in box.toolTip()

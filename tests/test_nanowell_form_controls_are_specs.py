@@ -180,3 +180,17 @@ def test_a_restore_that_names_a_nanowell_run_switches_the_mode_on_and_sets_every
     assert tab._form_state.nanowell_on is False and tab._nanowell_section.isHidden()
     # A dataset that was no nanowell run states nothing, so a box the form prefills goes back to what it prefills.
     assert tab._form_state.nanowell["nanowell_cell_diameter_um"] == "19.5"
+
+
+def test_every_box_greyed_by_the_mode_says_to_turn_it_on(tab):
+    from ui.controls.binding import REASON_PROPERTY
+
+    reason = "Turn on Nanowells mode to set this"
+    boxes = [tab._nanowell_format_cb, tab._nanowell_geometry_cb, tab._nanowell_model_cb, tab._nanowell_scan_cb,
+             tab._nanowell_registration_edit, tab._nanowell_registration_btn, tab._nanowell_preview_btn,
+             *_field_boxes(tab)]
+    for box in boxes:
+        assert not box.isEnabled() and box.property(REASON_PROPERTY) == reason and box.toolTip().endswith(reason)
+    tab._form_binder.write("analyze.nanowell_on", True)
+    for box in boxes:
+        assert box.isEnabled() and box.property(REASON_PROPERTY) == "" and reason not in box.toolTip()

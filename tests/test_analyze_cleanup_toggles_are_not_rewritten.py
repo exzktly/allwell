@@ -18,6 +18,8 @@ the only way the round trip happens at all: the reset ran inside the
 """
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -34,7 +36,7 @@ def tab(qtbot, monkeypatch):
     qtbot.addWidget(t)
     # A remote the form can select without a remotes.toml on disk, added the
     # same way _reload_remotes_combo adds the real ones.
-    t._remote_cb.addItem("bench-box", userData="bench-box")
+    add_remote(t, "bench-box")
     return t
 
 

@@ -4,6 +4,8 @@ that reads the input, and a sidecar restoring them."""
 
 from __future__ import annotations
 
+from tests._remotes import add_remote
+
 from pathlib import Path
 
 import pytest
@@ -123,7 +125,7 @@ def test_an_incremental_nanowell_run_on_a_remote_host_is_refused(tab, refused, t
     tab._nanowell_cb.setChecked(True)
     tab._existing_output_cb.setValue("incremental")
     assert tab._validate_run_request() is not None                   # on this computer: fine
-    tab._remote_cb.addItem("bench-box", userData="bench-box")
+    add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
     assert tab._validate_run_request() is None
     assert NANOWELL_REMOTE_INCREMENTAL_REFUSAL in refused[-1][1]
@@ -132,7 +134,7 @@ def test_an_incremental_nanowell_run_on_a_remote_host_is_refused(tab, refused, t
 
 
 def _remote(tab):  # noqa: F811
-    tab._remote_cb.addItem("bench-box", userData="bench-box")
+    add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
 
 
@@ -257,7 +259,7 @@ def test_a_remote_nanowell_run_the_app_makes_incremental_runs_well_by_well(tab, 
     tab._input_edit.setText(str(root))
     tab._nanowell_cb.setChecked(True)
     assert not (tab._existing_output_cb.value() == "incremental")
-    tab._remote_cb.addItem("bench-box", userData="bench-box")
+    add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
     monkeypatch.setattr(remote_config, "get_remote", lambda name: object())
     monkeypatch.setattr(tab, "_input_has_unfinished_work", lambda raw: "an unfinished run")

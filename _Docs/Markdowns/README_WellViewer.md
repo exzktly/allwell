@@ -2419,7 +2419,7 @@ because none of it applies:
   again once the host is reachable to bring the rest home. A well whose CSV did
   not arrive is not given the new settings record either, so the next run
   recomputes it rather than taking the old numbers as current.
-- **Dry-run cleanup.** Only selectable while auto-delete is on. Logs the path,
+- **Dry-run cleanup.** Only selectable while auto-delete is on (greyed, with "Turn on Delete remote files after fetch to dry-run it", while it is off). Logs the path,
   file count and total bytes of every remote directory that *would* be removed
   at end of run, and removes nothing — worth one run on a shared host before
   trusting auto-delete on it.

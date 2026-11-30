@@ -17,22 +17,20 @@ Mixed into ``AnalyzeTabFormMixin``; every widget lands on the ``AnalyzeTab``
 under the name the rest of the pane reaches for (``_remote_cb``,
 ``_remote_params_widget``, ``_run_btn``, …).
 
-The Remote options boxes are control specs (``analyze.advanced_controls``). **The *Run on* pop-up is hand-built**: its
-entries are the remotes in ``remotes.toml`` and the form fills them from the file when it is built and after *Manage…*
-(``AnalyzeTab._reload_remotes_combo``), where a spec's options would be a list the state holds and the binder
-re-applies on each refresh, which the tests that add a remote to the pop-up by hand would lose; the state's
-``remote_name`` follows it (``form_controls.follow_remote``), and what reads that name reads the state.
+The Remote options boxes are control specs (``analyze.advanced_controls``). **The *Run on* pop-up is a spec**
+(``form_controls.RUN_ON``) over the state's ``remote_name``, its options Local and the state's ``remotes``, which the
+form fills from ``remotes.toml`` when it is built and after *Manage…* (``AnalyzeTab._reload_remotes_combo``).
 """
 
 from __future__ import annotations
 
 from analyze import advanced_controls as adv
-from analyze.form_controls import MANAGE_REMOTES, follow_remote
+from analyze.form_controls import MANAGE_REMOTES, RUN_ON
 from ui.controls.build import render_actions
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
 from services.remote_batch_step import DEFAULT_UPLOAD_AHEAD, UPLOAD_AHEAD_CHOICES
@@ -139,14 +137,14 @@ class AnalyzeRunFooterMixin:
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(theme.Spacing.sm)
         rl.addWidget(QLabel("Run on", remote_widget))
-        self._remote_cb = QComboBox(remote_widget)
-        self._remote_cb.addItem("Local", userData=None)
+        # The remotes are state (``AnalyzeFormState.remotes``), listed after Local by the *Run on* spec; the first
+        # configured one is the opening choice (a rebuild is not an opening: ``_reload_remotes_combo``).
         try:
-            for name in load_remotes():
-                self._remote_cb.addItem(name, userData=name)
+            names = list(load_remotes())
         except (ValueError, OSError) as exc:
             # Malformed remotes.toml shouldn't bring the GUI down — just
             # surface the error in the log and stick with Local.
+            names = []
             self._log_q.put((
                 "line",
                 f"[warn] could not load remotes.toml: {exc}\n",
@@ -154,10 +152,10 @@ class AnalyzeRunFooterMixin:
         # Default to the first configured remote when any exist (else Local).
         # The footer keeps that choice in sight at the moment of pressing Run,
         # which is what the default was missing when it sat at the form's foot.
-        self._remote_cb.setCurrentIndex(
-            default_remote_index(self._remote_cb.count()))
-        rl.addWidget(self._remote_cb, 1)
-        follow_remote(self)
+        self._form_state.remotes = names
+        chosen = default_remote_index(len(names) + 1)
+        self._form_state.remote_name = names[chosen - 1] if chosen > 0 else None
+        self._remote_cb = self._spec_control(remote_widget, RUN_ON, stretch=1)
         (self._manage_remotes_btn,) = render_actions([MANAGE_REMOTES], self._form_binder)
         self._form_binder.refresh()
         rl.addWidget(self._manage_remotes_btn)

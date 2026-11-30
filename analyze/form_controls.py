@@ -134,13 +134,14 @@ def row_choice(spec_id: str, label: str, bind: str, place, choices, *, tooltip="
                        tooltip=tooltip, label_hidden=hidden, **_only(visible=visible, disabled=disabled))
 
 
-def follow_remote(page) -> None:
-    """Keep ``page._form_state.remote_name`` equal to the run footer's *Run on* picker (built after the form), and the
-    spec-rendered controls that read it (Dry-run cleanup) on it: the state is written through the binder."""
-    box = page._remote_cb
-    page._form_state.remote_name = box.currentData()
-    box.currentIndexChanged.connect(lambda _i, binder=page._form_binder: binder.write("analyze.remote_name", box.currentData()))
+def remote_options(store) -> list[Option]:
+    """*Run on*: Local first, then the configured remotes, as the form state holds them."""
+    return [Option(None, "Local"), *(Option(name, name) for name in store.read("analyze.remotes") or ())]
 
+
+RUN_ON = ControlSpec(
+    id="analyze_run_on", kind=k.CHOICE, label="Run on", place=k.card("Run"), bind="analyze.remote_name",
+    options=remote_options, label_hidden="the footer's own label beside it names it")
 
 COPY_FROM_RUN = ControlSpec(
     id="analyze_copy_from_run", kind=k.ACTION, label="Copy from a run…", button=k.QUIET, place=k.card("New run"),

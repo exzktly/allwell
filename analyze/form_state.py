@@ -111,6 +111,8 @@ class AnalyzeFormState:
     dry_run_cleanup: bool = False
     #: The remote chosen in the run footer, or ``None`` for Local.
     remote_name: str | None = None
+    #: The remotes configured in ``remotes.toml`` (names, in file order): what *Run on* offers after Local.
+    remotes: list[str] = field(default_factory=list)
     #: Nanowells (``analyze.nanowell_section``): the mode, and the section's other values by run-option key (the
     #: boxes as typed; the choices by their data).
     nanowell_on: bool = False

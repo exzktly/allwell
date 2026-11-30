@@ -275,30 +275,20 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         ``blockSignals(True)``, so nothing was emitted and nothing was logged,
         and the next Run rsync'd the whole plate to the cluster.
         """
-        prev = self._remote_cb.currentData()
-        self._remote_cb.blockSignals(True)
         try:
-            self._remote_cb.clear()
-            self._remote_cb.addItem("Local", userData=None)
-            try:
-                from services.remote_config import load_remotes
-                for name in load_remotes():
-                    self._remote_cb.addItem(name, userData=name)
-            except (ValueError, OSError) as exc:
-                self._log_q.put((
-                    "line",
-                    f"[warn] could not reload remotes.toml: {exc}\n",
-                ))
-            index = 0           # Local, and the fallback for a deleted remote
-            for i in range(1, self._remote_cb.count()):
-                if self._remote_cb.itemData(i) == prev:
-                    index = i
-                    break
-            self._remote_cb.setCurrentIndex(index)
-        finally:
-            self._remote_cb.blockSignals(False)
-        # Manually re-fire the dependent-control refresh since we
-        # silenced the signal during the rebuild.
+            from services.remote_config import load_remotes
+            names = list(load_remotes())
+        except (ValueError, OSError) as exc:
+            names = []
+            self._log_q.put((
+                "line",
+                f"[warn] could not reload remotes.toml: {exc}\n",
+            ))
+        state = self._form_state
+        state.remotes = names
+        if state.remote_name not in names:
+            state.remote_name = None            # a deleted remote falls back to Local, in the state as on screen
+        self._form_binder.refresh()             # the pop-up lists the new remotes and shows the chosen one
         self._refresh_remote_controls()
 
     # Segmentation hints (_segmentation_validation_errors /

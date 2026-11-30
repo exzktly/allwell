@@ -222,15 +222,15 @@ ADD_DETECTED_CHANNELS = row_check(
 
 _REMOTE = k.card("Remote options")
 
-#: Why Dry-run cleanup is greyed: it is read only for a remote run with auto-delete on. Empty: it is hidden with its
-#: section for a local run, and with auto-delete off the box has never carried a reason beside its own tooltip.
-DRY_RUN_UNUSED = ""
+#: Why Dry-run cleanup is greyed while auto-delete is off (with no remote chosen it is hidden with its section).
+DRY_RUN_UNUSED = "Turn on Delete remote files after fetch to dry-run it"
 
 
 def dry_run_unused(store) -> str | None:
     """Greyed while no remote is chosen or auto-delete is off (the state's ``remote_name`` and ``cleanup_remote``)."""
-    on = store.read("analyze.remote_name") is not None and bool(store.read("analyze.cleanup_remote"))
-    return None if on else DRY_RUN_UNUSED
+    if store.read("analyze.remote_name") is None:
+        return ""                           # Local: hidden with the Remote options section
+    return None if store.read("analyze.cleanup_remote") else DRY_RUN_UNUSED
 
 
 BATCH_SIZE = row_text("analyze_remote_batch_size", "Batch size", "analyze.remote_batch_size", _REMOTE, width=40,

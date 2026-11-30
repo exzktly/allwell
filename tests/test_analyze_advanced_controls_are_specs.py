@@ -193,7 +193,7 @@ def test_a_greyed_dry_run_says_which_box_to_turn_on(tab):
     add_remote(tab, "cluster")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("cluster"))
     tab._form_binder.write("analyze.cleanup_remote", False)
-    reason = "Turn on Delete remote files after fetch to dry-run it"
+    reason = "Turn on Auto-delete remote files when done to dry-run it"
     box = tab._dry_run_cleanup_cb
     assert not box.isEnabled() and box.property(REASON_PROPERTY) == reason and box.toolTip().endswith(reason)
     tab._form_binder.write("analyze.cleanup_remote", True)

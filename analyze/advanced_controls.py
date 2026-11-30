@@ -223,7 +223,7 @@ ADD_DETECTED_CHANNELS = row_check(
 _REMOTE = k.card("Remote options")
 
 #: Why Dry-run cleanup is greyed while auto-delete is off (with no remote chosen it is hidden with its section).
-DRY_RUN_UNUSED = "Turn on Delete remote files after fetch to dry-run it"
+DRY_RUN_UNUSED = "Turn on Auto-delete remote files when done to dry-run it"
 
 
 def dry_run_unused(store) -> str | None:

@@ -23547,7 +23547,7 @@ completeness check, the two image-storage boxes, the thread, worker and tile box
 wells (each row offered by its spec's `visible` rule), and *Detect schema & channels at run time* and *Also add
 channels found in the input at run time*; and the **Remote options** (batch size, upload ahead, auto-delete, and
 dry-run cleanup, greyed by the state's `remote_name` and `cleanup_remote`). The footer's *Run on* pop-up is a spec too (`form_controls.RUN_ON`, over `remote_name` and `remotes`); Dry-run cleanup
-says "Turn on Delete remote files after fetch to dry-run it" while auto-delete is off, and every Nanowells box says
+says "Turn on Auto-delete remote files when done to dry-run it" while auto-delete is off, and every Nanowells box says
 "Turn on Nanowells mode to set this" while the mode is off. Hand-built in the footer, for a stated reason: the *Presets*
 menu (a menu of commands whose entries are the presets on disk; the specs have no menu-button kind). The page's `_spec_control` / `_spec_entry` / `_adopt_control` bind a box and
 show its state at once, so a reader that runs before the first refresh finds the choices in place. The background map's controls are

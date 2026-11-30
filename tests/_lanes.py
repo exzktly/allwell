@@ -49,6 +49,7 @@ from __future__ import annotations
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
+    "test_a_spec_page_fits_once_its_row_is_pressed.py": "every make_spec_panel page, opened by its row, measured at the desk and on a phone",
     "test_bar_relative_to_popover_fit.py": "the Fold change popover grows with the Then relative to row",
     "test_review_bands_fit_one_row.py": "a band's height at the desk width, in the drawn font",
     # ── reusable widgets (widgets/), no app knowledge ──────────────────────

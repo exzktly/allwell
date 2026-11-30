@@ -1,0 +1,159 @@
+"""Every inspector page built with ``make_spec_panel`` is measured once its row is pressed (tracker row M7, CLAUDE.md §7.10 #1).
+
+Such a page exists only after its row is pressed (``review.core.inspector_panels.make_spec_panel`` builds its content for the
+inspector each time it opens and deletes it when it leaves), so the every-page tour, which measures a page as it opens, never
+sees it. Each is opened here the way a user opens it, through the page's real builder on the minimal shell, at the desk and
+at a phone's size, and the open page is given the measured checks of ``tests/_layout_checks.py``: the spec checks (every
+label shown and whole, every value as the state's, every greyed control saying why) and the page tour's clipping and overflow
+checks.
+
+Name the wrong implementation that still passes: a case whose row did not open measures the page behind it and finds nothing,
+so each case asserts the press opened a page and that the page holds spec-rendered controls (``specId``), and measures the
+widget that holds the page, not the whole window. A check loosened to make a finding go away would fail
+``tests/test_guards_bite.py``, which holds each check on a violation; a finding here is fixed in the page.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pytestqt")
+
+from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
+
+from tests import _layout_checks as lc  # noqa: E402
+from tests._screens import DESK, PHONE_UPRIGHT, FakeScreen, pump  # noqa: E402
+from tests.test_nanowell_subset_fits_a_phone import _Sheet  # noqa: E402
+
+#: The checks run on an open page: the spec checks, and the page tour's clipping and overflow checks.
+PAGE_CHECKS = (*lc.SPEC_CHECKS, lc.clipped_text, lc.clipped_scroll_content, lc.off_window, lc.scroll_slivers,
+               lc.double_carets, lc.labels_outside_controls)
+
+
+def _row(ctx, text: str):
+    """The band row whose panel opens a page and whose text starts with *text*."""
+    from review.core import inspector_panels
+
+    found = [b for b in ctx.window.findChildren(QAbstractButton)
+             if inspector_panels.panel_of(b) is not None and b.text().startswith(text)]
+    assert found, f"no row {text!r} on the page"
+    return found[0]
+
+
+def _named(name: str):
+    return lambda ctx: ctx.widgets.get(name)
+
+
+def _distribution(qtbot, tmp_path):
+    from domain.selections_format import make_selection
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _w, _f, _b = build_page(qtbot, "Distribution", build_mini_dataset(tmp_path / "mini"))
+    wells = sorted(ctx.state.dataset.well_paths)[:2]
+    ctx.state.selection.selections = [make_selection(name="Treated", wells=wells)]
+    return ctx
+
+
+def _scatter(mode):
+    def build(qtbot, tmp_path):
+        from tests._minimal_shell import build_page
+        from tests.fixtures.mini_dataset import build_mini_dataset
+
+        ctx, _w, _f, _b = build_page(qtbot, "Scatter Plot", build_mini_dataset(tmp_path / "mini"))
+        ctx.state.selection.selected_wells = set(sorted(ctx.state.dataset.well_paths)[:2])
+        ctx.runtime.scatter.set_mode(mode)
+        return ctx
+    return build
+
+
+def _response(qtbot, tmp_path):
+    from review.features.response import controller as rc
+    from tests._spec_pages import _response_page
+
+    ctx = _response_page(qtbot, tmp_path)
+    # One state that offers every control, the walk's own (``tests/_spec_pages._response_views``).
+
+    st = ctx.state.feature_slice("response")
+    st.fit_model, st.series_variable_ids = "4pl", ["cl"]
+    ctx.state.plot.fc_control_mode, ctx.state.plot.fc_vs_control_on = "single", False
+    rc.redraw_response(ctx)
+    return ctx
+
+
+def _line(qtbot, tmp_path):
+    from tests._minimal_shell import build_page
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    ctx, _w, _f, _b = build_page(qtbot, "Line Graphs", build_mini_dataset(tmp_path / "mini"))
+    ctx.state.selection.selected_wells = set(sorted(ctx.state.dataset.well_paths)[:2])
+    return ctx
+
+
+def _segmentation(qtbot, tmp_path):
+    from tests._spec_pages import _shell_with
+
+    return _shell_with("review.features.preview.panel_view.build_review_image_panel")(qtbot, tmp_path)
+
+
+#: ``(case, how the page is built, how its row is found)``.
+CASES = [
+    ("Distribution / Replicates", _distribution, _named("_distribution_replicates_btn")),
+    ("Scatter cells / Axes", _scatter("cells"), _named("_scatter_axes_btn")),
+    ("Scatter wells / Axes", _scatter("aggregate"), _named("_scatter_agg_axes_btn")),
+    ("Response / Curves", _response, _named("_response_curves_btn")),
+    ("Response / Fit", _response, _named("_response_fit_btn")),
+    ("Response / Fold change", _response, _named("_response_fc_btn")),
+    ("Response / Statistics", _response, lambda ctx: _row(ctx, "Statistics")),
+    ("Segmentation / Stage", _segmentation, _named("_review_image_stage_btn")),
+    ("Line / Statistics", _line, lambda ctx: _row(ctx, "Statistics")),
+    ("Line / Fold change", _line, lambda ctx: _row(ctx, "Fold change")),
+    ("Scatter wells / Statistics", _scatter("aggregate"), lambda ctx: _row(ctx, "Statistics")),
+]
+
+
+def _measure(ctx, row, target, qtbot):
+    """Press *row*, let the page settle, and return the findings of every check on *target*."""
+    from review.core import inspector_panels
+
+    assert inspector_panels.press(row), "the row did not open its page"
+    qtbot.wait(50)
+    pump(QApplication.instance(), 20, 100)
+    shown = [w for w in lc.visible_widgets(target) if w.property("specId")]
+    assert shown, "the page opened with no spec-rendered control on it"
+    return [f for check in PAGE_CHECKS for f in check(target)]
+
+
+def _say(findings) -> str:
+    return "\n".join(f"{f.check}: {f.widget}: {f.detail}" if hasattr(f, "detail") else str(f) for f in findings)
+
+
+@pytest.mark.parametrize("case, build, find_row", CASES, ids=[c[0] for c in CASES])
+def test_the_page_fits_at_the_desk(case, build, find_row, qtbot, tmp_path, qapp):
+    with FakeScreen(DESK):
+        ctx = build(qtbot, tmp_path)
+        ctx.window.resize(DESK.width(), DESK.height())
+        ctx.window.show()
+        pump(qapp, 20, 100)
+        findings = _measure(ctx, find_row(ctx), ctx.window, qtbot)
+    assert findings == [], f"{case} at the desk:\n{_say(findings)}"
+
+
+@pytest.mark.parametrize("case, build, find_row", CASES, ids=[c[0] for c in CASES])
+def test_the_page_fits_a_phone(case, build, find_row, qtbot, tmp_path, qapp, monkeypatch):
+    """The inspector is the phone's Controls sheet: a surface of the sheet's size (432 x 818 on a 432 x 936 phone),
+    registered as the phone's host as ``PhoneShell`` registers one."""
+    from core import phone_layout
+    from review.core import inspector_service as svc
+
+    with FakeScreen(PHONE_UPRIGHT):
+        monkeypatch.setattr(phone_layout, "is_on", lambda: True)
+        ctx = build(qtbot, tmp_path)
+        ctx.window.resize(PHONE_UPRIGHT.width(), PHONE_UPRIGHT.height())
+        ctx.window.show()
+        sheet = _Sheet(qtbot, ctx, (432, 818))
+        svc.set_phone_host(ctx, sheet)
+        pump(qapp, 20, 100)
+        findings = _measure(ctx, find_row(ctx), sheet.holder, qtbot)
+    assert findings == [], f"{case} on a phone:\n{_say(findings)}"

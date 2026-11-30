@@ -121,7 +121,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # pipeline became zips-only (Datasets -> Zip loose folder converts first).
 # 3062 -> 3005: the staging-dir preparation moved to `pipeline.fov_checkpoint`,
 # beside `release_staging`, with the end-of-well GPU cache release added.
-PROCESS_MICROSCOPY_BUDGET = 3005
+PROCESS_MICROSCOPY_BUDGET = 3002      # X1: lowered to the file's size (3005 before)
 
 # `services/remote_runner.py` is the largest module in the repo — nearly twice
 # `process_microscopy.py` — and until now the only large one with nothing
@@ -190,19 +190,19 @@ PROCESS_MICROSCOPY_BUDGET = 3005
 # teardown and orphan sweep moved to `services/remote_jobs.py`.
 # 1243 -> 1183: the last thirteen compatibility re-exports deleted once every
 # consumer imported from the owning module.
-REMOTE_RUNNER_BUDGET = 1183
+REMOTE_RUNNER_BUDGET = 1158      # X1: lowered to the file's size (1183 before)
 # Set at extraction: closing a run's scheduler job and sweeping a crashed one's.
 # 215 -> 151: the orphan sweep moved to `services/remote_sweep.py` (and the claim on a run's directories with it).
 REMOTE_JOBS_BUDGET = 151
 # Set at extraction: the process wrappers and the batch driver's loop.
-REMOTE_PROCESS_BUDGET = 1400
+REMOTE_PROCESS_BUDGET = 1349      # X1: lowered to the file's size (1400 before)
 # Set at extraction: the upload cache and its rsync streaming.
-REMOTE_UPLOAD_BUDGET = 703
+REMOTE_UPLOAD_BUDGET = 665      # X1: lowered to the file's size (703 before)
 # Set at extraction: the Fetcher and its verifier, moved out of the runner. 2052 -> 2028: the nanowell table
 # fetch took the file one line over, and the log adapter moved to services/remote_log_adapter.py.
-REMOTE_FETCH_BUDGET = 2028
+REMOTE_FETCH_BUDGET = 2024      # X1: lowered to the file's size (2028 before)
 # Set at extraction: staging the user's input, moved out of the runner.
-REMOTE_STAGING_BUDGET = 1348
+REMOTE_STAGING_BUDGET = 796      # X1: lowered to the file's size (1348 before)
 # 1494 -> 1333: the smart-layout builder cluster (flat + nested grid assembly,
 # per-channel LUT re-keying, the Build presets, and the row-channel styling
 # helper) moved into ``image_table/build_layout.py``. The nested / compound-axis
@@ -214,7 +214,7 @@ REMOTE_STAGING_BUDGET = 1348
 # the controller re-exports ``_compute_auto_luts``.
 # 1163 -> 1086: the parallel decode (``_prefetch_cell_arrays``) moved into ``image_table/_prefetch.py`` when it
 # began reporting progress for the Generate bar (``_load_progress.py``); the controller re-exports it.
-IMAGE_TABLE_CONTROLLER_BUDGET = 1086
+IMAGE_TABLE_CONTROLLER_BUDGET = 1083      # X1: lowered to the file's size (1086 before)
 # 875 -> 831: the aggregate figure's two compact legend keys moved into
 # ``scatter/_annotations.py`` beside the value-label overlay — both are text
 # written over the points rather than anything deciding what a point is, the
@@ -224,7 +224,7 @@ IMAGE_TABLE_CONTROLLER_BUDGET = 1086
 # for the sampled-figure note and the drawing cap.
 # 823 -> 808: the whisker helpers moved to scatter/_annotations.py, beside the agg annotations they serve,
 # and the nanowell branches sit in scatter/_observations.py behind one call each.
-SCATTER_CONTROLLER_BUDGET = 808
+SCATTER_CONTROLLER_BUDGET = 738      # X1: lowered to the file's size (808 before)
 # The drag-to-reorder handlers (press / motion / release, the Reset Order
 # button, and the event-to-data-x helper) moved into
 # ``barplot/_drag_reorder.py``. A clean seam: nothing there draws a bar or
@@ -254,7 +254,7 @@ BARPLOT_CONTROLLER_BUDGET = 470
 # rubber-band drag does (``review_image/callbacks.py``) and the jump-to-nucleus
 # view transform (``review_image/renderer.py``, next to the other zoom entry
 # points). The handlers left here decide only which gesture is in progress.
-REVIEW_IMAGE_CONTROLLER_BUDGET = 870
+REVIEW_IMAGE_CONTROLLER_BUDGET = 862      # X1: lowered to the file's size (870 before)
 # Ratcheted back to 1176: the loose-TIFs-in-``in/`` work centralized the
 # well-count + layout detection into input_resolution_service.count_expected_wells,
 # removing the duplicated counter from the tab.
@@ -302,7 +302,7 @@ REVIEW_IMAGE_CONTROLLER_BUDGET = 870
 # analyze.domain.input.AnalyzeInputMixin beside the folder scan it reports on,
 # when it learned to show a queued job's not-yet-written output. Genuine
 # extraction -- the whole method moved.
-ANALYZE_TAB_BUDGET = 583
+ANALYZE_TAB_BUDGET = 568      # X1: lowered to the file's size (583 before)
 
 # analyze/form.py carried no budget while analyze/tab.py did, so every
 # addition to the pair landed here by default. Opened at its measured size so it

@@ -79,7 +79,7 @@ reason in the row and at the site.
 | M4 | One primary per page or dialog, and it is the default | doing | One primary per page was already measured (`one_primary`). `dialog_primary_is_default` (bite case in `tests/test_guards_bite.py`) measures "and it is the default" for a dialog window; the page tour visits no dialog, so it bites only where a test opens one — each dialog row (§4.6) adds its case. Cases added: `tests/test_every_converted_dialog_has_its_primary_as_the_default.py` opens G1–G8, G11–G13, G15 and G16 and runs the check (G9 and G10 are in the spec walk; G14, the optimizer, needs `loaded_app` and stays in the slow lane's own `isDefault` test, which does not run the measured check; G17 and G19 have no control). Before it, none of G1–G8, G11–G13, G15, G16 had a case running `dialog_primary_is_default`. Awaiting a test run before `done` |
 | M5 | A band fits one row at the desk; nothing overflows a phone | done | `band_is_one_row` and `off_window` / `clipped_scroll_content` in `tests/_layout_checks.py`, run by `tests/test_every_page_renders.py`; unchanged by this work |
 | M6 | Spec-walking test: every page's specs, each control's bound state set, the rendered control checked in each home | doing | `tests/test_every_spec_shows_its_state.py` walks every module defining `SPECS` (`tests/_spec_pages.py`, held complete by `test_every_spec_module_is_walked`) through its real builder, for the band and inspector-section homes. The phone sheet home joins with I4 |
-| M7 | Surfaces that appear only after a control is pressed get their own measured cases (§7.10 #1) | todo | Per page, as each page with such a surface converts |
+| M7 | Surfaces that appear only after a control is pressed get their own measured cases (§7.10 #1) | doing | `tests/test_a_spec_page_fits_once_its_row_is_pressed.py` presses the row of every `make_spec_panel` page through the page's real builder on the minimal shell, at the desk and in a phone's Controls sheet (432 x 818 on a 432 x 936 phone), and runs `SPEC_CHECKS` plus the page tour's clipping and overflow checks on the open page: Distribution Replicates, Scatter Axes (both modes), Response Curves / Fit / Fold change / Statistics, Segmentation Stage, Line Statistics and Fold change, and the aggregate Scatter's Statistics. In the UI lane. Not yet run, so what it finds is not yet known. Not covered: menus, combo lists and dialogs opened from a page, and a sideways phone |
 
 ### 4.3 Review pages (step 6.1; the pilot first)
 
@@ -179,7 +179,7 @@ reason in the row and at the site.
 
 | # | Item | State | Evidence / note |
 |---|---|---|---|
-| X1 | Lower `test_monolith_budgets` / `test_complexity_ratchet` entries as hand-written builders go | todo | Lowered per page row; never raised |
+| X1 | Lower `test_monolith_budgets` / `test_complexity_ratchet` entries as hand-written builders go | doing | Line budgets lowered to the files' sizes (process_microscopy 3005 → 3002, remote_runner 1183 → 1158, remote_process 1400 → 1349, remote_upload 703 → 665, remote_fetch 2028 → 2024, remote_staging 1348 → 796, image_table controller 1086 → 1083, scatter controller 808 → 738, review_image controller 870 → 862, analyze/tab 583 → 568; the others were already at their size). The complexity ratchet is exact already (total 600, no stale entry), so nothing moved there. Lowered per page row from here; never raised |
 
 ### 4.9 Design: owned inspector pages (I4–I6)
 

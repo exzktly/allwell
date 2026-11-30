@@ -32,6 +32,10 @@ class CheckRow(QCheckBox):
     def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
         super().__init__(text, parent)
         self.setObjectName("CheckRow")
+        # Cut short in the middle when the row is narrow, the whole text in the tooltip: a feature's name differs from
+        # its neighbours' at its end ("… fold change"), which an ellipsis at the end would take away.
+        self.setProperty("elidesText", True)
+        self.setToolTip(text)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
 
@@ -60,6 +64,10 @@ class CheckRow(QCheckBox):
         least = metrics.horizontalAdvance(self.text()[:_MIN_CHARS] + "…") if len(self.text()) > _MIN_CHARS else text
         return QSize(full.width() - text + min(text, least), full.height())
 
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt naming
+        super().setText(text)
+        self.setToolTip(text)
+
     def hitButton(self, pos) -> bool:  # noqa: N802 - Qt naming
         return self.rect().contains(pos)
 
@@ -73,7 +81,7 @@ class CheckRow(QCheckBox):
         painter.drawPrimitive(QStyle.PE_IndicatorCheckBox, indicator)
         room = self.contentsRect()
         room.setRight(box.left() - self._gap())
-        shown = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, max(0, room.width()))
+        shown = self.fontMetrics().elidedText(self.text(), Qt.ElideMiddle, max(0, room.width()))
         self.style().drawItemText(painter, room, int(Qt.AlignLeft | Qt.AlignVCenter), self.palette(),
                                   self.isEnabled(), shown, self.foregroundRole())
         if self.hasFocus():

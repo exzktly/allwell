@@ -60,6 +60,7 @@ class ElidedLabel(QLabel):
         self.setTextFormat(Qt.PlainText)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.setToolTip(text)
+        self.setProperty("elidesText", True)          # the layout checks read a cut caption as fitted (its tooltip)
 
     def setText(self, text: str) -> None:  # noqa: N802 — Qt naming
         """The text, and the tooltip that shows it whole."""

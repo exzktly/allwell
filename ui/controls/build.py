@@ -467,6 +467,8 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     elif kind == k.SEGMENTED:
         from widgets.segmented_control import SegmentedControl
         w = SegmentedControl(parent)
+        if inspector_row:
+            w.setCollapsible(True)       # a row narrower than its segments shows one pop-up of them (P10)
         adapter = _SegmentedAdapter(w)
         if store is not None:
             adapter.set_options(spec.options_for(store))

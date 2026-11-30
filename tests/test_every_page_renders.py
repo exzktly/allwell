@@ -51,27 +51,6 @@ from tests._screens import SCREENS, is_phone
 #: page, not that someone will get to it; an entry whose finding is gone fails
 #: ``test_the_known_findings_are_all_still_found``, so this only shrinks.
 KNOWN: dict[tuple[str, str, str, str], str] = {
-    # The Controls sheet's pages opened by the tour on the phone held upright (``_page_tour._sheet_pages``), each with
-    # the row of ``_Docs/Markdowns/PHONE_SHEET_TRACKER.md`` that holds it.
-    **{(kind, SHEET_PAGES_SCREEN, page, check): reason
-       for kind in ("mini", "nanowell", "images")
-       for page, check, reason in (
-           ("Plotting/Response Curves ▸ Data ▸ Curves", "scroll",
-            "PHONE_SHEET_TRACKER P11: the Curves page's X field asks for 513 px of the 432 px sheet"),
-           ("Plotting/Response Curves ▸ Data ▸ Curves", "sheet",
-            "PHONE_SHEET_TRACKER P11: the Curves page's X field asks for 513 px of the 432 px sheet"),
-       )},
-    **{("nanowell", SHEET_PAGES_SCREEN, page, check): reason
-       for page, why in (
-           ("Plotting/Scatter Plot ▸ Data ▸ Axes", "the Axes page's combos take the width of their longest column "
-                                                   "name: 838 px of the 432 px sheet"),
-           ("Multivariate/Correlation ▸ Data ▸ Features", "the Features page's combos take the width of their "
-                                                          "longest column name: 751 px of the 414 px sheet"),
-           ("Image Browser/Image Table ▸ Data ▸ Cell", "the Cell page's combos take the width of their longest "
-                                                       "column name: 771 px of the 414 px sheet"),
-       )
-       for check, reason in (("scroll", f"PHONE_SHEET_TRACKER P14: {why}"),
-                             ("sheet", f"PHONE_SHEET_TRACKER P14: {why}"))},
 }
 
 #: ``(page, check)`` -> why the page does not follow the check yet, for the design language's measured checks

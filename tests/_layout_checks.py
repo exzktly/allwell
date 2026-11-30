@@ -93,10 +93,24 @@ def _widest_line(fm: QFontMetrics, text: str) -> int:
     return max((fm.horizontalAdvance(line) for line in text.split("\n")), default=0)
 
 
+#: The dynamic property a widget sets when it shortens its own text on purpose, with an ellipsis, and carries the
+#: whole of it in its tooltip (``widgets.elided_label.ElidedLabel``, ``widgets.check_row.CheckRow``): a short row
+#: shows less, and a tap or a hover shows all. :func:`clipped_text` reads such a widget as fitted, not clipped. A row
+#: too wide for its page is still found on its own (``scroll``, ``sheet``, ``cut off``), so a squeezed caption never
+#: hides an overflowing row.
+ELIDES = "elidesText"
+
+
+def _elides_on_purpose(w: QWidget) -> bool:
+    return bool(w.property(ELIDES)) and w.toolTip() == w.text()
+
+
 def clipped_text(window: QWidget) -> list[Finding]:
     found = []
     for w in visible_widgets(window):
         try:
+            if _elides_on_purpose(w):
+                continue
             if isinstance(w, QLabel) and w.text() and not w.pixmap():
                 text = _plain(w.text())
                 if not text.strip():

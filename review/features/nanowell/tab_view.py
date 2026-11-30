@@ -10,14 +10,13 @@ a control that does not work (CLAUDE.md §7.6).
 
 from __future__ import annotations
 
-from dataclasses import replace
 from types import SimpleNamespace
 
 import shiboken6
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-    QToolButton, QVBoxLayout, QWidget,
+    QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from review.features.export.service import export_cell_data_from
@@ -280,12 +279,12 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     on_rows(sec_smoothing, "responding")
 
     # The Nanowell box is one control in one place on every view, so going to one nanowell is found in one place.
-    # Nine characters wide, set as it is built: its row then sits at the right of its caption, the box and Origin at
-    # their own widths, rather than Origin taking whatever the box leaves.
-    goto_width = sec_goto.fontMetrics().horizontalAdvance("M" * 9)
-    goto_specs = [replace(spec, extra={**spec.extra, "fixed_width": goto_width}) if spec.id == "goto" else spec
-                  for spec in specs if spec.id in ("goto", "goto_origin")]
-    goto = render_rows(sec_goto, goto_specs, binder, registry=reg)["goto"].widget
+    # Nine characters wide and not stretching: its row then sits at the right of its caption, the box and Origin at
+    # their own widths, rather than Origin taking whatever the box leaves. Set on the built box, never on a copy of
+    # its spec: every control is bound to the page's own spec object (test_nanowell_controls_are_specs).
+    goto = on_rows(sec_goto, "goto", "goto_origin")["goto"].widget
+    goto.setFixedWidth(goto.fontMetrics().horizontalAdvance("M" * 9))
+    goto.setSizePolicy(QSizePolicy.Fixed, goto.sizePolicy().verticalPolicy())
     goto.setClearButtonEnabled(True)
     goto.setMaxLength(32)
     # Clearing the box takes the Identity view back to its whole view, as it always did (typing is never a command).

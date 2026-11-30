@@ -258,11 +258,86 @@ class SegmentedControl(QWidget):
         if 0 <= index < len(self._buttons):
             self._buttons[index].setEnabled(enabled)
 
+    # ── collapsing into a pop-up when the row is too narrow ──────────────
+    def setCollapsible(self, on: bool) -> None:  # noqa: N802 — Qt naming
+        """Let the control give way to a narrow row: below the width its segments need side by side, it shows one
+        button reading the chosen segment, which opens a menu of every segment. The same choices, the same
+        :attr:`currentChanged`; only the drawing changes. An inspector row makes its segmented controls collapsible,
+        so a sheet as narrow as a phone's never cuts one off (``tests/test_a_segmented_control_too_wide_becomes_a_choice.py``)."""
+        on = bool(on)
+        if on and getattr(self, "_collapsed", None) is None:
+            from PySide6.QtWidgets import QMenu, QToolButton
+
+            btn = QToolButton(self)
+            btn.setObjectName("SegmentedCollapsed")
+            btn.setProperty("hasMenu", True)            # the theme's chevron is its one arrow
+            btn.setPopupMode(QToolButton.InstantPopup)
+            btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            menu = QMenu(btn)
+            menu.aboutToShow.connect(self._fill_menu)
+            btn.setMenu(menu)
+            btn.hide()
+            self._collapsed = btn
+            self._layout.addWidget(btn, 1)
+        self._collapsible = on
+        self._fit()
+        self.updateGeometry()
+
+    def isCollapsed(self) -> bool:  # noqa: N802 — Qt naming
+        btn = getattr(self, "_collapsed", None)
+        return btn is not None and not btn.isHidden()
+
+    def _natural_width(self) -> int:
+        margins = self._layout.contentsMargins()
+        gaps = self._layout.spacing() * max(0, len(self._buttons) - 1)
+        return sum(b.sizeHint().width() for b in self._buttons) + gaps + margins.left() + margins.right()
+
+    def _fill_menu(self) -> None:
+        menu = self._collapsed.menu()
+        menu.clear()
+        for i, seg in enumerate(self._buttons):
+            action = menu.addAction(seg.text() or seg.toolTip())
+            action.setCheckable(True)
+            action.setChecked(i == self._current)
+            action.setEnabled(seg.isEnabled())
+            action.triggered.connect(lambda _=False, i=i: self._choose(i))
+
+    def _choose(self, index: int) -> None:
+        """A menu pick, as a press of that segment: chosen, and :attr:`currentChanged` told."""
+        if 0 <= index < len(self._buttons) and self._buttons[index].isEnabled():
+            self._buttons[index].setChecked(True)
+            self._on_clicked(index)
+
+    def _fit(self) -> None:
+        btn = getattr(self, "_collapsed", None)
+        if btn is None:
+            return
+        collapse = bool(getattr(self, "_collapsible", False)) and self.width() < self._natural_width()
+        for seg in self._buttons:
+            seg.setVisible(not collapse)
+        btn.setVisible(collapse)
+        if 0 <= self._current < len(self._buttons):
+            btn.setText(self._buttons[self._current].text() or self._buttons[self._current].toolTip())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
+        btn = getattr(self, "_collapsed", None)
+        if btn is not None and getattr(self, "_collapsible", False):
+            margins = self._layout.contentsMargins()
+            hint = btn.minimumSizeHint()
+            return QSize(hint.width() + margins.left() + margins.right(), super().minimumSizeHint().height())
+        return super().minimumSizeHint()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().resizeEvent(event)
+        self._fit()
+
     # ── internals ────────────────────────────────────────────────────────
     def _on_clicked(self, idx: int) -> None:
         if idx != self._current:
             self._current = idx
             self.currentChanged.emit(idx)
+        self._fit()
 
 
 

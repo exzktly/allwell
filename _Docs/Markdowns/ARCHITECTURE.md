@@ -23495,7 +23495,7 @@ state with several widgets: `render_setting` renders its spec once per home, the
 `registry` name and the others under theirs, and the page's one binder keeps every widget on the state. Where a home
 words the setting differently (the pop-out's *Metrics* tooltip), it is its own spec on the same path. What stays
 hand-built: the Excluded (*n*) menu, the Layers page's two colouring radios (the user has chosen no control for them yet; its check boxes and preset buttons are specs, `_layers_controls`, on the page's binder; the page is built when the row is pressed and deleted when it leaves, and the radios are re-read from the state after each refresh of the binder), Set anchor and the zoom buttons, the Grid
-and Share menus, the pop-out's page buttons and *Hide controls*, and the Subset's conditions editor. A converted page's
+and Share menus, the pop-out's page buttons and *Hide controls*, and the Subset's condition rows with Add condition, Clear, Reset and Apply (the editor's match, Saved list, name box and Save / Rename / Delete are specs over a typed draft, `_subset_controls.SubsetDraft`, and the page stays one the page holds, because what is written and not applied outlives leaving it). A converted page's
 state is the state its renderer, export and saved view read — a value that lived only in a combo box (Distribution's
 Mode and Layout) becomes a state field when its control becomes a spec.
 

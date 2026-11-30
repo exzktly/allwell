@@ -748,6 +748,9 @@ WALK_EXEMPT = {
                                                                "tests/test_image_table_cell_page.py presses the row "
                                                                "(and the right-click shortcut) through the real Image "
                                                                "Table and drives each list",
+    "review.features.nanowell._subset_controls": "the Subset editor's match, Saved list, name box and Save / Rename / Delete "
+                                                 "over the editor's draft; tests/test_nanowell_saved_subsets.py "
+                                                 "drives each through the real editor and holds Save's tooltip",
     "review.features.nanowell._layers_controls": "the Array Layers page's check boxes and preset buttons, in the "
                                                  "page its Layers row builds; tests/test_nanowell_page_array_layers.py "
                                                  "and test_nanowell_array_controls.py drive each through its real "

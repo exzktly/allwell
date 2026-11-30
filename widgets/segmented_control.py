@@ -260,65 +260,94 @@ class SegmentedControl(QWidget):
 
     # ── collapsing into a pop-up when the row is too narrow ──────────────
     def setCollapsible(self, on: bool) -> None:  # noqa: N802 — Qt naming
-        """Let the control give way to a narrow row: below the width its segments need side by side, it shows one
-        button reading the chosen segment, which opens a menu of every segment. The same choices, the same
-        :attr:`currentChanged`; only the drawing changes. An inspector row makes its segmented controls collapsible,
-        so a sheet as narrow as a phone's never cuts one off (``tests/test_a_segmented_control_too_wide_becomes_a_choice.py``)."""
+        """Let the control give way to a narrow row: below the width its segments need side by side, it shows a pop-up
+        choice (a ``QComboBox``) of the same segments in their place. The same choices, the same
+        :attr:`currentChanged`, one widget to bind; only the drawing changes. A choice, not a menu: a menu holds
+        commands only. An inspector row makes its segmented controls collapsible, so a sheet as narrow as a phone's
+        never cuts one off (``tests/test_a_segmented_control_too_wide_becomes_a_choice.py``)."""
         on = bool(on)
         if on and getattr(self, "_collapsed", None) is None:
-            from PySide6.QtWidgets import QMenu, QToolButton
+            from PySide6.QtWidgets import QComboBox
 
-            btn = QToolButton(self)
-            btn.setObjectName("SegmentedCollapsed")
-            btn.setProperty("hasMenu", True)            # the theme's chevron is its one arrow
-            btn.setPopupMode(QToolButton.InstantPopup)
-            btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
-            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            menu = QMenu(btn)
-            menu.aboutToShow.connect(self._fill_menu)
-            btn.setMenu(menu)
-            btn.hide()
-            self._collapsed = btn
-            self._layout.addWidget(btn, 1)
+            combo = QComboBox(self)
+            combo.setObjectName("SegmentedCollapsed")
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(4)
+            combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            combo.activated.connect(self._choose)
+            combo.hide()
+            self._collapsed = combo
+            self._layout.addWidget(combo, 1)
+            self._sync_collapsed()
         self._collapsible = on
         self._fit()
         self.updateGeometry()
 
     def isCollapsed(self) -> bool:  # noqa: N802 — Qt naming
-        btn = getattr(self, "_collapsed", None)
-        return btn is not None and not btn.isHidden()
+        combo = getattr(self, "_collapsed", None)
+        return combo is not None and not combo.isHidden()
 
     def _natural_width(self) -> int:
         margins = self._layout.contentsMargins()
         gaps = self._layout.spacing() * max(0, len(self._buttons) - 1)
         return sum(b.sizeHint().width() for b in self._buttons) + gaps + margins.left() + margins.right()
 
-    def _fill_menu(self) -> None:
-        menu = self._collapsed.menu()
-        menu.clear()
-        for i, seg in enumerate(self._buttons):
-            action = menu.addAction(seg.text() or seg.toolTip())
-            action.setCheckable(True)
-            action.setChecked(i == self._current)
-            action.setEnabled(seg.isEnabled())
-            action.triggered.connect(lambda _=False, i=i: self._choose(i))
+    def _sync_collapsed(self) -> None:
+        """The pop-up's entries: the segments' words, greyed where a segment is, and the chosen one current."""
+        combo = getattr(self, "_collapsed", None)
+        if combo is None:
+            return
+        texts = [seg.text() or seg.toolTip() for seg in self._buttons]
+        blocked = combo.blockSignals(True)
+        try:
+            if [combo.itemText(i) for i in range(combo.count())] != texts:
+                combo.clear()
+                combo.addItems(texts)
+            # Greyed through the combo's own item data (the flags a QStandardItemModel keeps at ``UserRole - 1``),
+            # never through a ``model().item()`` wrapper (``ui/controls/build.py``'s choice adapter says why).
+            on = int((Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled).value)
+            off = int(Qt.ItemFlag.ItemIsSelectable.value)
+            for i, seg in enumerate(self._buttons):
+                combo.setItemData(i, on if seg.isEnabled() else off, Qt.UserRole - 1)
+            if combo.currentIndex() != self._current:
+                combo.setCurrentIndex(self._current)
+        finally:
+            combo.blockSignals(blocked)
 
     def _choose(self, index: int) -> None:
-        """A menu pick, as a press of that segment: chosen, and :attr:`currentChanged` told."""
+        """A pick from the pop-up, as a press of that segment: chosen, and :attr:`currentChanged` told."""
         if 0 <= index < len(self._buttons) and self._buttons[index].isEnabled():
             self._buttons[index].setChecked(True)
             self._on_clicked(index)
+        else:
+            self._sync_collapsed()
 
     def _fit(self) -> None:
+        """Show the segments or the one button, by the width the control has now. Changes nothing unless the form
+        flips, and never re-enters itself: a show or hide inside a resize lays the row out again, and that resize
+        comes straight back here (it recursed until the stack ran out on a phone sheet)."""
         btn = getattr(self, "_collapsed", None)
-        if btn is None:
+        if btn is None or getattr(self, "_fitting", False):
             return
-        collapse = bool(getattr(self, "_collapsible", False)) and self.width() < self._natural_width()
-        for seg in self._buttons:
-            seg.setVisible(not collapse)
-        btn.setVisible(collapse)
-        if 0 <= self._current < len(self._buttons):
-            btn.setText(self._buttons[self._current].text() or self._buttons[self._current].toolTip())
+        self._fitting = True
+        try:
+            collapse = bool(getattr(self, "_collapsible", False)) and self.width() < self._natural_width()
+            if collapse != (not btn.isHidden()):
+                for seg in self._buttons:
+                    seg.setVisible(not collapse)
+                btn.setVisible(collapse)
+            if collapse:
+                self._sync_collapsed()
+        finally:
+            self._fitting = False
+
+    def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
+        """The segments side by side, collapsed or not: the width the control asks for never depends on the form it
+        is in, so collapsing cannot change the row's layout and set off another resize."""
+        hint = super().sizeHint()
+        if getattr(self, "_collapsible", False):
+            return QSize(max(hint.width(), self._natural_width()), hint.height())
+        return hint
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         btn = getattr(self, "_collapsed", None)

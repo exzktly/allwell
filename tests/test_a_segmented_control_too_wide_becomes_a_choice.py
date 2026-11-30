@@ -4,7 +4,7 @@ On a phone held upright every plot's Appearance tab draws Bar Plots' *Show* (Bar
 segmented control that runs past the sheet's right edge: the last segments are not drawn and cannot be pressed. The
 renderer (``ui/controls/build.py``) makes a segmented control in an inspector row collapsible
 (``SegmentedControl.setCollapsible``): below the width its segments need side by side it is one button reading the
-chosen segment, which opens a menu of every segment — the same choices and the same binding, in a pop-up's form.
+chosen segment as a pop-up choice of every segment — the same choices and the same binding, in a pop-up's form.
 
 Name the wrong implementation that still passes: a row that scrolls sideways (the content grows and the area shows a
 bar) reaches the last segment only by dragging a form read down a phone sideways, so ``scroll`` is held too, and a row
@@ -19,7 +19,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QScrollArea, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox, QScrollArea, QVBoxLayout, QWidget  # noqa: E402
 
 from tests import _layout_checks as lc  # noqa: E402
 
@@ -87,12 +87,13 @@ def test_a_segmented_spec_too_wide_for_its_row_is_drawn_as_a_pop_up_of_its_choic
     assert findings == [], "the control runs off its row:\n" + "\n".join(map(str, findings))
     (seg,) = [w for w in win.findChildren(SegmentedControl) if w.isVisibleTo(win)]
     assert seg.isCollapsed(), "a segmented control too wide for its row is still drawn as segments"
-    assert seg._collapsed.text() == labels[0], "the pop-up does not read the chosen segment"
-    seg._fill_menu()
-    menu = seg._collapsed.menu()
-    assert [a.text() for a in menu.actions()] == labels, "the pop-up does not offer every choice"
+    combo = seg._collapsed
+    assert isinstance(combo, QComboBox) and combo.isVisibleTo(win), "the collapsed form is not a visible pop-up choice"
+    assert combo.currentText() == labels[0], "the pop-up does not show the chosen segment"
+    assert [combo.itemText(i) for i in range(combo.count())] == labels, "the pop-up does not offer every choice"
     store = _store_of(win)
-    menu.actions()[2].trigger()
+    combo.setCurrentIndex(2)
+    combo.activated.emit(2)                    # the user's pick
     assert seg.currentIndex() == 2 and store.values[_show_spec().bind] == _show_spec().options[2].value, \
         "a pick from the pop-up did not reach the setting"
 

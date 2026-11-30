@@ -21,6 +21,7 @@ from review.domain.column_histogram import BINS_MAX, BINS_MIN
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.significance import SIGNIFICANCE_LABEL_MODE_NAMES, SIGNIFICANCE_LABEL_MODES
 from review.features.barplot import _per_cell_mode as pcm
+from review.features.barplot import ratio_baseline_view
 from review.features.barplot._drag_reorder import bar_reset_order
 from review.core.multi_pickers import ticked, timepoint_options
 from review.features.barplot.controller import apply_bar_timepoints, set_bar_group_mode, set_bar_pool_replicates
@@ -77,6 +78,8 @@ class BarStore:
             return fold_change_specs.read(self.ctx, path)
         if path in statistics_specs.PATHS:
             return statistics_specs.read(self.ctx, path)
+        if path in ratio_baseline_view.PATHS:
+            return ratio_baseline_view.read(self.ctx, path)
         if path == "bar.timepoints":
             return ticked(self.bar.tp_selections)
         if path == "bar.group_mode":
@@ -102,6 +105,8 @@ class BarStore:
             fold_change_specs.write(ctx, path, value)
         elif path in statistics_specs.PATHS:
             statistics_specs.write(ctx, path, value)
+        elif path in ratio_baseline_view.PATHS:
+            ratio_baseline_view.write(ctx, path, value)
         elif path == "bar.timepoints":
             apply_bar_timepoints(ctx, value or [])
         elif path == "bar.group_mode":

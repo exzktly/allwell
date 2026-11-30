@@ -16,12 +16,19 @@ from review.features.barplot.tab_view import build_bar_plots_tab
 
 
 def test_the_bar_tab_builds_the_row_into_its_fold_change_popover(viewer_app, qtbot):
+    """The Fold change row is built for the inspector when it opens, with *Then relative to* below the shared controls
+    on the same page; leaving deletes the page."""
+    from review.core import inspector_service as svc
+    from tests._fold_change_page import open_row
+
     parent = QWidget()
     qtbot.addWidget(parent)
     build_bar_plots_tab(viewer_app._ctx, parent)
+    page = open_row(viewer_app._ctx, "Fold change")
     row = viewer_app._ctx.widgets.get_or_none("_bar_rel_row")
-    assert row is not None, "build_bar_plots_tab did not build the row"
+    assert row is not None, "the Fold change page did not build the row"
     assert row.findChild(QComboBox, "barRelVariable") is not None
-    # Inside the same panel as the shared control combo, i.e. the popover.
-    ctrl = viewer_app._ctx.widgets.get_or_none("_fc_ctrl_combo_bar")
-    assert ctrl is not None and ctrl.parentWidget() is row.parentWidget()
+    # Inside the same page as the shared control combo.
+    (ctrl,) = [c for c in page.findChildren(QComboBox) if c.property("specId") == "fc_control"]
+    assert ctrl.parentWidget() is row.parentWidget()
+    svc.close(viewer_app._ctx)

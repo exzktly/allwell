@@ -440,17 +440,22 @@ def install_fold_change_controls(ctx, parent: QWidget, layout, *, scope: str, bi
     build_fold_change_page(ctx, parent, layout, scope=scope, binder=binder)
 
 
-def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str = ""):
-    """The **Fold change** row of *band*, whose page holds the shared specs and nothing else: built for the
-    inspector each time the row is pressed and deleted when it leaves (``inspector_panels.make_spec_panel``).
-    Returns the row's button; the caller adds it to the band."""
+def make_fold_change_panel(ctx, band, *, scope: str, binder=None, tooltip: str = "", extra=None):
+    """The **Fold change** row of *band*, whose page holds specs and nothing else: built for the inspector each time
+    the row is pressed and deleted when it leaves (``inspector_panels.make_spec_panel``). *extra*, when given, is the
+    host's own rows below the shared ones, ``extra(panel, layout)``, rendered on the same *binder* (the Bar tab's
+    *Then relative to*). Returns the row's button; the caller adds it to the band."""
     from review.core.inspector_panels import make_spec_panel
 
     binder = _fold_change_binder(ctx, scope, binder)
-    button = make_spec_panel("Fold change", band,
-                             lambda panel, layout: build_fold_change_page(ctx, panel, layout, scope=scope,
-                                                                          binder=binder),
-                             ctx=ctx, tab="data")
+
+    def build(panel, layout) -> None:
+        build_fold_change_page(ctx, panel, layout, scope=scope, binder=binder)
+        if extra is not None:
+            extra(panel, layout)
+            binder.refresh()
+
+    button = make_spec_panel("Fold change", band, build, ctx=ctx, tab="data")
     if tooltip:
         button.setToolTip(tooltip)
     return button

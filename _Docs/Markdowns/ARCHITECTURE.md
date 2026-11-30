@@ -696,13 +696,12 @@ per-FOV spread", while replicate sets are active (`plot_members.plot_replicate_s
 replicates* uses); that is presentation only — the stored `use_fov_replicates` is untouched and no computation reads
 the greying — and group changes reach it through `invalidate_stats_cache` / `note_group_visibility_changed`, both of
 which call `refresh_fov_btn_state`. A page whose
-Statistics page holds only the shared specs (Line Graphs, Response Curves, the
-aggregate scatter) gets `make_statistics_panel`'s page, built for the inspector each
-time it opens and deleted when it leaves (`make_spec_panel`); a page that adds its own
-statistical choices above the shared ones — the Bar tab's *Pooled*, the Heat Map's
-*Aggregation* and *Rep-set avg* — gets `make_kept_statistics_panel`'s, whose content
-is built once and lent, because those rows' widgets are registered names other code
-reads. A page
+Statistics page holds only specs (Line Graphs, Response Curves, the aggregate scatter, and the
+Bar tab, whose *Pool replicates* switch is a row it adds above the shared ones with `lead`) gets
+`make_statistics_panel`'s page, built for the inspector each time it opens and deleted when it
+leaves (`make_spec_panel`); the Heat Map's *Aggregation* and *Rep-set avg* are specs too but their
+widgets are registered names that `persistence/heatmap_layouts` reads, so its page is
+`make_kept_statistics_panel`'s, built once and lent. A page
 whose display options held nothing but those (Line Graphs, Response Curves, the
 aggregate scatter) has no display panel, and its Appearance tab is its figure's
 style alone. `tests/test_data_controls_are_not_on_display.py` builds
@@ -6014,10 +6013,15 @@ state, and both it and the Baseline choice re-list when their popup opens (`refr
 event). Choosing the per-sample entry turns per-sample mode on and opens the editor in one store write; the *Per-sample
 control ›* row and the summary line's *Edit…* link press the same intent for the case where the entry is already shown
 and choosing it fires nothing. The summary line (the shortfall text and its link) is not an input: the page builds
-it (`fold_change_controls_view.build_fold_change_page`) and the binder's after-refresh fills it. Line Graphs and
-Response Curves hold nothing else on the page, so it is built for the inspector each time the row opens and deleted
-when it leaves (`make_fold_change_panel`); the Bar tab's page also holds its hand-built *Relative to* row, whose
-widgets other code reads by name, so it is built once and lent (`install_fold_change_controls`).
+it (`fold_change_controls_view.build_fold_change_page`) and the binder's after-refresh fills it. Every page that carries
+the panel — Line Graphs, Response Curves and the Bar tab — builds it for the inspector each time the row opens and
+deletes it when it leaves (`make_fold_change_panel`). The Bar tab's *Then relative to* row
+(`barplot/ratio_baseline_view`: the variable, its value, and *within each*) is three specs on the Bar binder
+(`bar.rel_variable`, `bar.rel_value`, `bar.rel_within`, resolved by `BarStore`), added below the shared controls
+through `make_fold_change_panel(extra=…)`; *within each* is a row of check boxes adopted into its spec. Choosing a
+variable takes its first value and ticks the variables the reference bars differ on, choosing a value re-ticks them,
+and ticking keeps the rest, exactly as the hand-built row did. `install_fold_change_controls` remains for a kept
+host (and the tests' stand-in page).
 
 ### The Cell Gating tab
 

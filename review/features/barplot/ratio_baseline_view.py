@@ -18,15 +18,21 @@ Choosing a value ticks the "within each" variables the baseline bars differ on
 but span both RNAs, RNA is ticked and Dose is not. Whether the rule could be
 applied, and why not, is written on the figure; the row only states the rule.
 
-Two stacked lines so it fits the phone Controls sheet, which this popover
-reaches through its ``bandRole="display"`` (``core/ui_helpers.make_popover_button``).
+Two stacked lines so it fits the phone Controls sheet.
+
+The three controls are specs (:func:`specs`) over the Bar tab's ``BarPlotState`` rule, kept on the state by the page's
+binder: the Bar store resolves their ``bar.rel_variable`` / ``bar.rel_value`` / ``bar.rel_within`` paths through
+:func:`read` and :func:`write` (:class:`RelativeToStore` is a store of just these). *Within each* is a
+:class:`_WithinChecks` — a row of check boxes, one per annotating variable but the chosen one, the look it has always
+had — adopted into its spec. A write is the rule itself: choosing a variable takes its first value and ticks the
+variables the reference bars differ on; choosing a value re-ticks them; ticking one keeps the rest.
 """
 
 from __future__ import annotations
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QHBoxLayout,
     QLabel,
     QVBoxLayout,
@@ -37,6 +43,18 @@ from review.domain import plot_members as _members
 from review.domain import variable_pairing as _vp
 from review.features.barplot.renderer import redraw_bars
 from ui import theme
+from ui.controls import spec as k
+from ui.controls.spec import ControlSpec, Option
+
+VARIABLE_PATH, VALUE_PATH, WITHIN_PATH = "bar.rel_variable", "bar.rel_value", "bar.rel_within"
+PATHS = (VARIABLE_PATH, VALUE_PATH, WITHIN_PATH)
+
+VARIABLE_TIP = (
+    "Divide each bar by the bar that matches it on the ticked variables "
+    "but holds this value — e.g. Treatment = Vehicle. Needs a per-sample "
+    "control; reference bars become the dotted line at 1.")
+#: Why the value is greyed while no variable is chosen.
+NO_VARIABLE = "Choose a variable first."
 
 #: The variable combo's "off" entry.
 OFF_LABEL = "—"
@@ -61,134 +79,218 @@ def set_relative_to(ctx, variable_id: str, value_id: str, within) -> None:
     redraw_bars(ctx)
 
 
-def build_relative_to_row(ctx, parent: QWidget, layout) -> QWidget:
-    """Build the row into *layout*. ``_aw_refresh`` re-reads variables and state."""
+def _wells(ctx):
+    # The row is built with the tab, which can be before the bar runtime's key source is wired; until it is there are
+    # no members to offer, and the binder's next refresh (the page is built each time it opens) fills the row.
+    keys = getattr(getattr(getattr(ctx, "runtime", None), "barplot", None), "current_keys", None)
+    return _members.member_wells(ctx, "bar") if callable(keys) else {}
+
+
+def variable_options(ctx) -> list[Option]:
+    """*—* (off), then each variable that annotates the plotted members."""
+    return [Option("", OFF_LABEL), *[Option(v.id, v.name) for v in _vp.annotating_variables(_vset(ctx), _wells(ctx))]]
+
+
+def _chosen_variable(ctx) -> str:
+    slice_ = _slice(ctx)
+    chosen = slice_.rel_variable_id if slice_ is not None else ""
+    return chosen if chosen in {o.value for o in variable_options(ctx)} else ""
+
+
+def value_options(ctx) -> list[Option]:
+    """The chosen variable's values, by their display labels."""
+    vset = _vset(ctx)
+    variable = vset.by_id(_chosen_variable(ctx)) if vset else None
+    return [Option(v.id, variable.display_label(v.id)) for v in (variable.values if variable is not None else ())]
+
+
+def within_options(ctx) -> list[Option]:
+    """Every annotating variable but the chosen one."""
+    chosen = _chosen_variable(ctx)
+    return [Option(v.id, v.name) for v in _vp.annotating_variables(_vset(ctx), _wells(ctx)) if v.id != chosen]
+
+
+def _value(ctx) -> str:
+    options = value_options(ctx)
+    slice_ = _slice(ctx)
+    held = slice_.rel_value_id if slice_ is not None else ""
+    return held if any(o.value == held for o in options) else (options[0].value if options else "")
+
+
+def _defaults(ctx, variable_id: str, value_id: str) -> list:
+    return list(_vp.default_within(_vset(ctx), _wells(ctx), variable_id, value_id))
+
+
+def read(ctx, path: str):
+    """The value of a ``bar.rel_*`` path. The value shows the variable's first value while the state holds none."""
+    if path == VARIABLE_PATH:
+        return _chosen_variable(ctx)
+    if path == VALUE_PATH:
+        return _value(ctx)
+    if path == WITHIN_PATH:
+        slice_ = _slice(ctx)
+        offered = {o.value for o in within_options(ctx)}
+        return frozenset(v for v in (slice_.rel_within if slice_ is not None else ()) if v in offered)
+    raise KeyError(path)
+
+
+def write(ctx, path: str, value) -> None:
+    """Write the rule: a variable takes its first value and ticks what the reference bars differ on, a value re-ticks,
+    a tick keeps the rest. An off variable clears the rule."""
+    if path == VARIABLE_PATH:
+        variable_id = str(value or "")
+        first = next(iter(value_options_for(ctx, variable_id)), "")
+        set_relative_to(ctx, variable_id, first, _defaults(ctx, variable_id, first) if variable_id else [])
+    elif path == VALUE_PATH:
+        variable_id = _chosen_variable(ctx)
+        set_relative_to(ctx, variable_id, str(value or ""), _defaults(ctx, variable_id, str(value or "")))
+    elif path == WITHIN_PATH:
+        ticked = set(value or ())
+        within = [o.value for o in within_options(ctx) if o.value in ticked]
+        set_relative_to(ctx, _chosen_variable(ctx), _value(ctx), within)
+    else:
+        raise KeyError(path)
+
+
+def value_options_for(ctx, variable_id: str) -> list[str]:
+    """The value ids of *variable_id*, first to last."""
+    vset = _vset(ctx)
+    variable = vset.by_id(variable_id) if vset and variable_id else None
+    return [v.id for v in (variable.values if variable is not None else ())]
+
+
+class RelativeToStore:
+    """A store of just these controls, for a host with no store of its own (a test, the bare row)."""
+
+    def __init__(self, ctx) -> None:
+        self.ctx = ctx
+
+    def read(self, path: str):
+        return read(self.ctx, path)
+
+    def write(self, path: str, value) -> None:
+        write(self.ctx, path, value)
+
+
+def specs() -> dict[str, ControlSpec]:
+    """The row's three specs by field. Their place is the Fold change page, below the shared controls."""
+    place = k.card("Fold change")
+    return {
+        "variable": ControlSpec(
+            id="bar_rel_variable", kind=k.CHOICE, label="Then relative to", place=place, bind=VARIABLE_PATH,
+            options=lambda s: variable_options(s.ctx), tooltip=VARIABLE_TIP, refresh_on_open=True),
+        "value": ControlSpec(
+            id="bar_rel_value", kind=k.CHOICE, label="Value", place=place, bind=VALUE_PATH,
+            options=lambda s: value_options(s.ctx),
+            disabled=lambda s: None if _chosen_variable(s.ctx) else NO_VARIABLE,
+            label_hidden="the variable beside it names the choice: it reads 'Treatment = Vehicle'"),
+        "within": ControlSpec(
+            id="bar_rel_within", kind=k.MULTI, label="within each", place=place, bind=WITHIN_PATH,
+            options=lambda s: within_options(s.ctx), visible=lambda s: bool(_chosen_variable(s.ctx)),
+            label_hidden="the widget carries its own 'within each' caption"),
+    }
+
+
+class _WithinChecks(QWidget):
+    """*within each* and a check box per variable: the row the page has always drawn, bound through
+    ``bindingAdapter`` / ``bindingSetOptions``."""
+
+    changed = Signal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(QLabel("within each", self))
+        box = QWidget(self)
+        self._row = QHBoxLayout(box)
+        self._row.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        self._box = box
+        self._checks: dict[str, QCheckBox] = {}
+        self._offered: list[tuple[str, str]] = []
+        self._quiet = False
+
+    def bindingSetOptions(self, options) -> None:
+        offered = [(o.value, o.label) for o in options]
+        if offered == self._offered:
+            return
+        ticked = self.checked()
+        self._offered = offered
+        while self._row.count():
+            widget = self._row.takeAt(0).widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        self._checks.clear()
+        for vid, name in offered:
+            check = QCheckBox(name, self._box)
+            check.setChecked(vid in ticked)
+            check.toggled.connect(self._toggled)
+            self._row.addWidget(check)
+            self._checks[vid] = check
+
+    def _toggled(self, _on: bool) -> None:
+        if not self._quiet:
+            self.changed.emit()
+
+    def checked(self) -> frozenset:
+        return frozenset(vid for vid, check in self._checks.items() if check.isChecked())
+
+    def setChecked(self, value) -> None:
+        self._quiet = True
+        try:
+            for vid, check in self._checks.items():
+                check.setChecked(vid in value)
+        finally:
+            self._quiet = False
+
+    def bindingAdapter(self):
+        return self.checked, self.setChecked, self.changed
+
+
+def build_relative_to_row(ctx, parent: QWidget, layout, binder=None) -> QWidget:
+    """Build the row into *layout*: *Then relative to*, ``[variable] = [value]``, and *within each* once a variable is
+    chosen. *binder* is the host page's (the Bar page's, whose store resolves the ``bar.rel_*`` paths); a bare row gets
+    a binder of just these. ``_aw_refresh`` re-reads the variables and the state."""
+    from ui.controls.binding import Binder
+    from ui.controls.build import adopt, render_rows
+
+    if binder is None:
+        binder = Binder(RelativeToStore(ctx))
+    fields = specs()
+
     box = QWidget(parent)
     outer = QVBoxLayout(box)
     outer.setContentsMargins(0, theme.Spacing.xs, 0, 0)
     outer.setSpacing(theme.Spacing.xs)
     outer.addWidget(QLabel("Then relative to", box))
-
     line = QWidget(box)
     row = QHBoxLayout(line)
     row.setContentsMargins(0, 0, 0, 0)
-    variable_cb = QComboBox(line)
-    variable_cb.setObjectName("barRelVariable")
-    variable_cb.setToolTip(
-        "Divide each bar by the bar that matches it on the ticked variables "
-        "but holds this value — e.g. Treatment = Vehicle. Needs a per-sample "
-        "control; reference bars become the dotted line at 1.")
-    row.addWidget(variable_cb)
-    row.addWidget(QLabel("=", line))
-    value_cb = QComboBox(line)
-    value_cb.setObjectName("barRelValue")
-    row.addWidget(value_cb)
-    outer.addWidget(line)
 
-    within_line = QWidget(box)
-    within_row = QHBoxLayout(within_line)
-    within_row.setContentsMargins(0, 0, 0, 0)
-    within_row.addWidget(QLabel("within each", within_line))
-    checks_box = QWidget(within_line)
-    checks_row = QHBoxLayout(checks_box)
-    checks_row.setContentsMargins(0, 0, 0, 0)
-    within_row.addWidget(checks_box)
-    within_row.addStretch(1)
-    outer.addWidget(within_line)
+    class _Beside:
+        """The line as a host for ``render_rows``: the controls side by side (the page draws the caption itself)."""
+
+        def add_row(self, _caption: str, *widgets: QWidget) -> QWidget:
+            for w in widgets:
+                row.addWidget(w)
+            return widgets[0]
+
+    render_rows(_Beside(), [fields["variable"]], binder)
+    row.addWidget(QLabel("=", line))
+    render_rows(_Beside(), [fields["value"]], binder)
+    outer.addWidget(line)
+    within = _WithinChecks(box)
+    adopt(fields["within"], within, binder, item=within)
+    outer.addWidget(within)
     layout.addWidget(box)
 
-    checks: dict = {}
-    built: dict = {"signature": None}
-
-    def _wells():
-        # The row is built with the tab, which can be before the bar runtime's
-        # key source is wired; until it is there are no members to offer, and
-        # the popover's ``aboutToShow`` refresh fills the row once there are.
-        keys = getattr(getattr(getattr(ctx, "runtime", None), "barplot", None),
-                       "current_keys", None)
-        return _members.member_wells(ctx, "bar") if callable(keys) else {}
-
-    def _signature():
-        variables = _vp.annotating_variables(_vset(ctx), _wells())
-        return tuple((v.id, v.name, tuple((x.id, x.label) for x in v.values))
-                     for v in variables)
-
-    def _fill_checks(ticked) -> None:
-        while checks_row.count():
-            widget = checks_row.takeAt(0).widget()
-            if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
-        checks.clear()
-        variable_id = variable_cb.currentData() or ""
-        for variable in _vp.annotating_variables(_vset(ctx), _wells()):
-            if variable.id == variable_id:
-                continue
-            check = QCheckBox(variable.name, checks_box)
-            check.setChecked(variable.id in ticked)
-            check.toggled.connect(lambda _on: _write())
-            checks_row.addWidget(check)
-            checks[variable.id] = check
-        # The page lays itself out again as the line appears: it is in the
-        # inspector's scrolling slot, at the height it asks for.
-        within_line.setVisible(bool(variable_id))
-
-    def _fill_values(selected: str) -> None:
-        value_cb.blockSignals(True)
-        try:
-            value_cb.clear()
-            vset = _vset(ctx)
-            variable = vset.by_id(variable_cb.currentData() or "") if vset else None
-            for value in (variable.values if variable is not None else ()):
-                value_cb.addItem(variable.display_label(value.id), value.id)
-            index = value_cb.findData(selected) if selected else -1
-            value_cb.setCurrentIndex(index if index >= 0 else 0)
-        finally:
-            value_cb.blockSignals(False)
-        value_cb.setEnabled(variable_cb.currentData() not in (None, ""))
-
-    def _defaults() -> list:
-        return list(_vp.default_within(_vset(ctx), _wells(),
-                                       variable_cb.currentData() or "",
-                                       value_cb.currentData() or ""))
-
-    def _write() -> None:
-        variable_id = variable_cb.currentData() or ""
-        within = [vid for vid, check in checks.items() if check.isChecked()]
-        set_relative_to(ctx, variable_id, value_cb.currentData() or "", within)
-
-    def _on_variable() -> None:
-        _fill_values("")
-        _fill_checks(set(_defaults()))
-        _write()
-
-    def _on_value() -> None:
-        _fill_checks(set(_defaults()))
-        _write()
-
-    def _refresh() -> None:
-        slice_ = _slice(ctx)
-        signature = _signature()
-        if signature == built["signature"] and slice_ is not None and \
-                (variable_cb.currentData() or "") == slice_.rel_variable_id:
-            return
-        built["signature"] = signature
-        variable_cb.blockSignals(True)
-        try:
-            variable_cb.clear()
-            variable_cb.addItem(OFF_LABEL, "")
-            for variable in _vp.annotating_variables(_vset(ctx), _wells()):
-                variable_cb.addItem(variable.name, variable.id)
-            index = variable_cb.findData(slice_.rel_variable_id if slice_ else "")
-            variable_cb.setCurrentIndex(index if index >= 0 else 0)
-        finally:
-            variable_cb.blockSignals(False)
-        _fill_values(slice_.rel_value_id if slice_ else "")
-        _fill_checks(set(slice_.rel_within if slice_ else ()))
-
-    variable_cb.currentIndexChanged.connect(lambda *_: _on_variable())
-    value_cb.currentIndexChanged.connect(lambda *_: _on_value())
-    box._aw_refresh = _refresh
+    # The names the row's combos have always carried (the tests and the phone fit read them).
+    binder.widget(fields["variable"].id).setObjectName("barRelVariable")
+    binder.widget(fields["value"].id).setObjectName("barRelValue")
+    box._aw_refresh = binder.refresh
     ctx.widgets.register("_bar_rel_row", box)
-    _refresh()
+    binder.refresh()
     return box

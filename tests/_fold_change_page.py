@@ -47,3 +47,18 @@ def control_combo(ctx, scope: str = "bar") -> QComboBox:
 def baseline_combo(ctx, scope: str = "bar") -> QComboBox:
     """The Baseline choice for *scope*, filled from the state as the page fills it."""
     return _combo(ctx, scope, "baseline")
+
+
+def open_row(ctx, title: str):
+    """Press the band row *title* (whatever page was open is left first), as a user does, and return the page the
+    inspector then shows: a page of specs is built when its row opens and deleted when it leaves."""
+    from PySide6.QtWidgets import QToolButton
+
+    from review.core import inspector_panels as panels
+    from review.core import inspector_service as svc
+
+    svc.pop(ctx)
+    (row,) = [b for b in ctx.window.findChildren(QToolButton)
+              if (p := panels.panel_of(b)) is not None and p.title == title]
+    assert panels.press(row), f"{title} did not open"
+    return svc.inspector(ctx).currentWidget()

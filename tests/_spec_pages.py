@@ -282,6 +282,10 @@ def _barplot_page(qtbot, tmp_path):
 def _barplot_views(ctx):
     """A custom order (so Reset order acts), significance on (so Bracket label does), Histogram (so Bins does)."""
     def show():
+        # Pooling is on the Statistics page, built for the inspector when its row opens.
+        from tests._fold_change_page import open_row
+
+        open_row(ctx, "Statistics")
         ctx.state.plot.bar_order = ["A02", "A01"]
         ctx.state.plot.show_significance = True
         ctx.state.bar.histogram, ctx.state.bar.swarm, ctx.state.bar.violin = True, False, False
@@ -715,6 +719,12 @@ WALK_EXEMPT = {
                                      "lent page is built with the page, so its walk reaches them, while Line's and "
                                      "Response's are built for the inspector when the row is pressed; "
                                      "tests/test_fold_change_specs.py drives them through the real installer",
+    "review.features.barplot.ratio_baseline_view": "the Bar tab's Then relative to row (variable, value, within each), "
+                                                   "on the Fold change page that is built for the inspector when its "
+                                                   "row opens; tests/test_bar_relative_to_control.py and "
+                                                   "tests/test_bar_relative_to_in_the_tab.py drive each through the "
+                                                   "real row, and tests/test_barplot_controls_are_specs.py holds that "
+                                                   "the page renders every spec once",
     "review.core.statistics_specs": "the SEM / SD choice and the per-FOV switch, held by the binders of the pages that "
                                     "carry a Statistics row (Bar and Heat Map, whose kept Statistics page is built with "
                                     "the page, so those pages' walks reach them; Line, Response and the aggregate "

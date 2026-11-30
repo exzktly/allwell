@@ -146,6 +146,8 @@ class Binder:
                       binder_ref=weakref.ref(self), base_tip=spec.tooltip if isinstance(spec.tooltip, str) else "")
         setattr(widget, BOUND_ATTR, bound)
         adapter.connect(lambda value, b=bound: self._user_changed(b, value))
+        if spec.refresh_on_open and hasattr(widget, "popupAboutToShow"):
+            widget.popupAboutToShow.connect(lambda b=bound: self._relist(b))
         self._bound.append(bound)
         return bound
 
@@ -204,6 +206,25 @@ class Binder:
             self.write(spec.bind, value)    # a store whose write starts no refresh still gets one
             return
         self.refresh()
+
+    def _relist(self, bound: Bound) -> None:
+        """A ``refresh_on_open`` choice's popup is about to open: re-list its entries and re-read its value, as its
+        entries follow data that fires no event. Left alone while the popup is already showing, so the list is not
+        replaced under the user."""
+        widget = bound.widget
+        view = widget.view() if hasattr(widget, "view") else None
+        if view is not None and view.isVisible():
+            return
+        store, spec = self.store, bound.spec
+        self._quiet += 1
+        blocker = QSignalBlocker(widget)
+        try:
+            with swallow(f"re-list control {spec.id} on open", level=logging.WARNING):
+                bound.adapter.set_options(spec.options_for(store))
+                bound.adapter.set_value(store.read(spec.bind))
+        finally:
+            blocker.unblock()
+            self._quiet -= 1
 
     def refresh(self) -> None:
         """Re-read every control from the state, then run the derived refreshes."""

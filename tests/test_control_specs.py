@@ -482,3 +482,86 @@ def test_a_choice_refilled_outside_the_binder_gets_its_values_back(qapp):
     combo.blockSignals(blocked)
     binder.refresh()
     assert combo.currentData() == "b" and built["metric"].adapter.shown() == "b"
+
+
+# ── a separator, and a choice that re-lists when its popup opens ─────────────
+
+def _sep_choice(**kw):
+    from ui.controls.spec import separator
+
+    return _choice(options=(Option(None, "No control"), Option("per", "Per-sample"), separator(),
+                            Option("a", "Alpha"), Option("b", "Beta")), **kw)
+
+
+def test_a_separator_is_drawn_as_a_real_separator_and_is_never_a_value(qapp):
+    """The rule between two groups of entries is ``QComboBox.insertSeparator``, not a blank entry the user could
+    choose. Wrong implementation: ``addItem("", None)``, which is selectable and, with ``None`` meaning "No control",
+    would be found by ``set_value(None)`` and written as a choice."""
+    from PySide6.QtCore import Qt
+
+    store = MappingStore({"page.metric": "a"})
+    binder = Binder(store)
+    host = _Rows()
+    built = render_rows(host, [_sep_choice()], binder)
+    binder.refresh()
+    combo = built["metric"].widget
+    assert [combo.itemText(i) for i in range(combo.count())] == ["No control", "Per-sample", "", "Alpha", "Beta"]
+    assert combo.itemData(2, Qt.AccessibleDescriptionRole) == "separator", "row 2 is a blank entry, not a separator"
+    assert combo.currentData() == "a"
+    store.values["page.metric"] = None                  # "No control" is the value None: the first row, not the rule
+    binder.refresh()
+    assert combo.currentIndex() == 0 and built["metric"].adapter.shown() is None
+    combo.blockSignals(True)
+    combo.setCurrentIndex(2)                            # even made current from code, a separator is not shown...
+    combo.blockSignals(False)
+    assert built["metric"].adapter.shown() is None
+    store.writes.clear()
+    combo.setCurrentIndex(1)
+    combo.setCurrentIndex(2)                            # ...and is not written as a user's choice
+    assert store.writes == [("page.metric", "per")]
+
+
+@pytest.mark.parametrize("kind", [k.SEGMENTED, k.MULTI])
+def test_a_separator_is_refused_by_a_segmented_control_and_a_multi_select(kind):
+    from ui.controls.spec import separator
+
+    with pytest.raises(ValueError, match="separator"):
+        _choice(kind=kind, options=(Option("a", "A"), separator(), Option("b", "B")))
+
+
+def test_only_a_choice_can_refresh_on_open():
+    with pytest.raises(ValueError, match="popup"):
+        ControlSpec(id="s", kind=k.SWITCH, label="Show", place=k.appearance("Plot"), bind="p.s", refresh_on_open=True)
+
+
+def test_a_choice_that_refreshes_on_open_re_lists_from_the_store_when_its_popup_opens(qapp):
+    """Its entries follow data that fires no event. Wrong implementations: a list read once at build, and one re-read
+    on a binder refresh only (neither sees the new entry, since the store changed with no refresh)."""
+    entries = ["a"]
+    store = MappingStore({"page.metric": "a"})
+    binder = Binder(store)
+    spec = _choice(options=lambda _s: [Option(e, e.upper()) for e in entries], refresh_on_open=True)
+    host = _Rows()
+    built = render_rows(host, [spec], binder)
+    binder.refresh()
+    combo = built["metric"].widget
+    assert [combo.itemText(i) for i in range(combo.count())] == ["A"]
+    entries.append("b")
+    store.values["page.metric"] = "b"
+    combo.popupAboutToShow.emit()                       # what ``showPopup`` does first
+    assert [combo.itemText(i) for i in range(combo.count())] == ["A", "B"]
+    assert combo.currentData() == "b"
+    assert store.writes == [], "re-listing wrote a value back"
+
+
+def test_a_popup_that_is_already_showing_is_not_re_listed(qapp, monkeypatch):
+    entries = ["a"]
+    binder = Binder(MappingStore({"page.metric": "a"}))
+    spec = _choice(options=lambda _s: [Option(e, e.upper()) for e in entries], refresh_on_open=True)
+    built = render_rows(_Rows(), [spec], binder)
+    binder.refresh()
+    combo = built["metric"].widget
+    entries.append("b")
+    monkeypatch.setattr(type(combo.view()), "isVisible", lambda self: True)
+    combo.popupAboutToShow.emit()
+    assert combo.count() == 1, "the list was replaced under an open popup"

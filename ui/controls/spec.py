@@ -127,6 +127,14 @@ class Option:
     label: str
     enabled: bool = True
     tip: str = ""
+    #: A rule drawn between entries of a choice (``QComboBox.insertSeparator``): never selectable, never a value. It
+    #: carries no value and no label; make one with :func:`separator`. A choice (``CHOICE``) only.
+    separator: bool = False
+
+
+def separator() -> Option:
+    """The rule between two groups of a choice's entries."""
+    return Option(None, "", separator=True)
 
 
 #: What a predicate or a provider receives: the page's store (``ui.controls.binding.Store``).
@@ -175,6 +183,9 @@ class ControlSpec:
     * *compact* — a choice that sizes to its current entry (``widgets.labeled_combo.unlabelled``) rather than to
       its widest.
     * *max_width* — a ceiling on the control's width at the desk (a ceiling, so it yields on a phone).
+    * *refresh_on_open* — a choice whose entries follow data that fires no event (the wells and timepoints a
+      dataset holds): re-list its options and re-read its value from the store each time its popup opens, unless the
+      popup is already showing.
     * *registry* — the name the page has always registered the widget under (``ctx.widgets``), kept while other
       code still reaches the widget by name.
     * *trailing* — on a band, pin the item to the end of the scope zone (``ControlBand.add_scope(trailing=True)``).
@@ -208,6 +219,7 @@ class ControlSpec:
     registry: str = ""
     label_hidden: str = ""
     trailing: bool = False
+    refresh_on_open: bool = False
     extra: dict = field(default_factory=dict, compare=False, hash=False)
 
     def __post_init__(self) -> None:
@@ -270,6 +282,11 @@ def spec_problems(spec: ControlSpec) -> list[str]:
                        "pop-up (choice)")
     if spec.kind in (CHOICE, SEGMENTED, MULTI) and spec.options is None:
         out.append(f"a {spec.kind} needs options")
+    if spec.kind != CHOICE and spec.options is not None and not callable(spec.options) and any(
+            o.separator for o in spec.options):
+        out.append(f"a separator is a rule between a choice's entries, not an entry of a {spec.kind}")
+    if spec.refresh_on_open and spec.kind != CHOICE:
+        out.append("only a choice re-lists its entries when its popup opens")
     if spec.commit not in ("finish", "change", "set", "enter"):
         out.append(f"commit is 'finish', 'change', 'set' or 'enter', not {spec.commit!r}")
     if callable(spec.label):

@@ -6602,3 +6602,19 @@ def test_dialog_default_check_catches_enter_going_elsewhere(qtbot):
     assert lc.dialog_primary_is_default(win) == []
     built["save"].widget.setDefault(False)
     assert [f.check for f in lc.dialog_primary_is_default(win)] == ["default"]
+
+
+def test_spec_value_check_skips_a_separator_and_still_catches_a_wrong_entry(qtbot):
+    """A choice with a rule between its entries: the check must neither read the rule as a value nor miss a control
+    showing the wrong entry across it."""
+    from tests import _layout_checks as lc
+    from ui.controls.spec import Option, separator
+
+    spec = _metric_spec(options=(Option("n", "Cell count"), separator(), Option("c", "Confluence")))
+    win, binder, built = _spec_window(qtbot, [spec], {"p.metric": "c"})
+    assert lc.spec_values_wrong(win) == []
+    combo = built["metric"].widget
+    combo.blockSignals(True)
+    combo.setCurrentIndex(0)
+    combo.blockSignals(False)
+    assert [f.check for f in lc.spec_values_wrong(win)] == ["spec value"]

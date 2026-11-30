@@ -266,7 +266,7 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 | V8 | Shell tests set presentation / section through `note`, pinning a screen the app does not hold | todo | Reviewer 1 |
 | V9 | A greyed control's reason is only a tooltip, which a phone never shows (the phone strip; every greyed spec on a touch screen) | todo | Reviewer 1, by reading; a design question for the user |
 | V10 | Band items stranded in the sheet's form page if the band dies while the sheet is open (`_give_band_back`'s one `try` covers `setForm(False)` and `giveBackAll`) | todo | Reviewer 1, by reading |
-| V11 | Presentation written unchanged re-themes every plot (`allwell._set_presentation`) | todo | Reviewer 1, by reading |
+| V11 | Presentation written unchanged re-themes every plot (`allwell._set_presentation`) | done | Reproduced by reading: _set_presentation had no equality check. Fixed with an early return when the presentation equals _present_mode. Test: tests/test_present_toggle_covers_all_cards.py::test_choosing_the_presentation_already_in_force_re_themes_nothing (break it by dropping the early return). |
 | V12 | Cell Browser Brightness opens on the Data tab: `make_spec_panel` without `tab="appearance"` (`cell_browser/tab_view.py:83`) | todo | Reviewer 3, by reading |
 | V13 | Rebuilding Cell Browser Brightness on a channel change closes it when another page is pushed over it (`cell_browser/tab_view.py:310-322`) | todo | Reviewer 3, by reading |
 | V14 | The Segmentation colour tests drive `ColorButton.pick`, which the app's pick path never takes (`pick_review_image_color` → `_apply` → `review_image_set_color`) | todo | Reviewer 3 |
@@ -290,8 +290,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 80
+done: 81
 doing: 2
-todo: 18
+todo: 17
 declined: 5
 <!-- /counts -->

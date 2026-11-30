@@ -1154,7 +1154,10 @@ class AllWellApp(QMainWindow):
         shell.note(mode=self._review.currentMode())
 
     def _set_presentation(self, presentation: str) -> None:
-        """The presentation toggle chose *presentation*: every plot card takes it, and the state records it."""
+        """The presentation toggle chose *presentation*: every plot card takes it, and the state records it. The
+        presentation already in force is not applied again: re-theming every plot to the look it has is work for nothing."""
+        if presentation == self._present_mode:
+            return
         self._on_present_toggled(presentation == "publication")
         self._shell.note(presentation=presentation)
 

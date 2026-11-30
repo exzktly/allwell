@@ -21,7 +21,7 @@ WIDGET_SHEETS = (
     "widgets.card", "widgets.chip_group", "widgets.docked_panel", "widgets.drawer", "widgets.collapsible_section", "widgets.empty_state", "widgets.icon_button",
     "widgets.kbd_hint", "widgets.page_tabs", "widgets.lut_selector", "widgets.mode_bar", "widgets.mpl_toolbar", "widgets.plot_card", "widgets.popover",
     "widgets.rail_nav", "widgets.saved_selections_list", "widgets.search_input", "widgets.segmented_control",
-    "widgets.stepper", "widgets.toast", "widgets.toggle_switch", "widgets.well_plate_selector",
+    "widgets.stepper", "widgets.toast", "widgets.toggle_switch", "widgets.well_plate_selector", "widgets.list_row",
     "widgets.wrap_checkbox", "widgets.wrap_radio",
 )
 

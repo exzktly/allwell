@@ -17,7 +17,7 @@ No All-Well coupling — a plain reusable widget helper (belongs in ``widgets/``
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QRect, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 
 from ui import theme
@@ -70,9 +70,9 @@ class ListRowPainter(QObject):
             p.setPen(QPen(QColor(c.border_subtle), theme.Metrics.hairline))
             p.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
         # A list row's text is body text (the design language's list rows), not a button's label.
-        font = QFont(button.font())
-        font.setPixelSize(theme.Typography.body_size)
-        font.setWeight(QFont.Weight(theme.Typography.regular))
+        # The button's own font: the application sheet sets a list row's size and weight (:func:`qss`), so the
+        # row follows phone layout's type scale like every other text.
+        font = button.font()
         p.setFont(font)
         metrics = QFontMetrics(font)
         inner = rect.adjusted(0, 0, -s.xs, 0)
@@ -111,7 +111,7 @@ def make_list_row(button: QAbstractButton, *, caption: bool = True, hairline: bo
     button.setAttribute(Qt.WA_Hover, True)
     button.setSizePolicy(QSizePolicy.Expanding, button.sizePolicy().verticalPolicy())
     button.setProperty(LIST_ROW_PROPERTY, True)
-    button.update()
+    _restyle(button)
     return button
 
 
@@ -124,4 +124,23 @@ def undo_list_row(button: QAbstractButton) -> None:
     painter.setParent(None)
     painter.deleteLater()
     button.setProperty(LIST_ROW_PROPERTY, None)
+    _restyle(button)
+
+
+def _restyle(button: QAbstractButton) -> None:
+    """Re-read the style sheet for the property just set: the list row's font rule (:func:`qss`) applies from now."""
+    button.style().unpolish(button)
+    button.style().polish(button)
     button.update()
+
+
+def qss() -> str:
+    """A list row's text: body size, regular weight, as the design's sheet rows read (carried by the application
+    sheet, ``ui.component_qss.WIDGET_SHEETS``)."""
+    t = theme.Typography
+    return f"""
+    QPushButton[{LIST_ROW_PROPERTY}="true"], QToolButton[{LIST_ROW_PROPERTY}="true"] {{
+        font-size: {t.body_size}px;
+        font-weight: {t.regular};
+    }}
+    """

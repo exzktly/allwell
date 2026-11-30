@@ -245,6 +245,8 @@ class NanowellStore:
         if path == "nanowell.popout_channels":
             drawn = nwc.popout_channels(st)
             return [c for c in _popout_channel_keys(st) if c in drawn]
+        if path.startswith("nanowell.layer."):
+            return bool(getattr(st.layers, path.rpartition(".")[2]))
         if path == "nanowell.qc_problem":
             from review.features.nanowell import qc_view
 
@@ -255,6 +257,9 @@ class NanowellStore:
         ctx = self.ctx
         if path in SECTION_PATHS:
             _section_controls.write(self, path, value)
+            return
+        if path.startswith("nanowell.layer."):
+            nwc.set_layer(ctx, path.rpartition(".")[2], bool(value))
             return
         setter = {
             "nanowell.metric": lambda v: nwc.set_metric(ctx, v or "n"),

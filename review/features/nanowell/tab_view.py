@@ -810,24 +810,30 @@ def _icon_button(icon: str, name: str, tip: str, on_click) -> QPushButton:
     return button
 
 
-def _layers_button(ctx, parent) -> tuple[QToolButton, dict, dict]:
+def _layers_button(ctx, parent) -> tuple[QToolButton, dict]:
     """The Array view's *Layers* row: a page of the inspector with a box per switchable layer, the nanowells'
     colouring as a choice of two, and the presets as buttons — not a menu of ticks and a submenu."""
-    from PySide6.QtWidgets import QButtonGroup, QCheckBox, QRadioButton
+    from PySide6.QtWidgets import QButtonGroup, QRadioButton
 
     from review.core.inspector_panels import make_popover_button
+    from review.features.nanowell._layers_controls import layer_spec, preset_spec
+    from ui.controls.build import build_control
 
     button, page, lay = make_popover_button("Layers", parent, ctx=ctx, tab="data")
     button.setToolTip(_LAYERS_TIP)
     reg = ctx.widgets
-    layer_actions = {}
+    binder = reg.get("_nw_binder")
+
+    def put(spec):
+        """*spec* as a widget of the page, kept on the page's binder under the name the page has always had."""
+        widget, adapter = build_control(spec, page, store=binder.store)
+        binder.attach(spec, widget, adapter, home=spec.place.home)
+        reg.register(spec.registry, widget)
+        lay.addWidget(widget)
+        return widget
+
     for key, label, tip in _LAYERS:
-        box = QCheckBox(label, page)
-        box.setToolTip(tip)
-        box.toggled.connect(lambda on, key=key: nwc.set_layer(ctx, key, on))
-        reg.register(f"_nw_layer_{key}", box)
-        lay.addWidget(box)
-        layer_actions[key] = box
+        put(layer_spec(key, label, tip))
     caption = QLabel("Nanowells", page)
     caption.setProperty("textRole", "help")
     lay.addWidget(caption)
@@ -847,18 +853,14 @@ def _layers_button(ctx, parent) -> tuple[QToolButton, dict, dict]:
         # The preset's name on the button and what it shows on a wrapped line under it: as one button text the
         # longest was 664 px, wider than a phone's Controls sheet, which then scrolled sideways.
         name, _sep, said = label.partition(" — ")
-        preset = buttons.default(name, page)
-        preset.setToolTip(label)
-        preset.clicked.connect(lambda _=False, key=key: nwc.apply_array_preset(ctx, key))
-        reg.register(f"_nw_preset_{key}", preset)
-        lay.addWidget(preset)
+        put(preset_spec(key, label))
         if said:
             note = QLabel(said[:1].upper() + said[1:], page)
             note.setProperty("textRole", "help")
             note.setWordWrap(True)
             lay.addWidget(note)
     reg.register("_nw_layers_btn", button)
-    return button, layer_actions, colour_actions
+    return button, colour_actions
 
 
 def mount_array_canvas_tools(ctx, card, c: SimpleNamespace) -> None:
@@ -890,12 +892,6 @@ def _refresh_array_controls(ctx, st, on_view: bool, c: SimpleNamespace) -> None:
     draw (the image, the tiles, the anchor) is greyed there and says why."""
     layers = st.layers
     lattice = layers.lattice()
-    names = {k: label for k, label, _t in _LAYERS}
-    for key, action in c.layer_actions.items():
-        action.setChecked(getattr(layers, key))
-        well_frame_only = key in ("tiles", "anchor")
-        action.setEnabled(not (lattice and well_frame_only))
-        action.setText(names[key] + (" (measured positions only)" if lattice and well_frame_only else ""))
     for key, action in c.colour_actions.items():
         action.setChecked(layers.colour == key)
         action.setEnabled(layers.nanowells)
@@ -945,7 +941,7 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     image_channel_cb = render_setting(ctx, "array_image_channel", "_nw_array_image_channel_cb")
     grp_image = band.add_scope("Image", image_cb, image_channel_cb)
 
-    layers_btn, layer_actions, colour_actions = _layers_button(ctx, band)
+    layers_btn, colour_actions = _layers_button(ctx, band)
     # Two settings of the figure, each acting at once: switches named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     overlays_btn = render_setting(ctx, "array_overlays", "_nw_overlays_btn")
     # The footer's Notes, also a button: the Layers menu's entry alone was hard to find (UX review N6). Like
@@ -987,10 +983,10 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     grp_anchor = band.add_scope("", anchor_btn, clear_anchor_btn, rerun_btn)
 
     return SimpleNamespace(
-        image_cb=image_cb, positions_seg=positions_seg, layer_actions=layer_actions, colour_actions=colour_actions,
+        image_cb=image_cb, positions_seg=positions_seg, colour_actions=colour_actions,
         groups=[grp_positions, grp_image, grp_layers], grp_anchor=grp_anchor, one_btn=one_btn,
         image_channel_cb=image_channel_cb, canvas_tools=(out_btn, zoom_lbl, in_btn, fit_btn,
                                                                               one_btn),
         anchor_btn=anchor_btn, clear_anchor_btn=clear_anchor_btn, rerun_btn=rerun_btn, overlays_btn=overlays_btn,
         notes_btn=notes_btn,
-        signalling=(anchor_btn, *layer_actions.values(), *colour_actions.values()))
+        signalling=(anchor_btn, *colour_actions.values()))

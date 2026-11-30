@@ -651,8 +651,9 @@ lives on the page's store and the binder drops a deleted control's record on its
 next refresh, so the page that opens shows the state as it is and nothing is
 kept between openings. A panel with hand-built content keeps lending. The spec
 panels are Distribution's *Replicates ›*, Scatter's two *Axes ›* pages (cells and
-aggregate), Response Curves' *Curves ›* and *Fit ›*, and the Segmentation page's
-*Stage ›*. A spec panel's controls exist only while its page is on show, so
+aggregate), Response Curves' *Curves ›* and *Fit ›*, the Segmentation page's
+*Stage ›*, and the Heat Map's *Labels ›*, whose specs are generated from the grid
+as it stands when the page is built (below, *Other tabs on the band*). A spec panel's controls exist only while its page is on show, so
 nothing reads them by name: the figure, the exports and the saved view read the
 state they are bound to, and the one lookup by name that remains — the Response
 controller repainting the Series picker — asks whether the control is still alive
@@ -2824,6 +2825,20 @@ the row and column ticks are named from the sample map — is appearance rather
 than scope and is the page's Appearance tab, as are the row and column names
 (**Labels**, a page of one field per row and column; a double click on a tick
 label is a shortcut to the same rename, `heatmap/labels_view.rename_label`).
+The Labels page is built for the inspector when its row is pressed and deleted
+when it leaves (`make_spec_panel`): its fields are text specs that
+`heatmap/controls.label_specs` generates from the grid at build time
+(`hm_label_row_<i>`, `hm_label_col_<i>`, captioned and filled underneath with the
+tick's number), rendered on the page's binder (`_heatmap_binder`) and bound to
+`heatmap.label.<row|col>.<i>`. `HeatmapStore` reads that path as the user's name
+for the tick, empty for a tick carrying its own number, and writes it through
+`rename_label`, which leaves a field that finished unchanged alone and restores
+the number for an empty one. `rename_label` refreshes the binder (through
+`layout_view.refresh_heatmap_layout_panel`), so a double-click rename shows in an
+open page, while a field being typed in keeps its text (a text spec's adapter,
+`ui/controls/build._TextAdapter`, leaves a field whose `isModified` is set). The binder runs `labels_view.refresh_labels_page` after every
+refresh: when the grid's size is no longer the one the open page was built for,
+the page is built again where it stands, so a page pushed over it stays on top.
 
 **Statistics** states the same five selectors — Channel, Property, Statistic,
 Timepoint, Test — as scope groups, with **Run test** as the single action. It

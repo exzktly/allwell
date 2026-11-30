@@ -247,6 +247,7 @@ CASES = [
     ("Plotting band / Points", _mode_row("POINTS", _points_summary), lambda ctx: _row(ctx, "Points")),
     ("Bar / Colour & split", _bar_colour_and_split, lambda ctx: _row(ctx, "Color")),
     ("Heat Map / Statistics", _heatmap, lambda ctx: _row(ctx, "Statistics")),
+    ("Heat Map / Labels", _heatmap, _named("_heatmap_labels_button")),
     ("Multivariate / Features", _multivariate, lambda ctx: _row(ctx, "Features")),
     ("Bar / Fold change", _bar, lambda ctx: _row(ctx, "Fold change")),
     ("Bar / Statistics", _bar, lambda ctx: _row(ctx, "Statistics")),

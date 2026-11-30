@@ -66,9 +66,13 @@ def test_pressing_analyze_writes_the_state_and_switches_the_pane(window):
 
 def test_the_state_set_from_code_moves_the_bar_and_the_pane_moves_the_state(window):
     review, shell = window._review, window._shell
-    shell.note(mode="analyze")                          # an owner's report: the bar follows, with no press
-    assert window._mode_seg.currentData() == "analyze"
-    shell.note(mode="review")
+    review._central_pane_stack.setCurrentIndex(1)       # the pane moved some other way: the owner's own change, no press
+    _settle()
+    assert review.currentMode() == "analyze"
+    assert shell.state.mode == "analyze" and window._mode_seg.currentData() == "analyze"
+    review._central_pane_stack.setCurrentIndex(0)
+    _settle()
+    assert shell.state.mode == "review" and window._mode_seg.currentData() == "review"
     review._central_pane_stack.setCurrentIndex(2)       # the pane changed some other way (a restored place, the history)
     _settle()
     assert shell.state.mode == "datasets" and window._mode_seg.currentData() == "datasets"
@@ -98,12 +102,18 @@ def test_the_presentation_toggle_round_trips_through_the_state(window):
     assert shell.state.presentation == "screen" and not button.isChecked() and window._present_mode == "screen"
 
 
-def test_the_presentation_state_set_from_code_moves_the_button(window):
+def test_the_presentation_the_owner_sets_from_code_moves_the_button_and_the_app(window):
+    """The owner's own setter, not a report poked into the state: the app's ``_present_mode`` moves with the button and
+    the state (tracker row V8). Wrong implementations: a button that follows a state the app never acted on."""
     shell = window._shell
-    shell.note(presentation="publication")
-    assert window._present_btn.isChecked()
-    shell.note(presentation="screen")
-    assert not window._present_btn.isChecked()
+    window._set_presentation("publication")
+    _settle()
+    assert window._present_mode == "publication"
+    assert shell.state.presentation == "publication" and window._present_btn.isChecked()
+    window._set_presentation("screen")
+    _settle()
+    assert window._present_mode == "screen"
+    assert shell.state.presentation == "screen" and not window._present_btn.isChecked()
 
 
 # ── the commands ─────────────────────────────────────────────────────────────
@@ -164,11 +174,15 @@ def test_the_section_the_notebook_shows_is_the_one_the_rail_shows(window):
     assert shell.state.section == target and review._section_nav.currentKey() == target
 
 
-def test_a_section_the_state_names_moves_the_rail_without_a_press(window):
+def test_a_section_the_owner_shows_moves_the_rail_without_a_press(window):
+    """The notebook is the owner of the section: it is shown from code, and the rail and the state follow it. The
+    notebook's page moved too (tracker row V8), so this is not a state the app does not hold."""
     review, shell = window._review, window._shell
     target = next(k for k in _sections(window) if k != review._section_nav.currentKey())
-    shell.note(section=target)
-    assert review._section_nav.currentKey() == target
+    review._notebook.setCurrentByName(target)
+    _settle()
+    assert review._notebook.currentName() == target
+    assert review._section_nav.currentKey() == target and shell.state.section == target
 
 
 def test_a_choice_split_view_declines_leaves_the_rail_where_it_was(window, monkeypatch):

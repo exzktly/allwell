@@ -263,7 +263,7 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 | V5 | Stale docs: `install_fold_change_controls`'s docstring, tracker R28's lent Bar / Heat Map text | done | Fixed: the installer's docstring says no page uses it (tests only), ARCHITECTURE and R28 describe the owned Bar and Heat Map pages and `make_kept_statistics_panel` is gone from them. `tests/test_fold_change_specs.py::test_the_installer_the_docstring_calls_unused_has_no_production_caller` (breaks if a page calls it). Reviewer 2 |
 | V6 | The reaper deletes a combo's popup container (and menus) parented to a surviving widget; the combo's next use segfaults (`tests/conftest.delete_new_windows`) | todo | Reviewer 1, reproduced (`scratchpad/review/reaper2.py`, exit 139) |
 | V7 | A heading or separator in a choice's first row is shown as its selection when the value matches nothing (`ui/controls/build.py` `_ComboAdapter`) | done | Reproduced (heading first, unknown value: index 0, text "Family") and fixed: `_ComboAdapter.set_value` shows index -1 when nothing matches and a heading or rule is current. `tests/test_control_specs.py::test_a_value_no_entry_holds_never_shows_a_heading_or_a_rule_as_the_choice` (breaks if the first row is left current). Reviewer 1 |
-| V8 | Shell tests set presentation / section through `note`, pinning a screen the app does not hold | todo | Reviewer 1 |
+| V8 | Shell tests set presentation / section through `note`, pinning a screen the app does not hold | done | Reproduced by reading: the tests called shell.note(presentation=/section=/mode=), which only reports. Rewritten to drive the owner (window._set_presentation, notebook.setCurrentByName, the pane stack) and assert _present_mode and the notebook's page moved. Tests: tests/test_the_shell_controls_are_specs.py::test_the_presentation_the_owner_sets_from_code_moves_the_button_and_the_app and ::test_a_section_the_owner_shows_moves_the_rail_without_a_press. |
 | V9 | A greyed control's reason is only a tooltip, which a phone never shows (the phone strip; every greyed spec on a touch screen) | todo | Reviewer 1, by reading; a design question for the user |
 | V10 | Band items stranded in the sheet's form page if the band dies while the sheet is open (`_give_band_back`'s one `try` covers `setForm(False)` and `giveBackAll`) | done | Reproduced with a stub band whose calls raise RuntimeError: giveBackAll was never called (AssertionError on the old code). Each step of _give_band_back now has its own guard. Test: tests/test_giving_the_band_back_survives_a_dead_band.py (break it by putting giveBackAll back under the one try after setForm). |
 | V11 | Presentation written unchanged re-themes every plot (`allwell._set_presentation`) | done | Reproduced by reading: _set_presentation had no equality check. Fixed with an early return when the presentation equals _present_mode. Test: tests/test_present_toggle_covers_all_cards.py::test_choosing_the_presentation_already_in_force_re_themes_nothing (break it by dropping the early return). |
@@ -290,8 +290,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 82
+done: 83
 doing: 2
-todo: 16
+todo: 15
 declined: 5
 <!-- /counts -->

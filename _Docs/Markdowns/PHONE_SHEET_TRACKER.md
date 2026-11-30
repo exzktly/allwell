@@ -25,19 +25,20 @@ sizes. No check saw a control running off the sheet's right edge inside a scroll
 | P2 | The phone tour opens no page's Controls-sheet tabs or the pages behind its rows, except two Nanowells pages | todo | `tests/_page_tour.py::_controls_sheet` / `INSPECTOR_PAGES_OF` |
 | P3 | The pressed-open fit test measures desk-sized controls in a phone-sized sheet (no `theme.set_touch_unit`, no UI scale) | todo | `tests/test_a_spec_page_fits_once_its_row_is_pressed.py::test_the_page_fits_a_phone` |
 | P4 | No check sees a control cut off at a scroll area's right edge (the *Show* segmented control on every plot's Appearance tab) | todo | `tests/_layout_checks.py` |
-| P5 | The sheet's header: a boxed ‹, the crumb and title on two loose lines, a tall boxed ×; the design has a grab handle, ‹, a small crumb above the title, and **Close** | todo | `widgets/inspector.py` header |
+| P5 | The sheet's header: a boxed ‹ and a tall boxed ✕ | done | Close was an `IconButton` renamed `InspectorClose`, which matched none of the rules that make an icon button flat; Back was a plain `QToolButton` under the generic boxed rule. Close keeps its own name (identified by the `inspectorClose` property), and Back has a flat rule in `ui/shell_frame.py`, its chevron in the accent. The ✕ and ‹ stay symbols: ARCHITECTURE.md §8, *Revised against the published guidance*, chose them over the mock-up's **Close**. `tests/test_inspector_header_is_flat.py`, at the desk and at touch sizes; on main Back draws a `#1d2633` face |
 | P6 | A row that opens a page is a large boxed button, often with no value (*Color & split ›*, *Fold change ›*); the design's is a list row: caption, value, › | todo | `inspector_panels.make_popover_button` / `make_spec_panel` rows in the phone sheet |
 | P7 | The Nanowells Data and Display pages stack each caption above a half-width control (`sections_panel.PageSection.add_scope`); the design's rows put the caption beside the control | todo | *SUBSET* above *Subset*; the *Rim focus* percentage and the *Smoothing* window as bare number boxes on lines of their own |
 | P8 | The Nanowells *Conditions* page: its sentence wraps round a combo, and *Save / Rename / Delete* and *Add condition / Clear / Reset / Apply* wrap or crowd | todo | wording is the user's to choose |
 | P9 | Every plot's Appearance tab gives its settings a 96–273 px sliver of the sheet (114 px on most); the *Reset / Save preset / Export…* row and the "N settings not offered" line take the rest | todo | `sliver` finding on 19 pages (mini dataset) |
 | P10 | A segmented control wider than the sheet (*Show*: Bars, Beeswarm, Violin, Histogram) is cut off rather than given another form | todo | |
 | P11 | Response Curves ▸ Curves: the X field needs 513 px in a 432 px sheet and its placeholder is cut off | todo | `scroll` / `sheet` findings |
+| P13 | Other self-naming widgets renamed by a host, which then match none of their class's rules: `PlotGroupsDrawer` (a `CollapsibleSection`, its frame rule `#CollapsibleSection`). `DatasetButton` and `RailToggle` (renamed `IconButton`s) and `InspectorDock` carry full rules of their own; `ReviewImageRange`, `RemoteNodeDot` and `RowDot` paint themselves | todo | Found by scanning for classes that set their own object name in `__init__` and instances renamed after; outside the phone sheet |
 | P12 | Nanowells Array ▸ Appearance: *Image* is shown with no label; Extremes ▸ Appearance: *Largest & smallest* the same | todo | `spec label` findings |
 
 ## Counts
 
 <!-- counts -->
-done: 1
+done: 2
 doing: 0
 todo: 11
 declined: 0

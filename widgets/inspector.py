@@ -3,8 +3,9 @@
 An :class:`Inspector` holds a row of **tabs**, and under each tab a **stack of
 pages**. A tab's first page is the tab's own widget; a sub-option is a page
 pushed on top of it, reached with one press and left with the back arrow. The
-header is the same on every page: a back button (hidden on a tab's first page),
-a one-line breadcrumb above the page's title, and a button reading **Close**.
+header is the same on every page: a back chevron (hidden on a tab's first page),
+a one-line breadcrumb above the page's title, and a ✕ that closes it. Neither
+symbol draws a button face (``tests/test_inspector_header_is_flat.py``).
 
 The inspector builds none of what it shows. Every widget in it is **lent**: its
 parent, its place in that parent's layout, its width limits and whether it was
@@ -259,8 +260,10 @@ class Inspector(QWidget):
         row.addLayout(titles, 1)
         # Close is the ✕ symbol at the top right (ARCHITECTURE.md §8, *Revised against the published guidance*), named in its tooltip and accessible name.
         from widgets.icon_button import IconButton
+        # Not renamed: an IconButton is flat by the rules that select its own name, and renamed it matched none and
+        # drew as a boxed button.
         self.close_button = IconButton("x", head, tooltip=CLOSE_NAME)
-        self.close_button.setObjectName("InspectorClose")
+        self.close_button.setProperty("inspectorClose", True)
         self.close_button.setAccessibleName(CLOSE_NAME)
         self.close_button.clicked.connect(lambda _=False: self.closeRequested.emit())
         row.addWidget(self.close_button)

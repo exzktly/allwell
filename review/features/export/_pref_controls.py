@@ -20,13 +20,21 @@ typed limits, the log toggles and the Axes section's font, tick and group-label 
 key, the shared preference otherwise, a per-axis style key without an override showing the baseline (so a panel never
 misreports what is drawn) and a limit without one showing its default (so a fresh axis does not inherit another's).
 
-Not specs, each for a reason of kind:
+The two **log bases** (X and Y) are specs bound to ``pref.x_log_base`` / ``pref.y_log_base`` whose widget the sidebar
+adopts (``properties_view._LogBaseCombo``: an *editable* combo, since any number above 1 is a base and the builder's
+choice is a closed list). Their value is the base as named (``"10"``, ``"e"``, ``"1.5"``), which is what is stored.
 
-* **Profile** (a combo of presets): choosing one writes a whole bundle of other keys, and the list of presets is the
-  user's own (``style._get_all_profile_names``); it is a command with a value, which no kind here is.
-* **Log base** (X and Y): an *editable* combo — any number above 1 is a base — and the builder's choice is a closed list.
-* **Density**, **Cell values → Value format**, the **gate list** and the **draw-order lists**: they redraw artists a
-  restyle cannot reach and carry state that is not a preference (the gate names, the replicate-set order).
+The **Profile** combo (presets) is a command, the action spec ``profile`` in ``controls``: choosing one writes a whole bundle
+of other keys (``PrefStore.apply_values`` routes the keys a spec is bound to), the list of presets is the user's own
+(``style._get_all_profile_names``), and the sidebar adopts its combo as the action's widget so it keeps its look.
+
+The **gate list** and the **draw-order lists** carry state that is not a preference (the gate names, the replicate-set and
+well order): they are specs of ``controls.StyleStore`` (``style.gate_names``, ``style.line_order_rsets``,
+``style.line_order_wells``) whose widgets, ``_order_lists_view.GateNameList`` and ``OrderedList``, the sidebar adopts.
+
+**Density** and **Cell values → Value format** are specs on preferences (``pref.scatter_density``,
+``pref.heatmap_value_format``) whose write redraws the figure where a restyle cannot reach (the artists change; the
+annotations' text is the renderer's): ``PrefStore.write`` calls the sidebar's redraw for them in place of the restyle.
 
 The two helpers :func:`live` and :func:`unless` are the predicates the specs share.
 """
@@ -66,11 +74,11 @@ AXIS_KEYS = (
 
 #: The log toggles that redraw the figure rather than restyle it (a tab that pins its own log state overrules a
 #: restyle outright).
-REDRAW_KEYS = frozenset({"x_log", "y_log", "scatter_x_log", "scatter_y_log"})
+REDRAW_KEYS = frozenset({"x_log", "y_log", "scatter_x_log", "scatter_y_log", "x_log_base", "y_log_base"})
 
-_BOOL = frozenset({"tick_major", "tick_minor", "legend_show", "grid_show", "layout_tight", "layout_constrained",
+_BOOL = frozenset({"scatter_density", "tick_major", "tick_minor", "legend_show", "grid_show", "layout_tight", "layout_constrained",
                    "x_log", "y_log", "scatter_x_log", "scatter_y_log"})
-_TEXT = frozenset({"x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max", "c_lim_min", "c_lim_max", "legend_loc",
+_TEXT = frozenset({"heatmap_value_format", "x_log_base", "y_log_base", "x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max", "c_lim_min", "c_lim_max", "legend_loc",
                    "tick_direction", "grid_style", "line_style", "marker_style"})
 
 PHONE_LAYOUT_REASON = "Phone layout fits each plot itself; these apply on the desktop layout."
@@ -171,6 +179,13 @@ class PrefStore:
             if self.read(other):
                 values[other] = False
         self.route(values)
+        if key == "scatter_density":
+            # Which artists exist changes, so the figure is redrawn (keeping the zoom), not restyled.
+            sb._redraw_after_density()
+            return
+        if key == "heatmap_value_format":
+            sb._redraw_after_cell_format()
+            return
         sb._on_fields_changed()
         if key in REDRAW_KEYS:
             sb._redraw_for_a_user_edit()
@@ -326,11 +341,26 @@ SPECS: tuple[ControlSpec, ...] = (
                 bind="pref.y_log", visible=live_and("log_axes", lambda s: s.prefs.log_offered("y"))),
     # The per-cell scatter pins its log state to preferences of its own (default on), so the shared keys, which other
     # plot types reset to linear, cannot silently turn it off.
+    # The base each log axis is drawn in: an editable combo adopted by the sidebar (``properties_view._LogBaseCombo``), its
+    # value the base as named ("10", "2", "3", "e", or any number above 1). Its visibility is the sidebar's, with its label.
+    ControlSpec(id="x_log_base", kind=k.TEXT, label="X log base", place=k.appearance("Limits & scale", "log_base"),
+                bind="pref.x_log_base", tooltip="Base of the X log axis — 10, 2, 3, e, or any number above 1.",
+                label_hidden="the row's caption, Log base, with X and Y beside it, names both"),
+    ControlSpec(id="y_log_base", kind=k.TEXT, label="Y log base", place=k.appearance("Limits & scale", "log_base"),
+                bind="pref.y_log_base", tooltip="Base of the Y log axis — 10, 2, 3, e, or any number above 1.",
+                label_hidden="the row's caption, Log base, with X and Y beside it, names both"),
     ControlSpec(id="scatter_x_log", kind=k.SWITCH, label="X log", place=k.appearance("Limits & scale", "log"),
                 bind="pref.scatter_x_log", visible=live_and("log_axes", lambda s: s.prefs.log_offered("x"))),
     ControlSpec(id="scatter_y_log", kind=k.SWITCH, label="Y log", place=k.appearance("Limits & scale", "log"),
                 bind="pref.scatter_y_log", visible=live_and("log_axes", lambda s: s.prefs.log_offered("y"))),
     # ── Layout ────────────────────────────────────────────────────────────
+    # ── Density (the per-cell scatter) and Cell values (the Heat Map): each redraws the figure ─────────
+    _switch("scatter_density", "Color by density", "scatter_density", "Density", "scatter_density"),
+    ControlSpec(id="heatmap_value_format", kind=k.TEXT, label="Value format", place=k.appearance("Cell values"),
+                bind="pref.heatmap_value_format", placeholder="%.2f", visible=live("cell_values"),
+                tooltip="printf-style format for the number in each cell — %.2f for two "
+                        "decimals, %.1e for scientific notation, %d for a whole number. "
+                        "Leave blank to pick a format from the metric and the magnitude."),
     ControlSpec(id="layout_tight", kind=k.SWITCH, label="Tight", place=k.appearance("Layout", "engine"),
                 bind="pref.layout_tight", visible=live("layout_engine"), disabled=_PHONE),
     ControlSpec(id="layout_constrained", kind=k.SWITCH, label="Constrained", place=k.appearance("Layout", "engine"),

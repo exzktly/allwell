@@ -403,7 +403,10 @@ def _is_current(ctx, button: QWidget, *, hidden_ok: bool = False) -> bool:
             return False
     if host.isVisibleTo(ctx.window):
         return True
-    return inspector_service.inspector(ctx).holds(host)
+    insp = inspector_service.inspector(ctx)
+    # On a phone the band stays, hidden, on its page while the Controls sheet holds its form page as the Data tab.
+    form = band.form() if band is not None and hasattr(band, "form") else None
+    return insp.holds(host) or (form is not None and insp.holds(form.host))
 
 
 def current_root(ctx, tab: str) -> tuple[QWidget, Panel] | None:

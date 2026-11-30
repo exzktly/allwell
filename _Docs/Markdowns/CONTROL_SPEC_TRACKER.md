@@ -267,13 +267,13 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 | V9 | A greyed control's reason is only a tooltip, which a phone never shows (the phone strip; every greyed spec on a touch screen) | todo | Reviewer 1, by reading; a design question for the user |
 | V10 | Band items stranded in the sheet's form page if the band dies while the sheet is open (`_give_band_back`'s one `try` covers `setForm(False)` and `giveBackAll`) | done | Reproduced with a stub band whose calls raise RuntimeError: giveBackAll was never called (AssertionError on the old code). Each step of _give_band_back now has its own guard. Test: tests/test_giving_the_band_back_survives_a_dead_band.py (break it by putting giveBackAll back under the one try after setForm). |
 | V11 | Presentation written unchanged re-themes every plot (`allwell._set_presentation`) | done | Reproduced by reading: _set_presentation had no equality check. Fixed with an early return when the presentation equals _present_mode. Test: tests/test_present_toggle_covers_all_cards.py::test_choosing_the_presentation_already_in_force_re_themes_nothing (break it by dropping the early return). |
-| V12 | Cell Browser Brightness opens on the Data tab: `make_spec_panel` without `tab="appearance"` (`cell_browser/tab_view.py:83`) | todo | Reviewer 3, by reading |
-| V13 | Rebuilding Cell Browser Brightness on a channel change closes it when another page is pushed over it (`cell_browser/tab_view.py:310-322`) | todo | Reviewer 3, by reading |
-| V14 | The Segmentation colour tests drive `ColorButton.pick`, which the app's pick path never takes (`pick_review_image_color` → `_apply` → `review_image_set_color`) | todo | Reviewer 3 |
-| V15 | No end-to-end test that a one-bound Brightness edit leaves the data minimum and the typed high in `lut_by_channel` | todo | Reviewer 3 |
-| V16 | Gate name fields overwrite a half-typed name on a binder refresh (`_order_lists_view.GateNameList.setPairs`, no `isModified` guard) | todo | Reviewer 3, by reading |
-| V17 | A staged draw order is dropped on every line redraw, while its docstring says only when the rows change (pre-existing behaviour, new claim) | todo | Reviewer 3, by reading |
-| V18 | Segmentation Brightness: Reset keeps the previous channel's range after a channel switch; the range reads rounded to whole numbers, so a float image shows 0–1 while 0.02–0.85 is drawn (pre-existing) | todo | Reviewer 3, by reading |
+| V12 | Cell Browser Brightness opens on the Data tab: `make_spec_panel` without `tab="appearance"` (`cell_browser/tab_view.py:83`) | done | Read, not run: `make_spec_panel`'s `tab` defaults to "data". Fixed by passing `tab="appearance"`; `tests/test_cell_browser_lut_editor.py::test_pressing_brightness_opens_it_on_the_appearance_tab` |
+| V13 | Rebuilding Cell Browser Brightness on a channel change closes it when another page is pushed over it (`cell_browser/tab_view.py:310-322`) | done | Read, not run: the refresh popped the top page and pressed the row. Now the page content is rebuilt where it stands (`_cell_browser_lut_page`), so a page over it stays on top; `tests/test_cell_browser_lut_editor.py::test_the_brightness_page_is_rebuilt_in_place_under_a_page_pushed_over_it` |
+| V14 | The Segmentation colour tests drive `ColorButton.pick`, which the app's pick path never takes (`pick_review_image_color` → `_apply` → `review_image_set_color`) | done | Test only (the conversion already routes the pick to the state): `tests/test_segmentation_colour_pick_reaches_the_picture.py` presses the Colors row, picks through `pick_review_image_color` and the colour page, and reads the state field and the drawn outline pixel. Not run, so not seen failing on the pre-conversion code |
+| V15 | No end-to-end test that a one-bound Brightness edit leaves the data minimum and the typed high in `lut_by_channel` | done | Test only: `tests/test_segmentation_brightness_takes_one_bound.py::test_typing_only_the_high_bound_leaves_the_data_minimum_and_the_typed_high_in_the_state`, through the real `review_image_set_lut`. Not run |
+| V16 | Gate name fields overwrite a half-typed name on a binder refresh (`_order_lists_view.GateNameList.setPairs`, no `isModified` guard) | done | Reproduced by script (single process, offscreen): with the field reporting not modified, `setPairs` turns half-typed "Gate 1bc" back into "Gate 1"; with the guard it stays. `tests/test_gate_name_list_keeps_a_name_being_typed.py`; a commit clears `isModified`, so a refused name is still put back |
+| V17 | A staged draw order is dropped on every line redraw, while its docstring says only when the rows change (pre-existing behaviour, new claim) | done | Reproduced by script (one process, real panel): the old unconditional discard loses a moved order on a refresh; the comparison keeps it, and drops it when a well leaves the selection. `tests/test_staged_draw_order_survives_a_redraw.py` |
+| V18 | Segmentation Brightness: Reset keeps the previous channel's range after a channel switch; the range reads rounded to whole numbers, so a float image shows 0–1 while 0.02–0.85 is drawn (pre-existing) | done | Reproduced by driving the real panel (one process): the float range showed "0"/"1" (`round`), and Reset kept the previous channel's range after a switch (no re-seed). Old display was `f"{v:.0f}"` too, and a one-sided edit read the rounded text back as the other bound. `tests/test_segmentation_brightness_takes_one_bound.py::test_a_float_image_shows_its_true_range_not_one_rounded_to_whole_numbers`, `::test_reset_returns_to_the_range_of_the_channel_now_shown` |
 
 ## 5. Phase 2 — QML (after phase 1, and only on the spike's go)
 
@@ -290,8 +290,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 83
+done: 90
 doing: 2
-todo: 15
+todo: 8
 declined: 5
 <!-- /counts -->

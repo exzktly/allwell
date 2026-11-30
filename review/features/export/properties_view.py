@@ -986,11 +986,12 @@ class ExportStyleSidebar(QWidget):
         # ``style.line_order_rsets`` / ``style.line_order_wells``) adopted over ``_order_lists_view.OrderedList``. Rows
         # display sample-definition labels and carry the underlying token / rep-set name; moving a row stages the order
         # and Apply writes it (``StyleStore._write_order``).
-        self._line_order_lists: list[OrderedList] = []
+        self._line_order_lists: dict[str, OrderedList] = {}          # which ("rsets" / "wells") -> its list
         if self._supports("draw_order"):
-            for spec_id, heading in (("line_order_rsets", "Replicate set order"), ("line_order_wells", "Well order")):
+            for which, spec_id, heading in (("rsets", "line_order_rsets", "Replicate set order"),
+                                            ("wells", "line_order_wells", "Well order")):
                 order = OrderedList(heading)
-                self._line_order_lists.append(order)
+                self._line_order_lists[which] = order
                 self._adopt_list(s_layout, spec_id, order, facet="draw_order")
 
     def _build_footer(self, root: QVBoxLayout) -> None:
@@ -1850,13 +1851,18 @@ class ExportStyleSidebar(QWidget):
         self._binder.refresh()
 
     def _refresh_line_order_lists(self) -> None:
-        """Rebuild the rep-set / well order lists from the current state, dropping an order staged and not applied.
+        """Show the rep-set / well order lists the rows of the state, dropping an order staged and not applied only when
+        the rows themselves changed.
 
-        Called when the panel opens and when the selection or the replicate sets change, which is what the rows are made
-        from. Only one list is offered at a time, matching the renderer's branch on whether replicate sets are active
-        (the specs' ``visible`` says which); the binder shows each one the rows of the state (``StyleStore._read_order``).
+        Called when the panel opens, on every redraw of a line figure, and when the selection or the replicate sets change.
+        A plain redraw leaves the same rows, so an order the person has moved and not yet applied survives it; rows that
+        came or went (a different selection, other replicate sets, a renamed label) make that order meaningless, so it is
+        dropped and the list shows the state's. Only one list is offered at a time, matching the renderer's branch on
+        whether replicate sets are active (the specs' ``visible`` says which); the binder shows each one the rows of the
+        state (``StyleStore._read_order``).
         """
-        for order in self._line_order_lists:
-            order.discard()
+        for which, order in self._line_order_lists.items():
+            if order.staged() and set(self._store._read_order(which)) != set(order.pairs()):
+                order.discard()
         self._binder.refresh()
 

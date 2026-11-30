@@ -125,7 +125,9 @@ class GateNameList(QWidget):
         pairs = [(str(n), str(c)) for n, c in pairs]
         if [c for _n, c in pairs] == self._captions and len(pairs) == len(self._edits):
             for edit, (name, _c) in zip(self._edits, pairs):
-                if edit.text() != name:
+                # A name being typed and not committed is the person's: a refresh another control caused must not erase it
+                # (Qt sets ``isModified`` on typing only; a commit clears it, so a refused name is put back).
+                if edit.text() != name and not edit.isModified():
                     edit.setText(name)
             return
         while self._lay.count():
@@ -139,7 +141,7 @@ class GateNameList(QWidget):
             edit.setToolTip("Rename this gate (used by the Cell Gating filter).")
             # editingFinished can fire twice (focus-out + Enter): the store commits once, and the field shows what the
             # store kept.
-            edit.editingFinished.connect(lambda: self.renamed.emit(self.pairs()))
+            edit.editingFinished.connect(lambda e=edit: self._commit(e))
             self._lay.addWidget(edit)
             self._edits.append(edit)
             self._captions.append(caption)
@@ -150,6 +152,10 @@ class GateNameList(QWidget):
                 label.setToolTip("The x and y metrics this gate was drawn on. It filters "
                                  "cells by those columns whatever the plot currently shows.")
                 self._lay.addWidget(label)
+
+    def _commit(self, edit: QLineEdit) -> None:
+        edit.setModified(False)                # what was typed is the store's to keep or refuse now
+        self.renamed.emit(self.pairs())
 
     def bindingAdapter(self):  # noqa: N802 — Qt naming
         return (self.pairs, self.setPairs, self.renamed)

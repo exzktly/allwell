@@ -738,6 +738,9 @@ WALK_EXEMPT = {
                                                    "tests/test_bar_relative_to_in_the_tab.py drive each through the "
                                                    "real row, and tests/test_barplot_controls_are_specs.py holds that "
                                                    "the page renders every spec once",
+    "review.core.decoration_specs": "Colour by, Split by and Then by, shared by the Plotting band's Colour & split page "
+                                    "and the Nanowells page's own, each built for the inspector when its row is pressed; "
+                                    "tests/test_decoration_specs.py drives them through the real rows",
     "review.core.statistics_specs": "the SEM / SD choice and the per-FOV switch, held by the binders of the pages that "
                                     "carry a Statistics row (Bar and Heat Map, whose kept Statistics page is built with "
                                     "the page, so those pages' walks reach them; Line, Response and the aggregate "

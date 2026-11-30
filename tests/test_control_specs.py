@@ -583,7 +583,8 @@ def test_a_heading_in_a_multi_select_is_a_caption_and_never_a_row_or_a_value(qap
     Area)."""
     store = MappingStore({"page.metric": frozenset({"area"})})
     binder = Binder(store)
-    built = render_rows(_Rows(), [_headed(k.MULTI)], binder)
+    host = _Rows()                                      # held: the control lives as long as its host
+    built = render_rows(host, [_headed(k.MULTI)], binder)
     binder.refresh()
     picker = built["metric"].widget
     assert picker.headings() == ["Intensity", "Shape"]
@@ -600,7 +601,8 @@ def test_a_heading_in_a_choice_is_a_row_that_cannot_be_chosen_or_written(qapp):
 
     store = MappingStore({"page.metric": "max"})
     binder = Binder(store)
-    built = render_rows(_Rows(), [_headed(k.CHOICE)], binder)
+    host = _Rows()                                      # held: the control lives as long as its host
+    built = render_rows(host, [_headed(k.CHOICE)], binder)
     binder.refresh()
     combo = built["metric"].widget
     assert [combo.itemText(i) for i in range(combo.count())] == ["Intensity", "Mean", "Max", "Shape", "Area"]

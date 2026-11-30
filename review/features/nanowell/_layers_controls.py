@@ -1,7 +1,7 @@
 """The Array view's *Layers* page as control specs: a check box for each switchable layer and a button for each preset.
 
-The page is a lent page of the band's *Layers* row (its colouring radios are hand-built beside these, and other code and
-tests reach its widgets by name); the specs are rendered into it on the page's one binder, which keeps each box on
+The page is built when the band's *Layers* row is pressed and deleted when it leaves (its colouring radios are hand-built
+beside these); the specs are rendered into it on the page's one binder, which keeps each box on
 ``NanowellState.layers`` through :class:`~review.features.nanowell.controls.NanowellStore` (``nanowell.layer.<key>``).
 A layer the lattice frame cannot draw (the tiles, the anchor) is greyed on it and says so in its own label, as it always
 has; the tables the labels, tips and presets come from are the page's (``tab_view._LAYERS`` / ``_PRESETS``).

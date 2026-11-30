@@ -14,6 +14,8 @@ so every greyed button of that variant once painted exactly as an enabled one; e
 
 from __future__ import annotations
 
+from tests._nanowell_layers import open_layer
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -192,7 +194,7 @@ def test_no_layer_choice_moves_a_band_control(qc_page, themed, qtbot):
         assert where() == before, key
         _toggle(ctx, key)
     for colour in ("state", "metric"):
-        ctx.widgets.get(f"_nw_colour_{colour}").click()
+        open_layer(ctx, f"_nw_colour_{colour}").click()
         assert where() == before, colour
     image = ctx.widgets.get("_nw_image_cb")
     for key in ("off", "tiles", "montage"):

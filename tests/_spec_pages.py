@@ -740,7 +740,7 @@ WALK_EXEMPT = {
                                         "pressed; tests/test_nanowell_qc_view.py presses the row and drives the choice "
                                         "through the real page",
     "review.features.preview.frame_scope_controls": "the frame-scope popover's three pickers and two commands (Delete scope "
-                                                    "and Crop scope), in a lent page of the Segmentation band's rows; "
+                                                    "and Crop scope), in the pages the Segmentation band's rows build; "
                                                     "tests/test_delete_scope_view.py and test_crop_scope_view.py drive "
                                                     "each through the real popover",
     "review.features.image_browser.image_table.cell_controls": "the Cell page's Row, Column and four value lists, on a "
@@ -748,8 +748,8 @@ WALK_EXEMPT = {
                                                                "tests/test_image_table_cell_page.py presses the row "
                                                                "(and the right-click shortcut) through the real Image "
                                                                "Table and drives each list",
-    "review.features.nanowell._layers_controls": "the Array Layers page's check boxes and preset buttons, in a lent page "
-                                                 "of the band's Layers row; tests/test_nanowell_page_array_layers.py "
+    "review.features.nanowell._layers_controls": "the Array Layers page's check boxes and preset buttons, in the "
+                                                 "page its Layers row builds; tests/test_nanowell_page_array_layers.py "
                                                  "and test_nanowell_array_controls.py drive each through its real "
                                                  "widget (the row's registry names)",
     "review.features.nanowell._section_controls": "its specs are the Nanowells page's, joined to "

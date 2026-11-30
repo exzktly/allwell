@@ -1,6 +1,6 @@
 """The Segmentation tab's Delete-scope popover.
 
-Builds the real control against a stub ctx — Qt widgets, no ``ReviewApp`` —
+Builds the real control on the minimal shell (``tests/_scope_shell``) — no ``ReviewApp`` —
 so the seeding, the arming and the button readout are exercised rather than
 reasoned about. The armed scope is the one piece of this feature a user can get
 wrong expensively, so what the button says has to match what the state holds.
@@ -8,63 +8,32 @@ wrong expensively, so what the button says has to match what the state holds.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-from tests import _panels as panels  # noqa: E402
+from tests import _scope_shell as panels  # noqa: E402
+from tests._scope_shell import shell_ctx  # noqa: E402
 
 from PySide6.QtWidgets import QWidget
 
-from review.features.image_browser.review_image.state import ReviewImageState
 from review.features.preview.delete_scope_view import (
     build_delete_scope_control, describe_delete_scope,
 )
 
 
-class _Widgets:
-    """Minimal stand-in for ``ctx.widgets``."""
-
-    def __init__(self):
-        self._by_name: dict = {}
-
-    def register(self, name, widget):
-        self._by_name[name] = widget
-        return widget
-
-    def get_or_none(self, name):
-        return self._by_name.get(name)
+_QTBOT: list = [None]
 
 
-class _Combo:
-    def __init__(self, text):
-        self._text = text
-
-    def currentText(self):
-        return self._text
+@pytest.fixture(autouse=True)
+def _shell(qtbot):
+    _QTBOT[0] = qtbot
 
 
-def _ctx(*, well="A01", fov="1", tp="0", wells=("A01", "B02", "C03"),
-         fovs=("1", "2"), tps=(0.0, 24.0), selected=()):
-    return SimpleNamespace(
-        state=SimpleNamespace(
-            review_image=ReviewImageState(),
-            preview=SimpleNamespace(selected_well=well),
-            dataset=SimpleNamespace(
-                well_paths={w: f"/tmp/{w}.csv" for w in wells},
-                all_fovs_cache=list(fovs),
-                all_timepoints_cache=list(tps),
-            ),
-            selection=SimpleNamespace(selected_wells=set(selected)),
-        ),
-        runtime=SimpleNamespace(
-            review_image=SimpleNamespace(fov_menu=_Combo(fov), tp_cb=_Combo(tp)),
-        ),
-        widgets=_Widgets(),
-        notify=SimpleNamespace(set_status=lambda msg: None),
-    )
+def _ctx(**kw):
+    """A context on the minimal shell (``tests/_scope_shell``): the scope's page is the inspector's, built when pressed."""
+    return shell_ctx(_QTBOT[0], **kw)
 
 
 @pytest.fixture

@@ -79,3 +79,23 @@ def test_a_channel_s_colour_swatch_is_bound_to_the_staged_tint_and_reset_goes_ba
                  if getattr(w, "toolTip", lambda: "")() == "Reset this channel's color to the default.")
     reset.click()
     assert iv.get_tint(chan) is None and swatch.color().name() == default
+
+
+def test_an_open_brightness_page_shows_the_new_channels_when_the_dataset_s_channels_change(loaded_app, monkeypatch):
+    """Section 7: a page that keeps the old channels says a channel is there that is not, and has none for one that is.
+    A page open while the channel list changes is built again for the new list."""
+    from review.core import inspector_panels
+    from review.features.image_browser.cell_browser import tab_view as cbt
+    from review.features.image_browser.controller import show_image_browser_subtab
+
+    ctx = loaded_app._ctx
+    assert show_image_browser_subtab(ctx, "Cell Browser")
+    chans = list(cbt.cell_browser_channels(ctx))
+    assert inspector_panels.press(ctx.widgets.get("_cell_browser_lut_btn"))
+    binder = ctx.widgets.get("_cell_browser_binder")
+    assert {f"cb_lut_{c}" for c in chans} <= {b.spec.id for b in binder.controls()}
+    monkeypatch.setattr(cbt, "cell_browser_channels", lambda _ctx: [*chans, "NEWCHAN"])
+    cbt.cell_browser_refresh_lut_rows(ctx)
+    ids = {b.spec.id for b in binder.controls()}
+    assert "cb_lut_NEWCHAN" in ids and "cb_tint_NEWCHAN" in ids
+    assert {f"cb_lut_{c}" for c in chans} <= ids

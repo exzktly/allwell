@@ -301,7 +301,9 @@ def _build_lut_page(ctx, panel, lay) -> None:
     binder = ctx.widgets.get("_cell_browser_binder")
     iv = getattr(ctx.state, "image_view", None)
     rows = {}
-    for i, tok in enumerate(cell_browser_channels(ctx)):
+    channels = tuple(cell_browser_channels(ctx))
+    ctx.widgets.register("_cell_browser_lut_built_for", channels)       # what the open page shows (see the refresh below)
+    for i, tok in enumerate(channels):
         lut_spec, tint_spec = cb_controls.channel_specs(tok)
         # The channel's range is the one range component (``widgets.range_page``):
         # minimum, maximum, Auto, and Reset back to what the page opened with.
@@ -346,8 +348,17 @@ def _build_lut_page(ctx, panel, lay) -> None:
 
 
 def cell_browser_refresh_lut_rows(ctx) -> None:
-    """The dataset's channels changed: the Brightness page, when it is open, shows them (it is built from them each time
-    it is pressed, so a closed page has nothing to refresh)."""
+    """The dataset's channels changed: a Brightness page that is open shows the old ones, so it is built again for the
+    new (a closed page is built from the channels each time it is pressed, so has nothing to refresh)."""
+    from review.core import inspector_panels, inspector_service
+
     binder = ctx.widgets.get_or_none("_cell_browser_binder")
+    button = ctx.widgets.get_or_none("_cell_browser_lut_btn")
+    panel = inspector_panels.panel_of(button) if button is not None else None
+    if panel is not None and panel.shown and ctx.widgets.get_or_none("_cell_browser_lut_built_for") != tuple(
+            cell_browser_channels(ctx)):
+        inspector_service.pop(ctx)
+        inspector_panels.press(button)
+        return
     if binder is not None:
         binder.refresh()

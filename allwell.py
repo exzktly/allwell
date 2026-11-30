@@ -718,6 +718,7 @@ class AllWellApp(QMainWindow):
             header=getattr(self, "_header", None),
             band=band,
             mode_bar=getattr(self, "_mode_seg", None),
+            shell=getattr(self, "_shell", None),
             band_insert_at=0,
             desk_only=desk_only,
             page_tabs_host=getattr(review, "_page_tabs_host", None),

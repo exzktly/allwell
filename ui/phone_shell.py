@@ -109,6 +109,9 @@ class PhoneHandles:
     header: QWidget | None = None
     band: QWidget | None = None
     mode_bar: QWidget | None = None
+    #: The window's shell controls (``ui.shell_controls.ShellControls``): the strip's ☰, Wells, Controls and Share are
+    #: adopted into its binder. A window with none (a test) gets a set of the phone shell's own.
+    shell: object | None = None
     #: Inserted before the mode bar / after it, in the band's layout.
     band_insert_at: int = 0
     #: Shown on the desktop, hidden in phone layout.
@@ -1139,6 +1142,9 @@ class PhoneShell(QObject):
         # phone form every other window of the app takes (ui/phone_window.py).
         window.setProperty(phone_window.MAIN_WINDOW_PROP, True)
         self._h = handles
+        from ui.shell_controls import ShellControls
+
+        self._chrome = handles.shell if handles.shell is not None else ShellControls()
         self._settings = settings
         self._filter = _PhoneEventFilter(self)
         self._desk_state: dict | None = None
@@ -1335,7 +1341,6 @@ class PhoneShell(QObject):
         self.menu_button.setObjectName("PhoneMenuButton")
         self.menu_button.setText("☰")
         self.menu_button.setCheckable(True)
-        self.menu_button.clicked.connect(self._on_menu_clicked)
 
         # Back beside ☰ — and Forward with it sideways; upright the bar has no
         # room for both at a touch size, and Forward is in ⋯ (``_fill_menu``).
@@ -1362,7 +1367,6 @@ class PhoneShell(QObject):
         # It keeps its name while its sheet is open, and shows that it is by
         # being checked: closing is the sheet's own Close, and this again.
         self.controls_button.setCheckable(True)
-        self.controls_button.clicked.connect(self.toggle_controls)
 
         # The well picker, one tap from the page: the page's plate and its
         # All / None slide up in a sheet of their own, with the plot left in
@@ -1371,7 +1375,6 @@ class PhoneShell(QObject):
         self.wells_button.setObjectName("PhoneWellsButton")
         self.wells_button.setText("Wells")
         self.wells_button.setCheckable(True)
-        self.wells_button.clicked.connect(self.toggle_wells)
 
         # Share, the fourth permanent slot: it opens the menu of commands the
         # page's own Share button holds (save the figure, copy it, save its
@@ -1382,7 +1385,17 @@ class PhoneShell(QObject):
         self.share_button.setText(SHARE_TEXT)
         self.share_button.setToolTip("Share: save the figure, copy it, or save its data")
         self.share_button.setAccessibleName("Share")
-        self.share_button.clicked.connect(self.open_share)
+        # ☰, Wells and Controls are the shell's valued toggles and Share one of its commands: adopted into the shell
+        # binder (``ui/shell_controls.py``), which writes a press through the actions below and shows the state the
+        # strip reports with ``_note_state`` — no button is checked by hand.
+        chrome = self._chrome
+        chrome.on("navigator", self._want_navigator)
+        chrome.on("wells", self._want_wells)
+        chrome.on("controls", self._want_controls)
+        chrome.on("share", self.open_share)
+        for key, button in (("navigator", self.menu_button), ("wells", self.wells_button),
+                            ("controls", self.controls_button), ("share", self.share_button)):
+            chrome.adopt(key, button)
 
         self._band_spacer = QWidget()
         self._band_spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
@@ -2530,7 +2543,7 @@ class PhoneShell(QObject):
         fit = getattr(sheet, "_aw_fit", None)
         if fit is not None:
             fit.refit_now()
-        self.controls_button.setChecked(True)
+        self._chrome.note(controls_open=True)
         return True
 
     def _fill_inspector(self) -> None:
@@ -2552,7 +2565,7 @@ class PhoneShell(QObject):
         phone_inspector.mount(sheet._aw_mount, self._inspector())
         self._fill_inspector()
         sheet.open()
-        self.controls_button.setChecked(True)
+        self._chrome.note(controls_open=True)
         return True
 
     def inspector_is_open(self) -> bool:
@@ -2659,7 +2672,7 @@ class PhoneShell(QObject):
         """"Wells · 4" — the count is what the plot shows, so it is worth a
         glance from the foot of the screen — checked while the sheet is open."""
         sheet = self._wells_sheet
-        self.wells_button.setChecked(sheet is not None and sheet.isOpen())
+        self._chrome.note(wells_open=sheet is not None and sheet.isOpen())
         fn = self._h.wells_count
         try:
             n = fn() if fn is not None else None
@@ -2670,7 +2683,7 @@ class PhoneShell(QObject):
 
     def _give_band_back(self) -> None:
         band, self._sheet_band = self._sheet_band, None
-        self.controls_button.setChecked(False)
+        self._chrome.note(controls_open=False)
         insp = self._wired_inspector
         if band is None:
             if insp is not None:
@@ -2704,7 +2717,7 @@ class PhoneShell(QObject):
         if not phone_layout.is_on():
             return
         open_ = self._h.navigator_open()
-        self.menu_button.setChecked(open_)
+        self._chrome.note(navigator_open=bool(open_))
         buttons.set_icon(self.menu_button, "x" if open_ else "menu")
         self.menu_button.setToolTip("Close the menu" if open_ else "Menu")
         review = self._h.mode() == "review"
@@ -2776,6 +2789,19 @@ class PhoneShell(QObject):
         fn = self._h.current_page_bar
         bar = fn() if fn is not None else None
         return bar if bar is not None and bar.count() > 0 else None
+
+    def _want_navigator(self, open_: bool) -> None:
+        """☰ chose *open_*: toggle the left panel when it is not already so."""
+        if bool(open_) != bool(self._h.navigator_open()):
+            self._on_menu_clicked()
+
+    def _want_wells(self, open_: bool) -> None:
+        if bool(open_) != bool(self._wells_sheet is not None and self._wells_sheet.isOpen()):
+            self.toggle_wells()
+
+    def _want_controls(self, open_: bool) -> None:
+        if bool(open_) != bool(self._sheet is not None and self._sheet.isOpen()):
+            self.toggle_controls()
 
     def _on_menu_clicked(self) -> None:
         self.close_sheets()

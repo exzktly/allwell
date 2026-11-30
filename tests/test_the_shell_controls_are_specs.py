@@ -188,3 +188,71 @@ def test_a_choice_split_view_declines_leaves_the_rail_where_it_was(window, monke
 def test_the_rail_is_a_spec_on_the_shell_binder(window):
     assert "shell_section" in {b.spec.id for b in window._shell.binder.controls()}
     assert window._review._section_nav.property("specId") == "shell_section"
+
+
+# ── the phone strip ─────────────────────────────────────────────────────────
+
+@pytest.fixture
+def phone_window(qapp):
+    """The real window in phone layout, on a phone-shaped screen."""
+    from allwell import AllWellApp
+    from core import phone_layout
+    from tests._screens import PHONE_UPRIGHT, FakeScreen, place
+    from ui import theme
+
+    with FakeScreen(PHONE_UPRIGHT) as screen:
+        win = AllWellApp(None)
+        win.show()
+        place(win, screen.rect, qapp)
+        win._phone.desk_button.click()
+        _settle()
+        assert phone_layout.is_on()
+        yield win
+        phone_layout.set_on(False)
+        theme.apply_ui_scale(1.0)
+        win.close()
+        win.deleteLater()
+
+
+def test_the_strip_s_buttons_are_specs_on_the_shell_binder(phone_window):
+    phone, shell = phone_window._phone, phone_window._shell
+    bound = {b.spec.id: b.widget for b in shell.binder.controls()}
+    assert bound["shell_navigator"] is phone.menu_button
+    assert bound["shell_wells"] is phone.wells_button
+    assert bound["shell_controls"] is phone.controls_button
+    assert bound["shell_share"] is phone.share_button
+
+
+def test_the_menu_button_writes_the_state_and_follows_the_drawer(phone_window):
+    """Pressed for real; and when the drawer is closed by its owner (a section picked in it), the button follows the state
+    with no hand-set check mark. Wrong implementation: a button that stays checked after the drawer closed."""
+    phone, shell = phone_window._phone, phone_window._shell
+    assert not shell.state.navigator_open and not phone.menu_button.isChecked()
+    phone.menu_button.click()
+    _settle()
+    assert shell.state.navigator_open and phone.menu_button.isChecked() and phone._h.navigator_open()
+    phone.close_drawer()
+    _settle()
+    assert not shell.state.navigator_open and not phone.menu_button.isChecked() and not phone._h.navigator_open()
+
+
+@pytest.mark.parametrize("button, name, field", [("controls_button", "controls", "controls_open"),
+                                                   ("wells_button", "wells", "wells_open")])
+def test_a_sheet_button_writes_what_it_is_pressed_to_and_follows_what_its_owner_reports(
+        phone_window, button, name, field):
+    """Whether a page has a sheet to open depends on the dataset, so the action is the recorder here and the press is
+    real: pressing checks nothing by hand, the action is handed the new value, and the button shows the state the owner
+    reports (the sheet opening, or closing by its own Close)."""
+    phone, shell = phone_window._phone, phone_window._shell
+    widget = getattr(phone, button)
+    seen: list[bool] = []
+    shell.actions[name] = seen.append
+    widget.setEnabled(True)                              # the owner enables it when the page has something for it
+    widget.click()
+    _settle()
+    assert seen == [True]
+    assert not getattr(shell.state, field) and not widget.isChecked(), "the press checked the button by hand"
+    shell.note(**{field: True})                          # the owner opened the sheet
+    assert widget.isChecked()
+    shell.note(**{field: False})                         # the sheet's own Close
+    assert not widget.isChecked()

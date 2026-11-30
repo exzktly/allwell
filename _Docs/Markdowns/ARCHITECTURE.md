@@ -1823,6 +1823,8 @@ allwell/
 │   │                              head (log_formatter), a blank line between entries
 │   ├── panes.py                ← PANE_MODES and the index/name lookups either way —
 │   │                              the roster of the application's three panes
+│   ├── shell_state.py          ← ShellState: the values of the window's own controls (the mode, the
+│   │                              presentation, the rail's section, the phone strip's toggles); Qt-free
 │   ├── process.py              ← owner.pid and pid_alive(): whether the process that
 │   │                              made one of the app's working folders still runs
 │   ├── local_storage.py        ← the app's own files on this machine, as the areas the
@@ -1900,6 +1902,8 @@ allwell/
 │   │                              panel to one left-edge Drawer over the page and gives it back
 │   │                              (§2). Serves all three panes, so it is shared, not Review's;
 │   │                              allwell.py tells it where each panel lives, and it imports no pane
+│   ├── shell_controls.py       ← the window's own controls as specs on one shell binder
+│   │                              (ShellControls: state, actions, note); custom widgets adopted (§8)
 │   ├── phone_shell.py          ← phone layout's Qt half: the top bar, strip and ⋯ menu, the
 │   │                              Controls sheet, the switch both ways, the window fitting its
 │   │                              screen, the live restyle and the rescale pass (§2, §8). Handed every pane widget it moves
@@ -3164,6 +3168,23 @@ The mode bar is a `ModeBar`, not the `SegmentedControl` the rest of the app uses
 for view toggles. Review / Analyze / Datasets are three applications sharing a
 window; switching replaces the whole interface, and the control says so at rest
 by keeping every segment filled (§7).
+
+**The shell's own controls are specs on one binder** (`ui/shell_controls.py`; the values are
+`core/shell_state.ShellState`). `ReviewApp` makes one `ShellControls` when it builds its shell, so every window
+that has a rail has it. The title bar's mode bar, presentation toggle, Refresh, Help and remote-node indicator, the
+rail's section list and the phone strip's ☰, Wells, Controls and Share are custom widgets, so each is **adopted**
+into its spec with its own adapter (`bindingAdapter()` on the `ModeBar` and the `RailNav`, a generic button adapter
+for the buttons), keeping its look and kind; the shell has a `SHELL` home of its own in the spec homes. The valued
+ones (mode, presentation, section, the phone's three toggles) are written by a press through the binder to the
+*action* the control's owner registered with `ShellControls.on` (allwell.py registers the title bar's where its
+handlers live, `ReviewApp` the rail's, `PhoneShell` the strip's), and shown from the state, which the owners keep
+current with `ShellControls.note` (the pane stack changing, the notebook's page, a sheet opening or closing): there is
+no `blockSignals` mirror and no building flag, and a choice an owner declines (Split View leaving the rail's choice
+alone) leaves the state, so the control goes back to where it was. Commands are ACTION specs over the existing
+handlers, adopted because they are icon-only or status buttons an action spec cannot render. `extra["owns_tooltip"]`
+and `extra["owns_enabled"]` tell the binder to leave a tooltip the widget words itself and a button its owner enables
+and disables. What stays hand-built: the phone strip's page button and ⋯ menu button, which open menus of commands
+filled each time they open, and the history buttons, which belong to `PageHistory`.
 
 Directly beneath it, as the rail's own head, is the **dataset control**:
 `app_shell_view._dataset_button`, full rail width, naming the loaded folder and

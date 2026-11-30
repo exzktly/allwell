@@ -9,6 +9,9 @@ checks are the defects a manual sweep found, written as measurements:
 * ``scroll`` — a scroll area whose content is wider than its viewport with no horizontal
   scroll bar, so the rest cannot be reached;
 * ``window`` — a widget that extends past the window's right edge outside any scroll area;
+* ``cut off`` — a control inside a scroll area that runs past the area's right edge (or the window's) while the area
+  shows no horizontal scroll bar and its content as a whole fits: the control is wider than the row it was given, its
+  layout spilled it over the edge, and its end is simply not drawn (:func:`cut_off_controls`);
 * ``figure`` — matplotlib text (a title, an axis label, a note) that falls outside its figure;
 * ``overlap`` — matplotlib text that overlaps other text (a legend over a panel title);
 * ``ticks`` — neighbouring tick labels that run into each other ("10 11 12" drawn as "101112");
@@ -139,6 +142,78 @@ def off_window(window: QWidget) -> list[Finding]:
             right = QRect(origin, w.size()).right()
             if right > width + 2:
                 found.append(Finding("window", _name(w), f"right edge {right}px past a {width}px window"))
+        except RuntimeError:
+            continue
+    return found
+
+
+def _is_control(w: QWidget) -> bool:
+    """Something a person reads or presses as one piece: a button, a field, a choice, a slider, a segmented control.
+    A scroll bar is a slider of the area that holds it, not a control on the page."""
+    from PySide6.QtWidgets import QAbstractSlider, QAbstractSpinBox, QLineEdit, QScrollBar
+
+    from widgets.segmented_control import SegmentedControl
+
+    if isinstance(w, QScrollBar):
+        return False
+    return isinstance(w, (QAbstractButton, QComboBox, QAbstractSpinBox, QLineEdit, QAbstractSlider, SegmentedControl))
+
+
+def _scroll_area_of(w: QWidget, window: QWidget) -> QAbstractScrollArea | None:
+    """The nearest scroll area holding *w* inside *window*, or ``None``."""
+    parent = w.parentWidget()
+    while parent is not None and parent is not window:
+        if isinstance(parent, QAbstractScrollArea):
+            return parent
+        parent = parent.parentWidget()
+    return None
+
+
+def _global_right(w: QWidget) -> int:
+    return w.mapToGlobal(QPoint(w.width(), 0)).x()
+
+
+def cut_off_controls(window: QWidget) -> list[Finding]:
+    """A control whose right edge lies past its scroll area's viewport, or past the window, while the area shows no
+    horizontal scroll bar.
+
+    ``scroll`` sees an area whose *content* is wider than the viewport; this sees a control that is wider than the row
+    the content gave it. A segmented control with four segments (the *Show* row on a plot's Appearance tab: Bars,
+    Beeswarm, Violin, Histogram) in a phone's sheet is the shape: the content widget is exactly the viewport's width,
+    so ``scroll`` is satisfied, while the row's layout places the control's end past the edge, where it is not drawn.
+    An area whose content is itself wider is ``scroll``'s finding, not this one's; a control inside an item view is
+    the view's (``table``). Only the outermost control is named: a segmented control cut off is one finding, not one
+    per segment."""
+    cut: list[QWidget] = []
+    window_right = _global_right(window)
+    for w in visible_widgets(window):
+        try:
+            if w.width() <= 4 or not _is_control(w):
+                continue
+            area = _scroll_area_of(w, window)
+            if not isinstance(area, QScrollArea) or area.widget() is None:
+                continue
+            viewport = area.viewport()
+            if area.horizontalScrollBar().isVisibleTo(window):
+                continue
+            if area.widget().width() > viewport.width() + SCROLL_SLACK_PX:
+                continue                          # the content is wider: ``scroll`` names it
+            edge = min(_global_right(viewport), window_right)
+            if _global_right(w) > edge + SCROLL_SLACK_PX:
+                cut.append(w)
+        except RuntimeError:
+            continue
+    found = []
+    for w in cut:
+        try:
+            if any(other is not w and other.isAncestorOf(w) for other in cut):
+                continue
+            area = _scroll_area_of(w, window)
+            room = min(_global_right(area.viewport()), window_right)
+            text = _plain(w.text()) if isinstance(w, QAbstractButton) else ""
+            found.append(Finding("cut off", _name(w), f"right edge {_global_right(w) - room}px past the edge of "
+                                                      f"{_name(area)} with no horizontal scroll bar"
+                                                      + (f": {text[:30]!r}" if text else "")))
         except RuntimeError:
             continue
     return found
@@ -518,7 +593,7 @@ def dialog_primary_is_default(window: QWidget, binder=None) -> list[Finding]:
 SPEC_CHECKS = (spec_labels_clipped, spec_values_wrong, spec_disabled_without_reason, dialog_primary_is_default)
 
 
-CHECKS = (clipped_text, clipped_scroll_content, off_window, figure_text_outside, figure_text_overlap,
+CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, scroll_slivers, wide_tables, double_carets,
           one_primary, labels_outside_controls, no_empty_band, *SPEC_CHECKS)
 

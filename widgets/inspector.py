@@ -33,7 +33,10 @@ Two things about lending are easy to get wrong, and both are handled here:
 The inspector never closes itself. **Close** emits :attr:`closeRequested` and
 its host — a column beside the page, a sheet over it — decides what closing is.
 A page pushed with ``large=True`` asks the host for its full height through
-:attr:`sizeWanted`.
+:attr:`sizeWanted`, and so does a tab's first page lent with ``large=True`` (a
+panel that scrolls its own long column of settings, whose size says nothing of
+how much it holds: on a phone's half-height sheet its column was left a sliver
+under its header and foot).
 
 A host may also hand it **a page's own buttons** to hold under the header while it is open
 (:meth:`setHeaderActions`): at a desk the inspector stands beside the page, and the buttons that open it —
@@ -206,6 +209,8 @@ class Inspector(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self._tabs: list[tuple[str, str]] = []
         self._tab_widgets: dict[str, QWidget] = {}
+        #: The tabs whose first page asked for the host's full height (``setTabWidget(..., large=True)``).
+        self._tab_large: set[str] = set()
         self._tab_slots: dict[str, QWidget] = {}
         self._tab_enabled: dict[str, bool] = {}
         self._pages: dict[str, list[_Page]] = {}
@@ -297,6 +302,7 @@ class Inspector(QWidget):
             slot.deleteLater()
         self._tabs = [(str(k), str(t)) for k, t in tabs]
         self._tab_widgets = {}
+        self._tab_large = set()
         self._tab_slots = {}
         self._tab_enabled = {k: True for k, _t in self._tabs}
         self._pages = {k: [] for k, _t in self._tabs}
@@ -325,12 +331,15 @@ class Inspector(QWidget):
         return dict(self._tabs).get(key, "")
 
     def setTabWidget(self, key: str, widget: QWidget | None, *,
-                     free_children: bool = False, fill: bool = False, owned: bool = False) -> None:
+                     free_children: bool = False, fill: bool = False, owned: bool = False,
+                     large: bool = False) -> None:
         """Lend *widget* to tab *key* as its first page; ``None`` gives the
         tab's widget back and leaves the tab disabled. *fill* gives the widget
         the tab's whole height (a panel that scrolls its own content) rather
         than the height it asks for. *owned* hands the inspector a page built
-        for it: it is deleted when it leaves, never given back."""
+        for it: it is deleted when it leaves, never given back. *large* asks
+        the host for its full height while the page is on show, as a page
+        pushed ``large`` does."""
         if key not in self._tab_slots:
             raise KeyError(key)
         old = self._tab_widgets.get(key)
@@ -342,7 +351,12 @@ class Inspector(QWidget):
         if widget is not None:
             self._lend(widget, self._tab_slots[key], free_children=free_children, fill=fill, owned=owned)
             self._tab_widgets[key] = widget
+        if widget is not None and large:
+            self._tab_large.add(key)
+        else:
+            self._tab_large.discard(key)
         self._sync_tab_bar()
+        self._sync_size()
         if key == self._current and not self._tab_usable(key) and not self._pages[key]:
             self._current = self._first_usable() or key
             self._show_top()
@@ -757,10 +771,25 @@ class Inspector(QWidget):
             self._stack.setCurrentWidget(self._empty)
         self._sync_tab_bar()
         self._sync_header()
-        size = "full" if stack and stack[-1].large else "half"
-        self._size = size
-        self.sizeWanted.emit(size)
+        self._size = self._wanted()
+        self.sizeWanted.emit(self._size)
         self.pageChanged.emit(self.currentKey())
+
+    def _wanted(self) -> str:
+        """``"full"`` when the page on show asked for the host's full height — pushed ``large``, or a tab's first
+        page lent ``large`` — else ``"half"``."""
+        stack = self._pages.get(self._current or "", [])
+        if stack:
+            return "full" if stack[-1].large else "half"
+        return "full" if self._current in self._tab_large else "half"
+
+    def _sync_size(self) -> None:
+        """Tell the host when the size the page on show asks for changed without the page changing (a tab's first
+        page lent, or given back, while it is on show)."""
+        size = self._wanted()
+        if size != self._size:
+            self._size = size
+            self.sizeWanted.emit(size)
 
     def _sync_header(self) -> None:
         stack = self._pages.get(self._current or "", [])

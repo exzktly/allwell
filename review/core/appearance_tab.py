@@ -75,10 +75,12 @@ def _current_style(ctx) -> QWidget | None:
     return None
 
 
-def page_for(ctx) -> tuple[QWidget, bool] | None:
-    """``(page, fill)``: the Appearance page of the page on screen — the figure's style panel with the page's display
-    options at its top (the panel scrolls itself, so it takes the tab's height), the display options alone, or the
-    style alone — or ``None`` when the page has neither."""
+def page_for(ctx) -> tuple[QWidget, bool, bool] | None:
+    """``(page, fill, large)``: the Appearance page of the page on screen — the figure's style panel with the page's
+    display options at its top (the panel scrolls itself, so it takes the tab's height, and asks for the host's full
+    height: on a phone's half-height sheet its column of settings was a 96–273 px sliver between the sheet's header
+    and the panel's own foot), the display options alone, or the style alone — or ``None`` when the page has
+    neither."""
     root = inspector_panels.current_root(ctx, TAB)
     style = _current_style(ctx)
     if root is not None:
@@ -88,11 +90,11 @@ def page_for(ctx) -> tuple[QWidget, bool] | None:
         if content is not None and inspector_service.inspector(ctx).holds(content):
             # Lent on its own before the figure had a style panel: it stays the page until the tab is filled again,
             # since a lent widget is given back to the place it was lent from.
-            return content, False
+            return content, False, False
         if content is not None and hasattr(style, "setLeading"):
             style.setLeading(content)
-        return style, True
-    return (root[1].content, False) if root is not None else None
+        return style, True, True
+    return (root[1].content, False, False) if root is not None else None
 
 
 def available(ctx) -> bool:

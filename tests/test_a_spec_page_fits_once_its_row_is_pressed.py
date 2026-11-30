@@ -28,8 +28,8 @@ from ui import theme  # noqa: E402
 from tests.test_nanowell_subset_fits_a_phone import _Sheet  # noqa: E402
 
 #: The checks run on an open page: the spec checks, and the page tour's clipping and overflow checks.
-PAGE_CHECKS = (*lc.SPEC_CHECKS, lc.clipped_text, lc.clipped_scroll_content, lc.off_window, lc.scroll_slivers,
-               lc.double_carets, lc.labels_outside_controls)
+PAGE_CHECKS = (*lc.SPEC_CHECKS, lc.clipped_text, lc.clipped_scroll_content, lc.cut_off_controls, lc.off_window,
+               lc.scroll_slivers, lc.double_carets, lc.labels_outside_controls)
 
 
 def _row(ctx, text: str):
@@ -309,13 +309,33 @@ def _sideways_sheet() -> tuple[int, int]:
             PHONE_SIDEWAYS.height() - phone_layout.touch_px(unit, phone_layout.TOUCH_ROW_PT))
 
 
-@pytest.mark.parametrize("held", ["upright", "sideways"])
-@pytest.mark.parametrize("case, build, find_row", CASES, ids=[c[0] for c in CASES])
+#: ``(case, held) -> PHONE_SHEET_TRACKER row``: the pages that do not fit a phone once its touch sizes apply. Each is
+#: ``xfail(strict=True)``, so the fix that makes one fit fails the run until its entry goes. Empty: measured with the
+#: touch sizes applied, all thirty pages fit upright and sideways on the minimal shell's datasets (the full app's
+#: misfits, PHONE_SHEET_TRACKER P11 and P14, come from long column names those datasets do not carry).
+DOES_NOT_FIT_AT_TOUCH_SIZES: dict[tuple[str, str], str] = {}
+
+
+def _phone_cases():
+    for case, build, find_row in CASES:
+        for held in ("upright", "sideways"):
+            row = DOES_NOT_FIT_AT_TOUCH_SIZES.get((case, held))
+            marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"PHONE_SHEET_TRACKER {row}")] if row else []
+            yield pytest.param(case, build, find_row, held, marks=marks, id=f"{case}-{held}")
+
+
+@pytest.mark.parametrize("case, build, find_row, held", list(_phone_cases()))
 def test_the_page_fits_a_phone(case, build, find_row, held, qtbot, tmp_path, qapp, monkeypatch):
     """The inspector is the phone's Controls sheet: a surface of the sheet's size (432 x 818 on a 432 x 936 phone held
-    upright; the right-hand panel sideways), registered as the phone's host as ``PhoneShell`` registers one."""
+    upright; the right-hand panel sideways), registered as the phone's host as ``PhoneShell`` registers one, with the
+    phone's touch sizes on the page and the sheet (``tests/_touch_sizes.py``: the type scale, the touch unit, the
+    application style sheet and the rescale of what the widgets froze, as entering phone layout applies them) — a page
+    measured at the desk's sizes in a phone-sized frame fitted where the phone's controls do not (tracker row P3)."""
+    from PySide6.QtWidgets import QComboBox, QWidget
+
     from core import phone_layout
     from review.core import inspector_service as svc
+    from tests._touch_sizes import touch_sizes
 
     screen, size = (PHONE_UPRIGHT, (432, 818)) if held == "upright" else (PHONE_SIDEWAYS, _sideways_sheet())
     with FakeScreen(screen):
@@ -328,5 +348,20 @@ def test_the_page_fits_a_phone(case, build, find_row, held, qtbot, tmp_path, qap
         sheet.holder.setStyleSheet(theme.qss())
         svc.set_phone_host(ctx, sheet)
         pump(qapp, 20, 100)
-        findings = _measure(ctx, find_row(ctx), sheet.holder, qtbot)
+        # The page was built at the desk, as the app builds one before the phone's layout is entered: its widgets and
+        # the inspector's are brought to the phone's sizes, then the page's row is pressed and the page built at them.
+        tops = (ctx.window, sheet.holder, svc.inspector(ctx))
+        with touch_sizes(qapp, screen, [w for top in tops for w in (top, *top.findChildren(QWidget))]) as unit:
+            ctx.window.setStyleSheet(theme.qss())
+            sheet.holder.setStyleSheet(theme.qss())
+            pump(qapp, 20, 100)
+            findings = _measure(ctx, find_row(ctx), sheet.holder, qtbot)
+            # The page is measured at the phone's sizes, not the desk's: its tallest choice or button stands at least
+            # a thumb's touch floor (the style sheet's floor; a page of a lone Stepper, which the phone shell gives a
+            # touch form of its own, has neither).
+            floor = phone_layout.touch_px(unit, phone_layout.TOUCH_MIN_PT)
+            heights = [w.height() for w in lc.visible_widgets(sheet.holder)
+                       if w.property("specId") and isinstance(w, (QComboBox, QAbstractButton))]
+            assert not heights or max(heights) >= floor - 1, (
+                f"{case}: the page's controls are {max(heights)} px tall, the touch floor {floor}")
     assert findings == [], f"{case} on a phone held {held}:\n{_say(findings)}"

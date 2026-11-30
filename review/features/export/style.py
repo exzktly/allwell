@@ -204,7 +204,7 @@ def launch_export_editor(win, fig, default_name: str, *, plot_bg: str = "",
         prepare_sidebar(win, sb, fig, canvas)
         ctx = getattr(win, "_ctx", None)
         if ctx is not None:
-            inspector_service.open_tab_with(ctx, "appearance", sb, fill=True)
+            inspector_service.open_tab_with(ctx, "appearance", sb, fill=True, large=True)
         return _ExportEditorSession(sb)
     except Exception as exc:
         QMessageBox.warning(win if isinstance(win, QWidget) else None,

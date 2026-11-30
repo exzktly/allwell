@@ -636,7 +636,8 @@ def test_a_value_no_entry_holds_never_shows_a_heading_or_a_rule_as_the_choice(qa
     first = heading("Intensity") if rule == "heading" else separator()
     store = MappingStore({"page.metric": "gone"})
     binder = Binder(store)
-    built = render_rows(_Rows(), [_choice(options=(first, Option("a", "Alpha"), Option("b", "Beta")))], binder)
+    host = _Rows()                              # held: the rows own the combo, and a dropped host deletes it
+    built = render_rows(host, [_choice(options=(first, Option("a", "Alpha"), Option("b", "Beta")))], binder)
     binder.refresh()
     combo = built["metric"].widget
     assert combo.currentIndex() == -1 and combo.currentText() == ""
@@ -648,3 +649,41 @@ def test_a_value_no_entry_holds_never_shows_a_heading_or_a_rule_as_the_choice(qa
     store.values["page.metric"] = "gone"
     binder.refresh()
     assert combo.currentText() == "Beta", "a normal entry stays as it was when the value is unknown (unchanged behaviour)"
+
+
+def test_a_tap_on_a_greyed_control_shows_its_reason_in_phone_layout_only(qapp):
+    """A phone has no hover, so a greyed control's tooltip is never read there (tracker row V9, the user's decision): a
+    tap shows the reason beside it. Wrong implementations this separates: no tap handling (nothing is shown), a tap that
+    shows the plain tooltip rather than the reason, a bubble at the desk too, or one on an enabled control."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QToolTip
+
+    from core import phone_layout
+
+    store = MappingStore({"page.metric": "a", "locked": True})
+    binder = Binder(store)
+    band = _band(qapp)
+    spec = _choice(tooltip="What each dot is.", disabled=lambda s: "Nothing to measure." if s.read("locked") else None)
+    built = render_band(band, [spec], binder)
+    band.show()
+    binder.refresh()
+    w = built["metric"].widget
+
+    def tap():
+        QToolTip.hideText()
+        QApplication.processEvents()
+        QTest.mouseClick(w, Qt.MouseButton.LeftButton, pos=QPoint(4, 4))
+        QApplication.processEvents()
+        return QToolTip.text() if QToolTip.isVisible() else ""
+
+    try:
+        assert tap() == "", "a bubble at the desk, where hovering already shows the reason"
+        phone_layout.set_on(True)
+        assert tap() == "Nothing to measure.", "a tap on a greyed control in phone layout did not show its reason"
+        store.values["locked"] = False
+        binder.refresh()
+        assert w.isEnabled() and tap() == "", "a tap on a usable control showed a reason"
+    finally:
+        phone_layout.set_on(False)
+        QToolTip.hideText()

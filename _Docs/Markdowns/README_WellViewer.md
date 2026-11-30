@@ -11387,7 +11387,9 @@ recognises both screens and offers phone layout on either, whichever way the
 phone is held, and at any display scale the remote desktop uses (100 %,
 125 %, 150 % and so on). If the remote desktop is set to a resolution other than the
 Duo's own and no offer appears, tap the phone icon to switch. Buttons stay a
-thumb's size and text stays at the chosen text size on each.
+thumb's size and text stays at the chosen text size on each. A greyed control
+says why when you tap it: the reason you would see by hovering at a desk
+appears beside it for a few seconds.
 
 - **Folded**, the screen is a little wider than a regular phone's and laid out
   like one: one column, the controls at the bottom.

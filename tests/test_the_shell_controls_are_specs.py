@@ -292,6 +292,23 @@ def test_a_strip_button_the_page_cannot_use_is_greyed_with_its_reason_and_loses_
     assert widget.property(REASON_PROPERTY) == "" and reason not in widget.toolTip()
 
 
+def test_a_tap_on_a_greyed_strip_button_shows_its_reason(phone_window):
+    """Tracker row V9: on the real phone strip, tapping the greyed Controls button shows "This page has no controls"
+    beside it, since a phone never hovers. Wrong implementation: the reason left on a tooltip nothing ever shows."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QToolTip
+
+    widget, shell = phone_window._phone.controls_button, phone_window._shell
+    shell.note(controls_usable=False)
+    assert not widget.isEnabled()
+    QToolTip.hideText()
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton, pos=QPoint(4, 4))
+    _settle()
+    assert QToolTip.isVisible() and QToolTip.text() == "This page has no controls"
+    QToolTip.hideText()
+
+
 def test_the_phone_shell_reports_what_each_page_has_and_the_strip_follows(phone_window, monkeypatch):
     """Through the owner's own refresh: a page with no Share menu greys Share, with the reason, and a page with one
     enables it again."""

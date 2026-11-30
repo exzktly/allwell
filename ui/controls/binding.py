@@ -36,6 +36,7 @@ from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QWidget
 
 from core.safe import swallow
+from ui.controls import reason_tap
 from ui.controls.spec import ControlSpec, _always
 
 #: The attribute a rendered control carries its :class:`Bound` in.
@@ -283,6 +284,8 @@ class Binder:
         if not spec.extra.get("owns_enabled"):
             widget.setEnabled(reason is None)
         widget.setProperty(REASON_PROPERTY, reason or "")
+        if reason:
+            reason_tap.watch(widget)            # a phone has no hover: a tap on the greyed control shows the reason
         if not spec.extra.get("owns_tooltip"):
             tip = spec.tooltip_for(store)
             widget.setToolTip(tip if not reason else (f"{tip}\n\n{reason}" if tip else reason))

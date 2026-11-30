@@ -23498,6 +23498,10 @@ A control is written once, as data, and rendered into whichever home asks for it
   measured checks below ask a widget on screen what it should show. A refresh drops the records of widgets Qt has
   deleted, leaves a widget that has no parent yet unshown (shown unparented, a widget becomes a window of its own),
   and never overwrites a text field while it is being typed in (`isModified`) from another control's refresh.
+  A greyed control's reason goes on its tooltip and its `disabledReason` property; since a phone never hovers, the
+  first time a control is greyed the binder also installs `ui/controls/reason_tap.py`'s filter on it, which, in phone
+  layout only, answers a tap on the greyed control by showing the reason beside it (Qt hands a press on a disabled
+  widget to its own event filters before dropping it). The filter sits on those controls, never on the application.
   **A spec-bound widget is never shown, hidden or enabled by hand**: a hand-written `setVisible` or `setEnabled` is
   undone by the next refresh, so what a control offers goes in its `visible` and `disabled` predicates (a group the
   page hides whole is `Binder.attach_group`'s).

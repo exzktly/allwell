@@ -127,6 +127,13 @@ def test_optimizer_window_optimize_is_the_default_and_typed_fields_reach_state(l
     win.show()                                              # non-modal, as it is used
     optimize = ctx.widgets.get("_cell_gating_opt_btn")
     assert optimize.isDefault() and optimize.property("variant") == "primary"
+    # The measured check every converted dialog is asked (tracker M4): this one needs a loaded app, so it is asked here.
+    from tests._layout_checks import dialog_primary_is_default
+
+    from PySide6.QtWidgets import QDialog
+
+    assert isinstance(win, QDialog), "the check measures a dialog only; the optimizer must be one for it to mean anything"
+    assert dialog_primary_is_default(win) == [], "the optimizer's one primary is not its default"
     weight = ctx.widgets.get("_cell_gating_opt_weight_edit")
     weight.setText("10")
     assert ctx.widgets.get("_cell_gating_opt_binder").store.read("opt.weight") == "10"

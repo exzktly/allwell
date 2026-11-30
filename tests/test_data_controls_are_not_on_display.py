@@ -45,7 +45,7 @@ DATA_CONTROLS: dict[str, list[tuple[str, str]]] = {
         ("_scatter_apply_gates_btn", "keeps only the gated cells: a subset of the cloud"),
     ],
     "Heat Map": [
-        ("_heatmap_repset_avg_cb", "replaces each well's value with its replicate set's average"),
+        ("panel:_heatmap_statistics_btn", "replaces each well's value with its replicate set's average"),
         ("row:Statistics", "the statistic of the ± the grid prints and the replicate unit of that ±"),
     ],
     "Cell Browser": [("_cell_browser_source_seg", "which image the crops are cut from")],

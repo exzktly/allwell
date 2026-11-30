@@ -377,7 +377,11 @@ def test_heatmap_count_cells_recompute_from_the_exported_cells(
     # Switch to the one metric that IS a row count, and compare the recomputed
     # count per grid cell against the drawn image. ``get_array()`` is a masked
     # array — the NaN cells are masked, not zero — so it is filled first.
+    from tests._fold_change_page import open_row
+
+    open_row(ctx, "Statistics")                 # Aggregation is on the page built when its row opens
     metric_cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
+    assert metric_cb is not None, "the Statistics page did not build the Aggregation choice"
     if metric_cb is not None:
         metric_cb.setCurrentText(METRIC_COUNT)
         redraw_heatmap(ctx)

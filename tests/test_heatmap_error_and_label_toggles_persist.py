@@ -76,7 +76,6 @@ def _built_session(saved: dict):
     # The widgets ``apply_persisted_settings`` takes as proof that the tab is built; the toggles themselves are the
     # page's specs, kept on the slice by a binder this stub context has none of.
     registry.register("_heatmap_scale_cb", _Combo(["Auto", "Fixed"]))
-    registry.register("_heatmap_repset_avg_cb", _Check())
     ctx = SimpleNamespace(
         window=app,
         state=SimpleNamespace(feature_slice=slices.get, heatmap=hm),
@@ -156,6 +155,9 @@ def test_a_reset_moves_the_switches_with_the_slice(qtbot, mini_dataset):
     names = {"show_error": "_heatmap_show_error_cb", "label_from_sample_map": "_heatmap_sample_labels_cb",
              "log_scale": "_heatmap_log_scale_cb", "repset_avg": "_heatmap_repset_avg_cb"}
     hm.show_error, hm.label_from_sample_map, hm.log_scale, hm.repset_avg = True, False, True, True
+    from tests._fold_change_page import open_row
+
+    open_row(ctx, "Statistics")                 # Rep-set avg is on the page built when its row opens
     ctx.widgets.get("_heatmap_binder").refresh()
     assert [ctx.widgets.get(n).isChecked() for n in names.values()] == [True, False, True, True]
 

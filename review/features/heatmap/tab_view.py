@@ -129,17 +129,17 @@ def build_heatmap_tab(ctx, parent: QWidget) -> None:
     # Statistics, on the Data tab: the replicate-set average changes the number each cell of the grid holds, and
     # the error statistic and its replicate unit decide the ``±`` that Show ± error prints — all three change
     # what is computed, not how it is drawn (``review/core/statistics_panel.py``). The page's own two controls
-    # (Aggregation, then Rep-set avg) sit above the shared toggles.
-    from review.core.statistics_panel import make_kept_statistics_panel
-    stats_btn, stats_panel, stats_l = make_kept_statistics_panel(
-        ctx, band, binder, tooltip="How each cell's number is computed: a replicate set's average in place of its wells', "
-                           "and the statistic (SEM or SD) and replicate unit of the ± that Show ± error prints")
-    own_stats = QWidget(stats_panel)
-    own_l = QVBoxLayout(own_stats)
-    own_l.setContentsMargins(0, 0, 0, 0)
-    own_l.setSpacing(stats_l.spacing())
-    render_rows(ColumnRows(own_stats, own_l), placed("data", "Statistics"), binder, registry=reg)
-    stats_l.insertWidget(0, own_stats)
+    # (Aggregation, then Rep-set avg) sit above the shared toggles. All specs, so the page is built for the inspector
+    # each time the row opens and deleted when it leaves.
+    from review.core.statistics_panel import make_statistics_panel
+
+    stats_btn = make_statistics_panel(
+        ctx, band, binder,
+        lead=lambda panel, lay: render_rows(ColumnRows(panel, lay), placed("data", "Statistics"), binder,
+                                            registry=reg),
+        tooltip="How each cell's number is computed: a replicate set's average in place of its wells', "
+                "and the statistic (SEM or SD) and replicate unit of the ± that Show ± error prints")
+    reg.register("_heatmap_statistics_btn", stats_btn)
 
     # The Layout toggle first in the action zone, so Display / Save /
     # Properties stay flush to the right edge where every other tab has them.

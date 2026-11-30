@@ -249,15 +249,24 @@ def _heatmap_page(qtbot, tmp_path):
     return ctx
 
 
+def _open_heatmap_statistics(ctx):
+    """Aggregation and Rep-set avg are on the Statistics page, built for the inspector when its row opens."""
+    from tests._fold_change_page import open_row
+
+    open_row(ctx, "Statistics")
+
+
 def _heatmap_views(ctx):
     """Aggregation's options follow the active Property, and Empty cell's offer the grid's selected cell."""
     def prop(metric):
         def show():
+            _open_heatmap_statistics(ctx)
             ctx.state.channel.active_metric = metric
             ctx.widgets.get("_heatmap_binder").refresh()
         return show
 
     def cell():
+        _open_heatmap_statistics(ctx)
         ctx.widgets.get("_heatmap_layout_table").setCurrentCell(0, 0)
         ctx.widgets.get("_heatmap_binder").refresh()
     return [("mean intensity", prop("mean_intensity")), ("total intensity", prop("total_intensity")),

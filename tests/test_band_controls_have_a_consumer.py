@@ -1,7 +1,6 @@
 """A tab only offers the SEM/SD band control if its own draw path reads the flag.
 
-``core.statistics_panel.make_statistics_panel`` (and ``make_kept_statistics_panel``)
-build the Statistics row holding the shared SEM/SD choice. The setting is
+``core.statistics_panel.make_statistics_panel`` builds the Statistics row holding the shared SEM/SD choice. The setting is
 **app-global**: the spec writes it through ``core.plot_toggles.toggle_sem``, which
 flips ``PlotState.use_sem`` — the flag every aggregate plot path reads. So
 mounting the row on a tab whose renderer never reads that flag gives the user a
@@ -29,8 +28,8 @@ import pytest
 from tests._repo_scan import REPO_ROOT, python_sources, rel
 from tests._repo_scan import parse_source
 
-#: The two builders of the Statistics row. Their own module defines them and calls neither.
-_HELPERS = ("make_statistics_panel", "make_kept_statistics_panel")
+#: The builder of the Statistics row. Its own module defines it and does not call it.
+_HELPERS = ("make_statistics_panel",)
 _FLAG = "use_sem"
 
 

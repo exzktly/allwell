@@ -23,10 +23,12 @@ from core.safe import swallowed
 _logger = logging.getLogger("review")
 
 
-# The three widgets ``apply_persisted_settings`` treats as proof that the Heat
-# Map tab has been built. Named once so the save side and the restore side
-# cannot come to disagree about what "built" means.
-_BUILT_MARKERS = ("_heatmap_cmap_cb", "_heatmap_scale_cb", "_heatmap_repset_avg_cb")
+# The widgets ``apply_persisted_settings`` treats as proof that the Heat Map tab
+# has been built. Named once so the save side and the restore side cannot come to
+# disagree about what "built" means. Both live on the page's Display root, which
+# is built with the page; the Statistics page's controls are not markers, being
+# built for the inspector when that row opens.
+_BUILT_MARKERS = ("_heatmap_cmap_cb", "_heatmap_scale_cb")
 
 
 def _tab_was_built(app) -> bool:
@@ -185,9 +187,8 @@ def apply_persisted_settings(ctx) -> None:
         return
     cmap_cb = ctx.widgets.get_or_none("_heatmap_cmap_cb")
     scale_cb = ctx.widgets.get_or_none("_heatmap_scale_cb")
-    rs_cb = ctx.widgets.get_or_none("_heatmap_repset_avg_cb")
     # Bail until the tab is built; init/build will call us again.
-    if cmap_cb is None and scale_cb is None and rs_cb is None:
+    if cmap_cb is None and scale_cb is None:
         return
 
     cmap = str(settings.get("cmap") or "")

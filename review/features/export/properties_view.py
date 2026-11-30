@@ -322,6 +322,14 @@ class _SectionRows:
                 any(bool(w.property("specWanted")) for w in ws)))
 
 
+class _ProfileCombo(QComboBox):
+    """The Profile field: a combo over the built-in and the user's presets. Choosing one is the ``profile`` command, so
+    the adapter's signal is what the binder takes for the person pressing it (its value is not state)."""
+
+    def bindingAdapter(self):  # noqa: N802 — Qt naming
+        return (self.currentText, self.setCurrentText, self.currentTextChanged)
+
+
 class _LogBaseCombo(QComboBox):
     """The log-base field: an editable combo over ``LOG_BASE_CHOICES`` that takes any base typed. Its value is the text
     as it stands; a base at or below 1 is not rejected here but falls back to 10 where the axis is drawn
@@ -545,11 +553,13 @@ class ExportStyleSidebar(QWidget):
         """Properties → Profile & format."""
         # ── Profile & format ────────────────────────────────────────────────
         s_profile = kit.section("Profile & format", facet="profile", expanded=True)
-        self._profile_combo = QComboBox()
+        self._profile_combo = _ProfileCombo()
         self._profile_combo.addItems(_get_all_profile_names(self._app))
         self._profile_combo.setCurrentText(str(self._prefs.get("export_profile", "Custom")))
-        self._profile_combo.currentTextChanged.connect(lambda _t: self._on_profile_selected())
         kit.add_row(s_profile, "Profile", self._profile_combo, "export_profile")
+        # Choosing a preset is a command (the ``profile`` action spec): it writes a whole bundle of other preferences,
+        # through ``_on_profile_selected``, which the combo's change signal runs by way of the binder.
+        adopt(style_controls.BY_ID["profile"], self._profile_combo, self._binder, registry=_AttrRegistry(self))
 
     def _build_scatter_sections(self, kit: _SectionGrid) -> None:
         """Properties → Density and Gates, on the per-cell scatter only."""

@@ -24,10 +24,9 @@ The two **log bases** (X and Y) are specs bound to ``pref.x_log_base`` / ``pref.
 adopts (``properties_view._LogBaseCombo``: an *editable* combo, since any number above 1 is a base and the builder's
 choice is a closed list). Their value is the base as named (``"10"``, ``"e"``, ``"1.5"``), which is what is stored.
 
-Not specs, each for a reason of kind:
-
-* **Profile** (a combo of presets): choosing one writes a whole bundle of other keys, and the list of presets is the
-  user's own (``style._get_all_profile_names``); it is a command with a value, which no kind here is.
+The **Profile** combo (presets) is a command, the action spec ``profile`` in ``controls``: choosing one writes a whole bundle
+of other keys (``PrefStore.apply_values`` routes the keys a spec is bound to), the list of presets is the user's own
+(``style._get_all_profile_names``), and the sidebar adopts its combo as the action's widget so it keeps its look.
 
 The **gate list** and the **draw-order lists** carry state that is not a preference (the gate names, the replicate-set and
 well order): they are specs of ``controls.StyleStore`` (``style.gate_names``, ``style.line_order_rsets``,

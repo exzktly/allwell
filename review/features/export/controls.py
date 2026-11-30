@@ -242,6 +242,10 @@ class StyleStore:
     def reset(self) -> None:
         self.sidebar._reset_defaults()
 
+    def apply_profile(self) -> None:
+        """The preset the Profile combo names, applied: its bundle of preferences, routed like any edit."""
+        self.sidebar._on_profile_selected()
+
     def save_preset(self) -> None:
         self.sidebar._save_preset()
 
@@ -633,6 +637,10 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="line_order_wells", kind=k.TEXT, label="Well order", place=k.appearance("Layout"),
                 bind="style.line_order_wells", label_hidden="the list is headed with its own title",
                 visible=lambda s: s.facet_live("draw_order") and not s.rep_sets_active()),
+    # The Profile field: choosing a preset writes a whole bundle of other preferences (``ExportStyleSidebar.
+    # _on_profile_selected``), so it is a command, whose widget is the sidebar's combo of presets (adopted).
+    ControlSpec(id="profile", kind=k.ACTION, label="Profile", place=k.appearance("Profile & format"),
+                button=k.DEFAULT, on_press=lambda s: s.apply_profile()),
     # The footer's three commands.
     ControlSpec(id="reset", kind=k.ACTION, label="Reset", place=k.Placement(k.DIALOG_FOOT), button=k.DEFAULT,
                 on_press=lambda s: s.reset()),

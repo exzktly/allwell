@@ -41,7 +41,8 @@ def test_the_specs_carry_the_labels_and_tooltips_the_buttons_had():
     assert [s.id for s in ss.specs(with_fov=False)] == ["stat_spread"]
     assert spread.place.group == fov.place.group != "", "the two sit in one row on a Statistics page"
     assert {s.place.group for s in ss.specs(grouped=False)} == {""}
-    assert spread.disabled(None) is None and fov.disabled(None) is None
+    assert spread.disabled(None) is None
+    assert ss.FOV_DISABLED_REASON == "Turn off replicate sets to choose per-FOV spread"
 
 
 def test_writing_a_path_flips_the_state_once_and_a_write_of_the_value_in_force_does_nothing(monkeypatch):
@@ -63,6 +64,61 @@ def test_writing_a_path_flips_the_state_once_and_a_write_of_the_value_in_force_d
     assert ss.read(ctx, ss.SPREAD_PATH) is True and ss.read(ctx, ss.FOV_PATH) is False
     with pytest.raises(KeyError):
         ss.read(ctx, "stat.other")
+
+
+# ── greyed while replicate sets are active ───────────────────────────────────
+
+def test_the_fov_switch_is_greyed_with_its_reason_while_replicate_sets_are_active(qtbot, mini_dataset):
+    """Pressed through a real page's Statistics row: enabled with no set, greyed with the reason with one, enabled
+    again once it is removed. The stored value is not touched by the greying.
+
+    The fixture separates the right predicate (``plot_replicate_sets``, the answer Bar's Pool uses) from the obvious
+    wrong ones: a *hidden* set is a selection but not an active set, so "any selection" greys the switch here and
+    the right rule does not."""
+    from PySide6.QtWidgets import QApplication, QToolButton, QWidget
+
+    from domain.selections_format import make_selection
+    from review.core import inspector_panels as panels
+    from review.core import inspector_service as svc
+    from review.core import selection_controller as sc
+    from review.core import statistics_specs as ss
+    from tests._minimal_shell import build_page
+
+    ctx, window, _frame, _bands = build_page(qtbot, "Line Graphs", mini_dataset)
+    (row,) = [b for b in window.findChildren(QToolButton)
+              if (p := panels.panel_of(b)) is not None and p.title == "Statistics"]
+    wells = sorted(ctx.state.dataset.well_paths)[:2]
+    ctx.state.selection.selections = []
+    ctx.state.plot.use_fov_replicates = True
+    assert panels.press(row)
+
+    def switch():
+        page = svc.inspector(ctx).currentWidget()
+        (found,) = [w for w in page.findChildren(QWidget)
+                    if w.property("specId") == "stat_fov"]
+        return found
+
+    assert switch().isEnabled(), "greyed with no replicate set"
+
+    # A hidden set is a selection, not an active set: still enabled.
+    ctx.state.selection.selections = [make_selection(name="Treated", wells=wells, hidden=True)]
+    sc.invalidate_stats_cache(ctx)
+    QApplication.processEvents()
+    assert switch().isEnabled(), "greyed by a hidden set: the rule is 'any selection', not 'a set is active'"
+
+    ctx.state.selection.selections = [make_selection(name="Treated", wells=wells)]
+    sc.invalidate_stats_cache(ctx)
+    QApplication.processEvents()
+    assert not switch().isEnabled()
+    assert ss.FOV_DISABLED_REASON in switch().toolTip() and switch().toolTip().endswith(ss.FOV_DISABLED_REASON)
+    assert ctx.state.plot.use_fov_replicates is True, "greying the switch changed the stored value"
+
+    ctx.state.selection.selections = []
+    sc.invalidate_stats_cache(ctx)
+    QApplication.processEvents()
+    assert switch().isEnabled()
+    assert ctx.state.plot.use_fov_replicates is True
+    svc.close(ctx)
 
 
 # ── Batch Export's rows ──────────────────────────────────────────────────────

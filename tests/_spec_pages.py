@@ -297,7 +297,14 @@ def _barplot_views(ctx):
         show()
         _per_sample_controls(ctx)
         ctx.widgets.get("_bar_binder").refresh()
-    return [("bars, significance on", show), ("violins", violin), ("per-sample controls", per_sample)]
+    def no_sets():
+        # No replicate set on the plate: the one state that offers Spread across FOVs (greyed while a set is active),
+        # last because it empties the selections the other views rely on.
+        show()
+        ctx.state.selection.selections = []
+        ctx.widgets.get("_bar_binder").refresh()
+    return [("bars, significance on", show), ("violins", violin), ("per-sample controls", per_sample),
+            ("no replicate sets", no_sets)]
 
 
 def _spatial_page(qtbot, tmp_path):

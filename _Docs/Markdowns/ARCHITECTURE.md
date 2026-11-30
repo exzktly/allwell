@@ -691,14 +691,18 @@ write goes through `plot_toggles.toggle_sem` / `toggle_fov_replicates`, which fl
 the state, call `statistics_specs.refresh_all` (every binder that `follow`s the
 specs is refreshed, and with it the row's summary) and then call the callables in
 `ctx.runtime.sem.observers` / `fov.observers`, which the Properties sidebar's own
-Statistics segment still listens to; there is no list of buttons. A page whose
+Statistics segment still listens to; there is no list of buttons. The *Spread across FOVs* switch is greyed, saying "Turn off replicate sets to choose
+per-FOV spread", while replicate sets are active (`plot_members.plot_replicate_sets`, the answer Bar's *Pool
+replicates* uses); that is presentation only — the stored `use_fov_replicates` is untouched and no computation reads
+the greying — and group changes reach it through `invalidate_stats_cache` / `note_group_visibility_changed`, both of
+which call `refresh_fov_btn_state`. A page whose
 Statistics page holds only the shared specs (Line Graphs, Response Curves, the
 aggregate scatter) gets `make_statistics_panel`'s page, built for the inspector each
 time it opens and deleted when it leaves (`make_spec_panel`); a page that adds its own
 statistical choices above the shared ones — the Bar tab's *Pooled*, the Heat Map's
 *Aggregation* and *Rep-set avg* — gets `make_kept_statistics_panel`'s, whose content
 is built once and lent, because those rows' widgets are registered names other code
-reads. Neither control is ever greyed. A page
+reads. A page
 whose display options held nothing but those (Line Graphs, Response Curves, the
 aggregate scatter) has no display panel, and its Appearance tab is its figure's
 style alone. `tests/test_data_controls_are_not_on_display.py` builds

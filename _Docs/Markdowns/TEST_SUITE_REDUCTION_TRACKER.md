@@ -170,7 +170,37 @@ its own `COVERAGE_FILE`, saved per lane as the baseline.
 
 ## Plan
 
-Pending the go-ahead on the measurement report.
+Proposed, and awaiting the go-ahead. The estimates are lines removed net of
+anything added (a shared helper, a parametrisation table), made from the
+duplication measurements above; each step's real figure replaces its estimate
+in its rows.
+
+| Step | What | Estimated net lines | How it is proven |
+|---|---|---:|---|
+| 1a | Delete the `os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")` lines `tests/conftest.py` already runs before collection (194 files), and the `import os` each leaves unused | ~350 | Lane passes, same collected count; ruff F401 |
+| 1b | Delete the 132 file-local `qapp` fixtures that duplicate pytest-qt's session `qapp` (same object: one `QApplication` per process; pytest-qt only adds an application name, which no app or test code reads) | ~650 | Same |
+| 1c | Move the 85 groups of identical helpers/fixtures (the five-file `_mk_ctx`, the seven-file Analyze `tab`, the remote `plate`/`host`/`_fresh_registry`, `_point_at`, `_close_figures`, `_settle`, …) into `tests/` support modules | ~650 | Same |
+| 2a | Parametrise the 107 groups of tests identical up to literals, outside `test_guards_bite.py` | ~450 | Same count of test *ids* (parametrised); each case keeps its reason as an id |
+| 2b | CZI and ND2 importers: one parametrised test over both copies of the app code where their tests match after renaming (≈ half of 2,828 lines), keeping both copies covered | ~700–1,000 | Mutation in each copy, caught by the merged test's case for it |
+| 3 | Per-site re-checks of whole-tree guards (`test_job_queue_view.py:165`, `test_variables_tab.py:1684`, `test_remote_dialogs_follow_the_design_language.py:96`, …) | ~30 | Mutation per row (the rule's §) |
+| 4 | Dead patches of moved seams (four `raising=False` lines) | ~4 | Lane passes; the real seam's patch is beside each |
+| 5 | Docstrings that repeat another file's explanation (16 verbatim repeats; paraphrases found by reading) | ~100–300 | No assertion changes |
+
+**Total: roughly 3,000–3,500 lines, about 1% of the suite.** That is the
+honest ceiling of removing repetition: what makes the suite large is 16,229
+distinct test functions, 70,561 blank lines and 53,354 lines of docstring,
+not copies. Reducing it substantially would mean removing tests that each
+check something different, which the rule above allows only when a mutation
+shows another test catches the same defect — a per-test mutation sweep, far
+costlier than these steps and best piloted on one large file first.
+
+Decisions needed before cutting:
+
+- **R1.** `test_theme_selectors.py::test_every_style_hook_resolves` skips for
+  ever (`importorskip("theme")`) and would fail on 86 hooks if pointed at
+  `ui.theme`. Fixing the import makes the suite red until those 86 are styled,
+  rolled into `UNSTYLED_NAMES` with reasons, or deleted; that is application
+  work outside this task.
 
 ## Rows
 

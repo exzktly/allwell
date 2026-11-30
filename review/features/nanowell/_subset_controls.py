@@ -10,7 +10,7 @@ for each opening.
 Apply, the subset in use and the name it is saved under). Every enable rule and every tooltip is what the hand-written
 ``_enable_names`` set: Save needs conditions, a typed name and nothing waiting for Apply (and says "Apply the changes
 first" while something is), Rename needs a saved subset in use and a new typed name, Delete a saved subset in use, and the
-Saved list is greyed while nothing is saved. Where the rule never carried a reason beside the tooltip, the reason is empty.
+Saved list is greyed while nothing is saved. Each greyed control says why in a sentence of its own (NO_SUBSET_SAVED, CANNOT_SAVE, CANNOT_RENAME, CANNOT_DELETE).
 """
 
 from __future__ import annotations
@@ -34,6 +34,10 @@ _MATCH_TIP = ("All: a nanowell is used only when it meets every condition.\n"
               "Any: a nanowell is used when it meets at least one.")
 #: Why Save waits: what it keeps is the subset in use, which the changes written but not applied are not yet.
 APPLY_FIRST = "Apply the changes first: Save keeps the subset in use."
+NO_SUBSET_SAVED = "No subset is saved yet"
+CANNOT_SAVE = "Add a condition and type a name to save the subset"
+CANNOT_RENAME = "Choose a saved subset and type a new name for it"
+CANNOT_DELETE = "Choose a saved subset to delete it"
 NAME_PLACEHOLDER = "Name this subset to save it"
 
 
@@ -107,22 +111,22 @@ def _saved_options(store: SubsetStore) -> list[Option]:
 
 
 def _saved_disabled(store: SubsetStore) -> str | None:
-    return None if store.saved_names() else ""
+    return None if store.saved_names() else NO_SUBSET_SAVED
 
 
 def _save_disabled(store: SubsetStore) -> str | None:
     if store.editor.pending():
         return APPLY_FIRST
-    return None if store.active() and store.typed() else ""
+    return None if store.active() and store.typed() else CANNOT_SAVE
 
 
 def _rename_disabled(store: SubsetStore) -> str | None:
     name = store.editor.current_name()
-    return None if name and store.typed() and store.typed() != name else ""
+    return None if name and store.typed() and store.typed() != name else CANNOT_RENAME
 
 
 def _delete_disabled(store: SubsetStore) -> str | None:
-    return None if store.editor.current_name() else ""
+    return None if store.editor.current_name() else CANNOT_DELETE
 
 
 _NAMES = k.data("Conditions")

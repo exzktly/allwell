@@ -336,18 +336,24 @@ def test_problem_chooses_one_class_and_each_opens_where_it_is_fixed(qc_page, qtb
                     and (st.qc_matrix is None or st.qc_matrix.counts.get("inconclusive")), timeout=20000)
     nwc._call(ctx, "_nw_refresh_controls")
     queue_btn, problem = ctx.widgets.get("_nw_queue_btn"), ctx.widgets.get("_nw_qc_walk_btn")
-    # A row whose page is a choice of one — one segmented control — never a menu of ticks.
+    # A row whose page is a choice of one — one pop-up list (five segments do not fit the inspector) — never a menu of
+    # ticks.
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QComboBox
+
     from review.core import inspector_panels
-    from widgets.segmented_control import SegmentedControl
+    from review.features.nanowell import resolve_compute as rc
 
     assert problem.menu() is None
     assert (problem.text(), queue_btn.text()) == ("Problem: not addressed ›", "Resolve: 2 timepoints")
     assert inspector_panels.press(problem)
     seg = ctx.widgets.get("_nw_binder").widget("nw_qc_problem")
-    assert isinstance(seg, SegmentedControl)
-    labels = [seg._buttons[i].text() for i in range(seg.count())]
+    assert isinstance(seg, QComboBox)
+    labels = [seg.itemText(i) for i in range(seg.count())]
     assert labels[3] == "partial (1)" and len(labels) == 5
-    seg.setCurrentByData("inconclusive")
+    assert [seg.itemData(i) for i in range(seg.count())] == list(rc.PICKABLE)          # the same five, in order
+    assert [seg.itemData(i, Qt.ToolTipRole) for i in range(seg.count())] == [rc.CLASSES[s].label for s in rc.PICKABLE]
+    seg.setCurrentIndex(seg.findData("inconclusive"))
     assert (problem.text(), queue_btn.text()) == ("Problem: inconclusive ›", "Resolve: 1 timepoint")
     assert st.anchor_queue_states == ("inconclusive",)
     window = ctx.widgets.get("_nw_canvas").window()

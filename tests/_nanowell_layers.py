@@ -16,6 +16,12 @@ def open_layers(ctx) -> None:
         assert inspector_panels.press(button), "the Layers page did not open"
 
 
+def choose_colour(ctx, key: str) -> None:
+    """Press the Layers page's colouring segment for *key* (``"metric"`` or ``"state"``), as a user does."""
+    seg = open_layer(ctx, "_nw_colour")
+    seg._buttons[("metric", "state").index(key)].click()
+
+
 def open_layer(ctx, name: str):
     """The Layers page's widget registered as *name* (a layer's box, a colouring radio or a preset), the page open."""
     widget = ctx.widgets.get_or_none(name)

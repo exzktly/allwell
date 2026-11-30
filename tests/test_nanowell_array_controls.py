@@ -16,7 +16,7 @@ measured places, Array QC's layers).
 
 from __future__ import annotations
 
-from tests._nanowell_layers import open_layer
+from tests._nanowell_layers import choose_colour, open_layer
 
 from review.features.nanowell.sections_panel import is_offered
 
@@ -61,7 +61,7 @@ def test_no_layer_choice_shows_or_hides_a_control_on_the_band(qc_page):
         assert _shown_on_band(ctx) == before, key
         _toggle(ctx, key)
     for colour in ("metric", "state"):
-        open_layer(ctx, f"_nw_colour_{colour}").click()
+        choose_colour(ctx, colour)
         assert _shown_on_band(ctx) == before, colour
     for preset in ("map", "full", "qc"):
         open_layer(ctx, f"_nw_preset_{preset}").click()
@@ -83,7 +83,7 @@ def test_the_metric_is_greyed_exactly_when_no_layer_draws_it(qc_page):
     _toggle(ctx, "values")
     assert metric_cb.isEnabled()                                          # written inside each nanowell
     _toggle(ctx, "values")
-    open_layer(ctx, "_nw_colour_metric").click()
+    choose_colour(ctx, "metric")
     assert metric_cb.isEnabled()                                          # the fill
     ctx.widgets.get("_nw_overlays_btn").click()
     assert not metric_cb.isEnabled()                                      # the fill is hidden with the overlays

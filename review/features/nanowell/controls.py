@@ -247,6 +247,8 @@ class NanowellStore:
         if path == "nanowell.popout_channels":
             drawn = nwc.popout_channels(st)
             return [c for c in _popout_channel_keys(st) if c in drawn]
+        if path == "nanowell.layers_colour":
+            return str(st.layers.colour)
         if path.startswith("nanowell.layer."):
             return bool(getattr(st.layers, path.rpartition(".")[2]))
         if path == "nanowell.display_range":
@@ -261,6 +263,9 @@ class NanowellStore:
         ctx = self.ctx
         if path in SECTION_PATHS:
             _section_controls.write(self, path, value)
+            return
+        if path == "nanowell.layers_colour":
+            nwc.set_layer(ctx, "colour", str(value))
             return
         if path.startswith("nanowell.layer."):
             nwc.set_layer(ctx, path.rpartition(".")[2], bool(value))

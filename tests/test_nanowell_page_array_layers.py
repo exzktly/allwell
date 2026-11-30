@@ -13,7 +13,7 @@ the page's other settings, and a page saved on Array map or Array QC opens on th
 
 from __future__ import annotations
 
-from tests._nanowell_layers import open_layer
+from tests._nanowell_layers import choose_colour, open_layer
 
 import io
 import json
@@ -128,7 +128,7 @@ def test_the_nanowells_are_filled_by_the_metric_or_outlined_by_state_in_the_shar
     drawn = [ring[(round(float(x), 3), round(float(y), 3))] for x, y in zip(sites.x, sites.y)]
     assert drawn == [to_hex(state_colour(s)) for s in sites.state]
     assert sorted(sites.state) == sorted(states)
-    open_layer(ctx, "_nw_colour_metric").click()
+    choose_colour(ctx, "metric")
     filled = [c for c in st.drawn.ax.collections if c.get_array() is not None]
     assert len(filled) == 1 and list(filled[0].get_array()) == [2.0, 4.0, 3.0, 1.0]     # the cell counts at t_a
 
@@ -183,6 +183,8 @@ def test_layers_is_a_row_whose_page_holds_its_choices_not_a_menu(qc_page):
     for the colouring, the presets as buttons — and has no menu at all."""
     from PySide6.QtWidgets import QCheckBox, QPushButton, QRadioButton
 
+    from widgets.segmented_control import SegmentedControl
+
     from review.core import inspector_service as svc
     from tests import _panels
 
@@ -194,8 +196,12 @@ def test_layers_is_a_row_whose_page_holds_its_choices_not_a_menu(qc_page):
     page = _panels.content(button)
     assert svc.is_showing(ctx, page)
     assert open_layer(ctx, "_nw_layer_tiles") in page.findChildren(QCheckBox)
-    radios = page.findChildren(QRadioButton)
-    assert {open_layer(ctx, "_nw_colour_metric"), open_layer(ctx, "_nw_colour_state")} == set(radios)
+    seg = open_layer(ctx, "_nw_colour")
+    assert isinstance(seg, SegmentedControl) and seg in page.findChildren(SegmentedControl)
+    assert not page.findChildren(QRadioButton)                      # the colouring is one segmented control, no radios
+    assert [seg.segmentText(i) for i in range(seg.count())] == ["Fill nanowells by the metric",
+                                                                "Outline nanowells by state"]
+    assert seg.currentData() == "metric"
     assert open_layer(ctx, "_nw_preset_qc") in page.findChildren(QPushButton)
-    open_layer(ctx, "_nw_colour_state").click()
+    choose_colour(ctx, "state")
     assert ctx.state.feature_slice("nanowell").layers.colour == "state"

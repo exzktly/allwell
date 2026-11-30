@@ -283,3 +283,23 @@ def test_the_editor_s_name_controls_are_specs_with_the_tooltips_the_hand_written
     assert editor.draft.match == "any" and editor.pending()                          # the draft is what the rows write
     editor.name_edit.setText("")
     assert not editor.save_btn.isEnabled() and not editor.rename_btn.isEnabled()      # no name typed: nothing to keep
+
+
+def test_each_greyed_conditions_control_says_why_in_its_own_sentence(page):  # noqa: F811
+    """Through the real controls: the reason is appended to the tooltip of each greyed control, one sentence each, and
+    Save's pending reason is the unchanged "Apply the changes first" one."""
+    from review.features.nanowell import _subset_controls as sc
+
+    editor = _editor(page)
+    assert not editor.saved_cb.isEnabled()
+    assert editor.saved_cb.toolTip() == sc._SAVED_TIP + "\n\nNo subset is saved yet"
+    assert not editor.save_btn.isEnabled()
+    assert editor.save_btn.toolTip() == sc._SAVE_TIP + "\n\nAdd a condition and type a name to save the subset"
+    assert not editor.rename_btn.isEnabled()
+    assert editor.rename_btn.toolTip() == sc._RENAME_TIP + "\n\nChoose a saved subset and type a new name for it"
+    assert not editor.delete_btn.isEnabled()
+    assert editor.delete_btn.toolTip() == sc._DELETE_TIP + "\n\nChoose a saved subset to delete it"
+    editor = _save(page, SINGLES, "alpha")
+    editor.name_edit.setText("beta")
+    editor.rows[0].op_cb.setCurrentIndex(editor.rows[0].op_cb.findData("ge"))      # an edit not applied
+    assert editor.save_btn.toolTip() == sc._SAVE_TIP + "\n\nApply the changes first: Save keeps the subset in use."

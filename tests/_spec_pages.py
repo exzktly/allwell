@@ -760,7 +760,7 @@ WALK_EXEMPT = {
                                                "walk does not build a variable into; "
                                                "tests/test_sample_map_controls_are_specs.py and "
                                                "tests/test_variables_tab.py drive every one through the real tab",
-    "review.features.nanowell.qc_view": "the QC view's Problem choice (a segmented spec), on a page built when its row is "
+    "review.features.nanowell.qc_view": "the QC view's Problem choice (a choice spec), on a page built when its row is "
                                         "pressed; tests/test_nanowell_qc_view.py presses the row and drives the choice "
                                         "through the real page",
     "review.features.preview._frame_scope_controls": "the frame-scope popover's three pickers and two commands (Delete scope "

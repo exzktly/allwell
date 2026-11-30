@@ -15,6 +15,7 @@ contract.
 
 from __future__ import annotations
 
+import pytest
 from unittest.mock import MagicMock
 
 
@@ -145,41 +146,29 @@ def test_load_existing_key_returns_empty_when_no_remotes(tmp_path, monkeypatch):
     assert bl._load_existing_key("anything") == ""
 
 
-def test_load_existing_key_returns_path_when_set(tmp_path, monkeypatch):
-    """Wizard-then-bootstrap flow: the user ran the SSH Key wizard
-    which wrote ssh_key_path into remotes.toml. The bootstrap must
-    pick it up so it can authenticate."""
+@pytest.mark.parametrize("config, alias, expected", [
+    # Wizard-then-bootstrap: the SSH Key wizard wrote ssh_key_path into
+    # remotes.toml, and the bootstrap must pick it up to authenticate.
+    pytest.param('[remote.jupyterhub]\nssh_alias = "jupyterhub"\n'
+                 'ssh_key_path = "~/.ssh/allwell_jupyterhub"\n',
+                 "jupyterhub", "~/.ssh/allwell_jupyterhub", id="returns_path_when_set"),
+    pytest.param('[remote.knownhost]\nssh_alias = "knownhost"\n',
+                 "not-in-config", "", id="empty_for_unknown_alias"),
+    # An entry exists but the user hasn't run the wizard: empty string,
+    # not 'None' or a missing-key error.
+    pytest.param('[remote.keyless]\nssh_alias = "keyless"\n',
+                 "keyless", "", id="empty_for_entry_without_key"),
+    # A corrupt remotes.toml must not block bootstrap: no-key behaviour, so
+    # the user can still bootstrap from scratch (and the bootstrap rewrites
+    # the file at the end). It must not raise.
+    pytest.param("this is not [[ valid toml = ", "anything", "",
+                 id="is_silent_on_toml_parse_error"),
+])
+def test_load_existing_key(tmp_path, monkeypatch, config, alias, expected):
     cfg = tmp_path / "remotes.toml"
-    cfg.write_text(
-        "[remote.jupyterhub]\n"
-        "ssh_alias = \"jupyterhub\"\n"
-        "ssh_key_path = \"~/.ssh/allwell_jupyterhub\"\n",
-        encoding="utf-8",
-    )
+    cfg.write_text(config, encoding="utf-8")
     monkeypatch.setenv("ALLWELL_REMOTES", str(cfg))
-    assert bl._load_existing_key("jupyterhub") == "~/.ssh/allwell_jupyterhub"
-
-
-def test_load_existing_key_empty_for_unknown_alias(tmp_path, monkeypatch):
-    cfg = tmp_path / "remotes.toml"
-    cfg.write_text(
-        "[remote.knownhost]\nssh_alias = \"knownhost\"\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("ALLWELL_REMOTES", str(cfg))
-    assert bl._load_existing_key("not-in-config") == ""
-
-
-def test_load_existing_key_empty_for_entry_without_key(tmp_path, monkeypatch):
-    """An entry exists but the user hasn't run the wizard — empty
-    string, not 'None' or a missing-key error."""
-    cfg = tmp_path / "remotes.toml"
-    cfg.write_text(
-        "[remote.keyless]\nssh_alias = \"keyless\"\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("ALLWELL_REMOTES", str(cfg))
-    assert bl._load_existing_key("keyless") == ""
+    assert bl._load_existing_key(alias) == expected
 
 
 def test_locate_conda_sh_snippet_handles_both_paths():
@@ -229,17 +218,6 @@ def test_locate_conda_sh_snippet_is_used_by_setup_scripts():
         # to live in the heredoc body before v5.2.4).
         assert 'source "$HOME/miniforge3/etc/profile.d/conda.sh"' not in setup_script
         assert 'source "$HOME/miniforge3/etc/profile.d/conda.sh"' not in pip_script
-
-
-def test_load_existing_key_is_silent_on_toml_parse_error(tmp_path, monkeypatch):
-    """A corrupt remotes.toml shouldn't block bootstrap — fall back
-    to no-key behaviour so the user can still bootstrap from scratch
-    (and the bootstrap will rewrite the file at the end)."""
-    cfg = tmp_path / "remotes.toml"
-    cfg.write_text("this is not [[ valid toml = ", encoding="utf-8")
-    monkeypatch.setenv("ALLWELL_REMOTES", str(cfg))
-    # Must not raise.
-    assert bl._load_existing_key("anything") == ""
 
 
 def test_ssh_run_passes_batchmode_v528(monkeypatch):

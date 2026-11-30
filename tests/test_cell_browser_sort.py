@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 from review.features.image_browser.cell_browser.collect import (
     SortKey,
@@ -58,27 +59,20 @@ def test_sort_field_options_has_intrinsics_then_metrics():
 
 # ── single-key sort ──────────────────────────────────────────────────────────
 
-def test_sort_metric_ascending():
-    app = _multi_app({"A01": _df_for("A01", [3.0, 1.0, 2.0], [0, 0, 0])})
-    cells = collect_cells(app._ctx, [], None, None,
-                          [SortKey("gfp_mean_intensity", ascending=True)])
-    # nuclei A010=3, A011=1, A012=2 → ascending by value: A011(1),A012(2),A010(3)
-    assert _gfp_order(cells) == ["A011", "A012", "A010"]
-
-
-def test_sort_metric_descending():
-    app = _multi_app({"A01": _df_for("A01", [3.0, 1.0, 2.0], [0, 0, 0])})
-    cells = collect_cells(app._ctx, [], None, None,
-                          [SortKey("gfp_mean_intensity", ascending=False)])
-    assert _gfp_order(cells) == ["A010", "A012", "A011"]
-
-
-def test_sort_by_timepoint():
-    app = _multi_app({"A01": _df_for("A01", [1.0, 2.0, 3.0], [24, 0, 24])})
-    cells = collect_cells(app._ctx, [], None, None, [SortKey("timepoint", ascending=True)])
+@pytest.mark.parametrize("values, tps, key, order", [
+    # nuclei A010=3, A011=1, A012=2 → ascending by value: A011(1), A012(2), A010(3)
+    pytest.param([3.0, 1.0, 2.0], [0, 0, 0], SortKey("gfp_mean_intensity", ascending=True),
+                 ["A011", "A012", "A010"], id="metric_ascending"),
+    pytest.param([3.0, 1.0, 2.0], [0, 0, 0], SortKey("gfp_mean_intensity", ascending=False),
+                 ["A010", "A012", "A011"], id="metric_descending"),
     # tps: A010=24, A011=0, A012=24 → ascending: A011(0) first, then the two 24s
     # keep their relative (stable) order: A010, A012.
-    assert _gfp_order(cells) == ["A011", "A010", "A012"]
+    pytest.param([1.0, 2.0, 3.0], [24, 0, 24], SortKey("timepoint", ascending=True),
+                 ["A011", "A010", "A012"], id="by_timepoint"),
+])
+def test_sort_by_one_key(values, tps, key, order):
+    app = _multi_app({"A01": _df_for("A01", values, tps)})
+    assert _gfp_order(collect_cells(app._ctx, [], None, None, [key])) == order
 
 
 def test_sort_by_well():

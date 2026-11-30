@@ -32,10 +32,17 @@ def _tick_texts(axes) -> list[str]:
     return [t.get_text() for t in axes.get_xticklabels() if t.get_text()]
 
 
-def test_ticks_print_the_multiplied_value(ax):
+@pytest.mark.parametrize("factor, ticks", [
+    pytest.param(4, ["0", "4", "8", "12"], id="multiplied_value"),
+    # A zero or negative factor would collapse or mirror the axis; it falls
+    # back rather than drawing something that cannot be right.
+    pytest.param(0, ["0", "1", "2", "3"], id="rejected_factor_draws_the_unscaled_axis"),
+    pytest.param(0.5, ["0", "0.5", "1", "1.5"], id="fractional_factor_prints_fractional_hours"),
+])
+def test_ticks_print_the_rescaled_value(ax, factor, ticks):
     ax.set_xticks([0, 1, 2, 3])
-    apply_time_rescale(ax, 4)
-    assert _tick_texts(ax) == ["0", "4", "8", "12"]
+    apply_time_rescale(ax, factor)
+    assert _tick_texts(ax) == ticks
 
 
 def test_the_plotted_data_is_untouched(ax):
@@ -87,22 +94,6 @@ def test_an_unstamped_axis_is_left_alone_by_the_restyle(ax):
     ax.set_xticks([0, 1, 2, 3])
     assert _tick_texts(ax) == before
 
-
-def test_a_rejected_factor_draws_the_unscaled_axis(ax):
-    """A zero or negative factor would collapse or mirror the axis; it falls
-    back rather than drawing something that cannot be right."""
-    ax.set_xticks([0, 1, 2, 3])
-    apply_time_rescale(ax, 0)
-    assert _tick_texts(ax) == ["0", "1", "2", "3"]
-
-
-def test_a_fractional_factor_prints_fractional_hours(ax):
-    ax.set_xticks([0, 1, 2, 3])
-    apply_time_rescale(ax, 0.5)
-    assert _tick_texts(ax) == ["0", "0.5", "1", "1.5"]
-
-
-# ── the offset, on a real axis ──────────────────────────────────────────────
 
 def test_ticks_print_the_shifted_value(ax):
     from review.domain.time_rescale import TimeRescale

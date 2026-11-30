@@ -130,34 +130,21 @@ def test_load_remotes_multiple_hosts(tmp_path):
     assert set(remotes) == {"a", "b"}
 
 
-def test_load_remotes_missing_alias_is_error(tmp_path):
-    cfg = _write_config(
-        tmp_path,
-        """
+@pytest.mark.parametrize("text, message", [
+    pytest.param("""
         [remote.broken]
         cpu_only = true
-        """,
-    )
-    with pytest.raises(ValueError, match="ssh_alias"):
-        load_remotes(cfg)
-
-
-def test_load_remotes_malformed_toml_is_error(tmp_path):
-    cfg = _write_config(tmp_path, "this is not = valid = toml [[")
-    with pytest.raises(ValueError, match="Cannot parse"):
-        load_remotes(cfg)
-
-
-def test_load_remotes_bad_extra_args(tmp_path):
-    cfg = _write_config(
-        tmp_path,
-        """
+        """, "ssh_alias", id="missing_alias"),
+    pytest.param("this is not = valid = toml [[", "Cannot parse", id="malformed_toml"),
+    pytest.param("""
         [remote.bad]
         ssh_alias = "x"
         extra_args = "not a list"
-        """,
-    )
-    with pytest.raises(ValueError, match="extra_args"):
+        """, "extra_args", id="bad_extra_args"),
+])
+def test_load_remotes_refuses_a_bad_config(tmp_path, text, message):
+    cfg = _write_config(tmp_path, text)
+    with pytest.raises(ValueError, match=message):
         load_remotes(cfg)
 
 
@@ -186,31 +173,22 @@ def test_env_var_override(tmp_path, monkeypatch):
     assert remotes["env"].ssh_alias == "from-env"
 
 
-def test_update_bandwidth_rewrites_existing_value(tmp_path):
-    cfg = _write_config(
-        tmp_path,
-        """
+@pytest.mark.parametrize("section, alias, mbps", [
+    pytest.param("""
         [remote.bw]
         ssh_alias = "bw"
         measured_bandwidth_mbps = 10.0
-        """,
-    )
-    update_bandwidth("bw", 95.5, path=cfg)
-    reloaded = load_remotes(cfg)
-    assert reloaded["bw"].measured_bandwidth_mbps == pytest.approx(95.5)
-
-
-def test_update_bandwidth_adds_key_if_section_present_without_it(tmp_path):
-    cfg = _write_config(
-        tmp_path,
-        """
+        """, "bw", 95.5, id="rewrites_existing_value"),
+    pytest.param("""
         [remote.fresh]
         ssh_alias = "fresh"
-        """,
-    )
-    update_bandwidth("fresh", 50.0, path=cfg)
+        """, "fresh", 50.0, id="adds_key_if_section_present_without_it"),
+])
+def test_update_bandwidth(tmp_path, section, alias, mbps):
+    cfg = _write_config(tmp_path, section)
+    update_bandwidth(alias, mbps, path=cfg)
     reloaded = load_remotes(cfg)
-    assert reloaded["fresh"].measured_bandwidth_mbps == pytest.approx(50.0)
+    assert reloaded[alias].measured_bandwidth_mbps == pytest.approx(mbps)
 
 
 def test_update_bandwidth_leaves_other_sections_alone(tmp_path):

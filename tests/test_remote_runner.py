@@ -2543,42 +2543,33 @@ def test_sync_required_files_passes_e_flag_to_rsync(host, monkeypatch):
 # ── v5.2.10: rsync --info gating for legacy rsync ──────────────────────────
 
 
-def test_rsync_supports_info_flag_recognises_modern_rsync(monkeypatch):
-    """rsync 3.2.7 (current default on most Linux + recent Git Bash)
-    must be detected as supporting --info=...."""
-    from services.remote_transport import (
-        _rsync_supports_info_flag,
-        _rsync_version,
-    )
-    _rsync_version.cache_clear()
+@pytest.mark.parametrize("probe, version, expected", [
+    # rsync 3.2.7 (the default on most Linux and recent Git Bash) supports --info=....
+    pytest.param("_rsync_supports_info_flag", "3.2.7  protocol version 31", True,
+                 id="info_flag_recognises_modern_rsync"),
+    # macOS bundles rsync 2.6.9: skip --info=... rather than blowing up the
+    # bootstrap with 'unknown option'.
+    pytest.param("_rsync_supports_info_flag", "2.6.9  protocol version 29", False,
+                 id="info_flag_rejects_legacy_rsync"),
+    # --append-verify landed in rsync 3.0.0 (2008); anything newer supports it.
+    pytest.param("_rsync_supports_append_verify", "3.2.7  protocol version 31", True,
+                 id="append_verify_recognises_modern_rsync"),
+    # macOS's rsync 2.6.9 rejects --append-verify with 'Unrecognized option
+    # --append-verify' and exits 1: the failure that killed a user's well-zip
+    # upload right after the conda-run fix landed.
+    pytest.param("_rsync_supports_append_verify", "2.6.9  protocol version 29", False,
+                 id="append_verify_rejects_legacy_rsync"),
+])
+def test_rsync_capability_probe_reads_the_version(monkeypatch, probe, version, expected):
+    from services import remote_transport
+    remote_transport._rsync_version.cache_clear()
     monkeypatch.setattr(
         "subprocess.run",
         MagicMock(return_value=subprocess.CompletedProcess(
-            [], 0,
-            stdout="rsync  version 3.2.7  protocol version 31\n",
-            stderr="",
+            [], 0, stdout=f"rsync  version {version}\n", stderr="",
         )),
     )
-    assert _rsync_supports_info_flag() is True
-
-
-def test_rsync_supports_info_flag_rejects_legacy_rsync(monkeypatch):
-    """macOS bundles rsync 2.6.9. Detect it and skip --info=...
-    rather than blowing up bootstrap with 'unknown option'."""
-    from services.remote_transport import (
-        _rsync_supports_info_flag,
-        _rsync_version,
-    )
-    _rsync_version.cache_clear()
-    monkeypatch.setattr(
-        "subprocess.run",
-        MagicMock(return_value=subprocess.CompletedProcess(
-            [], 0,
-            stdout="rsync  version 2.6.9  protocol version 29\n",
-            stderr="",
-        )),
-    )
-    assert _rsync_supports_info_flag() is False
+    assert getattr(remote_transport, probe)() is expected
 
 
 def test_rsync_supports_info_flag_fails_safe_when_rsync_missing(monkeypatch):
@@ -2656,42 +2647,6 @@ def test_sync_required_files_includes_info_flag_on_modern_rsync(host, monkeypatc
 
 
 # ── v5.2.15: --append-verify gating for legacy rsync ───────────────────────
-
-
-def test_rsync_supports_append_verify_recognises_modern_rsync(monkeypatch):
-    """--append-verify lands in rsync 3.0.0 (2008). Anything newer
-    must be detected as supporting it."""
-    from services.remote_transport import _rsync_version
-    from services.remote_transport import _rsync_supports_append_verify
-    _rsync_version.cache_clear()
-    monkeypatch.setattr(
-        "subprocess.run",
-        MagicMock(return_value=subprocess.CompletedProcess(
-            [], 0,
-            stdout="rsync  version 3.2.7  protocol version 31\n",
-            stderr="",
-        )),
-    )
-    assert _rsync_supports_append_verify() is True
-
-
-def test_rsync_supports_append_verify_rejects_legacy_rsync(monkeypatch):
-    """macOS's bundled rsync 2.6.9 rejects --append-verify with
-    'Unrecognized option --append-verify' → exit 1. This was the
-    failure that motivated v5.2.15 (user's well-zip upload died
-    with exit 1 right after the v5.2.13 conda-run fix landed)."""
-    from services.remote_transport import _rsync_version
-    from services.remote_transport import _rsync_supports_append_verify
-    _rsync_version.cache_clear()
-    monkeypatch.setattr(
-        "subprocess.run",
-        MagicMock(return_value=subprocess.CompletedProcess(
-            [], 0,
-            stdout="rsync  version 2.6.9  protocol version 29\n",
-            stderr="",
-        )),
-    )
-    assert _rsync_supports_append_verify() is False
 
 
 def test_ensure_uploaded_omits_append_verify_on_legacy_rsync(host, tmp_path, monkeypatch):

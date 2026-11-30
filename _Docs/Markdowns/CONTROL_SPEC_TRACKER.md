@@ -65,7 +65,7 @@ reason in the row and at the site.
 | I1 | `ui/controls/spec.py`: `ControlSpec`, `Option`, `Placement`, the eleven kinds, the four button kinds; validation of the design language's control-choice rules at construction | done | `tests/test_control_specs.py` |
 | I2 | `ui/controls/binding.py`: `Binder` over a page `Store`; writes on user change, re-reads every bound value, option list, enabled state and reason, visibility and summary on any state change; owns signal suppression | done | `tests/test_control_specs.py` (switch knob after a quiet sync; no write-back during refresh) |
 | I3 | `ui/controls/build.py`: one builder per kind, and the homes — band, inspector page section, form card (`FormGrid`), dialog body and foot | done | `tests/test_control_specs.py` (every kind built and bound; a foot row's Enter goes to its primary; decimal numbers; `render_actions` for a foot row a page owns; `adopt` for a hand-built widget with a `bindingAdapter`) |
-| I4 | Phone Controls sheet builds its own widgets from a spec-driven page's specs instead of borrowing the band | todo | After I5 (§4.9): the sheet's Data tab is rendered from the band's specs as inspector rows on the page's binder, with the band's hand-built buttons (panel rows, actions) lent as they are now; a band with hand-built controls keeps lending those alone |
+| I4 | Phone Controls sheet builds its own widgets from a spec-driven page's specs instead of borrowing the band | done | `tests/test_phone_layout.py::test_the_controls_sheet_holds_the_inspector_with_the_band_as_its_data_tab` (the Data tab is a form page the inspector owns, the band stays on its page and gets its controls back, the page is deleted; fails with the band lent), `tests/test_phone_sheet_rebuilds_spec_controls.py` (a spec control is built again on the page's binder). The three steps of §4.9: the form's host is the sheet's own page (`ControlBand.setForm(…, host=…)`, `PhoneShell.open_controls`); a spec control is rebuilt; what still moves is the hand-built items, which I6 lists. A page's own block of controls (declared as `controls`) has no form and is still lent |
 | I5 | Inspector pages of spec-driven pages are built for the inspector (owned, deleted on leave) instead of lent | doing | Design in §4.9. Step 1: `widgets.inspector.Inspector` takes an *owned* page (`setTabWidget` / `pushPage` with `owned=True`), which it deletes on leave instead of giving back; step 2: `inspector_panels.make_spec_panel` declares a panel by a builder, and pressing its button pushes a page built fresh from the page's specs on the page's binder; step 3: the pilot, Distribution's two panels (measured all-spec: 7 bound controls, 0 hand-built); step 4: every other panel the probe finds all-spec. Steps 1–2 are in (`tests/test_inspector.py::test_an_owned_page_is_deleted_when_it_leaves_and_a_lent_one_goes_home`); step 3 has Distribution's *Replicates ›* panel (`tests/test_distribution_controls_are_specs.py::test_the_replicates_panel_is_built_for_the_inspector_and_deleted_when_it_leaves`, which fails if the page is lent instead). Step 4, by the probe of every page's panels (§4.9): Scatter's two *Axes* pages; Response Curves' *Curves* and *Fit* (`tests/test_response_controls_are_specs.py::test_every_spec_is_rendered_once`, which fails with both lent, and `::test_a_redraw_after_the_curves_page_left_repaints_the_row_and_touches_no_deleted_picker`, which raises `RuntimeError` on the deleted picker without the controller's liveness check); the Segmentation page's *Stage* (`tests/test_segmentation_controls_are_specs.py::test_the_stage_is_chosen_through_the_renderer_and_read_from_the_state`, whose page must be deleted on leave), with the renderer's hand sync of the stage control (`refresh_review_image_source_btn`, `runtime.review_image.source_seg`) deleted. Every other non-root panel holds hand-built widgets (the probe's table). Left: the tab roots — the Appearance tab is the figure's style panel, which keeps the hand-built controls R26 names by kind (Profile, the two log bases, Density, the value format, the draw-order and gate lists), so it stays lent and joins I6's list |
 | I6 | Retire lending (`widgets/inspector.py` `_lend` / `_give_back`) once no page lends | todo | Lending stays for hand-built content until that content is a spec or declined. Measured by the probe in §4.9 (before R28's Statistics half): Scatter's panels held the shared SEM/SD bank, which is now specs; what R28 leaves lent is the Heat Map's Statistics page (its *Rep-set avg* switch is a registered widget that `persistence/heatmap_layouts` reads), and the nanowell combos remain. The row closes as `declined` for whatever is declined hand-built at the end, with the list |
 
@@ -233,8 +233,8 @@ the Heat Map's Statistics page stays lent, for its registered *Aggregation* and 
 Browser's brightness, Multivariate's feature checklist, and the Nanowells Layers, Conditions, Colour & split and
 Problem panels.
 
-**I4, the phone sheet's Data tab.** Today the sheet lends the page's whole band as the inspector's Data tab
-(`PhoneShell.open_controls`: `insp.setTabWidget("data", band)`) and re-lays it in place as a form
+**I4, the phone sheet's Data tab.** The sheet used to lend the page's whole band as the inspector's Data tab
+(`PhoneShell.open_controls`: `insp.setTabWidget("data", band)`) and re-lay it in place as a form
 (`band.setForm(True)` → `widgets/control_band_form.py`), moving each item into a labelled row and undoing it all on
 close. Owning it takes three steps, each measured by `tests/test_phone_layout_app.py` and
 `tests/test_every_page_renders.py` (every page, every phone screen):
@@ -263,8 +263,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 71
+done: 72
 doing: 4
-todo: 7
+todo: 6
 declined: 5
 <!-- /counts -->

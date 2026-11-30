@@ -637,7 +637,7 @@ Appearance tab, which the page adds to its root panel's layout with
 holds only what is plotted and whose settings that change the numbers are too
 many for rows of their own (Nanowells): at the desk it is the inspector's Data
 tab, with no button on the band; in phone layout its button is the band's
-*Settings ›* row, because there the sheet's Data tab is the band itself.
+*Settings ›* row, because there the sheet's Data tab is the band's own form.
 
 A panel's content is built once, with its page, and **lent**: the inspector
 (`widgets/inspector.Inspector`) re-parents it into a page and gives it back to
@@ -757,8 +757,12 @@ Graphs' Appearance tab showed Bar Plots'. `tests/test_a_shared_band_answers_for_
 **The Controls sheet.** A Review page's own controls — its `ControlBand`
 (channel, property, threshold, …) — are hidden in phone layout so the
 plot gets the screen, and **⚙ Controls** opens the window's inspector in a sheet
-with the current page's band lent to it as the **Data** tab
-(`ui/phone_inspector.py`; the inspector is the window's own, handed to the
+whose **Data** tab is the current page's band read down as a form. The form is laid
+out in a page of the sheet's own, which the inspector owns and deletes when the
+sheet closes (`ControlBand.setForm(…, host=…)`); the band stays where its page put
+it. A band control rendered from a spec is built again for the form on the page's
+binder (`ui/controls/sheet.rebuild_for_sheet`), and a hand-built one moves into the
+form and back (`ui/phone_inspector.py`; the inspector is the window's own, handed to the
 shell through `PhoneHandles.inspector`, and it outlives a sheet that is rebuilt
 when the phone turns). The page's Appearance page is the tab beside it, and a
 panel that opens a page — at the desk a value button in the band — is a row of

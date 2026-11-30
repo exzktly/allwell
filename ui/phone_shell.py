@@ -1538,7 +1538,10 @@ class PhoneShell(QObject):
         band = self._current_band()
         if band is None:
             return None
-        for b in band.findChildren(QToolButton):
+        # While the Controls sheet is open the band's items are in its form, which has a page of its own.
+        form = band.form() if hasattr(band, "form") else None
+        found = band.findChildren(QToolButton) + (form.host.findChildren(QToolButton) if form is not None else [])
+        for b in found:
             if (b.property("bandRole") == "share" and not b.isHidden() and b.isEnabled()
                     and not b.property("bandPlaceholder") and b.menu() is not None):
                 return b
@@ -2497,25 +2500,28 @@ class PhoneShell(QObject):
         phone_inspector.mount(sheet._aw_mount, insp)
         self._sheet_band = band
         self._sheet_home = band.parentWidget()
-        # Lent as the inspector's Data tab: the inspector reads the band's
-        # place before it moves and puts it back there (``_give_band_back``).
-        insp.setTabWidget("data", band)
-        self._fill_inspector()
-        insp.showTab("data")
-        # A control band is read down as a form — one control per row, label
-        # column, Data / Display / Actions; a page's own block of controls
-        # (declared as ``controls``) takes its own stacked form.
+        # A control band is read down as a form — one control per row, label column, Data / Display / Actions — laid
+        # out in a page of the sheet's own, which the inspector owns as its Data tab and deletes when the sheet
+        # closes; the band stays where its page put it. A control the band rendered from a spec is built again for
+        # the sheet, on the page's binder (``ui/controls/sheet``); a hand-built item moves into the form and back
+        # (``_give_band_back`` undoes the form before the page goes). A page's own block of controls (declared as
+        # ``controls``) has no form: it is lent as the Data tab and takes its own stacked form.
         if hasattr(band, "setForm"):
-            # A control the band rendered from a spec is built again for the sheet, on the page's binder, rather
-            # than moved out of the band and back (``ui/controls/sheet``); the rest move as they always did.
             from ui.controls.sheet import rebuild_for_sheet
 
+            page = QWidget()
             band.setForm(True, label_width=self.pt(phone_layout.SHEET_LABEL_PT),
                          row_height=self.pt(phone_layout.TOUCH_ROW_PT),
-                         gap=self.pt(phone_layout.TOUCH_GAP_PT), rebuild=rebuild_for_sheet)
+                         gap=self.pt(phone_layout.TOUCH_GAP_PT), rebuild=rebuild_for_sheet, host=page)
+            insp.setTabWidget("data", page, owned=True)
         else:
+            # Lent as the inspector's Data tab: the inspector reads the block's place before it moves and puts it
+            # back there.
+            insp.setTabWidget("data", band)
             band.setStacked(True)
-        band.show()
+            band.show()
+        self._fill_inspector()
+        insp.showTab("data")
         scope = getattr(band, "_scope", None)       # a ControlBand's flow
         if scope is not None:
             scope.setSpacing(self.pt(phone_layout.TOUCH_GAP_PT))

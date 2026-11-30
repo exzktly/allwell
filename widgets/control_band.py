@@ -190,6 +190,7 @@ class ControlBand(QWidget):
         self._slots: dict[str, ControlBandSlot] = {}
         #: The form the band is laid out as (``setForm``), or ``None``.
         self._form = None
+        self._form_outside = False
         self._action_rank = None
         #: Actions lent to another host (``lendActions``), with the visibility each had: ``(widget, hidden)``.
         self._lent_actions: list[tuple[QWidget, bool]] = []
@@ -448,7 +449,7 @@ class ControlBand(QWidget):
         self.updateGeometry()
 
     def setForm(self, on: bool, *, label_width: int = 0, row_height: int = 0,
-                gap: int = 0, rebuild=None) -> None:
+                gap: int = 0, rebuild=None, host: QWidget | None = None) -> None:
         """Lay the band out as a one-column form, grouped into Data, Display
         and Actions (:mod:`widgets.control_band_form`) — or put the row back.
 
@@ -458,6 +459,10 @@ class ControlBand(QWidget):
         last, with whatever visibility the page gave them meanwhile. *rebuild*
         (``BandForm``'s) gives the form a control of its own for an item it
         would otherwise move; that item waits in the band, out of sight.
+        *host* is a widget of the caller's to lay the form out in — the phone
+        sheet's own page — so the band itself stays where its page put it; the
+        caller owns that host and deletes it after the form is undone. Without
+        one the form is laid out inside the band.
         """
         from widgets.control_band_form import BandForm
         on = bool(on)
@@ -476,14 +481,16 @@ class ControlBand(QWidget):
                 if w is not None:
                     actions.append(w)
             self._form_items = (scope, actions)
+            self._form_outside = host is not None
             # The sheet pads its content already; the row's own margins would
             # cost a form row the width a touch stepper needs.
             self._row_margins = root.contentsMargins()
-            root.setContentsMargins(0, 0, 0, 0)
-            host = QWidget(self)
+            if host is None:
+                root.setContentsMargins(0, 0, 0, 0)
+                host = QWidget(self)
+                self._scope_host.hide()
+                root.addWidget(host, 1)
             host.setObjectName("ControlBandForm")
-            self._scope_host.hide()
-            root.addWidget(host, 1)
             self._form = BandForm(host, scope, actions, label_width=label_width,
                                   row_height=row_height, gap=gap, rebuild=rebuild)
             self._sync_form_floor()
@@ -503,9 +510,11 @@ class ControlBand(QWidget):
                 w.setParent(self)
                 self._actions.addWidget(w)
                 w.setHidden(hidden)
-            root.removeWidget(form.host)
-            form.host.deleteLater()
-            root.setContentsMargins(self._row_margins)
+            if not self._form_outside:
+                root.removeWidget(form.host)
+                form.host.deleteLater()
+                root.setContentsMargins(self._row_margins)
+            self._form_outside = False
             self.setMinimumHeight(self.band_height())
             self._scope_host.show()
         self.updateGeometry()
@@ -522,8 +531,8 @@ class ControlBand(QWidget):
         unfolded foldable), a form of several rows was 44 px tall and showed a
         clipped heading. Re-measured on every resize and layout change, because
         the form's height follows its width (rows stack) and its rows."""
-        if self._form is None:
-            return
+        if self._form is None or self._form_outside:
+            return                  # a form laid out in a host of its own sizes that host, not the band
         want = self._form_height(self.width() or self.sizeHint().width())
         if want != self.minimumHeight():
             self.setMinimumHeight(want)

@@ -2122,7 +2122,8 @@ def test_the_unfolded_duo_docks_the_page_s_controls_left_of_the_page(qapp, app_s
             sheet = shell._sheet
             assert isinstance(sheet, DockedPanel) and sheet.isOpen()
             assert split.indexOf(sheet) == 0 and split.indexOf(page) == 1
-            assert sheet.isAncestorOf(band)
+            # The band's controls are in the column, laid out in a form page of the sheet's own; the band stays put.
+            assert sheet.isAncestorOf(band.form().host) and not sheet.isAncestorOf(band)
             # Upright the column is 626 - 360 = 266 pt, so the page beside it keeps the narrowest phone's width.
             assert sheet.width() == round(266 * u) - split.handleWidth()
             assert page.mapTo(win, page.rect().topLeft()).x() >= sheet.width(), "the page is under the controls"
@@ -2135,22 +2136,22 @@ def test_the_unfolded_duo_docks_the_page_s_controls_left_of_the_page(qapp, app_s
             # ⚙ Controls hides it, and a refresh (a page change) does not bring it back.
             shell.toggle_controls()
             _pump(qapp)
-            assert not sheet.isOpen() and split.indexOf(sheet) < 0 and page.isAncestorOf(band)
+            assert not sheet.isOpen() and split.indexOf(sheet) < 0 and page.isAncestorOf(band) and band.form() is None
             shell.refresh()
             _pump(qapp)
             assert not shell._sheet.isOpen()
             shell.toggle_controls()
             _pump(qapp)
-            assert shell._sheet.isOpen() and shell._sheet.isAncestorOf(band)
+            assert shell._sheet.isOpen() and shell._sheet.isAncestorOf(band.form().host)
             # A page with no controls on screen (here: the page gone): the column goes and the band goes home.
             page.hide()
             shell.refresh()
             _pump(qapp)
-            assert not shell._sheet.isOpen() and page.isAncestorOf(band)
+            assert not shell._sheet.isOpen() and page.isAncestorOf(band) and band.form() is None
             page.show()
             shell.refresh()
             _pump(qapp)
-            assert shell._sheet.isOpen() and shell._sheet.isAncestorOf(band)
+            assert shell._sheet.isOpen() and shell._sheet.isAncestorOf(band.form().host)
             # Sideways the screen is 890 pt across, so the column takes its whole 300 pt.
             screen.turn(QRect(0, 0, 1335, 939))
             shell._on_geometry_changed(None)
@@ -2162,16 +2163,16 @@ def test_the_unfolded_duo_docks_the_page_s_controls_left_of_the_page(qapp, app_s
             # change of its own), and the geometry change after it restyles for the folded screen.
             shell.refresh()
             _pump(qapp)
-            assert split.count() == 1 and page.isAncestorOf(band)
+            assert split.count() == 1 and page.isAncestorOf(band) and band.form() is None
             shell._on_geometry_changed(None)
             _pump(qapp)
             assert not shell.is_docked()
-            assert split.count() == 1 and page.isAncestorOf(band)
+            assert split.count() == 1 and page.isAncestorOf(band) and band.form() is None
             assert not (shell._sheet is not None and shell._sheet.isOpen())
         finally:
             shell.set_on(False)
             _pump(qapp)
-    assert split.count() == 1 and page.isAncestorOf(band)
+    assert split.count() == 1 and page.isAncestorOf(band) and band.form() is None
 
 
 def test_a_phone_s_controls_stay_an_overlay(qapp, app_sheet):
@@ -2224,8 +2225,12 @@ def _inspector_window(qapp, *, inspector=None):
 
 
 def test_the_controls_sheet_holds_the_inspector_with_the_band_as_its_data_tab(qapp, app_sheet):
-    """Wrong implementations: the band lent to a bare holder with no tabs, the
-    band appended to its page on the way back, or a sheet with no Close."""
+    """The Data tab is a form page of the sheet's own, which the inspector owns: the band stays where its page put it
+    and gets its controls back when the sheet closes, and the page goes. Wrong implementations: the band lent to the
+    sheet (it would leave its page), a page that outlives the sheet, a bare holder with no tabs, or a sheet with no
+    Close."""
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtTest import QTest
 
     from widgets.inspector import Inspector
@@ -2237,14 +2242,22 @@ def test_the_controls_sheet_holds_the_inspector_with_the_band_as_its_data_tab(qa
     sheet = shell._sheet
     insp = shell._inspector()
     assert isinstance(insp, Inspector) and sheet.isAncestorOf(insp)
-    assert insp.tabWidget("data") is band and insp.currentTab() == "data"
+    form_page = band.form().host
+    assert insp.tabWidget("data") is form_page and insp.currentTab() == "data"
+    assert page.layout().indexOf(band) == 1, "the band left its page"
     assert [t for _k, t in insp.tabs()] == ["Data", "Appearance", "Detail"]
     assert not insp.isTabEnabled("display"), "a tab the page has nothing for is disabled, not gone"
     assert insp.close_button.isVisibleTo(win) and insp.close_button.accessibleName() == "Close"
     insp.close_button.click()
     QTest.qWait(300)
     assert not sheet.isOpen()
-    assert page.layout().indexOf(band) == 1, "the band did not go back between its siblings"
+    assert page.layout().indexOf(band) == 1, "the band left its page"
+    from PySide6.QtWidgets import QPushButton
+
+    (gfp,) = [b for b in band.findChildren(QPushButton) if b.text() == "GFP"]
+    assert band.form() is None and gfp.isVisibleTo(band), "the band did not get its controls back"
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not shiboken6.isValid(form_page), "the sheet's form page outlived the sheet"
 
 
 def test_a_page_pushed_in_phone_layout_is_a_page_of_the_sheet_and_goes_home_when_it_closes(qapp, app_sheet):
@@ -2259,7 +2272,7 @@ def test_a_page_pushed_in_phone_layout_is_a_page_of_the_sheet_and_goes_home_when
     assert shell._sheet.isAncestorOf(panel) and panel.isVisibleTo(win)
     assert insp.back_button.isVisibleTo(win)
     insp.back_button.click()
-    assert insp.currentWidget() is band
+    assert insp.currentWidget() is band.form().host
     insp.pushPage("fc", "Fold change", panel, tab="data")
     shell.close_controls(now=True)
     QTest.qWait(50)
@@ -2313,7 +2326,7 @@ def test_the_sheet_hosts_the_window_s_own_inspector_and_it_outlives_a_rebuilt_sh
         qapp.sendPostedEvents(None, 52)          # QEvent.DeferredDelete: the old sheet goes
         assert second is not first
         assert shiboken6.isValid(insp) and second.isAncestorOf(insp)
-        assert insp.tabWidget("data") is band
+        assert insp.tabWidget("data") is band.form().host
         shell.close_controls(now=True)
         assert page.layout().indexOf(band) == 1
 

@@ -281,10 +281,54 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 
 | # | Item | State | Evidence / note |
 |---|---|---|---|
-| Q1 | Spike: one Review page and one Datasets tool with their controls in a `QQuickWidget` beside the canvas; measure focus and Tab order across QML and widgets, Enter and defaults, the inspector cap against the band, phone layout and touch scale, palette tokens reaching QML, redraw latency and memory, a matplotlib event round-trip with QML focused, file dialogs and native menus from QML | todo | Measurements written here; then stop for the user's decision |
+| Q1 | Spike: one Review page and one Datasets tool with their controls in a `QQuickWidget` beside the canvas; measure focus and Tab order across QML and widgets, Enter and defaults, the inspector cap against the band, phone layout and touch scale, palette tokens reaching QML, redraw latency and memory, a matplotlib event round-trip with QML focused, file dialogs and native menus from QML | doing | Measured (§5.1, `_Docs/design/qml_spike/`); stopped for the user's decision |
 | Q2 | QML token module generated from `ui/theme.py` and `ui/palettes.py` | todo | Only on a go |
 | Q3 | QML components per kind and per home; layout checks read QML items' geometry and state | todo | Only on a go |
 | Q4 | Pages to the QML renderer one at a time behind a profile / settings switch; parity = the same checks and spec walk for both renderers | todo | Only on a go |
+
+### 5.1 The spike's measurements (Q1)
+
+**What was built.** `_Docs/design/qml_spike/` holds spike code only, deleted or promoted on the decision:
+
+- `SpecPanel.qml` renders any page's control specs as a QML column (switch, checkbox, choice, number, text, path,
+  action).
+- `bridge.py`'s `SpecBridge` reads each spec through the same `*_for(store)` calls the binder uses, writes through
+  `Binder.write`, and re-reads on every binder refresh. The QML panel therefore shares the page's one state with the
+  widget controls: there is no second copy.
+- `measure.py` puts that panel beside the canvas of the **Distribution** page (built by its real builder on the mini
+  dataset, its seven specs on `_distribution_binder`) and beside the **Subset** tool (its six specs on its own
+  binder), and prints every number below.
+- The run: `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QUICK_CONTROLS_STYLE=Basic`, PySide6 / Qt 6.7.3.
+
+| Question | Measured | What it means |
+|---|---|---|
+| Does the binding carry over | Both pages render from their specs unchanged: 7 Distribution specs (choice, number, switch) and 6 Subset specs (action, checkbox, path, text). | The spec layer is renderer-neutral: no spec was changed for QML. |
+| Tab order across QML and widgets | Tab enters the panel and then **cycles inside it for ever**: 11 of 14 Tab stops were in QML, and focus never left it, forward or back. With a ~70-line filter on the QML window (`bridge.TabOut`), Tab goes Timepoint › page tabs › the six QML controls in order › back to the widgets, and Shift+Tab walks the same chain in reverse, entering QML at its last control. | `QQuickWidget` keeps Tab inside its own scene; its `focusNextPrevChild` moves within QML too. Every QML panel would need that filter. |
+| Enter and the default | A Basic `TextField` emits `accepted` **and** passes Return on to the panel, so a panel-level Enter handler pressed the default action **twice**. With the field taking the key itself, Enter in a text field presses the default exactly once. The widget renderer's page (not a dialog) presses nothing on Enter. | Workable, but every text field must take Return itself; Qt Quick has no dialog-style default button. |
+| The inspector cap against the band | The QML panel's natural size for Distribution's seven specs is 290 × 229 px, with the spike's fixed 110 px caption column. The inspector is 280–640 px wide and the band is one row, 64 px tall. A QML row is 27 px; a widget combo is 28 px. | Heights match. The width needs responsive captions as the widget renderer's have; the spike did not write them. |
+| Phone layout and touch scale | `theme.set_touch_unit` / `apply_ui_scale` change the tokens, but QML sees them **only when the token map is set again**: the row stays 27 px until then, and is 44 px (44 pt at the unit) after. Re-setting it and redrawing takes 1.2 ms. A QML layout also re-lays itself out only on its next frame, not on an event. | It reaches QML if every theme or scale change re-pushes the tokens (`theme.register_theme_hook` is the seam). |
+| Palette tokens reaching QML | grey → blue changes 9 of the tokens QML reads (`accent`, `active`, `canvas`, `card`, `control`, `edge`, `hover`, `muted`, `text`). The caption text stays the old colour (`#eaecee`) until the re-push, then shows the new one (`#e6e9ef`). After the re-push the panel's fill equals `Colors.card`. | Same as touch: correct after a re-push, stale without one. |
+| Redraw latency | From a change to the canvas's next draw, median of five toggles of *Log x axis*: QML 13–16 ms, widget 13–15 ms (two runs). From a `Binder.write` made elsewhere to the QML switch showing it: 13–15 ms. | No difference a person could see. |
+| Memory (RSS) | A second Distribution page +13.7 MB. Its seven specs as widgets +0.0 MB. **The first QML panel +13.3 MB** (engine, Controls, scene graph). **Each further QML panel +2.6 MB.** | QML costs about 13 MB once plus about 2.6 MB a panel, where widgets cost nothing measurable. The app has dozens of panels (every band and every inspector page). |
+| Delegates on refresh | Re-publishing the model as a new list **re-creates every delegate on every refresh**: the switch was a new object after each change, and the model was re-read 16 times in the latency run. | A real port needs a list model that reports per-row changes, or a refresh destroys the control being used: its focus, an open popup, text being typed. |
+| Matplotlib with QML focused | With a QML control focused, a click on the canvas reaches matplotlib (`button_press_event`) and focus stays on the QML control. With a widget focused it is the same: the canvas is `NoFocus`, and a key press reaches matplotlib in neither case. | QML does not change the canvas's event handling. |
+| File dialogs from QML | *Browse…* in QML opens the app's own `QFileDialog`, parented to the window and window-modal, through the bridge. | Fine. |
+| Menus and combo lists | A native `QMenu` opened at a QML item is a top-level window and is not clipped. (Its x was moved to 728 to fit the offscreen QPA's 800 px screen, an artifact of the test screen.) A QML `ComboBox` list is drawn **inside the QQuickWidget's own scene**. With too little room below, it flips above the combo. In a 60 px panel, a 3-entry list (~120 px) is **squeezed to 48 px and scrolls**, where a widget combo's list is a top-level window and shows all three. | The band is one 64 px row of combos and choices, so every list opened from the band would be squeezed. Avoiding that means native popups bridged from QML, which gives back most of what QML would add. |
+| Load | The first QML file loads in 533 ms; later panels share the engine. | Once per launch. |
+
+**What a go would cost** (Q2–Q4):
+
+- a token module and a re-push on every theme or scale change;
+- a per-row list model in place of the bridge's list;
+- the Tab filter and the Enter rule on every panel;
+- native popups for every list opened from a short home;
+- every measured layout check (`spec_labels_clipped`, `spec_values_wrong`, `spec_disabled_without_reason`, the fit and caret checks) written a second time over QML items;
+- the QML Basic style themed to match the QSS.
+
+**What it would buy** that Phase 1 has not already delivered:
+
+- Phase 1's goal (a layout change is a data change, checked on every page and screen) holds now, with widgets.
+- QML would add animation, and a touch-first look for the phone, at about 2.6 MB a panel. It would also add two renderers to keep at parity until the last page moved.
 
 ## 6. Counts
 
@@ -293,7 +337,7 @@ with them. Written as `state: n` per state.
 
 <!-- counts -->
 done: 97
-doing: 0
-todo: 4
+doing: 1
+todo: 3
 declined: 6
 <!-- /counts -->

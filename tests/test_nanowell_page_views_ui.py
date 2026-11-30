@@ -9,7 +9,7 @@ Numbers are read back from the figures' text artists.
 
 from __future__ import annotations
 
-from tests._nanowell_layers import open_layer
+from tests._nanowell_layers import choose_colour, open_layer
 
 from review.features.nanowell.sections_panel import is_offered
 
@@ -109,7 +109,7 @@ def test_the_switch_lists_every_view_and_each_shows_only_the_controls_it_uses(pa
     # Outlined by state with no values written, the metric reaches nothing on the figure: its controls are greyed,
     # not hidden, so the controls beside them stay where they were (asked for: "the buttons should be frozen in
     # their position regardless of layer selection").
-    open_layer(page, "_nw_colour_state").click()
+    choose_colour(page, "state")
     open_layer(page, "_nw_layer_values").click()
     assert _visible_scopes(page) == {"Metric", "Baseline", "Well", "Timepoint"}
     assert not page.widgets.get("_nw_metric_cb").isEnabled()

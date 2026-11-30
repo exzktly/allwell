@@ -508,7 +508,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
 
 
 from review.features.nanowell._section_controls import CONTROL_CAPTION, VS_CAPTION  # noqa: E402,F401
-from review.features.nanowell._layers_controls import layer_spec, preset_spec
+from review.features.nanowell._layers_controls import colour_spec, layer_spec, preset_spec
 
 
 def sc_test_is_rare(st) -> bool:
@@ -814,11 +814,8 @@ def _icon_button(icon: str, name: str, tip: str, on_click) -> QPushButton:
 def _layers_button(ctx, parent) -> QToolButton:
     """The Array view's *Layers* row: a page of the inspector, built when the row is pressed and deleted when it leaves,
     with a box per switchable layer, the nanowells' colouring as a choice of two, and the presets as buttons — not a menu
-    of ticks and a submenu. The boxes and buttons are specs on the page's binder; the colouring's two radios are hand-built
-    and re-read from the state after each refresh of it."""
-    import shiboken6
-    from PySide6.QtWidgets import QButtonGroup, QRadioButton
-
+    of ticks and a submenu. Every control on it is a spec on the page's binder: the boxes, the colouring (one segmented
+    control of two) and the presets."""
     from review.core.inspector_panels import make_spec_panel
     from ui.controls.build import build_control
 
@@ -838,13 +835,7 @@ def _layers_button(ctx, parent) -> QToolButton:
         caption = QLabel("Nanowells", page)
         caption.setProperty("textRole", "help")
         lay.addWidget(caption)
-        group = QButtonGroup(page)
-        for key, label in (("metric", "Fill nanowells by the metric"), ("state", "Outline nanowells by state")):
-            radio = QRadioButton(label, page)
-            group.addButton(radio)
-            radio.toggled.connect(lambda on, key=key: nwc.set_layer(ctx, "colour", key) if on else None)
-            reg.register(f"_nw_colour_{key}", radio)
-            lay.addWidget(radio)
+        put(colour_spec())
         caption = QLabel("Show as", page)
         caption.setProperty("textRole", "help")
         lay.addWidget(caption)
@@ -860,19 +851,6 @@ def _layers_button(ctx, parent) -> QToolButton:
                 lay.addWidget(note)
         binder.refresh()
 
-    def refresh_colour() -> None:
-        """The colouring's radios on the layers: the one chosen is ticked, and both wait while the nanowells are off."""
-        st = ctx.state.feature_slice("nanowell")
-        for key in ("metric", "state"):
-            radio = reg.get_or_none(f"_nw_colour_{key}")
-            if st is None or radio is None or not shiboken6.isValid(radio):
-                continue
-            blocked = radio.blockSignals(True)
-            radio.setChecked(st.layers.colour == key)
-            radio.setEnabled(st.layers.nanowells)
-            radio.blockSignals(blocked)
-
-    binder.after_refresh(refresh_colour)
     button = make_spec_panel("Layers", parent, build, ctx=ctx, tab="data")
     button.setToolTip(_LAYERS_TIP)
     reg.register("_nw_layers_btn", button)

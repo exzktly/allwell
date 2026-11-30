@@ -423,8 +423,9 @@ class ReviewApp(QWidget):
     def _sync_section_nav_from_notebook(self) -> None: return sync_section_nav_from_notebook(self._ctx)
 
     def _on_section_nav_changed(self, key: str) -> None:
-        if self._section_nav_building:
-            return
+        """What choosing a row of the rail does (the shell's ``section`` action, ``ui/shell_controls.py``): the
+        notebook shows that section, whose own change reports back to the shell state — and the rail follows the state,
+        so a choice Split View intercepts leaves the rail where it was."""
         # Inert Split-View hook (None unless split_view is installed): lets the
         # feature leave split before the rail navigates. Returns False ⇒ proceed.
         hook = _tabctl.split_nav_intercept

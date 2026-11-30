@@ -45,7 +45,6 @@ def _synced_nav(qtbot, features):
         _notebook=SimpleNamespace(pageNames=lambda: list(pages), count=lambda: len(pages),
                                   currentName=lambda: pages[0]),
         _section_nav_keys=[],
-        _section_nav_building=False,
     )
     ctx = SimpleNamespace(window=win, features=features, host=host)
     sync_section_nav_from_notebook(ctx)

@@ -133,3 +133,58 @@ def test_every_title_bar_control_is_a_spec_on_the_shell_binder(window):
     for widget in (window._mode_seg, window._present_btn, window._refresh_btn, window._help_btn,
                    window._remote_node_btn):
         assert widget.property("specId"), f"{type(widget).__name__} was never adopted"
+
+
+# ── the rail's section list ─────────────────────────────────────────────────
+
+def _sections(window):
+    return list(window._review._section_nav.items())
+
+
+def _press_row(window, key: str) -> None:
+    QTest.mouseClick(window._review._section_nav._rows[key], Qt.LeftButton)
+    _settle()
+
+
+def test_pressing_a_rail_row_writes_the_section_and_shows_the_page(window):
+    """Wrong implementations: a rail that highlights a row while the notebook stays on its page, and a notebook that
+    changes with the state still naming the old section."""
+    review, shell = window._review, window._shell
+    other = next(k for k in _sections(window) if k != review._notebook.currentName())
+    _press_row(window, other)
+    assert review._notebook.currentName() == other
+    assert shell.state.section == other and review._section_nav.currentKey() == other
+
+
+def test_the_section_the_notebook_shows_is_the_one_the_rail_shows(window):
+    review, shell = window._review, window._shell
+    target = next(k for k in _sections(window) if k != review._notebook.currentName())
+    review._notebook.setCurrentByName(target)            # changed from code, as a restored place or a shortcut does
+    _settle()
+    assert shell.state.section == target and review._section_nav.currentKey() == target
+
+
+def test_a_section_the_state_names_moves_the_rail_without_a_press(window):
+    review, shell = window._review, window._shell
+    target = next(k for k in _sections(window) if k != review._section_nav.currentKey())
+    shell.note(section=target)
+    assert review._section_nav.currentKey() == target
+
+
+def test_a_choice_split_view_declines_leaves_the_rail_where_it_was(window, monkeypatch):
+    """The owner declines (Split View leaves the rail's choice alone): the notebook stays, and the rail, which follows the
+    state, is put back on the row it was on rather than left on the one pressed."""
+    from review.core import tab_controller as tc
+
+    review = window._review
+    before = review._notebook.currentName()
+    other = next(k for k in _sections(window) if k != before)
+    monkeypatch.setattr(tc, "split_nav_intercept", lambda _ctx, _key: True)
+    _press_row(window, other)
+    assert review._notebook.currentName() == before
+    assert review._section_nav.currentKey() == before and window._shell.state.section == before
+
+
+def test_the_rail_is_a_spec_on_the_shell_binder(window):
+    assert "shell_section" in {b.spec.id for b in window._shell.binder.controls()}
+    assert window._review._section_nav.property("specId") == "shell_section"

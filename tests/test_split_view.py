@@ -274,7 +274,6 @@ def test_section_nav_hands_ctx_not_app_to_intercept():
     try:
         sentinel_ctx = object()
         stub = SimpleNamespace(
-            _section_nav_building=False,
             _ctx=sentinel_ctx,
             _notebook=SimpleNamespace(setCurrentByName=lambda _k: None),
         )

@@ -698,7 +698,6 @@ def build_ui(win) -> None:
     # toggle; section nav starts immediately below the rail's top edge.
     win._section_nav = _RailNav(sidebar)
     win._section_nav_keys = []
-    win._section_nav_building = False
     # The rail head is the dataset control, not a "SECTION" caption. The rail's
     # items are self-evidently sections; what the window had nowhere was a
     # durable statement of *which dataset* is loaded — the folder name lived in

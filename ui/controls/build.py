@@ -47,9 +47,12 @@ def _refuse_separators(kind: str, options) -> None:
 
 
 class _ComboAdapter:
-    def __init__(self, combo: QComboBox) -> None:
+    def __init__(self, combo: QComboBox, *, clear_unmatched: bool = False) -> None:
         self.w = combo
         self._options: list[Option] | None = None
+        #: A value no entry carries shows no selection, rather than leaving the entry shown before it: for a list whose
+        #: honest answer to "what does this hold" can be nothing (``extra["clear_unmatched"]`` on the spec).
+        self._clear_unmatched = clear_unmatched
         self._rules: frozenset[int] = frozenset()      # the rows that are separators: never a value, never shown
 
     def set_options(self, options: list[Option]) -> None:
@@ -85,6 +88,8 @@ class _ComboAdapter:
                 if self.w.currentIndex() != i:
                     self.w.setCurrentIndex(i)
                 return
+        if self._clear_unmatched and self.w.currentIndex() != -1:
+            self.w.setCurrentIndex(-1)
 
     def shown(self):
         return self.w.currentData() if self.w.currentIndex() >= 0 and self.w.currentIndex() not in self._rules else None
@@ -414,7 +419,7 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
             w = unlabelled(label, parent)
         else:
             w = QComboBox(parent)
-        adapter = _ComboAdapter(w)
+        adapter = _ComboAdapter(w, clear_unmatched=bool(spec.extra.get("clear_unmatched")))
     elif kind == k.SEGMENTED:
         from widgets.segmented_control import SegmentedControl
         w = SegmentedControl(parent)

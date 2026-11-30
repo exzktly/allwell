@@ -91,3 +91,22 @@ def test_a_right_click_on_a_cell_is_a_shortcut_to_the_page_on_that_cell(image_ta
     # A cell that is not there opens nothing and moves nothing.
     C._open_cell_page(ctx, 99, 99)
     assert (selection.r, selection.c) == (0, 0)
+
+
+@pytest.mark.qt
+def test_a_cell_with_no_value_for_a_dimension_shows_none_never_the_previous_cells(image_table_app):
+    """Section 7: degraded output must never look like good output. A list that kept the entry shown for the cell before
+    would say a cell holds a value it does not; the old page showed it empty."""
+    from review.features.image_browser.image_table import controller as C
+
+    ctx, cells = _table(image_table_app)
+    if len(cells) * len(cells[0]) < 2:
+        pytest.skip("premise: the table has a second cell")
+    last = (len(cells) - 1, len(cells[0]) - 1)
+    C._open_cell_page(ctx, *last)
+    fov = _widgets(ctx)["cell_fov"]
+    assert fov.currentIndex() >= 0 and fov.currentText() == str(cells[last[0]][last[1]]["fov"])
+    cells[0][0]["fov"] = ""                                   # this cell holds no field of view
+    C._open_cell_page(ctx, 0, 0)
+    fov = _widgets(ctx)["cell_fov"]
+    assert fov.currentIndex() == -1 and fov.currentText() == ""

@@ -116,6 +116,7 @@ COLUMN = ControlSpec(id="cell_col", kind=k.CHOICE, label="Column", place=_PAGE, 
                      disabled=_no_table, registry="_image_table_cell_col_cb")
 VALUES = tuple(
     ControlSpec(id=f"cell_{key}", kind=k.CHOICE, label=label, place=_PAGE, bind=f"cell.value.{key}",
-                options=_value_options(dim, key), disabled=_no_table, registry=f"_image_table_cell_{key}_cb")
+                options=_value_options(dim, key), disabled=_no_table, registry=f"_image_table_cell_{key}_cb",
+                extra={"clear_unmatched": True})   # a cell with no value for a dimension shows none, never another's
     for label, dim, key in OVERRIDE_DIMS)
 SPECS: tuple[ControlSpec, ...] = (ROW, COLUMN, *VALUES)

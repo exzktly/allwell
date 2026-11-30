@@ -47,6 +47,11 @@ _PATHS = {
 
 _OWNS = {"owns_tooltip": True, "owns_enabled": True}
 
+#: Why a strip button is greyed: the page on show has nothing for it.
+NO_SHARE = "This page has nothing to share"
+NO_CONTROLS = "This page has no controls"
+NO_DATASET = "No dataset is loaded"
+
 
 def specs() -> dict[str, ControlSpec]:
     """The shell's controls by key. One spec each, ids ``shell_<key>``."""
@@ -80,17 +85,20 @@ def specs() -> dict[str, ControlSpec]:
             id="shell_navigator", kind=k.CHECKBOX, label="Menu", place=phone, bind="shell.navigator",
             label_hidden="its icon, tooltip and accessible name name it: an icon button carries no caption",
             extra=dict(_OWNS)),
+        # Wells, Controls and Share are greyed when the page has nothing for them, and say why: the binder owns their
+        # enabled state and their tooltip (the reason is appended to it), from what the phone shell reports.
         "wells": ControlSpec(
-            id="shell_wells", kind=k.CHECKBOX, label="Wells", place=phone, bind="shell.wells", extra=dict(_OWNS)),
+            id="shell_wells", kind=k.CHECKBOX, label="Wells", place=phone, bind="shell.wells",
+            disabled=lambda s: None if s.state.wells_usable else NO_DATASET),
         "controls": ControlSpec(
             id="shell_controls", kind=k.CHECKBOX, label="Controls", place=phone, bind="shell.controls",
             label_hidden="upright it is a glyph alone, named by its tooltip and accessible name; sideways its text says Controls",
-            extra=dict(_OWNS)),
+            tooltip="Controls", disabled=lambda s: None if s.state.controls_usable else NO_CONTROLS),
         "share": ControlSpec(
             id="shell_share", kind=k.ACTION, label="Share", place=phone, button=k.QUIET,
             tooltip="Share: save the figure, copy it, or save its data", on_press=lambda s: s.run("share"),
             label_hidden="upright it is a glyph alone, named by its tooltip and accessible name",
-            extra=dict(_OWNS)),
+            disabled=lambda s: None if s.state.share_usable else NO_SHARE),
     }
 
 

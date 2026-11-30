@@ -34,3 +34,9 @@ class ShellState:
     navigator_open: bool = False
     wells_open: bool = False
     controls_open: bool = False
+    #: Whether the page on show has something for the strip's Wells, Controls and Share buttons (a well picker, controls of
+    #: its own, a Share menu). Reported by the phone shell each time it refreshes; a button the page cannot use is greyed,
+    #: saying why, never removed.
+    wells_usable: bool = True
+    controls_usable: bool = True
+    share_usable: bool = True

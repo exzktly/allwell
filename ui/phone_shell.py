@@ -1383,7 +1383,6 @@ class PhoneShell(QObject):
         self.share_button = buttons.tool_button()
         self.share_button.setObjectName("PhoneShareButton")
         self.share_button.setText(SHARE_TEXT)
-        self.share_button.setToolTip("Share: save the figure, copy it, or save its data")
         self.share_button.setAccessibleName("Share")
         # ☰, Wells and Controls are the shell's valued toggles and Share one of its commands: adopted into the shell
         # binder (``ui/shell_controls.py``), which writes a press through the actions below and shows the state the
@@ -1537,7 +1536,6 @@ class PhoneShell(QObject):
         self.controls_button.setText(CONTROLS_TEXT if landscape else "")
         self.controls_button.setToolButtonStyle(
             Qt.ToolButtonTextBesideIcon if landscape else Qt.ToolButtonIconOnly)
-        self.controls_button.setToolTip(CONTROLS_TEXT)
         self.controls_button.setAccessibleName(CONTROLS_TEXT)
 
     def strip_buttons(self) -> list[QWidget]:
@@ -2740,12 +2738,12 @@ class PhoneShell(QObject):
         # disabled, never removed, so each is where the thumb last found it.
         wells_open = self._wells_sheet is not None and self._wells_sheet.isOpen()
         controls_open = self._sheet is not None and self._sheet.isOpen()
-        for button, usable in (
-                (self.wells_button, wells_open or bool(self._well_picker())),
-                (self.controls_button, controls_open or self._current_band() is not None),
-                (self.share_button, self._current_share() is not None)):
+        # What each can do is the shell state's (``ShellState.*_usable``); its binder greys the button and says why.
+        self._chrome.note(wells_usable=bool(wells_open or self._well_picker()),
+                          controls_usable=bool(controls_open or self._current_band() is not None),
+                          share_usable=self._current_share() is not None)
+        for button in (self.wells_button, self.controls_button, self.share_button):
             button.setVisible(review)
-            button.setEnabled(bool(usable))
         if review and bar is None:
             # A section with no pages of its own: the slot stays, naming the
             # section, with nothing to pick.

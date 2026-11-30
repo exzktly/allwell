@@ -256,3 +256,38 @@ def test_a_sheet_button_writes_what_it_is_pressed_to_and_follows_what_its_owner_
     assert widget.isChecked()
     shell.note(**{field: False})                         # the sheet's own Close
     assert not widget.isChecked()
+
+
+@pytest.mark.parametrize("button, usable, reason", [
+    ("wells_button", "wells_usable", "No dataset is loaded"),
+    ("controls_button", "controls_usable", "This page has no controls"),
+    ("share_button", "share_usable", "This page has nothing to share")])
+def test_a_strip_button_the_page_cannot_use_is_greyed_with_its_reason_and_loses_it_when_enabled(
+        phone_window, button, usable, reason):
+    """The shell state says whether the page has something for the button; the binder greys it, puts the reason on its
+    tooltip as every greyed spec's is, and takes both away when it is usable. Wrong implementation: a button its owner greys
+    with no reason shown (the every-page spec check fails on it), or a reason left on once the page has something."""
+    from ui.controls.binding import REASON_PROPERTY
+
+    widget, shell = getattr(phone_window._phone, button), phone_window._shell
+    shell.note(**{usable: False})
+    assert not widget.isEnabled()
+    assert widget.property(REASON_PROPERTY) == reason and widget.toolTip().endswith(reason)
+    shell.note(**{usable: True})
+    assert widget.isEnabled()
+    assert widget.property(REASON_PROPERTY) == "" and reason not in widget.toolTip()
+
+
+def test_the_phone_shell_reports_what_each_page_has_and_the_strip_follows(phone_window, monkeypatch):
+    """Through the owner's own refresh: a page with no Share menu greys Share, with the reason, and a page with one
+    enables it again."""
+    phone, shell = phone_window._phone, phone_window._shell
+    monkeypatch.setattr(phone, "_current_share", lambda: None)
+    phone.refresh()
+    assert not shell.state.share_usable and not phone.share_button.isEnabled()
+    assert phone.share_button.toolTip().endswith("This page has nothing to share")
+    assert phone.share_button.toolTip().startswith("Share: save the figure")
+    monkeypatch.setattr(phone, "_current_share", lambda: object())
+    phone.refresh()
+    assert shell.state.share_usable and phone.share_button.isEnabled()
+    assert phone.share_button.toolTip() == "Share: save the figure, copy it, or save its data"

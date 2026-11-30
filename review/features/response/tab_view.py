@@ -123,10 +123,11 @@ def build_response_tab(ctx, parent: QWidget) -> None:
     # requested while this leaf is on screen reaches this figure rather than
     # being deferred as though the tab were hidden.
     # Specs only, so the page is built for the inspector each time the row opens and deleted when it leaves.
-    band.add_action(make_fold_change_panel(
+    fc_btn = reg.register("_response_fc_btn", make_fold_change_panel(
         ctx, band, scope="response", binder=binder,
         tooltip="Fold-change normalization (vs a control well/set or a baseline "
                 "timepoint). vs t0 needs more than one timepoint drawn."))
+    band.add_action(fc_btn)
 
     # ``cells_cb`` is required rather than optional, deliberately: a tab cannot
     # acquire this menu without offering the cells its plot was drawn from. It

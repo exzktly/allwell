@@ -69,6 +69,7 @@ def test_every_spec_is_rendered_once(page):
     import shiboken6
     from PySide6.QtCore import QCoreApplication, QEvent
 
+    from review.core import inspector_panels as panels
     from review.core import inspector_service
     from review.core.fold_change_specs import specs_for
     from review.features.response.controls import SPECS
@@ -78,12 +79,15 @@ def test_every_spec_is_rendered_once(page):
     def live():
         return sorted(b.spec.id for b in binder.controls() if shiboken6.isValid(b.widget))
 
-    on_pages = {"Curves": ["series", "x"], "Fit": ["compare", "fit_bottom", "fit_model", "fit_top"]}
-    every = sorted([s.id for s in SPECS] + [s.id for s in specs_for("response").values()])
+    fold_change = sorted(s.id for s in specs_for("response").values())
+    on_pages = {"_response_curves_btn": ["series", "x"], "_response_fit_btn": ["compare", "fit_bottom", "fit_model",
+                                                                               "fit_top"],
+                "_response_fc_btn": fold_change}
+    every = sorted([s.id for s in SPECS] + fold_change)
     built = live()
     assert built == sorted(set(every) - {i for ids in on_pages.values() for i in ids})
-    for row, ids in (("_response_curves_btn", on_pages["Curves"]), ("_response_fit_btn", on_pages["Fit"])):
-        _open(page, row, "_response_x_cb" if "curves" in row else "_response_fit_cb")
+    for row, ids in on_pages.items():
+        assert panels.press(page.widgets.get(row)), f"{row} did not open"
         assert live() == sorted(built + ids), row
         inspector_service.pop(page)
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

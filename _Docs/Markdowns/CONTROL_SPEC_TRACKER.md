@@ -263,8 +263,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 70
-doing: 5
+done: 71
+doing: 4
 todo: 7
 declined: 5
 <!-- /counts -->

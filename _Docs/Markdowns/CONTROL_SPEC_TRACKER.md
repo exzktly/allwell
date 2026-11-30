@@ -259,7 +259,7 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 | V1 | The FOV switch is greyed with replicate sets active while Line Graphs and Bar still compute from `use_fov_replicates` (`statistics_specs._fov_disabled`; `lineplot/controller.py:299`, `barplot/collect.py:476`); the Properties sidebar's Statistics segment is not greyed | todo | A fork for the user (CLAUDE.md §7.11 #5): the greying was approved as presentation only, which it is not in effect. Reviewer 2, by reading |
 | V2 | FOV greying is not re-read when Group by changes (`group_by_controller.set_group_by_variable` reaches no `refresh_fov_btn_state`) | done | Fixed: `group_by_controller.refresh_fov_switch` (a call to `refresh_fov_btn_state`) ends `set_group_by_variable`, the vanished-variable clear in `refresh_group_by_combo` and the sample-variables reset; the paths that hide values already go through `rebuild_all(invalidate=False)`. `tests/test_the_statistics_controls_are_specs.py::test_the_fov_switch_follows_a_group_by_change` and `::test_resetting_the_sample_variables_takes_the_fov_greying_with_the_grouping`. Reviewer 2, by reading |
 | V3 | Multivariate prunes the persisted feature selection to empty after a failed `store.reload()` (`multivariate/controller.py:113-122`) | done | Reproduced (`feature_cols` went from two columns to none) and fixed: the prune runs only after `reload()` returned. `tests/test_multivariate_controls_are_specs.py::test_a_failed_reload_leaves_the_persisted_feature_selection_alone` (breaks if the prune runs after a failed reload). Reviewer 2 |
-| V4 | `binder.widget(...)` can return the dying copy of a rebuilt page (`fold_change_controls_view.py:385-407`, `multivariate/tab_view.py:99`, `ratio_baseline_view.py:293`) | todo | Reviewer 2, by reading; use the `render_rows` return value |
+| V4 | `binder.widget(...)` can return the dying copy of a rebuilt page (`fold_change_controls_view.py:385-407`, `multivariate/tab_view.py:99`, `ratio_baseline_view.py:293`) | done | Reproduced (reopen the Line Graphs Fold change page without running the loop: its Per-sample row was unnamed) and fixed: each site takes the widget from `render_rows`'s return value. `tests/test_an_owned_page_names_its_own_widgets.py` (breaks if `binder.widget` is used again). Reviewer 2 |
 | V5 | Stale docs: `install_fold_change_controls`'s docstring, tracker R28's lent Bar / Heat Map text | todo | Reviewer 2 |
 | V6 | The reaper deletes a combo's popup container (and menus) parented to a surviving widget; the combo's next use segfaults (`tests/conftest.delete_new_windows`) | todo | Reviewer 1, reproduced (`scratchpad/review/reaper2.py`, exit 139) |
 | V7 | A heading or separator in a choice's first row is shown as its selection when the value matches nothing (`ui/controls/build.py` `_ComboAdapter`) | todo | Reviewer 1, reproduced (`scratchpad/review/combo.py`); no current app user |
@@ -290,8 +290,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 77
+done: 78
 doing: 2
-todo: 21
+todo: 20
 declined: 5
 <!-- /counts -->

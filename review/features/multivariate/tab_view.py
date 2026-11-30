@@ -95,8 +95,8 @@ def build_multivariate_tab(ctx, parent: QWidget) -> None:
     # choice: with the columns it standardizes, not on Display and not on the band (which keeps the mode on one row;
     # #1375).
     def _build_features(panel, lay) -> None:
-        render_rows(ColumnRows(panel, lay), placed("data", "Features"), binder, registry=reg)
-        binder.widget("features").setObjectName("MvFeatureList")
+        built = render_rows(ColumnRows(panel, lay), placed("data", "Features"), binder, registry=reg)
+        built["features"].widget.setObjectName("MvFeatureList")        # this opening's, not a deleted one's
         binder.refresh()
 
     feat_btn = make_spec_panel("Features", band, _build_features, ctx=ctx, tab="data",

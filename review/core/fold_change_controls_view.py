@@ -382,10 +382,14 @@ def build_fold_change_page(ctx, parent: QWidget, layout, *, scope: str, binder) 
                 layout.addWidget(w)
             return widgets[0]
 
-    def _spec_widget(field_name: str, min_width: int) -> None:
-        render_rows(_Inline(), [fc_specs[field_name]], binder, registry=ctx.widgets)
+    def _spec_widget(field_name: str, min_width: int):
+        # The widget this call built, from what ``render_rows`` returns: the binder may still hold the previous opening's
+        # copy of the page (deleted, but not yet), and ``binder.widget`` answers with the first it finds.
+        widget = render_rows(_Inline(), [fc_specs[field_name]], binder, registry=ctx.widgets)[
+            fc_specs[field_name].id].widget
         if min_width:
-            binder.widget(fc_specs[field_name].id).setMinimumWidth(min_width)
+            widget.setMinimumWidth(min_width)
+        return widget
 
     title = QLabel("Fold change", parent)
     title.setProperty("textRole", "label")
@@ -412,8 +416,7 @@ def build_fold_change_page(ctx, parent: QWidget, layout, *, scope: str, binder) 
     # Which axis applies first. Matters only with mixed ops (same-op cases commute mathematically).
     _spec_widget("order", _ORDER_COMBO_MIN_W)
     # Per-sample control is a row you can see, not only an entry of the Control choice.
-    _spec_widget("pairs", 0)
-    binder.widget(fc_specs["pairs"].id).setObjectName("FoldChangePairsRow")
+    _spec_widget("pairs", 0).setObjectName("FoldChangePairsRow")
 
     _keep_summary_current(ctx, binder, scope)
     binder.refresh()

@@ -279,10 +279,10 @@ def build_relative_to_row(ctx, parent: QWidget, layout, binder=None) -> QWidget:
                 row.addWidget(w)
             return widgets[0]
 
-    variable = render_rows(_Beside(), [fields["variable"]], binder)
-    caption.setBuddy(variable[fields["variable"].id].widget)      # the caption names the variable choice
+    variable = render_rows(_Beside(), [fields["variable"]], binder)[fields["variable"].id].widget
+    caption.setBuddy(variable)                                     # the caption names the variable choice
     row.addWidget(QLabel("=", line))
-    render_rows(_Beside(), [fields["value"]], binder)
+    value = render_rows(_Beside(), [fields["value"]], binder)[fields["value"].id].widget
     outer.addWidget(line)
     within = _WithinChecks(box)
     adopt(fields["within"], within, binder, item=within)
@@ -290,8 +290,8 @@ def build_relative_to_row(ctx, parent: QWidget, layout, binder=None) -> QWidget:
     layout.addWidget(box)
 
     # The names the row's combos have always carried (the tests and the phone fit read them).
-    binder.widget(fields["variable"].id).setObjectName("barRelVariable")
-    binder.widget(fields["value"].id).setObjectName("barRelValue")
+    variable.setObjectName("barRelVariable")      # this opening's widgets: the binder may still hold the last one's
+    value.setObjectName("barRelValue")
     box._aw_refresh = binder.refresh
     ctx.widgets.register("_bar_rel_row", box)
     binder.refresh()

@@ -1034,9 +1034,12 @@ def delete_new_windows(app, before: set) -> None:
     its combo's window first frees it behind the wrapper's back, so deleting it afterwards is a second delete of freed
     memory — a segfault that takes a whole worker down (``tests/test_the_reaper_deletes_only_parentless_windows.py``).
     A window whose parent outlives the test (a dialog parented to a window made before it) is deleted itself, first,
-    or it would be left running into the tests after it. So every choice is made, by asking each window its parent,
-    before any is deleted."""
+    or it would be left running into the tests after it — unless it is a popup or a tooltip. A combo box's popup list
+    and a menu are popups their surviving owner keeps and uses again: deleting one frees it behind the owner, and the
+    owner's next use is a segfault in whichever test comes next. Such a popup is only hidden. So every choice is made,
+    by asking each window its parent and its type, before any is deleted."""
     import shiboken6
+    from PySide6.QtCore import Qt
 
     fresh = []
     for widget in list(app.topLevelWidgets()):
@@ -1050,7 +1053,10 @@ def delete_new_windows(app, before: set) -> None:
         if parent is None:
             orphans.append(widget)
         elif _cpp_id(parent.window()) not in fresh_addrs:
-            kept_by_survivor.append(widget)          # its parent stays: nothing else would delete it
+            if widget.windowType() in (Qt.WindowType.Popup, Qt.WindowType.ToolTip):
+                widget.hide()                        # its owner stays and will show it again: never delete it
+            else:
+                kept_by_survivor.append(widget)      # its parent stays: nothing else would delete it
     for widget in kept_by_survivor + orphans:
         if shiboken6.isValid(widget):
             shiboken6.delete(widget)

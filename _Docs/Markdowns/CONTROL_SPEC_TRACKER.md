@@ -261,7 +261,7 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 | V3 | Multivariate prunes the persisted feature selection to empty after a failed `store.reload()` (`multivariate/controller.py:113-122`) | done | Reproduced (`feature_cols` went from two columns to none) and fixed: the prune runs only after `reload()` returned. `tests/test_multivariate_controls_are_specs.py::test_a_failed_reload_leaves_the_persisted_feature_selection_alone` (breaks if the prune runs after a failed reload). Reviewer 2 |
 | V4 | `binder.widget(...)` can return the dying copy of a rebuilt page (`fold_change_controls_view.py:385-407`, `multivariate/tab_view.py:99`, `ratio_baseline_view.py:293`) | done | Reproduced (reopen the Line Graphs Fold change page without running the loop: its Per-sample row was unnamed) and fixed: each site takes the widget from `render_rows`'s return value. `tests/test_an_owned_page_names_its_own_widgets.py` (breaks if `binder.widget` is used again). Reviewer 2 |
 | V5 | Stale docs: `install_fold_change_controls`'s docstring, tracker R28's lent Bar / Heat Map text | done | Fixed: the installer's docstring says no page uses it (tests only), ARCHITECTURE and R28 describe the owned Bar and Heat Map pages and `make_kept_statistics_panel` is gone from them. `tests/test_fold_change_specs.py::test_the_installer_the_docstring_calls_unused_has_no_production_caller` (breaks if a page calls it). Reviewer 2 |
-| V6 | The reaper deletes a combo's popup container (and menus) parented to a surviving widget; the combo's next use segfaults (`tests/conftest.delete_new_windows`) | todo | Reviewer 1, reproduced (`scratchpad/review/reaper2.py`, exit 139) |
+| V6 | The reaper deletes a combo's popup container (and menus) parented to a surviving widget; the combo's next use segfaults (`tests/conftest.delete_new_windows`) | done | Reviewer 1, reproduced (exit 139). A parented popup or tooltip whose owner survives is now hidden, never deleted; dialogs and other windows kept by a survivor are still deleted. The new case segfaults (exit -11) against the old reaper and passes with the fix. Test: `tests/test_the_reaper_deletes_only_parentless_windows.py::test_a_combo_s_popup_list_is_not_deleted_after_its_window`. |
 | V7 | A heading or separator in a choice's first row is shown as its selection when the value matches nothing (`ui/controls/build.py` `_ComboAdapter`) | done | Reproduced (heading first, unknown value: index 0, text "Family") and fixed: `_ComboAdapter.set_value` shows index -1 when nothing matches and a heading or rule is current. `tests/test_control_specs.py::test_a_value_no_entry_holds_never_shows_a_heading_or_a_rule_as_the_choice` (breaks if the first row is left current). Reviewer 1 |
 | V8 | Shell tests set presentation / section through `note`, pinning a screen the app does not hold | done | Reproduced by reading: the tests called shell.note(presentation=/section=/mode=), which only reports. Rewritten to drive the owner (window._set_presentation, notebook.setCurrentByName, the pane stack) and assert _present_mode and the notebook's page moved. Tests: `tests/test_the_shell_controls_are_specs.py::test_the_presentation_the_owner_sets_from_code_moves_the_button_and_the_app`, `tests/test_the_shell_controls_are_specs.py::test_a_section_the_owner_shows_moves_the_rail_without_a_press`. |
 | V9 | A greyed control's reason is only a tooltip, which a phone never shows (the phone strip; every greyed spec on a touch screen) | todo | Reviewer 1, by reading; a design question for the user |
@@ -290,8 +290,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 90
+done: 91
 doing: 2
-todo: 8
+todo: 7
 declined: 5
 <!-- /counts -->

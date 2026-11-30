@@ -25705,6 +25705,14 @@ help while `qtbot` still holds the app).
    an event loop delivers, and this lane runs almost entirely without one.
    Anything marked `slow` is exempt, for the reason rule 1 gives.
 
+   Each window is deleted exactly once, and only when nothing else owns it
+   (`conftest.delete_new_windows`). A window whose parent's window is itself
+   being deleted goes with that parent. A dialog kept by a parent that outlives
+   the test is deleted itself. A popup or tooltip kept by a surviving owner — a
+   combo box's list, a menu — is only hidden: the owner shows it again in a
+   later test, and deleting it behind the owner is a segfault there
+   (`tests/test_the_reaper_deletes_only_parentless_windows.py`).
+
 8. **A guard parses the tree through `tests/_repo_scan.py`, never for itself.**
    `parse_source(path)` returns a per-process cached tree, and
    `parsed_sources()` pairs every application source with its own. Parsing the

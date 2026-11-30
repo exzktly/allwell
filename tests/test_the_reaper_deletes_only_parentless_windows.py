@@ -61,6 +61,30 @@ dialog.show()
 conftest.delete_new_windows(app, before)
 assert not shiboken6.isValid(dialog), "a dialog parented to a window from before the test was left running"
 assert shiboken6.isValid(keeper)
+
+# A popup whose owner outlives the test is the owner's to keep: a combo added to a long-lived window by one test, its
+# list opened, is opened again by the next. Deleting the list frees it behind the combo, and that next use segfaults.
+lay = QVBoxLayout(keeper)
+before = {{conftest._cpp_id(w) for w in app.topLevelWidgets()}}
+combo = QComboBox(keeper)
+combo.addItems(["a", "b"])
+lay.addWidget(combo)
+combo.show()
+combo.showPopup()
+combo.hidePopup()
+from PySide6.QtWidgets import QMenu
+menu = QMenu(keeper)
+menu.addAction("x")
+menu.popup(keeper.mapToGlobal(keeper.rect().center()))
+conftest.delete_new_windows(app, before)
+assert shiboken6.isValid(menu) and not menu.isVisible(), "a surviving widget's menu was deleted, or left open"
+combo.showPopup()
+app.processEvents()
+combo.hidePopup()
+combo.addItem("c")
+combo.setCurrentIndex(2)
+menu.popup(keeper.mapToGlobal(keeper.rect().center()))
+menu.hide()
 print("reaped")
 """
 

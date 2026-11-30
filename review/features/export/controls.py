@@ -119,6 +119,9 @@ class StyleStore:
             "style.time_interval": self._read_interval,
             "style.time_offset": lambda: float(getattr(self.plot, "time_offset", 0.0)),
             "style.gates_shown": lambda: not bool(self.sidebar._app._app_state.scatter.gates_hidden),
+            "style.gate_names": self._read_gate_names,
+            "style.line_order_rsets": lambda: self._read_order("rsets"),
+            "style.line_order_wells": lambda: self._read_order("wells"),
         }
         self._write = {
             "style.colour_mode": self._write_colour, "style.err_kind": self._write_err,
@@ -134,6 +137,9 @@ class StyleStore:
             "style.time_interval": self._write_interval,
             "style.time_offset": lambda v: self._set_and_redraw("time_offset", float(v)),
             "style.gates_shown": self._write_gates,
+            "style.gate_names": self._write_gate_names,
+            "style.line_order_rsets": lambda pairs: self._write_order("rsets", pairs),
+            "style.line_order_wells": lambda pairs: self._write_order("wells", pairs),
         }
 
     # ── the Store protocol ────────────────────────────────────────────────
@@ -365,6 +371,108 @@ class StyleStore:
             self.sidebar._dataset_timepoints(), value, fallback=float(getattr(plot, "time_scale", 1.0)))
         self._redraw()
 
+    # ── the gate names ────────────────────────────────────────────────────
+
+    def _gates(self) -> list:
+        return list(self.sidebar._app._app_state.cell_gating.scatter_gates or [])
+
+    def _read_gate_names(self) -> list[tuple[str, str]]:
+        """``(name, caption)`` for each typed scatter gate: the name to edit, and the metric pair it was drawn on. A gate is
+        a rectangle in one specific (x, y) pair — the same box means something different once the axis combos move — so
+        the list says which pair, not just the gate's name."""
+        from review.data.metric_labels import gate_axes_label
+
+        return [(str(g.get("name") or ""), gate_axes_label(g.get("x_col"), g.get("y_col")) or "") for g in self._gates()]
+
+    def _write_gate_names(self, pairs) -> None:
+        """Rename the gates whose name now differs; a name the gating module refuses (blank or taken) leaves the old one,
+        which the binder's refresh then puts back in the field. The sidebar is told a rename is under way, so the
+        notification it causes does not rebuild the field being edited."""
+        from review.features.scatter.gating import rename_gate
+
+        sidebar = self.sidebar
+        current = [name for name, _c in self._read_gate_names()]
+        sidebar._gate_rename_in_progress = True
+        try:
+            for i, (name, _caption) in enumerate(pairs):
+                if i < len(current) and name != current[i]:
+                    rename_gate(sidebar._app._ctx, i, name)
+        finally:
+            sidebar._gate_rename_in_progress = False
+
+    # ── the draw-order lists ──────────────────────────────────────────────
+
+    def rep_sets_active(self) -> bool:
+        """Whether the figure draws replicate sets (the Replicate set order list) rather than wells (the Well order)."""
+        try:
+            return bool(list(self.sidebar._app._rep_sets_active() or []))
+        except Exception:
+            return False
+
+    def _read_order(self, which: str) -> list[tuple[str, str]]:
+        """``(token, label)`` rows of the replicate-set or well order, in the order the state holds, then the rest.
+
+        Rows show sample-definition labels (well labels, replicate display labels) and carry the underlying token — the
+        replicate set's name or the well id — which is what an Apply writes."""
+        app = self.sidebar._app
+        plot = app._app_state.plot
+        if which == "rsets":
+            try:
+                active = list(app._rep_sets_active() or [])
+            except Exception:
+                active = []
+            names = [getattr(rs, "name", "") for rs in active if getattr(rs, "name", "")]
+            saved = list(plot.line_order_rsets or [])
+            ordered = [n for n in saved if n in names] + [n for n in names if n not in saved]
+            display_fn = getattr(app, "_replicate_display_label", None)
+            by_name = {getattr(rs, "name", ""): rs for rs in active}
+            rows = []
+            for n in ordered:
+                rs = by_name.get(n)
+                text = n
+                if rs is not None and callable(display_fn):
+                    try:
+                        text = str(display_fn(rs)) or n
+                    except Exception:
+                        text = n
+                rows.append((n, text))
+            return rows
+        # Per-well code paths in line/bar/scatter all derive from the selected wells sorted by ``_parse_rc``; mirror that
+        # exactly so the order list matches the plot.
+        try:
+            raw = app._app_state.selection.selected_wells or set()
+            parse_rc = getattr(app, "_parse_rc", None)
+            selected = sorted(raw, key=parse_rc) if callable(parse_rc) else sorted(raw)
+        except Exception:
+            selected = []
+        saved = list(plot.line_order_wells or [])
+        ordered = [w for w in saved if w in selected] + [w for w in selected if w not in saved]
+        label_fn = getattr(app, "_well_display_label", None)
+        rows = []
+        for w in ordered:
+            disp = w
+            if callable(label_fn):
+                try:
+                    disp = str(label_fn(w))
+                except Exception:
+                    disp = w
+            rows.append((w, w if disp == w else f"{w} — {disp}"))
+        return rows
+
+    def _write_order(self, which: str, pairs) -> None:
+        """Apply an order: commit it to the state, save it, and redraw the figure."""
+        app = self.sidebar._app
+        tokens = [str(token) for token, _label in pairs]
+        if which == "rsets":
+            app._app_state.plot.line_order_rsets = tokens
+        else:
+            app._app_state.plot.line_order_wells = tokens
+        try:
+            app._persistence.schedule_save("line_order")
+        except Exception:
+            swallowed()  # was: pass (silent except)
+        self.sidebar._redraw_bound_figure()
+
     def _write_gates(self, on) -> None:
         """Show or hide the stored gates without discarding them."""
         self.sidebar._app._app_state.scatter.gates_hidden = not bool(on)
@@ -512,6 +620,19 @@ SPECS: tuple[ControlSpec, ...] = (
     # Gates (the per-cell scatter): show or hide the stored gates without discarding them.
     ControlSpec(id="show_gates", kind=k.SWITCH, label="Show gates", place=k.appearance("Gates"),
                 bind="style.gates_shown", visible=_live("scatter_density")),
+    # The per-gate names (the per-cell scatter): an editable name for each gate drawn, adopted over the list the sidebar
+    # builds (``_order_lists_view.GateNameList``).
+    ControlSpec(id="gate_names", kind=k.TEXT, label="Gate names", place=k.appearance("Gates"),
+                bind="style.gate_names", visible=_live("scatter_density"),
+                label_hidden="each gate's own name is the field; the section's title says what they are"),
+    # The draw order of the replicate sets, or of the wells when no replicate set is active (one list shows at a time):
+    # rows moved up and down, and Apply writes the order and redraws (``_order_lists_view.OrderedList``, adopted).
+    ControlSpec(id="line_order_rsets", kind=k.TEXT, label="Replicate set order", place=k.appearance("Layout"),
+                bind="style.line_order_rsets", label_hidden="the list is headed with its own title",
+                visible=lambda s: s.facet_live("draw_order") and s.rep_sets_active()),
+    ControlSpec(id="line_order_wells", kind=k.TEXT, label="Well order", place=k.appearance("Layout"),
+                bind="style.line_order_wells", label_hidden="the list is headed with its own title",
+                visible=lambda s: s.facet_live("draw_order") and not s.rep_sets_active()),
     # The footer's three commands.
     ControlSpec(id="reset", kind=k.ACTION, label="Reset", place=k.Placement(k.DIALOG_FOOT), button=k.DEFAULT,
                 on_press=lambda s: s.reset()),

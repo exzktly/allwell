@@ -15,9 +15,9 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox,
+    QCheckBox, QComboBox, QDoubleSpinBox,
     QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QLineEdit, QMessageBox, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from review.features.export.style import (
@@ -46,9 +46,8 @@ redraw_scatter_orchestrate = _lazy("review.features.scatter.controller", "redraw
 redraw_distribution = _lazy("review.features.distribution.controller", "redraw_distribution")
 redraw_heatmap = _lazy("review.features.heatmap.controller", "redraw_heatmap")
 clear_gates = _lazy("review.features.scatter.gating", "clear_gates")
-rename_gate = _lazy("review.features.scatter.gating", "rename_gate")
 set_gate_draw_mode = _lazy("review.features.scatter.gating", "set_gate_draw_mode")
-from review.data.metric_labels import gate_axes_label
+from review.features.export._order_lists_view import GateNameList, OrderedList
 from review.features.export import controls as style_controls
 from review.features.export._pref_controls import AXIS_KEYS, PER_AXIS_STYLE_KEYS, PHONE_LAYOUT_REASON
 from review.domain.style_facets import FACETS, SHARED, FigureFacets
@@ -87,7 +86,6 @@ _FEATURES_THAT_REDRAW_THEMSELVES = tuple(
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
-_LIST_WIDGET_MAX_H = 140
 
 
 #: Single source of truth for the style-panel width — read by both the
@@ -527,6 +525,11 @@ class ExportStyleSidebar(QWidget):
         bound = adopt(style_controls.BY_ID[spec_id], widget, self._binder, registry=_AttrRegistry(self))
         host.finish({spec_id: bound}, self._binder, self._store.prefs)
 
+    def _adopt_list(self, section: CollapsibleSection, spec_id: str, widget: QWidget, facet: str) -> None:
+        """Bind a list widget the panel built (``_order_lists_view``) to its spec, across the section's row."""
+        self._kit.add_full(section, widget, facet=facet)
+        adopt(style_controls.BY_ID[spec_id], widget, self._binder, registry=_AttrRegistry(self))
+
     def _number_row(self, section: CollapsibleSection, spec_id: str, facet: str | None = None) -> None:
         """A labelled stepper row for a number spec: the label is the spec's."""
         stepper = self._stepper(spec_id)
@@ -590,12 +593,8 @@ class ExportStyleSidebar(QWidget):
             self._gate_count_label.setProperty("textRole", "help")
             kit.add_full(s_gates, self._gate_count_label)
             # Editable per-gate name list (auto-named Gate N on draw; rename here).
-            self._gate_list_box = QWidget()
-            self._gate_list_layout = QVBoxLayout(self._gate_list_box)
-            self._gate_list_layout.setContentsMargins(0, 0, 0, 0)
-            self._gate_list_layout.setSpacing(theme.Spacing.xs)
-            kit.add_full(s_gates, self._gate_list_box)
-            self._rebuild_gate_list()
+            self._gate_list = GateNameList()
+            self._adopt_list(s_gates, "gate_names", self._gate_list, facet="scatter_density")
             # Keep the gate-count label + name list live when a gate is drawn on
             # the plot (gating.py calls this after appending/clearing a gate).
             self._app._ctx.runtime.scatter.gate_count_cb = self._refresh_gate_count
@@ -954,7 +953,6 @@ class ExportStyleSidebar(QWidget):
 
     def _build_layout_section(self, kit: _SectionGrid) -> None:
         """Properties → Layout: the layout engine and the draw-order lists."""
-        sp = theme.Spacing
         # ── Layout (+ draw order) ───────────────────────────────────────────
         s_layout = kit.section("Layout", facet="layout_engine", expanded=False)
         # Stacked: "Figure layout" + "Tight + Constrained" toggle pair exceeded
@@ -974,54 +972,16 @@ class ExportStyleSidebar(QWidget):
         self._layout_phone_note.setWordWrap(True)
         kit.add_full(s_layout, self._layout_phone_note)
 
-        # Replicate-set OR well draw-order lists (only one shows at a time,
-        # exactly as before). Behaviour lives in _move_list_item /
-        # _apply_line_order / _refresh_line_order_lists — unchanged. Items
-        # display sample-definition labels and carry the underlying token /
-        # rep-set name in Qt.UserRole for the apply step.
-        self._line_order_rsets_list: QListWidget | None = None
-        self._line_order_wells_list: QListWidget | None = None
-        self._line_order_rsets_section: QWidget | None = None
-        self._line_order_wells_section: QWidget | None = None
+        # Replicate-set OR well draw-order lists (only one shows at a time): two specs (``controls.SPECS``,
+        # ``style.line_order_rsets`` / ``style.line_order_wells``) adopted over ``_order_lists_view.OrderedList``. Rows
+        # display sample-definition labels and carry the underlying token / rep-set name; moving a row stages the order
+        # and Apply writes it (``StyleStore._write_order``).
+        self._line_order_lists: list[OrderedList] = []
         if self._supports("draw_order"):
-            def _order_block(heading: str, list_widget: QListWidget) -> QWidget:
-                block = QWidget()
-                bl = QVBoxLayout(block)
-                bl.setContentsMargins(0, sp.xs, 0, 0)
-                bl.setSpacing(sp.xs)
-                bl.addWidget(QLabel(heading))
-                list_widget.setSelectionMode(QAbstractItemView.SingleSelection)
-                list_widget.setMaximumHeight(_LIST_WIDGET_MAX_H)
-                bl.addWidget(list_widget)
-                btns = QWidget(block)
-                bbl = QHBoxLayout(btns)
-                bbl.setContentsMargins(0, 0, 0, 0)
-                bbl.setSpacing(sp.xs)
-                up = buttons.icon_button(
-                    "chevron-up", "Move up", on_click=lambda lw=list_widget: self._move_list_item(lw, -1))
-                down = buttons.icon_button(
-                    "chevron-down", "Move down", on_click=lambda lw=list_widget: self._move_list_item(lw, +1))
-                apply_b = buttons.default("Apply")
-                apply_b.clicked.connect(lambda _=False: self._apply_line_order())
-                bbl.addWidget(up)
-                bbl.addWidget(down)
-                bbl.addWidget(apply_b)
-                bbl.addStretch(1)
-                bl.addWidget(btns)
-                return block
-
-            rs_list = QListWidget()
-            rs_block = _order_block("Replicate set order", rs_list)
-            kit.add_full(s_layout, rs_block, facet="draw_order")
-            self._line_order_rsets_list = rs_list
-            self._line_order_rsets_section = rs_block
-
-            w_list = QListWidget()
-            w_block = _order_block("Well order", w_list)
-            kit.add_full(s_layout, w_block, facet="draw_order")
-            self._line_order_wells_list = w_list
-            self._line_order_wells_section = w_block
-            self._refresh_line_order_lists()
+            for spec_id, heading in (("line_order_rsets", "Replicate set order"), ("line_order_wells", "Well order")):
+                order = OrderedList(heading)
+                self._line_order_lists.append(order)
+                self._adopt_list(s_layout, spec_id, order, facet="draw_order")
 
     def _build_footer(self, root: QVBoxLayout) -> None:
         """Reset / Save Preset / Export… under the sections."""
@@ -1757,102 +1717,11 @@ class ExportStyleSidebar(QWidget):
                 lbl.setText(self._gate_count_text())
             except Exception:
                 swallowed()
-        self._rebuild_gate_list()
-
-    def _rebuild_gate_list(self) -> None:
-        """Rebuild the editable per-gate name rows from the typed scatter gates."""
-        layout = getattr(self, "_gate_list_layout", None)
-        if layout is None:
-            return
-        # A rename notifies gate-changed, which re-enters here — don't tear down
-        # the very field being edited (the name is already committed to it).
-        if getattr(self, "_gate_rename_in_progress", False):
-            return
-        while layout.count():
-            item = layout.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.deleteLater()
-        gates = self._app._app_state.cell_gating.scatter_gates or []
-        for idx, gate in enumerate(gates):
-            edit = QLineEdit(str(gate.get("name") or ""))
-            edit.setToolTip("Rename this gate (used by the Cell Gating filter).")
-            # editingFinished can fire twice (focus-out + Enter); commit once and
-            # revert the field on a rejected (blank/duplicate) name.
-            def _commit(_i=idx, _e=edit) -> None:
-                self._gate_rename_in_progress = True
-                try:
-                    ok = rename_gate(self._app._ctx, _i, _e.text())
-                finally:
-                    self._gate_rename_in_progress = False
-                if not ok:
-                    cur = (self._app._app_state.cell_gating.scatter_gates or [])
-                    if 0 <= _i < len(cur):
-                        _e.setText(str(cur[_i].get("name") or ""))
-            edit.editingFinished.connect(_commit)
-            layout.addWidget(edit)
-            # Caption the axes the gate was drawn against. A gate is a rectangle
-            # in one specific (x, y) metric pair — the same box means something
-            # different once the axis combos move — so the list has to say which
-            # pair, not just the gate's name.
-            axes_text = gate_axes_label(gate.get("x_col"), gate.get("y_col"))
-            if axes_text:
-                axes_lbl = QLabel(axes_text)
-                axes_lbl.setProperty("textRole", "help")
-                axes_lbl.setWordWrap(True)
-                axes_lbl.setToolTip(
-                    "The x and y metrics this gate was drawn on. It filters "
-                    "cells by those columns whatever the plot currently shows."
-                )
-                layout.addWidget(axes_lbl)
+        self._binder.refresh()
 
     def _on_clear_gates(self) -> None:
         clear_gates(self._app._ctx)
         self._refresh_gate_count()
-
-    def _move_list_item(self, list_widget: QListWidget, delta: int) -> None:
-        """Shift the selected row up (delta=-1) or down (delta=+1)."""
-        if list_widget is None:
-            return
-        row = list_widget.currentRow()
-        if row < 0:
-            return
-        new_row = row + int(delta)
-        if not (0 <= new_row < list_widget.count()):
-            return
-        item = list_widget.takeItem(row)
-        list_widget.insertItem(new_row, item)
-        list_widget.setCurrentRow(new_row)
-
-    def _apply_line_order(self) -> None:
-        """Commit the visible list's order to app state and redraw the figure.
-
-        Only the section that's actually visible (rep-set OR well) gets
-        written so a stale list doesn't clobber the active mode's order.
-        """
-        app = self._app
-
-        def _ids(list_widget: QListWidget | None) -> list[str]:
-            if list_widget is None:
-                return []
-            out: list[str] = []
-            for i in range(list_widget.count()):
-                item = list_widget.item(i)
-                tok = item.data(Qt.UserRole)
-                out.append(str(tok) if tok else item.text())
-            return out
-
-        if (self._line_order_rsets_section is not None
-                and self._line_order_rsets_section.isVisible()):
-            app._app_state.plot.line_order_rsets = _ids(self._line_order_rsets_list)
-        if (self._line_order_wells_section is not None
-                and self._line_order_wells_section.isVisible()):
-            app._app_state.plot.line_order_wells = _ids(self._line_order_wells_list)
-        try:
-            app._persistence.schedule_save("line_order")
-        except Exception:
-            swallowed()  # was: pass (silent except)
-        self._redraw_bound_figure()
 
     def _redraw_bound_figure(self) -> bool:
         """Trigger the redraw entry point that matches the bound figure.
@@ -1971,76 +1840,13 @@ class ExportStyleSidebar(QWidget):
         self._binder.refresh()
 
     def _refresh_line_order_lists(self) -> None:
-        """Repopulate the rep-set / well order lists from current app state.
+        """Rebuild the rep-set / well order lists from the current state, dropping an order staged and not applied.
 
-        Only one section is shown at a time, matching the renderer's branch
-        on whether replicate sets are active. Items display sample-definition
-        labels (well_labels / replicate display labels) and stash the
-        underlying token / rep-set name in ``Qt.UserRole`` so the apply step
-        can recover the canonical value.
+        Called when the panel opens and when the selection or the replicate sets change, which is what the rows are made
+        from. Only one list is offered at a time, matching the renderer's branch on whether replicate sets are active
+        (the specs' ``visible`` says which); the binder shows each one the rows of the state (``StyleStore._read_order``).
         """
-        app = self._app
-        try:
-            active_rsets = list(app._rep_sets_active() or [])
-        except Exception:
-            active_rsets = []
-        rs_active = bool(active_rsets)
+        for order in self._line_order_lists:
+            order.discard()
+        self._binder.refresh()
 
-        if self._line_order_rsets_section is not None:
-            self._line_order_rsets_section.setVisible(rs_active)
-        if self._line_order_wells_section is not None:
-            self._line_order_wells_section.setVisible(not rs_active)
-
-        if rs_active and self._line_order_rsets_list is not None:
-            self._line_order_rsets_list.blockSignals(True)
-            self._line_order_rsets_list.clear()
-            names = [getattr(rs, "name", "") for rs in active_rsets if getattr(rs, "name", "")]
-            saved = list(app._app_state.plot.line_order_rsets or [])
-            ordered_names = [n for n in saved if n in names] + [n for n in names if n not in saved]
-            display_fn = getattr(app, "_replicate_display_label", None)
-            by_name = {getattr(rs, "name", ""): rs for rs in active_rsets}
-            for n in ordered_names:
-                rs = by_name.get(n)
-                if rs is not None and callable(display_fn):
-                    try:
-                        text = str(display_fn(rs)) or n
-                    except Exception:
-                        text = n
-                else:
-                    text = n
-                item = QListWidgetItem(text)
-                item.setData(Qt.UserRole, n)
-                self._line_order_rsets_list.addItem(item)
-            self._line_order_rsets_list.blockSignals(False)
-
-        if (not rs_active) and self._line_order_wells_list is not None:
-            self._line_order_wells_list.blockSignals(True)
-            self._line_order_wells_list.clear()
-            # Per-well code paths in line/bar/scatter all derive from
-            # ``app._app_state.selection.selected_wells`` sorted by ``_parse_rc``; mirror that
-            # exactly so the order list matches the plot.
-            try:
-                raw = app._app_state.selection.selected_wells or set()
-                parse_rc = getattr(app, "_parse_rc", None)
-                if callable(parse_rc):
-                    selected = sorted(raw, key=parse_rc)
-                else:
-                    selected = sorted(raw)
-            except Exception:
-                selected = []
-            saved = list(app._app_state.plot.line_order_wells or [])
-            ordered = [w for w in saved if w in selected] + [w for w in selected if w not in saved]
-            label_fn = getattr(app, "_well_display_label", None)
-            for w in ordered:
-                if callable(label_fn):
-                    try:
-                        disp = str(label_fn(w))
-                    except Exception:
-                        disp = w
-                else:
-                    disp = w
-                text = w if disp == w else f"{w} — {disp}"
-                item = QListWidgetItem(text)
-                item.setData(Qt.UserRole, w)
-                self._line_order_wells_list.addItem(item)
-            self._line_order_wells_list.blockSignals(False)

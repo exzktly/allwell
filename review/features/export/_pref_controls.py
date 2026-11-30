@@ -28,8 +28,10 @@ Not specs, each for a reason of kind:
 
 * **Profile** (a combo of presets): choosing one writes a whole bundle of other keys, and the list of presets is the
   user's own (``style._get_all_profile_names``); it is a command with a value, which no kind here is.
-* The **gate list** and the **draw-order lists**: they carry state that is not a preference (the gate names, the
-  replicate-set order).
+
+The **gate list** and the **draw-order lists** carry state that is not a preference (the gate names, the replicate-set and
+well order): they are specs of ``controls.StyleStore`` (``style.gate_names``, ``style.line_order_rsets``,
+``style.line_order_wells``) whose widgets, ``_order_lists_view.GateNameList`` and ``OrderedList``, the sidebar adopts.
 
 **Density** and **Cell values → Value format** are specs on preferences (``pref.scatter_density``,
 ``pref.heatmap_value_format``) whose write redraws the figure where a restyle cannot reach (the artists change; the

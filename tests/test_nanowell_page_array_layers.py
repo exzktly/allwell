@@ -201,7 +201,8 @@ def test_layers_is_a_row_whose_page_holds_its_choices_not_a_menu(qc_page):
     assert not page.findChildren(QRadioButton)                      # the colouring is one segmented control, no radios
     assert [seg.segmentText(i) for i in range(seg.count())] == ["Fill nanowells by the metric",
                                                                 "Outline nanowells by state"]
-    assert seg.currentData() == "metric"
+    assert seg.currentData() == ctx.state.feature_slice("nanowell").layers.colour     # it shows the state's colouring
     assert open_layer(ctx, "_nw_preset_qc") in page.findChildren(QPushButton)
-    choose_colour(ctx, "state")
-    assert ctx.state.feature_slice("nanowell").layers.colour == "state"
+    other = "metric" if seg.currentData() == "state" else "state"   # the one not shown: a choice that changes something
+    choose_colour(ctx, other)
+    assert ctx.state.feature_slice("nanowell").layers.colour == other and seg.currentData() == other

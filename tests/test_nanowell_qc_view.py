@@ -375,7 +375,7 @@ def test_problem_chooses_one_class_and_each_opens_where_it_is_fixed(qc_page, qtb
     except KeyError:                                   # the page left with the view: press the row again, as a user does
         assert inspector_panels.press(problem)
         seg = ctx.widgets.get("_nw_binder").widget("nw_qc_problem")
-    seg.setCurrentByData("partial")
+    seg.setCurrentIndex(seg.findData("partial"))     # a pop-up now: chosen as a user chooses it
     assert queue_btn.text() == "Resolve: 1 timepoint"
     queue_btn.click()
     assert opened("identity") == ("1 of 1 · A02 at t_a · partial", False)       # to look at: nothing to set

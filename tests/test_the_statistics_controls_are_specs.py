@@ -41,8 +41,7 @@ def test_the_specs_carry_the_labels_and_tooltips_the_buttons_had():
     assert [s.id for s in ss.specs(with_fov=False)] == ["stat_spread"]
     assert spread.place.group == fov.place.group != "", "the two sit in one row on a Statistics page"
     assert {s.place.group for s in ss.specs(grouped=False)} == {""}
-    assert spread.disabled(None) is None
-    assert ss.FOV_DISABLED_REASON == "Turn off replicate sets to choose per-FOV spread"
+    assert spread.disabled(None) is None and fov.disabled(None) is None, "neither Statistics control is ever greyed"
 
 
 def test_writing_a_path_flips_the_state_once_and_a_write_of_the_value_in_force_does_nothing(monkeypatch):
@@ -66,58 +65,54 @@ def test_writing_a_path_flips_the_state_once_and_a_write_of_the_value_in_force_d
         ss.read(ctx, "stat.other")
 
 
-# ── greyed while replicate sets are active ───────────────────────────────────
+# ── live while replicate sets are active ─────────────────────────────────────
 
-def test_the_fov_switch_is_greyed_with_its_reason_while_replicate_sets_are_active(qtbot, mini_dataset):
-    """Pressed through a real page's Statistics row: enabled with no set, greyed with the reason with one, enabled
-    again once it is removed. The stored value is not touched by the greying.
+def test_the_fov_switch_stays_live_while_replicate_sets_are_active(qtbot, mini_dataset, monkeypatch):
+    """With replicate sets active the switch still means something — Line Graphs computes each set's spread across
+    the FOVs of its wells — so it is never greyed (tracker row V1, the user's decision). Driven through a real page's
+    Statistics row with a visible set and then with a Group-by grouping, the two ways sets become active; the switch
+    is pressed, and the press must reach the per-set computation Line Graphs runs.
 
-    The fixture separates the right predicate (``plot_replicate_sets``, the answer Bar's Pool uses) from the obvious
-    wrong ones: a *hidden* set is a selection but not an active set, so "any selection" greys the switch here and
-    the right rule does not."""
-    from PySide6.QtWidgets import QApplication, QToolButton, QWidget
+    Wrong implementations this separates: greying the switch on active sets (it fails ``isEnabled``), or a switch that
+    is live but whose value Line ignores while sets are active (``compute_rep_per_fov_stats`` is never called)."""
+    from PySide6.QtWidgets import QApplication
 
     from domain.selections_format import make_selection
-    from review.core import inspector_panels as panels
     from review.core import inspector_service as svc
     from review.core import selection_controller as sc
-    from review.core import statistics_specs as ss
+    from review.core.group_by_controller import set_group_by_variable
+    from review.features.lineplot import controller as line
+    from tests._fold_change_page import open_row, spec_widget
     from tests._minimal_shell import build_page
+    from tests.test_nanowell_page_variables import _vset
 
-    ctx, window, _frame, _bands = build_page(qtbot, "Line Graphs", mini_dataset)
-    (row,) = [b for b in window.findChildren(QToolButton)
-              if (p := panels.panel_of(b)) is not None and p.title == "Statistics"]
+    ctx, _window, _frame, _bands = build_page(qtbot, "Line Graphs", mini_dataset)
     wells = sorted(ctx.state.dataset.well_paths)[:2]
-    ctx.state.selection.selections = []
-    ctx.state.plot.use_fov_replicates = True
-    assert panels.press(row)
-
-    def switch():
-        page = svc.inspector(ctx).currentWidget()
-        (found,) = [w for w in page.findChildren(QWidget)
-                    if w.property("specId") == "stat_fov"]
-        return found
-
-    assert switch().isEnabled(), "greyed with no replicate set"
-
-    # A hidden set is a selection, not an active set: still enabled.
-    ctx.state.selection.selections = [make_selection(name="Treated", wells=wells, hidden=True)]
-    sc.invalidate_stats_cache(ctx)
-    QApplication.processEvents()
-    assert switch().isEnabled(), "greyed by a hidden set: the rule is 'any selection', not 'a set is active'"
-
+    ctx.state.plot.use_fov_replicates = False
     ctx.state.selection.selections = [make_selection(name="Treated", wells=wells)]
     sc.invalidate_stats_cache(ctx)
     QApplication.processEvents()
-    assert not switch().isEnabled()
-    assert ss.FOV_DISABLED_REASON in switch().toolTip() and switch().toolTip().endswith(ss.FOV_DISABLED_REASON)
-    assert ctx.state.plot.use_fov_replicates is True, "greying the switch changed the stored value"
+    switch = spec_widget(open_row(ctx, "Statistics"), "stat_fov")
+    assert switch.isEnabled(), "greyed while a replicate set is active"
+    assert switch.toolTip().startswith("Compute error bands across per-FOV means.")
+
+    switch.click()
+    QApplication.processEvents()
+    assert ctx.state.plot.use_fov_replicates is True, "the press did not reach the state"
+
+    calls = []
+    real = line.compute_rep_per_fov_stats
+    monkeypatch.setattr(line, "compute_rep_per_fov_stats",
+                        lambda *a, **kw: (calls.append(1), real(*a, **kw))[1])
+    line.collect_line_series(ctx, threshold=0.0, use_sem=True, include_cdf=False)
+    assert calls, "Line Graphs ignored the switch while a replicate set was active"
 
     ctx.state.selection.selections = []
-    sc.invalidate_stats_cache(ctx)
+    ctx.state.selection.variables = _vset()
+    set_group_by_variable(ctx, "line")
     QApplication.processEvents()
-    assert switch().isEnabled()
-    assert ctx.state.plot.use_fov_replicates is True
+    switch = spec_widget(open_row(ctx, "Statistics"), "stat_fov")
+    assert switch.isEnabled(), "greyed while a Group-by grouping is active"
     svc.close(ctx)
 
 
@@ -212,48 +207,3 @@ def test_nothing_builds_the_per_fov_switch_by_hand():
     assert not offenders, (
         f"{FOV_LABEL!r} is the label of a spec (review/core/statistics_specs.py); render it, do not build a "
         "second switch:\n  " + "\n  ".join(offenders))
-
-
-def test_the_fov_switch_follows_a_group_by_change(qtbot, mini_dataset):
-    """Group by changes ``plot_replicate_sets``' answer, so the greying has to be re-read with it (tracker row V2). The
-    page is open while the choice is made, as a user has it; wrong implementation: a switch that keeps the greying of the
-    grouping it replaced, because ``set_group_by_variable`` never reached ``refresh_fov_btn_state``.
-
-    The edit that breaks it: delete the ``refresh_fov_switch`` call in ``set_group_by_variable`` (or in the reset)."""
-    from review.core import inspector_service as svc
-    from review.core.group_by_controller import set_group_by_variable
-    from tests._fold_change_page import open_row, spec_widget
-    from tests._minimal_shell import build_page
-    from tests.test_nanowell_page_variables import _vset
-
-    ctx, _window, _frame, _bands = build_page(qtbot, "Line Graphs", mini_dataset)
-    ctx.state.selection.selections = []
-    ctx.state.selection.variables = _vset()
-    switch = spec_widget(open_row(ctx, "Statistics"), "stat_fov")
-    assert switch.isEnabled(), "premise: no replicate set, no greying"
-    set_group_by_variable(ctx, "line")
-    assert not switch.isEnabled(), "grouping by a variable makes replicate sets active, which greys the switch"
-    set_group_by_variable(ctx, "")
-    assert switch.isEnabled(), "the greying outlived the grouping that caused it"
-    svc.close(ctx)
-
-
-def test_resetting_the_sample_variables_takes_the_fov_greying_with_the_grouping(qtbot, mini_dataset):
-    """The reset clears the grouping, so it re-reads the switch too (tracker row V2). The edit that breaks it: delete the
-    ``refresh_fov_switch`` call in ``reset_scopes._clear_sample_variables``."""
-    from review.core import inspector_service as svc
-    from review.core.group_by_controller import set_group_by_variable
-    from review.persistence import reset_scopes
-    from tests._fold_change_page import open_row, spec_widget
-    from tests._minimal_shell import build_page
-    from tests.test_nanowell_page_variables import _vset
-
-    ctx, _window, _frame, _bands = build_page(qtbot, "Line Graphs", mini_dataset)
-    ctx.state.selection.selections = []
-    ctx.state.selection.variables = _vset()
-    switch = spec_widget(open_row(ctx, "Statistics"), "stat_fov")
-    set_group_by_variable(ctx, "line")
-    assert not switch.isEnabled()
-    reset_scopes._clear_sample_variables(ctx)
-    assert ctx.state.plot.group_by_variable == "" and switch.isEnabled(), "a reset left the greying behind"
-    svc.close(ctx)

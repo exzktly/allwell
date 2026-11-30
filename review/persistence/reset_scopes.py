@@ -295,8 +295,6 @@ def _clear_sample_variables(ctx) -> None:
         ctx.state.plot.group_by_hidden_values = set()
         for field, _widget, _label in DECORATION_CONTROLS:
             setattr(ctx.state.plot, field, "")
-        from review.core.group_by_controller import refresh_fov_switch
-        refresh_fov_switch(ctx)             # the grouping went, so did the greying it caused
     _save(ctx, "sample_variables")
     # Every sibling scope notifies its own surface; without this the Variables
     # tab stays painted with the plate it just cleared.

@@ -691,11 +691,9 @@ write goes through `plot_toggles.toggle_sem` / `toggle_fov_replicates`, which fl
 the state, call `statistics_specs.refresh_all` (every binder that `follow`s the
 specs is refreshed, and with it the row's summary) and then call the callables in
 `ctx.runtime.sem.observers` / `fov.observers`, which the Properties sidebar's own
-Statistics segment still listens to; there is no list of buttons. The *Spread across FOVs* switch is greyed, saying "Turn off replicate sets to choose
-per-FOV spread", while replicate sets are active (`plot_members.plot_replicate_sets`, the answer Bar's *Pool
-replicates* uses); that is presentation only — the stored `use_fov_replicates` is untouched and no computation reads
-the greying — and group changes reach it through `invalidate_stats_cache` / `note_group_visibility_changed`, both of
-which call `refresh_fov_btn_state`. A page whose
+Statistics segment still listens to; there is no list of buttons. Neither control is ever greyed: with replicate sets active,
+*Spread across FOVs* still decides how each set's spread is computed (Line Graphs' `compute_rep_per_fov_stats`, Bar's
+per-FOV spread), so it stays live. A page whose
 Statistics page holds only specs (Line Graphs, Response Curves, the aggregate scatter, and the
 Bar tab, whose *Pool replicates* switch is a row it adds above the shared ones with `lead`) gets
 `make_statistics_panel`'s page, built for the inspector each time it opens and deleted when it

@@ -17,13 +17,9 @@ controls — and each Statistics row's summary, ``SEM · per FOV`` — are re-re
 change was made on and whether it was a click, a restored view or another page. A binder joins by :func:`follow`
 (held weakly: a closed Batch Export panel's binder leaves on its own).
 
-The spread is never greyed. The FOV switch is greyed, saying why (:data:`FOV_DISABLED_REASON`), while replicate sets
-are active — the same answer Bar's *Pool replicates* uses (``plot_members.plot_replicate_sets``: the visible sets, the
-solo wells beside them, or the sets of the Group-by variable). That is presentation only: the stored
-``use_fov_replicates`` is not changed by greying the switch, and nothing that computes reads whether it is greyed.
-A change of the groups reaches the switch through ``selection_controller.invalidate_stats_cache`` (every path that adds,
-removes or redefines a group, via ``rebuild_all``) and ``note_group_visibility_changed`` (showing or hiding one), both of
-which call ``plot_toggles.refresh_fov_btn_state`` and so :func:`refresh_all`.
+Neither control is ever greyed. The FOV switch stays live while replicate sets are active because it still means
+something there: Line Graphs computes each set's spread across the FOVs of its wells
+(``lineplot.controller`` → ``compute_rep_per_fov_stats``) and Bar its per-FOV spread from the same field.
 """
 
 from __future__ import annotations
@@ -33,7 +29,6 @@ from typing import Any
 
 from core.safe import swallow
 from review.data.metric_labels import spread_label
-from review.domain.plot_members import plot_replicate_sets
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -48,22 +43,8 @@ FOV_TIP = (
     "otherwise FOVs are pooled within each well. Pairs with the SEM / SD choice."
 )
 
-#: Why the FOV switch is greyed while replicate sets are active.
-FOV_DISABLED_REASON = "Turn off replicate sets to choose per-FOV spread"
-
 #: The spread's two choices, the value the state holds (``use_sem``) and the words a reader sees.
 _SPREAD_OPTIONS = (Option(True, spread_label(True)), Option(False, spread_label(False)))
-
-
-def _ctx_of(store):
-    """The context behind a host's store: ``store.ctx``, or Batch Export's ``store.panel._ctx``."""
-    ctx = getattr(store, "ctx", None)
-    return ctx if ctx is not None else store.panel._ctx
-
-
-def _fov_disabled(store) -> str | None:
-    """Greyed while replicate sets are active — presentation only; the stored value is left as it is."""
-    return FOV_DISABLED_REASON if plot_replicate_sets(_ctx_of(store)) else None
 
 
 def specs(*, with_fov: bool = True, grouped: bool = True) -> tuple[ControlSpec, ...]:
@@ -76,7 +57,7 @@ def specs(*, with_fov: bool = True, grouped: bool = True) -> tuple[ControlSpec, 
                        options=_SPREAD_OPTIONS, tooltip=SPREAD_TIP)]
     if with_fov:
         out.append(ControlSpec(id="stat_fov", kind=k.SWITCH, label="Spread across FOVs", place=place,
-                               bind=FOV_PATH, tooltip=FOV_TIP, disabled=_fov_disabled))
+                               bind=FOV_PATH, tooltip=FOV_TIP))
     return tuple(out)
 
 

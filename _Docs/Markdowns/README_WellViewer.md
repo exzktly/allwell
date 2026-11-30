@@ -5661,9 +5661,8 @@ average intensity of the ON cells and there are none to average.
   **per-FOV spread** toggle, which treats each field of view as a replicate so
   the band reflects field-to-field variability (for a multi-well group every
   FOV across *all* its wells is pooled as an independent replicate — see the
-  pseudo-replication note under [Statistics](#statistics)); the toggle is greyed, with the reason "Turn off
-  replicate sets to choose per-FOV spread" on hover, while replicate sets are active (its setting is kept, and
-  applies again once the sets are off); the shared
+  pseudo-replication note under [Statistics](#statistics)); with replicate sets active the toggle stays live and
+  computes each set's spread across the FOVs of its wells; the shared
   [Fold-change](#fold-change-normalization) dropdowns (all three panels — mean,
   fraction-on, and N — normalize together).
 - **Optimal use** — turn on FOV spread when you have several fields per well

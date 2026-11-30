@@ -141,7 +141,6 @@ def fill_group_by_combo(ctx, combo) -> bool:
         # plots.
         ctx.state.plot.group_by_variable = ""
         ctx.state.plot.group_by_hidden_values = set()
-        refresh_fov_switch(ctx)
     return bool(variables)
 
 
@@ -232,25 +231,12 @@ def set_decoration_variable(ctx, field: str, variable_id: str) -> None:
         ctx.bus.plot_options_changed.emit(ctx.state.plot)
 
 
-def refresh_fov_switch(ctx) -> None:
-    """Re-read the Statistics controls after the pooling changed.
-
-    The FOV switch is greyed while replicate sets are active (``statistics_specs``), and what a Group by choice, a cleared
-    variable or a reset does is change ``plot_replicate_sets``' answer — so each of them ends here, or the switch keeps
-    the greying of the grouping it replaced."""
-    with swallow("re-read the FOV switch after the grouping changed"):
-        from review.core.plot_toggles import refresh_fov_btn_state
-
-        refresh_fov_btn_state(ctx)
-
-
 def set_group_by_variable(ctx, variable_id: str) -> None:
     """Apply the choice, report what it leaves out, and redraw everything."""
     ctx.state.plot.group_by_variable = str(variable_id or "")
     # Hidden values belong to the variable they were hidden under; carried
     # over, they would hide whichever values of the next one share an id.
     ctx.state.plot.group_by_hidden_values = set()
-    refresh_fov_switch(ctx)
     _announce(ctx)
     # Through the bus rather than by calling a redraw directly: every tab pools
     # its wells through the same seam, so every tab's picture changed, and

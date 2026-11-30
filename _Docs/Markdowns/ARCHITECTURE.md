@@ -6022,10 +6022,11 @@ excluded features' `paths`/`tests` per `profiles/full.toml`.
 
 One Qt builder sits in `core/` rather than under a feature package:
 `core/fold_change_controls_view.py` exposes
-`install_fold_change_controls(ctx, parent, layout, scope=…)` — the
-Control + Baseline dropdown pair installed on both the Bar Plots and
-Line Graphs control rows (on each tab's *Fold change* page, not
-on a visible row). It is in `core/` because both of its consumers
+`make_fold_change_panel(ctx, band, scope=…, binder=…, extra=…)` — the
+Fold change page (Control + Baseline and the operators) of the Bar Plots, Line Graphs
+and Response Curves control rows, built for the inspector each time the row opens
+(`install_fold_change_controls` builds the same controls into a panel the caller owns and
+is used only by tests). It is in `core/` because its consumers
 are features, and because it owns the cross-tab widget sync
 (`_sync_widgets_to_state`) that mirrors each state change into the
 other tab's widget instances, so the shared `state.plot.fc_*` values stay
@@ -6049,8 +6050,7 @@ deletes it when it leaves (`make_fold_change_panel`). The Bar tab's *Then relati
 (`bar.rel_variable`, `bar.rel_value`, `bar.rel_within`, resolved by `BarStore`), added below the shared controls
 through `make_fold_change_panel(extra=…)`; *within each* is a row of check boxes adopted into its spec. Choosing a
 variable takes its first value and ticks the variables the reference bars differ on, choosing a value re-ticks them,
-and ticking keeps the rest, exactly as the hand-built row did. `install_fold_change_controls` remains for a kept
-host (and the tests' stand-in page).
+and ticking keeps the rest, exactly as the hand-built row did.
 
 ### The Cell Gating tab
 
@@ -24406,8 +24406,8 @@ CSV output (additive in both line and bar paths):
    has been corrected.
 
 Cross-tab widget sync:
-   Each tab installs its own QComboBox instances via
-   core/fold_change_controls_view.install_fold_change_controls(scope=…).
+   Each tab's Fold change page, built for the inspector each time its row opens
+   (core/fold_change_controls_view.make_fold_change_panel(scope=…)), holds its own controls.
    The combo handlers funnel every state mutation through
    set_fold_change_state, which calls _sync_widgets_to_state to
    mirror the new state into the other tab's widget set (with

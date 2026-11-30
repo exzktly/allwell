@@ -181,3 +181,24 @@ def test_the_line_pages_fold_change_page_is_built_for_the_inspector_and_chooses_
     svc.pop(ctx)
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     assert not shiboken6.isValid(control), "the Fold change page was lent, not built for the inspector"
+
+
+def test_the_installer_the_docstring_calls_unused_has_no_production_caller():
+    """``install_fold_change_controls`` says no page uses it (tracker row V5). Only tests build the Fold change controls
+    through it; every page declares its page with ``make_fold_change_panel``. A page that starts calling it makes that
+    docstring, and ARCHITECTURE's paragraph, wrong. The edit that breaks it: call the installer from a page builder."""
+    import ast
+
+    from tests._repo_scan import parse_source, python_sources, rel
+
+    callers = []
+    for path in python_sources():
+        for node in ast.walk(parse_source(path)):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+                if name == "install_fold_change_controls":
+                    callers.append(f"{rel(path)}:{node.lineno}")
+    assert callers == [], callers
+    from review.core.fold_change_controls_view import install_fold_change_controls
+
+    assert "No page uses this" in (install_fold_change_controls.__doc__ or "")

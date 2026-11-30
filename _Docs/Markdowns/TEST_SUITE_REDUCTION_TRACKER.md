@@ -255,6 +255,49 @@ Derived from the rows above by summing their columns, never typed by hand.
 - Test ids removed or merged: 0
 - Mutations checked: 5
 
+## Phase 3: the mutation sample
+
+Thirty mutations in the application modules whose tests this branch changed, each run against the same test files
+before (a worktree of `e01b173`) and after (HEAD): the test files whose text matches the module's name or the
+mutated function's, chosen once on the base tree, run through `scripts/test.sh` (slow-marked tests left out, as the
+lane does). "Failing" counts failed and errored tests. Before and after fail the **same tests** on every mutation:
+the only difference in any set of failing ids is a parametrised test's new id standing in one for one for the test
+it replaced. 25 of 30 are caught both before and after; the 5 that survive survived before as well —
+they are gaps in the suite as it was, listed here and not acted on.
+
+| # | Module | Mutation | Test files | Failing before | Failing after | Verdict |
+|---|---|---|---:|---:|---:|---|
+| M01 | `services/remote_transport.py` | `return _rsync_version() >= (3, 1)` → `return _rsync_version() >= (2, 0)` | 1 | 2 | 2 | caught by both |
+| M02 | `services/remote_transport.py` | `return _rsync_version() >= (3, 0)` → `return _rsync_version() >= (2, 0)` | 1 | 2 | 2 | caught by both |
+| M03 | `services/remote_bootstrap.py` | `return host.ssh_key_path if host is not None else ""` → `return ""` | 2 | 2 | 2 | caught by both |
+| M04 | `services/ssh_key_setup.py` | `return result.returncode != 0` → `return result.returncode == 0` | 2 | 2 | 2 | caught by both |
+| M05 | `services/remote_config.py` | `new_line = f"measured_bandwidth_mbps = {mbps:.2f}"` → `new_line = f"measured_bandwidth_mbps = {mbps + 1:.2f}"` | 2 | 4 | 4 | caught by both |
+| M06 | `services/remote_config.py` | `if not isinstance(alias, str) or not alias.strip():` → `if not isinstance(alias, str):` | 40 | 0 | 0 | survives both |
+| M07 | `services/remote_config.py` | `drive = match.group(1).lower()` → `drive = match.group(1)` | 2 | 1 | 1 | caught by both |
+| M08 | `review/data/frame_load.py` | `return exact, "exact"` → `return exact, "normalized"` | 3 | 1 | 1 | caught by both |
+| M09 | `review/data/frame_load.py` | `if not str(fov or "").strip() and len({cf for cf, _, _ in hits}) > 1:` → `if not str(fov or "").strip() and len({cf for cf, _, _ in hits}) > 5:` | 3 | 3 | 3 | caught by both |
+| M10 | `review/domain/time_rescale.py` | `return factor_on or offset_on` → `return offset_on` | 14 | 25 | 25 | caught by both |
+| M11 | `review/features/image_browser/cell_browser/collect.py` | `present.sort(key=lambda i: vals[i], reverse=not sk.ascending)` → `present.sort(key=lambda i: vals[i], reverse=sk.ascending)` | 8 | 5 | 5 | caught by both |
+| M12 | `review/features/image_browser/cell_browser/collect.py` | `present.sort(key=lambda i: _natural_key(vals[i]), reverse=not sk.as…` → `present.sort(key=lambda i: _natural_key(vals[i]), reverse=sk.ascend…` | 8 | 0 | 0 | survives both |
+| M13 | `datasets/czi_import/controller.py` | `kind="czi_import",` → `kind="czi_importx",` | 34 | 1 | 1 | caught by both |
+| M14 | `datasets/nd2_import/controller.py` | `kind="nd2_import",` → `kind="nd2_importx",` | 20 | 1 | 1 | caught by both |
+| M15 | `datasets/czi_import/czi_import_compute.py` | `_MAPPING_FIELDS = ("well_source",` → `_MAPPING_FIELDS = ("workers", "well_source",` | 34 | 3 | 3 | caught by both |
+| M16 | `datasets/nd2_import/nd2_import_compute.py` | `_MAPPING_FIELDS = ("well_source",` → `_MAPPING_FIELDS = ("workers", "well_source",` | 20 | 3 | 3 | caught by both |
+| M17 | `datasets/core/convert_marker.py` | `if (root / "out" / "pipeline_info.json").exists():` → `if False:` | 42 | 3 | 3 | caught by both |
+| M18 | `datasets/nd2_import/nd2_import_compute.py` | `return src.parent / strip_nd2_suffix(src.name)` → `return src.parent / src.name` | 20 | 2 | 2 | caught by both |
+| M19 | `datasets/czi_import/czi_import_compute.py` | `return Path(name).stem or name` → `return name` | 34 | 0 | 0 | survives both |
+| M20 | `services/remote_hold.py` | `return list(_NODES.values())` → `return []` | 33 | 50 | 50 | caught by both |
+| M21 | `review/domain/size_classes.py` | `return f if math.isfinite(f) and f > 0 else None` → `return f if math.isfinite(f) and f >= 0 else None` | 8 | 0 | 0 | survives both |
+| M22 | `util/schema_infer.py` | `if fov_i is None and tp_i is not None:` → `if fov_i is None and tp_i is None:` | 4 | 4 | 4 | caught by both |
+| M23 | `review/features/export/_pref_controls.py` | `self.sidebar._autoscale_axes()` → `pass` | 8 | 5 | 5 | caught by both |
+| M24 | `ui/buttons.py` | `sel = "QPushButton[variant=\"{k}\"], QToolButton[variant=\"{k}\"]"` → `sel = "QPushButton[variantx=\"{k}\"], QToolButton[variantx=\"{k}\"]"` | 122 | 8 | 8 | caught by both |
+| M25 | `review/data/data_loading.py` | `rep_sets = list(plot_replicate_sets(ctx))` → `rep_sets = list(plot_replicate_sets(ctx))[:1]` | 16 | 20 | 20 | caught by both |
+| M26 | `review/domain/time_rescale.py` | `offset_on = not math.isclose(rs.offset, DEFAULT_OFFSET,` → `offset_on = False and not math.isclose(rs.offset, DEFAULT_OFFSET,` | 14 | 5 | 5 | caught by both |
+| M27 | `services/remote_config.py` | `raise ValueError("'ssh_alias' is required and must be a non-empty s…` → `return RemoteHost(name=name, ssh_alias="")` | 40 | 1 | 1 | caught by both |
+| M28 | `review/features/image_browser/cell_browser/collect.py` | `present.sort(key=lambda i: parse_rc(str(vals[i])), reverse=not sk.a…` → `present.sort(key=lambda i: parse_rc(str(vals[i])), reverse=sk.ascen…` | 8 | 1 | 1 | caught by both |
+| M29 | `services/remote_hold.py` | `return node` → `return None` | 33 | 80 | 80 | caught by both |
+| M30 | `util/schema_infer.py` | `if len(set(col)) < 2:` → `if len(set(col)) < 1:` | 4 | 0 | 0 | survives both |
+
 ## Appendix A: the 50 largest test files
 
 | Lines | Test defs | Lane | File |

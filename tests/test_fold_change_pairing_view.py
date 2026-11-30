@@ -234,16 +234,12 @@ def test_clearing_a_row_removes_the_entry_rather_than_storing_an_empty_one(qapp,
 # ── the popover's entry point ────────────────────────────────────────────────
 
 def test_the_control_combo_offers_the_per_sample_entry(qapp, ctx):
-    from PySide6.QtWidgets import QComboBox
 
-    from review.core.fold_change_controls_view import (
-        PER_SAMPLE,
-        _repopulate_control_combo,
-    )
+    from review.core.fold_change_controls_view import PER_SAMPLE
+    from tests._fold_change_page import control_combo
 
     ctx.state.plot.fc_control_mode = "single"
-    combo = QComboBox()
-    _repopulate_control_combo(ctx, combo)
+    combo = control_combo(ctx)
     assert combo.itemData(0) is None and combo.itemText(0) == "No control", "No control stays first"
     assert combo.itemData(1) is PER_SAMPLE
     # The member list below the separator is byte-identical to what it was:
@@ -255,31 +251,25 @@ def test_the_control_combo_offers_the_per_sample_entry(qapp, ctx):
 
 
 def test_the_combo_reports_the_resolved_count_while_per_sample_is_on(qapp, ctx):
-    from PySide6.QtWidgets import QComboBox
 
-    from review.core.fold_change_controls_view import (
-        PER_SAMPLE,
-        _repopulate_control_combo,
-    )
+    from review.core.fold_change_controls_view import PER_SAMPLE
+    from tests._fold_change_page import control_combo
 
     ctx.state.plot.fc_control_map = {"DRUG": _SET("CTRL"),
                                      "DRUG2": _SET("DELETED")}
-    combo = QComboBox()
-    _repopulate_control_combo(ctx, combo)
+    combo = control_combo(ctx)
     assert combo.currentData() is PER_SAMPLE
     assert combo.currentText() == "Per-sample control (1/4)"
     combo.deleteLater()
 
 
 def test_the_combo_selects_the_single_control_when_that_is_the_mode(qapp, ctx):
-    from PySide6.QtWidgets import QComboBox
 
-    from review.core.fold_change_controls_view import _repopulate_control_combo
+    from tests._fold_change_page import control_combo
 
     ctx.state.plot.fc_control_mode = "single"
     ctx.state.plot.fc_control = _SET("CTRL2")
-    combo = QComboBox()
-    _repopulate_control_combo(ctx, combo)
+    combo = control_combo(ctx)
     assert combo.currentData() == _SET("CTRL2")
     combo.deleteLater()
 
@@ -287,11 +277,9 @@ def test_the_combo_selects_the_single_control_when_that_is_the_mode(qapp, ctx):
 def test_the_baseline_combo_names_its_off_entry(qapp, ctx):
     """The entry that turns the baseline off says so, as the control's does (review row F11b: both read "—"), and
     choosing it still turns fold change from a baseline off."""
-    from PySide6.QtWidgets import QComboBox
 
-    from review.core.fold_change_controls_view import _repopulate_baseline_combo
+    from tests._fold_change_page import baseline_combo
 
-    combo = QComboBox()
-    _repopulate_baseline_combo(ctx, combo)
+    combo = baseline_combo(ctx)
     assert combo.itemText(0) == "No baseline"
     combo.deleteLater()

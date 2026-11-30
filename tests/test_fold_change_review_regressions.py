@@ -24,7 +24,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QComboBox
+from PySide6.QtWidgets import QApplication
 
 from review.domain.batch_models import BarGroup
 from review.domain.control_ref import KIND_LEGACY, ControlRef
@@ -113,11 +113,10 @@ def legacy_ctx():
 
 @pytest.mark.parametrize("name,kind", [("CTRL", "set"), ("B01", "well")])
 def test_a_legacy_control_selects_its_own_entry(qapp, legacy_ctx, name, kind):
-    from review.core.fold_change_controls_view import _repopulate_control_combo
+    from tests._fold_change_page import control_combo
 
     legacy_ctx.state.plot.fc_control = ControlRef.legacy(name)
-    combo = QComboBox()
-    _repopulate_control_combo(legacy_ctx, combo)
+    combo = control_combo(legacy_ctx)
     assert combo.currentText() == name, (
         "the combo reported no control while the plot normalized against one"
     )
@@ -128,11 +127,10 @@ def test_a_legacy_control_selects_its_own_entry(qapp, legacy_ctx, name, kind):
 def test_a_legacy_control_is_written_concrete(qapp, legacy_ctx):
     """The claim the docs already made: the ambiguity retires once per
     document. It did not — ``concrete_control`` had one caller, in rename."""
-    from review.core.fold_change_controls_view import _repopulate_control_combo
+    from tests._fold_change_page import control_combo
 
     legacy_ctx.state.plot.fc_control = ControlRef.legacy("CTRL")
-    combo = QComboBox()
-    _repopulate_control_combo(legacy_ctx, combo)
+    combo = control_combo(legacy_ctx)
     assert legacy_ctx.state.plot.fc_control == _SET("CTRL")
     combo.deleteLater()
 
@@ -140,11 +138,10 @@ def test_a_legacy_control_is_written_concrete(qapp, legacy_ctx):
 def test_a_legacy_control_that_resolves_to_nothing_stays_legacy(qapp, legacy_ctx):
     """A dataset that has not finished loading must not have its control
     guessed at — that is what the kind exists to stop."""
-    from review.core.fold_change_controls_view import _repopulate_control_combo
+    from tests._fold_change_page import control_combo
 
     legacy_ctx.state.plot.fc_control = ControlRef.legacy("GONE")
-    combo = QComboBox()
-    _repopulate_control_combo(legacy_ctx, combo)
+    combo = control_combo(legacy_ctx)
     assert legacy_ctx.state.plot.fc_control.kind == KIND_LEGACY
     assert "not in current selections" in combo.currentText()
     combo.deleteLater()

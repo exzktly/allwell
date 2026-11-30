@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QToolButton,
     QWidget,
@@ -33,6 +33,7 @@ from ui import buttons, theme
 from ui.controls import spec as k
 from ui.controls.binding import Binder, Bound
 from ui.controls.spec import ControlSpec, Option
+from widgets.labeled_combo import LabeledComboBox
 
 #: What ends a page row (``review.core.inspector_panels.CHEVRON``, spelled here: ui/ may not import a pane).
 CHEVRON = "›"
@@ -365,31 +366,34 @@ class _MultiAdapter:
 
 # ── one builder per kind ─────────────────────────────────────────────────────
 
-_OPENING: dict[type, type] = {}
+class _OpeningCombo(QComboBox):
+    """A choice that says when its popup is about to open (``popupAboutToShow``), for ``refresh_on_open``: the binder
+    re-lists it then. A subclass, because Qt calls ``showPopup`` itself from a click and a patched instance would not
+    be reached."""
+
+    popupAboutToShow = Signal()
+
+    def showPopup(self) -> None:                        # type: ignore[override]
+        self.popupAboutToShow.emit()
+        super().showPopup()
+
+
+class _OpeningLabeledCombo(LabeledComboBox):
+    """:class:`_OpeningCombo` for a choice that sizes to its current entry (``compact``)."""
+
+    popupAboutToShow = Signal()
+
+    def showPopup(self) -> None:                        # type: ignore[override]
+        self.popupAboutToShow.emit()
+        super().showPopup()
 
 
 def _opening_combo(spec: ControlSpec, label: str, parent: QWidget | None) -> QComboBox:
-    """A choice that says when its popup is about to open (``popupAboutToShow``), for ``refresh_on_open``: the binder
-    re-lists it then. A subclass, because Qt calls ``showPopup`` itself from a click and a patched instance would
-    not be reached."""
-    from PySide6.QtCore import Signal
-    from widgets.labeled_combo import LabeledComboBox
-
-    base = LabeledComboBox if spec.compact else QComboBox
-    cls = _OPENING.get(base)
-    if cls is None:
-        class Opening(base):                                    # type: ignore[valid-type, misc]
-            popupAboutToShow = Signal()
-
-            def showPopup(self) -> None:                        # type: ignore[override]
-                self.popupAboutToShow.emit()
-                super().showPopup()
-        cls = _OPENING[base] = Opening
     if spec.compact:
-        box = cls(label, parent)
+        box = _OpeningLabeledCombo(label, parent)
         box.setLabelShown(False)
         return box
-    return cls(parent)
+    return _OpeningCombo(parent)
 
 
 def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bool = False, store=None):

@@ -47,6 +47,9 @@ def test_every_spec_is_rendered_once(page):
     open_row(page, "Statistics")
     assert rendered() == sorted(own + ["pool"] + [s.id for s in statistics_specs.specs()])
     open_row(page, "Fold change")
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)      # the Statistics page it replaced is gone
     assert rendered() == sorted(own + [s.id for s in specs_for("bar").values()]
                                 + [s.id for s in ratio_baseline_view.specs().values()])
 

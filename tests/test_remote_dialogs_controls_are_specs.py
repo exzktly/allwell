@@ -50,7 +50,9 @@ def test_the_scheduler_test_s_one_button_is_a_spec_that_reads_cancel_then_close(
     assert dlg._close_btn.text() == "Close"
     dlg._close_btn.click()
     assert dlg.result() == QDialog.Rejected
-    qtbot.waitUntil(probe.returned.is_set, timeout=5000)
+    # The run already reported done, so Close cancels nothing and the fake's thread runs out its own 5 s bound: wait
+    # past it. Waiting exactly 5 s raced that bound and lost under a loaded lane.
+    qtbot.waitUntil(probe.returned.is_set, timeout=10000)
 
 
 def test_the_granted_node_log_buttons_are_specs_that_press_their_commands(qtbot):

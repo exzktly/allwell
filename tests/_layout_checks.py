@@ -66,6 +66,14 @@ def _plain(text: str) -> str:
     return text.replace("&&", "\0").replace("&", "").replace("\0", "&")
 
 
+def _drawn(label: QLabel) -> str:
+    """The text *label* draws. A ``widgets.elided_label.ElidedLabel`` (an inspector row's caption) paints its literal
+    text, an ampersand included; any other label draws its text as Qt does (:func:`_plain`)."""
+    from widgets.elided_label import ElidedLabel
+
+    return label.text() if isinstance(label, ElidedLabel) else _plain(label.text())
+
+
 def _name(w: QWidget) -> str:
     return f"{type(w).__name__}#{w.objectName()}" if w.objectName() else type(w).__name__
 
@@ -496,7 +504,7 @@ def _caption_of(widget: QWidget, bound) -> QLabel | None:
         if host is None:
             continue
         for label in host.findChildren(QLabel):
-            if _plain(label.text()) == want:
+            if _drawn(label) == want:
                 return label
     # A form's label column (``widgets.form_grid.FormGrid``): the caption is the label whose buddy — Qt's own link from
     # a label to the field it names — is the control or the field holding it, wherever the form placed it.
@@ -506,7 +514,7 @@ def _caption_of(widget: QWidget, bound) -> QLabel | None:
             break
         for label in node.findChildren(QLabel):
             buddy = label.buddy()
-            if buddy is not None and (buddy is widget or buddy.isAncestorOf(widget)) and _plain(label.text()) == want:
+            if buddy is not None and (buddy is widget or buddy.isAncestorOf(widget)) and _drawn(label) == want:
                 return label
         node = node.parentWidget()
     return None
@@ -539,7 +547,7 @@ def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
         if label is None or not label.isVisibleTo(window):
             found.append(Finding("spec label", _name(w), f"no label {want!r} is shown with it"))
             continue
-        need = _widest_line(label.fontMetrics(), _plain(label.text()))
+        need = _widest_line(label.fontMetrics(), _drawn(label))
         if not label.wordWrap() and need > label.contentsRect().width() + TEXT_SLACK_PX:
             found.append(Finding("spec label", _name(w),
                                  f"its label {want!r} needs {need} px, has {label.contentsRect().width()}"))

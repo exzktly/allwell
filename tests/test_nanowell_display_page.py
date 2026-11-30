@@ -205,7 +205,11 @@ def test_the_layers_row_opens_its_page_from_the_display_page(page, qtbot):  # no
     _open_display(page, qtbot)
     layers = page.widgets.get("_nw_layers_btn")
     qtbot.mouseClick(layers, Qt.LeftButton)
-    assert svc.is_showing(page, open_layer(page, "_nw_layer_nanowells").parentWidget())
+    # Read without opening anything (``open_layer`` would press the row itself if the click had not): the page on
+    # show holds the layer's box, which sits in the page's check list.
+    box = page.widgets.get("_nw_layer_nanowells")
+    shown = svc.inspector(page).currentWidget()
+    assert svc.is_open(page) and shown is not None and shown.isAncestorOf(box), "pressing Layers did not show its page"
 
 
 def test_the_subset_list_and_its_conditions_row_are_on_the_data_page_and_open_the_editor(page, qtbot):  # noqa: F811

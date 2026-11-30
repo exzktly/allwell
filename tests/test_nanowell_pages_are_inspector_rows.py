@@ -39,6 +39,11 @@ def page(qtbot, tmp_path, monkeypatch):
     ctx.state.selection.selected_wells = {"A01", "B01"}
     _loaded(qtbot, ctx)
     sheet = _Sheet(qtbot, ctx, UPRIGHT)
+    # The application's style sheet, as the app has it: it hides a captioned menu button's own arrow, sizes a list
+    # row's text and styles every control measured here.
+    from ui import theme
+    ctx.window.setStyleSheet(theme.qss())
+    sheet.holder.setStyleSheet(theme.qss())
     svc.set_phone_host(ctx, sheet)
     monkeypatch.setattr(phone_layout, "is_on", lambda: True)
     return ctx
@@ -196,8 +201,15 @@ def test_the_layers_page_lists_its_layers_and_presets_as_rows(page, qtbot):
         assert painter is not None and painter.detail, preset.text()
         assert preset.height() >= painter.height_for(preset), f"{preset.text()!r} is shorter than its two lines"
         assert preset.width() >= content.width() - 2, f"{preset.text()!r} does not take its row's width"
-    # The descriptions are the rows' second lines, not labels of their own.
+    # Each description is its row's second line: a help-text label inside the preset's own row, under the name,
+    # never a label of the page's beside or between the rows.
+    for preset in presets:
+        detail = two_line_painter_of(preset).label
+        assert detail is not None and detail.parentWidget() is preset, f"{preset.text()!r}'s description is not in its row"
+        assert detail.property("textRole") == "help", "the description is not in the help-text role"
+        assert detail.isVisibleTo(content) and detail.y() > 0, f"{preset.text()!r}'s description is not under its name"
     loose = [label.text() for label in content.findChildren(QLabel) if label.isVisibleTo(content)
+             and label.parentWidget() not in presets
              and label.text().startswith(("Lattice places", "Montage, tiles", "Raw tiles"))]
     assert not loose, loose
     tops = [_box(p, content)[1] for p in presets]

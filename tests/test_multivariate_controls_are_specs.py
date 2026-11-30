@@ -120,3 +120,44 @@ def test_standardize_is_greyed_in_correlation_and_says_why(page):
     before = bool(ctx.state.feature_slice("multivariate").standardize)
     switch.setChecked(not before)
     assert ctx.state.feature_slice("multivariate").standardize is (not before)
+
+
+def test_a_failed_reload_leaves_the_persisted_feature_selection_alone():
+    """Pruning the selection against the column list is only sound when the list was just read. After a failed reload the
+    store's list is the empty one it was built with, and pruning against it emptied a selection the dataset has (tracker
+    row V3). The edit that breaks it: prune whether or not ``reload`` returned."""
+    from types import SimpleNamespace
+
+    from review.features.multivariate import controller as mvc
+
+    st = SimpleNamespace(feature_cols=["Mean_C1", "Area"], facet_value_col="Mean_C1")
+
+    class Store:
+        feature_columns: list = []
+
+        def reload(self):
+            raise RuntimeError("column label lookup failed")
+
+    binder = SimpleNamespace(store=Store(), refresh=lambda: None)
+    ctx = SimpleNamespace(widgets=SimpleNamespace(get_or_none=lambda name: binder if name == "_mv_binder" else None))
+    original = mvc._state
+    mvc._state = lambda _ctx: st
+    try:
+        mvc.mv_refresh_inputs(ctx)
+    finally:
+        mvc._state = original
+    assert st.feature_cols == ["Mean_C1", "Area"]
+
+    class Good(Store):
+        feature_columns = [("Mean_C1", "Mean C1")]
+
+        def reload(self):
+            return None
+
+    binder.store = Good()
+    mvc._state = lambda _ctx: st
+    try:
+        mvc.mv_refresh_inputs(ctx)
+    finally:
+        mvc._state = original
+    assert st.feature_cols == ["Mean_C1"], "a successful reload must still drop a column the dataset lacks"

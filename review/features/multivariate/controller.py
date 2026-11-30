@@ -110,16 +110,20 @@ def mv_refresh_inputs(ctx) -> None:
     binder = ctx.widgets.get_or_none("_mv_binder")
     st = _state(ctx)
     if binder is not None and st is not None:
+        reloaded = False
         try:
             binder.store.reload()
+            reloaded = True
         except Exception:
             swallowed()
         # Selections persisted for columns this dataset does not have are dropped; the Features page and its row read
-        # what is left through the binder.
-        present = {col for col, _label in binder.store.feature_columns}
-        kept = [c for c in st.feature_cols if c in present]
-        if kept != st.feature_cols:
-            st.feature_cols = kept
+        # what is left through the binder. Only against a column list that was just read: after a failed reload the list
+        # is the empty one the store was built with, and pruning against it would erase a selection the dataset has.
+        if reloaded:
+            present = {col for col, _label in binder.store.feature_columns}
+            kept = [c for c in st.feature_cols if c in present]
+            if kept != st.feature_cols:
+                st.feature_cols = kept
         # A facet has a Value once there is one to take: the first column, until the user picks another.
         if not st.facet_value_col and binder.store.feature_columns:
             st.facet_value_col = binder.store.feature_columns[0][0]

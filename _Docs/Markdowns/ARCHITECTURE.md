@@ -14411,10 +14411,10 @@ a click does. A click on a cell holding a problem starts the *Resolve* walk of t
 and the next timepoint of the same class is one key away; a cell with nothing to fix (confirmed, the reference, not
 checked) opens on the Identity view (`_qc_controller.open_identity`, which adds the well to the selection as
 `open_for_anchor` does). The view's band carries *Wells* and an uncaptioned *Resolve* group (`qc_view`): *Problem ›*,
-a page of the inspector built when the row is pressed (`make_spec_panel`) holding one segmented spec (`qc_view.PROBLEM`,
+a page of the inspector built when the row is pressed (`make_spec_panel`) holding one choice spec, a pop-up list (`qc_view.PROBLEM`; five segments are 564 px, wider than the inspector's 432 or 359,
 bound to `nanowell.qc_problem`) of the classes a walk can resolve (`resolve_compute.PICKABLE`: not addressed,
 contradicted, inconclusive, partial, not located), one chosen, each named with its count on the plate and carrying its
-whole label as its tooltip (a segmented control's text follows its option, `SegmentedControl.setSegmentText`); *Resolve*, the page's primary action, whose text
+whole label as its tooltip (the entry's tooltip); *Resolve*, the page's primary action, whose text
 says what it walks (`qc_compute.queue_label`, counted by `queue_size` with `one_per_well`'s rule) and which is
 greyed with `qc_compute.queue_tip`'s reason when the class chosen is empty; *One per well*, a checkbox because it is
 an option of the walk rather than an action, whose toggling changes that count; and *Re-run anchored wells…*. The

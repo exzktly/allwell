@@ -278,17 +278,35 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
         reg.register("_review_lut_chan_lbl", range_page.caption)
         reg.register("_review_lmin_entry", range_page.low_edit)
         reg.register("_review_lmax_entry", range_page.high_edit)
-        # What Reset returns to: the range on screen as the page opens.
+        # What Reset returns to: the range on screen as the page opens, and again once a channel switch has settled.
         range_page.setRange(*store.read("review_image.lut"))
+        reg.register("_review_lut_page", range_page)
+        seen["chan"], seen["settling"] = ctx.state.channel.active_image_channel, False
         lay.addWidget(range_page)
         adopt(controls.LUT, range_page, binder)
         binder.refresh()
 
+    seen: dict = {"chan": None, "settling": False}
+
     def say_channel() -> None:
-        """The page's caption follows the channel on screen while the page is open."""
+        """The page's caption follows the channel on screen while the page is open, and so does what Reset returns to.
+
+        A channel switch re-seeds Reset's target with the new channel's range, which a channel never drawn has only once
+        the draw has resolved it (the data's own); until then the page waits and keeps the old target rather than
+        take Auto for the range on screen."""
         caption = reg.get_or_none("_review_lut_chan_lbl")
         if caption is not None and shiboken6.isValid(caption):
             caption.setText(f"{ctx.state.channel.active_image_channel.upper()} channel")
+        page = reg.get_or_none("_review_lut_page")
+        if page is None or not shiboken6.isValid(page):
+            return
+        if seen["chan"] != ctx.state.channel.active_image_channel:
+            seen["chan"], seen["settling"] = ctx.state.channel.active_image_channel, True
+        if seen["settling"]:
+            now = store.read("review_image.lut")
+            if now != (None, None):
+                page.setRange(*now)
+                seen["settling"] = False
 
     binder.after_refresh(say_channel)
     lut_btn = make_spec_panel("Brightness", ctrl, build_lut, ctx=ctx, tab="appearance")

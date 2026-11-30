@@ -94,3 +94,35 @@ def test_typing_only_the_high_bound_leaves_the_data_minimum_and_the_typed_high_i
     high_edit.setText("2500")
     high_edit.editingFinished.emit()
     assert ctx.state.image_view.lut_by_channel[chan] == (30.0, 2500.0)
+
+
+def test_a_float_image_shows_its_true_range_not_one_rounded_to_whole_numbers(real_panel):
+    """The saved range of a 0–1 image is 0.02 to 0.85; the page shows those, not 0 and 1 (``.0f`` rounded them, and then
+    read the rounded text back as the other bound of a one-sided edit)."""
+    ctx, _committed = real_panel
+    chan = str(ctx.state.channel.active_image_channel).lower()
+    ctx.state.image_view.lut_by_channel[chan] = (0.02, 0.85)
+    ctx.widgets.get("_review_image_binder").refresh()
+    low_edit, high_edit = ctx.widgets.get("_review_lmin_entry"), ctx.widgets.get("_review_lmax_entry")
+    assert (low_edit.text(), high_edit.text()) == ("0.02", "0.85")
+    ctx.widgets.get("_review_image_binder").refresh()                  # a refresh puts back what it read: nothing drifts
+    assert (low_edit.text(), high_edit.text()) == ("0.02", "0.85")
+
+
+def test_reset_returns_to_the_range_of_the_channel_now_shown(real_panel):
+    """Reset is the range on screen when the page opened, and after a channel switch the range of the new channel: it
+    used to put back the previous channel's numbers."""
+    ctx, _committed = real_panel
+    binder = ctx.widgets.get("_review_image_binder")
+    first = str(ctx.state.channel.active_image_channel)
+    ctx.state.image_view.lut_by_channel[first.lower()] = (100.0, 900.0)
+    ctx.state.image_view.lut_by_channel["other"] = (5.0, 50.0)
+    binder.refresh()
+    page = ctx.widgets.get("_review_lut_page")
+    assert (page.low_edit.text(), page.high_edit.text()) == ("100", "900")
+    ctx.state.channel.active_image_channel = "other"
+    binder.refresh()                                                   # the channel switch's refresh
+    assert (page.low_edit.text(), page.high_edit.text()) == ("5", "50")
+    page.low_edit.setText("7")
+    page.reset_button.click()
+    assert (page.low_edit.text(), page.high_edit.text()) == ("5", "50")

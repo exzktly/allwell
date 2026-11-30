@@ -77,10 +77,11 @@ class ReviewImageStore:
 
     def read(self, path: str) -> Any | None:
         if path == "review_image.lut":
-            # The active channel's saved range as the page shows it (whole numbers, as the boxes always did).
+            # The active channel's saved range, as it is: the page formats it (``format_number``, six significant
+            # digits), so a float image shows 0.02 and 0.85, not 0 and 1.
             chan = str(self.ctx.state.channel.active_image_channel or "").lower()
             saved = self.ctx.state.image_view.lut_by_channel.get(chan)
-            return (None, None) if saved is None else (round(saved[0]), round(saved[1]))
+            return (None, None) if saved is None else (float(saved[0]), float(saved[1]))
         if path in COLOR_PATHS:
             from PySide6.QtGui import QColor
 

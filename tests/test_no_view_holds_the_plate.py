@@ -56,7 +56,6 @@ def test_the_batch_cell_export_holds_one_well_at_a_time(tmp_path, monkeypatch):
     from review.features.export.cell_scope_compute import CellScope
 
     reads = _Reads()
-    monkeypatch.setattr(cr, "get_rows", reads.get_rows, raising=False)
     monkeypatch.setattr("review.data.data_loading.get_rows", reads.get_rows)
     monkeypatch.setattr(cr, "figure_names_map", lambda ctx: {})
     monkeypatch.setattr(cr, "_scope_block", lambda ctx, scope, **kw: ["# test"])
@@ -257,7 +256,6 @@ def _batch_harness(monkeypatch, wells, *, chunk_fails_at=None):
     from review.features.export.cell_scope_compute import CellScope
 
     reads = _Reads()
-    monkeypatch.setattr(cr, "get_rows", reads.get_rows, raising=False)
     monkeypatch.setattr("review.data.data_loading.get_rows", reads.get_rows)
     monkeypatch.setattr(cr, "figure_names_map", lambda ctx: {})
     monkeypatch.setattr(cr, "_scope_block", lambda ctx, scope, **kw: ["# test"])

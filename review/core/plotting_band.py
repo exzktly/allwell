@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from core.safe import swallow
 from review.core import channel_state_controller as csc
+from review.core import decoration_specs
 from review.data.metric_labels import METRIC_KEY_TO_LABEL
 from review.domain.observation import CELLS, NANOWELLS, OBSERVATION_LABELS
 from ui import theme
@@ -50,6 +51,8 @@ class PlottingBandStore:
                                   smfish_channel=self.ctx.state.channel.active_channel)
 
     def read(self, path: str):
+        if decoration_specs.is_path(path):
+            return decoration_specs.read(self.ctx, path)
         if path == "plot.observations":
             return getattr(self.ctx.state.plot, "observations", CELLS)
         if path == "plot.points":
@@ -63,7 +66,11 @@ class PlottingBandStore:
 
     def write(self, path: str, value) -> None:
         with swallow("apply the Plotting band's choice"):
-            if path == "plot.observations":
+            if decoration_specs.is_path(path):
+                from review.core.group_by_controller import set_decoration_variable
+
+                set_decoration_variable(self.ctx, decoration_specs.field_of(path), str(value or ""))
+            elif path == "plot.observations":
                 from review.core.observation_band import set_observations
 
                 set_observations(self.ctx, str(value))

@@ -161,9 +161,13 @@ def test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_ban
     # Colour by on the page: the band's popover shows it, and the dots on the canvas take each well's value's ink.
     nwc.set_view(ctx, "distribution")
     nwc.set_axis(ctx, "wells")
-    colour = ctx.widgets.get("_nw_colourby_cb")
+    from tests._fold_change_page import open_row, spec_widget
+
+    colour = spec_widget(open_row(ctx, "Colour & split"), "decor_colour_by")
     colour.setCurrentIndex(colour.findData("line"))
-    assert ctx.widgets.get("_plotting_colourby_cb").currentData() == "line"
+    assert ctx.state.plot.colour_by_variable == "line"
+    # The band's page shows it too: opened, it reads the same state.
+    assert spec_widget(open_row(ctx, "Color & split"), "decor_colour_by").currentData() == "line"
     qtbot.waitUntil(lambda: not st.computing, timeout=30000)
     ax = ctx.widgets.get("_nw_fig").axes[0]
     ticks = [t.get_text() for t in ax.get_xticklabels()]

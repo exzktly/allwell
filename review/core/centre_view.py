@@ -32,10 +32,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 from review.core.tab_controller import on_tab_change
-from review.core.group_by_controller import (
-    DECORATION_CONTROLS as _DECORATION_CONTROLS,
-    DECORATION_TITLES as _DECORATION_TITLES,
-)
 from core.safe import swallow, swallowed
 from ui import theme
 from review.core.plot_card_actions import PLOT_CARD_ATTRS
@@ -330,33 +326,18 @@ def build_centre(win, parent: QWidget) -> None:
         from review.core.inspector_panels import make_popover_button
 
         from review.core.group_by_controller import (
-            NO_VARIABLES_NOTE as _NO_VARIABLES_NOTE,
             decoration_summary as _decoration_summary,
         )
-        _dec_btn, _dec_panel, _dec_lay = make_popover_button(
-            "Color & split", band, ctx=win._ctx, tab="data",
-            summary=lambda: _decoration_summary(win._ctx))
-        _dec_note = win._ctx.widgets.register(
-            "_plotting_decorate_note", _QLabel(_NO_VARIABLES_NOTE, _dec_panel))
-        _dec_note.setWordWrap(True)
-        _dec_note.setProperty("textRole", "help")
-        _dec_lay.addWidget(_dec_note)
-        _dec_btn.setToolTip("Color and split the plot by a sample variable")
+        # The page is the three choices (specs on the band's binder, ``review/core/decoration_specs.py``), built for
+        # the inspector each time the row opens.
+        from review.core import decoration_specs as _decoration_specs
+        from review.core.plotting_band import plotting_binder as _plotting_binder
+
+        _dec_btn = _decoration_specs.make_row(
+            win._ctx, band, _plotting_binder(win._ctx), title="Color & split",
+            note_name="_plotting_decorate_note", summary=lambda: _decoration_summary(win._ctx),
+            tooltip="Color and split the plot by a sample variable")
         win._ctx.widgets.register("_plotting_decorate_btn", _dec_btn)
-        for _field, _name, _label in _DECORATION_CONTROLS:
-            _cb = win._ctx.widgets.register(_name, _QComboBox(
-                _DECORATION_TITLES[_field]))
-
-            def _on_decorate(_idx: int, field=_field, combo=_cb) -> None:
-                from review.core.group_by_controller import (
-                    set_decoration_variable,
-                )
-                with swallow("apply a plot decoration variable"):
-                    set_decoration_variable(win._ctx, field,
-                                            combo.currentData() or "")
-
-            _cb.currentIndexChanged.connect(_on_decorate)
-            _dec_lay.addWidget(_cb)
         band.add_action(_dec_btn)
         _dec_btn.setVisible(False)
 

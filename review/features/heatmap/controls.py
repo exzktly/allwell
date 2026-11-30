@@ -15,12 +15,14 @@ reversed one, on ``HeatmapState.cmap_name``. Its three buttons (the trigger, the
 that one control, not controls of the page: *Reset* sets the map back through the same change signal, so it reaches the
 state like a pick.
 
+The Labels page (Appearance, ``labels_view.py``) is specs generated from the grid: :func:`label_specs` makes one text
+field per row and one per column of the grid as it stands when the page is built, each bound to
+``heatmap.label.<row|col>.<i>``, which :class:`HeatmapStore` reads as the user's name for that tick (nothing for an
+unnamed one) and writes through ``labels_view.rename_label``. The page is the inspector's own, built when its row is
+pressed and deleted when it leaves (``inspector_panels.make_spec_panel``).
+
 Not specs: the Layout page's grid (a plate-shaped table of wells that are dragged and dropped, whose corner button is the
-table's own select-all) and the Labels page's rows (``labels_view.py``), text fields bound to a layout's labels, not to a
-state path; and the Labels row itself (declined): a popover row of the inspector
-(``inspector_panels.make_popover_button``) with a summary and an ``on_open`` hook that fills its page, which is lent. The
-button carries the panel record the inspector and the phone sheet read, and a page-row spec's tool button has neither the
-record nor the lending, so it could not open the same page.
+table's own select-all).
 
 The colour-map selector's *Reset* is kept as part of the shared ``LutSelector`` (declined as a page action: the Cell
 Browser and the Playground use the same widget); it reaches the state through ``lutChanged``.
@@ -70,6 +72,26 @@ def limit_from_text(text: str) -> float:
         return float("nan")
 
 
+#: The state path of the Labels page's fields: ``heatmap.label.row.0`` is the user's name for the first row.
+LABEL_PATH = "heatmap.label"
+
+
+def label_specs(kind: str, count: int) -> tuple[ControlSpec, ...]:
+    """The Labels page's fields for one axis (*kind* ``"row"`` or ``"col"``) of a grid *count* ticks long: one text
+    field per tick, captioned and filled underneath with the tick's number, which an empty field restores."""
+    return tuple(ControlSpec(id=f"hm_label_{kind}_{i}", kind=k.TEXT, label=str(i + 1), place=k.appearance("Labels"),
+                             bind=f"{LABEL_PATH}.{kind}.{i}", placeholder=str(i + 1))
+                 for i in range(count))
+
+
+def _label_path(path: str) -> tuple[str, int] | None:
+    """``("row", 0)`` for ``heatmap.label.row.0``; ``None`` for any other path."""
+    if not path.startswith(LABEL_PATH + "."):
+        return None
+    kind, idx = path[len(LABEL_PATH) + 1:].split(".")
+    return kind, int(idx)
+
+
 class HeatmapStore:
     """The Heat Map page's state as paths."""
 
@@ -90,6 +112,10 @@ class HeatmapStore:
             return statistics_specs.read(self.ctx, path)
         if path == "heatmap.timepoint":
             return hc.shown_timepoint(self.ctx)
+        label = _label_path(path)
+        if label is not None:
+            from review.features.heatmap import labels_view
+            return labels_view.field_text(self.ctx, *label)
         if path in ("heatmap.grid_rows", "heatmap.grid_cols"):
             # Read, never made: ``_ensure_sidebar_layout`` creates the Sidebar layout and makes it the active one, so a
             # read through it switched the page off the layout the user had chosen on every refresh.
@@ -119,6 +145,11 @@ class HeatmapStore:
             return
         if path == "heatmap.timepoint":
             hc.set_timepoint(ctx, value)
+            return
+        label = _label_path(path)
+        if label is not None:
+            from review.features.heatmap import labels_view
+            labels_view.commit_field(ctx, *label, value)
             return
         if path in ("heatmap.grid_rows", "heatmap.grid_cols"):
             layout = lv._ensure_sidebar_layout(ctx)

@@ -242,10 +242,11 @@ def _fill_roots(ctx, h: InspectorHost) -> None:
             swallowed()  # a page torn down while it was asked
             continue
         for key, page in found.items():
-            # A finder gives a widget, or ``(widget, fill)`` for one that scrolls itself and takes the tab's height.
-            widget, fill = page if isinstance(page, tuple) else (page, False)
+            # A finder gives a widget, or ``(widget, fill)`` for one that scrolls itself and takes the tab's height, or
+            # ``(widget, fill, large)`` for one that also asks the host for its full height (a long column of settings).
+            widget, fill, large = (*page, False)[:3] if isinstance(page, tuple) else (page, False, False)
             if widget is not None and insp.tabWidget(key) is None:
-                insp.setTabWidget(key, widget, fill=fill)
+                insp.setTabWidget(key, widget, fill=fill, large=large)
 
 
 def fill(ctx) -> None:
@@ -446,17 +447,18 @@ def open_tab(ctx, tab: str | None = None, *, anchor: QWidget | None = None) -> b
 
 
 def open_tab_with(ctx, tab: str, widget: QWidget, *, fill: bool = False,
-                  anchor: QWidget | None = None) -> bool:
+                  anchor: QWidget | None = None, large: bool = False) -> bool:
     """Open the inspector on *tab* with *widget* as that tab's first page —
     for a tab whose content is built on demand (the Style panel of the figure
-    whose button was pressed)."""
+    whose button was pressed). *large* asks the host for its full height
+    (``Inspector.setTabWidget``)."""
     serve_widget(ctx, anchor)
     h = host(ctx)
     _fill_roots(ctx, h)
     insp = h.inspector
     if insp.tabWidget(tab) is not widget:
         insp.setTabWidget(tab, None)
-        insp.setTabWidget(tab, widget, fill=fill)
+        insp.setTabWidget(tab, widget, fill=fill, large=large)
     if not _open_host(ctx, h):
         return False
     h.wanted = True

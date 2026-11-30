@@ -687,7 +687,18 @@ style alone. The style panel is the feature layer's (`export_style.sidebar`),
 asked of the feature registry, since core may not import it; a page registers
 its figure with `ui_helpers.make_style_button`, whose button, like the display
 root's, is a handle and not a button of the row. `inspector_panels.find_roots`
-leaves the tab to `appearance_tab.find_roots`, which composes the page.
+leaves the tab to `appearance_tab.find_roots`, which composes the page. The
+style panel is lent `fill` (it scrolls its own column and takes the tab's
+height) and `large` (`Inspector.setTabWidget(..., large=True)`, also through
+`inspector_service.open_tab_with`): like a page pushed `large`, it asks its host
+for the full height (`Inspector.wantedSize`), because a panel that scrolls
+itself says nothing by its size about how much it holds. On a phone held
+upright the bottom sheet therefore opens to the whole room above the foot strip
+on that tab (`ui.phone_inspector.sheet_height`); at its usual share of the
+window the header, the tab row and the panel's foot left the settings a
+96–273 px sliver. `tests/test_the_appearance_tab_takes_the_sheet.py` measures
+it at touch sizes: the settings area has 542 px of the 818 px sheet, where the
+half-height sheet left it 114.
 
 Which tab a control belongs on is decided by what it changes, not by how often
 it is used. **Data** is the band and its `tab="data"` panels: what is plotted
@@ -25462,7 +25473,7 @@ you're in before you type the command.
   and has no such cost. `tests/test_screens_wait_frees_workers.py` fails if the wait
   holds the GIL again.
   The file runs three datasets (`tests/_page_datasets.py`: `mini`, `nanowell`,
-  `images`) on those three screens, nine cases, each in a **subprocess of its own**
+  `images`) on those six screens, eighteen cases, each in a **subprocess of its own**
   (`python -m tests._page_render_case <dataset> <screen> <out.json>`, three at a
   time), because a process that builds nine full apps slows to minutes a page.
   Each case first gives the application the bundled fonts every launch uses
@@ -25474,7 +25485,23 @@ you're in before you type the command.
   and Analyze's views, and the phone's own chrome — and on a phone, every page
   again with its ⚙ Controls sheet open over it (`"<page> ▸ Controls"`), since on a
   phone the sheet holds most of a page's controls; when the tour opened it on one
-  Plotting page only, ten other pages' sheets scrolled sideways unseen — after
+  Plotting page only, ten other pages' sheets scrolled sideways unseen. On the
+  phone held upright (`_page_tour.SHEET_PAGES_SCREEN`) it also shows each of the
+  sheet's other tabs (`"<page> ▸ <tab>"`, on every view, since each view's
+  Appearance is its own) and presses every row on a tab's first page that opens a
+  page (`"<page> ▸ <tab> ▸ <title>"`, each title once per top-level page, on the
+  first view that offers it: the Nanowells page's eight views share one band),
+  returning to the tab's root before the next (`_sheet_pages`). That walk is
+  upright only for its cost — about 45 stops a case on a file of eighteen cases —
+  and because upright is the narrowest and the half-height sheet, so a page that
+  fits there fits the sideways and Duo sheets' widths; the Nanowells page's
+  inspector pages are still opened by `_inspector_pages` on the screens the walk
+  does not run on (the desk, where the inspector is docked, and the other phone
+  screens). The test requires that every top-level page whose sheet opened
+  upright yielded a tab or a page, unless `SHEETS_WITH_NOTHING_BEHIND` names it
+  with its reason (Statistics and Saved Plots: one tab, no row that opens a
+  page). The findings those stops make are `KNOWN` entries, each naming its row
+  in `_Docs/Markdowns/PHONE_SHEET_TRACKER.md` — all of this after
   `_page_datasets.prepare` has given each page the choices that make it draw data
   (a heat map's cells, the Statistics groups, Multivariate's features, a saved
   plot, an Image Table). `tests/_layout_checks.py` then measures each: text clipped
@@ -25504,8 +25531,24 @@ you're in before you type the command.
   assert that the tour reached every page the screen offers, that no page has a
   defect beyond `KNOWN` (each with a reason; an entry whose defect is gone fails),
   and that the pages left on an empty state are exactly `EMPTY` (each with the
-  reason it cannot be filled). Set `ALLWELL_PAGE_SHOTS=<dir>` to save a PNG of every
-  page. Run it with `scripts/test.sh tests/test_every_page_renders.py -m ""`.
+  reason it cannot be filled; a stop with a surface open over its page —
+  `" ▸ "` in its name — is measured over whatever the page shows and is no page
+  of `EMPTY`'s). Set `ALLWELL_PAGE_SHOTS=<dir>` to save a PNG of every
+  page; a stop with an inspector page on show also saves that page's content at
+  its full length (`…__FULL.png`, the slot's widget grabbed), because a phone's
+  sheet shows a few rows of it. Run it with
+  `scripts/test.sh tests/test_every_page_renders.py -m ""`.
+  The pages behind a row are also measured one at a time, at the desk and on a
+  phone held upright and sideways, by
+  `tests/test_a_spec_page_fits_once_its_row_is_pressed.py`, through each page's
+  real builder on the minimal shell, and the phone cases apply phone layout's
+  touch sizes as entering it does (`tests/_touch_sizes.py`: the type scale, the
+  touch unit, the application style sheet from `theme.qss()`, and
+  `phone_shell.rescale_widgets` over the widgets already built, all put back
+  after) — a page measured at the desk's sizes in a phone-sized frame fitted
+  where a thumb's controls do not. A page that does not fit at those sizes is
+  `xfail(strict=True)` with its tracker row (`DOES_NOT_FIT_AT_TOUCH_SIZES`), so
+  the fix fails the run until the entry goes.
 - **One-feature tests on a minimal shell** (`shell_ctx`, `tests/_minimal_shell.py`).
   A test whose subject is one feature needs that feature's `ViewerContext`, not
   `ReviewApp`. `minimal_shell` builds the context the way `ReviewApp.__init__`

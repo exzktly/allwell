@@ -89,16 +89,16 @@ def specs() -> dict[str, ControlSpec]:
         # enabled state and their tooltip (the reason is appended to it), from what the phone shell reports.
         "wells": ControlSpec(
             id="shell_wells", kind=k.CHECKBOX, label="Wells", place=phone, bind="shell.wells",
-            disabled=lambda s: None if s.state.wells_usable else NO_DATASET),
+            disabled=lambda s: None if s.shell.state.wells_usable else NO_DATASET),
         "controls": ControlSpec(
             id="shell_controls", kind=k.CHECKBOX, label="Controls", place=phone, bind="shell.controls",
             label_hidden="upright it is a glyph alone, named by its tooltip and accessible name; sideways its text says Controls",
-            tooltip="Controls", disabled=lambda s: None if s.state.controls_usable else NO_CONTROLS),
+            tooltip="Controls", disabled=lambda s: None if s.shell.state.controls_usable else NO_CONTROLS),
         "share": ControlSpec(
             id="shell_share", kind=k.ACTION, label="Share", place=phone, button=k.QUIET,
             tooltip="Share: save the figure, copy it, or save its data", on_press=lambda s: s.run("share"),
             label_hidden="upright it is a glyph alone, named by its tooltip and accessible name",
-            disabled=lambda s: None if s.state.share_usable else NO_SHARE),
+            disabled=lambda s: None if s.shell.state.share_usable else NO_SHARE),
     }
 
 

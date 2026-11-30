@@ -97,6 +97,10 @@ class _ComboAdapter:
                 if self.w.currentIndex() != i:
                     self.w.setCurrentIndex(i)
                 return
+        # No entry holds the value. Filling the combo made its first row current, and when that row is a heading or a
+        # separator it would show as the choice: show none instead.
+        if self.w.currentIndex() in self._rules:
+            self.w.setCurrentIndex(-1)
         if self._clear_unmatched and self.w.currentIndex() != -1:
             self.w.setCurrentIndex(-1)
 

@@ -624,3 +624,27 @@ def test_a_heading_is_refused_by_a_segmented_control():
 
     with pytest.raises(ValueError, match="heading"):
         _choice(kind=k.SEGMENTED, options=(Option("a", "A"), heading("More"), Option("b", "B")))
+
+
+@pytest.mark.parametrize("rule", ["heading", "separator"])
+def test_a_value_no_entry_holds_never_shows_a_heading_or_a_rule_as_the_choice(qapp, rule):
+    """Filling a combo makes its first row current, and when that row is a heading or a rule and the state's value matches
+    no entry, the combo read "Intensity" (or a blank) as its selection (tracker row V7). It shows no selection instead, and
+    a value that does match is shown as ever. The edit that breaks it: leave the first row current when nothing matches."""
+    from ui.controls.spec import heading, separator
+
+    first = heading("Intensity") if rule == "heading" else separator()
+    store = MappingStore({"page.metric": "gone"})
+    binder = Binder(store)
+    built = render_rows(_Rows(), [_choice(options=(first, Option("a", "Alpha"), Option("b", "Beta")))], binder)
+    binder.refresh()
+    combo = built["metric"].widget
+    assert combo.currentIndex() == -1 and combo.currentText() == ""
+    assert built["metric"].adapter.shown() is None
+    assert store.writes == [], "showing no selection wrote one"
+    store.values["page.metric"] = "b"
+    binder.refresh()
+    assert combo.currentData() == "b" and combo.currentText() == "Beta"
+    store.values["page.metric"] = "gone"
+    binder.refresh()
+    assert combo.currentText() == "Beta", "a normal entry stays as it was when the value is unknown (unchanged behaviour)"

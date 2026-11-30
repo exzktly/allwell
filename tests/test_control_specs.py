@@ -558,7 +558,8 @@ def test_a_popup_that_is_already_showing_is_not_re_listed(qapp, monkeypatch):
     entries = ["a"]
     binder = Binder(MappingStore({"page.metric": "a"}))
     spec = _choice(options=lambda _s: [Option(e, e.upper()) for e in entries], refresh_on_open=True)
-    built = render_rows(_Rows(), [spec], binder)
+    host = _Rows()                                      # held: the combo lives as long as its host
+    built = render_rows(host, [spec], binder)
     binder.refresh()
     combo = built["metric"].widget
     entries.append("b")

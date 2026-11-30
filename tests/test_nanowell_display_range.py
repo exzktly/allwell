@@ -210,3 +210,24 @@ def test_each_image_channel_keeps_its_own_range(page, qtbot, known_crops):  # no
     assert nwc.display_range(page) == (4.0, 40.0)
     qtbot.waitUntil(lambda: len(_images(page, "_nw_strip_fig")) == 2, timeout=10000)
     assert _clims(page, "_nw_strip_fig") == [(4.0, 40.0), (4.0, 40.0)]
+
+
+def test_the_range_page_is_built_for_each_opening_bound_to_the_state_and_deleted_when_it_leaves(page, qtbot, known_crops):  # noqa: F811
+    """The page is a ``RangePage`` adopted on the page's binder (``display_range_view.DISPLAY_RANGE``): a range written to
+    the state shows in it, and the inspector deletes it on leaving instead of keeping one for the session."""
+    import shiboken6
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    from review.core import inspector_service as svc
+
+    _strip_ready(qtbot, page)
+    qtbot.mouseClick(page.widgets.get("_nw_display_range_btn"), Qt.LeftButton)
+    first = page.widgets.get("_nw_range_page")
+    nwc.set_display_range(page, 3.0, 40.0)                               # set elsewhere: the page shows it
+    assert (first.low_edit.text(), first.high_edit.text()) == ("3", "40")
+    svc.pop(page)
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not shiboken6.isValid(first), "the page outlived its leaving"
+    qtbot.mouseClick(page.widgets.get("_nw_display_range_btn"), Qt.LeftButton)
+    second = page.widgets.get("_nw_range_page")
+    assert second is not first and (second.low_edit.text(), second.high_edit.text()) == ("3", "40")

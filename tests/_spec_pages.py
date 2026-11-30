@@ -764,6 +764,9 @@ WALK_EXEMPT = {
                                                                "tests/test_image_table_cell_page.py presses the row "
                                                                "(and the right-click shortcut) through the real Image "
                                                                "Table and drives each list",
+    "review.features.nanowell.display_range_view": "the Display range page's one adopted range page, built when its row is "
+                                                   "pressed; tests/test_nanowell_display_range.py presses the row and "
+                                                   "drives the page's fields and Auto",
     "review.features.nanowell._subset_controls": "the Subset editor's match, Saved list, name box and Save / Rename / Delete "
                                                  "over the editor's draft; tests/test_nanowell_saved_subsets.py "
                                                  "drives each through the real editor and holds Save's tooltip",

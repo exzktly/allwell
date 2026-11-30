@@ -38,7 +38,7 @@ def layer_spec(key: str, label: str, tip: str) -> ControlSpec:
 
 
 #: How the nanowells are coloured on the Array view: filled by the metric, or outlined by their state.
-COLOUR_OPTIONS = (Option("metric", "Fill nanowells by the metric"), Option("state", "Outline nanowells by state"))
+COLOUR_OPTIONS = (Option("metric", "Fill by metric"), Option("state", "Outline by state"))
 
 
 def colour_spec() -> ControlSpec:

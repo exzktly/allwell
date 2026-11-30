@@ -259,7 +259,7 @@ def test_a_sheet_button_writes_what_it_is_pressed_to_and_follows_what_its_owner_
 
 
 @pytest.mark.parametrize("button, usable, reason", [
-    ("wells_button", "wells_usable", "No dataset is loaded"),
+    ("wells_button", "wells_usable", "This page has no wells to pick"),
     ("controls_button", "controls_usable", "This page has no controls"),
     ("share_button", "share_usable", "This page has nothing to share")])
 def test_a_strip_button_the_page_cannot_use_is_greyed_with_its_reason_and_loses_it_when_enabled(

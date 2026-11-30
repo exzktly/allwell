@@ -50,7 +50,7 @@ _OWNS = {"owns_tooltip": True, "owns_enabled": True}
 #: Why a strip button is greyed: the page on show has nothing for it.
 NO_SHARE = "This page has nothing to share"
 NO_CONTROLS = "This page has no controls"
-NO_DATASET = "No dataset is loaded"
+NO_WELLS = "This page has no wells to pick"
 
 
 def specs() -> dict[str, ControlSpec]:
@@ -89,7 +89,7 @@ def specs() -> dict[str, ControlSpec]:
         # enabled state and their tooltip (the reason is appended to it), from what the phone shell reports.
         "wells": ControlSpec(
             id="shell_wells", kind=k.CHECKBOX, label="Wells", place=phone, bind="shell.wells",
-            disabled=lambda s: None if s.shell.state.wells_usable else NO_DATASET),
+            disabled=lambda s: None if s.shell.state.wells_usable else NO_WELLS),
         "controls": ControlSpec(
             id="shell_controls", kind=k.CHECKBOX, label="Controls", place=phone, bind="shell.controls",
             label_hidden="upright it is a glyph alone, named by its tooltip and accessible name; sideways its text says Controls",

@@ -179,8 +179,8 @@ def test_the_array_controls_show_only_on_the_array_view(qc_page):
 
 
 def test_layers_is_a_row_whose_page_holds_its_choices_not_a_menu(qc_page):
-    """Layers opens a page of the inspector — a box per layer, a choice of two
-    for the colouring, the presets as buttons — and has no menu at all."""
+    """Layers opens a page of the inspector — a check row per layer (a ``QCheckBox`` drawn as a list item), a choice
+    of two for the colouring, the presets as buttons drawn as two-line rows — and has no menu at all."""
     from PySide6.QtWidgets import QCheckBox, QPushButton, QRadioButton
 
     from widgets.segmented_control import SegmentedControl

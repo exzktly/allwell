@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QVBoxLayout,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
     QWidget,
 )
 
@@ -32,7 +32,7 @@ from review.features.nanowell import _subset_controls as subset_controls
 from review.features.nanowell._subset_controls import UNSAVED_LABEL, SubsetDraft, SubsetStore  # noqa: F401
 from ui import theme
 from ui.controls.binding import Binder
-from ui.controls.build import build_control
+from ui.controls.build import ColumnRows, build_control
 from widgets.flow_layout import FlowLayout, flow_group, sync_flow_height
 from widgets.spin_box import DoubleSpinBox
 from ui import text_roles
@@ -63,6 +63,7 @@ _SUBSET_TIP = ("Which nanowells every view draws and summarises. The presets kee
                "For clonality, use the Earliest baseline: a count taken later may follow a division.")
 _EDIT_TIP = "Show the subset's conditions: add, change or remove any of them, and name and save the subset."
 _APPLY_TIP = "Use the conditions as written: every view redraws with them."
+_NAMES_TIP = "Save the subset in use under the name typed, rename the saved subset in use, or delete it."
 _RESET_TIP = "Put back the conditions of the subset in use, discarding the edits not applied."
 _FIELD_TIP = ("What the condition tests: the cells at the start (the count at the Baseline), a metric, where the "
               "nanowell sits in its array, the imaging field it was cut from, or whether it lay on a tile seam "
@@ -334,7 +335,9 @@ class _ConditionRow(QWidget):
 
 
 class SubsetEditor(QFrame):
-    """The conditions, *all* or *any*, an **Add condition** button and a line saying what the subset is."""
+    """The Conditions page: the rows *Match* (*All conditions* / *Any condition*), *Saved* (with a ⋯ menu of Save,
+    Rename and Delete) and *Name*; the conditions; an **Add condition** row with **Clear** at its right; a line saying
+    what the subset is; and **Reset** and **Apply** (the primary) at the page's foot."""
 
     def __init__(self, ctx, tp_text):
         super().__init__()
@@ -355,63 +358,93 @@ class SubsetEditor(QFrame):
         # few lines. The rows wrap to the width, never past it.
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        body = self
-        # Each of the editor's lines is a flow, so at phone width it wraps rather than cutting its words and controls.
-        head_host = QWidget(body)
-        head = _flow(head_host)
-        head.addWidget(QLabel("Use the nanowells that meet"))
+        # The page's settings are the design's inspector rows (``ui.controls.build.ColumnRows``): Match, Saved and Name,
+        # each its caption on the left and its control on the right. The inspector's header carries the page's title,
+        # Back and Close.
+        names = ColumnRows(self, lay)
         #: What is written beside the rows (the match, the name typed, the saved name the box was filled from), the specs'
         #: state: the editor outlives each opening of its page, and so does what has not been applied.
         self.draft = SubsetDraft()
         self.binder = Binder(SubsetStore(self))
         self.match_cb = self._spec_widget(subset_controls.MATCH)
-        head.addWidget(self.match_cb)
-        head.addWidget(QLabel("of these conditions"))
-        lay.addWidget(head_host)            # the inspector's header carries the page's title, Back and Close
-        names_host = QWidget(body)
-        names = _flow(names_host)
+        names.add_row(subset_controls.MATCH.label, self.match_cb)
         # Every subset saved in this dataset, one choice to switch to: the name row acts on the subset in use, and
-        # without this the editor offered no way to reach another saved one.
-        self.saved_cb = _narrow(self._spec_widget(subset_controls.SAVED))
-        names.addWidget(flow_group(names_host, "Saved", self.saved_cb, spacing=8))
-        self.name_edit = self._spec_widget(subset_controls.NAME)
-        self.name_edit.setMaxLength(ss.MAX_NAME)
-        self.name_edit.returnPressed.connect(self.save_named)
+        # without this the editor offered no way to reach another saved one. Save, Rename and Delete are the ⋯ menu
+        # beside it (:meth:`_names_menu`).
+        self.saved_cb = self._spec_widget(subset_controls.SAVED)
         self.save_btn = self._spec_widget(subset_controls.SAVE)
         self.rename_btn = self._spec_widget(subset_controls.RENAME)
         self.delete_btn = self._spec_widget(subset_controls.DELETE)
-        names.addWidget(flow_group(names_host, "Name", self.name_edit, spacing=8))
-        for button in (self.save_btn, self.rename_btn, self.delete_btn):
-            names.addWidget(button)
-        lay.addWidget(names_host)
+        self.names_btn, self.names_menu, self.name_actions = self._names_menu()
+        names.add_row(subset_controls.SAVED.label, self.saved_cb, self.names_btn)
+        self.name_edit = self._spec_widget(subset_controls.NAME)
+        self.name_edit.setMaxLength(ss.MAX_NAME)
+        self.name_edit.returnPressed.connect(self.save_named)
+        names.add_row(subset_controls.NAME.label, self.name_edit)
         self.rows_box = QVBoxLayout()
+        self.rows_box.setContentsMargins(0, theme.Spacing.sm, 0, theme.Spacing.sm)
         self.rows_box.setSpacing(theme.Spacing.md)         # a condition wrapped onto two lines stays apart from the next
         lay.addLayout(self.rows_box)
-        foot_host = QWidget(body)
-        foot = _flow(foot_host)
+        # *Add condition* is a row of its own, the whole row pressed; *Clear* sits at its right, where it does not crowd
+        # anything (it empties the rows above it, so it belongs beside the row that fills them).
         self.add_btn = buttons.default("Add condition")
+        self.add_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.add_btn.clicked.connect(self.add)
         self.clear_btn = buttons.default("Clear")
         self.clear_btn.setToolTip("Remove every condition: every nanowell is used.")
         self.clear_btn.clicked.connect(self.clear)
-        foot.addWidget(self.add_btn)
-        foot.addWidget(self.clear_btn)
-        # Edits change the conditions written here only; Apply draws them, Reset puts back the subset in use. A plate
-        # redrawn on every keystroke recomputed every view for each half-typed bound.
-        self.reset_btn = buttons.default("Reset")
-        self.reset_btn.setToolTip(_RESET_TIP)
-        self.reset_btn.clicked.connect(self.reset)
-        self.apply_btn = buttons.default("Apply")
-        self.apply_btn.setToolTip(_APPLY_TIP)
-        self.apply_btn.clicked.connect(self.apply)
-        foot.addWidget(self.reset_btn)
-        foot.addWidget(self.apply_btn)          # beside Add condition and Clear: the row's four edits read together
-        lay.addWidget(foot_host)
+        self.add_condition_row = ColumnRows(self, lay).add_row("", self.add_btn, self.clear_btn)
         self.status = QLabel("")
         self.status.setProperty("textRole", "help")
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
+        # Edits change the conditions written here only; Apply draws them, Reset puts back the subset in use. A plate
+        # redrawn on every keystroke recomputed every view for each half-typed bound. The two sit at the page's foot,
+        # Apply the primary at the right.
+        self.reset_btn = buttons.default("Reset")
+        self.reset_btn.setToolTip(_RESET_TIP)
+        self.reset_btn.clicked.connect(self.reset)
+        self.apply_btn = buttons.primary("Apply")
+        self.apply_btn.setToolTip(_APPLY_TIP)
+        self.apply_btn.clicked.connect(self.apply)
         lay.addStretch(1)
+        foot = QHBoxLayout()
+        foot.setContentsMargins(0, theme.Spacing.sm, 0, 0)
+        foot.setSpacing(theme.Spacing.sm)
+        foot.addStretch(1)
+        foot.addWidget(self.reset_btn)
+        foot.addWidget(self.apply_btn)
+        lay.addLayout(foot)
+
+    def _names_menu(self):
+        """The Saved row's ⋯ menu: *Save*, *Rename* and *Delete*. Each entry is its spec's button, which the editor's
+        binder keeps greyed with its reason (``_subset_controls``) and which is never placed on the page: the entry
+        copies the button's state — enabled, and its tooltip, which says why while it is greyed — after every refresh,
+        and pressing the entry presses the button, so the command is the one the button always ran."""
+        from PySide6.QtGui import QAction
+
+        from review.core.ui_helpers import make_action_menu_button
+
+        button, menu = make_action_menu_button("⋯", self, tooltip=_NAMES_TIP)
+        menu.setToolTipsVisible(True)                    # a greyed entry says why, as the greyed button did
+        actions = {}
+        for spec_button in (self.save_btn, self.rename_btn, self.delete_btn):
+            spec_button.setParent(self)
+            spec_button.hide()
+            action = QAction(spec_button.text(), menu)
+            action.triggered.connect(lambda _=False, b=spec_button: b.click())
+            menu.addAction(action)
+            actions[spec_button.text()] = action
+
+        def follow() -> None:
+            for spec_button in (self.save_btn, self.rename_btn, self.delete_btn):
+                action = actions[spec_button.text()]
+                action.setEnabled(spec_button.isEnabled())
+                action.setToolTip(spec_button.toolTip())
+
+        self.binder.after_refresh(follow)
+        menu.aboutToShow.connect(follow)
+        return button, menu, actions
 
     def _spec_widget(self, spec) -> QWidget:
         """The widget of *spec*, kept on the editor's binder (the draft's store)."""
@@ -685,7 +718,8 @@ def build_subset_control(ctx, tp_text, section, combo: QComboBox) -> SimpleNames
 
     reg.register("_nw_subset_edit_btn", edit_btn)
     reg.register("_nw_subset_editor", editor)
-    group = section.add_scope("Subset", combo)
+    # The list is the section's one setting, so the section's eyebrow, SUBSET, is its caption (``sections_panel``).
+    group = section.add_scope("", combo)
     edit_group = section.add_scope("", edit_btn)
 
     def shown_on(on: bool) -> None:

@@ -253,7 +253,7 @@ RIM_AND_WELLS_SPECS: tuple[ControlSpec, ...] = (
                 bind="nanowell.rim_focus_pct", minimum=int(round(100 * rfc.MIN_FRACTION)),
                 maximum=int(round(100 * rfc.MAX_FRACTION)), visible=_draws_values, disabled=_rim_pct_disabled,
                 tooltip=rv.RIM_FOCUS_TIP, registry="_nw_rim_focus_spin",
-                label_hidden="a bare number beside the Rim focus box, which names it"),
+                label_hidden="a number on the Rim focus row, beside the switch that names it"),
     # Exclude takes the chosen well out of the page: a narrowing like the Subset. Shown exactly when the Well is.
     ControlSpec(id="exclude", kind=k.ACTION, label="Exclude", place=k.data("Wells"), button=k.DEFAULT,
                 visible=_exclude_visible, disabled=lambda s: None if s.read("nanowell.well") else NO_WELL,
@@ -619,7 +619,8 @@ def _choose_subset(ctx, key) -> None:
 SUBSET_SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="subset_choice", kind=k.CHOICE, label="Subset", place=k.data("Subset"),
                 bind="nanowell.subset_choice", options=_subset_options, tooltip=_subset_tip,
-                registry="_nw_subset_cb"),
+                registry="_nw_subset_cb",
+                label_hidden="the eyebrow of its section, SUBSET, names it: the list is that section's one setting"),
 )
 SECTION_SPECS = SECTION_SPECS + SUBSET_SPECS
 

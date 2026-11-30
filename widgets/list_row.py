@@ -11,6 +11,9 @@ them. ``caption=False`` leaves the caption out for a host that draws it in a col
 form); ``hairline=False`` leaves the line under the row to a host whose rows draw their own. The look is undone by
 :func:`undo_list_row`.
 
+:func:`make_two_line_row` draws a button that *acts* rather than opens a page as a two-line row: its name, then a
+line in small secondary text saying what it does (a preset and its description), no ›, the whole row pressed.
+
 No All-Well coupling — a plain reusable widget helper (belongs in ``widgets/``).
 """
 
@@ -144,3 +147,105 @@ def qss() -> str:
         font-weight: {t.regular};
     }}
     """
+
+
+class TwoLineRowPainter(QObject):
+    """Paints its button as a two-line list row: its text (the name) in the page's ink, and under it *detail*, a
+    label in the help-text role (``ui.text_roles.help_text``), so both lines take their size from the application
+    sheet and follow phone layout's type scale. A hairline under the row, no button face and no ›, since pressing it
+    acts rather than opening a page. The label lets every press through to the button. Installed as the button's
+    event filter by :func:`make_two_line_row`."""
+
+    def __init__(self, button: QAbstractButton, detail: str, *, hairline: bool = True) -> None:
+        super().__init__(button)
+        from ui import text_roles
+
+        self.detail = detail
+        self._hairline = hairline
+        self.label = text_roles.help_text(detail, button) if detail else None
+        if self.label is not None:
+            self.label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            self.label.setWordWrap(False)
+            # The label lives on the button; it goes with the painter, or a replaced look would leave it drawn.
+            self.destroyed.connect(self.label.deleteLater)
+
+    def _name_height(self, button: QAbstractButton) -> int:
+        return QFontMetrics(button.font()).height()
+
+    def height_for(self, button: QAbstractButton) -> int:
+        """The row's height: both lines and the row's padding above and below."""
+        detail = self.label.sizeHint().height() if self.label is not None else 0
+        return self._name_height(button) + detail + 2 * theme.Spacing.sm
+
+    def _place(self, button: QAbstractButton) -> None:
+        if self.label is None:
+            return
+        s = theme.Spacing
+        top = s.sm + self._name_height(button)
+        self.label.setGeometry(0, top, max(0, button.width() - s.xs), self.label.sizeHint().height())
+        metrics = QFontMetrics(self.label.font())
+        self.label.setText(metrics.elidedText(self.detail, Qt.ElideRight, self.label.width()))
+        self.label.setToolTip(self.detail if self.label.text() != self.detail else "")
+        self.label.show()
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802 - Qt naming
+        if not isinstance(ev, QEvent) or not isinstance(obj, QAbstractButton):
+            return False
+        if ev.type() in (QEvent.Polish, QEvent.StyleChange, QEvent.FontChange):
+            # After the style sheet's own polish, which sets a button's minimum height from its rule: the row keeps
+            # room for both lines.
+            obj.setMinimumHeight(self.height_for(obj))
+            self._place(obj)
+            return False
+        if ev.type() in (QEvent.Resize, QEvent.Show):
+            self._place(obj)
+            return False
+        if ev.type() != QEvent.Paint:
+            return False
+        self.paint(obj)
+        return True
+
+    def paint(self, button: QAbstractButton) -> None:
+        c, s = theme.Colors, theme.Spacing
+        enabled = button.isEnabled()
+        rect = button.rect()
+        p = QPainter(button)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        if enabled and (button.underMouse() or button.isDown()):
+            p.fillRect(rect, QColor(c.hover))
+        if self._hairline:
+            p.setPen(QPen(QColor(c.border_subtle), theme.Metrics.hairline))
+            p.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
+        metrics = QFontMetrics(button.font())
+        inner = rect.adjusted(0, s.sm, -s.xs, -s.sm)
+        name = split_row_text(button.text())[0]
+        p.setFont(button.font())
+        p.setPen(QColor(c.text_primary if enabled else c.text_disabled))
+        top = QRect(inner.left(), inner.top(), inner.width(), metrics.height())
+        p.drawText(top, int(Qt.AlignVCenter | Qt.AlignLeft), metrics.elidedText(name, Qt.ElideRight, inner.width()))
+        p.end()
+
+
+def two_line_painter_of(button: QAbstractButton) -> TwoLineRowPainter | None:
+    """The two-line row painter on *button*, or ``None``."""
+    return next((o for o in button.children() if isinstance(o, TwoLineRowPainter)), None)
+
+
+def make_two_line_row(button: QAbstractButton, detail: str, *, hairline: bool = True) -> QAbstractButton:
+    """Draw *button* as a two-line list row — its text, then *detail* in small secondary text beneath — pressed as a
+    whole: a preset with a line saying what it shows. It fills its row's width and is as tall as its two lines. Only
+    the painting and the height change; the button's text, signals and tooltip are its own. Returns the button."""
+    undo_list_row(button)
+    old = two_line_painter_of(button)
+    if old is not None:
+        button.removeEventFilter(old)
+        old.setParent(None)
+        old.deleteLater()
+    painter = TwoLineRowPainter(button, detail, hairline=hairline)
+    button.installEventFilter(painter)
+    button.setAttribute(Qt.WA_Hover, True)
+    button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+    button.setProperty(LIST_ROW_PROPERTY, True)
+    _restyle(button)
+    button.setMinimumHeight(painter.height_for(button))
+    return button

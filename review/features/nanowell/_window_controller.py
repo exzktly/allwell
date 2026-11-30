@@ -279,8 +279,8 @@ def use_window_as_subset(ctx) -> None:
     if not sites:
         refusal = "No nanowell is inside the window, so there is nothing to keep."
     elif subset.match == "any" and len(subset.conditions) > 1:
-        refusal = ("The subset keeps nanowells that meet any condition, so a window could not narrow it: set it to all "
-                   "first.")
+        refusal = ("The subset keeps nanowells that meet any condition, so a window could not narrow it: set Match to "
+                   "All conditions first.")
     elif len(subset.conditions) >= ss.MAX_CONDITIONS:
         refusal = f"A subset holds at most {ss.MAX_CONDITIONS} conditions."
     elif len(sites) > ss.MAX_WINDOW_SITES:

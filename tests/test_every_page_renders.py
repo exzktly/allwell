@@ -60,10 +60,6 @@ KNOWN: dict[tuple[str, str, str, str], str] = {
             "PHONE_SHEET_TRACKER P11: the Curves page's X field asks for 513 px of the 432 px sheet"),
            ("Plotting/Response Curves ▸ Data ▸ Curves", "sheet",
             "PHONE_SHEET_TRACKER P11: the Curves page's X field asks for 513 px of the 432 px sheet"),
-           ("Nanowells/Array ▸ Appearance", "spec label",
-            "PHONE_SHEET_TRACKER P12: the Array view's Image choice is shown with no label"),
-           ("Nanowells/Extremes ▸ Appearance", "spec label",
-            "PHONE_SHEET_TRACKER P12: the Extremes view's Largest & smallest field is shown with no label"),
        )},
     **{("nanowell", SHEET_PAGES_SCREEN, page, check): reason
        for page, why in (

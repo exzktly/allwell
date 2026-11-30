@@ -69,14 +69,20 @@ class ElidedLabel(QLabel):
             self._column.changed()
 
     def text_width(self) -> int:
-        """The width the whole text asks for on its own, margins included (the plain label's preferred width)."""
-        return QLabel.sizeHint(self).width()
+        """The width the whole text asks for on its own, margins included. Measured from the text as drawn — an
+        ampersand included: a label with a buddy measures ``&`` as a mnemonic marker, so "Largest & smallest" asked
+        for less than it drew and was always cut short."""
+        self.ensurePolished()
+        margins = self.contentsMargins()
+        own = self.fontMetrics().horizontalAdvance(self.text()) + margins.left() + margins.right() + 2 * self.margin()
+        return max(QLabel.sizeHint(self).width(), own)
 
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         hint = super().sizeHint()
-        if self._column is None:
-            return hint
-        return QSize(max(hint.width(), self._column.width()), hint.height())
+        width = max(hint.width(), self.text_width())
+        if self._column is not None:
+            width = max(width, self._column.width())
+        return QSize(width, hint.height())
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         hint = super().minimumSizeHint()
@@ -92,9 +98,11 @@ class ElidedLabel(QLabel):
         return self.fontMetrics().horizontalAdvance(self.text()) > self.contentsRect().width()
 
     def paintEvent(self, event) -> None:  # noqa: N802 — Qt naming
-        if not self.is_elided():
+        if not self.is_elided() and "&" not in self.text():
             super().paintEvent(event)
             return
+        # Drawn here, cut short or not, when the text holds an ampersand: a label with a buddy would draw ``&`` as a
+        # mnemonic marker (hidden), and the caption is its literal text.
         rect = self.contentsRect()
         shown = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, rect.width())
         painter = QPainter(self)

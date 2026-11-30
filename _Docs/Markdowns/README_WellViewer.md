@@ -7021,7 +7021,10 @@ the sentence names it.
   *Custom subset…* or the **Conditions** row beside the list (it reads how many conditions the subset has) opens
   the subset editor as a page of the inspector — beside the figure at a desk, in the ⚙ Controls sheet on a phone —
   where you can combine any number of
-  conditions and choose whether a nanowell must meet *all* of them or *any*. On a narrow screen each condition wraps
+  conditions. The page reads as rows: **Match** chooses whether a nanowell must meet *All conditions* or *Any
+  condition*; **Saved** and **Name** (below) name the subset; then the conditions, one per row; then **Add
+  condition**, with **Clear** at its right to remove them all; and at the page's foot **Reset** and **Apply**. On a
+  narrow screen each condition wraps
   onto as many lines as it needs, and the page scrolls once it holds more than fits; the figure keeps its place
   either way. **Back** or **Close** in the inspector's header leaves the editor. A condition on the imaging
   field or the identity verdict picks its values on a page of ticks. Each condition tests one of:
@@ -7105,11 +7108,12 @@ the sentence names it.
   *Earliest* baseline: a count taken later — at a first measurable or a named timepoint — may follow a division,
   and the figure counts those nanowells.
 
-  **Saving a subset by name.** The editor's **Name** box names the subset as written: type a name and press
-  **Save** (or Enter) to keep it in this dataset. Save keeps the subset in use, so it waits while edits are not
+  **Saving a subset by name.** The editor's **Name** box names the subset as written: type a name and choose
+  **Save** in the **⋯** menu at the end of the Saved row (or press Enter) to keep it in this dataset. The same menu
+  holds **Rename** and **Delete**; an entry that cannot act yet is greyed, and its tooltip says why. Save keeps the subset in use, so it waits while edits are not
   applied: press **Apply** first. Saved subsets are listed by name in the Subset box, between the
   quick choices and *Custom subset…*; choosing one makes it the subset again. Inside the editor, the **Saved**
-  dropdown beside the Name box lists them too, so you can switch between saved subsets while editing: choosing one
+  dropdown above the Name box lists them too, so you can switch between saved subsets while editing: choosing one
   makes it the subset in use, fills the conditions and the Name box from it, and discards any edits not yet
   applied (as **Reset** does). It reads *(not saved)* while the subset in use has no name, and is greyed out until
   something is saved. The box shows a saved subset's name
@@ -7209,7 +7213,7 @@ inspector's Data tab, in its *Cohort*, *Baseline* and *Smoothing* sections:
   it, or centred and reaching past the first or last timepoint — leaves no fold change at all, and every view says
   so in place of the plot ("Baseline average over 5 timepoints, centred: no fold change is left to draw … Set
   Baseline average to 3 or less, or choose another Baseline.").
-- **Rim focus** (on by default) and its percentage box beside it — leave out a nanowell at any timepoint where its own rim
+- **Rim focus** (a switch, on by default) and its percentage box on the same row — leave out a nanowell at any timepoint where its own rim
   was out of focus. Every nanowell run measures each nanowell's rim sharpness (the `focus` column of
   `nanowells/<well>.csv`), so this works on datasets you already have, with no re-run. A nanowell is out of
   focus at a timepoint when its rim is less sharp than this percentage (75 % by default, any from 1 to 95; a
@@ -7630,7 +7634,10 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     notes, one line of counts that adds up to the roster in the key's own groups (*19 nanowells: 13 with a value ·
     4 no value · 2 rim out of focus*), and anything that went wrong or is missing — no addresses, nothing placed,
     no montage, a grid status other than *ok*.
-  - **Layers → Show as** sets every layer at once: *Array map* (lattice places filled by the metric), *Array
+  - **Layers** lists the layers as rows, each with a small box at its right, under **All** and **None**, which
+    tick or clear every layer the view can draw.
+  - **Layers → Show as** sets every layer at once — each preset a row with its name and, under it, what it shows;
+    press anywhere on the row: *Array map* (lattice places filled by the metric), *Array
     QC* (the run montage, the tiles and the nanowells by state, with the run record) or *Full montage* (full
     resolution, nanowells by state with their addresses and values, and the anchor). *Notes* stays as you set it.
   - **Overlays** (under the figure) — one button that takes every coloured layer (the nanowells, the tiles, the

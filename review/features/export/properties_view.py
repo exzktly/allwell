@@ -37,7 +37,6 @@ from review.core.plot_style import (
 # apply_export_style_to_current) is unchanged — only the layout was re-skinned.
 from ui import theme
 from widgets.collapsible_section import CollapsibleSection
-from widgets.toggle_switch import ToggleSwitch
 from review.core.lazy import lazy as _lazy
 # Lazy so the Export Style sidebar imports without barplot / scatter present
 # (keeps those features deletable); resolves on first call.
@@ -554,23 +553,15 @@ class ExportStyleSidebar(QWidget):
         # ── Scatter: Density + Gates (per-cell scatter only) ─────────────────
         if self._supports("scatter_density"):
             s_density = kit.section("Density", facet="scatter_density", expanded=True)
-            dens_tog = ToggleSwitch("Color by density")
-            dens_tog.setChecked(bool(self._prefs.get("scatter_density", False)))
-            kit.add_row(s_density, "", dens_tog)
-            # Manual getter/setter (no key= auto-wire): density changes which
-            # artists exist, not just their style, so a single handler must both
-            # persist and trigger a real redraw (the auto-wire only restyles).
-            self._getters["scatter_density"] = dens_tog.isChecked
-            self._setters["scatter_density"] = (
-                lambda v, w=dens_tog: w.setChecked(bool(v))
-            )
-            dens_tog.toggled.connect(lambda _c: self._on_density_toggled())
-            _dens_preview = QLabel("On" if dens_tog.isChecked() else "Off")
+            # The switch is a spec (``pref.scatter_density``). Density changes which artists exist, not just their
+            # style, so its write redraws the figure (``PrefStore.write``) instead of restyling it.
+            _dens_preview = QLabel("")
             _dens_preview.setProperty("textRole", "help")
             s_density.setValueWidget(_dens_preview)
-            dens_tog.toggled.connect(
-                lambda on, _l=_dens_preview: _l.setText("On" if on else "Off")
-            )
+            self._render(self._rows(s_density), "scatter_density")
+            self._binder.after_refresh(lambda p=_dens_preview, st=self._store: p.setText(
+                "On" if st.prefs.read("scatter_density") else "Off"))
+            _dens_preview.setText("On" if self._prefs.get("scatter_density", False) else "Off")
 
             s_gates = kit.section("Gates", facet="scatter_density", expanded=True)
             self._render(self._rows(s_gates), "show_gates")
@@ -614,22 +605,9 @@ class ExportStyleSidebar(QWidget):
         # ── Heat Map: the number drawn in each cell ─────────────────────────
         if self._supports("cell_values"):
             s_cells = kit.section("Cell values", facet="cell_values", expanded=True)
-            fmt_edit = QLineEdit(str(self._prefs.get("heatmap_value_format", "")))
-            fmt_edit.setPlaceholderText("%.2f")
-            fmt_edit.setToolTip(
-                "printf-style format for the number in each cell — %.2f for two "
-                "decimals, %.1e for scientific notation, %d for a whole number. "
-                "Leave blank to pick a format from the metric and the magnitude."
-            )
-            # Manual getter/setter (no key= auto-wire): this changes the text of
-            # the cell annotations, which only the heat-map renderer creates, and
-            # the auto-wire path restyles the existing figure without redrawing.
-            self._getters["heatmap_value_format"] = fmt_edit.text
-            self._setters["heatmap_value_format"] = (
-                lambda v, w=fmt_edit: w.setText(str(v or ""))
-            )
-            fmt_edit.editingFinished.connect(self._on_cell_format_changed)
-            kit.add_row(s_cells, "Value format", fmt_edit)
+            # The field is a spec (``pref.heatmap_value_format``): the format decides the *text* of the per-cell
+            # annotations, which only the heat-map renderer writes, so its write redraws the figure.
+            self._render(self._rows(s_cells), "heatmap_value_format")
 
     def _build_colours_section(self, kit: _SectionGrid) -> None:
         """Properties → Colours: what the data ink is coloured by, on the Bar, Line and Response figures."""
@@ -1729,8 +1707,8 @@ class ExportStyleSidebar(QWidget):
         """True only for the Bar plot figure (the colour mode applies there)."""
         return getattr(self._app, "_bar_fig", None) is self._fig
 
-    def _on_cell_format_changed(self) -> None:
-        """Persist the Heat Map cell format, then redraw.
+    def _redraw_after_cell_format(self) -> None:
+        """Redraw the Heat Map after its cell format was written (``PrefStore.write``).
 
         The format decides the *text* of the per-cell annotations, which only the
         heat-map renderer writes, so a restyle of the existing figure would leave
@@ -1739,7 +1717,6 @@ class ExportStyleSidebar(QWidget):
         if self._updating:
             return
         try:
-            self._persist()
             self._redraw_bound_figure()
         except Exception:
             swallowed()  # a formatting edit must never raise out of the handler
@@ -1748,9 +1725,9 @@ class ExportStyleSidebar(QWidget):
         n = len(self._app._app_state.cell_gating.scatter_gates or [])
         return f"{n} gate(s)"
 
-    def _on_density_toggled(self) -> None:
-        """Persist the density pref then redraw (a restyle alone can't switch
-        between solid Line2D markers and the per-point density PathCollection).
+    def _redraw_after_density(self) -> None:
+        """Redraw the scatter after Density was written (``PrefStore.write``): a restyle alone can't switch
+        between solid Line2D markers and the per-point density PathCollection.
 
         Toggling density is the same data on the same axes, so preserve the
         user's current zoom/pan instead of snapping back to autoscale on redraw.
@@ -1761,7 +1738,6 @@ class ExportStyleSidebar(QWidget):
             ax = getattr(self._app, "_ax_scatter", None)
             xlim = ax.get_xlim() if ax is not None else None
             ylim = ax.get_ylim() if ax is not None else None
-            self._persist()
             self._redraw_bound_figure()
             if ax is not None and xlim is not None and ylim is not None:
                 ax.set_xlim(xlim)

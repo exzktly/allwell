@@ -28,8 +28,12 @@ Not specs, each for a reason of kind:
 
 * **Profile** (a combo of presets): choosing one writes a whole bundle of other keys, and the list of presets is the
   user's own (``style._get_all_profile_names``); it is a command with a value, which no kind here is.
-* **Density**, **Cell values → Value format**, the **gate list** and the **draw-order lists**: they redraw artists a
-  restyle cannot reach and carry state that is not a preference (the gate names, the replicate-set order).
+* The **gate list** and the **draw-order lists**: they carry state that is not a preference (the gate names, the
+  replicate-set order).
+
+**Density** and **Cell values → Value format** are specs on preferences (``pref.scatter_density``,
+``pref.heatmap_value_format``) whose write redraws the figure where a restyle cannot reach (the artists change; the
+annotations' text is the renderer's): ``PrefStore.write`` calls the sidebar's redraw for them in place of the restyle.
 
 The two helpers :func:`live` and :func:`unless` are the predicates the specs share.
 """
@@ -71,9 +75,9 @@ AXIS_KEYS = (
 #: restyle outright).
 REDRAW_KEYS = frozenset({"x_log", "y_log", "scatter_x_log", "scatter_y_log", "x_log_base", "y_log_base"})
 
-_BOOL = frozenset({"tick_major", "tick_minor", "legend_show", "grid_show", "layout_tight", "layout_constrained",
+_BOOL = frozenset({"scatter_density", "tick_major", "tick_minor", "legend_show", "grid_show", "layout_tight", "layout_constrained",
                    "x_log", "y_log", "scatter_x_log", "scatter_y_log"})
-_TEXT = frozenset({"x_log_base", "y_log_base", "x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max", "c_lim_min", "c_lim_max", "legend_loc",
+_TEXT = frozenset({"heatmap_value_format", "x_log_base", "y_log_base", "x_lim_min", "x_lim_max", "y_lim_min", "y_lim_max", "c_lim_min", "c_lim_max", "legend_loc",
                    "tick_direction", "grid_style", "line_style", "marker_style"})
 
 PHONE_LAYOUT_REASON = "Phone layout fits each plot itself; these apply on the desktop layout."
@@ -174,6 +178,13 @@ class PrefStore:
             if self.read(other):
                 values[other] = False
         self.route(values)
+        if key == "scatter_density":
+            # Which artists exist changes, so the figure is redrawn (keeping the zoom), not restyled.
+            sb._redraw_after_density()
+            return
+        if key == "heatmap_value_format":
+            sb._redraw_after_cell_format()
+            return
         sb._on_fields_changed()
         if key in REDRAW_KEYS:
             sb._redraw_for_a_user_edit()
@@ -342,6 +353,13 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="scatter_y_log", kind=k.SWITCH, label="Y log", place=k.appearance("Limits & scale", "log"),
                 bind="pref.scatter_y_log", visible=live_and("log_axes", lambda s: s.prefs.log_offered("y"))),
     # ── Layout ────────────────────────────────────────────────────────────
+    # ── Density (the per-cell scatter) and Cell values (the Heat Map): each redraws the figure ─────────
+    _switch("scatter_density", "Color by density", "scatter_density", "Density", "scatter_density"),
+    ControlSpec(id="heatmap_value_format", kind=k.TEXT, label="Value format", place=k.appearance("Cell values"),
+                bind="pref.heatmap_value_format", placeholder="%.2f", visible=live("cell_values"),
+                tooltip="printf-style format for the number in each cell — %.2f for two "
+                        "decimals, %.1e for scientific notation, %d for a whole number. "
+                        "Leave blank to pick a format from the metric and the magnitude."),
     ControlSpec(id="layout_tight", kind=k.SWITCH, label="Tight", place=k.appearance("Layout", "engine"),
                 bind="pref.layout_tight", visible=live("layout_engine"), disabled=_PHONE),
     ControlSpec(id="layout_constrained", kind=k.SWITCH, label="Constrained", place=k.appearance("Layout", "engine"),

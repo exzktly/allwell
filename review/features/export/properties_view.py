@@ -325,6 +325,20 @@ class _SectionRows:
                 any(bool(w.property("specWanted")) for w in ws)))
 
 
+class _LogBaseCombo(QComboBox):
+    """The log-base field: an editable combo over ``LOG_BASE_CHOICES`` that takes any base typed. Its value is the text
+    as it stands; a base at or below 1 is not rejected here but falls back to 10 where the axis is drawn
+    (``plot_style.log_base_value``), so a half-typed value never takes the axis down."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setEditable(True)
+        self.addItems(list(LOG_BASE_CHOICES))
+
+    def bindingAdapter(self):  # noqa: N802 — Qt naming
+        return (self.currentText, self.setCurrentText, self.currentTextChanged)
+
+
 class ExportStyleSidebar(QWidget):
     def __init__(self, app, parent, fig, canvas, default_name: str):
         super().__init__(parent)
@@ -921,27 +935,16 @@ class ExportStyleSidebar(QWidget):
             # question than the one asked. Anything at or below 1 is not a base at
             # all and falls back to 10 (``plot_style.log_base_value``) rather than
             # taking the axis down. Hand-built: an editable combo is no kind the builder has.
-            _xbase_cb = QComboBox()
-            _xbase_cb.setEditable(True)
-            _xbase_cb.addItems(list(LOG_BASE_CHOICES))
-            _xbase_cb.setCurrentText(str(self._prefs.get("x_log_base", "10")))
-            _xbase_cb.setToolTip(
-                "Base of the X log axis — 10, 2, 3, e, or any number above 1.")
-            _ybase_cb = QComboBox()
-            _ybase_cb.setEditable(True)
-            _ybase_cb.addItems(list(LOG_BASE_CHOICES))
-            _ybase_cb.setCurrentText(str(self._prefs.get("y_log_base", "10")))
-            _ybase_cb.setToolTip(
-                "Base of the Y log axis — 10, 2, 3, e, or any number above 1.")
-            self._bind_getter_setter("x_log_base", _xbase_cb)
-            self._bind_getter_setter("y_log_base", _ybase_cb)
-            # Same argument as the toggles: a tab that positions anything against
-            # the axis's steps (the Response tab puts its zero-dose column one step
-            # below the lowest real dose) can only re-place it by drawing again.
-            _xbase_cb.currentTextChanged.connect(
-                lambda _t: self._redraw_for_a_user_edit())
-            _ybase_cb.currentTextChanged.connect(
-                lambda _t: self._redraw_for_a_user_edit())
+            # Two specs (``pref.x_log_base`` / ``pref.y_log_base``) adopted over the editable combos: the value is the
+            # base as the field names it (``"10"``, ``"e"``, ``"1.5"``; the number is ``plot_style.log_base_value`` of
+            # it), so what is stored is what is shown, and the store routes it like every other preference. Same
+            # argument as the toggles for redrawing: a tab that positions anything against the axis's steps (the
+            # Response tab puts its zero-dose column one step below the lowest real dose) can only re-place it by
+            # drawing again (``_pref_controls.REDRAW_KEYS``).
+            _xbase_cb, _ybase_cb = _LogBaseCombo(), _LogBaseCombo()
+            _base_host = self._rows(s_lim, "log_axes")
+            self._adopt(_base_host, "x_log_base", _xbase_cb)
+            self._adopt(_base_host, "y_log_base", _ybase_cb)
             _xbase_lbl, _ybase_lbl = QLabel("X"), QLabel("Y")
             kit.add_stacked(s_lim, "Log base", kit.hrow(_xbase_lbl, _xbase_cb,
                                                 _ybase_lbl, _ybase_cb,

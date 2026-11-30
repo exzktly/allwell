@@ -31,7 +31,7 @@ The panel is decomposed by row C2 of that plan; this file is what says the
 decomposition kept every binding.
 
 **What it measures now.** A figure-style preference is a spec bound to ``pref.<key>``
-(``review/features/export/_pref_controls.py``) and only the profile, the two log bases,
+(``review/features/export/_pref_controls.py``) and only the profile,
 Density and the Heat Map value format are still registered in ``_getters``. The roster is
 every key either way (``tests/_properties_access.keys``). A spec-built control is measured
 on the widget on screen — what it shows (rule 2) and what its write reaches (rule 3) —

@@ -9,8 +9,7 @@ directions, so a run reads the state and a restore that sets a box from code (a 
 reaches the state through the same change signal it always raised.
 
 A control of the section is greyed while the mode is off, and the section is hidden then: the rule is each spec's
-``disabled`` (an empty reason: the box is hidden with its section, and has never carried a reason beside its own
-tooltip). *Cell diameter* alone says why it is greyed with Resize: None, in the tooltip it has always shown.
+``disabled`` (its reason, :data:`MODE_OFF`, is seen only if the section is shown). *Cell diameter* alone says why it is greyed with Resize: None, in the tooltip it has always shown.
 
 The fields' tables (the row labels, tooltips and the boxes' attribute names) are here, beside the specs made from them;
 the section reads them. The domain rules (what is blank, what is wrong) are ``analyze.domain.nanowell_fields``. The
@@ -133,9 +132,12 @@ def nanowell_path(key: str) -> str:
     return f"analyze.nanowell.{key}"
 
 
+MODE_OFF = "Turn on Nanowells mode to set this"
+
+
 def _off(store) -> str | None:
-    """Greyed while the mode is off (the section is hidden then). Empty: there has never been a reason beside the tooltip."""
-    return None if nanowell_on(store) else ""
+    """Greyed while the mode is off (the section is hidden then), with the reason."""
+    return None if nanowell_on(store) else MODE_OFF
 
 
 def label_free_available(store) -> bool:

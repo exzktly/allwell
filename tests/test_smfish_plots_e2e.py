@@ -208,7 +208,7 @@ def test_the_quick_edit_writes_the_cutoff_it_is_showing(loaded_app_smfish):
     # The box holds a bare count. The unit is stated once, in the caption
     # beside it (asserted below) — repeating it inside the field put it in
     # the one place the user is typing, and made the box clip its own text.
-    assert box.text() == "3"
+    assert box._edit.text() == "3"
     caption = bound_of(box).label
     assert caption.text() == "ON spots"
 
@@ -276,9 +276,14 @@ def test_heat_map_fraction_matches_the_bar_plot(loaded_app_smfish):
 
     # The gate now admits the count Property...
     assert metric_has_own_cutoff("smfish_count") is True
-    from tests._fold_change_page import open_row
 
-    open_row(ctx, "Statistics")                 # Aggregation is on the page built when its row opens
+    # Aggregation is on the page built when the Heat Map's Statistics row opens. Every plot page has a Statistics row
+    # of its own, so the Heat Map's is pressed by its registered name.
+    from review.core import inspector_panels
+    from review.core import inspector_service
+
+    inspector_service.pop(ctx)
+    assert inspector_panels.press(ctx.widgets.get("_heatmap_statistics_btn")), "the Statistics page did not open"
     refresh_heatmap_aggregation_options(ctx)
     cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
     assert cb is not None, "the Statistics page did not build the Aggregation choice"

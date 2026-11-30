@@ -442,8 +442,13 @@ def test_activating_playground_calls_on_change_exactly_once(loaded_app):
         build_pending = app._ctx.runtime.centre.build_pending
         if build_pending is not None:
             build_pending("Image Browser")
+        # The user's path: the Image Browser section is opened, then its Playground sub-tab. Without the first step
+        # the notebook stays on Home and the sub-tab's activation never runs, so a count of one could only come from
+        # some incidental call during the build.
+        assert app._notebook.setCurrentByName("Image Browser")
         sub = app._ctx.runtime.image_browser.subtabs
         idx = next(i for i in range(sub.count()) if sub.tabText(i) == "Playground")
+        calls.clear()
         sub.setCurrentIndex(idx)   # fires on_image_browser_subtab_changed for real
         assert len(calls) == 1
     finally:

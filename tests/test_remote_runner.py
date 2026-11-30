@@ -44,6 +44,7 @@ from services.remote_fetch import FetchedOutputVerifier
 from services import remote_fetch
 from services import remote_scratch
 from services import remote_scratch
+from tests._remote_run_fixtures import host  # noqa: E402,F401
 
 # Every test here drives real `RemoteRunner` / `Fetcher` code against a host
 # that does not exist. Answer the ssh and rsync primitives directly rather than
@@ -52,21 +53,6 @@ pytestmark = pytest.mark.usefixtures("offline_transport")
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
-
-
-@pytest.fixture
-def host() -> RemoteHost:
-    return RemoteHost(
-        name="test",
-        ssh_alias="test-host",
-        remote_project_dir="~/allwell",
-        remote_staging_dir="~/.allwell-staging",
-        remote_python="/opt/python",
-        cpu_only=False,
-        extra_args=(),
-        cache_budget_gb=10,
-        measured_bandwidth_mbps=100.0,
-    )
 
 
 def _make_well_zip(parent: Path, name: str, members: list[str]) -> Path:

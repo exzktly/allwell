@@ -28,7 +28,6 @@ import pytest
 
 from services import remote_fetch, remote_reuse, remote_storage
 from services.remote_run_id import remote_run_dir
-from services.remote_config import RemoteHost
 from services.remote_runner import (
     LocalInputMode,
     OutputFilter,
@@ -38,16 +37,7 @@ from services.remote_upload import DatasetCache
 from services.remote_fetch import Fetcher
 from services.remote_run_state import _RemoteRun
 from services.remote_fetch import FetchedOutputVerifier
-
-
-@pytest.fixture
-def host() -> RemoteHost:
-    return RemoteHost(
-        name="test", ssh_alias="test-host", remote_project_dir="~/allwell",
-        remote_staging_dir="~/.allwell-staging", remote_python="/opt/python",
-        cpu_only=False, extra_args=(), cache_budget_gb=10,
-        measured_bandwidth_mbps=100.0,
-    )
+from tests._remote_run_fixtures import host  # noqa: E402,F401
 
 
 def _run(tmp_path, **kw) -> _RemoteRun:

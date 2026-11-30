@@ -237,14 +237,15 @@ every lane collecting the same test ids as before (`ids-base` against
 | R1 | — | `test_theme_selectors.py::test_every_style_hook_resolves` skips for ever (`importorskip("theme")`); pointed at `ui.theme` it fails on 86 hooks | 0 | 0 | 0 | 0 | recorded | Left as it is: fixing it is application work (86 hooks to style or exempt), outside this task. Reported in the PR body |
 | 1a | 1 | `os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")` / `("MPLBACKEND", "Agg")` in test files: `tests/conftest.py` sets both at import, before any test module is collected. Removed with the `import os` each left unused and any comment that only explained the line. The five test files with a `__main__` block keep theirs | 194 | 446 | 0 | 0 | done | Every lane collects the same ids (15,301 / 421 / 2,348 / 1,897); ruff clean |
 | 1b | 1 | File-local `qapp` fixtures returning `QApplication.instance() or QApplication([])` (126 files): pytest-qt's session `qapp` returns the same object, since a process holds one `QApplication`; its one addition, an application name, is read by no app or test code. Five test files imported `qapp` from another test file and now take pytest-qt's. Removed with the imports left unused. The two `qapp` fixtures that install the theme's style sheet stay | 131 | 811 | 0 | 0 | done | Every lane collects the same ids — after the first attempt failed to: its id check had hidden four collection errors (the cross-file imports), which is why the check now fails on a collection error. The 131 changed files run green: 1,940 passed, 4 skipped |
+| 1c | 1 | Helpers and fixtures with the same body in two or more files, moved to one support module each and imported: the Analyze `tab` (11 files; the four `*_controls_are_specs` copies passed `parent=None`, the constructor's default, and imported before patching, which runs before construction either way) → `tests/_analyze_tab.py`; the remote `host` (7; four copies imported `RemoteHost` inside the fixture), `plate` with `WELLS` (5), the autouse `_fresh_registry` (3) and `_pipeline_runner` (2) → `tests/_remote_run_fixtures.py`; the Properties sidebar's `_mk_ctx` (5) and `_stub_app` (2) → `tests/_properties_access.py`; the size-class `shell` (2; dropped a `pytest.importorskip("PySide6")` the module it imports from cannot run without) → `tests/_minimal_shell.py`; the per-theme `sheet` (3) → `tests/_theme_sheets.py`. Every other copy was identical once its docstring was set aside. Groups saving under about eight lines were left where they are | 38 | 349 | 0 | 0 | done | Every lane collects the same ids; the 32 changed test files pass (584 passed); `--setup-plan` shows the imported autouse `_fresh_registry` set up and torn down around each test of the modules that import it |
 
 ## Counts
 
 Derived from the rows above by summing their columns, never typed by hand.
 
-- Rows: 3 (2 done, 1 recorded)
-- Files touched (summed per row; a file touched by two rows counts twice): 325
-- Net lines removed: 1,257
+- Rows: 4 (3 done, 1 recorded)
+- Files touched (summed per row; a file touched by two rows counts twice): 363
+- Net lines removed: 1,606
 - Test ids removed or merged: 0
 - Mutations checked: 0
 

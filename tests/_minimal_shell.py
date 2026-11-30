@@ -31,6 +31,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+import pytest
+
 
 def minimal_shell(qtbot):
     """``(ctx, window)``: a production ``ViewerContext`` with no ``ReviewApp``."""
@@ -141,3 +143,16 @@ def build_page(qtbot, name: str, dataset: Path | None = None, *, size=(1400, 900
     qtbot.waitExposed(window)
     QApplication.processEvents()
     return ctx, window, frame, window.findChildren(ControlBand)
+
+
+@pytest.fixture
+def shell(qtbot, tmp_path):
+    """A minimal shell holding the mini dataset, with well ``A01`` selected; the fixture is its ``ctx``."""
+    from tests.fixtures.mini_dataset import build_mini_dataset
+
+    root = build_mini_dataset(tmp_path / "mini")
+    ctx, window = minimal_shell(qtbot)
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+    load_dataset(ctx, root)
+    ctx.state.selection.selected_wells = {"A01"}
+    return ctx

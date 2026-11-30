@@ -54,7 +54,6 @@ from services.remote_runner import (
     RemoteRunner,
     ZippedInput,
 )
-from services.remote_config import RemoteHost
 from services.remote_run_id import (
     UPLOAD_HEARTBEAT,
     UPLOAD_SENTINEL,
@@ -63,22 +62,11 @@ from services.remote_run_id import (
 from services.remote_scratch import source_fingerprint
 from services.remote_upload import DatasetCache
 from services.remote_fetch import FetchedOutputVerifier
+from tests._remote_run_fixtures import host  # noqa: E402,F401
 
 #: A previous run's output directory, under a different ``run_id`` than the one
 #: this run will compute — which is what re-attaching means.
 STORED_OUT = "~/.allwell-staging/runs/run-previous/out"
-
-
-@pytest.fixture
-def host() -> RemoteHost:
-    return RemoteHost(
-        name="test", ssh_alias="test-host",
-        remote_project_dir="~/allwell",
-        remote_staging_dir="~/.allwell-staging",
-        remote_python="/opt/python",
-        cpu_only=False, extra_args=(),
-        cache_budget_gb=10, measured_bandwidth_mbps=100.0,
-    )
 
 
 @pytest.fixture

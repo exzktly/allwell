@@ -22,17 +22,16 @@ from __future__ import annotations
 import re
 import shutil
 import threading
-import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
-from services import run_journal as J
 from services.remote_commands import unpack_login_shell_command
 from services.remote_config import RemoteHost
 from services.remote_hold import GrantedRun, HoldError, HoldQueueWaitSpent
 from tests._hold_cluster import HOST, Cluster, Script, granted_files
+from tests._remote_run_fixtures import WELLS, _fresh_registry, plate  # noqa: E402,F401
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
@@ -40,17 +39,6 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash
 @pytest.fixture
 def cluster(tmp_path):
     return Cluster(tmp_path)
-
-
-@pytest.fixture(autouse=True)
-def _fresh_registry():
-    from services import remote_hold
-
-    remote_hold._NODES.clear()
-    yield
-    for node in remote_hold.live_nodes():
-        node.stop_beating()
-    remote_hold._NODES.clear()
 
 
 def _queued(cluster, host, job=4001):
@@ -230,7 +218,6 @@ def test_the_run_reads_as_waiting_for_the_node_for_the_whole_of_await_node(clust
 # ── the order, through the real PipelineRunner ─────────────────────────────────────────────────────────────────
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
-WELLS = ("A01", "B02")
 HOLD = "4001"
 
 
@@ -241,20 +228,6 @@ def host():
         remote_python="/opt/python", cpu_only=False, extra_args=(), cache_budget_gb=10, measured_bandwidth_mbps=100.0,
         compute_launcher="srun --partition=gpu --gres=gpu:1 --cpus-per-task=8 --time=4:00:00",
         queue_wait_timeout_min=1)
-
-
-@pytest.fixture
-def plate(tmp_path, monkeypatch):
-    monkeypatch.setattr(J, "index_path", lambda: tmp_path / "index.json")
-    inp, out = tmp_path / "in", tmp_path / "out"
-    inp.mkdir()
-    out.mkdir()
-    for well in WELLS:
-        with zipfile.ZipFile(inp / f"{well}.zip", "w") as zf:
-            for fov in (1, 2):
-                for ch in ("DAPI", "GFP"):
-                    zf.writestr(f"e_{ch}_{well}_{fov}_T01.tif", b"x" * 64)
-    return inp, out
 
 
 class _Remote:

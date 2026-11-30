@@ -27,17 +27,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from tests._fake_remote import FakeRemote
-
-
-@pytest.fixture
-def host():
-    from services.remote_config import RemoteHost
-    return RemoteHost(
-        name="test", ssh_alias="test-host", remote_project_dir="~/allwell",
-        remote_staging_dir="~/.allwell-staging", remote_python="/opt/python",
-        cpu_only=False, extra_args=(), cache_budget_gb=10,
-        measured_bandwidth_mbps=100.0,
-    )
+from tests._remote_run_fixtures import host  # noqa: E402,F401
 
 
 def _plate(tmp_path):

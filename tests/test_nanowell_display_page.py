@@ -13,6 +13,8 @@ The band's geometry (one row at the desk) is ``test_nanowell_array_band_layout.p
 
 from __future__ import annotations
 
+from tests._nanowell_layers import open_layer
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -193,7 +195,7 @@ def test_exclude_on_the_data_page_and_the_array_controls_on_the_display_page_wor
     positions = page.widgets.get("_nw_positions_seg")
     positions.setCurrentIndex(1)
     assert st.layers.positions == "lattice"
-    page.widgets.get("_nw_layer_addresses").setChecked(True)
+    open_layer(page, "_nw_layer_addresses").setChecked(True)
     assert st.layers.addresses is True
 
 
@@ -203,7 +205,7 @@ def test_the_layers_row_opens_its_page_from_the_display_page(page, qtbot):  # no
     _open_display(page, qtbot)
     layers = page.widgets.get("_nw_layers_btn")
     qtbot.mouseClick(layers, Qt.LeftButton)
-    assert svc.is_showing(page, page.widgets.get("_nw_layer_nanowells").parentWidget())
+    assert svc.is_showing(page, open_layer(page, "_nw_layer_nanowells").parentWidget())
 
 
 def test_the_subset_list_and_its_conditions_row_are_on_the_data_page_and_open_the_editor(page, qtbot):  # noqa: F811

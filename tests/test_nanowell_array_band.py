@@ -15,6 +15,8 @@ arrangement through the real page; ``test_nanowell_array_band_layout.py`` (UI la
 
 from __future__ import annotations
 
+from tests._nanowell_layers import open_layer
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -109,13 +111,13 @@ def test_set_anchor_says_which_of_its_conditions_is_missing(montage_page):
     from review.features.nanowell import controller as nwc
 
     ctx, _in_dir = montage_page
-    ctx.widgets.get("_nw_preset_full").click()                      # the anchor layer on, measured positions
+    open_layer(ctx, "_nw_preset_full").click()                      # the anchor layer on, measured positions
     assert ctx.widgets.get("_nw_anchor_btn").isEnabled()             # t_a is unaddressed: an anchor can be set
     assert nwc.anchor_unavailable_reason(ctx) is None
-    ctx.widgets.get("_nw_layer_anchor").click()                     # the anchor layer off
+    open_layer(ctx, "_nw_layer_anchor").click()                     # the anchor layer off
     assert _reason(ctx, "_nw_anchor_btn") == "Turn on Layers ▸ Anchor and Show overlays."
     assert _reason(ctx, "_nw_clear_anchor_btn") == "Turn on Layers ▸ Anchor and Show overlays."
-    ctx.widgets.get("_nw_layer_anchor").click()
+    open_layer(ctx, "_nw_layer_anchor").click()
     ctx.widgets.get("_nw_positions_seg").setCurrentIndex(1)
     assert _reason(ctx, "_nw_anchor_btn") == "Choose Positions ▸ Measured: an anchor is set in the well frame."
     ctx.widgets.get("_nw_positions_seg").setCurrentIndex(0)

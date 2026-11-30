@@ -752,6 +752,25 @@ WALK_EXEMPT = {
                                                "walk does not build a variable into; "
                                                "tests/test_sample_map_controls_are_specs.py and "
                                                "tests/test_variables_tab.py drive every one through the real tab",
+    "review.features.nanowell.qc_view": "the QC view's Problem choice (a segmented spec), on a page built when its row is "
+                                        "pressed; tests/test_nanowell_qc_view.py presses the row and drives the choice "
+                                        "through the real page",
+    "review.features.preview.frame_scope_controls": "the frame-scope popover's three pickers and two commands (Delete scope "
+                                                    "and Crop scope), in the pages the Segmentation band's rows build; "
+                                                    "tests/test_delete_scope_view.py and test_crop_scope_view.py drive "
+                                                    "each through the real popover",
+    "review.features.image_browser.image_table.cell_controls": "the Cell page's Row, Column and four value lists, on a "
+                                                               "page built when its row is pressed; "
+                                                               "tests/test_image_table_cell_page.py presses the row "
+                                                               "(and the right-click shortcut) through the real Image "
+                                                               "Table and drives each list",
+    "review.features.nanowell._subset_controls": "the Subset editor's match, Saved list, name box and Save / Rename / Delete "
+                                                 "over the editor's draft; tests/test_nanowell_saved_subsets.py "
+                                                 "drives each through the real editor and holds Save's tooltip",
+    "review.features.nanowell._layers_controls": "the Array Layers page's check boxes and preset buttons, in the "
+                                                 "page its Layers row builds; tests/test_nanowell_page_array_layers.py "
+                                                 "and test_nanowell_array_controls.py drive each through its real "
+                                                 "widget (the row's registry names)",
     "review.features.nanowell._section_controls": "its specs are the Nanowells page's, joined to "
                                                  "review.features.nanowell.controls.SPECS and walked there",
     "analyze.dialog_controls": "the remote dialogs' specs (G1-G7), each dialog driven through its real window, its "

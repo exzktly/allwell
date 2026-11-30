@@ -17,14 +17,11 @@ phone layout cannot open at all.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QComboBox, QFormLayout, QLabel, QWidget
+from PySide6.QtWidgets import QWidget
 
 from review.core import inspector_panels
 from review.features.image_browser.image_table.controller import (
     image_table_generate,
-)
-from review.features.image_browser.image_table.grid_layout import (
-    _all_dim_options,
 )
 
 #: The action strip's row, and its page's title.
@@ -61,117 +58,50 @@ def set_cell_value(ctx, r: int, c: int, cell_key: str, value: str) -> bool:
     return True
 
 
-class _CellPage(QWidget):
-    """Which cell, and that cell's four values."""
-
-    def __init__(self, ctx, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._ctx = ctx
-        form = QFormLayout(self)
-        form.setContentsMargins(0, 0, 0, 0)
-        self.note = QLabel("", self)
-        self.note.setProperty("textRole", "help")
-        self.note.setWordWrap(True)
-        form.addRow(self.note)
-        self.row_cb, self.col_cb = QComboBox(self), QComboBox(self)
-        self.row_cb.setObjectName("ImageTableCellRow")
-        self.col_cb.setObjectName("ImageTableCellColumn")
-        form.addRow("Row", self.row_cb)
-        form.addRow("Column", self.col_cb)
-        self.row_cb.currentIndexChanged.connect(lambda _i: self._cell_chosen())
-        self.col_cb.currentIndexChanged.connect(lambda _i: self._show_values())
-        self.value_cbs: dict[str, QComboBox] = {}
-        for label, dim, key in _OVERRIDE_DIMS:
-            combo = QComboBox(self)
-            combo.setObjectName(f"ImageTableCell_{key}")
-            combo.currentIndexChanged.connect(
-                lambda _i, k=key, cb=combo: self._value_chosen(k, cb))
-            self.value_cbs[key] = combo
-            form.addRow(label, combo)
-
-    # ── which cell ───────────────────────────────────────────────────────────
-    def selected(self) -> tuple[int, int]:
-        return max(self.row_cb.currentIndex(), 0), max(self.col_cb.currentIndex(), 0)
-
-    def refill(self, r: int | None = None, c: int | None = None) -> None:
-        """Rebuild the row and column lists from the grid as it stands, keeping
-        (or moving to) cell (*r*, *c*)."""
-        cells = _cells(self._ctx)
-        keep_r, keep_c = self.selected()
-        r = keep_r if r is None else r
-        c = keep_c if c is None else c
-        r = min(max(r, 0), max(len(cells) - 1, 0))
-        self._fill(self.row_cb, len(cells), r)
-        width = len(cells[r]) if cells else 0
-        self._fill(self.col_cb, width, min(max(c, 0), max(width - 1, 0)))
-        self.note.setText(
-            "Change what one cell of the table shows. The table's shape comes "
-            "from the builder above; this is for the odd cell out."
-            if cells else "Build a table first: there is no cell to change yet.")
-        for combo in (self.row_cb, self.col_cb, *self.value_cbs.values()):
-            combo.setEnabled(bool(cells))
-        self._show_values()
-
-    @staticmethod
-    def _fill(combo: QComboBox, count: int, current: int) -> None:
-        blocked = combo.blockSignals(True)
-        combo.clear()
-        combo.addItems([str(i + 1) for i in range(count)])
-        if count:
-            combo.setCurrentIndex(current)
-        combo.blockSignals(blocked)
-
-    def _cell_chosen(self) -> None:
-        r, c = self.selected()
-        cells = _cells(self._ctx)
-        width = len(cells[r]) if r < len(cells) else 0
-        self._fill(self.col_cb, width, min(c, max(width - 1, 0)))
-        self._show_values()
-
-    # ── its values ───────────────────────────────────────────────────────────
-    def _show_values(self) -> None:
-        cell = cell_at(self._ctx, *self.selected()) or {}
-        for _label, dim, key in _OVERRIDE_DIMS:
-            combo = self.value_cbs[key]
-            current = str(cell.get(key, "") or "")
-            options = [str(v) for v in _all_dim_options(self._ctx, dim)]
-            if current and current not in options:
-                options.append(current)       # what the cell holds is always listed
-            blocked = combo.blockSignals(True)
-            combo.clear()
-            combo.addItems(options)
-            combo.setCurrentIndex(options.index(current) if current in options else -1)
-            combo.blockSignals(blocked)
-
-    def _value_chosen(self, key: str, combo: QComboBox) -> None:
-        if combo.currentIndex() < 0:
-            return
-        r, c = self.selected()
-        set_cell_value(self._ctx, r, c, key, combo.currentText())
-
-
 def build_cell_row(ctx, parent: QWidget) -> QWidget:
-    """The action strip's **Cell** row; pressing it shows the page."""
-    button, content, content_layout = inspector_panels.make_popover_button(
-        CELL_TITLE, parent, ctx=ctx, tab="data")
+    """The action strip's **Cell** row; pressing it builds the page (``cell_controls``: which cell, and its four values)
+    for the inspector, and the page is deleted when it leaves."""
+    from PySide6.QtWidgets import QLabel
+
+    from review.features.image_browser.image_table import cell_controls as cc
+    from ui.controls.binding import Binder
+    from ui.controls.build import ColumnRows, render_rows
+
+    selection = ctx.widgets.register("_image_table_cell_selection", cc.CellSelection())
+    binder = ctx.widgets.register("_image_table_cell_binder", Binder(cc.CellStore(ctx, selection)))
+
+    def build(panel: QWidget, layout) -> None:
+        note = QLabel("", panel)
+        note.setProperty("textRole", "help")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        selection.note = note
+        render_rows(ColumnRows(panel, layout), list(cc.SPECS), binder, registry=ctx.widgets)
+        binder.refresh()
+
+    def say_note() -> None:
+        import shiboken6
+
+        if selection.note is not None and shiboken6.isValid(selection.note):
+            selection.note.setText(cc.NOTE if cc.cells_of(ctx) else cc.NO_TABLE)
+
+    binder.after_refresh(say_note)
+    button = inspector_panels.make_spec_panel(CELL_TITLE, parent, build, ctx=ctx, tab="data")
     button.setToolTip("Change what one cell of the table shows "
                       "(right-clicking a cell opens this for that cell)")
-    page = _CellPage(ctx, content)
-    content_layout.addWidget(page)
-    inspector_panels.on_open(button, page.refill)
     ctx.widgets.register("_image_table_cell_btn", button)
-    ctx.widgets.register("_image_table_cell_page", page)
     return button
 
 
 def open_cell(ctx, r: int, c: int) -> None:
     """Show the Cell page on cell (*r*, *c*) — the right-click's shortcut."""
-    from review.core import inspector_service
     button = ctx.widgets.get_or_none("_image_table_cell_btn")
-    page = ctx.widgets.get_or_none("_image_table_cell_page")
-    if button is None or page is None or cell_at(ctx, r, c) is None:
+    selection = ctx.widgets.get_or_none("_image_table_cell_selection")
+    binder = ctx.widgets.get_or_none("_image_table_cell_binder")
+    if button is None or selection is None or cell_at(ctx, r, c) is None:
         return
+    selection.r, selection.c = r, c
     panel = inspector_panels.panel_of(button)
-    if panel is None or not inspector_service.is_showing(ctx, panel.content):
+    if panel is None or not panel.shown:
         inspector_panels.press(button)
-    page.refill(r, c)
+    binder.refresh()

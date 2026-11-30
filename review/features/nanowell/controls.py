@@ -245,12 +245,21 @@ class NanowellStore:
         if path == "nanowell.popout_channels":
             drawn = nwc.popout_channels(st)
             return [c for c in _popout_channel_keys(st) if c in drawn]
+        if path.startswith("nanowell.layer."):
+            return bool(getattr(st.layers, path.rpartition(".")[2]))
+        if path == "nanowell.qc_problem":
+            from review.features.nanowell import qc_view
+
+            return qc_view.chosen_problem(ctx)
         return _section_controls.read(self, path)
 
     def write(self, path: str, value) -> None:
         ctx = self.ctx
         if path in SECTION_PATHS:
             _section_controls.write(self, path, value)
+            return
+        if path.startswith("nanowell.layer."):
+            nwc.set_layer(ctx, path.rpartition(".")[2], bool(value))
             return
         setter = {
             "nanowell.metric": lambda v: nwc.set_metric(ctx, v or "n"),
@@ -266,8 +275,16 @@ class NanowellStore:
             "nanowell.responding_above": lambda v: nwc.set_responding_above(ctx, v),
             "nanowell.popout_tps": lambda v: _write_popout_tps(ctx, v),
             "nanowell.popout_channels": lambda v: _write_popout_channels(ctx, v),
+            "nanowell.qc_problem": lambda v: _write_problem(ctx, v),
         }[path]
         setter(value)
+
+
+def _write_problem(ctx, state) -> None:
+    from review.features.nanowell import qc_view
+
+    if state:
+        qc_view.set_problem(ctx, state)
 
 
 # ── the option lists ─────────────────────────────────────────────────────────

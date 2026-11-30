@@ -11,6 +11,8 @@ Layers menu action, as a click triggers it.
 
 from __future__ import annotations
 
+from tests._nanowell_layers import open_layer
+
 import pandas as pd
 import pytest
 
@@ -127,7 +129,7 @@ def test_the_layers_menu_switches_the_dots_on_and_off(tmp_path, qtbot):
         return sum(len(c.get_offsets()) for c in found)
 
     assert dots() == 0 and not any("Cells:" in t for t in _texts(ctx, "nw-array-footer"))
-    action = ctx.widgets.get("_nw_layer_cells")
+    action = open_layer(ctx, "_nw_layer_cells")
     action.click()
     assert st.layers.cells and action.isChecked() and dots() == 3
     assert any("3 cells the run counted" in t for t in _texts(ctx, "nw-array-footer"))

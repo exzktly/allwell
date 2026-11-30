@@ -258,3 +258,28 @@ def test_a_subset_a_row_cannot_show_exactly_is_not_an_edit_nobody_made(page):  #
     assert not editor.apply_btn.isEnabled() and not editor.reset_btn.isEnabled()
     assert not editor.status.text().startswith("Not applied yet")
     assert st.subset == precise
+
+
+def test_the_editor_s_name_controls_are_specs_with_the_tooltips_the_hand_written_rules_set(page):  # noqa: F811
+    """Match, Saved, Name, Save, Rename and Delete are specs over the editor's draft (``_subset_controls``); Save says
+    "Apply the changes first" in its tooltip exactly while edits wait, and the rest keep their own tips."""
+    from review.features.nanowell import _subset_controls as sc
+    from ui.controls.binding import bound_of
+
+    editor = _save(page, SINGLES, "alpha")
+    for widget, spec in ((editor.match_cb, sc.MATCH), (editor.saved_cb, sc.SAVED), (editor.name_edit, sc.NAME),
+                         (editor.save_btn, sc.SAVE), (editor.rename_btn, sc.RENAME), (editor.delete_btn, sc.DELETE)):
+        assert bound_of(widget).spec is spec, spec.id
+    assert (editor.draft.match, editor.draft.name, editor.draft.named) == ("all", "alpha", "alpha")
+    assert editor.name_edit.placeholderText() == "Name this subset to save it"
+    assert editor.save_btn.toolTip() == sc._SAVE_TIP and editor.delete_btn.toolTip() == sc._DELETE_TIP
+    editor.name_edit.setText("beta")
+    editor.rows[0].op_cb.setCurrentIndex(editor.rows[0].op_cb.findData("ge"))      # an edit not applied
+    assert not editor.save_btn.isEnabled()
+    assert editor.save_btn.toolTip() == sc._SAVE_TIP + "\n\nApply the changes first: Save keeps the subset in use."
+    editor.apply_btn.click()
+    assert editor.save_btn.isEnabled() and editor.save_btn.toolTip() == sc._SAVE_TIP
+    editor.match_cb.setCurrentIndex(editor.match_cb.findData("any"))
+    assert editor.draft.match == "any" and editor.pending()                          # the draft is what the rows write
+    editor.name_edit.setText("")
+    assert not editor.save_btn.isEnabled() and not editor.rename_btn.isEnabled()      # no name typed: nothing to keep

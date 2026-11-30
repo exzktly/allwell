@@ -5,7 +5,7 @@ un-armed default, so what is tested here is the difference: an untouched field
 means *every* frame, the popover says so, and one edit narrows one field without
 pinning the other two to whatever happened to be on screen.
 
-Built against a stub ctx — Qt widgets, no ``ReviewApp`` — so the seeding, the
+Built on the minimal shell (``tests/_scope_shell``) — no ``ReviewApp`` — so the seeding, the
 arming and the button readout are exercised rather than reasoned about. The
 armed scope decides which cells count toward every downstream number, so what
 the button says has to match what the state holds.
@@ -19,39 +19,25 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from tests import _panels as panels  # noqa: E402
+from tests import _scope_shell as panels  # noqa: E402
+from tests._scope_shell import shell_ctx  # noqa: E402
 pd = pytest.importorskip("pandas")
 
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from widgets.multi_select import MultiSelectButton as CheckableDropdown
 from review.features.crop.controller import CROP_SCOPE
-from review.features.image_browser.review_image.state import ReviewImageState
 from review.features.preview.crop_scope_view import (
     build_crop_scope_control, describe_crop_scope,
 )
 
 
-class _Widgets:
-    """Minimal stand-in for ``ctx.widgets``."""
-
-    def __init__(self):
-        self._by_name: dict = {}
-
-    def register(self, name, widget):
-        self._by_name[name] = widget
-        return widget
-
-    def get_or_none(self, name):
-        return self._by_name.get(name)
+_QTBOT: list = [None]
 
 
-class _Combo:
-    def __init__(self, text):
-        self._text = text
-
-    def currentText(self):
-        return self._text
+@pytest.fixture(autouse=True)
+def _shell(qtbot):
+    _QTBOT[0] = qtbot
 
 
 def _df():
@@ -61,33 +47,14 @@ def _df():
     })
 
 
-def _ctx(*, well="A01", fov="1", tp="0", wells=("A01", "B02", "C03"),
-         fovs=("1", "2"), tps=(0.0, 24.0), selected=(), region=(0, 0, 10, 10)):
-    statuses: list[str] = []
-    ctx = SimpleNamespace(
-        state=SimpleNamespace(
-            review_image=ReviewImageState(),
-            preview=SimpleNamespace(selected_well=well),
-            dataset=SimpleNamespace(
-                well_paths={w: f"/tmp/{w}.csv" for w in wells},
-                cache={w: _df() for w in wells},
-                all_fovs_cache=list(fovs),
-                all_timepoints_cache=list(tps),
-                crop_region=region,
-                crop_scope_wells=None,
-                crop_scope_fovs=None,
-                crop_scope_tps=None,
-            ),
-            selection=SimpleNamespace(selected_wells=set(selected)),
-        ),
-        runtime=SimpleNamespace(
-            review_image=SimpleNamespace(fov_menu=_Combo(fov), tp_cb=_Combo(tp)),
-        ),
-        widgets=_Widgets(),
-        notify=SimpleNamespace(set_status=statuses.append),
-        persistence=None,
-    )
-    ctx.statuses = statuses
+def _ctx(*, region=(0, 0, 10, 10), wells=("A01", "B02", "C03"), **kw):
+    """A context on the minimal shell (``tests/_scope_shell``) holding a crop over each well's two cells."""
+    ctx = shell_ctx(_QTBOT[0], wells=wells, **kw)
+    ds = ctx.state.dataset
+    ds.cache = {w: _df() for w in wells}
+    ds.crop_region = region
+    ds.crop_scope_wells = ds.crop_scope_fovs = ds.crop_scope_tps = None
+    object.__setattr__(ctx, "persistence", None)
     return ctx
 
 
@@ -206,7 +173,7 @@ def test_each_tick_writes_state_but_only_one_recompute_runs(built, monkeypatch):
     re-derivation re-projects every cached well, redraws the plot and re-renders
     the canvas. Ticking eleven wells one at a time ran eleven of those on the UI
     thread. The state and the button still move on every tick."""
-    from review.features.preview import frame_scope_view
+    from review.features.preview import frame_scope_controls as frame_scope_view
 
     ctx, btn, _parent = built
     calls: list[int] = []
@@ -225,7 +192,7 @@ def test_each_tick_writes_state_but_only_one_recompute_runs(built, monkeypatch):
 
 def test_closing_the_popover_with_nothing_pending_recomputes_nothing(built,
                                                                      monkeypatch):
-    from review.features.preview import frame_scope_view
+    from review.features.preview import frame_scope_controls as frame_scope_view
 
     _ctx_, btn, _parent = built
     calls: list[int] = []
@@ -254,7 +221,7 @@ def test_scope_change_is_persisted(qtbot):
     same save the region does."""
     saved: list[str] = []
     ctx = _ctx()
-    ctx.persistence = SimpleNamespace(schedule_save=saved.append)
+    object.__setattr__(ctx, "persistence", SimpleNamespace(schedule_save=saved.append))
     parent = QWidget()
     qtbot.addWidget(parent)
     btn = build_crop_scope_control(ctx, parent)

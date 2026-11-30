@@ -257,7 +257,7 @@ Three fresh reviewers, one per cluster, asked to find defects. Each row is repro
 | # | Finding | State | Evidence / note |
 |---|---|---|---|
 | V1 | The FOV switch is greyed with replicate sets active while Line Graphs and Bar still compute from `use_fov_replicates` (`statistics_specs._fov_disabled`; `lineplot/controller.py:299`, `barplot/collect.py:476`); the Properties sidebar's Statistics segment is not greyed | todo | A fork for the user (CLAUDE.md §7.11 #5): the greying was approved as presentation only, which it is not in effect. Reviewer 2, by reading |
-| V2 | FOV greying is not re-read when Group by changes (`group_by_controller.set_group_by_variable` reaches no `refresh_fov_btn_state`) | todo | Reviewer 2, by reading |
+| V2 | FOV greying is not re-read when Group by changes (`group_by_controller.set_group_by_variable` reaches no `refresh_fov_btn_state`) | done | Fixed: `group_by_controller.refresh_fov_switch` (a call to `refresh_fov_btn_state`) ends `set_group_by_variable`, the vanished-variable clear in `refresh_group_by_combo` and the sample-variables reset; the paths that hide values already go through `rebuild_all(invalidate=False)`. `tests/test_the_statistics_controls_are_specs.py::test_the_fov_switch_follows_a_group_by_change` and `::test_resetting_the_sample_variables_takes_the_fov_greying_with_the_grouping`. Reviewer 2, by reading |
 | V3 | Multivariate prunes the persisted feature selection to empty after a failed `store.reload()` (`multivariate/controller.py:113-122`) | todo | Reviewer 2, reproduced (`scratchpad/review/mv_prune.py`) |
 | V4 | `binder.widget(...)` can return the dying copy of a rebuilt page (`fold_change_controls_view.py:385-407`, `multivariate/tab_view.py:99`, `ratio_baseline_view.py:293`) | todo | Reviewer 2, by reading; use the `render_rows` return value |
 | V5 | Stale docs: `install_fold_change_controls`'s docstring, tracker R28's lent Bar / Heat Map text | todo | Reviewer 2 |
@@ -290,8 +290,8 @@ Derived from the rows above by `tests/test_control_spec_tracker_counts.py`, whic
 with them. Written as `state: n` per state.
 
 <!-- counts -->
-done: 75
+done: 76
 doing: 2
-todo: 23
+todo: 22
 declined: 5
 <!-- /counts -->

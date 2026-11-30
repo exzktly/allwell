@@ -212,3 +212,48 @@ def test_nothing_builds_the_per_fov_switch_by_hand():
     assert not offenders, (
         f"{FOV_LABEL!r} is the label of a spec (review/core/statistics_specs.py); render it, do not build a "
         "second switch:\n  " + "\n  ".join(offenders))
+
+
+def test_the_fov_switch_follows_a_group_by_change(qtbot, mini_dataset):
+    """Group by changes ``plot_replicate_sets``' answer, so the greying has to be re-read with it (tracker row V2). The
+    page is open while the choice is made, as a user has it; wrong implementation: a switch that keeps the greying of the
+    grouping it replaced, because ``set_group_by_variable`` never reached ``refresh_fov_btn_state``.
+
+    The edit that breaks it: delete the ``refresh_fov_switch`` call in ``set_group_by_variable`` (or in the reset)."""
+    from review.core import inspector_service as svc
+    from review.core.group_by_controller import set_group_by_variable
+    from tests._fold_change_page import open_row, spec_widget
+    from tests._minimal_shell import build_page
+    from tests.test_nanowell_page_variables import _vset
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "Line Graphs", mini_dataset)
+    ctx.state.selection.selections = []
+    ctx.state.selection.variables = _vset()
+    switch = spec_widget(open_row(ctx, "Statistics"), "stat_fov")
+    assert switch.isEnabled(), "premise: no replicate set, no greying"
+    set_group_by_variable(ctx, "line")
+    assert not switch.isEnabled(), "grouping by a variable makes replicate sets active, which greys the switch"
+    set_group_by_variable(ctx, "")
+    assert switch.isEnabled(), "the greying outlived the grouping that caused it"
+    svc.close(ctx)
+
+
+def test_resetting_the_sample_variables_takes_the_fov_greying_with_the_grouping(qtbot, mini_dataset):
+    """The reset clears the grouping, so it re-reads the switch too (tracker row V2). The edit that breaks it: delete the
+    ``refresh_fov_switch`` call in ``reset_scopes._clear_sample_variables``."""
+    from review.core import inspector_service as svc
+    from review.core.group_by_controller import set_group_by_variable
+    from review.persistence import reset_scopes
+    from tests._fold_change_page import open_row, spec_widget
+    from tests._minimal_shell import build_page
+    from tests.test_nanowell_page_variables import _vset
+
+    ctx, _window, _frame, _bands = build_page(qtbot, "Line Graphs", mini_dataset)
+    ctx.state.selection.selections = []
+    ctx.state.selection.variables = _vset()
+    switch = spec_widget(open_row(ctx, "Statistics"), "stat_fov")
+    set_group_by_variable(ctx, "line")
+    assert not switch.isEnabled()
+    reset_scopes._clear_sample_variables(ctx)
+    assert ctx.state.plot.group_by_variable == "" and switch.isEnabled(), "a reset left the greying behind"
+    svc.close(ctx)

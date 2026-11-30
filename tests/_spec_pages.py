@@ -479,14 +479,18 @@ def _shell_with(builder_path, layout="v"):
 
 
 def _with_stage_open(ctx):
-    """The Segmentation page with its Stage page open: that page holds only the stage spec, so it is built for the
-    inspector when its row is pressed (``inspector_panels.make_spec_panel``), as a user presses it."""
-    def show():
-        from review.core import inspector_panels, inspector_service
+    """The Segmentation page with each of its spec pages open in turn (Stage, Brightness, Colors): each holds only its
+    own specs, so it is built for the inspector when its row is pressed (``inspector_panels.make_spec_panel``), as a user
+    presses it."""
+    def show(row, name):
+        def open_it():
+            from review.core import inspector_panels, inspector_service
 
-        inspector_service.pop(ctx)
-        assert inspector_panels.press(ctx.widgets.get("_review_image_stage_btn")), "the Stage page did not open"
-    return [("Stage open", show)]
+            inspector_service.pop(ctx)
+            assert inspector_panels.press(ctx.widgets.get(row)), f"the {name} page did not open"
+        return open_it
+    return [(f"{name} open", show(row, name)) for row, name in (
+        ("_review_image_stage_btn", "Stage"), ("_review_lut_btn", "Brightness"), ("_review_colors_btn", "Colors"))]
 
 
 def _as_built(name):
@@ -768,6 +772,9 @@ WALK_EXEMPT = {
                                                                "tests/test_image_table_cell_page.py presses the row "
                                                                "(and the right-click shortcut) through the real Image "
                                                                "Table and drives each list",
+    "review.features.nanowell.display_range_view": "the Display range page's one adopted range page, built when its row is "
+                                                   "pressed; tests/test_nanowell_display_range.py presses the row and "
+                                                   "drives the page's fields and Auto",
     "review.features.nanowell._subset_controls": "the Subset editor's match, Saved list, name box and Save / Rename / Delete "
                                                  "over the editor's draft; tests/test_nanowell_saved_subsets.py "
                                                  "drives each through the real editor and holds Save's tooltip",

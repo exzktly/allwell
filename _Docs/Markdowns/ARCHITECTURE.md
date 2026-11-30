@@ -15723,7 +15723,8 @@ the **Display range** row of the page's Appearance tab: a page-row spec (`_secti
 as `_nw_display_range_btn`, in the root panel `_nw_display_btn` that `build_nanowell_tab` gives the band's Display
 button), whose summary (*Display range: auto ›*) is read from `controller.display_range` on every refresh of the
 page's binder, opening the one range page (`widgets.range_page.RangePage`: minimum, maximum, **Auto**, **Reset**) in
-the inspector. Blank or **Auto** clears the entry, a high not above its low is refused, and
+the inspector: built afresh at each opening, adopted on the page's binder as the range spec `display_range_view.DISPLAY_RANGE`
+(path `nanowell.display_range`) and deleted when it leaves. Blank or **Auto** clears the entry, a high not above its low is refused, and
 `set_display_range` saves the page's settings (`_save_soon`) and redraws. The three crop renderers take `display_range` and build a
 `renderer.CropScale` with `crop_scale`: without a range one percentile scale (1st–99th) over the crops; with one,
 that range for the crops cut from an owner tile (raw units). Either way, crops cut from the run montage — an 8-bit
@@ -23605,6 +23606,8 @@ after `_flush_text_fields`** (which commits a field still being typed in), so wh
 and a mid-run click changes nothing. Hand-built, each for a stated reason: *Spread* (the shared `sem` / `fov`
 toggle banks every plotting tab's toolbar also holds) and *Quick setup* (a menu of commands, and the specs have no
 menu kind).
+
+**Custom widgets that hold a value are adopted, not rebuilt.** `widgets.range_page.RangePage` (min, max, Auto, Reset) offers a `bindingAdapter()` whose value is `(low, high)`, `(None, None)` for Auto: setting it shows the range without moving what Reset returns to (`setRange`, once, when a page opens) and never overwrites a number being typed and not committed (`isModified`). `widgets.color_mark.ColorButton` offers one whose value is `#rrggbb`, changed by `pick` (which the page's picker calls). The Cell Browser's Brightness page binds both per channel (`cell_browser/controls.channel_specs`, paths `cell_browser.lut.<channel>` and `.tint.<channel>`) and is built when its row is pressed, and again when the dataset's channels change while it is open. A range page may be `partial`: a bound typed alone is offered as it stands (the other `None`) instead of waiting for both, which the Segmentation Brightness page needs because the renderer fills the open bound from the image. That page's value is the active channel's entry in `image_view.lut_by_channel` (`review/features/preview/controls.LUT`, path `review_image.lut`, read as whole numbers): `renderer.review_image_resolve_lut`, `review_image_set_lut`, `review_image_auto_lut` and the channel switch in `channel_state_controller` read and write that state and refresh the Segmentation binder, and no code reads the two entry boxes for a value. Its Colors page is three `ColorButton` swatches adopted over `ReviewImageState.boundary_color`, `selected_color` and `tint_color` (the fields the drawing reads; `controls.COLORS`) and Reset colors as the action spec `controls.RESET_COLORS`; both pages are owned (`make_spec_panel`), registered afresh at each opening.
 
 **Shared panels.** The Plotting band's Channel and Property are specs in `review/core/plotting_band.py`, on
 `_plotting_binder`, re-read by `channel_state_controller.refresh_plotting_band` wherever the channel list, the active

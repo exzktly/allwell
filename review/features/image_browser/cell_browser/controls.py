@@ -55,6 +55,8 @@ class CellBrowserStore:
         return self.ctx.runtime.cell_browser.state
 
     def read(self, path: str) -> Any | None:
+        if path.startswith(("cell_browser.lut.", "cell_browser.tint.")):
+            return self._channel_value(path)
         if path == "cell_browser.source":
             return "corrected" if self.st.want_tophat else "raw"
         field = _FIELDS.get(path)
@@ -62,7 +64,36 @@ class CellBrowserStore:
             raise KeyError(path)
         return getattr(self.st, field)
 
+    def _channel_value(self, path: str) -> Any | None:
+        """A channel's shared display range (``(low, high)``, ``(None, None)`` for Auto) or its colour as ``#rrggbb``."""
+        from PySide6.QtGui import QColor
+
+        from review.features.image_browser.cell_browser import tab_view as tv
+
+        kind, _dot, channel = path.removeprefix("cell_browser.").partition(".")
+        iv = getattr(self.ctx.state, "image_view", None)
+        if kind == "lut":
+            lut = iv.get_lut(channel) if iv is not None else None
+            return (None, None) if lut is None else (lut[0], lut[1])
+        channels = tv.cell_browser_channels(self.ctx)
+        index = channels.index(channel) if channel in channels else 0
+        return QColor(*tv._cb_effective_tint(iv, channel, index)).name()
+
     def write(self, path: str, value) -> None:
+        if path.startswith("cell_browser.lut."):
+            from review.features.image_browser.cell_browser import tab_view as tv
+
+            low, high = value
+            tv._apply_cell_browser_lut(self.ctx, path.rpartition(".")[2], tv._cb_fmt(low), tv._cb_fmt(high))
+            return
+        if path.startswith("cell_browser.tint."):
+            from PySide6.QtGui import QColor
+
+            iv = getattr(self.ctx.state, "image_view", None)
+            colour = QColor(value)
+            if iv is not None and colour.isValid():
+                iv.set_tint(path.rpartition(".")[2], (colour.red(), colour.green(), colour.blue()))
+            return
         if path == "cell_browser.source":
             self.st.want_tophat = value == "corrected"
             return
@@ -103,3 +134,15 @@ SPECS: tuple[ControlSpec, ...] = (
                 on_press=lambda s: s.load_next(), disabled=_load_next_disabled,
                 registry="_cell_browser_load_more_btn"),
 )
+
+
+def channel_specs(channel: str) -> tuple[ControlSpec, ControlSpec]:
+    """The range and the colour of one channel on the Brightness page: the range page (min, max, Auto, Reset: its own
+    component, adopted) over the shared per-channel display LUT, and the swatch over the staged tint."""
+    place = k.appearance("Brightness")
+    lut = ControlSpec(id=f"cb_lut_{channel}", kind=k.RANGE, label=f"{channel} brightness", place=place,
+                      bind=f"cell_browser.lut.{channel}", label_hidden="the range page carries the channel's caption")
+    tint = ControlSpec(id=f"cb_tint_{channel}", kind=k.TEXT, label=f"{channel} color", place=place,
+                       bind=f"cell_browser.tint.{channel}", tooltip="Display color for this channel. Applied on Generate.",
+                       label_hidden="the row's own word, color, names it")
+    return lut, tint

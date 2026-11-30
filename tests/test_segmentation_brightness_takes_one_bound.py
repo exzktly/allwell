@@ -25,21 +25,26 @@ def panel(qtbot, monkeypatch):
     frame = QWidget()
     QVBoxLayout(frame)
     window.setCentralWidget(frame)
+    from review.core import inspector_panels
+    from review.features.preview import controls
+
     committed = []
-    monkeypatch.setattr(panel_view, "review_image_commit_lut", lambda c: committed.append(1))
-    monkeypatch.setattr(panel_view, "review_image_auto_lut", lambda c: committed.append("auto"))
+    monkeypatch.setattr(controls, "review_image_set_lut", lambda c, lo, hi: committed.append((lo, hi)))
+    monkeypatch.setattr(controls, "review_image_auto_lut", lambda c: committed.append("auto"))
     panel_view.build_review_image_panel(ctx, frame)
+    assert inspector_panels.press(ctx.widgets.get("_review_lut_btn")), "the Brightness row did not open"
     return ctx, committed
 
 
-@pytest.mark.parametrize("low, high", [("", "2500"), ("auto", "2500"), ("120", "")])
-def test_one_bound_alone_is_applied(panel, low, high):
+@pytest.mark.parametrize("low, high, applied", [("", "2500", (None, 2500.0)), ("auto", "2500", (None, 2500.0)),
+                                                ("120", "", (120.0, None))])
+def test_one_bound_alone_is_applied(panel, low, high, applied):
     ctx, committed = panel
     low_edit, high_edit = ctx.widgets.get("_review_lmin_entry"), ctx.widgets.get("_review_lmax_entry")
     low_edit.setText(low)
     high_edit.setText(high)
     (high_edit if high else low_edit).editingFinished.emit()
-    assert committed == [1], committed
+    assert committed == [applied], committed
 
 
 def test_a_whole_range_is_applied_once(panel):
@@ -48,4 +53,4 @@ def test_a_whole_range_is_applied_once(panel):
     low_edit.setText("120")
     high_edit.setText("2500")
     high_edit.editingFinished.emit()
-    assert committed == [1], committed
+    assert committed == [(120.0, 2500.0)], committed

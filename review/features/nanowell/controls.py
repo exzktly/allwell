@@ -247,6 +247,10 @@ class NanowellStore:
             return [c for c in _popout_channel_keys(st) if c in drawn]
         if path.startswith("nanowell.layer."):
             return bool(getattr(st.layers, path.rpartition(".")[2]))
+        if path == "nanowell.display_range":
+            from review.features.nanowell import display_range_view
+
+            return display_range_view.read_range(ctx)
         if path == "nanowell.qc_problem":
             from review.features.nanowell import qc_view
 
@@ -276,6 +280,7 @@ class NanowellStore:
             "nanowell.popout_tps": lambda v: _write_popout_tps(ctx, v),
             "nanowell.popout_channels": lambda v: _write_popout_channels(ctx, v),
             "nanowell.qc_problem": lambda v: _write_problem(ctx, v),
+            "nanowell.display_range": lambda v: nwc.set_display_range(ctx, v[0], v[1]),
         }[path]
         setter(value)
 

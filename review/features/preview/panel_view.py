@@ -15,9 +15,9 @@ from PySide6.QtWidgets import (
     QToolTip, QVBoxLayout, QWidget,
 )
 
-from review.core.inspector_panels import as_display_row, make_popover_button, make_spec_panel, on_open
+from review.core.inspector_panels import as_display_row, make_popover_button, make_spec_panel
 from review.core.inspector_panels import refresh as _refresh_panel_button
-from widgets.range_page import parse_number
+import shiboken6
 from review.core.ui_helpers import (
     add_menu_action, btn_secondary,
     make_action_menu_button,
@@ -34,7 +34,7 @@ from review.features.crop.controller import (
 )
 from review.features.preview import controls
 from ui.controls.binding import Binder
-from ui.controls.build import ColumnRows, render_rows
+from ui.controls.build import ColumnRows, adopt, render_rows
 from widgets.color_mark import ColorButton
 from widgets.stepper import Stepper
 from widgets.labeled_combo import unlabelled
@@ -63,13 +63,10 @@ render_review_image_display = _lazy(_RI_RENDER, "render_review_image_display")
 # the whole callback web is ctx now, so the builder names no god-object).
 apply_review_image_cursor = _lazy(_RI_RENDER, "apply_review_image_cursor")
 review_image_auto_lut = _lazy(_RI_RENDER, "review_image_auto_lut")
-review_image_commit_lut = _lazy(_RI_RENDER, "review_image_commit_lut")
 #: Read by the renderer too (``renderer.NONE_TO_PICK``), which this module does not import.
 _NONE_TO_PICK = "none"
-review_image_refresh_color_swatch = _lazy(_RI_RENDER, "review_image_refresh_color_swatch")
 review_image_zoom_fit = _lazy(_RI_RENDER, "review_image_zoom_fit")
 review_image_zoom_step = _lazy(_RI_RENDER, "review_image_zoom_step")
-reset_review_image_colors = _lazy(_RI_RENDER, "reset_review_image_colors")
 toggle_selected_review_cell = _lazy(_RI_RENDER, "toggle_selected_review_cell")
 set_on_cutoff = _lazy("review.core.channel_state_controller", "set_on_cutoff")
 
@@ -271,37 +268,31 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     il.addWidget(status)
 
     # ── LUT ▾ popover — display brightness (min/max) ────────────────────
-    lut_btn, lut_panel, lut_lay = make_popover_button("Brightness", ctrl, ctx=ctx)
+    def build_lut(panel, lay) -> None:
+        # The one range component (``widgets.range_page``), adopted on the page's binder over the channel's saved range
+        # (``controls.LUT``): Auto fits the range to the image on screen, as Auto LUT did, and a bound left open falls
+        # back to the data's own, as it always did. Its fields keep the registered names; its caption names the channel.
+        range_page = RangePage(panel, auto_tip="Fit the range to the image on screen.", partial=True)
+        range_page.setObjectName("ReviewImageRange")
+        range_page.setCaption(f"{ctx.state.channel.active_image_channel.upper()} channel")
+        reg.register("_review_lut_chan_lbl", range_page.caption)
+        reg.register("_review_lmin_entry", range_page.low_edit)
+        reg.register("_review_lmax_entry", range_page.high_edit)
+        # What Reset returns to: the range on screen as the page opens.
+        range_page.setRange(*store.read("review_image.lut"))
+        lay.addWidget(range_page)
+        adopt(controls.LUT, range_page, binder)
+        binder.refresh()
+
+    def say_channel() -> None:
+        """The page's caption follows the channel on screen while the page is open."""
+        caption = reg.get_or_none("_review_lut_chan_lbl")
+        if caption is not None and shiboken6.isValid(caption):
+            caption.setText(f"{ctx.state.channel.active_image_channel.upper()} channel")
+
+    binder.after_refresh(say_channel)
+    lut_btn = make_spec_panel("Brightness", ctrl, build_lut, ctx=ctx, tab="appearance")
     lut_btn.setToolTip("Display brightness (min/max) for the active channel")
-
-    # The one range component (``widgets.range_page``). Its fields keep the
-    # registered names the renderer reads and writes; its caption names the
-    # channel. Auto fits the range to the image on screen, as Auto LUT did.
-    range_page = RangePage(lut_panel, auto_tip="Fit the range to the image on screen.")
-    range_page.setObjectName("ReviewImageRange")
-    range_page.setCaption(f"{ctx.state.channel.active_image_channel.upper()} channel")
-    reg.register("_review_lut_chan_lbl", range_page.caption)
-    reg.register("_review_lmin_entry", range_page.low_edit)
-    reg.register("_review_lmax_entry", range_page.high_edit)
-    range_page.changed.connect(
-        lambda low, _high: review_image_auto_lut(ctx) if low is None else review_image_commit_lut(ctx))
-
-    def _one_bound() -> None:
-        # The range page speaks only for a whole range, but this image takes one bound alone — a blank or "auto"
-        # field falls back to the data's own (``review_image_resolve_lut``) — so a field edited with the other
-        # left open is committed here (review row B2: it applied nothing).
-        low_text, high_text = range_page.low_edit.text().strip(), range_page.high_edit.text().strip()
-        if (low_text or high_text) and range_page.range() == (None, None):
-            review_image_commit_lut(ctx)
-    range_page.low_edit.editingFinished.connect(_one_bound)
-    range_page.high_edit.editingFinished.connect(_one_bound)
-    lut_lay.addWidget(range_page)
-
-    def _seed_reset() -> None:
-        # What Reset returns to: the range on screen as the page opens (the
-        # renderer keeps the fields at the range it applied).
-        range_page.setRange(parse_number(range_page.low_edit.text()), parse_number(range_page.high_edit.text()))
-    on_open(lut_btn, _seed_reset)
     reg.register("_review_lut_btn", lut_btn)
 
     view_lay.addWidget(as_display_row(lut_btn))      # a row of the Appearance tab
@@ -341,38 +332,32 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     ctrl.add_scope("", thr_row)
 
     # ── Colors ▾ popover — per-element display colours + reset ──────────
-    colors_btn, colors_panel, colors_lay = make_popover_button("Colors", ctrl, ctx=ctx)
+    def build_colors(panel, lay) -> None:
+        # A swatch for each overlay colour, adopted over the state the drawing reads (``controls.COLORS``): a press opens
+        # the colour page and what is picked is written through the binder; Reset colors is a spec.
+        swatches: dict = {}
+        rt.color_swatches = swatches                  # the anchors the colour page opens from (``pick_review_image_color``)
+        for spec in controls.COLORS:
+            row = QWidget(panel)
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(0, 0, 0, 0)
+            rl.setSpacing(theme.Spacing.xs)
+            rl.addWidget(QLabel(spec.label, row))
+            sw = ColorButton("", row)                  # painted in the colour it sets (``widgets.color_mark``)
+            sw.setFixedSize(theme.Metrics.swatch_w, _SWATCH_H)
+            sw.setToolTip(spec.tooltip)
+            key = spec.bind.split(".", 1)[1].removesuffix("_color")
+            sw.clicked.connect(lambda _=False, k=key: pick_review_image_color(ctx, k))
+            rl.addWidget(sw)
+            lay.addWidget(row)
+            swatches[key] = sw
+            adopt(spec, sw, binder)
+        render_rows(ColumnRows(panel, lay), [controls.RESET_COLORS], binder)
+        binder.refresh()
+
+    colors_btn = make_spec_panel("Colors", ctrl, build_colors, ctx=ctx, tab="appearance")
     colors_btn.setToolTip("Boundary / Selected / Tint colors and reset")
-    swatches: dict = {}
-    rt.color_swatches = swatches
-
-    def _add_swatch(label_text: str, key: str, tooltip: str) -> None:
-        row = QWidget(colors_panel)
-        rl = QHBoxLayout(row)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(theme.Spacing.xs)
-        rl.addWidget(QLabel(label_text, row))
-        sw = ColorButton("", row)                  # painted in the colour it sets (``widgets.color_mark``)
-        sw.setFixedSize(theme.Metrics.swatch_w, _SWATCH_H)
-        sw.setToolTip(tooltip)
-        sw.clicked.connect(
-            lambda _=False, k=key: pick_review_image_color(ctx, k)
-        )
-        rl.addWidget(sw)
-        colors_lay.addWidget(row)
-        swatches[key] = sw
-        review_image_refresh_color_swatch(ctx, key)
-
-    _add_swatch("Boundary", "boundary",
-                "Color used for included cell boundaries.")
-    _add_swatch("Selected", "selected",
-                "Color used for the selected cell highlight.")
-    _add_swatch("Tint", "tint",
-                "Tints the grayscale fluorescence image. White (default) "
-                "leaves it pure grayscale; pick a color to multiply each\n"
-                "channel by the chosen RGB.")
-    colors_lay.addWidget(btn_secondary(colors_panel, "Reset colors",
-                                       lambda: reset_review_image_colors(ctx)))
+    reg.register("_review_colors_btn", colors_btn)
     view_lay.addWidget(as_display_row(colors_btn))   # a row of the Appearance tab
     # The row ends in the tab group Data · Appearance · Detail · Share on every page; this page has no
     # figure to style or to save, so those two are disabled buttons, not gaps.

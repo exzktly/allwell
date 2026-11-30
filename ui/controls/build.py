@@ -110,6 +110,8 @@ class _SegmentedAdapter:
                 self.w.addSegment(text=option.label, data=option.value)
             self._values = values
         for i, option in enumerate(options):
+            if hasattr(self.w, "setSegmentText"):
+                self.w.setSegmentText(i, option.label)       # a count in the label follows its state
             self.w.setSegmentEnabled(i, option.enabled)
             self.w.setSegmentToolTip(i, option.tip)
 

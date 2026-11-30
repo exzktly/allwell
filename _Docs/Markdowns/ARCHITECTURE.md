@@ -14376,9 +14376,11 @@ a click does. A click on a cell holding a problem starts the *Resolve* walk of t
 (`_anchor_queue.start_class`, below), so it opens where the problem is fixed with the guide card saying what to do,
 and the next timepoint of the same class is one key away; a cell with nothing to fix (confirmed, the reference, not
 checked) opens on the Identity view (`_qc_controller.open_identity`, which adds the well to the selection as
-`open_for_anchor` does). The view's band carries *Wells* and an uncaptioned *Resolve* group (`qc_view`): *Problem ▾*,
-a menu of the classes a walk can resolve (`resolve_compute.PICKABLE`: not addressed, contradicted, inconclusive,
-partial, not located), exclusive, each with its count on the plate; *Resolve*, the page's primary action, whose text
+`open_for_anchor` does). The view's band carries *Wells* and an uncaptioned *Resolve* group (`qc_view`): *Problem ›*,
+a page of the inspector built when the row is pressed (`make_spec_panel`) holding one segmented spec (`qc_view.PROBLEM`,
+bound to `nanowell.qc_problem`) of the classes a walk can resolve (`resolve_compute.PICKABLE`: not addressed,
+contradicted, inconclusive, partial, not located), one chosen, each named with its count on the plate and carrying its
+whole label as its tooltip (a segmented control's text follows its option, `SegmentedControl.setSegmentText`); *Resolve*, the page's primary action, whose text
 says what it walks (`qc_compute.queue_label`, counted by `queue_size` with `one_per_well`'s rule) and which is
 greyed with `qc_compute.queue_tip`'s reason when the class chosen is empty; *One per well*, a checkbox because it is
 an option of the walk rather than an action, whose toggling changes that count; and *Re-run anchored wells…*. The
@@ -23491,7 +23493,7 @@ strip, the Extremes group, the pop-out and the Array view; Go to nanowell in the
 state with several widgets: `render_setting` renders its spec once per home, the first home under the spec's
 `registry` name and the others under theirs, and the page's one binder keeps every widget on the state. Where a home
 words the setting differently (the pop-out's *Metrics* tooltip), it is its own spec on the same path. What stays
-hand-built: the Excluded (*n*) menu, the Problem popover, the Layers menu, Set anchor and the zoom buttons, the Grid
+hand-built: the Excluded (*n*) menu, the Layers menu, Set anchor and the zoom buttons, the Grid
 and Share menus, the pop-out's page buttons and *Hide controls*, and the Subset's conditions editor. A converted page's
 state is the state its renderer, export and saved view read — a value that lived only in a combo box (Distribution's
 Mode and Layout) becomes a state field when its control becomes a spec.

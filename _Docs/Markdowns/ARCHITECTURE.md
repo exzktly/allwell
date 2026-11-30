@@ -25478,7 +25478,11 @@ you're in before you type the command.
   `_page_datasets.prepare` has given each page the choices that make it draw data
   (a heat map's cells, the Statistics groups, Multivariate's features, a saved
   plot, an Image Table). `tests/_layout_checks.py` then measures each: text clipped
-  by its widget, scroll content wider than its viewport with no bar, a widget off
+  by its widget, scroll content wider than its viewport with no bar, a control cut
+  off at its scroll area's right edge (`cut_off_controls`: the content fits its
+  viewport, so the scroll check is satisfied, while a row's layout has spilled one
+  control — a segmented control's last segments — past the edge where it is not
+  drawn; only the outermost control is named), a widget off
   the window, figure text outside or over other figure text, neighbouring tick
   labels, a scroll area left a sliver, a table wider than its viewport, a Controls
   sheet whose content is wider than itself (`sideways_sheet`: a sheet does offer a

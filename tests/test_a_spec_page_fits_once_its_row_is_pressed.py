@@ -28,8 +28,8 @@ from ui import theme  # noqa: E402
 from tests.test_nanowell_subset_fits_a_phone import _Sheet  # noqa: E402
 
 #: The checks run on an open page: the spec checks, and the page tour's clipping and overflow checks.
-PAGE_CHECKS = (*lc.SPEC_CHECKS, lc.clipped_text, lc.clipped_scroll_content, lc.off_window, lc.scroll_slivers,
-               lc.double_carets, lc.labels_outside_controls)
+PAGE_CHECKS = (*lc.SPEC_CHECKS, lc.clipped_text, lc.clipped_scroll_content, lc.cut_off_controls, lc.off_window,
+               lc.scroll_slivers, lc.double_carets, lc.labels_outside_controls)
 
 
 def _row(ctx, text: str):

@@ -70,9 +70,11 @@ class _ComboAdapter:
             if option.tip:
                 self.w.setItemData(row, option.tip, Qt.ToolTipRole)
             if not option.enabled:
-                item = self.w.model().item(row)
-                if item is not None:
-                    item.setEnabled(False)
+                # Greyed through the combo's own item data (the flags a QStandardItemModel keeps at ``UserRole - 1``),
+                # never through a ``model().item()`` wrapper: a QStandardItem is no QObject, so the binding is never
+                # told Qt freed it on the next refill, and the stale wrapper comes back for whatever Qt puts at that
+                # address next — CI saw ``QWidget.event(QStandardItem)`` raised from ``ControlBand.event`` (§7.10 #7).
+                self.w.setItemData(row, int(Qt.ItemFlag.ItemIsSelectable.value), Qt.UserRole - 1)
 
     def value(self):
         return self.w.currentData()

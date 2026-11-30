@@ -242,16 +242,18 @@ every lane collecting the same test ids as before (`ids-base` against
 | R2 | — | `test_smfish_threshold_channel_preselect.py` (a reported bug: the threshold spinbox showed the 1500 default on reopen) tests `_resolve_preferred_channel_idx`, a copy of the preselect logic written inside the test file, and never calls the app. Mutation: in `review/features/smfish/tab_view.py::smfish_sync_from_app`, delete `preferred_idx = i` so the first channel is always chosen. Every fast-lane test file that mentions smFISH (111 files, this one excluded) still passes, 1,338 tests; this file passes too, since it tests its own copy. The bug it pins is therefore guarded by nothing | 0 | 0 | 0 | 1 | needs decision | Not removed: it pins a reported bug, and the rule is to ask first. The choice is between replacing it with one test that drives `smfish_sync_from_app` (adds a real guard) and leaving it |
 | 3 | 3 | Per-site re-checks of whole-tree guards. The three found (`test_job_queue_view.py:165`, `test_variables_tab.py:1684`, `test_remote_dialogs_follow_the_design_language.py:96`) are each one assertion inside a test whose subject is something else, so removing them saves about four lines; the second pins a reported bug, and `test_no_style_sheet_outside_the_theme.py` counts call sites per file against a roster, so a file holding roster entries can gain a sheet set through a site the roster already excuses | 0 | 0 | 0 | 0 | declined | Measured, not worth the mutation runs: four lines at most, and the runtime checks see sheets the static guard does not attribute |
 | 4 | 4 | Dead patches of moved seams: `monkeypatch.setattr(cr, "get_rows", …, raising=False)` in `test_batch_export_axes_and_cells.py` and twice in `test_no_view_holds_the_plate.py`, and `setattr(dl, "plot_replicate_sets", …, raising=False)` in `test_distribution_draws_a_stated_sample.py`. Neither module has the attribute, so each line created a name nothing reads: `_cell_rows` imports `get_rows` from `review.data.data_loading` at call time, and `plot_replicate_sets` is read from `review.domain.plot_members`, which the line beside each one patches | 3 | 4 | 0 | 0 | done | The three files pass (63 tests); importing each module shows the attribute absent, and a grep shows no code reads it there |
+| 2b | 2 | The CZI and ND2 converters' twin tests: ten page tests, the page's `controller` fixture and `_settle` / `_all_scans_delivered` / `_set_source` / `_browse` (identical once the converter's name is replaced) → `tests/_packed_import_page.py`; six compute tests → `tests/_packed_import_compute.py`. Each converter's file imports them and defines an `importer` or `compute` fixture, so every case still runs against each copy of the app code under its old test id. Re-measured before cutting: 218 lines of the 2,828 are identical after renaming, not the half the plan assumed, which is why this row's figure is far below the plan's estimate | 6 | 149 | 0 | 4 | done | Same ids in all four files; 166 tests pass. Mutations, one per copy, each caught by the shared case in that copy's file: `kind="czi_import"` → `"czi_importx"` in `datasets/czi_import/controller.py` fails `test_czi_import_page.py::test_queueing_sends_this_tool_s_own_kind`; the same in `datasets/nd2_import/controller.py` fails the ND2 file's; adding `"workers"` to `_MAPPING_FIELDS` in each compute module fails that file's `test_the_worker_count_is_not_part_of_the_mapping` (and `test_every_declared_mapping_field_alone_declines_the_resume[workers]`) |
+| 5 | 5 | Docstrings repeating another file's explanation. Re-measured: of 18 paragraphs over 120 characters repeated verbatim across files, 13 were in the CZI/ND2 twins and went with row 2b, two in helpers row 1c moved; the rest (four, about ten lines) are one-line explanations beside a helper each file keeps | 0 | 0 | 0 | 0 | declined | Measured, about ten lines; replacing each with a pointer saves nothing a reader keeps |
 
 ## Counts
 
 Derived from the rows above by summing their columns, never typed by hand.
 
-- Rows: 8 (1 declined, 5 done, 1 needs decision, 1 recorded)
-- Files touched (summed per row; a file touched by two rows counts twice): 374
-- Net lines removed: 1,739
+- Rows: 10 (2 declined, 6 done, 1 needs decision, 1 recorded)
+- Files touched (summed per row; a file touched by two rows counts twice): 380
+- Net lines removed: 1,888
 - Test ids removed or merged: 0
-- Mutations checked: 1
+- Mutations checked: 5
 
 ## Appendix A: the 50 largest test files
 

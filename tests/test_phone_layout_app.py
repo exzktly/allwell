@@ -325,9 +325,9 @@ def test_touch_details_in_the_real_window(qapp, win, monkeypatch):
         # A drag scrolls the sheet and the log, as a thumb expects.
         from PySide6.QtWidgets import QScroller
         assert QScroller.hasScroller(logs[0].viewport())
-        band = shell._sheet_band
+        form = shell._sheet_band.form().host        # the sheet's form page: the band stays on its page
         ctrls = [w for t in (QPushButton, QToolButton, QComboBox)
-                 for w in band.findChildren(t) if _visible(w)]
+                 for w in form.findChildren(t) if _visible(w)]
         assert ctrls and all(w.height() >= round(48 * u) - 1 for w in ctrls), [
             (type(w).__name__, w.height()) for w in ctrls if w.height() < round(48 * u) - 1]
         shell.controls_button.click()
@@ -592,7 +592,7 @@ def test_style_is_the_tab_beside_data_in_the_controls_sheet(qapp, win, mini_data
         QTest.qWait(400)
         _pump(qapp)
         insp = shell._inspector()
-        assert not [b for b in shell._sheet_band.findChildren(QToolButton)
+        assert not [b for b in shell._sheet_band.form().host.findChildren(QToolButton)
                     if b.property("bandRole") == "style" and b.isVisible()], \
             "a Style button is shown inside the sheet whose Style tab is one tap away"
         assert insp.isTabEnabled("appearance"), "the sheet's Appearance tab has nothing in it"
@@ -771,28 +771,30 @@ def test_the_controls_sheet_reads_as_one_column_of_labelled_rows(qapp, win, mini
         band = shell._sheet_band
         insp = shell._inspector()
         sheet_scroll = insp.tabSlot("data")
+        # The sheet's form is laid out in a page of its own (the band stays on its page): it is what is measured.
+        form = band.form().host
 
         def shown(t):
-            return [w for w in band.findChildren(t) if w.isVisible()]
+            return [w for w in form.findChildren(t) if w.isVisible()]
 
         controls = [w for w in shown(QComboBox) + shown(Stepper)
                     if not isinstance(w.parentWidget(), Stepper)]
         tp = review._ctx.widgets.get("_bar_tp_button")
         controls.append(tp)
-        lefts = {w.mapTo(band, w.rect().topLeft()).x() for w in controls}
-        rights = {w.mapTo(band, w.rect().topRight()).x() for w in controls}
+        lefts = {w.mapTo(form, w.rect().topLeft()).x() for w in controls}
+        rights = {w.mapTo(form, w.rect().topRight()).x() for w in controls}
         assert len(lefts) == 1 and len(rights) == 1, (
             "the sheet's controls do not share one column", sorted(lefts), sorted(rights))
         labels = {lb.text(): lb for lb in shown(QLabel)}
         assert "Timepoints" in labels, "Timepoints is not a label of its own"
         tp_label = labels["Timepoints"]
-        assert tp_label.mapTo(band, tp_label.rect().topRight()).x() < min(lefts)
+        assert tp_label.mapTo(form, tp_label.rect().topRight()).x() < min(lefts)
         for combo in shown(LabeledComboBox):
             assert ": " not in combo._painted_text(), combo._painted_text()
         # Fold change opens a page: it is a row, its title in the label column.
         assert "Fold change" in labels, "Fold change is not a labelled row"
         fold = labels["Fold change"]
-        assert fold.mapTo(band, fold.rect().topRight()).x() < min(lefts)
+        assert fold.mapTo(form, fold.rect().topRight()).x() < min(lefts)
         # The sheet is the inspector: Data is the tab on show, the page's
         # display options are the Appearance tab beside it (with the figure's
         # style, ``review/core/appearance_tab``), and no button in the form

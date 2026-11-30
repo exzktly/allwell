@@ -122,7 +122,6 @@ def test_no_pass_means_no_gating(ctx):
 def test_the_real_pass_records_what_the_projector_reapplies(qtbot, mini_dataset):
     """Through the real app: set a gate, run the real worker, evict every well,
     read them back — each well's included count is what the pass left."""
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from review.runtime_app import ReviewApp
     import review.features.home.cell_gating.controller as cg
 

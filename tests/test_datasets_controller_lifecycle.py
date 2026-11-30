@@ -30,11 +30,9 @@ base full of flags.
 from __future__ import annotations
 
 import importlib
-import os
 import tempfile
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402

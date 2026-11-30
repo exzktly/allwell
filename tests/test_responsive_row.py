@@ -16,10 +16,7 @@ other half, and asserts that the real editor's panels do not overlap.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 import pytest
 

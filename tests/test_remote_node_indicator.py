@@ -12,13 +12,11 @@ seconds when no node is live; a refresh that piles a thread per tick onto a host
 
 from __future__ import annotations
 
-import os
 import threading
 import types
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QColor  # noqa: E402

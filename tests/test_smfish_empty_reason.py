@@ -21,10 +21,8 @@ sent users to re-run an analysis that was fine.
 
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

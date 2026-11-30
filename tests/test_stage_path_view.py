@@ -7,9 +7,7 @@ that agreement; the path maths itself lives in ``test_ome_stage_layout.py``.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402

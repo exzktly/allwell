@@ -9,11 +9,9 @@ dropdown wired to nothing (CLAUDE.md §7.6).
 
 from __future__ import annotations
 
-import os
 import time
 import zipfile
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest

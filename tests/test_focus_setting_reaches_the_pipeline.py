@@ -21,10 +21,8 @@ oversights, and both look like bugs to a reader who does not know why:
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest

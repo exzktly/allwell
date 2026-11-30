@@ -11,10 +11,8 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import zipfile
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402

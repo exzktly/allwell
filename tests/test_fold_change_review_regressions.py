@@ -16,9 +16,7 @@ test below is written against the reason as much as the defect:
 from __future__ import annotations
 
 import math
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

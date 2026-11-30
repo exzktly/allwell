@@ -11,14 +11,12 @@ from __future__ import annotations
 
 import ast
 import json
-import os
 import pathlib
 import types
 import zipfile
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QObject, Signal  # noqa: E402
 

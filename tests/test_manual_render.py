@@ -15,11 +15,9 @@ Nothing could see it, because every existing check reads the markdown source.
 
 from __future__ import annotations
 
-import os
 import pathlib
 import re
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

@@ -11,10 +11,8 @@ a real ``AnalyzeTab``, with the probe running its real shell against stand-in ``
 
 from __future__ import annotations
 
-import os
 import time
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

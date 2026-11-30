@@ -14,11 +14,9 @@ The assertion is at the boundary the user sees, the plate's own calls
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

@@ -19,9 +19,7 @@ control reachable only through a method call is not a control (CLAUDE.md
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

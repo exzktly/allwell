@@ -14,9 +14,7 @@ wrong.
 """
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 def _focus_ctx(channel, nuclear, cache=None):
     """A ctx shaped for `_focus_caveats` / `_correction_subject` only."""

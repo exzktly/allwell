@@ -21,13 +21,10 @@ pinning here is the half that is this mode's:
 from __future__ import annotations
 
 import csv
-import os
 
 import pytest
 from types import SimpleNamespace
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 import matplotlib  # noqa: E402
 matplotlib.use("Agg")

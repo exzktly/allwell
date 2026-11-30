@@ -13,9 +13,7 @@ picker, not keeping a second copy of the value.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

@@ -8,9 +8,7 @@ hand-drawn order, and that ``paintEvent`` (numbers + arrow) runs without crashin
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

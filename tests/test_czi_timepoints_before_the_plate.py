@@ -12,11 +12,9 @@ which is what a slow share does to it; the timepoints must be listed, and tickab
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtWidgets import QApplication

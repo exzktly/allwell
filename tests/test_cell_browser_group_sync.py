@@ -6,11 +6,7 @@ rep-set wells the Scatter draws, used to go stale next to a live Scatter pane.
 """
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def _spy_cell_browser_hook(app, monkeypatch):

@@ -21,13 +21,11 @@ sentence exists.
 """
 from __future__ import annotations
 
-import os
 
 import pytest
 
 from types import SimpleNamespace
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from review.features.batch_export._panels import (  # noqa: E402
     AxesSpec, Panel, PanelAxis,

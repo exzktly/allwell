@@ -16,10 +16,8 @@ and never wrote it to the label leaves exactly the frozen page this fixes.
 
 from __future__ import annotations
 
-import os
 import time
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

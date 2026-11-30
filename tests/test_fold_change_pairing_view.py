@@ -12,10 +12,8 @@ where pytest's signal timeout cannot interrupt Qt's C++ exec loop.
 """
 from __future__ import annotations
 
-import os
 import types
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

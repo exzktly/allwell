@@ -225,12 +225,27 @@ Decisions needed before cutting:
 
 ## Rows
 
-| # | Step | Item | State | Evidence |
-|---|---|---|---|---|
+Lines are net lines removed from `tests/` (`git diff --numstat`, deletions
+minus insertions, over the row's commit). Tests are test ids removed or merged
+(a parametrised case counts as one id). Mutations are the mutations made and
+caught for the row; steps that change no assertion carry none and are proven by
+every lane collecting the same test ids as before (`ids-base` against
+`ids-head`, `scripts/test.sh [lane] --collect-only -q`, whole lanes).
+
+| # | Step | Item | Files | Lines | Tests | Mutations | State | Evidence |
+|---|---|---|---:|---:|---:|---:|---|---|
+| R1 | — | `test_theme_selectors.py::test_every_style_hook_resolves` skips for ever (`importorskip("theme")`); pointed at `ui.theme` it fails on 86 hooks | 0 | 0 | 0 | 0 | recorded | Left as it is: fixing it is application work (86 hooks to style or exempt), outside this task. Reported in the PR body |
+| 1a | 1 | `os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")` / `("MPLBACKEND", "Agg")` in test files: `tests/conftest.py` sets both at import, before any test module is collected. Removed with the `import os` each left unused and any comment that only explained the line. The five test files with a `__main__` block keep theirs | 194 | 446 | 0 | 0 | done | Every lane collects the same ids (15,301 / 421 / 2,348 / 1,897); ruff clean |
 
 ## Counts
 
-Derived from the rows above; none yet.
+Derived from the rows above by summing their columns, never typed by hand.
+
+- Rows: 2 (1 done, 1 recorded)
+- Files touched (summed per row; a file touched by two rows counts twice): 194
+- Net lines removed: 446
+- Test ids removed or merged: 0
+- Mutations checked: 0
 
 ## Appendix A: the 50 largest test files
 

@@ -179,8 +179,6 @@ def test_set_chain_still_replaces_every_link():
 
 @pytest.fixture(scope="module")
 def qapp():
-    import os
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
     return QApplication.instance() or QApplication([])
 

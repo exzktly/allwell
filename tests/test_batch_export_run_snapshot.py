@@ -24,7 +24,6 @@ the defects are in the *sequence* of reads, not in any widget.
 """
 from __future__ import annotations
 
-import os
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -32,8 +31,6 @@ from types import SimpleNamespace
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 pytest.importorskip("PySide6")
 
@@ -300,7 +297,6 @@ def test_picking_one_control_replaces_the_inherited_mapping(qapp):
     texts = [s._fc_ctrl_combo.itemText(i) for i in range(s._fc_ctrl_combo.count())]
     assert BatchExportPanel._FC_PER_SAMPLE_LABEL not in texts
     assert s._fc_ctrl_combo.currentText() == "B01"
-
 
 
 # ── item 8: the scatter axes are read once per run, not once per job ────────

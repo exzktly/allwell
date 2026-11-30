@@ -15,9 +15,7 @@ The Background map is driven through a real ``AnalyzeTab`` and the real windows 
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

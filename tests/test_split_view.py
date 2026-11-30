@@ -47,9 +47,7 @@ def _no_tab_dispatch(monkeypatch):
     monkeypatch.setattr(_sv, "on_tab_change", lambda *a, **k: None)
 
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

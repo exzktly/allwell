@@ -15,9 +15,7 @@ button never asks it to.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path  # noqa: E402
 from types import SimpleNamespace  # noqa: E402

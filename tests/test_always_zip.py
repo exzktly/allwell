@@ -7,9 +7,7 @@ already-complete (skipped) wells weren't counted as done on the dashboard.
 """
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path
 

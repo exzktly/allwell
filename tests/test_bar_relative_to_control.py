@@ -6,10 +6,8 @@ the variable and value in the real combos and assert what reached
 """
 from __future__ import annotations
 
-import os
 import types
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

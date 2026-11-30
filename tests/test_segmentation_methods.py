@@ -4,11 +4,9 @@ model/diameter/thresholds/nucleus-channel. Runs headless (offscreen Qt)."""
 
 from __future__ import annotations
 
-import os
 import sys
 import types
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path
 

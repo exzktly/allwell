@@ -10,9 +10,7 @@ band and mounts it in its own header, and hands it back on exit.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

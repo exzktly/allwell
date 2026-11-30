@@ -90,9 +90,7 @@ def test_the_pair_stays_a_neighbouring_hue(theme_name, qapp):
 
 @pytest.fixture(scope="module")
 def qapp():
-    import os
 
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
     return QApplication.instance() or QApplication([])
 

@@ -39,7 +39,6 @@ import os
 import time
 import zipfile
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path
 

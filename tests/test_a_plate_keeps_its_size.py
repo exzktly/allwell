@@ -20,9 +20,7 @@ the wiring, so they are written against the widget rather than against any host.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

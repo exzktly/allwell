@@ -9,9 +9,7 @@ from __future__ import annotations
 
 from tests._remotes import add_remote
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

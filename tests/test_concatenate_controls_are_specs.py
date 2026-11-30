@@ -5,9 +5,7 @@ boundary the run reads: the page's own accessors, which read the state.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtWidgets import QApplication

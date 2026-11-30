@@ -8,9 +8,7 @@ method, the dropdown set, and the per-method parameter panel are covered in
 from __future__ import annotations
 
 import importlib.util
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path
 

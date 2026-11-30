@@ -9,9 +9,7 @@ re-hand-rolled seventh copy on an existing one, fails it.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtWidgets import QApplication  # noqa: E402

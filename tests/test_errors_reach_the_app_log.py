@@ -11,10 +11,8 @@ that arrives, by logger, level and message.
 from __future__ import annotations
 
 import logging
-import os
 import threading
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtWidgets import QApplication

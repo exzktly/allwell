@@ -10,13 +10,11 @@ property that matters is the one no API-level test can see: that a second run
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from services import run_journal                                   # noqa: E402
 from services import run_provenance                                # noqa: E402

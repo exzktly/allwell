@@ -9,9 +9,7 @@ covered by each feature's own tests plus tests/test_job_queue_e2e.py.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QObject, Signal

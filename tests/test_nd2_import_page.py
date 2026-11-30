@@ -15,11 +15,9 @@ asks it validates the happy path and encodes the assumption the bug is made of.
 
 from __future__ import annotations
 
-import os
 import time
 import zipfile
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

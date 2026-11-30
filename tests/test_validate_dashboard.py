@@ -6,9 +6,7 @@ Same pattern as `tests/test_concat_dashboard.py` — never the `viewer_app`/
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtWidgets import QApplication  # noqa: E402

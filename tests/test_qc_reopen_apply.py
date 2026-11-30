@@ -10,10 +10,6 @@ re-entered. Refreshing now blocks signals, so the loaded bounds survive.
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def test_qc_gate_applies_on_reopen(qtbot, loaded_app, mini_dataset):

@@ -7,10 +7,8 @@ not what the pure function would return if it were called.
 """
 from __future__ import annotations
 
-import os
 import types
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

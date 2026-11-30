@@ -67,7 +67,8 @@ from ui import buttons
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 _EMPTY_STATE_MIN_H = 180
-_THRESH_CHAN_CB_MIN_W = 96
+#: The channel pop-up's width, in characters: enough for a channel's name, shrinking on a phone.
+_THRESH_CHAN_CB_MIN_CHARS = 6
 _STYLE_CAPTION_W = 104
 #: The Crop view menu's first command, as it reads with the crop tool off and on.
 CROP_START_TEXT = "Start cropping (drag on an image)"
@@ -348,7 +349,12 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     tr.addWidget(_on_thr_lbl)
     thresh_chan_cb = reg.register("_image_table_thresh_chan_cb", QComboBox(action_row))
     thresh_chan_cb.setToolTip("Which channel the ON threshold applies to.")
-    thresh_chan_cb.setMinimumWidth(_THRESH_CHAN_CB_MIN_W)
+    # A pop-up that shrinks to its contents, not a fixed minimum (CLAUDE.md §7.10 #3): phone layout scales a minimum
+    # width set in code up for touch, and it cannot give way, which held this row 220 px past the folded Duo's Controls
+    # sheet. (The stepper beside it is pinned by ``refresh_thresh_frac_quick_edit``, which in touch mode keeps the width
+    # its − and + need.)
+    thresh_chan_cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    thresh_chan_cb.setMinimumContentsLength(_THRESH_CHAN_CB_MIN_CHARS)
     tr.addWidget(thresh_chan_cb)
     thresh_stepper = reg.register("_image_table_thresh_frac_stepper", Stepper(
         action_row, value=50.0, minimum=0.0, maximum=1e9, single_step=1.0, decimals=1))

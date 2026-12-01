@@ -6561,6 +6561,33 @@ def test_spec_label_check_catches_a_hidden_or_cut_label(qtbot):
     assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
 
 
+def test_spec_label_check_reads_a_captioned_command_row_across_its_caption_and_button(qtbot):
+    """A command on a captioned inspector row (Bar Plots' *Order* ▸ *Reset*) names itself across the row: clean while
+    the caption is shown, a finding once the caption is lost — and a plain command still needs its whole label."""
+    from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+    from ui.controls import spec as k
+    from ui.controls.binding import Binder, MappingStore
+    from ui.controls.build import ColumnRows, render_rows
+    from ui.controls.spec import ControlSpec
+
+    spec = ControlSpec(id="reset_order", kind=k.ACTION, label="Reset order", place=k.appearance("Display"),
+                       button=k.QUIET, on_press=lambda s: None, extra={"row_caption": "Order", "row_button": "Reset"})
+    win = QWidget()
+    qtbot.addWidget(win)
+    binder = Binder(MappingStore({}))
+    built = render_rows(ColumnRows(win, QVBoxLayout(win)), [spec], binder)
+    binder.refresh()
+    win.resize(400, 120)
+    win.show()
+    QApplication.processEvents()
+    assert built["reset_order"].widget.text() == "Reset"
+    assert lc.spec_labels_clipped(win) == []
+    lc._caption_of(built["reset_order"].widget, built["reset_order"]).hide()     # the caption lost
+    assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
+
+
 def test_spec_label_check_reads_a_form_s_buddy_label_and_only_one_naming_the_control(qtbot):
     """A control placed in a ``FormGrid`` by a host that records no caption is named by the label whose Qt buddy is
     its field — counted when its text is the spec's label, and only then."""

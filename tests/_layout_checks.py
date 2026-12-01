@@ -554,6 +554,16 @@ def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
         # A button names itself in its face; so does a multi-select button, a widget round one ("Timepoints: 2 of 5").
         if isinstance(w, QAbstractButton) or _is_multi_select_button(w):
             text = _plain(w.text())
+            # A command on a captioned row (``extra["row_caption"]``: *Order*, then *Reset*) reads its label across the
+            # row: the caption must be shown, and whole, beside a button reading its own short text.
+            caption = spec.extra.get("row_caption")
+            if caption and text == spec.extra.get("row_button"):
+                label = _caption_of(w, bound)
+                if label is None or not label.isVisibleTo(window) or _drawn(label) != caption:
+                    found.append(Finding("spec label", _name(w), f"no caption {caption!r} is shown beside {text!r}"))
+                elif _widest_line(label.fontMetrics(), _drawn(label)) > label.contentsRect().width() + TEXT_SLACK_PX:
+                    found.append(Finding("spec label", _name(w), f"its caption {caption!r} is cut short"))
+                continue
             # A word-wrapping checkbox breaks its text onto lines (``WrapCheckBox``): compared word for word.
             if " ".join(want.split()) not in " ".join(text.split()):
                 found.append(Finding("spec label", _name(w), f"{want!r} is not in its text {text!r}"))

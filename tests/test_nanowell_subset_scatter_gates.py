@@ -81,7 +81,7 @@ def test_the_editor_names_a_scatter_gate_and_the_figure_draws_its_nanowells(page
     page.widgets.get("_nw_subset_edit_btn").click()
     editor = page.widgets.get("_nw_subset_editor")
     editor.add_btn.click()
-    row = editor.rows[0]
+    row = _opened(editor.rows[0])
     row.field_cb.setCurrentIndex(row.field_cb.findData("gate"))
     assert row.gate_cb.isVisibleTo(page.window) and not row.a_spin.isVisibleTo(page.window)
     assert [row.gate_cb.itemData(i) for i in range(row.gate_cb.count())] == ["Mid"]
@@ -121,3 +121,9 @@ def test_a_gate_condition_judges_a_nanowell_on_the_counts_cell_gating_judged_its
     low = {"x0": 0.0, "x1": 1.0, "y0": -0.5, "y1": 0.5, "x_col": "nw::n", "y_col": "nw::tp_order", "name": "Low"}
     kept, _ = _sites(metrics, _bound(C("gate", "in", values=("Low",), at="earliest"), gates=(low,)))
     assert kept == [("A01", 0), ("A01", 2), ("A01", 4), ("A01", 5), ("B01", 0), ("B01", 1)]
+
+
+def _opened(row):
+    """*row*'s condition with its page open, as a press on its summary row opens it: its controls are on that page."""
+    row.summary.click()
+    return row

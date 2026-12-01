@@ -229,7 +229,7 @@ def test_the_editor_builds_a_subset_of_two_conditions_and_the_figure_draws_it(pa
     assert editor.isVisibleTo(page.window)
     editor.add_btn.click()                                       # Starting cells ≥1
     editor.add_btn.click()
-    row = editor.rows[1]
+    row = _opened(editor.rows[1])
     row.field_cb.setCurrentIndex(row.field_cb.findData("count_fc"))
     assert row.at_cb.isVisibleTo(page.window)
     row.at_cb.setCurrentIndex(row.at_cb.findData("latest"))
@@ -253,7 +253,7 @@ def test_a_range_typed_upside_down_is_said_and_changes_nothing(page):
     editor = _editor(page)
     editor.add_btn.click()
     st = page.state.feature_slice("nanowell")
-    row = editor.rows[0]
+    row = _opened(editor.rows[0])
     row.op_cb.setCurrentIndex(row.op_cb.findData("between"))         # starts as 1–1: a range, never upside down
     editor.apply_btn.click()
     assert st.subset == ss.Subset.starting(1, 1)
@@ -298,7 +298,7 @@ def test_an_imaging_field_condition_is_built_from_the_tiles_the_run_recorded(pag
     """The fixture's nanowells are all cut from tile F0: *is one of F0* keeps them all, *is not one of* none."""
     editor = _editor(page)
     editor.add_btn.click()
-    row = editor.rows[0]
+    row = _opened(editor.rows[0])
     row.field_cb.setCurrentIndex(row.field_cb.findData("owner"))
     assert row.tiles_btn.isVisibleTo(page.window) and not row.a_spin.isVisibleTo(page.window)
     st = page.state.feature_slice("nanowell")
@@ -323,7 +323,7 @@ def test_an_identity_verdict_condition_is_built_from_the_verdicts_not_the_tiles(
     timepoint is *not checked*: naming it keeps every nanowell, leaving it out keeps none."""
     editor = _editor(page)
     editor.add_btn.click()
-    row = editor.rows[0]
+    row = _opened(editor.rows[0])
     row.field_cb.setCurrentIndex(row.field_cb.findData("owner"))
     row.field_cb.setCurrentIndex(row.field_cb.findData("identity"))
     assert row.tiles_btn.isVisibleTo(page.window) and row.at_cb.isVisibleTo(page.window)
@@ -347,7 +347,7 @@ def test_an_identity_verdict_condition_is_built_from_the_verdicts_not_the_tiles(
 def test_a_rim_fitted_condition_is_offered_as_yes_or_no(page):
     editor = _editor(page)
     editor.add_btn.click()
-    row = editor.rows[0]
+    row = _opened(editor.rows[0])
     row.field_cb.setCurrentIndex(row.field_cb.findData("rim_fitted"))
     assert [row.op_cb.itemData(i) for i in range(row.op_cb.count())] == ["yes", "no"]
     assert not row.a_spin.isVisibleTo(page.window) and not row.tiles_btn.isVisibleTo(page.window)
@@ -356,7 +356,7 @@ def test_a_rim_fitted_condition_is_offered_as_yes_or_no(page):
     assert page.state.feature_slice("nanowell").subset == ss.Subset((C("rim_fitted", "yes", at="every"),))
     # The nanowell's own rim, which the crops' "rim not fitted" speaks of, is offered beside it and built the same way.
     editor.add_btn.click()
-    row = editor.rows[1]
+    row = _opened(editor.rows[1])
     row.field_cb.setCurrentIndex(row.field_cb.findData("nw_rim_fitted"))
     assert row.field_cb.currentText() == "Nanowell rim fitted"
     row.at_cb.setCurrentIndex(row.at_cb.findData("every"))
@@ -369,7 +369,7 @@ def test_a_seam_condition_is_built_in_the_editor(page):
     """Choosing *On a tile seam* shows yes / no and no number; *no at every timepoint* reaches the page's subset."""
     editor = _editor(page)
     editor.add_btn.click()
-    row = editor.rows[0]
+    row = _opened(editor.rows[0])
     row.field_cb.setCurrentIndex(row.field_cb.findData("fused"))
     assert [row.op_cb.itemData(i) for i in range(row.op_cb.count())] == ["yes", "no"]
     assert not row.a_spin.isVisibleTo(page.window) and not row.tiles_btn.isVisibleTo(page.window)
@@ -386,7 +386,7 @@ def test_a_per_timepoint_property_is_built_in_the_editor_and_the_figure_draws_it
     reaches the figure: *Occluded or clipped at every timepoint: no* leaves out A01 q6, occluded at t_c."""
     editor = _editor(page)
     editor.add_btn.click()
-    row = editor.rows[0]
+    row = _opened(editor.rows[0])
     row.field_cb.setCurrentIndex(row.field_cb.findData("occluded"))
     assert [row.op_cb.itemData(i) for i in range(row.op_cb.count())] == ["yes", "no"]
     assert not row.a_spin.isVisibleTo(page.window) and row.at_cb.isVisibleTo(page.window)
@@ -409,7 +409,7 @@ def test_edits_redraw_nothing_until_apply(page, monkeypatch):
     editor = _editor(page)
     before = _dots(page)
     editor.add_btn.click()
-    row = editor.rows[0]
+    row = _opened(editor.rows[0])
     row.a_spin.setValue(2)
     row.op_cb.setCurrentIndex(row.op_cb.findData("le"))
     assert redraws == [] and _dots(page) == before
@@ -531,3 +531,46 @@ def test_the_identity_view_uses_no_subset_and_names_none(page):
     st.view = "identity"
     nwc.redraw(page)
     assert _stamp(page) == []
+
+
+def _opened(row):
+    """*row*'s condition with its page open, as a press on its summary row opens it: its controls are on that page."""
+    row.summary.click()
+    return row
+
+
+def test_a_condition_is_a_row_reading_its_rule_that_opens_its_own_page(page):
+    """The user's decision (``PHONE_SHEET_TRACKER.md`` P18): each condition on the Conditions page is one row reading
+    its rule, *Starting cells* on the left and *≥1* on the right; pressed, it opens a page titled *Condition* with the
+    rows *Test*, *At* (only for a value read at a timepoint), *Compare* and *Value*, and **Remove condition**, which
+    takes the condition away and goes back. Wrong implementations: the three editors left inline on the page, a
+    summary that is not rewritten as the bound is typed, a caption shown for a control the test does not use, or a
+    removed condition whose page stays on show."""
+    from PySide6.QtWidgets import QLabel
+
+    from review.core import inspector_service as svc
+    from widgets.list_row import split_row_text
+
+    editor = _editor(page)
+    editor.add_btn.click()
+    row = editor.rows[0]
+    assert split_row_text(row.summary.text()) == ("Starting cells", "≥1")
+    assert row.summary.isVisibleTo(page.window) and not row.field_cb.isVisibleTo(page.window)
+    row.a_spin.setValue(3)
+    assert split_row_text(row.summary.text()) == ("Starting cells", "≥3"), "the row does not follow the rule typed"
+
+    row.summary.click()
+    insp = svc.inspector(page)
+    assert svc.is_showing(page, row) and insp.title_label.text() == "Condition"   # what the header draws
+    shown = [label.text() for label in row.findChildren(QLabel) if label.buddy() is not None
+             and label.isVisibleTo(row)]
+    assert shown == ["Test", "Compare", "Value"], shown             # no At: the count is the Baseline's
+    row.field_cb.setCurrentIndex(row.field_cb.findData("count_fc"))
+    shown = [label.text() for label in row.findChildren(QLabel) if label.buddy() is not None
+             and label.isVisibleTo(row)]
+    assert shown == ["Test", "At", "Compare", "Value"], shown
+    assert split_row_text(row.summary.text())[0].startswith("Count fold change")
+
+    row.remove_btn.click()
+    assert editor.rows == [] and not svc.is_showing(page, row)
+    assert svc.is_showing(page, editor.parentWidget()), "removing the condition did not go back to Conditions"

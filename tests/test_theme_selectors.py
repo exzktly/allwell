@@ -21,9 +21,9 @@ this test exists to prevent.
 """
 
 import ast
+from functools import lru_cache
 from pathlib import Path
 
-import pytest
 from tests._repo_scan import parse_source
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -123,8 +123,105 @@ def _generated_names(tree):
             yield node.args[0].value
 
 
-def _offenders():
-    theme = pytest.importorskip("theme")
+#: Hooks that resolved to no rule while this guard could not run. Until the move of
+#: ``theme`` to ``ui/theme.py`` it imported ``theme`` through ``importorskip``, which
+#: then skipped on every run, and these 86 accumulated unseen. Each is a hook
+#: that does nothing today: style it, mark it in ``UNSTYLED_NAMES`` with a reason,
+#: or drop the name, and delete its row here. The roster only shrinks — a new
+#: unresolved hook fails, and so does a row that no longer describes one.
+UNRESOLVED_WHEN_REVIVED = frozenset({
+    "review/core/band_fixed_actions.py: #BandTabSources",
+    "review/core/fold_change_controls_view.py: #FoldChangePairsRow",
+    "review/core/fold_change_pairing_view.py: #PairingEditor",
+    "review/core/fold_change_variable_pairing_view.py: #fcPairByVariable",
+    "review/core/fold_change_variable_pairing_view.py: #fcPairValue",
+    "review/core/fold_change_variable_pairing_view.py: #fcPairVariable",
+    "review/core/inspector_panels.py: #InspectorPanel",
+    "review/features/barplot/ratio_baseline_view.py: #barRelValue",
+    "review/features/barplot/ratio_baseline_view.py: #barRelVariable",
+    "review/features/batch_export/base_panel.py: #ExportGroupCard",
+    "review/features/export/style.py: #StylePark",
+    "review/features/home/groups/tab_view.py: #QuickReplicatesField",
+    "review/features/home/labels/tab_view.py: #LabelCell",
+    "review/features/home/labels/tab_view.py: #LabelGrid",
+    "review/features/home/labels/tab_view.py: #LabelGridHeader",
+    "review/features/home/labels/tab_view.py: #LabelGridHost",
+    "review/features/home/sample_map/_phone.py: #SampleMapScroll",
+    "review/features/home/triage/tab_view.py: #TriageTable",
+    "review/features/image_browser/image_table/builder_view.py: #ITBChan",
+    "review/features/image_browser/image_table/builder_view.py: #ITBChip",
+    "review/features/image_browser/image_table/builder_view.py: #ITBClear",
+    "review/features/image_browser/image_table/builder_view.py: #ITBCombo",
+    "review/features/image_browser/image_table/builder_view.py: #ITBFixed",
+    "review/features/image_browser/image_table/builder_view.py: #ITBGrip",
+    "review/features/image_browser/image_table/builder_view.py: #ITBHead",
+    "review/features/image_browser/image_table/builder_view.py: #ITBLut",
+    "review/features/image_browser/image_table/builder_view.py: #ITBLutCentre",
+    "review/features/image_browser/image_table/builder_view.py: #ITBLutEdit",
+    "review/features/image_browser/image_table/builder_view.py: #ITBLutFit",
+    "review/features/image_browser/image_table/builder_view.py: #ITBLutPerCell",
+    "review/features/image_browser/image_table/builder_view.py: #ITBLutRow",
+    "review/features/image_browser/image_table/builder_view.py: #ITBNest",
+    "review/features/image_browser/image_table/builder_view.py: #ITBOpt",
+    "review/features/image_browser/image_table/builder_view.py: #ITBRoot",
+    "review/features/image_browser/image_table/builder_view.py: #ITBRootBtn",
+    "review/features/image_browser/image_table/builder_view.py: #ITBSeg",
+    "review/features/image_browser/image_table/builder_view.py: #ITBSegFrame",
+    "review/features/image_browser/image_table/builder_view.py: #ITBShape",
+    "review/features/image_browser/image_table/builder_view.py: #ITBShelf",
+    "review/features/image_browser/image_table/builder_view.py: #ITBSub",
+    "review/features/image_browser/image_table/builder_view.py: #ITBTitle",
+    "review/features/image_browser/image_table/builder_view.py: #ITBTray",
+    "review/features/image_browser/image_table/builder_view.py: #ITBX",
+    "review/features/image_browser/image_table/builder_view.py: #ITBZone",
+    "review/features/image_browser/image_table/builder_view.py: #ImageTableChannelPage",
+    "review/features/image_browser/image_table/colour_key_view.py: #ImageTableColourKey",
+    "review/features/image_browser/image_table/tab_view.py: #ImageTableControls",
+    "review/features/nanowell/anchor_queue_view.py: #NanowellQueueLabel",
+    "review/features/nanowell/details_view.py: #NanowellDetails",
+    "review/features/nanowell/sections_panel.py: #NanowellDisplayGroup",
+    "review/features/nanowell/sections_panel.py: #NanowellDisplaySection",
+    "review/features/nanowell/sections_panel.py: #NanowellValuesRow",
+    "review/features/nanowell/status_view.py: #NanowellStatusLine",
+    "review/features/nanowell/subset_view.py: #NanowellSubsetEditor",
+    "review/features/nanowell/tab_view.py: #NanowellPopoutControls",
+    "review/features/nanowell/tab_view.py: #NanowellZoomLabel",
+    "review/features/nanowell/tab_view.py: #_nw_display_range_btn",
+    "review/features/nanowell/window_view.py: #NanowellWindowStrip",
+    "review/features/preview/panel_view.py: #ReviewImageRange",
+    "widgets/card.py: #CardBody",
+    "widgets/color_mark.py: #ColorButton",
+    "widgets/color_mark.py: #ColorMark",
+    "widgets/colour_page.py: #ColourPage",
+    "widgets/control_band_form.py: #ControlSheetLabel",
+    "widgets/control_band_form.py: #ControlSheetSectionTitle",
+    "widgets/flow_layout.py: #FlowBreak",
+    "widgets/form_grid.py: #FormGrid",
+    "widgets/inspector.py: #InspectorBack",
+    "widgets/inspector.py: #InspectorClose",
+    "widgets/inspector.py: #InspectorCrumb",
+    "widgets/inspector.py: #InspectorHeader",
+    "widgets/inspector.py: #InspectorPage",
+    "widgets/inspector.py: #InspectorPageBody",
+    "widgets/inspector.py: #InspectorTabs",
+    "widgets/inspector.py: #InspectorTitle",
+    "widgets/labelled_field.py: #LabelledField",
+    "widgets/lut_selector.py: #LutList",
+    "widgets/mpl_toolbar.py: #MplToolbarGroup",
+    "widgets/multi_select.py: #MultiSelect",
+    "widgets/notice_badge.py: #NoticeBadge",
+    "widgets/plate_progress.py: #PlateLegendChips",
+    "widgets/range_page.py: #RangePage",
+    "widgets/run_dashboard.py: #StageRailHead",
+    "widgets/saved_selections_list.py: #RowDot",
+    "widgets/saved_selections_list.py: #SavedSelectionsPage",
+    "widgets/selection_footer.py: #SelectionFooter",
+})
+
+
+@lru_cache(maxsize=1)
+def _offenders() -> tuple[str, ...]:
+    from ui import theme
     qss = theme.qss()
     out = []
     for path in _py_files():
@@ -141,17 +238,28 @@ def _offenders():
             if name in generated:
                 continue  # styled by a theme QSS generator in its own module
             out.append(f"{path.relative_to(REPO_ROOT)}: {selector}")
-    return out
+    return tuple(out)
 
 
 def test_every_style_hook_resolves():
-    offenders = _offenders()
+    offenders = sorted(set(_offenders()) - UNRESOLVED_WHEN_REVIVED)
     assert not offenders, (
         "These widgets are given a style hook that no stylesheet matches, so the "
         "hook does nothing:\n  " + "\n  ".join(offenders)
         + "\n\nWrite the rule in theme.qss(), style it locally in the same module, "
           "or drop the name. Add to UNSTYLED_NAMES only for handles that are "
           "deliberately style-free (lookup markers), and say why."
+    )
+
+
+def test_the_unresolved_roster_only_shrinks():
+    """Every row of ``UNRESOLVED_WHEN_REVIVED`` must still be an unresolved hook: a row
+    whose hook was styled, exempted or dropped is deleted, so the roster cannot go on
+    excusing a site that is gone (or one a later edit brings back)."""
+    stale = sorted(UNRESOLVED_WHEN_REVIVED - set(_offenders()))
+    assert not stale, (
+        "UNRESOLVED_WHEN_REVIVED lists hooks that now resolve, or are no longer set: "
+        f"{stale}. Delete those rows; the roster only shrinks."
     )
 
 

@@ -27,6 +27,12 @@ sizes. No check saw a control running off the sheet's right edge inside a scroll
   "Use the nanowells that meet … of these conditions"; the Saved row gets a ⋯ menu holding Save, Rename and Delete;
   *Add condition* is a row; Reset and Apply sit at the foot, Apply the primary.
 - **Close and Back stay ✕ and ‹** (ARCHITECTURE.md §8), flat.
+- **Conditions as summary rows:** each condition is one row reading its rule (*Starting cells ≥ 1 ›*) that opens a
+  page of its own to edit it, as the design draws it, rather than three editors on one line.
+- **The Saved row's menu is a bare ⋯**, no arrow beside it.
+- **Settings a plot does not offer are hidden**, not greyed; the "N settings not offered" line stays so the reader
+  knows something is.
+- **Reset order is a row:** caption *Order*, a Reset button at its right.
 
 ## Rows
 
@@ -49,12 +55,16 @@ sizes. No check saw a control running off the sheet's right edge inside a scroll
 | P17 | Layers' *Show as* presets are boxed buttons with a description line under each; the decision is two-line rows | doing | Each preset is its spec's button drawn by `widgets.list_row.make_two_line_row` (name, then the description in small secondary text, no face, no ›, as tall as both lines, pressed as a whole), one `ColumnRows` row each. `tests/test_nanowell_conditions_and_layers_rows.py::test_a_preset_row_pressed_anywhere_…` (a press on the second line sets the preset's layers). Not yet seen red against the old code |
 | P13 | Other self-naming widgets renamed by a host, which then match none of their class's rules: `PlotGroupsDrawer` (a `CollapsibleSection`, its frame rule `#CollapsibleSection`). `DatasetButton` and `RailToggle` (renamed `IconButton`s) and `InspectorDock` carry full rules of their own; `ReviewImageRange`, `RemoteNodeDot` and `RowDot` paint themselves | todo | Found by scanning for classes that set their own object name in `__init__` and instances renamed after; outside the phone sheet |
 | P12 | Nanowells Array ▸ Appearance: *Image* is shown with no label; Extremes ▸ Appearance: *Largest & smallest* the same | doing | Both rows captioned on the left by `PageSection`'s rows (the caption's buddy is the control, or the flow holding Extremes' five); `ElidedLabel` measured "&" as a mnemonic and cut *Largest & smallest* short, so it now measures and draws its text literally. The two `KNOWN` entries in `tests/test_every_page_renders.py` are removed. `tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_…`. Not yet seen red against the old code |
+| P18 | Nanowells Conditions: each condition is three editors on a line; the decision is a summary row per condition that opens its own page | todo | |
+| P19 | The Saved row's menu button reads "⋯ ▾"; the decision is a bare ⋯ | todo | |
+| P20 | Plot Appearance pages grey settings the plot does not offer (Bar Plots: *Smooth*, *Bins*); the decision is to hide them, keeping the "N settings not offered" line | todo | |
+| P21 | Bar Plots ▸ Appearance: *Reset order* is loose text between rows; the decision is a row *Order* with Reset at its right | todo | |
 
 ## Counts
 
 <!-- counts -->
 done: 2
 doing: 13
-todo: 2
+todo: 6
 declined: 0
 <!-- /counts -->

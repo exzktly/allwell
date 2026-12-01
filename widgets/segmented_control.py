@@ -371,7 +371,10 @@ class SegmentedControl(QWidget):
             from PySide6.QtCore import QTimer
 
             self._fit_queued = True
-            QTimer.singleShot(0, self._queued_fit)
+            # With the control as the timer's context: a page deleted before the queued pass runs takes the call
+            # with it, rather than leaving the timer to call into a freed widget (a segfault after the test, on the
+            # next event loop pass).
+            QTimer.singleShot(0, self, self._queued_fit)
 
     def _queued_fit(self) -> None:
         self._fit_queued = False

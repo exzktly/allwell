@@ -7,13 +7,8 @@ the series the figure drew, not the state behind them (CLAUDE.md §7.6, §7.8 ru
 
 from __future__ import annotations
 
-import os
 
 import pytest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
-
 
 
 def _pool_switch(ctx):

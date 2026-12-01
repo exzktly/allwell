@@ -15,7 +15,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 from tests.test_nanowell_page import _page, _write_nanowell_dataset  # noqa: E402
-from tests.test_phone_windows import SIDEWAYS, UPRIGHT, _pump, phone, qapp  # noqa: E402,F401
+from tests.test_phone_windows import SIDEWAYS, UPRIGHT, _pump, phone  # noqa: E402,F401
 
 
 def _open_popout(qtbot, tmp_path, qapp, screen):  # noqa: F811

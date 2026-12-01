@@ -36,10 +36,6 @@ drawn", because "not drawn" is equally true of a plot that was silently dropped.
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def _show(app, monkeypatch, *tabs: str) -> None:

@@ -25,11 +25,6 @@ from core import phone_layout
 from ui import theme
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 @pytest.fixture(autouse=True)
 def _restore_scale_and_flag():
     """Token classes and the flag are process-wide; a worker runs many files."""

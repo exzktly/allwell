@@ -17,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from tests._analyze_tab import tab  # noqa: E402,F401
 
 pytest.importorskip("PySide6")
 
@@ -62,18 +63,6 @@ def _handed_over(root: Path) -> dict:
     assert open_in_analyze(ctx, force_wells=["A01"], only_wells=["A01"], incremental=False)
     assert len(received) == 1
     return received[0]
-
-
-@pytest.fixture
-def tab(qtbot, monkeypatch):
-    import analyze.run_footer
-
-    monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
-    from analyze.tab import AnalyzeTab
-
-    t = AnalyzeTab()
-    qtbot.addWidget(t)
-    return t
 
 
 def test_the_channel_tokens_reach_the_form_in_the_case_the_files_use(tmp_path, tab):

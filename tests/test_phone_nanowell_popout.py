@@ -18,7 +18,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QPushButton, QWidget  # noqa: E402
 
 from tests.test_nanowell_page import _page, _write_nanowell_dataset  # noqa: E402
-from tests.test_phone_windows import _WINDOWS, UPRIGHT, _on_screen, _pump, phone, qapp  # noqa: E402,F401
+from tests.test_phone_windows import _WINDOWS, UPRIGHT, _on_screen, _pump, phone  # noqa: E402,F401
 
 
 def test_the_crops_pop_out_covers_the_phone_and_closes_from_its_foot(qtbot, tmp_path, qapp, phone):  # noqa: F811

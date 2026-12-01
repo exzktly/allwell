@@ -33,24 +33,19 @@ from util.schema_infer import infer_schema  # noqa: E402
 
 # ── the bare-number FOV slot ────────────────────────────────────────────────
 
-def test_a_bare_number_slot_is_claimed_as_fov_when_the_timepoint_is_known():
-    stems = ["exp_gfp_A01_3_t2", "exp_gfp_A01_4_t2",
-             "exp_rfp_A02_3_t4", "exp_rfp_A02_4_t4"]
-    assert infer_schema(stems).schema_str == \
-        "experiment:channel:well:fov:timepoint"
-
-
-def test_an_explicit_fov_slot_still_wins():
-    stems = ["exp_gfp_A01_f3_t2", "exp_gfp_A01_f4_t2",
-             "exp_rfp_A02_f3_t4", "exp_rfp_A02_f4_t4"]
-    assert infer_schema(stems).schema_str == \
-        "experiment:channel:well:fov:timepoint"
-
-
-def test_a_lone_numeric_slot_stays_ignore_when_it_could_be_the_timepoint():
-    """No timepoint slot found, so the leftover number is genuinely ambiguous."""
-    stems = ["exp_gfp_A01_3", "exp_gfp_A01_4", "exp_rfp_A02_3", "exp_rfp_A02_4"]
-    assert infer_schema(stems).schema_str == "experiment:channel:well:ignore"
+@pytest.mark.parametrize("stems, schema", [
+    pytest.param(["exp_gfp_A01_3_t2", "exp_gfp_A01_4_t2", "exp_rfp_A02_3_t4", "exp_rfp_A02_4_t4"],
+                 "experiment:channel:well:fov:timepoint",
+                 id="bare_number_slot_is_claimed_as_fov_when_the_timepoint_is_known"),
+    pytest.param(["exp_gfp_A01_f3_t2", "exp_gfp_A01_f4_t2", "exp_rfp_A02_f3_t4", "exp_rfp_A02_f4_t4"],
+                 "experiment:channel:well:fov:timepoint", id="explicit_fov_slot_still_wins"),
+    # No timepoint slot found, so the leftover number is genuinely ambiguous.
+    pytest.param(["exp_gfp_A01_3", "exp_gfp_A01_4", "exp_rfp_A02_3", "exp_rfp_A02_4"],
+                 "experiment:channel:well:ignore",
+                 id="lone_numeric_slot_stays_ignore_when_it_could_be_the_timepoint"),
+])
+def test_the_inferred_schema(stems, schema):
+    assert infer_schema(stems).schema_str == schema
 
 
 # ── the zipper's own required fields ────────────────────────────────────────

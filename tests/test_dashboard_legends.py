@@ -22,15 +22,10 @@ import pytest
 
 pytest.importorskip("PySide6")
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
 
 from ui import theme  # noqa: E402
 from widgets.well_plate_selector import marker_ink  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _hex(colour) -> str:

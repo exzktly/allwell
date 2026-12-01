@@ -123,14 +123,6 @@ def test_the_dial_fills_within_a_step_and_its_hover_text_names_the_count(qapp):
     assert d._well_tooltip("A01") == "A01: processing — step 2/4"
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-
-    return QApplication.instance() or QApplication([])
-
-
 def test_each_count_line_after_the_first_says_how_long_a_nanowell_takes_and_what_is_left():
     """Reported: during a Cellpose-SAM count the log showed only Cellpose's own "No cell pixels found." every few
     minutes, "it provides no status as to what it is doing". The count's lines now carry the rate and the time left,

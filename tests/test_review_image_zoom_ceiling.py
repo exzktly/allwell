@@ -19,12 +19,6 @@ import pytest
 pytest.importorskip("PySide6")
 
 
-@pytest.fixture
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
 def _ctx(qapp, *, side=2048, nucleus_px=30):
     from PySide6.QtWidgets import QLabel, QScrollArea
 

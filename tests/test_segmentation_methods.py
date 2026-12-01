@@ -4,23 +4,15 @@ model/diameter/thresholds/nucleus-channel. Runs headless (offscreen Qt)."""
 
 from __future__ import annotations
 
-import os
 import sys
 import types
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from PySide6.QtWidgets import QApplication
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _set_method(tab, value: str) -> None:

@@ -9,11 +9,9 @@ event is caught and the timer is always re-armed, so the next tick continues.
 """
 from __future__ import annotations
 
-import os
 import queue
 import types
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import analyze.tab as at
 from analyze.tab import AnalyzeTab

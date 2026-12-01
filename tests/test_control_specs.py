@@ -19,11 +19,6 @@ from ui.controls.build import render_band, render_foot, render_form, render_rows
 from ui.controls.spec import ControlSpec, Option, Placement  # noqa: E402
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 def _choice(**kw):
     base = dict(id="metric", kind=k.CHOICE, label="Metric", place=k.band(), bind="page.metric",
                 options=(Option("a", "Alpha"), Option("b", "Beta"), Option("c", "Gamma", enabled=False, tip="no")))

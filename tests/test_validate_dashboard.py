@@ -6,19 +6,9 @@ Same pattern as `tests/test_concat_dashboard.py` — never the `viewer_app`/
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import pytest
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from datasets.validate.dashboard import ValidateDashboard  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_set_wells_starts_all_no_output(qapp):

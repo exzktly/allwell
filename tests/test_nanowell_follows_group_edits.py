@@ -7,11 +7,7 @@ Driven on the real app, through the real controller entry points.
 """
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def test_on_the_nanowells_page_a_plate_click_in_replicate_mode_toggles_a_solo_well(loaded_app, monkeypatch):

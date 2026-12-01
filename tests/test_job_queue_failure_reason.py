@@ -12,12 +12,8 @@ runs in CI.
 
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from services.job_queue import JobQueue, JobSpec, JobState
 from datasets.job_queue.row import JobRow, failure_reason
@@ -25,11 +21,6 @@ from datasets.job_queue.row import JobRow, failure_reason
 REASON = ("No per-well zips (A01.zip …) in in/ — nothing to process.\n\n"
           "Expected one of:\n  • Selected folder is named \"in\" …\n\n"
           "Folder selected: /data/plate/in")
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _failed_job(message: str, *, cancelled: bool = False) -> JobSpec:

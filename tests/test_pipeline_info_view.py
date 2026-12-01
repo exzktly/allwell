@@ -9,12 +9,7 @@ import types
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtWidgets import QApplication, QWidget
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
+from PySide6.QtWidgets import QWidget
 
 
 def _stub_app(data_dir):

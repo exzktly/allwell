@@ -27,15 +27,9 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from ui import theme  # noqa: E402
 from widgets.segmented_control import SegmentedControl, segment_text_color  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _qss_colors(qss: str) -> dict[str, str]:

@@ -21,22 +21,12 @@ page nobody is looking at being the same silence in a quieter form.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import pytest
 from PySide6.QtCore import QObject, Signal
 
 from datasets.job_queue.controller import JobQueueController
 from datasets.tab import DatasetsTab
 from services.job_queue import JobSpec, JobState
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 class _FakeController(QObject):

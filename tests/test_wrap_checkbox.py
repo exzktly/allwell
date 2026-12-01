@@ -7,12 +7,7 @@ from __future__ import annotations
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtWidgets import QApplication, QSizePolicy
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
+from PySide6.QtWidgets import QSizePolicy
 
 
 _LABEL = "Dry-run cleanup (show what would be deleted, don't delete) — a long label"

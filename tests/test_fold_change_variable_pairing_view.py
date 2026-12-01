@@ -7,16 +7,14 @@ not what the pure function would return if it were called.
 """
 from __future__ import annotations
 
-import os
 import types
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QPushButton, QTableWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QPushButton, QTableWidget
 
 from review.core import fold_change_pairing_view as view
 from review.domain import sample_variables as sv
@@ -42,11 +40,6 @@ class _StubBus:
             return None
 
     plot_options_changed = _Sig()
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _value(vset, vid, label):

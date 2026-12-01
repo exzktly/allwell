@@ -21,23 +21,21 @@ from __future__ import annotations
 import getpass
 import re
 import shutil
-import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
-from services import run_journal as J
 from services.remote_commands import unpack_login_shell_command
 from services.remote_config import RemoteHost
 from services.remote_hold import node_for
 from tests._fake_remote import FakeRemote
 from tests._hold_cluster import Cluster, Script, granted_files
+from tests._remote_run_fixtures import WELLS, _fresh_registry, plate  # noqa: E402,F401
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
-WELLS = ("A01", "B02")
 HOLD = "4001"
 
 
@@ -47,20 +45,6 @@ def host():
         name="gpu", ssh_alias="test-host", remote_project_dir="~/allwell", remote_staging_dir="~/.allwell-staging",
         remote_python="/opt/python", cpu_only=False, extra_args=(), cache_budget_gb=10, measured_bandwidth_mbps=100.0,
         compute_launcher="srun --partition=gpu --gres=gpu:1 --cpus-per-task=8 --time=4:00:00")
-
-
-@pytest.fixture
-def plate(tmp_path, monkeypatch):
-    monkeypatch.setattr(J, "index_path", lambda: tmp_path / "index.json")
-    inp, out = tmp_path / "in", tmp_path / "out"
-    inp.mkdir()
-    out.mkdir()
-    for well in WELLS:
-        with zipfile.ZipFile(inp / f"{well}.zip", "w") as zf:
-            for fov in (1, 2):
-                for ch in ("DAPI", "GFP"):
-                    zf.writestr(f"e_{ch}_{well}_{fov}_T01.tif", b"x" * 64)
-    return inp, out
 
 
 class _Remote:
@@ -143,17 +127,6 @@ def _run_once(plate, host, stop_fetchers):
     while not r.log_q.empty():
         events.append(r.log_q.get_nowait())
     return r, "".join(str(e[1]) for e in events if e[0] in ("line", "done", "error"))
-
-
-@pytest.fixture(autouse=True)
-def _fresh_registry():
-    from services import remote_hold
-
-    remote_hold._NODES.clear()
-    yield
-    for node in remote_hold.live_nodes():
-        node.stop_beating()
-    remote_hold._NODES.clear()
 
 
 def test_a_run_that_fails_leaves_the_node_and_the_rerun_lands_on_it(tmp_path, monkeypatch, plate, host, stop_fetchers):

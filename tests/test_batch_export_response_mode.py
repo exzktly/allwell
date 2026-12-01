@@ -21,13 +21,9 @@ pinning here is the half that is this mode's:
 from __future__ import annotations
 
 import csv
-import os
 
-import pytest
 from types import SimpleNamespace
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 import matplotlib  # noqa: E402
 matplotlib.use("Agg")
@@ -88,13 +84,6 @@ def _data():
 def _rows(path):
     with open(path, newline="") as fh:
         return list(csv.reader(fh))
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-
-    return QApplication.instance() or QApplication([])
 
 
 def _channel_row_stub(cls):

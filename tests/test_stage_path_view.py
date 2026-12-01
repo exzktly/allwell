@@ -7,20 +7,10 @@ that agreement; the path maths itself lives in ``test_ome_stage_layout.py``.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import pytest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from widgets.stage_path_view import StagePathView  # noqa: E402
 from widgets.well_plate_selector import WellPlateSelector  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_cell_rect_is_reported_in_the_plate_s_own_coordinates(qapp):

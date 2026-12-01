@@ -15,14 +15,8 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("matplotlib")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from widgets.plot_card import PlotCard  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture()

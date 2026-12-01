@@ -14,27 +14,19 @@ The assertion is at the boundary the user sees, the plate's own calls
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import datasets.import_loose.worker as worker_mod  # noqa: E402
 from datasets.import_loose.controller import ImportLooseController  # noqa: E402
 
 _SCHEMA = "experiment:channel:well:fov:timepoint"
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _spec(tmp_path, wells=("A01", "A02", "B01")):

@@ -8,21 +8,13 @@ method, the dropdown set, and the per-method parameter panel are covered in
 from __future__ import annotations
 
 import importlib.util
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from PySide6.QtWidgets import QApplication
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_analyze_form_fits_narrow_sidebar(qapp):

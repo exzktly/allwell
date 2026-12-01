@@ -7,21 +7,12 @@ through ``runRequested`` and the real worker, so a control that is offered but w
 
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from services.job_kinds import planned_output
 from tests._datasets_worker import run_worker_to_completion
 from tests.test_subset_raw import CHANNELS, TPS, WELLS, _expected, _members, _raw
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _page_for(src):

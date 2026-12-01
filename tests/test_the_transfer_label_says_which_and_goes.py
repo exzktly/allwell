@@ -12,10 +12,8 @@ real ``AnalyzeTab`` draining its queue; the assertion is on the status text the 
 
 from __future__ import annotations
 
-import os
 import queue
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

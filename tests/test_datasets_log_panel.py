@@ -9,19 +9,10 @@ re-hand-rolled seventh copy on an existing one, fails it.
 
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from datasets.core.log_panel import LogPanelMixin  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _tool_kinds() -> list[str]:

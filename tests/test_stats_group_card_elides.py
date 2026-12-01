@@ -8,13 +8,7 @@ sideways (``tests/test_stats_group_editor_layout.py`` holds that on the page).
 
 from __future__ import annotations
 
-import pytest
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QWidget
-
-
-@pytest.fixture
-def qapp():
-    return QApplication.instance() or QApplication([])
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 
 TEXT = "  (12 sets, 3 solo wells)"

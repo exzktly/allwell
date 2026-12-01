@@ -13,16 +13,10 @@ import numpy as np
 import pandas as pd
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
 
 from review.core import idle_memory, load_controller
 from review.core.app_state import AppState
 from review.data import image_discovery
-
-
-@pytest.fixture
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _filled_ctx():

@@ -24,22 +24,11 @@ form, because the defect lived exactly in the step between the two.
 from __future__ import annotations
 
 import pytest
+from tests._analyze_tab import tab  # noqa: E402,F401
 
 pytest.importorskip("PySide6")
 
 from analyze.tab import _numeric_option_errors            # noqa: E402
-
-
-@pytest.fixture
-def tab(qtbot, monkeypatch):
-    import analyze.run_footer
-
-    monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
-    from analyze.tab import AnalyzeTab
-
-    t = AnalyzeTab()
-    qtbot.addWidget(t)
-    return t
 
 
 def _errors(tab) -> list[str]:

@@ -22,7 +22,6 @@ import os
 import shlex
 import stat
 import subprocess
-import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -30,9 +29,9 @@ import pytest
 
 from services import run_journal as J
 from tests._fake_remote import FakeRemote
+from tests._remote_run_fixtures import WELLS, _pipeline_runner, plate  # noqa: E402,F401
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
-WELLS = ("A01", "B02")
 LIVE_JOB = "4242"
 
 
@@ -85,20 +84,6 @@ def host():
 
 
 @pytest.fixture
-def plate(tmp_path, monkeypatch):
-    monkeypatch.setattr(J, "index_path", lambda: tmp_path / "index.json")
-    inp, out = tmp_path / "in", tmp_path / "out"
-    inp.mkdir()
-    out.mkdir()
-    for well in WELLS:
-        with zipfile.ZipFile(inp / f"{well}.zip", "w") as zf:
-            for fov in (1, 2):
-                for ch in ("DAPI", "GFP"):
-                    zf.writestr(f"e_{ch}_{well}_{fov}_T01.tif", b"x" * 64)
-    return inp, out
-
-
-@pytest.fixture
 def remote(tmp_path, host, monkeypatch):
     from services.remote_runner import RemoteRunner
     from services.remote_upload import DatasetCache
@@ -128,18 +113,6 @@ def _opts(**extra):
     return {"filename_schema": SCHEMA, "filename_sep": "_",
             "fluor_tokens": ["GFP"], "nuclear_token": "DAPI",
             "csv_prefix": "measurements", **extra}
-
-
-def _pipeline_runner(host, stop_fetchers):
-    import services.pipeline_runner as pr
-    from services.remote_runner import RemoteRunner
-
-    r = pr.PipelineRunner()
-    r._remote = host
-    r._remote_runner = RemoteRunner(host)
-    stop_fetchers(r._remote_runner)
-    r._journal_spec = {"opts": {}}
-    return r
 
 
 def _first_session_is_running(plate, host, remote, stop_fetchers) -> str:

@@ -19,23 +19,16 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from datasets.import_loose import import_loose_compute as compute  # noqa: E402
 from datasets.import_loose import view as view_mod  # noqa: E402
 
 _SCHEMA = "experiment:channel:well:fov:timepoint"
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _plate(folder, *, wells=("A01", "A02", "B01"), fovs=3, channels=("GFP", "DAPI")):

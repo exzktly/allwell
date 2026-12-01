@@ -291,12 +291,6 @@ def test_a_chained_analyze_job_runs_with_the_converter_s_roles(qapp, tab, tmp_pa
     assert "recorded by the converter" in tab._detection_note
 
 
-@pytest.fixture
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
 # ── what the queue row says ──────────────────────────────────────────────────
 
 def test_the_row_names_a_blank_unchained_job_and_the_deferred_layout(qtbot):

@@ -7,10 +7,6 @@ redraw through the real app can show. Full-app: slow lane.
 
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def test_the_tab_notes_its_sample_above_the_cap(loaded_app, monkeypatch):

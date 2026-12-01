@@ -2,19 +2,9 @@
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import pytest
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from datasets.merge_plates.dashboard import MergePlatesDashboard  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_set_wells_tracks_origin(qapp):

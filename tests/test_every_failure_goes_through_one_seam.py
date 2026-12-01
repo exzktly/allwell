@@ -28,11 +28,9 @@ from __future__ import annotations
 
 import ast
 import inspect
-import os
 import time
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from services import pipeline_runner
 

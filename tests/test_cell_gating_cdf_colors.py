@@ -9,10 +9,8 @@ panel at the end instead of where the empty channel actually was.
 """
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

@@ -11,16 +11,7 @@ import pytest
 from PySide6.QtGui import QFont, QPalette
 
 from ui import text_roles as tr
-from ui import theme
-
-
-@pytest.fixture(params=theme.available_themes())
-def sheet(qapp, request):
-    theme.apply_theme(request.param)
-    qapp.setStyleSheet(theme.qss())
-    yield theme
-    theme.apply_theme("blue")
-    qapp.setStyleSheet("")
+from tests._theme_sheets import sheet  # noqa: E402,F401
 
 
 def _drawn(label):

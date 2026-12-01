@@ -19,20 +19,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from tests._analyze_tab import tab  # noqa: E402,F401
 
 pytestmark = pytest.mark.qt
-
-
-@pytest.fixture
-def tab(qtbot, monkeypatch):
-    import analyze.run_footer
-
-    monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
-    from analyze.tab import AnalyzeTab
-
-    t = AnalyzeTab()
-    qtbot.addWidget(t)
-    return t
 
 
 def _pick(tab, method: str) -> None:

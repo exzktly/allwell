@@ -198,12 +198,6 @@ def test_a_dropped_image_fails_verification_rather_than_passing_as_a_merge(tmp_p
 
 
 # ── through the real page ────────────────────────────────────────────────────
-@pytest.fixture(scope="module")
-def qapp():
-    import os
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def test_the_page_accepts_raw_datasets_merges_them_and_offers_no_review(qapp, tmp_path):

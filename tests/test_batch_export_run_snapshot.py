@@ -24,7 +24,6 @@ the defects are in the *sequence* of reads, not in any widget.
 """
 from __future__ import annotations
 
-import os
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -32,22 +31,15 @@ from types import SimpleNamespace
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QHBoxLayout, QWidget,
+    QHBoxLayout, QWidget,
 )
 
 from review.features.batch_export.base_panel import BatchExportPanel  # noqa: E402
 from tests._repo_scan import parse_source
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # ── item 104: the value-column scope restores what was there ────────────────
@@ -300,7 +292,6 @@ def test_picking_one_control_replaces_the_inherited_mapping(qapp):
     texts = [s._fc_ctrl_combo.itemText(i) for i in range(s._fc_ctrl_combo.count())]
     assert BatchExportPanel._FC_PER_SAMPLE_LABEL not in texts
     assert s._fc_ctrl_combo.currentText() == "B01"
-
 
 
 # ── item 8: the scatter axes are read once per run, not once per job ────────

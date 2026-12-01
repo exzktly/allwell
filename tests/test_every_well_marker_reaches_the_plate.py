@@ -24,10 +24,8 @@ Two halves, both decided here:
 from __future__ import annotations
 
 import ast
-import os
 import re
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

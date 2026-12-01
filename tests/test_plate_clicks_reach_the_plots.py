@@ -21,10 +21,6 @@ the state was written and the plots did not read it.
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def _on_bar_plots(app):

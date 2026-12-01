@@ -10,9 +10,7 @@ its real source lacks is refused, naming it, rather than quietly keeping less.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

@@ -23,14 +23,11 @@ cells, which is worse than no file.
 from __future__ import annotations
 
 import copy
-import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 import matplotlib  # noqa: E402
 matplotlib.use("Agg")
@@ -319,12 +316,6 @@ def test_a_run_s_shortfalls_are_counted_rather_than_all_printed():
 
 # ── every mode declares panels and a cell scope ─────────────────────────────
 
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-
-    return QApplication.instance() or QApplication([])
-
 
 def test_every_mode_declares_the_panels_its_figure_actually_draws():
     """Counted against the figure builder's own subplot count.
@@ -464,7 +455,6 @@ def test_the_per_cell_file_names_the_wells_its_scope_asked_for(tmp_path,
     import review.features.batch_export._cell_rows as cr
 
     frames = {"A01": _frame(3, "A01"), "A02": _frame(2, "A02")}
-    monkeypatch.setattr(cr, "get_rows", lambda ctx, w: frames[w], raising=False)
     monkeypatch.setattr("review.data.data_loading.get_rows",
                         lambda ctx, w: frames[w])
     monkeypatch.setattr(cr, "figure_names_map", lambda ctx: {})

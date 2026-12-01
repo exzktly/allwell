@@ -16,13 +16,11 @@ import os
 import subprocess
 import threading
 import time
-import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
-from services import run_journal as J
 from services.remote_commands import _compose_reservation_cmd
 from services.remote_reservation import (
     _release_script,
@@ -31,9 +29,9 @@ from services.remote_reservation import (
     reservation_paths,
 )
 from tests._fake_remote import FakeRemote
+from tests._remote_run_fixtures import WELLS, plate  # noqa: E402,F401
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
-WELLS = ("A01", "B02")
 SOURCED = "[test] the job sourced the command file it was handed"
 
 
@@ -209,20 +207,6 @@ def remote(tmp_path, host, monkeypatch):
     fake.jobs = jobs
     yield fake
     jobs.reap()
-
-
-@pytest.fixture
-def plate(tmp_path, monkeypatch):
-    monkeypatch.setattr(J, "index_path", lambda: tmp_path / "index.json")
-    inp, out = tmp_path / "in", tmp_path / "out"
-    inp.mkdir()
-    out.mkdir()
-    for well in WELLS:
-        with zipfile.ZipFile(inp / f"{well}.zip", "w") as zf:
-            for fov in (1, 2):
-                for ch in ("DAPI", "GFP"):
-                    zf.writestr(f"e_{ch}_{well}_{fov}_T01.tif", b"x" * 64)
-    return inp, out
 
 
 def _run(plate, host, stop_fetchers, **opts_extra) -> tuple[object, str]:

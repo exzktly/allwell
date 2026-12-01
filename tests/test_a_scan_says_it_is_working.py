@@ -16,21 +16,14 @@ and never wrote it to the label leaves exactly the frozen page this fixes.
 
 from __future__ import annotations
 
-import os
 import time
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 pytest.importorskip("nd2")
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _recording(page):

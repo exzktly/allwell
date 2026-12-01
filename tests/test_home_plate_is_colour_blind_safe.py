@@ -49,15 +49,6 @@ MIN_CONTRAST = 3.0
 DIAL_STATES = (hc.CELL_PARTIAL,)
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    import os
-
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
 @pytest.fixture(autouse=True)
 def _restore_theme(qapp):
     """``apply_theme`` is global state; put the baseline back afterwards."""

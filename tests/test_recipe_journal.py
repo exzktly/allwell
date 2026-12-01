@@ -12,10 +12,8 @@ while the app was down.
 from __future__ import annotations
 
 import json
-import os
 import time
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QObject, Signal

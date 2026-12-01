@@ -15,22 +15,14 @@ Nothing could see it, because every existing check reads the markdown source.
 
 from __future__ import annotations
 
-import os
 import pathlib
 import re
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 MANUAL = REPO_ROOT / "_Docs" / "Markdowns" / "README_WellViewer.md"
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture(scope="module")

@@ -9,13 +9,10 @@ every pass.
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,13 +54,6 @@ def test_the_hint_names_the_control_as_a_button_and_carries_no_ellipsis():
     assert "Open" in NO_DATASET_HINT and "button" in NO_DATASET_HINT, (
         "the hint must still name the control by the label it wears, and say "
         "that it is a button")
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def test_an_action_button_replaces_the_hint_rather_than_joining_it(qapp):

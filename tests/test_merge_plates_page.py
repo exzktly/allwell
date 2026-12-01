@@ -5,21 +5,11 @@ Same pattern as ``tests/test_validate_page.py`` / ``tests/test_subset_page.py``.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import pytest
-from PySide6.QtWidgets import QApplication
 
 from tests._datasets_worker import run_worker_to_completion  # noqa: E402
 
 from tests.fixtures.dataset_builder import build_dataset  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # One shared implementation — the six copies of this helper all failed

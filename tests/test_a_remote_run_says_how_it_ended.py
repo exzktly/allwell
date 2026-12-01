@@ -22,11 +22,9 @@ the log lines and what the Slurm indicator is told.
 from __future__ import annotations
 
 import io
-import os
 import types
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 

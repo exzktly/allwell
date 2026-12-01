@@ -42,10 +42,9 @@ from review.features.nanowell._section_controls import (  # noqa: E402,F401 — 
 )
 from review.features.nanowell.details_view import build_details_panel
 from review.features.nanowell.variables_view import build_variable_controls
-from review.features.nanowell.window_view import build_popout_chrome, build_popout_window_controls, build_window_strip
+from review.features.nanowell.window_view import build_popout_chrome, build_window_strip
 from review.features.nanowell import _goto_controller as gtc
 from review.features.nanowell.identity_view import build_blink_timer
-from review.features.nanowell.popout_view import build_popout_view_controls
 from review.features.nanowell.qc_view import build_qc_controls, refresh_qc_controls
 from review.features.nanowell.subset_view import build_subset_control
 from review.core.inspector_panels import as_display_row, make_data_page, make_popover_button
@@ -646,14 +645,17 @@ def _crops_header(ctx, parent) -> QWidget:
 
 
 def _open_popout(ctx) -> None:
-    """Show the pop-out. A window first opened at a desk and opened again after phone layout came on folds its controls
-    away once, as one built on a phone does; the person's own Show / Hide controls choice stands after that."""
+    """Show the pop-out, its Controls panel beside the figure at a desk and a sheet over it on a phone. A window first
+    opened at a desk and opened again after phone layout came on closes its panel once, as one built on a phone does;
+    the person's own Controls choice stands after that."""
     window = _popout_window(ctx)
-    if nw_phone.on_phone() and not getattr(window, "_folded_for_phone", False):
+    phone = nw_phone.on_phone()
+    window.place_panel(sheet=phone)
+    if phone and not getattr(window, "_folded_for_phone", False):
         toggle = ctx.widgets.get_or_none("_nw_popout_controls_btn")
         if toggle is not None:
-            toggle.setChecked(True)
-    window._folded_for_phone = nw_phone.on_phone() or getattr(window, "_folded_for_phone", False)
+            toggle.setChecked(False)
+    window._folded_for_phone = phone or getattr(window, "_folded_for_phone", False)
     window.show_raised()
 
 
@@ -665,29 +667,25 @@ def _popout_window(ctx):
         return window
     from widgets.plot_card import PlotCard
 
+    from review.features.nanowell.popout_panel_view import build_popout_panel
+
     window = _PopoutWindow(ctx.window)
     window.setWindowTitle("Nanowell crops")
     layout = QVBoxLayout(window)
     layout.setContentsMargins(0, 0, 0, 0)
-    # One wrapping toolbar rather than three stacked rows: the controls pack onto as few lines as the width allows,
-    # in the order image → panels → window → actions, and folded away together by the chrome bar.
-    rows = _flow_controls(window, _popout_controls(ctx, window),
-                          build_popout_view_controls(ctx, window, timepoint_text),
-                          build_popout_window_controls(ctx, window),
-                          last=(ctx.widgets.get("_nw_popout_go_to_btn"), ctx.widgets.get("_nw_popout_save_btn")))
-    for combo in rows.findChildren(QComboBox):
-        # A combo sizes to its longest entry (a metric's whole name), which made the row wider than a phone; it takes
-        # room for twelve characters and elides the rest, its list still showing every entry in full.
-        combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        combo.setMinimumContentsLength(12)
-    # On a phone the figure is what the window is for and a screen is short, so the controls start folded away behind
-    # "Show controls": opened first they filled the window and left the figure off the screen.
-    layout.addLayout(build_popout_chrome(ctx, window, rows, hidden=nw_phone.on_phone()))
-    layout.addWidget(rows)
+    # The controls are a panel of the design's inspector rows (``popout_panel_view``): beside the figure at a desk, a
+    # sheet over it on a phone, where the figure is what the window is for and the panel starts closed.
+    panel = build_popout_panel(ctx, window, timepoint_text)
+    layout.addLayout(build_popout_chrome(ctx, window, panel, hidden=nw_phone.on_phone()))
+    body = QHBoxLayout()
+    body.setContentsMargins(0, 0, 0, 0)
     card = PlotCard(window, figsize=(_FIG_W, _FIG_H * 0.8), constrained=False, header=False)
     card.setFigureTitle("")
-    layout.addWidget(card)
-    window.resize(900, 640)
+    body.addWidget(card, 1)
+    layout.addLayout(body, 1)
+    window.set_panel(panel, body)
+    window.place_panel(sheet=nw_phone.on_phone())
+    window.resize(1180, 680)
     ctx.widgets.register("_nw_popout", window)
     ctx.widgets.register("_nw_popout_card", card)
     ctx.widgets.register("_nw_popout_fig", card.figure)
@@ -711,44 +709,6 @@ def _popout_window(ctx):
     return window
 
 
-def _flow_controls(window, *rows, last=()) -> QWidget:
-    """The widgets of each box layout in *rows*, moved in order into one wrapping toolbar. A layout's stretch is
-    dropped (a flow has no right edge to push against) and a row's widgets stay in the order it added them, so the
-    builders keep describing their own controls and this decides how they are arranged."""
-    from widgets.flow_layout import FlowLayout, sync_flow_height
-
-    host = QWidget(window)
-    host.setObjectName("NanowellPopoutControls")
-    flow = FlowLayout(host, margin=8, h_spacing=8, v_spacing=6)
-    sync_flow_height(host)
-    widgets = []
-    for row in rows:
-        while row.count():
-            widget = row.takeAt(0).widget()
-            if widget is not None:
-                widgets.append(widget)
-    # Actions (Go to nanowell, Save) close the toolbar whichever row built them; the rest keep the order built.
-    closing = [w for w in widgets if w in last]
-    for widget in [w for w in widgets if w not in last] + closing:
-        widget.setParent(host)
-        flow.addWidget(widget)
-    return host
-
-
-def _popout_controls(ctx, window) -> QHBoxLayout:
-    """The pop-out's own row of controls, so its crops are set where they are looked at: the image channel, the
-    display range, the counted cells, the numbers and the labels on the crops, and **Go to nanowell**. Each is the
-    page's one setting (the strip and the Extremes view show the same), kept in step by ``refresh_controls``."""
-    row = QHBoxLayout()
-    row.addWidget(render_setting(ctx, "image_channel", "_nw_popout_image_channel_cb"))
-    row.addWidget(render_setting(ctx, "crop_cells", "_nw_popout_cells_box"))
-    row.addWidget(render_setting(ctx, "popout_metrics", "_nw_popout_metrics_box"))
-    row.addWidget(render_setting(ctx, "popout_labels", "_nw_popout_labels_box"))
-    row.addStretch(1)
-    row.addWidget(render_setting(ctx, "go_to_popout", "_nw_popout_go_to_btn"))
-    return row
-
-
 class _PopoutWindow(QDialog):
     """The pop-out's window: a non-modal ``QDialog`` owned by the app's window, as every other free-standing window in
     Review is (the per-sample control editor, the focus curve, the gating optimizer). A dialog is a transient window
@@ -761,6 +721,21 @@ class _PopoutWindow(QDialog):
         # The title bar's minimise and maximise buttons. ``Qt.Dialog`` already holds the ``Qt.Window`` bit, so setting
         # that flag changed nothing and a dialog's title bar has neither: the hints themselves are what add them.
         self.setWindowFlags(self.windowFlags() | Qt.WindowMinMaxButtonsHint)
+        self._panel, self._body = None, None
+
+    def set_panel(self, panel, body) -> None:
+        """The Controls panel, and the row (*body*) it stands in beside the figure at a desk."""
+        self._panel, self._body = panel, body
+
+    def place_panel(self, *, sheet: bool) -> None:
+        """The panel beside the figure (a desk) or over its lower part (*sheet*, a phone)."""
+        if self._panel is not None:
+            self._panel.place(self._body, sheet=sheet)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().resizeEvent(event)
+        if self._panel is not None:
+            self._panel.fit()                           # a sheet keeps to the window's width and lower part
 
     def keep_above_after_choices(self, menus) -> None:
         """Bring the window back to the front when a choice made in it closes a popup. A menu or a combo's list is a

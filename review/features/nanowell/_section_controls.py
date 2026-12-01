@@ -454,21 +454,26 @@ SECTION_SPECS = SECTION_SPECS + CROP_SPECS
 
 
 class _Capture:
-    """A rows host that hands the widget back, for a home whose layout the caller owns."""
+    """A rows host that hands the widget back, for a home whose layout the caller owns. *inspector*: the home is an
+    inspector row, so a single on/off setting is built as a switch (``ui.controls.build.render_rows``)."""
+
+    def __init__(self, inspector: bool = False) -> None:
+        self.inspector = inspector
 
     def add_row(self, caption, *widgets):
         self.widgets = widgets
         return widgets[0]
 
 
-def render_setting(ctx, spec_id: str, name: str):
+def render_setting(ctx, spec_id: str, name: str, *, inspector: bool = False):
     """Render the spec *spec_id* once, for one home, and register its widget under *name* (that home's registry name).
     Returns the widget, which the caller places in its own layout: a setting's state is one, its widgets many, and the
-    page's binder keeps every one on it."""
+    page's binder keeps every one on it. *inspector*: the caller puts it in an inspector row (the crops pop-out's
+    panel), where an on/off setting is a switch."""
     from ui.controls.build import render_rows
 
     spec = next(s for s in SECTION_SPECS if s.id == spec_id)
-    bound = render_rows(_Capture(), [spec], ctx.widgets.get("_nw_binder"))[spec_id]
+    bound = render_rows(_Capture(inspector), [spec], ctx.widgets.get("_nw_binder"))[spec_id]
     ctx.widgets.register(name, bound.widget)
     return bound.widget
 

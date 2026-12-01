@@ -153,7 +153,6 @@ UNRESOLVED_WHEN_REVIVED = frozenset({
     "review/features/nanowell/sections_panel.py: #NanowellDisplaySection",
     "review/features/nanowell/status_view.py: #NanowellStatusLine",
     "review/features/nanowell/subset_view.py: #NanowellSubsetEditor",
-    "review/features/nanowell/tab_view.py: #NanowellPopoutControls",
     "review/features/nanowell/tab_view.py: #NanowellZoomLabel",
     "review/features/nanowell/tab_view.py: #_nw_display_range_btn",
     "review/features/nanowell/window_view.py: #NanowellWindowStrip",

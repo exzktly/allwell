@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineE
 from review.features.nanowell import _window_controller as wnc
 from review.features.nanowell._section_controls import SECTION_SPECS, render_setting
 from ui.controls.binding import bound_of
-from widgets.flow_layout import FlowLayout, flow_group, sync_flow_height
+from widgets.flow_layout import FlowLayout, sync_flow_height
 from ui import buttons
 from ui import theme
 
@@ -141,10 +141,11 @@ def build_window_strip(ctx, parent) -> QWidget:
     return strip
 
 
-def build_popout_window_controls(ctx, window) -> QHBoxLayout:
-    """The pop-out's row for the window: **Show** (this nanowell | the window | flagged), **Layout**, and ◀ Page k of
-    n ▶. The controls are specs of ``_section_controls`` (``POPOUT_WINDOW_SPECS``) rendered once here; each caption
-    travels with its box in a group, and a group is shown while one of its controls is. The hex composite's
+def build_popout_window_controls(ctx, window, rows) -> None:
+    """The pop-out's rows for what it shows, in *rows* (the Controls panel's ``ColumnRows``): **Show** (this nanowell |
+    the window | flagged), **Layout**, and ◀ Page k of n ▶. The controls are specs of ``_section_controls``
+    (``POPOUT_WINDOW_SPECS``) rendered once here, each row its caption on the left and its control on the right, and a
+    row shown while one of its controls is. The hex composite's
     timepoints are the **Timepoints** menu's, drawn side by side (``popout_view``), so there is no stepper here. While
     the window is shown, **Go to nanowell** is hidden: it names one nanowell, and the figure is of many from several
     wells. **Color** (the hex layout only) chooses what the composite's stripes say, **Sort** and its order what its
@@ -154,10 +155,10 @@ def build_popout_window_controls(ctx, window) -> QHBoxLayout:
     binder = ctx.widgets.get("_nw_binder")
 
     def grouped(caption: str, *spec_ids: str):
-        widgets = [render_setting(ctx, spec_id, ctx_name(spec_id)) for spec_id in spec_ids]
-        group = flow_group(window, QLabel(caption, window), *widgets) if caption else flow_group(window, *widgets)
-        binder.attach_group(group, [bound_of(w) for w in widgets])
-        return group
+        widgets = [render_setting(ctx, spec_id, ctx_name(spec_id), inspector=True) for spec_id in spec_ids]
+        row = rows.add_row(caption, *widgets)
+        binder.attach_group(row, [bound_of(w) for w in widgets])
+        return row
 
     def ctx_name(spec_id: str) -> str:
         return next(s.registry for s in SECTION_SPECS if s.id == spec_id)
@@ -167,13 +168,11 @@ def build_popout_window_controls(ctx, window) -> QHBoxLayout:
     buttons.set_icon(following, "chevron-right")
     page = QLabel("", window)
     pager = (prev, page, following)
-    row = QHBoxLayout()
-    # Each caption travels with its box in a group, and a group is hidden whole so no caption is left without its box.
+    # Each row is hidden whole, so no caption is left without its control.
     for caption, ids in (("Show", ("popout_source",)), ("Layout", ("popout_layout",)), ("Color", ("popout_colour",)),
                          ("Sort", ("popout_sort", "popout_order")), ("Corner", ("popout_corner",))):
-        row.addWidget(grouped(caption, *ids))
-    for widget in pager:
-        row.addWidget(widget)
+        grouped(caption, *ids)
+    pages_row = rows.add_row("", prev, page, following)
 
     def refresh() -> None:
         st = _state(ctx)
@@ -185,6 +184,7 @@ def build_popout_window_controls(ctx, window) -> QHBoxLayout:
         page.setText(f"Page {st.window_page + 1} of {pages}")
         for widget in pager:
             widget.setVisible(many and pages > 1)
+        pages_row.setVisible(many and pages > 1)
 
     prev.clicked.connect(lambda _=False: wnc.step_window_page(ctx, -1))
     following.clicked.connect(lambda _=False: wnc.step_window_page(ctx, 1))
@@ -194,15 +194,17 @@ def build_popout_window_controls(ctx, window) -> QHBoxLayout:
     reg.register("_nw_popout_page_next", following)
     reg.register("_nw_popout_window_refresh", refresh)
     refresh()
-    return row
 
 
-_HIDE_TIP = "Hide the pop-out's control rows to give the figure the whole window; show them again here."
-def build_popout_chrome(ctx, window, rows, hidden: bool = False) -> QHBoxLayout:
-    """The bar above the pop-out's control rows, always visible: **Hide controls** (and **Show controls**) folds
-    the rows away — the figure takes the whole window — and **Reset zoom** returns the hex composite to the whole
-    of it after the wheel or a drag moved it. *rows* is the widget holding the control rows, folded away from the start
-    when *hidden* (a phone's window opens on the figure).
+_CONTROLS_TIP = ("The pop-out's controls: beside the figure at a desk, over it on a phone. Pressed in while they are "
+                 "shown; their ✕ closes them too.")
+
+
+def build_popout_chrome(ctx, window, panel, hidden: bool = False) -> QHBoxLayout:
+    """The bar above the pop-out's figure, always visible: **Controls**, pressed in while the Controls panel is shown
+    (the app's one way of saying a panel is open: the button keeps its name and is checked), and **Reset zoom**, which
+    returns the hex composite to the whole of it after the wheel or a drag moved it. *panel* is the Controls panel,
+    closed from the start when *hidden* (a phone's window opens on the figure); its own ✕ unchecks the button.
 
     Registers ``_nw_popout_controls_btn``, ``_nw_popout_reset_zoom_btn`` and ``_nw_popout_zoom_refresh`` (the reset
     button shown for the hex layout in Window mode and enabled while the view is not whole — the controller calls it
@@ -211,24 +213,23 @@ def build_popout_chrome(ctx, window, rows, hidden: bool = False) -> QHBoxLayout:
     toggle.setCheckable(True)
     toggle.setToolButtonStyle(Qt.ToolButtonTextOnly)
     toggle.setProperty("variant", "default")
-    toggle.setToolTip(_HIDE_TIP)
+    toggle.setText("Controls")
+    toggle.setToolTip(_CONTROLS_TIP)
     reset = render_setting(ctx, "popout_reset_zoom", "_nw_popout_reset_zoom_btn")
-
-    def set_hidden(hidden: bool) -> None:
-        rows.setVisible(not hidden)
-        toggle.setText("Show controls ▸" if hidden else "Hide controls ▾")
 
     def zoom_refresh() -> None:
         ctx.widgets.get("_nw_binder").refresh()
 
-    toggle.toggled.connect(set_hidden)
+    toggle.toggled.connect(panel.setVisible)
+    panel.closed.connect(lambda: toggle.setChecked(False))
     reg = ctx.widgets
     reg.register("_nw_popout_controls_btn", toggle)
     reg.register("_nw_popout_zoom_refresh", zoom_refresh)
-    toggle.setChecked(hidden)
-    set_hidden(hidden)
+    toggle.setChecked(not hidden)
+    panel.setVisible(not hidden)
     zoom_refresh()
     bar = QHBoxLayout()
+    bar.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.sm, 0)
     bar.addWidget(toggle)
     bar.addStretch(1)
     bar.addWidget(reset)

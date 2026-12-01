@@ -48,16 +48,27 @@ def test_the_pop_out_opens_on_its_figure_with_the_controls_folded_away(qtbot, tm
     ctx, popout = _open_popout(qtbot, tmp_path, qapp, screen)
     card = ctx.widgets.get("_nw_popout_card")
     toggle = ctx.widgets.get("_nw_popout_controls_btn")
-    assert toggle.isChecked() and toggle.text() == "Show controls ▸"
+    assert not toggle.isChecked() and toggle.text() == "Controls"
     assert not ctx.widgets.get("_nw_popout_tps_btn").isVisibleTo(popout)
     top = card.mapTo(popout, card.rect().topLeft()).y()
     assert top < popout.height() * 0.25, f"the figure starts {top} px down a {popout.height()} px window"
     toggle.click()                                    # the controls are one tap away, and open they fit the width
     _pump(qapp, 20)
     assert ctx.widgets.get("_nw_popout_tps_btn").isVisibleTo(popout)
+    # Open, the Controls panel is a sheet over the figure's lower part, the window's width, and the figure stays where
+    # it was rather than being pushed down by the controls.
+    from review.features.nanowell.popout_panel_view import PopoutPanel
+
+    (panel,) = popout.findChildren(PopoutPanel)
+    assert panel.is_sheet() and panel.width() == popout.width() and panel.geometry().bottom() == popout.height() - 1
+    assert panel.y() > popout.height() * 0.3, f"the sheet starts {panel.y()} px down a {popout.height()} px window"
+    assert card.mapTo(popout, card.rect().topLeft()).y() == top
     for name in ("_nw_popout_image_channel_cb", "_nw_popout_source_cb"):
         combo = ctx.widgets.get(name)
-        assert combo.width() < popout.width() * 0.6, f"{name} is as wide as its longest entry"
+        # A row's pop-up takes the rest of its row, but asks for no more than a few characters, never its longest
+        # entry's width, and stays inside the sheet.
+        assert combo.minimumSizeHint().width() < popout.width() * 0.6, f"{name} asks for its longest entry's width"
+        assert combo.mapTo(panel, combo.rect().topRight()).x() < panel.width(), f"{name} runs past the sheet"
 
 
 def test_a_footer_too_long_for_the_figure_is_cut_with_a_line_saying_so():

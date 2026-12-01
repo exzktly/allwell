@@ -24,9 +24,6 @@ RETIRED = ("Done ✕", "Hide controls")
 
 #: ``(file, literal)`` kept, with why.
 KEPT: dict[tuple[str, str], str] = {
-    ("review/features/nanowell/window_view.py", "Hide controls ▾"):
-        "kept: a disclosure toggle inside the crops pop-out (it folds the pop-out's own "
-        "rows), not the close of a panel",
 }
 
 

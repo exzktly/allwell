@@ -191,22 +191,15 @@ UNRESOLVED_WHEN_REVIVED = frozenset({
 
 
 def _import_every_pane_sheet() -> None:
-    """Import every module that adds rules to the application sheet.
+    """Add every page's rules to the application sheet, as the shell does before it applies it.
 
-    A pane registers its own rules with ``ui.component_qss.register_pane_sheet`` when its module is imported
-    (``ui/`` may not import a pane), so ``theme.qss()`` holds only the panes this process has imported so far — in
-    a lane, whatever earlier files on the same worker happened to load. The app imports every pane before it styles
-    anything, so the guard does too, finding the registrants by scanning the tree rather than by a list that would
-    go stale."""
-    import importlib
+    A page adds its rules to ``theme.qss()`` only when its sheet module is imported (``ui/`` may not import a pane),
+    so without this the sheet holds only the pages this process happened to import already — in a lane, whatever
+    earlier files on the same worker loaded — and the guard's answer depended on test order. The shell calls
+    ``review.register_pane_sheets()`` first (``allwell.AllWellApp._apply_stylesheet``); the guard calls the same."""
+    from review import register_pane_sheets
 
-    from tests._repo_scan import python_sources, rel
-
-    for path in python_sources():
-        name = rel(path)
-        if name == "ui/component_qss.py" or "register_pane_sheet(" not in path.read_text(encoding="utf-8"):
-            continue
-        importlib.import_module(name[:-3].replace("/", "."))
+    register_pane_sheets()
 
 
 @lru_cache(maxsize=1)

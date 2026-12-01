@@ -102,7 +102,8 @@ ELIDES = "elidesText"
 
 
 def _elides_on_purpose(w: QWidget) -> bool:
-    return bool(w.property(ELIDES)) and w.toolTip() == w.text()
+    # The whole text leads the tooltip; a description may follow it as a second paragraph.
+    return bool(w.property(ELIDES)) and w.toolTip().split("\n\n", 1)[0] == w.text()
 
 
 def clipped_text(window: QWidget) -> list[Finding]:

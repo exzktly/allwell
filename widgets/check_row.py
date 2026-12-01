@@ -68,6 +68,12 @@ class CheckRow(QCheckBox):
         super().setText(text)
         self.setToolTip(text)
 
+    def setToolTip(self, tip: str) -> None:  # noqa: N802 - Qt naming
+        """The whole name always leads the tooltip, since the row may show it cut short; a host's own tip (an
+        option's description) follows it as a second paragraph rather than replacing it."""
+        name = self.text()
+        super().setToolTip(name if not tip or tip == name else f"{name}\n\n{tip}")
+
     def hitButton(self, pos) -> bool:  # noqa: N802 - Qt naming
         return self.rect().contains(pos)
 

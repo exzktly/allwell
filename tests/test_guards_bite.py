@@ -6561,6 +6561,33 @@ def test_spec_label_check_catches_a_hidden_or_cut_label(qtbot):
     assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
 
 
+def test_spec_label_check_reads_a_captioned_command_row_across_its_caption_and_button(qtbot):
+    """A command on a captioned inspector row (Bar Plots' *Order* ▸ *Reset*) names itself across the row: clean while
+    the caption is shown, a finding once the caption is lost — and a plain command still needs its whole label."""
+    from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+    from ui.controls import spec as k
+    from ui.controls.binding import Binder, MappingStore
+    from ui.controls.build import ColumnRows, render_rows
+    from ui.controls.spec import ControlSpec
+
+    spec = ControlSpec(id="reset_order", kind=k.ACTION, label="Reset order", place=k.appearance("Display"),
+                       button=k.QUIET, on_press=lambda s: None, extra={"row_caption": "Order", "row_button": "Reset"})
+    win = QWidget()
+    qtbot.addWidget(win)
+    binder = Binder(MappingStore({}))
+    built = render_rows(ColumnRows(win, QVBoxLayout(win)), [spec], binder)
+    binder.refresh()
+    win.resize(400, 120)
+    win.show()
+    QApplication.processEvents()
+    assert built["reset_order"].widget.text() == "Reset"
+    assert lc.spec_labels_clipped(win) == []
+    lc._caption_of(built["reset_order"].widget, built["reset_order"]).hide()     # the caption lost
+    assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
+
+
 def test_spec_label_check_reads_a_form_s_buddy_label_and_only_one_naming_the_control(qtbot):
     """A control placed in a ``FormGrid`` by a host that records no caption is named by the label whose Qt buddy is
     its field — counted when its text is the spec's label, and only then."""
@@ -6635,3 +6662,79 @@ def test_spec_value_check_skips_a_heading_and_still_catches_a_wrong_entry(qtbot)
     combo.setCurrentIndex(1)
     combo.blockSignals(False)
     assert [f.check for f in lc.spec_values_wrong(win)] == ["spec value"]
+
+
+# ── ``cut off``: a control past its scroll area's right edge with no sideways scroll bar (``tests/_layout_checks.py``) ──
+
+def _segmented_in_area(qtbot, width: int):
+    """A four-segment control (the *Show* row's Bars, Beeswarm, Violin, Histogram) in a row of a scroll area about
+    *width* px wide. The row's holder does not report its width to the area (an ``Ignored`` horizontal policy), so the
+    content widget takes the viewport's width and a row wider than that spills past the edge instead of scrolling —
+    the content fits, and ``scroll`` is satisfied."""
+    from PySide6.QtWidgets import (
+        QApplication, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    )
+
+    from widgets.segmented_control import SegmentedControl
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    outer = QVBoxLayout(win)
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    body = QWidget()
+    rows = QVBoxLayout(body)
+    holder = QWidget()
+    holder.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+    row = QHBoxLayout(holder)
+    row.addWidget(QLabel("Show"))
+    seg = SegmentedControl()
+    for text in ("Bars", "Beeswarm", "Violin", "Histogram"):
+        seg.addSegment(text)
+    seg.setMinimumWidth(seg.sizeHint().width())
+    row.addWidget(seg)
+    rows.addWidget(holder)
+    area.setWidget(body)
+    outer.addWidget(area)
+    win.resize(width, 200)
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    return win, seg
+
+
+def test_cut_off_check_catches_a_segmented_control_past_the_area_s_edge(qtbot):
+    from tests import _layout_checks as lc
+
+    seg_width = 200
+    win, seg = _segmented_in_area(qtbot, seg_width)
+    found = lc.cut_off_controls(win)
+    assert [f.check for f in found] == ["cut off"], f"at {seg_width} px: {found}"
+    assert found[0].widget.startswith("SegmentedControl"), "the segmented control is named, not each segment"
+    # The generic check is satisfied — the content widget is exactly the viewport's width — which is the gap.
+    assert lc.clipped_scroll_content(win) == []
+
+
+def test_cut_off_check_passes_a_row_that_fits(qtbot):
+    from tests import _layout_checks as lc
+
+    seg_width = 4 * 200
+    win, seg = _segmented_in_area(qtbot, seg_width)
+    assert lc.cut_off_controls(win) == [], f"at {seg_width} px"
+
+
+def test_cut_off_check_leaves_a_scrolling_area_to_its_scroll_bar(qtbot):
+    """With the horizontal scroll bar showing, the end of the row can be reached: not cut off."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QScrollArea
+
+    from tests import _layout_checks as lc
+
+    win, _seg = _segmented_in_area(qtbot, 200)
+    area = win.findChild(QScrollArea)
+    area.setWidgetResizable(False)
+    area.widget().resize(area.widget().layout().minimumSize().width() + 400, 80)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+    QApplication.processEvents()
+    assert area.horizontalScrollBar().isVisibleTo(win)
+    assert lc.cut_off_controls(win) == []

@@ -164,8 +164,8 @@ def build_bar_plots_tab(ctx, parent: QWidget) -> None:
     violin_slider = _StyledSlider(Qt.Horizontal, bar_ctrl)
     violin_slider.setRange(_pcm.SMOOTH_MIN, _pcm.SMOOTH_MAX)
     violin_slider.setFixedWidth(theme.Metrics.num_field_w_lg)
-    display_rows.add_row("Smooth", violin_slider)
-    controls.adopt_smooth(violin_slider, binder, registry=reg)
+    smooth_row = display_rows.add_row("Smooth", violin_slider)
+    controls.adopt_smooth(violin_slider, binder, registry=reg, item=smooth_row)   # the row hides with the slider
     render_rows(display_rows, controls.placed("appearance", "Display", ("bins", "significance", "significance_label")),
                 binder, registry=reg)
 

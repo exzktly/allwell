@@ -12,12 +12,18 @@ it is a slow-lane file run on its own::
 
     scripts/test.sh tests/test_every_page_renders.py -m ""
 
+On the phone held upright the tour also opens each page's Controls sheet on every one of its tabs and presses every
+row on a tab's first page that opens a page of its own (``"<page> ▸ <tab>"``, ``"<page> ▸ <tab> ▸ <row>"``;
+``tests/_page_tour._sheet_pages`` says why upright only).
+
 Set ``ALLWELL_PAGE_SHOTS`` to a directory and each page is also saved there as a PNG
-(``<dataset>_<screen>_<page>.png``), which is how the contact sheets a person reviews are made.
+(``<dataset>_<screen>_<page>.png``), which is how the contact sheets a person reviews are made; a stop with a sheet
+open also saves the inspector page on show at its full length (``…__FULL.png``), since the sheet shows a few rows of it.
 
 Three things are asserted for each (dataset, screen):
 
-1. the tour reached every page the screen offers;
+1. the tour reached every page the screen offers, and on the phone held upright opened a tab or a page of every
+   Controls sheet that has one;
 2. no page shows a layout defect, except the cases in :data:`KNOWN`, each with a reason;
 3. the pages that should show data do — a page left on its empty state (:data:`EMPTY`) proves
    nothing about how its content fits.
@@ -35,7 +41,7 @@ from pathlib import Path
 import pytest
 
 from tests._layout_checks import Finding
-from tests._page_tour import SHEET_SUFFIX
+from tests._page_tour import OVER, SHEET_PAGES_SCREEN, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND
 from tests._page_datasets import DATASETS
 from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
@@ -44,7 +50,8 @@ from tests._screens import SCREENS, is_phone
 #: ``(dataset, screen, page, check)`` -> why that finding is allowed. A reason says what is true of the
 #: page, not that someone will get to it; an entry whose finding is gone fails
 #: ``test_the_known_findings_are_all_still_found``, so this only shrinks.
-KNOWN: dict[tuple[str, str, str, str], str] = {}
+KNOWN: dict[tuple[str, str, str, str], str] = {
+}
 
 #: ``(page, check)`` -> why the page does not follow the check yet, for the design language's measured checks
 #: (``tests._layout_checks.DESIGN_CHECKS``). Held across every dataset and screen, because a page that breaks a rule
@@ -138,6 +145,11 @@ def rendered(request, all_cases):
     return request.param, {p["page"]: ([Finding(*f) for f in p["findings"]], p["empty"]) for p in pages}
 
 
+def _top_level(page: str) -> str:
+    """The top-level page a stop belongs to: ``"Plotting"`` for ``"Plotting/Bar Plots ▸ Appearance ▸ Labels"``."""
+    return page.split(OVER)[0].split("/")[0]
+
+
 def test_the_tour_reaches_every_page_the_screen_offers(rendered):
     (kind, screen), result = rendered
     from review.features import registry
@@ -150,6 +162,16 @@ def test_the_tour_reaches_every_page_the_screen_offers(rendered):
     assert not missing, f"{kind} on {screen}: the tour never reached {missing}"
     if kind == "mini":
         assert any(p.startswith("datasets/") for p in result) and any(p.startswith("analyze/") for p in result)
+    if screen == SHEET_PAGES_SCREEN:
+        # Every top-level page whose Controls sheet opened had its other tabs or the pages behind its rows opened too,
+        # unless its sheet has none (each with its reason in ``_page_tour.SHEETS_WITH_NOTHING_BEHIND``).
+        sheets = {_top_level(p) for p in result if p.endswith(SHEET_SUFFIX)}
+        deeper = {_top_level(p) for p in result if OVER in p and not p.endswith(SHEET_SUFFIX)}
+        unwalked = sorted(sheets - deeper - set(SHEETS_WITH_NOTHING_BEHIND))
+        assert not unwalked, f"{kind} on {screen}: no tab or page of the Controls sheet was opened on {unwalked}"
+        stale = sorted(set(SHEETS_WITH_NOTHING_BEHIND) & deeper)
+        assert not stale, f"{kind} on {screen}: {stale} now open a tab or page — delete them from SHEETS_WITH_NOTHING_BEHIND"
+        assert any(p.count(OVER) == 2 for p in result), f"{kind} on {screen}: no row of any sheet opened its page"
 
 
 def test_no_page_has_a_layout_defect_beyond_the_known_ones(rendered):
@@ -176,8 +198,9 @@ def test_the_design_pending_findings_still_fire(all_cases):
 def test_the_pages_that_should_show_data_do(rendered):
     (kind, screen), result = rendered
     family = "phone" if is_phone(screen) else "desk"
-    # A page's Controls sheet is measured over whatever its page shows, empty state included: EMPTY is about pages.
-    empty = {page for page, (_f, showing_empty) in result.items() if showing_empty and not page.endswith(SHEET_SUFFIX)}
+    # A page's Controls sheet, its tabs and the pages behind its rows are measured over whatever the page shows, empty
+    # state included: EMPTY is about pages.
+    empty = {page for page, (_f, showing_empty) in result.items() if showing_empty and OVER not in page}
     expected = set(EMPTY.get((kind, family), {}))
     assert empty == expected, (
         f"{kind} on {screen}: pages on an empty state that are not in EMPTY: {sorted(empty - expected)}; "

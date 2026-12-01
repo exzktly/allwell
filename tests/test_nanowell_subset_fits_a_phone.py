@@ -94,18 +94,30 @@ def test_on_an_upright_phone_no_control_of_the_editor_is_cut(qtbot, page, monkey
     need = editor.minimumSizeHint().width()
     assert need <= UPRIGHT[0], f"the editor asks for {need} px, wider than the phone"
     assert editor.width() <= UPRIGHT[0]
-    row = editor.rows[0]
-    assert row.at_cb.isVisibleTo(editor) and editor.rows[2].b_spin.isVisibleTo(editor)
-    body = editor
+    assert all(row.summary.isVisibleTo(editor) for row in editor.rows), "a condition has no row on the page"
+    assert not _cut(editor), "cut at phone width:\n" + "\n".join(_cut(editor))
+    # Each condition's own page: the metric read at a timepoint, and the range with both bounds.
+    for row, shown in ((editor.rows[0], "at_cb"), (editor.rows[2], "b_spin")):
+        row.summary.click()
+        qtbot.wait(30)
+        assert svc.is_showing(page, row) and getattr(row, shown).isVisibleTo(row)
+        assert row.width() <= UPRIGHT[0]
+        assert not _cut(row), "cut at phone width:\n" + "\n".join(_cut(row))
+
+
+def _cut(body) -> list[str]:
+    """Every control on *body* narrower or shorter than it asks for, or running past *body*'s right edge."""
     cut = []
-    for w in _controls(editor):
+    for w in _controls(body):
         right = w.mapTo(body, w.rect().topRight()).x()
         need = w.minimumSizeHint() if isinstance(w, QLabel) and w.wordWrap() else w.sizeHint()
+        if w.property("listRow"):
+            need = w.minimumSizeHint()                   # a summary row elides its rule rather than widening
         if w.width() < need.width() or w.height() < w.minimumSizeHint().height() or right > body.width():
             cut.append(f"{type(w).__name__} {getattr(w, 'text', lambda: '')() or w.objectName()!r}: "
                        f"{w.width()}x{w.height()} of {need.width()}x{w.minimumSizeHint().height()}, right edge {right} "
                        f"of {body.width()}")
-    assert not cut, "cut at phone width:\n" + "\n".join(cut)
+    return cut
 
 
 def test_the_editor_is_a_full_height_page_that_scrolls_inside_the_sheet(qtbot, page, monkeypatch):
@@ -120,7 +132,7 @@ def test_the_editor_is_a_full_height_page_that_scrolls_inside_the_sheet(qtbot, p
     qtbot.waitUntil(lambda: slot.verticalScrollBar().maximum() > 0, timeout=2000)
     assert slot.horizontalScrollBar().maximum() == 0
     assert editor.height() > slot.viewport().height(), "eight conditions fit a sideways phone without scrolling?"
-    squeezed = [r for r in editor.rows if r.height() < r.minimumSizeHint().height()]
+    squeezed = [r for r in editor.rows if r.summary.height() < r.summary.minimumSizeHint().height()]
     assert not squeezed, f"{len(squeezed)} of {len(editor.rows)} conditions are squeezed below their height"
     # A condition added below the fold is scrolled to: the page was at its top, and moves.
     bar = slot.verticalScrollBar()
@@ -128,7 +140,7 @@ def test_the_editor_is_a_full_height_page_that_scrolls_inside_the_sheet(qtbot, p
     qtbot.wait(20)
     assert bar.value() == 0
     editor.add_btn.click()
-    last = editor.rows[-1]
+    last = editor.rows[-1].summary
     qtbot.waitUntil(lambda: bar.value() > 0, timeout=2000)
     top = last.mapTo(slot.viewport(), last.rect().topLeft()).y()
     assert 0 <= top and top + last.height() <= slot.viewport().height(), "the new condition is not on screen"

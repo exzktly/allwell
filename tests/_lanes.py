@@ -50,6 +50,8 @@ from __future__ import annotations
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
     "test_a_spec_page_fits_once_its_row_is_pressed.py": "every make_spec_panel page, opened by its row, measured at the desk and on a phone",
+    "test_a_segmented_control_too_wide_becomes_a_choice.py": "a segmented spec in a row narrower than its segments: drawn as a choice, not cut off",
+    "test_the_appearance_tab_takes_the_sheet.py": "the Appearance tab's settings area and foot in a phone sheet's height, at touch sizes",
     "test_bar_relative_to_popover_fit.py": "the Fold change popover grows with the Then relative to row",
     "test_review_bands_fit_one_row.py": "a band's height at the desk width, in the drawn font",
     # ── reusable widgets (widgets/), no app knowledge ──────────────────────
@@ -98,6 +100,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_theme_registry.py": "the theme registry's start and fallback themes",
     "test_theme_section_header.py": "section-header titles are styled as headers",
     "test_nanowell_theme.py": "the nanowell occupancy colour ramp",
+    "test_nanowell_pages_are_inspector_rows.py": "the Nanowells Data, Display, Conditions and Layers pages as caption-left rows in a phone sheet's width",
     "test_nanowell_array_band_layout.py": "the Nanowells band is one row on every view at 1500 px, frozen positions, greyed secondary",
     "test_home_plate_colors.py": "Home's plate paints one shared colour per state",
     "test_home_plate_render.py": "what Home's plate paints, sampled from pixels",
@@ -278,6 +281,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_distribution_style.py": "The Distribution view's Show (Auto / Beeswarm / Violin) and violin Smoothing, …",
     "test_nanowell_selection_redraws_rings_only.py": "Selecting a nanowell or closing the site detail re-rings the Distribution figure, not rebuilds it",
     "test_nanowell_page_on_a_phone.py": "The Nanowells page's site detail, crop strip and footer in phone layout, in a minimal shell",
+    "test_nanowell_conditions_and_layers_rows.py": "the Conditions page's Match row and ⋯ menu, and the Layers page's check rows and preset rows, each still writing what its control wrote",
     "test_nanowell_subset_fits_a_phone.py": "The Nanowells page's Subset editor at a phone's size, upright and sideways, in a minimal shell",
     "test_phone_nanowell_popout.py": "The nanowell crops pop-out in phone layout covers the phone and closes from its foot",
     "test_nanowell_counts_follow_cell_gating.py": "The Nanowells page counts only the cells Home's Cell Gating includes …",

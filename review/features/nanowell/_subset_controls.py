@@ -1,4 +1,7 @@
-"""The Subset editor's *match*, *Saved*, *Name* and *Save / Rename / Delete* as control specs over the editor's draft.
+"""The Subset editor's *Match*, *Saved*, *Name* and *Save / Rename / Delete* as control specs over the editor's draft.
+
+The editor draws them as inspector rows: *Match* (*All conditions* / *Any condition*), *Saved* with a ⋯ menu holding
+*Save*, *Rename* and *Delete*, and *Name*, each captioned on the left by its spec's label.
 
 The editor keeps what a person has written and not applied: the conditions in its rows, and, beside them, the draft this
 module types — :class:`SubsetDraft`: whether a nanowell must meet *all* or *any* of the conditions, the name typed in the
@@ -30,8 +33,8 @@ _SAVED_TIP = ("Switch to another subset saved in this dataset: its conditions be
               "redraws with them. Edits not applied are discarded, as Reset does.")
 #: The saved-subsets dropdown's entry while the subset in use is saved under no name.
 UNSAVED_LABEL = "(not saved)"
-_MATCH_TIP = ("All: a nanowell is used only when it meets every condition.\n"
-              "Any: a nanowell is used when it meets at least one.")
+_MATCH_TIP = ("All conditions: a nanowell is used only when it meets every condition.\n"
+              "Any condition: a nanowell is used when it meets at least one.")
 #: Why Save waits: what it keeps is the subset in use, which the changes written but not applied are not yet.
 APPLY_FIRST = "Apply the changes first: Save keeps the subset in use."
 NO_SUBSET_SAVED = "No subset is saved yet"
@@ -130,14 +133,14 @@ def _delete_disabled(store: SubsetStore) -> str | None:
 
 
 _NAMES = k.data("Conditions")
+#: Whether a nanowell must meet every condition or one of them: the row *Match*, its entries named in full.
+MATCH_OPTIONS = (Option("all", "All conditions"), Option("any", "Any condition"))
 MATCH = ControlSpec(id="subset_match", kind=k.CHOICE, label="Match", place=_NAMES, bind="subset.match",
-                    options=(Option("all", "all"), Option("any", "any")), tooltip=_MATCH_TIP,
-                    label_hidden="the sentence it sits in names it: Use the nanowells that meet … of these conditions")
+                    options=MATCH_OPTIONS, tooltip=_MATCH_TIP)
 SAVED = ControlSpec(id="subset_saved", kind=k.CHOICE, label="Saved", place=_NAMES, bind="subset.saved",
-                    options=_saved_options, disabled=_saved_disabled, tooltip=_SAVED_TIP,
-                    label_hidden="its group's own caption names it")
+                    options=_saved_options, disabled=_saved_disabled, tooltip=_SAVED_TIP)
 NAME = ControlSpec(id="subset_name", kind=k.TEXT, label="Name", place=_NAMES, bind="subset.name", commit="set",
-                   placeholder=NAME_PLACEHOLDER, tooltip=_NAME_TIP, label_hidden="its group's own caption names it")
+                   placeholder=NAME_PLACEHOLDER, tooltip=_NAME_TIP)
 SAVE = ControlSpec(id="subset_save", kind=k.ACTION, label="Save", button=k.DEFAULT, place=_NAMES, tooltip=_SAVE_TIP,
                    disabled=_save_disabled, on_press=lambda store: store.press("save"))
 RENAME = ControlSpec(id="subset_rename", kind=k.ACTION, label="Rename", button=k.DEFAULT, place=_NAMES,

@@ -54,7 +54,7 @@ def run_case(kind: str, screen: str, workdir: Path) -> list[dict]:
 
     from tests._layout_checks import check_window
     from tests._page_datasets import build
-    from tests._page_tour import tour
+    from tests._page_tour import OVER, SHEET_PAGES_SCREEN, tour
     from tests._screens import SCREENS, FakeScreen, is_phone, place, pump
     from widgets.empty_state import EmptyState
 
@@ -79,7 +79,7 @@ def run_case(kind: str, screen: str, workdir: Path) -> list[dict]:
             shell.desk_button.click()
             pump(qapp, 60, 300)
         place(win, rect, qapp)
-        for page in tour(win, qapp, kind=kind, wells=wells, phone=phone):
+        for page in tour(win, qapp, kind=kind, wells=wells, phone=phone, sheet_pages=screen == SHEET_PAGES_SCREEN):
             pump(qapp, 20, 450)
             if phone:
                 shell._sweep(force=False)
@@ -92,7 +92,21 @@ def run_case(kind: str, screen: str, workdir: Path) -> list[dict]:
             })
             if shots:
                 win.grab().save(str(Path(shots) / f"{kind}_{screen}_{_slug(page)}.png"))
+                if OVER in page:
+                    _save_full_page(win, Path(shots) / f"{kind}_{screen}_{_slug(page)}__FULL.png")
     return pages
+
+
+def _save_full_page(win, path: Path) -> None:
+    """The inspector page on show, at its full length, beside the window's shot (``…__FULL.png``): on a phone the
+    sheet shows a page through a window a few rows tall, so the window's shot is no record of what the page holds.
+    Nothing when no inspector page is on show."""
+    from review.core import inspector_service
+
+    slot = inspector_service.inspector(win._review._ctx).currentSlot()
+    content = slot.widget() if slot is not None else None
+    if content is not None and content.isVisible():
+        content.grab().save(str(path))
 
 
 #: Seconds into a case at which every thread's stack is written to stderr, once. The test that runs the cases

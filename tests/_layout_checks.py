@@ -9,6 +9,9 @@ checks are the defects a manual sweep found, written as measurements:
 * ``scroll`` — a scroll area whose content is wider than its viewport with no horizontal
   scroll bar, so the rest cannot be reached;
 * ``window`` — a widget that extends past the window's right edge outside any scroll area;
+* ``cut off`` — a control inside a scroll area that runs past the area's right edge (or the window's) while the area
+  shows no horizontal scroll bar and its content as a whole fits: the control is wider than the row it was given, its
+  layout spilled it over the edge, and its end is simply not drawn (:func:`cut_off_controls`);
 * ``figure`` — matplotlib text (a title, an axis label, a note) that falls outside its figure;
 * ``overlap`` — matplotlib text that overlaps other text (a legend over a panel title);
 * ``ticks`` — neighbouring tick labels that run into each other ("10 11 12" drawn as "101112");
@@ -63,6 +66,14 @@ def _plain(text: str) -> str:
     return text.replace("&&", "\0").replace("&", "").replace("\0", "&")
 
 
+def _drawn(label: QLabel) -> str:
+    """The text *label* draws. A ``widgets.elided_label.ElidedLabel`` (an inspector row's caption) paints its literal
+    text, an ampersand included; any other label draws its text as Qt does (:func:`_plain`)."""
+    from widgets.elided_label import ElidedLabel
+
+    return label.text() if isinstance(label, ElidedLabel) else _plain(label.text())
+
+
 def _name(w: QWidget) -> str:
     return f"{type(w).__name__}#{w.objectName()}" if w.objectName() else type(w).__name__
 
@@ -82,10 +93,25 @@ def _widest_line(fm: QFontMetrics, text: str) -> int:
     return max((fm.horizontalAdvance(line) for line in text.split("\n")), default=0)
 
 
+#: The dynamic property a widget sets when it shortens its own text on purpose, with an ellipsis, and carries the
+#: whole of it in its tooltip (``widgets.elided_label.ElidedLabel``, ``widgets.check_row.CheckRow``): a short row
+#: shows less, and a tap or a hover shows all. :func:`clipped_text` reads such a widget as fitted, not clipped. A row
+#: too wide for its page is still found on its own (``scroll``, ``sheet``, ``cut off``), so a squeezed caption never
+#: hides an overflowing row.
+ELIDES = "elidesText"
+
+
+def _elides_on_purpose(w: QWidget) -> bool:
+    # The whole text leads the tooltip; a description may follow it as a second paragraph.
+    return bool(w.property(ELIDES)) and w.toolTip().split("\n\n", 1)[0] == w.text()
+
+
 def clipped_text(window: QWidget) -> list[Finding]:
     found = []
     for w in visible_widgets(window):
         try:
+            if _elides_on_purpose(w):
+                continue
             if isinstance(w, QLabel) and w.text() and not w.pixmap():
                 text = _plain(w.text())
                 if not text.strip():
@@ -139,6 +165,78 @@ def off_window(window: QWidget) -> list[Finding]:
             right = QRect(origin, w.size()).right()
             if right > width + 2:
                 found.append(Finding("window", _name(w), f"right edge {right}px past a {width}px window"))
+        except RuntimeError:
+            continue
+    return found
+
+
+def _is_control(w: QWidget) -> bool:
+    """Something a person reads or presses as one piece: a button, a field, a choice, a slider, a segmented control.
+    A scroll bar is a slider of the area that holds it, not a control on the page."""
+    from PySide6.QtWidgets import QAbstractSlider, QAbstractSpinBox, QLineEdit, QScrollBar
+
+    from widgets.segmented_control import SegmentedControl
+
+    if isinstance(w, QScrollBar):
+        return False
+    return isinstance(w, (QAbstractButton, QComboBox, QAbstractSpinBox, QLineEdit, QAbstractSlider, SegmentedControl))
+
+
+def _scroll_area_of(w: QWidget, window: QWidget) -> QAbstractScrollArea | None:
+    """The nearest scroll area holding *w* inside *window*, or ``None``."""
+    parent = w.parentWidget()
+    while parent is not None and parent is not window:
+        if isinstance(parent, QAbstractScrollArea):
+            return parent
+        parent = parent.parentWidget()
+    return None
+
+
+def _global_right(w: QWidget) -> int:
+    return w.mapToGlobal(QPoint(w.width(), 0)).x()
+
+
+def cut_off_controls(window: QWidget) -> list[Finding]:
+    """A control whose right edge lies past its scroll area's viewport, or past the window, while the area shows no
+    horizontal scroll bar.
+
+    ``scroll`` sees an area whose *content* is wider than the viewport; this sees a control that is wider than the row
+    the content gave it. A segmented control with four segments (the *Show* row on a plot's Appearance tab: Bars,
+    Beeswarm, Violin, Histogram) in a phone's sheet is the shape: the content widget is exactly the viewport's width,
+    so ``scroll`` is satisfied, while the row's layout places the control's end past the edge, where it is not drawn.
+    An area whose content is itself wider is ``scroll``'s finding, not this one's; a control inside an item view is
+    the view's (``table``). Only the outermost control is named: a segmented control cut off is one finding, not one
+    per segment."""
+    cut: list[QWidget] = []
+    window_right = _global_right(window)
+    for w in visible_widgets(window):
+        try:
+            if w.width() <= 4 or not _is_control(w):
+                continue
+            area = _scroll_area_of(w, window)
+            if not isinstance(area, QScrollArea) or area.widget() is None:
+                continue
+            viewport = area.viewport()
+            if area.horizontalScrollBar().isVisibleTo(window):
+                continue
+            if area.widget().width() > viewport.width() + SCROLL_SLACK_PX:
+                continue                          # the content is wider: ``scroll`` names it
+            edge = min(_global_right(viewport), window_right)
+            if _global_right(w) > edge + SCROLL_SLACK_PX:
+                cut.append(w)
+        except RuntimeError:
+            continue
+    found = []
+    for w in cut:
+        try:
+            if any(other is not w and other.isAncestorOf(w) for other in cut):
+                continue
+            area = _scroll_area_of(w, window)
+            room = min(_global_right(area.viewport()), window_right)
+            text = _plain(w.text()) if isinstance(w, QAbstractButton) else ""
+            found.append(Finding("cut off", _name(w), f"right edge {_global_right(w) - room}px past the edge of "
+                                                      f"{_name(area)} with no horizontal scroll bar"
+                                                      + (f": {text[:30]!r}" if text else "")))
         except RuntimeError:
             continue
     return found
@@ -421,7 +519,7 @@ def _caption_of(widget: QWidget, bound) -> QLabel | None:
         if host is None:
             continue
         for label in host.findChildren(QLabel):
-            if _plain(label.text()) == want:
+            if _drawn(label) == want:
                 return label
     # A form's label column (``widgets.form_grid.FormGrid``): the caption is the label whose buddy — Qt's own link from
     # a label to the field it names — is the control or the field holding it, wherever the form placed it.
@@ -431,7 +529,7 @@ def _caption_of(widget: QWidget, bound) -> QLabel | None:
             break
         for label in node.findChildren(QLabel):
             buddy = label.buddy()
-            if buddy is not None and (buddy is widget or buddy.isAncestorOf(widget)) and _plain(label.text()) == want:
+            if buddy is not None and (buddy is widget or buddy.isAncestorOf(widget)) and _drawn(label) == want:
                 return label
         node = node.parentWidget()
     return None
@@ -456,6 +554,16 @@ def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
         # A button names itself in its face; so does a multi-select button, a widget round one ("Timepoints: 2 of 5").
         if isinstance(w, QAbstractButton) or _is_multi_select_button(w):
             text = _plain(w.text())
+            # A command on a captioned row (``extra["row_caption"]``: *Order*, then *Reset*) reads its label across the
+            # row: the caption must be shown, and whole, beside a button reading its own short text.
+            caption = spec.extra.get("row_caption")
+            if caption and text == spec.extra.get("row_button"):
+                label = _caption_of(w, bound)
+                if label is None or not label.isVisibleTo(window) or _drawn(label) != caption:
+                    found.append(Finding("spec label", _name(w), f"no caption {caption!r} is shown beside {text!r}"))
+                elif _widest_line(label.fontMetrics(), _drawn(label)) > label.contentsRect().width() + TEXT_SLACK_PX:
+                    found.append(Finding("spec label", _name(w), f"its caption {caption!r} is cut short"))
+                continue
             # A word-wrapping checkbox breaks its text onto lines (``WrapCheckBox``): compared word for word.
             if " ".join(want.split()) not in " ".join(text.split()):
                 found.append(Finding("spec label", _name(w), f"{want!r} is not in its text {text!r}"))
@@ -464,7 +572,7 @@ def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
         if label is None or not label.isVisibleTo(window):
             found.append(Finding("spec label", _name(w), f"no label {want!r} is shown with it"))
             continue
-        need = _widest_line(label.fontMetrics(), _plain(label.text()))
+        need = _widest_line(label.fontMetrics(), _drawn(label))
         if not label.wordWrap() and need > label.contentsRect().width() + TEXT_SLACK_PX:
             found.append(Finding("spec label", _name(w),
                                  f"its label {want!r} needs {need} px, has {label.contentsRect().width()}"))
@@ -518,7 +626,7 @@ def dialog_primary_is_default(window: QWidget, binder=None) -> list[Finding]:
 SPEC_CHECKS = (spec_labels_clipped, spec_values_wrong, spec_disabled_without_reason, dialog_primary_is_default)
 
 
-CHECKS = (clipped_text, clipped_scroll_content, off_window, figure_text_outside, figure_text_overlap,
+CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, scroll_slivers, wide_tables, double_carets,
           one_primary, labels_outside_controls, no_empty_band, *SPEC_CHECKS)
 

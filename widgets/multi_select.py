@@ -4,8 +4,9 @@ A list of timepoints, fields of view, gates, channels or series with a tick
 beside each was built eight separate ways — checkboxes in a menu, checkable
 actions, a dropdown of its own — some applying as a box was ticked and some
 only when the menu closed. :class:`MultiSelect` is the one component: a column
-of check rows under an **All** / **None** pair, shown as a page (of an
-inspector, of a window), which
+of check rows (``widgets.check_row.CheckRow``: each item's label on the left and
+a small box on the right) under an **All** / **None** pair, shown as a page (of
+an inspector, of a window), which
 
 * **applies as a box is ticked.** :attr:`changed` carries the checked keys, in
   the list's own order, on every tick — and once, not once per row, for All
@@ -42,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
+from widgets.check_row import CheckRow
 
 
 def summarise(checked: int, total: int) -> str:
@@ -66,6 +68,8 @@ class MultiSelect(QWidget):
     def __init__(self, parent: QWidget | None = None, *, empty_text: str = "Nothing to choose from.") -> None:
         super().__init__(parent)
         self.setObjectName("MultiSelect")
+        # A page of rows: it fills the width it is given, each row's box at the right edge.
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self._keys: list = []
         self._boxes: list[QCheckBox] = []
         self._headings: list[QLabel] = []
@@ -110,7 +114,7 @@ class MultiSelect(QWidget):
                 self._headings.append(caption)
                 continue
             key, label = item if isinstance(item, tuple) else (item, str(item))
-            box = QCheckBox(str(label), self)
+            box = CheckRow(str(label), self)          # the label on the left, a small box on the right
             box.setChecked(any(key == k for k in ticked))
             box.toggled.connect(self._on_toggled)
             self._rows.addWidget(box)

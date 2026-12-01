@@ -51,15 +51,28 @@ def _histogram_bars(ctx):
     return [p for p in ctx.widgets.get("_ax_bar_mean").patches if p.get_gid() == HISTOGRAM_GID]
 
 
+def _shown(widget) -> bool:
+    """Whether *widget* is on its page: neither it nor anything up to its row is hidden. Smooth and Bins are hidden,
+    row and all, under a Show that does not use them (the page itself is never shown in these tests)."""
+    node = widget
+    while node is not None:
+        if node.isHidden():
+            return False
+        if node.objectName() == "InspectorRow":
+            return True
+        node = node.parentWidget()
+    return True
+
+
 def test_show_histogram_draws_it_and_hands_bins_the_control(tab):
     from review.features.barplot import _per_cell_mode as pcm
 
     seg, spin, slider = (tab.widgets.get(n) for n in ("_bar_show_seg", "_hist_bins_spin", "_violin_slider"))
-    assert seg.currentData() == "bars" and not spin.isEnabled() and not slider.isEnabled()
+    assert seg.currentData() == "bars" and not _shown(spin) and not _shown(slider)
     seg.setCurrentIndex(pcm.MODE_KEYS.index("histogram"))
     bar = tab.state.bar
     assert (bar.swarm, bar.violin, bar.histogram) == (False, False, True)
-    assert spin.isEnabled() and not slider.isEnabled()
+    assert _shown(spin) and not _shown(slider)
     assert _histogram_bars(tab)
     assert _histogram_note(tab)[0].startswith("30 bins")
 
@@ -69,7 +82,7 @@ def test_show_histogram_draws_it_and_hands_bins_the_control(tab):
 
     seg.setCurrentIndex(pcm.MODE_KEYS.index("violin"))
     assert (bar.violin, bar.histogram) == (True, False)
-    assert slider.isEnabled() and not spin.isEnabled()
+    assert _shown(slider) and not _shown(spin)
     assert not _histogram_bars(tab)
 
 
@@ -81,7 +94,7 @@ def test_a_restored_view_puts_the_selector_on_its_mode(tab):
     redraw_bars(tab)
     assert tab.widgets.get("_bar_show_seg").currentData() == "histogram"
     assert tab.widgets.get("_hist_bins_spin").value() == 9
-    assert tab.widgets.get("_hist_bins_spin").isEnabled()
+    assert _shown(tab.widgets.get("_hist_bins_spin"))
     assert _histogram_note(tab)[0].startswith("9 bins")
 
 

@@ -62,6 +62,10 @@ def build_plot_groups_drawer(ctx, parent, *, include_add_controls: bool = True,
     from widgets.collapsible_section import CollapsibleSection
 
     section = CollapsibleSection("Saved selections", parent, expanded=False)
+    # Renamed, so the collapsible section's own frame rule (``#CollapsibleSection``: the card fill, border and radius)
+    # does not reach it, and the drawer has always sat flat in the rail without one. Left so on purpose
+    # (declined when the phone sheet's controls were brought to the design): a frame here would change the rail's
+    # look, which nobody asked for.
     section.setObjectName("PlotGroupsDrawer")
 
     if include_add_controls:

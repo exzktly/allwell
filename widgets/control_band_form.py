@@ -22,9 +22,15 @@ Data tab holds and nothing else:
   per selected well.") is a caption at the top of the section, not a row.
 
   A **panel row** is an action that opens a page of the inspector (its
-  ``bandPanel`` property is ``"row"``: Fold change, Fit, Colour & split). Its
-  button reads "Fold change: vs DMSO ›", so in the form it is a row like any
-  other: the label in the column, the value and the chevron in the control.
+  ``bandPanel`` property is ``"row"``: Fold change, Fit, Colour & split, and
+  every page row a spec renders). Its button reads "Fold change: vs DMSO ›",
+  so in the form it is a row like any other — the label in the column — and
+  its button is drawn as the design's list row (``widgets.list_row``): no
+  button face, the value at the right in the secondary ink, then ›. The whole
+  row takes the press, label included.
+
+  Every row has a hairline under it (``ControlSheetRow`` in the application
+  sheet), as the design's sheet divides its rows.
 * **Actions** — what is left of the action zone: commands and toggles a page
   keeps in its band. A grid of equal-width buttons, enabled ones first, above
   the rows because it is a line or two whatever the page.
@@ -80,8 +86,6 @@ PANEL_ROW = "row"
 TAB_ROLES = ("tabs", "appearance", "style", "share")
 #: Where :func:`section_of_action` puts an action that is not in the form.
 PARKED = "Parked"
-#: What ends the text of a button that opens a page.
-_CHEVRON = "›"
 #: Property naming the text an icon-only button shows in the form.
 SHEET_TEXT_PROPERTY = "sheetText"
 #: Most buttons in one grid row.
@@ -174,6 +178,24 @@ class _Mirror(QObject):
                 QEvent.Resize):
             self._on_change()
         return False
+
+
+class _PressThrough(QObject):
+    """Makes a whole row press its button: a press that lands on the row's label or margin, which take no press of
+    their own, clicks the button the row is for."""
+
+    def __init__(self, row: QWidget, button: QAbstractButton) -> None:
+        super().__init__(row)
+        self._button = button
+
+    def eventFilter(self, obj, ev) -> bool:  # Qt naming
+        if not isinstance(ev, QEvent) or ev.type() not in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
+            return False
+        if ev.button() != Qt.LeftButton or not (self._button.isEnabled() and self._button.isVisible()):
+            return False
+        if ev.type() == QEvent.MouseButtonRelease and obj.rect().contains(ev.position().toPoint()):
+            self._button.click()
+        return True
 
 
 class BandForm:
@@ -276,12 +298,11 @@ class BandForm:
             self._add_rebuilt(item, *fresh)
             return
         label = self._take_label(item)
-        row = QWidget(sec["box"])
-        row.setObjectName("ControlSheetRow")
-        row.setMinimumHeight(self._row_height)
-        rl = QHBoxLayout(row)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(self._gap)
+        row = self._row(sec)
+        rl = row.layout()
+        if isinstance(item, QAbstractButton) and item.property(PANEL_PROPERTY) == PANEL_ROW:
+            presser = _PressThrough(row, item)      # the whole row opens the page
+            row.installEventFilter(presser)
         if isinstance(label, QLabel):       # the page's own caption, moved
             self._seat_caption(label, row, rl)
         elif label:
@@ -309,12 +330,8 @@ class BandForm:
         hidden = item.isHidden()
         item.setParent(self._park)
         item.setHidden(hidden)          # setParent hides; the page's choice is kept
-        row = QWidget(sec["box"])
-        row.setObjectName("ControlSheetRow")
-        row.setMinimumHeight(self._row_height)
-        rl = QHBoxLayout(row)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(self._gap)
+        row = self._row(sec)
+        rl = row.layout()
         if label:
             cap = QLabel(label, row)
             cap.setObjectName("ControlSheetLabel")
@@ -328,6 +345,17 @@ class BandForm:
         sec["body"].addWidget(row)
         sec["rows"].append((row, item))
         self._watch(item)
+
+    def _row(self, sec: dict) -> QWidget:
+        """An empty row of *sec*: a touch row tall, its hairline under it."""
+        row = QWidget(sec["box"])
+        row.setObjectName("ControlSheetRow")
+        row.setAttribute(Qt.WA_StyledBackground, True)      # the hairline is a style-sheet border
+        row.setMinimumHeight(self._row_height)
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(self._gap)
+        return row
 
     def _seat_caption(self, cap: QLabel, row: QWidget, rl: QHBoxLayout) -> None:
         """Move a page's own caption label into the row's label column — the
@@ -392,11 +420,19 @@ class BandForm:
 
     def _label_from_button(self, item: QAbstractButton) -> str:
         """A "Label: value" button's label, the button painted as its value only (``""`` when it has none)."""
+        if item.property(PANEL_PROPERTY) == PANEL_ROW:
+            # A row that opens a page: its title in the label column, the button drawn as a list row — its value
+            # at the right in the secondary ink, then › — which every later ``setText`` the page makes still feeds.
+            from widgets.list_row import make_list_row, split_row_text, undo_list_row
+
+            title, _value = split_row_text(item.text())
+            if not title:
+                return ""
+            policy = item.sizePolicy()
+            make_list_row(item, caption=False, hairline=False)
+            self._undo.append(lambda i=item, p=policy: (undo_list_row(i), i.setSizePolicy(p)))
+            return title
         parts = split_labelled_text(item.text())
-        if parts is None and item.property(PANEL_PROPERTY) == PANEL_ROW:
-            # "Fit ›": the title is the label, the chevron the value.
-            bare = item.text().rstrip(_CHEVRON).strip()
-            parts = (bare, _CHEVRON) if bare else None
         if parts is not None:
             painter = _ValueOnly(item, parts[0])
             item.installEventFilter(painter)

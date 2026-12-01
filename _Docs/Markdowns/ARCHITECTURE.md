@@ -633,7 +633,22 @@ band that reads its current value and ends in a chevron — `Fold change: vs DMS
 ›` — and shows its panel as a page; pressing it again leaves the page. An
 **Appearance panel that is not the root** (Brightness, Colours) is a row of the
 Appearance tab, which the page adds to its root panel's layout with
-`as_display_row`. A **Data page** (`make_data_page`) is for a page whose band
+`as_display_row`. On a page of the inspector — the desk's column and the phone's
+Controls sheet alike — a row that opens a page is the design's **list row**
+(`widgets/list_row.make_list_row`): no button face, its title on the left, its
+current value on the right in the secondary ink, then ›, a hairline under it,
+and the whole row taking the press. The button keeps its text
+(`Fold change: vs DMSO ›`) and its signals; only its painting changes. A button
+that *acts* rather than opens a page and says what it does on a second line (the
+Nanowells Layers page's *Show as* presets) is a **two-line row**
+(`widgets/list_row.make_two_line_row`): its name, then the description in small
+secondary text, no ›, no button face, as tall as its two lines and pressed as a
+whole. On the
+desk band a Data panel's button stays a band button; in the phone sheet's Data
+form (`widgets/control_band_form.BandForm`, which marks a page-opening row by its
+`bandPanel` property, set on every panel row and every `PAGE_ROW` spec) its title
+is in the form's label column and the button is drawn as the list row's value and
+›, the row's label pressing it too. A **Data page** (`make_data_page`) is for a page whose band
 holds only what is plotted and whose settings that change the numbers are too
 many for rows of their own (Nanowells): at the desk it is the inspector's Data
 tab, with no button on the band; in phone layout its button is the band's
@@ -672,8 +687,9 @@ first (`response/controller._widget`).
   - the section bodies it lends one at a time (`CollapsibleSection.freeBody`)
     owned instead.
 - **The Nanowells *Conditions* editor.** Edits not yet applied must outlive
-  leaving the page. Its Save, Rename, Delete and Saved list are specs over a
-  typed draft.
+  leaving the page. Its Match, Saved list, Name and Save, Rename, Delete are
+  specs over a typed draft; Save, Rename and Delete are the entries of the
+  Saved row's ⋯ menu.
 - **The Heat Map *Layout* page.** Its grid editor is a drag-and-drop table no
   spec can state; its other controls are specs.
 
@@ -687,7 +703,18 @@ style alone. The style panel is the feature layer's (`export_style.sidebar`),
 asked of the feature registry, since core may not import it; a page registers
 its figure with `ui_helpers.make_style_button`, whose button, like the display
 root's, is a handle and not a button of the row. `inspector_panels.find_roots`
-leaves the tab to `appearance_tab.find_roots`, which composes the page.
+leaves the tab to `appearance_tab.find_roots`, which composes the page. The
+style panel is lent `fill` (it scrolls its own column and takes the tab's
+height) and `large` (`Inspector.setTabWidget(..., large=True)`, also through
+`inspector_service.open_tab_with`): like a page pushed `large`, it asks its host
+for the full height (`Inspector.wantedSize`), because a panel that scrolls
+itself says nothing by its size about how much it holds. On a phone held
+upright the bottom sheet therefore opens to the whole room above the foot strip
+on that tab (`ui.phone_inspector.sheet_height`); at its usual share of the
+window the header, the tab row and the panel's foot left the settings a
+96–273 px sliver. `tests/test_the_appearance_tab_takes_the_sheet.py` measures
+it at touch sizes: the settings area has 542 px of the 818 px sheet, where the
+half-height sheet left it 114.
 
 Which tab a control belongs on is decided by what it changes, not by how often
 it is used. **Data** is the band and its `tab="data"` panels: what is plotted
@@ -833,7 +860,9 @@ returns with the row. The form is
 the same widgets, moved and given back: **Data rows** — every scope control
 (the band's own definition of scope), then every action that opens a page of
 the inspector (its `bandPanel` property is `"row"`), each a row like any other
-with its title in the label column and its value and chevron in the control —
+with its title in the label column and the button drawn as the design's list row
+beside it — no button face, its value at the right in the secondary ink, then ›
+(`widgets/list_row`), the whole row, label included, pressing it —
 under a short **Actions** grid of whatever commands the page keeps in its band.
 An action that is the root of an inspector tab (`bandPanel` is `"root"`: the
 Display button) is in neither: its panel is the tab beside the form, and a
@@ -842,7 +871,10 @@ kept, hidden, with the visibility its page gave it — and returns to the row
 with the rest. A Data control is one row: its label in a column
 `SHEET_LABEL_PT` (112 pt) wide, the control stretched over the rest (a width
 pin, such as a touch stepper's, lifted for the length of the form), the row at
-least `TOUCH_ROW_PT` tall and `TOUCH_GAP_PT` from the next. The label is found
+least `TOUCH_ROW_PT` tall and `TOUCH_GAP_PT` from the next, with a hairline under
+it (`ControlSheetRow` in `ui/component_qss.py`). A control the band rendered from a
+spec is built again for the sheet as an inspector row's (`ui/controls/sheet`), so a
+check box on the band is a switch in the sheet, spanning the row. The label is found
 wherever the page put it and moved out of the control — the caption
 `add_scope` bundles, or a page's own leading label in a row it built (moved as
 the label itself, so a page that rewrites it, "ON threshold" to "ON spots", is
@@ -952,8 +984,15 @@ chain to the window that no closed window ever breaks
 
 **One page for each kind of choice.** Picking several of a list is
 `widgets/multi_select.MultiSelect`, shown through
-`review/core/inspector_pages.open_multi_select`: rows of ticks under All and
-None, applied as a box is ticked. A choice whose application is a pass over
+`review/core/inspector_pages.open_multi_select`: rows under All and None, each
+its label on the left and a small box on the right (`widgets/check_row.CheckRow`,
+a check box that fills its row and draws its indicator at the right edge),
+applied as a box is ticked. A group of check-box specs that is one list of on/off
+items is rendered the same way, `ui.controls.build.render_check_list` (a
+`widgets/check_row.CheckList`: All / None over a `CheckRow` per spec, each bound
+as a check box) — `render_rows` uses it for a group made only of check boxes on
+an inspector page, and a hand-built page (the Nanowells *Layers* page) calls it
+and adds the list to its layout. A choice whose application is a pass over
 every cell behind a progress popup (Cell Gating's fields of view and gate
 filters) passes `settle_ms`: it is applied once, that long after the last tick
 of a burst, and at once when the page is left with a change pending. Rows can
@@ -6696,7 +6735,7 @@ Per-feature controllers / renderers (under `review/features/`):
 | Feature package | Role |
 |-----------------|------|
 | `features/lineplot/controller.py` | Line Graphs: redraw the 3-stacked-subplot figure. |
-| `features/barplot/{controller,renderer}.py` | Bar Plots: redraw + bar-draw math (split because batch export reuses the math). The three annotation passes over the panels — the per-cluster headers, the `n/a` undefined-spread mark, and the `mean ± spread` value labels — sit in `barplot/_annotations.py`, the same kind of seam as `_axis_fit.py`: nothing there decides what a bar *is*, only what is written over it. The mark and the label are drawn at the same anchor with the same alignment and point size, so the value takes `_LABEL_OFFSET_OVER_MARK_PT` and stacks above the `n/a` rather than on it — at one shared offset they were pixel-identical, and a single well with no replicate set has an undefined spread on every bar, which is the commonest selection there is. The drag-to-reorder handlers sit beside them in `barplot/_drag_reorder.py` — press / motion / release, the Reset Order button, and the event-to-data-x helper — and `runtime_app` and `tab_view.py` import them from there; the arithmetic they run on (`bar_idx_at_x` / `bar_drag_xs` / `bar_guide_x`) is Qt-free and lives in `barplot/collect.py`. **Significance brackets are matched to bars by identity, not by position.** `draw_significance_brackets` takes each pairwise record from `StatsState.pairwise` and resolves both compared groups to a drawn bar: first by name (a Statistics group seeded from a replicate set shares its name), then by well membership. The membership map covers both bar modes — the active replicate sets, keyed by the whole set of wells each pools, *and* the per-well bars, each keyed by the single well its bar token names, since in per-well mode a Statistics group holding one well has no replicate set to match through. A bar key that is also a replicate set's name is left out of the single-well half of the map: there the key stands for whatever the set pools, which need not be the one well of the same name, and bracketing a pooled bar with a comparison computed on a single well would overlay a result on data it was not computed from. A comparison that resolves to no bar (a group spanning several bars, say) is skipped rather than drawn on data it was not computed from. **The context check is a lookup, not a gate.** `draw_significance_brackets` asks `StatsState.runs` for every run whose context fits the bars currently drawn and draws all of them, so switching the plot to another channel shows that channel's own comparison instead of showing none. `_match_pairs_to_bars` owns the half with no matplotlib in it — which compared pair resolves to which bar, and how tall that bar is — which is what keeps the drawing under the complexity ratchet now that the run loop sits above it. **Every way the brackets can go missing states its reason**, through `_no_significance`, and the first three are phrased as what the store holds rather than as what was last run, because the check is a lookup: nothing stored at all, nothing stored on the channel or metric the bars show (the note names the measures it does hold), nothing at the timepoint they are drawn at (it names the timepoints it has), the tested measure's panel absent, bar positions unavailable for the layout, and no comparison matching the bars. A build with the Statistics feature left out reports itself the same way, from the `feature_slice` miss. A seventh is reported by `redraw_bars` rather than by the renderer, because the renderer is never reached: Violin, Beeswarm and Properties → Statistics → "Show: All points" all return from `draw_per_cell_bar_mode` first, and none of them draws a bar for a bracket to sit on. The note names the control that is on (`_per_cell_mode_name`) rather than "per-cell mode", since three separate switches reach it and the sidebar one is the reason it reads as a bug. The gates are all deliberate — the Statistics tab carries its own Channel / Property / Timepoint selectors, independent of the Plotting band's, so the two sides drift apart in ordinary use — but silence made a conditional feature read as an unreliable one, most obviously in Split View where both panes are on screen and either side is a click from changing. The reason goes onto the panel itself in muted type, tagged `_aw_significance_note`, and **not** to the status line. It went to both at first, which was wrong in a way worth recording: `ctx.notify.set_status` writes the *persistent* status bar — the one its own docstring contrasts with the self-dismissing `toast` — so the message outlived the condition. Running a test cleared the panel note on the next redraw while the bar went on insisting no comparison was stored, contradicting the plot above it with no redraw able to correct it, because a successful draw has no reason to write anything. A note that lives on the figure cannot go stale: the redraw that resolves the condition is the same redraw that clears it. It is also the better channel on the merits — attached to the artifact, carried into a copy or an export, and beside the plot rather than at the other end of the window. Only the user switching the toggle off draws nothing and says nothing. An eighth case is not a decline at all and needed a different fix: the brackets were drawn, then hidden. The renderer grew the panel's y-limit to fit them and `apply_export_style_to_current` re-applied the user's own axis limits **last**, clipping the growth back off — and since the brackets carry `clip_on=False` they were drawn outside the panel rather than clipped. Every gate had passed, so no note could describe it. `_user_y_ceiling` now reads the panel's `y_lim_max` up front through the same `figure_prefs` / `axis_scoped_value` lookup `apply_export_style_prefs` uses — axis limits are figure-scoped, so the flat global pref is the wrong place to read — and the brackets are stacked to fit under it. The user's ceiling is never overridden to make room; when it leaves no headroom above the bars, that is reported like any other withheld comparison. The note is an ordinary artist, so the next redraw's `cla()` clears it. The empty-store note deliberately does not claim no test was run: `stats.compute_pairwise` also returns `[]` *after* a run — under two groups with wells, a group with under two replicate values, a misconfigured KS test, scipy missing, or every pair erroring — and in several of those the Statistics tab has already printed the reason, so a note denying the run would contradict the panel beside it. With every decline reporting itself, a report of "toggle on, no note, still no asterisks" now means the brackets were drawn and something downstream removed them, which is a different investigation; the `review_bar_debug` line at the end of the draw prints how many comparisons arrived, how many resolved to bars, and the y band they were placed in, so that case is answered by one instrumented run rather than by reading. `tests/test_bar_significance_says_why.py` holds one case per gate, in both directions. **What a bracket says is a setting, not a constant.** `PlotState.significance_label_mode` picks between the asterisk ladder, the p-value itself and both, from a picker beside the Significance toggle on the bar Display tab — the one surface in the app that draws a bracket, and the place the question only arises once the toggle above it is on, which is why the picker is enable-gated on it the way the Smooth slider is on Violin. The wording is `domain/significance.py`'s; `_significance_label_mode` reads the mode off the plot state through `getattr` so a renderer driven with a hand-built state still draws the stars, and `_bracket_font_pt` drops the text a point size when it carries a number, since there is one label per bracket and a whole expression is more ink than two glyphs. **A numeric label has to fit, and past a certain number of comparisons it does not.** The brackets stack at a fixed `step` and the axis is then set to exactly the span they occupy, so the panel is divided into one row per comparison; measured on the app's own bar figure (6.2 × 11.0 in at 100 dpi, three panels, so the Mean panel is 249 px), six groups give each level 10.6 px against a 7 pt line and nothing collides, while seven give 8.4 px and 17 of the 21 labels print through the one above. `_levels_are_far_enough_apart` compares the per-level pixel height against the text's own point size — the threshold that splits those two cases exactly — and when it fails the run is drawn with stars and `_no_significance` says so. Widening the step cannot fix it: `top` is derived from the step and the closing `set_ylim` rescales the growth straight back out, which is measured rather than assumed. Falling back keeps every bracket and every verdict and drops only the precision that would have been unreadable, and it is reported rather than silent, because a panel showing a different label than the one that was picked is a substitution whether or not the brackets are all there — which is why `_no_significance` covers this case despite not being a decline. `_match_pairs_to_bars` carries a fourth field per matched pair for it — whether the `p` beside it is the BH-adjusted value — because a label printing the number has to name it, and the values alone cannot tell the two apart: `_bh_adjust` adjusts nothing across a single comparison and the record stores the raw p under `p_adj` regardless. `compute_pairwise` stamps `p_adj_applied` so every run this app produces carries the answer — a restored saved plot included, since `_restore_stats_config` re-runs `compute_pairwise` rather than persisting records; a record without the flag is hand-built, and is read from the run's size, since BH runs across at least two comparisons and a run's records are exactly the comparisons that produced a p-value. **The two widgets are re-synced on restore.** `view_state` writes `PlotState` and the figure reads it on the next redraw, but nothing else calls `setChecked` / `setEnabled` on the toggle and its picker, so a restored view drew p-value brackets above a popover whose picker read `Stars (*)` and was greyed out — the picker being enable-gated on a toggle still showing "Off", which made the control the user would reach for the one they could not use. The two are control specs (`features/barplot/controls.py`) read from the same state by the page's binder, which owns the signal suppression, so a restore cannot trigger a redraw mid-restore; the tab builder seeds both from the same state, because a tab body builds lazily and is routinely built after a restore has already turned the brackets on. |
+| `features/barplot/{controller,renderer}.py` | Bar Plots: redraw + bar-draw math (split because batch export reuses the math). The three annotation passes over the panels — the per-cluster headers, the `n/a` undefined-spread mark, and the `mean ± spread` value labels — sit in `barplot/_annotations.py`, the same kind of seam as `_axis_fit.py`: nothing there decides what a bar *is*, only what is written over it. The mark and the label are drawn at the same anchor with the same alignment and point size, so the value takes `_LABEL_OFFSET_OVER_MARK_PT` and stacks above the `n/a` rather than on it — at one shared offset they were pixel-identical, and a single well with no replicate set has an undefined spread on every bar, which is the commonest selection there is. The drag-to-reorder handlers sit beside them in `barplot/_drag_reorder.py` — press / motion / release, the Reset Order button, and the event-to-data-x helper — and `runtime_app` and `tab_view.py` import them from there; the arithmetic they run on (`bar_idx_at_x` / `bar_drag_xs` / `bar_guide_x`) is Qt-free and lives in `barplot/collect.py`. **Significance brackets are matched to bars by identity, not by position.** `draw_significance_brackets` takes each pairwise record from `StatsState.pairwise` and resolves both compared groups to a drawn bar: first by name (a Statistics group seeded from a replicate set shares its name), then by well membership. The membership map covers both bar modes — the active replicate sets, keyed by the whole set of wells each pools, *and* the per-well bars, each keyed by the single well its bar token names, since in per-well mode a Statistics group holding one well has no replicate set to match through. A bar key that is also a replicate set's name is left out of the single-well half of the map: there the key stands for whatever the set pools, which need not be the one well of the same name, and bracketing a pooled bar with a comparison computed on a single well would overlay a result on data it was not computed from. A comparison that resolves to no bar (a group spanning several bars, say) is skipped rather than drawn on data it was not computed from. **The context check is a lookup, not a gate.** `draw_significance_brackets` asks `StatsState.runs` for every run whose context fits the bars currently drawn and draws all of them, so switching the plot to another channel shows that channel's own comparison instead of showing none. `_match_pairs_to_bars` owns the half with no matplotlib in it — which compared pair resolves to which bar, and how tall that bar is — which is what keeps the drawing under the complexity ratchet now that the run loop sits above it. **Every way the brackets can go missing states its reason**, through `_no_significance`, and the first three are phrased as what the store holds rather than as what was last run, because the check is a lookup: nothing stored at all, nothing stored on the channel or metric the bars show (the note names the measures it does hold), nothing at the timepoint they are drawn at (it names the timepoints it has), the tested measure's panel absent, bar positions unavailable for the layout, and no comparison matching the bars. A build with the Statistics feature left out reports itself the same way, from the `feature_slice` miss. A seventh is reported by `redraw_bars` rather than by the renderer, because the renderer is never reached: Violin, Beeswarm and Properties → Statistics → "Show: All points" all return from `draw_per_cell_bar_mode` first, and none of them draws a bar for a bracket to sit on. The note names the control that is on (`_per_cell_mode_name`) rather than "per-cell mode", since three separate switches reach it and the sidebar one is the reason it reads as a bug. The gates are all deliberate — the Statistics tab carries its own Channel / Property / Timepoint selectors, independent of the Plotting band's, so the two sides drift apart in ordinary use — but silence made a conditional feature read as an unreliable one, most obviously in Split View where both panes are on screen and either side is a click from changing. The reason goes onto the panel itself in muted type, tagged `_aw_significance_note`, and **not** to the status line. It went to both at first, which was wrong in a way worth recording: `ctx.notify.set_status` writes the *persistent* status bar — the one its own docstring contrasts with the self-dismissing `toast` — so the message outlived the condition. Running a test cleared the panel note on the next redraw while the bar went on insisting no comparison was stored, contradicting the plot above it with no redraw able to correct it, because a successful draw has no reason to write anything. A note that lives on the figure cannot go stale: the redraw that resolves the condition is the same redraw that clears it. It is also the better channel on the merits — attached to the artifact, carried into a copy or an export, and beside the plot rather than at the other end of the window. Only the user switching the toggle off draws nothing and says nothing. An eighth case is not a decline at all and needed a different fix: the brackets were drawn, then hidden. The renderer grew the panel's y-limit to fit them and `apply_export_style_to_current` re-applied the user's own axis limits **last**, clipping the growth back off — and since the brackets carry `clip_on=False` they were drawn outside the panel rather than clipped. Every gate had passed, so no note could describe it. `_user_y_ceiling` now reads the panel's `y_lim_max` up front through the same `figure_prefs` / `axis_scoped_value` lookup `apply_export_style_prefs` uses — axis limits are figure-scoped, so the flat global pref is the wrong place to read — and the brackets are stacked to fit under it. The user's ceiling is never overridden to make room; when it leaves no headroom above the bars, that is reported like any other withheld comparison. The note is an ordinary artist, so the next redraw's `cla()` clears it. The empty-store note deliberately does not claim no test was run: `stats.compute_pairwise` also returns `[]` *after* a run — under two groups with wells, a group with under two replicate values, a misconfigured KS test, scipy missing, or every pair erroring — and in several of those the Statistics tab has already printed the reason, so a note denying the run would contradict the panel beside it. With every decline reporting itself, a report of "toggle on, no note, still no asterisks" now means the brackets were drawn and something downstream removed them, which is a different investigation; the `review_bar_debug` line at the end of the draw prints how many comparisons arrived, how many resolved to bars, and the y band they were placed in, so that case is answered by one instrumented run rather than by reading. `tests/test_bar_significance_says_why.py` holds one case per gate, in both directions. **What a bracket says is a setting, not a constant.** `PlotState.significance_label_mode` picks between the asterisk ladder, the p-value itself and both, from a picker beside the Significance toggle on the bar Display tab — the one surface in the app that draws a bracket, and the place the question only arises once the toggle above it is on, which is why the picker is enable-gated on it (greyed with its reason, since the toggle beside it makes it usable; Smooth and Bins, which only another Show uses, are hidden instead). The wording is `domain/significance.py`'s; `_significance_label_mode` reads the mode off the plot state through `getattr` so a renderer driven with a hand-built state still draws the stars, and `_bracket_font_pt` drops the text a point size when it carries a number, since there is one label per bracket and a whole expression is more ink than two glyphs. **A numeric label has to fit, and past a certain number of comparisons it does not.** The brackets stack at a fixed `step` and the axis is then set to exactly the span they occupy, so the panel is divided into one row per comparison; measured on the app's own bar figure (6.2 × 11.0 in at 100 dpi, three panels, so the Mean panel is 249 px), six groups give each level 10.6 px against a 7 pt line and nothing collides, while seven give 8.4 px and 17 of the 21 labels print through the one above. `_levels_are_far_enough_apart` compares the per-level pixel height against the text's own point size — the threshold that splits those two cases exactly — and when it fails the run is drawn with stars and `_no_significance` says so. Widening the step cannot fix it: `top` is derived from the step and the closing `set_ylim` rescales the growth straight back out, which is measured rather than assumed. Falling back keeps every bracket and every verdict and drops only the precision that would have been unreadable, and it is reported rather than silent, because a panel showing a different label than the one that was picked is a substitution whether or not the brackets are all there — which is why `_no_significance` covers this case despite not being a decline. `_match_pairs_to_bars` carries a fourth field per matched pair for it — whether the `p` beside it is the BH-adjusted value — because a label printing the number has to name it, and the values alone cannot tell the two apart: `_bh_adjust` adjusts nothing across a single comparison and the record stores the raw p under `p_adj` regardless. `compute_pairwise` stamps `p_adj_applied` so every run this app produces carries the answer — a restored saved plot included, since `_restore_stats_config` re-runs `compute_pairwise` rather than persisting records; a record without the flag is hand-built, and is read from the run's size, since BH runs across at least two comparisons and a run's records are exactly the comparisons that produced a p-value. **The two widgets are re-synced on restore.** `view_state` writes `PlotState` and the figure reads it on the next redraw, but nothing else calls `setChecked` / `setEnabled` on the toggle and its picker, so a restored view drew p-value brackets above a popover whose picker read `Stars (*)` and was greyed out — the picker being enable-gated on a toggle still showing "Off", which made the control the user would reach for the one they could not use. The two are control specs (`features/barplot/controls.py`) read from the same state by the page's binder, which owns the signal suppression, so a restore cannot trigger a redraw mid-restore; the tab builder seeds both from the same state, because a tab body builds lazily and is routinely built after a restore has already turned the brackets on. |
 | `features/multivariate/collect.py` — `collect_feature_matrix` | **Reads narrowly; holds its matrix.** Each well is read through `data/narrow_rows.narrow_rows` (the features — a ratio's two inputs — the timepoint, and what the verdicts read), so building the matrix neither reads whole frames nor evicts the wells other views hold, and its group / well / timepoint columns are built from per-well arrays rather than per-cell lists. The matrix itself is kept whole — its correlation, PCA, k-means fractions and facet aggregates are each over every cell — while the projections and hierarchical clustering fit on their own stated samples. Measured on 8,835,840 cells at five features: 2,800 MiB peak and 5.3 s, against 3,760 MiB and 11.3 s reading whole frames into lists. `tests/test_multivariate_reads_narrowly.py` holds the narrow matrix to the held-frame one row for row. |
 | `features/home/cell_gating/renderer.py` — the CDF panels | **Drawn through their own vertices above a cap.** The CDF inputs are one image per well (the first field's first timepoint, `gating_compute._cell_gating_first_frame_rows`), but in nanowell mode that image is the whole mosaic. The controller reads them through `plate_scan.per_well` with the columns they need, narrowly and remembered per well, and during a dataset load leaves the reading to the load's one call (`core/load_controller.py`); `tests/test_cell_gating_reads_narrowly.py` holds them, the optimizer's timepoints and its Min/Max fit to the whole-frame answers with every verdict layer on. The figure takes tight layout as its **engine** (`set_layout_engine("tight", pad=1.3)`), so it is laid out again on every draw: laid out once, at the page's width when it drew, a canvas narrowed afterwards — phone layout's Controls docking beside the page on an unfolded iPhone Duo — kept margins too narrow for its y-labels. `cdf_points` returns the exact empirical CDF, thinned above `CDF_MAX_POINTS` (2,000) to evenly spaced vertices always including the first and last — not a sample of cells: every vertex drawn lies on the full curve and the x range is every cell's. `_note_thinned` says so on the figure. `tests/test_cell_gating_cdf_is_drawn_through_its_points.py`. **The gating pass** (`controller.GatingWorker._run_inner`) gates the wells the row cache holds, in place, and reads no other well: the gating projector applies the configuration the pass recorded before its first well to any later read, and the count an unheld well would give is used only by the debug log; `rows_version` is still bumped per well. `tests/test_the_gating_pass_reads_only_held_wells.py`. |
 | `features/barplot/_pooled.py` | **The bar chart's beeswarm, violin and histogram columns over more cells than they draw.** `column_cells(ctx, lbl, pool_groups, col_tp, threshold)` is the one per-column extraction `renderer.draw_beeswarm` and the violin and histogram's shared pass (`_draw_column_shapes`) use (they used to repeat it, each concatenating every well's whole frame first): it reads the column's wells narrowly and filters each with `_well_values` — inclusion, the timepoint by `_timepoint_hours` (which moved here from the renderer, the parsed column with its text fallback), a finite value, above the threshold. A column whose wells' rows fit under `BAR_CELL_MAX_POINTS` (5,000) returns every value in order, so the figure is unchanged; a larger one is pooled — in numpy up to `BAR_CELL_DUCKDB_ROWS` (1,000,000 rows), in DuckDB only above it, because a connection and spill directory per ordinary column cost 4.8 s and 574 MB on 96 columns — and returns a sample of 5,000 to draw, while `ColumnCells` answers the fraction (`n_above / n_total`), the mean (over every scaled value, a chunk at a time) and the median (the scaled median of every raw value — the fold-change scaling is affine) over every cell. A column's pool is read only inside its own iteration, so the renderers close it before reading the next (`release_previous`) — the histogram too, whose bins are the whole figure's: its pass keeps each column's drawn sample and median, never its pool, and bins them once every column is read, so a sampled column's bars are of its sample, as a violin's body is: a numpy pool keeps six arrays per row, about 38 MiB per million rows, and holding every column's until the figure was done would cost their sum. `finish_columns` writes "Columns over 5,000 cells draw a sample of 5,000 (k of n); fractions, means and medians use every cell" on the mean panel and closes the last pool. The two backends draw different samples of the same column (DuckDB orders by its own `hash`, numpy by a splitmix hash), so a column crossing `BAR_CELL_DUCKDB_ROWS` draws a different body; the stated numbers are exact on both. The Batch Export bar panel draws through the same renderers. `tests/test_bar_cells_draw_a_stated_sample.py` holds it to the previous concatenate-then-filter computation and to the drawn artists (points, mean line, fraction point, median segments, the note), raw and under a fold-change scale. |
@@ -14262,8 +14301,14 @@ row starts with a *Saved* dropdown (`SubsetEditor.saved_cb`, filled by `_fill_sa
 entries rebuilt only when the saved names change): `subset_view.UNSAVED_LABEL` (data `""`) then each saved name; it
 shows the name in use or *(not saved)*, is disabled while nothing is saved, and choosing a name
 (`_saved_chosen`) clears `shown` and `_named` and calls `apply_saved_subset`, so the rows and the name box are
-rebuilt from that subset and any unapplied edits are discarded as Reset discards them. The rest of the row — a name box, *Save* (`controller.save_subset`), *Rename* (`rename_saved_subset`, enabled for a saved subset in
-use and a different name) and *Delete* (`delete_saved_subset`, which leaves the page's subset as it is) — says each
+rebuilt from that subset and any unapplied edits are discarded as Reset discards them. Beside it on its row is a ⋯
+menu button (`SubsetEditor.names_btn`, made by `ui_helpers.make_action_menu_button`, so it draws one arrow) holding
+*Save* (`controller.save_subset`), *Rename* (`rename_saved_subset`, enabled for a saved subset in use and a different
+name) and *Delete* (`delete_saved_subset`, which leaves the page's subset as it is); the *Name* box is the row under
+it, captioned. Each entry is its spec's button (`save_btn`, `rename_btn`, `delete_btn`), which the editor's binder
+greys with its reason and which is never placed on the page: an `after_refresh` hook (`_names_menu`'s `follow`)
+copies each button's enabled state and tooltip onto its entry (the menu shows tooltips, so a greyed entry says why),
+and triggering an entry clicks its button. Each command says its
 result in the editor's status line and refills the name box only when the saved name in use changes and the box
 still holds the previous name or nothing — a new name typed for a draft survives Apply, which is how a draft is saved
 under a new name (Save waits while edits are pending). `tests/test_nanowell_saved_subsets.py`.
@@ -15441,9 +15486,25 @@ composite's `tile_card` passes the same rule), the occupancy
     computed: *Plot* (Show, Bins, Group by, Colour & split), *Array*, *QC*, *Identity* and *Extremes* (each view's own
     controls), *Go to a nanowell* and *Pictures* (the Display range).
 
+  Each section's groups are the design's inspector rows, made by `ui.controls.build.ColumnRows` (`inspector=True`):
+  the caption on the left, on one line and cut short rather than wrapped, the control on the right and never wider
+  than the row, a hairline between rows; a section is an inspector host (`PageSection.inspector`), so `render_rows`
+  draws a single on/off setting there as a trailing switch (Rim focus, Fixed cohort) and a group of check boxes as a
+  check list. A row that opens a page of the inspector (Conditions, Layers, Colour & split, Display range) is drawn as
+  a list row (`widgets.list_row.make_list_row`). A group of more than two controls (Extremes' *Largest & smallest*,
+  Identity, the Statistics *Compare* group, QC's Problem row) keeps its caption on the left and wraps its controls
+  inside the row's right part (a `ButtonRow`, the caption's buddy, which is how the spec-label check finds it); a
+  control of a fixed width (the Nanowell box) is made not to stretch, so its row's controls sit at the right edge.
+  A number belongs on its setting's row: the Rim focus percentage beside its switch (both in the spec group `rim`),
+  the Smoothing window beside the kind of average (group `moving`). A caption that only repeats its section's eyebrow
+  is left out where the section holds one setting — the Subset list (its spec's `label_hidden` says the eyebrow names
+  it); Baseline, which holds two, keeps its caption.
+
   A builder that used to take the band is handed a `PageSection`, which answers `add_scope` / `add_action` the way the
-  band does and returns the control's group, so each control keeps its registry name and the group a view shows and
-  hides; `refresh_controls` ends with `SectionedPage.refresh` for both pages, which shows a section only while one of
+  band does and returns what a view shows and hides — the row for a captioned group, or a single uncaptioned widget
+  itself, whose row then follows it (`sections_panel._RowFollows`, on its show and hide events), so a control a view or
+  a builder hides directly (Colour & split, *Excluded (n)*, the Conditions row) never leaves an empty row and a
+  hairline behind — so each control keeps its registry name and the group a view shows and hides; `refresh_controls` ends with `SectionedPage.refresh` for both pages, which shows a section only while one of
   its groups is shown. Because a control on either page is not on screen until the inspector shows it,
   `sections_panel.is_offered` is what a test asks to know whether a view offers it. The band measures one row at 1,200
   to 1,720 px on every view (`tests/test_nanowell_array_band_layout.py`, UI lane); where each control is, and that it
@@ -15662,12 +15723,22 @@ on every view, the combo outlined in the accent through the `filterActive` QSS p
 editor, `SubsetEditor`, is a full-height page of the inspector's Data tab (`inspector_panels.make_popover_button`,
 `large=True`), opened by the Conditions row or by choosing *Custom subset…* — never a dialog, and never a panel
 of the page — with one `_ConditionRow` per
-condition, *all* / *any*, *Add condition*, *Clear*, *Reset* and *Apply* (each line a `FlowLayout` that wraps rather
-than cutting its words and controls at a phone's width, each condition's × kept at its right edge, and its field,
-timepoint and gate combos making room for twelve characters rather than their longest entry; the editor has no
-scroll area and no Close of its own — the inspector's page scrolls it and the inspector's header closes it — and a
-condition added below the fold is scrolled to; a category condition's values (imaging fields, identity verdicts)
-are ticked on a multi-select page pushed over the editor's, `_ConditionRow.open_tiles`; because the editor is
+condition. The page is the design's inspector rows (`ColumnRows`): *Match* (*All conditions* / *Any condition*, data
+`all` / `any`), *Saved* with its ⋯ menu (a bare ⋯: `make_action_menu_button` adds no caret to the overflow glyph),
+*Name*, then one list row per condition, then an *Add condition* row with *Clear* at its right, the status line, and
+*Reset* and *Apply* (the primary) at the page's foot. A condition's row (`_ConditionRow.summary`) reads its rule — the
+test on the left (*Count fold change at the latest timepoint*), the comparison and bound on the right (*≥2*), the
+whole rule in its tooltip — and is rewritten on every edit; pressing it pushes the condition's own page, titled
+*Condition*, over the editor's. That page is the `_ConditionRow` itself, rows of `ColumnRows`: *Test*, *At* (only for a
+value read at a timepoint), *Compare*, and *Value* (*Values* for imaging fields or identity verdicts, *Gate* for a
+scatter gate), each row shown only where the test uses it, and **Remove condition** at its foot. While it is not on
+show the page is parked, hidden, inside the editor, where the inspector gives a lent page back. One condition's page
+never stacks on another's (`open` leaves the other first), and a removed condition's page is dropped from the
+inspector wherever it is in the stack (`close_page`, `Inspector.dropPages`) and then hidden and deleted in place:
+`setParent(None)` on a page that had been lent and given back segfaulted, for a reason not established. The editor has
+no scroll area and no Close of its own — the inspector's page scrolls it and the inspector's header closes it — and a
+condition added below the fold has its row scrolled to; a category condition's values (imaging fields, identity
+verdicts) are ticked on a multi-select page pushed over the condition's, `_ConditionRow.open_tiles`; because the editor is
 beside the page at the desk and in the Controls sheet on a phone, it never takes the figure's place and never opens
 under the sheet it was pressed in); an edit changes only the draft the rows
 hold — `SubsetEditor.changed` says in the panel's `Warn` line that it is not applied yet (or why it is not a subset
@@ -15681,7 +15752,7 @@ subset than the one they started from (a preset or saved subset chosen in the bo
 channels changed, so a refresh from any other control keeps a draft), Timepoint (on
 *Along x: Wells*, Position, Extremes and the Array view), *vs* (on *Along x: Wells*), Well (on the one-well views),
 the Array view's Image combo, Positions switch,
-*Layers* page (a page of the inspector built when the row is pressed, all specs in `_layers_controls`: a check box for each switch, the colouring as one segmented choice of two bound to `nanowell.layers_colour`, and *Show as* for the presets), *Fit* / *1:1* and the anchor's
+*Layers* page (a page of the inspector built when the row is pressed, all specs in `_layers_controls`: the layers as one check list under *All* / *None* (`ui.controls.build.render_check_list`, a `CheckRow` each, its small box at the right), the colouring as one segmented choice of two bound to `nanowell.layers_colour`, and *Show as* for the presets, each its spec's button drawn as a two-line row — its name, then what it shows in small secondary text, no button face, pressed as a whole (`widgets.list_row.make_two_line_row`)), *Fit* / *1:1* and the anchor's
 three buttons, Save and Properties. The Timepoint control is the Plotting tabs' own — a `LabeledComboBox("Timepoint")`
 painting its prefix, the timepoints in time order named by their hours (`tab_view.timepoint_text`: `24 h`, or the
 timepoint's name when the record gives it no time), each item's data the timepoint name the state holds — one
@@ -22872,7 +22943,7 @@ The **Upload rail** counts wells off `[remote] ↑ …<well>.zip` lines, which u
 | `form_registry` (`widgets/form_registry.py`) | Which widgets have an alternate form, and of what kind: `declare(widget, kind)` from a constructor, `register(widget, apply)` for a view's own form, `declared(kind)` for the live ones, `add_listener` for whoever applies them (phone layout's shell). Kinds, not layouts — it imports nothing from the application. Held weakly; liveness is `shiboken6.isValid`, because a wrapper outlives its C++ widget. §2 *Phone layout*. |
 | `info_icon` (`widgets/info_icon.py`) | The `ⓘ` hover-for-more marker, styled by the `#InfoHint` QSS rule. A function rather than a class — it returns a configured `QLabel`. Shared by the Analyze form (`AnalyzeFormChromeMixin._info_icon` delegates to it) and the Playground's threshold rows, so the app has one "there is an explanation here" affordance rather than a copy per pane. Sets WhatsThis as well as the tooltip, which is the route that works for someone who cannot hold a hover. |
 | `SchemaPicker` (`widgets/schema_picker.py`) | The filename-schema builder: a separator box, one dropdown per filename position, and the colon-delimited schema string the two of them write. The dropdowns and the string are two views of one value and sync both ways, each write blocking the other's signals so they cannot chase each other. Vocabulary and validity come from `util.schema` — the module the pipeline parses schemas with — so the picker offers exactly the fields the pipeline understands, reads a string the way `parse_schema` reads it (empty tokens collapse, rather than the dropdowns showing a layout the run will not use), and reports errors in `validate_schema`'s own wording. `schema()` returns the typed string in preference to the dropdowns, since the string can express more positions than there are dropdowns. `row_factory(parent, label) -> cell` is the layout seam: the Analyze form passes its own `_row` so the picker sits inside that form's label column, and the Datasets pane's Zip Loose Folder page takes the default plain row. Mounted by both, because both ask the user about the same filenames — Zip Loose Folder produces the archives Analyze then reads. **Detection is opt-in**: passing `detect_label` builds a *Detect from filenames* button as the picker's first row, in the field column, with the two-register readout beneath it and the rows it fills below that, and a host that will not answer `detectRequested` therefore never shows a button that does nothing. `setDetection(text, note=…, problem=…)` takes sentences the picker neither composes nor understands; the neutral half is muted body text and the note is a `QLabel#Notice` panel, so a result the reader must not skim past differs in outline and not only in hue. |
-| `SegmentedControl`, `ChipGroup`, `Stepper`, `StyledSlider`, `ToggleSwitch`, `ValueCombo`, `TextCombo`, `SchemaPicker`, `MultiSelectButton` | Form controls; each exposes `bindingAdapter()` returning `(getter, setter, change_signal)`, which `ui.controls.build.adopt` and the Export Style sidebar's binding loop drive; `MultiSelectButton` also offers `bindingSetOptions`, `refreshFace` and a *plain* face. |
+| `SegmentedControl`, `ChipGroup`, `Stepper`, `StyledSlider`, `ToggleSwitch`, `ValueCombo`, `TextCombo`, `SchemaPicker`, `MultiSelectButton` | Form controls; each exposes `bindingAdapter()` returning `(getter, setter, change_signal)`, which `ui.controls.build.adopt` and the Export Style sidebar's binding loop drive; `MultiSelectButton` also offers `bindingSetOptions`, `refreshFace` and a *plain* face. A `SegmentedControl` is one track with its chosen segment filled `Colors.selected`: its rules (`segmented_control.qss`, carried by `ui.component_qss.WIDGET_SHEETS`) select the class, so a host that names its control (`InspectorTabs`, `PlotCardThemeToggle`) keeps the look (`tests/test_segmented_control_is_styled.py`). |
 | `SavedSelectionsList` | The rich saved-selection list with composition (drag-to-reorder, per-group flat well editing, recolour — the last two as pages through `setPageOpener`). A group is one condition — its wells are its implicit replicate set, so there are no replicate sub-partitions / solo strips. An expanded row draws its wells as disabled `ChipGroup` chips, and a row with **no** wells draws a named `(no wells)` placeholder instead — an empty strip and a strip that failed to build otherwise look identical. Nothing wraps the chip build, deliberately: `widgets/chip_group` ships in every profile and every frozen bundle (`all_well.spec` filters by excluded *feature* directory, never by widget), so a catch there could only ever swallow a real fault and render a comma list that reads as a deliberate compact style. Where the row does fall back — a caller's `plate_factory` raising, which leaves the wells chooser on a full-grid plate rather than the caller's narrowed one — it logs at WARNING with the exception, because that substitution changes which wells the chooser offers. |
 | `LutSelector`, `GradientStrip` | The colour-map picker and its preview strip. |
 | `ColorSwatchRow`, `ColorPickerPopover` | The colour picker, in two layers. `ColorSwatchRow` is the constrained one — a row of curated swatches, then the recents, then a conic-gradient **Custom** tile; the Cell Browser's per-channel tint, the Review Image colour and the saved-selection recolour all open it from a button and take its `colorPicked`. The Custom tile opens nothing itself: it emits `customRequested`, and every colour choice in the application is the one colour page (`widgets/colour_page.ColourPage`: the swatches over an SV square, a hue strip and a hex field), shown as a page. `ColorPickerPopover` is constructed nowhere in the application; its `SvSquare` and `HueStrip` are what the colour page is built from. **The two signals mean different things and must not be collapsed.** `colorPicked` is live: it fires on every drag and every field edit, and a caller uses it to preview. `colorCommitted` fires once, when the choice is finished — Return in the hex field, clicking a recent, or dismissing the popover with the colour changed — and it is what writes a recent. A picker that committed on every drag would fill the recents with the colours the cursor crossed on the way. Committing is keyed on a baseline (`_committed`) that `setColor` moves, so opening the popover on a colour is not itself a choice; the corollary is that a handler which commits must not route through `setColor` first, or it resets the baseline and compares the colour against itself. The selection ring is drawn *outside* the swatch, in the margin `sizeHint` reserves for it, so it surrounds the colour rather than eating two pixels of it on each side. |
@@ -23548,8 +23619,40 @@ Three modules, each with one job:
   `SchemaPicker`, `MultiSelectButton`…). A widget that also offers `bindingSetOptions(options)` has its spec's options
   listed by the binder on every refresh, as a spec-built choice's are. Each home builds its own widget; nothing is lent or reparented. The widget classes are
   the ones the pages always used, and a spec's `registry` keeps the name code reaches a widget by while a page
-  converts. A rendered widget keeps its object name (the theme styles `#SegmentedControl`, `#ToggleSwitch` by it) and
+  converts. A rendered widget keeps its object name (the theme styles `#ToggleSwitch` by it; a segmented control is styled by its class, so a host may rename it) and
   carries its spec's id as the `specId` property.
+
+  **An inspector page's rows** are `ColumnRows` (the host `render_rows` fills on most pages; Scatter's *Axes*,
+  Response Curves' *Curves* and *Fit*, the Image Table's *Cell*, Multivariate's *Features*, Cell Browser's and
+  Segmentation's Appearance pages among them), the same component on the desk inspector and in the phone's Controls
+  sheet. Each row (`InspectorRow`) is the caption on the left — one line, cut short with an ellipsis rather than
+  wrapped (`widgets/elided_label.ElidedLabel`, its whole text its tooltip, measured and drawn literally: a caption
+  with a buddy and an ampersand, *Largest & smallest*, would otherwise measure `&` as a mnemonic marker and always
+  be cut short) — and the control on the right taking the
+  rest of the row. The captions of one `ColumnRows` are a column (`widgets/elided_label.CaptionColumn`): each asks for
+  the widest caption's width, so a page's controls start at one edge while there is room, and a row short of room
+  cuts its own caption short rather than its control. A control that does not stretch sits at the right edge, and a hairline divides each row from the next (the
+  `InspectorRow` rule of `ui/component_qss.py`). A pop-up in a row is sized for a few characters and takes the width
+  its row gives it (`fit_to_row`: `AdjustToMinimumContentsLengthWithIcon`, `ROW_COMBO_CHARS`), never its longest
+  entry's — a pop-up sized to its entries held a phone's sheet hundreds of pixels wider than the screen. On such a
+  page (`render_rows` reads the host's `inspector` attribute; `build_control(inspector_row=True)`) a single on/off
+  setting, a `CHECKBOX` spec as much as a `SWITCH`, is a switch: `ToggleSwitch(trailing=True)`, its caption on the
+  left and the track at the right edge of a widget that fills the row, bound exactly as a check box is ("checkbox in a
+  form, switch in an inspector row"). A group made only of check boxes is a list of check rows under All / None
+  (`render_check_list`; each item a `widgets/check_row.CheckRow`, whose name, cut short in the middle on a narrow row,
+  always leads its tooltip, an option's description following it), and a `PAGE_ROW` is a list row
+  (`widgets/list_row`). A segmented control on such a row is collapsible (`SegmentedControl.setCollapsible`): narrower
+  than its segments, it shows one pop-up of them instead, the swap made once after the resize (`QTimer.singleShot`
+  with the control as the call's context) because showing and hiding its children inside the resize laid the row out
+  again until the C stack ran out. An `ACTION` spec may name a caption for its row (`extra["row_caption"]`, with
+  `extra["row_button"]` the button's own text): Bar Plots' *Reset order* is the row *Order* with a *Reset* button at
+  its right, its accessible name still the whole label. A setting the page's current plot does not use is hidden with
+  its row through the spec's `visible` rule rather than greyed with a reason (Bar Plots' *Smooth* under any Show but
+  Violin, *Bins* under any but Histogram); greying with a reason stays for a setting the user can make usable on the
+  page itself (*Bracket label* while significance is off). The phone sheet's copy of a band's spec
+  control (`ui/controls/sheet.rebuild_for_sheet`) is built the same way, so a check box on the band is a switch in the
+  sheet. A form card, a dialog's body and a band keep check boxes; a window that uses `ColumnRows` and is no inspector
+  page (Analyze's background map) passes `inspector=False`.
 - **`ui/controls/binding.py`** — `Binder`, over the page's *store* (`read(path)` / `write(path, value)`: the one
   object that knows how a path maps onto the page's state and setters). On a user's change it writes the value; on
   `refresh()` it re-reads, for every control in every home, its options, value, visibility, enabled state and reason,
@@ -25462,7 +25565,7 @@ you're in before you type the command.
   and has no such cost. `tests/test_screens_wait_frees_workers.py` fails if the wait
   holds the GIL again.
   The file runs three datasets (`tests/_page_datasets.py`: `mini`, `nanowell`,
-  `images`) on those three screens, nine cases, each in a **subprocess of its own**
+  `images`) on those six screens, eighteen cases, each in a **subprocess of its own**
   (`python -m tests._page_render_case <dataset> <screen> <out.json>`, three at a
   time), because a process that builds nine full apps slows to minutes a page.
   Each case first gives the application the bundled fonts every launch uses
@@ -25474,11 +25577,31 @@ you're in before you type the command.
   and Analyze's views, and the phone's own chrome — and on a phone, every page
   again with its ⚙ Controls sheet open over it (`"<page> ▸ Controls"`), since on a
   phone the sheet holds most of a page's controls; when the tour opened it on one
-  Plotting page only, ten other pages' sheets scrolled sideways unseen — after
+  Plotting page only, ten other pages' sheets scrolled sideways unseen. On the
+  phone held upright (`_page_tour.SHEET_PAGES_SCREEN`) it also shows each of the
+  sheet's other tabs (`"<page> ▸ <tab>"`, on every view, since each view's
+  Appearance is its own) and presses every row on a tab's first page that opens a
+  page (`"<page> ▸ <tab> ▸ <title>"`, each title once per top-level page, on the
+  first view that offers it: the Nanowells page's eight views share one band),
+  returning to the tab's root before the next (`_sheet_pages`). That walk is
+  upright only for its cost — about 45 stops a case on a file of eighteen cases —
+  and because upright is the narrowest and the half-height sheet, so a page that
+  fits there fits the sideways and Duo sheets' widths; the Nanowells page's
+  inspector pages are still opened by `_inspector_pages` on the screens the walk
+  does not run on (the desk, where the inspector is docked, and the other phone
+  screens). The test requires that every top-level page whose sheet opened
+  upright yielded a tab or a page, unless `SHEETS_WITH_NOTHING_BEHIND` names it
+  with its reason (Statistics and Saved Plots: one tab, no row that opens a
+  page). A finding those stops make fails the test unless `KNOWN` holds it with
+  its written reason (it holds none) — all of this after
   `_page_datasets.prepare` has given each page the choices that make it draw data
   (a heat map's cells, the Statistics groups, Multivariate's features, a saved
   plot, an Image Table). `tests/_layout_checks.py` then measures each: text clipped
-  by its widget, scroll content wider than its viewport with no bar, a widget off
+  by its widget, scroll content wider than its viewport with no bar, a control cut
+  off at its scroll area's right edge (`cut_off_controls`: the content fits its
+  viewport, so the scroll check is satisfied, while a row's layout has spilled one
+  control — a segmented control's last segments — past the edge where it is not
+  drawn; only the outermost control is named), a widget off
   the window, figure text outside or over other figure text, neighbouring tick
   labels, a scroll area left a sliver, a table wider than its viewport, a Controls
   sheet whose content is wider than itself (`sideways_sheet`: a sheet does offer a
@@ -25500,8 +25623,24 @@ you're in before you type the command.
   assert that the tour reached every page the screen offers, that no page has a
   defect beyond `KNOWN` (each with a reason; an entry whose defect is gone fails),
   and that the pages left on an empty state are exactly `EMPTY` (each with the
-  reason it cannot be filled). Set `ALLWELL_PAGE_SHOTS=<dir>` to save a PNG of every
-  page. Run it with `scripts/test.sh tests/test_every_page_renders.py -m ""`.
+  reason it cannot be filled; a stop with a surface open over its page —
+  `" ▸ "` in its name — is measured over whatever the page shows and is no page
+  of `EMPTY`'s). Set `ALLWELL_PAGE_SHOTS=<dir>` to save a PNG of every
+  page; a stop with an inspector page on show also saves that page's content at
+  its full length (`…__FULL.png`, the slot's widget grabbed), because a phone's
+  sheet shows a few rows of it. Run it with
+  `scripts/test.sh tests/test_every_page_renders.py -m ""`.
+  The pages behind a row are also measured one at a time, at the desk and on a
+  phone held upright and sideways, by
+  `tests/test_a_spec_page_fits_once_its_row_is_pressed.py`, through each page's
+  real builder on the minimal shell, and the phone cases apply phone layout's
+  touch sizes as entering it does (`tests/_touch_sizes.py`: the type scale, the
+  touch unit, the application style sheet from `theme.qss()`, and
+  `phone_shell.rescale_widgets` over the widgets already built, all put back
+  after) — a page measured at the desk's sizes in a phone-sized frame fitted
+  where a thumb's controls do not. A page that does not fit at those sizes is
+  `xfail(strict=True)` with its tracker row (`DOES_NOT_FIT_AT_TOUCH_SIZES`), so
+  the fix fails the run until the entry goes.
 - **One-feature tests on a minimal shell** (`shell_ctx`, `tests/_minimal_shell.py`).
   A test whose subject is one feature needs that feature's `ViewerContext`, not
   `ReviewApp`. `minimal_shell` builds the context the way `ReviewApp.__init__`

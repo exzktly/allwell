@@ -158,7 +158,8 @@ class SegmentedControl(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("SegmentedControl")
+        # No object name: the theme styles the control by its class (``SegmentedControl QToolButton#Segment…``), so a
+        # host may name it for its own lookups (``InspectorTabs``) and it keeps its look.
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
 
@@ -258,11 +259,133 @@ class SegmentedControl(QWidget):
         if 0 <= index < len(self._buttons):
             self._buttons[index].setEnabled(enabled)
 
+    # ── collapsing into a pop-up when the row is too narrow ──────────────
+    def setCollapsible(self, on: bool) -> None:  # noqa: N802 — Qt naming
+        """Let the control give way to a narrow row: below the width its segments need side by side, it shows a pop-up
+        choice (a ``QComboBox``) of the same segments in their place. The same choices, the same
+        :attr:`currentChanged`, one widget to bind; only the drawing changes. A choice, not a menu: a menu holds
+        commands only. An inspector row makes its segmented controls collapsible, so a sheet as narrow as a phone's
+        never cuts one off (``tests/test_a_segmented_control_too_wide_becomes_a_choice.py``)."""
+        on = bool(on)
+        if on and getattr(self, "_collapsed", None) is None:
+            from PySide6.QtWidgets import QComboBox
+
+            combo = QComboBox(self)
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(4)
+            combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            combo.activated.connect(self._choose)
+            combo.hide()
+            self._collapsed = combo
+            self._layout.addWidget(combo, 1)
+            # The control's minimum is its own (:meth:`minimumSizeHint`), not its layout's: under the default
+            # constraint the layout sets the control's minimum size from whichever children are shown, so trading the
+            # segments for the pop-up changed it, re-laid out the row and resized the control again.
+            from PySide6.QtWidgets import QLayout
+
+            self._layout.setSizeConstraint(QLayout.SetNoConstraint)
+            self._sync_collapsed()
+        self._collapsible = on
+        self._fit()
+        self.updateGeometry()
+
+    def isCollapsed(self) -> bool:  # noqa: N802 — Qt naming
+        combo = getattr(self, "_collapsed", None)
+        return combo is not None and not combo.isHidden()
+
+    def _natural_width(self) -> int:
+        margins = self._layout.contentsMargins()
+        gaps = self._layout.spacing() * max(0, len(self._buttons) - 1)
+        return sum(b.sizeHint().width() for b in self._buttons) + gaps + margins.left() + margins.right()
+
+    def _sync_collapsed(self) -> None:
+        """The pop-up's entries: the segments' words, greyed where a segment is, and the chosen one current."""
+        combo = getattr(self, "_collapsed", None)
+        if combo is None:
+            return
+        texts = [seg.text() or seg.toolTip() for seg in self._buttons]
+        blocked = combo.blockSignals(True)
+        try:
+            if [combo.itemText(i) for i in range(combo.count())] != texts:
+                combo.clear()
+                combo.addItems(texts)
+            # Greyed through the combo's own item data (the flags a QStandardItemModel keeps at ``UserRole - 1``),
+            # never through a ``model().item()`` wrapper (``ui/controls/build.py``'s choice adapter says why).
+            on = int((Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled).value)
+            off = int(Qt.ItemFlag.ItemIsSelectable.value)
+            for i, seg in enumerate(self._buttons):
+                combo.setItemData(i, on if seg.isEnabled() else off, Qt.UserRole - 1)
+            if combo.currentIndex() != self._current:
+                combo.setCurrentIndex(self._current)
+        finally:
+            combo.blockSignals(blocked)
+
+    def _choose(self, index: int) -> None:
+        """A pick from the pop-up, as a press of that segment: chosen, and :attr:`currentChanged` told."""
+        if 0 <= index < len(self._buttons) and self._buttons[index].isEnabled():
+            self._buttons[index].setChecked(True)
+            self._on_clicked(index)
+        else:
+            self._sync_collapsed()
+
+    def _fit(self) -> None:
+        """Show the segments or the one button, by the width the control has now. Changes nothing unless the form
+        flips, and never re-enters itself: a show or hide inside a resize lays the row out again, and that resize
+        comes straight back here (it recursed until the stack ran out on a phone sheet)."""
+        btn = getattr(self, "_collapsed", None)
+        if btn is None or getattr(self, "_fitting", False):
+            return
+        self._fitting = True
+        try:
+            collapse = bool(getattr(self, "_collapsible", False)) and self.width() < self._natural_width()
+            if collapse != (not btn.isHidden()):
+                for seg in self._buttons:
+                    seg.setVisible(not collapse)
+                btn.setVisible(collapse)
+            if collapse:
+                self._sync_collapsed()
+        finally:
+            self._fitting = False
+
+    def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
+        """The segments side by side, collapsed or not: the width the control asks for never depends on the form it
+        is in, so collapsing cannot change the row's layout and set off another resize."""
+        hint = super().sizeHint()
+        if getattr(self, "_collapsible", False):
+            return QSize(max(hint.width(), self._natural_width()), hint.height())
+        return hint
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
+        btn = getattr(self, "_collapsed", None)
+        if btn is not None and getattr(self, "_collapsible", False):
+            margins = self._layout.contentsMargins()
+            hint = btn.minimumSizeHint()
+            return QSize(hint.width() + margins.left() + margins.right(), super().minimumSizeHint().height())
+        return super().minimumSizeHint()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().resizeEvent(event)
+        # Not inside the resize: showing and hiding children here lays the row out again, and that resize comes back
+        # (on the unfolded Duo's sheet, through the inspector's layout, until the C stack ran out). One pass, after it.
+        if getattr(self, "_collapsible", False) and not getattr(self, "_fit_queued", False):
+            from PySide6.QtCore import QTimer
+
+            self._fit_queued = True
+            # With the control as the timer's context: a page deleted before the queued pass runs takes the call
+            # with it, rather than leaving the timer to call into a freed widget (a segfault after the test, on the
+            # next event loop pass).
+            QTimer.singleShot(0, self, self._queued_fit)
+
+    def _queued_fit(self) -> None:
+        self._fit_queued = False
+        self._fit()
+
     # ── internals ────────────────────────────────────────────────────────
     def _on_clicked(self, idx: int) -> None:
         if idx != self._current:
             self._current = idx
             self.currentChanged.emit(idx)
+        self._fit()
 
 
 
@@ -316,14 +439,21 @@ if __name__ == "__main__":
 
 
 def qss() -> str:
+    """The segmented control's rules, which the application sheet carries (``ui.component_qss.WIDGET_SHEETS``).
+
+    Selected by class, never by object name: a host that names its control (the inspector's tabs are
+    ``InspectorTabs``, the plot card's theme toggle ``PlotCardThemeToggle``) keeps the look. Selected by name, those
+    two matched no rule and drew their segments as separate plain buttons — the phone Controls sheet's Data ·
+    Appearance · Detail among them (``tests/test_segmented_control_is_styled.py``). The chosen segment takes the
+    fill the mode switch and the rail use for their selected item (``Colors.selected``), as the design language asks."""
     c, t, r = theme.Colors, theme.Typography, theme.Radii
     return f"""
-    #SegmentedControl {{
+    SegmentedControl {{
         background-color: {c.card};
         border: 1px solid {c.border_subtle};
         border-radius: {r.sm}px;
     }}
-    #SegmentedControl QToolButton#Segment {{
+    SegmentedControl QToolButton#Segment {{
         background-color: transparent;
         border: 1px solid transparent;
         border-radius: {r.xs}px;
@@ -334,18 +464,22 @@ def qss() -> str:
         text-align: center;
         qproperty-toolButtonStyle: ToolButtonTextBesideIcon;
     }}
-    #SegmentedControl[compact="true"] QToolButton#Segment {{
+    SegmentedControl[compact="true"] QToolButton#Segment {{
         padding: 2px 10px;
     }}
-    #SegmentedControl QToolButton#Segment:hover {{
+    SegmentedControl QToolButton#Segment:hover {{
+        color: {c.text_primary};
+        background-color: transparent;
+        border-color: transparent;
+    }}
+    SegmentedControl QToolButton#Segment:checked {{
+        background-color: {c.selected};
+        border-color: {c.selected};
         color: {c.text_primary};
     }}
-    #SegmentedControl QToolButton#Segment:checked {{
-        background-color: {c.control};
-        border-color: {c.border_subtle};
-        color: {c.text_primary};
-    }}
-    #SegmentedControl QToolButton#Segment:disabled {{
+    SegmentedControl QToolButton#Segment:disabled {{
         color: {c.text_disabled};
+        background-color: transparent;
+        border-color: transparent;
     }}
     """

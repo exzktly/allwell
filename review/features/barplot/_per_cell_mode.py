@@ -82,8 +82,8 @@ def set_violin_smooth(ctx, value, redraw=None) -> None:
 
 
 def sync_controls(ctx) -> None:
-    """Every control of the page back on the state, through the binder (Show; Smooth, usable only under Violin; Bins,
-    usable only under Histogram)."""
+    """Every control of the page back on the state, through the binder (Show; Smooth, shown only under Violin; Bins,
+    shown only under Histogram)."""
     binder = ctx.widgets.get_or_none("_bar_binder")
     if binder is not None:
         binder.refresh()

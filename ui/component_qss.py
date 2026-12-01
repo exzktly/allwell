@@ -21,7 +21,7 @@ WIDGET_SHEETS = (
     "widgets.card", "widgets.chip_group", "widgets.docked_panel", "widgets.drawer", "widgets.collapsible_section", "widgets.empty_state", "widgets.icon_button",
     "widgets.kbd_hint", "widgets.page_tabs", "widgets.lut_selector", "widgets.mode_bar", "widgets.mpl_toolbar", "widgets.plot_card", "widgets.popover",
     "widgets.rail_nav", "widgets.saved_selections_list", "widgets.search_input", "widgets.segmented_control",
-    "widgets.stepper", "widgets.toast", "widgets.toggle_switch", "widgets.well_plate_selector",
+    "widgets.stepper", "widgets.toast", "widgets.toggle_switch", "widgets.well_plate_selector", "widgets.list_row",
     "widgets.wrap_checkbox", "widgets.wrap_radio",
 )
 
@@ -53,7 +53,13 @@ def qss(c, t, r) -> str:
     widgets = "".join(importlib.import_module(name).qss() for name in WIDGET_SHEETS)
     widgets += "".join(build() for build in _PANE_SHEETS.values())
     from ui import shell_frame
+    from ui.theme import Metrics
     return widgets + shell_frame.qss(c) + f"""
+/* An inspector page's rows (``ui.controls.build.ColumnRows``) and the phone Controls sheet's
+   (``widgets.control_band_form``): a hairline under each, as the design's sheet divides its rows. */
+QWidget#InspectorRow, QWidget#ControlSheetRow {{
+    background: transparent; border: none; border-bottom: {Metrics.hairline}px solid {c.border_subtle};
+}}
 QLabel#VersionPill {{
     background-color: {c.brand}; color: {c.brand_fg}; {mono} font-size: {t.small_size}px;
     font-weight: {t.semibold}; padding: 1px 6px; margin-left: 4px; border-radius: {r.xs}px;

@@ -6,7 +6,9 @@ Each home builds its own widget from the spec — nothing is lent between homes 
   control (``ControlBand.add_scope``); controls that share a :attr:`Placement.group` are one flow item, each
   labelled above itself (``widgets.labelled_field.LabelledField``), so "A01 at 5 h" never wraps apart.
 * :func:`render_rows` — the rows of an inspector page's section, or any host with ``add_row(caption, *widgets)``
-  (``review.features.nanowell.sections_panel.PageSection``): the caption beside its controls, a group on one row.
+  (``review.features.nanowell.sections_panel.PageSection``): the caption beside its controls, a group on one row. On
+  an inspector page (:class:`ColumnRows`) a single on/off setting is a switch at the right of its caption, a group of
+  check boxes is a list of check rows (:func:`render_check_list`), and a page row is a list row.
 * :func:`render_form` — a form card's :class:`widgets.form_grid.FormGrid`: the label column and the field, the
   spec's help under it; a checkbox across both columns, since it labels itself.
 * :func:`render_foot` — a dialog's or a form page's foot row (``ui.dialog_chrome.footer``): the primary action at
@@ -440,10 +442,17 @@ def _opening_combo(spec: ControlSpec, label: str, parent: QWidget | None) -> QCo
     return _OpeningCombo(parent)
 
 
-def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bool = False, store=None):
+def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bool = False, store=None,
+                  inspector_row: bool = False):
     """``(widget, adapter)`` for *spec*: a widget of its kind, its constant attributes set; its values, options and
     state are the binder's to fill. A segmented control's segments are made here, from *store*, because they are
-    fixed once built and a home sizes the control as it is added (a band makes it compact)."""
+    fixed once built and a home sizes the control as it is added (a band makes it compact).
+
+    *inspector_row* is a row of an inspector page or of the phone's Controls sheet (the design's inspector row):
+    there a single on/off setting — a check box or a switch — is a switch with its caption on the left and the track
+    at the right edge (``ToggleSwitch(trailing=True)``; the binding is the same, only the widget differs), and a row
+    that opens a page is drawn as a list row (``widgets.list_row``). Elsewhere — a form card, a dialog, a band — a
+    check box stays a check box ("checkbox in a form, switch in an inspector row")."""
     kind = spec.kind
     label = spec.label_for(store)
     if kind == k.CHOICE:
@@ -458,15 +467,17 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     elif kind == k.SEGMENTED:
         from widgets.segmented_control import SegmentedControl
         w = SegmentedControl(parent)
+        if inspector_row:
+            w.setCollapsible(True)       # a row narrower than its segments shows one pop-up of them (P10)
         adapter = _SegmentedAdapter(w)
         if store is not None:
             adapter.set_options(spec.options_for(store))
-    elif kind == k.CHECKBOX:
+    elif kind == k.CHECKBOX and not inspector_row:
         w = QCheckBox(label, parent)
         adapter = _CheckAdapter(w)
-    elif kind == k.SWITCH:
+    elif kind in (k.SWITCH, k.CHECKBOX):
         from widgets.toggle_switch import ToggleSwitch
-        w = ToggleSwitch(label, parent)
+        w = ToggleSwitch(label, parent, trailing=inspector_row)
         adapter = _CheckAdapter(w)
     elif kind == k.NUMBER:
         from widgets.spin_box import DoubleSpinBox, SpinBox
@@ -503,20 +514,32 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         w = MultiSelect(parent, empty_text=spec.extra.get("empty_text", "Nothing to choose from."))
         adapter = _MultiAdapter(w)
     elif kind == k.PAGE_ROW:
+        from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROW
         w = buttons.tool_button(parent)
         w.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        # A row that opens a page, wherever it is: the phone sheet's form lays it out as one (caption in the label
+        # column, its value and › in the row).
+        w.setProperty(PANEL_PROPERTY, PANEL_ROW)
         if in_inspector:
             w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             w.setProperty("inspectorRow", True)
+        if inspector_row:
+            from widgets.list_row import make_list_row
+            make_list_row(w, hairline=False)                # the inspector row under it draws the hairline
         adapter = _PageRowAdapter(w, label)
         adapter.set_value("")
     elif kind == k.ACTION:
-        w = buttons.button(label, spec.button, parent)
+        # On an inspector page a command may sit on a captioned row (``extra["row_caption"]``: *Order*, then a
+        # *Reset* button at the row's right, ``extra["row_button"]``); its accessible name stays its whole label.
+        text = spec.extra.get("row_button", label) if inspector_row and spec.extra.get("row_caption") else label
+        w = buttons.button(text, spec.button, parent)
+        if text != label:
+            w.setAccessibleName(label)
         adapter = _ActionAdapter(w)
     else:  # spec validation makes this unreachable
         raise ValueError(f"no builder for {kind!r}")
-    # A property, never the object name: the theme styles several of these widgets by theirs (``#SegmentedControl``,
-    # ``#ToggleSwitch``), and a renamed one loses its look (a segmented control two pixels taller than a band row).
+    # A property, never the object name: the theme styles some of these widgets by theirs (``#ToggleSwitch``), and a
+    # renamed one loses its look.
     w.setProperty("specId", spec.id)
     if kind not in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW, k.PATH):
         w.setAccessibleName(label)
@@ -553,30 +576,91 @@ def _groups(specs: Sequence[ControlSpec]) -> list[list[ControlSpec]]:
 
 # ── the homes ────────────────────────────────────────────────────────────────
 
-class ColumnRows:
-    """A host with ``add_row`` over a plain column (a ``QVBoxLayout`` an inspector panel fills): each row its caption
-    in the label role beside its controls, or the controls alone when there is no caption. For a panel that has no
-    section object of its own to render rows into."""
+#: The fewest characters a pop-up in an inspector row is sized for: it gives way to its row rather than holding the
+#: row as wide as its longest entry (the full entries are in its list when it opens).
+ROW_COMBO_CHARS = 8
 
-    def __init__(self, parent: QWidget, layout) -> None:
+
+def fit_to_row(widget: QWidget) -> None:
+    """Let *widget* (or each pop-up inside it) take the width its row gives it rather than its longest entry's: a
+    pop-up sized to its entries held a phone's Controls sheet several hundred pixels wider than the screen (Scatter's
+    channel and property pop-ups, 838 px in a 432 px sheet)."""
+    combos = [widget] if isinstance(widget, QComboBox) else widget.findChildren(QComboBox)
+    for combo in combos:
+        combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(ROW_COMBO_CHARS)
+        combo.setSizePolicy(QSizePolicy.Expanding, combo.sizePolicy().verticalPolicy())
+
+
+def _stretches(widget: QWidget) -> bool:
+    """Whether *widget* takes whatever width its row gives it."""
+    return widget.sizePolicy().horizontalPolicy() in (
+        QSizePolicy.Expanding, QSizePolicy.MinimumExpanding, QSizePolicy.Ignored)
+
+
+class ColumnRows:
+    """The rows of an inspector page, over a plain column (a ``QVBoxLayout`` an inspector panel fills) — on the desk
+    inspector and in the phone's Controls sheet alike, which show the same pages.
+
+    Each row (``add_row``) is the design's inspector row: the caption on the left, on one line and cut short with an
+    ellipsis rather than wrapped when the row is narrow (its whole text then its tooltip), the captions of the rows
+    one column as wide as the widest while there is room (``widgets.elided_label.CaptionColumn``), and the control on
+    the right, taking the rest of the width — a pop-up never asks for more than its row has (:func:`fit_to_row`). A
+    control that does not stretch sits at the row's right edge. A hairline divides each row from the next (the
+    ``InspectorRow`` rule of ``ui.component_qss``). A row with no caption is its control alone: a switch, which
+    carries its caption on its own left (``ToggleSwitch(trailing=True)``), a row that opens a page, a list of
+    check rows, a button.
+
+    *inspector* (``True``) is what :func:`render_rows` reads to draw a single on/off setting as a switch and a group
+    of them as a list of check rows; a window that is no inspector page (Analyze's background map) passes ``False``
+    and keeps its check boxes.
+    """
+
+    def __init__(self, parent: QWidget, layout, *, inspector: bool = True) -> None:
+        from widgets.elided_label import CaptionColumn
+
         self._parent = parent
         self._layout = layout
+        self.inspector = inspector
+        self._captions = CaptionColumn()
 
     def add_row(self, caption: str, *widgets: QWidget) -> QWidget:
         from ui import text_roles
+        from widgets.elided_label import ElidedLabel
 
         row = QWidget(self._parent)
+        row.setObjectName("InspectorRow")
+        row.setAttribute(Qt.WA_StyledBackground, True)          # its hairline is a style-sheet border
         lay = QHBoxLayout(row)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(theme.Spacing.sm)
-        if caption:
-            label = text_roles.field_label(caption, row)
-            label.setBuddy(widgets[0])
-            lay.addWidget(label)
+        lay.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
+        lay.setSpacing(theme.Spacing.md)
         for w in widgets:
             w.setParent(row)
-            lay.addWidget(w)
-        lay.addStretch(1)
+            fit_to_row(w)
+        if not caption:
+            # The control alone: a switch, a page row or a check list fills the row; a button reads from the left.
+            for w in widgets:
+                lay.addWidget(w, 1 if _stretches(w) else 0)
+            if not any(_stretches(w) for w in widgets):
+                lay.addStretch(1)
+            self._layout.addWidget(row)
+            return row
+        label = ElidedLabel(caption, row)
+        label.setProperty("textRole", text_roles.LABEL)
+        label.setBuddy(widgets[0])
+        # The page's captions are one column, as wide as the widest while the row has room, so the controls start at
+        # one edge; a row short of room cuts its caption short rather than its control. A control that does not
+        # stretch sits at the row's right edge.
+        self._captions.add(label)
+        lay.addWidget(label, 0, Qt.AlignVCenter)
+        controls = QHBoxLayout()
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(theme.Spacing.sm)
+        if not any(_stretches(w) for w in widgets):
+            controls.addStretch(1)
+        for w in widgets:
+            controls.addWidget(w, 1 if _stretches(w) else 0)
+        lay.addLayout(controls, 1)
         self._layout.addWidget(row)
         return row
 
@@ -624,17 +708,35 @@ def render_band(band, specs: Sequence[ControlSpec], binder: Binder, *, registry=
 
 def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=None, home: str = "") -> dict:
     """Render *specs* as rows of *host* (anything with ``add_row(caption, *widgets) -> QWidget``): an inspector
-    page's section. A group is one row, captioned by its first member's label unless that is hidden."""
+    page's section. A group is one row, captioned by its first member's label unless that is hidden.
+
+    A host that is an inspector page (its ``inspector`` attribute is true: :class:`ColumnRows`) gets the design's
+    inspector rows (``build_control(inspector_row=True)``): a single on/off setting is a switch on the right of its
+    caption, and a group made only of check boxes is a list of check rows under All / None
+    (:func:`render_check_list`). Any other host — a form card, a dialog's body — keeps check boxes."""
+    inspector = bool(getattr(host, "inspector", False))
     out: dict[str, Bound] = {}
-    for run in _groups(specs):
+    runs = _groups(specs)
+    if inspector:
+        runs = [part for run in runs for part in _split_trailing_switches(run)]
+    for run in runs:
+        if inspector and len(run) > 1 and all(spec.kind == k.CHECKBOX for spec in run):
+            rows, bound = render_check_list(None, run, binder, registry=registry, home=home)
+            row = host.add_row("", rows)
+            binder.attach_group(row, list(bound.values()))
+            out.update(bound)
+            continue
         built = []
         for spec in run:
-            widget, adapter = build_control(spec, None, in_inspector=True, store=binder.store)
+            widget, adapter = build_control(spec, None, in_inspector=True, store=binder.store,
+                                            inspector_row=inspector)
             _register(registry, spec, widget)
             built.append((spec, widget, adapter))
         first = run[0]
         caption = ("" if first.label_hidden or first.kind in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW)
                    else first.label_for(binder.store))
+        if inspector and first.kind == k.ACTION and first.extra.get("row_caption"):
+            caption = first.extra["row_caption"]
         row = host.add_row(caption, *[w for _s, w, _a in built])
         # The row's caption, kept on the first member's record: the measured checks read it, and a label read from the
         # store re-captions the row.
@@ -647,6 +749,47 @@ def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=
             out[spec.id] = bound
         binder.attach_group(row, members)
     return out
+
+
+def _split_trailing_switches(run: list[ControlSpec]) -> list[list[ControlSpec]]:
+    """On an inspector page, a switch or check box that follows another control in its group gets a row of its own:
+    a switch carries its caption in itself and fills its row (the design's inspector row), so squeezed beside a
+    segmented control its caption was cut short (*Spread across FOVs* beside *SEM | SD*, 153 of the 171 px it needs on
+    a phone). One that leads its group keeps the row with what follows it (*Rim focus* and its percentage)."""
+    if len(run) < 2 or all(spec.kind == k.CHECKBOX for spec in run):
+        return [run]
+    parts: list[list[ControlSpec]] = [[run[0]]]
+    for spec in run[1:]:
+        if spec.kind in (k.SWITCH, k.CHECKBOX):
+            parts.append([spec])
+            parts.append([])
+        else:
+            parts[-1].append(spec)
+    return [part for part in parts if part]
+
+
+def render_check_list(parent: QWidget | None, specs: Sequence[ControlSpec], binder: Binder, *, registry=None,
+                      home: str = "") -> tuple[QWidget, dict[str, Bound]]:
+    """A list of on/off items from check-box *specs* (the user's decision for Layers and the like): an *All* / *None*
+    pair, then one row per spec, its label on the left and a small check box on the right
+    (``widgets.check_row.CheckList``). Each row is bound like a check box — the same adapter, the same state — and
+    All / None tick every row that can be ticked, each written as the user's change. Returns ``(list, {id: Bound})``;
+    the caller adds the list to its page (a hand-built page calls this and adds the widget to its layout)."""
+    from widgets.check_row import CheckList
+
+    rows = CheckList(parent)
+    out: dict[str, Bound] = {}
+    for spec in specs:
+        if spec.kind != k.CHECKBOX:
+            raise ValueError(f"a check list holds check boxes, not a {spec.kind}: {spec.id}")
+        box = rows.add_row(spec.label_for(binder.store))
+        box.setProperty("specId", spec.id)
+        tip = spec.tooltip if isinstance(spec.tooltip, str) else ""
+        if tip:
+            box.setToolTip(tip)
+        _register(registry, spec, box)
+        out[spec.id] = binder.attach(spec, box, _CheckAdapter(box), home=home or spec.place.home)
+    return rows, out
 
 
 def _caption_of(row, caption: str) -> QWidget | None:

@@ -42,9 +42,7 @@ SHOW_TIP = (
     "columns share one set of bins and one width scale, so widths compare across columns; Bins sets the count.")
 BINS_TIP = ("How many bins the histogram splits the figure's range into. A count metric bins on whole numbers, one bin "
             "per value when the range fits. Active only when Show is Histogram.")
-BINS_REASON = "Set Show to Histogram to choose the bin count."
 SMOOTH_TIP = "Violin kernel bandwidth — higher is smoother. Active only when Show is Violin."
-SMOOTH_REASON = "Set Show to Violin to choose the smoothness."
 SIGNIFICANCE_TIP = ("Draw significance brackets between group bars from the Statistics tab's pairwise tests. Run a "
                     "test in Statistics first; brackets appear for the compared groups that match the current bars "
                     "(grouped / pooled mode).")
@@ -135,12 +133,14 @@ def _pool_disabled(s: BarStore) -> str | None:
     return None if s.has_replicate_sets() else NO_REPLICATE_SET
 
 
-def _bins_disabled(s: BarStore) -> str | None:
-    return None if s.read("bar.show") == pcm.HISTOGRAM else BINS_REASON
+# Smooth tunes only the violin and Bins only the histogram: under any other Show each is a setting the plot does
+# not offer, so its row is hidden rather than greyed (the user's decision for the phone sheet: a setting the plot does not use is hidden).
+def _bins_offered(s: BarStore) -> bool:
+    return s.read("bar.show") == pcm.HISTOGRAM
 
 
-def _smooth_disabled(s: BarStore) -> str | None:
-    return None if s.read("bar.show") == pcm.VIOLIN else SMOOTH_REASON
+def _smooth_offered(s: BarStore) -> bool:
+    return s.read("bar.show") == pcm.VIOLIN
 
 
 def _label_disabled(s: BarStore) -> str | None:
@@ -171,10 +171,10 @@ SPECS: tuple[ControlSpec, ...] = (
                 registry="_bar_show_seg"),
     # A slider: the specs have no slider kind, so the page builds the widget and ``ui.controls.build.adopt`` binds it.
     ControlSpec(id="smooth", kind=k.NUMBER, label="Smooth", place=k.appearance("Display"), bind="bar.violin_smooth",
-                minimum=pcm.SMOOTH_MIN, maximum=pcm.SMOOTH_MAX, disabled=_smooth_disabled, tooltip=SMOOTH_TIP,
+                minimum=pcm.SMOOTH_MIN, maximum=pcm.SMOOTH_MAX, visible=_smooth_offered, tooltip=SMOOTH_TIP,
                 registry="_violin_slider"),
     ControlSpec(id="bins", kind=k.NUMBER, label="Bins", place=k.appearance("Display"), bind="bar.hist_bins",
-                minimum=BINS_MIN, maximum=BINS_MAX, disabled=_bins_disabled, tooltip=BINS_TIP,
+                minimum=BINS_MIN, maximum=BINS_MAX, visible=_bins_offered, tooltip=BINS_TIP,
                 registry="_hist_bins_spin"),
     # It stays on Display, unlike pooling and the error band: the tests are run on the Statistics tab, and this only
     # annotates the figure with their results, changing no number the bars stand for.
@@ -188,7 +188,7 @@ SPECS: tuple[ControlSpec, ...] = (
     # restored view or saved plot and leaves by a reset of the plot state, which the binder's refresh follows.
     ControlSpec(id="reset_order", kind=k.ACTION, label="Reset order", place=k.appearance("Display"),
                 button=k.QUIET, on_press=lambda s: bar_reset_order(s.ctx), disabled=_reset_disabled,
-                registry="_bar_reset_order_btn"),
+                registry="_bar_reset_order_btn", extra={"row_caption": "Order", "row_button": "Reset"}),
 )
 
 
@@ -200,12 +200,12 @@ def binder_for(ctx) -> Binder:
     return binder
 
 
-def adopt_smooth(slider, binder, registry=None):
-    """Bind the page's Smooth slider to its spec."""
+def adopt_smooth(slider, binder, registry=None, item=None):
+    """Bind the page's Smooth slider to its spec; *item* is its row, shown and hidden with it."""
     from ui.controls.build import adopt
 
     spec = next(s for s in SPECS if s.id == "smooth")
-    return adopt(spec, slider, binder, registry=registry)
+    return adopt(spec, slider, binder, registry=registry, item=item)
 
 
 def placed(home: str, section: str = "", ids: tuple[str, ...] = ()) -> list[ControlSpec]:

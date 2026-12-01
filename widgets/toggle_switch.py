@@ -8,6 +8,13 @@ toggles it.
 
 Sizes derive from the widget font, so it scales with DPI / font scaling.
 Colours come from ``theme`` tokens.
+
+A switch is drawn one of two ways. By default the track comes first and its text
+after it, the way a checkbox reads. A *trailing* switch (``trailing=True``) is an
+inspector row's: its text is the row's caption on the left, cut short with an
+ellipsis when the row is narrow, and the track sits at the right edge of a widget
+that fills the row, so the whole row takes the press (the design language:
+"a switch in an inspector row").
 """
 
 from __future__ import annotations
@@ -33,12 +40,14 @@ class ToggleSwitch(QCheckBox):
     """A sliding boolean toggle. ``toggled(bool)`` semantics match ``QCheckBox``."""
 
     def __init__(self, text: str = "", parent: QWidget | None = None,
-                 *, checked: bool = False) -> None:
+                 *, checked: bool = False, trailing: bool = False) -> None:
         super().__init__(text, parent)
         self.setObjectName("ToggleSwitch")
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
+        self._trailing = False
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setTrailing(trailing)
         # The stock indicator and spacing are neutralised by this module's rules in the application sheet (``qss``);
         # everything is custom-painted.
         self.setChecked(bool(checked))
@@ -48,6 +57,25 @@ class ToggleSwitch(QCheckBox):
         self._anim.setDuration(150)
         self._anim.setEasingCurve(QEasingCurve.InOutCubic)
         self.toggled.connect(self._on_toggled)
+
+    def setTrailing(self, trailing: bool) -> None:  # noqa: N802 - Qt naming
+        """Draw the text on the left and the track at the right edge, filling the row's width (an inspector row's
+        switch), or — ``False`` — the track first and the text after it, at the switch's own width."""
+        self._trailing = bool(trailing)
+        self.setSizePolicy(QSizePolicy.Expanding if self._trailing else QSizePolicy.Fixed, QSizePolicy.Fixed)
+        if self._trailing and not self.toolTip():
+            self.setToolTip(self.text())
+        self.updateGeometry()
+        self.update()
+
+    def isTrailing(self) -> bool:  # noqa: N802 - Qt naming
+        return self._trailing
+
+    def trackRect(self) -> QRectF:  # noqa: N802 - Qt naming
+        """Where the track is drawn, in the switch's own coordinates."""
+        tw, th = self._track_w(), self._track_h()
+        x0 = float(self.width() - self._pad() - tw) if self._trailing else float(self._pad())
+        return QRectF(x0, (self.height() - th) / 2.0, tw, th)
 
     # ── animated property ────────────────────────────────────────────────
     def _get_knob_position(self) -> float:
@@ -104,7 +132,14 @@ class ToggleSwitch(QCheckBox):
         return QSize(w, h)
 
     def minimumSizeHint(self) -> QSize:
-        return self.sizeHint()
+        if not (self._trailing and self.text()):
+            return self.sizeHint()
+        # A trailing switch's text gives way (it is cut short with an ellipsis), so a long caption never holds its
+        # row wider than the row has room for.
+        full = self.sizeHint()
+        text = self.fontMetrics().horizontalAdvance(self.text())
+        least = self.fontMetrics().horizontalAdvance(self.text()[:3] + "…")
+        return QSize(full.width() - text + min(text, least), full.height())
 
     # ── input ────────────────────────────────────────────────────────────
     def hitButton(self, pos) -> bool:
@@ -115,9 +150,9 @@ class ToggleSwitch(QCheckBox):
     # ── painting ─────────────────────────────────────────────────────────
     def paintEvent(self, _event) -> None:
         c = theme.Colors
+        track_rect = self.trackRect()
         tw, th = self._track_w(), self._track_h()
-        x0 = float(self._pad())
-        y0 = (self.height() - th) / 2.0
+        x0, y0 = track_rect.x(), track_rect.y()
         radius = th / 2.0
 
         p = QPainter(self)
@@ -131,7 +166,6 @@ class ToggleSwitch(QCheckBox):
             QColor(c.field_edge), QColor(c.accent if enabled else c.border_strong), self._pos
         )
 
-        track_rect = QRectF(x0, y0, tw, th)
         p.setPen(QPen(track_border, 1.0))
         p.setBrush(track_fill)
         p.drawRoundedRect(track_rect, radius, radius)
@@ -160,9 +194,14 @@ class ToggleSwitch(QCheckBox):
         if self.text():
             p.setPen(QColor(c.text_primary if enabled else c.text_disabled))
             p.setFont(self.font())
-            tx = x0 + tw + self._text_gap()
-            p.drawText(QRectF(tx, 0.0, max(0.0, self.width() - tx), float(self.height())),
-                       int(Qt.AlignVCenter | Qt.AlignLeft), self.text())
+            if self._trailing:
+                tx = 0.0                    # the caption starts where the row's other captions do
+                room = max(0.0, x0 - self._text_gap() - tx)
+            else:
+                tx = x0 + tw + self._text_gap()
+                room = max(0.0, self.width() - tx)
+            shown = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, int(room))
+            p.drawText(QRectF(tx, 0.0, room, float(self.height())), int(Qt.AlignVCenter | Qt.AlignLeft), shown)
         p.end()
 
 

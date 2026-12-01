@@ -136,4 +136,8 @@ QWidget#InspectorDock {{ background-color: {c.canvas}; border: none; }}
 /* The inspector's cap holds the page's tab group while it is open at a desk: the band's colour and edge, so the
    band reads as one strip broken only by the gap between the panels. */
 QWidget#InspectorCap {{ background-color: {c.rail}; border-bottom: 1px solid {c.border_subtle}; }}
+/* The inspector's header: Back is a bare chevron in the accent, as the design's sheet draws it, not a button face;
+   Close is an IconButton and flat by its own rules. */
+QToolButton#InspectorBack {{ background-color: transparent; border: 1px solid transparent; color: {c.accent}; }}
+QToolButton#InspectorBack:hover {{ background-color: {c.hover}; }}
 """

@@ -52,7 +52,6 @@ class RangePage(QWidget):
         bound value is :meth:`bounds` in place of :meth:`range`."""
         super().__init__(parent)
         self._partial = bool(partial)
-        self.setObjectName("RangePage")
         self._opened_with: tuple[float | None, float | None] = (None, None)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

@@ -922,7 +922,6 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
 
     out_btn = _icon_button("minus", "Zoom out", _ZOOM_OUT_TIP, lambda: nwc.array_zoom(ctx, 1 / nwc.BUTTON_STEP))
     zoom_lbl = QLabel("")
-    zoom_lbl.setObjectName("NanowellZoomLabel")
     zoom_lbl.setToolTip(_ZOOM_TIP)
     in_btn = _icon_button("plus", "Zoom in", _ZOOM_IN_TIP, lambda: nwc.array_zoom(ctx, nwc.BUTTON_STEP))
     fit_btn = _button("Fit", "Show the whole well (everything drawn).", lambda: nwc.array_fit(ctx))

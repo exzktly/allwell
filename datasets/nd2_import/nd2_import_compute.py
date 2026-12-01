@@ -320,7 +320,9 @@ class RawFields:
 
 
 def strip_nd2_suffix(name: str) -> str:
-    """``"Plate7.nd2"`` → ``"Plate7"``; anything else is returned unchanged."""
+    """``"Plate7.nd2"`` → ``"Plate7"``, in any case; any other extension is dropped too (``"Plate7.tif"`` →
+    ``"Plate7"``), because :func:`default_dest` names the destination with this and an unchanged name would be the
+    source file itself. A name with no extension is returned unchanged."""
     lowered = (name or "").lower()
     for suffix in _ND2_SUFFIXES:
         if lowered.endswith(suffix):

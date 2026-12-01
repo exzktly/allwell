@@ -45,7 +45,6 @@ class ColourPage(QWidget):
 
     def __init__(self, parent: QWidget | None = None, *, colors=None, recents=None) -> None:
         super().__init__(parent)
-        self.setObjectName("ColourPage")
         self._color = QColor(theme.Colors.accent)
         self._updating = False
         outer = QVBoxLayout(self)

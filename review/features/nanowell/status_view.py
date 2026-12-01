@@ -151,7 +151,6 @@ def build_status_line(ctx, parent: QWidget, *, window_page: QWidget, resolve_pag
     *resolve_page* are the widgets the Window and Resolve chips open, built hidden and in no layout by the page.
     Registers ``_nw_status_line``, ``_nw_status_<key>`` per chip and ``_nw_status_refresh``."""
     host = QWidget(parent)
-    host.setObjectName("NanowellStatusLine")
     flow = FlowLayout(host, h_spacing=theme.Spacing.sm)
     sync_flow_height(host)
     chips: dict[str, QToolButton] = {}

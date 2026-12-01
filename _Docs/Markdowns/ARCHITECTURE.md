@@ -14609,7 +14609,7 @@ whether Shift was held); a release within `CLICK_SLOP_PX` is the click it always
 becomes a window, drawn dashed while it is dragged and stored through `_store`, which saves and redraws. Shift held at
 the press or the release (`_window_controller.extends`, reading matplotlib's `MouseEvent.modifiers`) makes the drag
 *add* its box — `DistributionWindow.added` onto the window drawn for the metric and axis — instead of replacing it. Hand-rolled rather than matplotlib's selectors, which
-the figure's clearing on every redraw would destroy. `window_view.build_window_strip` is the strip (`NanowellWindowStrip`),
+the figure's clearing on every redraw would destroy. `window_view.build_window_strip` is the strip,
 the **Window** page of the inspector opened from the status line's Window chip (below), and `_nw_window_refresh`
 keeps it on the window; the pop-out's **Show** / **Layout** / **Color** / **Sort** / **Corner** controls are the choice specs of
 `_section_controls.POPOUT_WINDOW_SPECS`, laid out with the pager by

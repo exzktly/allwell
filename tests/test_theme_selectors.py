@@ -59,6 +59,25 @@ UNSTYLED_NAMES = frozenset({
     "RowEditor", "RunDashboard", "SavedSelectionsList",
     # Per-feature handles read back by their controllers.
     "MvFeatureList", "StatsGroupCard",
+    # Found by name in application code: Home's Quick Replicates field pairs
+    # (home/groups/tab_view.py), the run rail's stage headings
+    # (widgets/plate_progress.py), and the Nanowells display-range button, which
+    # the page's same-button check reads.
+    "QuickReplicatesField", "StageRailHead", "_nw_display_range_btn",
+    # Found by name in the tests that drive these widgets: each test reaches its
+    # widget through the name rather than through a private attribute.
+    "ImageTableChannelPage", "ImageTableControls", "ImageTableColourKey", "ReviewImageRange",
+    "fcPairValue", "fcPairVariable", "fcPairByVariable", "FoldChangePairsRow", "ITBLutCentre",
+    "barRelValue", "barRelVariable",
+    # Deliberately rule-free: tests/test_segmented_control_is_styled.py holds
+    # that naming the inspector's tab strip changes nothing it draws.
+    "InspectorTabs",
+    # Painted in code (paintEvent), like the widget-internal handles above.
+    "ColorButton", "ColorMark", "RowDot", "NoticeBadge",
+    # Named in the phone layout snapshot's widget paths
+    # (tests/fixtures/phone_snapshot_baseline.json): the name is how the
+    # snapshot tells the widget from its siblings.
+    "CardBody", "FormGrid", "PlateLegendChips", "SampleMapScroll", "TriageTable",
 })
 
 
@@ -123,65 +142,6 @@ def _generated_names(tree):
             yield node.args[0].value
 
 
-#: Hooks that resolved to no rule while this guard could not run. Until the move of
-#: ``theme`` to ``ui/theme.py`` it imported ``theme`` through ``importorskip``, which
-#: then skipped on every run, and these 57 accumulated unseen. Each is a hook
-#: that does nothing today: style it, mark it in ``UNSTYLED_NAMES`` with a reason,
-#: or drop the name, and delete its row here. The roster only shrinks — a new
-#: unresolved hook fails, and so does a row that no longer describes one.
-UNRESOLVED_WHEN_REVIVED = frozenset({
-    "review/core/band_fixed_actions.py: #BandTabSources",
-    "review/core/fold_change_controls_view.py: #FoldChangePairsRow",
-    "review/core/fold_change_pairing_view.py: #PairingEditor",
-    "review/core/fold_change_variable_pairing_view.py: #fcPairByVariable",
-    "review/core/fold_change_variable_pairing_view.py: #fcPairValue",
-    "review/core/fold_change_variable_pairing_view.py: #fcPairVariable",
-    "review/core/inspector_panels.py: #InspectorPanel",
-    "review/features/barplot/ratio_baseline_view.py: #barRelValue",
-    "review/features/barplot/ratio_baseline_view.py: #barRelVariable",
-    "review/features/export/style.py: #StylePark",
-    "review/features/home/groups/tab_view.py: #QuickReplicatesField",
-    "review/features/home/sample_map/_phone.py: #SampleMapScroll",
-    "review/features/home/triage/tab_view.py: #TriageTable",
-    "review/features/image_browser/image_table/builder_view.py: #ITBLutCentre",
-    "review/features/image_browser/image_table/builder_view.py: #ITBLutPerCell",
-    "review/features/image_browser/image_table/builder_view.py: #ImageTableChannelPage",
-    "review/features/image_browser/image_table/colour_key_view.py: #ImageTableColourKey",
-    "review/features/image_browser/image_table/tab_view.py: #ImageTableControls",
-    "review/features/nanowell/anchor_queue_view.py: #NanowellQueueLabel",
-    "review/features/nanowell/details_view.py: #NanowellDetails",
-    "review/features/nanowell/sections_panel.py: #NanowellDisplaySection",
-    "review/features/nanowell/status_view.py: #NanowellStatusLine",
-    "review/features/nanowell/subset_view.py: #NanowellSubsetEditor",
-    "review/features/nanowell/tab_view.py: #NanowellZoomLabel",
-    "review/features/nanowell/tab_view.py: #_nw_display_range_btn",
-    "review/features/nanowell/window_view.py: #NanowellWindowStrip",
-    "review/features/preview/panel_view.py: #ReviewImageRange",
-    "widgets/card.py: #CardBody",
-    "widgets/color_mark.py: #ColorButton",
-    "widgets/color_mark.py: #ColorMark",
-    "widgets/colour_page.py: #ColourPage",
-    "widgets/flow_layout.py: #FlowBreak",
-    "widgets/form_grid.py: #FormGrid",
-    "widgets/inspector.py: #InspectorCrumb",
-    "widgets/inspector.py: #InspectorHeader",
-    "widgets/inspector.py: #InspectorPage",
-    "widgets/inspector.py: #InspectorPageBody",
-    "widgets/inspector.py: #InspectorTabs",
-    "widgets/inspector.py: #InspectorTitle",
-    "widgets/labelled_field.py: #LabelledField",
-    "widgets/lut_selector.py: #LutList",
-    "widgets/mpl_toolbar.py: #MplToolbarGroup",
-    "widgets/multi_select.py: #MultiSelect",
-    "widgets/notice_badge.py: #NoticeBadge",
-    "widgets/plate_progress.py: #PlateLegendChips",
-    "widgets/range_page.py: #RangePage",
-    "widgets/run_dashboard.py: #StageRailHead",
-    "widgets/saved_selections_list.py: #RowDot",
-    "widgets/saved_selections_list.py: #SavedSelectionsPage",
-    "widgets/selection_footer.py: #SelectionFooter",
-})
-
 
 def _import_every_pane_sheet() -> None:
     """Add every page's rules to the application sheet, as the shell does before it applies it.
@@ -221,24 +181,13 @@ def _offenders() -> tuple[str, ...]:
 
 
 def test_every_style_hook_resolves():
-    offenders = sorted(set(_offenders()) - UNRESOLVED_WHEN_REVIVED)
+    offenders = sorted(_offenders())
     assert not offenders, (
         "These widgets are given a style hook that no stylesheet matches, so the "
         "hook does nothing:\n  " + "\n  ".join(offenders)
         + "\n\nWrite the rule in theme.qss(), style it locally in the same module, "
           "or drop the name. Add to UNSTYLED_NAMES only for handles that are "
           "deliberately style-free (lookup markers), and say why."
-    )
-
-
-def test_the_unresolved_roster_only_shrinks():
-    """Every row of ``UNRESOLVED_WHEN_REVIVED`` must still be an unresolved hook: a row
-    whose hook was styled, exempted or dropped is deleted, so the roster cannot go on
-    excusing a site that is gone (or one a later edit brings back)."""
-    stale = sorted(UNRESOLVED_WHEN_REVIVED - set(_offenders()))
-    assert not stale, (
-        "UNRESOLVED_WHEN_REVIVED lists hooks that now resolve, or are no longer set: "
-        f"{stale}. Delete those rows; the roster only shrinks."
     )
 
 

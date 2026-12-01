@@ -34,7 +34,6 @@ class SelectionFooter(QWidget):
                  all_tooltip: str = "Select every well on the plate.",
                  none_tooltip: str = "Clear the selection.") -> None:
         super().__init__(parent)
-        self.setObjectName("SelectionFooter")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
         lay.setSpacing(theme.Spacing.sm)

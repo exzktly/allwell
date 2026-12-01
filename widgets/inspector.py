@@ -236,7 +236,6 @@ class Inspector(QWidget):
         self._actions_row.hide()
 
         head = QWidget(self)
-        head.setObjectName("InspectorHeader")
         row = QHBoxLayout(head)
         row.setContentsMargins(s.sm, s.sm, s.sm, s.sm)
         row.setSpacing(s.sm)
@@ -252,10 +251,8 @@ class Inspector(QWidget):
         titles.setContentsMargins(0, 0, 0, 0)
         titles.setSpacing(0)
         self.crumb_label = QLabel(head)
-        self.crumb_label.setObjectName("InspectorCrumb")
         self.crumb_label.setProperty("role", "muted")
         self.title_label = QLabel(head)
-        self.title_label.setObjectName("InspectorTitle")
         self.title_label.setProperty("role", "heading")
         for lab in (self.crumb_label, self.title_label):
             # A long title gives way rather than holding the panel wide.
@@ -567,12 +564,10 @@ class Inspector(QWidget):
     def _new_slot(self) -> QWidget:
         """A scrolling holder for one lent widget, which sits at its top."""
         scroll = QScrollArea(self._stack)
-        scroll.setObjectName("InspectorPage")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         holder = QWidget()
-        holder.setObjectName("InspectorPageBody")
         lay = _BodyLayout(holder)
         lay.laidOut.connect(self.contentResized)
         s = theme.Spacing

@@ -392,7 +392,6 @@ class SubsetEditor(QFrame):
         super().__init__()
         self._ctx, self._tp_text = ctx, tp_text
         self.setProperty("panel", True)
-        self.setObjectName("NanowellSubsetEditor")
         #: The subset the rows describe: rebuilt from the page's state only when that is another subset.
         self.shown: ss.Subset | None = None
         self._channels: tuple = ()

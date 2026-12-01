@@ -105,7 +105,6 @@ def _sources(band: ControlBand) -> QWidget:
     holder = getattr(band, "_aw_tab_sources", None)
     if holder is None:
         holder = QWidget(band)
-        holder.setObjectName("BandTabSources")
         holder.hide()
         band._aw_tab_sources = holder
     return holder

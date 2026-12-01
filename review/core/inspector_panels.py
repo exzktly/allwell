@@ -158,7 +158,6 @@ def make_popover_button(text: str, parent: QWidget, *, ctx=None, tab: str = "app
     btn.setProperty(PANEL_PROPERTY, PANEL_ROOT if root else PANEL_ROW)
     btn.setProperty(ROLE_PROPERTY, tab if root else "panel")
     content = QWidget(btn)
-    content.setObjectName("InspectorPanel")
     content.hide()
     content_layout = QVBoxLayout(content)
     content_layout.setContentsMargins(0, 0, 0, 0)
@@ -188,7 +187,6 @@ def make_spec_panel(text: str, parent: QWidget, build: Callable[[QWidget, QVBoxL
 def _fresh_content(panel: Panel) -> QWidget:
     """A spec panel's content, built now for the inspector to own."""
     content = QWidget()
-    content.setObjectName("InspectorPanel")
     lay = QVBoxLayout(content)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(theme.Spacing.sm)

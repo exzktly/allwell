@@ -25,7 +25,6 @@ class LabelledField(QWidget):
     def __init__(self, label: str, control: QWidget, parent: QWidget | None = None, *,
                  above: bool = True) -> None:
         super().__init__(parent)
-        self.setObjectName("LabelledField")
         self._label = QLabel(label, self)
         self._label.setProperty("textRole", "label")
         self._label.setBuddy(control)

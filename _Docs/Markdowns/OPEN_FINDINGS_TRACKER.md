@@ -15,57 +15,62 @@ and across the repository's other files.
 
 | # | Module | Hook | Action | State | Reason |
 |---|---|---|---|---|---|
-| H01 | `review/core/band_fixed_actions.py` | `#BandTabSources` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H02 | `review/core/fold_change_controls_view.py` | `#FoldChangePairsRow` | exempt | open | Lookup handle: three tests find the fold-change pairs row by it |
-| H03 | `review/core/fold_change_pairing_view.py` | `#PairingEditor` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H04 | `review/core/fold_change_variable_pairing_view.py` | `#fcPairByVariable` | exempt | open | Lookup handle: `tests/test_fold_change_variable_pairing_view.py` presses it by name |
-| H05 | `review/core/fold_change_variable_pairing_view.py` | `#fcPairValue` | exempt | open | Lookup handle: `tests/test_fold_change_variable_pairing_view.py` drives the value combo by it |
-| H06 | `review/core/fold_change_variable_pairing_view.py` | `#fcPairVariable` | exempt | open | Lookup handle: `tests/test_fold_change_variable_pairing_view.py` drives the variable combo by it |
-| H07 | `review/core/inspector_panels.py` | `#InspectorPanel` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H08 | `review/features/barplot/ratio_baseline_view.py` | `#barRelValue` | exempt | open | Lookup handle: the Bar relative-to tests drive the value combo by it |
-| H09 | `review/features/barplot/ratio_baseline_view.py` | `#barRelVariable` | exempt | open | Lookup handle: the Bar relative-to tests drive the variable combo by it |
-| H10 | `review/features/export/style.py` | `#StylePark` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H11 | `review/features/home/groups/tab_view.py` | `#QuickReplicatesField` | exempt | open | Lookup handle: `home/groups/tab_view.py` finds each Quick Replicates field pair by it (`findChildren`) |
-| H12 | `review/features/home/sample_map/_phone.py` | `#SampleMapScroll` | exempt | open | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify |
-| H13 | `review/features/home/triage/tab_view.py` | `#TriageTable` | exempt | open | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify |
-| H14 | `review/features/image_browser/image_table/builder_view.py` | `#ITBLutCentre` | exempt | open | Lookup handle: `tests/test_image_table_nanowell_frames_ux.py` finds the centre box by it |
-| H15 | `review/features/image_browser/image_table/builder_view.py` | `#ITBLutPerCell` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H16 | `review/features/image_browser/image_table/builder_view.py` | `#ImageTableChannelPage` | exempt | open | Lookup handle: `tests/test_image_table_builder_shelf.py` reads it to identify the shelf's channel page |
-| H17 | `review/features/image_browser/image_table/colour_key_view.py` | `#ImageTableColourKey` | exempt | open | Lookup handle: `tests/test_image_table_nanowell_frames_app.py` tells the colour key from the cell pictures by it |
-| H18 | `review/features/image_browser/image_table/tab_view.py` | `#ImageTableControls` | exempt | open | Lookup handle: `tests/test_phone_layout_app.py` finds the Image Table's controls by it |
-| H19 | `review/features/nanowell/anchor_queue_view.py` | `#NanowellQueueLabel` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H20 | `review/features/nanowell/details_view.py` | `#NanowellDetails` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H21 | `review/features/nanowell/sections_panel.py` | `#NanowellDisplaySection` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H22 | `review/features/nanowell/status_view.py` | `#NanowellStatusLine` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H23 | `review/features/nanowell/subset_view.py` | `#NanowellSubsetEditor` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H24 | `review/features/nanowell/tab_view.py` | `#NanowellPopoutControls` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H25 | `review/features/nanowell/tab_view.py` | `#NanowellZoomLabel` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H26 | `review/features/nanowell/tab_view.py` | `#_nw_display_range_btn` | exempt | open | Lookup handle: `nanowell/tab_view.py` says the page's same-button check reads it |
-| H27 | `review/features/nanowell/window_view.py` | `#NanowellWindowStrip` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H28 | `review/features/preview/panel_view.py` | `#ReviewImageRange` | exempt | open | Lookup handle: `tests/test_review_image_lut.py` finds the Review image's range page by it |
-| H29 | `widgets/card.py` | `#CardBody` | exempt | open | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify |
-| H30 | `widgets/color_mark.py` | `#ColorButton` | exempt | open | Painted in code: paints its swatch in `paintEvent` |
-| H31 | `widgets/color_mark.py` | `#ColorMark` | exempt | open | Painted in code: paints its mark in `paintEvent` |
-| H32 | `widgets/colour_page.py` | `#ColourPage` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H33 | `widgets/flow_layout.py` | `#FlowBreak` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H34 | `widgets/form_grid.py` | `#FormGrid` | exempt | open | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify |
-| H35 | `widgets/inspector.py` | `#InspectorCrumb` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H36 | `widgets/inspector.py` | `#InspectorHeader` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H37 | `widgets/inspector.py` | `#InspectorPage` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H38 | `widgets/inspector.py` | `#InspectorPageBody` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H39 | `widgets/inspector.py` | `#InspectorTabs` | exempt | open | Lookup handle: `tests/test_segmented_control_is_styled.py` holds that naming the control changes nothing it draws; a rule keyed on it would break that |
-| H40 | `widgets/inspector.py` | `#InspectorTitle` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H41 | `widgets/labelled_field.py` | `#LabelledField` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H42 | `widgets/lut_selector.py` | `#LutList` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H43 | `widgets/mpl_toolbar.py` | `#MplToolbarGroup` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H44 | `widgets/multi_select.py` | `#MultiSelect` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H45 | `widgets/notice_badge.py` | `#NoticeBadge` | exempt | open | Painted in code: paints its pip in `paintEvent` (its tone is painted, not a sheet) |
-| H46 | `widgets/plate_progress.py` | `#PlateLegendChips` | exempt | open | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify |
-| H47 | `widgets/range_page.py` | `#RangePage` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H48 | `widgets/run_dashboard.py` | `#StageRailHead` | exempt | open | Lookup handle: `widgets/plate_progress.py` finds the rail's stage headings by it (`findChildren`) |
-| H49 | `widgets/saved_selections_list.py` | `#RowDot` | exempt | open | Painted in code: a `ColorButton`, painted in `paintEvent` |
-| H50 | `widgets/saved_selections_list.py` | `#SavedSelectionsPage` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
-| H51 | `widgets/selection_footer.py` | `#SelectionFooter` | drop | open | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder |
+| H01 | `review/core/band_fixed_actions.py` | `#BandTabSources` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H02 | `review/core/fold_change_controls_view.py` | `#FoldChangePairsRow` | exempt | done | Lookup handle: three tests find the fold-change pairs row by it. In `UNSTYLED_NAMES` under that reason |
+| H03 | `review/core/fold_change_pairing_view.py` | `#PairingEditor` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H04 | `review/core/fold_change_variable_pairing_view.py` | `#fcPairByVariable` | exempt | done | Lookup handle: `tests/test_fold_change_variable_pairing_view.py` presses it by name. In `UNSTYLED_NAMES` under that reason |
+| H05 | `review/core/fold_change_variable_pairing_view.py` | `#fcPairValue` | exempt | done | Lookup handle: `tests/test_fold_change_variable_pairing_view.py` drives the value combo by it. In `UNSTYLED_NAMES` under that reason |
+| H06 | `review/core/fold_change_variable_pairing_view.py` | `#fcPairVariable` | exempt | done | Lookup handle: `tests/test_fold_change_variable_pairing_view.py` drives the variable combo by it. In `UNSTYLED_NAMES` under that reason |
+| H07 | `review/core/inspector_panels.py` | `#InspectorPanel` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H08 | `review/features/barplot/ratio_baseline_view.py` | `#barRelValue` | exempt | done | Lookup handle: the Bar relative-to tests drive the value combo by it. In `UNSTYLED_NAMES` under that reason |
+| H09 | `review/features/barplot/ratio_baseline_view.py` | `#barRelVariable` | exempt | done | Lookup handle: the Bar relative-to tests drive the variable combo by it. In `UNSTYLED_NAMES` under that reason |
+| H10 | `review/features/export/style.py` | `#StylePark` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H11 | `review/features/home/groups/tab_view.py` | `#QuickReplicatesField` | exempt | done | Lookup handle: `home/groups/tab_view.py` finds each Quick Replicates field pair by it (`findChildren`). In `UNSTYLED_NAMES` under that reason |
+| H12 | `review/features/home/sample_map/_phone.py` | `#SampleMapScroll` | exempt | done | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify. In `UNSTYLED_NAMES` under that reason |
+| H13 | `review/features/home/triage/tab_view.py` | `#TriageTable` | exempt | done | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify. In `UNSTYLED_NAMES` under that reason |
+| H14 | `review/features/image_browser/image_table/builder_view.py` | `#ITBLutCentre` | exempt | done | Lookup handle: `tests/test_image_table_nanowell_frames_ux.py` finds the centre box by it. In `UNSTYLED_NAMES` under that reason |
+| H15 | `review/features/image_browser/image_table/builder_view.py` | `#ITBLutPerCell` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H16 | `review/features/image_browser/image_table/builder_view.py` | `#ImageTableChannelPage` | exempt | done | Lookup handle: `tests/test_image_table_builder_shelf.py` reads it to identify the shelf's channel page. In `UNSTYLED_NAMES` under that reason |
+| H17 | `review/features/image_browser/image_table/colour_key_view.py` | `#ImageTableColourKey` | exempt | done | Lookup handle: `tests/test_image_table_nanowell_frames_app.py` tells the colour key from the cell pictures by it. In `UNSTYLED_NAMES` under that reason |
+| H18 | `review/features/image_browser/image_table/tab_view.py` | `#ImageTableControls` | exempt | done | Lookup handle: `tests/test_phone_layout_app.py` finds the Image Table's controls by it. In `UNSTYLED_NAMES` under that reason |
+| H19 | `review/features/nanowell/anchor_queue_view.py` | `#NanowellQueueLabel` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H20 | `review/features/nanowell/details_view.py` | `#NanowellDetails` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H21 | `review/features/nanowell/sections_panel.py` | `#NanowellDisplaySection` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H22 | `review/features/nanowell/status_view.py` | `#NanowellStatusLine` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H23 | `review/features/nanowell/subset_view.py` | `#NanowellSubsetEditor` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H24 | `review/features/nanowell/tab_view.py` | `#NanowellPopoutControls` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H25 | `review/features/nanowell/tab_view.py` | `#NanowellZoomLabel` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H26 | `review/features/nanowell/tab_view.py` | `#_nw_display_range_btn` | exempt | done | Lookup handle: `nanowell/tab_view.py` says the page's same-button check reads it. In `UNSTYLED_NAMES` under that reason |
+| H27 | `review/features/nanowell/window_view.py` | `#NanowellWindowStrip` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H28 | `review/features/preview/panel_view.py` | `#ReviewImageRange` | exempt | done | Lookup handle: `tests/test_review_image_lut.py` finds the Review image's range page by it. In `UNSTYLED_NAMES` under that reason |
+| H29 | `widgets/card.py` | `#CardBody` | exempt | done | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify. In `UNSTYLED_NAMES` under that reason |
+| H30 | `widgets/color_mark.py` | `#ColorButton` | exempt | done | Painted in code: paints its swatch in `paintEvent`. In `UNSTYLED_NAMES` under that reason |
+| H31 | `widgets/color_mark.py` | `#ColorMark` | exempt | done | Painted in code: paints its mark in `paintEvent`. In `UNSTYLED_NAMES` under that reason |
+| H32 | `widgets/colour_page.py` | `#ColourPage` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H33 | `widgets/flow_layout.py` | `#FlowBreak` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H34 | `widgets/form_grid.py` | `#FormGrid` | exempt | done | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify. In `UNSTYLED_NAMES` under that reason |
+| H35 | `widgets/inspector.py` | `#InspectorCrumb` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H36 | `widgets/inspector.py` | `#InspectorHeader` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H37 | `widgets/inspector.py` | `#InspectorPage` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H38 | `widgets/inspector.py` | `#InspectorPageBody` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H39 | `widgets/inspector.py` | `#InspectorTabs` | exempt | done | Lookup handle: `tests/test_segmented_control_is_styled.py` holds that naming the control changes nothing it draws; a rule keyed on it would break that. In `UNSTYLED_NAMES` under that reason |
+| H40 | `widgets/inspector.py` | `#InspectorTitle` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H41 | `widgets/labelled_field.py` | `#LabelledField` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H42 | `widgets/lut_selector.py` | `#LutList` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H43 | `widgets/mpl_toolbar.py` | `#MplToolbarGroup` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H44 | `widgets/multi_select.py` | `#MultiSelect` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H45 | `widgets/notice_badge.py` | `#NoticeBadge` | exempt | done | Painted in code: paints its pip in `paintEvent` (its tone is painted, not a sheet). In `UNSTYLED_NAMES` under that reason |
+| H46 | `widgets/plate_progress.py` | `#PlateLegendChips` | exempt | done | Named in the phone layout snapshot's widget paths (`tests/fixtures/phone_snapshot_baseline.json`); dropping it changes a recorded key only a full re-record can verify. In `UNSTYLED_NAMES` under that reason |
+| H47 | `widgets/range_page.py` | `#RangePage` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H48 | `widgets/run_dashboard.py` | `#StageRailHead` | exempt | done | Lookup handle: `widgets/plate_progress.py` finds the rail's stage headings by it (`findChildren`). In `UNSTYLED_NAMES` under that reason |
+| H49 | `widgets/saved_selections_list.py` | `#RowDot` | exempt | done | Painted in code: a `ColorButton`, painted in `paintEvent`. In `UNSTYLED_NAMES` under that reason |
+| H50 | `widgets/saved_selections_list.py` | `#SavedSelectionsPage` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+| H51 | `widgets/selection_footer.py` | `#SelectionFooter` | drop | done | Nothing reads the name and nothing styles it: the widget is styled by a property, a role or the theme's defaults, or is a structural holder. Dropped: the `setObjectName` line removed |
+
+With all 51 resolved, `UNRESOLVED_WHEN_REVIVED` and its liveness test are removed: the guard passes with no roster,
+and still fails on a new unstyled name (`setObjectName("ZzUnstyledProbe")` added to `widgets/selection_footer.py`:
+`AssertionError … #ZzUnstyledProbe`). The 448 test files that name a changed module pass (6,145 passed, 18 skipped).
+None of the dropped names appears in the phone layout snapshot's baseline or in any other file.
 
 ## Mutations no test caught
 
@@ -84,5 +89,5 @@ mutation and running the test.
 
 Derived from the rows.
 
-- Rows: 56 — 56 open
+- Rows: 56 — 51 done, 5 open
 - Hooks: 27 drop, 24 exempt

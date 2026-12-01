@@ -139,7 +139,6 @@ def window_page(title: str, widget: QWidget, anchor: QWidget | None):
     small window of its own. Returns the callable that closes it."""
     from PySide6.QtWidgets import QDialog
     window = QDialog(anchor.window() if anchor is not None else None)
-    window.setObjectName("SavedSelectionsPage")
     window.setAttribute(Qt.WA_DeleteOnClose, True)
     window.setWindowTitle(title)
     lay = QVBoxLayout(window)

@@ -54,7 +54,6 @@ def build_details_panel(ctx, parent) -> QWidget:
     """The field; registers ``_nw_details_btn``, ``_nw_details_summary``, ``_nw_details_body`` and
     ``_nw_details_refresh``."""
     panel = QWidget(parent)
-    panel.setObjectName("NanowellDetails")
     outer = QVBoxLayout(panel)
     outer.setContentsMargins(0, 0, 0, 0)
     outer.setSpacing(theme.Spacing.xs)

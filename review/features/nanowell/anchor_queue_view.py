@@ -35,7 +35,6 @@ def _shortcut(group, name: str, on_key) -> QShortcut:
 def build_queue_controls(ctx, band) -> SimpleNamespace:
     """The *Resolve* walk's own group, shown only while it runs: where it is, Back, Skip and Stop, each with a key."""
     position = QLabel("")
-    position.setObjectName("NanowellQueueLabel")
     position.setToolTip("Where the Resolve walk is. ← Back · → Skip · Esc Stop.")
     # Back is the symbol with its tooltip, not the word (ARCHITECTURE.md §8, *Revised against the published guidance*).
     back = buttons.icon_button("arrow-left", f"Back: show the previous timepoint in the queue; a click there "

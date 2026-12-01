@@ -87,7 +87,6 @@ class PageSection(QWidget):
 
     def __init__(self, title: str, parent: QWidget) -> None:
         super().__init__(parent)
-        self.setObjectName("NanowellDisplaySection")
         self._title = title
         self._groups: list[QWidget] = []
         self._column = QVBoxLayout(self)

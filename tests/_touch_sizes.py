@@ -2,7 +2,7 @@
 
 A page measured "on a phone" in a minimal shell was measured at the desk's sizes in a phone-sized frame: no type scale,
 no touch unit, so every control was the height and width a mouse gets, and a page that fits at those sizes can run off
-the sheet once its controls are the size a thumb gets (PHONE_SHEET_TRACKER P3). Entering phone layout does four things
+the sheet once its controls are the size a thumb gets. Entering phone layout does four things
 to the sizes, in this order, and :func:`touch_sizes` does the same four:
 
 1. ``theme.apply_ui_scale(factor)`` — the type tokens at the phone's text scale (``phone_layout.type_scale`` of the

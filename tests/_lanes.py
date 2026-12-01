@@ -50,7 +50,7 @@ from __future__ import annotations
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
     "test_a_spec_page_fits_once_its_row_is_pressed.py": "every make_spec_panel page, opened by its row, measured at the desk and on a phone",
-    "test_a_segmented_control_too_wide_becomes_a_choice.py": "a segmented spec in a row narrower than its segments: drawn as a choice, not cut off (xfail, PHONE_SHEET_TRACKER P10)",
+    "test_a_segmented_control_too_wide_becomes_a_choice.py": "a segmented spec in a row narrower than its segments: drawn as a choice, not cut off",
     "test_the_appearance_tab_takes_the_sheet.py": "the Appearance tab's settings area and foot in a phone sheet's height, at touch sizes",
     "test_bar_relative_to_popover_fit.py": "the Fold change popover grows with the Then relative to row",
     "test_review_bands_fit_one_row.py": "a band's height at the desk width, in the drawn font",
@@ -100,7 +100,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_theme_registry.py": "the theme registry's start and fallback themes",
     "test_theme_section_header.py": "section-header titles are styled as headers",
     "test_nanowell_theme.py": "the nanowell occupancy colour ramp",
-    "test_nanowell_pages_are_inspector_rows.py": "the Nanowells Data, Display, Conditions and Layers pages as caption-left rows in a phone sheet's width (PHONE_SHEET_TRACKER P7, P8, P12, P16, P17)",
+    "test_nanowell_pages_are_inspector_rows.py": "the Nanowells Data, Display, Conditions and Layers pages as caption-left rows in a phone sheet's width",
     "test_nanowell_array_band_layout.py": "the Nanowells band is one row on every view at 1500 px, frozen positions, greyed secondary",
     "test_home_plate_colors.py": "Home's plate paints one shared colour per state",
     "test_home_plate_render.py": "what Home's plate paints, sampled from pixels",

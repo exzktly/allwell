@@ -309,10 +309,10 @@ def _sideways_sheet() -> tuple[int, int]:
             PHONE_SIDEWAYS.height() - phone_layout.touch_px(unit, phone_layout.TOUCH_ROW_PT))
 
 
-#: ``(case, held) -> PHONE_SHEET_TRACKER row``: the pages that do not fit a phone once its touch sizes apply. Each is
+#: ``(case, held) -> why it does not fit``: the pages that do not fit a phone once its touch sizes apply. Each is
 #: ``xfail(strict=True)``, so the fix that makes one fit fails the run until its entry goes. Empty: measured with the
 #: touch sizes applied, all thirty pages fit upright and sideways on the minimal shell's datasets (the full app's
-#: misfits, PHONE_SHEET_TRACKER P11 and P14, come from long column names those datasets do not carry).
+#: misfits — Response Curves' Curves and the wide pop-ups of Scatter, the Image Table and Multivariate — came from long column names those datasets do not carry).
 DOES_NOT_FIT_AT_TOUCH_SIZES: dict[tuple[str, str], str] = {}
 
 
@@ -320,7 +320,7 @@ def _phone_cases():
     for case, build, find_row in CASES:
         for held in ("upright", "sideways"):
             row = DOES_NOT_FIT_AT_TOUCH_SIZES.get((case, held))
-            marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"PHONE_SHEET_TRACKER {row}")] if row else []
+            marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=row)] if row else []
             yield pytest.param(case, build, find_row, held, marks=marks, id=f"{case}-{held}")
 
 

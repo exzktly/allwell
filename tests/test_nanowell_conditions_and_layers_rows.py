@@ -1,6 +1,6 @@
 """The Nanowells Conditions and Layers pages as the design's rows, and that every row still does what its control did.
 
-The user's decisions (``_Docs/Markdowns/PHONE_SHEET_TRACKER.md``, rows P8, P16, P17): the Conditions page reads as
+The user's decisions for the phone sheet: the Conditions page reads as
 rows — *Match* with a pop-up of *All conditions* / *Any condition* in place of the sentence "Use the nanowells that
 meet … of these conditions", the Saved row with a ⋯ menu holding Save, Rename and Delete, *Add condition* as a row,
 Reset and Apply at the foot with Apply the primary — and the Layers page lists its layers as check rows under All /
@@ -56,7 +56,7 @@ def _layers(ctx):
     return inspector_panels.panel_of(button).content
 
 
-# ── P8: Conditions ───────────────────────────────────────────────────────────
+# ── Conditions ───────────────────────────────────────────────────────────
 
 def test_match_is_a_row_offering_all_or_any_condition_and_writes_the_values_the_old_combo_did(page):
     """Breaks if: ``MATCH_OPTIONS`` carries its labels as its data (``Option("any", "any")`` → ``Option("Any
@@ -131,7 +131,7 @@ def test_add_condition_is_a_row_and_apply_is_the_primary_at_the_foot(page):
     assert st.subset == ss.Subset()
 
 
-# ── P16 and P17: Layers ──────────────────────────────────────────────────────
+# ── Layers ──────────────────────────────────────────────────────
 
 def test_the_layers_are_check_rows_under_all_and_none_each_writing_its_layer(page):
     """Breaks if: the page builds its layers with ``build_control`` again (a check box each, no All / None), or All

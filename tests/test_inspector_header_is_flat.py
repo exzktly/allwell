@@ -1,6 +1,6 @@
 """The inspector's Back and Close draw no button face: a chevron and a ✕ on the header, as the design's sheet draws them.
 
-On a phone the header showed a boxed ‹ and a tall boxed ✕ (PHONE_SHEET_TRACKER.md row P5). Close is an
+On a phone the header showed a boxed ‹ and a tall boxed ✕. Close is an
 ``IconButton``, flat by the rules that select its own object name, and it was renamed ``InspectorClose``, which
 matched none of them; Back is a plain ``QToolButton`` the generic button rule boxed. Measured in pixels under the
 application sheet, at the desk and with phone layout's touch sizes: a point inside each button, clear of its glyph,

@@ -5533,8 +5533,8 @@ per-cell distribution, or a **histogram** of it.
     its mean (or median) with its spread, every cell as a dot, a smoothed
     density of its cells, or its cells binned into a vertical histogram
     mirrored about the column. One choice at a time, so the selector always
-    says which is on. **Smooth** is active only under Violin and tunes the KDE
-    bandwidth; **Bins** (2–200, default 30) is active only under Histogram.
+    says which is on. **Smooth** appears only under Violin and tunes the KDE
+    bandwidth; **Bins** (2–200, default 30) appears only under Histogram.
   - **Histogram** is built so its widths compare across columns: every
     column's bars sum to 1 (a column of 90 cells and one of 2,500 are read on
     the same scale), every column is binned on one set of edges spanning the
@@ -5637,7 +5637,7 @@ per-cell distribution, or a **histogram** of it.
     where it is not, they fall back to stars and the panel says so in its
     top-left corner. Nothing is dropped but the precision, and you are told it
     was — compare fewer groups, or make the plot taller, to read the numbers.
-  - **Reset order** — restore the default order after you **drag bars to
+  - **Order** ▸ **Reset** — restore the default order after you **drag bars to
     reorder** them.
   - The shared [Fold-change](#fold-change-normalization) dropdowns, applied in
     all three view modes.
@@ -7022,11 +7022,14 @@ the sentence names it.
   the subset editor as a page of the inspector — beside the figure at a desk, in the ⚙ Controls sheet on a phone —
   where you can combine any number of
   conditions. The page reads as rows: **Match** chooses whether a nanowell must meet *All conditions* or *Any
-  condition*; **Saved** and **Name** (below) name the subset; then the conditions, one per row; then **Add
-  condition**, with **Clear** at its right to remove them all; and at the page's foot **Reset** and **Apply**. On a
-  narrow screen each condition wraps
-  onto as many lines as it needs, and the page scrolls once it holds more than fits; the figure keeps its place
-  either way. **Back** or **Close** in the inspector's header leaves the editor. A condition on the imaging
+  condition*; **Saved** (its **⋯** menu holds Save, Rename and Delete) and **Name** (below) name the subset; then the
+  conditions, one row each reading its rule — *Starting cells* on the left, *≥1* on the right; then **Add
+  condition**, with **Clear** at its right to remove them all; and at the page's foot **Reset** and **Apply**. Press
+  a condition's row to edit it on a page of its own, **Condition**: **Test** (what it tests), **At** (the timepoint,
+  for a value read at one), **Compare** and **Value** (**Values** for imaging fields or verdicts, **Gate** for a
+  gate), and **Remove condition** at the foot; **Back** returns to the list, whose row now reads the edited rule.
+  Edits still wait for **Apply**. The page scrolls once it holds more than fits; the figure keeps its place either
+  way. **Back** or **Close** in the inspector's header leaves the editor. A condition on the imaging
   field or the identity verdict picks its values on a page of ticks. Each condition tests one of:
   - **Starting cells** — the count at the Baseline;
   - **a metric** — cell count, confluence, cell fluorescence and nanowell fluorescence (per channel), any fold change or the growth

@@ -445,7 +445,7 @@ def test_a_draft_survives_another_control_redrawing_the_page(page):
 
 
 def test_add_condition_is_a_row_and_reset_and_apply_sit_at_the_foot(page):  # noqa: F811
-    """The user's decision (PHONE_SHEET_TRACKER P8): *Add condition* is a row of its own with *Clear* at its right,
+    """The user's decision for the phone sheet: *Add condition* is a row of its own with *Clear* at its right,
     and Reset and Apply sit at the page's foot, under the line saying what the subset is, Apply the primary at the
     right. (They were one wrapping row of four beside the edits.)"""
     from PySide6.QtWidgets import QApplication
@@ -540,7 +540,7 @@ def _opened(row):
 
 
 def test_a_condition_is_a_row_reading_its_rule_that_opens_its_own_page(page):
-    """The user's decision (``PHONE_SHEET_TRACKER.md`` P18): each condition on the Conditions page is one row reading
+    """The user's decision for the phone sheet: each condition on the Conditions page is one row reading
     its rule, *Starting cells* on the left and *≥1* on the right; pressed, it opens a page titled *Condition* with the
     rows *Test*, *At* (only for a value read at a timepoint), *Compare* and *Value*, and **Remove condition**, which
     takes the condition away and goes back. Wrong implementations: the three editors left inline on the page, a

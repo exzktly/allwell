@@ -1,4 +1,4 @@
-"""A segmented control wider than the row it is given is drawn in another form, not cut off (PHONE_SHEET_TRACKER P10).
+"""A segmented control wider than the row it is given is drawn in another form, not cut off.
 
 On a phone held upright every plot's Appearance tab draws Bar Plots' *Show* (Bars, Beeswarm, Violin, Histogram) as a
 segmented control that runs past the sheet's right edge: the last segments are not drawn and cannot be pressed. The

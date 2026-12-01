@@ -1,4 +1,4 @@
-"""On a phone held upright, a plot's Appearance tab gives its settings the sheet's height (PHONE_SHEET_TRACKER P9).
+"""On a phone held upright, a plot's Appearance tab gives its settings the sheet's height.
 
 The Appearance tab is the figure's style panel (``review/features/export/properties_view.py``): a column of settings
 that scrolls itself, with the panel's foot under it — *Reset · Save preset · Export…* and the "N settings not offered

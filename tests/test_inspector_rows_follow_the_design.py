@@ -1,15 +1,15 @@
 """An inspector page's rows are the design's inspector rows (``_Docs/design/surfaces_mockup.html``, the phone sheet, and
 ``design_language_mockup.html``), measured through real page builders and pressed open as a user opens them.
 
-Tracker rows (``_Docs/Markdowns/PHONE_SHEET_TRACKER.md``):
+What each case holds:
 
-* **P14** — a row is its caption on the left and its control on the right, on one line, and a pop-up takes the width
+* **Rows** — a row is its caption on the left and its control on the right, on one line, and a pop-up takes the width
   its row gives it, never its longest entry's (Scatter's Axes pickers held a phone's sheet 838 px wide).
-* **P15** — a single on/off setting in an inspector row is a switch on the right of its caption, the binding unchanged;
+* **Switches** — a single on/off setting in an inspector row is a switch on the right of its caption, the binding unchanged;
   in a form card or a dialog it stays a check box.
-* **P16** — a list of several on/off items is rows, each its label on the left and a small check box on the right,
+* **Check rows** — a list of several on/off items is rows, each its label on the left and a small check box on the right,
   under All / None.
-* **P6** — a row that opens a page is a list row on an inspector page and in the phone sheet's Data form: no button
+* **Page rows** — a row that opens a page is a list row on an inspector page and in the phone sheet's Data form: no button
   face, its value on the right, then ›, the whole row pressable.
 
 Name the wrong implementation that still passes (CLAUDE.md §7.8): a page whose row did not open measures nothing, so
@@ -70,7 +70,7 @@ def _press_row(ctx, title: str):
     return content
 
 
-# ── P14: caption left, control right, never wider than the row ───────────────
+# ── caption left, control right, never wider than the row ───────────────
 
 _LONG_ENTRY = "A property whose name is far longer than any row of a phone's sheet has room for"
 
@@ -136,7 +136,7 @@ def test_a_long_caption_is_cut_short_on_one_line_and_says_itself_in_its_tooltip(
     page.close()
 
 
-# ── P15: a single on/off setting is a switch, on the right of its caption ─────
+# ── a single on/off setting is a switch, on the right of its caption ─────
 
 def test_a_checkbox_on_an_inspector_page_is_a_switch_whose_track_is_at_the_row_s_right_edge(qtbot, mini_dataset):
     """Cell Browser's Appearance page (Boundaries, Spot counts: check-box specs), opened by its row: each is a
@@ -204,7 +204,7 @@ def test_a_checkbox_in_a_form_stays_a_checkbox_and_one_in_the_phone_sheet_is_a_s
     assert store.values["p.c"] is False
 
 
-# ── P16: a list of on/off items is check rows under All / None ───────────────
+# ── a list of on/off items is check rows under All / None ───────────────
 
 def _indicator_rect(box: QCheckBox):
     """Where *box* draws its check box: its own answer when it places it, else the style's."""
@@ -270,7 +270,7 @@ def test_a_group_of_checkbox_specs_on_an_inspector_page_is_a_check_list_whose_al
     assert store.values == {"l.a": False, "l.b": False, "l.c": False}
 
 
-# ── P6: a row that opens a page is a list row ─────────────────────────────────
+# ── a row that opens a page is a list row ─────────────────────────────────
 
 def _draws_a_button_edge(button: QAbstractButton) -> bool:
     """Whether *button* draws a button's box: half way down, its outermost pixel on the right differs from the pixel

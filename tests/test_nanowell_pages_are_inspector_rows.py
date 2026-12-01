@@ -1,6 +1,6 @@
 """The Nanowells Data, Display, Conditions and Layers pages laid out as the design's inspector rows, on a phone's sheet.
 
-Reported (``_Docs/Markdowns/PHONE_SHEET_TRACKER.md`` P7, P8, P12, P16, P17): the Data and Display pages stacked each
+Reported on the phone sheet: the Data and Display pages stacked each
 caption above a half-width control; *SUBSET* stood over a caption *Subset*; the *Rim focus* percentage and the
 *Smoothing* window were bare number boxes on lines of their own; Array's *Image* and Extremes' *Largest & smallest*
 were shown with no caption; the Conditions page wrapped a sentence round its combo; Layers' presets were boxed

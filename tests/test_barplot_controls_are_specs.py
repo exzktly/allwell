@@ -151,7 +151,7 @@ def test_the_saved_view_is_reached_through_the_registry_and_keeps_its_keys(page)
 
 
 def test_reset_order_is_a_row_captioned_order_with_reset_at_its_right(page):
-    """The user's decision (``PHONE_SHEET_TRACKER.md`` P21): not a loose "Reset order" between the rows, but a row
+    """The user's decision for the phone sheet: not a loose "Reset order" between the rows, but a row
     *Order* whose control is a *Reset* button at the row's right; a screen reader still hears the whole command.
     Wrong implementations: the button keeping "Reset order" beside an *Order* caption, the row left uncaptioned, or
     the button stretched across the row."""

@@ -134,7 +134,7 @@ def _pool_disabled(s: BarStore) -> str | None:
 
 
 # Smooth tunes only the violin and Bins only the histogram: under any other Show each is a setting the plot does
-# not offer, so its row is hidden rather than greyed (``PHONE_SHEET_TRACKER.md`` P20, the user's decision).
+# not offer, so its row is hidden rather than greyed (the user's decision for the phone sheet: a setting the plot does not use is hidden).
 def _bins_offered(s: BarStore) -> bool:
     return s.read("bar.show") == pcm.HISTOGRAM
 

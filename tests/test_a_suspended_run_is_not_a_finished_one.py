@@ -20,14 +20,12 @@ exit 0), and the real ``AnalyzeTab`` through its real Suspend button.
 
 from __future__ import annotations
 
-import os
 import sys
 import time
 
 import pytest
 
 pytest.importorskip("PySide6")
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 #: Announces wells like the real pipeline and, like ``pipeline.suspend``,
 #: treats SIGTERM as "finish the well in hand, start no more, exit 0".

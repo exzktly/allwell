@@ -88,7 +88,6 @@ def mode(request, ctx, monkeypatch):
     if request.param == "groups":
         sets = [ReplicateSet("1", ["A02", "A01"]), ReplicateSet("2", ["B01"])]
         ctx.state.selection.selections = []
-        monkeypatch.setattr(dl, "plot_replicate_sets", lambda c: list(sets), raising=False)
         import review.domain.plot_members as pm
         monkeypatch.setattr(pm, "plot_replicate_sets", lambda c: list(sets))
     return request.param

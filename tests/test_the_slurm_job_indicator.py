@@ -20,10 +20,7 @@ import os
 import types
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import pytest
-from PySide6.QtWidgets import QApplication
 
 from analyze.domain import slurm_job as sj
 from pipeline.slurm_node import NODE_SPECS_PREFIX, node_specs_line, parse_node_specs
@@ -37,11 +34,6 @@ _SPECS_LINE = (
     "mem_allocated_mb=32768 | mem_per_cpu_mb=? | mem_node_mb=515703 | "
     "gpus=NVIDIA A100-SXM4-80GB (81920 MiB) | time_limit=4:00:00\n"
 )
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # ── 1. the pipeline says what the node is ────────────────────────────────────

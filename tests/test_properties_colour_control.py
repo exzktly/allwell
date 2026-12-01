@@ -33,64 +33,11 @@ from types import SimpleNamespace
 import pytest
 
 from ui import theme
-from review.core.cell_gating_state import CellGatingState
-from review.core.export_prefs_state import ExportPrefsState
-from review.core.plot_state import PlotState
-from review.features.scatter.state import ScatterState
-from review.features.registry import build_feature_registry
+from tests._properties_access import _mk_ctx, _stub_app  # noqa: E402,F401
 
 pytestmark = pytest.mark.qt
 
 _SECTION = "Colours"
-
-
-def _mk_ctx(app):
-    from review.core.app_runtime import AppRuntime
-    return SimpleNamespace(
-        app=app,
-        # The real declarations, so the panel offers each figure what the app would.
-        features=build_feature_registry(),
-        state=app._app_state,
-        runtime=AppRuntime(app),
-        widgets=SimpleNamespace(
-            get_or_none=lambda n: getattr(app, n, None),
-            register=lambda n, w: (setattr(app, n, w), w)[1],
-        ),
-        notify=SimpleNamespace(set_status=lambda _m: None),
-    )
-
-
-def _stub_app():
-    """The smallest app the sidebar will build against.
-
-    A real ``PlotState`` rather than a ``SimpleNamespace``: the field name is
-    the point, and a stand-in would accept a misspelled one just as happily."""
-    app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=None),
-        plot=PlotState(),
-        selection=SimpleNamespace(selected_wells=["A01"]),
-        scatter=ScatterState(),
-        export_prefs=ExportPrefsState(),
-        cell_gating=CellGatingState(),
-    )
-    app._app_state.cell_gating.scatter_gates = []
-    app._ctx = _mk_ctx(app)
-    app._rep_sets_active = lambda: []
-    app._parse_rc = lambda lbl: (lbl, 0, 0)
-    app._well_display_label = lambda w: w
-    app._replicate_display_label = lambda rs: getattr(rs, "name", "")
-    app._use_fov_spread_active = lambda: False
-    app._toggle_sem = lambda: None
-    app._toggle_fov_replicates = lambda: None
-    app._scatter_gate_draw_mode = False
-    app._scatter_gate_selector = None
-    # What the handler tells the user when the redraw does not run. Recorded
-    # rather than discarded: the message is half the control's contract, and
-    # the half that was wrong.
-    app._statuses = []
-    app._set_status = app._statuses.append
-    return app
 
 
 def _build_sidebar(qtbot, monkeypatch, *, is_bar: bool = False,

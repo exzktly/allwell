@@ -26,13 +26,11 @@ the runner's point of view and takes a second rather than an hour.
 
 from __future__ import annotations
 
-import os
 import sys
 import time
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from analyze.tab import _POLL_BUDGET_S, _POLL_MAX_LINES        # noqa: E402
 from services import run_journal as J                          # noqa: E402

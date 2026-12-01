@@ -41,12 +41,6 @@ def test_iter_well_tokens_from_zips(tmp_path):
 
 # ── 2) RunDashboard: grouped == pending (distinct from processing) ────────────
 
-@pytest.fixture(scope="module")
-def qapp():
-    pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
 
 def test_grouped_well_is_pending_not_processing(qapp):
     from widgets.run_dashboard import RunDashboard

@@ -11,20 +11,12 @@ that arrives, by logger, level and message.
 from __future__ import annotations
 
 import logging
-import os
 import threading
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from core.log_mirror import mirror_line, severity
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _records(caplog, prefix):

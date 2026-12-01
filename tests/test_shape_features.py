@@ -7,24 +7,16 @@ like a ratio). Runs headless (offscreen Qt)."""
 
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-from PySide6.QtWidgets import QApplication, QComboBox
+from PySide6.QtWidgets import QComboBox
 
 import pipeline.shape_features as sfc
 from review.core.channel_state import ChannelState
 from review.core.ui_helpers import set_combo_values_sectioned
 
 pytestmark = pytest.mark.qt
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # ── ChannelState: shape feature as a virtual channel ─────────────────────────

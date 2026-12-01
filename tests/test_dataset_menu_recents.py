@@ -15,25 +15,16 @@ button never asks it to.
 
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
-import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from review.core.app_shell_view import (  # noqa: E402
     RECENTS_IN_MENU, _dataset_button, _fill_dataset_menu,
 )
 from review.core.app_state import AppState  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 class _Settings:

@@ -22,18 +22,11 @@ from __future__ import annotations
 
 import zipfile
 
-import pytest
-from PySide6.QtWidgets import QApplication
 
 from datasets.import_loose.apply import _zip_well_folders
 from datasets.import_loose.import_loose_compute import scan_folder
 
 _SCHEMA = "experiment:channel:well:fov:timepoint"
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _folder_with_loose_tifs_and_pre_existing_wells(root):

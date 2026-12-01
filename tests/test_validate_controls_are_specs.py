@@ -6,22 +6,13 @@ the controller listens to) and what the buttons show for the state a report leav
 
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from datasets.validate.controller import ValidateController
 from datasets.validate.controls import NOT_REPAIRABLE, NOTHING_TO_REPAIR, SPECS
 from datasets.validate.validate_compute import DatasetReport, Finding
 from ui.controls.binding import bound_of
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

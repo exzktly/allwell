@@ -18,23 +18,10 @@ import numpy as np
 import pytest
 
 from review.domain.size_classes import SizeClassRule, share_column
+from tests._minimal_shell import shell  # noqa: E402,F401
 
 OLD = SizeClassRule.of(("Large", 245, None), ("Small", None, 225))
 NEW = SizeClassRule.of(("Large", 228, None), ("Small", None, 227))     # same labels, so the same columns
-
-
-@pytest.fixture
-def shell(qtbot, tmp_path):
-    pytest.importorskip("PySide6")
-    from tests._minimal_shell import load_dataset, minimal_shell
-    from tests.fixtures.mini_dataset import build_mini_dataset
-
-    root = build_mini_dataset(tmp_path / "mini")
-    ctx, window = minimal_shell(qtbot)
-    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
-    load_dataset(ctx, root)
-    ctx.state.selection.selected_wells = {"A01"}
-    return ctx
 
 
 def _shares(ctx, rule) -> dict[str, list]:

@@ -8,10 +8,6 @@ sets in __init__ *and* re-seed on every tab show, wiping export-specific groups.
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def test_panel_starts_with_empty_groups(loaded_app):

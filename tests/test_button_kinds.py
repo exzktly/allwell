@@ -11,16 +11,8 @@ import pytest
 from PySide6.QtGui import QFont, QPalette
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from ui import buttons, theme
-
-
-@pytest.fixture(params=theme.available_themes())
-def sheet(qapp, request):
-    theme.apply_theme(request.param)
-    qapp.setStyleSheet(theme.qss())
-    yield theme
-    theme.apply_theme("blue")
-    qapp.setStyleSheet("")
+from ui import buttons
+from tests._theme_sheets import sheet  # noqa: E402,F401
 
 
 def _render(qapp, kind, *, enabled=True):

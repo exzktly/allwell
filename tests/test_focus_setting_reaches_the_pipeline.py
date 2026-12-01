@@ -21,25 +21,17 @@ oversights, and both look like bugs to a reader who does not know why:
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
 
-from PySide6.QtWidgets import QApplication
 
 import process_microscopy as pm
 from pipeline.field_quality import FOCUS_COLUMN
 
 SCHEMA = ["experiment", "channel", "well", "fov", "timepoint"]
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

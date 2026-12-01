@@ -27,13 +27,9 @@ constructor — see ``test_batch_export_ctx_characterization.py``.
 from __future__ import annotations
 
 import ast
-import os
 from pathlib import Path
 from types import SimpleNamespace
 
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 import matplotlib  # noqa: E402
 matplotlib.use("Agg")

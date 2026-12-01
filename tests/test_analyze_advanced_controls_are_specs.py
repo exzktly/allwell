@@ -10,22 +10,12 @@ from __future__ import annotations
 from tests._remotes import add_remote
 
 import pytest
+from tests._analyze_tab import tab  # noqa: E402,F401
 
 pytest.importorskip("PySide6")
 
 from analyze import advanced_controls as adv  # noqa: E402
 from ui.controls.binding import bound_of  # noqa: E402
-
-
-@pytest.fixture
-def tab(qtbot, monkeypatch):
-    import analyze.run_footer
-    from analyze.tab import AnalyzeTab
-
-    monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
-    t = AnalyzeTab(parent=None)
-    qtbot.addWidget(t)
-    return t
 
 
 def _boxes(tab):

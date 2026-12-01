@@ -33,11 +33,6 @@ SIDEWAYS = QRect(0, 0, 936, 432)
 _WINDOWS: list = []
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 @pytest.fixture
 def phone(qapp, monkeypatch):
     """Point the screen at a phone. Returns a setter, for the phone turning."""

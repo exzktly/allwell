@@ -8,10 +8,6 @@ half needs the shell, because what the footer says is written by
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def _footer(app):

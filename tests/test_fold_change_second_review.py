@@ -19,9 +19,7 @@ Two habits are deliberate here and worth keeping when this file grows:
 from __future__ import annotations
 
 import math
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
@@ -31,7 +29,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from PySide6.QtWidgets import QApplication
 
 from review.domain import fold_change as _fc
 from review.domain import fold_change_pairing as _pairing
@@ -47,11 +44,6 @@ from tests.conftest import MockApp, make_agg
 
 _SET = ControlRef.for_replicate_set
 _WELL = ControlRef.for_well
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _two_set_app(**kw):

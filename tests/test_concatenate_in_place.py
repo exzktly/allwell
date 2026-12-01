@@ -14,7 +14,6 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-import os
 import zipfile
 from pathlib import Path
 
@@ -446,11 +445,6 @@ def test_a_folder_well_in_dataset_1_cannot_be_appended_to(tmp_path):
 
 
 # ── through the real page ────────────────────────────────────────────────────
-@pytest.fixture(scope="module")
-def qapp():
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def _page_with(ctrl, d1, d2, dest=""):
@@ -708,7 +702,6 @@ def test_the_page_s_undo_does_nothing_when_the_user_says_no(qapp, pair, monkeypa
     _settle_undo(ctrl)
     assert _sha(archive) == appended
     ctrl.shutdown()
-
 
 
 def test_stop_is_honoured_while_a_folder_well_is_read_for_checksums(tmp_path):

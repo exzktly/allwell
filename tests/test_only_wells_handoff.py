@@ -20,10 +20,8 @@ from __future__ import annotations
 
 import csv
 import json
-import os
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 

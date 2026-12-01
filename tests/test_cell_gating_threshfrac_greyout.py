@@ -3,9 +3,6 @@
 inclusion."""
 from __future__ import annotations
 
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def test_threshfracon_fields_grey_out_with_fraction_on_gate(loaded_app):

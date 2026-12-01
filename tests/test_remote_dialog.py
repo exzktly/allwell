@@ -17,15 +17,11 @@ Coverage:
 
 from __future__ import annotations
 
-import os
 import time
 from pathlib import Path
 
 import pytest
 
-# Headless Qt setup. The viewer-app fixtures already do this in
-# conftest.py but they're not active for this module.
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")

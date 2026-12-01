@@ -15,9 +15,7 @@ The Background map is driven through a real ``AnalyzeTab`` and the real windows 
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
@@ -27,7 +25,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit, QPushButton, QSpinBox  # noqa: E402
 
-from tests.test_analyze_background_map import choose_blanks, drag, qapp, tab  # noqa: E402,F401
+from tests.test_analyze_background_map import choose_blanks, drag, tab  # noqa: E402,F401
 from ui.controls.binding import bound_of  # noqa: E402
 
 

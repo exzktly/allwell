@@ -25877,6 +25877,24 @@ help while `qtbot` still holds the app).
    between its pair: eight blocked threads must cost one bound, not eight, and
    a pending Timer none.
 
+12. **A test file takes what the harness already gives it.** `tests/conftest.py`
+   sets `QT_QPA_PLATFORM=offscreen` and `MPLBACKEND=Agg` at import, before any
+   test module is collected, so a test file does not set them again (only a file
+   with a `__main__` block, which can run outside pytest, keeps its own). A test
+   that needs the `QApplication` asks for pytest-qt's session `qapp` fixture
+   rather than defining one: a process holds one application, so a file-local
+   `QApplication.instance() or QApplication([])` returns the same object. A
+   fixture or helper two files need goes in a `tests/_*.py` support module and is
+   imported — `tests/_analyze_tab.py` (the Analyze form with no remotes
+   configured), `tests/_remote_run_fixtures.py` (the remote tests' host, plate
+   and node registry), `tests/_properties_access.py` (the Properties sidebar's
+   fake app), `tests/_theme_sheets.py` (the style sheet under every theme). Two
+   copies of application code are tested by one set of cases the same way:
+   `tests/_packed_import_page.py` and `tests/_packed_import_compute.py` hold the
+   tests the CZI and ND2 converters share, and each converter's test file imports
+   them against its own `importer` / `compute` fixture, so every case still runs
+   against each copy.
+
 **The slow lane runs on demand, not on PRs and not on a schedule** —
 `.github/workflows/slow-lane.yml`, six sharded runners, dispatched by hand from
 the Actions tab or started by pushing a commit to a `slow-lane/<name>` branch

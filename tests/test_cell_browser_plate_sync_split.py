@@ -17,10 +17,6 @@ individual selection, the gallery falls back to the Scatter's visible groups.
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def _enter_split(app):

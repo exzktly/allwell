@@ -1,9 +1,6 @@
 """LUT editor on the Cell Browser tab edits the shared per-channel LUT."""
 from __future__ import annotations
 
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def test_lut_editor_rows_built_and_edit_shared_lut(loaded_app):

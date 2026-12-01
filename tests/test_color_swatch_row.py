@@ -35,11 +35,6 @@ CURATED = ["#101010", "#202020", "#303030"]
 RECENTS = ["#AA0000", "#00BB00"]
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 def _row(**kw) -> ColorSwatchRow:
     w = ColorSwatchRow(CURATED, **kw)
     # Polish before measuring, and it is not a formality. Qt applies the

@@ -7,10 +7,7 @@ min/max (set on the builder shelf's ⚙) overrides it.
 """
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 def _app(qtbot, *, channel_opts=None, channel="gfp"):

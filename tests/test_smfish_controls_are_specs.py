@@ -75,3 +75,30 @@ def test_a_dataset_with_no_smfish_data_greys_the_controls_and_says_why(qtbot, mi
     channel = ctx.widgets.get("_smfish_channel_cb")
     assert not channel.isEnabled() and channel.toolTip().endswith(tab_view._NO_DATA_REASON)
     assert not ctx.widgets.get("_smfish_threshold_edit").isEnabled()
+
+
+def test_reopening_lands_on_the_channel_whose_threshold_was_applied(page):
+    """A reported bug: after applying a global threshold, closing and reopening the app, the threshold box showed the
+    1500 default. The channel combo was set to the first channel blindly, and when the threshold had been applied to a
+    different one, nothing was found to restore. ``smfish_sync_from_app`` now prefers the first channel, in combo
+    order, that has a saved threshold, matched without regard to case (the combo may show ``MCherry`` where the saved
+    block is lower-cased).
+
+    The fixture's sidecar is rewritten to list a second smFISH channel ahead of the applied one, so that choosing the
+    first channel — the bug — and choosing the saved one give different answers."""
+    import json
+
+    from review.features.smfish import tab_view
+
+    info_path = page.state.dataset.data_dir / "pipeline_info.json"
+    info = json.loads(info_path.read_text())
+    info["smfish_tokens"] = ["gfp", "MCherry"]
+    info_path.write_text(json.dumps(info))
+    page.runtime.smfish.thresholds_saved = {"mcherry": 800.0}
+
+    tab_view.smfish_sync_from_app(page)
+
+    sm = page.state.smfish
+    assert sm.channel_options == ["gfp", "MCherry"]
+    assert sm.channel == "MCherry", f"reopened on {sm.channel!r}, not the channel the threshold was applied to"
+    assert page.widgets.get("_smfish_threshold_edit").text() == "800.0"

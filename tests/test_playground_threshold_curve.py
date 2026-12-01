@@ -16,11 +16,8 @@ computed on the way there (§7.4 #1).
 from __future__ import annotations
 
 import math
-import os
 from types import SimpleNamespace
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 import numpy as np
 import pytest

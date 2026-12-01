@@ -11,10 +11,8 @@ that seam the only one.
 from __future__ import annotations
 
 import ast
-import os
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QObject, Signal

@@ -29,27 +29,9 @@ from review.core.export_prefs_state import ExportPrefsState
 from review.core.plot_state import PlotState
 from review.features.scatter.state import ScatterState
 from widgets.stepper import Stepper
-from review.features.registry import build_feature_registry
+from tests._properties_access import _mk_ctx  # noqa: E402,F401
 
 pytestmark = pytest.mark.qt
-
-
-def _mk_ctx(app):
-    """The same shape the other sidebar tests build: state/runtime/widgets all
-    resolve through the fake app's own attributes."""
-    from review.core.app_runtime import AppRuntime
-    return SimpleNamespace(
-        app=app,
-        # The real declarations, so the panel offers each figure what the app would.
-        features=build_feature_registry(),
-        state=app._app_state,
-        runtime=AppRuntime(app),
-        widgets=SimpleNamespace(
-            get_or_none=lambda n: getattr(app, n, None),
-            register=lambda n, w: (setattr(app, n, w), w)[1],
-        ),
-        notify=SimpleNamespace(set_status=lambda _m: None),
-    )
 
 
 def _stub_app(timepoints=None):

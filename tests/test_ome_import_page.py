@@ -2,21 +2,13 @@
 
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
 
 tifffile = pytest.importorskip("tifffile")
 
-from PySide6.QtWidgets import QApplication, QScrollArea, QWidget  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
+from PySide6.QtWidgets import QScrollArea, QWidget  # noqa: E402
 
 
 def _write_packed(path, *, n_frames, channel_names):

@@ -33,15 +33,10 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QThread, QTimer
-from PySide6.QtWidgets import QApplication, QTextEdit
+from PySide6.QtWidgets import QTextEdit
 
 import allwell
 from review.core import status_view as SV
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 class _OpenDrawer:

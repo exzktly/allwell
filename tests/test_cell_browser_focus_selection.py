@@ -13,10 +13,6 @@ mismatch is confirmed empirically, then assert the selection is preserved.
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def _enter_scatter_cellbrowser_split(app):

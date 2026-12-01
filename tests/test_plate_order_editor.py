@@ -8,9 +8,6 @@ hand-drawn order, and that ``paintEvent`` (numbers + arrow) runs without crashin
 
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
@@ -18,14 +15,8 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from widgets.plate_order_editor import PlateOrderEditor  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _click_well(w: PlateOrderEditor, well_id: str) -> None:

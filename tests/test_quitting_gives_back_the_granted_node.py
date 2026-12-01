@@ -25,6 +25,7 @@ import pytest
 from services.remote_config import RemoteHost
 from services.remote_hold import GrantedNode, live_nodes, node_for, release_all
 from tests._hold_cluster import HOST, Cluster, Script, granted_files
+from tests._remote_run_fixtures import _fresh_registry  # noqa: E402,F401
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
@@ -32,17 +33,6 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash
 @pytest.fixture
 def cluster(tmp_path):
     return Cluster(tmp_path)
-
-
-@pytest.fixture(autouse=True)
-def _fresh_registry():
-    from services import remote_hold
-
-    remote_hold._NODES.clear()
-    yield
-    for node in remote_hold.live_nodes():
-        node.stop_beating()
-    remote_hold._NODES.clear()
 
 
 def _requested(cluster, name="mine", job=4001) -> tuple[GrantedNode, RemoteHost]:

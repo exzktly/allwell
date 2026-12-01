@@ -14,15 +14,12 @@ asserts a window came back.
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from review.core import fold_change_controls_view as view
 from review.domain.control_ref import ControlRef
@@ -33,11 +30,6 @@ _SETS = [
     {"id": 1, "name": "CTRL", "wells": ["A01"], "source": "rep_set"},
     {"id": 2, "name": "DRUG", "wells": ["B01"], "source": "rep_set"},
 ]
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 class _StubBus:

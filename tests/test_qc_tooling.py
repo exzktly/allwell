@@ -509,8 +509,6 @@ def test_analyze_qc_section_present_and_gated():
     """The QC cleaning-step options are built and discoverable, and the debris
     size/solidity bounds are gated on the 'Remove debris' toggle (mirroring the
     Background-well field's gating on the empty_well flat-field mode)."""
-    import os
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication, QLabel
     QApplication.instance() or QApplication([])
     from analyze.tab import AnalyzeTab
@@ -635,8 +633,6 @@ def test_well_present_in_input_resolves_in_subfolder(tmp_path):
 
 
 def test_background_well_validation_blocks_run(tmp_path):
-    import os
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
     from analyze.tab import AnalyzeTab

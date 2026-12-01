@@ -6,20 +6,10 @@ Same pattern as `tests/test_concat_dashboard.py` — never the `viewer_app`/
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import pytest
 from PySide6.QtGui import QImage  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from widgets.path_field import PathField, folder_picker  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_set_path_updates_state(qapp):

@@ -13,9 +13,7 @@ of the compute layer; the Analyze side is a real ``AnalyzeTab``.
 from __future__ import annotations
 
 import json
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path  # noqa: E402
 

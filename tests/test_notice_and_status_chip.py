@@ -10,18 +10,9 @@ from __future__ import annotations
 import pytest
 from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 
-from ui import theme
 from widgets.notice import SEVERITIES, Notice
 from widgets.status_chip import TONES, StatusChip
-
-
-@pytest.fixture(params=theme.available_themes())
-def sheet(qapp, request):
-    theme.apply_theme(request.param)
-    qapp.setStyleSheet(theme.qss())
-    yield theme
-    theme.apply_theme("blue")
-    qapp.setStyleSheet("")
+from tests._theme_sheets import sheet  # noqa: E402,F401
 
 
 def _show(qtbot, widget, width=520):

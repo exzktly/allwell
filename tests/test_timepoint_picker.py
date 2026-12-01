@@ -9,22 +9,15 @@ dropdown wired to nothing (CLAUDE.md §7.6).
 
 from __future__ import annotations
 
-import os
 import time
 import zipfile
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
 import tifffile
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _settle(page, timeout_s: float = 20.0):

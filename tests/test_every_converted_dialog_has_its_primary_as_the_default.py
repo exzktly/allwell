@@ -21,7 +21,7 @@ pytest.importorskip("pytestqt")
 from PySide6.QtWidgets import QDialog, QPushButton  # noqa: E402
 
 from tests._layout_checks import dialog_primary_is_default, visible_widgets  # noqa: E402
-from tests.test_analyze_background_map import qapp, tab  # noqa: E402,F401
+from tests.test_analyze_background_map import tab  # noqa: E402,F401
 from tests.test_local_storage import home, populated  # noqa: E402,F401
 from tests.test_nanowell_full_montage import montage_page  # noqa: E402,F401
 from tests.test_nanowell_page_array_layers import qc_page  # noqa: E402,F401

@@ -10,34 +10,23 @@ from __future__ import annotations
 
 import logging
 
+import pytest
+
 from review.data import frame_load as fl
 
 
-def test_exact_match_wins():
-    images = {("1", "0"): "A", ("2", "0"): "B"}
-    ref, kind = fl.match_image_ref(images, "1", "0")
-    assert ref == "A" and kind == "exact"
-
-
-def test_normalized_token_match():
+@pytest.mark.parametrize("images, fov, tp, kind", [
+    pytest.param({("1", "0"): "A", ("2", "0"): "B"}, "1", "0", "exact", id="exact_match_wins"),
     # dropdown "1.0" ↔ cache "1"
-    images = {("1", "0"): "A"}
-    ref, kind = fl.match_image_ref(images, "1.0", "0.0")
-    assert ref == "A" and kind == "normalized"
-
-
-def test_numeric_close_match_for_t_prefixed_keys():
-    # cache keys carry a T-prefix; dropdown is plain numeric.
-    images = {("1", "T01"): "A"}
-    ref, kind = fl.match_image_ref(images, "1", "1")
-    assert ref == "A" and kind == "numeric"
-
-
-def test_empty_fov_single_fov_resolves():
+    pytest.param({("1", "0"): "A"}, "1.0", "0.0", "normalized", id="normalized_token_match"),
+    # cache keys carry a T-prefix; the dropdown is plain numeric.
+    pytest.param({("1", "T01"): "A"}, "1", "1", "numeric", id="numeric_close_match_for_t_prefixed_keys"),
     # A genuinely single-FOV dataset with an empty dropdown still renders.
-    images = {("1", "0"): "A"}
-    ref, kind = fl.match_image_ref(images, "", "0")
-    assert ref == "A" and kind == "normalized"
+    pytest.param({("1", "0"): "A"}, "", "0", "normalized", id="empty_fov_single_fov_resolves"),
+])
+def test_the_image_is_matched(images, fov, tp, kind):
+    ref, got = fl.match_image_ref(images, fov, tp)
+    assert ref == "A" and got == kind
 
 
 def test_empty_fov_multi_fov_prefers_no_image():

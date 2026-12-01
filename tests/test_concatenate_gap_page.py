@@ -9,21 +9,13 @@ only that the field exists would pass against exactly that.
 from __future__ import annotations
 
 import json
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from tests._datasets_worker import run_worker_to_completion
 from tests.fixtures.dataset_builder import build_dataset
 from tests.test_concatenate_gap import _record
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _page(tmp_path, tps1, tps2, *, records=False):

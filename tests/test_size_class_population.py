@@ -22,6 +22,7 @@ import pytest
 
 from review.domain.qc_params import QCParams
 from review.domain.size_classes import SizeClassRule
+from tests._minimal_shell import shell  # noqa: E402,F401
 
 RULE = SizeClassRule.of(("Large", 245, None), ("Small", None, 225))
 LARGE, SMALL = 0, 1
@@ -70,20 +71,6 @@ def test_a_table_with_no_area_column_has_no_cell_in_any_class():
 
 
 # ── through the real band control, in the app's order ─────────────────────────
-
-
-@pytest.fixture
-def shell(qtbot, tmp_path):
-    pytest.importorskip("PySide6")
-    from tests._minimal_shell import load_dataset, minimal_shell
-    from tests.fixtures.mini_dataset import build_mini_dataset
-
-    root = build_mini_dataset(tmp_path / "mini")
-    ctx, window = minimal_shell(qtbot)
-    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
-    load_dataset(ctx, root)
-    ctx.state.selection.selected_wells = {"A01"}
-    return ctx
 
 
 _HELD: list = []

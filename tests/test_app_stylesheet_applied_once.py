@@ -48,10 +48,18 @@ def test_a_changed_sheet_is_applied(qapp, calls):
 
 def test_building_the_shell_and_review_applies_the_sheet_at_most_once(qapp, calls):
     """The two places a window build applied the sheet go through the helper:
-    with the sheet already in place, neither touches it."""
+    with the sheet already in place, neither touches it.
+
+    "Already in place" is the sheet the shell builds: it registers every page's
+    rules (``review.register_pane_sheets``) before reading ``theme.qss()``, so
+    the test does too. Read before that, the sheet lacked any page no earlier
+    file on the same worker had imported, the shell's differed from it, and
+    the test failed whenever it ran first."""
     import allwell
     from types import SimpleNamespace
+    from review import register_pane_sheets
     from review.core.ui_helpers import apply_theme
+    register_pane_sheets()
     QApplication.setStyleSheet(qapp, theme.qss())
     calls.clear()
     allwell.AllWellApp._apply_stylesheet(allwell.AllWellApp.__new__(allwell.AllWellApp))

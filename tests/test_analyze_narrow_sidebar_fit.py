@@ -27,9 +27,7 @@ its un-realized ``QSize(0, 0)`` before a layout pass — fits inside theme.Metri
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import Qt

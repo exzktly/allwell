@@ -25,13 +25,20 @@ from datasets.nd2_import.nd2_import_compute import (  # noqa: E402
     ConversionParams,
     Nd2ImportError,
     RawFields,
-    default_dest,
     destination_problem,
     plan_conversion,
     read_source,
     resume_state,
     strip_nd2_suffix,
     write_run_marker,
+)
+from tests._packed_import_compute import (  # noqa: E402,F401
+    test_the_destination_defaults_to_a_folder_beside_the_source,
+    test_a_folder_holding_this_run_s_own_interrupted_work_is_resumable,
+    test_the_worker_count_is_not_part_of_the_mapping,
+    test_a_marker_with_no_wells_behind_it_is_not_a_collision,
+    test_a_destination_holding_someone_else_s_plate_is_refused,
+    test_a_finished_dataset_is_refused_by_its_pipeline_info,
 )
 
 
@@ -41,6 +48,14 @@ def plate(tmp_path):
     return write_nd2(tmp_path / "Plate7.nd2", n_pos=4, n_t=2, n_c=2,
                      well_names=["C07", "C07", "A02", "A02"],
                      channel_names=["DAPI", "GFP"])
+
+
+@pytest.fixture
+def compute():
+    """This converter's compute module, for the cases ``tests/_packed_import_compute.py`` runs against both."""
+    from datasets.nd2_import import nd2_import_compute
+
+    return nd2_import_compute
 
 
 @pytest.fixture
@@ -143,26 +158,7 @@ def test_the_nd2_suffix_is_stripped_for_the_experiment_token(name, expected):
     assert strip_nd2_suffix(name) == expected
 
 
-def test_the_destination_defaults_to_a_folder_beside_the_source(plate):
-    assert default_dest(plate) == plate.parent / "Plate7"
-
-
 # ── the resume marker ────────────────────────────────────────────────────────
-
-def test_a_folder_holding_this_run_s_own_interrupted_work_is_resumable(
-        plate, tmp_path):
-    dest = tmp_path / "dest"
-    params = ConversionParams()
-    write_run_marker(dest, plate, params)
-    (dest / "in").mkdir(parents=True)
-    (dest / "in" / "C07.zip").write_bytes(b"")
-
-    state = resume_state(dest, plate, params)
-
-    assert state.resumable is True
-    assert state.wells_done == 1
-    assert state.mismatched is False
-    assert destination_problem(dest, plate, params) == ""
 
 
 @pytest.mark.parametrize("field", _MAPPING_FIELDS)
@@ -190,18 +186,6 @@ def test_every_declared_mapping_field_alone_declines_the_resume(
     assert "different settings" in destination_problem(dest, plate, other)
 
 
-def test_the_worker_count_is_not_part_of_the_mapping(plate, tmp_path):
-    """It changes how fast the conversion goes and nothing about what it
-    writes, so refusing a resume over it would refuse one that was safe."""
-    assert "workers" not in _MAPPING_FIELDS
-    dest = tmp_path / "dest"
-    params = ConversionParams()
-    write_run_marker(dest, plate, params)
-
-    assert resume_state(dest, plate,
-                        dataclasses.replace(params, workers=7)).resumable
-
-
 def test_a_source_replaced_at_the_same_path_is_a_different_source(
         plate, tmp_path):
     """A re-export, a restore, the next plate saved over the last. Resuming
@@ -216,38 +200,6 @@ def test_a_source_replaced_at_the_same_path_is_a_different_source(
     write_nd2(plate, n_pos=2, n_t=1, n_c=1, well_names=["C07", "A02"])
 
     assert resume_state(dest, plate, params).mismatched is True
-
-
-def test_a_marker_with_no_wells_behind_it_is_not_a_collision(plate, tmp_path):
-    """A run that failed before its first archive, or was cancelled and then
-    had its settings changed. There is nothing on disk for a second mapping to
-    contaminate, and the marker is a hidden file that "empty the folder" does
-    not clear."""
-    dest = tmp_path / "dest"
-    write_run_marker(dest, plate, ConversionParams())
-    other = ConversionParams(well_source="grid", grid_rows=2, grid_cols=2)
-
-    assert resume_state(dest, plate, other) == type(
-        resume_state(dest, plate, other))()
-    assert destination_problem(dest, plate, other) == ""
-
-
-def test_a_destination_holding_someone_else_s_plate_is_refused(plate, tmp_path):
-    dest = tmp_path / "dest"
-    (dest / "in").mkdir(parents=True)
-    (dest / "in" / "A01.zip").write_bytes(b"")
-
-    assert "Already holds converted wells" in destination_problem(
-        dest, plate, ConversionParams())
-
-
-def test_a_finished_dataset_is_refused_by_its_pipeline_info(plate, tmp_path):
-    dest = tmp_path / "dest"
-    (dest / "out").mkdir(parents=True)
-    (dest / "out" / "pipeline_info.json").write_text("{}")
-
-    assert "Already holds a finished dataset" in destination_problem(
-        dest, plate, ConversionParams())
 
 
 def test_no_two_converters_share_a_marker_filename(plate):

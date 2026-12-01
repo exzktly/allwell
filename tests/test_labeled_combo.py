@@ -6,19 +6,9 @@ full-app fixtures (CLAUDE.md §2's per-test RSS leak).
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import pytest
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from widgets.labeled_combo import LabeledComboBox  # noqa: E402
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_current_text_and_signals_are_unaffected_by_the_label(qapp):

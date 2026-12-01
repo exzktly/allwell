@@ -20,6 +20,7 @@ from __future__ import annotations
 import subprocess
 from unittest.mock import MagicMock
 
+import pytest
 
 from services.ssh_key_setup import (
     build_copy_command,
@@ -394,33 +395,23 @@ def test_key_has_passphrase_returns_false_for_missing_file(tmp_path):
     assert key_has_passphrase(tmp_path / "nope") is False
 
 
-def test_key_has_passphrase_returns_false_when_ssh_keygen_succeeds(tmp_path, monkeypatch):
-    """ssh-keygen -y -P "" -f <key> with rc 0 means the key has no
-    passphrase (empty string unlocked it)."""
+@pytest.mark.parametrize("rc, stdout, stderr, expected", [
+    # ssh-keygen -y -P "" -f <key> with rc 0: the empty passphrase unlocked
+    # it, so the key has none.
+    pytest.param(0, "ssh-ed25519 AAAA…", "", False, id="false_when_ssh_keygen_succeeds"),
+    # A non-zero rc with the empty passphrase means a passphrase IS set (the
+    # wrong passphrase '' was rejected): the trap this check exists to detect.
+    pytest.param(1, "", 'Load key "key": incorrect passphrase', True,
+                 id="true_when_ssh_keygen_fails"),
+])
+def test_key_has_passphrase_reads_ssh_keygen(tmp_path, monkeypatch, rc, stdout, stderr, expected):
     key = tmp_path / "key"
     key.write_text("FAKE")
     monkeypatch.setattr(
         "services.ssh_key_setup.subprocess.run",
-        MagicMock(return_value=subprocess.CompletedProcess(
-            [], 0, stdout="ssh-ed25519 AAAA…", stderr="",
-        )),
+        MagicMock(return_value=subprocess.CompletedProcess([], rc, stdout=stdout, stderr=stderr)),
     )
-    assert key_has_passphrase(key) is False
-
-
-def test_key_has_passphrase_returns_true_when_ssh_keygen_fails(tmp_path, monkeypatch):
-    """Non-zero rc with the empty passphrase means a passphrase IS set
-    (the wrong passphrase '' was rejected). This is the trap v5.2.6
-    detects."""
-    key = tmp_path / "key"
-    key.write_text("FAKE")
-    monkeypatch.setattr(
-        "services.ssh_key_setup.subprocess.run",
-        MagicMock(return_value=subprocess.CompletedProcess(
-            [], 1, stdout="", stderr="Load key \"key\": incorrect passphrase",
-        )),
-    )
-    assert key_has_passphrase(key) is True
+    assert key_has_passphrase(key) is expected
 
 
 def test_key_has_passphrase_fails_safe_when_ssh_keygen_missing(tmp_path, monkeypatch):

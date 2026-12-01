@@ -14,7 +14,6 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
-import pytest
 
 from pipeline.well_skip import skip_wells_scope
 
@@ -155,12 +154,6 @@ def test_without_a_skip_the_whole_plate_runs(tmp_path, monkeypatch):
 
 
 # ── the field ────────────────────────────────────────────────────────────────
-
-@pytest.fixture(scope="module")
-def qapp():
-    pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def test_the_field_is_on_the_run_scope_section_and_reaches_the_run_options(qapp):

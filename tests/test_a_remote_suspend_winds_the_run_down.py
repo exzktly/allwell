@@ -33,6 +33,7 @@ import pytest
 from tests._fake_remote import FakeRemote
 from services.remote_fetch import FetchedOutputVerifier
 import pipeline.suspend as _suspend
+from tests._remote_run_fixtures import host  # noqa: E402,F401
 
 _REPO = Path(__file__).resolve().parent.parent
 
@@ -138,16 +139,6 @@ def test_without_a_request_the_driver_waits_for_the_next_batch(tmp_path):
 
 
 # ── the spawn and the request, on a host with a filesystem ──────────────────
-
-@pytest.fixture
-def host():
-    from services.remote_config import RemoteHost
-    return RemoteHost(
-        name="test", ssh_alias="test-host", remote_project_dir="~/allwell",
-        remote_staging_dir="~/.allwell-staging", remote_python="/opt/python",
-        cpu_only=False, extra_args=(), cache_budget_gb=10,
-        measured_bandwidth_mbps=100.0,
-    )
 
 
 @pytest.fixture

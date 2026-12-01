@@ -20,14 +20,6 @@ failure this file exists to catch.
 """
 from __future__ import annotations
 
-import pytest
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
 
 
 def _host(qapp, *, remote: bool = True, total: int = 40):

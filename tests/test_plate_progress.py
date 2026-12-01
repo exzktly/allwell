@@ -4,12 +4,8 @@ covering the shared chrome every Datasets/Analyze dashboard subclasses.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import pytest
-from PySide6.QtWidgets import QApplication, QFrame  # noqa: E402
+from PySide6.QtWidgets import QFrame  # noqa: E402
 
 from datasets.concatenate.dashboard import ConcatDashboard  # noqa: E402
 from datasets.subset.dashboard import SubsetDashboard  # noqa: E402
@@ -35,11 +31,6 @@ class _NoPlateWithLegend(PlateProgress):
 
     def _well_tooltip(self, well_id: str) -> str:
         return ""
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def test_headline_word_wraps(qapp):

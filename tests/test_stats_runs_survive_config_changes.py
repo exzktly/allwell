@@ -23,9 +23,7 @@ test, and must not silently move the tested timepoint.
 
 from __future__ import annotations
 
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from types import SimpleNamespace
 

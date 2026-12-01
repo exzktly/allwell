@@ -7,10 +7,6 @@ groups it makes are not ordinary editable groups that the plots then draw.
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def _define_line_and_dose(app):

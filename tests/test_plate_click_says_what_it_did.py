@@ -6,10 +6,6 @@ nothing said a click had done anything but empty the graphs. Driven on the real 
 """
 from __future__ import annotations
 
-import os
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 
 def _on_bar_plots(app):

@@ -27,15 +27,10 @@ from __future__ import annotations
 
 from tests._properties_access import get, put  # noqa: F401
 
-from types import SimpleNamespace
 
 import pytest
 
-from review.core.cell_gating_state import CellGatingState
-from review.core.export_prefs_state import ExportPrefsState
-from review.core.plot_state import PlotState
-from review.features.scatter.state import ScatterState
-from review.features.registry import build_feature_registry
+from tests._properties_access import _mk_ctx, _stub_app  # noqa: E402,F401
 
 pytestmark = pytest.mark.qt
 
@@ -49,51 +44,6 @@ _PANEL_YS = ([10.0, 20.0, 30.0], [100.0, 200.0, 300.0])
 #: A limit no panel's data would ever produce, so an axis still wearing it
 #: cannot be mistaken for one that autoscaled.
 _TYPED_LIMITS = ("0", "1")
-
-
-def _mk_ctx(app):
-    from review.core.app_runtime import AppRuntime
-    return SimpleNamespace(
-        app=app,
-        # The real declarations, so the panel offers each figure what the app would.
-        features=build_feature_registry(),
-        state=app._app_state,
-        runtime=AppRuntime(app),
-        widgets=SimpleNamespace(
-            get_or_none=lambda n: getattr(app, n, None),
-            register=lambda n, w: (setattr(app, n, w), w)[1],
-        ),
-        notify=SimpleNamespace(set_status=lambda _m: None),
-    )
-
-
-def _stub_app():
-    app = SimpleNamespace()
-    app._app_state = SimpleNamespace(
-        dataset=SimpleNamespace(data_dir=None),
-        plot=PlotState(),
-        selection=SimpleNamespace(selected_wells=["A01"]),
-        scatter=ScatterState(),
-        export_prefs=ExportPrefsState(),
-        cell_gating=CellGatingState(),
-    )
-    app._app_state.cell_gating.scatter_gates = []
-    app._ctx = _mk_ctx(app)
-    app._rep_sets_active = lambda: []
-    app._parse_rc = lambda lbl: (lbl, 0, 0)
-    app._well_display_label = lambda w: w
-    app._replicate_display_label = lambda rs: getattr(rs, "name", "")
-    app._use_fov_spread_active = lambda: False
-    app._toggle_sem = lambda: None
-    app._toggle_fov_replicates = lambda: None
-    app._scatter_gate_draw_mode = False
-    app._scatter_gate_selector = None
-    # What the handler tells the user when the redraw does not run. Recorded
-    # rather than discarded: the redraw is the button's only visible effect, so
-    # the message is the other half of its contract.
-    app._statuses = []
-    app._set_status = app._statuses.append
-    return app
 
 
 def _two_panel_figure():

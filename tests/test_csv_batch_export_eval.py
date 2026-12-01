@@ -44,12 +44,9 @@ from __future__ import annotations
 import csv
 import io
 import json
-import os
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("MPLBACKEND", "Agg")
 
 import pytest
 

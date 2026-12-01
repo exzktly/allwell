@@ -10,9 +10,7 @@ step reports an analysed dataset, with a stand-in for the shell's hand-off.
 from __future__ import annotations
 
 import json
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QObject, Signal

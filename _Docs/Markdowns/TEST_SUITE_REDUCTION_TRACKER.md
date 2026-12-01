@@ -142,6 +142,13 @@ measurement scripts; that second run is the fair comparison.
 | Remote (`--remote`) | 1,866 / 33 / 0 | 142 s | 1,866 / 33 / 0 | 134 s |
 | Every page renders (`tests/test_every_page_renders.py -m ""`) | 73 / 0 / 0 | 960 s | 73 / 0 / 0 | 906 s |
 
+Two more fast-lane pairs were run back to back, branch then base: 334 s against 309 s, then 310 s against
+310 s with `--durations=0` (1,085 s of worker time against 1,091 s; the per-file differences are which file on a
+worker pays its one-off parse). Each of those branch runs had one failure. The first was R1's liveness half
+depending on worker order, since fixed. The second, `test_phone_windows.py::test_leaving_phone_layout_gives_the_window_its_desk_form_back`,
+predates this branch: run as eight concurrent copies it fails 4 of 8 on `e01b173` and 6 of 8 on the branch, always
+that test, and alone it passes on both — a timing flake under load, not fixed here.
+
 Each figure is one run on a shared four-CPU container. The fast lane's 9 s (2%) difference is inside what two runs
 of the same tree differ by here; the others moved by 4–6% in the other direction, which the changes cannot
 explain either, so neither direction is claimed as an effect.

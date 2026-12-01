@@ -119,3 +119,42 @@ def test_a_fixed_width_counts_whatever_the_text_asks_for(qtbot):
     row.fit()
     assert buttons["x"] in row.hidden_items() and not row.more.isHidden()
     assert _lines(row, buttons) == 1
+
+
+
+def test_a_reason_too_long_to_share_the_line_goes_above_at_the_height_its_text_wraps_to(qtbot):
+    """A page foot's reason beside its buttons was squeezed 64 px wide on a phone, a word to a line. It goes above
+    them instead, as tall as its text wraps to at the row's width — the row reported one line fewer at first, so the
+    reason drew 76 px of text in 64 — and when the page rewrites it longer, taller still. Driven through the foot
+    the Datasets pages build (``ui.page_chrome.ActionRow``) and its own ``setDisabledReason``."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from ui.page_chrome import ActionRow
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    column = QVBoxLayout(host)
+    primary = QPushButton("Concatenate")
+    primary.setEnabled(False)
+    queue = QPushButton("Add to queue")
+    row = ActionRow(primary, others=(queue,))
+    column.addWidget(row)
+    column.addStretch(1)
+    host.resize(260, 400)
+    host.show()
+    qtbot.waitExposed(host)
+    reason = row._reason
+
+    def settled():
+        for _ in range(5):
+            QApplication.processEvents()
+
+    row.setDisabledReason("Choose a folder for “Dataset 1 (base)”.")
+    settled()
+    assert reason.isVisible() and reason.y() < primary.y(), "the reason did not go above"
+    assert reason.height() >= reason.heightForWidth(reason.width()), "the reason has less height than its text"
+    one = reason.height()
+    row.setDisabledReason("Choose a folder for “Dataset 1 (base)”, then a second dataset to join to it, "
+                          "then a folder for the output.")
+    settled()
+    assert reason.height() >= reason.heightForWidth(reason.width()) > one

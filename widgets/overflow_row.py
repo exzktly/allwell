@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
-    QAbstractButton, QHBoxLayout, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QAbstractButton, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ui import theme
@@ -132,6 +132,7 @@ class OverflowRow(QWidget):
         widget.setParent(self)
         self._leading = widget
         self._lead_stretch = stretch
+        self._lead_min_height = widget.minimumHeight()
         self._layout.insertWidget(0, widget, stretch)
         widget.installEventFilter(self)
 
@@ -178,9 +179,7 @@ class OverflowRow(QWidget):
         lead = self._leading
         if lead is not None and not lead.isHidden() and self._lead_above:
             # Its own line above the items: as tall as its text needs at the row's width.
-            room = max(1, self.contentsRect().width())
-            text_h = lead.heightForWidth(room) if lead.hasHeightForWidth() else lead.sizeHint().height()
-            height += max(text_h, lead.sizeHint().height() if not lead.hasHeightForWidth() else 0) + self._column.spacing()
+            height += max(lead.minimumHeight(), lead.sizeHint().height()) + self._column.spacing()
         return QSize(self._natural(self._wanted()), height)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
@@ -194,6 +193,13 @@ class OverflowRow(QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
         self._queue_fit()
+
+    def event(self, event) -> bool:  # noqa: D102 — a child asked for a new size: its text changed (a reason
+        from PySide6.QtCore import QEvent  # rewritten), so whether it fits beside the items is to decide again
+
+        if event.type() == QEvent.LayoutRequest and self._leading is not None and not self._toggling:
+            self._queue_fit()
+        return super().event(event)
 
     def showEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().showEvent(event)
@@ -215,11 +221,12 @@ class OverflowRow(QWidget):
         wanted = self._wanted()
         if lead is not None and not lead.isHidden():
             kept = [it for it in wanted if it.keep] or wanted[:1]
-            above = self.isVisible() and lead.sizeHint().width() + self._gap + self._natural(kept) \
+            above = self.isVisible() and self._lead_width() + self._gap + self._natural(kept) \
                 + self._gap + self.more.sizeHint().width() > width
             self._place_leading(above)
+            self._hold_leading_height(width if above else None)
             if not above:
-                width -= lead.sizeHint().width() + self._gap
+                width -= self._lead_width() + self._gap
         shown = list(wanted)
         # Not on screen yet, a row has no width of its own to decide by (a widget never laid out reads ~100 px): it
         # shows every item until it is, and decides then.
@@ -244,6 +251,31 @@ class OverflowRow(QWidget):
         finally:
             self._toggling = False
         self.more.setVisible(len(shown) < len(wanted))
+
+    def _lead_width(self) -> int:
+        """The width the leading widget needs on one line. A word-wrapping label's size hint is narrower than its
+        text — Qt sizes it to wrap — and judged by that, a foot's reason was found to fit beside the buttons and
+        drawn there a word to a line; it goes beside them only when it fits on one line."""
+        lead = self._leading
+        if isinstance(lead, QLabel) and lead.wordWrap() and lead.text():
+            m = lead.contentsMargins()
+            return lead.fontMetrics().horizontalAdvance(lead.text()) + m.left() + m.right() + 2 * lead.margin() \
+                + max(0, lead.indent())
+        return lead.sizeHint().width()
+
+    def _hold_leading_height(self, width: int | None) -> None:
+        """Above the items, the reason is as tall as its text wraps to at the row's *width* — held as its minimum
+        height, because the row asks its parent for a height before the label is laid out at that width, and a
+        label measured at another width reported one line fewer than it drew. ``None``: beside the items, unheld."""
+        lead = self._leading
+        if width is None:
+            height = self._lead_min_height
+        else:
+            height = lead.heightForWidth(width) if lead.hasHeightForWidth() else lead.sizeHint().height()
+            height = max(height, self._lead_min_height)
+        if lead.minimumHeight() != height:
+            lead.setMinimumHeight(height)
+            self.updateGeometry()
 
     def _place_leading(self, above: bool) -> None:
         if above == self._lead_above:

@@ -9,7 +9,10 @@ three ways looked like one narrowed by none (the surfaces work, #1374 and after)
 
 The line holds one chip per condition that applies, in that order, each reading what it is (``Subset: … ›``,
 ``Excluded: 2 wells``, ``Window: 1.2–3.4 ›``, ``Cell Gating: 1,204 cells left out ›``, ``Resolve: 3 of 17 · B04 at
-24h ›``), and is not shown at all when none does. A chip opens the page that owns its condition:
+24h ›``), then **Details** where the view offers it (``details_view``), and is not shown at all when it holds none of
+them. It is one line at any width (``widgets.overflow_row``): the chips that do not fit are entries of a ⋯ menu before
+Details, which always shows. Wrapping, the chips had stood two lines deep on a phone over the Details line, and
+taken a quarter of the screen from the figure. A chip opens the page that owns its condition:
 
 * **Subset** — the Subset's Conditions page in the inspector (the band's *Conditions ›*);
 * **Excluded** — the menu of the wells to bring back, the same menu *Excluded (n)* on the band holds;
@@ -34,8 +37,8 @@ from PySide6.QtWidgets import QToolButton, QWidget
 from review.core import inspector_panels as panels
 from review.core import inspector_service as svc
 from review.core.inspector_panels import CHEVRON
-from ui import buttons, theme
-from widgets.flow_layout import FlowLayout, sync_flow_height
+from ui import buttons
+from widgets.overflow_row import OverflowRow
 
 #: The chips, in the order they are read.
 CHIPS: tuple[str, ...] = ("subset", "excluded", "window", "gates", "walk")
@@ -104,6 +107,7 @@ class StatusLine:
     window_page: QWidget
     resolve_page: QWidget
     excluded_menu_of: object                 # () -> QMenu: the band's Excluded menu
+    details: object = None                   # details_view.Details: the line's last item, where the view offers it
     shown: dict[str, bool] = field(default_factory=dict)
 
     def refresh(self) -> None:
@@ -112,13 +116,13 @@ class StatusLine:
         texts = chip_texts(self.ctx)
         for key, chip in self.chips.items():
             text = texts.get(key)
-            chip.setVisible(text is not None)
             if text is not None and chip.text() != text:
                 chip.setText(text)
+            self.host.set_offered(chip, text is not None)
         menu = self.excluded_menu_of()
         if menu is not None and self.chips["excluded"].menu() is not menu:
             self.chips["excluded"].setMenu(menu)
-        self.host.setVisible(bool(texts))
+        self.host.setVisible(bool(texts) or bool(self.details is not None and self.details.offered))
         for key, page in (("window", self.window_page), ("walk", self.resolve_page)):
             now, before = key in texts, self.shown.get(key, False)
             if now and not before:
@@ -146,13 +150,12 @@ class StatusLine:
 
 
 def build_status_line(ctx, parent: QWidget, *, window_page: QWidget, resolve_page: QWidget,
-                      excluded_menu_of) -> StatusLine:
+                      excluded_menu_of, details=None) -> StatusLine:
     """The line, hidden until a condition applies; the page puts it under its figure. *window_page* and
-    *resolve_page* are the widgets the Window and Resolve chips open, built hidden and in no layout by the page.
+    *resolve_page* are the widgets the Window and Resolve chips open, built hidden and in no layout by the page;
+    *details* (``details_view.Details``) puts its button at the line's end, kept there whatever the width.
     Registers ``_nw_status_line``, ``_nw_status_<key>`` per chip and ``_nw_status_refresh``."""
-    host = QWidget(parent)
-    flow = FlowLayout(host, h_spacing=theme.Spacing.sm)
-    sync_flow_height(host)
+    host = OverflowRow(parent)
     chips: dict[str, QToolButton] = {}
     for key in CHIPS:
         chip = buttons.tool_button(host)
@@ -162,11 +165,14 @@ def build_status_line(ctx, parent: QWidget, *, window_page: QWidget, resolve_pag
             # A menu of commands, the band's own: the theme's chevron is its one arrow (CLAUDE.md §7.12).
             chip.setPopupMode(QToolButton.InstantPopup)
             chip.setProperty("hasMenu", True)
-        chip.hide()
-        flow.addWidget(chip)
+        host.add(chip)
+        host.set_offered(chip, False)
         chips[key] = chip
         ctx.widgets.register(f"_nw_status_{key}", chip)
-    line = StatusLine(ctx, host, chips, window_page, resolve_page, excluded_menu_of)
+    if details is not None:
+        host.add(details.button, keep=True)
+        host.set_offered(details.button, False)
+    line = StatusLine(ctx, host, chips, window_page, resolve_page, excluded_menu_of, details)
     for key, chip in chips.items():
         if key != "excluded":
             chip.clicked.connect(lambda _=False, k=key: line.open(k))

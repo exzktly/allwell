@@ -26,17 +26,26 @@ from tests.test_nanowell_window_page import _drag, _first_panel  # noqa: E402
 
 
 def _shown(ctx) -> dict[str, str]:
-    """The chips on screen, by key, with what each reads."""
+    """The chips the line offers, by key, with what each reads: on screen, or in its ⋯ menu for want of room."""
     from review.features.nanowell.status_view import CHIPS
 
+    line = ctx.widgets.get("_nw_status_line")
+    in_menu = line.hidden_items()
     return {key: ctx.widgets.get(f"_nw_status_{key}").text() for key in CHIPS
-            if ctx.widgets.get(f"_nw_status_{key}").isVisibleTo(ctx.window)}
+            if ctx.widgets.get(f"_nw_status_{key}").isVisibleTo(ctx.window)
+            or ctx.widgets.get(f"_nw_status_{key}") in in_menu}
 
 
-def test_nothing_applies_and_there_is_no_line(page, qtbot):  # noqa: F811
+def test_nothing_applies_and_there_is_no_chip_and_no_line_without_details(page, qtbot):  # noqa: F811
+    """Nothing narrows the figure: no chip. On the Distribution the line holds Details alone; on a view without
+    Details there is no line at all."""
     _loaded(qtbot, page)
     assert _shown(page) == {}
-    assert not page.widgets.get("_nw_status_line").isVisibleTo(page.window)
+    line = page.widgets.get("_nw_status_line")
+    assert [w for w in line.items() if not w.isHidden()] == [page.widgets.get("_nw_details_btn")]
+    nwc.set_view(page, "array")
+    assert _shown(page) == {}
+    assert not line.isVisibleTo(page.window)
 
 
 def test_an_excluded_well_has_a_chip_whose_menu_brings_it_back(page, qtbot):  # noqa: F811
@@ -117,3 +126,25 @@ def test_a_walk_has_a_chip_and_opens_its_guide_and_ending_it_leaves_the_page(pag
     nwc.set_view(page, "trajectories" if aq.current_view(page) != "trajectories" else "distribution")
     assert aq.active_queue(page) is None
     assert _shown(page) == {} and not svc.is_showing(page, guide)
+
+
+def test_narrow_the_line_stays_one_line_and_details_stays_on_it(page, qtbot):  # noqa: F811
+    """Reported: on a phone the chips (Subset, Excluded, Cell Gating …) stacked two lines deep under the figure over
+    the Details line, and took a quarter of the screen from the data. Narrow, the line is one line: the chips that do
+    not fit go into its ⋯ menu, and Details, its last item, stays."""
+    from PySide6.QtWidgets import QApplication
+
+    _loaded(qtbot, page)
+    nwc.set_subset(page, ss.Subset((ss.Condition("n0", "ge", 1),)))
+    nwc.set_well_excluded(page, "A01", True)
+    assert set(_shown(page)) == {"subset", "excluded"}
+    line = page.widgets.get("_nw_status_line")
+    details = page.widgets.get("_nw_details_btn")
+    line.parentWidget().setFixedWidth(260)
+    for _ in range(5):
+        QApplication.processEvents()
+    line.fit()
+    shown = [w for w in [*line.items(), line.more] if not w.isHidden()]
+    assert len({w.y() for w in shown}) == 1, "the line is on more than one line"
+    assert not details.isHidden() and line.hidden_items(), "nothing went into the ⋯ menu at 260 px"
+    assert set(_shown(page)) == {"subset", "excluded"}, "a chip that went into the menu was lost"

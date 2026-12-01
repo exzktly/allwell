@@ -111,7 +111,10 @@ def test_the_rare_test_runs_from_the_band_and_reports_on_the_figure(page, qtbot)
     assert page.widgets.get("_nw_stats_flagged_btn").isEnabled()
     assert page.widgets.get("_nw_details_btn").isVisibleTo(page.window)
     assert page.widgets.get("_nw_details_summary").text().startswith("Rare responders: 1 treatment(s)")
-    page.widgets.get("_nw_details_btn").setChecked(True)
+    from review.core import inspector_service as svc
+
+    page.widgets.get("_nw_details_btn").click()                     # the report opens as an inspector page
+    assert svc.is_showing(page, page.widgets.get("_nw_details_page"))
     details = page.widgets.get("_nw_details_body").text()
     assert "drug (all plates): 2 drug vs 3 control wells — cannot be decided with these wells" in details
     assert "anti-conservative" in details and "uncalibrated" in details

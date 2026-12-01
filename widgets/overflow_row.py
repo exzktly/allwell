@@ -136,13 +136,25 @@ class OverflowRow(QWidget):
         self._layout.insertWidget(0, widget, stretch)
         widget.installEventFilter(self)
 
+    def set_offered(self, widget: QWidget, offered: bool) -> None:
+        """Whether the page offers the item *widget* now — the way to show or withdraw one without undoing this row's
+        own choice: an item offered while it sits in the ⋯ menu stays there, rather than being shown on a line with
+        no room for it (a status chip refreshed on every redraw)."""
+        if not offered:
+            self._hid.discard(id(widget))     # hidden by the page now, not by the row
+            widget.hide()
+            self._queue_fit()
+            return
+        if widget.isHidden() and id(widget) not in self._hid:
+            widget.show()                     # withdrawn by the page: offered again, and the row decides again
+
     def items(self) -> list[QWidget]:
         """The row's items in order — not its ⋯ button, nor a leading widget — whether shown or in the menu."""
         return [it.widget for it in self._items]
 
     def hidden_items(self) -> list[QWidget]:
         """The items in the ⋯ menu now (an item its page does not offer is in neither)."""
-        return [it.widget for it in self._items if it.wanted and it.widget.isHidden()]
+        return [it.widget for it in self._wanted() if it.widget.isHidden()]      # read now, not at the last fit
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
         """An item shown or hidden by its page, not by this row: what the page wants, and fit again."""

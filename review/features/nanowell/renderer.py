@@ -2369,7 +2369,7 @@ def stamp_subset(fig, text: str) -> None:
     """Write *text* (``subset_compute.figure_label``) at the figure's top left, in the secondary ink, after the view is
     drawn: every view clears the figure first, so the label goes on last. Nothing with no subset (``""``).
 
-    It is on the figure rather than only in the page's Details field, because a figure saved, exported or put on a
+    It is on the figure rather than only in the page's Details page, because a figure saved, exported or put on a
     slide leaves Details behind, and a figure of a subset that does not say so reads as one of every nanowell."""
     if not text:
         return

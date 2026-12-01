@@ -7919,7 +7919,7 @@ them on every panel open (`_resync_plot_state_segments` refreshes it), and both
 are persisted in the bar view state (`barplot/view_state_io.snapshot_bar`; `apply_bar` →
 `_restore_bar_geometry`, which drops an out-of-range value on its own).
 
-**The Distribution footer is in the page's Details field.** `renderer._footer` builds a `renderer.Footer`: the
+**The Distribution footer is on the page's Details page.** `renderer._footer` builds a `renderer.Footer`: the
 counts line, `alerts` (the model's: what changes or leaves out the values drawn — a fixed cohort, a moving average and
 an empty result of one, and from `controller.draw_view` the page's note on excluded fields, Cell Gating, rim focus and
 the Subset's count, and wells selected without a table — the fraction responding at a cut, and the keys to what is
@@ -7927,15 +7927,21 @@ drawn: the identity marks, the timepoint names under an axis of hours, where tho
 read it: packing, how the line is drawn, the per-well control comparison, the not-computed fraction, the Colour by
 note) and `warnings` (what this drawing could not fit: panels not drawn, dots not drawn, densities). The page draws with
 `footer_out=True`: nothing is written in the figure, the panels take the room (`bottom` 0.10), the colour key is still
-drawn (`_figure_key`), and the `Footer` is returned on `HitMap.footer`. `details_view.build_details_panel` shows it
-under the figure on the Distribution view only (`_nw_details_refresh`, from `refresh_controls` and
-`_window_controller.after_draw`): collapsed, the counts and how many alerts and notes, in `QLabel#Warn` when there are
-alerts; opened (`_nw_details_btn`), the warnings and alerts, then the notes. Batch Export draws with `footer_out` off and
+drawn (`_figure_key`), and the `Footer` is returned on `HitMap.footer`. `details_view.build_details` shows it
+on the Distribution view only (`_nw_details_refresh`, from `refresh_controls` and `_window_controller.after_draw`): its
+button `_nw_details_btn` is the last item of the status line under the figure, kept on the line at any width, reading
+*Details* or *Details · ⚠ n* when the footer carries n alerts, with the counts line as its tool tip; pressed, it opens
+`_nw_details_page` as a page of the inspector (`DETAILS_PAGE`, beside the figure at the desk, a sheet on a phone) and
+pressed again closes it. The page holds the counts and how many alerts and notes (`_nw_details_summary`, in the
+attention tone when there are alerts), then the warnings and alerts, then the notes (`_nw_details_body`). It is a page
+rather than a field under the figure because the field's counts line and opened list took from below the room the
+figure had been given back, most of a phone's screen under the status chips; the page closes when the view stops
+offering Details. Batch Export draws with `footer_out` off and
 writes `Footer.lines()` in the figure (counts, alerts, notes, warnings last), growing the footer through `_adjust`. The
 Statistics report carries its `_STATS_NOTES` prefixes from alerts and notes both. Tests:
-`test_nanowell_window_page.py::test_the_distribution_s_footer_is_in_its_details_field_not_the_figure`,
+`test_nanowell_window_page.py::test_the_distribution_s_footer_is_in_its_details_page_not_the_figure`,
 `::test_a_short_figure_with_a_long_footer_still_draws`; the page tests read the footer through
-`test_nanowell_page._texts`, which reads the field.
+`test_nanowell_page._texts`, which reads the page.
 
 The two figures that draw a beeswarm — the Bar figure and the Nanowells figure,
 the two declaring the `beeswarm` facet, Nanowells on its Distribution view only —
@@ -14281,7 +14287,7 @@ only while it equals a saved one, so an edited copy is the page's own and the sa
 subset label** (`subset_compute.figure_label`, `controller.page_subset_label`, `renderer.stamp_subset`): every figure
 drawn under a Subset writes `Subset: “name”` at its top left, gid `nw-subset-label`, in the secondary ink — the name
 by `saved_name_of` against the page's unbound `st.subset`, else the conditions (`Subset.label`). It is written on the
-figure rather than only in the page's Details field because a saved, exported or pasted figure leaves Details behind.
+figure rather than only on the page's Details page because a saved, exported or pasted figure leaves Details behind.
 `controller.draw_view` takes it as `subset_label` and stamps after `_compose_view` (the view composition, which clears
 the figure first), for every view but Identity, joined with ` · ` to `controller.moving_tag` — the moving average's
 short phrase (`moving_compute.figure_tag`: `Moving average over 3 timepoints (trailing)`, `; baseline over N` for a
@@ -15076,7 +15082,7 @@ points (`_headroom`), so a dot at the top of a short panel keeps its label insid
 title; a treatment dot is outlined in the plot ink (paired for the publication ground), so a dark plate colour
 shows on the dark card. Each treatment well's own empirical p is in Details, not on the panel: its floor is
 1/(control wells + 1), 0.25 with three, and beside a group p of 0.0007 it read as a contradiction. The full
-`report_lines` report, the result's warnings and the page's notes go to the page's **Details** field instead
+`report_lines` report, the result's warnings and the page's notes go to the page's **Details** page instead
 (`rc.footer_of` → `NanowellState.rare_footer`, which `details_view` shows on the Statistics view as it shows the
 Distribution view's footer): drawn into the figure, a long report had squeezed the panels to under an inch.
 The first panel's x is log₂ FC on a linear axis, because the page's style pass resets an axis's scale after the
@@ -15526,15 +15532,20 @@ Identity) draw no nanowell's value, so Metric, Channel, the Cohort, Baseline and
 (`subset_view` `shown_on`, which hides its editor row too and brings it back as it was left) are hidden there; the
 Nanowell box is hidden on QC, Statistics and Position (`refresh_goto_controls`, `NO_GOTO_VIEWS`), and Group by on QC (`variables_view`), since QC reads every
 well of the plate ungrouped; `test_nanowell_page_views_ui.py::test_a_control_with_no_role_on_a_view_is_not_shown_there`
-walks every view. **The status line** (`status_view.build_status_line`, `_nw_status_line`) sits under the figure,
-above the Details footer: one chip per condition that shapes the figure, in the order `status_view.CHIPS` — the
+walks every view. **The status line** (`status_view.build_status_line`, `_nw_status_line`) sits under the figure:
+one line at any width (a `widgets.overflow_row.OverflowRow`; the chips that do not fit are entries of its ⋯ menu,
+the Excluded chip's commands a section of it, and the chips are offered and withdrawn through `set_offered` so a
+refresh never undoes the row's choice), ending in the Details button where the view offers it (above). Wrapping, a line
+of chips and a Details field under it stood three lines deep under the figure on a phone. One chip per
+condition that shapes the figure, in the order `status_view.CHIPS` — the
 Subset (*Subset: … ›*, opening the Subset's Conditions page), excluded wells (*Excluded: A01* or *Excluded: 3 wells*,
 a menu: the band's own *Excluded (n)* menu, so the two cannot disagree), a Distribution window (*Window: 1.2–3.4 ›*,
 opening the **Window** page that holds the strip), Home's Cell Gating where it left cells or fields out
 (*Cell Gating: 1,204 cells left out ›*, opening Home ▸ Cell Gating through the `cell_gating.show` service) and a
 Resolve walk (*Resolve: 3 of 17 · B04 at 24h ›*, opening the **Resolve** page that holds the guide card).
 `status_view.chip_texts` decides which apply — the Subset and Cell Gating not on `NO_VALUE_VIEWS`, the window only
-on Distribution, the walk only on its view — and the line is hidden when none does. `StatusLine.refresh` opens the
+on Distribution, the walk only on its view — and the line is hidden when none does and the view offers no Details
+(`test_nanowell_status_line.py`, including `::test_narrow_the_line_stays_one_line_and_details_stays_on_it`). `StatusLine.refresh` opens the
 Window or Resolve page when its condition has just begun, as the strip and card used to appear unasked, and leaves
 it when the condition ends; it runs from `refresh_controls`, from `_window_controller.after_draw` on every view's
 draw (Cell Gating's tally arrives with a draw) and after a window edit. The strip and the card are built hidden in

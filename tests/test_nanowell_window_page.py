@@ -352,10 +352,12 @@ def test_a_short_figure_with_a_long_footer_still_draws():
     assert all(f"Alert {i}." in written for i in range(8))
 
 
-def test_the_distribution_s_footer_is_in_its_details_field_not_the_figure(page, qtbot):
-    """Asked for: every line under the Distribution in a collapsible field, so the plot has the room. Collapsed, the
-    field still says the counts and how many alerts and notes it holds, so what the figure leaves out is never out of
-    sight; a figure that writes its own footer (Batch Export, ``footer_out`` off) still writes every line."""
+def test_the_distribution_s_footer_is_in_its_details_page_not_the_figure(page, qtbot):
+    """Asked for: every line under the Distribution out of the figure, so the plot has the room — and then out of the
+    space under it too, where the counts line and the opened list took that room back from below. Details ends the
+    status line and reads how many alerts the footer carries, so what the figure leaves out is never out of sight;
+    pressed, it opens the counts, alerts and notes as a page of the inspector, and pressed again closes it. A figure
+    that writes its own footer (Batch Export, ``footer_out`` off) still writes every line."""
     from matplotlib.figure import Figure
 
     from review.features.nanowell import controller as nwc
@@ -375,19 +377,28 @@ def test_the_distribution_s_footer_is_in_its_details_field_not_the_figure(page, 
     footer = st.hits.footer
     assert footer.alerts and footer.notes
     assert any(a.startswith("Starting cells ≥1") for a in footer.alerts)
+    from review.core import inspector_service as svc
+
     summary, body = page.widgets.get("_nw_details_summary"), page.widgets.get("_nw_details_body")
-    button = page.widgets.get("_nw_details_btn")
-    assert summary.isVisibleTo(page.widgets.get("_nw_card").parentWidget().parentWidget()) or not summary.isHidden()
+    button, details_page = page.widgets.get("_nw_details_btn"), page.widgets.get("_nw_details_page")
+    line = page.widgets.get("_nw_status_line")
     n_alerts = len(footer.alerts) + len(footer.warnings)
+    assert button.parentWidget() is line and line.items()[-1] is button      # the line's last item, on its one line
+    assert button.isVisibleTo(page.window) and button.text() == f"Details · ⚠ {n_alerts}"
+    assert not svc.is_showing(page, details_page)                            # nothing open under or beside the figure
     assert summary.text() == (f"{footer.counts} · ⚠ {n_alerts} alert{'s' if n_alerts != 1 else ''} · "
                               f"{len(footer.notes)} notes")
-    assert summary.property("textTone") == "attention" and body.isHidden() and not button.isChecked()
+    assert summary.property("textTone") == "attention"
     button.click()                                                                          # open it
+    assert svc.is_showing(page, details_page)
     lines = body.text().split("\n")
     assert not body.isHidden()
     assert lines == [f"⚠ {a}" for a in [*footer.warnings, *footer.alerts]] + [f"• {n}" for n in footer.notes]
+    button.click()                                                                          # and close it
+    assert not svc.is_showing(page, details_page)
+    button.click()
     nwc.set_view(page, "array")
-    assert summary.parentWidget().isHidden()                                                 # Distribution only
+    assert button.isHidden() and not svc.is_showing(page, details_page)                     # Distribution only
     own = Figure(figsize=(8, 5))
     render_distribution(own, st.model)
     written = " ".join(t.get_text() for t in own.texts)

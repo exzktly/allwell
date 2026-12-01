@@ -40,7 +40,7 @@ from review.features.nanowell._section_controls import (  # noqa: E402,F401 — 
     IMAGE_CHANNEL_TIP as _IMAGE_CHANNEL_TIP, LATTICE_REASON as _LATTICE_REASON, POPOUT_LABELS_TIP as _POPOUT_LABELS_TIP,
     POPOUT_METRICS_TIP as _POPOUT_METRICS_TIP, render_setting,
 )
-from review.features.nanowell.details_view import build_details_panel
+from review.features.nanowell.details_view import build_details
 from review.features.nanowell.variables_view import build_variable_controls
 from review.features.nanowell.window_view import build_popout_chrome, build_window_strip
 from review.features.nanowell.popout_panel_view import build_popout_panel
@@ -64,7 +64,7 @@ from ui import buttons
 #: The Array view's image layer, as its combo lists it.
 #: The Array view's switchable layers, in the order its Layers menu lists them, with what each draws.
 #: The band's *Notes* button: the Layers menu's *Notes*, where it can be found.
-#: The views whose footer the *Notes* switch shortens (the Distribution's footer is in its Details field instead).
+#: The views whose footer the *Notes* switch shortens (the Distribution's footer is on its Details page instead).
 _LAYERS = (("nanowells", "Nanowells", "Each nanowell, filled by the metric or outlined by its state."),
            ("addresses", "Addresses", "Each nanowell's q,r, wherever it is drawn large enough to hold it."),
            ("values", "Values", "Each nanowell's value of the Metric, written inside it (under its q,r when "
@@ -442,10 +442,11 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     layout.addWidget(figures, 1)
     # One chip per condition that shapes the figure — Subset, excluded wells, a window, Cell Gating, a Resolve walk —
     # each opening the page that owns it.
+    # The Distribution's footer, out of its figure: Details ends the line and opens it as an inspector page.
+    details = build_details(ctx, plot_area, pages_holder)
     status = build_status_line(ctx, plot_area, window_page=window_strip, resolve_page=guide.frame,
-                               excluded_menu_of=lambda: exclusion.excluded.menu())
+                               excluded_menu_of=lambda: exclusion.excluded.menu(), details=details)
     layout.addWidget(status.host)
-    layout.addWidget(build_details_panel(ctx, plot_area))  # the Distribution's footer, out of its figure
 
     show_detail = _detail_tab(ctx, detail, card)
     # The crop strip wraps its crops to its own shape in phone layout (``_phone.strip_columns_for``): laid out again

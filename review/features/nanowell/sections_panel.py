@@ -120,6 +120,7 @@ class PageSection(QWidget):
         row = self._rows.add_row(caption, flow)
         for widget in widgets:          # after the row is made: a flow sizes each control to its own content
             flow.add(widget)
+            _cap_pop_ups(widget)
         return row
 
     def add_scope(self, label: str, *widgets: QWidget, trailing: bool = False) -> QWidget:
@@ -152,6 +153,29 @@ class PageSection(QWidget):
     def sync(self) -> None:
         """Show the section while one of its groups is shown."""
         self.setVisible(any(not group.isHidden() for group in self._groups))
+
+
+#: The widest a pop-up in a wrapping row grows, in characters of its own font.
+FLOW_COMBO_CHARS = 20
+
+
+def _cap_pop_ups(widget: QWidget) -> None:
+    """Give each pop-up in *widget* a ceiling of :data:`FLOW_COMBO_CHARS` characters. A flow never packs a control below
+    what it asks for, so a pop-up sized to its longest entry set the whole row's minimum: Statistics' *Test* asked for
+    287 px under a wider fallback font and cut the row's caption *Compare* to 44 px of its 54. A ceiling rather than a
+    pinned width, so a short pop-up keeps its own width and phone layout's scaling can still give way (CLAUDE.md
+    §7.10 #3); a long entry elides in the closed box and is whole in its list."""
+    from PySide6.QtWidgets import QComboBox
+
+    combos = [widget] if isinstance(widget, QComboBox) else widget.findChildren(QComboBox)
+    for combo in combos:
+        probe = QComboBox()
+        probe.setFont(combo.font())
+        probe.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        probe.setMinimumContentsLength(FLOW_COMBO_CHARS)
+        combo.setMaximumWidth(probe.sizeHint().width())
+        combo.setMinimumWidth(0)
+        probe.deleteLater()
 
 
 class SectionedPage:

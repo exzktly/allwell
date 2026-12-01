@@ -273,17 +273,14 @@ def test_a_group_of_checkbox_specs_on_an_inspector_page_is_a_check_list_whose_al
 # ── P6: a row that opens a page is a list row ─────────────────────────────────
 
 def _draws_a_button_edge(button: QAbstractButton) -> bool:
-    """Whether *button* draws a button's box: its left or right edge, half way down, in the button edge's colour. A
-    list row has no box (its hover fill and its hairline are the only things it paints besides its text, and neither
-    reaches those pixels)."""
-    from PySide6.QtGui import QColor
-
-    from ui import theme
-
+    """Whether *button* draws a button's box: half way down, its outermost pixel on the right differs from the pixel
+    three in from it — a box's edge line against its face. A list row draws nothing there (its hover fill and its
+    hairline are the only things it paints besides its text, and the › sits further in). Measured against the pixel
+    beside it rather than a theme colour: the minimal shell's unstyled button draws Qt's own edge, never
+    ``Colors.button_edge``, and a test reading that colour saw no box on a plain button either."""
     image = button.grab().toImage()
-    edge = QColor(theme.Colors.button_edge).rgb() & 0xFFFFFF
-    middle = image.height() // 2
-    return any(image.pixel(x, middle) & 0xFFFFFF == edge for x in (0, image.width() - 1))
+    middle, right = image.height() // 2, image.width() - 1
+    return image.pixelColor(right, middle).rgba() != image.pixelColor(right - 3, middle).rgba()
 
 
 def test_a_row_that_opens_a_page_on_an_inspector_page_is_a_list_row_with_no_button_face(qtbot, mini_dataset):
@@ -338,3 +335,32 @@ def test_a_row_that_opens_a_page_in_the_phone_sheet_is_pressed_by_its_label(qtbo
     _settle()
     assert inspector_service.is_showing(ctx, inspector_panels.panel_of(button).content), "pressing the label did nothing"
     band.setForm(False)
+
+
+def test_a_page_row_spec_on_an_inspector_page_is_a_list_row_with_no_button_face(qtbot):
+    """A ``PAGE_ROW`` spec rendered onto an inspector page (``render_rows`` into ``ColumnRows``) is the design's list
+    row too, not only a button a page shaped with ``as_display_row``: it fills its row, reads its title, and draws no
+    box. The edit that breaks it: drop ``make_list_row(w, hairline=False)`` from ``build_control``'s PAGE_ROW branch."""
+    from PySide6.QtWidgets import QVBoxLayout
+
+    from ui import theme
+    from ui.controls import spec as k
+    from ui.controls.binding import Binder, MappingStore
+    from ui.controls.build import ColumnRows, render_rows
+    from ui.controls.spec import ControlSpec
+
+    spec = ControlSpec(id="range", kind=k.PAGE_ROW, label="Display range", place=k.appearance("Pictures"),
+                       on_press=lambda _s: None, summary=lambda _s: "Auto")
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.setStyleSheet(theme.qss())
+    column = QVBoxLayout(host)
+    binder = Binder(MappingStore({}))
+    render_rows(ColumnRows(host, column), [spec], binder)
+    binder.refresh()
+    host.resize(400, 120)
+    host.show()
+    _settle()
+    (button,) = [b for b in host.findChildren(QAbstractButton) if b.property("specId") == "range"]
+    assert button.width() >= host.width() - 2 * column.contentsMargins().left() - 2
+    assert not _draws_a_button_edge(button), "the page row draws a button's box"

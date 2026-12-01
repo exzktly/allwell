@@ -50,6 +50,8 @@ def foot(dialog):
 
 def foot_buttons(dialog) -> list[QPushButton]:
     row = foot(dialog)
+    if hasattr(row, "items"):           # an ActionRow (an OverflowRow): its items in order
+        return [w for w in row.items() if isinstance(w, QPushButton)]
     lay = row.layout()
     return [lay.itemAt(i).widget() for i in range(lay.count()) if isinstance(lay.itemAt(i).widget(), QPushButton)]
 

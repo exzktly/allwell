@@ -98,3 +98,24 @@ def test_an_item_its_page_hides_is_neither_shown_nor_in_the_menu(qtbot):
     row.resize(700, 40)
     row.fit()
     assert not buttons["Storage…"].isHidden()
+
+
+def test_a_fixed_width_counts_whatever_the_text_asks_for(qtbot):
+    """Buttons whose text asks for little but which are held at 200 px take 200 px. A row that measured them by
+    their size hint (what their text asks for) found five of them fitting in 700 px and overflowed nothing — the
+    same thing a smaller application font did to the row above, in a test worker an earlier file had left so."""
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    buttons = {}
+    for text in ("a", "b", "c", "d", "x"):
+        b = QPushButton(text)
+        b.setFixedWidth(200)
+        buttons[text] = b
+        row.add(b, overflow_first=text == "x")
+    assert sum(b.sizeHint().width() for b in buttons.values()) < 700, "the fixture no longer separates the two"
+    row.resize(700, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    assert buttons["x"] in row.hidden_items() and not row.more.isHidden()
+    assert _lines(row, buttons) == 1

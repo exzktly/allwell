@@ -371,6 +371,8 @@ def _stack_inner_rows(content: QWidget, width: int) -> bool:
     for w in [content, *content.findChildren(QWidget)]:
         if w.layout() is None or (w is not content and not w.isVisibleTo(content)):
             continue
+        if w.property(_ONE_LINE):
+            continue        # it keeps one line itself (an OverflowRow): its inner row is never stacked
         for lay in _inner_layouts(w.layout()):
             if (isinstance(lay, QBoxLayout) and lay.direction() == QBoxLayout.LeftToRight
                     and lay.count() > 1):

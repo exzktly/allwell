@@ -163,8 +163,14 @@ class OverflowRow(QWidget):
         return [it for it in self._items if it.wanted]
 
     # ── sizes: what the row asks for does not change with what it shows ──
+    @staticmethod
+    def _span(widget: QWidget) -> int:
+        """The width the layout gives *widget* at its natural size: its size hint held between its minimum and
+        maximum widths, as a box layout does. A fixed width is what it takes, whatever its text would ask for."""
+        return max(widget.minimumWidth(), min(widget.sizeHint().width(), widget.maximumWidth()))
+
     def _natural(self, items) -> int:
-        widths = [it.widget.sizeHint().width() for it in items]
+        widths = [self._span(it.widget) for it in items]
         return sum(widths) + self._gap * max(0, len(widths) - 1)
 
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming

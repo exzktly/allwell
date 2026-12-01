@@ -790,9 +790,10 @@ def build_shelf(ctx, parent: QWidget) -> None:
     header.addWidget(shape, 1)
     _rt(ctx).shape_label = shape
 
-    # Plate, Wrap cols and Clear builder are one row of their own, on one line at any width (``widgets.overflow_row``):
-    # stacked for a phone, the header put each on a line of its own. Plate and Wrap cols stay; Clear builder goes into
-    # the ⋯ menu when it does not fit.
+    # Plate and Clear builder are one row of their own, on one line at any width (``widgets.overflow_row``): stacked
+    # for a phone, the header put each on a line of its own. Plate stays; Clear builder goes into the ⋯ menu when it
+    # does not fit. Wrap cols is a setting, not a command, and has a line of its own beneath: kept in the row beside
+    # Plate it held the Controls sheet 499 px wide on a 374 px phone.
     from widgets.flow_layout import flow_group
     from widgets.overflow_row import OverflowRow
     tools = OverflowRow(parent)
@@ -829,7 +830,10 @@ def build_shelf(ctx, parent: QWidget) -> None:
     wrap.valueChanged.connect(lambda v: _set_wrap(ctx, int(v)))
     reg.register("_image_table_wrap_stepper", wrap)
     _rt(ctx).wrap_stepper = wrap
-    tools.add(flow_group(parent, wrap_lbl, wrap), keep=True)
+    wrap_line = QHBoxLayout()
+    wrap_line.setContentsMargins(0, 0, 0, 0)
+    wrap_line.addWidget(flow_group(parent, wrap_lbl, wrap))
+    wrap_line.addStretch(1)
 
     clear_btn = buttons.tool_button(parent)
     clear_btn.setObjectName("ITBClear")
@@ -844,6 +848,7 @@ def build_shelf(ctx, parent: QWidget) -> None:
     tools.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
     header.addWidget(tools)
     layout.addLayout(header)
+    layout.addLayout(wrap_line)
     _rt(ctx).shelf_header = header
 
     # Channels tray (drag source) at the top.

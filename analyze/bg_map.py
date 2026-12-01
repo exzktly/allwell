@@ -506,8 +506,7 @@ class AnalyzeBackgroundMapMixin:
         self._bg_map_rebuild_split_menu()
         split.setMenu(self._bg_map_split_menu)
         # A menu button is not a spec kind: it sits between Undo and Clear pairing in the row the foot made.
-        split.setParent(row)
-        row.layout().insertWidget(row.layout().indexOf(foot["bg_map_clear"].widget), split)
+        row.insert_before(foot["bg_map_clear"].widget, split)     # a menu button: a submenu of the ⋯ when it overflows
         outer.addWidget(row)
         self._bg_map_binder.refresh()
         return win

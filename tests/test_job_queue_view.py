@@ -85,8 +85,7 @@ def test_start_queue_is_the_last_header_button_after_add_and_stop(qapp):
     so the page's one primary action sits where every other page's does."""
     page = JobQueuePage()
     header = page._start_btn.parentWidget()
-    widgets = [header.layout().itemAt(i).widget() for i in range(header.layout().count())]
-    widgets = [w for w in widgets if w is not None]
+    widgets = header.items()                     # in order; the row's ⋯ (what does not fit) is not one of them
     assert widgets[-1] is page._start_btn and page._start_btn.property("variant") == "primary"
     assert widgets.index(page._add_btn) < widgets.index(page._stop_btn) < widgets.index(page._start_btn)
     assert page._clear_btn.property("variant") == page._clear_all_btn.property("variant") == "quiet"

@@ -100,8 +100,7 @@ def test_the_foot_row_is_queue_then_the_follow_ups_then_check_last(qapp):
     ctrl = ValidateController()
     page = ctrl.page
     btn_row = page._run_btn.parentWidget()
-    widgets = [btn_row.layout().itemAt(i).widget() for i in range(btn_row.layout().count())]
-    widgets = [w for w in widgets if w is not None]
+    widgets = btn_row.items()                    # in order; the row's ⋯ (what does not fit) is not one of them
     assert widgets.index(page._queue_btn) < widgets.index(page._repair_btn) < widgets.index(page._run_btn)
     assert widgets[-1] is page._run_btn
 

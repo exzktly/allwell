@@ -41,8 +41,7 @@ def test_a_queueable_tool_ends_its_foot_row_with_the_primary_action(tab):
         row = column.findChild(ActionRow)
         if row is None:
             continue                                     # Automation: a page of runs, not a tool
-        lay = row.layout()
-        last = next(lay.itemAt(i).widget() for i in reversed(range(lay.count())) if lay.itemAt(i).widget())
+        last = row.items()[-1]                   # the row's ⋯ (what does not fit) is not one of its items
         assert last is page._run_btn and last.property("variant") == "primary", name
 
 

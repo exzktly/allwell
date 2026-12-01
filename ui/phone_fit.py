@@ -55,6 +55,8 @@ from PySide6.QtWidgets import (
 #: A widget's original form, for :func:`unfit`: the box layouts stacked, and
 #: the labels re-broken.
 _P_STACKED = "_awPhoneStacked"
+#: A row that keeps itself to one line (``widgets.overflow_row.OverflowRow``, its ``ONE_LINE``): never stacked here.
+_ONE_LINE = "_awOneLine"
 _P_TEXT = "_awPhoneText"
 #: The text :func:`fit` put on a widget, beside :data:`_P_TEXT`'s original. A widget
 #: whose text no longer matches was re-set by its page since — Home repaints
@@ -105,7 +107,7 @@ def _overflowing_rows(content: QWidget, width: int) -> list[QWidget]:
     for w in [content, *content.findChildren(QWidget)]:
         lay = w.layout()
         if (isinstance(lay, QBoxLayout) and lay.direction() == QBoxLayout.LeftToRight
-                and w.isVisibleTo(content) and lay.count() > 1
+                and w.isVisibleTo(content) and lay.count() > 1 and not w.property(_ONE_LINE)
                 and _min_width(w) > _room(w, content, width)):
             rows.append(w)
     # Outermost first: a row inside another overflowing row may fit once its

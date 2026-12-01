@@ -29,9 +29,14 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
+from widgets.owned_action import owned_action
 
-#: The ⋯ button's text: the sign of a menu, with no caret beside it.
-MORE = "⋯"
+#: The ⋯ button's icon (``widgets/icons.py``): the sign of a menu, with no caret beside it.
+MORE_ICON = "more-horizontal"
+
+#: Set on the row so phone layout's fitting (``ui/phone_fit``) never stacks it: before it has fitted, every item is
+#: shown and its layout's minimum is their whole width, which read as a row too wide for the phone.
+ONE_LINE = "_awOneLine"
 
 
 @dataclass
@@ -62,12 +67,15 @@ class OverflowRow(QWidget):
         # layout would otherwise impose: that sum is the width the row exists to do without.
         self._layout.setSizeConstraint(QLayout.SetNoConstraint)
         self._layout.addStretch(1)
+        from widgets.icons import make_icon
+
+        self.setProperty(ONE_LINE, True)
         self.more = QToolButton(self)
-        self.more.setText(MORE)
+        self.more.setIcon(make_icon(MORE_ICON))
         self.more.setToolTip("More commands")
         self.more.setAccessibleName("More commands")
         self.more.setPopupMode(QToolButton.InstantPopup)
-        self.more.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.more.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.more.setProperty("variant", "default")
         self.more.setProperty("menuIndicator", "none")       # the dots are the menu's sign (one arrow, never two)
         self.menu = QMenu(self.more)
@@ -78,6 +86,9 @@ class OverflowRow(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._queued = False
         self._toggling = False
+        self._leading: QWidget | None = None
+        #: ``id`` of each item this row hid (the ones in the ⋯ menu now).
+        self._hid: set[int] = set()
 
     def add(self, widget: QWidget, *, overflow_first: bool = False, keep: bool = False,
             menu_text: Callable[[], str] | None = None, on_menu: Callable[[], None] | None = None) -> QWidget:
@@ -87,14 +98,35 @@ class OverflowRow(QWidget):
         submenu of the ⋯."""
         if not keep and not isinstance(widget, QAbstractButton) and (menu_text is None or on_menu is None):
             raise ValueError("an item that is not a button needs menu_text and on_menu, or keep=True")
-        wanted = not widget.isHidden()
         widget.setParent(self)
-        self._items.append(_Item(widget, overflow_first, keep, menu_text, on_menu, wanted))
+        self._items.append(_Item(widget, overflow_first, keep, menu_text, on_menu))
         widget.installEventFilter(self)
         # [items, stretch, ⋯] — or, at the right, [stretch, items, ⋯].
         self._layout.insertWidget(len(self._items) - (0 if self._right else 1), widget)
         self._queue_fit()
         return widget
+
+    def insert_before(self, anchor: QWidget, widget: QWidget, **options) -> QWidget:
+        """Add *widget* just before the item *anchor*, with :meth:`add`'s *options*."""
+        self.add(widget, **options)
+        item = self._items.pop()
+        at = next(i for i, it in enumerate(self._items) if it.widget is anchor)
+        self._items.insert(at, item)
+        self._layout.removeWidget(widget)
+        self._layout.insertWidget(self._layout.indexOf(anchor), widget)
+        return widget
+
+    def set_leading(self, widget: QWidget, stretch: int = 1) -> None:
+        """*widget* at the row's start, not an item: never in the ⋯ menu, and its least width taken from the room the
+        items have while it is shown (a page foot's reason for a greyed primary action)."""
+        widget.setParent(self)
+        self._leading = widget
+        self._layout.insertWidget(0, widget, stretch)
+        widget.installEventFilter(self)
+
+    def items(self) -> list[QWidget]:
+        """The row's items in order — not its ⋯ button, nor a leading widget — whether shown or in the menu."""
+        return [it.widget for it in self._items]
 
     def hidden_items(self) -> list[QWidget]:
         """The items in the ⋯ menu now (an item its page does not offer is in neither)."""
@@ -105,13 +137,18 @@ class OverflowRow(QWidget):
         from PySide6.QtCore import QEvent
 
         if not self._toggling and event.type() in (QEvent.ShowToParent, QEvent.HideToParent):
-            for it in self._items:
-                if it.widget is obj:
-                    it.wanted = event.type() == QEvent.ShowToParent
-                    self._queue_fit()
+            self._queue_fit()                 # the page showed or hid something: decide again
         return super().eventFilter(obj, event)
 
     def _wanted(self) -> list:
+        """The items the page offers: all but one the page itself hid. Read from the widgets each time, never from
+        events — Qt hides and re-shows a widget whose window is rebuilt (a dialog taking its phone form), and an item
+        read as withdrawn then never came back. An item counts as hidden by the page when it is hidden on purpose
+        (``WA_WState_ExplicitShowHide``) and this row did not hide it."""
+        for it in self._items:
+            w = it.widget
+            it.wanted = not (w.isHidden() and w.testAttribute(Qt.WA_WState_ExplicitShowHide)
+                             and id(w) not in self._hid)
         return [it for it in self._items if it.wanted]
 
     # ── sizes: what the row asks for does not change with what it shows ──
@@ -132,6 +169,10 @@ class OverflowRow(QWidget):
         super().resizeEvent(event)
         self._queue_fit()
 
+    def showEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().showEvent(event)
+        self._queue_fit()
+
     def _queue_fit(self) -> None:
         if not self._queued:
             self._queued = True
@@ -143,10 +184,15 @@ class OverflowRow(QWidget):
 
     def _fit(self) -> None:
         self._queued = False
-        width = self.width()
+        width = self.contentsRect().width()
+        lead = self._leading
+        if lead is not None and not lead.isHidden():
+            width -= lead.minimumSizeHint().width() + self._gap
         wanted = self._wanted()
         shown = list(wanted)
-        if self._natural(shown) > width:
+        # Not on screen yet, a row has no width of its own to decide by (a widget never laid out reads ~100 px): it
+        # shows every item until it is, and decides then.
+        if self.isVisible() and self._natural(shown) > width:
             more = self.more.sizeHint().width() + self._gap
             order = [it for it in wanted if it.overflow_first and not it.keep] + \
                 [it for it in reversed(wanted) if not it.overflow_first and not it.keep]
@@ -156,10 +202,14 @@ class OverflowRow(QWidget):
                 shown.remove(it)
         self._toggling = True
         try:
-            for it in self._items:
+            for it in wanted:
                 want = it in shown
                 if it.widget.isHidden() == want:
                     it.widget.setVisible(want)
+                if want:
+                    self._hid.discard(id(it.widget))
+                else:
+                    self._hid.add(id(it.widget))
         finally:
             self._toggling = False
         self.more.setVisible(len(shown) < len(wanted))
@@ -177,14 +227,14 @@ class OverflowRow(QWidget):
                     sub.addAction(action)
             elif isinstance(it.widget, QAbstractButton) and it.menu_text is None:
                 button = it.widget
-                action = self.menu.addAction(button.text())
+                action = owned_action(self.menu, button.text())
                 action.setEnabled(button.isEnabled())
                 action.setToolTip(button.toolTip())
                 action.triggered.connect(lambda _=False, b=button: b.click())
             else:
                 # A composite takes its state from the button inside it (Expire in's own button).
                 source = next(iter(it.widget.findChildren(QAbstractButton)), it.widget)
-                action = self.menu.addAction(it.menu_text())
+                action = owned_action(self.menu, it.menu_text())
                 action.setEnabled(source.isEnabled() and it.widget.isEnabled())
                 action.setToolTip(source.toolTip())
                 action.triggered.connect(lambda _=False, run=it.on_menu: run())

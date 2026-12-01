@@ -34,9 +34,7 @@ def _foot(window):
     from ui.page_chrome import ActionRow
 
     row = window.findChild(ActionRow)
-    lay = row.layout()
-    return [lay.itemAt(i).widget() for i in range(lay.count()) if lay.itemAt(i).widget() is not None
-            and isinstance(lay.itemAt(i).widget(), QAbstractButton)]
+    return [w for w in row.items() if isinstance(w, QAbstractButton)]     # in order, the row's ⋯ not among them
 
 
 # ── the Pair blanks… button ──────────────────────────────────────────────

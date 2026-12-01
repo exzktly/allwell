@@ -17,6 +17,7 @@ from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ui import text_roles
+from widgets.overflow_row import OverflowRow
 from ui import theme
 
 
@@ -71,30 +72,25 @@ class _FollowEnabled(QObject):
         return False
 
 
-class ActionRow(QWidget):
-    """The foot of a form page: the reason the primary action is disabled, its neighbours, the primary action."""
+class ActionRow(OverflowRow):
+    """The foot of a form page: the reason the primary action is disabled, its neighbours, the primary action — on one
+    line at any width (``widgets.overflow_row``): the primary always shows, and its neighbours that do not fit (a
+    phone) are a ⋯ menu beside it. On a phone they had wrapped onto two or three lines. The buttons stay this row's own
+    children, in the order given, the primary last."""
 
     def __init__(self, primary: QPushButton, parent: QWidget | None = None, *,
                  others: tuple[QWidget, ...] = ()) -> None:
-        super().__init__(parent)
+        super().__init__(parent, right=True)
         self.setObjectName("ActionRow")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(theme.Spacing.sm)
         self._reason = text_roles.help_text("", self)
-        row.addWidget(self._reason, 1)
-        # The buttons on one line at the right at any width (``widgets.overflow_row``): the primary always shows, and
-        # its neighbours that do not fit (on a phone) are a ⋯ menu beside it. They wrapped onto two or three lines.
-        from widgets.overflow_row import OverflowRow
-        self._buttons = OverflowRow(self, right=True)
+        self.set_leading(self._reason)
         for other in others:
             if isinstance(other, QAbstractButton):
-                self._buttons.add(other)
+                self.add(other)
             else:
-                self._buttons.add(other, keep=True)       # a non-button neighbour has no menu entry to become
+                self.add(other, keep=True)        # a non-button neighbour has no menu entry to become
         self._primary = primary
-        self._buttons.add(primary, keep=True)
-        row.addWidget(self._buttons, 1)
+        self.add(primary, keep=True)
         self._reason_text = ""
         primary.installEventFilter(_FollowEnabled(self))
         self._sync()

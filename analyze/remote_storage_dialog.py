@@ -23,7 +23,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QMessageBox,
+    QAbstractItemView, QDialog, QHeaderView, QMessageBox,
     QTreeWidget, QTreeWidgetItem, QWidget,
 )
 
@@ -34,7 +34,7 @@ from services.remote_cache_gc import IN_USE_WINDOW_S
 from services.remote_config import STORAGE_EXPIRY_DAYS_RANGE, RemoteHost, write_remote
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions
-from ui import dialog_chrome, text_roles, theme
+from ui import dialog_chrome, text_roles
 from widgets.card import Card
 from widgets.form_grid import FormGrid
 
@@ -173,21 +173,27 @@ class RemoteStorageDialog(QDialog):
         self._tree.header().setSectionResizeMode(QHeaderView.Interactive)
         self._tree.header().setStretchLastSection(True)
         self._tree.itemSelectionChanged.connect(self._refresh_buttons)
+        # Too narrow for its columns (a phone), each folder is a two-line row instead: its project, then its kind,
+        # size and expiry (:meth:`_fit_columns`). The widths the columns want are measured when the rows are filled.
+        from widgets.two_line_delegate import TwoLineDelegate
+        self._two_line = TwoLineDelegate(self._tree)
+        self._plain = self._tree.itemDelegateForColumn(0)
+        self._compact = False
+        self._wanted_width = 0
+        self._tree.installEventFilter(self)
         folders.body().addWidget(self._tree, 1)
 
-        actions = QHBoxLayout()
-        actions.setSpacing(theme.Spacing.sm)
+        # The selected folders' commands: one row of compact buttons that wraps on a narrow window rather than
+        # stacking each across the width, shown once a folder is selected; "Expire in [14] days" stays one piece, and
+        # Delete, the destructive one, is last.
+        from widgets.button_row import ButtonRow
+        from widgets.flow_layout import flow_group
         self._keep_btn, self._expire_btn, self._clear_btn, self._delete_btn = render_actions(
             [dc.STORAGE_KEEP, dc.STORAGE_EXPIRE, dc.STORAGE_CLEAR, dc.STORAGE_DELETE], self._binder)
-        actions.addWidget(self._keep_btn)
-        actions.addWidget(self._expire_btn)
         self._expire_days = self._number(dc.STORAGE_EXPIRE_DAYS)
-        actions.addWidget(self._expire_days)
-        actions.addWidget(text_roles.field_label("days", folders))
-        actions.addWidget(self._clear_btn)
-        actions.addStretch(1)
-        actions.addWidget(self._delete_btn)
-        folders.body().addLayout(actions)
+        expire = flow_group(folders, self._expire_btn, self._expire_days, text_roles.field_label("days", folders))
+        self._actions = ButtonRow(folders, self._keep_btn, expire, self._clear_btn, self._delete_btn)
+        folders.body().addWidget(self._actions)
         layout.addWidget(folders, 1)
 
         rule_card = Card("Automatic clean-up", self)
@@ -209,6 +215,32 @@ class RemoteStorageDialog(QDialog):
 
         self._refresh_buttons()
         self.refresh()
+
+    # ── the folders' two forms ──────────────────────────────────────────
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
+        from PySide6.QtCore import QEvent
+
+        if obj is self._tree and event.type() == QEvent.Resize:
+            self._fit_columns()
+        return super().eventFilter(obj, event)
+
+    def _fit_columns(self) -> None:
+        """A table while the tree has room for its columns, two-line rows (the first column alone, its header hidden)
+        while it has not."""
+        compact = bool(self._wanted_width) and self._tree.viewport().width() < self._wanted_width
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self._show_columns(not compact)
+
+    def _show_columns(self, table: bool) -> None:
+        for col in range(1, len(COLUMNS)):
+            self._tree.setColumnHidden(col, not table)
+        self._tree.setHeaderHidden(not table)
+        self._tree.setItemDelegateForColumn(0, self._plain if table else self._two_line)
+        self._tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded if table else Qt.ScrollBarAlwaysOff)
+        self._tree.doItemsLayout()
 
     # ── async plumbing ──────────────────────────────────────────────────
 
@@ -290,13 +322,22 @@ class RemoteStorageDialog(QDialog):
             row.setData(_COL_CREATED, _SORT_ROLE, item.created or 0)
             row.setData(_COL_USED, _SORT_ROLE, item.last_used)
             row.setData(_COL_EXPIRES, _SORT_ROLE, expiry_text(item, listing.now, days)[1])
+            from widgets.two_line_delegate import DETAIL_ROLE
+            row.setData(0, DETAIL_ROLE, " · ".join(part for part in (
+                "Run" if item.kind == "run" else "Dataset", human_bytes(item.size),
+                expiry_text(item, listing.now, days)[0]) if part))
             tip = _tooltip(item, self._host.remote_staging_dir)
             for col in range(len(COLUMNS)):
                 row.setToolTip(col, tip)
         self._tree.setSortingEnabled(True)
         self._tree.sortByColumn(_COL_USED, Qt.AscendingOrder)
+        # Measured as a table, then shown in whichever form the width calls for.
+        self._show_columns(True)
+        self._compact = False
         for col in range(len(COLUMNS) - 1):
             self._tree.resizeColumnToContents(col)
+        self._wanted_width = sum(self._tree.columnWidth(col) for col in range(len(COLUMNS) - 1))
+        self._fit_columns()
         self._summary.setText(self.summary_text())
 
     def summary_text(self) -> str:
@@ -319,6 +360,7 @@ class RemoteStorageDialog(QDialog):
         self._state.listed = self._listing is not None
         self._state.saved_days = self._host.storage_expiry_days
         self._binder.refresh()          # which buttons can be pressed, and why not, are the specs' predicates
+        self._actions.setVisible(self._state.selected)
 
     # ── delete ──────────────────────────────────────────────────────────
 

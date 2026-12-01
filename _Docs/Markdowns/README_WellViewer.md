@@ -7757,8 +7757,13 @@ Plot's nanowell scatter — turns the pop-out back to **This nanowell**, so it s
 switching **Show** by hand; **Pop out** does the same. A click inside the pop-out leaves it on the window.
 A row whose crops are not yet cut says so; one that cannot be cut says why.
 
-The pop-out's bar of controls can be folded away: **Hide controls** (top left of the pop-out) gives the figure the whole
-window and becomes **Show controls**; **Reset zoom** stays in view either way. On a phone the pop-out opens with its controls already folded, so the figure is what you see first; tap **Show controls** to change what it draws.
+The pop-out's settings are in its **Controls** panel: rows reading their caption on the left and their setting on the
+right — *Image channel*, *Show* (and *Layout*, *Color*, *Sort*, *Corner* where they apply), *Timepoints*, *Channels*
+and *Grid* (each opening its list), and *Cells*, *Metrics* and *Labels* as switches — with **Go to nanowell** and
+**Share** at its foot. At a desk the panel stands beside the figure; on a phone it slides up over the lower part of the
+figure. **Controls** (top left of the pop-out) opens and closes it, and its ✕ closes it too; **Reset zoom** stays in
+view either way. On a phone the pop-out opens with the panel closed, so the figure is what you see first; tap
+**Controls** to change what it draws.
 
 Home ▸ Cell Gating has a **Jump to the CDFs** button at the top that scrolls to the cumulative distributions, which sit under the gate controls. On a phone's Nanowells ▸ Trajectories and Position, a footer too long for the figure is cut and ends with a line saying how many lines were left out; enlarge the card to read them.
 
@@ -11521,7 +11526,12 @@ All-Well; on a phone they open at whatever size Windows gives them.
 The commands about the open dataset — Copy analysis, Reveal folder, Storage,
 Reset view and Reset analysis — are under **⋯ → Dataset tools…**, a full-screen
 list. The two resets ask first and do nothing until you confirm, so a stray tap
-cannot discard work. **⋯ → Manage remote servers…** opens the server list. The
+cannot discard work. **⋯ → Manage remote servers…** opens the server list: each server a row with its
+name and, beneath it, its address; tap one to show its commands (Edit, Test, Bootstrap,
+Storage, Delete) and its granted node under the list. **Storage…** lists the server's
+folders the same way — the project, then its kind, size and expiry — with *Keep
+forever*, *Expire in N days*, *Use host rule* and *Delete* shown once a folder is
+chosen; with room for it (a desk, or a wide window) it is a table of every column. The
 publication look, and the Review CSV and Batch Export sections, are not offered
 in phone layout; switch back to the desktop layout to use them.
 

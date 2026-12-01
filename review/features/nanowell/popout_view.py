@@ -1,11 +1,11 @@
-"""The **Nanowell crops** pop-out's second row of controls: what its grid shows, and saving it.
+"""The **Nanowell crops** pop-out's rows for its grid, and saving it.
 
 **Timepoints** chooses which of the timepoints are panels (**All**, **None**, or a tick each, on the application's one
 multi-select page, ``widgets.multi_select``), **Channels** adds channels beside the page's
 image channel (a row of crops each), **Grid** sets the shape the panels are laid out in — or, while the pop-out shows many nanowells as rows of crops
 (the Distribution window's in the Rows layout, or the rare-responder tests' flagged ones), how many rows a page holds,
-the pager recounting its pages to match — and **Share ▾** saves,
-copies or files the figure. Each writes one ``NanowellState`` field through the controller
+the pager recounting its pages to match — each a list row of the pop-out's Controls panel (caption, value, ›) — and
+**Share ▾**, at the panel's foot, saves, copies or files the figure. Each writes one ``NanowellState`` field through the controller
 (``set_popout_timepoints``, ``set_popout_channels``, ``set_popout_grid`` / ``set_popout_rows``,
 ``save_popout_figure``); the rules those
 fields follow are ``crop_grid_compute``'s.
@@ -14,7 +14,7 @@ fields follow are ``crop_grid_compute``'s.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton
+from PySide6.QtWidgets import QMenu, QSizePolicy, QToolButton
 
 from review.features.nanowell import controller as nwc
 from review.features.nanowell.controls import (
@@ -61,10 +61,13 @@ def _picker(parent, name: str, tip: str, title: str, ctx) -> MultiSelectButton:
     return picker
 
 
-def build_popout_view_controls(ctx, window, timepoint_text) -> QHBoxLayout:
-    """The row: **Timepoints**, **Channels**, **Grid** and **Share ▾**, each timepoint named by *timepoint_text*
-    ``(tp, times_h)`` as the page's Timepoint control names it. Registers ``_nw_popout_refresh`` (each
-    button's text put back on the state) and ``_nw_popout_rebuild_menus`` (what opening each menu does)."""
+def build_popout_view_controls(ctx, window, rows, timepoint_text) -> QToolButton:
+    """**Timepoints**, **Channels** and **Grid** as list rows of *rows* (the panel's ``ColumnRows``), each timepoint
+    named by *timepoint_text* ``(tp, times_h)`` as the page's Timepoint control names it; returns **Share ▾** for the
+    panel's foot. Registers ``_nw_popout_refresh`` (each row's value put back on the state) and
+    ``_nw_popout_rebuild_menus`` (what opening each menu does)."""
+    from widgets.list_row import make_list_row
+
     from review.core.plot_card_actions import copy_active_card_as_svg, save_card_to_gallery
     from review.core.ui_helpers import add_menu_action, make_action_menu_button
 
@@ -72,6 +75,14 @@ def build_popout_view_controls(ctx, window, timepoint_text) -> QHBoxLayout:
     tps_btn = _picker(window, "tps", POPOUT_TPS_TIP, "Timepoints", ctx)
     ch_btn = _picker(window, "channels", POPOUT_CHANNELS_TIP, "Channels", ctx)
     grid_btn, grid_menu = _menu_button(window, "grid", _GRID_TIP, ctx)
+    # Each a list row (its caption, its value, ›), the whole row pressed: the design's row for a setting that opens a
+    # list. The face reads "Caption: value", which the row splits.
+    for face in (tps_btn._button, ch_btn._button, grid_btn):
+        make_list_row(face)
+    for widget in (tps_btn, ch_btn, grid_btn):
+        widget.setSizePolicy(QSizePolicy.Expanding, widget.sizePolicy().verticalPolicy())
+    picker_rows = {"popout_tps": rows.add_row("", tps_btn), "popout_channels": rows.add_row("", ch_btn)}
+    grid_row = rows.add_row("", grid_btn)
 
     def shown_tps(st) -> set:
         return set(popout_tps_shown(st))
@@ -112,13 +123,11 @@ def build_popout_view_controls(ctx, window, timepoint_text) -> QHBoxLayout:
         binder.refresh()
         grid_btn.setText("Grid: auto" if st is None else rows_label(st.popout_rows) if many_rows(st)
                          else grid_label(st.popout_grid, st.popout_cols))
-        for button in (tps_btn._button, ch_btn._button, grid_btn):
-            button.ensurePolished()                     # measured with the stylesheet's caret room, not before it
-            button.setMinimumWidth(button.sizeHint().width())
         # The hex composite draws the image channel alone, one composite per timepoint in a row, on tiles too small
         # for a line of numbers: Channels, Grid and Metrics would change nothing there, so they are not offered.
         hex_shown = st is not None and st.popout_source == "window" and st.popout_layout == "hex"
         grid_btn.setVisible(not hex_shown)              # Metrics is the spec's own (``_section_controls._popout_hex``)
+        grid_row.setVisible(not hex_shown)
 
     tps_btn.setFaceFormatter(lambda chosen, every: "Timepoints: none" if not chosen else "Timepoints: all"
                              if len(chosen) >= len(every) else f"Timepoints: {len(chosen)} of {len(every)}")
@@ -126,7 +135,8 @@ def build_popout_view_controls(ctx, window, timepoint_text) -> QHBoxLayout:
     # The two lists are the page store's (``controls.POPOUT_PICKER_SPECS``): the binder lists their options, keeps their
     # ticks on the state and writes a person's. The image channel's tick is locked on, as it always was.
     for spec in POPOUT_PICKER_SPECS:
-        adopt(spec, tps_btn if spec.id == "popout_tps" else ch_btn, binder)
+        bound = adopt(spec, tps_btn if spec.id == "popout_tps" else ch_btn, binder)
+        binder.attach_group(picker_rows[spec.id], [bound])     # the row hidden with its list (Channels on the hex)
     binder.after_refresh(lambda: ch_btn.setLocked(drawn_first()))
     grid_menu.aboutToShow.connect(rebuild_grid)
     ctx.widgets.register("_nw_popout_refresh", refresh)
@@ -140,10 +150,5 @@ def build_popout_view_controls(ctx, window, timepoint_text) -> QHBoxLayout:
     ctx.widgets.register("_nw_popout_save_btn", save_btn)
     ctx.widgets.register("_nw_popout_save_menu", save_menu)
 
-    row = QHBoxLayout()
-    for button in (tps_btn, ch_btn, grid_btn):
-        row.addWidget(button)
-    row.addStretch(1)
-    row.addWidget(save_btn)
     refresh()
-    return row
+    return save_btn

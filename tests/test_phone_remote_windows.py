@@ -79,3 +79,64 @@ def test_manage_remotes_on_a_phone_held_sideways_scrolls_instead_of_squeezing(
     assert not cut, f"cut or off the screen: {cut}"
     assert dialog.frameGeometry() == SIDEWAYS
     assert any(_on_screen(b, SIDEWAYS) for b in _buttons(dialog) if b.text() in ("Close", "Close ✕"))
+
+
+def test_on_a_phone_manage_remotes_fits_the_width_and_shows_a_server_s_commands_once_it_is_chosen(
+        qapp, phone, monkeypatch):  # noqa: F811
+    """Reported: the remote manager did not render on a phone. Measured: the Granted node card's four buttons in one
+    fixed row held the window wider than the phone (a sideways scroll bar, Delete cut off), the five server commands
+    stacked across the width took half the screen, and an empty card sat under the list. Each server is now a
+    two-line row, its commands one wrapping row shown once a server is chosen, the node card shown with it."""
+    from analyze import remote_dialog as ard
+    from services.remote_config import RemoteHost
+    from widgets.two_line_delegate import DETAIL_ROLE
+
+    remotes = {"lab-gpu": RemoteHost(name="lab-gpu", ssh_alias="me@gpu.lab.example.org"),
+               "hpc": RemoteHost(name="hpc", ssh_alias="me@login.hpc.example.edu")}
+    monkeypatch.setattr(ard, "load_remotes", lambda: remotes)
+    phone(UPRIGHT)
+    win, shell = _shell(qapp)
+    dialog = ard.ManageRemotesDialog(win)
+    dialog.setModal(False)
+    _open(qapp, shell, dialog)
+    item = dialog._list.item(0)
+    assert item.text() == "lab-gpu" and item.data(DETAIL_ROLE) == "ssh: me@gpu.lab.example.org"
+    assert not dialog._edit_btn.isVisibleTo(dialog) and not dialog._node_card.isVisibleTo(dialog)
+    dialog._list.setCurrentRow(0)
+    _pump(qapp)
+    body = dialog.findChild(QWidget, "PhoneWindowBody")
+    assert body.width() <= dialog.findChild(QWidget, "PhoneWindowScroll").viewport().width(), \
+        "the content is wider than the phone"
+    cut = [b.text() for b in _buttons(dialog) if not _reachable(b, UPRIGHT)]
+    assert not cut, f"cut or off the screen: {cut}"
+    edit, delete = dialog._edit_btn, dialog._delete_btn
+    assert edit.isVisibleTo(dialog) and dialog._node_card.isVisibleTo(dialog)
+    assert edit.width() < body.width() // 2, "a server command is stretched across the width"
+    assert delete.mapTo(body, delete.rect().topLeft()).y() >= edit.mapTo(body, edit.rect().topLeft()).y()
+
+
+def test_remote_storage_lists_its_folders_as_two_line_rows_when_too_narrow_for_its_table(
+        qapp, qtbot, phone, staged):  # noqa: F811
+    """On a phone the folders' table needed a sideways scroll; too narrow for its columns, each folder is a two-line
+    row — its project, then its kind, size and expiry — and with room it is the table again."""
+    from analyze import remote_storage_dialog as rsd
+    from widgets.two_line_delegate import DETAIL_ROLE
+
+    host, _ = staged
+    win, shell = _shell(qapp)
+    dialog = rsd.RemoteStorageDialog(win, host, cache=_LocalCache(host))
+    dialog.setModal(False)
+    _open(qapp, shell, dialog)
+    qtbot.waitUntil(lambda: dialog._tree.topLevelItemCount() == 2 and not dialog._busy, timeout=10_000)
+    _pump(qapp)
+    tree = dialog._tree
+    assert dialog._compact and tree.isHeaderHidden() and all(tree.isColumnHidden(c) for c in range(1, tree.columnCount()))
+    row = tree.topLevelItem(0)
+    assert row.data(0, DETAIL_ROLE).startswith("Run · ") and tree.horizontalScrollBar().maximum() == 0
+    assert not dialog._keep_btn.isVisibleTo(dialog)
+    tree.setCurrentItem(row)
+    _pump(qapp)
+    assert dialog._keep_btn.isVisibleTo(dialog), "a chosen folder's commands are not shown"
+    tree.setFixedWidth(dialog._wanted_width + 80)                              # room for every column
+    _pump(qapp)
+    assert not dialog._compact and not tree.isHeaderHidden() and not tree.isColumnHidden(1)

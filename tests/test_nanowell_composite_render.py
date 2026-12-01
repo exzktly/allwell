@@ -845,24 +845,73 @@ def test_reset_zoom_returns_the_whole_composite_and_is_greyed_while_it_is_whole(
     assert reset.isHidden()
 
 
-def test_hide_controls_folds_every_control_row_and_show_controls_brings_them_back(page, qtbot):
+def test_the_controls_button_closes_the_panel_and_opens_it_again(page, qtbot):
+    """At a desk the Controls panel stands beside the figure, the **Controls** button pressed in; pressing it closes
+    the panel and the figure takes its width, pressing it again brings it back, and the panel's own ✕ closes it too
+    (the button following). Reset zoom stays on the bar above the figure throughout."""
     from PySide6.QtWidgets import QApplication
 
     _open_hex(page, qtbot)
     window = page.widgets.get("_nw_popout")
     window.show()
-    QApplication.processEvents()                                                # the controls flow onto their lines
+    QApplication.processEvents()
     toggle = page.widgets.get("_nw_popout_controls_btn")
     rows = ("_nw_popout_image_channel_cb", "_nw_popout_tps_btn", "_nw_popout_layout_cb", "_nw_popout_sort_cb")
     card = page.widgets.get("_nw_popout_card")
-    assert toggle.text() == "Hide controls ▾" and all(page.widgets.get(n).isVisibleTo(window) for n in rows)
-    shown_height = card.height()
-    toggle.click()
-    QApplication.processEvents()
-    assert toggle.text() == "Show controls ▸" and not any(page.widgets.get(n).isVisibleTo(window) for n in rows)
-    assert toggle.isVisibleTo(window) and page.widgets.get("_nw_popout_reset_zoom_btn").isVisibleTo(window)
-    assert card.height() > shown_height                                         # the figure took the room
-    toggle.click()
-    QApplication.processEvents()
+    assert toggle.text() == "Controls" and toggle.isChecked()
     assert all(page.widgets.get(n).isVisibleTo(window) for n in rows)
-    qtbot.waitUntil(lambda: card.height() == shown_height, timeout=3000)       # the flow re-wraps on the next turn
+    shown_width = card.width()
+    toggle.click()
+    QApplication.processEvents()
+    assert not toggle.isChecked() and not any(page.widgets.get(n).isVisibleTo(window) for n in rows)
+    assert toggle.isVisibleTo(window) and page.widgets.get("_nw_popout_reset_zoom_btn").isVisibleTo(window)
+    qtbot.waitUntil(lambda: card.width() > shown_width, timeout=3000)           # the figure took the room
+    toggle.click()
+    QApplication.processEvents()
+    assert toggle.isChecked() and all(page.widgets.get(n).isVisibleTo(window) for n in rows)
+    qtbot.waitUntil(lambda: card.width() == shown_width, timeout=3000)
+    from review.features.nanowell.popout_panel_view import PopoutPanel
+    (panel,) = window.findChildren(PopoutPanel)
+    panel.close_button.click()
+    QApplication.processEvents()
+    assert not toggle.isChecked() and not panel.isVisible()
+
+
+def test_the_pop_out_s_controls_are_inspector_rows(page, qtbot):
+    """The pop-out's controls follow the inspector's rows (the user's decision): a pop-up captioned on its left with
+    the control on the right of the same line, an on/off setting a switch on the right (never a left-hand check box),
+    a setting that opens a list a list row (no button face), and the commands at the panel's foot. Wrong
+    implementations: the old wrapping toolbar (captions and controls on ragged lines), Cells as a QCheckBox drawn
+    with its box on the left, Timepoints as a boxed "Timepoints: all ›" button."""
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from review.features.nanowell.popout_panel_view import PopoutPanel
+    from widgets.list_row import painter_of
+    from widgets.toggle_switch import ToggleSwitch
+
+    _open_hex(page, qtbot)
+    page.widgets.get("_nw_popout_layout_cb").setCurrentIndex(0)                # Rows: Grid and Channels offered
+    window = page.widgets.get("_nw_popout")
+    window.show()
+    QApplication.processEvents()
+    (panel,) = window.findChildren(PopoutPanel)
+
+    def beside(caption: str, control) -> bool:
+        label = next(lab for lab in panel.findChildren(QLabel) if lab.text() == caption and lab.isVisibleTo(panel))
+        a, b = label.mapTo(panel, label.rect().topRight()), control.mapTo(panel, control.rect().topLeft())
+        return a.x() <= b.x() and abs(label.mapTo(panel, label.rect().center()).y()
+                                      - control.mapTo(panel, control.rect().center()).y()) < control.height()
+
+    assert beside("Image channel", page.widgets.get("_nw_popout_image_channel_cb"))
+    assert beside("Show", page.widgets.get("_nw_popout_source_cb"))
+    for name in ("_nw_popout_cells_box", "_nw_popout_labels_box"):
+        switch = page.widgets.get(name)
+        assert isinstance(switch, ToggleSwitch) and switch.isTrailing(), f"{name} is not a switch on the right"
+    for name in ("_nw_popout_tps_btn", "_nw_popout_channels_btn"):
+        assert painter_of(page.widgets.get(name)._button) is not None, f"{name} is a boxed button, not a list row"
+    assert painter_of(page.widgets.get("_nw_popout_grid_btn")) is not None
+    go_to, share = page.widgets.get("_nw_popout_go_to_btn"), page.widgets.get("_nw_popout_save_btn")
+    rows_bottom = page.widgets.get("_nw_popout_labels_box").mapTo(panel, page.widgets.get(
+        "_nw_popout_labels_box").rect().bottomLeft()).y()
+    assert share.mapTo(panel, share.rect().topLeft()).y() > rows_bottom, "Share is not at the panel's foot"
+    assert share.parentWidget() is panel and (go_to.parentWidget() is panel or go_to.isHidden())

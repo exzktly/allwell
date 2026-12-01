@@ -1574,6 +1574,9 @@ class ManageRemotesDialog(QDialog):
         # ── List and the commands that act on the selected server ───────
         servers = Card("Remote servers", self)
         self._list = QListWidget(servers)
+        # Each server a two-line list row: its name, then its address in small secondary text.
+        from widgets.two_line_delegate import TwoLineDelegate
+        self._list.setItemDelegate(TwoLineDelegate(self._list))
         self._list.itemSelectionChanged.connect(self._refresh_button_state)
         servers.body().addWidget(self._list, 1)
         self._empty_hint = text_roles.help_text(
@@ -1581,22 +1584,22 @@ class ManageRemotesDialog(QDialog):
         )
         servers.body().addWidget(self._empty_hint)
 
-        commands = QHBoxLayout()
-        commands.setSpacing(theme.Spacing.sm)
+        # The selected server's commands: one row of compact buttons that wraps on a narrow window (a phone) rather than
+        # stacking each across the width, shown once a server is selected; Delete, the destructive one, last.
+        from widgets.button_row import ButtonRow
         self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn, self._delete_btn = render_actions(
             [dc.MANAGE_EDIT, dc.MANAGE_TEST, dc.MANAGE_BOOTSTRAP, dc.MANAGE_STORAGE, dc.MANAGE_DELETE], self._binder)
-        for button in (self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn):
-            commands.addWidget(button)
-        commands.addStretch(1)
-        commands.addWidget(self._delete_btn)
-        servers.body().addLayout(commands)
+        self._commands = ButtonRow(servers, self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn,
+                                   self._delete_btn)
+        servers.body().addWidget(self._commands)
         layout.addWidget(servers, 1)
 
-        # The node this host keeps granted between runs (Request a node / Release / Test the node).
-        node_card = Card(parent=self)
-        self._node_panel = GrantedNodePanel(node_card)
-        node_card.body().addWidget(self._node_panel)
-        layout.addWidget(node_card)
+        # The node this host keeps granted between runs (Request a node / Release / Test the node): a card of its own
+        # while a server is selected, gone while none is (it was an empty frame).
+        self._node_card = Card(parent=self)
+        self._node_panel = GrantedNodePanel(self._node_card)
+        self._node_card.body().addWidget(self._node_panel)
+        layout.addWidget(self._node_card)
 
         # ── Foot: Add… is the one primary action ────────────────────────
         foot, bound = render_foot(self, [dc.MANAGE_ADD, dc.MANAGE_CLOSE], self._binder)
@@ -1643,8 +1646,11 @@ class ManageRemotesDialog(QDialog):
         self._list.clear()
         remotes = self._load_remotes_or_report() or {}
         for name, host in remotes.items():
-            item = QListWidgetItem(f"{name}    (ssh:{host.ssh_alias})", self._list)
+            from widgets.two_line_delegate import DETAIL_ROLE
+            item = QListWidgetItem(name, self._list)
             item.setData(Qt.UserRole, name)
+            item.setData(DETAIL_ROLE, f"ssh: {host.ssh_alias}")
+            item.setToolTip(f"{name} — ssh: {host.ssh_alias}")
         self._hosts = remotes
         self._empty_hint.setVisible(self._list.count() == 0)
         if prev:
@@ -1667,7 +1673,10 @@ class ManageRemotesDialog(QDialog):
         # commonest thing a user does while waiting for one.
         self._state.testing = probe_in_flight(self)
         self._binder.refresh()          # each button's enabled state, and why not, are its spec's predicate
-        self._node_panel.set_host(self._hosts.get(self._selected_name() or ""))
+        host = self._hosts.get(self._selected_name() or "")
+        self._node_panel.set_host(host)
+        self._commands.setVisible(host is not None)
+        self._node_card.setVisible(host is not None)
 
     # ── actions ─────────────────────────────────────────────────────────
 

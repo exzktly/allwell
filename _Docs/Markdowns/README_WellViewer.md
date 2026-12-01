@@ -11399,6 +11399,14 @@ small for the desktop window, or a phone's long proportions either way up), a
 strip across the top offers the switch — tap **Switch**, or **Not now**. It never
 switches on its own.
 
+**Rows of buttons stay on one line.** Where a row of commands is wider than the
+screen — a server's Edit / Test / Bootstrap / Storage / Delete, a page's foot, the
+Image Table's strip — the buttons that fit stay as buttons and the rest are under
+**⋯** at the row's end; a destructive one such as **Delete** is the first to move
+there, and a page's main action (Convert, Start queue, Generate) always stays. With
+room for all of them, at a desk or with the phone turned, every button shows and
+there is no ⋯.
+
 The switch takes a few seconds while every control is redrawn at the new size; a
 *Resizing for your screen…* sheet covers the window meanwhile, and taps made then
 are ignored rather than landing on whatever is underneath. Turning the phone does

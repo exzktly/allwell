@@ -655,7 +655,7 @@ def wrapped_buttons(window: QWidget) -> list[Finding]:
 
 CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, scroll_slivers, wide_tables, double_carets,
-          one_primary, labels_outside_controls, no_empty_band, *SPEC_CHECKS)
+          one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, *SPEC_CHECKS)
 
 #: The design language's checks: a finding of one of these is held by ``DESIGN_PENDING`` in
 #: ``tests/test_every_page_renders.py`` until its tracker row converts the page.

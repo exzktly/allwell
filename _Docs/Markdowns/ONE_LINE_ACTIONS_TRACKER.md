@@ -20,25 +20,25 @@ written at the site too).
 | W1 | Manage remote servers, a server selected | Edit… / Test / Bootstrap… / Storage… / Delete on 2 lines | done | `OverflowRow` (`analyze/remote_dialog.py`): Edit… / Test / Bootstrap… / ⋯ on a phone, Delete in the menu. `tests/test_phone_remote_windows.py::test_on_a_phone_manage_remotes_fits_…` (one line, Delete in the menu), `tests/test_overflow_row.py`; red with the row never overflowing |
 | W2 | Manage remote servers ▸ Granted node | Request a node / Release / Test the node / Show log on 2 lines | done | `OverflowRow` (`analyze/granted_node_panel.py`): Request a node / Release / ⋯ on a phone. The same Manage remotes test checks its row is one line |
 | W3 | Remote storage, a folder selected | Keep forever / Expire in [N] days / Use host rule / Delete on 3 lines | done | `OverflowRow` (`analyze/remote_storage_dialog.py`): Keep forever / ⋯ on a phone; *Expire in…* from the menu asks for the days (`_expire_from_menu`) and expires. `tests/test_phone_remote_windows.py::test_remote_storage_s_expire_from_the_more_menu_…` |
-| W4 | Home ▸ Cell Gating | Auto-threshold all channels / Optimize ON cutoff… on 2 lines | todo | |
-| W5 | Home ▸ QC Triage | Open in Segmentation / Exclude field… / Accept / Reopen / Re-run wells… / Set anchor… on 2 lines | todo | |
-| W6 | Image Browser ▸ Image Table, builder shelf | Plate A–H × 1–12 / Clear builder on 2 lines | todo | |
-| W7 | Image Browser ▸ Image Table, toolbar | Table / Crop view / Generate / Share / Cell › / Appearance / 100% on 3 lines | todo | |
-| W8 | Image Browser ▸ Segmentation | Delete cell / Delete scope › / Crop cells / Crop scope › / Edit ▾ on 3 lines | todo | |
-| W9 | Nanowells ▸ QC | Problem: not addressed › / Re-run anchored wells… on 2 lines | todo | |
-| W10 | Saved Plots | Restore settings / Rename / Export… / Delete on 2 lines | todo | |
-| W11 | Statistics | Add group / Clear all / Load from replicates on 2 lines | todo | |
-| W12 | Datasets ▸ Automation | Recipes / Clear completed / Clear all / Add job / Start queue on 2 lines | todo | |
-| W13 | Datasets ▸ Convert OME-TIFF, foot | Add to queue / Convert on 2 lines | todo | |
-| W14 | Datasets ▸ Convert OME-TIFF, wells | All 96 / Invert / Clear on 3 lines | todo | |
-| W15 | Datasets ▸ Validate & Repair, foot | Add to queue / Apply repairs / Check on 3 lines | todo | |
-| W16 | The check itself: `wrapped buttons` in the layout checks, so a new wrapping row fails the every-page render | — | todo | |
+| W4 | Home ▸ Cell Gating | Auto-threshold all channels / Optimize ON cutoff… on 2 lines | done | `OverflowRow` (`home/cell_gating/tab_view.py`); the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W5 | Home ▸ QC Triage | Open in Segmentation / Exclude field… / Accept / Reopen / Re-run wells… / Set anchor… on 2 lines | done | `OverflowRow` (`home/triage/tab_view.py`); the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it; `tests/test_narrow_page_widgets.py::test_triage_buttons_…` checks the shown buttons are whole and on one line |
+| W6 | Image Browser ▸ Image Table, builder shelf | Plate A–H × 1–12 / Clear builder on 2 lines | done | Plate / Wrap cols / Clear builder one `OverflowRow` inside the shelf header (`image_table/builder_view.py`), Clear builder the one to overflow; the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W7 | Image Browser ▸ Image Table, toolbar | Table / Crop view / Generate / Share / Cell › / Appearance / 100% on 3 lines | done | `OverflowRow` (`image_table/tab_view.py`): Generate and the zoom kept, Table ▾ / Crop view ▾ / Share ▾ submenus when they overflow; the ON threshold a line of its own beneath (pinned on the strip it held the Controls sheet 557 px wide in 414). the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W8 | Image Browser ▸ Segmentation | Delete cell / Delete scope › / Crop cells / Crop scope › / Edit ▾ on 3 lines | done | `OverflowRow` (`preview/panel_view.py`): the zoom kept, Edit ▾ a submenu; the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W9 | Nanowells ▸ QC | Problem: not addressed › / Re-run anchored wells… on 2 lines | done | Not an overflow: Problem, One per well and Re-run anchored wells… are three rows (`nanowell/tab_view.py`), a list row, a switch and a button, the Problem row shown with the QC view's settings. the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it; the 154 QC tests pass |
+| W10 | Saved Plots | Restore settings / Rename / Export… / Delete on 2 lines | done | `OverflowRow` (`saved_plots/tab_view.py`): Move up and down kept, Delete the first into the menu; the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W11 | Statistics | Add group / Clear all / Load from replicates on 2 lines | done | `OverflowRow` (`stats/tab_view.py`); the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W12 | Datasets ▸ Automation | Recipes / Clear completed / Clear all / Add job / Start queue on 2 lines | done | `OverflowRow` (`job_queue/view.py`): Start and Stop kept, Clear all the first into the menu; `tests/test_job_queue_view.py` reads its order through `items()`. the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W13 | Datasets ▸ Convert OME-TIFF, foot | Add to queue / Convert on 2 lines | done | `ui/page_chrome.ActionRow` is an `OverflowRow` (the primary kept, its neighbours into the menu), so every Datasets foot keeps one line; OME's Workers is a line of its own above its foot (with a setting in it the foot needed 386 px of 382). `tests/test_datasets_tool_pages.py`, `tests/test_phone_fit.py::test_every_datasets_tool_fits_a_phone` (red at 386 px before Workers moved). the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W14 | Datasets ▸ Convert OME-TIFF, wells | All 96 / Invert / Clear on 3 lines | done | The well plate's All 96 / Invert / Clear are an `OverflowRow` (`widgets/well_plate_selector.py`); the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W15 | Datasets ▸ Validate & Repair, foot | Add to queue / Apply repairs / Check on 3 lines | done | The same `ActionRow` change as W13; `tests/test_validate_page.py` reads the foot's order through `items()`. the `wrapped buttons` sweep (every page and sheet tab, three datasets, upright phone) reported it before the change and reports nothing after it |
+| W16 | The check itself: `wrapped buttons` in the layout checks, so a new wrapping row fails the every-page render | — | done | `tests/_layout_checks.wrapped_buttons` is in `CHECKS`, so the every-page render fails on a row of buttons over two lines; `tests/test_guards_bite.py::test_wrapped_buttons_check_catches_a_row_of_buttons_on_two_lines` (a ButtonRow over two lines fires; the same buttons in an OverflowRow, and check boxes, do not) |
 
 ## Counts
 
 <!-- counts -->
-done: 3
+done: 16
 doing: 0
-todo: 13
+todo: 0
 declined: 0
 <!-- /counts -->

@@ -6561,6 +6561,41 @@ def test_spec_label_check_catches_a_hidden_or_cut_label(qtbot):
     assert [f.check for f in lc.spec_labels_clipped(win)] == ["spec label"]
 
 
+def test_wrapped_buttons_check_catches_a_row_of_buttons_on_two_lines(qtbot):
+    """A row of action buttons on two lines fires; the same buttons in an OverflowRow, or a segmented control's
+    segments and a list of check boxes, do not."""
+    from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+    from widgets.button_row import ButtonRow
+    from widgets.overflow_row import OverflowRow
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    lay = QVBoxLayout(win)
+    wrapping = ButtonRow(win, *[QPushButton(t) for t in ("Edit…", "Test", "Bootstrap…", "Storage…", "Delete")])
+    lay.addWidget(wrapping)
+    win.resize(220, 300)
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert [f.check for f in lc.wrapped_buttons(win)] == ["wrapped buttons"]
+    wrapping.hide()
+    row = OverflowRow(win)
+    for t in ("Edit…", "Test", "Bootstrap…", "Storage…", "Delete"):
+        row.add(QPushButton(t))
+    lay.addWidget(row)
+    boxes = QWidget(win)
+    QVBoxLayout(boxes)
+    for t in ("Cells", "Metrics"):
+        boxes.layout().addWidget(QCheckBox(t))
+    lay.addWidget(boxes)
+    for _ in range(3):
+        QApplication.processEvents()
+    row.fit()
+    assert lc.wrapped_buttons(win) == []
+
+
 def test_spec_label_check_reads_a_captioned_command_row_across_its_caption_and_button(qtbot):
     """A command on a captioned inspector row (Bar Plots' *Order* ▸ *Reset*) names itself across the row: clean while
     the caption is shown, a finding once the caption is lost — and a plain command still needs its whole label."""

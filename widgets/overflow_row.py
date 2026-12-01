@@ -101,8 +101,10 @@ class OverflowRow(QWidget):
         widget.setParent(self)
         self._items.append(_Item(widget, overflow_first, keep, menu_text, on_menu))
         widget.installEventFilter(self)
-        # [items, stretch, ⋯] — or, at the right, [stretch, items, ⋯].
-        self._layout.insertWidget(len(self._items) - (0 if self._right else 1), widget)
+        # [leading?, items, stretch, ⋯] — or, at the right, [leading?, stretch, items, ⋯]: placed by the ⋯'s index, so a
+        # leading widget added first or after does not shift it.
+        more_at = self._layout.indexOf(self.more)
+        self._layout.insertWidget(more_at if self._right else more_at - 1, widget)
         self._queue_fit()
         return widget
 
@@ -162,8 +164,12 @@ class OverflowRow(QWidget):
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         # What the row can never do without: the items kept on it (or its first item) and the ⋯.
+        # Each at its own least width (a field gives way), not the width it would like.
         kept = [it for it in self._wanted() if it.keep] or self._wanted()[:1]
-        return QSize(self._natural(kept) + self._gap + self.more.sizeHint().width(), self.sizeHint().height())
+        least = sum(it.widget.minimumSizeHint().width() for it in kept) + self._gap * max(0, len(kept) - 1)
+        lead = self._leading.minimumSizeHint().width() + self._gap \
+            if self._leading is not None and not self._leading.isHidden() else 0
+        return QSize(lead + least + self._gap + self.more.sizeHint().width(), self.sizeHint().height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)

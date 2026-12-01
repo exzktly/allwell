@@ -1,0 +1,79 @@
+"""``widgets.overflow_row.OverflowRow``: a row of actions that stays on one line, the rest in a ⋯ menu.
+
+The user's decision for a phone: a row of buttons that does not fit on one line wraps or stacks and breaks the row;
+it stays on one line instead, the buttons that fit shown in order, the rest entries of a ⋯ menu at its end, a
+destructive command the first to go there. Wrong implementations, each named against a test: a row that still wraps
+(two lines), a ⋯ shown at a width with room for everything, Delete kept while an ordinary command goes, a menu entry
+that does nothing or is enabled while its button is greyed.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+
+from widgets.overflow_row import OverflowRow  # noqa: E402
+
+
+def _row(qtbot, width):
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    pressed = []
+    buttons = {}
+    for text in ("Edit…", "Test", "Bootstrap…", "Storage…", "Delete"):
+        b = QPushButton(text)
+        b.setFixedWidth(100)
+        b.clicked.connect(lambda _=False, t=text: pressed.append(t))
+        buttons[text] = b
+        row.add(b, overflow_first=text == "Delete")
+    row.resize(width, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    return row, buttons, pressed
+
+
+def _lines(row, buttons):
+    """How many lines the shown buttons and the ⋯ lie on (by their centres, within half a button's height)."""
+    shown = [b for b in buttons.values() if not b.isHidden()] + ([row.more] if not row.more.isHidden() else [])
+    centres = sorted(w.geometry().center().y() for w in shown)
+    return 1 + sum(1 for a, b in zip(centres, centres[1:]) if b - a >= shown[0].height() // 2)
+
+
+def test_with_room_every_button_shows_and_there_is_no_more(qtbot):
+    row, buttons, _ = _row(qtbot, 700)
+    assert row.hidden_items() == [] and row.more.isHidden()
+
+
+def test_too_narrow_it_stays_on_one_line_and_delete_goes_first(qtbot):
+    row, buttons, _ = _row(qtbot, 360)
+    hidden = row.hidden_items()
+    assert buttons["Delete"] in hidden, "Delete was kept while an ordinary command went"
+    assert not row.more.isHidden()
+    assert _lines(row, buttons) == 1, "the row is on more than one line"
+    shown = [t for t, b in buttons.items() if not b.isHidden()]
+    assert shown == ["Edit…", "Test", "Bootstrap…"][:len(shown)], "the row did not keep its first commands"
+    right = max(b.x() + b.width() for b in buttons.values() if not b.isHidden())
+    assert right <= row.more.x() and row.more.x() + row.more.width() <= row.width()
+
+
+def test_a_menu_entry_presses_its_button_and_follows_its_enabled_state(qtbot):
+    row, buttons, pressed = _row(qtbot, 360)
+    buttons["Storage…"].setEnabled(False)
+    buttons["Storage…"].setToolTip("No server is selected.")
+    row._fill_menu()
+    entries = {a.text(): a for a in row.menu.actions()}
+    assert "Delete" in entries and "Storage…" in entries
+    assert not entries["Storage…"].isEnabled() and entries["Storage…"].toolTip() == "No server is selected."
+    entries["Delete"].trigger()
+    assert pressed == ["Delete"]
+
+
+def test_widening_brings_every_button_back(qtbot):
+    row, buttons, _ = _row(qtbot, 360)
+    row.resize(700, 40)
+    row.fit()
+    assert row.hidden_items() == [] and row.more.isHidden()

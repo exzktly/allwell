@@ -109,10 +109,17 @@ def test_on_a_phone_manage_remotes_fits_the_width_and_shows_a_server_s_commands_
         "the content is wider than the phone"
     cut = [b.text() for b in _buttons(dialog) if not _reachable(b, UPRIGHT)]
     assert not cut, f"cut or off the screen: {cut}"
-    edit, delete = dialog._edit_btn, dialog._delete_btn
+    edit = dialog._edit_btn
     assert edit.isVisibleTo(dialog) and dialog._node_card.isVisibleTo(dialog)
     assert edit.width() < body.width() // 2, "a server command is stretched across the width"
-    assert delete.mapTo(body, delete.rect().topLeft()).y() >= edit.mapTo(body, edit.rect().topLeft()).y()
+    # One line (the user's decision): what does not fit is in the ⋯ menu, Delete the first to go there.
+    for row in (dialog._commands, dialog._node_panel.findChild(type(dialog._commands))):
+        row.fit()
+        shown = [w for w in row.findChildren(QAbstractButton) if w.isVisibleTo(dialog) and w.parentWidget() is row]
+        centres = [w.mapTo(body, w.rect().center()).y() for w in shown]
+        assert max(centres) - min(centres) < min(w.height() for w in shown) // 2, \
+            f"a command row is on more than one line: {[w.text() for w in shown]} at {centres}"
+    assert dialog._delete_btn in dialog._commands.hidden_items()
 
 
 def test_remote_storage_lists_its_folders_as_two_line_rows_when_too_narrow_for_its_table(
@@ -140,3 +147,31 @@ def test_remote_storage_lists_its_folders_as_two_line_rows_when_too_narrow_for_i
     tree.setFixedWidth(dialog._wanted_width + 80)                              # room for every column
     _pump(qapp)
     assert not dialog._compact and not tree.isHeaderHidden() and not tree.isColumnHidden(1)
+
+
+def test_remote_storage_s_expire_from_the_more_menu_asks_for_the_days_then_expires(
+        qapp, qtbot, phone, staged, monkeypatch):  # noqa: F811
+    """On a phone *Expire in [N] days* does not fit beside *Keep forever* and goes into the ⋯ menu; its days box goes
+    with it, so the entry asks for the days. Wrong implementations: an entry that expires with whatever the hidden box
+    held, or one that sets the days and never expires."""
+    from PySide6.QtWidgets import QInputDialog
+
+    from analyze import remote_storage_dialog as rsd
+
+    host, _ = staged
+    win, shell = _shell(qapp)
+    dialog = rsd.RemoteStorageDialog(win, host, cache=_LocalCache(host))
+    dialog.setModal(False)
+    _open(qapp, shell, dialog)
+    qtbot.waitUntil(lambda: dialog._tree.topLevelItemCount() == 2 and not dialog._busy, timeout=10_000)
+    dialog._tree.setCurrentItem(dialog._tree.topLevelItem(0))
+    _pump(qapp)
+    dialog._actions.fit()
+    assert dialog._expire_btn.parentWidget() in dialog._actions.hidden_items(), "Expire in fitted on a phone after all?"
+    pressed = []
+    dialog._expire_btn.clicked.connect(lambda _=False: pressed.append(dialog._expire_days.value()))
+    monkeypatch.setattr(QInputDialog, "getInt", staticmethod(lambda *_a, **_k: (5, True)))
+    dialog._actions._fill_menu()
+    (entry,) = [a for a in dialog._actions.menu.actions() if a.text().startswith(dialog._expire_btn.text())]
+    entry.trigger()
+    assert pressed == [5], "the folder was not expired in the days asked for"

@@ -33,6 +33,8 @@ def _row(qtbot, width):
     row.show()
     QApplication.processEvents()
     row.fit()
+    # The row decides only on screen and from its own width: say so if either is not what the test set up.
+    assert row.isVisible() and row.width() == width, (row.isVisible(), row.width(), width)
     return row, buttons, pressed
 
 

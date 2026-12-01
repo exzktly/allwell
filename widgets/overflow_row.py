@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
-    QAbstractButton, QHBoxLayout, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton, QWidget,
+    QAbstractButton, QHBoxLayout, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ui import theme
@@ -60,9 +60,16 @@ class OverflowRow(QWidget):
         self._items: list[_Item] = []
         self._right = right
         self._gap = theme.Spacing.sm if spacing is None else spacing
-        self._layout = QHBoxLayout(self)
+        # The line of items, inside a column whose first slot holds a leading widget when it does not fit beside them.
+        self._column = QVBoxLayout(self)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(theme.Spacing.xs)
+        self._column.setSizeConstraint(QLayout.SetNoConstraint)
+        self._layout = QHBoxLayout()
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(self._gap)
+        self._column.addLayout(self._layout)
+        self._lead_above = False
         # The row's own minimum is :meth:`minimumSizeHint` (its first item and the ⋯), never the sum of its items the
         # layout would otherwise impose: that sum is the width the row exists to do without.
         self._layout.setSizeConstraint(QLayout.SetNoConstraint)
@@ -119,10 +126,12 @@ class OverflowRow(QWidget):
         return widget
 
     def set_leading(self, widget: QWidget, stretch: int = 1) -> None:
-        """*widget* at the row's start, not an item: never in the ⋯ menu, and its least width taken from the room the
-        items have while it is shown (a page foot's reason for a greyed primary action)."""
+        """*widget* at the row's start, not an item: never in the ⋯ menu (a page foot's reason for a greyed primary
+        action). Beside the items while it fits there whole; on a line of its own above them when it does not, rather
+        than squeezed beside them (a foot's reason drawn 64 px wide on a phone, a word to a line)."""
         widget.setParent(self)
         self._leading = widget
+        self._lead_stretch = stretch
         self._layout.insertWidget(0, widget, stretch)
         widget.installEventFilter(self)
 
@@ -160,6 +169,12 @@ class OverflowRow(QWidget):
 
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         height = max([it.widget.sizeHint().height() for it in self._items] + [self.more.sizeHint().height()])
+        lead = self._leading
+        if lead is not None and not lead.isHidden() and self._lead_above:
+            # Its own line above the items: as tall as its text needs at the row's width.
+            room = max(1, self.contentsRect().width())
+            text_h = lead.heightForWidth(room) if lead.hasHeightForWidth() else lead.sizeHint().height()
+            height += max(text_h, lead.sizeHint().height() if not lead.hasHeightForWidth() else 0) + self._column.spacing()
         return QSize(self._natural(self._wanted()), height)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
@@ -167,9 +182,8 @@ class OverflowRow(QWidget):
         # Each at its own least width (a field gives way), not the width it would like.
         kept = [it for it in self._wanted() if it.keep] or self._wanted()[:1]
         least = sum(it.widget.minimumSizeHint().width() for it in kept) + self._gap * max(0, len(kept) - 1)
-        lead = self._leading.minimumSizeHint().width() + self._gap \
-            if self._leading is not None and not self._leading.isHidden() else 0
-        return QSize(lead + least + self._gap + self.more.sizeHint().width(), self.sizeHint().height())
+        # The leading widget can go above the items, so it adds nothing to the least width.
+        return QSize(least + self._gap + self.more.sizeHint().width(), self.sizeHint().height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
@@ -192,9 +206,14 @@ class OverflowRow(QWidget):
         self._queued = False
         width = self.contentsRect().width()
         lead = self._leading
-        if lead is not None and not lead.isHidden():
-            width -= lead.minimumSizeHint().width() + self._gap
         wanted = self._wanted()
+        if lead is not None and not lead.isHidden():
+            kept = [it for it in wanted if it.keep] or wanted[:1]
+            above = self.isVisible() and lead.sizeHint().width() + self._gap + self._natural(kept) \
+                + self._gap + self.more.sizeHint().width() > width
+            self._place_leading(above)
+            if not above:
+                width -= lead.sizeHint().width() + self._gap
         shown = list(wanted)
         # Not on screen yet, a row has no width of its own to decide by (a widget never laid out reads ~100 px): it
         # shows every item until it is, and decides then.
@@ -220,6 +239,23 @@ class OverflowRow(QWidget):
             self._toggling = False
         self.more.setVisible(len(shown) < len(wanted))
 
+    def _place_leading(self, above: bool) -> None:
+        if above == self._lead_above:
+            return
+        self._lead_above = above
+        lead = self._leading
+        self._toggling = True
+        try:
+            self._layout.removeWidget(lead)
+            self._column.removeWidget(lead)
+            if above:
+                self._column.insertWidget(0, lead)
+            else:
+                self._layout.insertWidget(0, lead, self._lead_stretch)
+        finally:
+            self._toggling = False
+        self.updateGeometry()                   # one line or two: the row's height changed
+
     def _fill_menu(self) -> None:
         self.menu.clear()
         for it in self._items:
@@ -227,10 +263,15 @@ class OverflowRow(QWidget):
                 continue
             own_menu = it.widget.menu() if isinstance(it.widget, (QToolButton, QPushButton)) else None
             if own_menu is not None and it.menu_text is None:
-                sub = self.menu.addMenu(it.widget.text().replace("▾", "").strip())
-                sub.setEnabled(it.widget.isEnabled())
-                for action in own_menu.actions():
-                    sub.addAction(action)
+                # A section headed by the button's caption, its commands beneath: a ⋯ menu holds
+                # commands only, never a submenu (tests/test_a_menu_holds_commands_only.py).
+                title = it.widget.text().replace("▾", "").strip()
+                if it.widget.isEnabled():
+                    self.menu.addSection(title)
+                    for action in own_menu.actions():
+                        self.menu.addAction(action)
+                else:
+                    owned_action(self.menu, title).setEnabled(False)
             elif isinstance(it.widget, QAbstractButton) and it.menu_text is None:
                 button = it.widget
                 action = owned_action(self.menu, button.text())

@@ -125,7 +125,7 @@ def _generated_names(tree):
 
 #: Hooks that resolved to no rule while this guard could not run. Until the move of
 #: ``theme`` to ``ui/theme.py`` it imported ``theme`` through ``importorskip``, which
-#: then skipped on every run, and these 86 accumulated unseen. Each is a hook
+#: then skipped on every run, and these 57 accumulated unseen. Each is a hook
 #: that does nothing today: style it, mark it in ``UNSTYLED_NAMES`` with a reason,
 #: or drop the name, and delete its row here. The roster only shrinks — a new
 #: unresolved hook fails, and so does a row that no longer describes one.
@@ -139,41 +139,12 @@ UNRESOLVED_WHEN_REVIVED = frozenset({
     "review/core/inspector_panels.py: #InspectorPanel",
     "review/features/barplot/ratio_baseline_view.py: #barRelValue",
     "review/features/barplot/ratio_baseline_view.py: #barRelVariable",
-    "review/features/batch_export/base_panel.py: #ExportGroupCard",
     "review/features/export/style.py: #StylePark",
     "review/features/home/groups/tab_view.py: #QuickReplicatesField",
-    "review/features/home/labels/tab_view.py: #LabelCell",
-    "review/features/home/labels/tab_view.py: #LabelGrid",
-    "review/features/home/labels/tab_view.py: #LabelGridHeader",
-    "review/features/home/labels/tab_view.py: #LabelGridHost",
     "review/features/home/sample_map/_phone.py: #SampleMapScroll",
     "review/features/home/triage/tab_view.py: #TriageTable",
-    "review/features/image_browser/image_table/builder_view.py: #ITBChan",
-    "review/features/image_browser/image_table/builder_view.py: #ITBChip",
-    "review/features/image_browser/image_table/builder_view.py: #ITBClear",
-    "review/features/image_browser/image_table/builder_view.py: #ITBCombo",
-    "review/features/image_browser/image_table/builder_view.py: #ITBFixed",
-    "review/features/image_browser/image_table/builder_view.py: #ITBGrip",
-    "review/features/image_browser/image_table/builder_view.py: #ITBHead",
-    "review/features/image_browser/image_table/builder_view.py: #ITBLut",
     "review/features/image_browser/image_table/builder_view.py: #ITBLutCentre",
-    "review/features/image_browser/image_table/builder_view.py: #ITBLutEdit",
-    "review/features/image_browser/image_table/builder_view.py: #ITBLutFit",
     "review/features/image_browser/image_table/builder_view.py: #ITBLutPerCell",
-    "review/features/image_browser/image_table/builder_view.py: #ITBLutRow",
-    "review/features/image_browser/image_table/builder_view.py: #ITBNest",
-    "review/features/image_browser/image_table/builder_view.py: #ITBOpt",
-    "review/features/image_browser/image_table/builder_view.py: #ITBRoot",
-    "review/features/image_browser/image_table/builder_view.py: #ITBRootBtn",
-    "review/features/image_browser/image_table/builder_view.py: #ITBSeg",
-    "review/features/image_browser/image_table/builder_view.py: #ITBSegFrame",
-    "review/features/image_browser/image_table/builder_view.py: #ITBShape",
-    "review/features/image_browser/image_table/builder_view.py: #ITBShelf",
-    "review/features/image_browser/image_table/builder_view.py: #ITBSub",
-    "review/features/image_browser/image_table/builder_view.py: #ITBTitle",
-    "review/features/image_browser/image_table/builder_view.py: #ITBTray",
-    "review/features/image_browser/image_table/builder_view.py: #ITBX",
-    "review/features/image_browser/image_table/builder_view.py: #ITBZone",
     "review/features/image_browser/image_table/builder_view.py: #ImageTableChannelPage",
     "review/features/image_browser/image_table/colour_key_view.py: #ImageTableColourKey",
     "review/features/image_browser/image_table/tab_view.py: #ImageTableControls",
@@ -219,9 +190,29 @@ UNRESOLVED_WHEN_REVIVED = frozenset({
 })
 
 
+def _import_every_pane_sheet() -> None:
+    """Import every module that adds rules to the application sheet.
+
+    A pane registers its own rules with ``ui.component_qss.register_pane_sheet`` when its module is imported
+    (``ui/`` may not import a pane), so ``theme.qss()`` holds only the panes this process has imported so far — in
+    a lane, whatever earlier files on the same worker happened to load. The app imports every pane before it styles
+    anything, so the guard does too, finding the registrants by scanning the tree rather than by a list that would
+    go stale."""
+    import importlib
+
+    from tests._repo_scan import python_sources, rel
+
+    for path in python_sources():
+        name = rel(path)
+        if name == "ui/component_qss.py" or "register_pane_sheet(" not in path.read_text(encoding="utf-8"):
+            continue
+        importlib.import_module(name[:-3].replace("/", "."))
+
+
 @lru_cache(maxsize=1)
 def _offenders() -> tuple[str, ...]:
     from ui import theme
+    _import_every_pane_sheet()
     qss = theme.qss()
     out = []
     for path in _py_files():

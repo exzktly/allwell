@@ -43,6 +43,7 @@ from review.features.nanowell._section_controls import (  # noqa: E402,F401 — 
 from review.features.nanowell.details_view import build_details_panel
 from review.features.nanowell.variables_view import build_variable_controls
 from review.features.nanowell.window_view import build_popout_chrome, build_window_strip
+from review.features.nanowell.popout_panel_view import build_popout_panel
 from review.features.nanowell import _goto_controller as gtc
 from review.features.nanowell.identity_view import build_blink_timer
 from review.features.nanowell.qc_view import build_qc_controls, refresh_qc_controls
@@ -666,8 +667,6 @@ def _popout_window(ctx):
     if window is not None:
         return window
     from widgets.plot_card import PlotCard
-
-    from review.features.nanowell.popout_panel_view import build_popout_panel
 
     window = _PopoutWindow(ctx.window)
     window.setWindowTitle("Nanowell crops")

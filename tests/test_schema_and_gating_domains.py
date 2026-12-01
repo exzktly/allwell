@@ -43,6 +43,10 @@ from util.schema_infer import infer_schema  # noqa: E402
     pytest.param(["exp_gfp_A01_3", "exp_gfp_A01_4", "exp_rfp_A02_3", "exp_rfp_A02_4"],
                  "experiment:channel:well:ignore",
                  id="lone_numeric_slot_stays_ignore_when_it_could_be_the_timepoint"),
+    # The timepoint is known and the leftover slot is numeric, but it holds one value on every file: a constant (a
+    # run or an objective), not a field of view, which needs at least two values to be one.
+    pytest.param(["exp_gfp_A01_3_t2", "exp_gfp_A01_3_t4", "exp_rfp_A02_3_t2", "exp_rfp_A02_3_t4"],
+                 "experiment:channel:well:ignore:timepoint", id="single_value_slot_is_not_claimed_as_fov"),
 ])
 def test_the_inferred_schema(stems, schema):
     assert infer_schema(stems).schema_str == schema

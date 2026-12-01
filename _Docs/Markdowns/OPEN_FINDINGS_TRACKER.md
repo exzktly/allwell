@@ -79,15 +79,15 @@ mutation and running the test.
 
 | # | Site | Mutation | Action | State | Evidence |
 |---|---|---|---|---|---|
-| M06 | `services/remote_config.py::_parse_entry` | A whitespace-only `ssh_alias` is accepted (drop `or not alias.strip()`) | test | open | — |
-| M12 | `review/features/image_browser/cell_browser/collect.py` | The natural-key sort ignores its direction (`reverse=not sk.ascending` → `reverse=sk.ascending`) | test | open | — |
-| M19 | `datasets/czi_import/czi_import_compute.py::strip_czi_suffix` | Its fallback for a name without the suffix (`Path(name).stem or name` → `name`) | test | open | — |
-| M21 | `review/domain/size_classes.py::_bound` | A zero bound counts as a bound (`f > 0` → `f >= 0`) | test | open | — |
-| M30 | `util/schema_infer.py` | A single-value numeric slot is claimed as the FOV (`len(set(col)) < 2` → `< 1`) | test | open | — |
+| M06 | `services/remote_config.py::_parse_entry` | A whitespace-only `ssh_alias` is accepted (drop `or not alias.strip()`) | test | done | `test_remote_config.py::test_load_remotes_refuses_a_bad_config[blank_alias]` (`ssh_alias = "   "`); fails on the mutation with `Failed: DID NOT RAISE ValueError` |
+| M12 | `review/features/image_browser/cell_browser/collect.py` | The natural-key sort ignores its direction (`reverse=not sk.ascending` → `reverse=sk.ascending`) | test | done | `test_cell_browser_sort.py::test_sort_by_fov_is_natural_and_follows_its_direction`, fields of view 2, 10, 1 both ways; fails on the mutation with `AssertionError: fields of view in the order […], not […]`, both cases |
+| M19 | `datasets/czi_import/czi_import_compute.py::strip_czi_suffix` | Its fallback for a name without the suffix (`Path(name).stem or name` → `name`) | test | done | A `("Plate7.tif", "Plate7")` case in both converters' suffix tests; fails on the mutation with `AssertionError: assert 'Plate7.tif' == 'Plate7'`, CZI and ND2 alike. The docstrings said any other name came back unchanged; `default_dest` depends on the extension going (unchanged, the destination would be the source file), so the docstrings were corrected rather than the code |
+| M21 | `review/domain/size_classes.py::_bound` | A zero bound counts as a bound (`f > 0` → `f >= 0`) | test | done | A `("DCs", 0, 0)` case in `test_nanowell_size_classes.py::test_an_incomplete_rule_says_what_is_missing_and_classifies_nothing`; fails on the mutation with `AssertionError: assert '' == 'DCs needs a minimum or a maximum area.'` |
+| M30 | `util/schema_infer.py` | A single-value numeric slot is claimed as the FOV (`len(set(col)) < 2` → `< 1`) | test | done | A `single_value_slot_is_not_claimed_as_fov` case in `test_schema_and_gating_domains.py::test_the_inferred_schema`; fails on the mutation with `AssertionError` (`…fov:timepoint` against `…ignore:timepoint`) |
 
 ## Counts
 
 Derived from the rows.
 
-- Rows: 56 — 51 done, 5 open
+- Rows: 56 — 56 done
 - Hooks: 27 drop, 24 exempt

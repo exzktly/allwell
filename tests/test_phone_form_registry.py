@@ -238,6 +238,11 @@ def test_a_declared_kind_is_read_before_any_class_name(qapp, shell):
 
 def test_a_shell_that_is_gone_leaves_no_listener(qapp):
     from ui.phone_shell import PhoneHandles, PhoneShell
+    # Earlier tests' shells may have left listeners that are gone but not yet removed (a stale one goes when it is
+    # next called): flush them first, or the count taken here includes listeners the declare below removes too, and
+    # the test fails after any file that built a shell (it did after test_phone_windows.py).
+    gc.collect()
+    fr.declare(QWidget(), "stepper")
     before = len(fr._listeners)
     host = QWidget()
     shell = PhoneShell(host, PhoneHandles())

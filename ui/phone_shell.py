@@ -1608,8 +1608,9 @@ class PhoneShell(QObject):
         # Steppers take their phone form *after* the restyle has
         # scaled their desk sizes, and give it up *before* the restyle scales
         # them back — so the rescale pass only ever sees desk-shaped widgets.
+        unfitted = []
         if not on:
-            self._unfit_windows()
+            unfitted = self._unfit_windows()
             self._adapt_all(False)
         if restyle:
             self._restyle(self.text_scale() if on else 1.0, self.unit() if on else None)
@@ -1628,6 +1629,8 @@ class PhoneShell(QObject):
         scale_canvases(self.plot_factor())
         self._set_watching(on)
         self._apply_window(on)
+        if not on:
+            self._refit_to_content(unfitted)            # at the desk's sizes, now the restyle is done
         self._sync_log_badge()
         self.refresh()
 
@@ -2127,17 +2130,39 @@ class PhoneShell(QObject):
             except RuntimeError:
                 swallowed()  # closed and deleted while the list was walked
 
-    def _unfit_windows(self) -> None:
-        """Give every window its desk form back, inside the screen."""
+    def _unfit_windows(self) -> list[QWidget]:
+        """Give every window its desk form back, inside the screen. Returns the windows given it."""
+        done = []
         for w in phone_window.fitted_windows():
             try:
                 scroll = phone_window.form_of(w).scroll
                 set_drag_scroll(scroll.viewport(), False)
                 phone_window.unfit(w)
+                done.append(w)
                 if w.isVisible():
                     clamp_to_screen(w)
             except RuntimeError:
                 swallowed()  # closed and deleted while the list was walked
+        return done
+
+    @staticmethod
+    def _refit_to_content(windows: list[QWidget]) -> None:
+        """After the restyle back to the desk's sizes: a window that sizes itself to its content is sized to it again,
+        since the size it was given back may be one it grew to under phone layout's larger type. On the next turn of
+        the event loop, each with its window as the call's context: the widgets the desk layout took back are shown by
+        a queued call (Qt's, on reparenting), and until then the layout measures only its margins."""
+        from ui import dialog_chrome
+
+        def refit(w: QWidget) -> None:
+            try:
+                if dialog_chrome.refit_to_content(w) and w.isVisible():
+                    clamp_to_screen(w)
+            except RuntimeError:
+                swallowed()  # closed and deleted before the turn came
+
+        for w in windows:
+            if shiboken6.isValid(w):
+                QTimer.singleShot(0, w, lambda w=w: refit(w))
 
     def desk_minimum(self) -> tuple[int, int]:
         return (PHONE_MIN_W, PHONE_MIN_H) if phone_layout.is_on() else (

@@ -1252,7 +1252,14 @@ every restyle inside phone layout (`_restyle_in_place`: the phone turned, the
 text size changed), and given their desk form back on the way out, before the
 restyle (`_unfit_windows`): the layout, the row of buttons at its index and
 stretch, the maximum, the minimum (put back only when the code set it; one the
-layout set is left to the layout) and the size. A *native* file dialog —
+layout set is left to the layout) and the size. A window that sizes itself to its
+content (`dialog_chrome.fit_to_content`, which marks it `FITS_CONTENT`) is then
+sized to its content again at the desk's type size (`PhoneShell._refit_to_content`,
+after the restyle and on the next turn of the event loop, once Qt has shown the
+widgets the desk layout took back; its width is kept, only its height follows the
+content — `dialog_chrome.refit_to_content`): the size recorded when it was fitted
+can be one it grew to under phone layout's larger type, as the Storage dialog did
+when its survey finished before the sweep fitted it (it came back 888 px tall). A *native* file dialog —
 `QFileDialog.getOpenFileName` and its siblings, which open the operating
 system's own picker on Windows and macOS — is not a Qt window on screen at all,
 and phone layout leaves it wholly alone (`phone_window.is_native_dialog`: the

@@ -22,7 +22,7 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMessageBox, QVBoxLayout, QWidget
 
 from core.safe import swallow
 from services.remote_config import RemoteHost
@@ -79,8 +79,6 @@ class GrantedNodePanel(QWidget):
         layout.addWidget(text_roles.section_heading("Granted node", self))
         self._readout = text_roles.help_text("", self)
         layout.addWidget(self._readout)
-        row = QHBoxLayout()
-        row.setSpacing(theme.Spacing.sm)
         # Manage Remote Servers' one primary action is Add…; asking for a node is an ordinary command beside it.
         self._request_btn = buttons.default("Request a node", self)
         self._request_btn.clicked.connect(self._on_request)
@@ -92,10 +90,9 @@ class GrantedNodePanel(QWidget):
         self._log_btn.setToolTip("What was sent to the scheduler for this host's node and what it answered, and what "
                                  "the cluster holds about the job.")
         self._log_btn.clicked.connect(self._on_show_log)
-        for button in (self._request_btn, self._release_btn, self._test_btn, self._log_btn):
-            row.addWidget(button)
-        row.addStretch(1)
-        layout.addLayout(row)
+        # One row that wraps on a narrow window (a phone) rather than holding the window as wide as all four.
+        from widgets.button_row import ButtonRow
+        layout.addWidget(ButtonRow(self, self._request_btn, self._release_btn, self._test_btn, self._log_btn))
 
         self._bridge = _Bridge(self)
         self._bridge.state.connect(self._on_state)

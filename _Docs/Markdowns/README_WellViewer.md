@@ -11526,7 +11526,12 @@ All-Well; on a phone they open at whatever size Windows gives them.
 The commands about the open dataset — Copy analysis, Reveal folder, Storage,
 Reset view and Reset analysis — are under **⋯ → Dataset tools…**, a full-screen
 list. The two resets ask first and do nothing until you confirm, so a stray tap
-cannot discard work. **⋯ → Manage remote servers…** opens the server list. The
+cannot discard work. **⋯ → Manage remote servers…** opens the server list: each server a row with its
+name and, beneath it, its address; tap one to show its commands (Edit, Test, Bootstrap,
+Storage, Delete) and its granted node under the list. **Storage…** lists the server's
+folders the same way — the project, then its kind, size and expiry — with *Keep
+forever*, *Expire in N days*, *Use host rule* and *Delete* shown once a folder is
+chosen; with room for it (a desk, or a wide window) it is a table of every column. The
 publication look, and the Review CSV and Batch Export sections, are not offered
 in phone layout; switch back to the desktop layout to use them.
 

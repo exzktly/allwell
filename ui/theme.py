@@ -1538,6 +1538,9 @@ QGroupBox::title {{
 /* ── Lists / trees / tables ──────────────────────────────────────────── */
 QListView, QListWidget, QTreeView, QTreeWidget, QTableView, QTableWidget {{
     background-color: {c.card};
+    /* Every view's alternate rows, not only a table's: a tree or list with alternating rows otherwise takes the
+       palette's, which is white, and its every other row drew pale text on white (Remote storage's folders). */
+    alternate-background-color: {c.control};
     color: {c.text_primary};
     border: 1px solid {c.border_subtle};
     border-radius: {r.sm}px;

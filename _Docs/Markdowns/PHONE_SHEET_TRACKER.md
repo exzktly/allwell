@@ -56,15 +56,15 @@ sizes. No check saw a control running off the sheet's right edge inside a scroll
 | P13 | Other self-naming widgets renamed by a host, which then match none of their class's rules: `PlotGroupsDrawer` (a `CollapsibleSection`, its frame rule `#CollapsibleSection`). `DatasetButton` and `RailToggle` (renamed `IconButton`s) and `InspectorDock` carry full rules of their own; `ReviewImageRange`, `RemoteNodeDot` and `RowDot` paint themselves | todo | Found by scanning for classes that set their own object name in `__init__` and instances renamed after; outside the phone sheet |
 | P12 | Nanowells Array ▸ Appearance: *Image* is shown with no label; Extremes ▸ Appearance: *Largest & smallest* the same | doing | Both rows captioned on the left by `PageSection`'s rows (the caption's buddy is the control, or the flow holding Extremes' five); `ElidedLabel` measured "&" as a mnemonic and cut *Largest & smallest* short, so it now measures and draws its text literally. The two `KNOWN` entries in `tests/test_every_page_renders.py` are removed. `tests/test_nanowell_pages_are_inspector_rows.py::test_array_image_and_extremes_count_…`. Not yet seen red against the old code |
 | P18 | Nanowells Conditions: each condition is three editors on a line; the decision is a summary row per condition that opens its own page | todo | |
-| P19 | The Saved row's menu button reads "⋯ ▾"; the decision is a bare ⋯ | todo | |
-| P20 | Plot Appearance pages grey settings the plot does not offer (Bar Plots: *Smooth*, *Bins*); the decision is to hide them, keeping the "N settings not offered" line | todo | |
-| P21 | Bar Plots ▸ Appearance: *Reset order* is loose text between rows; the decision is a row *Order* with Reset at its right | todo | |
+| P19 | The Saved row's menu button reads "⋯ ▾"; the decision is a bare ⋯ | done | `review/core/ui_helpers._with_caret` leaves a label that is only `OVERFLOW` ("⋯") without a caret, the native indicator still off. `tests/test_a_menu_button_draws_one_arrow.py::test_an_overflow_menu_button_is_its_dots_alone`, red with the change reverted |
+| P20 | Plot Appearance pages grey settings the plot does not offer (Bar Plots: *Smooth*, *Bins*); the decision is to hide them, keeping the "N settings not offered" line | done | `review/features/barplot/controls.py`: Smooth and Bins carry `visible` (`_smooth_offered`, `_bins_offered`) in place of a greyed `disabled` reason; the Smooth slider is adopted with its row as the binder's item, so the row hides with it. `tests/test_bar_histogram_in_the_tab.py::test_show_histogram_draws_it_…`, `tests/test_barplot_controls_are_specs.py::test_show_and_bins_…`, red with Bins greyed instead |
+| P21 | Bar Plots ▸ Appearance: *Reset order* is loose text between rows; the decision is a row *Order* with Reset at its right | done | An ACTION spec's `extra["row_caption"]` / `extra["row_button"]` (`ui/controls/build.py`): on an inspector page the caption *Order* on the left, the *Reset* button at the right, the accessible name still *Reset order*. `tests/test_barplot_controls_are_specs.py::test_reset_order_is_a_row_captioned_order_…`, red with the extra removed |
 
 ## Counts
 
 <!-- counts -->
-done: 2
+done: 5
 doing: 13
-todo: 6
+todo: 3
 declined: 0
 <!-- /counts -->

@@ -19,8 +19,10 @@ No All-Well coupling — a plain reusable widget helper (belongs in ``widgets/``
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QEvent, QObject, QRect, Qt
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 
 from ui import theme
@@ -77,27 +79,42 @@ class ListRowPainter(QObject):
         # row follows phone layout's type scale like every other text.
         font = button.font()
         p.setFont(font)
-        metrics = QFontMetrics(font)
+        # Measured with the painter's own metrics, the font it will draw in: ``QFontMetrics(font)`` measured "Layers" at
+        # 53 px under phone layout's touch sizes while the painter drew it wider, so the caption was cut to "Laye…" in
+        # a 406 px row.
+        metrics = p.fontMetrics()
         inner = rect.adjusted(0, 0, -s.xs, 0)
         chevron_w = metrics.horizontalAdvance(CHEVRON)
         p.setPen(QColor(c.text_secondary if enabled else c.text_disabled))
         p.drawText(QRect(inner.right() - chevron_w + 1, inner.top(), chevron_w, inner.height()),
                    int(Qt.AlignVCenter | Qt.AlignRight), CHEVRON)
         room = inner.adjusted(0, 0, -(chevron_w + s.sm), 0)
-        value_w = metrics.horizontalAdvance(value) if value else 0
-        caption_w = metrics.horizontalAdvance(caption) if caption else 0
         if caption:
-            # The caption keeps its whole width while there is room for both; the value gives way first, then both.
-            keep = min(caption_w, max(room.width() - min(value_w, room.width() // 2) - s.md, room.width() // 2))
+            keep, shown = caption_fit(p.font(), caption, value, room.width(), s.md)
             p.setPen(QColor(c.text_primary if enabled else c.text_disabled))
-            p.drawText(QRect(room.left(), room.top(), keep, room.height()), int(Qt.AlignVCenter | Qt.AlignLeft),
-                       metrics.elidedText(caption, Qt.ElideRight, keep))
+            p.drawText(QRect(room.left(), room.top(), keep, room.height()), int(Qt.AlignVCenter | Qt.AlignLeft), shown)
             room.setLeft(room.left() + keep + s.md)
         if value:
             p.setPen(QColor(c.text_secondary if enabled else c.text_disabled))
             p.drawText(room, int(Qt.AlignVCenter | Qt.AlignRight),
                        metrics.elidedText(value, Qt.ElideRight, max(0, room.width())))
         p.end()
+
+
+def text_width(font: QFont, text: str) -> int:
+    """*text*'s width in *font* in whole pixels, rounded up. ``QFontMetrics.horizontalAdvance`` rounds down, while
+    ``elidedText`` measures the fractional width: a text given exactly its rounded-down width is always cut short
+    ("Layers" drawn "Laye…" in a 406 px row under phone layout's touch sizes)."""
+    return math.ceil(QFontMetricsF(font).horizontalAdvance(text)) if text else 0
+
+
+def caption_fit(font: QFont, caption: str, value: str, room: int, gap: int) -> tuple[int, str]:
+    """``(width, text)`` a list row draws its *caption* in, beside *value*, in *room* px: the caption keeps its whole
+    width while there is room for both, the value giving way first, then both."""
+    metrics = QFontMetrics(font)
+    value_w = metrics.horizontalAdvance(value) if value else 0
+    keep = min(text_width(font, caption), max(room - min(value_w, room // 2) - gap, room // 2))
+    return keep, metrics.elidedText(caption, Qt.ElideRight, keep)
 
 
 def painter_of(button: QAbstractButton) -> ListRowPainter | None:

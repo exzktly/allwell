@@ -364,3 +364,20 @@ def test_a_page_row_spec_on_an_inspector_page_is_a_list_row_with_no_button_face(
     (button,) = [b for b in host.findChildren(QAbstractButton) if b.property("specId") == "range"]
     assert button.width() >= host.width() - 2 * column.contentsMargins().left() - 2
     assert not _draws_a_button_edge(button), "the page row draws a button's box"
+
+
+@pytest.mark.parametrize("pixels", range(11, 27))
+def test_a_list_row_s_caption_given_room_is_drawn_whole(qapp, pixels):
+    """A list row's caption with room to spare is drawn whole at every font size. Measured in whole pixels rounded
+    down (``QFontMetrics.horizontalAdvance``) and elided against its fractional width, a caption given exactly its own
+    width was always cut short: Nanowells ▸ Array ▸ Appearance read *Laye…* in a 406 px row on an upright phone. The
+    edit that breaks it: ``text_width`` back to ``QFontMetrics(font).horizontalAdvance(text)``."""
+    from PySide6.QtGui import QFont
+
+    from widgets.list_row import caption_fit
+
+    for caption in ("Layers", "Display range", "Colour & split", "Fold change", "Statistics"):
+        font = QFont()
+        font.setPixelSize(pixels)
+        _keep, shown = caption_fit(font, caption, "", 380, 8)
+        assert shown == caption, f"{caption!r} at {pixels} px drawn {shown!r}"

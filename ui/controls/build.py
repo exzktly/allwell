@@ -529,7 +529,12 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         adapter = _PageRowAdapter(w, label)
         adapter.set_value("")
     elif kind == k.ACTION:
-        w = buttons.button(label, spec.button, parent)
+        # On an inspector page a command may sit on a captioned row (``extra["row_caption"]``: *Order*, then a
+        # *Reset* button at the row's right, ``extra["row_button"]``); its accessible name stays its whole label.
+        text = spec.extra.get("row_button", label) if inspector_row and spec.extra.get("row_caption") else label
+        w = buttons.button(text, spec.button, parent)
+        if text != label:
+            w.setAccessibleName(label)
         adapter = _ActionAdapter(w)
     else:  # spec validation makes this unreachable
         raise ValueError(f"no builder for {kind!r}")
@@ -730,6 +735,8 @@ def render_rows(host, specs: Sequence[ControlSpec], binder: Binder, *, registry=
         first = run[0]
         caption = ("" if first.label_hidden or first.kind in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW)
                    else first.label_for(binder.store))
+        if inspector and first.kind == k.ACTION and first.extra.get("row_caption"):
+            caption = first.extra["row_caption"]
         row = host.add_row(caption, *[w for _s, w, _a in built])
         # The row's caption, kept on the first member's record: the measured checks read it, and a label read from the
         # store re-captions the row.

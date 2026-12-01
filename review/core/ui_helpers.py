@@ -669,9 +669,19 @@ def _with_caret(text: str) -> str:
     the call sites rather than something the helpers guaranteed, and six of them
     passed a bare "Export" — so those buttons dropped a menu with nothing on
     them to say so. Adding it here makes the comment true by construction.
+
+    An overflow button whose whole label is "⋯" is left bare: the three dots are
+    themselves the sign of a menu, as a phone draws one, and a caret beside them
+    reads as a second arrow.
     """
     text = str(text)
+    if text.strip() == OVERFLOW:
+        return text
     return text if text.rstrip().endswith("▾") else f"{text} ▾"
+
+
+#: The label of an overflow menu button, which carries no caret (``_with_caret``).
+OVERFLOW = "⋯"
 
 
 def make_action_menu_button(text: str, parent: QWidget, tooltip: str = ""):

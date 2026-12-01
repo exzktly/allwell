@@ -110,6 +110,17 @@ def test_make_action_menu_button_draws_one_arrow(host):
         assert _arrows(button) == 1, text
 
 
+def test_an_overflow_menu_button_is_its_dots_alone(host):
+    """The Saved row's ⋯ (the user's decision, ``PHONE_SHEET_TRACKER.md`` P19): the dots are the menu's sign, so no
+    caret is added and Qt's own indicator stays off. Wrong implementations: "⋯ ▾" (the caret appended as for a named
+    button), or the caret dropped while Qt's indicator is switched back on."""
+    from review.core.ui_helpers import make_action_menu_button
+
+    button, _menu = make_action_menu_button("⋯", host)
+    assert button.text() == "⋯"
+    assert not draws_menu_indicator(button)
+
+
 def test_a_button_that_opens_an_inspector_page_draws_no_menu_arrow(host):
     """A panel's button opens a page of the inspector, not a menu: a value
     button ends in "›", a tab's root reads its name, and neither carries a

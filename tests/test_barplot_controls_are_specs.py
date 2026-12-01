@@ -26,6 +26,9 @@ def page(qtbot, mini_dataset):
     return ctx
 
 
+from tests.test_bar_histogram_in_the_tab import _shown  # noqa: E402
+
+
 def _w(ctx, name):
     return ctx.widgets.get(name)
 
@@ -65,16 +68,16 @@ def test_group_by_reaches_the_plot_state_and_a_restored_mode_reaches_the_control
     assert seg.currentData() == "well"
 
 
-def test_show_and_bins_reach_the_state_and_bins_says_why_it_is_greyed(page):
+def test_show_and_bins_reach_the_state_and_bins_is_shown_only_under_histogram(page):
+    """Bins is a setting the bars do not offer, so it is hidden under them rather than greyed (P20)."""
     from review.features.barplot import _per_cell_mode as pcm
-    from review.features.barplot.controls import BINS_REASON
 
     seg, spin = _w(page, "_bar_show_seg"), _w(page, "_hist_bins_spin")
-    assert seg.currentData() == "bars" and not spin.isEnabled() and spin.toolTip().endswith(BINS_REASON)
+    assert seg.currentData() == "bars" and not _shown(spin)
     seg.setCurrentIndex(pcm.MODE_KEYS.index("histogram"))
     bar = page.state.bar
     assert (bar.swarm, bar.violin, bar.histogram) == (False, False, True)
-    assert spin.isEnabled()
+    assert _shown(spin) and spin.isEnabled()
 
     spin.setValue(12)
     assert bar.hist_bins == 12, "the box was typed in and the state kept 30"
@@ -145,3 +148,21 @@ def test_the_saved_view_is_reached_through_the_registry_and_keeps_its_keys(page)
 
     assert page.features.call("barplot.reset_view", page) is True
     assert page.state.bar.hist_bins == 30 and _w(page, "_hist_bins_spin").value() == 30
+
+
+def test_reset_order_is_a_row_captioned_order_with_reset_at_its_right(page):
+    """The user's decision (``PHONE_SHEET_TRACKER.md`` P21): not a loose "Reset order" between the rows, but a row
+    *Order* whose control is a *Reset* button at the row's right; a screen reader still hears the whole command.
+    Wrong implementations: the button keeping "Reset order" beside an *Order* caption, the row left uncaptioned, or
+    the button stretched across the row."""
+    from PySide6.QtWidgets import QLabel
+
+    button = _w(page, "_bar_reset_order_btn")
+    assert button.text() == "Reset" and button.accessibleName() == "Reset order"
+    row = button.parentWidget()
+    assert row.objectName() == "InspectorRow"
+    captions = [label for label in row.findChildren(QLabel) if label.buddy() is button]
+    assert [label.text() for label in captions] == ["Order"]
+    row.resize(400, row.sizeHint().height())
+    row.layout().activate()
+    assert button.geometry().right() >= row.contentsRect().right() - 1 and button.width() < row.width() // 2

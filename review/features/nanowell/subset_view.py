@@ -124,7 +124,6 @@ class _ConditionRow(QWidget):
     def __init__(self, editor, condition: ss.Condition):
         super().__init__()
         self._editor = editor
-        self.setObjectName("NanowellConditionPage")
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
         rows = ColumnRows(self, page)

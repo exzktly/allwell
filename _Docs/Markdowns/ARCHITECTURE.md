@@ -23619,7 +23619,7 @@ Three modules, each with one job:
   `SchemaPicker`, `MultiSelectButton`…). A widget that also offers `bindingSetOptions(options)` has its spec's options
   listed by the binder on every refresh, as a spec-built choice's are. Each home builds its own widget; nothing is lent or reparented. The widget classes are
   the ones the pages always used, and a spec's `registry` keeps the name code reaches a widget by while a page
-  converts. A rendered widget keeps its object name (the theme styles `#SegmentedControl`, `#ToggleSwitch` by it) and
+  converts. A rendered widget keeps its object name (the theme styles `#ToggleSwitch` by it; a segmented control is styled by its class, so a host may rename it) and
   carries its spec's id as the `specId` property.
 
   **An inspector page's rows** are `ColumnRows` (the host `render_rows` fills on most pages; Scatter's *Axes*,

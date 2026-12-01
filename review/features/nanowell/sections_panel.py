@@ -116,7 +116,6 @@ class PageSection(QWidget):
         if len(widgets) <= ONE_LINE:
             return self._rows.add_row(caption, *widgets)
         flow = ButtonRow(None)
-        flow.setObjectName("NanowellRowControls")
         flow.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         row = self._rows.add_row(caption, flow)
         for widget in widgets:          # after the row is made: a flow sizes each control to its own content

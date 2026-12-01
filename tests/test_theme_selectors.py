@@ -150,9 +150,7 @@ UNRESOLVED_WHEN_REVIVED = frozenset({
     "review/features/image_browser/image_table/tab_view.py: #ImageTableControls",
     "review/features/nanowell/anchor_queue_view.py: #NanowellQueueLabel",
     "review/features/nanowell/details_view.py: #NanowellDetails",
-    "review/features/nanowell/sections_panel.py: #NanowellDisplayGroup",
     "review/features/nanowell/sections_panel.py: #NanowellDisplaySection",
-    "review/features/nanowell/sections_panel.py: #NanowellValuesRow",
     "review/features/nanowell/status_view.py: #NanowellStatusLine",
     "review/features/nanowell/subset_view.py: #NanowellSubsetEditor",
     "review/features/nanowell/tab_view.py: #NanowellPopoutControls",
@@ -164,12 +162,8 @@ UNRESOLVED_WHEN_REVIVED = frozenset({
     "widgets/color_mark.py: #ColorButton",
     "widgets/color_mark.py: #ColorMark",
     "widgets/colour_page.py: #ColourPage",
-    "widgets/control_band_form.py: #ControlSheetLabel",
-    "widgets/control_band_form.py: #ControlSheetSectionTitle",
     "widgets/flow_layout.py: #FlowBreak",
     "widgets/form_grid.py: #FormGrid",
-    "widgets/inspector.py: #InspectorBack",
-    "widgets/inspector.py: #InspectorClose",
     "widgets/inspector.py: #InspectorCrumb",
     "widgets/inspector.py: #InspectorHeader",
     "widgets/inspector.py: #InspectorPage",
@@ -206,7 +200,9 @@ def _import_every_pane_sheet() -> None:
 def _offenders() -> tuple[str, ...]:
     from ui import theme
     _import_every_pane_sheet()
-    qss = theme.qss()
+    # The phone's touch sheet too: it is part of the application sheet whenever phone layout is on, and a rule there
+    # (``QCheckBox#CheckRow::indicator``, the touch-sized box of a check row) styles its hook as truly as one at the desk.
+    qss = theme.qss() + theme._touch_qss(1.0)
     out = []
     for path in _py_files():
         tree = parse_source(path)

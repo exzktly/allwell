@@ -158,7 +158,8 @@ class SegmentedControl(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("SegmentedControl")
+        # No object name: the theme styles the control by its class (``SegmentedControl QToolButton#Segment…``), so a
+        # host may name it for its own lookups (``InspectorTabs``) and it keeps its look.
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
 
@@ -270,7 +271,6 @@ class SegmentedControl(QWidget):
             from PySide6.QtWidgets import QComboBox
 
             combo = QComboBox(self)
-            combo.setObjectName("SegmentedCollapsed")
             combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(4)
             combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)

@@ -538,8 +538,8 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         adapter = _ActionAdapter(w)
     else:  # spec validation makes this unreachable
         raise ValueError(f"no builder for {kind!r}")
-    # A property, never the object name: the theme styles several of these widgets by theirs (``#SegmentedControl``,
-    # ``#ToggleSwitch``), and a renamed one loses its look (a segmented control two pixels taller than a band row).
+    # A property, never the object name: the theme styles some of these widgets by theirs (``#ToggleSwitch``), and a
+    # renamed one loses its look.
     w.setProperty("specId", spec.id)
     if kind not in (k.CHECKBOX, k.SWITCH, k.ACTION, k.PAGE_ROW, k.PATH):
         w.setAccessibleName(label)

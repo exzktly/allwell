@@ -49,6 +49,8 @@ def test_an_open_bound_takes_everything_on_that_side():
     ((), "No size classes are set."),
     ((("T cells", 80, 250), ("", 350, 1200)), "Class 2 needs a label."),
     ((("T cells", 80, 250), ("DCs", None, None)), "DCs needs a minimum or a maximum area."),
+    # A typed 0 is "no bound", as the debris gate reads it (``qc_params._pos``): a class of 0 to 0 has neither.
+    ((("T cells", 80, 250), ("DCs", 0, 0)), "DCs needs a minimum or a maximum area."),
     ((("T cells", 300, 250), ("DCs", 350, 1200)), "T cells's minimum (300 px) is above its maximum (250 px)."),
     ((("T cells", 80, 250), ("t CELLS", 350, 1200)), "The two classes need different labels."),
 ])

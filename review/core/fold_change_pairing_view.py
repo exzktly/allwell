@@ -196,7 +196,6 @@ def build_pairing_window(ctx, scope: str) -> QWidget | None:
     combo entry inside a popover; nothing opens over the page now."""
     parent = getattr(ctx, "window", None)
     win = QWidget(parent)
-    win.setObjectName("PairingEditor")
     win.hide()
 
     root = QVBoxLayout(win)

@@ -117,3 +117,16 @@ def test_no_sort_keys_keeps_natural_order():
     app = _multi_app({"A01": _df_for("A01", [3.0, 1.0, 2.0], [0, 0, 0])})
     cells = collect_cells(app._ctx, [], None, None, [])
     assert _gfp_order(cells) == ["A010", "A011", "A012"]
+
+
+@pytest.mark.parametrize("ascending, order", [
+    # 1 < 2 < 10 as numbers: A012 (fov 1), A010 (fov 2), A011 (fov 10). A string sort would put "10" before "2".
+    pytest.param(True, ["A012", "A010", "A011"], id="ascending"),
+    pytest.param(False, ["A011", "A010", "A012"], id="descending"),
+])
+def test_sort_by_fov_is_natural_and_follows_its_direction(ascending, order):
+    df = _df_for("A01", [1.0, 2.0, 3.0], [0, 0, 0])
+    df["fov"] = ["2", "10", "1"]
+    app = _multi_app({"A01": df})
+    cells = collect_cells(app._ctx, [], None, None, [SortKey("fov", ascending=ascending)])
+    assert _gfp_order(cells) == order, f"fields of view in the order {_gfp_order(cells)}, not {order}"

@@ -273,7 +273,6 @@ class LutSelector(QWidget):
 
     def _build_list(self) -> QWidget:
         content = QWidget(self)
-        content.setObjectName("LutList")
         v = QVBoxLayout(content)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(theme.Spacing.sm)

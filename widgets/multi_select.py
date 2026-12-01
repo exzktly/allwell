@@ -67,7 +67,6 @@ class MultiSelect(QWidget):
 
     def __init__(self, parent: QWidget | None = None, *, empty_text: str = "Nothing to choose from.") -> None:
         super().__init__(parent)
-        self.setObjectName("MultiSelect")
         # A page of rows: it fills the width it is given, each row's box at the right edge.
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self._keys: list = []

@@ -1473,7 +1473,6 @@ def _lut_row(ctx, token: str, specs: list) -> QFrame:
     h.addWidget(fit)
 
     per_cell = QCheckBox("per cell", row)
-    per_cell.setObjectName("ITBLutPerCell")
     per_cell.setChecked(bool(cs0.auto_per_cell))
     per_cell.setToolTip("Auto scales every cell to its own range: dim wells become visible, and brightness is no "
                         "longer comparable from cell to cell. Off: one window shared by the whole grid.")

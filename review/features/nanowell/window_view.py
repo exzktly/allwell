@@ -45,7 +45,6 @@ def build_window_strip(ctx, parent) -> QWidget:
     """The strip; registers ``_nw_window_label``, ``_nw_window_lo``, ``_nw_window_hi``, ``_nw_window_rule_cb``,
     ``_nw_window_panel_box``, ``_nw_window_popout_btn``, ``_nw_window_clear_btn`` and ``_nw_window_refresh``."""
     strip = QWidget(parent)
-    strip.setObjectName("NanowellWindowStrip")
     # The sentence takes the strip's whole width on a line of its own, and the controls flow beneath it, wrapping onto
     # as many lines as the width needs: one row of a sentence and eight controls was cut off at phone width. Each
     # caption travels with its field, so a wrap never strands "Low" from its box.

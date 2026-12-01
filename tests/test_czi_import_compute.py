@@ -173,6 +173,9 @@ def test_the_typed_fields_become_the_params_the_run_uses(plate):
     ("Plate7.czi", "Plate7"),
     ("Plate7.CZI", "Plate7"),
     ("Plate7", "Plate7"),
+    # Any other extension goes too: ``default_dest`` names the destination with this, and an unchanged name would
+    # make the destination the source file itself.
+    ("Plate7.tif", "Plate7"),
     ("a.b.czi", "a.b"),
 ])
 def test_the_czi_suffix_is_stripped_for_the_experiment_token(name, expected):

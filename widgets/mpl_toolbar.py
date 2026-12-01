@@ -221,7 +221,6 @@ if _HAVE_MPL:
             of their own, and return their container: hiding it hides the separator too, and the built-in
             buttons, to its left, never move."""
             group = QWidget(self)
-            group.setObjectName("MplToolbarGroup")
             row = QHBoxLayout(group)
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(theme.Spacing.xs)

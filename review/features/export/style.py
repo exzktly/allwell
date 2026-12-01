@@ -95,7 +95,6 @@ def _style_park(win) -> QWidget:
     from shiboken6 import isValid
     if park is None or not isValid(park):
         park = QWidget(win if isinstance(win, QWidget) else None)
-        park.setObjectName("StylePark")
         park.hide()
         if reg is not None:
             reg.register("_style_park", park)

@@ -139,7 +139,6 @@ def flow_break(parent: QWidget | None) -> QWidget:
     of a line (or two in a row) adds no empty line, and hidden it is skipped like any hidden item — so a page can keep
     rows apart on one view and let the same controls flow together on another."""
     brk = QWidget(parent)
-    brk.setObjectName("FlowBreak")
     brk.setProperty(FLOW_BREAK, True)
     brk.setFixedSize(0, 0)
     return brk

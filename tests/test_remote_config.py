@@ -135,6 +135,11 @@ def test_load_remotes_multiple_hosts(tmp_path):
         [remote.broken]
         cpu_only = true
         """, "ssh_alias", id="missing_alias"),
+    # An alias of spaces names no host: ssh would be handed a blank target.
+    pytest.param("""
+        [remote.blank]
+        ssh_alias = "   "
+        """, "ssh_alias", id="blank_alias"),
     pytest.param("this is not = valid = toml [[", "Cannot parse", id="malformed_toml"),
     pytest.param("""
         [remote.bad]

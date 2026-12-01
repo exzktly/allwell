@@ -1584,13 +1584,15 @@ class ManageRemotesDialog(QDialog):
         )
         servers.body().addWidget(self._empty_hint)
 
-        # The selected server's commands: one row of compact buttons that wraps on a narrow window (a phone) rather than
-        # stacking each across the width, shown once a server is selected; Delete, the destructive one, last.
-        from widgets.button_row import ButtonRow
+        # The selected server's commands, shown once a server is selected; Delete, the destructive one, last.
+        from widgets.overflow_row import OverflowRow
         self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn, self._delete_btn = render_actions(
             [dc.MANAGE_EDIT, dc.MANAGE_TEST, dc.MANAGE_BOOTSTRAP, dc.MANAGE_STORAGE, dc.MANAGE_DELETE], self._binder)
-        self._commands = ButtonRow(servers, self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn,
-                                   self._delete_btn)
+        # One line at any width: the commands that do not fit are a ⋯ menu at the end, Delete the first to go there.
+        self._commands = OverflowRow(servers)
+        for button in (self._edit_btn, self._test_btn, self._bootstrap_btn, self._storage_btn):
+            self._commands.add(button)
+        self._commands.add(self._delete_btn, overflow_first=True)
         servers.body().addWidget(self._commands)
         layout.addWidget(servers, 1)
 

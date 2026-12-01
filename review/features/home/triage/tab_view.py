@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
-from widgets.button_row import ButtonRow
+from widgets.overflow_row import OverflowRow
 
 from ui.controls.binding import Binder
 from ui.controls.build import render_actions
@@ -67,12 +67,12 @@ def build_triage_subtab(ctx, parent: QWidget) -> None:
     layout.addWidget(table, 1)
 
     # The six commands are specs (``controls.SPECS``) kept on the table's selection by one binder: each is offered
-    # only when a selected finding supports it, and a greyed one says what to select. A flow row: six buttons are
-    # wider than a phone, and in a plain row each was squeezed until its caption read as a fragment. Wrapped, every
-    # one keeps its whole caption and the row grows taller instead.
+    # only when a selected finding supports it, and a greyed one says what to select. Six buttons are wider than a
+    # phone: in a plain row each was squeezed until its caption read as a fragment, and wrapped they no longer read as
+    # one row. They stay on one line, whole, and those that do not fit are a ⋯ menu at its end.
     store = controls.TriageStore(ctx)
     binder = ctx.widgets.register("_triage_binder", Binder(store))
-    button_row = ButtonRow(parent)
+    button_row = OverflowRow(parent)              # one line: what does not fit on a phone is a ⋯ menu at its end
     for btn in render_actions(controls.SPECS, binder):
         button_row.add(btn)
     layout.addWidget(button_row)

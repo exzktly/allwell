@@ -401,3 +401,35 @@ def test_the_fit_never_wraps_a_layout_item():
     calls = [node.lineno for node in ast.walk(parse_source(REPO_ROOT / "ui" / "phone_fit.py"))
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "itemAt"]
     assert not calls, f"ui/phone_fit.py wraps layout items with itemAt() at lines {calls}"
+
+
+def test_an_overflow_row_keeps_its_one_line_however_it_is_nested(qtbot):
+    """An ``OverflowRow`` keeps one line itself, the rest of its buttons in its ⋯ menu, so the fit leaves it alone.
+    Its row of buttons is a layout inside the widget's own column (the line its reason moves to when it does not
+    fit beside them), and the nested-layout pass turned that row top-to-bottom: Image Table's toolbar stood
+    *Generate* over *Table* over the zoom on a 374 px phone, where the builder shelf held the sheet 499 px wide."""
+    from ui.phone_fit import fit_content
+    from widgets.overflow_row import OverflowRow
+
+    content = QWidget()
+    qtbot.addWidget(content)
+    outer = QVBoxLayout(content)
+    row = OverflowRow()
+    row.set_leading(QLabel("Choose a folder"))
+    for text in ("Generate", "Table", "Crop view", "Share", "Appearance"):
+        b = QPushButton(text)
+        b.setMinimumWidth(120)
+        row.add(b, keep=text == "Generate")
+    outer.addWidget(row)
+    wide = QWidget()                           # something else holds the content wider than the phone, so the fit
+    wide.setMinimumWidth(400)                  # goes on to its last pass, which stacks the rows nested in layouts
+    outer.addWidget(wide)
+    content.resize(900, 200)                   # a desk's width: every button shown, as before the phone fit runs
+    content.show()
+    qtbot.waitExposed(content)
+    assert all(not b.isHidden() for b in row.items()), "the fixture must start with the whole row shown"
+
+    fit_content(content, 300)
+    buttons = [b for b in row.items() if isinstance(b, QPushButton) and not b.isHidden()]
+    assert len(buttons) >= 1 and len({b.y() for b in buttons}) == 1, "the fit stacked the row's buttons"
+    assert row._layout.direction() == QBoxLayout.LeftToRight

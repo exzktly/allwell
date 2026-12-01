@@ -790,6 +790,14 @@ def build_shelf(ctx, parent: QWidget) -> None:
     header.addWidget(shape, 1)
     _rt(ctx).shape_label = shape
 
+    # Plate and Clear builder are one row of their own, on one line at any width (``widgets.overflow_row``): stacked
+    # for a phone, the header put each on a line of its own. Plate stays; Clear builder goes into the ⋯ menu when it
+    # does not fit. Wrap cols is a setting, not a command, and has a line of its own beneath: kept in the row beside
+    # Plate it held the Controls sheet 499 px wide on a 374 px phone.
+    from widgets.flow_layout import flow_group
+    from widgets.overflow_row import OverflowRow
+    tools = OverflowRow(parent)
+
     # Plate: arrange each well's image in true 96-well-plate positions — rows label
     # A–H, columns 1–12 — using the builder's first channel as the (fixed) image.
     # Correctly labels every plate row, unlike the Wrap-N band trick (which only
@@ -805,7 +813,7 @@ def build_shelf(ctx, parent: QWidget) -> None:
     plate_btn.toggled.connect(lambda on: _set_plate(ctx, bool(on)))
     reg.register("_image_table_plate_btn", plate_btn)
     _rt(ctx).plate_btn = plate_btn
-    header.addWidget(plate_btn)
+    tools.add(plate_btn, keep=True)
 
     # Wrap cols: fold the columns into vertically-stacked bands of N — e.g. the
     # first N wells across all channels, then the next N below. Writes the spec's
@@ -813,7 +821,6 @@ def build_shelf(ctx, parent: QWidget) -> None:
     # row/column dims and so has nothing left to band.
     wrap_lbl = QLabel("Wrap cols", parent)
     wrap_lbl.setObjectName("ITBSub")
-    header.addWidget(wrap_lbl)
     wrap = Stepper(parent, value=float(getattr(builder_spec(ctx), "wrap", 0) or 0),
                    minimum=0.0, maximum=50.0, single_step=1.0, decimals=0)
     wrap.setFixedWidth(_WRAP_W)
@@ -823,7 +830,10 @@ def build_shelf(ctx, parent: QWidget) -> None:
     wrap.valueChanged.connect(lambda v: _set_wrap(ctx, int(v)))
     reg.register("_image_table_wrap_stepper", wrap)
     _rt(ctx).wrap_stepper = wrap
-    header.addWidget(wrap)
+    wrap_line = QHBoxLayout()
+    wrap_line.setContentsMargins(0, 0, 0, 0)
+    wrap_line.addWidget(flow_group(parent, wrap_lbl, wrap))
+    wrap_line.addStretch(1)
 
     clear_btn = buttons.tool_button(parent)
     clear_btn.setObjectName("ITBClear")
@@ -833,8 +843,12 @@ def build_shelf(ctx, parent: QWidget) -> None:
                          "(leaves the rendered images — use 'Clear images' for those).")
     clear_btn.clicked.connect(lambda: builder_clear(ctx))
     reg.register("_image_table_clear_builder_btn", clear_btn)
-    header.addWidget(clear_btn)
+    tools.add(clear_btn)
+    # At the desk the shape description takes the spare width and the commands their own; narrower, they give way.
+    tools.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+    header.addWidget(tools)
     layout.addLayout(header)
+    layout.addLayout(wrap_line)
     _rt(ctx).shelf_header = header
 
     # Channels tray (drag source) at the top.

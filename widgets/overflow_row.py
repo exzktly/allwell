@@ -1,0 +1,338 @@
+"""A row of action buttons that stays on one line: what does not fit goes into a ⋯ menu at its end.
+
+A row of commands that wraps onto a second or third line on a narrow window (a phone) no longer reads as one row of
+choices, and buttons stacked one under another take the screen. This keeps the row to one line at whatever width it is
+given: its items are shown in order while they fit, and the rest are entries of a ⋯ menu that opens from the row's end.
+An item marked ``overflow_first`` (a destructive command such as Delete) is the first to leave the row; the others
+leave from the end. At a width with room for all of them, every item is shown and the ⋯ is not.
+
+Each menu entry presses its item when chosen, so the command is the one the button always ran, and the entries are
+rebuilt as the menu opens, each carrying its item's enabled state and tooltip (the reason it is greyed). An item that
+is not a single button — *Expire in [14] days*, a button with its number — names its entry with ``menu_text`` and
+runs ``on_menu``.
+
+The decision is made from widths on the next turn of the event loop after a resize, never inside it: showing and
+hiding children inside a resize lays the row out again, and the row reports a size of its own that does not change with
+what it shows, so its host does not resize it again in answer.
+
+No All-Well coupling — a plain reusable widget.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtWidgets import (
+    QAbstractButton, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+)
+
+from ui import theme
+from widgets.owned_action import owned_action
+
+#: The ⋯ button's icon (``widgets/icons.py``): the sign of a menu, with no caret beside it.
+MORE_ICON = "more-horizontal"
+
+#: Set on the row so phone layout's fitting (``ui/phone_fit``) never stacks it: before it has fitted, every item is
+#: shown and its layout's minimum is their whole width, which read as a row too wide for the phone.
+ONE_LINE = "_awOneLine"
+
+
+@dataclass
+class _Item:
+    widget: QWidget
+    overflow_first: bool
+    keep: bool
+    menu_text: Callable[[], str] | None
+    on_menu: Callable[[], None] | None
+    #: Whether its page wants it on the row: a page hides an item it does not offer (a spec's ``visible`` rule, a
+    #: mode's own controls), and the row neither shows that item nor lists it in the ⋯ menu.
+    wanted: bool = True
+
+
+class OverflowRow(QWidget):
+    """One line of action items, the ones that do not fit in a ⋯ menu at its end."""
+
+    def __init__(self, parent: QWidget | None = None, spacing: int | None = None, *, right: bool = False) -> None:
+        """*right*: the items sit at the row's right end, as a page's foot does (the ⋯ after them either way)."""
+        super().__init__(parent)
+        self._items: list[_Item] = []
+        self._right = right
+        self._gap = theme.Spacing.sm if spacing is None else spacing
+        # The line of items, inside a column whose first slot holds a leading widget when it does not fit beside them.
+        self._column = QVBoxLayout(self)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(theme.Spacing.xs)
+        self._column.setSizeConstraint(QLayout.SetNoConstraint)
+        self._layout = QHBoxLayout()
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(self._gap)
+        self._column.addLayout(self._layout)
+        self._lead_above = False
+        # The row's own minimum is :meth:`minimumSizeHint` (its first item and the ⋯), never the sum of its items the
+        # layout would otherwise impose: that sum is the width the row exists to do without.
+        self._layout.setSizeConstraint(QLayout.SetNoConstraint)
+        self._layout.addStretch(1)
+        from widgets.icons import make_icon
+
+        self.setProperty(ONE_LINE, True)
+        self.more = QToolButton(self)
+        self.more.setIcon(make_icon(MORE_ICON))
+        self.more.setToolTip("More commands")
+        self.more.setAccessibleName("More commands")
+        self.more.setPopupMode(QToolButton.InstantPopup)
+        self.more.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.more.setProperty("variant", "default")
+        self.more.setProperty("menuIndicator", "none")       # the dots are the menu's sign (one arrow, never two)
+        self.menu = QMenu(self.more)
+        self.more.setMenu(self.menu)
+        self.menu.aboutToShow.connect(self._fill_menu)
+        self._layout.addWidget(self.more)
+        self.more.hide()
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._queued = False
+        self._toggling = False
+        self._leading: QWidget | None = None
+        #: ``id`` of each item this row hid (the ones in the ⋯ menu now).
+        self._hid: set[int] = set()
+
+    def add(self, widget: QWidget, *, overflow_first: bool = False, keep: bool = False,
+            menu_text: Callable[[], str] | None = None, on_menu: Callable[[], None] | None = None) -> QWidget:
+        """Add *widget* at the row's end (before the ⋯). *keep*: it never leaves the row (a primary action, or a
+        group such as a zoom control that means nothing as a menu entry). A widget that is neither kept nor a button
+        names its menu entry with *menu_text* and runs *on_menu*; a button with a menu of its own (*Edit ▾*) is a
+        submenu of the ⋯."""
+        if not keep and not isinstance(widget, QAbstractButton) and (menu_text is None or on_menu is None):
+            raise ValueError("an item that is not a button needs menu_text and on_menu, or keep=True")
+        widget.setParent(self)
+        self._items.append(_Item(widget, overflow_first, keep, menu_text, on_menu))
+        widget.installEventFilter(self)
+        # [leading?, items, stretch, ⋯] — or, at the right, [leading?, stretch, items, ⋯]: placed by the ⋯'s index, so a
+        # leading widget added first or after does not shift it.
+        more_at = self._layout.indexOf(self.more)
+        self._layout.insertWidget(more_at if self._right else more_at - 1, widget)
+        self._queue_fit()
+        return widget
+
+    def insert_before(self, anchor: QWidget, widget: QWidget, **options) -> QWidget:
+        """Add *widget* just before the item *anchor*, with :meth:`add`'s *options*."""
+        self.add(widget, **options)
+        item = self._items.pop()
+        at = next(i for i, it in enumerate(self._items) if it.widget is anchor)
+        self._items.insert(at, item)
+        self._layout.removeWidget(widget)
+        self._layout.insertWidget(self._layout.indexOf(anchor), widget)
+        return widget
+
+    def set_leading(self, widget: QWidget, stretch: int = 1) -> None:
+        """*widget* at the row's start, not an item: never in the ⋯ menu (a page foot's reason for a greyed primary
+        action). Beside the items while it fits there whole; on a line of its own above them when it does not, rather
+        than squeezed beside them (a foot's reason drawn 64 px wide on a phone, a word to a line)."""
+        widget.setParent(self)
+        self._leading = widget
+        self._lead_stretch = stretch
+        self._lead_min_height = widget.minimumHeight()
+        self._layout.insertWidget(0, widget, stretch)
+        widget.installEventFilter(self)
+
+    def set_offered(self, widget: QWidget, offered: bool) -> None:
+        """Whether the page offers the item *widget* now — the way to show or withdraw one without undoing this row's
+        own choice: an item offered while it sits in the ⋯ menu stays there, rather than being shown on a line with
+        no room for it (a status chip refreshed on every redraw)."""
+        if not offered:
+            self._hid.discard(id(widget))     # hidden by the page now, not by the row
+            widget.hide()
+            self._queue_fit()
+            return
+        if widget.isHidden() and id(widget) not in self._hid:
+            widget.show()                     # withdrawn by the page: offered again, and the row decides again
+
+    def items(self) -> list[QWidget]:
+        """The row's items in order — not its ⋯ button, nor a leading widget — whether shown or in the menu."""
+        return [it.widget for it in self._items]
+
+    def hidden_items(self) -> list[QWidget]:
+        """The items in the ⋯ menu now (an item its page does not offer is in neither)."""
+        return [it.widget for it in self._wanted() if it.widget.isHidden()]      # read now, not at the last fit
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
+        """An item shown or hidden by its page, not by this row: what the page wants, and fit again."""
+        from PySide6.QtCore import QEvent
+
+        if not self._toggling and event.type() in (QEvent.ShowToParent, QEvent.HideToParent):
+            self._queue_fit()                 # the page showed or hid something: decide again
+        return super().eventFilter(obj, event)
+
+    def _wanted(self) -> list:
+        """The items the page offers: all but one the page itself hid. Read from the widgets each time, never from
+        events — Qt hides and re-shows a widget whose window is rebuilt (a dialog taking its phone form), and an item
+        read as withdrawn then never came back. An item counts as hidden by the page when it is hidden on purpose
+        (``WA_WState_ExplicitShowHide``) and this row did not hide it."""
+        for it in self._items:
+            w = it.widget
+            it.wanted = not (w.isHidden() and w.testAttribute(Qt.WA_WState_ExplicitShowHide)
+                             and id(w) not in self._hid)
+        return [it for it in self._items if it.wanted]
+
+    # ── sizes: what the row asks for does not change with what it shows ──
+    @staticmethod
+    def _span(widget: QWidget) -> int:
+        """The width the layout gives *widget* at its natural size: its size hint held between its minimum and
+        maximum widths, as a box layout does. A fixed width is what it takes, whatever its text would ask for."""
+        return max(widget.minimumWidth(), min(widget.sizeHint().width(), widget.maximumWidth()))
+
+    def _natural(self, items) -> int:
+        widths = [self._span(it.widget) for it in items]
+        return sum(widths) + self._gap * max(0, len(widths) - 1)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
+        height = max([it.widget.sizeHint().height() for it in self._items] + [self.more.sizeHint().height()])
+        lead = self._leading
+        if lead is not None and not lead.isHidden() and self._lead_above:
+            # Its own line above the items: as tall as its text needs at the row's width.
+            height += max(lead.minimumHeight(), lead.sizeHint().height()) + self._column.spacing()
+        return QSize(self._natural(self._wanted()), height)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
+        # What the row can never do without: the items kept on it (or its first item) and the ⋯.
+        # Each at its own least width (a field gives way), not the width it would like.
+        kept = [it for it in self._wanted() if it.keep] or self._wanted()[:1]
+        least = sum(it.widget.minimumSizeHint().width() for it in kept) + self._gap * max(0, len(kept) - 1)
+        # The leading widget can go above the items, so it adds nothing to the least width.
+        return QSize(least + self._gap + self.more.sizeHint().width(), self.sizeHint().height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().resizeEvent(event)
+        self._queue_fit()
+
+    def event(self, event) -> bool:  # noqa: D102 — a child asked for a new size: its text changed (a reason
+        from PySide6.QtCore import QEvent  # rewritten), so whether it fits beside the items is to decide again
+
+        if event.type() == QEvent.LayoutRequest and self._leading is not None and not self._toggling:
+            self._queue_fit()
+        return super().event(event)
+
+    def showEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().showEvent(event)
+        self._queue_fit()
+
+    def _queue_fit(self) -> None:
+        if not self._queued:
+            self._queued = True
+            QTimer.singleShot(0, self, self._fit)
+
+    def fit(self) -> None:
+        """Decide now which items are shown (a test, or a caller that has just set the width)."""
+        self._fit()
+
+    def _fit(self) -> None:
+        self._queued = False
+        width = self.contentsRect().width()
+        lead = self._leading
+        wanted = self._wanted()
+        if lead is not None and not lead.isHidden():
+            kept = [it for it in wanted if it.keep] or wanted[:1]
+            above = self.isVisible() and self._lead_width() + self._gap + self._natural(kept) \
+                + self._gap + self.more.sizeHint().width() > width
+            self._place_leading(above)
+            self._hold_leading_height(width if above else None)
+            if not above:
+                width -= self._lead_width() + self._gap
+        shown = list(wanted)
+        # Not on screen yet, a row has no width of its own to decide by (a widget never laid out reads ~100 px): it
+        # shows every item until it is, and decides then.
+        if self.isVisible() and self._natural(shown) > width:
+            more = self.more.sizeHint().width() + self._gap
+            order = [it for it in wanted if it.overflow_first and not it.keep] + \
+                [it for it in reversed(wanted) if not it.overflow_first and not it.keep]
+            for it in order:
+                if len(shown) <= 1 or self._natural(shown) + more <= width:
+                    break
+                shown.remove(it)
+        self._toggling = True
+        try:
+            for it in wanted:
+                want = it in shown
+                if it.widget.isHidden() == want:
+                    it.widget.setVisible(want)
+                if want:
+                    self._hid.discard(id(it.widget))
+                else:
+                    self._hid.add(id(it.widget))
+        finally:
+            self._toggling = False
+        self.more.setVisible(len(shown) < len(wanted))
+
+    def _lead_width(self) -> int:
+        """The width the leading widget needs on one line. A word-wrapping label's size hint is narrower than its
+        text — Qt sizes it to wrap — and judged by that, a foot's reason was found to fit beside the buttons and
+        drawn there a word to a line; it goes beside them only when it fits on one line."""
+        lead = self._leading
+        if isinstance(lead, QLabel) and lead.wordWrap() and lead.text():
+            m = lead.contentsMargins()
+            return lead.fontMetrics().horizontalAdvance(lead.text()) + m.left() + m.right() + 2 * lead.margin() \
+                + max(0, lead.indent())
+        return lead.sizeHint().width()
+
+    def _hold_leading_height(self, width: int | None) -> None:
+        """Above the items, the reason is as tall as its text wraps to at the row's *width* — held as its minimum
+        height, because the row asks its parent for a height before the label is laid out at that width, and a
+        label measured at another width reported one line fewer than it drew. ``None``: beside the items, unheld."""
+        lead = self._leading
+        if width is None:
+            height = self._lead_min_height
+        else:
+            height = lead.heightForWidth(width) if lead.hasHeightForWidth() else lead.sizeHint().height()
+            height = max(height, self._lead_min_height)
+        if lead.minimumHeight() != height:
+            lead.setMinimumHeight(height)
+            self.updateGeometry()
+
+    def _place_leading(self, above: bool) -> None:
+        if above == self._lead_above:
+            return
+        self._lead_above = above
+        lead = self._leading
+        self._toggling = True
+        try:
+            self._layout.removeWidget(lead)
+            self._column.removeWidget(lead)
+            if above:
+                self._column.insertWidget(0, lead)
+            else:
+                self._layout.insertWidget(0, lead, self._lead_stretch)
+        finally:
+            self._toggling = False
+        self.updateGeometry()                   # one line or two: the row's height changed
+
+    def _fill_menu(self) -> None:
+        self.menu.clear()
+        for it in self._items:
+            if not it.wanted or not it.widget.isHidden():
+                continue
+            own_menu = it.widget.menu() if isinstance(it.widget, (QToolButton, QPushButton)) else None
+            if own_menu is not None and it.menu_text is None:
+                # A section headed by the button's caption, its commands beneath: a ⋯ menu holds
+                # commands only, never a submenu (tests/test_a_menu_holds_commands_only.py).
+                title = it.widget.text().replace("▾", "").strip()
+                if it.widget.isEnabled():
+                    self.menu.addSection(title)
+                    for action in own_menu.actions():
+                        self.menu.addAction(action)
+                else:
+                    owned_action(self.menu, title).setEnabled(False)
+            elif isinstance(it.widget, QAbstractButton) and it.menu_text is None:
+                button = it.widget
+                action = owned_action(self.menu, button.text())
+                action.setEnabled(button.isEnabled())
+                action.setToolTip(button.toolTip())
+                action.triggered.connect(lambda _=False, b=button: b.click())
+            else:
+                # A composite takes its state from the button inside it (Expire in's own button).
+                source = next(iter(it.widget.findChildren(QAbstractButton)), it.widget)
+                action = owned_action(self.menu, it.menu_text())
+                action.setEnabled(source.isEnabled() and it.widget.isEnabled())
+                action.setToolTip(source.toolTip())
+                action.triggered.connect(lambda _=False, run=it.on_menu: run())
+        self.menu.setToolTipsVisible(True)

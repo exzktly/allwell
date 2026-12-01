@@ -20,7 +20,7 @@ from __future__ import annotations
 
 
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QComboBox, QFrame, QGridLayout, QLabel,
+    QAbstractSpinBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QMenu, QProgressBar, QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
 from PySide6.QtCore import Qt
@@ -29,7 +29,6 @@ from review.data.crop_tool import CropTool
 from review.core.ui_helpers import btn_primary
 from widgets import form_registry
 from widgets.separator import build_hline_separator
-from widgets.flow_layout import FlowLayout
 from widgets.page_body import build_bandless_body
 from widgets.stepper import Stepper
 from review.features.image_browser.image_table.controller import (
@@ -273,11 +272,18 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
 
 
     # ── Action strip — Generate · Crop▾ · crop status … Export▾ · Zoom ──
-    # FlowLayout so the strip wraps instead of clipping the Export/Zoom cluster
-    # when Split View narrows the pane.
+    # The strip is one line at any width (``widgets.overflow_row``): Generate and the zoom always show, and the menus
+    # and pages that do not fit (Split View, a phone) are a ⋯ menu at its end. It wrapped onto three lines on a phone.
+    # The ON threshold, a setting rather than a command, is a line of its own beneath it: kept on the strip with
+    # Generate and the zoom, the three were wider than a phone's Controls sheet.
+    from widgets.flow_layout import flow_group
+    from widgets.overflow_row import OverflowRow
     action_row = QWidget(inner)
-    tr = FlowLayout(action_row)
-    tr.setContentsMargins(0, 0, 0, 0)
+    _action_lines = QVBoxLayout(action_row)
+    _action_lines.setContentsMargins(0, 0, 0, 0)
+    _action_lines.setSpacing(theme.Spacing.xs)
+    strip = OverflowRow(action_row)
+    _action_lines.addWidget(strip)
 
     def _generate(_=None) -> None:
         # The one render trigger: flush any debounced shelf edit so the grid
@@ -288,7 +294,7 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
         image_table_generate(ctx, retry_missing=True)
         builder_notify_rendered(ctx)
 
-    tr.addWidget(btn_primary(action_row, "Generate", _generate))
+    strip.add(btn_primary(action_row, "Generate", _generate), keep=True)
 
     # Two independent clears, under one menu. They are near-neighbours in name
     # and opposite in effect, so as two buttons side by side the row spent its
@@ -311,7 +317,7 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     transpose_act = owned_action(tmenu, "Transpose rows and columns")
     transpose_act.triggered.connect(lambda _=False: builder_transpose(ctx))
     reg.register("_image_table_transpose_act", transpose_act)
-    tr.addWidget(table_btn)
+    strip.add(table_btn)
 
     # Dataset-wide *display* crop (per-channel display options live on the
     # shelf's ⚙). Named "Crop view" because Segmentation has a "Crop cells"
@@ -336,7 +342,7 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     # beside it — the row read "Crop ▾  (full FOV)", two controls' worth of
     # width for one control's worth of meaning.
     _crop.set_status_widget(crop_btn, template="Crop view · {status}")
-    tr.addWidget(crop_btn)
+    strip.add(crop_btn)
 
     # ON/OFF intensity threshold quick-edit — drives the "> Thr" binary overlay.
     # Inline, not behind a menu: it is adjusted constantly while reviewing, and
@@ -346,7 +352,6 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     _on_thr_lbl = reg.register(
         "_image_table_thresh_frac_lbl", QLabel("ON threshold", action_row))
     _on_thr_lbl.setProperty("textRole", "help")
-    tr.addWidget(_on_thr_lbl)
     thresh_chan_cb = reg.register("_image_table_thresh_chan_cb", QComboBox(action_row))
     thresh_chan_cb.setToolTip("Which channel the ON threshold applies to.")
     # A pop-up that shrinks to its contents, not a fixed minimum (CLAUDE.md §7.10 #3): phone layout scales a minimum
@@ -355,7 +360,6 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     # its − and + need.)
     thresh_chan_cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     thresh_chan_cb.setMinimumContentsLength(_THRESH_CHAN_CB_MIN_CHARS)
-    tr.addWidget(thresh_chan_cb)
     thresh_stepper = reg.register("_image_table_thresh_frac_stepper", Stepper(
         action_row, value=50.0, minimum=0.0, maximum=1e9, single_step=1.0, decimals=1))
     thresh_stepper.setFixedWidth(theme.Metrics.stepper_w)
@@ -387,7 +391,13 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
         )
         refresh_thresh_frac_quick_edit(ctx)
     thresh_chan_cb.currentTextChanged.connect(_sync_thresh_for_channel)
-    tr.addWidget(thresh_stepper)
+    _thr_line = QHBoxLayout()
+    _thr_line.setContentsMargins(0, 0, 0, 0)
+    _thr_line.setSpacing(theme.Spacing.sm)
+    for _w in (_on_thr_lbl, thresh_chan_cb, thresh_stepper):
+        _thr_line.addWidget(_w)
+    _thr_line.addStretch(1)
+    _action_lines.addLayout(_thr_line)
 
     # The Share menu button: clicking anywhere on it opens the menu (no
     # split default-action — that surprised users by firing "Export to
@@ -416,7 +426,7 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     owned_action(emenu, "Save to Saved Plots").triggered.connect(
         lambda _=False: image_table_save_to_gallery(ctx))
 
-    tr.addWidget(export_btn)
+    strip.add(export_btn)
 
     # Zoom: − [level] +  (clicking the % resets to 100%). No "Zoom:" caption —
     # the readout in the middle already reads "100%", which says what the two
@@ -425,7 +435,6 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     zoom_out.setFixedWidth(_ZOOM_OUT_W)
     zoom_out.setToolTip("Zoom out")
     zoom_out.clicked.connect(lambda _=False: image_table_set_zoom(ctx, 1 / 1.25, relative=True))
-    tr.addWidget(zoom_out)
 
     zoom_lbl = buttons.default(f"{ctx.state.image_table.zoom * 100:.0f}%", action_row)
     zoom_lbl.setFlat(True)
@@ -434,16 +443,15 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     zoom_lbl.setToolTip("Click to reset zoom to 100%")
     zoom_lbl.clicked.connect(lambda _=False: image_table_set_zoom(ctx, 1.0))
     reg.register("_image_table_zoom_lbl", zoom_lbl)
-    tr.addWidget(zoom_lbl)
 
     zoom_in = buttons.icon_button("plus", "Zoom in", action_row, kind=buttons.DEFAULT)
     zoom_in.setFixedWidth(_ZOOM_IN_W)
     zoom_in.setToolTip("Zoom in")
     zoom_in.clicked.connect(lambda _=False: image_table_set_zoom(ctx, 1.25, relative=True))
-    tr.addWidget(zoom_in)
+    strip.add(flow_group(action_row, zoom_out, zoom_lbl, zoom_in), keep=True)
 
     # One cell's own Well / Channel / Timepoint / FOV: a page of the Data tab.
-    tr.addWidget(build_cell_row(ctx, action_row))
+    strip.add(build_cell_row(ctx, action_row))
 
     # The table's style (spacing, label fonts, scale bar, cell labels) is the first page of the inspector's
     # Appearance tab; the button sits at the action strip's end.
@@ -455,7 +463,7 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     _build_style_panel(ctx, style_panel, style_l)
     reg.register("_image_table_style_btn", style_btn)
     reg.register("_image_table_style_panel", style_panel)
-    tr.addWidget(style_btn)
+    strip.add(style_btn)
     controls.set_actions(action_row)
 
     # ── Rendered image table (drawn BELOW the action strip) ────────────────

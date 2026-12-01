@@ -1252,7 +1252,14 @@ every restyle inside phone layout (`_restyle_in_place`: the phone turned, the
 text size changed), and given their desk form back on the way out, before the
 restyle (`_unfit_windows`): the layout, the row of buttons at its index and
 stretch, the maximum, the minimum (put back only when the code set it; one the
-layout set is left to the layout) and the size. A *native* file dialog —
+layout set is left to the layout) and the size. A window that sizes itself to its
+content (`dialog_chrome.fit_to_content`, which marks it `FITS_CONTENT`) is then
+sized to its content again at the desk's type size (`PhoneShell._refit_to_content`,
+after the restyle and on the next turn of the event loop, once Qt has shown the
+widgets the desk layout took back; its width is kept, only its height follows the
+content — `dialog_chrome.refit_to_content`): the size recorded when it was fitted
+can be one it grew to under phone layout's larger type, as the Storage dialog did
+when its survey finished before the sweep fitted it (it came back 888 px tall). A *native* file dialog —
 `QFileDialog.getOpenFileName` and its siblings, which open the operating
 system's own picker on Windows and macOS — is not a Qt window on screen at all,
 and phone layout leaves it wholly alone (`phone_window.is_native_dialog`: the
@@ -7912,7 +7919,7 @@ them on every panel open (`_resync_plot_state_segments` refreshes it), and both
 are persisted in the bar view state (`barplot/view_state_io.snapshot_bar`; `apply_bar` →
 `_restore_bar_geometry`, which drops an out-of-range value on its own).
 
-**The Distribution footer is in the page's Details field.** `renderer._footer` builds a `renderer.Footer`: the
+**The Distribution footer is on the page's Details page.** `renderer._footer` builds a `renderer.Footer`: the
 counts line, `alerts` (the model's: what changes or leaves out the values drawn — a fixed cohort, a moving average and
 an empty result of one, and from `controller.draw_view` the page's note on excluded fields, Cell Gating, rim focus and
 the Subset's count, and wells selected without a table — the fraction responding at a cut, and the keys to what is
@@ -7920,15 +7927,21 @@ drawn: the identity marks, the timepoint names under an axis of hours, where tho
 read it: packing, how the line is drawn, the per-well control comparison, the not-computed fraction, the Colour by
 note) and `warnings` (what this drawing could not fit: panels not drawn, dots not drawn, densities). The page draws with
 `footer_out=True`: nothing is written in the figure, the panels take the room (`bottom` 0.10), the colour key is still
-drawn (`_figure_key`), and the `Footer` is returned on `HitMap.footer`. `details_view.build_details_panel` shows it
-under the figure on the Distribution view only (`_nw_details_refresh`, from `refresh_controls` and
-`_window_controller.after_draw`): collapsed, the counts and how many alerts and notes, in `QLabel#Warn` when there are
-alerts; opened (`_nw_details_btn`), the warnings and alerts, then the notes. Batch Export draws with `footer_out` off and
+drawn (`_figure_key`), and the `Footer` is returned on `HitMap.footer`. `details_view.build_details` shows it
+on the Distribution view only (`_nw_details_refresh`, from `refresh_controls` and `_window_controller.after_draw`): its
+button `_nw_details_btn` is the last item of the status line under the figure, kept on the line at any width, reading
+*Details* or *Details · ⚠ n* when the footer carries n alerts, with the counts line as its tool tip; pressed, it opens
+`_nw_details_page` as a page of the inspector (`DETAILS_PAGE`, beside the figure at the desk, a sheet on a phone) and
+pressed again closes it. The page holds the counts and how many alerts and notes (`_nw_details_summary`, in the
+attention tone when there are alerts), then the warnings and alerts, then the notes (`_nw_details_body`). It is a page
+rather than a field under the figure because the field's counts line and opened list took from below the room the
+figure had been given back, most of a phone's screen under the status chips; the page closes when the view stops
+offering Details. Batch Export draws with `footer_out` off and
 writes `Footer.lines()` in the figure (counts, alerts, notes, warnings last), growing the footer through `_adjust`. The
 Statistics report carries its `_STATS_NOTES` prefixes from alerts and notes both. Tests:
-`test_nanowell_window_page.py::test_the_distribution_s_footer_is_in_its_details_field_not_the_figure`,
+`test_nanowell_window_page.py::test_the_distribution_s_footer_is_in_its_details_page_not_the_figure`,
 `::test_a_short_figure_with_a_long_footer_still_draws`; the page tests read the footer through
-`test_nanowell_page._texts`, which reads the field.
+`test_nanowell_page._texts`, which reads the page.
 
 The two figures that draw a beeswarm — the Bar figure and the Nanowells figure,
 the two declaring the `beeswarm` facet, Nanowells on its Distribution view only —
@@ -14274,7 +14287,7 @@ only while it equals a saved one, so an edited copy is the page's own and the sa
 subset label** (`subset_compute.figure_label`, `controller.page_subset_label`, `renderer.stamp_subset`): every figure
 drawn under a Subset writes `Subset: “name”` at its top left, gid `nw-subset-label`, in the secondary ink — the name
 by `saved_name_of` against the page's unbound `st.subset`, else the conditions (`Subset.label`). It is written on the
-figure rather than only in the page's Details field because a saved, exported or pasted figure leaves Details behind.
+figure rather than only on the page's Details page because a saved, exported or pasted figure leaves Details behind.
 `controller.draw_view` takes it as `subset_label` and stamps after `_compose_view` (the view composition, which clears
 the figure first), for every view but Identity, joined with ` · ` to `controller.moving_tag` — the moving average's
 short phrase (`moving_compute.figure_tag`: `Moving average over 3 timepoints (trailing)`, `; baseline over N` for a
@@ -15069,7 +15082,7 @@ points (`_headroom`), so a dot at the top of a short panel keeps its label insid
 title; a treatment dot is outlined in the plot ink (paired for the publication ground), so a dark plate colour
 shows on the dark card. Each treatment well's own empirical p is in Details, not on the panel: its floor is
 1/(control wells + 1), 0.25 with three, and beside a group p of 0.0007 it read as a contradiction. The full
-`report_lines` report, the result's warnings and the page's notes go to the page's **Details** field instead
+`report_lines` report, the result's warnings and the page's notes go to the page's **Details** page instead
 (`rc.footer_of` → `NanowellState.rare_footer`, which `details_view` shows on the Statistics view as it shows the
 Distribution view's footer): drawn into the figure, a long report had squeezed the panels to under an inch.
 The first panel's x is log₂ FC on a linear axis, because the page's style pass resets an axis's scale after the
@@ -15519,15 +15532,20 @@ Identity) draw no nanowell's value, so Metric, Channel, the Cohort, Baseline and
 (`subset_view` `shown_on`, which hides its editor row too and brings it back as it was left) are hidden there; the
 Nanowell box is hidden on QC, Statistics and Position (`refresh_goto_controls`, `NO_GOTO_VIEWS`), and Group by on QC (`variables_view`), since QC reads every
 well of the plate ungrouped; `test_nanowell_page_views_ui.py::test_a_control_with_no_role_on_a_view_is_not_shown_there`
-walks every view. **The status line** (`status_view.build_status_line`, `_nw_status_line`) sits under the figure,
-above the Details footer: one chip per condition that shapes the figure, in the order `status_view.CHIPS` — the
+walks every view. **The status line** (`status_view.build_status_line`, `_nw_status_line`) sits under the figure:
+one line at any width (a `widgets.overflow_row.OverflowRow`; the chips that do not fit are entries of its ⋯ menu,
+the Excluded chip's commands a section of it, and the chips are offered and withdrawn through `set_offered` so a
+refresh never undoes the row's choice), ending in the Details button where the view offers it (above). Wrapping, a line
+of chips and a Details field under it stood three lines deep under the figure on a phone. One chip per
+condition that shapes the figure, in the order `status_view.CHIPS` — the
 Subset (*Subset: … ›*, opening the Subset's Conditions page), excluded wells (*Excluded: A01* or *Excluded: 3 wells*,
 a menu: the band's own *Excluded (n)* menu, so the two cannot disagree), a Distribution window (*Window: 1.2–3.4 ›*,
 opening the **Window** page that holds the strip), Home's Cell Gating where it left cells or fields out
 (*Cell Gating: 1,204 cells left out ›*, opening Home ▸ Cell Gating through the `cell_gating.show` service) and a
 Resolve walk (*Resolve: 3 of 17 · B04 at 24h ›*, opening the **Resolve** page that holds the guide card).
 `status_view.chip_texts` decides which apply — the Subset and Cell Gating not on `NO_VALUE_VIEWS`, the window only
-on Distribution, the walk only on its view — and the line is hidden when none does. `StatusLine.refresh` opens the
+on Distribution, the walk only on its view — and the line is hidden when none does and the view offers no Details
+(`test_nanowell_status_line.py`, including `::test_narrow_the_line_stays_one_line_and_details_stays_on_it`). `StatusLine.refresh` opens the
 Window or Resolve page when its condition has just begun, as the strip and card used to appear unasked, and leaves
 it when the condition ends; it runs from `refresh_controls`, from `_window_controller.after_draw` on every view's
 draw (Cell Gating's tally arrives with a draw) and after a window edit. The strip and the card are built hidden in
@@ -22739,6 +22757,7 @@ Notable members worth knowing about by name:
 | `ControlBand` (`widgets/control_band.py`) | The one control row a Review tab uses, so that switching tabs does not also switch control layouts. Two zones and no third: **scope** on the left (what data is shown — channel, property, timepoint, threshold) and **actions** flush right (how it is shown and what to do with it — the buttons that open inspector pages, then the tab group Data · Appearance · Detail · Share). Which view is being shown is the tab bar's job, not the band's, so nothing is centred. The scope zone is a `FlowLayout` rather than a `QHBoxLayout`: a box layout has no wrap, so at narrow widths Qt compresses the children until a label is drawn over the combo beside it. `add_scope(label, *widgets)` bundles the label and its control through `flow_group` as **one** flow item, so a wrap can never strand a label from what it names, and returns that group so a caller can show or hide the pair. Three details are load-bearing and each cost a render to find: the action zone is `Qt.AlignTop`, or it centres itself against a wrapped scope zone and the buttons drift half a row down; the band's height floors at the action zone's, since `FlowLayout.heightForWidth` returns ~0 for an empty scope zone and the band would collapse behind its own buttons; and the band answers `heightForWidth` from the flow at the width the scope zone will actually get, because a tab built inside a stacked page is first realised at a narrow transient width where `sync_flow_height` pins the fully-wrapped height as the host's minimum — inheriting `QWidget`'s cached hint there left a 45px band 151px tall for good. `ROW_H` (28px; `band_height()` == 44 with the band's own padding) is what one row measures, whatever it holds — set as a real `setMinimumHeight`, because a parent layout asks the band's `QWidgetItem`, which delegates to `wid->layout()->heightForWidth()` and never reaches an override on the class. Its object name is `ControlBand`, which is data-gated (§5.2). A page whose body is a stack of leaf views still gets **one** band: each leaf claims a `ControlBandSlot` through `band.slot(name)`, adds its controls through the slot's mirror of `add_scope` / `add_action`, and `show_slot` shows one leaf's while hiding the rest. A slot is a real widget — a child of the band that is never laid out, so it is never painted — because leaves parent popover contents to what they think is their band. Items claimed by a slot that is not current arrive hidden, since `QLayout.addWidget` shows what it is handed and leaves build lazily. Both `add_scope` and `add_action` pass any `QCheckBox` they are handed through `widgets/checkbox_fit.fit_checkbox_width`, for the same reason `trailing=True` lives on the band rather than in each builder: the rule belongs with the control row, not in a builder's memory. `setForm(True, label_width=, row_height=, gap=)` lays the band out as a one-column form instead of a row — Data rows of label + control, the panel rows among them, over a grid of the band's remaining commands — in `widgets/control_band_form.py` (the inspector's Data tab in phone layout, §2 *The Controls sheet*); `setForm(False)` gives the row back, in its order, trailing items last. `actions()` lists the action zone and `order_actions(rank)` re-lays it and keeps it so ranked as actions are added, which is how the tab group (`review/core/band_fixed_actions.finish_band`) ends every row. `lendActions(predicate)` / `reclaimActions()` take some of them out of the row for another host — the open inspector holds the tab group in a cap across its top (§2) — and put them back. |
 | `ReservedWidthButton` (`widgets/reserved_width_button.py`) | A `QPushButton` whose minimum width fits the widest of the labels it may show (`reserve(labels, slack)`), for a toggle whose label changes with its state inside a popover that is sized once, at its first show. The per-FOV spread was its user and is now a switch spec (`review/core/statistics_specs.py`); no page builds one today. The width is the button's own rather than a number its caller measured once, because it is read off the font: it is measured off the polished font and again after a UI scale (`_aw_rescale`), so a button built while phone layout's larger text was on does not keep the phone's width at the desk (115 px against 64). |
 | `TwoLineDelegate` (`widgets/two_line_delegate.py`) | **An item view's rows as two-line list rows.** The item's text, then its `DETAIL_ROLE` data in small secondary text beneath, each cut short with an ellipsis; the view's own hover and selection fill. The detail's font is read once from a help-text label the application sheet styles, so the delegate sets no font of its own. Manage Remote Servers' list uses it for every row (a server's name, then its address); Remote storage sets it on its first column while its tree is narrower than its columns want, hiding the others and the header (`RemoteStorageDialog._fit_columns`, decided by the tree's width, not by phone mode), so a phone reads each folder as its project, then its kind, size and expiry. |
+| `OverflowRow` (`widgets/overflow_row.py`) | **A row of action buttons that stays on one line; what does not fit is a ⋯ menu at its end.** The rule for every row of commands (the user's decision, after rows of touch-sized buttons wrapped or stacked on a phone and stopped reading as one row): the items are shown in order while they fit, the rest are entries of the ⋯ menu, an item marked `overflow_first` (Delete) the first to leave and a `keep` item never (a primary action, a zoom group, Start and Stop); with room for all, every item shows and the ⋯ does not. Menu entries are rebuilt as the menu opens, each pressing its item and carrying its enabled state and tooltip; a button with a menu of its own (Edit ▾, Share ▾) becomes a submenu, and an item that is not one button names its entry and runs a callable (Remote storage's *Expire in…* asks for the days, its box having gone with it). The decision is made from widths on the next turn of the event loop after a resize or show, never inside one, and only once the row is on screen (a widget never laid out reads ~100 px); the row reports a size that does not change with what it shows (`sizeHint` all items, `minimumSizeHint` its kept items' least widths and the ⋯), its box layout imposes no minimum, and it is marked `ONE_LINE` so `ui/phone_fit` never stacks it. What the page itself hides (a spec's `visible` rule) is read from the widgets at each fit — hidden on purpose and not hidden by the row — never from events, because Qt hides and re-shows widgets whose window is rebuilt for a phone. `items()` lists a row's items in order (tests read a foot's order through it, the ⋯ not among them); `insert_before` places one; `set_leading` puts a non-item at its start. `ui/page_chrome.ActionRow`, every Datasets page's foot, *is* one (`right=True`, its reason text leading, the primary kept). Users: Manage remote servers and its Granted node panel, Remote storage, Home ▸ Cell Gating and QC Triage, Statistics, Saved Plots, Segmentation's tools, the Image Table's strip and builder header, Datasets ▸ Automation's header, the well plate's All 96 / Invert / Clear. `tests/_layout_checks.wrapped_buttons` (in `CHECKS`) fails the every-page render on two or more sibling buttons over more than one line. |
 | `ButtonRow` (`widgets/button_row.py`) | **A row of buttons that wraps rather than forcing its host wider.** A `QHBoxLayout` of buttons reports the sum of their widths as its minimum, and that minimum propagates: the Statistics comparison-group editor's three actions made the column they sit in about 370px at its narrowest, enough to push the well map out of the row beside it at a pane width where the two still fitted. Wrapping, the row's minimum is its widest single button. It is a widget rather than a `FlowLayout` built at the feature site for a second reason: `ControlBand` owns the one wrapping row of *controls* a page has, `tests/test_control_band_adoption.py` is the guard that stops a tab growing a second one beside it, and a bare `FlowLayout` in an adopted module is indistinguishable from the thing that guard exists to catch. A ButtonRow takes buttons acting on the section around them; anything that selects what a page *shows* is a scope control and belongs in the band. It calls `sync_flow_height` on itself, because a wrapped second line inside a `QStackedWidget` page is otherwise drawn behind whatever sits below it. |
 | `WrapRadioRow` (`widgets/wrap_radio.py`) | **A radio button whose label wraps to the width it is given.** A plain `QRadioButton` reports its whole text as its minimum width, so a long-label radio in a scroll area pins the page that wide and the right-hand part is out of reach where a horizontal bar is off. The row pairs a text-less `QRadioButton` (`row.radio`, which joins a `QButtonGroup` and emits `toggled` as a plain one does) with a word-wrapped label that presses it, so its minimum collapses to about one word. The radio counterpart of `WrapCheckBox`. |
 | `SqueezeWrapLabel` (`widgets/squeeze_label.py`) | **One line at its preferred width, wrapping at its words only when given less.** A word-wrapped `QLabel` reports a narrow preferred width and so is given less room than its text needs beside other columns; a plain one reports its whole text as its minimum and holds a narrow page wider than its viewport. This is the two together, for a grid column of captions that must be as wide as the longest where there is room and give way where there is not. |

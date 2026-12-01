@@ -1,0 +1,160 @@
+"""``widgets.overflow_row.OverflowRow``: a row of actions that stays on one line, the rest in a ⋯ menu.
+
+The user's decision for a phone: a row of buttons that does not fit on one line wraps or stacks and breaks the row;
+it stays on one line instead, the buttons that fit shown in order, the rest entries of a ⋯ menu at its end, a
+destructive command the first to go there. Wrong implementations, each named against a test: a row that still wraps
+(two lines), a ⋯ shown at a width with room for everything, Delete kept while an ordinary command goes, a menu entry
+that does nothing or is enabled while its button is greyed.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+
+from widgets.overflow_row import OverflowRow  # noqa: E402
+
+
+def _row(qtbot, width):
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    pressed = []
+    buttons = {}
+    for text in ("Edit…", "Test", "Bootstrap…", "Storage…", "Delete"):
+        b = QPushButton(text)
+        b.setFixedWidth(100)
+        b.clicked.connect(lambda _=False, t=text: pressed.append(t))
+        buttons[text] = b
+        row.add(b, overflow_first=text == "Delete")
+    row.resize(width, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    # The row decides only on screen and from its own width: say so if either is not what the test set up.
+    assert row.isVisible() and row.width() == width, (row.isVisible(), row.width(), width)
+    return row, buttons, pressed
+
+
+def _lines(row, buttons):
+    """How many lines the shown buttons and the ⋯ lie on (by their centres, within half a button's height)."""
+    shown = [b for b in buttons.values() if not b.isHidden()] + ([row.more] if not row.more.isHidden() else [])
+    centres = sorted(w.geometry().center().y() for w in shown)
+    return 1 + sum(1 for a, b in zip(centres, centres[1:]) if b - a >= shown[0].height() // 2)
+
+
+def test_with_room_every_button_shows_and_there_is_no_more(qtbot):
+    row, buttons, _ = _row(qtbot, 700)
+    assert row.hidden_items() == [] and row.more.isHidden()
+
+
+def test_too_narrow_it_stays_on_one_line_and_delete_goes_first(qtbot):
+    row, buttons, _ = _row(qtbot, 360)
+    hidden = row.hidden_items()
+    assert buttons["Delete"] in hidden, "Delete was kept while an ordinary command went"
+    assert not row.more.isHidden()
+    assert _lines(row, buttons) == 1, "the row is on more than one line"
+    shown = [t for t, b in buttons.items() if not b.isHidden()]
+    assert shown == ["Edit…", "Test", "Bootstrap…"][:len(shown)], "the row did not keep its first commands"
+    right = max(b.x() + b.width() for b in buttons.values() if not b.isHidden())
+    assert right <= row.more.x() and row.more.x() + row.more.width() <= row.width()
+
+
+def test_a_menu_entry_presses_its_button_and_follows_its_enabled_state(qtbot):
+    row, buttons, pressed = _row(qtbot, 360)
+    buttons["Storage…"].setEnabled(False)
+    buttons["Storage…"].setToolTip("No server is selected.")
+    row._fill_menu()
+    entries = {a.text(): a for a in row.menu.actions()}
+    assert "Delete" in entries and "Storage…" in entries
+    assert not entries["Storage…"].isEnabled() and entries["Storage…"].toolTip() == "No server is selected."
+    entries["Delete"].trigger()
+    assert pressed == ["Delete"]
+
+
+def test_widening_brings_every_button_back(qtbot):
+    row, buttons, _ = _row(qtbot, 360)
+    row.resize(700, 40)
+    row.fit()
+    assert row.hidden_items() == [] and row.more.isHidden()
+
+
+def test_an_item_its_page_hides_is_neither_shown_nor_in_the_menu(qtbot):
+    """A page hides a command it does not offer (a spec's visible rule, a mode's own controls). Wrong
+    implementation: the row showing everything that fits, so the page's hidden command comes back."""
+    row, buttons, _ = _row(qtbot, 700)
+    buttons["Storage…"].hide()                                    # the page withdraws it
+    QApplication.processEvents()
+    row.fit()
+    assert buttons["Storage…"].isHidden() and buttons["Storage…"] not in row.hidden_items()
+    row.resize(360, 40)
+    row.fit()
+    row._fill_menu()
+    assert "Storage…" not in [a.text() for a in row.menu.actions()]
+    buttons["Storage…"].show()                                    # offered again
+    QApplication.processEvents()
+    row.resize(700, 40)
+    row.fit()
+    assert not buttons["Storage…"].isHidden()
+
+
+def test_a_fixed_width_counts_whatever_the_text_asks_for(qtbot):
+    """Buttons whose text asks for little but which are held at 200 px take 200 px. A row that measured them by
+    their size hint (what their text asks for) found five of them fitting in 700 px and overflowed nothing — the
+    same thing a smaller application font did to the row above, in a test worker an earlier file had left so."""
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    buttons = {}
+    for text in ("a", "b", "c", "d", "x"):
+        b = QPushButton(text)
+        b.setFixedWidth(200)
+        buttons[text] = b
+        row.add(b, overflow_first=text == "x")
+    assert sum(b.sizeHint().width() for b in buttons.values()) < 700, "the fixture no longer separates the two"
+    row.resize(700, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    assert buttons["x"] in row.hidden_items() and not row.more.isHidden()
+    assert _lines(row, buttons) == 1
+
+
+
+def test_a_reason_too_long_to_share_the_line_goes_above_at_the_height_its_text_wraps_to(qtbot):
+    """A page foot's reason beside its buttons was squeezed 64 px wide on a phone, a word to a line. It goes above
+    them instead, as tall as its text wraps to at the row's width — the row reported one line fewer at first, so the
+    reason drew 76 px of text in 64 — and when the page rewrites it longer, taller still. Driven through the foot
+    the Datasets pages build (``ui.page_chrome.ActionRow``) and its own ``setDisabledReason``."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from ui.page_chrome import ActionRow
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    column = QVBoxLayout(host)
+    primary = QPushButton("Concatenate")
+    primary.setEnabled(False)
+    queue = QPushButton("Add to queue")
+    row = ActionRow(primary, others=(queue,))
+    column.addWidget(row)
+    column.addStretch(1)
+    host.resize(260, 400)
+    host.show()
+    qtbot.waitExposed(host)
+    reason = row._reason
+
+    def settled():
+        for _ in range(5):
+            QApplication.processEvents()
+
+    row.setDisabledReason("Choose a folder for “Dataset 1 (base)”.")
+    settled()
+    assert reason.isVisible() and reason.y() < primary.y(), "the reason did not go above"
+    assert reason.height() >= reason.heightForWidth(reason.width()), "the reason has less height than its text"
+    one = reason.height()
+    row.setDisabledReason("Choose a folder for “Dataset 1 (base)”, then a second dataset to join to it, "
+                          "then a folder for the output.")
+    settled()
+    assert reason.height() >= reason.heightForWidth(reason.width()) > one

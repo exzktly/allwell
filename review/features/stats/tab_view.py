@@ -221,15 +221,12 @@ def build_stats_group_editor(ctx, parent: QWidget) -> None:
     # in the section header, which put "Add" at the far end of the panel from
     # the cards it appends to — and in a split pane the title then wrapped to
     # two lines underneath them.
-    # A wrapping row, not a QHBoxLayout: a box layout's minimum width is the
-    # sum of its buttons, so three of them made this column about 370px at its
-    # narrowest and pushed the map out of the row beside it at a pane width
-    # where the two still fitted. It comes from ``widgets/`` rather than being a
-    # ``FlowLayout`` built here, which is what ``test_control_band_adoption``
-    # asks of a module on the band — the last thing this page needs is a second
-    # thing that looks like a control row.
-    from widgets.button_row import ButtonRow
-    actions = ButtonRow(side)
+    # Not a QHBoxLayout: a box layout's minimum width is the sum of its buttons, so three of them made this column
+    # about 370px at its narrowest and pushed the map out of the row beside it at a pane width where the two still
+    # fitted. Nor a row that wraps, which on a phone broke it over two lines: an ``OverflowRow`` keeps one line, its
+    # minimum the first button and a ⋯ that holds the rest (``widgets/overflow_row.py``).
+    from widgets.overflow_row import OverflowRow
+    actions = OverflowRow(side)                     # one line at any width: what does not fit is a ⋯ menu at its end
     actions.add(btn_secondary(actions, "Add group", partial(stats_grp_add, ctx)))
     actions.add(btn_secondary(actions, "Clear all",
                               partial(stats_grp_clear_all, ctx)))

@@ -626,9 +626,61 @@ def dialog_primary_is_default(window: QWidget, binder=None) -> list[Finding]:
 SPEC_CHECKS = (spec_labels_clipped, spec_values_wrong, spec_disabled_without_reason, dialog_primary_is_default)
 
 
+def wrapped_buttons(window: QWidget) -> list[Finding]:
+    """Action buttons of one row spread over more than one line: two or more push or tool buttons with text (not check
+    boxes, radio buttons, list rows, a segmented control's segments or a glyph such as a number field's ▴) in one row
+    that can wrap — a flow, or a box layout phone layout stacked — whose centres lie more than half a button's height
+    apart. A column of buttons laid out one under another on purpose is not a row. A row of actions stays on one line, what does not fit going into a ⋯ menu
+    (``widgets.overflow_row.OverflowRow``): a row that wraps or stacks no longer reads as one row of choices."""
+    from PySide6.QtWidgets import QCheckBox, QRadioButton
+
+    from PySide6.QtWidgets import QBoxLayout, QLayout
+
+    from widgets.flow_layout import FlowLayout
+
+    def row_layout(w):
+        """The row *w* sits in, when that row can wrap or has been stacked: a flow, or a box layout phone layout turned
+        top to bottom. A column of buttons laid out one under another on purpose is no row."""
+        parent = w.parentWidget()
+        lay = parent.layout() if parent is not None else None
+        if lay is None:
+            return None
+        for candidate in [lay, *lay.findChildren(QLayout)]:
+            if candidate.indexOf(w) < 0:
+                continue
+            if isinstance(candidate, FlowLayout):
+                return candidate
+            if isinstance(candidate, QBoxLayout) and candidate.property("_awPhoneStacked"):
+                return candidate
+            return None
+        return None
+
+    groups: dict[int, list[QAbstractButton]] = {}
+    for w in visible_widgets(window):
+        if not isinstance(w, QAbstractButton) or isinstance(w, (QCheckBox, QRadioButton)):
+            continue
+        # A list row, a segment, and a glyph button of a compound control (a number field's ▴ / ▾) are no commands.
+        if w.property("listRow") or w.objectName().startswith("Segment") or len(w.text().strip()) <= 1:
+            continue
+        lay = row_layout(w)
+        if lay is not None:
+            groups.setdefault(id(lay), []).append(w)
+    found = []
+    for buttons in groups.values():
+        if len(buttons) < 2:
+            continue
+        centres = sorted(b.mapTo(window, b.rect().center()).y() for b in buttons)
+        lines = 1 + sum(1 for a, b in zip(centres, centres[1:]) if b - a >= min(x.height() for x in buttons) // 2)
+        if lines > 1:
+            ordered = sorted(buttons, key=lambda b: (b.mapTo(window, QPoint(0, 0)).y(), b.mapTo(window, QPoint(0, 0)).x()))
+            found.append(Finding("wrapped buttons", _name(buttons[0].parentWidget()),
+                                 f"{len(buttons)} buttons on {lines} lines: {[b.text() for b in ordered]}"))
+    return found
+
+
 CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, scroll_slivers, wide_tables, double_carets,
-          one_primary, labels_outside_controls, no_empty_band, *SPEC_CHECKS)
+          one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, *SPEC_CHECKS)
 
 #: The design language's checks: a finding of one of these is held by ``DESIGN_PENDING`` in
 #: ``tests/test_every_page_renders.py`` until its tracker row converts the page.

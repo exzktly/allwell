@@ -183,16 +183,20 @@ class RemoteStorageDialog(QDialog):
         self._tree.installEventFilter(self)
         folders.body().addWidget(self._tree, 1)
 
-        # The selected folders' commands: one row of compact buttons that wraps on a narrow window rather than
-        # stacking each across the width, shown once a folder is selected; "Expire in [14] days" stays one piece, and
-        # Delete, the destructive one, is last.
-        from widgets.button_row import ButtonRow
+        # The selected folders' commands, shown once a folder is selected, on one line at any width: those that do not
+        # fit are a ⋯ menu at its end, Delete (the destructive one) the first to go there. "Expire in [14] days" is one
+        # piece; in the menu it reads with the number the box holds.
         from widgets.flow_layout import flow_group
+        from widgets.overflow_row import OverflowRow
         self._keep_btn, self._expire_btn, self._clear_btn, self._delete_btn = render_actions(
             [dc.STORAGE_KEEP, dc.STORAGE_EXPIRE, dc.STORAGE_CLEAR, dc.STORAGE_DELETE], self._binder)
         self._expire_days = self._number(dc.STORAGE_EXPIRE_DAYS)
         expire = flow_group(folders, self._expire_btn, self._expire_days, text_roles.field_label("days", folders))
-        self._actions = ButtonRow(folders, self._keep_btn, expire, self._clear_btn, self._delete_btn)
+        self._actions = OverflowRow(folders)
+        self._actions.add(self._keep_btn)
+        self._actions.add(expire, menu_text=lambda: f"{self._expire_btn.text()}…", on_menu=self._expire_from_menu)
+        self._actions.add(self._clear_btn)
+        self._actions.add(self._delete_btn, overflow_first=True)
         folders.body().addWidget(self._actions)
         layout.addWidget(folders, 1)
 
@@ -215,6 +219,16 @@ class RemoteStorageDialog(QDialog):
 
         self._refresh_buttons()
         self.refresh()
+
+    def _expire_from_menu(self) -> None:
+        """*Expire in…* chosen from the ⋯ menu, where the days box is not on screen: ask for the days, then expire."""
+        from PySide6.QtWidgets import QInputDialog
+
+        box = self._expire_days
+        days, ok = QInputDialog.getInt(self, self._expire_btn.text(), "Days:", box.value(), box.minimum(), box.maximum())
+        if ok:
+            box.setValue(days)
+            self._expire_btn.click()
 
     # ── the folders' two forms ──────────────────────────────────────────
 

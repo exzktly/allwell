@@ -52,6 +52,9 @@ def fit_to_content(dialog: QWidget, *, width: int | None = None, grow_only: bool
     layout = dialog.layout()
     if layout is None:
         return
+    # Remembered, so leaving phone layout can fit the window to its content again at the desk's sizes
+    # (:func:`refit_to_content`): fitted while phone layout's larger type was on, its height is the phone's.
+    dialog.setProperty(FITS_CONTENT, True)
     layout.activate()
     w = max(width or 0, dialog.sizeHint().width()) if not grow_only else dialog.width()
     h = layout.totalHeightForWidth(w) if layout.hasHeightForWidth() else dialog.sizeHint().height()
@@ -61,6 +64,29 @@ def fit_to_content(dialog: QWidget, *, width: int | None = None, grow_only: bool
     if grow_only and h <= dialog.height():
         return
     dialog.resize(w, max(h, dialog.height()) if grow_only else h)
+
+
+#: Set on a window :func:`fit_to_content` has sized, so it can be sized to its content again.
+FITS_CONTENT = "_awFitsContent"
+
+
+def refit_to_content(dialog: QWidget) -> bool:
+    """Size *dialog* to its content again, at its own width, if it is a window :func:`fit_to_content` sized; ``True``
+    if it was. The phone shell calls it after leaving phone layout: a dialog whose rows arrived while phone layout was
+    on grew to their height at the phone's type size, and that height is not the desk's (the Storage dialog came back
+    888 px tall where its content at the desk needs far less)."""
+    layout = dialog.layout()
+    if not dialog.property(FITS_CONTENT) or layout is None:
+        return False
+    # Its width is the window's own (the code's, or the person's): only the height follows the content.
+    layout.activate()
+    w = dialog.width()
+    h = layout.totalHeightForWidth(w) if layout.hasHeightForWidth() else layout.totalSizeHint().height()
+    screen = dialog.screen()
+    if screen is not None:
+        h = min(h, screen.availableGeometry().height() - 2 * theme.Spacing.xl)
+    dialog.resize(w, max(h, dialog.minimumHeight()))
+    return True
 
 
 def footer(parent: QWidget, primary: QPushButton | None = None, *others: QWidget) -> QWidget:

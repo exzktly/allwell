@@ -6821,7 +6821,9 @@ its well, so the nanowell selected before is let go and the site detail closes; 
 **Subset** (its conditions), **Excluded** (the wells left out), **Window** (a Distribution window's range),
 **Cell Gating** (how many cells Home's Cell Gating leaves out) and **Resolve** (where a Resolve walk is). Press a
 chip to open what owns it: the Subset's conditions, the menu that brings excluded wells back, the Window's page,
-Home ▸ Cell Gating, or the Resolve walk's guide. With nothing applying there is no row.
+Home ▸ Cell Gating, or the Resolve walk's guide. On the Distribution the row ends in **Details** (below). The row is
+always one line: when its chips do not all fit — on a phone, most often — the ones that do not are in the **⋯** menu
+at its end, and Details stays. With nothing applying and no Details there is no row.
 
 **Each view shows only the controls it uses.** A control with no role on a view is not shown, on the band or in the inspector: the **QC** and
 **Identity** views draw no nanowell's value, so Metric, Channel, the Subset (with its editor, if
@@ -7255,14 +7257,16 @@ inspector's Data tab, in its *Cohort*, *Baseline* and *Smoothing* sections:
 
 **Reading the figure**
 
-- The figure's footer is in the **Details** field under it rather than on the figure, so the panels have the
-  room. Collapsed, its header is the line of counts and how many alerts and notes it holds — in the warning colour
-  when there are alerts. **Details ▸** opens it: the alerts first (wells selected without a nanowell table, excluded
+- The figure's footer is on a **Details** page rather than on the figure or under it, so the panels have the
+  room. **Details** is the last button of the row under the figure, and reads how many alerts there are
+  (*Details · ⚠ 2*); hover over it for the line of counts. Press it to open the page — beside the figure at a desk,
+  a sheet over it on a phone — and press it again or ✕ to close it. The page starts with the line of counts and how
+  many alerts and notes it holds, in the warning colour when there are alerts, then the alerts (wells selected without a nanowell table, excluded
   fields, gated cells, rims out of focus, what the Subset kept, a fixed cohort or moving average, the fraction
   responding at your cut, the timepoint names under the hours axis, the identity marks, and anything the figure had
   no room to draw), then the notes on how to read it (how whole-number values are packed, how the line is drawn). The
   key to the dots' colours stays on the figure. Batch Export writes the whole footer on its figures, which have no
-  field beside them.
+  Details beside them.
 - Dots are coloured by the number of cells in the nanowell at baseline: an open ring for 0, then 1, 2 and 3+
   (the key at the top right names the baseline). Grey ("?") is a nanowell whose count at baseline is unknown.
   Saved and copied figures use the white-background shades of the same key.
@@ -7559,7 +7563,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   estimated and the exceedance p treats nanowells as independent, which overstates the evidence), or nanowells too
   extreme for Higher Criticism to see. "Not detected" is not evidence that there is no effect: read it with the
   caveats. The full report — every statistic, interval and q, each well's own count and p, the comparison tests
-  that treat nanowells as independent, and every note — is in **Details ▸** under the figure.
+  that treat nanowells as independent, and every note — is on the **Details** page: press **Details** at the end of the row under the figure.
 
   The tests run in the background; the figure says what is being tested against what meanwhile. **Review flagged
   crops** opens the pop-out on the nanowells that grew past the control cutoff — the ones the verdict is counted
@@ -11399,6 +11403,14 @@ small for the desktop window, or a phone's long proportions either way up), a
 strip across the top offers the switch — tap **Switch**, or **Not now**. It never
 switches on its own.
 
+**Rows of buttons stay on one line.** Where a row of commands is wider than the
+screen — a server's Edit / Test / Bootstrap / Storage / Delete, a page's foot, the
+Image Table's strip — the buttons that fit stay as buttons and the rest are under
+**⋯** at the row's end; a destructive one such as **Delete** is the first to move
+there, and a page's main action (Convert, Start queue, Generate) always stays. With
+room for all of them, at a desk or with the phone turned, every button shows and
+there is no ⋯.
+
 The switch takes a few seconds while every control is redrawn at the new size; a
 *Resizing for your screen…* sheet covers the window meanwhile, and taps made then
 are ignored rather than landing on whatever is underneath. Turning the phone does
@@ -12098,7 +12110,7 @@ The figure then reads from the top:
 
 Nothing is left off the figure: it is as tall as it needs, and the page scrolls.
 
-The full **report** is in **Details ▸** under the figure. It says what each test asks, and per group: the verdict;
+The full **report** is on the **Details** page (**Details**, at the end of the row under the figure). It says what each test asks, and per group: the verdict;
 the exceedance test's counts, odds ratio with its 95 % interval, ρ, p and q, with the anti-conservative Fisher
 line under it; Higher Criticism's mean score, permutation p and q, the number of relabelings and the lowest
 possible p; the same for the upper-tail shape test, or why it is not computable, with the uncalibrated

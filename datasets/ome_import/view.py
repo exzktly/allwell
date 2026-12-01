@@ -213,13 +213,21 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
 
         # Workers belongs beside the action, not among the settings that
         # describe the plate: it changes how fast the conversion runs and
-        # nothing about what comes out of it.
+        # nothing about what comes out of it. A line of its own just above the
+        # foot, not in it: the foot is a row of commands kept to one line
+        # (``widgets.overflow_row``), and with a setting's label and field in
+        # it the row needed more than a phone's width.
         workers_lbl = QLabel("Workers", self)
         self._workers_edit = self._spec_widget("ome_workers", width=_FIELD_W)
-        # The foot row (datasets/core/tool_page.py): why it cannot run yet, Workers, Add to queue, the primary last.
+        workers_line = QHBoxLayout()
+        workers_line.setContentsMargins(0, 0, 0, 0)
+        workers_line.addStretch(1)
+        workers_line.addWidget(workers_lbl)
+        workers_line.addWidget(self._workers_edit)
+        outer.addLayout(workers_line)
+        # The foot row (datasets/core/tool_page.py): why it cannot run yet, Add to queue, the primary last.
         self._action_row = foot_row(self, "Convert", on_run=self.runRequested, on_queue=self.queueRequested,
-                                    queue_tip="Add this conversion to the Job Queue instead of running it now.",
-                                    before=(workers_lbl, self._workers_edit))
+                                    queue_tip="Add this conversion to the Job Queue instead of running it now.")
         outer.addWidget(self._action_row)
         # The page's rows in cards, as the design language's tool page has them (datasets/core/tool_page.py).
         cards(outer, ("Folders", 1, 2), ("Plate", 3, 9), ("Channels", 10, 11))

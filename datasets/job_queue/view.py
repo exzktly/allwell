@@ -34,7 +34,6 @@ from datasets.job_queue.state import QueueViewState
 from ui.controls.binding import Binder
 from ui.controls.build import build_control
 from ui import theme
-from widgets.flow_layout import FlowLayout
 from services.job_kinds import FOLDER_SOURCE_KINDS, KIND_LABEL, input_targets
 from services.job_queue import JobSpec, JobState, downstream_ids, lineage
 from datasets.job_queue.row import JobRow
@@ -174,12 +173,12 @@ class JobQueuePage(QWidget):
         self._binder.refresh()
 
     def _build_header(self) -> QWidget:
-        header = QWidget(self)
-        # Wraps rather than holding the four buttons on one line: in one row
-        # they set the page's least width, and in a narrow window the rows
-        # beneath were stretched past it, pushing every status chip and ⋯ off
-        # the right edge.
-        hl = FlowLayout(header, h_spacing=theme.Spacing.sm, v_spacing=theme.Spacing.xs)
+        # One line at any width (``widgets.overflow_row``), never a row that sets the page's least width: held on one
+        # row of a box layout, the buttons stretched the rows beneath past a narrow window and pushed every status chip
+        # and ⋯ off its right edge, and wrapped onto two lines they no longer read as one row. Start and Stop always
+        # show; the commands that do not fit are a ⋯ menu at the end, Clear all (the blunt one) the first to go.
+        from widgets.overflow_row import OverflowRow
+        header = OverflowRow(self)
 
 
 
@@ -188,29 +187,29 @@ class JobQueuePage(QWidget):
         # has no QMenu attached, so Qt draws no indicator and the label needs
         # no caret (CLAUDE.md §7.12).
         self._recipes_btn = self._spec_widget("queue_recipes")
-        hl.addWidget(self._recipes_btn)
+        header.add(self._recipes_btn)
 
         self._clear_btn = self._spec_widget("queue_clear_completed")
-        hl.addWidget(self._clear_btn)
+        header.add(self._clear_btn)
 
         # The blunt one, beside the careful one. Clear completed keeps what is
         # still waiting; this empties the queue, so the controller asks first.
         self._clear_all_btn = self._spec_widget("queue_clear_all")
-        hl.addWidget(self._clear_all_btn)
+        header.add(self._clear_all_btn, overflow_first=True)
         # The page can now answer "how do I add one?" by itself. Previously
         # the only thing here was a button for Analyze specifically, and every
         # other kind had to be started from its own page.
         self._add_btn = self._spec_widget("queue_add")
-        hl.addWidget(self._add_btn)
+        header.add(self._add_btn)
         # Pause winds the running job down and keeps its progress; this
         # discards whatever is in flight. Two buttons because they are two
         # different answers to "I want this to stop", and the destructive one
         # should never be the one reached for by default.
         self._stop_btn = self._spec_widget("queue_stop")
-        hl.addWidget(self._stop_btn)
+        header.add(self._stop_btn, keep=True)
         # The primary action last, as on every Datasets tool page's foot row (datasets/core/tool_page.py).
         self._start_btn = self._spec_widget("queue_start")
-        hl.addWidget(self._start_btn)
+        header.add(self._start_btn, keep=True)
         return header
 
     def _build_summary(self) -> QWidget:

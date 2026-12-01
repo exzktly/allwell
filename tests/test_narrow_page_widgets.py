@@ -249,9 +249,15 @@ def test_triage_buttons_keep_their_whole_caption_on_a_phone_width_page(qapp, tmp
     _settle(qapp)
     buttons = parent.findChildren(QPushButton)
     assert len(buttons) == 6
-    for btn in buttons:
+    # The commands stay on one line (the user's decision): those shown keep their whole caption, and the ones that do
+    # not fit are in the row's ⋯ menu rather than squeezed or wrapped.
+    shown = [b for b in buttons if b.isVisibleTo(parent)]
+    assert shown, "no command is shown"
+    for btn in shown:
         assert btn.width() >= btn.minimumSizeHint().width(), (
             f"{btn.text()!r} is {btn.width()} px wide and needs {btn.minimumSizeHint().width()}")
+    centres = {b.mapTo(parent, b.rect().center()).y() for b in shown}
+    assert max(centres) - min(centres) < shown[0].height() // 2, "the commands are on more than one line"
     parent.close()
 
 

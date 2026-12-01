@@ -223,16 +223,28 @@ def test_a_message_box_keeps_its_own_size_and_buttons(qapp, phone):
 
 
 def test_leaving_phone_layout_gives_the_window_its_desk_form_back(qapp, qtbot, phone, storage_home):
+    """Leaving phone layout gives a window its desk layout, buttons, maximum and size back — for a window that sizes
+    itself to its content, the size its content needs at the desk's type size.
+
+    It failed intermittently in a loaded lane, the Storage dialog coming back 560 × 888 instead of 560 × 600: its
+    survey runs on a worker, and when it finished before the phone shell fitted the window, the dialog grew to its rows
+    at phone layout's larger type (``dialog_chrome.fit_to_content``) and that height was recorded as its desk size.
+    The order is fixed here to the one that failed: the survey finishes and the dialog grows *before* the fit. The
+    edit that breaks it: drop ``_refit_to_content`` from ``PhoneShell.set_on``."""
     from ui.local_storage_view import StorageDialog
     win, shell = _shell(qapp)
     dialog = StorageDialog(win, dataset_dir=None)
     desk_layout = dialog.layout()
     clear = dialog._clear_btn
     dialog.resize(560, 600)
-    desk_size = dialog.size()
     desk_max = dialog.maximumSize()
-    _open(qapp, shell, dialog)
+    _WINDOWS.append(dialog)
+    dialog.show()
     qtbot.waitUntil(lambda: not dialog._working, timeout=10_000)
+    _pump(qapp)                                       # the rows arrive and the dialog grows, at phone type sizes
+    grown = dialog.height()
+    shell._sweep(force=False)                         # only now is it fitted, its grown size recorded
+    _pump(qapp)
     assert dialog.layout() is not desk_layout and clear.parentWidget() is not dialog
 
     phone(QRect(0, 0, 1920, 1040))
@@ -245,7 +257,11 @@ def test_leaving_phone_layout_gives_the_window_its_desk_form_back(qapp, qtbot, p
     assert dialog.findChild(QWidget, "PhoneWindowBody") is None
     assert dialog.findChild(QWidget, "PhoneWindowFoot") is None
     assert dialog.maximumSize() == desk_max
-    assert dialog.size() == desk_size
+    # The size its content needs at the desk, at the width it had — not the height it grew to under phone layout.
+    want = desk_layout.totalHeightForWidth(dialog.width()) if desk_layout.hasHeightForWidth() \
+        else dialog.sizeHint().height()
+    assert dialog.width() == 560
+    assert dialog.height() == want and dialog.height() < grown, (dialog.height(), want, grown)
 
 
 def test_a_file_dialog_the_system_draws_is_never_touched(qapp, phone, monkeypatch):

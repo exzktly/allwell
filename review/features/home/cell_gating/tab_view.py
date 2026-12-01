@@ -389,13 +389,14 @@ def _build_fraction_on_section(ctx, frame: QWidget, layout: QVBoxLayout) -> None
     )
     _mount_threshold_table(ctx, frame, layout, "_cell_gating_thresh_inner")
 
-    auto_row = QWidget(frame)
-    auto_row_layout = FlowLayout(auto_row)
-    auto_row_layout.setContentsMargins(_RADIO_INDENT, theme.Spacing.xs, 0, 0)
-    # Auto-threshold's label and enabled state follow ``CellGatingStore.auto_busy``; Optimize opens the optimizer.
+    # Auto-threshold's label and enabled state follow ``CellGatingStore.auto_busy``; Optimize opens the optimizer. One
+    # line at any width: on a phone the one that does not fit is a ⋯ menu at the row's end (``widgets.overflow_row``).
+    from widgets.overflow_row import OverflowRow
+    auto_row = OverflowRow(frame)
+    auto_row.setContentsMargins(_RADIO_INDENT, theme.Spacing.xs, 0, 0)
     for button in render_actions([spec for spec in controls.SPECS if spec.id in ("auto_threshold", "optimize")],
                                  ctx.widgets.get("_cell_gating_binder"), registry=ctx.widgets):
-        auto_row_layout.addWidget(button)
+        auto_row.add(button)
     layout.addWidget(auto_row)
 
 

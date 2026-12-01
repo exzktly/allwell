@@ -51,7 +51,10 @@ def foot_row(page):
 
 
 def foot_texts(page) -> list[str]:
-    lay = foot_row(page).layout()
+    row = foot_row(page)
+    if hasattr(row, "items"):           # an ActionRow (an OverflowRow): its buttons in order
+        return [w.text() for w in row.items() if isinstance(w, QPushButton)]
+    lay = row.layout()
     return [lay.itemAt(i).widget().text() for i in range(lay.count())
             if isinstance(lay.itemAt(i).widget(), QPushButton)]
 

@@ -272,7 +272,7 @@ def computing_text(groups: dict, control: str, plan: donors.DonorPlan | None = N
 
 
 #: What the figure says under its verdicts: the full report is in the field under it, not in the figure.
-DETAILS_POINTER = "Full report, warnings and notes: Details ▸ under the figure."
+DETAILS_POINTER = "Full report, warnings and notes: Details, at the end of the line under the figure."
 
 
 def footer_of(result: RareResult) -> Footer:

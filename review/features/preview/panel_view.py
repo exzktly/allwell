@@ -145,15 +145,14 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     zoom_fit_btn.setToolTip("Fit the whole image in the view (100%) and recentre")
     # The zoom and the editing tools below are a tool row under the image, not band items: the band keeps what is
     # shown on one row (the user's decision, #1375). Still on screen and grouped, never in a popover.
-    # A ``ButtonRow`` — buttons that act on the image around them, wrapping onto a second line on a phone rather
-    # than squeezing their labels. Not a control row: what the page shows stays in the band.
-    from widgets.button_row import ButtonRow
+    # One line at any width (``widgets.overflow_row``): the zoom stays, and the tools that do not fit on a phone are a
+    # ⋯ menu at the row's end (Edit ▾ a submenu of it). Not a control row: what the page shows stays in the band.
     from widgets.flow_layout import flow_group
+    from widgets.overflow_row import OverflowRow
 
-    tools_row = ButtonRow()
+    tools_row = OverflowRow()
     tools_row.setContentsMargins(0, theme.Spacing.xs, 0, 0)
-    tools_lay = tools_row.layout()
-    tools_row.add(flow_group(tools_row, zoom_out_btn, zoom_lbl, zoom_in_btn, zoom_fit_btn))
+    tools_row.add(flow_group(tools_row, zoom_out_btn, zoom_lbl, zoom_in_btn, zoom_fit_btn), keep=True)
     reg.register("_review_image_tools_row", tools_row)
 
     # A tool: pressed in while the next click or drag deletes (``ui.buttons.mode_tool``).
@@ -170,11 +169,11 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     delete_btn.clicked.connect(
         lambda _=False: toggle_selected_review_cell(ctx)
     )
-    tools_lay.addWidget(delete_btn)
+    tools_row.add(delete_btn)
 
     # Which frames the next drag-delete reaches. Sits next to the button it
     # modifies, and carries the armed scope in its own label.
-    tools_lay.addWidget(build_delete_scope_control(ctx, tools_row))
+    tools_row.add(build_delete_scope_control(ctx, tools_row))
 
     # Crop cells: drag a rectangle to keep only cells whose centroid is inside.
     # Every FOV/timepoint/channel/well by default; the Crop scope control beside
@@ -200,13 +199,13 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     crop_btn.clicked.connect(
         lambda _=False: toggle_crop_edit_mode(ctx)
     )
-    tools_lay.addWidget(crop_btn)
+    tools_row.add(crop_btn)
 
     # Which frames the crop filters. Same control as the Delete scope above, and
     # for the same reason it sits next to the button it modifies and carries the
     # armed scope in its own label — an off-screen scope silently deciding which
     # cells count is exactly what this readout exists to prevent.
-    tools_lay.addWidget(build_crop_scope_control(ctx, tools_row))
+    tools_row.add(build_crop_scope_control(ctx, tools_row))
 
     # ── Edit ▾ menu — the one-shot crop / reset actions ─────────────────
     edit_btn, edit_menu = make_action_menu_button(
@@ -217,7 +216,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     add_menu_action(edit_menu, "Reset crop + curation",
                     lambda: reset_crop_and_overrides(ctx))
     reg.register("_review_image_edit_btn", edit_btn)
-    tools_lay.addWidget(edit_btn)
+    tools_row.add(edit_btn)
 
     # ── Display — how the image is drawn: overlays, brightness, colours ──
     # The Stage and the three overlay switches are specs (``controls.SPECS``) kept on ``ReviewImageState`` by one

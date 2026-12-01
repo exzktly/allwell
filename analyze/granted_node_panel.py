@@ -90,9 +90,12 @@ class GrantedNodePanel(QWidget):
         self._log_btn.setToolTip("What was sent to the scheduler for this host's node and what it answered, and what "
                                  "the cluster holds about the job.")
         self._log_btn.clicked.connect(self._on_show_log)
-        # One row that wraps on a narrow window (a phone) rather than holding the window as wide as all four.
-        from widgets.button_row import ButtonRow
-        layout.addWidget(ButtonRow(self, self._request_btn, self._release_btn, self._test_btn, self._log_btn))
+        # One line at any width: the commands that do not fit (on a phone) are a ⋯ menu at its end.
+        from widgets.overflow_row import OverflowRow
+        row = OverflowRow(self)
+        for button in (self._request_btn, self._release_btn, self._test_btn, self._log_btn):
+            row.add(button)
+        layout.addWidget(row)
 
         self._bridge = _Bridge(self)
         self._bridge.state.connect(self._on_state)

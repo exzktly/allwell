@@ -145,6 +145,9 @@ def test_narrow_the_line_stays_one_line_and_details_stays_on_it(page, qtbot):  #
         QApplication.processEvents()
     line.fit()
     shown = [w for w in [*line.items(), line.more] if not w.isHidden()]
-    assert len({w.y() for w in shown}) == 1, "the line is on more than one line"
+    # One line: every shown item's centre within half an item's height of the first's. Buttons of different heights
+    # are centred on the line, a pixel apart under some fonts (CI's DejaVu Sans): a second line is a whole item lower.
+    centres = [w.geometry().center().y() for w in shown]
+    assert max(centres) - min(centres) < min(w.height() for w in shown) // 2, "the line is on more than one line"
     assert not details.isHidden() and line.hidden_items(), "nothing went into the ⋯ menu at 260 px"
     assert set(_shown(page)) == {"subset", "excluded"}, "a chip that went into the menu was lost"

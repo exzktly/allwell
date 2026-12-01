@@ -24,7 +24,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLayout, QMenu, QSizePolicy, QToolButton, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton, QHBoxLayout, QLayout, QMenu, QPushButton, QSizePolicy, QToolButton, QWidget,
+)
 
 from ui import theme
 
@@ -36,16 +38,22 @@ MORE = "⋯"
 class _Item:
     widget: QWidget
     overflow_first: bool
+    keep: bool
     menu_text: Callable[[], str] | None
     on_menu: Callable[[], None] | None
+    #: Whether its page wants it on the row: a page hides an item it does not offer (a spec's ``visible`` rule, a
+    #: mode's own controls), and the row neither shows that item nor lists it in the ⋯ menu.
+    wanted: bool = True
 
 
 class OverflowRow(QWidget):
     """One line of action items, the ones that do not fit in a ⋯ menu at its end."""
 
-    def __init__(self, parent: QWidget | None = None, spacing: int | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, spacing: int | None = None, *, right: bool = False) -> None:
+        """*right*: the items sit at the row's right end, as a page's foot does (the ⋯ after them either way)."""
         super().__init__(parent)
         self._items: list[_Item] = []
+        self._right = right
         self._gap = theme.Spacing.sm if spacing is None else spacing
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -69,22 +77,42 @@ class OverflowRow(QWidget):
         self.more.hide()
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._queued = False
+        self._toggling = False
 
-    def add(self, widget: QWidget, *, overflow_first: bool = False, menu_text: Callable[[], str] | None = None,
-            on_menu: Callable[[], None] | None = None) -> QWidget:
-        """Add *widget* at the row's end (before the ⋯). A widget that is not a button names its menu entry with
-        *menu_text* and runs *on_menu*."""
-        if not isinstance(widget, QAbstractButton) and (menu_text is None or on_menu is None):
-            raise ValueError("an item that is not a button needs menu_text and on_menu")
+    def add(self, widget: QWidget, *, overflow_first: bool = False, keep: bool = False,
+            menu_text: Callable[[], str] | None = None, on_menu: Callable[[], None] | None = None) -> QWidget:
+        """Add *widget* at the row's end (before the ⋯). *keep*: it never leaves the row (a primary action, or a
+        group such as a zoom control that means nothing as a menu entry). A widget that is neither kept nor a button
+        names its menu entry with *menu_text* and runs *on_menu*; a button with a menu of its own (*Edit ▾*) is a
+        submenu of the ⋯."""
+        if not keep and not isinstance(widget, QAbstractButton) and (menu_text is None or on_menu is None):
+            raise ValueError("an item that is not a button needs menu_text and on_menu, or keep=True")
+        wanted = not widget.isHidden()
         widget.setParent(self)
-        self._items.append(_Item(widget, overflow_first, menu_text, on_menu))
-        self._layout.insertWidget(len(self._items) - 1, widget)
+        self._items.append(_Item(widget, overflow_first, keep, menu_text, on_menu, wanted))
+        widget.installEventFilter(self)
+        # [items, stretch, ⋯] — or, at the right, [stretch, items, ⋯].
+        self._layout.insertWidget(len(self._items) - (0 if self._right else 1), widget)
         self._queue_fit()
         return widget
 
     def hidden_items(self) -> list[QWidget]:
-        """The items in the ⋯ menu now."""
-        return [it.widget for it in self._items if it.widget.isHidden()]
+        """The items in the ⋯ menu now (an item its page does not offer is in neither)."""
+        return [it.widget for it in self._items if it.wanted and it.widget.isHidden()]
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
+        """An item shown or hidden by its page, not by this row: what the page wants, and fit again."""
+        from PySide6.QtCore import QEvent
+
+        if not self._toggling and event.type() in (QEvent.ShowToParent, QEvent.HideToParent):
+            for it in self._items:
+                if it.widget is obj:
+                    it.wanted = event.type() == QEvent.ShowToParent
+                    self._queue_fit()
+        return super().eventFilter(obj, event)
+
+    def _wanted(self) -> list:
+        return [it for it in self._items if it.wanted]
 
     # ── sizes: what the row asks for does not change with what it shows ──
     def _natural(self, items) -> int:
@@ -93,11 +121,12 @@ class OverflowRow(QWidget):
 
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         height = max([it.widget.sizeHint().height() for it in self._items] + [self.more.sizeHint().height()])
-        return QSize(self._natural(self._items), height)
+        return QSize(self._natural(self._wanted()), height)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
-        first = self._items[0].widget.sizeHint().width() if self._items else 0
-        return QSize(first + self._gap + self.more.sizeHint().width(), self.sizeHint().height())
+        # What the row can never do without: the items kept on it (or its first item) and the ⋯.
+        kept = [it for it in self._wanted() if it.keep] or self._wanted()[:1]
+        return QSize(self._natural(kept) + self._gap + self.more.sizeHint().width(), self.sizeHint().height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
@@ -115,27 +144,38 @@ class OverflowRow(QWidget):
     def _fit(self) -> None:
         self._queued = False
         width = self.width()
-        shown = list(self._items)
+        wanted = self._wanted()
+        shown = list(wanted)
         if self._natural(shown) > width:
             more = self.more.sizeHint().width() + self._gap
-            order = [it for it in self._items if it.overflow_first] + \
-                [it for it in reversed(self._items) if not it.overflow_first]
+            order = [it for it in wanted if it.overflow_first and not it.keep] + \
+                [it for it in reversed(wanted) if not it.overflow_first and not it.keep]
             for it in order:
                 if len(shown) <= 1 or self._natural(shown) + more <= width:
                     break
                 shown.remove(it)
-        for it in self._items:
-            want = it in shown
-            if it.widget.isHidden() == want:
-                it.widget.setVisible(want)
-        self.more.setVisible(len(shown) < len(self._items))
+        self._toggling = True
+        try:
+            for it in self._items:
+                want = it in shown
+                if it.widget.isHidden() == want:
+                    it.widget.setVisible(want)
+        finally:
+            self._toggling = False
+        self.more.setVisible(len(shown) < len(wanted))
 
     def _fill_menu(self) -> None:
         self.menu.clear()
         for it in self._items:
-            if not it.widget.isHidden():
+            if not it.wanted or not it.widget.isHidden():
                 continue
-            if isinstance(it.widget, QAbstractButton) and it.menu_text is None:
+            own_menu = it.widget.menu() if isinstance(it.widget, (QToolButton, QPushButton)) else None
+            if own_menu is not None and it.menu_text is None:
+                sub = self.menu.addMenu(it.widget.text().replace("▾", "").strip())
+                sub.setEnabled(it.widget.isEnabled())
+                for action in own_menu.actions():
+                    sub.addAction(action)
+            elif isinstance(it.widget, QAbstractButton) and it.menu_text is None:
                 button = it.widget
                 action = self.menu.addAction(button.text())
                 action.setEnabled(button.isEnabled())

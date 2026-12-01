@@ -626,6 +626,33 @@ def dialog_primary_is_default(window: QWidget, binder=None) -> list[Finding]:
 SPEC_CHECKS = (spec_labels_clipped, spec_values_wrong, spec_disabled_without_reason, dialog_primary_is_default)
 
 
+def wrapped_buttons(window: QWidget) -> list[Finding]:
+    """Sibling action buttons spread over more than one line: two or more push or tool buttons with text (not check
+    boxes, radio buttons, list rows or a segmented control's segments) under one parent, whose centres lie more than
+    half a button's height apart. A row of actions stays on one line, what does not fit going into a ⋯ menu
+    (``widgets.overflow_row.OverflowRow``): a row that wraps or stacks no longer reads as one row of choices."""
+    from PySide6.QtWidgets import QCheckBox, QRadioButton
+
+    groups: dict[int, list[QAbstractButton]] = {}
+    for w in visible_widgets(window):
+        if not isinstance(w, QAbstractButton) or isinstance(w, (QCheckBox, QRadioButton)):
+            continue
+        if w.property("listRow") or w.objectName().startswith("Segment") or not w.text().strip():
+            continue
+        groups.setdefault(id(w.parentWidget()), []).append(w)
+    found = []
+    for buttons in groups.values():
+        if len(buttons) < 2:
+            continue
+        centres = sorted(b.mapTo(window, b.rect().center()).y() for b in buttons)
+        lines = 1 + sum(1 for a, b in zip(centres, centres[1:]) if b - a >= min(x.height() for x in buttons) // 2)
+        if lines > 1:
+            ordered = sorted(buttons, key=lambda b: (b.mapTo(window, QPoint(0, 0)).y(), b.mapTo(window, QPoint(0, 0)).x()))
+            found.append(Finding("wrapped buttons", _name(buttons[0].parentWidget()),
+                                 f"{len(buttons)} buttons on {lines} lines: {[b.text() for b in ordered]}"))
+    return found
+
+
 CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, scroll_slivers, wide_tables, double_carets,
           one_primary, labels_outside_controls, no_empty_band, *SPEC_CHECKS)

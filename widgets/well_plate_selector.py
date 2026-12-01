@@ -1762,8 +1762,9 @@ class WellPlateSelector(QWidget):
         self._grid.paintDragFinished.connect(self.paintDragFinished)
         root.addWidget(self._grid, 1)
 
-        self._actions = QHBoxLayout()
-        self._actions.setSpacing(theme.Spacing.sm)
+        # One line at any width (``widgets.overflow_row``): stacked one under another on a phone they took three lines.
+        from widgets.overflow_row import OverflowRow
+        self._actions_host = OverflowRow(self)
         self._btn_all = QPushButton("All 96")
         self._btn_all.setToolTip("Select all loaded wells")
         self._btn_invert = QPushButton("Invert")
@@ -1774,10 +1775,7 @@ class WellPlateSelector(QWidget):
         self._btn_clear.setToolTip("Clear the selection")
         for b in (self._btn_all, self._btn_invert, self._btn_clear):
             b.setCursor(Qt.PointingHandCursor)
-            self._actions.addWidget(b)
-        self._actions.addStretch(1)
-        self._actions_host = QWidget(self)
-        self._actions_host.setLayout(self._actions)
+            self._actions_host.add(b)
         root.addWidget(self._actions_host)
 
         self._btn_all.clicked.connect(self.selectAll)

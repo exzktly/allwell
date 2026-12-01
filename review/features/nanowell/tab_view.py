@@ -297,12 +297,15 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     on_rows(sec_stats, "control")
     on_rows(sec_qc, "qc_wells")
     qc_controls = build_qc_controls(ctx, sec_qc)
-    # The Problem popover, *One per well* and *Re-run anchored wells…* are one row of the QC section, with no caption.
-    class _Lead:
-        def add_row(self, caption, *widgets):
-            return sec_qc.add_row(caption, qc_controls.walk_btn, *widgets)
-
-    render_rows(_Lead(), [s for s in specs if s.id in ("qc_per_well", "qc_rerun")], binder, registry=reg)
+    # The Problem popover, *One per well* and *Re-run anchored wells…* are three rows of the QC section: the Problem a
+    # list row (its value, ›), One per well a switch, Re-run a button. As one row of three they wrapped on a phone,
+    # a page button, a left-hand check box and a command on two ragged lines.
+    sec_qc.add_scope("", qc_controls.walk_btn)
+    walk = {}
+    for spec_id in ("qc_per_well", "qc_rerun"):
+        walk.update(render_rows(sec_qc, [s for s in specs if s.id == spec_id], binder, registry=reg))
+    # The Problem row has no spec of its own: it is shown with the walk's settings, on the QC view only.
+    binder.attach_group(qc_controls.walk_btn, [walk["qc_per_well"]])
     on_band("queue")
 
 

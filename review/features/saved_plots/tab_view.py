@@ -602,37 +602,36 @@ def _build_saved_card(ctx, store, rec, *, is_first: bool = True,
 
     # Actions, on two lines: ordering and restoring above, then Rename, Export and Delete. One row of seven buttons set
     # the card's minimum width, which on a phone was wider than the screen and cut the plot off at the right.
-    actions = QHBoxLayout()
-    more = QHBoxLayout()
+    # One line at any width (``widgets.overflow_row``): Move up and down stay, the commands that do not fit go into a
+    # ⋯ menu at the row's end, Delete the first.
+    from widgets.overflow_row import OverflowRow
+    actions = OverflowRow(card)
     up_btn = buttons.icon_button("chevron-up", "Move up", card, kind=buttons.DEFAULT)
     up_btn.setToolTip("Move up")
     up_btn.setFixedWidth(_UP_BTN_W)
     up_btn.setEnabled(not is_first)
     up_btn.clicked.connect(lambda _=False, _id=rec.id: C.move_saved_plot(ctx, _id, True))
-    actions.addWidget(up_btn)
+    actions.add(up_btn, keep=True)
     down_btn = buttons.icon_button("chevron-down", "Move down", card, kind=buttons.DEFAULT)
     down_btn.setToolTip("Move down")
     down_btn.setFixedWidth(_DOWN_BTN_W)
     down_btn.setEnabled(not is_last)
     down_btn.clicked.connect(lambda _=False, _id=rec.id: C.move_saved_plot(ctx, _id, False))
-    actions.addWidget(down_btn)
+    actions.add(down_btn, keep=True)
     restore_btn = buttons.default("Restore settings", card)
     restore_btn.setToolTip("Re-apply these parameters and open the source tab.")
     restore_btn.clicked.connect(lambda _=False, _id=rec.id: C.restore_saved_plot(ctx, _id))
-    actions.addWidget(restore_btn)
+    actions.add(restore_btn)
     rename_btn = buttons.default("Rename", card)
     rename_btn.clicked.connect(lambda _=False, _id=rec.id, _t=rec.title: _rename(ctx, _id, _t))
-    more.addWidget(rename_btn)
+    actions.add(rename_btn)
     export_btn = buttons.default("Export…", card)
     export_btn.clicked.connect(lambda _=False, _id=rec.id: C.export_saved_plot(ctx, _id))
-    more.addWidget(export_btn)
-    more.addStretch(1)
+    actions.add(export_btn)
     del_btn = buttons.default("Delete", card)
     del_btn.clicked.connect(lambda _=False, _id=rec.id: C.delete_saved_plot(ctx, _id))
-    more.addWidget(del_btn)
-    actions.addStretch(1)
-    v.addLayout(actions)
-    v.addLayout(more)
+    actions.add(del_btn, overflow_first=True)
+    v.addWidget(actions)
 
     return card
 

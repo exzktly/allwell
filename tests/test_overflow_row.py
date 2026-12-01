@@ -77,3 +77,22 @@ def test_widening_brings_every_button_back(qtbot):
     row.resize(700, 40)
     row.fit()
     assert row.hidden_items() == [] and row.more.isHidden()
+
+
+def test_an_item_its_page_hides_is_neither_shown_nor_in_the_menu(qtbot):
+    """A page hides a command it does not offer (a spec's visible rule, a mode's own controls). Wrong
+    implementation: the row showing everything that fits, so the page's hidden command comes back."""
+    row, buttons, _ = _row(qtbot, 700)
+    buttons["Storage…"].hide()                                    # the page withdraws it
+    QApplication.processEvents()
+    row.fit()
+    assert buttons["Storage…"].isHidden() and buttons["Storage…"] not in row.hidden_items()
+    row.resize(360, 40)
+    row.fit()
+    row._fill_menu()
+    assert "Storage…" not in [a.text() for a in row.menu.actions()]
+    buttons["Storage…"].show()                                    # offered again
+    QApplication.processEvents()
+    row.resize(700, 40)
+    row.fit()
+    assert not buttons["Storage…"].isHidden()

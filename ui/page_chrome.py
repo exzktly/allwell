@@ -14,7 +14,7 @@ title at the top left, cards, and one row of actions at the foot.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ui import text_roles
 from ui import theme
@@ -83,13 +83,18 @@ class ActionRow(QWidget):
         row.setSpacing(theme.Spacing.sm)
         self._reason = text_roles.help_text("", self)
         row.addWidget(self._reason, 1)
-        row.addStretch(1)        # holds the buttons at the right while the reason is hidden
+        # The buttons on one line at the right at any width (``widgets.overflow_row``): the primary always shows, and
+        # its neighbours that do not fit (on a phone) are a ⋯ menu beside it. They wrapped onto two or three lines.
+        from widgets.overflow_row import OverflowRow
+        self._buttons = OverflowRow(self, right=True)
         for other in others:
-            other.setParent(self)
-            row.addWidget(other)
+            if isinstance(other, QAbstractButton):
+                self._buttons.add(other)
+            else:
+                self._buttons.add(other, keep=True)       # a non-button neighbour has no menu entry to become
         self._primary = primary
-        primary.setParent(self)
-        row.addWidget(primary)
+        self._buttons.add(primary, keep=True)
+        row.addWidget(self._buttons, 1)
         self._reason_text = ""
         primary.installEventFilter(_FollowEnabled(self))
         self._sync()

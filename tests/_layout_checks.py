@@ -683,7 +683,8 @@ def squeezed_chrome(window: QWidget) -> list[Finding]:
     Review / Analyze / Datasets bar among them — given less width than its least (its minimum size hint): its label is
     pressed against its edges or cut. Sideways the page slots joined the top bar and left the mode bar 243 px of the 252
     its labels need, "Datasets" against its edge, and no check saw it: nothing in it lies past an edge or in a scroll
-    area. The chrome is the bar that holds the mode bar and the strip named ``PhoneStrip``."""
+    area. The chrome is the bar that holds the mode bar and the strip named ``PhoneStrip``. A control whose width was
+    fixed on purpose is not squeezed: the layout gave it what it was told to have."""
     from widgets.mode_bar import ModeBar
 
     hosts = []
@@ -701,6 +702,8 @@ def squeezed_chrome(window: QWidget) -> list[Finding]:
                 continue
             if not (isinstance(w, (QAbstractButton, ModeBar))):
                 continue
+            if w.minimumWidth() == w.maximumWidth():
+                continue        # its width was set on purpose (sideways ☰ and ⋯ are 44 pt squares), not squeezed
             least = w.minimumSizeHint().width()
             if least > 0 and w.width() < least:
                 text = _plain(w.text()) if isinstance(w, QAbstractButton) else ""

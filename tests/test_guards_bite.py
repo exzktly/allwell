@@ -6796,13 +6796,40 @@ def test_squeezed_chrome_check_catches_a_mode_bar_given_less_than_its_labels_nee
     other = QPushButton("A long label outside the chrome", win)
     other.setFixedWidth(40)
     col.addWidget(other)
+    bar_lay.setContentsMargins(0, 0, 0, 0)
+    bar_lay.setSizeConstraint(QHBoxLayout.SetNoConstraint)
+    col.setSizeConstraint(QVBoxLayout.SetNoConstraint)
     win.show()
     least = bar.minimumSizeHint().width()
-    bar.setFixedWidth(least - 9)
+    bar_host.setFixedWidth(least - 9)               # the layout gives the bar less than its labels need
     for _ in range(3):
         QApplication.processEvents()
+    assert bar.width() < least
     assert [f.check for f in lc.squeezed_chrome(win)] == ["squeezed"]
-    bar.setFixedWidth(least)
+    bar_host.setFixedWidth(least)
+    for _ in range(3):
+        QApplication.processEvents()
+    assert lc.squeezed_chrome(win) == []
+
+
+def test_squeezed_chrome_check_leaves_a_control_fixed_narrower_on_purpose(qtbot):
+    """Sideways the phone's ☰ and ⋯ are fixed 44 pt squares, a point under their icon's hint, by design: no finding."""
+    from PySide6.QtWidgets import QApplication, QHBoxLayout, QToolButton, QWidget
+
+    from tests import _layout_checks as lc
+    from widgets.mode_bar import ModeBar
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    lay = QHBoxLayout(win)
+    menu = QToolButton(win)
+    menu.setText("Menu")
+    menu.setFixedWidth(max(1, menu.minimumSizeHint().width() - 1))
+    bar = ModeBar(win)
+    bar.addSegment("Review")
+    lay.addWidget(menu)
+    lay.addWidget(bar)
+    win.show()
     for _ in range(3):
         QApplication.processEvents()
     assert lc.squeezed_chrome(win) == []

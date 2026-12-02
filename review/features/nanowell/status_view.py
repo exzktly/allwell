@@ -11,8 +11,11 @@ The line holds one chip per condition that applies, in that order, each reading 
 ``Excluded: 2 wells``, ``Window: 1.2–3.4 ›``, ``Cell Gating: 1,204 cells left out ›``, ``Resolve: 3 of 17 · B04 at
 24h ›``), then **Details** where the view offers it (``details_view``), and is not shown at all when it holds none of
 them. It is one line at any width (``widgets.overflow_row``): the chips that do not fit are entries of a ⋯ menu before
-Details, which always shows. Wrapping, the chips had stood two lines deep on a phone over the Details line, and
-taken a quarter of the screen from the figure. A chip opens the page that owns its condition:
+Details, which shows while it fits. Wrapping, the chips had stood two lines deep on a phone over the Details line,
+and taken a quarter of the screen from the figure. In phone layout, in any orientation, the line is not under the
+figure at all: it joins the window's bottom strip after the page, Wells, Controls and Share slots (``form_registry``
+kind ``strip``, ``ui.phone_shell``), where whatever does not fit — upright, usually all of it, Details too — is in
+its ⋯; on its own line it had left Details alone above the strip with the rest of the line empty. A chip opens the page that owns its condition:
 
 * **Subset** — the Subset's Conditions page in the inspector (the band's *Conditions ›*);
 * **Excluded** — the menu of the wells to bring back, the same menu *Excluded (n)* on the band holds;
@@ -38,6 +41,7 @@ from review.core import inspector_panels as panels
 from review.core import inspector_service as svc
 from review.core.inspector_panels import CHEVRON
 from ui import buttons
+from widgets import form_registry
 from widgets.overflow_row import OverflowRow
 
 #: The chips, in the order they are read.
@@ -155,7 +159,11 @@ def build_status_line(ctx, parent: QWidget, *, window_page: QWidget, resolve_pag
     *resolve_page* are the widgets the Window and Resolve chips open, built hidden and in no layout by the page;
     *details* (``details_view.Details``) puts its button at the line's end, kept there whatever the width.
     Registers ``_nw_status_line``, ``_nw_status_<key>`` per chip and ``_nw_status_refresh``."""
-    host = OverflowRow(parent)
+    # In phone layout the line joins the window's bottom strip, after its page, Wells, Controls and Share slots
+    # (``form_registry`` kind ``strip``); there it may hold everything in its ⋯, Details too, so the strip's own
+    # slots never give way to it.
+    host = OverflowRow(parent, may_empty=True)
+    form_registry.declare(host, "strip")
     chips: dict[str, QToolButton] = {}
     for key in CHIPS:
         chip = buttons.tool_button(host)

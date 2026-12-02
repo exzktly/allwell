@@ -54,10 +54,14 @@ class _Item:
 class OverflowRow(QWidget):
     """One line of action items, the ones that do not fit in a ⋯ menu at its end."""
 
-    def __init__(self, parent: QWidget | None = None, spacing: int | None = None, *, right: bool = False) -> None:
-        """*right*: the items sit at the row's right end, as a page's foot does (the ⋯ after them either way)."""
+    def __init__(self, parent: QWidget | None = None, spacing: int | None = None, *, right: bool = False,
+                 may_empty: bool = False) -> None:
+        """*right*: the items sit at the row's right end, as a page's foot does (the ⋯ after them either way).
+        *may_empty*: when even the kept items do not fit, they go into the ⋯ too, last, and the row can be its ⋯ alone
+        — a status line lent to a phone's bottom strip beside the strip's own slots, which must not give way to it."""
         super().__init__(parent)
         self._items: list[_Item] = []
+        self._may_empty = may_empty
         self._right = right
         self._gap = theme.Spacing.sm if spacing is None else spacing
         # The line of items, inside a column whose first slot holds a leading widget when it does not fit beside them.
@@ -197,7 +201,7 @@ class OverflowRow(QWidget):
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         # What the row can never do without: the items kept on it (or its first item) and the ⋯.
         # Each at its own least width (a field gives way), not the width it would like.
-        kept = [it for it in self._wanted() if it.keep] or self._wanted()[:1]
+        kept = [] if self._may_empty else [it for it in self._wanted() if it.keep] or self._wanted()[:1]
         least = sum(it.widget.minimumSizeHint().width() for it in kept) + self._gap * max(0, len(kept) - 1)
         # The leading widget can go above the items, so it adds nothing to the least width.
         return QSize(least + self._gap + self.more.sizeHint().width(), self.sizeHint().height())
@@ -246,8 +250,10 @@ class OverflowRow(QWidget):
             more = self.more.sizeHint().width() + self._gap
             order = [it for it in wanted if it.overflow_first and not it.keep] + \
                 [it for it in reversed(wanted) if not it.overflow_first and not it.keep]
+            if self._may_empty:
+                order += [it for it in reversed(wanted) if it.keep]       # the kept ones last, and only when they must
             for it in order:
-                if len(shown) <= 1 or self._natural(shown) + more <= width:
+                if len(shown) <= (0 if self._may_empty else 1) or self._natural(shown) + more <= width:
                     break
                 shown.remove(it)
         self._toggling = True

@@ -1755,8 +1755,11 @@ def test_every_kind_phone_layout_adapts_is_watched_and_dispatched(qapp):
     block.setStacked = lambda _on: None
     custom = QWidget(host)
     form_registry.register(custom, lambda _on: None)      # a view's own form
+    from widgets.overflow_row import OverflowRow
+    status_row = OverflowRow(host, may_empty=True)
+    form_registry.declare(status_row, "strip")            # a page's status row, as Nanowells declares its own
     widgets = [ControlBand(host), MplToolbar(canvas, host), Stepper(host), block, custom, canvas,
-               info_icon(host, "An explanation")]
+               info_icon(host, "An explanation"), status_row]
     named = {ps._adapt_kind(w) for w in widgets}
     assert named == set(ps.ADAPTED_KINDS), named
     assert all(ps._phone_relevant(w) for w in widgets)
@@ -2472,3 +2475,63 @@ def test_upright_share_is_its_glyph_and_sideways_it_is_worded(qapp, app_sheet):
     assert shell.share_button.text() == SHARE_GLYPH
     shell._place_page_controls(landscape=True)
     assert shell.share_button.text() == SHARE_TEXT
+
+
+def test_sideways_the_page_slots_stay_in_the_foot_strip(qapp, app_sheet):
+    """Sideways the page menu, Wells, Controls and Share had joined the top bar, where they squeezed Review / Analyze
+    / Datasets below their labels (243 px of 252 on a 936 px phone) and left a page's status row alone at the foot.
+    They stay in the strip at the window's foot in every orientation."""
+    win = _window()
+    QVBoxLayout(win)
+    shell = _shell(win)
+    for landscape in (False, True):
+        shell._place_page_controls(landscape=landscape)
+        assert all(b.parentWidget() is shell._strip for b in shell.strip_buttons()), landscape
+        assert shell._strip.layout().indexOf(shell.page_button) == 0
+
+
+def test_a_page_s_status_row_joins_the_strip_while_its_page_shows_and_goes_home_after(qapp, app_sheet):
+    """A page's status row (``form_registry`` kind ``strip``: the Nanowells chips and Details) is lent to the foot
+    strip after Share while its page is on screen, its buttons as tall as the slots, and goes back to its place in
+    its page when the page goes or phone layout ends — on its own line it had left Details alone above the strip."""
+    from PySide6.QtWidgets import QPushButton
+
+    from core import phone_layout
+    from widgets import form_registry
+    from widgets.overflow_row import OverflowRow
+
+    win = _window()
+    QVBoxLayout(win)
+    shell = _shell(win)
+    page = QWidget(win)
+    page_lay = QVBoxLayout(page)
+    figure = QLabel("figure", page)
+    page_lay.addWidget(figure)
+    row = OverflowRow(page, may_empty=True)
+    details = QPushButton("Details · ⚠ 2")
+    row.add(details, keep=True)
+    form_registry.declare(row, "strip")
+    page_lay.addWidget(row)
+    page_lay.addWidget(QLabel("after", page))
+    win.layout().addWidget(page)
+    _pump(qapp)
+    phone_layout.set_on(True)
+    try:
+        shell._place_page_controls(landscape=False)
+        shell._lend_strip_row(True)
+        assert row.parentWidget() is shell._strip
+        lay = shell._strip.layout()
+        assert lay.indexOf(row) > lay.indexOf(shell.share_button)
+        assert details.minimumHeight() == details.maximumHeight() == shell.pt(phone_layout.TOUCH_MIN_PT)
+        page.hide()                                   # another page is shown
+        shell._lend_strip_row(True)
+        assert row.parentWidget() is page and page_lay.indexOf(row) == 1
+        assert details.maximumHeight() > shell.pt(phone_layout.TOUCH_MIN_PT)
+        page.show()
+        _pump(qapp)
+        shell._lend_strip_row(True)
+        assert row.parentWidget() is shell._strip
+        shell._adapt_strip(row, False)                # leaving phone layout
+        assert row.parentWidget() is page and page_lay.indexOf(row) == 1
+    finally:
+        phone_layout.set_on(False)

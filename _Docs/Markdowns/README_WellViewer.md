@@ -6822,8 +6822,10 @@ its well, so the nanowell selected before is let go and the site detail closes; 
 **Cell Gating** (how many cells Home's Cell Gating leaves out) and **Resolve** (where a Resolve walk is). Press a
 chip to open what owns it: the Subset's conditions, the menu that brings excluded wells back, the Window's page,
 Home ▸ Cell Gating, or the Resolve walk's guide. On the Distribution the row ends in **Details** (below). The row is
-always one line: when its chips do not all fit — on a phone, most often — the ones that do not are in the **⋯** menu
-at its end, and Details stays. With nothing applying and no Details there is no row.
+always one line: when its chips do not all fit, the ones that do not are in the **⋯** menu at its end, and Details
+stays. With nothing applying and no Details there is no row. In phone layout the row is not under the figure: it
+joins the bar at the bottom after **Share**, and what does not fit there — upright, usually all of it, Details too —
+is in its **⋯**.
 
 **Each view shows only the controls it uses.** A control with no role on a view is not shown, on the band or in the inspector: the **QC** and
 **Identity** views draw no nanowell's value, so Metric, Channel, the Subset (with its editor, if
@@ -11503,9 +11505,12 @@ scrolls sideways. The table builder and the Generate, Crop, ON threshold, Save a
 zoom controls are under **⚙ Controls**, with Generate first. The table is redrawn
 to fit when you turn the phone or switch layouts.
 
-Holding the phone sideways, the top bar and the bottom bar become one slimmer
-bar along the top, the sidebar is a narrower panel, and **Wells** and
-**⚙ Controls** open as a panel on the right. Plots keep a
+Holding the phone sideways, the top bar is slimmer, the page menu, **Wells**,
+**⚙ Controls** and **Share** stay in the bar at the bottom, the sidebar is a
+narrower panel, and **Wells** and **⚙ Controls** open as a panel on the right.
+On a page with a row of its own under the figure — Nanowells' **Subset**,
+**Excluded** and **Details** — that row joins the bottom bar after **Share**, in
+any orientation; what does not fit is in its **⋯** (upright, usually all of it). Plots keep a
 readable height and the page scrolls, rather than squashing several plots into
 the screen's height.
 

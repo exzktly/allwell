@@ -47,7 +47,7 @@ from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtGui import QAction, QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QApplication, QComboBox, QLabel,
-    QLineEdit, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QLineEdit, QMenu, QToolButton, QVBoxLayout, QWidget,
 )
 import shiboken6
 
@@ -535,7 +535,7 @@ def scale_canvases(factor: float) -> int:
 #: that has one, so a kind added here is both watched and adapted; a kind that
 #: ``_ADAPTERS`` lacks fails ``tests/test_phone_layout.py``.
 ADAPTED_KINDS = frozenset(
-    ("controls", "toolbar", "stepper", "canvas", "hint", form_registry.CUSTOM))
+    ("controls", "toolbar", "stepper", "canvas", "hint", "strip", form_registry.CUSTOM))
 
 
 def _adapt_kind(w: QWidget) -> str | None:
@@ -1045,8 +1045,9 @@ LANDSCAPE_BAR_PT = phone_layout.TOUCH_MIN_PT
 LANDSCAPE_BAR_BUTTON_PT = LANDSCAPE_BAR_PT - theme.Spacing.xs
 #: The padding either side of each mode's label in the compact mode bar. Upright
 #: the bar holds ☰, Back, the three modes and ⋯ across 390 pt: at 12 pt a side
-#: Back did not fit, and 9 still leaves "Datasets" its full label.
-MODE_PAD_PT = 9
+#: Back did not fit, and at 9 the bar was given 242 px of the 252 its labels
+#: need, "Datasets" pressed against its edge; 6 leaves every label its room.
+MODE_PAD_PT = 6
 #: Half the finest step of the spacing scale: the sliver a bar leaves round a
 #: button that is one step shorter than it, and the narrow edge of the tab strip.
 HALF_STEP_PT = theme.Spacing.xs // 2
@@ -1396,14 +1397,16 @@ class PhoneShell(QObject):
                             ("controls", self.controls_button), ("share", self.share_button)):
             chrome.adopt(key, button)
 
-        self._band_spacer = QWidget()
-        self._band_spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        #: A page's status row lent to the strip (``_lend_strip_row``), and where it came from: its page, the
+        #: page's layout, its index there.
+        self._strip_row: QWidget | None = None
+        self._strip_row_home: tuple = (None, None, -1)
 
-        # Upright, the bar has room for ☰, the three modes and ⋯ and no more,
-        # so the page menu, Wells and Controls take a strip of their own at the
+        # The bar has room for ☰, the three modes and ⋯ and no more, so the
+        # page menu, Wells, Controls and Share take a strip of their own at the
         # *foot* of the window — the part of a phone a thumb reaches without
-        # shifting its grip, and the edge the two sheets rise from. Sideways
-        # they join the bar (``_place_page_controls``).
+        # shifting its grip, and the edge the two sheets rise from — upright
+        # and sideways alike (``_place_page_controls``).
         from PySide6.QtWidgets import QHBoxLayout
         self._strip = QWidget()
         self._strip.setObjectName("PhoneStrip")
@@ -1433,8 +1436,6 @@ class PhoneShell(QObject):
             layout.insertWidget(at, self.menu_button)
             for i, b in enumerate(self._history_buttons()):
                 layout.insertWidget(at + 1 + i, b)
-            bar_at = layout.indexOf(self._h.mode_bar) if self._h.mode_bar else at
-            layout.insertWidget(bar_at + 1, self._band_spacer)
             layout.addWidget(self.options_button)
             host = band.parentWidget()
             host_lay = host.layout() if host is not None else None
@@ -1507,27 +1508,22 @@ class PhoneShell(QObject):
     def _phone_only(self) -> list[QWidget]:
         return [self.menu_button, *self._history_buttons(), self.page_button,
                 self.wells_button, self.controls_button, self.share_button,
-                self._band_spacer, self.options_button, self._strip]
+                self.options_button, self._strip]
 
     def _place_page_controls(self, *, landscape: bool) -> None:
         """The page menu, Wells, Controls and Share: in the strip at the
-        window's foot upright, in the bar sideways."""
+        window's foot, upright and sideways. Sideways they had joined the bar,
+        which then squeezed Review / Analyze / Datasets below their labels'
+        width, and left a page's status row alone on a line of its own at the
+        foot; in the strip, that row follows them (``_lend_strip_row``)."""
         strip_lay = self._strip.layout()
-        band = self._h.band
-        band_lay = band.layout() if band is not None else None
-        if landscape and band_lay is not None:
-            at = band_lay.indexOf(self._band_spacer)
-            for i, b in enumerate(self.strip_buttons()):
-                band_lay.insertWidget(at + i, b, 0, Qt.AlignVCenter)
-        else:
-            strip_lay.insertWidget(0, self.page_button, 1)
-            strip_lay.addWidget(self.wells_button)
-            strip_lay.addWidget(self.controls_button)
-            strip_lay.addWidget(self.share_button)
+        strip_lay.insertWidget(0, self.page_button, 1)
+        for i, b in enumerate((self.wells_button, self.controls_button, self.share_button)):
+            strip_lay.insertWidget(1 + i, b)
         # Upright the strip holds four slots on a screen ~430 px wide, and a page
         # named "Response Curves" needs ~150 px of it: measured, a worded Share
         # squeezed the page button to ~105 px. Upright, Share is its glyph alone
-        # (its name in the tooltip and accessible name); sideways, in the bar,
+        # (its name in the tooltip and accessible name); sideways, where the strip is long,
         # it is worded.
         self.share_button.setText(SHARE_TEXT if landscape else SHARE_GLYPH)
         # Controls likewise: its drawn gear alone upright, where the page button needs the room — measured, the
@@ -1700,7 +1696,7 @@ class PhoneShell(QObject):
     _ADAPTERS = {"controls": "_adapt_controls", "toolbar": "_adapt_toolbar",
                  "stepper": "_adapt_stepper",
                  "canvas": "_adapt_canvas", "hint": "_adapt_hint",
-                 form_registry.CUSTOM: "_adapt_custom"}
+                 "strip": "_adapt_strip", form_registry.CUSTOM: "_adapt_custom"}
 
     @staticmethod
     def _adapt_hint(w: QWidget, on: bool) -> None:
@@ -1723,6 +1719,59 @@ class PhoneShell(QObject):
         apply = form_registry.custom_apply(w)
         if apply is not None:
             apply(on)
+
+    def _adapt_strip(self, w: QWidget, on: bool) -> None:
+        """A page's status row joins the bottom strip while its page is on screen (:meth:`_lend_strip_row`, run by
+        :meth:`refresh`); leaving phone layout gives it back to its page."""
+        if on:
+            self._refresh_soon.start()
+        elif w is self._strip_row:
+            self._give_strip_row_back()
+
+    def _lend_strip_row(self, review: bool) -> None:
+        """Put the status row of the Review page on screen (``form_registry`` kind ``strip``) at the end of the bottom
+        strip, after Share, and give back one whose page has gone. On its own line under the figure it had left
+        Details alone above the strip, the rest of the line empty; in the strip it takes the room the slots leave,
+        and what does not fit is in its own ⋯ (``widgets.overflow_row``, *may_empty*)."""
+        lent = self._strip_row
+        if lent is not None:
+            try:
+                home = self._strip_row_home[0]
+                if review and phone_layout.is_on() and home.isVisible():
+                    return                                     # its page is still the one on screen
+            except RuntimeError:
+                swallowed()  # its page is gone
+            self._give_strip_row_back()
+        if not (review and phone_layout.is_on()):
+            return
+        for w in form_registry.declared("strip"):
+            home = w.parentWidget()
+            if home is None or not home.isVisible():
+                continue
+            lay = home.layout()
+            at = lay.indexOf(w) if lay is not None else -1
+            if at < 0:
+                continue
+            self._strip_row, self._strip_row_home = w, (home, lay, at)
+            self._strip.layout().addWidget(w, 0)
+            # Its buttons as tall as the strip's slots, so the line reads as one row of slots.
+            for b in w.findChildren(QAbstractButton):
+                b.setFixedHeight(self.pt(phone_layout.TOUCH_MIN_PT))
+            return
+
+    def _give_strip_row_back(self) -> None:
+        """Put the lent status row back where its page built it."""
+        w, (_home, lay, at) = self._strip_row, self._strip_row_home
+        self._strip_row, self._strip_row_home = None, (None, None, -1)
+        try:
+            if w is not None and lay is not None:
+                self._strip.layout().removeWidget(w)
+                for b in w.findChildren(QAbstractButton):
+                    b.setMinimumHeight(0)
+                    b.setMaximumHeight(16_777_215)                  # Qt's QWIDGETSIZE_MAX: its own height again
+                lay.insertWidget(at, w)
+        except RuntimeError:
+            swallowed()  # the page, or the row, is gone
 
     def _adapt_controls(self, w: QWidget, on: bool) -> None:
         """A page's controls go to the Controls sheet: hidden in the page."""
@@ -2787,9 +2836,9 @@ class PhoneShell(QObject):
             self.page_button.setText(self._current_section_label())
         self.page_button.setEnabled(not review or bar is not None)
         self._sync_wells_label()
-        land = bool(self._landscape)
-        self._strip.setVisible((review or tools or views) and not land
+        self._strip.setVisible((review or tools or views)
                                and any(b.isVisibleTo(self._strip) for b in self.strip_buttons()))
+        self._lend_strip_row(review)
         if not review:
             self.close_sheets()
         else:

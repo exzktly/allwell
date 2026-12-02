@@ -6773,3 +6773,36 @@ def test_cut_off_check_leaves_a_scrolling_area_to_its_scroll_bar(qtbot):
     QApplication.processEvents()
     assert area.horizontalScrollBar().isVisibleTo(win)
     assert lc.cut_off_controls(win) == []
+
+
+def test_squeezed_chrome_check_catches_a_mode_bar_given_less_than_its_labels_need(qtbot):
+    """A mode bar in a bar too narrow for it fires (the sideways phone: 243 px of 252); the same bar with room, and a
+    narrow button outside the window's chrome, do not."""
+    from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+    from widgets.mode_bar import ModeBar
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    col = QVBoxLayout(win)
+    bar_host = QWidget(win)
+    bar_lay = QHBoxLayout(bar_host)
+    bar = ModeBar(bar_host)
+    for name in ("Review", "Analyze", "Datasets"):
+        bar.addSegment(name)
+    bar_lay.addWidget(bar)
+    col.addWidget(bar_host)
+    other = QPushButton("A long label outside the chrome", win)
+    other.setFixedWidth(40)
+    col.addWidget(other)
+    win.show()
+    least = bar.minimumSizeHint().width()
+    bar.setFixedWidth(least - 9)
+    for _ in range(3):
+        QApplication.processEvents()
+    assert [f.check for f in lc.squeezed_chrome(win)] == ["squeezed"]
+    bar.setFixedWidth(least)
+    for _ in range(3):
+        QApplication.processEvents()
+    assert lc.squeezed_chrome(win) == []

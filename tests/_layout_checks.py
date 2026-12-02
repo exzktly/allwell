@@ -678,9 +678,40 @@ def wrapped_buttons(window: QWidget) -> list[Finding]:
     return found
 
 
+def squeezed_chrome(window: QWidget) -> list[Finding]:
+    """A control of the window's own chrome — the top bar and the foot strip phone layout puts round every page, the
+    Review / Analyze / Datasets bar among them — given less width than its least (its minimum size hint): its label is
+    pressed against its edges or cut. Sideways the page slots joined the top bar and left the mode bar 243 px of the 252
+    its labels need, "Datasets" against its edge, and no check saw it: nothing in it lies past an edge or in a scroll
+    area. The chrome is the bar that holds the mode bar and the strip named ``PhoneStrip``."""
+    from widgets.mode_bar import ModeBar
+
+    hosts = []
+    for bar in window.findChildren(ModeBar):
+        if bar.isVisibleTo(window) and bar.parentWidget() is not None:
+            hosts.append(bar.parentWidget())
+    hosts += [w for w in window.findChildren(QWidget, "PhoneStrip") if w.isVisibleTo(window)]
+    found = []
+    for host in hosts:
+        lay = host.layout()
+        if lay is None:
+            continue
+        for w in host.findChildren(QWidget):
+            if not w.isVisibleTo(window) or w.parentWidget() is not host:
+                continue
+            if not (isinstance(w, (QAbstractButton, ModeBar))):
+                continue
+            least = w.minimumSizeHint().width()
+            if least > 0 and w.width() < least:
+                text = _plain(w.text()) if isinstance(w, QAbstractButton) else ""
+                found.append(Finding("squeezed", _name(w), f"{w.width()}px of the {least}px its content needs"
+                                                           + (f": {text[:30]!r}" if text else "")))
+    return found
+
+
 CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, scroll_slivers, wide_tables, double_carets,
-          one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, *SPEC_CHECKS)
+          one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, squeezed_chrome, *SPEC_CHECKS)
 
 #: The design language's checks: a finding of one of these is held by ``DESIGN_PENDING`` in
 #: ``tests/test_every_page_renders.py`` until its tracker row converts the page.

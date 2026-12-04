@@ -30,7 +30,7 @@ _scatter_gates_for_axes = _lazy("review.features.scatter.collect", "gates_for_ax
 _scatter_axis_metric_key = _lazy("review.features.scatter.controller", "scatter_axis_metric_key")
 _scatter_axis_channel = _lazy("review.features.scatter.controller", "scatter_axis_channel")
 _scatter_col_for_axis = _lazy("review.features.scatter.controller", "col_for_scatter_axis")
-_scatter_sync_agg_stat_combos = _lazy("review.features.scatter.controller", "sync_scatter_agg_stat_combos")
+_scatter_agg_stats = _lazy("review.features.scatter.controller", "scatter_agg_stats")
 resolve_bar_timepoints = _lazy("review.features.barplot.renderer", "resolve_bar_timepoints")
 _collect_bar_items_for_app = _lazy("review.features.barplot.collect", "collect_bar_items_for_app")
 # The Line tab's own collector, for the same reason the bar one is bound here:
@@ -954,27 +954,13 @@ def export_scatter_data(ctx) -> None:
 
 def export_scatter_agg_data(ctx) -> None:
     """Export aggregate scatter plot data to CSV."""
-    # Keep the legacy stat combos in sync with the new per-axis
-    # (channel, property) state — the export reads from those.
     try:
-        _scatter_sync_agg_stat_combos(ctx)
-    except Exception:
-        swallowed()  # was: pass (silent except)
+        stat_x, stat_y = _scatter_agg_stats(ctx)        # from each axis's (channel, property) on the Axes page
 
-    try:
-        stat_x = ctx.widgets.get_or_none("_scatter_agg_stat_x_cb").currentText()
-        stat_y = ctx.widgets.get_or_none("_scatter_agg_stat_y_cb").currentText()
-
-        selected_timepoints: list[float] = []
-        tp_checks = ctx.runtime.scatter.agg_tp_checks
-        if tp_checks:
-            for tp_str, widget in tp_checks.items():
-                try:
-                    if widget.isChecked():
-                        selected_timepoints.append(float(tp_str))
-                except Exception:
-                    swallowed()  # was: pass (silent except)
-            selected_timepoints.sort()
+        # The page's Timepoints picker writes ``agg_tp_selections`` ({tp: ticked}), which the redraw reads too.
+        # This read ``agg_tp_checks``, which nothing writes, so every export stopped at the warning below.
+        selected_timepoints = sorted(
+            float(tp_str) for tp_str, ticked in (ctx.runtime.scatter.agg_tp_selections or {}).items() if ticked)
 
         if not selected_timepoints:
             _warn(ctx.window, "Export", "Please select at least one timepoint.")

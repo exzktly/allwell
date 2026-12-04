@@ -17,7 +17,7 @@ from review.core.ui_helpers import set_combo_values as _set_combo_values
 from review.core.ui_helpers import multiselect_button_text
 from review.core.selection_controller import has_plottable_selection
 from review.core.channel_state_controller import (
-    col_for_scatter_axis, get_fluor_gate, ratio_label_for,
+    col_for_scatter_axis, get_fluor_gate,
 )
 from review.domain.ratio_models import is_ratio_key
 from pipeline.shape_features import is_shape_column
@@ -464,24 +464,18 @@ def redraw_scatter_orchestrate(ctx) -> None:
 
 def redraw_scatter_agg_orchestrate(ctx) -> None:
     """Redraw the aggregate scatter plot with current selections."""
-    stat_x_var = ctx.widgets.get_or_none("_scatter_agg_stat_x_var")
-    if stat_x_var is None:
-        return
+    if ctx.widgets.get_or_none("_scatter_agg_canvas") is None:
+        return                  # the aggregate page is not built yet
     if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
         binder.refresh()        # the Wells page's axis pickers (``controls.SPECS``) follow every state change
     if _observations.drew_nanowells(ctx, "aggregate"):
         return
     clear_cut_status(ctx)   # before every exit below, not only the drawn one
-    # Sync the hidden stat-string combos with the new per-axis
-    # (channel, metric) state so downstream code (export_service,
-    # save-figure helpers) sees a coherent view.
-    sync_scatter_agg_stat_combos(ctx)
     ax_agg = ctx.widgets.get_or_none("_ax_scatter_agg")
     agg_canvas = ctx.widgets.get_or_none("_scatter_agg_canvas")
+    # Outside the ``try`` below: a failure to compose the statistics is a defect to raise, not a figure to leave.
+    stat_x, stat_y = scatter_agg_stats(ctx)
     try:
-        stat_x = stat_x_var.currentText()
-        stat_y = ctx.widgets.get_or_none("_scatter_agg_stat_y_var").currentText()
-
         agg_tp_selections = ctx.runtime.scatter.agg_tp_selections
         if not agg_tp_selections:
             ax_agg.clear()
@@ -546,14 +540,6 @@ def on_scatter_agg_axis_change(ctx, axis: str) -> None:
 
 def update_scatter_menus(ctx) -> None:
     """Populate scatter plot dropdowns with available channels and timepoints."""
-    # Channel options for both scatter tabs: real fluor channels +
-    # ratio labels. Drops the legacy "(spots)" channel variants — the
-    # per-axis Property combo now expresses smFISH count via the
-    # ``smFISH Count`` metric entry, so we no longer overload the
-    # channel column with aggregation flavour.
-    channels = list(ctx.state.channel.fluor_channels) if ctx.state.channel.fluor_channels else ["gfp"]
-    ratio_labels = [ratio_label_for(ctx, r) for r in ctx.state.channel.ratio_metrics]
-
     # The Channel lists (the per-cell scatter's with shape features and a nanowell's own metrics, the aggregate's with
     # fluorescence and ratios only) are ``_axes.channel_options``; a stored choice that is gone falls back to the page's
     # default for the axis (``_axes.axis_channel``), written back here so the state says what is shown.
@@ -586,26 +572,6 @@ def update_scatter_menus(ctx) -> None:
     if (binder := ctx.widgets.get_or_none("_scatter_binder")) is not None:
         binder.refresh()
 
-    # Legacy stat-string combos — kept hidden but in sync so old
-    # exporters and the save-figure helpers continue to work.
-    statistics: list[str] = []
-    for ch in channels:
-        statistics.append(f"Mean Fluorescence {ch.upper()}")
-        statistics.append(f"Fraction On {ch.upper()}")
-        statistics.append(f"Events On {ch.upper()}")
-        if ch in ctx.state.channel.smfish_channels:
-            statistics.append(f"smFISH Count {ch.upper()}")
-    for ratio_label in ratio_labels:
-        statistics.append(f"Mean Ratio {ratio_label}")
-    for cb_attr in ("_scatter_agg_stat_x_cb", "_scatter_agg_stat_y_cb"):
-        cb = ctx.widgets.get_or_none(cb_attr)
-        if cb is None:
-            continue
-        _set_combo_values(cb, statistics or ["Mean Fluorescence GFP"])
-    # Sync the legacy stat combos to whatever the new per-axis combos
-    # express right now.
-    sync_scatter_agg_stat_combos(ctx)
-
     # Update timepoint selections for aggregate scatter — preserve the user's
     # checks across refreshes (same rationale as the per-cell picker above): a
     # well add/remove must not reset the timepoint filter. New tps default
@@ -619,26 +585,12 @@ def update_scatter_menus(ctx) -> None:
 
 
 
-def sync_scatter_agg_stat_combos(ctx) -> None:
-    """Mirror the new per-axis (channel, metric) state into the legacy
-    ``_scatter_agg_stat_x/y_cb`` string combos so any code path that still
-    reads them (export_service, save-figure) sees a valid stat string.
-    """
-    for axis in ("x", "y"):
-        stat_cb = ctx.widgets.get_or_none(f"_scatter_agg_stat_{axis}_cb")
-        if stat_cb is None:
-            continue
-        channel = _axes.axis_channel(ctx, axis, True)
-        metric_label = _axes.axis_metric_label(ctx, axis, True)
-        stat_str = compose_scatter_agg_stat(ctx, channel, metric_label)
-        blocked = stat_cb.blockSignals(True)
-        try:
-            if stat_cb.findText(stat_str) < 0:
-                stat_cb.addItem(stat_str)
-            stat_cb.setCurrentText(stat_str)
-        finally:
-            stat_cb.blockSignals(blocked)
-
+def scatter_agg_stats(ctx) -> tuple[str, str]:
+    """The aggregate scatter's x and y statistics as the stat strings the aggregation and the exporter read
+    (``"Mean Fluorescence GFP"``), composed from each axis's (channel, metric) state on the Axes page."""
+    return tuple(compose_scatter_agg_stat(ctx, _axes.axis_channel(ctx, axis, True),
+                                          _axes.axis_metric_label(ctx, axis, True))
+                 for axis in ("x", "y"))
 
 
 def col_for_scatter_entry(ctx, entry: str) -> str:

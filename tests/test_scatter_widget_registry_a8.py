@@ -29,8 +29,7 @@ _CELLS = (
 )
 
 _AGG = (
-    "_scatter_agg_axes_btn", "_scatter_agg_stat_x_cb",
-    "_scatter_agg_stat_x_var", "_scatter_agg_stat_y_cb", "_scatter_agg_stat_y_var",
+    "_scatter_agg_axes_btn",
     "_scatter_agg_tp_button", "_scatter_agg_card",
     "_scatter_agg_fig", "_ax_scatter_agg", "_scatter_agg_canvas",
 )
@@ -53,4 +52,3 @@ def test_agg_build_registers_handles(viewer_app, qtbot):
     qtbot.addWidget(parent)
     build_scatter_agg_tab(app._ctx, parent)
     _check(app, _AGG)
-    assert app._scatter_agg_stat_x_var is app._scatter_agg_stat_x_cb

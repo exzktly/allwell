@@ -260,11 +260,46 @@ def test_a_spread_that_was_not_computed_draws_no_whisker():
 
 # ── the scatter aggregate's own file, written for real ──────────────────────
 
+def _agg_runtime(ticked: dict[str, bool]):
+    """A real ``AppRuntime`` whose aggregate Timepoints picker holds *ticked* — the field the page writes. A stubbed
+    runtime let the exporter read a field nothing writes (``agg_tp_checks``) and still pass."""
+    from review.core.app_runtime import AppRuntime
+
+    runtime = AppRuntime(store={})
+    runtime.scatter.agg_tp_selections = dict(ticked)
+    return runtime
+
+
+def test_the_scatter_aggregate_exports_the_timepoints_its_picker_has_ticked(monkeypatch):
+    """Every export of the aggregate Scatter stopped at "Please select at least one timepoint", whatever was ticked."""
+    import types
+
+    import pytest
+
+    from review.features.export import service as EX
+
+    class _Collected(Exception):
+        """Raised by the stub collector: what follows it is the writer, which the tests below cover."""
+
+    def collect(_ctx, _x, _y, timepoints, **_k):
+        raise _Collected(timepoints)
+
+    warned = []
+    monkeypatch.setattr(EX, "_scatter_agg_stats", lambda _c: ("Mean Fluorescence gfp", "Fraction On gfp"))
+    monkeypatch.setattr(EX, "_warn", lambda _w, _t, message: warned.append(message))
+    monkeypatch.setattr(EX, "_scatter_collect_agg_data", collect)
+    ctx = types.SimpleNamespace(window=None, runtime=_agg_runtime({"24.0": True, "0.0": True, "48.0": False}))
+    with pytest.raises(_Collected) as reached:
+        EX.export_scatter_agg_data(ctx)
+    assert reached.value.args == ([0.0, 24.0],)
+    assert warned == []
+
+
 def _agg_export(tmp_path, monkeypatch, *, x_err, y_err, per_fov=False,
                 use_sem=True):
     """Run ``export_scatter_agg_data`` over stubbed collection and read it back.
 
-    The collector and the two stat combos are the tab's; what is under test is
+    The collector and the two statistics are the tab's; what is under test is
     the writer, so those are replaced and everything from the row dicts to the
     header comes from the real function. Nothing here was covered by a test
     before — the whole exporter had none, which is how a ``nan`` cell survived.
@@ -282,14 +317,12 @@ def _agg_export(tmp_path, monkeypatch, *, x_err, y_err, per_fov=False,
             "timepoint": 0.0, "label": "A01 (t=0h)", "color": "#000",
         },
     }
-    monkeypatch.setattr(EX, "_scatter_sync_agg_stat_combos", lambda _c: None)
+    monkeypatch.setattr(EX, "_scatter_agg_stats", lambda _c: ("Mean Fluorescence gfp", "Fraction On gfp"))
     monkeypatch.setattr(EX, "_scatter_collect_agg_data",
                         lambda *_a, **_k: scatter_data)
     monkeypatch.setattr(EX, "ask_save_csv", lambda *_a, **_k: str(out))
     monkeypatch.setattr(EX, "figure_names_map", lambda _c: {})
 
-    combo_x = types.SimpleNamespace(currentText=lambda: "Mean Fluorescence gfp")
-    combo_y = types.SimpleNamespace(currentText=lambda: "Fraction On gfp")
     ctx = types.SimpleNamespace(
         window=None,
         state=types.SimpleNamespace(
@@ -297,13 +330,8 @@ def _agg_export(tmp_path, monkeypatch, *, x_err, y_err, per_fov=False,
             plot=types.SimpleNamespace(use_sem=use_sem,
                                        use_fov_replicates=per_fov),
         ),
-        runtime=types.SimpleNamespace(scatter=types.SimpleNamespace(
-            agg_tp_checks={"0.0": types.SimpleNamespace(isChecked=lambda: True)},
-        )),
-        widgets=types.SimpleNamespace(get_or_none={
-            "_scatter_agg_stat_x_cb": combo_x,
-            "_scatter_agg_stat_y_cb": combo_y,
-        }.get),
+        runtime=_agg_runtime({"0.0": True}),
+        widgets=types.SimpleNamespace(get_or_none={}.get),
         notify=types.SimpleNamespace(set_status=lambda _m: None),
     )
     EX.export_scatter_agg_data(ctx)

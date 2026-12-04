@@ -6,7 +6,7 @@ from review.core.multi_pickers import plain_picker
 from review.core.ui_helpers import multiselect_button_text
 
 from PySide6.QtWidgets import (
-    QComboBox, QVBoxLayout,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -49,8 +49,8 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     ctrl = plotting_band_slot(ctx, "Scatter Plot", "aggregate")
     # Per-axis channel + property selectors mirror the cells scatter tab: specs (``controls.SPECS``) on the Axes page,
     # kept on ``ScatterState`` (``agg_ch_x`` …) by the page's binder. The canonical (channel, metric) pair drives column
-    # resolution and aggregation downstream; the legacy hidden ``_scatter_agg_stat_x/y_cb`` combos stay as compatibility
-    # shims, synced from it (``controller.sync_scatter_agg_stat_combos``) for the exporters that still read them.
+    # resolution and aggregation downstream, and the stat strings the aggregation and the exporter read are composed from
+    # it (``controller.scatter_agg_stats``).
     from review.core import inspector_panels
 
     binder = scatter_controls.binder_for(ctx)
@@ -60,15 +60,6 @@ def build_scatter_agg_tab(ctx, parent: QWidget) -> None:
     # Under Observations: Nanowells the four give way to the X / Y nanowell-metric pair (well medians), Subset and
     # Baseline (also specs).
     ctrl.add_scope("", axes.button)
-
-    # Legacy stat combos — hidden, kept in sync for back-compat. Export
-    # / save-figure code still reads from these by name (+ ``_var`` aliases).
-    stat_x_cb = reg.register("_scatter_agg_stat_x_cb", QComboBox(ctrl))
-    stat_x_cb.hide()
-    reg.register("_scatter_agg_stat_x_var", stat_x_cb)
-    stat_y_cb = reg.register("_scatter_agg_stat_y_cb", QComboBox(ctrl))
-    stat_y_cb.hide()
-    reg.register("_scatter_agg_stat_y_var", stat_y_cb)
 
     # Self-describing — the button's own text carries the "Timepoints: …
     # selected" readout (see update_tp_selection_display), so it needs no

@@ -196,7 +196,10 @@ class OverflowRow(QWidget):
         if lead is not None and not lead.isHidden() and self._lead_above:
             # Its own line above the items: as tall as its text needs at the row's width.
             height += max(lead.minimumHeight(), lead.sizeHint().height()) + self._column.spacing()
-        return QSize(self._natural(self._wanted()), height)
+        # The row's own contents margins come on top: a caller that pads the row (as a page's box row was padded) would
+        # otherwise have them taken out of its items' height, every button squeezed by the padding.
+        m = self.contentsMargins()
+        return QSize(self._natural(self._wanted()) + m.left() + m.right(), height + m.top() + m.bottom())
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         # What the row can never do without: the items kept on it (or its first item) and the ⋯.
@@ -204,7 +207,8 @@ class OverflowRow(QWidget):
         kept = [] if self._may_empty else [it for it in self._wanted() if it.keep] or self._wanted()[:1]
         least = sum(it.widget.minimumSizeHint().width() for it in kept) + self._gap * max(0, len(kept) - 1)
         # The leading widget can go above the items, so it adds nothing to the least width.
-        return QSize(least + self._gap + self.more.sizeHint().width(), self.sizeHint().height())
+        m = self.contentsMargins()
+        return QSize(least + self._gap + self.more.sizeHint().width() + m.left() + m.right(), self.sizeHint().height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)

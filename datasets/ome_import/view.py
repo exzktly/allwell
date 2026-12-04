@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from datasets.core.tool_page import cards, foot_row, tool_page
 from widgets.form_grid import FormGrid
+from widgets.overflow_row import OverflowRow
 from ui import theme
 from datasets.core.log_panel import LogPanelMixin
 from util.plate_grid import block_well_labels
@@ -450,24 +451,20 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._mirror_row.setVisible(False)
         outer.addWidget(self._mirror_row)
 
-        btn_row = QWidget(self)
-        bl = QHBoxLayout(btn_row)
-        bl.setContentsMargins(0, 0, 0, 0)
-        bl.setSpacing(theme.Spacing.sm)
+        btn_row = OverflowRow(self)            # one line at any width, what does not fit in a ⋯ menu
         self._seed_btn = buttons.default("Generate path from grid", btn_row)
         self._seed_btn.setToolTip(
             "Fill the plate with the serpentine path of the grid above, as an "
             "editable starting point."
         )
         self._seed_btn.clicked.connect(self._generate_path)
-        bl.addWidget(self._seed_btn)
+        btn_row.add(self._seed_btn)
         self._clear_path_btn = buttons.default("Clear path", btn_row)
         self._clear_path_btn.setToolTip(
             "Clear the clicked ordering and return to the live grid preview."
         )
         self._clear_path_btn.clicked.connect(self._plate.clear)
-        bl.addWidget(self._clear_path_btn)
-        bl.addStretch(1)
+        btn_row.add(self._clear_path_btn)
         outer.addWidget(btn_row)
         self._build_subset_plate(outer)
 

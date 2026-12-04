@@ -29,7 +29,6 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QHBoxLayout,
     QLabel,
     QMessageBox,
     QSizePolicy,
@@ -39,6 +38,7 @@ from PySide6.QtWidgets import (
 
 from dataclasses import dataclass
 
+from ui.page_chrome import ActionRow
 from ui import text_roles, theme
 from services import run_journal
 from services.run_spec import RunSpec, RunSpecError
@@ -405,33 +405,27 @@ class AnalyzeSuspendMixin:
         look rather than being reduced to a link that can be hit on the way past,
         and the accent fill on Resume is what carries the ranking.
         """
-        row = QWidget(banner)
-        lay = QHBoxLayout(row)
-        lay.setContentsMargins(0, theme.Spacing.xs, 0, 0)
-        lay.setSpacing(theme.Spacing.sm)
-        lay.addStretch(1)
-
-        discard_btn = buttons.default("Discard", row)
+        discard_btn = buttons.default("Discard", banner)
         discard_btn.setToolTip(
             "Stop offering this run. Nothing is deleted — every well that "
             "already finished keeps its CSV and its out.zip, and you can pick "
             "the plate up later by re-running the input with 'incremental' "
             "ticked.")
         discard_btn.clicked.connect(self._discard_suspended)
-        lay.addWidget(discard_btn)
 
-        load_btn = buttons.default("Load settings", row)
+        load_btn = buttons.default("Load settings", banner)
         load_btn.setToolTip(
             "Fill the form with this run's recorded settings without starting "
             "anything. The offer stays up, so you can still Resume or Discard; "
             "edit what you like and press Run when ready.")
         load_btn.clicked.connect(self._load_resumable_settings)
-        lay.addWidget(load_btn)
 
-        resume_btn = buttons.primary("Resume", row)
+        resume_btn = buttons.primary("Resume", banner)
         resume_btn.setToolTip(_INCREMENTAL_NOTE)
         resume_btn.clicked.connect(self._resume_suspended)
-        lay.addWidget(resume_btn)
+        # The strip's foot row (``ui.page_chrome.ActionRow``): one line at any width, Resume always on it.
+        row = ActionRow(resume_btn, banner, others=(discard_btn, load_btn))
+        row.setContentsMargins(0, theme.Spacing.xs, 0, 0)
         return row
 
     def _hide_resume_banner(self) -> None:

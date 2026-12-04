@@ -872,6 +872,32 @@ def render_actions(specs: Sequence[ControlSpec], binder: Binder, *, registry=Non
     return out
 
 
+def render_action_row(specs: Sequence[ControlSpec], binder: Binder, *, parent: QWidget | None = None,
+                      registry=None, right: bool = False, keep: Sequence[str] = (),
+                      overflow_first: Sequence[str] = ()):
+    """Action specs as **one row**: their buttons, built as :func:`render_actions` builds them, in an
+    :class:`~widgets.overflow_row.OverflowRow` — on one line at any width, the ones that do not fit in a ⋯ menu at
+    its end. Returns ``(row, buttons)``, the buttons in spec order.
+
+    This is the row every page's buttons go in, so a rule about rows of buttons (one line, which leaves first, what a
+    phone does with them) is a change to ``OverflowRow`` and reaches every row at once. A page that laid the list from
+    :func:`render_actions` into a box layout of its own had to be converted by hand each time such a rule changed.
+    *right*: the buttons sit at the row's right end. *keep*: spec ids that never leave the row. *overflow_first*:
+    spec ids that are the first to leave it (a destructive command)."""
+    from widgets.overflow_row import OverflowRow
+
+    ids = {spec.id for spec in specs}
+    unknown = sorted((set(keep) | set(overflow_first)) - ids)
+    if unknown:
+        # A renamed spec would otherwise drop out of keep / overflow_first in silence: Export… no longer kept.
+        raise ValueError("render_action_row: no spec in this row has the id " + ", ".join(unknown))
+    buttons = render_actions(specs, binder, registry=registry)
+    row = OverflowRow(parent, right=right)
+    for spec, button in zip(specs, buttons):
+        row.add(button, keep=spec.id in keep, overflow_first=spec.id in overflow_first)
+    return row, buttons
+
+
 class _WidgetAdapter:
     """A hand-built widget that offers ``bindingAdapter() -> (getter, setter, change_signal)`` (``StyledSlider``,
     ``ChipGroup``, ``Stepper``, ``RailNav``, ``MultiSelectButton``…), driven by the binder like any spec-built control;

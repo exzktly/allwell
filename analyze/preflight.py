@@ -58,9 +58,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
+    QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from widgets.overflow_row import OverflowRow
 from ui import text_roles, theme
 from services import run_journal
 from services.run_detect import DetectionError, add_detected_channels, resolve_detection
@@ -161,23 +162,21 @@ class AnalyzePreflightMixin:
         self._preflight_label.setWordWrap(True)
         col.addWidget(self._preflight_label)
 
-        row = QWidget(banner)
-        actions = QHBoxLayout(row)
-        actions.setContentsMargins(0, theme.Spacing.xs, 0, 0)
-        actions.setSpacing(theme.Spacing.sm)
-        actions.addStretch(1)
+        # One shared row, at the right (``widgets.overflow_row``): one line at any width.
+        row = OverflowRow(banner, right=True)
+        row.setContentsMargins(0, theme.Spacing.xs, 0, 0)
         dismiss = buttons.default("Dismiss", row)
         dismiss.setToolTip(
             "Close this report for the folder in the form. It comes back if "
             "you point somewhere else, or once a run has written here again.")
         dismiss.clicked.connect(self._dismiss_preflight)
-        actions.addWidget(dismiss)
+        row.add(dismiss)
         self._preflight_load_btn = buttons.default("Load these settings", row)
         self._preflight_load_btn.setToolTip(
             "Fill the form with the settings that produced the output already "
             "in this folder. Reprocessing options are left as you have them.")
         self._preflight_load_btn.clicked.connect(self._load_previous_settings)
-        actions.addWidget(self._preflight_load_btn)
+        row.add(self._preflight_load_btn)
         col.addWidget(row)
         self._preflight_banner = banner
         banner.setVisible(False)

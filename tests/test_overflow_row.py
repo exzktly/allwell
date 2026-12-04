@@ -158,3 +158,78 @@ def test_a_reason_too_long_to_share_the_line_goes_above_at_the_height_its_text_w
                           "then a folder for the output.")
     settled()
     assert reason.height() >= reason.heightForWidth(reason.width()) > one
+
+
+def test_a_padded_row_asks_for_its_padding_on_top_of_its_buttons(qtbot):
+    """A page that padded its box row (``setContentsMargins(0, 4, 0, 4)``) kept the padding when the row became an
+    ``OverflowRow``; a size hint without the margins handed the padding out of the buttons' height, and the Playground
+    dock drew every button 21 px tall against the 25 it needs. The wrong implementation this names: a hint of the
+    tallest item alone, which a row with no margins (every other test here) cannot tell apart."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    column = QVBoxLayout(host)
+    row = OverflowRow(host)
+    row.setContentsMargins(0, 4, 0, 4)
+    button = QPushButton("Open image…")
+    row.add(button)
+    column.addWidget(row)
+    column.addStretch(1)
+    host.resize(400, 300)
+    host.show()
+    QApplication.processEvents()
+    need = button.sizeHint().height()
+    bare = OverflowRow()
+    qtbot.addWidget(bare)
+    bare.add(QPushButton("Open image…"))
+    # Against the same row unpadded, not against the button: the ⋯ can be the taller item under the app's stylesheet.
+    assert row.sizeHint().height() == bare.sizeHint().height() + 8
+    assert button.height() == need, f"the padding came out of the button: {button.height()} px < {need} px"
+
+
+def test_a_foot_with_no_primary_keeps_its_way_out_and_lets_the_destructive_command_go_first(qtbot):
+    """``ui.dialog_chrome.footer`` with no primary: the row's last button is the dialog's way out and never leaves it,
+    and a destructive one is the first to. The wrong implementation this names is the one the review found: every
+    button added alike, so the row emptied from its end — Close into the ⋯ first, Clear selected (destructive) kept
+    — and on a phone, whose window adds no Close of its own when the foot has one, the way out was inside a menu."""
+    from PySide6.QtWidgets import QWidget
+
+    from ui import buttons, dialog_chrome
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    open_btn = buttons.default("Open folder")
+    clear = buttons.destructive("Clear selected (3)")
+    close = buttons.default("Close")
+    for b in (open_btn, clear, close):
+        b.setFixedWidth(100)
+    row = dialog_chrome.footer(host, None, open_btn, clear, close)
+    host.show()
+    row.resize(280, 40)                       # room for two of the three and the ⋯
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    assert row.isVisible() and row.width() == 280, (row.isVisible(), row.width())
+    assert row.hidden_items() == [clear], [b.text() for b in row.hidden_items()]
+    assert not close.isHidden()
+
+
+def test_render_action_row_refuses_an_id_that_is_not_in_the_row(qtbot):
+    """A ``keep`` naming a spec that is not in the row (a renamed spec) used to drop out in silence, and the command it
+    kept became one the row could hand to its ⋯."""
+    import types
+
+    from ui.controls import spec as k
+    from ui.controls.binding import Binder
+    from ui.controls.build import render_action_row
+    from ui.controls.spec import ControlSpec, Placement
+
+    specs = [ControlSpec(id=i, kind=k.ACTION, label=i.title(), place=Placement(k.DIALOG_FOOT), button=k.DEFAULT,
+                         on_press=lambda s: None) for i in ("reset", "export")]
+    binder = Binder(types.SimpleNamespace())
+    with pytest.raises(ValueError, match="export_all"):
+        render_action_row(specs, binder, keep=("export_all",))
+    row, built = render_action_row(specs, binder, keep=("export",))
+    qtbot.addWidget(row)
+    assert [b.text() for b in built] == ["Reset", "Export"]

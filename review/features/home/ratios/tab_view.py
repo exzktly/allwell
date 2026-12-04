@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 from review.domain.ratio_models import RatioMetric
 from review.features.home.ratios import controls
 from ui.controls.binding import Binder
-from ui.controls.build import render_actions
+from ui.controls.build import render_action_row
 from widgets.spin_box import DoubleSpinBox
 from ui import buttons
 from ui import theme
@@ -104,12 +104,11 @@ class RatioMetricsPanel(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(theme.Spacing.xs)
-        # Add and Remove are specs (``controls.SPECS``); Apply, the page's one commit, is its one primary.
+        # Add and Remove are specs (``controls.SPECS``), one shared row of their own; Apply, the page's one commit, is
+        # its one primary, at the right.
         self._binder = Binder(controls.RatiosStore(self))
-        for btn in render_actions(controls.SPECS, self._binder):
-            btn_row.addWidget(btn)
-
-        btn_row.addStretch(1)
+        edit_row, _ = render_action_row(controls.SPECS, self._binder, parent=self)
+        btn_row.addWidget(edit_row, 1)
 
         # The page's one commit, so its one primary (design language, four button kinds).
         apply_btn = buttons.primary("Apply", self)

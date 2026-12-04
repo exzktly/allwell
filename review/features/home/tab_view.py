@@ -38,7 +38,7 @@ from ._phone import SIDE_BY_SIDE, HomeScroll, watch_layout
 from .plate_panel import build_home_plate, state_color, state_label
 from ui import buttons
 from ui.controls.binding import Binder
-from ui.controls.build import render_actions
+from ui.controls.build import render_action_row, render_actions
 
 from . import controls
 from ui import text_roles
@@ -266,12 +266,9 @@ def _build_masthead(ctx, page: QWidget, reg) -> QWidget:
     right.setSpacing(theme.Spacing.xs)
     right.setAlignment(Qt.AlignRight | Qt.AlignTop)
     right.addWidget(reg.register("_home_run_meta", _muted(host, "")))
-    actions = QHBoxLayout()
-    actions.setSpacing(theme.Spacing.xs)
-    for button in render_actions([spec for spec in controls.SPECS if spec.place.section == "Header"],
-                                 _binder(ctx, reg), registry=reg):
-        actions.addWidget(button)
-    right.addLayout(actions)
+    actions, _ = render_action_row([spec for spec in controls.SPECS if spec.place.section == "Header"],
+                                   _binder(ctx, reg), parent=host, registry=reg, right=True)
+    right.addWidget(actions)
     row.addLayout(right)
     return host
 

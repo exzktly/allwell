@@ -51,6 +51,7 @@ from review.features.batch_export._variable_groups import (
     membership_for_value,
     remove_membership,
 )
+from widgets.overflow_row import OverflowRow
 from ui import theme
 from ui.text_roles import NOT_SET
 
@@ -136,9 +137,9 @@ class VariableSelectMixin:
         # "Add wells", not "Add": the header's "Add" a few centimetres away
         # makes a group, and two buttons reading the same word must not do
         # different things.
-        btns = QHBoxLayout()
-        btns.setContentsMargins(theme.Spacing.sm, 0, theme.Spacing.sm, theme.Spacing.xs)
-        btns.addStretch(1)
+        # One shared row, at the right (``widgets.overflow_row``): one line at any width.
+        self._vsel_buttons = OverflowRow(None, right=True)
+        self._vsel_buttons.setContentsMargins(theme.Spacing.sm, 0, theme.Spacing.sm, theme.Spacing.xs)
         self._vsel_add_btn = btn_secondary(None, "Add wells", self._vsel_add)
         self._vsel_add_btn.setToolTip(
             "Add every well holding this value to the selected group "
@@ -146,10 +147,8 @@ class VariableSelectMixin:
         self._vsel_remove_btn = btn_secondary(None, "Remove wells", self._vsel_remove)
         self._vsel_remove_btn.setToolTip(
             "Take every well holding this value out of the selected group")
-        btns.addWidget(self._vsel_add_btn)
-        btns.addWidget(self._vsel_remove_btn)
-        self._vsel_buttons = QWidget()
-        self._vsel_buttons.setLayout(btns)
+        self._vsel_buttons.add(self._vsel_add_btn)
+        self._vsel_buttons.add(self._vsel_remove_btn)
         layout.addWidget(self._vsel_buttons)
 
         self._vsel_empty = QLabel(NO_VARIABLES_TEXT)

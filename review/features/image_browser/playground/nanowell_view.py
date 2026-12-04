@@ -21,7 +21,7 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QDialog, QHBoxLayout, QHeaderView, QLabel, QScrollArea,
+    QAbstractItemView, QApplication, QDialog, QHeaderView, QLabel, QScrollArea,
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -254,9 +254,10 @@ def build_nanowell_section(ctx, controls: QWidget, layout, row, *, archive_dir, 
     note.setProperty("textRole", "help")
     note.setWordWrap(True)
     layout.addWidget(note)
-    buttons = QWidget(controls)
-    bl = QHBoxLayout(buttons)
-    bl.setContentsMargins(0, _BUTTON_ROW_PAD_V, 0, _BUTTON_ROW_PAD_V)
+    from widgets.overflow_row import OverflowRow
+
+    buttons = OverflowRow(controls)            # one line at any width, what does not fit in a ⋯ menu
+    buttons.setContentsMargins(0, _BUTTON_ROW_PAD_V, 0, _BUTTON_ROW_PAD_V)
     archive_btn = ui_buttons.default("Well archive…", buttons)
     archive_btn.setToolTip(
         "Choose a raw well archive (<well>.zip, with the dataset's acquisition.json beside it, as in a dataset's in/ "
@@ -267,9 +268,8 @@ def build_nanowell_section(ctx, controls: QWidget, layout, row, *, archive_dir, 
     frame_btn.setToolTip(
         "Search the raw frame on screen (a dataset frame, or an image opened with Open image…: one tile or an "
         "already-stitched well) at the pixel size given below.")
-    bl.addWidget(archive_btn)
-    bl.addWidget(frame_btn)
-    bl.addStretch(1)
+    buttons.add(archive_btn)
+    buttons.add(frame_btn)
     layout.addWidget(buttons)
     px_tip = ("The frame's pixel size in µm, for From this frame. Every length the search reports — the pitch, the "
               "nanowell diameter — is measured in it, so a wrong one suggests the wrong plate format. A well archive "

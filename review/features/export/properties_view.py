@@ -54,7 +54,7 @@ from review.domain.style_facets import FACETS, SHARED, FigureFacets
 from core.safe import swallow, swallowed
 from ui import buttons
 from ui.controls.binding import Binder
-from ui.controls.build import adopt, render_actions, render_rows
+from ui.controls.build import adopt, render_action_row, render_rows
 
 _logger = logging.getLogger("review")
 
@@ -1013,18 +1013,13 @@ class ExportStyleSidebar(QWidget):
         self._not_offered_label.setWordWrap(True)
         self._not_offered_label.setVisible(False)
         fl.addWidget(self._not_offered_label)
-        act_row = QHBoxLayout()
-        act_row.setContentsMargins(0, 0, 0, 0)
-        act_row.setSpacing(sp.xs)
-        # Equal flex on the three action buttons so they share the row
-        # cleanly inside the panel's width; without this the QPushButton
-        # default minimum-width can push Export… off the right edge.
-        for btn in render_actions([style_controls.BY_ID[i] for i in ("reset", "save_preset", "export")],
-                                  self._binder):
-            btn.setSizePolicy(btn.sizePolicy().horizontalPolicy(),
-                              btn.sizePolicy().verticalPolicy())
-            act_row.addWidget(btn, 1)
-        fl.addLayout(act_row)
+        # One line at any width (``render_action_row``): in a panel too narrow for all three, Export… stays and the
+        # others are the ⋯ menu's, rather than Export… being pushed off the panel's right edge. The three sit at their
+        # own widths at the panel's right, Export… at the end, as a foot row's commands do; they no longer share the
+        # panel's width between them, which a row that hands some of them to a menu cannot do.
+        act_row, _ = render_action_row([style_controls.BY_ID[i] for i in ("reset", "save_preset", "export")],
+                                       self._binder, parent=footer, right=True, keep=("export",))
+        fl.addWidget(act_row)
         root.addWidget(footer)
 
     def _on_profile_selected(self) -> None:

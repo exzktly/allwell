@@ -38,7 +38,8 @@ from typing import NamedTuple
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractItemView, QAbstractScrollArea, QComboBox, QLabel, QScrollArea, QWidget,
+    QAbstractButton, QAbstractItemView, QAbstractScrollArea, QComboBox, QHeaderView, QLabel, QLineEdit, QScrollArea,
+    QStyle, QStyleOptionComboBox, QWidget,
 )
 
 #: Pixels of slack before a measurement counts: font rounding, margins, a frame.
@@ -131,6 +132,60 @@ def clipped_text(window: QWidget) -> list[Finding]:
         except RuntimeError:
             continue
     return found
+
+
+def _combo_room(w: QComboBox) -> int:
+    """The width a combo's style gives its current text: the edit field, inside the frame and left of the arrow."""
+    opt = QStyleOptionComboBox()
+    opt.initFrom(w)
+    opt.editable = w.isEditable()
+    opt.currentText = w.currentText()
+    rect = w.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, w)
+    return rect.width()
+
+
+def clipped_fields(window: QWidget) -> list[Finding]:
+    """Text a field cuts without saying so: a combo's chosen entry, an empty field's placeholder, a table's header.
+
+    :func:`clipped_text` reads labels and buttons; these three draw their text through their own style, which clips
+    it at the field's edge with no ellipsis — "Mean Intens", "Numerator chan", a header reading "oble". A widget that
+    shortens its own text on purpose and carries the whole of it in its tooltip (:data:`ELIDES`) is fitted."""
+    found = []
+    for w in visible_widgets(window):
+        try:
+            if isinstance(w, QComboBox) and not w.isEditable():
+                text = w.currentText()
+                if not text.strip() or _elides_on_purpose_combo(w):
+                    continue
+                need, room = QFontMetrics(w.font()).horizontalAdvance(text), _combo_room(w)
+                if room > 0 and need > room + TEXT_SLACK_PX:
+                    found.append(Finding("field", _name(w), f"combo text {need}px wide in {room}px: {text[:40]!r}"))
+            elif isinstance(w, QLineEdit) and not w.text() and w.placeholderText().strip():
+                text = w.placeholderText()
+                margins = w.textMargins()
+                room = w.contentsRect().width() - margins.left() - margins.right() - 4
+                need = QFontMetrics(w.font()).horizontalAdvance(text)
+                if room > 0 and need > room + TEXT_SLACK_PX:
+                    found.append(Finding("field", _name(w), f"placeholder {need}px wide in {room}px: {text[:40]!r}"))
+            elif isinstance(w, QHeaderView) and w.orientation() == Qt.Horizontal and not w.isHidden():
+                model, fm = w.model(), QFontMetrics(w.font())
+                if model is None:
+                    continue
+                for i in range(w.count()):
+                    if w.isSectionHidden(i) or w.sectionSize(i) <= 0:
+                        continue
+                    text = str(model.headerData(i, Qt.Horizontal, Qt.DisplayRole) or "")
+                    need = _widest_line(fm, text) + 12            # the section's padding, as the theme draws it
+                    if text.strip() and need > w.sectionSize(i) + TEXT_SLACK_PX:
+                        found.append(Finding("field", _name(w), f"header {need}px wide in {w.sectionSize(i)}px: "
+                                                                f"{text[:40]!r}"))
+        except RuntimeError:
+            continue
+    return found
+
+
+def _elides_on_purpose_combo(w: QComboBox) -> bool:
+    return bool(w.property(ELIDES)) and w.toolTip().split("\n\n", 1)[0] == w.currentText()
 
 
 def clipped_scroll_content(window: QWidget) -> list[Finding]:
@@ -826,7 +881,7 @@ def squeezed_chrome(window: QWidget) -> list[Finding]:
     return found
 
 
-CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
+CHECKS = (clipped_text, clipped_fields, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, figure_missing_glyphs, figure_layout_collapsed, figure_axes_squeezed, scroll_slivers, wide_tables, double_carets,
           one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, squeezed_chrome, *SPEC_CHECKS)
 

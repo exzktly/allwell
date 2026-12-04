@@ -1955,9 +1955,10 @@ allwell/
 │   │                              (build.py), and the one binding layer that keeps them on state
 │   │                              (binding.py) — §8, *The control specs*
 │   ├── metrics.py              ← widths that follow the text a widget holds: text_width /
-│   │                              chars_width (the text in the widget's own font plus its chrome,
-│   │                              equal to Qt's own size hint) and keep_columns_fitted for a
-│   │                              table's columns (§8, *Widths that hold text*)
+│   │                              chars_width (the text in the widget's own font plus its chrome),
+│   │                              hold_text_width / hold_chars_width (measured again when the type
+│   │                              changes; phone_shell leaves them alone) and keep_columns_fitted
+│   │                              for a table's columns (§8, *Widths that hold text*)
 │   ├── text_roles.py           ← the six text roles (page title, section heading, eyebrow, body,
 │   │                              label/help, number) as QLabel builders, their sheet rules, and
 │   │                              NOT_SET, how an unset value reads (§8)
@@ -23450,7 +23451,9 @@ at the desk. `ui/phone_shell.PhoneShell._restyle(factor, unit)` does it in order
      touches — or it is a literal. On a window launched in phone layout,
      dividing every such size by the scale shrank about 300 widgets below
      their desk size (Analyze's form fields 40 px → 17); leaving them is exact
-     for all of them;
+     for all of them. A width `ui.metrics` holds (`MEASURES_ITSELF`) is not
+     touched at all: it was measured off the polished font, and the widget
+     measures it again in the new type (*Widths that hold text*, below);
    - the recorded fonts are put back, scaled. A font recorded under a scale
      with no desk value on record is read as scaled and divided back, to the
      half point or whole pixel: the stylesheet's `*` rule gives every widget
@@ -23514,33 +23517,49 @@ or a longer label. **A widget sized for its text is measured instead**, with
 - `text_width(widget, *texts)` is the width the widget needs to show the widest of
   the texts whole: the text in the widget's own font, after it is polished (so the
   style sheet's font applies), plus the chrome the style draws around it. That is
-  a line edit's frame and padding, a spin box's buttons and cursor room, a combo
-  box's arrow, a push button's bevel, and a label's margin and indent. For each of
-  these kinds it equals Qt's own `sizeHint().width()` for that text under the app's
-  style sheet, to the pixel. The caller names the text it is sized for: the zoom
-  readout is measured for `"400%"`, its widest reading, and the Concatenate
-  dashboard's merge count for every well merged, measured again whenever the wells
-  are set.
-- `chars_width(widget, n)` is `text_width` of `n` digits, for a numeric field sized
-  by how many digits it takes. Cell Gating's gate and cutoff fields and Batch
-  Export's plateau fields take 8, its axis-limit fields 7, and the Cell Browser's
-  criterion bounds 4.
+  a spin box's buttons and cursor room, a combo box's arrow, a push button's bevel,
+  a label's margin and indent, and a line edit's frame, padding and cursor. For a
+  spin box, combo box, push button and label it equals Qt's own
+  `sizeHint().width()` for that text under the app's style sheet, to the pixel.
+  Qt's line-edit hint is a fixed count of characters, so a line edit is held to
+  itself instead: at its `text_width` the text does not scroll with the cursor at
+  its end, and 2 px narrower it does.
+- `chars_width(widget, n)` is the width for any `n` digits: the widest of each digit
+  repeated `n` times, because the app's face (Inter) draws its digits at different
+  widths.
+- `hold_text_width(widget, *texts)` and `hold_chars_width(widget, n)` fix a widget's
+  width at that measurement and **measure it again whenever its font or style
+  changes**. They also mark the widget (`metrics.MEASURES_ITSELF`), so phone
+  layout's fixed-width rescale in `ui/phone_shell.py` leaves it alone. That rescale
+  takes a fixed width set while a scale is in force for a desk literal, and scales
+  it on the next switch. A width measured in the phone's type is not a desk
+  literal: such a width stayed the phone's size at the desk and was tripled on the
+  next switch. Every converted site holds its width this way, and the caller names
+  the text it is sized for. The zoom readout holds `"400%"`, its widest reading.
+  The Concatenate dashboard's merge count holds every well merged, and is held
+  again whenever the wells are set. Cell Gating's gate and cutoff fields and Batch
+  Export's plateau fields hold 8 digits, its axis-limit fields 7, and the Cell
+  Browser's criterion bounds 4.
 - `keep_columns_fitted(table)` makes each of a table's columns as wide as its
   header or its widest cell (every row, not only those in view). It fits them again
-  whenever the table is shown, its font or style changes, a row is added or a
-  header is relabelled, because phone layout scales the type after the table is
-  built (CLAUDE.md §7.10 #2). The Ratios editor's table uses it in place of a tuple
-  of pixel widths that cut its headers on a phone.
+  whenever the table's font or style changes, a row is added or a header is
+  relabelled, and on a show only when the fonts differ from the last fit's, so a
+  column the user dragged survives switching tabs. A cell widget is measured by
+  its size hint, held to its maximum width and no less than its minimum, unless it
+  names the text it is sized for (`size_cell_for`). The Ratios editor's ε spin box
+  names `"1000.000000"`, because its hint, and the minimum `widgets/spin_box.py`
+  holds it at, are for the 1e9 its range allows (a 383 px column). The Ratios
+  editor uses this in place of a tuple of pixel widths that cut its headers on a
+  phone.
 
-A width is measured when the widget is built, in the type in force then. Phone
-layout's touch scaling then treats it as any fixed width (*The UI scale*, above).
 Not every named pixel size holds text: a well's pitch, a bar's thickness or an
 icon's size has nothing to measure and stays a number.
-`tests/test_pixel_constants_only_move_down.py` counts the module-level integer
-constants named as a width or height in pixels (`_W`, `_H`, `_WIDTH`, `_HEIGHT`,
-`_PX`) per file across every GUI package. A file may hold no more than its budget,
-a new file starts at zero, and a budget above what its file holds fails until it
-is lowered.
+`tests/test_pixel_constants_only_move_down.py` counts, per file across every GUI
+package, the integer constants outside any function that are named as a width or
+height in pixels (`_W`, `_H`, `_WIDTH`, `_HEIGHT`, `_PX`). That covers module
+level, class bodies, statements under an `if`, `try` or `with`, chained assignments
+and tuples. A file may hold no more than its budget, a new file starts at zero, and
+a budget above what its file holds fails until it is lowered.
 
 ---
 
@@ -27002,7 +27021,7 @@ The map (each rule links to the test that holds it):
 | Build profiles: a subset boots + loads, the strip plan matches the runtime filter, and the binary drops the excluded features' deps (§5.3 *Build profiles*) | `tests/test_feature_profile.py`, `tests/test_derive_profile.py`, `tests/test_profile_build.py` |
 | CSV / batch export produces the expected values, and the single-plot and batch paths agree byte-for-byte | `tests/test_csv_batch_export_eval.py` (drives a real headless `ReviewApp`) |
 | Never hardcode a colour or a pixel size (§3, §8) — allowlisted for colormap/palette data and the `__main__` demo blocks; `datasets/` is out of scope while its tool pages consolidate | `tests/test_hardcoded_tokens.py` |
-| The module-level pixel width and height constants in the GUI packages only move down, per file; a widget that holds text is sized with `ui.metrics` (§8, *Widths that hold text*) | `tests/test_pixel_constants_only_move_down.py` |
+| The pixel width and height constants in the GUI packages (outside any function) only move down, per file; a widget that holds text is sized with `ui.metrics` (§8, *Widths that hold text*) | `tests/test_pixel_constants_only_move_down.py` |
 | Every divider frame carries a name the QSS styles, so it paints a 1 px `border_subtle` hairline rather than Qt's 3 px etched default (§8) | `tests/test_divider_naming.py` |
 | A well token is judged by `util.well_token`, never a local whole-token regex (§15) | `tests/test_well_token_single_parser.py` |
 | A removable feature's state slice is reached from outside that feature through `state.feature_slice(name)`, never by attribute. `AppState.__getattr__` **raises** for a slice whose feature is not in `FEATURES`, so a profile build without it fails at the access — and `getattr(ctx.state.stats, "pairwise", [])` does not help, because the default covers a missing *attribute* on an object that already exists and reaching the object is what raises. Removability is read from `profiles/full.toml`, so a slice whose feature is kept forever (`bar`, `preview`, `review_image`) is not the subject; `features/registry.py` is exempt because every access there sits inside that feature's own activation hook, and the guard fails if that exemption stops describing a real access | `tests/test_disabled_feature_slices.py`, with bite cases in `tests/test_guards_bite.py` |

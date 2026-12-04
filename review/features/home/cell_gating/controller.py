@@ -1838,7 +1838,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
             edits = ctx.runtime.cell_gating.fluor_gate_edits
             if channel not in edits:
                 edit = QLineEdit(str(gate_state.fluor_gates.setdefault(channel, 0.0)), table)
-                edit.setFixedWidth(metrics.chars_width(edit, _GATE_EDIT_CHARS))
+                metrics.hold_chars_width(edit, _GATE_EDIT_CHARS)
                 edit.editingFinished.connect(
                     lambda _c=ctx: _on_threshold_edit_finished(_c, "fluor"))
                 edits[channel] = edit
@@ -1851,7 +1851,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
                 seeded = gate_state.thresh_frac_on.setdefault(
                     channel, default_thresh_frac_on(channel, seg_tok))
                 edit = QLineEdit(str(seeded), table)
-                edit.setFixedWidth(metrics.chars_width(edit, _THRESH_EDIT_CHARS))
+                metrics.hold_chars_width(edit, _THRESH_EDIT_CHARS)
                 edit.editingFinished.connect(
                     lambda _c=ctx: _on_threshold_edit_finished(_c, "frac"))
                 edits[channel] = edit
@@ -1871,7 +1871,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
                     seeded_count = gate_state.thresh_count_on.setdefault(
                         channel, default_thresh_count_on(channel))
                     count_edit = QLineEdit(str(seeded_count), table)
-                    count_edit.setFixedWidth(metrics.chars_width(count_edit, _THRESH_EDIT_CHARS))
+                    metrics.hold_chars_width(count_edit, _THRESH_EDIT_CHARS)
                     count_edit.setToolTip(
                         "A cell is ON when its spot count is above this. -1 "
                         "counts every cell, including the ones carrying no spots."

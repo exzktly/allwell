@@ -234,7 +234,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
         for spec_id in ("fit_model", "fit_top", "fit_bottom"):
             render_rows(_Inline(), [specs[spec_id]], self._cmd_binder, registry=registry)
         for bound in (self._fit_top_edit, self._fit_bottom_edit):
-            bound.setFixedWidth(metrics.chars_width(bound, _BOUND_EDIT_CHARS))
+            metrics.hold_chars_width(bound, _BOUND_EDIT_CHARS)
         row.addStretch(1)
         form_row(form, "Fit", row)
         self._cmd_binder.refresh()

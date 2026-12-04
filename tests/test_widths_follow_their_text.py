@@ -90,7 +90,7 @@ def test_a_width_grows_with_the_widget_s_type(qtbot, themed):
 def test_chars_width_is_the_width_of_that_many_digits(qtbot, themed):
     spin = QSpinBox()
     qtbot.addWidget(spin)
-    assert metrics.chars_width(spin, 4) == metrics.text_width(spin, "0000")
+    assert metrics.chars_width(spin, 4) == max(metrics.text_width(spin, d * 4) for d in "0123456789")
 
 
 def _table(qtbot, labels):
@@ -169,6 +169,10 @@ def test_the_ratios_table_shows_every_header_whole_at_the_desk_and_on_a_phone(qt
 
     assert table.rowCount() == 1
     assert cut() == []
+    # Each column is its header or its widest cell and no wider. The epsilon spin box's hint, and the minimum
+    # widgets.spin_box holds it at, are for 1e9 at six places (383 px); its column is sized for the text it names.
+    eps = table.cellWidget(0, 5)
+    assert table.columnWidth(5) == max(header.sectionSizeHint(5), metrics.text_width(eps, "1000.000000")) < 200
     desk = table.columnWidth(4)
     _scale_type(themed, 1.7)
     assert cut() == []
@@ -216,3 +220,78 @@ def test_the_merge_count_holds_its_widest_reading_in_the_type_it_was_built_in(qt
     cnt = dash._rail["merge"][3]
     cnt.setText("96/96")
     assert cnt.width() == cnt.minimumWidth() >= cnt.sizeHint().width()
+
+
+@pytest.mark.parametrize("text", ["12.5", "Mean intensity", "88888888", "W" * 12])
+def test_a_line_edit_at_its_text_width_shows_the_text_whole_and_no_narrower_does(qtbot, themed, text):
+    """Qt's own line edit hint is a fixed count of characters, so it is no reference here: the edit itself is. At the
+    measured width the text is not scrolled with the cursor at its end; two pixels narrower it is."""
+    def scrolled_by(width):
+        edit = QLineEdit(text)
+        qtbot.addWidget(edit)
+        edit.setFixedWidth(width)
+        edit.show()
+        QApplication.processEvents()
+        edit.setCursorPosition(len(text))
+        QApplication.processEvents()
+        end = edit.cursorRect().x()
+        edit.setCursorPosition(0)
+        QApplication.processEvents()
+        return edit.fontMetrics().horizontalAdvance(text) - (end - edit.cursorRect().x())
+
+    probe = QLineEdit(text)
+    qtbot.addWidget(probe)
+    width = metrics.text_width(probe, text)
+    assert scrolled_by(width) == 0
+    assert scrolled_by(width - 2) > 0
+
+
+def test_a_count_of_digits_holds_the_widest_digit_that_many_times(qtbot, themed):
+    """The app's face draws its digits at different widths ("1" is narrower than "0" or "4")."""
+    edit = QLineEdit()
+    qtbot.addWidget(edit)
+    widths = {digit: metrics.text_width(edit, digit * 8) for digit in "0123456789"}
+    assert widths["4"] > widths["0"]            # the fixture: a face whose digits differ, as the app's does
+    assert metrics.chars_width(edit, 8) == max(widths.values())
+
+
+def _restyle(qapp, factor):
+    """A switch into or out of phone layout's type, as the shell makes it: the scale, the sheet, then the widgets."""
+    from ui.phone_shell import all_live_widgets, explicit_fonts, rescale_widgets
+
+    prev = theme.ui_scale()
+    fonts = explicit_fonts()
+    _scale_type(qapp, factor)
+    rescale_widgets(prev, factor, all_live_widgets(), fonts)
+    QApplication.processEvents()
+
+
+def test_a_width_measured_while_phone_type_is_on_is_scaled_from_its_desk_width(qtbot, themed):
+    """phone_shell takes a fixed width set while a scale is in force for a desk literal and leaves it alone, then
+    scales it on the next switch. A width measured in the phone's type stayed the phone's at the desk, and was
+    multiplied again on the next switch (3x the width it needed). A held width is measured again in each type."""
+    host = QWidget()
+    qtbot.addWidget(host)
+    _restyle(themed, 3.0)
+    edit = QLineEdit("12345.67", host)
+    metrics.hold_chars_width(edit, 8)
+    phone = edit.width()
+    assert phone == metrics.chars_width(edit, 8)
+    _restyle(themed, 1.0)
+    assert edit.width() == metrics.chars_width(edit, 8) < phone / 2
+    _restyle(themed, 3.0)
+    assert edit.width() == phone
+
+
+def test_a_column_the_user_dragged_survives_the_table_being_hidden_and_shown(qtbot, themed):
+    """Home's sub-tabs hide and show the Ratios table on every switch; that is not a reason to undo a drag."""
+    table = _table(qtbot, ["Name"])
+    metrics.keep_columns_fitted(table)
+    table.show()
+    qtbot.waitExposed(table)
+    QApplication.processEvents()
+    table.setColumnWidth(0, 300)
+    table.hide()
+    table.show()
+    QApplication.processEvents()
+    assert table.columnWidth(0) == 300

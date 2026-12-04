@@ -8,7 +8,8 @@ layout scales the type after the widget is built. ``ui.metrics`` measures
 instead: ``text_width(widget, "400%")`` for a widget that holds a known text,
 ``chars_width(widget, n)`` for a field sized by how many digits it takes.
 
-This ratchet counts, per file, the module-level integer constants whose names
+This ratchet counts, per file, the integer constants outside any function (at
+module level, in a class body, under an ``if``, chained or unpacked) whose names
 say they are a width or height in pixels (``_W``, ``_H``, ``_WIDTH``,
 ``_HEIGHT``, ``_PX``), across every GUI package. A file may hold no more than
 its budget. When a conversion takes one away, lower the budget to match: the
@@ -36,19 +37,48 @@ GUI_ROOTS = tuple(root for root in PACKAGE_ROOTS if root not in _QT_FREE_ROOTS)
 _PIXEL_NAME = re.compile(r"^_?[A-Z][A-Z0-9_]*_(W|H|WIDTH|HEIGHT|PX)$")
 
 
+def _statements(body):
+    """Every statement outside a function: the module's, a class body's, and those under ``if`` / ``try`` / ``with``
+    at those levels — moving a constant into a class or under an ``if`` must not take it out of the count."""
+    for node in body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            continue
+        yield node
+        for name in ("body", "orelse", "finalbody", "handlers"):
+            inner = getattr(node, name, None)
+            if isinstance(inner, list):
+                yield from _statements(inner)
+
+
+def _names(target) -> list[str]:
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return [n for elt in target.elts for n in _names(elt)]
+    return []
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, ast.Constant) and type(value.value) is int
+
+
 def pixel_constants(tree: ast.Module) -> list[str]:
-    """The names of *tree*'s module-level integer constants named as a width or height in pixels."""
+    """The names of *tree*'s integer constants named as a width or height in pixels, outside any function: at module
+    level, in a class body, chained (``A_W = B_W = 56``) or unpacked from a tuple of integers."""
     names = []
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target, value = node.targets[0], node.value
+    for node in _statements(tree.body):
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            target, value = node.target, node.value
+            targets, value = [node.target], node.value
         else:
             continue
-        if (isinstance(target, ast.Name) and _PIXEL_NAME.match(target.id)
-                and isinstance(value, ast.Constant) and type(value.value) is int):
-            names.append(target.id)
+        for target in targets:
+            if isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)):
+                pairs = [(n, v) for elt, v in zip(target.elts, value.elts) for n in _names(elt)]
+            else:
+                pairs = [(n, value) for n in _names(target)]
+            names.extend(n for n, v in pairs if _PIXEL_NAME.match(n) and _is_int(v))
     return names
 
 
@@ -67,9 +97,10 @@ def counts() -> dict[str, int]:
 BUDGET: dict[str, int] = {
     "allwell.py": 2,
     "analyze/bg_map.py": 3,
+    "analyze/form_chrome.py": 9,
     "analyze/seg_params.py": 2,
     "analyze/slurm_job_view.py": 1,
-    "core/phone_layout.py": 1,
+    "core/phone_layout.py": 3,
     "datasets/concatenate/controls.py": 1,
     "datasets/concatenate/dashboard.py": 3,
     "datasets/core/channel_roles_row.py": 1,
@@ -82,6 +113,7 @@ BUDGET: dict[str, int] = {
     "datasets/ome_import/view.py": 2,
     "review/core/fold_change_controls_view.py": 4,
     "review/core/fold_change_pairing_view.py": 2,
+    "review/core/inspector_service.py": 2,
     "review/core/split_view.py": 1,
     "review/core/status_view.py": 2,
     "review/data/cell_crop.py": 1,
@@ -111,7 +143,7 @@ BUDGET: dict[str, int] = {
     "review/features/image_browser/cell_browser/state.py": 1,
     "review/features/image_browser/cell_browser/tab_view.py": 2,
     "review/features/image_browser/cell_browser/worker.py": 1,
-    "review/features/image_browser/image_table/_colour_key.py": 2,
+    "review/features/image_browser/image_table/_colour_key.py": 4,
     "review/features/image_browser/image_table/_phone_fit.py": 1,
     "review/features/image_browser/image_table/builder_view.py": 4,
     "review/features/image_browser/image_table/colour_key_view.py": 1,
@@ -119,6 +151,8 @@ BUDGET: dict[str, int] = {
     "review/features/image_browser/image_table/facet_view.py": 2,
     "review/features/image_browser/image_table/image_compose.py": 1,
     "review/features/image_browser/image_table/tab_view.py": 4,
+    "review/features/image_browser/playground/controls.py": 2,
+    "review/features/image_browser/playground/nanowell_view.py": 2,
     "review/features/image_browser/playground/tab_view.py": 1,
     "review/features/multivariate/tab_view.py": 1,
     "review/features/nanowell/_resolve_render.py": 1,
@@ -136,8 +170,11 @@ BUDGET: dict[str, int] = {
     "review/features/scatter/cell_viewer_view.py": 2,
     "review/features/smfish/controls.py": 1,
     "ui/nanowell_sites.py": 1,
+    "ui/phone_shell.py": 2,
     "widgets/collapsible_section.py": 1,
     "widgets/color_picker_popover.py": 2,
+    "widgets/colour_page.py": 3,
+    "widgets/control_band.py": 1,
     "widgets/gradient_strip.py": 1,
     "widgets/lut_selector.py": 2,
     "widgets/mode_bar.py": 1,

@@ -1300,7 +1300,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
             limit_width=self._limit_edit_w())
         render_rows(_Row(), specs, self._cmd_binder, registry=_AttrRegistry(self))
         for name in ("low", "high"):
-            getattr(self, f"_axes_{key}_{name}").setFixedWidth(self._limit_edit_w())
+            metrics.hold_chars_width(getattr(self, f"_axes_{key}_{name}"), _LIMIT_EDIT_CHARS)
         if ticked:
             getattr(self, f"_axes_{key}_included").setFixedWidth(self._axes_label_w())
 

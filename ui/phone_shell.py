@@ -54,6 +54,7 @@ import shiboken6
 from core import phone_layout
 from core.safe import swallowed
 from ui import phone_inspector, phone_window, theme
+from ui.metrics import MEASURES_ITSELF
 from widgets import form_registry
 from widgets.menu_marks import mark_current
 from widgets.control_band import ControlBand
@@ -299,7 +300,9 @@ def _rescale_axis(w: QWidget, axis: str, prev: float, new: float) -> None:
 
 
 def _rescale_fixed(w: QWidget, prev: float, new: float) -> None:
-    if not _fits_text(w) or _owned(w):
+    # A width ``ui.metrics`` holds is measured again in the new type by the widget itself; scaling it here too would
+    # treat a width measured in the phone's type as the desk's.
+    if not _fits_text(w) or _owned(w) or w.property(MEASURES_ITSELF):
         return
     _rescale_axis(w, "w", prev, new)
     _rescale_axis(w, "h", prev, new)

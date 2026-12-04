@@ -440,7 +440,7 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     zoom_lbl = buttons.default(f"{ctx.state.image_table.zoom * 100:.0f}%", action_row)
     zoom_lbl.setFlat(True)
     # Measured for its widest reading in its own font, so the trailing % is never cut at any type size.
-    zoom_lbl.setFixedWidth(metrics.text_width(zoom_lbl, _ZOOM_LBL_WIDEST))
+    metrics.hold_text_width(zoom_lbl, _ZOOM_LBL_WIDEST)
     zoom_lbl.setToolTip("Click to reset zoom to 100%")
     zoom_lbl.clicked.connect(lambda _=False: image_table_set_zoom(ctx, 1.0))
     reg.register("_image_table_zoom_lbl", zoom_lbl)

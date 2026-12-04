@@ -38,8 +38,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-#: The character a field sized by count is measured in: a digit, which every face draws at one width.
-_DIGIT = "0"
+#: The characters a field sized by count is measured in. The app's face (Inter) draws its digits at different
+#: widths, so a count is measured in the widest of them.
+_DIGITS = "0123456789"
 
 
 def text_advance(widget: QWidget, *texts: str) -> int:
@@ -85,8 +86,11 @@ def text_width(widget: QWidget, *texts: str) -> int:
         opt.initFrom(widget)
         opt.lineWidth = style.pixelMetric(QStyle.PM_DefaultFrameWidth, opt, widget) if widget.hasFrame() else 0
         m = widget.textMargins()
-        # Qt's own line edit hint: the text, its margins, the cursor's two pixels, then the style's frame and padding.
-        inner = QSize(advance + m.left() + m.right() + 4, height)
+        # Qt's own line edit hint: the text, its margins, the cursor's two pixels, then the style's frame and padding —
+        # and the cursor's own width past the last glyph, without which a field holding exactly its text scrolls it by
+        # a pixel once the cursor reaches the end.
+        cursor = style.pixelMetric(QStyle.PM_TextCursorWidth, opt, widget)
+        inner = QSize(advance + m.left() + m.right() + 4 + cursor, height)
         return style.sizeFromContents(QStyle.CT_LineEdit, opt, inner, widget).width()
     if isinstance(widget, QPushButton):
         # Qt's own push button hint: the text's size with its mnemonic shown, then the style's bevel and padding.
@@ -111,14 +115,94 @@ def text_width(widget: QWidget, *texts: str) -> int:
 
 
 def chars_width(widget: QWidget, n: int) -> int:
-    """The width *widget* needs to show *n* digits whole (:func:`text_width` of ``"0" * n``): a numeric field sized
-    by how many digits its values take."""
-    return text_width(widget, _DIGIT * max(0, int(n)))
+    """The width *widget* needs to show any *n* digits whole (the widest of each digit *n* times): a numeric field
+    sized by how many digits its values take."""
+    count = max(0, int(n))
+    # Each digit repeated, not the widest single digit: a run's kerning and rounding differ from one glyph's.
+    return text_width(widget, *(digit * count for digit in _DIGITS))
+
+
+#: The property marking a widget whose fixed width :func:`hold_text_width` / :func:`hold_chars_width` keep measured.
+#: ``ui.phone_shell`` leaves such a width alone rather than scaling it: it takes a fixed width set while a scale is
+#: in force for a desk literal, which a width measured in the phone's type is not.
+MEASURES_ITSELF = "_awMeasuresItself"
+
+
+class _HeldWidth(QObject):
+    """Keeps a widget's fixed width at what its texts measure, again whenever its font or style changes."""
+
+    _REMEASURE_ON = frozenset({QEvent.FontChange, QEvent.StyleChange, QEvent.PolishRequest, QEvent.Polish})
+
+    def __init__(self, widget: QWidget) -> None:
+        super().__init__(widget)
+        self._widget = widget
+        self.texts: tuple[str, ...] = ()
+        self.digits: int | None = None
+        widget.installEventFilter(self)
+        widget.setProperty(MEASURES_ITSELF, True)
+
+    def apply(self) -> None:
+        try:
+            w = self._widget
+            width = chars_width(w, self.digits) if self.digits is not None else text_width(w, *self.texts)
+            if w.minimumWidth() != width or w.maximumWidth() != width:
+                w.setFixedWidth(width)
+        except RuntimeError:
+            return                              # the widget was deleted before the turn came
+
+    def eventFilter(self, watched, event) -> bool:  # Qt naming
+        if event.type() in self._REMEASURE_ON:
+            QTimer.singleShot(0, self.apply)
+        return False
+
+
+def _held(widget: QWidget) -> _HeldWidth:
+    keeper = getattr(widget, "_aw_held_width", None)
+    if keeper is None:
+        keeper = widget._aw_held_width = _HeldWidth(widget)
+    return keeper
+
+
+def hold_text_width(widget: QWidget, *texts: str) -> None:
+    """Fix *widget*'s width at :func:`text_width` of *texts* now, and measure it again whenever its font or style
+    changes — phone layout scales the type after a widget is built, and the widget may be built in either type.
+    Called again, the new texts replace the old."""
+    keeper = _held(widget)
+    keeper.texts, keeper.digits = tuple(texts), None
+    keeper.apply()
+
+
+def hold_chars_width(widget: QWidget, n: int) -> None:
+    """:func:`hold_text_width` for a field sized by *n* digits (:func:`chars_width`)."""
+    keeper = _held(widget)
+    keeper.texts, keeper.digits = (), int(n)
+    keeper.apply()
+
+
+#: The property a table's cell widget carries to be sized for a sample text rather than its size hint.
+_FIT_TEXT = "_awFitText"
+
+
+def size_cell_for(widget: QWidget, *texts: str) -> None:
+    """Have :func:`fit_columns` size *widget*'s column for the widest of *texts* (in the widget's font at each fit)
+    rather than for its size hint or its minimum width — a spin box hints, and ``widgets.spin_box`` holds its minimum
+    at, the width of the largest value its range allows."""
+    widget.setProperty(_FIT_TEXT, list(texts))
+
+
+def _cell_need(cell: QWidget) -> int:
+    sample = cell.property(_FIT_TEXT)
+    if sample:
+        # The text the caller sized it for decides, its floor included: ``widgets.spin_box`` holds a spin box's
+        # minimum at the widest value of its range, which a table does not enforce on a cell.
+        return min(text_width(cell, *sample), cell.maximumWidth())
+    hint = max(cell.sizeHint().width(), cell.minimumSizeHint().width())
+    return max(min(hint, cell.maximumWidth()), cell.minimumWidth())
 
 
 def fit_columns(table: QTableWidget) -> None:
-    """Size each of *table*'s columns to the wider of its header and its widest cell — an item's text or a cell
-    widget's size hint — in the fonts they draw with now."""
+    """Size each of *table*'s columns to the wider of its header and its widest cell — an item's text, or a cell
+    widget's size hint or the sample text it names (:func:`size_cell_for`) — in the fonts they draw with now."""
     # Every row, not Qt's ``sizeHintForColumn``: on a table that is showing, that reads only the rows in view, so a
     # long name further down was cut once scrolled to.
     header, model = table.horizontalHeader(), table.model()
@@ -128,7 +212,7 @@ def fit_columns(table: QTableWidget) -> None:
         for row in range(table.rowCount()):
             cell = table.cellWidget(row, col)
             if cell is not None:
-                need = max(need, cell.sizeHint().width(), cell.minimumSizeHint().width(), cell.minimumWidth())
+                need = max(need, _cell_need(cell))
             else:
                 need = max(need, table.sizeHintForIndex(model.index(row, col)).width() + grid)
         if need > 0 and table.columnWidth(col) != need:
@@ -136,14 +220,18 @@ def fit_columns(table: QTableWidget) -> None:
 
 
 class _KeepFitted(QObject):
-    """Fits a table's columns again when what they are measured in changes (once per turn of the event loop)."""
+    """Fits a table's columns again when what they are measured in changes (once per turn of the event loop).
 
-    _REFIT_ON = frozenset({QEvent.Show, QEvent.FontChange, QEvent.StyleChange, QEvent.PolishRequest})
+    A show refits only when the fonts differ from the last fit's: the type may have been scaled while the table was
+    hidden, but a column the user dragged should survive switching to another tab and back."""
+
+    _REFIT_ON = frozenset({QEvent.FontChange, QEvent.StyleChange, QEvent.PolishRequest})
 
     def __init__(self, table: QTableWidget) -> None:
         super().__init__(table)
         self._table = table
         self._pending = False
+        self._fonts = None
         table.installEventFilter(self)
         table.horizontalHeader().installEventFilter(self)
         model = table.model()
@@ -160,20 +248,25 @@ class _KeepFitted(QObject):
         self._pending = False
         try:
             fit_columns(self._table)
+            self._fonts = self._fonts_now()
         except RuntimeError:
             return                              # the table was deleted before the turn came
 
+    def _fonts_now(self) -> tuple[str, str]:
+        return self._table.font().toString(), self._table.horizontalHeader().font().toString()
+
     def eventFilter(self, watched, event) -> bool:  # Qt naming
-        if event.type() in self._REFIT_ON:
+        kind = event.type()
+        if kind in self._REFIT_ON or (kind == QEvent.Show and self._fonts_now() != self._fonts):
             self.schedule()
         return False
 
 
 def keep_columns_fitted(table: QTableWidget) -> None:
-    """Fit *table*'s columns now (:func:`fit_columns`) and again whenever it is shown, its font or style changes,
-    a row is added or a header relabelled — phone layout scales the type after the table is built. A column
-    the user drags keeps its width until the next of those. Once per table."""
+    """Fit *table*'s columns now (:func:`fit_columns`) and again whenever its font or style changes, it is shown
+    in fonts other than the last fit's, a row is added or a header relabelled — phone layout scales the type after
+    the table is built. A column the user drags keeps its width until the next of those. Once per table."""
     if getattr(table, "_aw_columns_fitted", None) is not None:
         return
-    table._aw_columns_fitted = _KeepFitted(table)
-    fit_columns(table)
+    keeper = table._aw_columns_fitted = _KeepFitted(table)
+    keeper._fit()

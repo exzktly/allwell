@@ -215,6 +215,10 @@ PIXEL_CONSTANT_VIOLATIONS = {
     "annotated": "_FIELD_WIDTH: int = 90\n",
     "unprefixed": "ROW_H = 24\n",
     "px": "_GAP_PX = 6\n",
+    "class body": "class Panel:\n    _FIELD_W = 90\n",
+    "chained": "_LO_W = _HI_W = 56\n",
+    "unpacked": "_LO_W, _HI_W = 56, 56\n",
+    "under an if": "import sys\nif sys.platform == 'darwin':\n    _FIELD_W = 90\n",
 }
 
 

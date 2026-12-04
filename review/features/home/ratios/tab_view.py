@@ -38,6 +38,8 @@ from ui import metrics, theme
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 _TABLE_MIN_H = 140
+#: The ε column is sized for this reading: a large ε at the six places the spin box shows.
+_EPS_FIT_TEXT = "1000.000000"
 
 
 _METRIC_CHOICES: list[str] = ["mean_intensity", "total_intensity", "max_intensity", "smfish_count"]
@@ -186,6 +188,8 @@ class RatioMetricsPanel(QWidget):
             "Small positive (e.g. 1) = keep those cells, biasing the ratio "
             "toward 0 when the denominator is small."
         )
+        # Sized for a large ε at its six places, not for the 1e9 its range allows: that hint made the column 383 px.
+        metrics.size_cell_for(eps_spin, _EPS_FIT_TEXT)
         table.setCellWidget(row, 5, eps_spin)
 
     def _channel_combo(self, current: str) -> QComboBox:

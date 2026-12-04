@@ -44,7 +44,7 @@ _WELL_STATES = ("pending", "merging", "merged", "warned")
 def _fit_count(cnt: QLabel, total: int) -> None:
     """Hold the `n/total` readout at the width of its widest reading, every well merged, so the text never cuts and
     the bar beside it does not move as the count ticks — measured again whenever the number of wells is set."""
-    cnt.setFixedWidth(metrics.text_width(cnt, f"{total}/{total}"))
+    metrics.hold_text_width(cnt, f"{total}/{total}")
 
 
 class ConcatDashboard(PlateProgress):
@@ -171,8 +171,8 @@ class ConcatDashboard(PlateProgress):
                 bar.setTextVisible(False); bar.setFixedSize(_PHASE_BAR_W, _PHASE_BAR_H)
                 row.addWidget(bar)
                 cnt = QLabel("0/0", row_w)
+                cnt.setProperty("textRole", "label")         # before it is measured: the role sets its font
                 _fit_count(cnt, len(self._wells))
-                cnt.setProperty("textRole", "label")
                 row.addWidget(cnt)
             row.addStretch(1)
             self._rail_lay.addWidget(row_w)

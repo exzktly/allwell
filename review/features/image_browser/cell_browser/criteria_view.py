@@ -351,8 +351,8 @@ def _add_row(ctx, column: str = "") -> None:
         if idx >= 0:
             combo.setCurrentIndex(idx)
     combo.setMinimumWidth(theme.Metrics.combo_min_w_sm)
-    lo = QLineEdit(row); lo.setPlaceholderText("min"); lo.setFixedWidth(metrics.chars_width(lo, _BOUND_CHARS))
-    hi = QLineEdit(row); hi.setPlaceholderText("max"); hi.setFixedWidth(metrics.chars_width(hi, _BOUND_CHARS))
+    lo = QLineEdit(row); lo.setPlaceholderText("min"); metrics.hold_chars_width(lo, _BOUND_CHARS)
+    hi = QLineEdit(row); hi.setPlaceholderText("max"); metrics.hold_chars_width(hi, _BOUND_CHARS)
     rm = buttons.icon_button("x", "Remove this criterion", row)
     rm.setFixedWidth(_RM_W)
     rl.addWidget(combo, 1)

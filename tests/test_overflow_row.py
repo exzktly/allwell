@@ -158,3 +158,27 @@ def test_a_reason_too_long_to_share_the_line_goes_above_at_the_height_its_text_w
                           "then a folder for the output.")
     settled()
     assert reason.height() >= reason.heightForWidth(reason.width()) > one
+
+
+def test_a_padded_row_asks_for_its_padding_on_top_of_its_buttons(qtbot):
+    """A page that padded its box row (``setContentsMargins(0, 4, 0, 4)``) kept the padding when the row became an
+    ``OverflowRow``; a size hint without the margins handed the padding out of the buttons' height, and the Playground
+    dock drew every button 21 px tall against the 25 it needs. The wrong implementation this names: a hint of the
+    tallest item alone, which a row with no margins (every other test here) cannot tell apart."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    column = QVBoxLayout(host)
+    row = OverflowRow(host)
+    row.setContentsMargins(0, 4, 0, 4)
+    button = QPushButton("Open image…")
+    row.add(button)
+    column.addWidget(row)
+    column.addStretch(1)
+    host.resize(400, 300)
+    host.show()
+    QApplication.processEvents()
+    need = button.sizeHint().height()
+    assert row.sizeHint().height() == need + 8
+    assert button.height() == need, f"the padding came out of the button: {button.height()} px < {need} px"

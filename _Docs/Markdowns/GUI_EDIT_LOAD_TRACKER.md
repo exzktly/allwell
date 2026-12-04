@@ -70,12 +70,13 @@ box layout are the ones listed in A3 and A4.
 
 | Row | Item | State | Evidence |
 |---|---|---|---|
-| A1 | `render_action_row(specs, binder, …) -> OverflowRow`: the specs' buttons in one shared row | todo | |
-| A2 | `dialog_chrome.footer` with no primary returns an `OverflowRow`, not a plain box row | todo | |
-| A3 | Multi-button `render_actions` sites laid out by hand use A1: `playground/tab_view.py` (open image / use dataset), `export/properties_view.py` (reset / save preset / export), `home/ratios/tab_view.py`, `home/tab_view.py` header actions, `preview/frame_scope_view.py` | todo | |
-| A4 | The 16 functions that put two or more buttons into a `QHBoxLayout` by hand (AST scan, §4) each become an `OverflowRow` or are exempted with a reason | todo | |
-| A5 | Guard: no function puts two or more buttons into one `QHBoxLayout`; exemptions are rows with reasons; a case in `tests/test_guards_bite.py` | todo | |
-| A6 | ARCHITECTURE.md: the row rule names `render_action_row` and the guard | todo | |
+| A1 | `render_action_row(specs, binder, …) -> OverflowRow`: the specs' buttons in one shared row | done | `ui/controls/build.render_action_row`; used by the A3 sites, each of which the A5 guard named on `main` |
+| A2 | `dialog_chrome.footer` with no primary returns an `OverflowRow`, not a plain box row | done | `ui/dialog_chrome.footer`; non-buttons kept on the row. Covered by the existing footer tests in the fast lane |
+| A3 | Multi-button `render_actions` sites laid out by hand use A1: `playground/tab_view.py` (open image / use dataset), `export/properties_view.py` (reset / save preset / export), `home/ratios/tab_view.py`, `home/tab_view.py` header actions, `preview/frame_scope_view.py` | done | The first four converted. `preview/frame_scope_view.py` adds its two buttons to the inspector page's vertical layout (`make_spec_panel`'s `lay`), one per line, so it was never a row; the guard, which reads only `QHBoxLayout`s, does not name it |
+| A4 | The 16 functions that put two or more buttons into a `QHBoxLayout` by hand (AST scan, §4) each become an `OverflowRow` or are exempted with a reason | done | The guard's own scan found 18, not the §4 grep's 16: 15 converted (with A3), 3 exempt with reasons (`build_label_grid`, `SelectionFooter.__init__`, `build_pairing_window`) |
+| A5 | Guard: no function puts two or more buttons into one `QHBoxLayout`; exemptions are rows with reasons; a case in `tests/test_guards_bite.py` | done | `tests/test_a_row_of_buttons_is_one_shared_row.py`; `scripts/prove_guard.sh` on `main`: AssertionError naming 15 sites, the 15 converted. Bite cases `ROW_OF_BUTTONS_*` |
+| A7 | Found by the fast lane: `OverflowRow.sizeHint` left out the row's own contents margins, so the converted Playground rows (padded `0, 4, 0, 4`) drew their buttons 21 px against 25 (`test_playground_dock_fits`) | done | Fixed in `widgets/overflow_row.py`; `test_overflow_row.py::test_a_padded_row_asks_for_its_padding_on_top_of_its_buttons` fails without it (`23 == 31`) |
+| A6 | ARCHITECTURE.md: the row rule names `render_action_row` and the guard | done | The `OverflowRow` row of the widget table and the `ui/controls/build.py` entry |
 
 ### B — plot text sizes are roles; plot text has a fallback font
 

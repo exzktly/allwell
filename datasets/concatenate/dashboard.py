@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QWidget
 
-from ui import theme
+from ui import metrics, theme
 from widgets.plate_progress import PlateProgress, canon_well, status_dot
 from ui import text_roles
 
@@ -34,13 +34,17 @@ _PHASE_LABEL_W = 74
 # Per-phase mini progress bar.
 _PHASE_BAR_W = 86
 _PHASE_BAR_H = 6
-# The `n/total` readout beside each phase bar.
-_PHASE_COUNT_W = 40
 
 _PHASES = (("validate", "Validate"), ("merge", "Merge"),
            ("verify", "Verify"), ("finalize", "Finalize"))
 _PHASE_KEYS = tuple(key for key, _ in _PHASES)
 _WELL_STATES = ("pending", "merging", "merged", "warned")
+
+
+def _fit_count(cnt: QLabel, total: int) -> None:
+    """Hold the `n/total` readout at the width of its widest reading, every well merged, so the text never cuts and
+    the bar beside it does not move as the count ticks — measured again whenever the number of wells is set."""
+    metrics.hold_text_width(cnt, f"{total}/{total}")
 
 
 class ConcatDashboard(PlateProgress):
@@ -166,8 +170,9 @@ class ConcatDashboard(PlateProgress):
                 bar.setRange(0, max(1, len(self._wells))); bar.setValue(0)
                 bar.setTextVisible(False); bar.setFixedSize(_PHASE_BAR_W, _PHASE_BAR_H)
                 row.addWidget(bar)
-                cnt = QLabel("0/0", row_w); cnt.setFixedWidth(_PHASE_COUNT_W)
-                cnt.setProperty("textRole", "label")
+                cnt = QLabel("0/0", row_w)
+                cnt.setProperty("textRole", "label")         # before it is measured: the role sets its font
+                _fit_count(cnt, len(self._wells))
                 row.addWidget(cnt)
             row.addStretch(1)
             self._rail_lay.addWidget(row_w)
@@ -198,6 +203,7 @@ class ConcatDashboard(PlateProgress):
             if key == "merge" and bar is not None:
                 bar.setRange(0, max(1, total)); bar.setValue(merged)
                 cnt.setText(f"{merged}/{total}")
+                _fit_count(cnt, total)
 
     def _legend_items(self):
         return "Wells", [

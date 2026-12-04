@@ -127,7 +127,8 @@ drawing.
 ### D — widths follow the text they hold
 
 `tests/test_hardcoded_tokens.py` refuses a literal in a size setter, and the
-tree answered by naming the number: 164 module constants such as
+tree answered by naming the number: 199 constants across the GUI packages
+(D4's count on the base) such as
 `_ZOOM_LBL_W = 60`. A named number still does not follow the text size, and
 the phone's touch scaling multiplies a fixed width that then cannot give way
 (CLAUDE.md §7.10 #3). The Ratios table's column widths are a literal tuple, and
@@ -135,10 +136,10 @@ its headers are cut on a phone.
 
 | Row | Item | State | Evidence |
 |---|---|---|---|
-| D1 | A helper that sizes a widget from the text it holds (`ui.metrics`), at the widget's own font | todo | |
-| D2 | The Ratios table's columns are as wide as their headers | todo | |
-| D3 | Constants that size a text-holding widget become D1 widths | todo | |
-| D4 | Ratchet: the count of module pixel constants only moves down | todo | |
+| D1 | A helper that sizes a widget from the text it holds (`ui.metrics`), at the widget's own font | done | `ui/metrics.py`: `text_width` / `chars_width` equal Qt's own size hint for a spin box, double spin box, combo box and label (margin and indent included) under the app's style sheet, to the pixel; `keep_columns_fitted` re-fits on show, font, style, rows added and headers relabelled. `tests/test_widths_follow_their_text.py`; ten mutations of the helper each fail a test |
+| D2 | The Ratios table's columns are as wide as their headers | done | The tuple `(140, 130, 150, 140, 170, 110)` replaced by `keep_columns_fitted`; built through `RatioMetricsPanel` with a ratio in it, no header is cut at the desk or at a 1.7 UI scale (the tuple fails that test) After adversarial review: the ε column was 383 px (the spin box's hint and held minimum are for 1e9 at six places), now sized for the text it names, `size_cell_for(eps, "1000.000000")` (814 px for the six columns against the tuple's 840), pinned by an exact assertion in that test; and a column the user dragged was reset on every tab switch, now refit on show only when the fonts changed (`test_a_column_the_user_dragged_survives_…`) |
+| D3 | Constants that size a text-holding widget become D1 widths | done | Eight constants in six files, each read at its site: the zoom readout (`"400%"`, its clamp), the Concatenate merge count (every well merged, held again when the wells are set), and the digit-sized fields of Cell Gating (8), Batch Export's plateau (8) and axis limits (7) and the Cell Browser's bounds (4); each within 4 px of the old number at the desk. Each holds its width (`hold_text_width` / `hold_chars_width`): measured again when the type changes and left alone by `phone_shell`'s fixed-width rescale. `ui.metrics` gained a push-button branch, equal to Qt's hint. After adversarial review: a width measured while phone layout was on stayed the phone's at the desk and tripled on the next switch (`test_a_width_measured_while_phone_type_is_on_…`, failing without the `phone_shell` skip or without re-measuring); a line edit at its width scrolled 1 px with the cursor at the end (the cursor's width, `test_a_line_edit_at_its_text_width_…`, failing without it); `chars_width` measured `0`, narrower than `4` in Inter (`test_a_count_of_digits_…`); the merge count was measured before its text role was set; the old 40 px merge count fails `test_the_merge_count_…` at a 1.7 scale. Not converted: grid column floors (`setColumnMinimumWidth`) and sizes with no text (pitches, bars, icons), which D4 holds at their count; `widgets/run_dashboard.py` already scales its widths with `scaled_px` and `widgets/` does not import `ui/` |
+| D4 | Ratchet: the count of module pixel constants only moves down | done | `tests/test_pixel_constants_only_move_down.py`: per-file budget over every package but the Qt-free ones (191 in 95 files, from 199 on the base), and a liveness test that fails when a budget is above its file's count. After review it also counts class bodies, statements under `if` / `try` / `with`, chained assignments and tuples (25 constants its first form missed, nine of them Analyze's form-field widths in `analyze/form_chrome.py`). Bite cases in `tests/test_guards_bite.py` for each shape caught and for character counts, floats, flags and locals cleared; raising or lowering one budget by one fails the matching test |
 
 ### E — hand-built inputs only move down
 

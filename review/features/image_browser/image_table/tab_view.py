@@ -58,7 +58,7 @@ from review.features.image_browser.image_table import controls
 from ui.controls.binding import Binder
 from ui.controls.build import render_rows
 from review.features.image_browser.image_table._cell_controls import build_cell_row
-from ui import theme
+from ui import metrics, theme
 from widgets.owned_action import owned_action
 from ui import buttons
 
@@ -73,7 +73,8 @@ _STYLE_CAPTION_W = 104
 CROP_START_TEXT = "Start cropping (drag on an image)"
 CROP_STOP_TEXT = "Stop cropping"
 _ZOOM_IN_W = 32
-_ZOOM_LBL_W = 60
+#: The widest the zoom readout reads (``image_table_set_zoom`` clamps the zoom to 400 %).
+_ZOOM_LBL_WIDEST = "400%"
 _ZOOM_OUT_W = 32
 
 
@@ -438,8 +439,8 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
 
     zoom_lbl = buttons.default(f"{ctx.state.image_table.zoom * 100:.0f}%", action_row)
     zoom_lbl.setFlat(True)
-    # Wide enough for the max "400%" without clipping the trailing % (52 was tight).
-    zoom_lbl.setFixedWidth(_ZOOM_LBL_W)
+    # Measured for its widest reading in its own font, so the trailing % is never cut at any type size.
+    metrics.hold_text_width(zoom_lbl, _ZOOM_LBL_WIDEST)
     zoom_lbl.setToolTip("Click to reset zoom to 100%")
     zoom_lbl.clicked.connect(lambda _=False: image_table_set_zoom(ctx, 1.0))
     reg.register("_image_table_zoom_lbl", zoom_lbl)

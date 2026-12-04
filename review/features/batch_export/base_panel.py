@@ -11,7 +11,7 @@ import tempfile
 from widgets.color_mark import ColorMark
 from review.features.batch_export import _group_card_qss  # noqa: F401 — registers the group card's rule
 from widgets.overflow_row import OverflowRow
-from ui import theme
+from ui import metrics, theme
 from contextlib import contextmanager
 from pathlib import Path
 from collections.abc import Callable
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMenu,
     QToolButton,
     QMessageBox,
@@ -87,7 +88,8 @@ _FC_BASELINE_COMBO_MIN_W = 160
 _FC_CTRL_COMBO_MIN_W = 160
 _LEFT_MAX_W = 560
 _LEFT_MIN_W = 420
-_LIMIT_EDIT_W = 76
+#: The axis-limit fields hold this many digits' width.
+_LIMIT_EDIT_CHARS = 7
 _OUT_DIR_EDIT_MIN_W = 240
 _PROG_BAR_W = 180
 _TP_LB_MIN_H = 120
@@ -240,6 +242,13 @@ def _scroll_into_view(widget) -> None:
     if g is not None:
         g.ensureWidgetVisible(widget)
 
+
+
+def _limit_edit_w() -> int:
+    """The width of an axis-limit field and its column's caption: ``_LIMIT_EDIT_CHARS`` digits in a line edit's font
+    and chrome, measured on a probe because the caption above the fields is built before them. The probe has no
+    parent, so it is gone once measured rather than left hidden in the panel."""
+    return metrics.chars_width(QLineEdit(), _LIMIT_EDIT_CHARS)
 
 class _AttrRegistry:
     """What ``ui.controls.build`` calls ``registry``: names a built widget on the panel, as its builders always did."""
@@ -1246,12 +1255,16 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         spacer = QLabel("")
         spacer.setFixedWidth(self._axes_label_w())
         head.addWidget(spacer)
-        columns = [("min", _LIMIT_EDIT_W), ("max", _LIMIT_EDIT_W)]
+        columns = [("min", None), ("max", None)]
         if self._AXES_SCALE_OFFERED:
             columns.append(("scale", theme.Metrics.combo_min_w))
         for text, width in columns:
             cap = text_roles.help_text(text)
-            cap.setFixedWidth(width)
+            if width is None:
+                # As wide as the limit fields under it, measured again when the type changes, as the fields are.
+                metrics.hold_width(cap, lambda _cap: _limit_edit_w())
+            else:
+                cap.setFixedWidth(width)
             head.addWidget(cap)
         head.addStretch(1)
         layout.addLayout(head)
@@ -1294,10 +1307,10 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         specs = controls.axes_row_specs(
             key, label=label, ticked=ticked,
             scale_labels=self._scale_combo_labels() if self._AXES_SCALE_OFFERED else None,
-            limit_width=_LIMIT_EDIT_W)
+            limit_width=_limit_edit_w())
         render_rows(_Row(), specs, self._cmd_binder, registry=_AttrRegistry(self))
         for name in ("low", "high"):
-            getattr(self, f"_axes_{key}_{name}").setFixedWidth(_LIMIT_EDIT_W)
+            metrics.hold_chars_width(getattr(self, f"_axes_{key}_{name}"), _LIMIT_EDIT_CHARS)
         if ticked:
             getattr(self, f"_axes_{key}_included").setFixedWidth(self._axes_label_w())
 

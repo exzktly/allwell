@@ -209,6 +209,37 @@ def test_pixel_guard_clears_a_named_size(tmp_path, monkeypatch):
                      "test_no_inline_pixel_sizes", [good]) is None
 
 
+# ── named pixel constants (ratchet) ──────────────────────────────────────────
+PIXEL_CONSTANT_VIOLATIONS = {
+    "width": "_ZOOM_LBL_W = 60\n",
+    "annotated": "_FIELD_WIDTH: int = 90\n",
+    "unprefixed": "ROW_H = 24\n",
+    "px": "_GAP_PX = 6\n",
+    "class body": "class Panel:\n    _FIELD_W = 90\n",
+    "chained": "_LO_W = _HI_W = 56\n",
+    "unpacked": "_LO_W, _HI_W = 56, 56\n",
+    "under an if": "import sys\nif sys.platform == 'darwin':\n    _FIELD_W = 90\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(PIXEL_CONSTANT_VIOLATIONS))
+def test_pixel_constant_ratchet_catches_a_new_named_size(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_constants.py", PIXEL_CONSTANT_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_pixel_constants_only_move_down",
+                    "test_no_file_holds_more_pixel_constants_than_its_budget", [bad])
+    assert exc is not None, f"the {shape} pixel constant went uncaught"
+    assert "bad_constants.py" in str(exc)
+
+
+def test_pixel_constant_ratchet_clears_what_is_not_a_named_pixel_size(tmp_path, monkeypatch):
+    """A count of characters, a ratio, a flag, a name that only starts like a size, and a local in a function."""
+    good = _write(tmp_path, "good_constants.py",
+                  "_BOUND_CHARS = 4\n_ASPECT_W = 1.5\n_SHOW_W = True\n_W_WIDGET = 3\n"
+                  "\n\ndef build(w):\n    _LOCAL_W = 60\n    w.setFixedWidth(_LOCAL_W)\n")
+    assert _run_scan(monkeypatch, "tests.test_pixel_constants_only_move_down",
+                     "test_no_file_holds_more_pixel_constants_than_its_budget", [good]) is None
+
+
 # ── well tokens ─────────────────────────────────────────────────────────────
 
 WELL_VIOLATIONS = {

@@ -44,6 +44,7 @@ from review.features.image_browser.image_table.controller import (
     image_table_set_thresh_frac,
     image_table_set_zoom,
 )
+from review.features.image_browser.image_table._movie import image_table_export_movie
 from review.features.image_browser.image_table._phone_fit import install_refit
 from review.features.image_browser.image_table.build_layout import (
     image_table_clear_render,
@@ -418,6 +419,8 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
         lambda _=False: image_table_export(ctx))
     owned_action(emenu, "Export to PowerPoint…").triggered.connect(
         lambda _=False: image_table_export_pptx(ctx))
+    owned_action(emenu, "Export movie…").triggered.connect(
+        lambda _=False: image_table_export_movie(ctx))
     emenu.addSeparator()
     owned_action(emenu, "Copy figure as PNG").triggered.connect(
         lambda _=False: image_table_copy_png(ctx))

@@ -8327,7 +8327,7 @@ channel for every well).
   number you see is the number you are changing. A channel with no spot-count
   column has no count cutoff, so it keeps editing its ON threshold whatever the
   Property says · **Share ▾** (Save figure… ·
-  Export to PowerPoint… · Copy figure as PNG / SVG · Save to Saved Plots) · **zoom** (− · the current % · +; click the
+  Export to PowerPoint… · Export movie… · Copy figure as PNG / SVG · Save to Saved Plots) · **zoom** (− · the current % · +; click the
   % to reset to 100) · **Cell ›** (one cell's own well / channel / timepoint / FOV) ·
   an **Appearance** button that opens the inspector's Appearance tab with the grouped
   view's **spacing gaps** and **label font sizes**,
@@ -8389,6 +8389,27 @@ channel for every well).
   marked *(no image)*, and the slide says how many; if *no* field could be read
   there is nothing to lay out, and the gallery deck falls back to the flat
   picture rather than giving you a page of empty boxes.
+- **Export movie…** — plays the grid over time as an **MP4** or an animated
+  **GIF**. Every cell keeps its well, channel and field and its display settings
+  (LUT, colormap, binary or mask view, boundaries, crop, scale bar and identity
+  label), and each frame redraws the whole grid at the next timepoint — every
+  timepoint of the dataset, or only the ones ticked in the timepoint filter. The
+  dialog asks for the format, the frames per second (each frame is one
+  timepoint), the cell size (Small 280 px, Standard 480 px or Large 800 px on the
+  longest side; a cell is never enlarged beyond its own pixels) and whether to
+  write the timepoint above each frame. The timepoint is written as the dataset
+  names it (`t = 24h`), in a strip above the grid so it never covers an image.
+  Timepoint has to be held in **Fixed** rather than laid along the rows or
+  columns: a grid that already shows several timepoints is refused, because a
+  movie of it would replace them all with one. A cell that has no image at some
+  timepoint is drawn as a grey box naming why (*(no image)*), and the status line
+  says how many cell-frames that happened to. **MP4 needs ffmpeg**, which All-Well
+  does not ship: install it (`brew install ffmpeg` on a Mac, or
+  `pip install imageio-ffmpeg` into All-Well's environment) and MP4 becomes
+  available; until then the option is greyed with that reason and GIF still
+  works. GIFs hold at most 256 colours a frame and are much larger files, so
+  prefer MP4 for anything long. **Cancel** on the progress window stops the export
+  and deletes the partial file.
 - **Exported layout** — the other ways out of the table (**Save figure…**, **Copy figure as PNG**,
   **Copy figure as SVG**, **Save to Saved Plots**) reproduce the grid as you see it: the row and
   column axis labels, the vertical group strips, the corner label, and the extra

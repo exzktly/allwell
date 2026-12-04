@@ -38,7 +38,7 @@ THRESHOLD = 40
 # 682 -> 681: one allowlisted function lost a point of complexity in the page-render fixes (the ratchet reports
 # only the total, so no single function is named here).
 # 676 -> 674: Batch Export's Bar ``_run_batch`` reads its display mode through ``_display_choice``.
-TOTAL_ALLOWLISTED_CC_BUDGET = 594
+TOTAL_ALLOWLISTED_CC_BUDGET = 543
 
 _DECISION = (
     ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler,
@@ -151,7 +151,6 @@ ALLOWLIST = {
     # decomposed on the way — _SchemaReader (member-name → FOV-group),
     # _index_members, _sample_one_well and _otsu_per_channel are each separately
     # testable. Removed from the allowlist.
-    "review/features/image_browser/image_table/export.py::_build_export_figure",
     "review/core/channel_state_controller.py::update_channel_selector",
     # DONE: refresh_sidebar_map_now dropped under the threshold when its
     # per-mode plate colouring moved into _plate_colors. Removed.

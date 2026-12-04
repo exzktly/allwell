@@ -685,6 +685,12 @@ def _reset_analysis_page(qtbot, tmp_path):
     return _dialog(ResetAnalysisDialog)(qtbot, tmp_path)
 
 
+def _movie_export_page(qtbot, tmp_path):
+    from review.features.image_browser.image_table.movie_view import MovieDialog
+
+    return _dialog(lambda: MovieDialog(None, has_ffmpeg=True, n_frames=3))(qtbot, tmp_path)
+
+
 def _as_shown(c):
     """A dialog has one state, the one it opens in."""
     return [("as shown", lambda: None)]
@@ -854,6 +860,7 @@ WALK_EXEMPT = {
 SPEC_PAGES = {
     "review.core.recipe_view": (_copy_analysis_page, _as_shown, lambda c: c.binder),
     "review.core.reset_scopes_view": (_reset_analysis_page, _as_shown, lambda c: c.binder),
+    "review.features.image_browser.image_table.movie_view": (_movie_export_page, _as_shown, lambda c: c.binder),
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder, _nanowell_quiet),
     "review.features.distribution.controls": (_distribution_page, _distribution_views,
                                               lambda ctx: ctx.widgets.get("_distribution_binder")),

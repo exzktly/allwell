@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from core.safe import swallow, swallowed
+from review.data.metric_labels import timepoint_title
 
 #: The two container formats offered, keyed by file suffix.
 MOVIE_FORMATS: dict[str, str] = {
@@ -130,7 +131,8 @@ def frame_label(tp: str) -> str:
         float(token)
     except ValueError:
         return f"t = {token}"
-    return f"t = {token} h"
+    # The one spelling of the hours clause (tests/test_one_spelling_for_the_plot_title_words.py).
+    return timepoint_title([token], token)
 
 
 def box_for(rgb, max_side: int) -> tuple[int, int]:

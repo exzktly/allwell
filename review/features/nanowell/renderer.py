@@ -1277,7 +1277,7 @@ def render_crop_grid(fig, crops: dict | None, site, *, cells: bool = False, metr
             said = (metrics or {}).get(tp, []) if c == 0 else []
             if said:
                 width_pt = ax.get_position().width * fig.get_size_inches()[0] * 72
-                _ink(ax.text(0.5, -0.03, "\n".join(_pack(said, width_pt, 8.0)), ha="center", va="top", fontsize=theme.PlotType.small,
+                _ink(ax.text(0.5, -0.03, "\n".join(_pack(said, width_pt, theme.PlotType.small)), ha="center", va="top", fontsize=theme.PlotType.small,
                              transform=ax.transAxes, color=faint, gid="nw-crop-grid-metrics"), muted=True)
     names = " + ".join(_of_channel(channel) for channel, _row, _dr in channels)
     _ink(fig.text(0.02, 0.955, f"{site_name(site)} over time · {names}", fontsize=theme.PlotType.title, color=ink,
@@ -1675,20 +1675,23 @@ class _ExtremesDrawing:
             said = "Cutting…" if site_crops is None else (crop.note if crop is not None else f"No row at {tp}.")
             # Broken to the crop's own width: ``wrap=True`` breaks at the figure's, and the sentence ran across its
             # neighbours. A crop too small for the sentence says "no crop", and the caption says why, once.
-            broken = _fit_text(said, s * 72 * 0.9, 5.5)
+            # Measured at the size it is drawn at, every time: a fit at one size and a draw at another let a line
+            # accepted at 0.95 of the crop's width run past it.
+            pt = theme.PlotType.micro
+            broken = _fit_text(said, s * 72 * 0.9, pt)
             # Between the fold change written in the crop's top-left corner and the metrics along its foot
             # (``crop_text``), with room for both: a sentence in a small crop ran into one or the other.
             # Centred, so the same room above and below: the corner's line, or the foot's where it is taller.
             reserved = 2 * max(1.2 * _EXT_VALUE_PT, 1.3 * _EXT_METRIC_PT if self.layout.metrics_shown else 0.0)
-            fits = (broken.count("\n") + 1) * 5.5 * 1.25 + reserved <= s * 72 * 0.9 and all(
-                _width_pt(line, 5.5) <= s * 72 * 0.95 for line in broken.split("\n"))
+            fits = (broken.count("\n") + 1) * pt * 1.25 + reserved <= s * 72 * 0.9 and all(
+                _width_pt(line, pt) <= s * 72 * 0.95 for line in broken.split("\n"))
             if not fits:
                 if site_crops is not None:
                     self.unsaid.add(said.rstrip("."))
                 broken = "no crop" if site_crops is not None else "…"
-                fits = _width_pt(broken, 5.5) <= s * 72 * 0.95 and 5.5 * 1.25 + reserved <= s * 72 * 0.9
+                fits = _width_pt(broken, pt) <= s * 72 * 0.95 and pt * 1.25 + reserved <= s * 72 * 0.9
             if fits:
-                _ink(ax.text(0.5, 0.5, broken, ha="center", va="center", fontsize=theme.PlotType.micro, transform=ax.transAxes,
+                _ink(ax.text(0.5, 0.5, broken, ha="center", va="center", fontsize=pt, transform=ax.transAxes,
                              color=self.faint, gid="nw-extremes-missing"), muted=True)
         if tp == self.model.timepoint:
             for spine in ax.spines.values():

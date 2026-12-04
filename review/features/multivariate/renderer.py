@@ -156,7 +156,7 @@ def _legend(ax, legend_entries, muted_fg, title=""):
     leg = ax.legend(handles=handles, title=title, fontsize=theme.PlotType.caption, framealpha=0.0,
                     facecolor="none", loc="best")
     if leg is not None:
-        leg.get_title().set_fontsize(7)
+        leg.get_title().set_fontsize(theme.PlotType.caption)
     style_legend(leg, ax)
 
 

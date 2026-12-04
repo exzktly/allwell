@@ -22,8 +22,7 @@ from review.domain.batch_models import ReplicateSet
 from review.domain.fold_change_pairing import (
     tick_labels as _tick_labels,
 )
-from review.core.ui_helpers import set_combo_values as _set_combo_values
-from review.core.ui_helpers import multiselect_button_text
+from review.core.ui_helpers import multiselect_button_text, set_combo_values as _set_combo_values
 
 _logger = logging.getLogger(__name__)
 

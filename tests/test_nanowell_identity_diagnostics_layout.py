@@ -293,3 +293,30 @@ def test_every_text_on_the_card_is_set_in_the_plot_face(dataset, monkeypatch):  
                                                            and hasattr(o, "get_text"))
              if t.get_text() and t.get_visible()}
     assert faces == {"Inter"}
+
+
+def test_a_panel_s_message_is_wrapped_at_the_size_it_is_drawn_at():
+    """``_say`` breaks a panel's message into rows with the typesetter and draws the rows. When plot sizes became
+    roles the draw moved to ``PlotType.caption`` (7 pt) while the wrap stayed at 7.5, so the rows broke for text
+    larger than the one drawn (tracker row B8). Pinned as the invariant: the size wrapped at is the size drawn at."""
+    from types import SimpleNamespace
+
+    from matplotlib.figure import Figure
+
+    from review.features.nanowell import _identity_diagnostics_render as R
+
+    sizes = []
+
+    class Spy:
+        family = "DejaVu Sans"
+
+        def wrap(self, text, size, width, *a, **k):
+            sizes.append(float(size))
+            return [text]
+
+    fig = Figure()
+    ax = fig.add_subplot()
+    R._say(SimpleNamespace(muted="#888888"), Spy(), ax, 120.0, "No crop could be cut for this nanowell.")
+    drawn = [t for t in ax.texts if t.get_gid() == "nw-identity-panel-message"]
+    assert len(drawn) == 1 and sizes, (drawn, sizes)
+    assert sizes == [float(drawn[0].get_fontsize())], f"wrapped at {sizes}, drawn at {drawn[0].get_fontsize()}"

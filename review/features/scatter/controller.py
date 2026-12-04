@@ -40,11 +40,7 @@ from review.features.scatter.gating import (
 )
 
 from review.core.plot_annotations import value_label_settings
-from review.data.metric_labels import (
-    EVENTS_LABEL,
-    FRACTION_LABEL,
-    SYNTHETIC_METRIC_LABEL_TO_KEY,
-)
+from review.data.metric_labels import EVENTS_LABEL, FRACTION_LABEL, SYNTHETIC_METRIC_LABEL_TO_KEY
 from review.features.scatter._annotations import (
     annotate_agg_points,
     draw_scatter_agg_legends,

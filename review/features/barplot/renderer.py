@@ -107,7 +107,7 @@ def _annotate_group_key_headers(axes, xs, group_keys) -> int:
     return _TITLE_PAD_PT[1] if cluster_x else _TITLE_PAD_PT[0]
 
 
-def _annotate_cluster_footers(items, axes, fontsize=8, xs=None) -> None:
+def _annotate_cluster_footers(items, axes, fontsize=theme.PlotType.small, xs=None) -> None:
     """Per-cluster well/rset label centred under each axis's xtick row.
 
     Group-by-well multi-tp shows ``t=0`` / ``t=1`` / ... as the per-bar

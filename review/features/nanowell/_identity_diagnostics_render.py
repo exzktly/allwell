@@ -268,8 +268,9 @@ def _say(pen: _Pen, ts, ax, side: float, text: str, gid: str = "nw-identity-pane
     ax.set_xticks([])
     ax.set_yticks([])
     ax.set_xlabel("")
-    rows = ts.wrap(text, 7.5, max(side - 10.0, 30.0))
-    _ink(ax.text(0.5, 0.5, "\n".join(rows), transform=ax.transAxes, ha="center", va="center", fontsize=theme.PlotType.caption,
+    pt = theme.PlotType.caption           # wrapped at the size it is drawn at
+    rows = ts.wrap(text, pt, max(side - 10.0, 30.0))
+    _ink(ax.text(0.5, 0.5, "\n".join(rows), transform=ax.transAxes, ha="center", va="center", fontsize=pt,
                  color=pen.muted, gid=gid, fontfamily=ts.family), muted=True)
 
 

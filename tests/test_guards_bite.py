@@ -6901,6 +6901,10 @@ PLOT_SIZE_VIOLATIONS = {
     "float": "def draw(ax):\n    ax.set_title('A', fontsize=8.5)\n",
     "ticks": "def draw(ax):\n    ax.tick_params(labelsize=6)\n",
     "legend_title": "def draw(ax):\n    ax.legend(title='Wells', title_fontsize=9)\n",
+    # The three the PR's review found live after the first version of the guard passed.
+    "setter": "def draw(leg):\n    leg.get_title().set_fontsize(7)\n",
+    "own_keyword": "def draw(panel):\n    panel.export(group=1, legend_fontsize=7)\n",
+    "default": "def annotate(items, axes, fontsize=8, xs=None):\n    return None\n",
 }
 
 

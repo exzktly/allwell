@@ -2827,7 +2827,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         fig_path: Path | None,
         fmt: str,
         group: BarGroup | None,
-        legend_fontsize: int = 8,
+        legend_fontsize: float = theme.PlotType.small,
     ) -> None:
         """Render a standard 8x6 scatter/errorbar figure and save it.
 

@@ -23,9 +23,11 @@ import textwrap
 from ui import dialog_chrome, theme
 
 #: Characters per line for the figure's two blocks of prose, measured on the
-#: rendered 820x460 window rather than estimated: the title at fontsize 11 and
-#: the footnote at 8.5. Named here because they are the one pair of numbers in
-#: this module that a change of figure size would invalidate.
+#: rendered 820x460 window rather than estimated: the title at fontsize 11
+#: (``PlotType.title``) and the footnote at 8.5. The footnote is drawn at
+#: ``PlotType.small`` (8) now, so its lines end a little short of the room rather
+#: than past it. Named here because they are the one pair of numbers in this
+#: module that a change of figure size or of those roles would invalidate.
 _TITLE_WRAP = 92
 _NOTE_WRAP = 118
 

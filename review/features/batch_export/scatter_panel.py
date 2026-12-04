@@ -921,7 +921,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 _draw,
                 xlabel=_xl, ylabel=_yl,
                 title=f"{grp.name} \u2014 Scatter Aggregate (all selected tps)",
-                fig_path=fig_path, fmt=fmt, group=grp, legend_fontsize=7,
+                fig_path=fig_path, fmt=fmt, group=grp, legend_fontsize=theme.PlotType.caption,
             )
         except Exception as exc:
             return f"{grp.name} scatter-aggregate figure: {exc}"

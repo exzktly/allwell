@@ -144,8 +144,23 @@ def image_table_refresh_picker(ctx) -> None:
         plate.setSelectedWellIds(active)
     lbl = getattr(ctx.runtime.image_table, "count_lbl", None)
     if lbl is not None:
-        n = len(ctx.state.image_table.active_wells)
-        lbl.setText(f"{n} well{'s' if n != 1 else ''} selected" if n else "No wells selected")
+        lbl.setText(image_table_count_text(len(ctx.state.image_table.active_wells),
+                                           len(ctx.state.dataset.well_paths)))
+
+
+def image_table_count_text(n_picked: int, n_wells: int) -> str:
+    """The picker's count line, saying which wells the table actually draws from.
+
+    An empty pick is not "no wells": the layout falls back to every well in the
+    dataset (``grid_layout._selected_wells``, ``builder_view._root_values``), so
+    a label reading "No wells selected" sat beside a table built from all of them.
+    "No wells selected" stays for the one case it is true — a dataset with none.
+    """
+    if n_picked:
+        return f"{n_picked} well{'s' if n_picked != 1 else ''} selected"
+    if n_wells:
+        return f"All {n_wells} well{'s' if n_wells != 1 else ''} (none picked)"
+    return "No wells selected"
 
 
 def image_table_refresh_empty_state(ctx) -> None:

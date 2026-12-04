@@ -450,7 +450,11 @@ def stat_tiles(ctx) -> list:
         tiles.append(Stat("wells", "Wells", Missing(reason),
                           f"{n_paths} loaded" if n_paths else ""))
 
-    tps = list(info.get("available_timepoints") or [])
+    # The dataset's canonical list (``DatasetState.rebuild_timepoints``: every well's timepoints and the sidecar's),
+    # which the rail's "N timepoints" and every tab read. The sidecar alone left a dataset whose tables carry their
+    # timepoints reading "not recorded" here beside a rail counting two.
+    hours = list(getattr(getattr(ctx.state, "dataset", None), "all_timepoints_cache", None) or ())
+    tps = [f"{h:g}h" for h in hours] or list(info.get("available_timepoints") or [])
     tiles.append(Stat(
         "timepoints", "Timepoints", len(tps) if tps else Missing("none recorded"),
         f"{tps[0]} → {tps[-1]}" if len(tps) > 1 else (tps[0] if tps else "")))

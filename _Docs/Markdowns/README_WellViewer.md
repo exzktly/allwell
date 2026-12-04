@@ -4569,7 +4569,7 @@ one at a time, the plate always selects wells and **All** / **None** select and
 clear them. On a page that shows one well at a time (smFISH, Playground) the
 plate picks a single well and **All** is not offered — unless groups are
 defined, when the plate shows groups as it does elsewhere. The Image Table's own picker ends in
-the same footer. The selection survives across tabs and is what every plot /
+the same footer; with no well picked the table is built from every well, and its count line says so ("All 12 wells (none picked)"). The selection survives across tabs and is what every plot /
 aggregate / export consumes.
 
 The plate lights a well (or dims a group) the moment you click it; the plots

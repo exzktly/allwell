@@ -495,3 +495,15 @@ def test_an_old_dataset_still_reports_the_users_own_work():
     assert work["replicates"] == 1
     assert work["labels"] == 1
     assert work["notes"] == 1
+
+
+def test_the_timepoints_tile_counts_what_the_rail_counts():
+    """A dataset whose tables carry their timepoints, with none listed in the sidecar: the rail read "3 wells · 2
+    timepoints" and this tile "not recorded" (UX review U12). Both now read the dataset's canonical list."""
+    from review.core.app_shell_view import dataset_detail_text
+
+    ctx = _ctx(None, wells=["A01", "A02", "B01"])
+    ctx.state.dataset.all_timepoints_cache = [0.0, 5.0]
+    tile = next(t for t in hc.stat_tiles(ctx) if t.key == "timepoints")
+    assert (tile.value, tile.sub) == (2, "0h → 5h")
+    assert dataset_detail_text(ctx.state.dataset) == "3 wells · 2 timepoints"

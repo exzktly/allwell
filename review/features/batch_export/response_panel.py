@@ -32,7 +32,7 @@ import logging
 import re
 from pathlib import Path
 
-from ui import theme
+from ui import metrics, theme
 
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -83,7 +83,8 @@ _logger = logging.getLogger("review")
 #: Pixel geometry for this panel's controls, named rather than written inline
 #: (ARCHITECTURE §8).
 _VAR_COMBO_MIN_W = 180
-_BOUND_EDIT_W = 90
+#: The plateau fields hold this many digits' width.
+_BOUND_EDIT_CHARS = 8
 
 #: What the Series combo says when the figure is one curve per timepoint.
 
@@ -232,8 +233,8 @@ class ResponseBatchExportPanel(BatchExportPanel):
         registry = _AttrRegistry(self)
         for spec_id in ("fit_model", "fit_top", "fit_bottom"):
             render_rows(_Inline(), [specs[spec_id]], self._cmd_binder, registry=registry)
-        self._fit_top_edit.setFixedWidth(_BOUND_EDIT_W)
-        self._fit_bottom_edit.setFixedWidth(_BOUND_EDIT_W)
+        for bound in (self._fit_top_edit, self._fit_bottom_edit):
+            bound.setFixedWidth(metrics.chars_width(bound, _BOUND_EDIT_CHARS))
         row.addStretch(1)
         form_row(form, "Fit", row)
         self._cmd_binder.refresh()

@@ -24,14 +24,14 @@ from review.features.image_browser.cell_browser.sort_view import (
     build_cell_browser_sort_section,
     cell_browser_sort_refresh,
 )
-from ui import theme
+from ui import metrics, theme
 from ui import buttons
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
-_HI_W = 56
-_LO_W = 56
+#: The min / max bound fields hold this many digits' width (their placeholders, "min" and "max", are narrower).
+_BOUND_CHARS = 4
 _RM_W = 24
 
 
@@ -351,8 +351,8 @@ def _add_row(ctx, column: str = "") -> None:
         if idx >= 0:
             combo.setCurrentIndex(idx)
     combo.setMinimumWidth(theme.Metrics.combo_min_w_sm)
-    lo = QLineEdit(row); lo.setPlaceholderText("min"); lo.setFixedWidth(_LO_W)
-    hi = QLineEdit(row); hi.setPlaceholderText("max"); hi.setFixedWidth(_HI_W)
+    lo = QLineEdit(row); lo.setPlaceholderText("min"); lo.setFixedWidth(metrics.chars_width(lo, _BOUND_CHARS))
+    hi = QLineEdit(row); hi.setPlaceholderText("max"); hi.setFixedWidth(metrics.chars_width(hi, _BOUND_CHARS))
     rm = buttons.icon_button("x", "Remove this criterion", row)
     rm.setFixedWidth(_RM_W)
     rl.addWidget(combo, 1)

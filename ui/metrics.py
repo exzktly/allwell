@@ -10,7 +10,7 @@ refuses a literal in a size setter, and the tree answered by naming the number
 These helpers measure instead, in the font the widget will draw with (its
 style sheet's included, once it is polished), and add the room the widget's
 own chrome takes around its text: a line edit's frame and padding, a spin box's
-buttons, a combo box's arrow. Each answers "how wide must this widget be to
+buttons, a combo box's arrow, a push button's bevel. Each answers "how wide must this widget be to
 show *this* text", so the caller states the text it is sized for — the widest
 value a field takes, a sample of the longest label — rather than a number.
 
@@ -28,7 +28,9 @@ from PySide6.QtWidgets import (
     QComboBox,
     QLabel,
     QLineEdit,
+    QPushButton,
     QStyle,
+    QStyleOptionButton,
     QStyleOptionComboBox,
     QStyleOptionFrame,
     QStyleOptionSpinBox,
@@ -86,6 +88,16 @@ def text_width(widget: QWidget, *texts: str) -> int:
         # Qt's own line edit hint: the text, its margins, the cursor's two pixels, then the style's frame and padding.
         inner = QSize(advance + m.left() + m.right() + 4, height)
         return style.sizeFromContents(QStyle.CT_LineEdit, opt, inner, widget).width()
+    if isinstance(widget, QPushButton):
+        # Qt's own push button hint: the text's size with its mnemonic shown, then the style's bevel and padding.
+        opt = QStyleOptionButton()
+        opt.initFrom(widget)
+        opt.features = QStyleOptionButton.Flat if widget.isFlat() else QStyleOptionButton.None_
+        fm = widget.fontMetrics()
+        box = max((fm.size(Qt.TextShowMnemonic, line).width()
+                   for text in texts for line in str(text).split("\n")), default=0)
+        size = style.sizeFromContents(QStyle.CT_PushButton, opt, QSize(box, height), widget)
+        return size.width()
     margins = widget.contentsMargins()
     if isinstance(widget, QLabel):
         # A label measures its text as Qt's own label hint does: the text laid out in a large box with its alignment.

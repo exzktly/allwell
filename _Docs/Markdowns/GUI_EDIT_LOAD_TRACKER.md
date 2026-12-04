@@ -127,7 +127,8 @@ drawing.
 ### D — widths follow the text they hold
 
 `tests/test_hardcoded_tokens.py` refuses a literal in a size setter, and the
-tree answered by naming the number: 164 module constants such as
+tree answered by naming the number: 174 module constants across the GUI
+packages (D4's count on the base) such as
 `_ZOOM_LBL_W = 60`. A named number still does not follow the text size, and
 the phone's touch scaling multiplies a fixed width that then cannot give way
 (CLAUDE.md §7.10 #3). The Ratios table's column widths are a literal tuple, and
@@ -137,8 +138,8 @@ its headers are cut on a phone.
 |---|---|---|---|
 | D1 | A helper that sizes a widget from the text it holds (`ui.metrics`), at the widget's own font | done | `ui/metrics.py`: `text_width` / `chars_width` equal Qt's own size hint for a spin box, double spin box, combo box and label (margin and indent included) under the app's style sheet, to the pixel; `keep_columns_fitted` re-fits on show, font, style, rows added and headers relabelled. `tests/test_widths_follow_their_text.py`; ten mutations of the helper each fail a test |
 | D2 | The Ratios table's columns are as wide as their headers | done | The tuple `(140, 130, 150, 140, 170, 110)` replaced by `keep_columns_fitted`; built through `RatioMetricsPanel` with a ratio in it, no header is cut at the desk or at a 1.7 UI scale (the tuple fails that test) |
-| D3 | Constants that size a text-holding widget become D1 widths | todo | |
-| D4 | Ratchet: the count of module pixel constants only moves down | todo | |
+| D3 | Constants that size a text-holding widget become D1 widths | done | Eight constants in six files, each read at its site: the zoom readout (`text_width(…, "400%")`, its clamp), the Concatenate merge count (every well merged, measured again when the wells are set), and the digit-sized fields of Cell Gating (8), Batch Export's plateau (8) and axis limits (7, one probe width shared with the column captions) and the Cell Browser's bounds (4); each within 4 px of the old number at the desk. `ui.metrics` gained a push-button branch, equal to Qt's hint (flat, plain and mnemonic cases). `test_widths_follow_their_text.py::test_the_merge_count_holds_its_widest_reading_in_the_type_it_was_built_in` fails at a 1.7 scale with the old 40 px; removing the push-button branch fails three cases and dropping the mnemonic flag one. Not converted: grid column floors (`setColumnMinimumWidth`) and sizes with no text (pitches, bars, icons), which D4 holds at their count; `widgets/run_dashboard.py` already scales its widths with `scaled_px` and `widgets/` does not import `ui/` |
+| D4 | Ratchet: the count of module pixel constants only moves down | done | `tests/test_pixel_constants_only_move_down.py`: per-file budget over every package but the Qt-free ones (166 in 88 files, from 174 on the base), and a liveness test that fails when a budget is above its file's count. Bite cases in `tests/test_guards_bite.py` (plain, annotated, unprefixed and `_PX` names caught; character counts, floats, flags, locals cleared); raising or lowering one budget by one fails the matching test |
 
 ### E — hand-built inputs only move down
 

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QDoubleSpinBox,
     QLabel,
     QLineEdit,
+    QPushButton,
     QSpinBox,
     QTableWidget,
     QWidget,
@@ -49,6 +50,9 @@ def _scale_type(qapp, factor: float) -> None:
                                            w.setSizeAdjustPolicy(QComboBox.AdjustToContents))), "Mean intensity"),
     (lambda: QLabel("Denominator metric"), "Denominator metric"),
     (lambda: _with(QLabel("Quantity"), lambda w: (w.setMargin(5), w.setIndent(7))), "Quantity"),
+    (lambda: QPushButton("Export plots…"), "Export plots…"),
+    (lambda: _with(QPushButton("400%"), lambda w: w.setFlat(True)), "400%"),
+    (lambda: QPushButton("&Save"), "&Save"),
 ])
 def test_the_width_for_a_text_is_the_width_qt_asks_for_it(qtbot, themed, make, text):
     """Each kind of widget, holding exactly the text it is measured for, under the app's style sheet: the helper's
@@ -197,3 +201,18 @@ def test_kept_columns_take_in_a_header_relabelled_later(qtbot, themed):
     table.setHorizontalHeaderLabels(["A header much longer than N"])
     QApplication.processEvents()
     assert table.columnWidth(0) == table.horizontalHeader().sectionSizeHint(0) > narrow
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.7])
+def test_the_merge_count_holds_its_widest_reading_in_the_type_it_was_built_in(qtbot, themed, scale):
+    """The Concatenate dashboard's `n/total` readout was 40 px: "96/96" at the desk's type, cut at a larger one. It
+    is measured for every well merged whenever the wells are set — the rail is built before they are known."""
+    from datasets.concatenate.dashboard import ConcatDashboard
+
+    _scale_type(themed, scale)
+    dash = ConcatDashboard()
+    qtbot.addWidget(dash)
+    dash.set_wells([f"{r}{c}" for r in "ABCDEFGH" for c in range(1, 13)])
+    cnt = dash._rail["merge"][3]
+    cnt.setText("96/96")
+    assert cnt.width() == cnt.minimumWidth() >= cnt.sizeHint().width()

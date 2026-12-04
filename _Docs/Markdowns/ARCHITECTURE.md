@@ -1954,6 +1954,10 @@ allwell/
 │   │                              them into the band, an inspector section, a form card and a foot row
 │   │                              (build.py), and the one binding layer that keeps them on state
 │   │                              (binding.py) — §8, *The control specs*
+│   ├── metrics.py              ← widths that follow the text a widget holds: text_width /
+│   │                              chars_width (the text in the widget's own font plus its chrome,
+│   │                              equal to Qt's own size hint) and keep_columns_fitted for a
+│   │                              table's columns (§8, *Widths that hold text*)
 │   ├── text_roles.py           ← the six text roles (page title, section heading, eyebrow, body,
 │   │                              label/help, number) as QLabel builders, their sheet rules, and
 │   │                              NOT_SET, how an unset value reads (§8)
@@ -23498,6 +23502,46 @@ reimplement the unpolish/polish pair by hand; every Datasets tool page uses it
 to swap its Run/Open buttons between `primary`/`default` once a run
 succeeds (§6b).
 
+### Widths that hold text
+
+A width written in pixels holds its text at one type size. `tests/test_hardcoded_tokens.py`
+refuses a literal in a size setter, and the tree once answered that by naming the
+number at the top of the module (`_ZOOM_LBL_W = 60`, then `setFixedWidth(_ZOOM_LBL_W)`).
+That states the size once, but the text still grows past it under a larger UI scale
+or a longer label. **A widget sized for its text is measured instead**, with
+`ui/metrics.py`:
+
+- `text_width(widget, *texts)` is the width the widget needs to show the widest of
+  the texts whole: the text in the widget's own font, after it is polished (so the
+  style sheet's font applies), plus the chrome the style draws around it. That is
+  a line edit's frame and padding, a spin box's buttons and cursor room, a combo
+  box's arrow, a push button's bevel, and a label's margin and indent. For each of
+  these kinds it equals Qt's own `sizeHint().width()` for that text under the app's
+  style sheet, to the pixel. The caller names the text it is sized for: the zoom
+  readout is measured for `"400%"`, its widest reading, and the Concatenate
+  dashboard's merge count for every well merged, measured again whenever the wells
+  are set.
+- `chars_width(widget, n)` is `text_width` of `n` digits, for a numeric field sized
+  by how many digits it takes. Cell Gating's gate and cutoff fields and Batch
+  Export's plateau fields take 8, its axis-limit fields 7, and the Cell Browser's
+  criterion bounds 4.
+- `keep_columns_fitted(table)` makes each of a table's columns as wide as its
+  header or its widest cell (every row, not only those in view). It fits them again
+  whenever the table is shown, its font or style changes, a row is added or a
+  header is relabelled, because phone layout scales the type after the table is
+  built (CLAUDE.md §7.10 #2). The Ratios editor's table uses it in place of a tuple
+  of pixel widths that cut its headers on a phone.
+
+A width is measured when the widget is built, in the type in force then. Phone
+layout's touch scaling then treats it as any fixed width (*The UI scale*, above).
+Not every named pixel size holds text: a well's pitch, a bar's thickness or an
+icon's size has nothing to measure and stays a number.
+`tests/test_pixel_constants_only_move_down.py` counts the module-level integer
+constants named as a width or height in pixels (`_W`, `_H`, `_WIDTH`, `_HEIGHT`,
+`_PX`) per file across every GUI package. A file may hold no more than its budget,
+a new file starts at zero, and a budget above what its file holds fails until it
+is lowered.
+
 ---
 
 ### The design language
@@ -26958,6 +27002,7 @@ The map (each rule links to the test that holds it):
 | Build profiles: a subset boots + loads, the strip plan matches the runtime filter, and the binary drops the excluded features' deps (§5.3 *Build profiles*) | `tests/test_feature_profile.py`, `tests/test_derive_profile.py`, `tests/test_profile_build.py` |
 | CSV / batch export produces the expected values, and the single-plot and batch paths agree byte-for-byte | `tests/test_csv_batch_export_eval.py` (drives a real headless `ReviewApp`) |
 | Never hardcode a colour or a pixel size (§3, §8) — allowlisted for colormap/palette data and the `__main__` demo blocks; `datasets/` is out of scope while its tool pages consolidate | `tests/test_hardcoded_tokens.py` |
+| The module-level pixel width and height constants in the GUI packages only move down, per file; a widget that holds text is sized with `ui.metrics` (§8, *Widths that hold text*) | `tests/test_pixel_constants_only_move_down.py` |
 | Every divider frame carries a name the QSS styles, so it paints a 1 px `border_subtle` hairline rather than Qt's 3 px etched default (§8) | `tests/test_divider_naming.py` |
 | A well token is judged by `util.well_token`, never a local whole-token regex (§15) | `tests/test_well_token_single_parser.py` |
 | A removable feature's state slice is reached from outside that feature through `state.feature_slice(name)`, never by attribute. `AppState.__getattr__` **raises** for a slice whose feature is not in `FEATURES`, so a profile build without it fails at the access — and `getattr(ctx.state.stats, "pairwise", [])` does not help, because the default covers a missing *attribute* on an object that already exists and reaching the object is what raises. Removability is read from `profiles/full.toml`, so a slice whose feature is kept forever (`bar`, `preview`, `review_image`) is not the subject; `features/registry.py` is exempt because every access there sits inside that feature's own activation hook, and the guard fails if that exemption stops describing a real access | `tests/test_disabled_feature_slices.py`, with bite cases in `tests/test_guards_bite.py` |

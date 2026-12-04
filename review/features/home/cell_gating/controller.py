@@ -84,14 +84,15 @@ from review.features.home.cell_gating.fov_view import refresh_fov_selection_widg
 from review.data.fov_selection import available_fovs, normalise_selection, selected_fovs
 from review.features.home.cell_gating.renderer import _cell_gating_plot_cdf
 from widgets.squeeze_label import SqueezeWrapLabel
-from ui import theme
+from ui import metrics, theme
 from ui.text_roles import show_not_applicable
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
 # (ARCHITECTURE §8: never hardcode a pixel size at a call site).
-_GATE_EDIT_W = 90
-_THRESH_EDIT_W = 90
+#: The gate and cutoff fields hold this many digits' width.
+_GATE_EDIT_CHARS = 8
+_THRESH_EDIT_CHARS = 8
 
 # Plain import: the curation projector lives in the data layer, so re-asserting
 # the user's per-cell edits after a gating pass no longer reaches across into
@@ -1837,7 +1838,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
             edits = ctx.runtime.cell_gating.fluor_gate_edits
             if channel not in edits:
                 edit = QLineEdit(str(gate_state.fluor_gates.setdefault(channel, 0.0)), table)
-                edit.setFixedWidth(_GATE_EDIT_W)
+                edit.setFixedWidth(metrics.chars_width(edit, _GATE_EDIT_CHARS))
                 edit.editingFinished.connect(
                     lambda _c=ctx: _on_threshold_edit_finished(_c, "fluor"))
                 edits[channel] = edit
@@ -1850,7 +1851,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
                 seeded = gate_state.thresh_frac_on.setdefault(
                     channel, default_thresh_frac_on(channel, seg_tok))
                 edit = QLineEdit(str(seeded), table)
-                edit.setFixedWidth(_THRESH_EDIT_W)
+                edit.setFixedWidth(metrics.chars_width(edit, _THRESH_EDIT_CHARS))
                 edit.editingFinished.connect(
                     lambda _c=ctx: _on_threshold_edit_finished(_c, "frac"))
                 edits[channel] = edit
@@ -1870,7 +1871,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
                     seeded_count = gate_state.thresh_count_on.setdefault(
                         channel, default_thresh_count_on(channel))
                     count_edit = QLineEdit(str(seeded_count), table)
-                    count_edit.setFixedWidth(_THRESH_EDIT_W)
+                    count_edit.setFixedWidth(metrics.chars_width(count_edit, _THRESH_EDIT_CHARS))
                     count_edit.setToolTip(
                         "A cell is ON when its spot count is above this. -1 "
                         "counts every cell, including the ones carrying no spots."

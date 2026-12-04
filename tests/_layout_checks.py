@@ -329,6 +329,120 @@ def figure_tick_overlap(window: QWidget) -> list[Finding]:
     return found
 
 
+def _draw_warnings(canvas) -> list[str]:
+    """Draw *canvas* and return what matplotlib warned while drawing it. Every warning, not the first of its kind:
+    Python's default filter shows a message once per call site, so a second page drawing the same missing glyph would
+    otherwise say nothing."""
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        canvas.draw()
+    return [str(w.message) for w in caught]
+
+
+def figure_missing_glyphs(window: QWidget) -> list[Finding]:
+    """A character the figure's fonts could not draw: matplotlib draws a box in its place and warns "Glyph N (…)
+    missing from font(s) …". The per-cell Scatter's "Nanowell ▸ Cell count" drew one on every page that showed it and
+    nothing failed, because no check read the warning."""
+    found = []
+    for canvas in _canvases(window):
+        try:
+            for message in _draw_warnings(canvas):
+                if "missing from font" in message:
+                    found.append(Finding("glyph", "FigureCanvas", message.split(" missing")[0]))
+        except Exception as exc:
+            found.append(Finding("glyph", "FigureCanvas", f"could not be drawn: {exc}"))
+    return sorted(set(found))
+
+
+def figure_layout_collapsed(window: QWidget) -> list[Finding]:
+    """Constrained layout gave up: "axes sizes collapsed to zero" — the decorations (titles, labels, colour bars) need
+    more room than the figure has, so matplotlib leaves the axes where they were rather than lay them out, and the
+    plot's text runs over its panels."""
+    found = []
+    for canvas in _canvases(window):
+        try:
+            if any("collapsed to zero" in m for m in _draw_warnings(canvas)):
+                found.append(Finding("layout collapsed", "FigureCanvas",
+                                     f"constrained layout gave up on a {canvas.width()}x{canvas.height()} canvas"))
+        except Exception as exc:
+            found.append(Finding("layout collapsed", "FigureCanvas", f"could not be drawn: {exc}"))
+    return found
+
+
+#: The least share of its canvas's width, and of its height, that a figure's largest data axes may take. A plot is
+#: the point of its canvas; when the largest one has less than a quarter of either side, the room went to its
+#: margins, labels and colour bar. Measured: the Heat Map's plate squeezed on an upright phone took 71 of 406 px
+#: (0.17) of the width, and drawn properly 219 of 406 (0.54). The first version of this check compared the axes'
+#: own sides with each other at 0.12, and the squeezed plate, at 71 x 588 (0.121), passed it on one run in two.
+AXES_SHARE_MIN = 0.25
+
+#: A canvas narrower or shorter than this, in pixels, is a strip (a sparkline, a colour key): its plots are strips too.
+AXES_SHARE_MIN_CANVAS_PX = 120
+
+
+def _axes_draws_data(ax) -> bool:
+    """An axes that holds the plot itself, not a colour bar, a legend's axes or an invisible frame."""
+    if getattr(ax, "_aw_colorbar", False) or getattr(ax, "_colorbar", None) is not None:   # tagged, or any colour bar
+        return False
+    if not ax.get_visible() or not ax.axison:
+        return False
+    return bool(ax.images or ax.lines or ax.collections or ax.patches)
+
+
+def _room_of(ax, renderer):
+    """The box an axes was given, in pixels: as drawn, except that an axes holding a fixed aspect (an image's square
+    cells) is judged by the room its layout gave it — a 2 x 24 strip of square cells drawn 26 px tall on a full
+    canvas is the image's shape, not a squeeze."""
+    if ax.get_aspect() != "auto":
+        return ax.get_position(original=True).transformed(ax.figure.transFigure)
+    return ax.get_window_extent(renderer)
+
+
+def figure_axes_squeezed(window: QWidget) -> list[Finding]:
+    """A plot squeezed into a sliver of its canvas: the figure's largest data axes takes less than ``AXES_SHARE_MIN``
+    of the canvas's width or of its height. The Heat Map's 8 x 12 plate was drawn about 70 px wide on a 406 px
+    phone canvas, its colour bar's numbers and label taking the rest, and every text check passed, because the text
+    was all on the canvas. A grid of panels is judged per panel: the largest panel's share is multiplied by the
+    number of panels along that side (distinct left edges for columns, bottoms for rows), so a 3 x 4 grid's panels,
+    each a small share by design, pass while one squeezed plot does not; a panel under half the largest's size that
+    way is not counted as a column or row of the grid (a key, a marginal strip). A colour bar is never a panel, and an
+    axes holding a fixed aspect is judged by the room its layout gave it, not by its image's shape. It cannot see a
+    plot squeezed beside a larger panel of something else (a key axes wider than the plot): the larger one is judged."""
+    found = []
+    for canvas in _canvases(window):
+        try:
+            canvas.draw()
+            renderer = canvas.get_renderer()
+            fig = canvas.figure
+            cw, ch = fig.bbox.width, fig.bbox.height
+            if min(cw, ch) < AXES_SHARE_MIN_CANVAS_PX:
+                continue
+            data = [ax for ax in fig.axes if _axes_draws_data(ax)]
+            if not data:
+                continue
+            boxes = [_room_of(ax, renderer) for ax in data]
+            # Panels per side: distinct left edges make columns, distinct bottoms make rows (to the pixel), counting
+            # only panels at least half the largest's size that way — a key or a marginal strip beside a squeezed
+            # plot is not a column of a grid, and counting it multiplied the plot's share past the line.
+            w_max, h_max = max(b.width for b in boxes), max(b.height for b in boxes)
+            cols = len({round(b.x0) for b in boxes if b.width >= w_max / 2})
+            rows = len({round(b.y0) for b in boxes if b.height >= h_max / 2})
+            widest = w_max * cols / cw
+            tallest = h_max * rows / ch
+            if min(widest, tallest) < AXES_SHARE_MIN:
+                ax = data[max(range(len(boxes)), key=lambda i: boxes[i].width * boxes[i].height)]
+                box = ax.get_window_extent(renderer)
+                title = ax.get_title() or ax.get_ylabel() or ax.get_xlabel() or "an axes"
+                found.append(Finding("squeezed plot", "FigureCanvas",
+                                     f"{title[:40]!r} drawn {box.width:.0f}x{box.height:.0f} px on a "
+                                     f"{cw:.0f}x{ch:.0f} canvas"))
+        except Exception as exc:
+            found.append(Finding("squeezed plot", "FigureCanvas", f"could not be measured: {exc}"))
+    return found
+
+
 def scroll_slivers(window: QWidget) -> list[Finding]:
     found, limit = [], window.height() * SLIVER_FRACTION
     for w in visible_widgets(window):
@@ -713,7 +827,7 @@ def squeezed_chrome(window: QWidget) -> list[Finding]:
 
 
 CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
-          figure_tick_overlap, scroll_slivers, wide_tables, double_carets,
+          figure_tick_overlap, figure_missing_glyphs, figure_layout_collapsed, figure_axes_squeezed, scroll_slivers, wide_tables, double_carets,
           one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, squeezed_chrome, *SPEC_CHECKS)
 
 #: The design language's checks: a finding of one of these is held by ``DESIGN_PENDING`` in

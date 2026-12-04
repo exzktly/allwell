@@ -332,6 +332,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_synth.py": "Ground-truth geometry is checked independently of the fitting code",
     "test_nanowell_timepoint_hours.py": "A nanowell run's per-cell CSV carries ``timepoint_hours``, as the per-field path's does",
     "test_nanowell_timepoints_are_named_by_their_hours.py": "Array, the pop-out grid and QC name a timepoint by its hours, as the page's controls do",
+    "test_nanowell_text_is_legible.py": "Every Nanowells view, drawn through the real page at the desk and a phone's width, draws no text under the caption size",
     "test_playground_nanowell_button.py": "The Playground's Nanowell array buttons, pressed for real, fill the window with the Analyze …",
     "test_playground_nanowell_compute.py": "The Playground's nanowell array search: from one well to the Analyze form's Nanowells settings",
     "test_remote_fetch_nanowells.py": "A nanowell well's tables come back with its other output (tracker P9)",

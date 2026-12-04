@@ -23,10 +23,20 @@ import textwrap
 
 from matplotlib.ticker import FixedLocator
 
+from ui import theme
+
 #: Sizes tried, as a share of the renderer's, before the labels are turned.
 #: Dimensionless, so a phone's larger DPI and a desk's smaller one are the same
 #: question; below the last, a tick label stops being comfortable to read.
 SHRINK_STEPS = (0.9, 0.8, 0.7)
+#: No tick label is made smaller than this (``figure_fit.LEGIBLE_PT``): past it labels that still collide are broken,
+#: turned, or thinned by ``figure_fit``, never drawn at a size nobody reads. A label drawn smaller than this to begin
+#: with is never made smaller still.
+LEGIBLE_PT = theme.PlotType.caption
+
+
+def _shrunk(size: float, step: float) -> float:
+    return max(size * step, min(size, LEGIBLE_PT))
 
 #: How many lines a label with spaces in it may be broken onto, tried in order,
 #: before the labels are turned.
@@ -137,16 +147,16 @@ def _fit_axis(ax, axis, view, renderer, *, can_turn: bool) -> None:
         return not _collide(_drawn(axis, renderer, view), renderer, ax.figure)
 
     for step in SHRINK_STEPS:
-        if attempt((size * step, rotation, ha, texts)):
+        if attempt((_shrunk(size, step), rotation, ha, texts)):
             return
     if texts is not None and rotation == 0.0:
         for lines in WRAP_LINES:
             wrapped = _wrapped(texts, lines)
-            if wrapped != texts and attempt((size * SHRINK_STEPS[1], rotation, ha, wrapped)):
+            if wrapped != texts and attempt((_shrunk(size, SHRINK_STEPS[1]), rotation, ha, wrapped)):
                 return
     if can_turn:
         # Stood on end, centred on the tick rather than hanging off its side.
-        attempt((size * SHRINK_STEPS[-1], 90.0, "center", texts))
+        attempt((_shrunk(size, SHRINK_STEPS[-1]), 90.0, "center", texts))
 
 
 def fit_tick_labels(fig) -> None:

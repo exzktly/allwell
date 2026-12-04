@@ -20,7 +20,7 @@ from review.features.nanowell.renderer import _PREF_PT, GRID_TYPE_SCALE, _ink, _
 from ui import theme
 
 #: The report's type size, and the smallest it is shrunk to before lines are left out (and counted) instead.
-REPORT_PT, REPORT_MIN_PT = 7.5, 5.5
+REPORT_PT, REPORT_MIN_PT = theme.PlotType.small, theme.PlotType.caption
 #: Brackets drawn at most; the rest of the significant comparisons are in the table.
 MAX_BRACKETS = 6
 #: At most this many dots are drawn per sample (an even subsample, deterministic); the box and mean use them all.

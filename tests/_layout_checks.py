@@ -14,7 +14,8 @@ checks are the defects a manual sweep found, written as measurements:
   layout spilled it over the edge, and its end is simply not drawn (:func:`cut_off_controls`);
 * ``figure`` — matplotlib text (a title, an axis label, a note) that falls outside its figure;
 * ``overlap`` — matplotlib text that overlaps other text (a legend over a panel title);
-* ``ticks`` — neighbouring tick labels that run into each other ("10 11 12" drawn as "101112");
+* ``ticks`` — neighbouring tick labels that run into each other ("10 11 12" drawn as "101112"), or side by side
+  stand closer than a word space, which reads the same;
 * ``sliver`` — a scrollable area squeezed to a fraction of the window;
 * ``table`` — an item view that needs a sideways scroll to show its columns;
 * ``sheet`` — the phone's ⚙ Controls sheet with content wider than itself, scroll bar or not;
@@ -41,6 +42,8 @@ from PySide6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractScrollArea, QComboBox, QHeaderView, QLabel, QLineEdit, QScrollArea,
     QStyle, QStyleOptionComboBox, QStyleOptionFrame, QWidget,
 )
+
+from review.core.tick_fit import neighbours_apart, run_together
 
 #: Pixels of slack before a measurement counts: font rounding, margins, a frame.
 TEXT_SLACK_PX = 6
@@ -369,7 +372,8 @@ def figure_text_overlap(window: QWidget) -> list[Finding]:
 
 
 def figure_tick_overlap(window: QWidget) -> list[Finding]:
-    """Tick labels that run into their neighbours ("10 11 12" drawn as "101112"). Only ticks inside the axis
+    """Tick labels that run into their neighbours ("10 11 12" drawn as "101112"), or stand closer than a word space
+    side by side (``review.core.tick_fit.neighbours_apart``). Only ticks inside the axis
     limits are drawn, so only those are compared."""
     found = []
     for canvas in _canvases(window):
@@ -383,14 +387,18 @@ def figure_tick_overlap(window: QWidget) -> list[Finding]:
                     # shown ones, so zipping it with the ticks paired a tick with another's label as soon as one was
                     # hidden, and measured a label outside the limits against one inside.
                     for side in ("label1", "label2"):
-                        drawn = [(tick.get_loc(), getattr(tick, side).get_window_extent(renderer))
+                        drawn = [(tick.get_loc(), getattr(tick, side))
                                  for tick in axis.get_major_ticks()
                                  if getattr(tick, side).get_visible() and getattr(tick, side).get_text().strip()
                                  and lo <= tick.get_loc() <= hi]
                         drawn.sort(key=lambda item: item[0])
-                        if any(min(a.x1, b.x1) - max(a.x0, b.x0) > 1.5 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.5
-                               for (_a_loc, a), (_b_loc, b) in zip(drawn, drawn[1:])):
-                            found.append(Finding("ticks", "FigureCanvas", "neighbouring tick labels overlap"))
+                        # The same clearance the app fits to (``tick_fit``): side by side, a word space.
+                        apart = neighbours_apart(axis, drawn, renderer)
+                        boxes = [label.get_window_extent(renderer) for _loc, label in drawn]
+                        if any(run_together(a, b, along=axis.axis_name, apart=apart)
+                               for a, b in zip(boxes, boxes[1:])):
+                            found.append(Finding("ticks", "FigureCanvas",
+                                                 "neighbouring tick labels overlap or stand closer than a word space"))
                             break
         except Exception as exc:
             found.append(Finding("ticks", "FigureCanvas", f"could not be measured: {exc}"))

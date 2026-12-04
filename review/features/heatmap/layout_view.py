@@ -603,6 +603,11 @@ def _fit_table(table: QTableWidget, rows: int, cols: int) -> None:
 # ── State helpers ────────────────────────────────────────────────────────────
 
 #: The Sidebar layout's size until one is set: an 8 x 12 plate.
+#:
+#: The UX review read a phone's Heat Map of four wells — four filled cells in row "1" of an empty 8 x 12 grid with
+#: rows numbered 1–8 — as a plate drawn wrong. It is this grid, the same at the desk: the Heat Map draws a layout the
+#: user builds, Auto-populate fills it in reading order (``_autopopulate_cells``), and its rows and columns are
+#: numbered because a cell need not be a well; names are under Appearance ▸ Labels. Declined (tracker U7).
 DEFAULT_GRID = (8, 12)
 
 

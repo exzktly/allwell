@@ -10,6 +10,7 @@ Qt-free: matplotlib only.
 """
 
 from __future__ import annotations
+from review.core.tick_fit import neighbours_apart, run_together
 from ui import theme
 
 def thin_crowded_ticks(fig, renderer) -> bool:
@@ -44,11 +45,13 @@ def _thin_side(axis, side: str, lo: float, hi: float, renderer) -> bool:
     for label in labels:
         label.set_visible(True)
         boxes.append(label.get_window_extent(renderer))
+    # Side by side, the clearance the tick fit and the page tour hold labels to: a word space, since two labels
+    # nearer than that read as one ("10 11 12" 4 px apart). Stacked, only not overlapping.
+    apart = neighbours_apart(axis, pairs, renderer) if axis.axis_name == "x" else -1.0
     step = 1
     while step < len(labels):
         kept = boxes[::step]
-        if not any(min(a.x1, b.x1) - max(a.x0, b.x0) > 1.0 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.0
-                   for a, b in zip(kept, kept[1:])):
+        if not any(run_together(a, b, along=axis.axis_name, apart=apart) for a, b in zip(kept, kept[1:])):
             break
         step += 1
     for k, label in enumerate(labels):

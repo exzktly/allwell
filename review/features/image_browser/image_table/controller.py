@@ -144,7 +144,6 @@ def image_table_refresh_picker(ctx) -> None:
         plate.setSelectedWellIds(active)
     lbl = getattr(ctx.runtime.image_table, "count_lbl", None)
     if lbl is not None:
-        from review.features.image_browser.image_table.grid_layout import count_text
         lbl.setText(count_text(len(ctx.state.image_table.active_wells), len(ctx.state.dataset.well_paths)))
 
 
@@ -204,6 +203,7 @@ def _rebuild_layout_for_well_change(ctx) -> None:
 # enumeration, cell snapshot) lives in ``grid_layout``. Re-exported so call
 # sites + external importers (playground) are unchanged.
 from review.features.image_browser.image_table.grid_layout import (  # noqa: F401
+    count_text,
     _DIM_KEY,
     _all_dim_options,
     _axis_dim_values,

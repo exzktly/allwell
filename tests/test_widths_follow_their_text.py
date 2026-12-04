@@ -247,8 +247,17 @@ def test_a_line_edit_at_its_text_width_shows_the_text_whole_and_no_narrower_does
 
 
 def test_a_count_of_digits_holds_the_widest_digit_that_many_times(qtbot, themed):
-    """The app's face draws its digits at different widths ("1" is narrower than "0" or "4")."""
+    """The app's face draws its digits at different widths ("1" is narrower than "0" or "4").
+
+    The edit is set in the bundled face, registered as the app registers it at boot. Left to the platform's
+    sans-serif, a machine without Inter installed (CI's runner) draws tabular digits, and every digit measures alike.
+    """
+    from startup.app_fonts import register_qt_fonts
+
+    family, _mono = register_qt_fonts()
+    assert family, "the bundled UI face did not register"
     edit = QLineEdit()
+    edit.setStyleSheet(f'font-family: "{family}";')
     qtbot.addWidget(edit)
     widths = {digit: metrics.text_width(edit, digit * 8) for digit in "0123456789"}
     assert widths["4"] > widths["0"]            # the fixture: a face whose digits differ, as the app's does

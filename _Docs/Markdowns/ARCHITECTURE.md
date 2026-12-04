@@ -23100,6 +23100,21 @@ label 4.5 : 1 on the control fill, and the field edge 3.0 : 1 on a card and on
 the canvas. Radii are three — 4 for a control, 6 for a card, 10 for an overlay —
 spacing is 4, 8, 12, 16 and 24, and text takes four sizes: 12, 13, 15 and 17.
 
+**Text inside a figure has a type scale of its own,** `theme.PlotType`, in points: `micro` 6, `caption` 7 (footers,
+captions, per-cell values, counts), `small` 8 (annotations, colour-bar labels, legends, a panel's heading in a grid),
+`body` 9, `emph` 10 and `title` 11; the headless PDF report has `theme.ReportType` (12, 13, 16, 22, 28). A renderer
+names a role and never writes a number, so a change to how plot text is sized is an edit to the class rather than a
+sweep of the renderers; `tests/test_hardcoded_tokens.py::test_no_literal_plot_text_sizes` fails on a literal
+`fontsize`, `labelsize` or `title_fontsize`. A figure that goes through the style pass has its titles, axis labels and
+ticks resized from the Properties preferences afterwards; the roles are what everything else in a figure keeps. The
+guard cannot see a size held in a module constant: the Nanowells renderer's `ANNOTATION_PT`, `CROWDED_PT` and
+`FOOTER_PT` are aliases of roles, while the identity diagnostics' typeset layout
+(`nanowell/_identity_diagnostics_layout.py`) keeps a scale of its own because its fits are measured against it.
+**Figure text is drawn in a family stack,** `plot_style.plot_font_stack()`: the UI font, then DejaVu Sans, which
+matplotlib ships. matplotlib draws each character in the first family of the list that has it, so a character the
+bundled Inter lacks — the "▸" of the per-cell Scatter's "Nanowell ▸ Cell count" — comes from the second rather than
+being drawn as a missing-glyph box (`tests/test_plot_text_draws_every_glyph.py`).
+
 There is no stylesheet driver, no theme-manager class and no per-theme `.qss`
 file: `theme.qss()` is the one stylesheet builder, and it lives beside the tokens
 it reads. It includes, last but for the text roles, the rules of the pieces that
@@ -26874,6 +26889,7 @@ The map (each rule links to the test that holds it):
 | Every repo-root module the pipeline imports is uploaded to the remote (§6.2) | `tests/test_remote_manifest.py` + `test_remote_runner.py::test_required_files_list_is_what_we_promised` |
 | `services/` stay Qt-free (CLI-reusable, §13) | `test_architecture_contracts.py::test_services_have_no_qt_imports` |
 | `widgets/` carry no app coupling (§13) | `test_architecture_contracts.py::test_widgets_do_not_import_the_app` |
+| Every text size inside a figure names a role of `theme.PlotType` (or `theme.ReportType` in the PDF report), never a literal `fontsize` / `labelsize` / `title_fontsize` (§8) | `test_hardcoded_tokens.py::test_no_literal_plot_text_sizes` |
 | Every font size in a stylesheet string is written from `theme.Typography`, so phone layout's rescale pass can scale it and scale it back exactly (§8, *The UI scale*). Decimals included; exemptions are sites (file + function) with a reason, and a stale one fails | `tests/test_font_sizes_come_from_tokens.py` |
 | Every top-level package of application code is in `tests/_repo_scan.py`'s `PACKAGE_ROOTS`, and every entry there names a directory that exists. A package the roster omits is invisible to every AST guard at once, and the omission makes the suite *greener* — there is nothing else that measures a guard walking past code it was never handed | `tests/test_scan_surface_is_complete.py` |
 | The repository root holds only entry points, repository configuration and packages (§3) — every root `.py` is in a roster with a written reason, and no roster entry names a file that has gone. A loose module imports exactly as well as a packaged one, so the entire cost of misplacement falls on whoever next goes looking for it, and nothing else would report it. The same test holds `_Docs/_Installation/build_all_well.sh`'s `REQUIRED` preflight roster against the tree — it required `analyze_tab.py` long after the Analyze pane became `analyze/tab.py`, and since the script exits 1 on the first missing entry, no release could be cut from it | `tests/test_root_holds_only_entry_points.py` |

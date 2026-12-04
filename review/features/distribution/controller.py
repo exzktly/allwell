@@ -26,6 +26,7 @@ from review.core.channel_state_controller import (
 from review.core.observation_band import stamp_cells_footer
 from review.features.distribution import _observations as _nw_dist
 from review.core.plot_style import forget_renderer_marks, mark_position_axes, own_xtick_angle
+from ui import theme
 
 
 # Reached when the selection *is* non-empty and still produced no values — a
@@ -186,7 +187,7 @@ def _empty_msg(ax, message: str = "") -> None:
     follows_theme(ax.text(
         0.5, 0.5, message or NO_DATA_MSG,
         ha="center", va="center", transform=ax.transAxes,
-        fontsize=10, color=_muted_fg,
+        fontsize=theme.PlotType.emph, color=_muted_fg,
     ), muted=True)
     ax.set_axis_off()
 
@@ -741,7 +742,7 @@ def _render_column_histograms(ax, groups, bins: int, log_y: bool, exact, rng) ->
             ax.hlines(median, i + 1 - half * 0.6, i + 1 + half * 0.6, colors=color, lw=1.4, zorder=4)
     labels = [name for name, _, _ in groups]
     ax.set_xticks(range(1, len(labels) + 1))
-    ax.set_xticklabels(labels, rotation=30, ha="right", fontsize=8)
+    ax.set_xticklabels(labels, rotation=30, ha="right", fontsize=theme.PlotType.small)
     own_xtick_angle(ax, 30, "right")
     ax.set_xlim(0.4, len(labels) + 0.6)
     mark_position_axes(ax, y=False)                      # columns 1…n, one per group: no X log
@@ -752,7 +753,7 @@ def _render_column_histograms(ax, groups, bins: int, log_y: bool, exact, rng) ->
     if note:
         from review.core.plot_style import follows_theme, tokens_for
 
-        text = ax.text(0.99, 0.98, note, transform=ax.transAxes, ha="right", va="top", fontsize=7,
+        text = ax.text(0.99, 0.98, note, transform=ax.transAxes, ha="right", va="top", fontsize=theme.PlotType.caption,
                        color=tokens_for(ax)[2], gid=HISTOGRAM_NOTE_GID)
         text.set_in_layout(False)
         follows_theme(text, muted=True)
@@ -779,7 +780,7 @@ def _render_overlay(ctx, ax, groups, mode, bins, log_x, tp_h, *, log_y=False, ex
             body.set_edgecolor(groups[i][1])
             body.set_alpha(0.55)
         ax.set_xticks(range(1, len(labels) + 1))
-        ax.set_xticklabels(labels, rotation=30, ha="right", fontsize=8)
+        ax.set_xticklabels(labels, rotation=30, ha="right", fontsize=theme.PlotType.small)
         own_xtick_angle(ax, 30, "right")
         mark_position_axes(ax, y=False)                  # violin positions 1…n, one per group: no X log
         ax.set_ylabel("Value")
@@ -814,7 +815,7 @@ def _render_overlay(ctx, ax, groups, mode, bins, log_x, tp_h, *, log_y=False, ex
             ax.set_ylim(-0.02, 1.05)
         if any(name for name, _, _ in groups):
             try:
-                style_legend(ax.legend(fontsize=7, loc="best", framealpha=0.0, facecolor="none"), ax)
+                style_legend(ax.legend(fontsize=theme.PlotType.caption, loc="best", framealpha=0.0, facecolor="none"), ax)
             except Exception:
                 swallowed()  # was: pass (silent except)
     else:
@@ -851,7 +852,7 @@ def _render_overlay(ctx, ax, groups, mode, bins, log_x, tp_h, *, log_y=False, ex
         ax.set_ylabel("Density")
         if any(name for name, _, _ in groups):
             try:
-                style_legend(ax.legend(fontsize=7, loc="best", framealpha=0.0, facecolor="none"), ax)
+                style_legend(ax.legend(fontsize=theme.PlotType.caption, loc="best", framealpha=0.0, facecolor="none"), ax)
             except Exception:
                 swallowed()  # was: pass (silent except)
 
@@ -872,7 +873,7 @@ def _render_overlay(ctx, ax, groups, mode, bins, log_x, tp_h, *, log_y=False, ex
             swallowed()  # was: pass (silent except)
 
     title = _title_for(ctx, tp_h, sum(_n_of(exact, i, vs) for i, (_, _, vs) in enumerate(groups)), len(groups))
-    ax.set_title(title, fontsize=9)
+    ax.set_title(title, fontsize=theme.PlotType.body)
 
 
 def _render_faceted_histograms(ctx, groups, mode, bins, log_x, tp_h, *, log_y=False, exact=None) -> None:
@@ -930,7 +931,7 @@ def _render_faceted_histograms(ctx, groups, mode, bins, log_x, tp_h, *, log_y=Fa
         ax.text(
             0.99, 0.92, f"{name} (n={_n_of(exact, i, vals):,})",
             transform=ax.transAxes,
-            ha="right", va="top", fontsize=8, color=color,
+            ha="right", va="top", fontsize=theme.PlotType.small, color=color,
             fontweight="bold",
         )
         # Trim per-axis chrome — hspace=0.02 means consecutive axes touch,
@@ -949,7 +950,7 @@ def _render_faceted_histograms(ctx, groups, mode, bins, log_x, tp_h, *, log_y=Fa
     title = _title_for(
         ctx, tp_h, sum(_n_of(exact, i, vs) for i, (_, _, vs) in enumerate(groups)), len(groups),
     )
-    fig.suptitle(title, fontsize=9)
+    fig.suptitle(title, fontsize=theme.PlotType.body)
 
 
 #: The figure's left margin, as a fraction of its width: room for the density tick labels and the "Density" label
@@ -972,7 +973,7 @@ def _note_sampled(ctx, groups, exact) -> None:
     from review.core.plot_style import follows_theme, tokens_for
     ax = fig.axes[-1]
     note = follows_theme(ax.text(0.01, 0.01, text, transform=ax.transAxes, ha="left", va="bottom",
-                                 fontsize=7, color=tokens_for(ax)[2], zorder=6, clip_on=False,
+                                 fontsize=theme.PlotType.caption, color=tokens_for(ax)[2], zorder=6, clip_on=False,
                                  wrap=True), muted=True)
     # Out of layout, like the bar Split-by notice: under phone layout's
     # constrained layout an in-layout note shrinks the axes to fit it.
@@ -991,7 +992,7 @@ def _note_non_positive(ctx, groups, exact, log_x: bool) -> None:
     # Above the sampled-figure note when the figure carries both.
     y = 0.06 if sampled_note(groups, exact) else 0.01
     note = follows_theme(ax.text(0.01, y, text, transform=ax.transAxes, ha="left", va="bottom",
-                                 fontsize=7, color=tokens_for(ax)[2], zorder=6, clip_on=False,
+                                 fontsize=theme.PlotType.caption, color=tokens_for(ax)[2], zorder=6, clip_on=False,
                                  wrap=True), muted=True)
     note.set_in_layout(False)
     setattr(note, NON_POSITIVE_NOTE_TAG, True)

@@ -37,6 +37,7 @@ from review.features.nanowell.identity_compute import DISTANCE_TOP_PITCHES, STAT
 from review.features.nanowell.renderer import (
     _FOOTER_BASE, _LINE, _PREF_PT, GRID_TYPE_SCALE, MAP_CMAP, _ink, _inks, render_message,
 )
+from ui import theme
 
 #: Where the axes stop at the top, under the title.
 _TOP = 0.9
@@ -87,7 +88,7 @@ def _frame(fig, pair, lines: list[str]) -> float:
     too long for the figure is broken over rows; each row is a text of its own, the first line's in the ink."""
     fig.clear()
     _bg, ink, muted = _inks(SimpleNamespace(figure=fig))      # the plot tokens are the figure's, not an axes'
-    _ink(fig.text(0.03, 0.955, title_text(pair), fontsize=9.5, color=ink, gid="nw-identity-title"))
+    _ink(fig.text(0.03, 0.955, title_text(pair), fontsize=theme.PlotType.body, color=ink, gid="nw-identity-title"))
     rows = _wrapped(fig, lines)
     for k, (i, text) in enumerate(rows):
         y = _FOOTER_BASE + (len(rows) - 1 - k) * _LINE
@@ -188,8 +189,8 @@ def _draw_status(fig, ax, status) -> None:
             coll.set_gid(f"nw-identity-status-{cls}")
         handles.append(Patch(facecolor=colours[cls], edgecolor=ink if hatch else colours[cls], hatch=hatch,
                              label=f"{STATUS_KEY_WORDS[cls]} ({int(keep.sum()):,})"))
-    key = ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.02, 1.0), fontsize=7.5, frameon=False,
-                    title="Nanowells", title_fontsize=8, borderaxespad=0.0)
+    key = ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.02, 1.0), fontsize=theme.PlotType.caption, frameon=False,
+                    title="Nanowells", title_fontsize=theme.PlotType.small, borderaxespad=0.0)
     for text in [*key.get_texts(), key.get_title()]:
         text.set_gid("nw-identity-status-key")
         text.set_color(ink)
@@ -238,7 +239,7 @@ def _draw_tiles(ax, dmap, muted) -> tuple[list, list]:
                                gid=gid)[0])
             xs.append(tile.corner[0])
             ys.append(tile.corner[1])
-        text = ax.text(tile.corner[0], tile.corner[1], " " + tile.tile + label, fontsize=6.5, color=colour, va="top",
+        text = ax.text(tile.corner[0], tile.corner[1], " " + tile.tile + label, fontsize=theme.PlotType.micro, color=colour, va="top",
                        clip_on=True, gid="nw-identity-tile-label")
         if colour == muted:
             _ink(text, muted=True)
@@ -342,7 +343,7 @@ def render_blink(fig, pair, frames, lines: list[str]) -> IdentityDrawn:
             artists.append(ax.text(x, y, f"{q},{r}", fontsize=BLINK_LABEL_PT, fontweight="bold", color=colour,
                                    ha="center", va="center", clip_on=True, zorder=3, path_effects=halo,
                                    gid=f"nw-identity-label-{k}"))
-        artists.append(ax.text(0.01, 0.99, name, transform=ax.transAxes, fontsize=8.5, fontweight="bold",
+        artists.append(ax.text(0.01, 0.99, name, transform=ax.transAxes, fontsize=theme.PlotType.small, fontweight="bold",
                                color=colour, va="top", path_effects=halo, gid="nw-identity-frame",
                                bbox={"boxstyle": "round,pad=0.3", "facecolor": Colors.canvas, "alpha": 0.8,
                                      "edgecolor": colour}))
@@ -405,7 +406,7 @@ def render_sides(fig, pair, ref_montage, other_montage, lines: list[str]) -> Ide
                                    (right, other_montage, pair.other, pair.timepoint)):
         more_x, more_y = _montage_side(ax, montage, getattr(own, "sites", {}) or {}, muted)
         xs, ys = xs + more_x, ys + more_y
-        _ink(ax.text(0.01, 0.99, name, transform=ax.transAxes, fontsize=8, color=ink, va="top",
+        _ink(ax.text(0.01, 0.99, name, transform=ax.transAxes, fontsize=theme.PlotType.small, color=ink, va="top",
                      gid="nw-identity-side"))
     # Both in the acquisition's common frame, so one set of limits shows the same place on each: they zoom and pan
     # together (``_identity_zoom``).
@@ -419,7 +420,7 @@ def render_sides(fig, pair, ref_montage, other_montage, lines: list[str]) -> Ide
                                            visible=False, gid="nw-identity-hover-cmp")),
         "predicted": _own_style(right.plot([0], [0], marker="x", markersize=10, mew=2.0, color=Colors.accent,
                                            zorder=6, visible=False, gid="nw-identity-predicted")[0]),
-        "label": _ink(fig.text(0.97, 0.955, "", fontsize=8.5, ha="right", color=ink, gid="nw-identity-hover")),
+        "label": _ink(fig.text(0.97, 0.955, "", fontsize=theme.PlotType.small, ha="right", color=ink, gid="nw-identity-hover")),
     }
     return drawn
 
@@ -479,7 +480,7 @@ def draw_focus(fig, drawn: IdentityDrawn, marks, centres: dict) -> None:
         # says why on it.
         return
     _bg, ink, _muted = _inks(SimpleNamespace(figure=fig))
-    _ink(fig.text(0.97, 0.925, marks.text, fontsize=8, ha="right", va="center", color=ink, gid="nw-identity-focus"))
+    _ink(fig.text(0.97, 0.925, marks.text, fontsize=theme.PlotType.small, ha="right", va="center", color=ink, gid="nw-identity-focus"))
     radius = _FOCUS_RING * float(marks.pitch or 1.0)
     if drawn.mode in ("distance", "blink"):
         rings, crosses = [("map", marks.ref_xy)], [("map", marks.other_in_ref)]

@@ -146,7 +146,7 @@ def _render_frames_grid(fig, st) -> None:
         fig.suptitle(
             f"Showing {n} of {n + st.frames_truncated} selected wells "
             f"(narrow the selection to see the rest)",
-            color=title_fg, fontsize=9,
+            color=title_fg, fontsize=theme.PlotType.body,
         )
     # The engine, not ``fig.tight_layout()``: that call lays the panels out once,
     # from the type sizes this renderer drew them at, and the Properties pass
@@ -215,7 +215,7 @@ def _draw_message(fig, text: str) -> None:
     ax.set_facecolor(bg)
     ax.axis("off")
     ax.text(0.5, 0.5, text, ha="center", va="center", wrap=True,
-            transform=ax.transAxes, color=muted, fontsize=10)
+            transform=ax.transAxes, color=muted, fontsize=theme.PlotType.emph)
 
 
 def _msg_ax(ax, text: str) -> None:
@@ -242,14 +242,14 @@ def _style_axes(ax, title: str = "", xlabel: str = "", ylabel: str = "") -> None
         ax.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         ax.spines[side].set_color(spine)
-    ax.tick_params(colors=muted, labelsize=8)
+    ax.tick_params(colors=muted, labelsize=theme.PlotType.small)
     ax.grid(True, linewidth=0.4, alpha=0.5, color=grid)
     if title:
-        ax.set_title(title, color=title_fg, fontsize=10, pad=6)
+        ax.set_title(title, color=title_fg, fontsize=theme.PlotType.emph, pad=6)
     if xlabel:
-        ax.set_xlabel(xlabel, color=muted, fontsize=8)
+        ax.set_xlabel(xlabel, color=muted, fontsize=theme.PlotType.small)
     if ylabel:
-        ax.set_ylabel(ylabel, color=muted, fontsize=8)
+        ax.set_ylabel(ylabel, color=muted, fontsize=theme.PlotType.small)
 
 
 # ── viz #1: spatial map ──────────────────────────────────────────────────────
@@ -289,7 +289,7 @@ def _render_spatial_map(ax, payload, st) -> None:
             cbar = ax.figure.colorbar(sc, ax=ax, shrink=0.8, pad=0.02)
             setattr(cbar.ax, "_aw_colorbar", True)
             cbar.set_label(payload.get("intra_colour_label", "r / R"),
-                           color=_tokens(ax)[2], fontsize=8)
+                           color=_tokens(ax)[2], fontsize=theme.PlotType.small)
         if st.show_hulls:
             _overlay_hulls(ax, pts, labels)
     elif has_metric:
@@ -298,7 +298,7 @@ def _render_spatial_map(ax, payload, st) -> None:
         cbar = ax.figure.colorbar(sc, ax=ax, shrink=0.8, pad=0.02)
         setattr(cbar.ax, "_aw_colorbar", True)
         cbar.set_label(payload.get("metric_col", ""), color=_tokens(ax)[2],
-                       fontsize=8)
+                       fontsize=theme.PlotType.small)
         if st.show_hulls and level == sp_state.LEVEL_COLONY:
             _overlay_hulls(ax, pts, labels)
     elif level == sp_state.LEVEL_COLONY:
@@ -383,7 +383,7 @@ def _render_nnd_histogram(ax, payload) -> None:
     ax.hist(finite, bins=30, color=_OBSERVED_COLOR, alpha=0.8)
     ax.axvline(float(np.median(finite)), color=_REFERENCE_COLOR, lw=1.2,
                label=f"median = {np.median(finite):.1f} {unit}")
-    style_legend(ax.legend(fontsize=8, frameon=False), ax)
+    style_legend(ax.legend(fontsize=theme.PlotType.small, frameon=False), ax)
 
 
 # ── viz #3: Ripley L ─────────────────────────────────────────────────────────
@@ -408,7 +408,7 @@ def _render_ripley(ax, payload) -> None:
                     color=_muted, alpha=0.25, label="CSR envelope")
     ax.plot(ripley.r, ripley.L_minus_r, color=_OBSERVED_COLOR, lw=1.4, label="sample")
     ax.axhline(0.0, color=_spine, lw=0.6)
-    style_legend(ax.legend(fontsize=8, frameon=False), ax)
+    style_legend(ax.legend(fontsize=theme.PlotType.small, frameon=False), ax)
 
 
 # ── viz #6: colony size histogram ────────────────────────────────────────────
@@ -426,7 +426,7 @@ def _render_colony_size(ax, payload) -> None:
     ax.hist(stats.size, bins=bins, color=_OBSERVED_COLOR, alpha=0.85)
     ax.axvline(float(np.median(stats.size)), color=_REFERENCE_COLOR, lw=1.2,
                label=f"median = {float(np.median(stats.size)):.1f}")
-    style_legend(ax.legend(fontsize=8, frameon=False), ax)
+    style_legend(ax.legend(fontsize=theme.PlotType.small, frameon=False), ax)
 
 
 # ── viz #8: per-colony metric distribution (inter- vs intra-variability) ─────
@@ -497,13 +497,13 @@ def _render_colony_metric_dist(ax, payload) -> None:
             f"n = {decomp.n_cells} cells in {decomp.n_colonies} colonies"
         )
         icc = ax.text(0.01, 0.98, text, transform=ax.transAxes, ha="left", va="top",
-                      fontsize=8, color=title_fg, wrap=True,
+                      fontsize=theme.PlotType.small, color=title_fg, wrap=True,
                       bbox=dict(boxstyle="round,pad=0.3", facecolor=bg,
                                 edgecolor=muted, alpha=0.85))
         # Out of layout: drawn inside the axes, and under phone layout's
         # constrained layout an in-layout line this long shrinks them to fit it.
         icc.set_in_layout(False)
-    style_legend(ax.legend(fontsize=7, frameon=False, loc="upper right"), ax)
+    style_legend(ax.legend(fontsize=theme.PlotType.caption, frameon=False, loc="upper right"), ax)
 
 
 # ── viz #9: radial profile ───────────────────────────────────────────────────
@@ -552,7 +552,7 @@ def _render_boundary_interior(ax, payload) -> None:
         if not arr.size:
             ax.annotate(f"no {name} cells", xy=(i, 0.5),
                         xycoords=("data", "axes fraction"),
-                        ha="center", va="center", fontsize=8,
+                        ha="center", va="center", fontsize=theme.PlotType.small,
                         color=theme.Colors.text_secondary, rotation=90)
     parts = ax.violinplot(data, positions=positions, showmeans=True,
                            showextrema=False)
@@ -678,7 +678,7 @@ def _render_summary_heatmap(fig, matrix, wells, tps, label, units,
     cbar = fig.colorbar(im, ax=ax, shrink=0.8, pad=0.02)
     setattr(cbar.ax, "_aw_colorbar", True)
     cbar_label = f"{label} ({units})" if units else label
-    cbar.set_label(cbar_label, color=_tokens(ax)[2], fontsize=8)
+    cbar.set_label(cbar_label, color=_tokens(ax)[2], fontsize=theme.PlotType.small)
 
 
 def _render_summary_lines(fig, matrix, wells, tps, ylabel: str,
@@ -702,5 +702,5 @@ def _render_summary_lines(fig, matrix, wells, tps, ylabel: str,
                 marker="o", markersize=3, lw=1.1,
                 color=cmap(i % cmap.N), label=w)
     if len(wells) <= 12:
-        style_legend(ax.legend(fontsize=7, frameon=False,
+        style_legend(ax.legend(fontsize=theme.PlotType.caption, frameon=False,
                                loc="upper right", ncol=min(2, len(wells))), ax)

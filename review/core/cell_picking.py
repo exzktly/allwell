@@ -132,7 +132,7 @@ def ring_focused(ctx, fig) -> int:
             n, total = cells.sampled
             ax.text(0.01, 0.01, f"The focused cell ({cell.caption}) is not among the "
                                 f"{n:,} sampled cells of {total:,}.",
-                    transform=ax.transAxes, ha="left", va="bottom", fontsize=7,
+                    transform=ax.transAxes, ha="left", va="bottom", fontsize=theme.PlotType.caption,
                     color=theme.Colors.focused_cell, gid=NOTE_GID, zorder=10)
     return drawn
 

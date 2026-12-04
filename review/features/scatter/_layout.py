@@ -19,6 +19,7 @@ from review.features.scatter.collect import gate_filter_title_suffix
 from review.features.scatter.gating import (
     paint_gates, refresh_gate_selector, render_scatter_points,
 )
+from ui import theme
 
 #: Minimum on-screen height (px) per stacked panel in "Separate axes" mode.
 #: Below this, panels squish to unreadable slivers; instead the card grows
@@ -77,7 +78,7 @@ def _style_scatter_ax(ctx, ax, fig=None):
     for sp in ax.spines.values():
         sp.set_color(_spine)
         sp.set_linewidth(0.8)
-    ax.tick_params(colors=_muted_fg, labelsize=8)
+    ax.tick_params(colors=_muted_fg, labelsize=theme.PlotType.small)
     ax.xaxis.label.set_color(_muted_fg)
     ax.yaxis.label.set_color(_muted_fg)
     ax.title.set_color(_title_fg)
@@ -156,10 +157,10 @@ def _render_scatter_faceted(ctx, scatter_data, col_x, col_y, tps_list) -> None:
         ax.set_ylabel(ylabel)
         ax.grid(True, alpha=0.3, color=_grid)
         if legend_handles:
-            ax.legend(handles=legend_handles, loc="best", fontsize=8,
+            ax.legend(handles=legend_handles, loc="best", fontsize=theme.PlotType.small,
                       framealpha=0.0, facecolor="none")
         else:
-            ax.legend(loc="best", fontsize=8, framealpha=0.0, facecolor="none")
+            ax.legend(loc="best", fontsize=theme.PlotType.small, framealpha=0.0, facecolor="none")
         # Gates appear on every panel, each labelled with that group's own
         # in-gate %. Handles only on the top panel — the one the edge-drag
         # editor is bound to (_ax_scatter); a drag there repaints them all.

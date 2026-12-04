@@ -10,6 +10,7 @@ Qt-free: matplotlib only.
 """
 
 from __future__ import annotations
+from ui import theme
 
 def thin_crowded_ticks(fig, renderer) -> bool:
     """Hide every other tick label — every third, and so on — on any axis whose drawn labels run into each other, as
@@ -341,7 +342,7 @@ def _say_hidden(ax, texts, hide: bool) -> bool:
     notes = [t for t in ax.texts if t.get_gid() == HIDDEN_GID]
     if hide and not notes:
         ax.text(0.0, -0.02, "Values not written: the cells are too small at this size.", transform=ax.transAxes,
-                ha="left", va="top", fontsize=7, gid=HIDDEN_GID, clip_on=False, color=texts[0].get_color())
+                ha="left", va="top", fontsize=theme.PlotType.caption, gid=HIDDEN_GID, clip_on=False, color=texts[0].get_color())
     elif not hide:
         for note in notes:
             note.remove()

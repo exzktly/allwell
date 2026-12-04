@@ -57,6 +57,7 @@ from review.core.plot_style import apply_time_rescale
 from review.domain.time_rescale import axis_label as time_axis_label
 from review.domain.time_rescale import rescale_for as time_rescale_for
 from review.features.lineplot import _observations as _nw_lines
+from ui import theme
 
 
 #: Written onto an otherwise-empty figure so an *exported* copy states its
@@ -821,7 +822,7 @@ def _finalize_line_axes(
             _place_legend(ax_cdf, "cdf")
         ax_cdf.set_xlim(cdf_lo, cdf_hi)
     elif empty_cdf_msg is not None:
-        ax_cdf.text(0.5, 0.5, empty_cdf_msg, transform=ax_cdf.transAxes, ha="center", va="center", color=muted_fg, fontsize=10)
+        ax_cdf.text(0.5, 0.5, empty_cdf_msg, transform=ax_cdf.transAxes, ha="center", va="center", color=muted_fg, fontsize=theme.PlotType.emph)
 
 
 def _empty_cdf_msg(ctx) -> str:
@@ -1039,7 +1040,7 @@ def redraw_line_plots(
     # framealpha=0 keeps the legend frame transparent so whatever sits behind
     # the box (gridlines, curves) shows through correctly — fixes the wrong
     # legend background in non-default themes.
-    legend_kw = dict(fontsize=7, framealpha=0.0, facecolor="none", edgecolor=_spine, labelcolor=_title_fg)
+    legend_kw = dict(fontsize=theme.PlotType.caption, framealpha=0.0, facecolor="none", edgecolor=_spine, labelcolor=_title_fg)
 
     _ch = ctx.state.channel.active_channel.upper()
     _fc_suffix = _fc.fold_change_suffix_for(ctx, "line")
@@ -1069,7 +1070,7 @@ def redraw_line_plots(
     _time_rescale = time_rescale_for(ctx.state.plot)
     _time_lbl = time_axis_label("Time (hours)", _time_rescale)
     for _ax_time in (ax_mean, ax_frac, ax_n):
-        _ax_time.set_xlabel(_time_lbl, fontsize=8, labelpad=5)
+        _ax_time.set_xlabel(_time_lbl, fontsize=theme.PlotType.small, labelpad=5)
         apply_time_rescale(_ax_time, _time_rescale)
     # Same rule as the Bar tab's ``renderer._set_frac_ylim``, and for the same
     # reason: a raw fraction is bounded, so the clamp is a good default, but
@@ -1083,7 +1084,7 @@ def redraw_line_plots(
         # the bar Fraction panel's cap does (both use ``LABEL_FRAC_CAP``):
         # a trace sitting at 1.0 otherwise has its label drawn over the title.
         ax_frac.set_ylim(-0.05, LABEL_FRAC_CAP if _value_labels else 1.05)
-    ax_cdf.set_xlabel(f"{_ch} {metric_label}", fontsize=8, labelpad=5)
+    ax_cdf.set_xlabel(f"{_ch} {metric_label}", fontsize=theme.PlotType.small, labelpad=5)
     ax_cdf.set_ylim(-0.02, 1.05)
 
     has_data = bool(ctx.state.dataset.well_paths)
@@ -1101,7 +1102,7 @@ def redraw_line_plots(
             ax.cla()
             ax.set_facecolor(_bg)
             ax.text(0.5, 0.5, NO_DATA_MSG, transform=ax.transAxes,
-                    ha="center", va="center", color=_muted_fg, fontsize=10)
+                    ha="center", va="center", color=_muted_fg, fontsize=theme.PlotType.emph)
             ax.set_axis_off()
         canvas.draw_idle()
         ctx.notify.set_status("No data loaded.")
@@ -1129,7 +1130,7 @@ def redraw_line_plots(
         # exported from the figure, which carries no placeholder with it.
         ax_mean.text(0.5, 0.5, EMPTY_SELECTION_EXPORT_NOTE,
                      transform=ax_mean.transAxes, ha="center", va="center",
-                     color=_muted_fg, fontsize=10)
+                     color=_muted_fg, fontsize=theme.PlotType.emph)
         canvas.draw_idle()
         return
 

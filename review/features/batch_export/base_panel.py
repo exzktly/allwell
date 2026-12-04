@@ -3205,9 +3205,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         ax_n = laid.axes["n"]
         ax_cdf = laid.axes["cdf"]
         fig.subplots_adjust(hspace=0.55, top=0.93, bottom=0.06, left=0.13, right=0.97)
-        fig.suptitle(grp.name, fontsize=11, fontweight="bold", color=theme.CPub.text, y=0.98)
+        fig.suptitle(grp.name, fontsize=theme.PlotType.title, fontweight="bold", color=theme.CPub.text, y=0.98)
 
-        legend_kw = dict(fontsize=7, framealpha=0.0, facecolor="none",
+        legend_kw = dict(fontsize=theme.PlotType.caption, framealpha=0.0, facecolor="none",
                          edgecolor=theme.CPub.spine, labelcolor=theme.CPub.text)
         _ch = (self._selected_export_channel() or self._ctx.state.channel.active_channel).upper()
         from review.data.metric_labels import (
@@ -3268,7 +3268,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         _time_rescale = _time_rescale_for(self._ctx.state.plot)
         _time_lbl = _time_axis_label("Time (hours)", _time_rescale)
         for _ax_time in (ax_mean, ax_frac, ax_n):
-            _ax_time.set_xlabel(_time_lbl, fontsize=8, labelpad=5)
+            _ax_time.set_xlabel(_time_lbl, fontsize=theme.PlotType.small, labelpad=5)
             apply_time_rescale(_ax_time, _time_rescale)
         # Same rule as the on-tab figures (``barplot.renderer._set_frac_ylim``,
         # ``lineplot.controller``): a raw fraction is bounded so the clamp is a
@@ -3281,7 +3281,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
             # figure widens it: a trace at 1.0 otherwise has its label drawn
             # over the panel title.
             ax_frac.set_ylim(-0.05, _LABEL_FRAC_CAP if _value_labels else 1.05)
-        ax_cdf.set_xlabel(f"{_ch} {_metric_label}", fontsize=8, labelpad=5)
+        ax_cdf.set_xlabel(f"{_ch} {_metric_label}", fontsize=theme.PlotType.small, labelpad=5)
         ax_cdf.set_ylim(-0.02, 1.05)
 
         # Batch collector (tab rep-set stat for members, aggregate_well for

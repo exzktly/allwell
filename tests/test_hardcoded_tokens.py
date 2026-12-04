@@ -321,3 +321,38 @@ def test_the_expression_allowlist_is_live():
         "Stale EXPRESSION_ALLOWLIST entries — these sites no longer write a "
         "pixel literal, so drop them:\n  " + "\n  ".join(stale)
     )
+
+
+#: Keywords that size text inside a matplotlib figure.
+PLOT_TEXT_SIZE_KEYWORDS = {"fontsize", "labelsize", "title_fontsize"}
+
+
+def _plot_text_size_offenders() -> list[str]:
+    offenders = []
+    for path in python_sources():
+        rel = _rel(path)
+        if rel in _TOKEN_HOMES or rel.startswith("tests/"):
+            continue
+        for node in ast.walk(parse_source(path)):
+            if not isinstance(node, ast.Call):
+                continue
+            for kw in node.keywords:
+                value = kw.value
+                if isinstance(value, ast.UnaryOp):
+                    value = value.operand
+                if (kw.arg in PLOT_TEXT_SIZE_KEYWORDS and isinstance(value, ast.Constant)
+                        and isinstance(value.value, (int, float)) and not isinstance(value.value, bool)):
+                    offenders.append(f"{rel}:{node.lineno} — {kw.arg}={value.value}")
+    return offenders
+
+
+def test_no_literal_plot_text_sizes():
+    """Text in a figure is sized by a role of ``theme.PlotType`` (or ``theme.ReportType`` in the PDF report), never
+    by a number written at the call: 242 literal sizes across 38 files meant a change to how plot text is sized was a
+    sweep. What this cannot see: a size held in a module constant (``ANNOTATION_PT = 7``) or passed positionally to a
+    helper of the renderer's own; a scale factor on a role (``PlotType.small * 0.8``) is a choice about one figure and
+    is allowed."""
+    offenders = _plot_text_size_offenders()
+    assert not offenders, (
+        "Plot text size(s) written at the call site. Name a role of `theme.PlotType` (or `theme.ReportType` in the "
+        "PDF report) — add one there if no role fits:\n  " + "\n  ".join(sorted(offenders)))

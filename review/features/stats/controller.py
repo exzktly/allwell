@@ -288,12 +288,12 @@ def draw_ks_cdf(ctx, group_vals: list[tuple[str, list[float]]], tp_str: str, wel
         xs = np.concatenate(([sv[0]], sv, [sv[-1]]))
         ys = np.concatenate(([0.0], np.arange(1, n + 1, dtype=float) / n, [1.0]))
         ax.step(xs, ys, where="post", label=name, color=color, linewidth=1.5)
-    ax.set_xlabel(_channel_label_for_val_col(val_col) or "value", fontsize=8)
-    ax.set_ylabel("Cumulative fraction", fontsize=8)
-    ax.set_title(f"Empirical CDF  —  t = {tp_str} h", fontsize=9)
+    ax.set_xlabel(_channel_label_for_val_col(val_col) or "value", fontsize=theme.PlotType.small)
+    ax.set_ylabel("Cumulative fraction", fontsize=theme.PlotType.small)
+    ax.set_title(f"Empirical CDF  —  t = {tp_str} h", fontsize=theme.PlotType.body)
     from review.core.plot_style import style_legend
-    style_legend(ax.legend(fontsize=8, framealpha=0.0, facecolor="none"), ax)
-    ax.tick_params(labelsize=7)
+    style_legend(ax.legend(fontsize=theme.PlotType.small, framealpha=0.0, facecolor="none"), ax)
+    ax.tick_params(labelsize=theme.PlotType.caption)
     ax.set_ylim(-0.02, 1.05)
     try:
         app._stats_fig.tight_layout(pad=0.8)

@@ -38,6 +38,7 @@ from review.features.barplot.collect import (
     drop_redundant_cluster_keys,
 )
 from review.core.plot_style import own_xtick_angle
+from ui import theme
 
 
 def ordered_bar_keys(ctx) -> list:
@@ -222,7 +223,7 @@ def render_bar_items(
         ax_frac.axhline(0.5, color=border_color, lw=0.8, ls="--", alpha=0.5, zorder=1)
         # Add threshold context label to fraction axis
         ax_frac.text(0.02, 0.98, f"threshold={threshold:.2f}", transform=ax_frac.transAxes,
-                     fontsize=8, va="top", ha="left", color=warn_color, alpha=0.7)
+                     fontsize=theme.PlotType.small, va="top", ha="left", color=warn_color, alpha=0.7)
 
     axes_to_label = [ax_mean, ax_frac]
     if ax_n is not None:
@@ -233,7 +234,7 @@ def render_bar_items(
     xlim_hi = (max(xs) + 0.6) if xs else 0.4
     for ax in axes_to_label:
         ax.set_xticks(xs)
-        ax.set_xticklabels(xlabels, rotation=rot, ha=ha, fontsize=7)
+        ax.set_xticklabels(xlabels, rotation=rot, ha=ha, fontsize=theme.PlotType.caption)
         own_xtick_angle(ax, rot, ha)
         ax.set_xlim(xlim_lo, xlim_hi)
         # Mark categorical x-axis so downstream styling does not reset tick formatters.

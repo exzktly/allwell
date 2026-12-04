@@ -42,6 +42,7 @@ from review.features.nanowell._identity_marks import mark_timepoints, split_segm
 from review.features.nanowell.identity_compute import marks_legend
 from review.features.nanowell.series_compute import baseline_text
 from review.features.nanowell.summary_compute import well_statistic, well_value
+from ui import theme
 
 #: A dot's diameter, in points.
 DOT_PT = 3.4
@@ -169,9 +170,9 @@ SINGLE_TYPE_SCALE = 0.62
 #: The Properties default tick size the scales above are measured against, for drawing before the style pass runs.
 _PREF_PT = 18.0
 #: The page's own annotation sizes — counts, keys, footers — in points: below the axes' type, above legibility.
-ANNOTATION_PT = 7.0
-CROWDED_PT = 6.0
-FOOTER_PT = 8.0
+ANNOTATION_PT = theme.PlotType.caption
+CROWDED_PT = theme.PlotType.micro
+FOOTER_PT = theme.PlotType.small
 
 
 def _prepare_axes(ax, scale: float) -> None:
@@ -509,7 +510,7 @@ def _draw_panel(fig, ax, model, panel, hits, rings, inks, *, ylim=None, spacing:
     # The title sits above the counts, higher when they stand rotated.
     ax._aw_crowded = crowded
     ax._aw_counts_hidden = not counts_fit
-    _ink(ax.set_title(panel.title, fontsize=10, fontweight="bold", loc="left", color=ink, pad=14))
+    _ink(ax.set_title(panel.title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=ink, pad=14))
     subwells = model.axis != TIME and any(
         sum(1 for o in panel.swarms if round(o.x) == round(s.x)) > 1 for s in panel.swarms)
     tick_pt = ax.xaxis.get_tick_params(which="major").get("labelsize", _PREF_PT * GRID_TYPE_SCALE)
@@ -1016,11 +1017,11 @@ def render_site_detail(fig, series: list, *, channel: str | None = None, time_so
                                alpha=0.35, linewidth=0, zorder=1)
         badge = f" · {outside[tuple(site)]}" if tuple(site) in outside else ""
         fig.text(0.03, 0.985 - 0.035 * k, f"{site_name(site)} — {_states_line(frame)}{badge}",
-                 fontsize=7, color=colour, va="top", gid="nw-detail-states")     # a selection colour: data ink
+                 fontsize=theme.PlotType.caption, color=colour, va="top", gid="nw-detail-states")     # a selection colour: data ink
     for ax, (column, label) in zip(axes, rows):
         _ink(ax.set_ylabel(label + (f"\n{channel}" if channel and column.endswith(f"_{channel}") else ""),
-                           fontsize=7.5, color=faint), muted=True)
-        ax.tick_params(labelsize=7)
+                           fontsize=theme.PlotType.caption, color=faint), muted=True)
+        ax.tick_params(labelsize=theme.PlotType.caption)
         ax.yaxis.set_major_locator(_y_locator(column == "n"))
         if column == "n":
             lo, hi = ax.get_ylim()
@@ -1031,7 +1032,7 @@ def render_site_detail(fig, series: list, *, channel: str | None = None, time_so
     for ax in axes[:-1]:
         ax.tick_params(labelbottom=False)
     axes[-1].set_xlabel("Hours since the first timepoint" + (" (from labels)" if time_source == "label" else "")
-                        if use_time else "Timepoint (order; times unknown)", fontsize=8, color=ink)
+                        if use_time else "Timepoint (order; times unknown)", fontsize=theme.PlotType.small, color=ink)
     _ink(axes[-1].xaxis.label)
     fig.align_ylabels(axes)
 
@@ -1172,7 +1173,7 @@ def render_crop_strip(fig, crops: dict | None, site, *, cells: bool = False, ima
     fig.clear()
     if not crops:
         _ink(fig.text(0.5, 0.5, "Cutting the crops…" if crops is None else "No crop could be cut.", ha="center",
-                      va="center", fontsize=7.5, color=faint, gid="nw-crop-pending"), muted=True)
+                      va="center", fontsize=theme.PlotType.caption, color=faint, gid="nw-crop-pending"), muted=True)
         return
     items = list(crops.items())
     scale = crop_scale((c for _tp, c in items), display_range)
@@ -1206,9 +1207,9 @@ def render_crop_strip(fig, crops: dict | None, site, *, cells: bool = False, ima
             # montage are one reason, listed against the timepoints it is for.
             why = (crop.note or "no crop could be cut").replace(f" at {tp}", "")
             missing.setdefault(why, []).append(tp)
-            _ink(ax.text(0.5, 0.5, "no crop", ha="center", va="center", fontsize=5.5,
+            _ink(ax.text(0.5, 0.5, "no crop", ha="center", va="center", fontsize=theme.PlotType.micro,
                          transform=ax.transAxes, color=faint, gid="nw-crop-missing"), muted=True)
-        _ink(ax.set_title(tp + (" (montage)" if mixed and crop.source == "montage" else ""), fontsize=7, color=ink,
+        _ink(ax.set_title(tp + (" (montage)" if mixed and crop.source == "montage" else ""), fontsize=theme.PlotType.caption, color=ink,
                           pad=2, gid="nw-crop-title"))
     sources = {crop.source for _tp, crop in items if crop.image is not None}
     origin = ("from its owner tile at full resolution" if sources == {"tile"} else
@@ -1218,7 +1219,7 @@ def render_crop_strip(fig, crops: dict | None, site, *, cells: bool = False, ima
                + scale.said(numbers=scale.chosen)) + "".join(
         f"; {note}" for note in sorted(notes)) + (f"; {_cells_clause(tally)}" if tally else "") + "".join(
         f"; no crop at {_timepoint_list(tps, len(items))}: {why}" for why, tps in missing.items())
-    _ink(fig.text(0.03, 0.03, caption, fontsize=6, color=faint, gid="nw-crop-caption", wrap=True), muted=True)
+    _ink(fig.text(0.03, 0.03, caption, fontsize=theme.PlotType.micro, color=faint, gid="nw-crop-caption", wrap=True), muted=True)
 
 
 def _timepoint_list(tps: list, of: int) -> str:
@@ -1272,17 +1273,17 @@ def render_crop_grid(fig, crops: dict | None, site, *, cells: bool = False, metr
             if labels:
                 title = (f"{channel or 'phase'} · {tp}" if several else tp) + (
                     " (montage)" if mixed and crop is not None and crop.source == "montage" else "")
-                _ink(ax.set_title(title, fontsize=9, color=ink, gid="nw-crop-title"))
+                _ink(ax.set_title(title, fontsize=theme.PlotType.body, color=ink, gid="nw-crop-title"))
             said = (metrics or {}).get(tp, []) if c == 0 else []
             if said:
                 width_pt = ax.get_position().width * fig.get_size_inches()[0] * 72
-                _ink(ax.text(0.5, -0.03, "\n".join(_pack(said, width_pt, 8.0)), ha="center", va="top", fontsize=8,
+                _ink(ax.text(0.5, -0.03, "\n".join(_pack(said, width_pt, 8.0)), ha="center", va="top", fontsize=theme.PlotType.small,
                              transform=ax.transAxes, color=faint, gid="nw-crop-grid-metrics"), muted=True)
     names = " + ".join(_of_channel(channel) for channel, _row, _dr in channels)
-    _ink(fig.text(0.02, 0.955, f"{site_name(site)} over time · {names}", fontsize=11, color=ink,
+    _ink(fig.text(0.02, 0.955, f"{site_name(site)} over time · {names}", fontsize=theme.PlotType.title, color=ink,
                   gid="nw-crop-grid-title"))
     if labels:
-        _ink(fig.text(0.02, 0.015, _crop_grid_caption(channels, every, scales, notes, tally), fontsize=8,
+        _ink(fig.text(0.02, 0.015, _crop_grid_caption(channels, every, scales, notes, tally), fontsize=theme.PlotType.small,
                       color=faint, gid="nw-crop-grid-caption", wrap=True), muted=True)
 
 
@@ -1302,7 +1303,7 @@ def _crop_grid_panel(ax, crop, scale, *, cells: bool, tally: dict, notes: set, f
         return
     text = ("Cutting the crops…" if pending else crop.note if crop is not None
             else "No crop of this channel at this timepoint.")
-    _ink(ax.text(0.5, 0.5, text, ha="center", va="center", wrap=True, fontsize=8, transform=ax.transAxes,
+    _ink(ax.text(0.5, 0.5, text, ha="center", va="center", wrap=True, fontsize=theme.PlotType.small, transform=ax.transAxes,
                  color=faint, gid="nw-crop-missing"), muted=True)
 
 
@@ -1687,7 +1688,7 @@ class _ExtremesDrawing:
                 broken = "no crop" if site_crops is not None else "…"
                 fits = _width_pt(broken, 5.5) <= s * 72 * 0.95 and 5.5 * 1.25 + reserved <= s * 72 * 0.9
             if fits:
-                _ink(ax.text(0.5, 0.5, broken, ha="center", va="center", fontsize=5.5, transform=ax.transAxes,
+                _ink(ax.text(0.5, 0.5, broken, ha="center", va="center", fontsize=theme.PlotType.micro, transform=ax.transAxes,
                              color=self.faint, gid="nw-extremes-missing"), muted=True)
         if tp == self.model.timepoint:
             for spine in ax.spines.values():
@@ -1988,7 +1989,7 @@ def render_array(fig, scene, layers, *, label: str, image=None, image_note: str 
     if layers.nanowells and len(scene.sites):
         _draw_nanowells(fig, ax, drawn, scene, layers, label=label, selected=selected)
         _dim_nanowells(ax, scene.sites, dimmed)
-        draw_key(ax, entries, linewidth=1.4, fontsize=7.0, ink=_inks(ax)[1])
+        draw_key(ax, entries, linewidth=1.4, fontsize=theme.PlotType.caption, ink=_inks(ax)[1])
     if layers.cells and scene.cells is not None and len(scene.cells[0]):
         _draw_cells(ax, *scene.cells)
     if (layers.addresses or layers.values) and len(scene.sites):
@@ -1999,7 +2000,7 @@ def render_array(fig, scene, layers, *, label: str, image=None, image_note: str 
                               why=scene.why, filled=filled), left=_ARRAY_LEFT, size_pt=_ARRAY_FOOT_PT)[0]
     if in_well and layers.anchor and scene.anchor is not None:
         _draw_anchor(ax, drawn, scene.anchor)
-    _ink(ax.set_title(f"{scene.name or scene.well} · {scene.timepoint}", fontsize=9, loc="left", color=ink))
+    _ink(ax.set_title(f"{scene.name or scene.well} · {scene.timepoint}", fontsize=theme.PlotType.body, loc="left", color=ink))
     # The footer's lines start straight under the array, where they are with Notes off; the notes go under them, in
     # the reserved room at the foot, so turning Notes on never moves a line being read (UX review, round 3).
     top = len(lines) + len(notes) - 1
@@ -2091,11 +2092,11 @@ def _draw_tiles(ax, tiles, muted) -> None:
             ax.plot([tile.left_um], [tile.top_um], marker="+", markersize=9, color=colour, zorder=2)
             at = (tile.left_um, tile.top_um)
         residual = f" · {tile.residual_um:.1f} µm" if tile.residual_um is not None else ""
-        _ink(ax.text(*at, f"{tile.tile} · {tile.source}{residual}", fontsize=6.5, color=colour,
+        _ink(ax.text(*at, f"{tile.tile} · {tile.source}{residual}", fontsize=theme.PlotType.micro, color=colour,
                      gid="nw-array-tile", clip_on=True))
     if unsized:
         _ink(ax.text(0.01, 0.01, f"{unsized} tile(s) without a size in the acquisition record: their placed "
-                     "corner is marked (+), not an outline.", transform=ax.transAxes, fontsize=6.5,
+                     "corner is marked (+), not an outline.", transform=ax.transAxes, fontsize=theme.PlotType.micro,
                      color=muted, gid="nw-array-unsized"), muted=True)
 
 
@@ -2337,7 +2338,7 @@ def _draw_record(fig, record, left: float, ink, muted) -> None:
     from ui.theme import Colors
 
     for i, (text, kind) in enumerate(record):
-        item = fig.text(left, 0.92 - i * _RECORD_LINE, text, fontsize=7, wrap=True, gid="nw-array-record",
+        item = fig.text(left, 0.92 - i * _RECORD_LINE, text, fontsize=theme.PlotType.caption, wrap=True, gid="nw-array-record",
                         color=Colors.warn if kind == "flag" else ink if kind == "head" else muted)
         if kind != "flag":
             _ink(item, muted=kind != "head")
@@ -2389,7 +2390,7 @@ def render_message(fig, text: str, *, gid: str) -> None:
     # Broken to the figure's width each time it is drawn (``_fitted_text_class``): ``wrap=True`` left the measured
     # extent one line, and a figure drawn at one size and then shown at another (a phone's sheet opening, the phone
     # turned) kept breaks made for the first, so the sentence ran from left of the figure to past its right edge.
-    item = _fitted_text_class()(0.5, 0.5, text, ha="center", va="center", transform=ax.transAxes, fontsize=9, color=muted,
+    item = _fitted_text_class()(0.5, 0.5, text, ha="center", va="center", transform=ax.transAxes, fontsize=theme.PlotType.body, color=muted,
                        gid=gid)
     ax._add_text(item)                   # among the axes' texts, where every reader of the figure's words looks
     _ink(item, muted=True)
@@ -2566,7 +2567,7 @@ def render_trajectories(fig, panels, *, label: str, time_source: str | None = No
                         fontsize=ANNOTATION_PT, ground=inks[0])
         _trajectory_ticks(ax, panel)
         _no_offset(ax)
-        _ink(ax.set_title(_named(panel), fontsize=10, fontweight="bold", loc="left", color=ink))
+        _ink(ax.set_title(_named(panel), fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=ink))
         ax.grid(alpha=0.3)
         drawn += len(panel.lines)
         without += panel.n_without_value

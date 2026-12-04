@@ -54,6 +54,7 @@ from review.features.image_browser.image_table.grid_layout import (
     _axis_dim_values,
     _find_ratio_for_channel,
 )
+from ui import theme
 
 
 # The PowerPoint writer, bound the way every other cross-feature call here is:
@@ -465,7 +466,7 @@ def _build_export_figure(ctx, *, cell_max_px: int | None = None, progress=None,
             else:
                 ax.text(
                     0.5, 0.5, missing_frame_note(ctx, cell.get("chan", "")),
-                    ha="center", va="center", transform=ax.transAxes, fontsize=7,
+                    ha="center", va="center", transform=ax.transAxes, fontsize=theme.PlotType.caption,
                 )
 
             title = _cell_title(ctx, cell, overlay_chans) if show_titles else ""

@@ -20,6 +20,7 @@ from __future__ import annotations
 from widgets.plot_card import follows_theme
 
 from review.domain.observation import CELLS, NANOWELLS, OBSERVATION_LABELS
+from ui import theme
 
 #: Leaves whose axes choose their own nanowell metrics (Scatter's X / Y pickers), so the band's Metric is not shown.
 OWN_AXES_LEAVES = frozenset({"Scatter Plot"})
@@ -204,7 +205,7 @@ def write_footer(fig, text: str, muted) -> None:
     """
     from review.core.plot_style import keep_panels_clear_of_footer
 
-    follows_theme(fig.text(0.01, 0.002, text, ha="left", va="bottom", fontsize=7, color=muted, gid=FOOTER_GID,
+    follows_theme(fig.text(0.01, 0.002, text, ha="left", va="bottom", fontsize=theme.PlotType.caption, color=muted, gid=FOOTER_GID,
                            wrap=True), muted=True)
     keep_panels_clear_of_footer(fig)
 

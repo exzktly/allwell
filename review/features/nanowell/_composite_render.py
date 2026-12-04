@@ -19,6 +19,7 @@ import numpy as np
 from matplotlib.patches import Rectangle, RegularPolygon
 
 from review.features.nanowell.renderer import CELL_DOT_PT2, _ink, _inks, crop_scale
+from ui import theme
 
 #: Half of a tile's side, in pitch units: tiles are 0.92 across, so a gap shows between neighbours.
 TILE = 0.46
@@ -51,8 +52,8 @@ def _draw_key(fig, key, title: str, ink) -> float:
     rows = math.ceil(len(key) / columns)
     legend = fig.legend([Patch(facecolor=colour, edgecolor="none") for _label, colour in key],
                         [label for label, _colour in key], loc="upper left", bbox_to_anchor=(0.02, 0.935),
-                        ncol=columns, fontsize=7, frameon=False, handlelength=1.2, handleheight=0.6,
-                        columnspacing=1.0, title=f"Stripe: {title}", title_fontsize=7, alignment="left")
+                        ncol=columns, fontsize=theme.PlotType.caption, frameon=False, handlelength=1.2, handleheight=0.6,
+                        columnspacing=1.0, title=f"Stripe: {title}", title_fontsize=theme.PlotType.caption, alignment="left")
     legend.set_gid("nw-composite-key")
     for text in legend.get_texts() + [legend.get_title()]:
         _ink(text)
@@ -104,7 +105,7 @@ def _draw_corners(ax, comp, values: dict) -> None:
 
     rim = [patheffects.withStroke(linewidth=1.6, foreground="black")]
     for tile in comp.tiles:
-        ax.text(tile.x - TILE + 0.05, tile.y - TILE + 0.05, corner_text(values.get(tile.source)), fontsize=6,
+        ax.text(tile.x - TILE + 0.05, tile.y - TILE + 0.05, corner_text(values.get(tile.source)), fontsize=theme.PlotType.micro,
                 color="white", ha="left", va="top", zorder=6, path_effects=rim, clip_on=True,
                 gid="nw-composite-value")
 
@@ -157,7 +158,7 @@ def _draw_panel(ax, comp, crops: dict, timepoint: str, scale, missing: Counter, 
         ax.scatter(xy[:, 0], xy[:, 1], s=CELL_DOT_PT2 / 3, c=CELL_COLOUR, edgecolors=CELL_EDGE_COLOUR, linewidths=0.3,
                    zorder=5, gid="nw-composite-cells")
     for well, x, y in comp.patches:
-        _ink(ax.text(x, y, well, ha="center", va="bottom", fontsize=8, color=ink, gid="nw-composite-patch"))
+        _ink(ax.text(x, y, well, ha="center", va="bottom", fontsize=theme.PlotType.small, color=ink, gid="nw-composite-patch"))
     if comp.tiles:
         xs = [t.x for t in comp.tiles]
         ys = [t.y for t in comp.tiles]
@@ -219,9 +220,9 @@ def render_composite(fig, comp, crops: dict, timepoints, *, n_total: int, displa
             ax.set_xlim(*view[0])
             ax.set_ylim(*view[1])
         if several and labels:
-            _ink(ax.set_title(timepoint, fontsize=9, color=ink, gid="nw-composite-tp"))
+            _ink(ax.set_title(timepoint, fontsize=theme.PlotType.body, color=ink, gid="nw-composite-tp"))
     said_tps = timepoints[0] if not several else f"{len(timepoints)} timepoints"
-    _ink(fig.text(0.02, 0.97, comp.title(n_total) + f" · {said_tps}", va="top", fontsize=10, color=ink,
+    _ink(fig.text(0.02, 0.97, comp.title(n_total) + f" · {said_tps}", va="top", fontsize=theme.PlotType.emph, color=ink,
                   gid="nw-composite-title"))
     said = "Each tile is its nanowell's crop at one size; every tile on " + scale.said() + "."
     if inks:
@@ -242,6 +243,6 @@ def render_composite(fig, comp, crops: dict, timepoints, *, n_total: int, displa
     if missing:
         said += " No image: " + ", ".join(f"{n} {why}" for why, n in missing.most_common()) + "."
     if labels:
-        _ink(fig.text(0.02, 0.012, " ".join(filter(None, [note, said])), fontsize=7, color=faint, wrap=True,
+        _ink(fig.text(0.02, 0.012, " ".join(filter(None, [note, said])), fontsize=theme.PlotType.caption, color=faint, wrap=True,
                       gid="nw-composite-caption"), muted=True)
     return [(t.x, t.y, t.source, t.rank) for t in comp.tiles]

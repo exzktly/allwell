@@ -89,12 +89,12 @@ missing-glyph box.
 
 | Row | Item | State | Evidence |
 |---|---|---|---|
-| B1 | `ui.theme.PlotType`: the plot text roles and their sizes, one place | todo | |
-| B2 | Every literal plot text size in `review/`, `analyze/`, `datasets/` reads a role | todo | |
-| B3 | Guard: no literal `fontsize` / `labelsize` in plot code, in `tests/test_hardcoded_tokens.py`, with a bite case | todo | |
-| B4 | Plot text falls back to a font that has the glyph (`plot_style.plot_font_family`) | todo | |
-| B5 | `plot_style._fit_axis_label` measures a multi-line label line by line, and fits one that is too wide | todo | |
-| B6 | ARCHITECTURE.md §8 states the plot roles | todo | |
+| B1 | `ui.theme.PlotType`: the plot text roles and their sizes, one place | done | `ui/theme.py` `PlotType` (micro 6, caption 7, small 8, body 9, emph 10, title 11) and `ReportType` (12–28) for the PDF report |
+| B2 | Every literal plot text size in `review/`, `analyze/`, `datasets/` reads a role | done | 242 sites in 38 files, all in `review/`, rewritten by an AST codemod keyed on the value; the 16 off-scale values moved to the role below them (5.5 and 6.5 → 6, 7.5 → 7, 8.5 → 8, 9.5 → 9), so those texts are up to 1 pt smaller. The Nanowells renderer's `ANNOTATION_PT` / `CROWDED_PT` / `FOOTER_PT` and `_rare_render._TITLE_PT` alias roles. Not converted, by decision: `nanowell/_identity_diagnostics_layout.py`'s typeset scale (its fits are measured against it) and 40-odd `*_PT` constants that are distances, not text sizes |
+| B3 | Guard: no literal `fontsize` / `labelsize` in plot code, in `tests/test_hardcoded_tokens.py`, with a bite case | done | `test_no_literal_plot_text_sizes`; `test_guards_bite.py::test_plot_size_guard_*` (four shapes caught, a role and a scaled role cleared) |
+| B4 | Plot text falls back to a font that has the glyph (`plot_style.plot_font_family`) | done | `plot_style.plot_font_stack`; `tests/test_plot_text_draws_every_glyph.py::test_a_label_with_a_character_the_ui_font_lacks_draws_it`, seen failing on the old code with `Glyph 9656 … missing from font(s) Inter` |
+| B5 | `plot_style._fit_axis_label` measures a multi-line label line by line, and fits one that is too wide | done | `tests/test_plot_text_draws_every_glyph.py::test_a_two_line_label_is_fitted_line_by_line`, seen failing on the old code (the newline measured as a glyph) |
+| B6 | ARCHITECTURE.md §8 states the plot roles | done | §8 after the Qt type sizes; the guard table row |
 
 ### C — the page tour looks inside the plots
 

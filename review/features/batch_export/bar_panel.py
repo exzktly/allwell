@@ -521,7 +521,7 @@ class BarBatchExportPanel(BatchExportPanel):
         fig.subplots_adjust(hspace=0.55, top=0.94, bottom=0.10,
                             left=0.13, right=0.97)
         fig.suptitle(f"{grp.name}  \u2014  t = {tp_title} h",
-                     fontsize=10, fontweight="bold", color=theme.CPub.text, y=0.97)
+                     fontsize=theme.PlotType.emph, fontweight="bold", color=theme.CPub.text, y=0.97)
         _ch = (self._selected_export_channel() or self._ctx.state.channel.active_channel).upper()
         from review.data.metric_labels import (
             METRIC_KEY_TO_LABEL as _MLB,
@@ -676,7 +676,7 @@ class BarBatchExportPanel(BatchExportPanel):
             for _ax in (ax_mean, ax_frac, ax_n):
                 if _ax is not None:
                     _ax.set_title(_ax.get_title(), color=_ax.title.get_color(),
-                                  fontsize=9, fontweight="bold", pad=_pad)
+                                  fontsize=theme.PlotType.body, fontweight="bold", pad=_pad)
             fig.subplots_adjust(
                 top=0.94 - (_pad - 6) / 72.0 / fig.get_figheight())
         # Colour by / Split by, said on the exported figure as well as inked

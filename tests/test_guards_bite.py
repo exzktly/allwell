@@ -6883,3 +6883,27 @@ def test_row_of_buttons_guard_clears_a_shared_row(tmp_path, monkeypatch, shape):
     path = _write(tmp_path, "pane/view.py", ROW_OF_BUTTONS_CLEAN[shape])
     assert _run_scan(monkeypatch, "tests.test_a_row_of_buttons_is_one_shared_row",
                      "test_no_row_of_buttons_is_laid_out_by_hand", [path]) is None
+
+
+# ── plot text sizes are roles ───────────────────────────────────────────────
+
+PLOT_SIZE_VIOLATIONS = {
+    "text": "def draw(ax):\n    ax.text(0, 0, 'n = 3', fontsize=7)\n",
+    "float": "def draw(ax):\n    ax.set_title('A', fontsize=8.5)\n",
+    "ticks": "def draw(ax):\n    ax.tick_params(labelsize=6)\n",
+    "legend_title": "def draw(ax):\n    ax.legend(title='Wells', title_fontsize=9)\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(PLOT_SIZE_VIOLATIONS))
+def test_plot_size_guard_catches_a_literal(tmp_path, monkeypatch, shape):
+    path = _write(tmp_path, "pane/renderer.py", PLOT_SIZE_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_hardcoded_tokens", "test_no_literal_plot_text_sizes", [path])
+    assert exc is not None and "Plot text size" in str(exc)
+
+
+def test_plot_size_guard_clears_a_role(tmp_path, monkeypatch):
+    path = _write(tmp_path, "pane/renderer.py",
+                  "def draw(ax):\n    ax.text(0, 0, 'n', fontsize=theme.PlotType.caption)\n"
+                  "    ax.set_title('A', fontsize=theme.PlotType.small * 0.8)\n")
+    assert _run_scan(monkeypatch, "tests.test_hardcoded_tokens", "test_no_literal_plot_text_sizes", [path]) is None

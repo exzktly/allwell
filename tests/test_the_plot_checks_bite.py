@@ -93,3 +93,44 @@ def test_a_grid_of_small_panels_is_judged_per_panel(qtbot):
 def test_a_canvas_too_small_to_judge_is_left_alone(qtbot, width):
     fig, _ax = _plot(left=0.8, right=0.9)
     assert figure_axes_squeezed(_window(qtbot, fig, width, width)) == []
+
+
+@pytest.mark.parametrize(("left", "right", "squeezed"), [(0.65, 0.95, False), (0.75, 0.95, True)])
+def test_the_line_is_a_quarter_of_the_canvas(qtbot, left, right, squeezed):
+    """30 % of the width passes and 20 % does not: ``AXES_SHARE_MIN`` is 0.25."""
+    fig, _ax = _plot(left=left, right=right)
+    assert bool(figure_axes_squeezed(_window(qtbot, fig))) is squeezed
+
+
+def test_a_column_of_squeezed_panels_is_one_column(qtbot):
+    """Panels stacked one above another share their left edge, so they are one column: three plots each 15 % wide
+    are three squeezed plots, not one 45 % wide."""
+    fig = Figure(figsize=(4, 4), dpi=100)
+    for ax in fig.subplots(3, 1).flat:
+        ax.plot([0, 1], [0, 1])
+    fig.subplots_adjust(left=0.75, right=0.9)
+    assert [f.check for f in figure_axes_squeezed(_window(qtbot, fig))] == ["squeezed plot"]
+
+
+def test_a_colour_bar_is_not_a_panel_tagged_or_not(qtbot):
+    """The Heat Map's structure with its colour bar untagged: a grid squeezed to a strip beside a divider-appended bar
+    as wide as itself. Counted as a second column, the bar doubled the grid's share past the line."""
+    import numpy as np
+    from mpl_toolkits.axes_grid1 import make_axes_locatable
+
+    fig = Figure(figsize=(4, 4), dpi=100)
+    ax = fig.add_subplot(1, 1, 1)
+    fig.subplots_adjust(left=0.6, right=0.9)                 # grid and bar about 15 % each, 29 % together
+    im = ax.imshow(np.arange(96.0).reshape(8, 12), aspect="auto")
+    fig.colorbar(im, cax=make_axes_locatable(ax).append_axes("right", "100%", pad=0.05))
+    assert [f.check for f in figure_axes_squeezed(_window(qtbot, fig))] == ["squeezed plot"]
+
+
+def test_an_image_s_own_shape_is_not_a_squeeze(qtbot):
+    """A 2 x 24 image of square cells draws 26 px tall on a 400 px canvas because that is its shape: it is judged by
+    the room its layout gave it."""
+    import numpy as np
+
+    fig = Figure(figsize=(4, 4), dpi=100)
+    fig.add_subplot(1, 1, 1).imshow(np.arange(48.0).reshape(2, 24))
+    assert figure_axes_squeezed(_window(qtbot, fig)) == []

@@ -384,9 +384,20 @@ AXES_SHARE_MIN_CANVAS_PX = 120
 
 def _axes_draws_data(ax) -> bool:
     """An axes that holds the plot itself, not a colour bar, a legend's axes or an invisible frame."""
-    if getattr(ax, "_aw_colorbar", False) or not ax.get_visible() or not ax.axison:
+    if getattr(ax, "_aw_colorbar", False) or getattr(ax, "_colorbar", None) is not None:   # tagged, or any colour bar
+        return False
+    if not ax.get_visible() or not ax.axison:
         return False
     return bool(ax.images or ax.lines or ax.collections or ax.patches)
+
+
+def _room_of(ax, renderer):
+    """The box an axes was given, in pixels: as drawn, except that an axes holding a fixed aspect (an image's square
+    cells) is judged by the room its layout gave it — a 2 x 24 strip of square cells drawn 26 px tall on a full
+    canvas is the image's shape, not a squeeze."""
+    if ax.get_aspect() != "auto":
+        return ax.get_position(original=True).transformed(ax.figure.transFigure)
+    return ax.get_window_extent(renderer)
 
 
 def figure_axes_squeezed(window: QWidget) -> list[Finding]:
@@ -395,7 +406,10 @@ def figure_axes_squeezed(window: QWidget) -> list[Finding]:
     phone canvas, its colour bar's numbers and label taking the rest, and every text check passed, because the text
     was all on the canvas. A grid of panels is judged per panel: the largest panel's share is multiplied by the
     number of panels along that side (distinct left edges for columns, bottoms for rows), so a 3 x 4 grid's panels,
-    each a small share by design, pass while one squeezed plot does not."""
+    each a small share by design, pass while one squeezed plot does not; a panel under half the largest's size that
+    way is not counted as a column or row of the grid (a key, a marginal strip). A colour bar is never a panel, and an
+    axes holding a fixed aspect is judged by the room its layout gave it, not by its image's shape. It cannot see a
+    plot squeezed beside a larger panel of something else (a key axes wider than the plot): the larger one is judged."""
     found = []
     for canvas in _canvases(window):
         try:
@@ -408,12 +422,15 @@ def figure_axes_squeezed(window: QWidget) -> list[Finding]:
             data = [ax for ax in fig.axes if _axes_draws_data(ax)]
             if not data:
                 continue
-            boxes = [ax.get_window_extent(renderer) for ax in data]
-            # Panels per side: distinct left edges make columns, distinct bottoms make rows (to the pixel).
-            cols = len({round(b.x0) for b in boxes})
-            rows = len({round(b.y0) for b in boxes})
-            widest = max(b.width for b in boxes) * cols / cw
-            tallest = max(b.height for b in boxes) * rows / ch
+            boxes = [_room_of(ax, renderer) for ax in data]
+            # Panels per side: distinct left edges make columns, distinct bottoms make rows (to the pixel), counting
+            # only panels at least half the largest's size that way — a key or a marginal strip beside a squeezed
+            # plot is not a column of a grid, and counting it multiplied the plot's share past the line.
+            w_max, h_max = max(b.width for b in boxes), max(b.height for b in boxes)
+            cols = len({round(b.x0) for b in boxes if b.width >= w_max / 2})
+            rows = len({round(b.y0) for b in boxes if b.height >= h_max / 2})
+            widest = w_max * cols / cw
+            tallest = h_max * rows / ch
             if min(widest, tallest) < AXES_SHARE_MIN:
                 ax = data[max(range(len(boxes)), key=lambda i: boxes[i].width * boxes[i].height)]
                 box = ax.get_window_extent(renderer)

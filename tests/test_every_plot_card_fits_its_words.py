@@ -378,3 +378,128 @@ def test_a_margin_the_page_set_itself_is_not_taken_back():
     fig.set_size_inches(4.06, 7.54)
     _settle(fig)
     assert fig.subplotpars.left == pytest.approx(0.22)
+
+
+def test_a_margin_widened_twice_is_given_back_to_where_it_started():
+    """A margin can be widened over several draws (a label grows, the next draw widens again). Giving back must return
+    it to the value it had before the first, not to the one between: the record keeps the first value as its base
+    while the margin still holds what this pass last set."""
+    fig = _agg(1.71, 2.44)
+    ax = fig.add_subplot(1, 1, 1)
+    fig.subplots_adjust(left=0.10, right=0.91)
+    ax.imshow([[1.0, 2.0], [3.0, 4.0]], aspect="auto")
+    ax.set_yticks(range(2), ["abcd", "abcd"], fontsize=12)
+    _settle(fig)
+    first = fig.subplotpars.left
+    ax.set_yticks(range(2), ["abcdefgh", "abcdefgh"], fontsize=12)
+    _settle(fig)
+    assert fig.subplotpars.left > first > 0.10            # widened twice
+    fig.set_size_inches(4.06, 7.54)
+    from review.core import figure_fit
+
+    fig.canvas.draw()
+    assert figure_fit.keep_labels_on_figure(fig, fig.canvas.get_renderer())   # gave back
+    assert fig.subplotpars.left == pytest.approx(0.10)
+
+
+def test_a_figure_margin_fit_insets_is_left_to_it():
+    """Two fitters moving one axes fought (tracker row C4): a figure ``margin_fit`` insets is not moved here."""
+    from review.core import figure_fit
+
+    def labelled():
+        fig = _agg(1.71, 2.44)
+        ax = fig.add_subplot(1, 1, 1)
+        fig.subplots_adjust(left=0.10, right=0.91)
+        ax.imshow([[1.0, 2.0], [3.0, 4.0]], aspect="auto")
+        ax.set_yticks(range(2), ["abcd", "abcd"], fontsize=12)
+        fig.canvas.draw()
+        return fig
+
+    fig = labelled()
+    assert figure_fit.keep_labels_on_figure(fig, fig.canvas.get_renderer())       # it would widen this one
+    fig = labelled()
+    fig._aw_margin_fitted = True
+    assert figure_fit.keep_labels_on_figure(fig, fig.canvas.get_renderer()) is False
+    assert fig.subplotpars.left == pytest.approx(0.10)
+
+
+def test_a_figure_drawn_at_another_dpi_keeps_its_fitted_margin():
+    """Phone layout raises a canvas's dpi; the figure's type grows with it, so the margin it needs is the same share.
+    Keyed on pixels, every dpi change gave the margin back and asked for another draw to widen it again."""
+    from review.core import figure_fit
+
+    fig = _agg(1.71, 2.44)
+    ax = fig.add_subplot(1, 1, 1)
+    fig.subplots_adjust(left=0.10, right=0.91)
+    ax.imshow([[1.0, 2.0], [3.0, 4.0]], aspect="auto")
+    ax.set_yticks(range(2), ["abcd", "abcd"], fontsize=12)
+    _settle(fig)
+    settled = fig.subplotpars.left
+    assert settled > 0.10
+    fig.set_dpi(fig.dpi * 1.7)
+    fig.canvas.draw()
+    assert figure_fit.keep_labels_on_figure(fig, fig.canvas.get_renderer()) is False
+    assert fig.subplotpars.left == settled
+
+
+def test_an_export_at_another_dpi_draws_the_figure_the_screen_settled():
+    """A margin fitted to the figure is a function of its size in inches: an export at 300 dpi, tight or not, draws
+    the margin the screen settled, and two exports are the same image. Keyed on pixels, the save gave the margin
+    back mid-export: the first export was 1252 px wide and the second 850, its label shrunk."""
+    import io
+
+    import matplotlib.image as mpimg
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    from review.core import figure_fit
+
+    class Deferred(FigureCanvasAgg):            # a Qt canvas's draw_idle runs later, not inside the save
+        def draw_idle(self, *a, **k):
+            pass
+
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(3, 3), dpi=100)
+    canvas = Deferred(fig)
+    figure_fit.keep_ticks_apart(canvas)
+    ax = fig.add_subplot(1, 1, 1)
+    fig.subplots_adjust(left=0.10)
+    ax.plot([0, 1], [0, 1])
+    ax.set_yticks([0, 1], ["Wwwww long label", "Wwwww long label"])
+    for _ in range(4):
+        canvas.draw()
+    settled = fig.subplotpars.left
+    assert settled > 0.3
+    shapes = []
+    for kwargs in ({"bbox_inches": "tight"}, {"bbox_inches": "tight"}, {}):
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=300, **kwargs)
+        buf.seek(0)
+        shapes.append(mpimg.imread(buf).shape[:2])
+        assert fig.subplotpars.left == settled
+    assert shapes[0] == shapes[1]
+
+
+def test_restyling_a_card_does_not_walk_its_margin_further_each_time():
+    """The style pass puts each axes back where it pinned it, but not the subplot parameters; the next draw widened
+    from the widened value, so a card whose labels needed room crept right on every redraw (0.19, 0.29, 0.38 …)."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from review.core import figure_fit, plot_style
+
+    fig = Figure(figsize=(3, 3), dpi=100)
+    canvas = FigureCanvasAgg(fig)
+    figure_fit.keep_ticks_apart(canvas)
+    ax = fig.add_subplot(1, 1, 1)
+    fig.subplots_adjust(left=0.10)
+    lefts = []
+    for _ in range(4):
+        ax.cla()
+        ax.plot([0, 1], [0, 1])
+        ax.set_yticks([0, 1], ["a very long label", "another long label"])
+        plot_style.apply_export_style_prefs(fig, {})
+        for _ in range(7):
+            canvas.draw()
+        lefts.append(round(fig.subplotpars.left, 3))
+    assert lefts[0] > 0.10 and lefts == [lefts[0]] * 4, lefts

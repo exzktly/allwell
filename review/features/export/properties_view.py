@@ -1014,9 +1014,11 @@ class ExportStyleSidebar(QWidget):
         self._not_offered_label.setVisible(False)
         fl.addWidget(self._not_offered_label)
         # One line at any width (``render_action_row``): in a panel too narrow for all three, Export… stays and the
-        # others are the ⋯ menu's, rather than Export… being pushed off the panel's right edge.
+        # others are the ⋯ menu's, rather than Export… being pushed off the panel's right edge. The three sit at their
+        # own widths at the panel's right, Export… at the end, as a foot row's commands do; they no longer share the
+        # panel's width between them, which a row that hands some of them to a menu cannot do.
         act_row, _ = render_action_row([style_controls.BY_ID[i] for i in ("reset", "save_preset", "export")],
-                                       self._binder, parent=footer, keep=("export",))
+                                       self._binder, parent=footer, right=True, keep=("export",))
         fl.addWidget(act_row)
         root.addWidget(footer)
 

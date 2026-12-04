@@ -6854,6 +6854,15 @@ ROW_OF_BUTTONS_VIOLATIONS = {
     # Raw Qt buttons given text (the compose popover's Cancel / OK).
     "qt_text": ("def build(p):\n    br = QHBoxLayout()\n    br.addWidget(QPushButton('Cancel'))\n"
                 "    br.addWidget(QPushButton('OK'))\n"),
+    # The shapes the PR's review fed the first scan, each of which it missed.
+    "annotated": ("def build(p):\n    lay: QHBoxLayout = QHBoxLayout(p)\n    lay.addWidget(buttons.default('A', p))\n"
+                  "    lay.addWidget(buttons.quiet('B', p))\n"),
+    "insert_and_text_kw": ("def build(p):\n    lay = QHBoxLayout(p)\n    lay.addWidget(QPushButton(text='Open'))\n"
+                           "    lay.insertWidget(0, QPushButton(text='Close'))\n"),
+    "qboxlayout": ("def build(p):\n    lay = QBoxLayout(QBoxLayout.LeftToRight, p)\n"
+                   "    lay.addWidget(buttons.default('A', p))\n    lay.addWidget(buttons.default('B', p))\n"),
+    "menu_buttons": ("def build(p):\n    lay = QHBoxLayout(p)\n    lay.addWidget(make_action_menu_button('Edit', p))\n"
+                     "    lay.addWidget(make_popover_button('Share', p))\n"),
 }
 
 

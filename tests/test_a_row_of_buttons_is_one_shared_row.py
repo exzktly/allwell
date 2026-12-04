@@ -13,8 +13,10 @@ call to a text-button factory (``ui.buttons.default`` / ``primary`` / ``quiet`` 
 one, or what ``render_actions`` returned. An icon button (``ui.buttons.icon_button``) is not counted: a glyph has no
 menu entry to become, and a list row's pencil and ✕ act on that row, not as a row of commands.
 
-What it cannot see: a row built across two functions, a button arriving through a helper of the page's own, or a
-layout reached through ``widget.layout()``. Name the wrong implementation that still passes — a page that builds its
+Read as rows: ``QHBoxLayout`` and ``QBoxLayout``, bound by an assignment or an annotated one, and filled by
+``addWidget`` or ``insertWidget``. What it cannot see: a row built across two functions, a button arriving through a
+helper of the page's own, a layout reached through ``widget.layout()``, or buttons made in a loop from text held in a
+variable (``QPushButton(label)``) — a name alone cannot be told from a parent (``QPushButton(self)``). Name the wrong implementation that still passes — a page that builds its
 buttons in one helper and lays them out in another — and that is the case to add to ``tests/test_guards_bite.py`` if
 it ever ships.
 
@@ -29,7 +31,12 @@ from tests._repo_scan import parse_source, python_sources, rel
 
 #: Calls that make a button with text — the ones that would be one item of a row.
 _BUTTON_ATTRS = {"default", "primary", "quiet", "destructive", "button", "mode_tool",
-                 "btn_primary", "btn_secondary", "btn_card", "btn_danger"}
+                 "btn_primary", "btn_secondary", "btn_card", "btn_danger",
+                 "make_action_menu_button", "make_popover_button"}
+#: A box layout, spelled either way: ``QBoxLayout(QBoxLayout.LeftToRight)`` lays a row as ``QHBoxLayout`` does.
+_ROW_LAYOUTS = {"QHBoxLayout", "QBoxLayout"}
+#: The calls that lay a widget into a box layout.
+_LAY = {"addWidget", "insertWidget"}
 _BUTTON_NAMES = _BUTTON_ATTRS | {"QPushButton", "QToolButton"}
 _SPEC_BUTTONS = {"render_actions"}
 
@@ -62,7 +69,7 @@ def _is_button_call(node) -> bool:
     if not (isinstance(node, ast.Call) and _func_name(node) in _BUTTON_NAMES):
         return False
     if _func_name(node) in ("QPushButton", "QToolButton"):
-        first = node.args[0] if node.args else None
+        first = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "text"), None)
         if isinstance(first, ast.Constant):
             return isinstance(first.value, str) and bool(first.value.strip())
         return isinstance(first, ast.JoinedStr)
@@ -82,9 +89,11 @@ def _rows_of_buttons(fn) -> list[tuple[str, int]]:
     lists: set[str] = set()            # names bound to a list of spec buttons
     loop_buttons: set[str] = set()     # loop targets over a list of spec buttons
     for node in ast.walk(fn):
+        if isinstance(node, ast.AnnAssign) and node.value is not None:      # ``lay: QHBoxLayout = QHBoxLayout()``
+            node = ast.Assign(targets=[node.target], value=node.value)
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                if _func_name(node.value) == "QHBoxLayout" and _key(target):
+                if _func_name(node.value) in _ROW_LAYOUTS and _key(target):
                     rows.add(_key(target))
                 if _is_button_call(node.value) and _key(target):
                     buttons.add(_key(target))
@@ -103,13 +112,15 @@ def _rows_of_buttons(fn) -> list[tuple[str, int]]:
                 loop_buttons.add(_key(node.target))
     counts: dict[str, int] = {}
     for node in ast.walk(fn):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "addWidget"
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _LAY
                 and node.args):
             continue
         row = _key(node.func.value)
         if row not in rows:
             continue
-        arg = node.args[0]
+        arg = node.args[0] if node.func.attr == "addWidget" else (node.args[1] if len(node.args) > 1 else None)
+        if arg is None:
+            continue
         if _is_button_call(arg) or _key(arg) in buttons:
             counts[row] = counts.get(row, 0) + 1
         elif _key(arg) in loop_buttons:

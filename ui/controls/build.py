@@ -886,6 +886,11 @@ def render_action_row(specs: Sequence[ControlSpec], binder: Binder, *, parent: Q
     spec ids that are the first to leave it (a destructive command)."""
     from widgets.overflow_row import OverflowRow
 
+    ids = {spec.id for spec in specs}
+    unknown = sorted((set(keep) | set(overflow_first)) - ids)
+    if unknown:
+        # A renamed spec would otherwise drop out of keep / overflow_first in silence: Export… no longer kept.
+        raise ValueError("render_action_row: no spec in this row has the id " + ", ".join(unknown))
     buttons = render_actions(specs, binder, registry=registry)
     row = OverflowRow(parent, right=right)
     for spec, button in zip(specs, buttons):

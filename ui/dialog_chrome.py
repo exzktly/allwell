@@ -94,7 +94,10 @@ def footer(parent: QWidget, primary: QPushButton | None = None, *others: QWidget
 
     Returns an :class:`ActionRow` when there is a primary action (so its disabled reason can be set with
     ``setDisabledReason``), else a right-aligned :class:`~widgets.overflow_row.OverflowRow` of *others*: on one line
-    at any width, what does not fit in its ⋯ menu, as every other row of buttons is.
+    at any width, what does not fit in its ⋯ menu, as every other row of buttons is. With no primary, the last of
+    *others* is the dialog's way out (Close, Cancel) and never leaves the row — on a phone the window adds no Close
+    of its own when the foot has one, so a Close in the ⋯ would leave the way out inside a menu — and a destructive
+    button (``variant`` ``"destructive"``) is the first to leave it.
     """
     if primary is not None:
         # The primary is what Enter does (review row E2). Without a default, Qt gives Enter to the first
@@ -105,8 +108,11 @@ def footer(parent: QWidget, primary: QPushButton | None = None, *others: QWidget
 
     row = OverflowRow(parent, right=True)
     row.setObjectName("ActionRow")
-    for other in others:
-        row.add(other, keep=not isinstance(other, QAbstractButton))
+    for i, other in enumerate(others):
+        button = isinstance(other, QAbstractButton)
+        last = i == len(others) - 1
+        row.add(other, keep=not button or last,
+                overflow_first=button and not last and other.property("variant") == "destructive")
     return row
 
 

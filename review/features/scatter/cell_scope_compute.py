@@ -208,7 +208,7 @@ def agg_cell_scope(ctx, *, entry_x: str | None = None,
 
     Deliberately **not** ``replace(cell_scope(ctx), …)``. The two Scatter pages
     are separate tabs with separate controls — ``_scatter_agg_ch_x_cb``,
-    ``_scatter_agg_stat_x_cb`` and ``ctx.runtime.scatter.agg_tp_selections``
+    ``_scatter_agg_metric_x_cb`` and ``ctx.runtime.scatter.agg_tp_selections``
     against the per-cell page's own trio — so deriving one scope from the other
     exports the wrong channel at the wrong timepoints under a scope block that
     names a third thing. Right schema, right-looking counts, no error.

@@ -23819,7 +23819,20 @@ words the setting differently (the pop-out's *Metrics* tooltip), it is its own s
 hand-built: the Excluded (*n*) menu, Set anchor and the zoom buttons, the Grid
 and Share menus, the pop-out's page buttons and *Hide controls*, and the Subset's condition rows with Add condition, Clear, Reset and Apply (the editor's match, Saved list, name box and Save / Rename / Delete are specs over a typed draft, `_subset_controls.SubsetDraft`, and the page stays one the page holds, because what is written and not applied outlives leaving it). A converted page's
 state is the state its renderer, export and saved view read — a value that lived only in a combo box (Distribution's
-Mode and Layout) becomes a state field when its control becomes a spec.
+Mode and Layout) becomes a state field when its control becomes a spec. A value that is *derived* from state needs no
+widget at all: the aggregate Scatter's two statistics (`"Mean Fluorescence GFP"`) are composed from each axis's
+channel and Property by `scatter.controller.scatter_agg_stats`, which the redraw and the exporter both call.
+
+**The hand-built inputs are counted.** `tests/test_hand_built_inputs_only_move_down.py` counts, per pane file
+(`review/`, `analyze/`, `datasets/`) and per kind, the direct constructions of a `QComboBox`, `QLineEdit`,
+`QCheckBox`, `QRadioButton`, `QSpinBox` or `QDoubleSpinBox`, and the classes that subclass one. A file may hold no
+more of a kind than its budget, a new file starts at zero, and a budget above what its file holds fails until it is
+lowered. Some inputs are right to be hand-built and stay in the budget: rows a user adds and removes (the Cell
+Browser's criteria, Subset's conditions), table cell editors (the Ratios editor), and dialogs with no page state
+behind them (the Remotes dialog). The largest group still to convert is the hidden mirrors: the per-tab channel combos
+(`_chan_cb_line`, `_chan_cb_bar`, `_chan_cb_distribution`, `_chan_cb_heatmap`, with the `_plot_chan_var` /
+`_chan_var` aliases) and the per-tab metric combos, which `core/channel_state_controller.py` keeps in step with the
+Plotting band and reads back. Each is a value of state held in a widget that no one sees.
 
 **Dialogs.** A dialog's fields are specs bound to a typed state of its own, and what the dialog returns is read from
 that state, never from a widget. `ui/dialog_store.DialogState` is the store: a dict of `"<prefix>.<field>"` paths
@@ -27024,6 +27037,7 @@ The map (each rule links to the test that holds it):
 | Build profiles: a subset boots + loads, the strip plan matches the runtime filter, and the binary drops the excluded features' deps (§5.3 *Build profiles*) | `tests/test_feature_profile.py`, `tests/test_derive_profile.py`, `tests/test_profile_build.py` |
 | CSV / batch export produces the expected values, and the single-plot and batch paths agree byte-for-byte | `tests/test_csv_batch_export_eval.py` (drives a real headless `ReviewApp`) |
 | Never hardcode a colour or a pixel size (§3, §8) — allowlisted for colormap/palette data and the `__main__` demo blocks; `datasets/` is out of scope while its tool pages consolidate | `tests/test_hardcoded_tokens.py` |
+| The inputs a pane constructs by hand rather than from a control spec only move down, per file and per kind (§8, *The control specs*) | `tests/test_hand_built_inputs_only_move_down.py` |
 | The pixel width and height constants in the GUI packages (outside any function) only move down, per file; a widget that holds text is sized with `ui.metrics` (§8, *Widths that hold text*) | `tests/test_pixel_constants_only_move_down.py` |
 | Every divider frame carries a name the QSS styles, so it paints a 1 px `border_subtle` hairline rather than Qt's 3 px etched default (§8) | `tests/test_divider_naming.py` |
 | A well token is judged by `util.well_token`, never a local whole-token regex (§15) | `tests/test_well_token_single_parser.py` |

@@ -240,6 +240,33 @@ def test_pixel_constant_ratchet_clears_what_is_not_a_named_pixel_size(tmp_path, 
                      "test_no_file_holds_more_pixel_constants_than_its_budget", [good]) is None
 
 
+# ── hand-built inputs (ratchet) ──────────────────────────────────────────────
+HAND_BUILT_VIOLATIONS = {
+    "call": "from PySide6.QtWidgets import QComboBox\n\n\ndef build(parent):\n    return QComboBox(parent)\n",
+    "qualified": "from PySide6 import QtWidgets\n\n\ndef build(parent):\n    return QtWidgets.QLineEdit(parent)\n",
+    "subclass": "from PySide6.QtWidgets import QCheckBox\n\n\nclass _Box(QCheckBox):\n    pass\n",
+    "spin box": "from PySide6.QtWidgets import QDoubleSpinBox\n\n\ndef build():\n    return QDoubleSpinBox()\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(HAND_BUILT_VIOLATIONS))
+def test_hand_built_input_ratchet_catches_a_new_input(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_inputs.py", HAND_BUILT_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_hand_built_inputs_only_move_down",
+                    "test_no_pane_file_hand_builds_more_inputs_than_its_budget", [bad])
+    assert exc is not None, f"the {shape} input went uncaught"
+    assert "bad_inputs.py" in str(exc)
+
+
+def test_hand_built_input_ratchet_clears_a_type_check_and_a_spec(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_inputs.py",
+                  "from PySide6.QtWidgets import QComboBox\nfrom ui.controls.spec import ControlSpec\n\n\n"
+                  "def is_combo(w):\n    return isinstance(w, QComboBox)\n\n\n"
+                  "SPEC = ControlSpec(id='metric', kind='choice', label='Metric', place=None)\n")
+    assert _run_scan(monkeypatch, "tests.test_hand_built_inputs_only_move_down",
+                     "test_no_pane_file_hand_builds_more_inputs_than_its_budget", [good]) is None
+
+
 # ── well tokens ─────────────────────────────────────────────────────────────
 
 WELL_VIOLATIONS = {

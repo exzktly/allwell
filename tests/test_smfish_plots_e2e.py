@@ -315,10 +315,9 @@ def test_heat_map_fraction_matches_the_bar_plot(loaded_app_smfish):
 def _agg_axes_on_counts(ctx):
     """Point both aggregate axes at the smFISH count Property.
 
-    ``redraw_scatter_agg_orchestrate`` re-derives its stat strings from the
-    per-axis channel/metric combos on every call (``sync_scatter_agg_stat_combos``),
-    so setting the composed stat combo directly is overwritten before the redraw
-    reads it.
+    ``redraw_scatter_agg_orchestrate`` composes its stat strings from the
+    per-axis channel/metric state on every call (``scatter_agg_stats``), so the
+    axes are what a test sets.
     """
     from tests._scatter_axes import open_axes
 

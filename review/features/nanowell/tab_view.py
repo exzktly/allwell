@@ -120,21 +120,6 @@ _ANCHOR_TIP = ("On: click the central square to anchor this well at this timepoi
                "waiting for an anchor, use Resolve on the QC view.")
 _ZOOM_OUT_TIP = "Zoom out, about the centre of the view."
 _ZOOM_IN_TIP = "Zoom in, about the centre of the view."
-def _combo(items, tip: str) -> QComboBox:
-    cb = QComboBox()
-    for data, label in items:
-        cb.addItem(label, data)
-    cb.setToolTip(tip)
-    return cb
-
-
-def _select(combo, value) -> None:
-    for i in range(combo.count()):
-        if combo.itemData(i) == value:
-            combo.setCurrentIndex(i)
-            return
-
-
 def view_index(view: str) -> int:
     """The tab index of *view* on the view bar; the first view for a key this build does not draw."""
     keys = [k for k, _label in VIEWS]

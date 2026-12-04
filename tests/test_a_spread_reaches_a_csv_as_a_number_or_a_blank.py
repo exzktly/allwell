@@ -282,14 +282,12 @@ def _agg_export(tmp_path, monkeypatch, *, x_err, y_err, per_fov=False,
             "timepoint": 0.0, "label": "A01 (t=0h)", "color": "#000",
         },
     }
-    monkeypatch.setattr(EX, "_scatter_sync_agg_stat_combos", lambda _c: None)
+    monkeypatch.setattr(EX, "_scatter_agg_stats", lambda _c: ("Mean Fluorescence gfp", "Fraction On gfp"))
     monkeypatch.setattr(EX, "_scatter_collect_agg_data",
                         lambda *_a, **_k: scatter_data)
     monkeypatch.setattr(EX, "ask_save_csv", lambda *_a, **_k: str(out))
     monkeypatch.setattr(EX, "figure_names_map", lambda _c: {})
 
-    combo_x = types.SimpleNamespace(currentText=lambda: "Mean Fluorescence gfp")
-    combo_y = types.SimpleNamespace(currentText=lambda: "Fraction On gfp")
     ctx = types.SimpleNamespace(
         window=None,
         state=types.SimpleNamespace(
@@ -300,10 +298,7 @@ def _agg_export(tmp_path, monkeypatch, *, x_err, y_err, per_fov=False,
         runtime=types.SimpleNamespace(scatter=types.SimpleNamespace(
             agg_tp_checks={"0.0": types.SimpleNamespace(isChecked=lambda: True)},
         )),
-        widgets=types.SimpleNamespace(get_or_none={
-            "_scatter_agg_stat_x_cb": combo_x,
-            "_scatter_agg_stat_y_cb": combo_y,
-        }.get),
+        widgets=types.SimpleNamespace(get_or_none={}.get),
         notify=types.SimpleNamespace(set_status=lambda _m: None),
     )
     EX.export_scatter_agg_data(ctx)

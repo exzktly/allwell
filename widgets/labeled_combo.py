@@ -36,8 +36,10 @@ itself.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QComboBox, QStyle, QStyleOptionComboBox, QStyleOptionViewItem, QStylePainter
+
+from widgets.elided_combo import ELIDES
 
 
 class LabeledComboBox(QComboBox):
@@ -47,6 +49,9 @@ class LabeledComboBox(QComboBox):
         self._label_shown = True
         self._fits_widest = False
         self._last_hint = QSize()
+        # A box held narrower than its entry writes it shortened with an ellipsis (``paintEvent``); the open list
+        # writes every entry whole. The property tells the layout checks the shortening is on purpose.
+        self.setProperty(ELIDES, True)
 
     def label(self) -> str:
         return self._label
@@ -157,6 +162,10 @@ class LabeledComboBox(QComboBox):
         # else here would size and draw out of step.
         opt.currentText = self._painted_text()
         painter.drawComplexControl(QStyle.CC_ComboBox, opt)
+        # Shortened with an ellipsis to the field the style gives it: a box held narrower than its text (a band's
+        # ceiling, a narrow row) clipped it mid-word, and "Mean Intens" reads as a different word, not a cut one.
+        field = self.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, self)
+        opt.currentText = self.fontMetrics().elidedText(opt.currentText, Qt.ElideRight, field.width())
         painter.drawControl(QStyle.CE_ComboBoxLabel, opt)
 
 

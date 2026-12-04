@@ -39,7 +39,7 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractScrollArea, QComboBox, QHeaderView, QLabel, QLineEdit, QScrollArea,
-    QStyle, QStyleOptionComboBox, QWidget,
+    QStyle, QStyleOptionComboBox, QStyleOptionFrame, QWidget,
 )
 
 #: Pixels of slack before a measurement counts: font rounding, margins, a frame.
@@ -103,7 +103,10 @@ ELIDES = "elidesText"
 
 
 def _elides_on_purpose(w: QWidget) -> bool:
-    # The whole text leads the tooltip; a description may follow it as a second paragraph.
+    # The whole text leads the tooltip; a description may follow it as a second paragraph. A combo marks itself too
+    # (``widgets.elided_combo``) but has no ``text()``: :func:`clipped_fields` judges it.
+    if isinstance(w, QComboBox) or not hasattr(w, "text"):
+        return bool(w.property(ELIDES))
     return bool(w.property(ELIDES)) and w.toolTip().split("\n\n", 1)[0] == w.text()
 
 
@@ -148,7 +151,7 @@ def clipped_fields(window: QWidget) -> list[Finding]:
     """Text a field cuts without saying so: a combo's chosen entry, an empty field's placeholder, a table's header.
 
     :func:`clipped_text` reads labels and buttons; these three draw their text through their own style, which clips
-    it at the field's edge with no ellipsis — "Mean Intens", "Numerator chan", a header reading "oble". A widget that
+    it at the field's edge with no ellipsis — "Mean Intens", a header reading "oble". A widget that
     shortens its own text on purpose and carries the whole of it in its tooltip (:data:`ELIDES`) is fitted."""
     found = []
     for w in visible_widgets(window):
@@ -163,19 +166,28 @@ def clipped_fields(window: QWidget) -> list[Finding]:
             elif isinstance(w, QLineEdit) and not w.text() and w.placeholderText().strip():
                 text = w.placeholderText()
                 margins = w.textMargins()
-                room = w.contentsRect().width() - margins.left() - margins.right() - 4
+                # The text's rect as the style lays it out, inside the style sheet's padding (``contentsRect`` is
+                # not: a 70 px field with 12 px of padding a side wrote "not…" for "not set" and passed), less
+                # the line edit's own 2 px a side.
+                opt = QStyleOptionFrame()
+                opt.initFrom(w)
+                opt.lineWidth = w.style().pixelMetric(QStyle.PM_DefaultFrameWidth, opt, w)
+                rect = w.style().subElementRect(QStyle.SE_LineEditContents, opt, w)
+                room = rect.width() - margins.left() - margins.right() - 4
                 need = QFontMetrics(w.font()).horizontalAdvance(text)
                 if room > 0 and need > room + TEXT_SLACK_PX:
                     found.append(Finding("field", _name(w), f"placeholder {need}px wide in {room}px: {text[:40]!r}"))
             elif isinstance(w, QHeaderView) and w.orientation() == Qt.Horizontal and not w.isHidden():
-                model, fm = w.model(), QFontMetrics(w.font())
+                model = w.model()
                 if model is None:
                     continue
                 for i in range(w.count()):
                     if w.isSectionHidden(i) or w.sectionSize(i) <= 0:
                         continue
                     text = str(model.headerData(i, Qt.Horizontal, Qt.DisplayRole) or "")
-                    need = _widest_line(fm, text) + 12            # the section's padding, as the theme draws it
+                    # Qt's own measure of the section, with the style sheet's padding and weight: the widget's font
+                    # alone is the regular weight, and the theme draws headings heavier.
+                    need = w.sectionSizeHint(i)
                     if text.strip() and need > w.sectionSize(i) + TEXT_SLACK_PX:
                         found.append(Finding("field", _name(w), f"header {need}px wide in {w.sectionSize(i)}px: "
                                                                 f"{text[:40]!r}"))
@@ -185,7 +197,8 @@ def clipped_fields(window: QWidget) -> list[Finding]:
 
 
 def _elides_on_purpose_combo(w: QComboBox) -> bool:
-    return bool(w.property(ELIDES)) and w.toolTip().split("\n\n", 1)[0] == w.currentText()
+    # A combo needs no tooltip to show the whole entry: its open list writes every entry in full.
+    return bool(w.property(ELIDES))
 
 
 def clipped_scroll_content(window: QWidget) -> list[Finding]:

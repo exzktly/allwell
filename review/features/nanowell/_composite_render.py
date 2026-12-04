@@ -105,7 +105,7 @@ def _draw_corners(ax, comp, values: dict) -> None:
 
     rim = [patheffects.withStroke(linewidth=1.6, foreground="black")]
     for tile in comp.tiles:
-        ax.text(tile.x - TILE + 0.05, tile.y - TILE + 0.05, corner_text(values.get(tile.source)), fontsize=theme.PlotType.micro,
+        ax.text(tile.x - TILE + 0.05, tile.y - TILE + 0.05, corner_text(values.get(tile.source)), fontsize=theme.PlotType.caption,
                 color="white", ha="left", va="top", zorder=6, path_effects=rim, clip_on=True,
                 gid="nw-composite-value")
 

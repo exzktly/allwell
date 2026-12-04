@@ -76,9 +76,9 @@ class RatioMetricsPanel(QWidget):
         self._table = QTableWidget(0, 6, self)
         self._table.setHorizontalHeaderLabels([
             "Name",
-            "Numerator chan",
+            "Numerator channel",
             "Numerator metric",
-            "Denominator chan",
+            "Denominator channel",
             "Denominator metric",
             "ε (epsilon)",
         ])

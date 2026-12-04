@@ -635,6 +635,10 @@ class Metrics:
     # The label column of a form (``widgets/form_grid.FormGrid``): one width for every row, so the controls
     # line up. The redraws' 112.
     form_label_w   = 112
+    # The widest a band's choice field (``ControlSpec(max_width=…)``) is held at, so one long entry elides rather than
+    # pushing the band onto a second row. Wide enough for every Property entry the Plotting band offers ("Mean
+    # Intensity" needs 121 px under this stylesheet); 112, the label column's width, cut every one of them short.
+    band_choice_w  = 136
 
 
 def _icon_path(name: str) -> str:

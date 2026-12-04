@@ -1210,7 +1210,7 @@ def render_crop_strip(fig, crops: dict | None, site, *, cells: bool = False, ima
             # montage are one reason, listed against the timepoints it is for.
             why = (crop.note or "no crop could be cut").replace(f" at {tp}", "")
             missing.setdefault(why, []).append(tp)
-            _ink(ax.text(0.5, 0.5, "no crop", ha="center", va="center", fontsize=theme.PlotType.micro,
+            _ink(ax.text(0.5, 0.5, "no crop", ha="center", va="center", fontsize=LEGIBLE_PT,
                          transform=ax.transAxes, color=faint, gid="nw-crop-missing"), muted=True)
         _ink(ax.set_title(tp + (" (montage)" if mixed and crop.source == "montage" else ""), fontsize=theme.PlotType.caption, color=ink,
                           pad=2, gid="nw-crop-title"))
@@ -1222,7 +1222,7 @@ def render_crop_strip(fig, crops: dict | None, site, *, cells: bool = False, ima
                + scale.said(numbers=scale.chosen)) + "".join(
         f"; {note}" for note in sorted(notes)) + (f"; {_cells_clause(tally)}" if tally else "") + "".join(
         f"; no crop at {_timepoint_list(tps, len(items))}: {why}" for why, tps in missing.items())
-    _ink(fig.text(0.03, 0.03, caption, fontsize=theme.PlotType.micro, color=faint, gid="nw-crop-caption", wrap=True), muted=True)
+    _ink(fig.text(0.03, 0.03, caption, fontsize=LEGIBLE_PT, color=faint, gid="nw-crop-caption", wrap=True), muted=True)
 
 
 def _timepoint_list(tps: list, of: int) -> str:
@@ -2102,11 +2102,11 @@ def _draw_tiles(ax, tiles, muted) -> None:
             ax.plot([tile.left_um], [tile.top_um], marker="+", markersize=9, color=colour, zorder=2)
             at = (tile.left_um, tile.top_um)
         residual = f" · {tile.residual_um:.1f} µm" if tile.residual_um is not None else ""
-        _ink(ax.text(*at, f"{tile.tile} · {tile.source}{residual}", fontsize=theme.PlotType.micro, color=colour,
+        _ink(ax.text(*at, f"{tile.tile} · {tile.source}{residual}", fontsize=LEGIBLE_PT, color=colour,
                      gid="nw-array-tile", clip_on=True))
     if unsized:
         _ink(ax.text(0.01, 0.01, f"{unsized} tile(s) without a size in the acquisition record: their placed "
-                     "corner is marked (+), not an outline.", transform=ax.transAxes, fontsize=theme.PlotType.micro,
+                     "corner is marked (+), not an outline.", transform=ax.transAxes, fontsize=LEGIBLE_PT,
                      color=muted, gid="nw-array-unsized"), muted=True)
 
 

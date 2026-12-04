@@ -463,6 +463,9 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
             w = unlabelled(label, parent)
         else:
             w = QComboBox(parent)
+        # A choice held narrower than its entry writes it shortened with an ellipsis rather than clipped mid-word.
+        from widgets.elided_combo import elide_text
+        elide_text(w)
         adapter = _ComboAdapter(w, clear_unmatched=bool(spec.extra.get("clear_unmatched")))
     elif kind == k.SEGMENTED:
         from widgets.segmented_control import SegmentedControl
@@ -585,8 +588,11 @@ def fit_to_row(widget: QWidget) -> None:
     """Let *widget* (or each pop-up inside it) take the width its row gives it rather than its longest entry's: a
     pop-up sized to its entries held a phone's Controls sheet several hundred pixels wider than the screen (Scatter's
     channel and property pop-ups, 838 px in a 432 px sheet)."""
+    from widgets.elided_combo import elide_text
+
     combos = [widget] if isinstance(widget, QComboBox) else widget.findChildren(QComboBox)
     for combo in combos:
+        elide_text(combo)          # narrower than its entries now, so it writes them shortened with an ellipsis
         combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         combo.setMinimumContentsLength(ROW_COMBO_CHARS)
         combo.setSizePolicy(QSizePolicy.Expanding, combo.sizePolicy().verticalPolicy())

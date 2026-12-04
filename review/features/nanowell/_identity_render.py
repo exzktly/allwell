@@ -239,7 +239,7 @@ def _draw_tiles(ax, dmap, muted) -> tuple[list, list]:
                                gid=gid)[0])
             xs.append(tile.corner[0])
             ys.append(tile.corner[1])
-        text = ax.text(tile.corner[0], tile.corner[1], " " + tile.tile + label, fontsize=theme.PlotType.micro, color=colour, va="top",
+        text = ax.text(tile.corner[0], tile.corner[1], " " + tile.tile + label, fontsize=theme.PlotType.caption, color=colour, va="top",
                        clip_on=True, gid="nw-identity-tile-label")
         if colour == muted:
             _ink(text, muted=True)

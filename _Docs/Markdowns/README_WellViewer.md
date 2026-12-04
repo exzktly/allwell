@@ -8692,7 +8692,7 @@ on a nanowell plate a third, the subsets saved on the Nanowells page:
   its wells were segmented again says how many of its cells it leaves out.
 - **Gates** — rectangles drawn on the per-cell Scatter Plot. A gate is a rule
   over two measurements, so it takes whatever cells are loaded. Each row gives
-  its axes, the wells it was drawn on, **Cells inside** — how many cells it
+  its axes, the wells it was drawn on, **Inside** — how many cells it
   holds, of how many, counted at every timepoint in those wells among the cells
   every other layer keeps (so excluding a saved set lowers it) — and whether it
   is in force: *Defines the

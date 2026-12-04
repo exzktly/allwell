@@ -64,6 +64,12 @@ def build_triage_subtab(ctx, parent: QWidget) -> None:
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
     table.horizontalHeader().setSectionResizeMode(
         COLUMNS.index("Problem"), QHeaderView.Stretch)
+    from widgets.header_fit import keep_labels_whole
+    keep_labels_whole(table.horizontalHeader())   # a phone left the stretched Problem column 50 px of a 78 px label
+    # The problem is the row's content: it wraps onto as many lines as the column's width needs, and each row is as
+    # tall as its text, rather than eliding to "No …" in a phone's narrow column.
+    table.setWordWrap(True)
+    table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
     layout.addWidget(table, 1)
 
     # The six commands are specs (``controls.SPECS``) kept on the table's selection by one binder: each is offered

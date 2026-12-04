@@ -35,7 +35,8 @@ class _ParameterColumnFit(QObject):
     dump has long ones — on a phone-width page that was most of the tree, and
     the Value column, the part worth reading, sat past the right edge. The
     column takes its natural width up to half the viewport (a long key then
-    elides) and the Value column keeps the rest, at any width.
+    wraps at its spaces, the tree's rows growing to hold it) and the Value
+    column keeps the rest, at any width.
     """
 
     def __init__(self, tree: QTreeWidget) -> None:
@@ -133,6 +134,9 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
     _c = _theme.Colors
     tree.setAlternatingRowColors(True)
     tree.header().setStretchLastSection(True)
+    # A key wider than its capped column wraps rather than eliding: "Filename sche…" on a phone read as a cut word.
+    tree.setWordWrap(True)
+    tree.setUniformRowHeights(False)
     fitter = _ParameterColumnFit(tree)
     layout.addWidget(tree, 1)
 

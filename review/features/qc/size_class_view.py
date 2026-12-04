@@ -85,7 +85,9 @@ def build_row(parent: QWidget, params, indent: int, text_width: int) -> tuple[QW
         low = QLineEdit(_fmt(c.min_area), grid)
         high = QLineEdit(_fmt(c.max_area), grid)
         for edit in (low, high):
-            edit.setMaximumWidth(theme.Metrics.num_field_w)
+            # Fixed, as the debris gate's bounds above are: phone layout scales a fixed width with its touch type, and
+            # a ceiling it leaves at 70 px, where the larger padding cut "not set" to "not…".
+            edit.setFixedWidth(theme.Metrics.num_field_w)
             edit.setPlaceholderText(text_roles.NOT_SET)
             edit.setToolTip(TOOLTIP)
         diameter = QLabel("", grid)

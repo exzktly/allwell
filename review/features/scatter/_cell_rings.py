@@ -183,7 +183,7 @@ def paint_saved_cells(ctx, cells_on_axes) -> int:
     ax0 = cells_on_axes[0][0]
     follows_theme(ax0.text(
         0.01, 0.06, highlight_note(ctx, cell_set, shown, in_wells), transform=ax0.transAxes,
-        ha="left", va="bottom", fontsize=7, color=tokens_for(ax0)[2], zorder=6, clip_on=False,
+        ha="left", va="bottom", fontsize=theme.PlotType.caption, color=tokens_for(ax0)[2], zorder=6, clip_on=False,
         gid=NOTE_GID), muted=True)
     return shown
 

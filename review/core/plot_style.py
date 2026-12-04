@@ -54,6 +54,20 @@ def plot_font_family() -> str:
         return "Helvetica"
 
 
+#: The face matplotlib ships with, so it is always there: it has the arrows, triangles and box-drawing characters the
+#: bundled Inter lacks.
+PLOT_FALLBACK_FAMILY = "DejaVu Sans"
+
+
+def plot_font_stack() -> list[str]:
+    """The families a figure's text is drawn in, in order: the UI font (:func:`plot_font_family`), then a face that
+    has what it lacks. matplotlib draws each character in the first family of the list that has it, so with the UI
+    font alone a character Inter does not have — the "▸" of the per-cell Scatter's "Nanowell ▸ Cell count" — was
+    drawn as a missing-glyph box."""
+    first = plot_font_family()
+    return [first] if first == PLOT_FALLBACK_FAMILY else [first, PLOT_FALLBACK_FAMILY]
+
+
 def tokens_for(ax) -> tuple:
     """Return ``(bg, title_fg, muted_fg, grid, spine)`` for *ax*'s figure.
 
@@ -155,11 +169,11 @@ def apply_ax_style(ax, title: str, ylabel: str) -> None:
     for sp in ax.spines.values():
         sp.set_color(spine)
         sp.set_linewidth(0.8)
-    ax.tick_params(colors=muted_fg, labelsize=8)
+    ax.tick_params(colors=muted_fg, labelsize=theme.PlotType.small)
     ax.xaxis.label.set_color(muted_fg)
     ax.yaxis.label.set_color(muted_fg)
-    ax.set_title(title, color=title_fg, fontsize=9, fontweight="bold", pad=6)
-    ax.set_ylabel(ylabel, fontsize=8, labelpad=5, color=muted_fg)
+    ax.set_title(title, color=title_fg, fontsize=theme.PlotType.body, fontweight="bold", pad=6)
+    ax.set_ylabel(ylabel, fontsize=theme.PlotType.small, labelpad=5, color=muted_fg)
     ax.grid(True, color=grid, linewidth=0.7, linestyle="-")
 
 
@@ -438,7 +452,7 @@ def mark_time_rescale(*axes, rescale) -> None:
             return 0.0
 
     target = min(candidates, key=_bottom)
-    target.set_xlabel(marker, fontsize=8, labelpad=4)
+    target.set_xlabel(marker, fontsize=theme.PlotType.small, labelpad=4)
     target._aw_time_marker = True
 
 
@@ -1486,7 +1500,7 @@ def _style_axis_typography(ax, idx: int, axis_prefs: _AxisPrefs) -> str:
     ax.title.set_fontsize(title_sz)
     ax.title.set_color(title_fg)
 
-    fam = plot_font_family()
+    fam = plot_font_stack()
     for tick in [*ax.get_xticklabels(), *ax.get_yticklabels()]:
         tick.set_color(muted_fg)
         tick.set_fontfamily(fam)
@@ -1961,7 +1975,7 @@ def _apply_legend_prefs(ax, prefs: dict, title_fg: str) -> None:
         for txt in leg.get_texts():
             txt.set_fontsize(font_size)
             txt.set_color(title_fg)
-            txt.set_fontfamily(plot_font_family())
+            txt.set_fontfamily(plot_font_stack())
         # The title is legend text too. Left out, a key headed "Well /
         # group" or "Timepoint" kept whatever size it was created at while
         # its own entries resized underneath it, so raising the size made
@@ -1970,7 +1984,7 @@ def _apply_legend_prefs(ax, prefs: dict, title_fg: str) -> None:
         if title is not None and title.get_text():
             title.set_fontsize(font_size)
             title.set_color(title_fg)
-            title.set_fontfamily(plot_font_family())
+            title.set_fontfamily(plot_font_stack())
     if primary is not None:
         # Last, so the swatches copy the traces *after* this pass has
         # finished restyling them. Run earlier and the legend would faithfully
@@ -1990,7 +2004,7 @@ def _place_legend(legend, loc_name: str) -> None:
 
 
 def _break_to_fit(text: str, measured_px: float, room_px: float) -> str:
-    """*text* broken at spaces into as many lines as it needs to fit *room_px*,
+    """*text*, one line, broken at spaces into as many lines as it needs to fit *room_px*,
     given it measured *measured_px* on one line."""
     import textwrap
     if "\n" in text or measured_px <= room_px or room_px <= 0 or not text:
@@ -2087,7 +2101,10 @@ def _fit_axis_label(label, room: float, measure) -> None:
     text, size = _title_source(label)
     if not text or room <= 0:
         return
-    broken = _break_to_fit(text, measure(label, text), room)
+    # Line by line: a label its renderer already wrote on two lines ("GFP mean\n(above threshold)") was measured as
+    # one string, newline and all — matplotlib's measure of a single line, which has no glyph for "\n" — and then
+    # left as it was however wide its lines were.
+    broken = "\n".join(_break_to_fit(line, measure(label, line), room) for line in text.split("\n"))
     label.set_text(broken)
     setattr(label, _UNBROKEN, (text, size))
     setattr(label, _FITTED, (label.get_text(), float(label.get_fontsize())))
@@ -2637,7 +2654,7 @@ def _apply_grouping_notice(ctx, fig) -> None:
             return
         artist = fig.text(
             0.01, 0.005, message,
-            fontsize=7, ha="left", va="bottom",
+            fontsize=theme.PlotType.caption, ha="left", va="bottom",
             color=theme.Colors.text_secondary, wrap=True,
         )
         setattr(artist, _NOTICE_TAG, True)

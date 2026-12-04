@@ -610,10 +610,10 @@ class ScatterBatchExportPanel(BatchExportPanel):
             ax.set_ylabel(ylabel)
             ax.grid(True, alpha=0.3)
             if legend_handles:
-                ax.legend(handles=legend_handles, loc="best", fontsize=8,
+                ax.legend(handles=legend_handles, loc="best", fontsize=theme.PlotType.small,
                           framealpha=0.0, facecolor="none")
             elif ax.get_legend_handles_labels()[0]:
-                ax.legend(loc="best", fontsize=8, framealpha=0.0, facecolor="none")
+                ax.legend(loc="best", fontsize=theme.PlotType.small, framealpha=0.0, facecolor="none")
             if show_gates:
                 _draw_gates(self._ctx, ax, data_dict, tps_list, ink, handles=False)
 
@@ -633,7 +633,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 for ax, (label, data) in zip(axes, items):
                     _panel(ax, {label: data})
                 axes[-1].set_xlabel(xlabel)
-                fig.suptitle(title, fontsize=11, fontweight="bold",
+                fig.suptitle(title, fontsize=theme.PlotType.title, fontweight="bold",
                              color=theme.CPub.text)
             else:
                 ax = fig.add_subplot(1, 1, 1)
@@ -921,7 +921,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
                 _draw,
                 xlabel=_xl, ylabel=_yl,
                 title=f"{grp.name} \u2014 Scatter Aggregate (all selected tps)",
-                fig_path=fig_path, fmt=fmt, group=grp, legend_fontsize=7,
+                fig_path=fig_path, fmt=fmt, group=grp, legend_fontsize=theme.PlotType.caption,
             )
         except Exception as exc:
             return f"{grp.name} scatter-aggregate figure: {exc}"

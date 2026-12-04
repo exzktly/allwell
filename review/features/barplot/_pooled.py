@@ -37,6 +37,7 @@ from review.data.cell_pool import CellPool, cells_upper_bound
 from review.data.data_loading import df_included_mask, get_rows, parse_timepoint_hours, resolve_value_series
 from review.data.narrow_rows import narrow_rows, value_inputs
 from review.domain import fold_change as _fc
+from ui import theme
 
 #: The most cells a column draws. A beeswarm of 5,000 points per column already
 #: packs into a solid shape, and a violin's KDE over 5,000 values on its 200-point
@@ -212,7 +213,7 @@ def finish_columns(ax, columns) -> None:
         if text and ax is not None:
             from review.core.plot_style import follows_theme, tokens_for
             note = follows_theme(ax.text(0.01, 0.01, text, transform=ax.transAxes, ha="left", va="bottom",
-                                         fontsize=7, color=tokens_for(ax)[2], zorder=6, clip_on=False,
+                                         fontsize=theme.PlotType.caption, color=tokens_for(ax)[2], zorder=6, clip_on=False,
                                          wrap=True), muted=True)
             # Out of layout, like the Split-by notice: under phone layout's
             # constrained layout an in-layout note shrinks the axes to fit it.

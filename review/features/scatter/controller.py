@@ -40,11 +40,7 @@ from review.features.scatter.gating import (
 )
 
 from review.core.plot_annotations import value_label_settings
-from review.data.metric_labels import (
-    EVENTS_LABEL,
-    FRACTION_LABEL,
-    SYNTHETIC_METRIC_LABEL_TO_KEY,
-)
+from review.data.metric_labels import EVENTS_LABEL, FRACTION_LABEL, SYNTHETIC_METRIC_LABEL_TO_KEY
 from review.features.scatter._annotations import (
     annotate_agg_points,
     draw_scatter_agg_legends,
@@ -57,6 +53,7 @@ from review.features.scatter._layout import (
     _render_scatter_faceted, _scatter_col_label, _setup_scatter_axes, _style_scatter_ax, scatter_log_suffix,
 )
 from review.features.scatter import _axes, _observations
+from ui import theme
 
 
 #: Written onto an otherwise-empty figure so an *exported* copy states its
@@ -122,7 +119,7 @@ def redraw_scatter(
         # speaks in an exported copy of this figure.
         ax_scatter.text(0.5, 0.5, EMPTY_SELECTION_EXPORT_NOTE,
                         transform=ax_scatter.transAxes, ha="center", va="center",
-                        color=_muted_fg, fontsize=10)
+                        color=_muted_fg, fontsize=theme.PlotType.emph)
         scatter_canvas.draw()
         return
 
@@ -190,11 +187,11 @@ def redraw_scatter(
         # color-by-time supply explicit handles; plain solid mode uses labels.
         if legend_handles:
             _leg = ax_scatter.legend(
-                handles=legend_handles, loc='best', fontsize=8,
+                handles=legend_handles, loc='best', fontsize=theme.PlotType.small,
                 framealpha=0.0, facecolor="none",
             )
         else:
-            _leg = ax_scatter.legend(loc='best', fontsize=8, framealpha=0.0, facecolor="none")
+            _leg = ax_scatter.legend(loc='best', fontsize=theme.PlotType.small, framealpha=0.0, facecolor="none")
         style_legend(_leg, ax_scatter)
 
     # Draw stored rectangular gates + their percentage labels on top of the
@@ -275,7 +272,7 @@ def redraw_scatter_agg(
         ax_agg.set_axis_off()
         ax_agg.text(0.5, 0.5, EMPTY_SELECTION_EXPORT_NOTE,
                     transform=ax_agg.transAxes, ha="center", va="center",
-                    color=_muted_fg, fontsize=10)
+                    color=_muted_fg, fontsize=theme.PlotType.emph)
         agg_canvas.draw()
         return
 
@@ -303,7 +300,7 @@ def redraw_scatter_agg(
             agg_empty_message(ctx, cut_sink),
             ha='center', va='center',
             transform=ax_agg.transAxes,
-            fontsize=10,
+            fontsize=theme.PlotType.emph,
             color=_muted_fg,
         )
     else:
@@ -401,7 +398,7 @@ def redraw_scatter_orchestrate(ctx) -> None:
                 0.5, 0.5, "No timepoints available.",
                 ha='center', va='center',
                 transform=ax_scatter.transAxes,
-                fontsize=10, color='gray',
+                fontsize=theme.PlotType.emph, color='gray',
             )
             if scatter_canvas is not None:
                 scatter_canvas.draw()
@@ -422,7 +419,7 @@ def redraw_scatter_orchestrate(ctx) -> None:
                 0.5, 0.5, "Please select timepoints to plot.",
                 ha='center', va='center',
                 transform=ax_scatter.transAxes,
-                fontsize=10, color='gray',
+                fontsize=theme.PlotType.emph, color='gray',
             )
             if scatter_canvas is not None:
                 scatter_canvas.draw()
@@ -493,7 +490,7 @@ def redraw_scatter_agg_orchestrate(ctx) -> None:
                 "No timepoints available.",
                 ha='center', va='center',
                 transform=ax_agg.transAxes,
-                fontsize=10,
+                fontsize=theme.PlotType.emph,
                 color='gray'
             )
             agg_canvas.draw()
@@ -514,7 +511,7 @@ def redraw_scatter_agg_orchestrate(ctx) -> None:
                 "Please select timepoints to plot.",
                 ha='center', va='center',
                 transform=ax_agg.transAxes,
-                fontsize=10,
+                fontsize=theme.PlotType.emph,
                 color='gray'
             )
             agg_canvas.draw()

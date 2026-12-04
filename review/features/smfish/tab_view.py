@@ -560,7 +560,7 @@ def _smfish_update_cdf_plot(ctx) -> None:
 
     if log_img is None or labels is None:
         ax.text(0.5, 0.5, "No smFISH image loaded.", transform=ax.transAxes,
-                ha="center", va="center", color=txt_mut, fontsize=10)
+                ha="center", va="center", color=txt_mut, fontsize=theme.PlotType.emph)
         if ctx.runtime.smfish.cdf_canvas is not None:
             ctx.runtime.smfish.cdf_canvas.draw_idle()
         return
@@ -584,17 +584,17 @@ def _smfish_update_cdf_plot(ctx) -> None:
         ax.fill_between(vals, y, alpha=0.2, color=accent)
     else:
         ax.text(0.5, 0.5, "No candidate values found.", transform=ax.transAxes,
-                ha="center", va="center", color=txt_mut, fontsize=10)
+                ha="center", va="center", color=txt_mut, fontsize=theme.PlotType.emph)
 
     if getattr(ctx.state.plot, "show_threshold_line", False):
         ax.axvline(thr, color="red", linestyle="--", linewidth=2.0, alpha=0.7)
     ax.set_title("CDF of LoG values inside labels", color=txt_pri,
-                 fontsize=10, fontweight="bold")
-    ax.set_xlabel("LoG value", color=txt_pri, fontsize=9)
-    ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=9)
+                 fontsize=theme.PlotType.emph, fontweight="bold")
+    ax.set_xlabel("LoG value", color=txt_pri, fontsize=theme.PlotType.body)
+    ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=theme.PlotType.body)
     ax.grid(True, alpha=0.2, color=txt_mut)
-    ax.tick_params(axis="x", colors=txt_mut, labelsize=8)
-    ax.tick_params(axis="y", colors=txt_mut, labelsize=8)
+    ax.tick_params(axis="x", colors=txt_mut, labelsize=theme.PlotType.small)
+    ax.tick_params(axis="y", colors=txt_mut, labelsize=theme.PlotType.small)
     for spine in ax.spines.values():
         spine.set_color(txt_mut)
     if ctx.runtime.smfish.cdf_canvas is not None:
@@ -642,7 +642,7 @@ def _smfish_paint_empty(ctx, message: str) -> None:
             transform=ctx.runtime.smfish.ax_img.transAxes,
             ha="center", va="center",
             color=txt_mut,
-            fontsize=11, wrap=True,
+            fontsize=theme.PlotType.title, wrap=True,
         )
         if ctx.runtime.smfish.canvas_img is not None:
             ctx.runtime.smfish.canvas_img.draw_idle()
@@ -808,7 +808,7 @@ def _smfish_redraw(ctx) -> None:
                 xs, ys, s=20, facecolors="none", edgecolors="cyan", linewidths=0.6
             )
     ctx.runtime.smfish.ax_img.set_title(
-        f"Spots above threshold: {int(xs.size)}", color=txt_pri, fontsize=10
+        f"Spots above threshold: {int(xs.size)}", color=txt_pri, fontsize=theme.PlotType.emph
     )
     ctx.runtime.smfish.ax_img.set_xticks([])
     ctx.runtime.smfish.ax_img.set_yticks([])
@@ -827,7 +827,7 @@ def _smfish_redraw(ctx) -> None:
             xytext=(8, 8),
             textcoords="offset points",
             color="white",
-            fontsize=8,
+            fontsize=theme.PlotType.small,
             bbox=dict(boxstyle="round,pad=0.2", fc="black", ec="white",
                       lw=0.6, alpha=0.8),
         )

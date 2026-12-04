@@ -17,6 +17,7 @@ from __future__ import annotations
 from widgets.plot_card import follows_theme
 
 from review.domain.observation import NANOWELLS
+from ui import theme
 
 LEAF = "Bar Plots"
 
@@ -74,16 +75,16 @@ def draw(ctx, ax_mean, ax_frac, ax_n, target_ts, tp_label: str) -> bool:
     for ax in (ax_mean, ax_frac, ax_n):
         if ax is not None:
             ax.set_xticks(range(len(ticks)))
-            ax.set_xticklabels(ticks, fontsize=8)
+            ax.set_xticklabels(ticks, fontsize=theme.PlotType.small)
     ax_mean.set_title(f"{label} — well {well_statistic(table, key)} over nanowells, mean ± SEM over wells — {tp_label}",
-                      color=title_fg, fontsize=9, fontweight="bold")
+                      color=title_fg, fontsize=theme.PlotType.body, fontweight="bold")
     ax_mean.set_ylabel(label)
-    ax_frac.set_title(f"Occupied share (nanowells holding ≥ 1 cell) — {tp_label}", color=title_fg, fontsize=9,
+    ax_frac.set_title(f"Occupied share (nanowells holding ≥ 1 cell) — {tp_label}", color=title_fg, fontsize=theme.PlotType.body,
                       fontweight="bold")
     ax_frac.set_ylabel("Share of nanowells")
     ax_frac.set_ylim(-0.05, 1.05)
     if ax_n is not None:
-        ax_n.set_title(f"Nanowells with a value (N) — {tp_label}", color=title_fg, fontsize=9, fontweight="bold")
+        ax_n.set_title(f"Nanowells with a value (N) — {tp_label}", color=title_fg, fontsize=theme.PlotType.body, fontweight="bold")
         ax_n.set_ylabel("N nanowells")
     used, total, excluded = scoped_counts(table, key, wells, target_ts)
     lines = [footer_line(NANOWELLS, used, total, excluded), *table.notes]

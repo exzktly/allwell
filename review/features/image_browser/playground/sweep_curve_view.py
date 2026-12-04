@@ -133,7 +133,7 @@ def draw_threshold_curve(fig, curve, *, picked=None) -> None:
         # explanation is the shortfall this whole feature exists to avoid.
         ax.set_axis_off()
         ax.text(0.5, 0.5, curve.describe() or "No sweep has been run yet.",
-                ha="center", va="center", wrap=True, color=txt_pri, fontsize=11,
+                ha="center", va="center", wrap=True, color=txt_pri, fontsize=theme.PlotType.title,
                 transform=ax.transAxes)
         fig.tight_layout()
         return
@@ -174,7 +174,7 @@ def draw_threshold_curve(fig, curve, *, picked=None) -> None:
     title = curve.describe()
     if curve.subject:
         title = f"{curve.subject}\n{title}"
-    ax.set_title(title, color=txt_pri, fontsize=11)
+    ax.set_title(title, color=txt_pri, fontsize=theme.PlotType.title)
     # A flat run means the detections are insensitive to the cut, not that they
     # are correct: a frame the model confidently segments as 350 nuclei plus 50
     # pieces of debris draws the same plateau, and a user who came to validate
@@ -182,11 +182,11 @@ def draw_threshold_curve(fig, curve, *, picked=None) -> None:
     ax.text(0.5, -0.16,
             "A flat region means the count is insensitive to the threshold — "
             "not that the detections are right. Check the outlines.",
-            transform=ax.transAxes, ha="center", va="top", fontsize=8.5,
+            transform=ax.transAxes, ha="center", va="top", fontsize=theme.PlotType.small,
             color=txt_mut)
     leg = ax.legend(loc="best", framealpha=0.85,
                     facecolor=theme.Colors.card, edgecolor=txt_mut,
-                    fontsize=9)
+                    fontsize=theme.PlotType.body)
     if leg is not None:
         for t in leg.get_texts():
             t.set_color(txt_pri)

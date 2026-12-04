@@ -41,6 +41,7 @@ from review.core.plot_style import plot_font_family
 from review.features.nanowell import _identity_diagnostics_layout as dl
 from review.features.nanowell._identity_render import IdentityDrawn, _image_axes, _ink, _inks, title_text
 from review.features.nanowell.renderer import _PREF_PT, MAP_CMAP
+from ui import theme
 
 #: The glyph each check state is drawn with.
 STATE_GLYPHS = {"pass": "✓", "fail": "✗", "warn": "!", "info": "•", "skip": "–"}
@@ -267,8 +268,9 @@ def _say(pen: _Pen, ts, ax, side: float, text: str, gid: str = "nw-identity-pane
     ax.set_xticks([])
     ax.set_yticks([])
     ax.set_xlabel("")
-    rows = ts.wrap(text, 7.5, max(side - 10.0, 30.0))
-    _ink(ax.text(0.5, 0.5, "\n".join(rows), transform=ax.transAxes, ha="center", va="center", fontsize=7.5,
+    pt = theme.PlotType.caption           # wrapped at the size it is drawn at
+    rows = ts.wrap(text, pt, max(side - 10.0, 30.0))
+    _ink(ax.text(0.5, 0.5, "\n".join(rows), transform=ax.transAxes, ha="center", va="center", fontsize=pt,
                  color=pen.muted, gid=gid, fontfamily=ts.family), muted=True)
 
 

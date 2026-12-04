@@ -472,6 +472,35 @@ class Typography:
     mono    = (small_size,   regular)    # numeric readouts (use ``family_mono``)
 
 
+class PlotType:
+    """Point sizes for text drawn **inside a matplotlib figure**: the plot's type scale, as ``Typography`` is the
+    chrome's. Every renderer names one of these rather than writing a number, so a change to how plot text is sized
+    — larger for a phone, smaller for a dense figure — is an edit here rather than at 240 call sites
+    (``tests/test_hardcoded_tokens.py::test_no_literal_plot_text_sizes``).
+
+    Titles, axis labels and ticks of a figure that goes through the style pass are resized from the Properties
+    sidebar's preferences after the renderer draws them; these sizes are what a renderer draws first, and what every
+    other text in a figure keeps — notes, counts, cell values, a colour bar's label, a key's entries."""
+
+    micro   = 6     # the smallest a figure prints: a crowded panel's per-dot counts, a key's fine print
+    caption = 7     # footers, captions, per-cell values, "n = …" counts, notes under a panel
+    small   = 8     # annotations, colour-bar labels, legends, a panel's own heading in a grid of panels
+    body    = 9     # a figure's running text: a message drawn in place of a plot, a key's title
+    emph    = 10    # a panel title, an empty figure's message
+    title   = 11    # a figure's own title where no style pass sets it
+
+
+class ReportType:
+    """Point sizes of the headless PDF report (``review/features/saved_plots/_report.py``): a document, laid out
+    on a page rather than in a plot card, so a type scale of its own."""
+
+    body     = 12
+    subtitle = 13
+    heading  = 16
+    section  = 22
+    cover    = 28
+
+
 class Spacing:
     """4-px linear spacing scale (DESIGN_TOKENS.md §3)."""
 

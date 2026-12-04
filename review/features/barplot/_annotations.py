@@ -28,6 +28,7 @@ from review.features.barplot.collect import cluster_centers, subcluster_centers
 from core.safe import swallowed
 from review.core.plot_style import GROUP_ROW_GAP_PT, group_header_pad
 from review.domain.numeric import is_number
+from ui import theme
 
 
 def user_y_ceiling(ctx, ax) -> float | None:
@@ -112,11 +113,11 @@ def annotate_cluster_headers(items, xs: list[float], ax) -> None:
         mark_group_label(follows_theme(ax.annotate(
             gk, xy=(cx, 1.02), xycoords=ax.get_xaxis_transform(),
             xytext=(0, lift), textcoords="offset points",
-            ha="center", va="bottom", fontsize=8, fontweight="bold",
+            ha="center", va="bottom", fontsize=theme.PlotType.small, fontweight="bold",
             color=_fg, annotation_clip=False)), lifted=bool(subs))
     for sub, cx in subs:
         mark_group_label(follows_theme(ax.text(cx, 1.02, sub, transform=ax.get_xaxis_transform(),
-                                               ha="center", va="bottom", fontsize=7,
+                                               ha="center", va="bottom", fontsize=theme.PlotType.caption,
                                                color=_muted), muted=True), offset=-1)
     mark_group_header_rows(ax, (1 if bands else 0) + (1 if subs else 0))
 
@@ -139,7 +140,7 @@ def mark_undefined_spread(ax, x: float, y: float, color: str) -> None:
     # the spread is missing, indistinguishable from a measured one.
     cap._aw_no_style_override = True
     ax.annotate("n/a", (x, y), textcoords="offset points", xytext=(0, 7),
-                ha="center", va="bottom", fontsize=7, color=color, alpha=0.85,
+                ha="center", va="bottom", fontsize=theme.PlotType.caption, color=color, alpha=0.85,
                 zorder=5, annotation_clip=False)
 
 
@@ -326,7 +327,7 @@ def annotate_colour_legend(ctx, ax, *, wells_by_key=None) -> None:
         return
     handles = [Patch(facecolor=colour, edgecolor="none", label=label)
                for label, colour in entries]
-    legend = ax.legend(handles=handles, loc="upper right", fontsize=7,
+    legend = ax.legend(handles=handles, loc="upper right", fontsize=theme.PlotType.caption,
                        framealpha=0.0, handlelength=1.0, borderpad=0.2)
     setattr(legend, DECORATION_TAG, True)
     follows_theme(legend)
@@ -351,7 +352,7 @@ def annotate_split_notice(ctx, ax) -> None:
         return
     note = follows_theme(ax.text(
         0.01, 0.94, notice, transform=ax.transAxes, ha="left", va="top",
-        fontsize=7, color=tokens_for(ax)[2], zorder=6, clip_on=False,
+        fontsize=theme.PlotType.caption, color=tokens_for(ax)[2], zorder=6, clip_on=False,
         wrap=True),
         muted=True)
     # Out of layout: the note is drawn inside the axes, but a layout engine
@@ -410,13 +411,13 @@ def annotate_relative_to(ctx, items, xs, ax_mean, ax_frac=None, ax_n=None) -> No
             label = follows_theme(ax_mean.annotate(
                 text, (x, max(top, reference)), xytext=(0, _P_LABEL_GAP_PT),
                 textcoords="offset points", ha="center", va="bottom",
-                fontsize=7, color=tokens_for(ax_mean)[1], zorder=6,
+                fontsize=theme.PlotType.caption, color=tokens_for(ax_mean)[1], zorder=6,
                 annotation_clip=False))
             setattr(label, DECORATION_TAG, True)
             p_labels.append(label)
     note = follows_theme(ax_mean.text(
         0.01, 0.88, notice, transform=ax_mean.transAxes, ha="left", va="top",
-        fontsize=7, color=tokens_for(ax_mean)[2], zorder=6, clip_on=False,
+        fontsize=theme.PlotType.caption, color=tokens_for(ax_mean)[2], zorder=6, clip_on=False,
         wrap=True), muted=True)
     note.set_in_layout(False)     # see annotate_split_notice
     setattr(note, DECORATION_TAG, True)

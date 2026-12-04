@@ -36,6 +36,7 @@ import math
 
 from review.core.plot_annotations import LABEL_SPAN_HEADROOM, annotate_point
 from review.core.plot_style import style_legend
+from ui import theme
 
 #: Marks the per-cell view's "the overlay draws nothing here" note, so a later
 #: pass — or a test — can find it among the panel's other texts.
@@ -133,7 +134,7 @@ def note_value_labels_unavailable(settings: tuple[bool, str], ax) -> None:
     from review.core.plot_style import follows_theme, tokens_for
     note = follows_theme(ax.text(
         0.01, 0.98, PER_CELL_NOTE, transform=ax.transAxes,
-        ha="left", va="top", fontsize=7, color=tokens_for(ax)[2],
+        ha="left", va="top", fontsize=theme.PlotType.caption, color=tokens_for(ax)[2],
         zorder=6, clip_on=False), muted=True)
     setattr(note, VALUE_LABEL_NOTE_TAG, True)
 
@@ -165,7 +166,7 @@ def note_sampled(scatter_data, ax) -> None:
     from review.core.plot_style import follows_theme, tokens_for
     note = follows_theme(ax.text(
         0.01, 0.01, text, transform=ax.transAxes,
-        ha="left", va="bottom", fontsize=7, color=tokens_for(ax)[2],
+        ha="left", va="bottom", fontsize=theme.PlotType.caption, color=tokens_for(ax)[2],
         zorder=6, clip_on=False), muted=True)
     setattr(note, SAMPLED_NOTE_TAG, True)
 
@@ -205,7 +206,7 @@ def draw_scatter_agg_legends(ax_agg, scatter_data, marker_fg) -> None:
     # on top of the wells key. Keeping them off ``legend_`` pins their corners.
     def _add(handles, loc, title) -> None:
         leg = Legend(ax_agg, handles, [h.get_label() for h in handles],
-                     loc=loc, fontsize=8, title=title)
+                     loc=loc, fontsize=theme.PlotType.small, title=title)
         leg.get_frame().set_facecolor("none")
         leg.get_frame().set_alpha(0.0)
         ax_agg.add_artist(leg)

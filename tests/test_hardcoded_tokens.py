@@ -321,3 +321,65 @@ def test_the_expression_allowlist_is_live():
         "Stale EXPRESSION_ALLOWLIST entries — these sites no longer write a "
         "pixel literal, so drop them:\n  " + "\n  ".join(stale)
     )
+
+
+#: Keywords that size text inside a matplotlib figure.
+PLOT_TEXT_SIZE_KEYWORDS = {"fontsize", "labelsize", "title_fontsize"}
+#: Methods that take a text size as their one argument.
+PLOT_TEXT_SIZE_SETTERS = {"set_fontsize", "set_size"}
+
+
+def _is_size_keyword(name: str | None) -> bool:
+    """A keyword that is a text size: the three matplotlib names, and a helper's own spelling of one
+    (``legend_fontsize``), which the first version of this guard walked past."""
+    return bool(name) and (name in PLOT_TEXT_SIZE_KEYWORDS or name.endswith("_fontsize"))
+
+
+def _literal_number(value) -> object | None:
+    if isinstance(value, ast.UnaryOp):
+        value = value.operand
+    if isinstance(value, ast.Constant) and isinstance(value.value, (int, float)) and not isinstance(value.value, bool):
+        return value.value
+    return None
+
+
+def _plot_text_size_offenders() -> list[str]:
+    offenders = []
+    for path in python_sources():
+        rel = _rel(path)
+        if rel in _TOKEN_HOMES or rel.startswith("tests/"):
+            continue
+        for node in ast.walk(parse_source(path)):
+            if isinstance(node, ast.Call):
+                for kw in node.keywords:
+                    if _is_size_keyword(kw.arg) and _literal_number(kw.value) is not None:
+                        offenders.append(f"{rel}:{node.lineno} — {kw.arg}={_literal_number(kw.value)}")
+                # ``label.set_fontsize(7)``; ``set_size`` only on a text's font properties, never a figure's
+                func = node.func
+                if (isinstance(func, ast.Attribute) and func.attr in PLOT_TEXT_SIZE_SETTERS and len(node.args) == 1
+                        and _literal_number(node.args[0]) is not None
+                        and (func.attr == "set_fontsize" or "prop" in ast.unparse(func.value).lower())):
+                    offenders.append(f"{rel}:{node.lineno} — {func.attr}({_literal_number(node.args[0])})")
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # A default (``def annotate(..., fontsize=8)``) is a size every caller that leaves it out draws at.
+                args = node.args
+                positional = args.posonlyargs + args.args
+                pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
+                pairs += [(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is not None]
+                for arg, default in pairs:
+                    if _is_size_keyword(arg.arg) and _literal_number(default) is not None:
+                        offenders.append(f"{rel}:{node.lineno} — {node.name}({arg.arg}={_literal_number(default)})")
+    return offenders
+
+
+def test_no_literal_plot_text_sizes():
+    """Text in a figure is sized by a role of ``theme.PlotType`` (or ``theme.ReportType`` in the PDF report), never
+    by a number written at the call: 242 literal sizes across 38 files meant a change to how plot text is sized was a
+    sweep. Read: the keywords ``fontsize`` / ``labelsize`` / ``title_fontsize`` and any ``*_fontsize``, a literal
+    passed to ``set_fontsize``, and a literal default of such a parameter. What this cannot see: a size held in a module
+    constant (``ANNOTATION_PT = 7``) or passed positionally to a helper of the renderer's own; a scale factor on a role (``PlotType.small * 0.8``) is a choice about one figure and
+    is allowed."""
+    offenders = _plot_text_size_offenders()
+    assert not offenders, (
+        "Plot text size(s) written at the call site. Name a role of `theme.PlotType` (or `theme.ReportType` in the "
+        "PDF report) — add one there if no role fits:\n  " + "\n  ".join(sorted(offenders)))

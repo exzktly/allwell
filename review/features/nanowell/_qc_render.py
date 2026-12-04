@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from review.features.nanowell import qc_compute as qc
 from review.features.nanowell._identity_marks import HATCH as _LINE_HATCH
 from review.features.nanowell.renderer import _ink, _inks, _mark_colours, _theme_axes, render_message
+from ui import theme
 
 #: Each state's hatch: the line plots' for the identity verdicts, and one of its own for each grid state.
 HATCH = {qc.NOT_ADDRESSED: "", qc.ANCHOR_WAITING: "----", qc.NOT_LOCATED: "||||",
@@ -116,7 +117,7 @@ def draw_qc(fig, matrix, *, which: str, out_dir, message: str = "", highlight=fr
     if not wells:
         ax.set_axis_off()
         _ink(ax.text(0.5, 0.5, "Every timepoint is addressed and confirmed.", ha="center", va="center",
-                     transform=ax.transAxes, color=muted, fontsize=9, gid="nw-qc-all-good"), muted=True)
+                     transform=ax.transAxes, color=muted, fontsize=theme.PlotType.body, gid="nw-qc-all-good"), muted=True)
         _legend(fig, matrix, muted)
         return QcDrawn(ax=ax)
     tops = _row_tops(wells)
@@ -221,7 +222,7 @@ def _glyphs(ax, matrix, wells, tps, tops, ground, muted) -> None:
             solid = cell.state == qc.NOT_ADDRESSED
             # On the card's ground over a hatch, so the glyph is not lost in the lines it sits on.
             box = None if solid or not HATCH[cell.state] else {"facecolor": ground, "edgecolor": "none", "pad": 1.0}
-            ax.text(i + 0.5, top + 0.5, glyph, ha="center", va="center", fontsize=6.5, fontweight="bold",
+            ax.text(i + 0.5, top + 0.5, glyph, ha="center", va="center", fontsize=theme.PlotType.micro, fontweight="bold",
                     color=ground if solid else inks[cell.state], zorder=3, gid="nw-qc-glyph", clip_on=True, bbox=box)
 
 
@@ -243,10 +244,10 @@ def _axes_labels(ax, wells, tps, tops, excluded, ink, muted, *, every: bool) -> 
     letter beside its band (the readout names the well under the pointer)."""
     ax.xaxis.tick_top()
     ax.set_xticks([i + 0.5 for i in range(len(tps))])
-    ax.set_xticklabels([str(tp) for tp in tps], rotation=90 if len(tps) > 16 else 0, fontsize=7, color=ink)
+    ax.set_xticklabels([str(tp) for tp in tps], rotation=90 if len(tps) > 16 else 0, fontsize=theme.PlotType.caption, color=ink)
     if every:
         ax.set_yticks([t + 0.5 for t in tops])
-        ax.set_yticklabels([f"{w} · excluded" if w in excluded else w for w in wells], fontsize=7)
+        ax.set_yticklabels([f"{w} · excluded" if w in excluded else w for w in wells], fontsize=theme.PlotType.caption)
         for label, well in zip(ax.get_yticklabels(), wells):
             label.set_color(muted if well in excluded else ink)
     else:
@@ -254,7 +255,7 @@ def _axes_labels(ax, wells, tps, tops, excluded, ink, muted, *, every: bool) -> 
         for well, top in zip(wells, tops):
             bands.setdefault(well[:1], []).append(top)
         ax.set_yticks([(min(t) + max(t) + 1) / 2 for t in bands.values()])
-        ax.set_yticklabels(list(bands), fontsize=8, fontweight="bold", color=ink)
+        ax.set_yticklabels(list(bands), fontsize=theme.PlotType.small, fontweight="bold", color=ink)
     ax.tick_params(length=0)
     for spine in ax.spines.values():
         spine.set_visible(False)
@@ -267,7 +268,7 @@ def _legend(fig, matrix, muted) -> None:
     inks = colours(muted)
     handles = [Patch(facecolor=to_rgba(inks[s], _ALPHA.get(s, _TINT)), edgecolor=to_rgba(inks[s], 0.9),
                      hatch=HATCH[s] or None, label=f"{qc.WORDS[s]} {n:,}") for s, n in qc.legend_items(matrix)]
-    legend = fig.legend(handles=handles, loc="lower center", ncol=min(len(handles), 5), frameon=False, fontsize=7,
+    legend = fig.legend(handles=handles, loc="lower center", ncol=min(len(handles), 5), frameon=False, fontsize=theme.PlotType.caption,
                         bbox_to_anchor=(0.5, 0.0), handlelength=1.6)
     legend.set_gid("nw-qc-legend")
     _bg, ink, _muted = _inks(fig.axes[0]) if fig.axes else ("", muted, muted)

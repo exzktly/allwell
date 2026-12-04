@@ -17,6 +17,7 @@ import numpy as np
 
 from review.features.nanowell import statistics_compute as sc
 from review.features.nanowell.renderer import _PREF_PT, GRID_TYPE_SCALE, _ink, _inks, _no_offset, _prepare_axes
+from ui import theme
 
 #: The report's type size, and the smallest it is shrunk to before lines are left out (and counted) instead.
 REPORT_PT, REPORT_MIN_PT = 7.5, 5.5
@@ -118,7 +119,7 @@ def _ecdfs(ax, result, ink) -> None:
     ax.set_xlabel(result.label, color=ink)
     ax.set_ylabel("Cumulative fraction", color=ink)
     ax.grid(alpha=0.3)
-    legend = ax.legend(loc="lower right", frameon=False, fontsize=7)
+    legend = ax.legend(loc="lower right", frameon=False, fontsize=theme.PlotType.caption)
     for text in legend.get_texts():
         _ink(text)
         text.set_gid("nw-stats-legend")
@@ -131,7 +132,7 @@ def _boxes(ax, result, ink, muted) -> None:
         colour = _colour(i, s, result.unit)
         if not s.n:
             _ink(ax.text(i, 0.5, "no values", transform=ax.get_xaxis_transform(), ha="center", va="center",
-                         fontsize=7, color=muted, gid="nw-stats-empty"), muted=True)
+                         fontsize=theme.PlotType.caption, color=muted, gid="nw-stats-empty"), muted=True)
             continue
         if result.unit == sc.NANOWELLS and s.n >= 2:
             box = ax.boxplot([s.values], positions=[i], widths=0.5, showfliers=False, patch_artist=True,
@@ -177,6 +178,6 @@ def _brackets(ax, result, positions, ink) -> None:
                           linewidth=0.9)[0]
         bracket._aw_no_style_override = True             # a bracket, not a series: as the bar plot's (renderer.py)
         _ink(bracket)
-        _ink(ax.text((x0 + x1) / 2, level, significance_stars(c.p_used), ha="center", va="bottom", fontsize=8,
+        _ink(ax.text((x0 + x1) / 2, level, significance_stars(c.p_used), ha="center", va="bottom", fontsize=theme.PlotType.small,
                      color=ink, gid="nw-stats-bracket"))
     ax.set_ylim(low, level + 0.1 * span if math.isfinite(level) else high)

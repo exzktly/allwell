@@ -44,7 +44,7 @@ def _note_thinned(fig, counts: list[int]) -> None:
         return
     note = fig.text(0.01, 0.005, f"CDFs over {CDF_MAX_POINTS:,} cells are drawn through {CDF_MAX_POINTS:,} "
                     f"of their points (largest: {max(thinned):,}); every point drawn is on the full curve",
-                    ha="left", va="bottom", fontsize=7, color=theme.Colors.text_secondary)
+                    ha="left", va="bottom", fontsize=theme.PlotType.caption, color=theme.Colors.text_secondary)
     setattr(note, THINNED_NOTE_TAG, True)
 
 
@@ -107,7 +107,7 @@ def _cell_gating_plot_cdf(ctx) -> None:
                 "No dataset loaded.\nOpen a results folder to view cell-gating "
                 "distributions.",
                 transform=ax.transAxes, ha="center", va="center",
-                color=theme.Colors.text_secondary, fontsize=11, wrap=True,
+                color=theme.Colors.text_secondary, fontsize=theme.PlotType.title, wrap=True,
             )
             canvas = ctx.runtime.cell_gating.canvas
             if canvas is not None:
@@ -142,12 +142,12 @@ def _cell_gating_plot_cdf(ctx) -> None:
         drawn_counts.append(n_areas)
         axes[0].plot(areas, cdf, linewidth=2, color=accent, alpha=0.8)
         axes[0].fill_between(areas, cdf, alpha=0.2, color=accent)
-        axes[0].set_xlabel("Cell Area (pixels)", color=txt_pri, fontsize=9)
-        axes[0].set_ylabel("Cumulative Probability", color=txt_pri, fontsize=9)
+        axes[0].set_xlabel("Cell Area (pixels)", color=txt_pri, fontsize=theme.PlotType.body)
+        axes[0].set_ylabel("Cumulative Probability", color=txt_pri, fontsize=theme.PlotType.body)
         axes[0].set_title("Cell Area Distribution", color=txt_pri,
-                          fontsize=10, fontweight="bold")
+                          fontsize=theme.PlotType.emph, fontweight="bold")
         axes[0].grid(True, alpha=0.2, color=txt_mut)
-        axes[0].tick_params(colors=txt_mut, labelsize=8)
+        axes[0].tick_params(colors=txt_mut, labelsize=theme.PlotType.small)
 
         # Mark the QC layer's min-area gate (cell-area gating is QC-owned now).
         try:
@@ -176,12 +176,12 @@ def _cell_gating_plot_cdf(ctx) -> None:
                        # (audit S8; avoids 0/0) so later channels don't inherit it
         ax.plot(vals, cdf, linewidth=2, color=color, alpha=0.8)
         ax.fill_between(vals, cdf, alpha=0.2, color=color)
-        ax.set_xlabel(f"{channel.upper()} Intensity", color=txt_pri, fontsize=9)
-        ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=9)
+        ax.set_xlabel(f"{channel.upper()} Intensity", color=txt_pri, fontsize=theme.PlotType.body)
+        ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=theme.PlotType.body)
         ax.set_title(f"{channel.upper()} Distribution", color=txt_pri,
-                     fontsize=10, fontweight="bold")
+                     fontsize=theme.PlotType.emph, fontweight="bold")
         ax.grid(True, alpha=0.2, color=txt_mut)
-        ax.tick_params(colors=txt_mut, labelsize=8)
+        ax.tick_params(colors=txt_mut, labelsize=theme.PlotType.small)
 
         # No gate for this channel means no line to draw — an ordinary branch,
         # not a suppressed failure. ``swallowed()`` here logged one anyway, with
@@ -217,12 +217,12 @@ def _cell_gating_plot_cdf(ctx) -> None:
                       # (audit S8; avoids 0/0) so later ratios don't inherit it
         ax.plot(vals, cdf, linewidth=2, color=color, alpha=0.8)
         ax.fill_between(vals, cdf, alpha=0.2, color=color)
-        ax.set_xlabel(f"{ratio_label} ratio", color=txt_pri, fontsize=9)
-        ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=9)
+        ax.set_xlabel(f"{ratio_label} ratio", color=txt_pri, fontsize=theme.PlotType.body)
+        ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=theme.PlotType.body)
         ax.set_title(f"{ratio_label} Distribution", color=txt_pri,
-                     fontsize=10, fontweight="bold")
+                     fontsize=theme.PlotType.emph, fontweight="bold")
         ax.grid(True, alpha=0.2, color=txt_mut)
-        ax.tick_params(colors=txt_mut, labelsize=8)
+        ax.tick_params(colors=txt_mut, labelsize=theme.PlotType.small)
         _focus_cdf_xaxis(ax, vals)
 
     ctx.runtime.cell_gating.ax = axes[0]
@@ -275,5 +275,5 @@ def _draw_size_classes(ctx, ax) -> None:
         seen_lo, seen_hi = max(low, x_lo), min(high, x_hi)
         if seen_lo >= seen_hi:
             continue
-        ax.text((seen_lo + seen_hi) / 2, 0.98, c.label, color=ink, fontsize=8, ha="center", va="top",
+        ax.text((seen_lo + seen_hi) / 2, 0.98, c.label, color=ink, fontsize=theme.PlotType.small, ha="center", va="top",
                 transform=ax.get_xaxis_transform(), gid=f"cg-size-class-label-{k}")

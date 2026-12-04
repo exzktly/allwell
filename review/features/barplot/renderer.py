@@ -101,13 +101,13 @@ def _annotate_group_key_headers(axes, xs, group_keys) -> int:
         for gk, positions in cluster_x.items():
             mark_group_label(follows_theme(ax.text(sum(positions) / len(positions), 1.02, gk,
                                                    transform=ax.get_xaxis_transform(),
-                                                   ha="center", va="bottom", fontsize=8,
+                                                   ha="center", va="bottom", fontsize=theme.PlotType.small,
                                                    fontweight="bold", color=tokens_for(ax)[1])))
         mark_group_header_rows(ax, 1 if cluster_x else 0)
     return _TITLE_PAD_PT[1] if cluster_x else _TITLE_PAD_PT[0]
 
 
-def _annotate_cluster_footers(items, axes, fontsize=8, xs=None) -> None:
+def _annotate_cluster_footers(items, axes, fontsize=theme.PlotType.small, xs=None) -> None:
     """Per-cluster well/rset label centred under each axis's xtick row.
 
     Group-by-well multi-tp shows ``t=0`` / ``t=1`` / ... as the per-bar
@@ -216,7 +216,7 @@ def draw_violin(
         follows_theme(
             ax_mean.text(0.5, 0.5, "scipy required for violin plot",
                          transform=ax_mean.transAxes, ha="center", va="center",
-                         color=tokens_for(ax_mean)[2], fontsize=9), muted=True)
+                         color=tokens_for(ax_mean)[2], fontsize=theme.PlotType.body), muted=True)
         return
     if bw is None:
         bw = max(0.05, float(ctx.state.bar.violin_smooth) / 100.0)
@@ -359,7 +359,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
         ax.set_xticklabels(xlabels,
                            rotation=45 if n > 8 else 0,
                            ha="right" if n > 8 else "center",
-                           fontsize=7)
+                           fontsize=theme.PlotType.caption)
         own_xtick_angle(ax, 45 if n > 8 else 0, "right" if n > 8 else "center")
         ax.set_xlim(xlim_lo, xlim_hi)
     _hdr_pad = _annotate_group_key_headers((ax_mean, ax_frac), xs, group_keys)
@@ -368,7 +368,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     # its title carries no fold-change suffix either.
     _set_frac_ylim(ctx, ax_frac, normalised=False)
     mark_time_rescale(ax_mean, ax_frac, rescale=_time_rescale_for(ctx.state.plot))
-    ax_frac.set_ylabel("Fraction", fontsize=8, labelpad=5)
+    ax_frac.set_ylabel("Fraction", fontsize=theme.PlotType.small, labelpad=5)
     from review.data.metric_labels import METRIC_KEY_TO_LABEL as _MLB, fraction_title
     from review.domain import fold_change as _fc
     _metric_label = _MLB.get(ctx.state.channel.active_metric, "Mean Intensity")
@@ -376,8 +376,8 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
     ax_mean.set_title(
         f"{ctx.state.channel.active_channel.upper()} {_metric_label} distribution ({label}){_fc_suffix}  —  {_tp_suffix}",
-        color=tokens_for(ax_mean)[1], fontsize=9, fontweight="bold", pad=_hdr_pad)
-    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=8, labelpad=5)
+        color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
+    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
     # The fraction panel of the per-cell display modes is NOT normalised: its
     # value is ``n_above / n_total`` off the raw rows, and only the per-cell
     # *values* on the mean panel are scaled. Giving it the mean panel's
@@ -386,7 +386,7 @@ def _draw_column_shapes(ctx, ax_mean, ax_frac, wells, colors, xlabels, target_t,
     # events panel beside it.
     ax_frac.set_title(
         f"{fraction_title(ctx.state.channel.active_metric)}  —  {_tp_suffix}",
-        color=tokens_for(ax_frac)[1], fontsize=9, fontweight="bold", pad=_hdr_pad)
+        color=tokens_for(ax_frac)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
 
 
 def _draw_violin_shapes(ax_mean, shapes, bar_w: float, bw: float) -> None:
@@ -432,7 +432,7 @@ def _draw_histogram_shapes(ctx, ax_mean, shapes, bar_w: float, *, bins: int, log
             patch.set_gid(HISTOGRAM_GID)
     note = hist.note("column")
     if note:
-        text = ax_mean.text(0.99, 0.98, note, transform=ax_mean.transAxes, ha="right", va="top", fontsize=7,
+        text = ax_mean.text(0.99, 0.98, note, transform=ax_mean.transAxes, ha="right", va="top", fontsize=theme.PlotType.caption,
                             color=tokens_for(ax_mean)[2], gid=HISTOGRAM_NOTE_GID)
         text.set_in_layout(False)
         follows_theme(text, muted=True)
@@ -620,7 +620,7 @@ def draw_beeswarm(
         ax.set_xticklabels(xlabels,
                            rotation=45 if n > 8 else 0,
                            ha="right" if n > 8 else "center",
-                           fontsize=7)
+                           fontsize=theme.PlotType.caption)
         own_xtick_angle(ax, 45 if n > 8 else 0, "right" if n > 8 else "center")
         ax.set_xlim(xlim_lo, xlim_hi)
     _pack_on_page(ctx, ax_mean, swarms, pitch, bar_w)
@@ -630,7 +630,7 @@ def draw_beeswarm(
     # its title carries no fold-change suffix either.
     _set_frac_ylim(ctx, ax_frac, normalised=False)
     mark_time_rescale(ax_mean, ax_frac, rescale=_time_rescale_for(ctx.state.plot))
-    ax_frac.set_ylabel("Fraction", fontsize=8, labelpad=5)
+    ax_frac.set_ylabel("Fraction", fontsize=theme.PlotType.small, labelpad=5)
     from review.data.metric_labels import (
         METRIC_KEY_TO_LABEL as _MLB,
         threshold_qualifier, fraction_title,
@@ -642,8 +642,8 @@ def draw_beeswarm(
     _tp_suffix = timepoint_title(target_ts_per_col, tp_str)
     ax_mean.set_title(
         f"{ctx.state.channel.active_channel.upper()} {_metric_label} per cell{_thr_q}{_fc_suffix}  —  {_tp_suffix}",
-        color=tokens_for(ax_mean)[1], fontsize=9, fontweight="bold", pad=_hdr_pad)
-    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=8, labelpad=5)
+        color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
+    ax_mean.set_ylabel(f"{ctx.state.channel.active_channel.upper()} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
     # The fraction panel of the per-cell display modes is NOT normalised: its
     # value is ``n_above / n_total`` off the raw rows, and only the per-cell
     # *values* on the mean panel are scaled. Giving it the mean panel's
@@ -652,7 +652,7 @@ def draw_beeswarm(
     # events panel beside it.
     ax_frac.set_title(
         f"{fraction_title(ctx.state.channel.active_metric)}  —  {_tp_suffix}",
-        color=tokens_for(ax_frac)[1], fontsize=9, fontweight="bold", pad=_hdr_pad)
+        color=tokens_for(ax_frac)[1], fontsize=theme.PlotType.body, fontweight="bold", pad=_hdr_pad)
 
 
 #: Vertical room one value label occupies, in typographic points: the offset it
@@ -817,7 +817,7 @@ def _no_significance(ctx, ax, reason: str) -> None:
         return
     note = follows_theme(ax.text(
         0.01, 0.98, f"Significance: {reason}", transform=ax.transAxes,
-        ha="left", va="top", fontsize=7, color=tokens_for(ax)[2],
+        ha="left", va="top", fontsize=theme.PlotType.caption, color=tokens_for(ax)[2],
         zorder=6, clip_on=False), muted=True)
     setattr(note, SIGNIFICANCE_NOTE_TAG, True)
 
@@ -1246,7 +1246,7 @@ def draw_grouped_bar_mode(
         _xtick_axes = [ax_mean, ax_frac] + ([ax_n] if ax_n is not None else [])
         _annotate_cluster_footers(items, _xtick_axes,
                                   xs=list(getattr(ctx.runtime.barplot, "xs", None) or []))
-    ax_frac.set_ylabel("Fraction", fontsize=8, labelpad=5)
+    ax_frac.set_ylabel("Fraction", fontsize=theme.PlotType.small, labelpad=5)
     _ch = ctx.state.channel.active_channel.upper()
     from review.data.metric_labels import (
         METRIC_KEY_TO_LABEL as _MLB,
@@ -1267,13 +1267,13 @@ def draw_grouped_bar_mode(
     # clears both; ``cluster_header_pad`` is shared with Batch Export's figure.
     ax_mean.set_title(
         f"{_ch} {_metric_label}{_thr_q} ± {band_lbl}{_fc_suffix}  —  {_tp_suffix}",
-        color=tokens_for(ax_mean)[1], fontsize=9, fontweight="bold",
+        color=tokens_for(ax_mean)[1], fontsize=theme.PlotType.body, fontweight="bold",
         pad=cluster_header_pad(items),
     )
-    ax_mean.set_ylabel(f"{_ch} {_metric_label}{_fc_suffix}", fontsize=8, labelpad=5)
+    ax_mean.set_ylabel(f"{_ch} {_metric_label}{_fc_suffix}", fontsize=theme.PlotType.small, labelpad=5)
     ax_frac.set_title(
         f"{fraction_title(_metric_key)}{_fc_suffix}  —  {_tp_suffix}",
-        color=tokens_for(ax_frac)[1], fontsize=9, fontweight="bold",
+        color=tokens_for(ax_frac)[1], fontsize=theme.PlotType.body, fontweight="bold",
         pad=cluster_header_pad(items),
     )
     if ax_n is not None:
@@ -1285,10 +1285,10 @@ def draw_grouped_bar_mode(
             n_title = f"{events_total_title(_metric_key)}{_fc_suffix}  —  {_tp_suffix}"
             n_ylabel = "N(above)"
         ax_n.set_title(
-            n_title, color=tokens_for(ax_n)[1], fontsize=9, fontweight="bold",
+            n_title, color=tokens_for(ax_n)[1], fontsize=theme.PlotType.body, fontweight="bold",
             pad=cluster_header_pad(items),
         )
-        ax_n.set_ylabel(n_ylabel, fontsize=8, labelpad=5)
+        ax_n.set_ylabel(n_ylabel, fontsize=theme.PlotType.small, labelpad=5)
     # Significance brackets (N7) — the helper extends the Mean panel's top to fit
     # the brackets. User y-limits (if any) are applied last by
     # ``apply_export_style_to_current`` at the end of ``redraw_bars``.
@@ -1586,7 +1586,7 @@ def draw_bar_empty_state(ctx, ax_mean, ax_frac, message: str, *, ax_n=None,
                 0.5, 0.5, message,
                 transform=ax.transAxes,
                 ha="center", va="center",
-                color=_muted_fg, fontsize=10,
+                color=_muted_fg, fontsize=theme.PlotType.emph,
             ), muted=True)
         ax.set_axis_off()
     ctx.runtime.barplot.canvas.draw_idle()
@@ -1671,7 +1671,7 @@ def _class_ratio_has_no_cells(ctx, ax_mean) -> bool:
     if not is_class_ratio_column(val_col) or not per_cell_mode(ctx.state.bar):
         return False
     follows_theme(ax_mean.text(0.5, 0.5, class_ratio_not_per_cell(val_col), transform=ax_mean.transAxes,
-                               ha="center", va="center", wrap=True, color=tokens_for(ax_mean)[2], fontsize=9),
+                               ha="center", va="center", wrap=True, color=tokens_for(ax_mean)[2], fontsize=theme.PlotType.body),
                   muted=True)
     return True
 
@@ -2004,7 +2004,7 @@ def draw_per_well_n_bars(
         else:
             ax_n.bar(xi, 0, width=bar_w, color=theme.Colors.text_disabled, linewidth=1, edgecolor=theme.Colors.plot_undefined_ink, linestyle="--", zorder=3)
     ax_n.set_xticks(xs)
-    ax_n.set_xticklabels(xlabels, rotation=45 if n > 8 else 0, ha="right" if n > 8 else "center", fontsize=7)
+    ax_n.set_xticklabels(xlabels, rotation=45 if n > 8 else 0, ha="right" if n > 8 else "center", fontsize=theme.PlotType.caption)
     own_xtick_angle(ax_n, 45 if n > 8 else 0, "right" if n > 8 else "center")
     xlim_lo = (min(xs) - 0.6) if xs else -0.6
     xlim_hi = (max(xs) + 0.6) if xs else 0.4
@@ -2033,6 +2033,6 @@ def draw_per_well_n_bars(
     # Set directly rather than through ``apply_ax_style``: that helper also
     # calls ``tick_params(labelsize=8)``, which would undo the size-7 tick
     # labels set above. The colour token is the one it would have used.
-    ax_n.set_title(_n_title, color=tokens_for(ax_n)[1], fontsize=9,
+    ax_n.set_title(_n_title, color=tokens_for(ax_n)[1], fontsize=theme.PlotType.body,
                    fontweight="bold", pad=6)
-    ax_n.set_ylabel(_n_ylabel, fontsize=8, labelpad=5)
+    ax_n.set_ylabel(_n_ylabel, fontsize=theme.PlotType.small, labelpad=5)

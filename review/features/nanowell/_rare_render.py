@@ -25,13 +25,14 @@ import numpy as np
 from review.core.plot_style import own_xtick_angle
 from review.features.nanowell.rare_data_compute import ALL
 from review.features.nanowell import rare_export_compute as rx
+from ui import theme
 from review.features.nanowell.renderer import (
     GRID_TYPE_SCALE, _ink, _inks, _is_publication, _prepare_axes, stamp_height_in,
 )
 
 #: Crops drawn at most per figure; the rest are counted in its title.
 MAX_CROPS = 48
-_TITLE_PT = 8.0
+_TITLE_PT = theme.PlotType.small
 _REPORT_PT = 6.5
 _LEADING = 1.45
 

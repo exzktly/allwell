@@ -752,7 +752,7 @@ def _draw_heatmap(ctx) -> None:
         ax.text(
             0.5, 0.5, "No timepoints loaded.",
             ha="center", va="center", transform=ax.transAxes,
-            fontsize=10, color=_muted_fg,
+            fontsize=theme.PlotType.emph, color=_muted_fg,
         )
         ax.set_axis_off()
         canvas.draw_idle()
@@ -973,19 +973,19 @@ def _draw_heatmap(ctx) -> None:
         ax.text(
             c, name_y, text,
             ha="center", va="center",
-            fontsize=6, color=ink, alpha=0.8,
+            fontsize=theme.PlotType.micro, color=ink, alpha=0.8,
         )
         ax.text(
             c, value_y, _format_cell_value(v, metric, value_fmt),
             ha="center", va="center",
-            fontsize=8, color=ink,
+            fontsize=theme.PlotType.small, color=ink,
         )
         if draw_error:
             ax.text(
                 c, r + 0.06,
                 f"± {_format_cell_error(e, metric, value_fmt)}",
                 ha="center", va="center",
-                fontsize=6.5, color=ink, alpha=0.85,
+                fontsize=theme.PlotType.micro, color=ink, alpha=0.85,
             )
 
     # Selection rectangles.
@@ -1017,8 +1017,8 @@ def _draw_heatmap(ctx) -> None:
             # drops the attribute, so re-stamp it on every redraw.
             setattr(cax, "_aw_colorbar", True)
             ctx.runtime.heatmap.colorbar.set_label(_colorbar_label(metric, ctx, nw),
-                                                   fontsize=8, color=_muted_fg)
-            cax.tick_params(colors=_muted_fg, labelsize=7)
+                                                   fontsize=theme.PlotType.small, color=_muted_fg)
+            cax.tick_params(colors=_muted_fg, labelsize=theme.PlotType.caption)
             for _spi in cax.spines.values():
                 _spi.set_color(_spine)
         except Exception:
@@ -1033,8 +1033,8 @@ def _draw_heatmap(ctx) -> None:
             ctx.runtime.heatmap.colorbar = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.03)
             setattr(ctx.runtime.heatmap.colorbar.ax, "_aw_colorbar", True)
             ctx.runtime.heatmap.colorbar.set_label(_colorbar_label(metric, ctx, nw),
-                                                   fontsize=8, color=_muted_fg)
-            ctx.runtime.heatmap.colorbar.ax.tick_params(colors=_muted_fg, labelsize=7)
+                                                   fontsize=theme.PlotType.small, color=_muted_fg)
+            ctx.runtime.heatmap.colorbar.ax.tick_params(colors=_muted_fg, labelsize=theme.PlotType.caption)
             for _spi in ctx.runtime.heatmap.colorbar.ax.spines.values():
                 _spi.set_color(_spine)
         except Exception:
@@ -1069,7 +1069,7 @@ def _draw_heatmap(ctx) -> None:
     # reserves enough room for the lifted title.
     # Rotated column ticks stand taller than flat ones, so the title lifts off
     # them by the same amount rather than landing in the middle of the text.
-    ax.set_title(title, fontsize=9, color=_title_fg,
+    ax.set_title(title, fontsize=theme.PlotType.body, color=_title_fg,
                  pad=_TITLE_PAD_ROTATED if long_cols else 8)
 
     # Apply the Export Style sidebar prefs (font sizes, grid, log scale, …)

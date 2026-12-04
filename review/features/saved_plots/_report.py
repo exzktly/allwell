@@ -26,13 +26,13 @@ def _cover_page(pdf, *, dataset_name: str, count: int) -> None:
 
     fig = Figure(figsize=(_PAGE_W, _PAGE_H), facecolor=theme.CPub.bg)
     fig.text(0.5, 0.70, "Saved Plots Report", ha="center", va="center",
-             fontsize=28, fontweight="bold", color=theme.CPub.text)
+             fontsize=theme.ReportType.cover, fontweight="bold", color=theme.CPub.text)
     sub = []
     if dataset_name:
         sub.append(f"Dataset: {dataset_name}")
     sub.append(f"{count} saved plot{'' if count == 1 else 's'}")
     sub.append("Generated " + datetime.now().strftime("%Y-%m-%d %H:%M"))
-    fig.text(0.5, 0.55, "\n".join(sub), ha="center", va="top", fontsize=13,
+    fig.text(0.5, 0.55, "\n".join(sub), ha="center", va="top", fontsize=theme.ReportType.subtitle,
              color=theme.CPub.text, linespacing=1.6)
     pdf.savefig(fig)
 
@@ -64,7 +64,7 @@ class _Flow:
         self.close()
         self.fig = Figure(figsize=(_PAGE_W, _PAGE_H), facecolor=theme.CPub.bg)
         self.fig.text(self._LEFT, 0.955, self.header, ha="left", va="top",
-                      fontsize=9, color=theme.CPub.text_muted)
+                      fontsize=theme.PlotType.body, color=theme.CPub.text_muted)
         self.y = 0.925
 
     def _room(self, lines: int) -> None:
@@ -73,28 +73,28 @@ class _Flow:
 
     def title(self, text: str, sub: str = "") -> None:
         self._room(4)
-        self.fig.text(self._LEFT, self.y, text, ha="left", va="top", fontsize=22,
+        self.fig.text(self._LEFT, self.y, text, ha="left", va="top", fontsize=theme.ReportType.section,
                       fontweight="bold", color=theme.CPub.text)
         self.y -= 0.045
         if sub:
-            self.fig.text(self._LEFT, self.y, sub, ha="left", va="top", fontsize=10,
+            self.fig.text(self._LEFT, self.y, sub, ha="left", va="top", fontsize=theme.PlotType.emph,
                           color=theme.CPub.text_muted)
             self.y -= 0.03
 
     def heading(self, text: str) -> None:
         self._room(4)
         self.y -= 0.008
-        self.fig.text(self._LEFT, self.y, text, ha="left", va="top", fontsize=12,
+        self.fig.text(self._LEFT, self.y, text, ha="left", va="top", fontsize=theme.ReportType.body,
                       fontweight="bold", color=theme.CPub.text)
         self.y -= 0.026
 
     def row(self, label: str, value: str) -> None:
         lines = textwrap.wrap(str(value), self._VALUE_WRAP) or [""]
         self._room(len(lines))
-        self.fig.text(self._LEFT, self.y, label, ha="left", va="top", fontsize=9,
+        self.fig.text(self._LEFT, self.y, label, ha="left", va="top", fontsize=theme.PlotType.body,
                       color=theme.CPub.text_muted)
         self.fig.text(self._VALUE_X, self.y, "\n".join(lines), ha="left", va="top",
-                      fontsize=9, color=theme.CPub.text, linespacing=1.35)
+                      fontsize=theme.PlotType.body, color=theme.CPub.text, linespacing=1.35)
         self.y -= self._LINE * len(lines) + 0.004
 
     def paragraph(self, text: str, *, bold: bool = False, indent: str = "") -> None:
@@ -102,7 +102,7 @@ class _Flow:
                               subsequent_indent=" " * len(indent)) or [""]
         self._room(len(lines))
         self.fig.text(self._LEFT, self.y, "\n".join(lines), ha="left", va="top",
-                      fontsize=9, color=theme.CPub.text, linespacing=1.35,
+                      fontsize=theme.PlotType.body, color=theme.CPub.text, linespacing=1.35,
                       fontweight="bold" if bold else "normal")
         self.y -= self._LINE * len(lines) + 0.004
 
@@ -162,15 +162,15 @@ def _plot_page(pdf, rec, *, image_path: Path | None, summary: str,
     # Header: title (left) + tab badge (right), then timestamp.
     title = getattr(rec, "title", "") or getattr(rec, "tab", "") or "Saved plot"
     fig.text(_MARGIN / _PAGE_W, 0.955, title, ha="left", va="top",
-             fontsize=16, fontweight="bold", color=theme.CPub.text)
+             fontsize=theme.ReportType.heading, fontweight="bold", color=theme.CPub.text)
     tab = getattr(rec, "tab", "") or ""
     if tab:
         fig.text(1 - _MARGIN / _PAGE_W, 0.955, tab, ha="right", va="top",
-                 fontsize=11, color=theme.CPub.text_muted)
+                 fontsize=theme.PlotType.title, color=theme.CPub.text_muted)
     created = getattr(rec, "created_at", "") or ""
     if created:
         fig.text(_MARGIN / _PAGE_W, 0.930, created.replace("T", "  "),
-                 ha="left", va="top", fontsize=9, color=theme.CPub.text_muted)
+                 ha="left", va="top", fontsize=theme.PlotType.body, color=theme.CPub.text_muted)
 
     # What changed after the plot was saved, under the header: this page was
     # redrawn from the dataset as it is now, which may not be what was saved.
@@ -178,7 +178,7 @@ def _plot_page(pdf, rec, *, image_path: Path | None, summary: str,
     if since_saved:
         lines = textwrap.wrap(since_saved, 110)
         fig.text(_MARGIN / _PAGE_W, 0.912, "\n".join(lines), ha="left", va="top",
-                 fontsize=8, fontweight="bold", color=theme.CPub.text,
+                 fontsize=theme.PlotType.small, fontweight="bold", color=theme.CPub.text,
                  linespacing=1.35)
         img_top = 0.905 - 0.0145 * len(lines)
 
@@ -202,11 +202,11 @@ def _plot_page(pdf, rec, *, image_path: Path | None, summary: str,
         from .state import undrawn_note
         ax.text(0.5, 0.5, undrawn_note(rec) or "(image unavailable)",
                 ha="center", va="center", wrap=True,
-                fontsize=11, color=theme.CPub.text_faint, transform=ax.transAxes)
+                fontsize=theme.PlotType.title, color=theme.CPub.text_faint, transform=ax.transAxes)
 
     if summary:
         fig.text(_MARGIN / _PAGE_W, _MARGIN / _PAGE_H + cap_h - 0.012, summary,
-                 ha="left", va="top", fontsize=8, family="monospace",
+                 ha="left", va="top", fontsize=theme.PlotType.small, family="monospace",
                  color=theme.CPub.text, linespacing=1.4)
 
     pdf.savefig(fig)

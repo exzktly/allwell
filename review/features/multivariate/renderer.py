@@ -90,7 +90,7 @@ def _draw_message(fig, text: str) -> None:
     ax.set_facecolor(bg)
     ax.axis("off")
     follows_theme(ax.text(0.5, 0.5, text, ha="center", va="center", wrap=True,
-                          transform=ax.transAxes, color=muted_fg, fontsize=10),
+                          transform=ax.transAxes, color=muted_fg, fontsize=theme.PlotType.emph),
                   muted=True)
 
 
@@ -98,7 +98,7 @@ def _footnote(fig, text: str) -> None:
     ax = fig.axes[0] if fig.axes else None
     _bg, _t, muted_fg, _g, _s = tokens_for(ax) if ax is not None else (None,) * 5
     # Bottom-right, so it never lies across the population footer bottom-left (``population_band``).
-    fig.text(0.99, 0.005, text, ha="right", va="bottom", fontsize=7,
+    fig.text(0.99, 0.005, text, ha="right", va="bottom", fontsize=theme.PlotType.caption,
              color=muted_fg or "#888")
 
 
@@ -153,10 +153,10 @@ def _legend(ax, legend_entries, muted_fg, title=""):
     # Transparent frame + primary-foreground text (via style_legend) so labels
     # stay legible on the dark screen theme — the old muted grey over the
     # semi-opaque frame read as grey-on-grey.
-    leg = ax.legend(handles=handles, title=title, fontsize=7, framealpha=0.0,
+    leg = ax.legend(handles=handles, title=title, fontsize=theme.PlotType.caption, framealpha=0.0,
                     facecolor="none", loc="best")
     if leg is not None:
-        leg.get_title().set_fontsize(7)
+        leg.get_title().set_fontsize(theme.PlotType.caption)
     style_legend(leg, ax)
 
 
@@ -181,20 +181,20 @@ def _annotated_matrix(
                    cmap=cmap, vmin=vmin, vmax=vmax, aspect="auto")
     ax.set_xticks(range(len(col_labels)))
     ax.set_yticks(range(len(row_labels)))
-    xkw = dict(fontsize=7, color=muted_fg)
+    xkw = dict(fontsize=theme.PlotType.caption, color=muted_fg)
     if x_rotation:
         xkw.update(rotation=x_rotation, ha="right")
     ax.set_xticklabels([_wrap_label(t) for t in col_labels], **xkw)
     own_xtick_angle(ax, x_rotation or 0, "right" if x_rotation else "center")
     mark_position_axes(ax)                               # row and column indices: no log scale means anything here
-    ax.set_yticklabels([_wrap_label(t) for t in row_labels], fontsize=7, color=muted_fg)
+    ax.set_yticklabels([_wrap_label(t) for t in row_labels], fontsize=theme.PlotType.caption, color=muted_fg)
     if annotate:
         for i in range(mat.shape[0]):
             for j in range(mat.shape[1]):
                 v = mat[i, j]
                 if np.isfinite(v):
                     ax.add_artist(_CellValue(j, i, fmt.format(v), ha="center", va="center",
-                                             fontsize=6, color=annot_color(v)))
+                                             fontsize=theme.PlotType.micro, color=annot_color(v)))
     return im
 
 
@@ -254,7 +254,7 @@ def _render_correlation(fig, res) -> None:
     )
     cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04, shrink=_CBAR_SHRINK)
     setattr(cbar.ax, "_aw_colorbar", True)
-    cbar.ax.tick_params(labelsize=7, colors=muted_fg)
+    cbar.ax.tick_params(labelsize=theme.PlotType.caption, colors=muted_fg)
     fig.subplots_adjust(left=0.28, bottom=0.30, right=0.98, top=0.94)
 
 
@@ -288,7 +288,7 @@ def _render_splom(fig, res) -> None:
     for i in range(n):
         for j in range(n):
             ax = axes[i, j]
-            ax.tick_params(labelsize=6, colors=muted_fg)
+            ax.tick_params(labelsize=theme.PlotType.micro, colors=muted_fg)
             for sp in ax.spines.values():
                 sp.set_color(_s)
             if i == j:
@@ -297,20 +297,20 @@ def _render_splom(fig, res) -> None:
                 ax.scatter(X[:, j], X[:, i], s=3, c=colors, alpha=0.4,
                            edgecolors="none", rasterized=True)
             if i == n - 1:
-                ax.set_xlabel(labels[j], fontsize=6, color=muted_fg)
+                ax.set_xlabel(labels[j], fontsize=theme.PlotType.micro, color=muted_fg)
             if j == 0:
-                ax.set_ylabel(labels[i], fontsize=6, color=muted_fg)
+                ax.set_ylabel(labels[i], fontsize=theme.PlotType.micro, color=muted_fg)
     title = "Feature pair matrix (SPLOM)"
     if dropped:
         title = f"{title} — first {n} of {X.shape[1]} features"
-    fig.suptitle(title, fontsize=9, color=_t, fontweight="bold")
+    fig.suptitle(title, fontsize=theme.PlotType.body, color=_t, fontweight="bold")
     if dropped:
         # On the figure, not in a tooltip: this is the only place an exported
         # copy can carry the shortfall.
         follows_theme(
             fig.text(0.5, 0.005,
                      "not shown: " + ", ".join(str(lbl) for lbl in dropped),
-                     ha="center", va="bottom", fontsize=6, color=muted_fg),
+                     ha="center", va="bottom", fontsize=theme.PlotType.micro, color=muted_fg),
             muted=True)
     fig.subplots_adjust(left=0.10, bottom=0.10 if not dropped else 0.13,
                         right=0.98, top=0.94,
@@ -331,7 +331,7 @@ def _render_dimred(fig, res) -> None:
         ax = fig.add_subplot(111)
         ax_load = None
     apply_ax_style(ax, "2-D projection", axis_labels[1])
-    ax.set_xlabel(axis_labels[0], fontsize=8)
+    ax.set_xlabel(axis_labels[0], fontsize=theme.PlotType.small)
     colors, legend = _point_colors(data, res.get("color_by", "group"),
                                    res.get("clusters"))
     _bg, _t, muted_fg, _g, _s = tokens_for(ax)
@@ -407,7 +407,7 @@ def _render_clustering(fig, res) -> None:
 
     # Left: PCA scatter coloured by cluster.
     apply_ax_style(ax1, "Clusters (PCA projection)", axis_labels[1])
-    ax1.set_xlabel(axis_labels[0], fontsize=8)
+    ax1.set_xlabel(axis_labels[0], fontsize=theme.PlotType.small)
     colors, legend = _point_colors(data, "cluster", clusters)
     _bg, _t, muted_fg, _g, _s = tokens_for(ax1)
     ax1.scatter(coords[:, 0], coords[:, 1], s=8, c=colors, alpha=0.6,
@@ -431,7 +431,7 @@ def _render_clustering(fig, res) -> None:
                 width=0.8, label=f"Cluster {cid}")
         bottom += vals
     ax2.set_xticks(x)
-    ax2.set_xticklabels(names, rotation=45, ha="right", fontsize=7, color=muted_fg)
+    ax2.set_xticklabels(names, rotation=45, ha="right", fontsize=theme.PlotType.caption, color=muted_fg)
     own_xtick_angle(ax2, 45, "right")
     mark_position_axes(ax2, y=False)                     # one bar per cluster member along x
     ax2.set_ylim(0, 1)
@@ -482,9 +482,9 @@ def _render_facet(fig, res) -> None:
         muted_fg=muted_fg, fmt="{:.3g}", annotate=values.size <= 200,
         annot_color=lambda v: "white", mask_invalid=True,
     )
-    ax.set_xlabel(res["col_factor"], fontsize=8, color=muted_fg)
-    ax.set_ylabel(res["row_factor"], fontsize=8, color=muted_fg)
+    ax.set_xlabel(res["col_factor"], fontsize=theme.PlotType.small, color=muted_fg)
+    ax.set_ylabel(res["row_factor"], fontsize=theme.PlotType.small, color=muted_fg)
     cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04, shrink=_CBAR_SHRINK)
     setattr(cbar.ax, "_aw_colorbar", True)
-    cbar.ax.tick_params(labelsize=7, colors=muted_fg)
+    cbar.ax.tick_params(labelsize=theme.PlotType.caption, colors=muted_fg)
     fig.subplots_adjust(left=0.20, bottom=0.28, right=0.98, top=0.92)

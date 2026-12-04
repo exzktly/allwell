@@ -23,9 +23,11 @@ import textwrap
 from ui import dialog_chrome, theme
 
 #: Characters per line for the figure's two blocks of prose, measured on the
-#: rendered 820x460 window rather than estimated: the title at fontsize 11 and
-#: the footnote at 8.5. Named here because they are the one pair of numbers in
-#: this module that a change of figure size would invalidate.
+#: rendered 820x460 window rather than estimated: the title at fontsize 11
+#: (``PlotType.title``) and the footnote at 8.5. The footnote is drawn at
+#: ``PlotType.small`` (8) now, so its lines end a little short of the room rather
+#: than past it. Named here because they are the one pair of numbers in this
+#: module that a change of figure size or of those roles would invalidate.
 _TITLE_WRAP = 92
 _NOTE_WRAP = 118
 
@@ -87,7 +89,7 @@ def draw_focus_distribution(fig, dist) -> None:
         ax.text(0.5, 0.5,
                 dist.describe() or "No frame has been measured yet.",
                 ha="center", va="center", wrap=True, color=txt_pri,
-                fontsize=11, transform=ax.transAxes)
+                fontsize=theme.PlotType.title, transform=ax.transAxes)
         fig.tight_layout()
         return
 
@@ -110,7 +112,7 @@ def draw_focus_distribution(fig, dist) -> None:
         ax.axhline(pct, color=txt_pri, lw=0.8, ls=":", alpha=0.6)
         ax.annotate(f"{dist.dropped:,} of {n:,} excluded ({pct:.0f}%)",
                     xy=(float(dist.cut), pct), xytext=(6, 6),
-                    textcoords="offset points", color=txt_pri, fontsize=9)
+                    textcoords="offset points", color=txt_pri, fontsize=theme.PlotType.body)
 
     ax.set_xlabel("Per-cell focus (boundary sharpness)", color=txt_pri)
     ax.set_ylabel("Share of measured cells (%)", color=txt_pri)
@@ -123,7 +125,7 @@ def draw_focus_distribution(fig, dist) -> None:
     title = "\n".join(textwrap.wrap(dist.describe(), _TITLE_WRAP))
     if dist.subject:
         title = f"{dist.subject}\n{title}"
-    ax.set_title(title, color=txt_pri, fontsize=11)
+    ax.set_title(title, color=txt_pri, fontsize=theme.PlotType.title)
     # The refusal, on the figure. It belongs here rather than only in a
     # tooltip because the absence of a recommendation is the single most
     # surprising thing about this plot, and a user who does not know it was
@@ -144,15 +146,15 @@ def draw_focus_distribution(fig, dist) -> None:
     # names, arriving through a correct picture of the wrong population.
     for text in dist.caveats:
         ax.text(0.5, note_y, "\n".join(textwrap.wrap(text, _NOTE_WRAP)),
-                transform=ax.transAxes, ha="center", va="top", fontsize=8.5,
+                transform=ax.transAxes, ha="center", va="top", fontsize=theme.PlotType.small,
                 color=theme.Colors.warn)
         note_y -= 0.075 * (1 + text.count(" ") // 14)
     ax.text(0.5, note_y, "\n".join(textwrap.wrap(NO_RECOMMENDATION, _NOTE_WRAP)),
-            transform=ax.transAxes, ha="center", va="top", fontsize=8.5,
+            transform=ax.transAxes, ha="center", va="top", fontsize=theme.PlotType.small,
             color=txt_mut)
     leg = ax.legend(loc="best", framealpha=0.85,
                     facecolor=theme.Colors.card, edgecolor=txt_mut,
-                    fontsize=9)
+                    fontsize=theme.PlotType.body)
     if leg is not None:
         for t in leg.get_texts():
             t.set_color(txt_pri)

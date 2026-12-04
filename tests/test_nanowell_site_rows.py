@@ -131,3 +131,39 @@ def test_on_a_phone_s_figure_the_caption_stays_clear_of_the_lowest_crops():
            + lines * caption.get_fontsize() * caption._linespacing * fig.dpi / 72)
     lowest = min(ax.get_window_extent(renderer_).y0 for ax in fig.axes)
     assert top <= lowest, f"the caption's top ({top:.0f} px) is over the lowest crops' foot ({lowest:.0f} px)"
+
+
+
+def test_a_crop_s_message_is_measured_at_the_size_it_is_drawn_at(monkeypatch):
+    """A crop with no image says why in its own panel. The message is fitted to the crop and then drawn, and the two
+    must use one size. When plot sizes became roles the draw moved to ``PlotType.micro`` (6 pt) while every
+    measurement beside it stayed at 5.5 (tracker row B7). Measured on this fixture, that mismatch did not yet push a
+    line past its crop — ``_width_pt`` errs wide, and the widest message reached 0.93 of its crop over a sweep of
+    figure widths — so the test pins the invariant itself rather than an overflow that a margin happens to hide: every
+    size a drawn message was measured at is the size it is drawn at."""
+    measured: dict[str, set] = {}
+    width_pt, fit_text = renderer._width_pt, renderer._fit_text
+
+    def spy_width(text, size, *a, **k):
+        measured.setdefault(text, set()).add(float(size))
+        return width_pt(text, size, *a, **k)
+
+    def spy_fit(text, width, size, *a, **k):
+        out = fit_text(text, width, size, *a, **k)
+        for line in out.split("\n"):
+            measured.setdefault(line, set()).add(float(size))
+        measured.setdefault(out, set()).add(float(size))
+        return out
+
+    monkeypatch.setattr(renderer, "_width_pt", spy_width)
+    monkeypatch.setattr(renderer, "_fit_text", spy_fit)
+    model, crops = _extremes_fixture()
+    for site in crops:
+        crops[site] = {tp: Crop(None, "tile", "no image of EGFP in archive") for tp in TPS}
+    fig = Figure(figsize=(12.0, 7.0))
+    renderer.render_extremes(fig, model, crops, label="Count fold change")
+    drawn = [t for ax in fig.axes for t in ax.texts if t.get_gid() == "nw-extremes-missing" and t.get_text()]
+    assert drawn, "no crop drew a message: the test measured nothing"
+    wrong = sorted({f"{t.get_text()!r} drawn at {t.get_fontsize()} pt, measured at {sorted(measured.get(t.get_text(), ()))}"
+                    for t in drawn if measured.get(t.get_text(), set()) != {float(t.get_fontsize())}})
+    assert not wrong, "a crop's message was measured at another size than it is drawn at:\n  " + "\n  ".join(wrong)

@@ -18,6 +18,7 @@ from widgets.plot_card import follows_theme
 from review.domain.observation import NANOWELLS
 from review.features.scatter.collect import scatter_groups
 from review.features.scatter.observation_compute import click_points, default_axes, nanowell_scatter
+from ui import theme
 
 #: The leaf this module serves (its registry name).
 LEAF = "Scatter Plot"
@@ -48,7 +49,7 @@ def _stamp_subset(ctx, fig, muted) -> None:
     of a subset. Nothing with no Subset, or in a build without the Nanowells page."""
     text = ctx.features.query("nanowell.subset_label", ctx, default="") or ""
     if text:
-        follows_theme(fig.text(0.01, 0.995, text, ha="left", va="top", fontsize=8, color=muted,
+        follows_theme(fig.text(0.01, 0.995, text, ha="left", va="top", fontsize=theme.PlotType.small, color=muted,
                                gid=SUBSET_LABEL_GID), muted=True)
 
 
@@ -179,7 +180,7 @@ def redraw(ctx, page: str) -> None:
         ax.set_axis_off()
         follows_theme(ax.text(0.5, 0.5, "No wells selected — nothing to plot." if not groups else
                 "No nanowell tables for the selected wells.", transform=ax.transAxes, ha="center", va="center",
-                color=muted, fontsize=10), muted=True)
+                color=muted, fontsize=theme.PlotType.emph), muted=True)
         canvas.draw_idle()
         return
     x_key, y_key = remember_table(ctx, page, table)
@@ -209,7 +210,7 @@ def redraw(ctx, page: str) -> None:
     ax.set_title(f"Nanowells: {drawn.x_label} vs {drawn.y_label} — {what}", color=title_fg)
     ax.grid(True, alpha=0.3, color=grid)
     if any(len(s.x) for s in drawn.series):
-        ax.legend(loc="best", fontsize=8, framealpha=0.0, facecolor="none")
+        ax.legend(loc="best", fontsize=theme.PlotType.small, framealpha=0.0, facecolor="none")
     if page == "cells":
         _paint_nanowell_gates(ctx, ax, drawn, x_key, y_key, muted)
         # Each point names its nanowell, so a click shows it on the Nanowells page (``callbacks``).

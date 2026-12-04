@@ -957,16 +957,10 @@ def export_scatter_agg_data(ctx) -> None:
     try:
         stat_x, stat_y = _scatter_agg_stats(ctx)        # from each axis's (channel, property) on the Axes page
 
-        selected_timepoints: list[float] = []
-        tp_checks = ctx.runtime.scatter.agg_tp_checks
-        if tp_checks:
-            for tp_str, widget in tp_checks.items():
-                try:
-                    if widget.isChecked():
-                        selected_timepoints.append(float(tp_str))
-                except Exception:
-                    swallowed()  # was: pass (silent except)
-            selected_timepoints.sort()
+        # The page's Timepoints picker writes ``agg_tp_selections`` ({tp: ticked}), which the redraw reads too.
+        # This read ``agg_tp_checks``, which nothing writes, so every export stopped at the warning below.
+        selected_timepoints = sorted(
+            float(tp_str) for tp_str, ticked in (ctx.runtime.scatter.agg_tp_selections or {}).items() if ticked)
 
         if not selected_timepoints:
             _warn(ctx.window, "Export", "Please select at least one timepoint.")

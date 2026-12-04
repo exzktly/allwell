@@ -473,9 +473,9 @@ def redraw_scatter_agg_orchestrate(ctx) -> None:
     clear_cut_status(ctx)   # before every exit below, not only the drawn one
     ax_agg = ctx.widgets.get_or_none("_ax_scatter_agg")
     agg_canvas = ctx.widgets.get_or_none("_scatter_agg_canvas")
+    # Outside the ``try`` below: a failure to compose the statistics is a defect to raise, not a figure to leave.
+    stat_x, stat_y = scatter_agg_stats(ctx)
     try:
-        stat_x, stat_y = scatter_agg_stats(ctx)
-
         agg_tp_selections = ctx.runtime.scatter.agg_tp_selections
         if not agg_tp_selections:
             ax_agg.clear()

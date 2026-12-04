@@ -23821,15 +23821,18 @@ and Share menus, the pop-out's page buttons and *Hide controls*, and the Subset'
 state is the state its renderer, export and saved view read — a value that lived only in a combo box (Distribution's
 Mode and Layout) becomes a state field when its control becomes a spec. A value that is *derived* from state needs no
 widget at all: the aggregate Scatter's two statistics (`"Mean Fluorescence GFP"`) are composed from each axis's
-channel and Property by `scatter.controller.scatter_agg_stats`, which the redraw and the exporter both call.
+channel and Property by `scatter.controller.scatter_agg_stats`, which the redraw and the exporter both call. Both
+read the timepoints from the page's picker state, `runtime.scatter.agg_tp_selections` (`{timepoint: ticked}`).
 
 **The hand-built inputs are counted.** `tests/test_hand_built_inputs_only_move_down.py` counts, per pane file
-(`review/`, `analyze/`, `datasets/`) and per kind, the direct constructions of a `QComboBox`, `QLineEdit`,
-`QCheckBox`, `QRadioButton`, `QSpinBox` or `QDoubleSpinBox`, and the classes that subclass one. A file may hold no
-more of a kind than its budget, a new file starts at zero, and a budget above what its file holds fails until it is
+(`review/`, `analyze/`, `datasets/`) and per kind, the constructions of an input: a `QComboBox`, `QLineEdit`,
+`QCheckBox`, `QRadioButton`, `QSpinBox` or `QDoubleSpinBox`, or any class in `widgets/`, `ui/` or a pane derived from
+one (`SpinBox`, `DoubleSpinBox`, `ValueCombo`, `TextCombo`, `ToggleSwitch`, …), counted as the kind it derives from,
+through an import alias too. A file may hold no more of a kind than its budget, a new file starts at zero, and a budget above what its file holds fails until it is
 lowered. Some inputs are right to be hand-built and stay in the budget: rows a user adds and removes (the Cell
 Browser's criteria, Subset's conditions), table cell editors (the Ratios editor), and dialogs with no page state
-behind them (the Remotes dialog). The largest group still to convert is the hidden mirrors: the per-tab channel combos
+behind them (the Remotes dialog, 19 of the count on its own). A group that is not an input at all is the hidden
+mirrors: the per-tab channel combos
 (`_chan_cb_line`, `_chan_cb_bar`, `_chan_cb_distribution`, `_chan_cb_heatmap`, with the `_plot_chan_var` /
 `_chan_var` aliases) and the per-tab metric combos, which `core/channel_state_controller.py` keeps in step with the
 Plotting band and reads back. Each is a value of state held in a widget that no one sees.

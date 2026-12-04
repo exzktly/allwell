@@ -6,8 +6,9 @@ an edit in one place. An input a pane constructs itself (``QComboBox(parent)``) 
 change is a sweep that has to find it. Some are right to be hand-built: rows a user adds and removes, a dialog with
 no page state behind it, a table's cell editors. The point is that their number is known and does not grow.
 
-This ratchet counts, per pane file and per kind, the direct constructions of an input widget and the classes that
-subclass one. A file may hold no more of a kind than its budget; a new file starts at zero; and a budget above what
+This ratchet counts, per pane file and per kind, the constructions of an input widget: a Qt input class, or any class
+in ``widgets/``, ``ui/`` or a pane that derives from one (the app's ``SpinBox``, ``ValueCombo``, ``ToggleSwitch`` …),
+counted as the kind it derives from. A file may hold no more of a kind than its budget; a new file starts at zero; and a budget above what
 its file holds fails until it is lowered, so a conversion is locked in by the commit that makes it.
 """
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 import ast
 from collections import Counter
 
+from tests import _repo_scan
 from tests._repo_scan import parse_source, python_sources, rel
 
 #: The panes: the packages that build pages. ``ui/`` and ``widgets/`` are where the builders and the shared input
@@ -34,25 +36,60 @@ def _name(node) -> str | None:
     return None
 
 
-def hand_built(tree: ast.Module) -> Counter:
-    """``{kind: count}`` of *tree*'s constructions of an input kind and its classes that subclass one (counted as
-    the kind they subclass)."""
+def _derived_kinds(roots=("widgets", "ui") + PANE_ROOTS) -> dict[str, str]:
+    """``{class name: the input kind it derives from}`` for every class under *roots* that subclasses one, however
+    many steps down (``widgets.spin_box.DoubleSpinBox``, ``widgets.value_combo.ValueCombo``): the app builds most of
+    its inputs from these, so a count of the Qt names alone measured none of its spin boxes."""
+    bases: dict[str, list[str]] = {}
+    # The whole tree, through the module rather than the name imported above: the classes a pane may build from are
+    # the tree's, whichever files the count itself is pointed at (the bite cases point it at one).
+    for path in _repo_scan.python_sources(roots=roots, include_root_modules=False):
+        for node in ast.walk(parse_source(path)):
+            if isinstance(node, ast.ClassDef):
+                bases.setdefault(node.name, []).extend(n for n in map(_name, node.bases) if n)
+    kinds = {kind: kind for kind in KINDS}
+    changed = True
+    while changed:
+        changed = False
+        for cls, names in bases.items():
+            if cls in kinds:
+                continue
+            kind = next((kinds[n] for n in names if n in kinds), None)
+            if kind is not None:
+                kinds[cls] = kind
+                changed = True
+    return kinds
+
+
+def hand_built(tree: ast.Module, kinds: dict[str, str] | None = None) -> Counter:
+    """``{kind: count}`` of *tree*'s constructions of an input: a call of one of :data:`KINDS` or of a class derived
+    from one (*kinds*, from :func:`_derived_kinds`), counted as the kind it derives from. A name imported under an
+    alias (``import QComboBox as Combo``) is read as the name it stands for."""
+    kinds = kinds if kinds is not None else {kind: kind for kind in KINDS}
+    aliases = {a.asname: a.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+               for a in node.names if a.asname}
+    kinds = dict(kinds)
+    for node in ast.walk(tree):                 # and the file's own subclasses, in the order they are defined
+        if isinstance(node, ast.ClassDef):
+            kind = next((kinds[aliases.get(n, n)] for n in map(_name, node.bases) if aliases.get(n, n) in kinds), None)
+            if kind is not None:
+                kinds[node.name] = kind
     found: Counter = Counter()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and _name(node.func) in KINDS:
-            found[_name(node.func)] += 1
-        elif isinstance(node, ast.ClassDef):
-            for base in node.bases:
-                if _name(base) in KINDS:
-                    found[_name(base)] += 1
+        if isinstance(node, ast.Call):
+            name = _name(node.func)
+            kind = kinds.get(aliases.get(name, name))
+            if kind is not None:
+                found[kind] += 1
     return found
 
 
 def counts() -> dict[str, dict[str, int]]:
     """``{file: {kind: count}}`` over the panes, files and kinds with none left out."""
+    kinds = _derived_kinds()
     out = {}
     for path in python_sources(roots=PANE_ROOTS, include_root_modules=False):
-        found = hand_built(parse_source(path))
+        found = hand_built(parse_source(path), kinds)
         if found:
             out[rel(path)] = dict(sorted(found.items()))
     return out
@@ -61,11 +98,15 @@ def counts() -> dict[str, dict[str, int]]:
 #: Each pane file's hand-built inputs today, by kind. Only ever lowered.
 BUDGET: dict[str, dict[str, int]] = {
     "analyze/bg_map.py": {"QRadioButton": 1},
-    "analyze/channel_rows.py": {"QCheckBox": 2},
+    "analyze/channel_rows.py": {"QCheckBox": 2, "QComboBox": 1},
     "analyze/form.py": {"QLineEdit": 1},
     "analyze/form_chrome.py": {"QLineEdit": 1},
     "analyze/nanowell_preview.py": {"QCheckBox": 1, "QComboBox": 3},
-    "analyze/remote_dialog.py": {"QCheckBox": 2, "QComboBox": 2, "QLineEdit": 11},
+    "analyze/qc_section.py": {"QComboBox": 2},
+    "analyze/remote_dialog.py": {"QCheckBox": 2, "QComboBox": 2, "QLineEdit": 11, "QSpinBox": 4},
+    "analyze/run_footer.py": {"QComboBox": 1},
+    "analyze/seg_params.py": {"QComboBox": 3},
+    "analyze/well_scope.py": {"QComboBox": 1},
     "datasets/concatenate/view.py": {"QRadioButton": 2},
     "datasets/core/channel_roles_row.py": {"QComboBox": 1},
     "datasets/core/log_panel.py": {"QCheckBox": 1},
@@ -81,15 +122,15 @@ BUDGET: dict[str, dict[str, int]] = {
     "review/features/batch_export/variable_select_panel.py": {"QComboBox": 2},
     "review/features/distribution/tab_view.py": {"QComboBox": 1},
     "review/features/export/_order_lists_view.py": {"QLineEdit": 1},
-    "review/features/export/properties_view.py": {"QComboBox": 2},
+    "review/features/export/properties_view.py": {"QComboBox": 3},
     "review/features/heatmap/tab_view.py": {"QComboBox": 1},
     "review/features/home/cell_gating/controller.py": {"QLineEdit": 3},
     "review/features/home/cell_gating/saved_cells_view.py": {"QComboBox": 1, "QLineEdit": 1},
     "review/features/home/cell_gating/tab_view.py": {"QRadioButton": 1},
     "review/features/home/labels/tab_view.py": {"QLineEdit": 1},
-    "review/features/home/ratios/tab_view.py": {"QComboBox": 2, "QLineEdit": 1},
+    "review/features/home/ratios/tab_view.py": {"QComboBox": 2, "QDoubleSpinBox": 1, "QLineEdit": 1},
     "review/features/home/variables/editor_view.py": {"QLineEdit": 1},
-    "review/features/home/variables/plate_view.py": {"QComboBox": 2},
+    "review/features/home/variables/plate_view.py": {"QComboBox": 2, "QSpinBox": 1},
     "review/features/image_browser/cell_browser/criteria_view.py": {"QComboBox": 2, "QLineEdit": 2},
     "review/features/image_browser/cell_browser/sort_view.py": {"QComboBox": 1},
     "review/features/image_browser/cell_browser/tab_view.py": {"QCheckBox": 1},
@@ -99,10 +140,10 @@ BUDGET: dict[str, dict[str, int]] = {
     "review/features/image_browser/playground/tab_view.py": {"QComboBox": 1},
     "review/features/lineplot/tab_view.py": {"QComboBox": 2},
     "review/features/nanowell/sections_panel.py": {"QComboBox": 1},
-    "review/features/nanowell/subset_view.py": {"QComboBox": 4},
+    "review/features/nanowell/subset_view.py": {"QComboBox": 4, "QDoubleSpinBox": 2},
     "review/features/nanowell/window_view.py": {"QCheckBox": 1, "QComboBox": 1, "QLineEdit": 2},
     "review/features/preview/panel_view.py": {"QComboBox": 1},
-    "review/features/qc/nanowell_focus_view.py": {"QCheckBox": 1},
+    "review/features/qc/nanowell_focus_view.py": {"QCheckBox": 1, "QSpinBox": 1},
     "review/features/qc/size_class_view.py": {"QLineEdit": 3},
     "review/features/scatter/cell_viewer_view.py": {"QComboBox": 2, "QLineEdit": 2},
     "review/features/scatter/cells_tab_view.py": {"QComboBox": 1},

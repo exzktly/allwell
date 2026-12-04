@@ -244,8 +244,12 @@ def test_pixel_constant_ratchet_clears_what_is_not_a_named_pixel_size(tmp_path, 
 HAND_BUILT_VIOLATIONS = {
     "call": "from PySide6.QtWidgets import QComboBox\n\n\ndef build(parent):\n    return QComboBox(parent)\n",
     "qualified": "from PySide6 import QtWidgets\n\n\ndef build(parent):\n    return QtWidgets.QLineEdit(parent)\n",
-    "subclass": "from PySide6.QtWidgets import QCheckBox\n\n\nclass _Box(QCheckBox):\n    pass\n",
-    "spin box": "from PySide6.QtWidgets import QDoubleSpinBox\n\n\ndef build():\n    return QDoubleSpinBox()\n",
+    "subclass": "from PySide6.QtWidgets import QCheckBox\n\n\nclass _Box(QCheckBox):\n    pass\n\n\n"
+                "def build():\n    return _Box()\n",
+    # The app's own wrappers, which is how a pane actually builds a spin box or a value combo.
+    "app spin box": "from widgets.spin_box import SpinBox\n\n\ndef build(parent):\n    return SpinBox(parent)\n",
+    "app combo": "from widgets.value_combo import ValueCombo\n\n\ndef build():\n    return ValueCombo()\n",
+    "aliased": "from PySide6.QtWidgets import QLineEdit as Field\n\n\ndef build():\n    return Field()\n",
 }
 
 

@@ -116,9 +116,16 @@ def test_without_a_record_the_record_backed_tiles_are_missing_not_zero(block):
         assert tiles[key].value.reason
 
 
-def test_the_reason_is_on_screen_not_only_in_the_value():
-    tiles = {t.key: t for t in hc.stat_tiles(_ctx(None))}
-    assert tiles["coverage"].sub, "the reason belongs beside the dash"
+def test_the_reason_is_on_screen_once_in_the_notice_not_under_every_dash():
+    """The reason has to be read without hovering, and it is, in the notice with its button. Written again under
+    the tile's dash, in the plate caption, the masthead and Health it was five copies of one sentence (UX review U3);
+    the dash keeps it as a tooltip."""
+    ctx = _ctx(None)
+    tiles = {t.key: t for t in hc.stat_tiles(ctx)}
+    assert hc.next_step(ctx)["lead"] == "No completeness record."
+    assert tiles["coverage"].sub == "" and tiles["coverage"].value.reason == hc.record_reason(ctx)
+    assert tiles["wells"].sub == "5 loaded"
+    assert hc.record_reason(ctx) not in (hc.health_rows(ctx)[0]["value"],)
 
 
 def test_with_a_record_the_tiles_carry_real_numbers():
@@ -251,7 +258,7 @@ def test_findings_from_the_record_reach_the_health_card():
 def test_no_record_reports_that_and_stops():
     rows = hc.health_rows(_ctx(None))
     assert len(rows) == 1
-    assert "no completeness record" in rows[0]["value"]
+    assert rows[0]["label"] == "Completeness" and rows[0]["value"] == "not checked"
 
 
 # ── run parameters ──────────────────────────────────────────────────────────

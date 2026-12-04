@@ -448,7 +448,7 @@ def stat_tiles(ctx) -> list:
     else:
         n_paths = len(getattr(getattr(ctx.state, "dataset", None), "well_paths", None) or {})
         tiles.append(Stat("wells", "Wells", Missing(reason),
-                          f"{n_paths} loaded" if n_paths else reason))
+                          f"{n_paths} loaded" if n_paths else ""))
 
     tps = list(info.get("available_timepoints") or [])
     tiles.append(Stat(
@@ -476,7 +476,8 @@ def stat_tiles(ctx) -> list:
                           pct if intent else Missing("nothing to compare against"),
                           f"{covered:,} of {intent:,} groups" if intent else reason))
     else:
-        tiles.append(Stat("coverage", "Coverage", Missing(reason), reason))
+        # The reason is the value's tooltip; written under it too, it was one of five places the page said it.
+        tiles.append(Stat("coverage", "Coverage", Missing(reason), ""))
 
     return tiles
 
@@ -537,7 +538,9 @@ def health_rows(ctx) -> list:
         rows.append({
             "severity": "info" if state == "skipped" else "warn",
             "label": "Completeness",
-            "value": record_reason(ctx),
+            # A status, not the sentence: the notice at the top of the page carries the reason and the button.
+            "value": {"none": "not checked", "skipped": "check turned off for this run",
+                      "partial": "check did not finish"}.get(state, ""),
             "wells": [],
         })
         if state == "none":

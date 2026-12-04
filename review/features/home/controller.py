@@ -402,6 +402,10 @@ def refresh_home(ctx) -> None:
         return
     _paint_masthead(ctx)
     _paint_next_step(ctx)
+    # While the record is missing or incomplete the notice offers this check; a second button for it is the repeat.
+    validate = _widget(ctx, "_home_validate_btn")
+    if validate is not None:
+        validate.setVisible(hc.record_state(ctx) == "ok")
     _paint_plate(ctx)
     _paint_tiles(ctx)
     _paint_rows(ctx, "_home_health", hc.health_rows(ctx), kind="health",
@@ -442,8 +446,7 @@ def _paint_masthead(ctx) -> None:
             f"checked {ident['finished_at']}"
             if ident["source"] == "validate"
             else f"run finished {ident['finished_at']}")
-    else:
-        bits.append("no completeness record")
+    # With no record the notice under the masthead says so, with its button; saying it here too was one of five.
     if ident["host"]:
         bits.append(ident["host"])
     if ident["suspended"]:
@@ -578,7 +581,8 @@ def _paint_plate(ctx) -> None:
         _widget(ctx, "_home_plate_summary").setText(
             f"{covered:,} of {intent:,} field groups covered")
     else:
-        _widget(ctx, "_home_plate_summary").setText(hc.record_reason(ctx))
+        # No record: the notice says so once, and the legend's "Not checked" count says it of each well.
+        _widget(ctx, "_home_plate_summary").setText("")
 
 
 def _paint_tiles(ctx) -> None:

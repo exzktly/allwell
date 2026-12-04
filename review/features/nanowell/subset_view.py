@@ -29,6 +29,7 @@ from review.features.nanowell import starting_cells_compute as sc
 from review.features.nanowell import subset_compute as ss
 from review.features.nanowell import _subset_controls as subset_controls
 from review.features.nanowell._subset_controls import UNSAVED_LABEL, SubsetDraft, SubsetStore  # noqa: F401
+from ui.page_chrome import ActionRow
 from ui import theme
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, build_control
@@ -461,13 +462,10 @@ class SubsetEditor(QFrame):
         self.apply_btn.setToolTip(_APPLY_TIP)
         self.apply_btn.clicked.connect(self.apply)
         lay.addStretch(1)
-        foot = QHBoxLayout()
+        # The page's foot row (``ui.page_chrome.ActionRow``): one line at any width, Apply always on it.
+        foot = ActionRow(self.apply_btn, others=(self.reset_btn,))
         foot.setContentsMargins(0, theme.Spacing.sm, 0, 0)
-        foot.setSpacing(theme.Spacing.sm)
-        foot.addStretch(1)
-        foot.addWidget(self.reset_btn)
-        foot.addWidget(self.apply_btn)
-        lay.addLayout(foot)
+        lay.addWidget(foot)
 
     def _names_menu(self):
         """The Saved row's ⋯ menu: *Save*, *Rename* and *Delete*. Each entry is its spec's button, which the editor's

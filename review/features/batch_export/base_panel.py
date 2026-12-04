@@ -10,6 +10,7 @@ import tempfile
 
 from widgets.color_mark import ColorMark
 from review.features.batch_export import _group_card_qss  # noqa: F401 — registers the group card's rule
+from widgets.overflow_row import OverflowRow
 from ui import theme
 from contextlib import contextmanager
 from pathlib import Path
@@ -2214,8 +2215,12 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         hdr.addWidget(text_roles.help_text(", ".join(parts)))
         hdr.addStretch(1)
         # Quiet commands, as a list row's are (ARCHITECTURE.md §8, *The pages*): Rename… asks for the new name first.
-        hdr.addWidget(buttons.quiet("Rename\u2026", on_click=lambda i=gi: self._grp_rename(i)))
-        hdr.addWidget(buttons.quiet("Clear", on_click=lambda i=gi: self._grp_clear(i)))
+        # One shared row (``widgets.overflow_row``): in a narrow panel they are a ⋯ menu rather than pushing the
+        # group's name off its card.
+        commands = OverflowRow(card, right=True)
+        commands.add(buttons.quiet("Rename\u2026", on_click=lambda i=gi: self._grp_rename(i)))
+        commands.add(buttons.quiet("Clear", on_click=lambda i=gi: self._grp_clear(i)))
+        hdr.addWidget(commands)
         hdr.addWidget(buttons.icon_button("x", "Delete this export group", on_click=lambda i=gi: self._grp_delete(i)))
         card_layout.addLayout(hdr)
 

@@ -18,7 +18,7 @@ a page lays over itself, and a dialog is a window of its own (#1375, *Read, not 
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractButton, QCheckBox, QDialog, QPushButton, QVBoxLayout, QWidget
 
 from ui import text_roles, theme
 from ui.page_chrome import ActionRow, PageHeader
@@ -93,22 +93,20 @@ def footer(parent: QWidget, primary: QPushButton | None = None, *others: QWidget
     """The foot row: *others* from the left of the right-hand group, *primary* last.
 
     Returns an :class:`ActionRow` when there is a primary action (so its disabled reason can be set with
-    ``setDisabledReason``), else a plain right-aligned row of *others*.
+    ``setDisabledReason``), else a right-aligned :class:`~widgets.overflow_row.OverflowRow` of *others*: on one line
+    at any width, what does not fit in its ⋯ menu, as every other row of buttons is.
     """
     if primary is not None:
         # The primary is what Enter does (review row E2). Without a default, Qt gives Enter to the first
         # auto-default button in the focus chain — in Add remote server, *Test SSH* inside the form.
         primary.setDefault(True)
         return ActionRow(primary, parent, others=others)
-    row = QWidget(parent)
+    from widgets.overflow_row import OverflowRow
+
+    row = OverflowRow(parent, right=True)
     row.setObjectName("ActionRow")
-    lay = QHBoxLayout(row)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(theme.Spacing.sm)
-    lay.addStretch(1)
     for other in others:
-        other.setParent(row)
-        lay.addWidget(other)
+        row.add(other, keep=not isinstance(other, QAbstractButton))
     return row
 
 

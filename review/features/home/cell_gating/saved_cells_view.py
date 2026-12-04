@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from review.core import cell_sets as cs
 from review.core.ui_helpers import build_section_header
+from widgets.overflow_row import OverflowRow
 from ui import buttons
 
 _NONE = "— none —"
@@ -44,14 +45,17 @@ class SavedCellsPanel(QWidget):
         self.name.setPlaceholderText("Name of the selected set")
         self.name.editingFinished.connect(self._rename)
         row.addWidget(self.name, 1)
+        # The set's commands share one row (``widgets.overflow_row``): one line beside the name at any width.
+        commands = OverflowRow(self)
         self.delete = buttons.default("Delete", self)
         self.delete.clicked.connect(self._delete)
-        row.addWidget(self.delete)
+        commands.add(self.delete, overflow_first=True)
         self.highlight = buttons.default("Highlight on scatter", self)
         self.highlight.setToolTip("Draw this set's cells solid over the faded cloud on the per-cell "
                                   "Scatter (also under the Scatter's Display ▾). Changes no number.")
         self.highlight.clicked.connect(self._highlight)
-        row.addWidget(self.highlight)
+        commands.add(self.highlight)
+        row.addWidget(commands)
         lay.addLayout(row)
         ex = QHBoxLayout()
         ex_lbl = QLabel("Exclude from analysis", self)

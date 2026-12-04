@@ -6833,3 +6833,53 @@ def test_squeezed_chrome_check_leaves_a_control_fixed_narrower_on_purpose(qtbot)
     for _ in range(3):
         QApplication.processEvents()
     assert lc.squeezed_chrome(win) == []
+
+
+# ── a row of buttons is one shared row ─────────────────────────────────────
+
+ROW_OF_BUTTONS_VIOLATIONS = {
+    # The shape #1391 converted twelve times: factory buttons laid into a box layout.
+    "factories": ("def build(p):\n    lay = QHBoxLayout(p)\n    lay.addWidget(buttons.default('A', p))\n"
+                  "    lay.addWidget(buttons.quiet('B', p))\n"),
+    # Bound to names first, then laid out — the commonest spelling in the tree.
+    "named": ("def build(p):\n    row = QHBoxLayout(p)\n    a = buttons.default('A', p)\n    b = buttons.primary('B', p)\n"
+              "    row.addWidget(a)\n    row.addWidget(b)\n"),
+    # Spec buttons from render_actions, laid out in a loop: the A3 sites.
+    "spec_loop": ("def build(p, binder):\n    row = QHBoxLayout()\n"
+                  "    for b in render_actions(SPECS, binder):\n        row.addWidget(b)\n"),
+    # Unpacked, onto attributes.
+    "spec_unpacked": ("def build(self, binder):\n    lay = QHBoxLayout(self)\n"
+                      "    self._a, self._b = render_actions([A, B], binder)\n"
+                      "    lay.addWidget(self._a)\n    lay.addWidget(self._b)\n"),
+    # Raw Qt buttons given text (the compose popover's Cancel / OK).
+    "qt_text": ("def build(p):\n    br = QHBoxLayout()\n    br.addWidget(QPushButton('Cancel'))\n"
+                "    br.addWidget(QPushButton('OK'))\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(ROW_OF_BUTTONS_VIOLATIONS))
+def test_row_of_buttons_guard_catches_a_hand_laid_row(tmp_path, monkeypatch, shape):
+    path = _write(tmp_path, "pane/view.py", ROW_OF_BUTTONS_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_a_row_of_buttons_is_one_shared_row",
+                    "test_no_row_of_buttons_is_laid_out_by_hand", [path])
+    assert exc is not None and "buttons laid into" in str(exc)
+
+
+ROW_OF_BUTTONS_CLEAN = {
+    "shared_row": ("def build(p, binder):\n    row, _ = render_action_row(SPECS, binder, parent=p)\n"),
+    "overflow_row": ("def build(p):\n    row = OverflowRow(p)\n    row.add(buttons.default('A', p))\n"
+                     "    row.add(buttons.quiet('B', p))\n"),
+    # A compound control's glyphs (a stepper's − and +) and a list row's icon buttons are no row of commands.
+    "glyphs": ("def build(self):\n    lay = QHBoxLayout(self)\n    self._minus = QToolButton(self)\n"
+               "    self._plus = QToolButton(self)\n    lay.addWidget(self._minus)\n    lay.addWidget(self._plus)\n"
+               "    lay.addWidget(buttons.icon_button('x', 'Delete'))\n"),
+    # One button beside a field.
+    "one": "def build(p):\n    row = QHBoxLayout(p)\n    row.addWidget(QLineEdit(p))\n    row.addWidget(buttons.default('Browse…', p))\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(ROW_OF_BUTTONS_CLEAN))
+def test_row_of_buttons_guard_clears_a_shared_row(tmp_path, monkeypatch, shape):
+    path = _write(tmp_path, "pane/view.py", ROW_OF_BUTTONS_CLEAN[shape])
+    assert _run_scan(monkeypatch, "tests.test_a_row_of_buttons_is_one_shared_row",
+                     "test_no_row_of_buttons_is_laid_out_by_hand", [path]) is None

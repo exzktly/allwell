@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QBoxLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
+from widgets.overflow_row import OverflowRow
 from ui import theme
 
 from review.core.ui_helpers import btn_secondary
@@ -78,15 +79,14 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
     build_replicate_panel(ctx, plate_host, role="editor")
     layout.addWidget(plate_host)
 
-    hdr = QWidget(parent)
-    hdr_l = QHBoxLayout(hdr)
-    hdr_l.setContentsMargins(0, _theme.Spacing.sm, 0, _theme.Spacing.xs)
+    # One shared row, at the right (``widgets.overflow_row``): one line at any width.
+    hdr = OverflowRow(parent, right=True)
+    hdr.setContentsMargins(0, _theme.Spacing.sm, 0, _theme.Spacing.xs)
     layout.addWidget(hdr)
-    hdr_l.addStretch(1)
     # Named for its scope: an unqualified "Clear all" on a page that also holds
     # well labels, ratios and gating reads as if it clears those too.
-    hdr_l.addWidget(btn_secondary(hdr, "Clear all groups", lambda: rep_clear_all(ctx)))
-    hdr_l.addWidget(btn_secondary(hdr, "Add", lambda: rep_add(ctx)))
+    hdr.add(btn_secondary(hdr, "Clear all groups", lambda: rep_clear_all(ctx)), overflow_first=True)
+    hdr.add(btn_secondary(hdr, "Add", lambda: rep_add(ctx)))
 
     # Quick Replicates: three labelled fields and the button that applies them.
     # Each label sits with its field in a pair of its own, so the phone form

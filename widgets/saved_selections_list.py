@@ -499,14 +499,15 @@ class _SelectionRow(QFrame):
         cv.setSpacing(theme.Spacing.sm)
         cv.addWidget(QLabel("Choose wells for this selection"))
         cv.addWidget(plate, 1, PLATE_ALIGNMENT)
-        br = QHBoxLayout()
-        br.addStretch(1)
+        from widgets.overflow_row import OverflowRow
+
+        br = OverflowRow(content, right=True)       # the popover's foot: one line at any width, OK always on it
         cancel = QPushButton("Cancel")
         okb = QPushButton("OK")
         okb.setProperty("variant", "primary")
-        br.addWidget(cancel)
-        br.addWidget(okb)
-        cv.addLayout(br)
+        br.add(cancel)
+        br.add(okb, keep=True)
+        cv.addWidget(br)
 
         content.setParent(self)
         content.hide()

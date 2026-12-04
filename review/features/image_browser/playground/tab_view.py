@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from widgets.form_grid import FormGrid
+from widgets.overflow_row import OverflowRow
 from widgets.page_body import build_bandless_body
 from widgets.separator import build_hline_separator
 from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP  # noqa: F401  (the dock's help strings, reached as tab_view.*)
@@ -38,7 +39,7 @@ from review.features.image_browser.playground.renderer import render_playground_
 from review.features.image_browser.playground.nanowell_view import build_nanowell_section
 from ui import buttons
 from ui.controls.binding import Binder
-from ui.controls.build import ColumnRows, render_actions, render_form, render_rows
+from ui.controls.build import ColumnRows, render_action_row, render_form, render_rows
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -242,12 +243,8 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     _form("channel", "timepoint", "fov")
 
     # A second frame source: any image file on disk (see ``controls``).
-    file_row = QWidget(controls_panel)
-    frl = QHBoxLayout(file_row)
-    frl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
-    for button in render_actions([specs["open_image"], specs["use_dataset"]], binder):
-        frl.addWidget(button)
-    frl.addStretch(1)
+    file_row, _ = render_action_row([specs["open_image"], specs["use_dataset"]], binder, parent=controls_panel)
+    file_row.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     cl.addWidget(file_row)
 
     # Correction method
@@ -293,9 +290,9 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     _section("Segmentation")
     _form("seg_live", "seg_prob", "seg_nms")
 
-    seg_btn_row = QWidget(controls_panel)
-    sbl = QHBoxLayout(seg_btn_row)
-    sbl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
+    # One shared row each (``widgets.overflow_row``): on one line at any width, what does not fit in a ⋯ menu.
+    seg_btn_row = OverflowRow(controls_panel)
+    seg_btn_row.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     seg_btn = buttons.default("Segment", seg_btn_row)
     seg_btn.setToolTip("Run StarDist on the frame currently displayed.")
     hint = QLabel("Tuned here, then run the plate: type the same two values into "
@@ -308,7 +305,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
         binder.write("playground.seg_live", True)       # Segment runs the live preview: switch it on, then run
         playground_segment_now(ctx)
     seg_btn.clicked.connect(lambda _=False: _on_segment())
-    sbl.addWidget(seg_btn)
+    seg_btn_row.add(seg_btn)
 
     # The curve beside the single answer, because the Probability field above
     # is the one number on this tab with no evidence attached to it: the
@@ -321,9 +318,8 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # distribution… and the sweep's Stop need ~390px side by side, and the
     # dock leaves ~330px, so one row squeezed all four until their labels
     # clipped. The sweep and its Stop pair naturally, so they share this one.
-    sweep_row = QWidget(controls_panel)
-    swl = QHBoxLayout(sweep_row)
-    swl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
+    sweep_row = OverflowRow(controls_panel)
+    sweep_row.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
     sweep_btn = buttons.default("Threshold curve…", sweep_row)
     sweep_btn.setToolTip(
         "Segment the displayed frame at a range of probability thresholds and "
@@ -341,9 +337,8 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # the failure and no-frame paths too.
     sweep_btn.clicked.connect(lambda _=False: playground_sweep_now(ctx))
     sweep_stop_btn.clicked.connect(lambda _=False: playground_sweep_stop(ctx))
-    swl.addWidget(sweep_btn)
-    swl.addWidget(sweep_stop_btn)
-    swl.addStretch(1)
+    sweep_row.add(sweep_btn)
+    sweep_row.add(sweep_stop_btn)
 
     # The second threshold this tab helps choose, beside the first. The
     # Analyze form's "Out of focus below" box is blank by default and nothing
@@ -366,7 +361,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
         "breaks that: a saturated frame reads sharper than it is.\n"
         "It suggests no threshold: the distribution is the answer.")
     focus_btn.clicked.connect(lambda _=False: playground_focus_now(ctx))
-    sbl.addWidget(focus_btn)
+    seg_btn_row.add(focus_btn)
     app._playground_focus_btn = focus_btn
     ctx.widgets.register("_playground_sweep_btn", sweep_btn)
     ctx.widgets.register("_playground_sweep_stop_btn", sweep_stop_btn)
@@ -380,7 +375,6 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # the user ever waiting on that.
     app._playground_segment_btn = seg_btn
 
-    sbl.addStretch(1)
     cl.addWidget(seg_btn_row)
     cl.addWidget(sweep_row)
 

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from widgets.overflow_row import OverflowRow
 from ui import theme
 from widgets.plate_progress import PlateProgress, canon_well, status_dot
 from ui import buttons
@@ -142,17 +143,20 @@ class ConverterDashboard(PlateProgress):
         self._pick_note.setWordWrap(True)
         row.addWidget(self._pick_note, 1)
 
+        # The two commands share one row (``widgets.overflow_row``): one line beside the note at any width.
+        picks = OverflowRow(self._pick_row, right=True)
         self._pick_all = buttons.default("Convert all", self._pick_row)
         self._pick_all.setToolTip(
             "Clear the selection, so every well the source holds is converted")
         self._pick_all.clicked.connect(lambda: self.set_selected_wells([]))
-        row.addWidget(self._pick_all)
+        picks.add(self._pick_all)
 
         self._pick_invert = buttons.default("Invert", self._pick_row)
         self._pick_invert.setToolTip(
             "Convert the wells that are not picked, and skip the ones that are")
         self._pick_invert.clicked.connect(self._invert_selection)
-        row.addWidget(self._pick_invert)
+        picks.add(self._pick_invert)
+        row.addWidget(picks)
 
         # Under the dashboard's whole body rather than inside its centre column: in a tool page's column
         # (Metrics.tool_page_w) the centre is too narrow for the note and both buttons beside each other.

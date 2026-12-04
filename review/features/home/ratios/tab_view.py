@@ -32,7 +32,7 @@ from ui.controls.binding import Binder
 from ui.controls.build import render_action_row
 from widgets.spin_box import DoubleSpinBox
 from ui import buttons
-from ui import theme
+from ui import metrics, theme
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -81,16 +81,14 @@ class RatioMetricsPanel(QWidget):
             "ε (epsilon)",
         ])
         hdr = self._table.horizontalHeader()
-        # Interactive (fixed, user-draggable) widths — NOT Stretch: Stretch forces
-        # every column to share the viewport and never overflow, so at narrow
-        # width the longest header ("Denominator metric") truncated with no way to
-        # reach it. With fixed widths the total can exceed the viewport and the
-        # default AsNeeded horizontal scrollbar reveals it (as the Review CSV table
-        # already does).
+        # Interactive (user-draggable) widths — NOT Stretch: Stretch forces every column to share the viewport and
+        # never overflow, so at narrow width the longest header ("Denominator metric") truncated with no way to reach
+        # it. Each column is as wide as its header or its widest cell, measured in the fonts they draw with and again
+        # when phone layout scales the type (``ui.metrics.keep_columns_fitted``): a tuple of pixel widths held the
+        # headers at the desk's type size only and cut them on a phone. The total can exceed the viewport and the
+        # default AsNeeded horizontal scrollbar reveals it (as the Review CSV table already does).
         hdr.setSectionResizeMode(QHeaderView.Interactive)
         hdr.setStretchLastSection(False)
-        for _col, _w in enumerate((140, 130, 150, 140, 170, 110)):
-            self._table.setColumnWidth(_col, _w)
         self._table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         # Left-align header labels to match the left-read text columns below.
         hdr.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -100,6 +98,7 @@ class RatioMetricsPanel(QWidget):
         # the text descenders ("gfp" → "qfp"). Give rows headroom to fit them.
         self._table.verticalHeader().setDefaultSectionSize(36)
         self._table.setMinimumHeight(_TABLE_MIN_H)
+        metrics.keep_columns_fitted(self._table)
         layout.addWidget(self._table)
 
         btn_row = QHBoxLayout()

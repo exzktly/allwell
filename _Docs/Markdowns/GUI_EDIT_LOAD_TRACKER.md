@@ -135,8 +135,8 @@ its headers are cut on a phone.
 
 | Row | Item | State | Evidence |
 |---|---|---|---|
-| D1 | A helper that sizes a widget from the text it holds (`ui.metrics`), at the widget's own font | todo | |
-| D2 | The Ratios table's columns are as wide as their headers | todo | |
+| D1 | A helper that sizes a widget from the text it holds (`ui.metrics`), at the widget's own font | done | `ui/metrics.py`: `text_width` / `chars_width` equal Qt's own size hint for a spin box, double spin box, combo box and label (margin and indent included) under the app's style sheet, to the pixel; `keep_columns_fitted` re-fits on show, font, style, rows added and headers relabelled. `tests/test_widths_follow_their_text.py`; ten mutations of the helper each fail a test |
+| D2 | The Ratios table's columns are as wide as their headers | done | The tuple `(140, 130, 150, 140, 170, 110)` replaced by `keep_columns_fitted`; built through `RatioMetricsPanel` with a ratio in it, no header is cut at the desk or at a 1.7 UI scale (the tuple fails that test) |
 | D3 | Constants that size a text-holding widget become D1 widths | todo | |
 | D4 | Ratchet: the count of module pixel constants only moves down | todo | |
 

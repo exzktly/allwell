@@ -243,6 +243,13 @@ def _scroll_into_view(widget) -> None:
         g.ensureWidgetVisible(widget)
 
 
+
+def _limit_edit_w() -> int:
+    """The width of an axis-limit field and its column's caption: ``_LIMIT_EDIT_CHARS`` digits in a line edit's font
+    and chrome, measured on a probe because the caption above the fields is built before them. The probe has no
+    parent, so it is gone once measured rather than left hidden in the panel."""
+    return metrics.chars_width(QLineEdit(), _LIMIT_EDIT_CHARS)
+
 class _AttrRegistry:
     """What ``ui.controls.build`` calls ``registry``: names a built widget on the panel, as its builders always did."""
 
@@ -1248,13 +1255,16 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         spacer = QLabel("")
         spacer.setFixedWidth(self._axes_label_w())
         head.addWidget(spacer)
-        limit_w = self._limit_edit_w()
-        columns = [("min", limit_w), ("max", limit_w)]
+        columns = [("min", None), ("max", None)]
         if self._AXES_SCALE_OFFERED:
             columns.append(("scale", theme.Metrics.combo_min_w))
         for text, width in columns:
             cap = text_roles.help_text(text)
-            cap.setFixedWidth(width)
+            if width is None:
+                # As wide as the limit fields under it, measured again when the type changes, as the fields are.
+                metrics.hold_width(cap, lambda _cap: _limit_edit_w())
+            else:
+                cap.setFixedWidth(width)
             head.addWidget(cap)
         head.addStretch(1)
         layout.addLayout(head)
@@ -1297,18 +1307,12 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         specs = controls.axes_row_specs(
             key, label=label, ticked=ticked,
             scale_labels=self._scale_combo_labels() if self._AXES_SCALE_OFFERED else None,
-            limit_width=self._limit_edit_w())
+            limit_width=_limit_edit_w())
         render_rows(_Row(), specs, self._cmd_binder, registry=_AttrRegistry(self))
         for name in ("low", "high"):
             metrics.hold_chars_width(getattr(self, f"_axes_{key}_{name}"), _LIMIT_EDIT_CHARS)
         if ticked:
             getattr(self, f"_axes_{key}_included").setFixedWidth(self._axes_label_w())
-
-    def _limit_edit_w(self) -> int:
-        """The width of an axis-limit field and its column's caption: ``_LIMIT_EDIT_CHARS`` digits in a line edit's
-        font and chrome, measured on a probe because the caption above the fields is built before them. The probe has
-        no parent, so it is gone once measured rather than left hidden in the panel."""
-        return metrics.chars_width(QLineEdit(), _LIMIT_EDIT_CHARS)
 
     def _axes_label_w(self) -> int:
         """Width of the Axes block's first column, measured not guessed.

@@ -23534,7 +23534,10 @@ or a longer label. **A widget sized for its text is measured instead**, with
   takes a fixed width set while a scale is in force for a desk literal, and scales
   it on the next switch. A width measured in the phone's type is not a desk
   literal: such a width stayed the phone's size at the desk and was tripled on the
-  next switch. Every converted site holds its width this way, and the caller names
+  next switch. `hold_width(widget, measure)` is the general form, for a width that
+  follows something other than the widget's own text: Batch Export's `min` / `max`
+  captions hold the width of the limit fields under them. Every converted site
+  holds its width this way, and the caller names
   the text it is sized for. The zoom readout holds `"400%"`, its widest reading.
   The Concatenate dashboard's merge count holds every well merged, and is held
   again whenever the wells are set. Cell Gating's gate and cutoff fields and Batch

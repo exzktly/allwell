@@ -22,6 +22,8 @@ phone layout that scales the type after the table was built (CLAUDE.md §7.10).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -129,22 +131,21 @@ MEASURES_ITSELF = "_awMeasuresItself"
 
 
 class _HeldWidth(QObject):
-    """Keeps a widget's fixed width at what its texts measure, again whenever its font or style changes."""
+    """Keeps a widget's fixed width at what its measure answers, again whenever its font or style changes."""
 
     _REMEASURE_ON = frozenset({QEvent.FontChange, QEvent.StyleChange, QEvent.PolishRequest, QEvent.Polish})
 
     def __init__(self, widget: QWidget) -> None:
         super().__init__(widget)
         self._widget = widget
-        self.texts: tuple[str, ...] = ()
-        self.digits: int | None = None
+        self.measure: Callable[[QWidget], int] = lambda w: w.width()
         widget.installEventFilter(self)
         widget.setProperty(MEASURES_ITSELF, True)
 
     def apply(self) -> None:
         try:
             w = self._widget
-            width = chars_width(w, self.digits) if self.digits is not None else text_width(w, *self.texts)
+            width = self.measure(w)
             if w.minimumWidth() != width or w.maximumWidth() != width:
                 w.setFixedWidth(width)
         except RuntimeError:
@@ -167,15 +168,20 @@ def hold_text_width(widget: QWidget, *texts: str) -> None:
     """Fix *widget*'s width at :func:`text_width` of *texts* now, and measure it again whenever its font or style
     changes — phone layout scales the type after a widget is built, and the widget may be built in either type.
     Called again, the new texts replace the old."""
-    keeper = _held(widget)
-    keeper.texts, keeper.digits = tuple(texts), None
-    keeper.apply()
+    hold_width(widget, lambda w: text_width(w, *texts))
 
 
 def hold_chars_width(widget: QWidget, n: int) -> None:
     """:func:`hold_text_width` for a field sized by *n* digits (:func:`chars_width`)."""
+    hold_width(widget, lambda w: chars_width(w, n))
+
+
+def hold_width(widget: QWidget, measure: Callable[[QWidget], int]) -> None:
+    """Fix *widget*'s width at ``measure(widget)`` now and again whenever its font or style changes: the general
+    form of :func:`hold_text_width`, for a width that follows something other than the widget's own text (a column
+    caption as wide as the fields under it). Called again, the new measure replaces the old."""
     keeper = _held(widget)
-    keeper.texts, keeper.digits = (), int(n)
+    keeper.measure = measure
     keeper.apply()
 
 

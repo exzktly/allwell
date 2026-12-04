@@ -295,3 +295,17 @@ def test_a_column_the_user_dragged_survives_the_table_being_hidden_and_shown(qtb
     table.show()
     QApplication.processEvents()
     assert table.columnWidth(0) == 300
+
+
+def test_a_caption_held_to_its_fields_width_stays_with_the_field_through_a_type_change(qtbot, themed):
+    """Batch Export's min / max captions are as wide as the limit fields under them. Both are measured again in the
+    new type; a caption set once would have been scaled by phone_shell while the field beside it was re-measured."""
+    host = QWidget()
+    qtbot.addWidget(host)
+    field = QLineEdit(host)
+    caption = QLabel("min", host)
+    metrics.hold_chars_width(field, 7)
+    metrics.hold_width(caption, lambda _w: metrics.chars_width(QLineEdit(), 7))
+    for factor in (3.0, 1.0, 1.7):
+        _restyle(themed, factor)
+        assert caption.width() == field.width() == metrics.chars_width(field, 7)

@@ -333,3 +333,48 @@ def test_an_axis_label_is_made_smaller_to_stay_on_two_lines():
     figure_fit.fit_label_to_axis(ax, fig.canvas.get_renderer())
     assert ax.xaxis.label.get_text().count("\n") == 1
     assert ax.xaxis.label.get_text().split() == "GFP Mean Intensity of cells".split()
+
+
+def _settle(fig, rounds: int = 6) -> None:
+    """Draw and run the margin pass until it asks for no more, as the canvas's draw_event loop does."""
+    from review.core import figure_fit
+
+    for _ in range(rounds):
+        fig.canvas.draw()
+        if not figure_fit.keep_labels_on_figure(fig, fig.canvas.get_renderer()):
+            return
+
+
+def test_a_margin_widened_for_a_small_figure_is_given_back_when_the_figure_grows():
+    """The Heat Map on a phone: its canvas, on a page not yet shown, is drawn once at Qt's unlaid 74 x 244 px; the
+    left margin is widened to 0.48 to keep the row labels on so narrow a figure; then the page is shown 406 px wide.
+    A pass that only widened kept 0.48, and the 8 x 12 plate was drawn as a 70 px strip with the rest of the width
+    empty (tracker row C4). The wrong implementation this names: a pass that measures from wherever the margin is —
+    at 406 px the labels are on the figure either way, so it moves nothing, and the strip stays."""
+    fig = _agg(0.74, 2.44)
+    ax = fig.add_subplot(1, 1, 1)
+    fig.subplots_adjust(left=0.10, right=0.91)
+    ax.imshow([[float(c + r) for c in range(12)] for r in range(8)], aspect="auto")
+    ax.set_yticks(range(8), [str(r + 1) for r in range(8)], fontsize=18)
+    _settle(fig)
+    assert fig.subplotpars.left > 0.3, f"the narrow figure's labels needed no room: {fig.subplotpars.left:.3f}"
+    fig.set_size_inches(4.06, 7.54)
+    _settle(fig)
+    assert fig.subplotpars.left == pytest.approx(0.10), (
+        f"the margin fitted to 74 px was kept at 406 px: left {fig.subplotpars.left:.3f}")
+    assert ax.yaxis.get_ticklabels()[0].get_window_extent(fig.canvas.get_renderer()).x0 >= -0.5
+
+
+def test_a_margin_the_page_set_itself_is_not_taken_back():
+    """Only the margin this pass set is given back: one the page set after it (a style pass, a renderer's own
+    ``subplots_adjust``) is the page's, and stays."""
+    fig = _agg(0.74, 2.44)
+    ax = fig.add_subplot(1, 1, 1)
+    fig.subplots_adjust(left=0.10, right=0.91)
+    ax.imshow([[1.0, 2.0], [3.0, 4.0]], aspect="auto")
+    ax.set_yticks(range(2), ["1", "2"], fontsize=18)
+    _settle(fig)
+    fig.subplots_adjust(left=0.22)
+    fig.set_size_inches(4.06, 7.54)
+    _settle(fig)
+    assert fig.subplotpars.left == pytest.approx(0.22)

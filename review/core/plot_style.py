@@ -20,7 +20,7 @@ from collections.abc import MutableMapping
 
 from ui import theme
 from core.safe import swallow, swallowed
-from review.core import margin_fit
+from review.core import figure_fit, margin_fit
 
 _logger = logging.getLogger("review")
 
@@ -1263,6 +1263,12 @@ def apply_export_style_prefs(fig, prefs: dict) -> None:
     ticks after the scale, legends after the marks they copy, and the typed
     limits re-asserted last.
     """
+    # The pin is the renderer's placement, never a fit's: a margin ``figure_fit`` widened for the size the figure was
+    # last drawn at is given back first. The Heat Map's hidden canvas was drawn once at Qt's unlaid 74 x 244 px, its
+    # left margin widened to 0.48 for the row letters, and the first style pass pinned the grid there — so on every
+    # phone the 8 x 12 plate was drawn 71 px wide, whatever the figure's size became.
+    if any(not hasattr(ax, "_fixed_axes_position") for ax in fig.axes):
+        figure_fit.give_back_margins(fig)
     for ax in fig.axes:
         if not hasattr(ax, "_fixed_axes_position"):
             ax._fixed_axes_position = ax.get_position().frozen()

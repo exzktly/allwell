@@ -100,7 +100,15 @@ def keep_labels_on_figure(fig, renderer) -> bool:
     # appended with ``make_axes_locatable``) moves with it, and counts as placed.
     if any(ax.get_subplotspec() is None and ax.get_axes_locator() is None for ax in fig.axes):
         return False
+    # Nor a figure ``margin_fit`` insets (a divider-placed Heat Map): it moves the same axes from every side text
+    # hangs off, and two fitters moving one axes fought — ``margin_fit`` restored a home saved before this moved the
+    # subplot, and each refit started narrower, until a 406 px phone figure drew its 8 x 12 grid 71 px wide. It gives
+    # back any margin this pass set before it took the figure over (``give_back_margins``).
+    if getattr(fig, "_aw_margin_fitted", False):
+        return False
     every = list(fig.axes)
+    if _restore_for_new_size(fig):
+        return True
     lefts = [ax.yaxis.label.get_window_extent(renderer).x0 for ax in placed
              if ax.yaxis.label.get_visible() and ax.yaxis.label.get_text().strip()]
     lefts += [t.get_window_extent(renderer).x0 for ax in placed for t in ax.get_yticklabels()
@@ -110,7 +118,7 @@ def keep_labels_on_figure(fig, renderer) -> bool:
     if short > 0.5 and fig.bbox.width > 0:
         left = fig.subplotpars.left + (short + 4.0) / fig.bbox.width
         if left < fig.subplotpars.right - 0.2:
-            fig.subplots_adjust(left=left)
+            _adjust(fig, left=left)
             moved = True
     # The same at the foot: an x label (or its tick labels) under the figure's lower edge — a desk card's figure
     # short beside the open inspector cut "GFP mean intensity" off under the plot.
@@ -127,7 +135,7 @@ def keep_labels_on_figure(fig, renderer) -> bool:
     if low > 0.5 and fig.bbox.height > 0:
         bottom = fig.subplotpars.bottom + (low + 4.0) / fig.bbox.height
         if bottom < fig.subplotpars.top - 0.2:
-            fig.subplots_adjust(bottom=bottom)
+            _adjust(fig, bottom=bottom)
             moved = True
     # And at the right: a colour bar's numbers and label past the figure's right edge — the margin a style pass sets
     # left a Heat Map's two-line label 4 px over at a desk with the inspector open.
@@ -139,9 +147,51 @@ def keep_labels_on_figure(fig, renderer) -> bool:
     if over > 0.5 and fig.bbox.width > 0:
         right = fig.subplotpars.right - (over + 4.0) / fig.bbox.width
         if right > fig.subplotpars.left + 0.2:
-            fig.subplots_adjust(right=right)
+            _adjust(fig, right=right)
             moved = True
     return moved
+
+
+#: On a figure: ``{"size": (w, h), "sides": {side: (base, set)}}`` — each margin this pass moved, the value it had
+#: before, the value set, and the figure's size in pixels when it was set.
+_MARGINS = "_aw_fitted_margins"
+
+
+def _adjust(fig, **sides) -> None:
+    """Set margins for :func:`keep_labels_on_figure`, recording what each was before and the size it was fitted at."""
+    rec = getattr(fig, _MARGINS, None) or {"sides": {}}
+    for side, value in sides.items():
+        held = rec["sides"].get(side)
+        base = held[0] if held is not None and abs(getattr(fig.subplotpars, side) - held[1]) < 1e-9 \
+            else getattr(fig.subplotpars, side)
+        rec["sides"][side] = (base, value)
+    rec["size"] = (round(fig.bbox.width), round(fig.bbox.height))
+    setattr(fig, _MARGINS, rec)
+    fig.subplots_adjust(**sides)
+
+
+def give_back_margins(fig) -> bool:
+    """Give back every margin :func:`keep_labels_on_figure` set and the figure still holds, whatever its size — for
+    a fitter that takes the figure's margins over (``margin_fit``) and must start from the ones its renderer gave."""
+    return _restore_for_new_size(fig, force=True)
+
+
+def _restore_for_new_size(fig, force: bool = False) -> bool:
+    """A margin widened for one size is wrong at another: give back every margin this pass set, and still holds, when
+    the figure is drawn at a size other than the one it was fitted at, so the next draw measures from the margin the
+    figure was given. The pass only ever widened, so a figure drawn once at a size it never had on screen — a hidden
+    page's canvas at Qt's unlaid 74 x 244 px — kept a left margin of 0.48 when shown 406 px wide, and the Heat Map's
+    plate was drawn as a 70 px strip on every phone. Returns whether it gave anything back (the caller draws again)."""
+    rec = getattr(fig, _MARGINS, None)
+    if rec is None or (not force and rec.get("size") == (round(fig.bbox.width), round(fig.bbox.height))):
+        return False
+    setattr(fig, _MARGINS, None)
+    back = {side: base for side, (base, held) in rec["sides"].items()
+            if abs(getattr(fig.subplotpars, side) - held) < 1e-9}
+    if not back:
+        return False
+    fig.subplots_adjust(**back)
+    return True
 
 
 # ── words off the figure, a key over a label, a label into the next panel ────

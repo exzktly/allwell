@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from matplotlib.transforms import Bbox
 
+from review.core import figure_fit
+
 #: On an axes: the position it had before this module moved it, so a second
 #: fit starts from the renderer's margins rather than from the first fit's.
 _HOME = "_aw_margin_home"
@@ -98,6 +100,9 @@ def _apply(placed, home, spans, margins) -> bool:
 def inset_for_overhang(fig) -> None:
     """Move every in-grid axes in from the sides that text hangs off the figure."""
     restore(fig)
+    # Start from the margins the renderer gave: a left margin ``figure_fit`` widened for a size the figure no longer
+    # has (a hidden canvas drawn at 74 px) would otherwise be this fit's home, and stay.
+    figure_fit.give_back_margins(fig)
     renderer = fig.canvas.get_renderer()
     width, height = fig.bbox.width, fig.bbox.height
     placed = [ax for ax in fig.axes if ax.get_subplotspec() is not None]

@@ -167,3 +167,47 @@ def test_the_desk_style_pass_leaves_an_engine_laid_figure_to_its_engine(monkeypa
     plot_style._apply_layout_engine(fig, {"layout_tight": True})
     assert not getattr(fig, "_aw_margin_fitted", False)
     assert ax.get_position(original=True).bounds == before
+
+
+def test_a_margin_the_label_pass_widened_at_another_size_is_not_taken_as_home():
+    """The every-page render found the Heat Map's 8 x 12 grid drawn 71 px wide on a 406 px phone figure. Its hidden
+    canvas was drawn at Qt's unlaid 74 x 244 px, where ``figure_fit.keep_labels_on_figure`` widened the left margin
+    to 0.42 for the row letters; the inset then saved that as the axes' home, the label pass gave its margin back at
+    the phone size, and ``restore`` put the narrow home back — so every refit started narrower than the last."""
+    from review.core import figure_fit
+
+    fig, ax, cax = _heat_figure()
+    cax.tick_params(labelsize=18)
+    fig.set_size_inches(0.74, 2.44)
+    fig.canvas.draw()
+    assert figure_fit.keep_labels_on_figure(fig, fig.canvas.get_renderer())   # widened for the small figure
+    fig._aw_margin_fitted = True
+    margin_fit.inset_for_overhang(fig)
+    fig.set_size_inches(4.06, 7.54)
+    for _ in range(3):                      # the resize refit, then the draws after it
+        margin_fit.inset_for_overhang(fig)
+        fig.canvas.draw()
+        figure_fit.keep_labels_on_figure(fig, fig.canvas.get_renderer())
+        margin_fit.restore(fig)
+        assert round(ax.get_position(original=True).x0, 3) == 0.1
+        assert round(ax.get_position(original=True).x1, 3) == 0.94
+    margin_fit.inset_for_overhang(fig)
+    assert ax.get_position(original=True).x0 == fig.subplotpars.left == 0.1
+
+
+def test_the_style_pass_pins_the_renderer_s_placement_not_a_margin_fitted_at_another_size():
+    """``apply_export_style_prefs`` pins each axes where it first sees it (``_fixed_axes_position``) and puts it back
+    there on every pass. The Heat Map's first pass came after its hidden canvas was drawn at 74 x 244 px, where
+    ``figure_fit`` had widened the left margin to 0.42 — so the pin held the grid there at every later size."""
+    from review.core import figure_fit
+
+    fig, ax, _cax = _heat_figure()
+    fig.set_size_inches(0.74, 2.44)
+    fig.canvas.draw()
+    assert figure_fit.keep_labels_on_figure(fig, fig.canvas.get_renderer())   # widened for the small figure
+    assert ax.get_position().x0 > 0.3
+    plot_style.apply_export_style_prefs(fig, {})
+    assert round(ax._fixed_axes_position.x0, 3) == 0.1
+    fig.set_size_inches(4.06, 7.54)
+    plot_style.apply_export_style_prefs(fig, {})
+    assert round(ax.get_position(original=True).x0, 3) == 0.1

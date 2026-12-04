@@ -118,11 +118,11 @@ drawing.
 
 | Row | Item | State | Evidence |
 |---|---|---|---|
-| C1 | Check: a glyph the font could not draw, read from matplotlib's warning while the canvas draws | todo | |
-| C2 | Check: constrained layout gave up ("axes sizes collapsed to zero") | todo | |
-| C3 | Check: a data axes squeezed to a sliver of its canvas | todo | |
-| C4 | Fix what C1–C3 find: the Heat Map on a phone first | todo | |
-| C5 | Bite cases for C1–C3 in `tests/test_guards_bite.py` | todo | |
+| C1 | Check: a glyph the font could not draw, read from matplotlib's warning while the canvas draws | done | `tests/_layout_checks.figure_missing_glyphs`, in `CHECKS`; bites in `tests/test_the_plot_checks_bite.py` (fails when its warning text is changed) |
+| C2 | Check: constrained layout gave up ("axes sizes collapsed to zero") | done | `tests/_layout_checks.figure_layout_collapsed`, in `CHECKS`; bites in `tests/test_the_plot_checks_bite.py` |
+| C3 | Check: a data axes squeezed to a sliver of its canvas | done | `tests/_layout_checks.figure_axes_squeezed` (largest data axes under `AXES_SHARE_MIN` = 0.25 of the canvas's width or height, a grid judged per panel); bites in `tests/test_the_plot_checks_bite.py`, the per-panel rule included. The first form (a 0.12 width-to-height ratio) passed the Heat Map's 71 x 588 px grid at 0.121 |
+| C4 | Fix what C1–C3 find: the Heat Map on a phone first | done | Nanowell phone-upright case: 8 Heat Map stops found at 71 x 588 px on a 406 x 754 canvas, none after. Three causes, each a margin fitted at the hidden canvas's unlaid 74 x 244 px and kept: `figure_fit.keep_labels_on_figure` only ever widened (now reversible per size); it and `margin_fit` both moved the grid, and `margin_fit` restored a home saved before the other moved it (`figure_fit` now leaves a margin-fitted figure alone and `margin_fit` takes its margins back first); and `apply_export_style_prefs` pinned the widened position as the renderer's (`_fixed_axes_position`, now taken after giving fitted margins back). Each pinned by a test seen failing without its fix: `test_every_plot_card_fits_its_words.py::test_a_margin_widened_for_a_small_figure_is_given_back_when_the_figure_grows` (0.404), `test_margin_fit.py::…_not_taken_as_home` (0.421), `::…_pins_the_renderer_s_placement…` (0.421). Not done here: the colour bar's numbers still draw at the phone's 18 pt tick size and take about 40 % of the figure's width |
+| C5 | Bite cases for C1–C3 in `tests/test_guards_bite.py` | done | In `tests/test_the_plot_checks_bite.py` instead: `test_guards_bite.py` hands AST guards a source file, and these checks measure a drawn canvas. A defect figure and a clean one per check; each mutated check (warning text, collapse text, `AXES_SHARE_MIN` = 0, per-panel factor removed) failed exactly its own case |
 
 ### D — widths follow the text they hold
 

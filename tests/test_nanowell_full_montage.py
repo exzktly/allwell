@@ -446,6 +446,6 @@ def test_on_lattice_positions_the_well_frame_layers_are_greyed_and_not_drawn(mon
 
     # This dataset's grid records give no pitch, so nothing has a lattice place either; the figure says both.
     assert _texts(ctx, "nw-array-missing") == [
-        "A01 at t_a has no addressed nanowells and no measured pitch to place them on, so there is nothing to draw. "
+        "A01 at t_a · 5 h has no addressed nanowells and no measured pitch to place them on, so there is nothing to draw. "
         "The image, the tiles and the anchor are in the well frame, not on the lattice: switch Positions to Measured "
         "to draw them."]

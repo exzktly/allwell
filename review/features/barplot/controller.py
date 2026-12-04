@@ -6,8 +6,7 @@ from review.core.multi_pickers import refresh_face, set_ticks
 from review.core.plot_annotations import value_label_settings
 from review.features.barplot._annotations import (
     annotate_bar_values,
-    mark_undefined_spread as _mark_undefined_spread,
-    say_panel_has_no_value,
+    mark_undefined_spread as _mark_undefined_spread, say_which_panels_are_empty,
     annotate_decorations,
 )
 from review.features.barplot._axis_fit import fit_bar_panels
@@ -255,8 +254,7 @@ def render_bar_items(
     # ``_axis_fit``; both are decisions this codebase has got wrong by copying a
     # sibling's rule without checking it applied, and the reasoning is written
     # out there.
-    fit_bar_panels(
-        ax_mean, ax_frac, ax_n, items,
+    fit_bar_panels(ax_mean, ax_frac, ax_n, items,
         fc_active=fc_active,
         n_axis_integer=n_axis_integer,
         value_labels=_labels[0],
@@ -266,24 +264,7 @@ def render_bar_items(
             and ctx.state.plot.use_fov_replicates
         ),
     )
-    _say_which_panels_are_empty(items, threshold, ax_mean, ax_frac, ax_n)
-
-
-def _say_which_panels_are_empty(items, threshold, ax_mean, ax_frac, ax_n) -> None:
-    """A panel in which no bar has a value says so, after the y-fit (which would otherwise put its ticks back)."""
-    if not items:
-        return
-    if not any(it.has_mean and not math.isnan(it.mean) for it in items):
-        # The mean is the average intensity of the cells above the ON threshold, undefined when there are none. When
-        # every well's fraction is a measured 0 that is the reason, and the reader can act on it.
-        none_above = all(it.has_frac and it.frac == 0 for it in items)
-        say_panel_has_no_value(ax_mean, (
-            f"No cell is above the ON threshold ({threshold:g}) in any well,\nso there is no mean intensity to draw."
-            if none_above else "No well has a mean intensity to draw."))
-    if not any(it.has_frac and not math.isnan(it.frac) for it in items):
-        say_panel_has_no_value(ax_frac, "No well has a fraction to draw.")
-    if ax_n is not None and not any(is_number(it.n_above) for it in items):
-        say_panel_has_no_value(ax_n, "No well has a count to draw.")
+    say_which_panels_are_empty(items, threshold, ax_mean, ax_frac, ax_n)
 
 # ── Drag-and-drop reordering ─────────────────────────────────────────────────
 #

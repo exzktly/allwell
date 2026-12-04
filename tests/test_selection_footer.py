@@ -101,7 +101,8 @@ def test_image_table_all_and_none_change_its_wells_and_its_count(image_table, qt
     assert footer.text() == "3 wells selected"
     qtbot.mouseClick(footer.noneButton(), Qt.LeftButton)
     assert ctx.state.image_table.active_wells == set()
-    assert footer.text() == "No wells selected"
+    # An empty pick builds the table from every well, and the count says so.
+    assert footer.text() == "All 3 wells (none picked)"
 
 
 def test_image_table_puts_help_and_saved_selections_right_under_the_footer(image_table):

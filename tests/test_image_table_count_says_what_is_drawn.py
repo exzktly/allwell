@@ -8,7 +8,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from review.features.image_browser.image_table import grid_layout
-from review.features.image_browser.image_table.controller import image_table_count_text
+from review.features.image_browser.image_table.grid_layout import count_text as image_table_count_text
 
 
 def test_an_empty_pick_names_every_well_the_layout_draws():

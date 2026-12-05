@@ -4677,8 +4677,10 @@ its controls, so nothing ever becomes unreachable.
 
 Anything that changes what a page shows opens in one place: the **inspector**,
 a column at the right of the page. It stays open while you work — the plot is
-beside it, not under it — and you can drag its left edge to make it wider or
-narrower; the width is remembered. Its tabs are the same on every page:
+beside it, not under it — and from page to page: on a page with nothing for it,
+it closes, and it opens again on the next page that has, including a page you
+are opening for the first time. Close it to keep it closed. You can drag its left
+edge to make it wider or narrower; the width is remembered. Its tabs are the same on every page:
 
 - **Appearance** — how the computed values are shown and how the figure looks,
   on one page: the page's own display options first (layout, axes and scale,

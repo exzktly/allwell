@@ -651,7 +651,14 @@ out beside the page, not over it, and it stays open while the user works: a
 page change gives the last page its widgets back and fills the inspector from
 the new one (`inspector_service.sync`, called from
 `tab_controller.on_tab_change`), closing the column on a page with nothing to
-show and returning it on the next page that has. **In phone layout** it is what
+show and returning it on the next page that has. A section built on its first
+visit does not exist yet when `sync` runs, so a page found with nothing is not
+recorded as served, and `inspector_service.retry` asks again once the body is
+there — after the lazy build (`centre_view._build_pending`) and when the band's
+tab group is first shown (`band_fixed_actions`); without it the column the user
+left open stayed closed on every section built on its visit
+(`tests/test_the_inspector_follows_to_a_page_built_on_its_visit.py`, slow lane,
+through the real window in a process of its own). **In phone layout** it is what
 the Controls sheet holds (below). In Split View it serves the focused pane —
 `current_centre_tab` already returns that pane's leaf — and because a button
 press does not move Split View's focus, `inspector_service.serve_widget`
@@ -3701,6 +3708,20 @@ top. That last one is why `mirror_tab_widget` sets `setDocumentMode(True)` and
 `ui/theme.py` clears the pane border for `ImageBrowserSubTabs` and
 `HomeSubTabs` — with the bar hidden, `QTabWidget::pane`'s border
 closed a frame that is not drawn and started every nested body a pixel low.
+
+**Every page's text starts one inset in.** `theme.Metrics.page_inset` (`Spacing.md`, 12 px) is the left and
+right padding of the control band's row (`widgets/control_band.ControlBand`), and whatever a page puts under its
+band starts where the band's text does: a bandless body (`widgets/page_body.build_bandless_body(inset=…)`), a
+status line (Segmentation's, and the Nanowells status line at the desk — `nanowell/_phone.inset_status_line`
+drops it in the phone's bottom strip, which pads the line itself), a tool row, a Home sub-tab's frame
+(`subtab_inset`), Overview's body, Batch Export's form, the selection pickers of Image Table and Segmentation
+(which keep the frame's side inset and take only its top), and Sample Map's head, strip and grouping note
+(`sample_map/tab_view.inset_above_the_layers`, which gives the inset up in phone layout). A canvas, a table or a
+thumbnail may still run to the page's edge. `tests/_layout_checks.page_inset` measures it on every page of the
+desk tour in `tests/test_every_page_renders.py`: the leftmost control carrying text (a label, a button, a field, a
+combo), its own left margin included, must start at the inset ±1 px. Text further in than `PAGE_INSET_REACH`
+(40 px) is not judged, because there the page starts with a picture and the text beside it is no margin.
+`tests/test_page_inset.py` holds the check and the band's padding.
 
 #### The band's gating and its ratchet
 

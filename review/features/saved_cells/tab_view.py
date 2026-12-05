@@ -319,7 +319,7 @@ class SavedCellsPage(QWidget):
 def build_saved_cells_tab(ctx, parent: QWidget) -> None:
     """Build the page into *parent* and register it for refreshes."""
     # No control band: nothing on the page scopes what it shows (``build_bandless_body``).
-    body = build_bandless_body(parent, inset=theme.Spacing.lg)
+    body = build_bandless_body(parent, inset=theme.Metrics.page_inset)
     # Scrolled, so on a short screen the lists keep their height and the page
     # scrolls, instead of every label being squeezed to fit.
     scroll = QScrollArea(body)

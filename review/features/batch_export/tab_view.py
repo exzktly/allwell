@@ -174,8 +174,10 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
-    pad = theme.Spacing.lg
-    layout.setContentsMargins(pad, pad, pad, pad)
+    # The sides are every Review page's inset (``Metrics.page_inset``); the mode's title started 25 px in, a panel
+    # gutter plus the scroll host's default margins (UX review U20).
+    pad, side = theme.Spacing.lg, theme.Metrics.page_inset
+    layout.setContentsMargins(side, pad, side, pad)
     layout.setSpacing(0)
 
     # The four modes are a page selector, so the bar carrying them lives in the
@@ -232,7 +234,7 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
     # narrow window itself.
     from PySide6.QtWidgets import QFrame
     host = QWidget()
-    QVBoxLayout(host)
+    QVBoxLayout(host).setContentsMargins(0, 0, 0, 0)
     scroll = _ResponsiveScroll(parent)
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.NoFrame)

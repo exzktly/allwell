@@ -1539,8 +1539,10 @@ def _features() -> list[FeatureDescriptor]:
         # action each kind of problem admits. Removable: the field exclusions
         # it writes are an inclusion layer registered below unconditionally,
         # so a build without this tab still honours the ones on disk.
+        # Inset like the other panes of rows a reader works through (Ratios, Pipeline Info): its count and its
+        # buttons started at the page's edge (UX review U20).
         FeatureDescriptor(name="QC Triage", parent="Home",
-                          build=_build_triage),
+                          build=_build_triage, subtab_inset=True),
     ]
 
 

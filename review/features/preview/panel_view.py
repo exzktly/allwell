@@ -152,7 +152,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     from widgets.overflow_row import OverflowRow
 
     tools_row = OverflowRow()
-    tools_row.setContentsMargins(0, theme.Spacing.xs, 0, 0)
+    tools_row.setContentsMargins(theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)
     tools_row.add(flow_group(tools_row, zoom_out_btn, zoom_lbl, zoom_in_btn, zoom_fit_btn), keep=True)
     reg.register("_review_image_tools_row", tools_row)
 
@@ -267,6 +267,8 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # Property, ThreshCountOn for a spot count.
     status = reg.register("_review_image_status", QLabel("", inner))
     status.setProperty("textRole", "help")
+    # The band above pads its row by the page inset; the status line under it starts where the band's text does.
+    status.setContentsMargins(theme.Metrics.page_inset, 0, theme.Metrics.page_inset, 0)
     il.addWidget(status)
 
     # ── LUT ▾ popover — display brightness (min/max) ────────────────────

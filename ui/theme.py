@@ -589,6 +589,10 @@ class Metrics:
     # that nearly agree. It lived as
     # `app_shell_view.RAIL_W` inside the Review pane while the other two panes
     # imported it across a package boundary to stay aligned.
+    #: How far in from a Review page's left edge its content starts: its first line, its controls, its notes. A
+    #: canvas, a table or a scroll area may run to the edge. Measured on every page by the page tour
+    #: (``tests/_layout_checks.page_inset``).
+    page_inset   = Spacing.md
     rail_w       = 329
     # Analyze's form column. Analyze has no rail (ARCHITECTURE.md §8, *The pages*): the form
     # is the page's left column, its sections cards holding a label column and

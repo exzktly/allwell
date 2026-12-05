@@ -433,6 +433,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     status = build_status_line(ctx, plot_area, window_page=window_strip, resolve_page=guide.frame,
                                excluded_menu_of=lambda: exclusion.excluded.menu(), details=details)
     layout.addWidget(status.host)
+    nw_phone.inset_status_line(status.host)
 
     show_detail = _detail_tab(ctx, detail, card)
     # The crop strip wraps its crops to its own shape in phone layout (``_phone.strip_columns_for``): laid out again

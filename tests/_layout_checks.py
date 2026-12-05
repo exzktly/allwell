@@ -983,6 +983,48 @@ CHECKS = (clipped_text, clipped_fields, clipped_scroll_content, cut_off_controls
 DESIGN_CHECKS = {"primary", "band rows", "label inside", "empty band"}
 
 
+#: How far in a page's first text may start and still be read as a margin. The drift U20 found ran 0–25 px; text
+#: further in sits beside a canvas or a table that starts the page (Nanowells' QC view: a button at 873 px).
+PAGE_INSET_REACH = 40
+
+
+def page_inset(window: QWidget) -> list[Finding]:
+    """At the desk, a Review page whose content does not start ``theme.Metrics.page_inset`` in from the page's left
+    edge (UX review U20): pages started their first line at 0, 12, 16 or 24 px, so the eye found a different margin
+    on every page. Measured on what a reader reads — a label with text, a button, a field, a combo — not on a canvas,
+    a table or a scroll area, which may run to the edge. *window* without the Review centre (Analyze, Datasets) has
+    nothing to measure."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QLabel, QLineEdit, QTabBar
+
+    from ui import theme
+
+    notebook = window.findChild(QWidget, "CentreTabs")
+    page = getattr(notebook, "currentWidget", lambda: None)() if notebook is not None else None
+    if page is None or not notebook.isVisibleTo(window):
+        return []
+    origin = page.mapTo(window, QPoint()).x()
+    xs = []
+    for w in page.findChildren(QWidget):
+        if not isinstance(w, (QLabel, QAbstractButton, QComboBox, QLineEdit, QAbstractSpinBox)):
+            continue
+        if isinstance(w.parentWidget(), QTabBar) or not w.isVisibleTo(window) or w.width() <= 0 or w.height() <= 0:
+            continue
+        if isinstance(w, (QLabel, QAbstractButton)) and not w.text():
+            continue                                    # a picture (a thumbnail, an image label) is not a line of text
+        if isinstance(w.parentWidget(), (QAbstractSpinBox, QComboBox)):
+            continue                                    # a box's own editor sits inside the box
+        xs.append((w.mapTo(window, QPoint()).x() + w.contentsMargins().left() - origin, w))   # where its text starts
+    if not xs:
+        return []
+    x, first = min(xs, key=lambda t: t[0])
+    want = theme.Metrics.page_inset
+    if abs(x - want) <= 1 or x > PAGE_INSET_REACH:
+        return []                                   # past a margin's reach the page's left is a picture, not a margin
+    text = _plain(first.text())[:30] if hasattr(first, "text") and callable(first.text) else ""
+    return [Finding("page inset", _name(first), f"content starts {x} px in, not {want}" + (f": {text!r}" if text else ""))]
+
+
 def check_window(window: QWidget, shell=None) -> list[Finding]:
     """Every finding on *window* as it stands. *shell* is the phone shell, or ``None`` at the desk."""
     found = [f for check in CHECKS for f in check(window)]
@@ -992,4 +1034,5 @@ def check_window(window: QWidget, shell=None) -> list[Finding]:
         found += sideways_sheet(window, shell)
     else:
         found += band_is_one_row(window)
+        found += page_inset(window)
     return found

@@ -927,16 +927,16 @@ def small_touch_targets(window: QWidget) -> list[Finding]:
             continue
         if w.window() is not window or w.width() <= 0 or w.height() <= 0:
             continue
-        if _pressed_by_its_row(w):
-            continue
+        if _pressed_by_its_row(w) or isinstance(w.parentWidget(), (QAbstractSpinBox, QComboBox)):
+            continue                                                # a box's own editor is the box's size
         short = []
         if w.height() < floor:
             short.append(f"{w.height()} px tall")
         if w.width() < floor:
             short.append(f"{w.width()} px wide")
-        if (isinstance(w, QAbstractSpinBox) and w.buttonSymbols() != QAbstractSpinBox.NoButtons
-                and w.height() // 2 < floor):
-            short.append(f"arrows {w.height() // 2} px tall")
+        arrow = _spin_arrow(w)
+        if arrow is not None and arrow.width() > 0 and min(arrow.width(), arrow.height()) < floor:
+            short.append(f"arrows {arrow.width()} x {arrow.height()} px")
         if short:
             text = _plain(w.text())[:30] if isinstance(w, QAbstractButton) else ""
             found.append(Finding("touch target", _name(w), ", ".join(short) + f" (floor {floor + 1} px)"
@@ -944,11 +944,27 @@ def small_touch_targets(window: QWidget) -> list[Finding]:
     return found
 
 
+def _spin_arrow(w: QWidget):
+    """The up arrow of a spin box *w* as its style lays it out (both arrows are the same size), or ``None``."""
+    if not isinstance(w, QAbstractSpinBox) or w.buttonSymbols() == QAbstractSpinBox.NoButtons:
+        return None
+    from PySide6.QtWidgets import QStyle, QStyleOptionSpinBox
+
+    option = QStyleOptionSpinBox()
+    w.initStyleOption(option)
+    return w.style().subControlRect(QStyle.CC_SpinBox, option, QStyle.SC_SpinBoxUp, w)
+
+
 def _pressed_by_its_row(w: QWidget) -> bool:
     """Whether a row round *w* takes the press for it: a Controls sheet row that opens a page
-    (``control_band_form._PressThrough``, on a button whose ``bandPanel`` is ``"row"``)."""
+    (``control_band_form._PressThrough``, on a button whose ``bandPanel`` is ``"row"``), or a wrapped check box or
+    radio, whose label toggles it."""
     from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROW
+    from widgets.wrap_checkbox import WrapCheckBox
+    from widgets.wrap_radio import WrapRadioRow
 
+    if isinstance(w.parentWidget(), (WrapCheckBox, WrapRadioRow)):
+        return True                                     # the wrapped label beside the box takes the press for it
     if w.property(PANEL_PROPERTY) != PANEL_ROW:
         return False
     parent = w.parentWidget()

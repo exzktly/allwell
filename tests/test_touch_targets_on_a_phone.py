@@ -1,0 +1,159 @@
+"""Every control a thumb presses is at least the touch floor on a phone, in both directions (UX review U16).
+
+The touch style sheet held every control's *height* to ``phone_layout.TOUCH_MIN_PT`` and left its width to its text,
+so a one-glyph button — the phone's Share ⇪, the Inspector's ‹, a pencil, a swatch, Fit — was as narrow as its glyph,
+12–45 px. A spin box's arrows are half its height by construction, and a slider was as tall as its groove. Each is
+measured here at phone size the way ``tests/_layout_checks.small_touch_targets`` measures every page of the tour.
+"""
+
+from __future__ import annotations
+
+import pytest
+from PySide6.QtCore import QRect, QSize
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QStyle, QStyleOptionSpinBox, QToolButton, QWidget
+
+PHONE = QRect(0, 0, 432, 936)
+
+
+def _floor(unit: float) -> int:
+    from core import phone_layout
+
+    return round(phone_layout.TOUCH_MIN_PT * unit)
+
+
+def _row(qtbot, *widgets) -> QWidget:
+    host = QWidget()
+    lay = QHBoxLayout(host)
+    for w in widgets:
+        lay.addWidget(w)
+    qtbot.addWidget(host)
+    host.show()
+    return host
+
+
+def _settle(qapp, host) -> None:
+    host.adjustSize()
+    qapp.processEvents()
+
+
+def _up_arrow(box) -> QRect:
+    option = QStyleOptionSpinBox()
+    box.initStyleOption(option)
+    return box.style().subControlRect(QStyle.CC_SpinBox, option, QStyle.SC_SpinBoxUp, box)
+
+
+def _one_glyph_buttons():
+    from ui import buttons
+    from widgets.color_mark import ColorButton
+    from widgets.icon_button import IconButton
+
+    share = buttons.tool_button()
+    share.setText("⇪")
+    back = QToolButton()
+    back.setText("‹")
+    back.setObjectName("InspectorBack")
+    return {"share": share, "back": back, "pencil": IconButton("pencil"), "fit": QPushButton("Fit"),
+            "swatch": ColorButton(size=QSize(20, 20))}
+
+
+def test_a_one_glyph_button_is_a_thumb_wide_on_a_phone(qtbot, qapp):
+    from tests._touch_sizes import touch_sizes
+
+    found = _one_glyph_buttons()
+    host = _row(qtbot, *found.values())
+    with touch_sizes(qapp, PHONE, [host]) as unit:
+        _settle(qapp, host)
+        floor = _floor(unit)
+        narrow = {name: b.width() for name, b in found.items() if b.width() < floor}
+        assert not narrow, f"under the {floor} px floor: {narrow}"
+        # A floor, not a padding: the outer width is the floor, not the floor plus the padding round the contents.
+        assert found["fit"].width() == floor, found["fit"].width()
+
+
+def test_the_desk_keeps_its_narrow_buttons(qtbot, qapp):
+    from ui import theme
+
+    qapp.setStyleSheet(theme.qss())
+    back = QToolButton()
+    back.setText("‹")
+    host = _row(qtbot, back)
+    _settle(qapp, host)
+    assert back.width() < 40, back.width()          # the floor is phone layout's only
+
+
+def test_a_spin_box_is_typed_into_on_a_phone_and_keeps_its_arrows_at_the_desk(qtbot, qapp):
+    from tests._touch_sizes import touch_sizes
+    from ui import theme
+    from widgets.spin_box import DoubleSpinBox, SpinBox
+
+    qapp.setStyleSheet(theme.qss())
+    boxes = [SpinBox(), DoubleSpinBox()]
+    host = _row(qtbot, *boxes)
+    _settle(qapp, host)
+    assert all(_up_arrow(b).width() > 0 for b in boxes)
+    with touch_sizes(qapp, PHONE, [host]) as unit:
+        _settle(qapp, host)
+        assert [_up_arrow(b).width() for b in boxes] == [0, 0]
+        assert all(b.width() >= _floor(unit) and b.height() >= _floor(unit) for b in boxes), [b.size() for b in boxes]
+
+
+def test_a_slider_is_a_thumb_tall_on_a_phone(qtbot, qapp):
+    from PySide6.QtCore import Qt
+
+    from tests._touch_sizes import touch_sizes
+    from widgets.styled_slider import StyledSlider
+
+    slider = StyledSlider(Qt.Horizontal)
+    host = _row(qtbot, slider)
+    with touch_sizes(qapp, PHONE, [host]) as unit:
+        _settle(qapp, host)
+        assert slider.height() >= _floor(unit), slider.height()
+
+
+def _findings(window):
+    from tests._layout_checks import small_touch_targets
+
+    return [f for f in small_touch_targets(window)]
+
+
+def test_the_check_names_a_control_under_the_floor_and_passes_one_at_it(qtbot, qapp):
+    """The tour's check bites: a button pinned under the floor is reported, by its size; one at the floor is not."""
+    from tests._touch_sizes import touch_sizes
+
+    small, fine = QToolButton(), QToolButton()
+    small.setText("×")
+    fine.setText("Fine")
+    host = _row(qtbot, small, fine)
+    with touch_sizes(qapp, PHONE, [host]) as unit:
+        small.setFixedSize(20, _floor(unit))
+        fine.setFixedSize(_floor(unit), _floor(unit))
+        _settle(qapp, host)
+        found = _findings(host)
+    assert [(f[1], f[2]) for f in found] == [("QToolButton", f"20 px wide (floor {_floor(unit)} px): '×'")], found
+
+
+def test_a_wrapped_check_box_is_its_row_s_size(qtbot, qapp):
+    """A wrapped check box's label toggles it, so its narrow indicator is not reported."""
+    from tests._touch_sizes import touch_sizes
+    from widgets.wrap_checkbox import WrapCheckBox
+
+    box = WrapCheckBox("Exclude from analysis")
+    host = _row(qtbot, box)
+    with touch_sizes(qapp, PHONE, [host]):
+        _settle(qapp, host)
+        assert _findings(host) == []
+
+
+@pytest.mark.parametrize("arrows", [True, False])
+def test_the_check_reads_a_spin_box_s_arrows_as_its_style_lays_them_out(qtbot, qapp, arrows):
+    from tests._touch_sizes import touch_sizes
+    from widgets.spin_box import SpinBox
+
+    box = SpinBox()
+    host = _row(qtbot, box)
+    with touch_sizes(qapp, PHONE, [host]):
+        if arrows:                                   # the desk's arrows, put back on a phone
+            box.setStyleSheet("QSpinBox::up-button, QSpinBox::down-button { width: 14px; }")
+        _settle(qapp, host)
+        kinds = [f[2] for f in _findings(host)]
+    assert bool(kinds) is arrows and all(k.startswith("arrows ") for k in kinds), kinds

@@ -2046,6 +2046,21 @@ QPushButton, QToolButton, QComboBox, QLineEdit, QAbstractSpinBox {{
     min-height: {floor}px;
 }}
 QPushButton, QComboBox {{ padding-left: {md}px; padding-right: {md}px; }}
+/* The floor is a width too: a one-glyph button (‹, ⇪, a pencil, ✕) is as narrow as its glyph at the desk, and a
+   thumb is not. ``min-width`` sizes the contents rect, so each floor here is the touch floor less the padding and
+   the 1 px border either side that the rules above put round it — the button's outer width is the floor. */
+QPushButton {{ min-width: {floor - 2 * md - 2}px; }}
+QToolButton {{ min-width: {floor - 2 * Metrics.toolbtn_pad_h - 2}px; }}
+/* A spin box's arrows are half its height by construction, so no floor makes them a thumb's size. On a phone the
+   box is the target: a tap types the value with the keyboard, the way a phone's own number fields work, and the
+   arrows and the room reserved for them are gone. */
+QSlider:horizontal {{ min-height: {floor}px; }}
+QSlider:vertical {{ min-width: {floor}px; }}
+QSpinBox, QDoubleSpinBox {{ padding-right: {md}px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button,
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ width: 0px; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow,
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: none; width: 0px; }}
 QComboBox QAbstractItemView::item, QListView::item, QListWidget::item,
 QTreeView::item {{
     min-height: {row}px;

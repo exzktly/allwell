@@ -57,8 +57,8 @@ def build_sample_map_subtab(ctx, frame: QWidget) -> None:
 
     reg = ctx.widgets
     outer = frame.layout() or QVBoxLayout(frame)
-    # No margins of its own: ``subtab_inset`` on the descriptor already insets
-    # the frame, and a second set here would double it on one tab only.
+    # The frame's margins are zeroed, which undoes ``subtab_inset``'s on this tab: the
+    # rows above the layers and each layer inset their own content (``inset_above_the_layers``).
     outer.setContentsMargins(0, 0, 0, 0)
     outer.setSpacing(theme.Spacing.sm)
 

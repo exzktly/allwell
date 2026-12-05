@@ -120,7 +120,7 @@ class _RefreshOnShow(QObject):
             ctx = getattr(band, "_aw_ctx", None) if band is not None else None
             # The inspector left open opens on a section built on this visit (U21), once the show has settled: a
             # group is shown before the page under it has built what its tabs hold.
-            QTimer.singleShot(0, lambda c=ctx: inspector_service.retry(c))
+            QTimer.singleShot(0, obj, lambda c=ctx: inspector_service.retry(c))  # dropped with the group
             refresh(ctx)
         return False
 

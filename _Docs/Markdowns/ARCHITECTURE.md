@@ -654,8 +654,8 @@ the new one (`inspector_service.sync`, called from
 show and returning it on the next page that has. A section built on its first
 visit does not exist yet when `sync` runs, so a page found with nothing is not
 recorded as served, and `inspector_service.retry` asks again once the body is
-there — after the lazy build (`centre_view._build_pending`) and when the band's
-tab group is first shown (`band_fixed_actions`); without it the column the user
+there — after the lazy build (`centre_view._build_pending`) and whenever the band's
+tab group is shown (`band_fixed_actions`; with the inspector open a retry does nothing); without it the column the user
 left open stayed closed on every section built on its visit
 (`tests/test_the_inspector_follows_to_a_page_built_on_its_visit.py`, slow lane,
 through the real window in a process of its own). **In phone layout** it is what
@@ -1085,7 +1085,7 @@ step with the Controls sheet.
 **The Image Table** authors its grid through the builder shelf and acts on it
 through the action strip, neither of which is a `ControlBand` (its band is empty),
 and at the desk both sit above the grid — a desk's first screen, and on a phone two
-screens of drag-and-drop before the first image. At the desk a press of Generate
+screens of drag-and-drop before the first image. A press of Generate
 scrolls the page so the table's heading is at the top of its view
 (`tab_view.show_the_table`, after the pending layout requests have run, or the
 page is still its old height); a redraw an edit started leaves the page where it
@@ -19222,7 +19222,7 @@ of help, with the rest of what the page has to say behind a *More about this pag
 toggle (`tool_page(..., more=…)`, closed until pressed, so a phone shows the first
 card without scrolling past a paragraph; a tooltip would never show on a phone).
 `tests/test_a_tool_page_opens_with_a_short_help_line.py` holds every page's help
-line to 280 characters; `foot_row` builds the foot (`ui.page_chrome.ActionRow`: the reason the
+line to 190 characters; `foot_row` builds the foot (`ui.page_chrome.ActionRow`: the reason the
 primary action cannot run, any setting of how the run goes, "Add to queue", the
 tool's follow-ups, and the primary action last) and sets `page._run_btn` /
 `page._queue_btn`; `cards(outer, (title, first, last), …)` moves runs of the
@@ -23123,7 +23123,7 @@ The **Upload rail** counts wells off `[remote] ↑ …<well>.zip` lines, which u
 | `Notice` (`widgets/notice.py`) | The one notice, at three severities — *information* (the secondary ink), *attention* (amber), *failure* (red): a card with a rule down its left edge and a dot in the severity's colour, a **bold lead** and plain text, at most one button (`action_text`, a default button) and optionally a close symbol (`close_tip`, an `IconButton` ✕ whose tooltip names what closing means). The sentence wraps and the button moves under it on a narrow host, measured through height-for-width. Its colours come from `notice.qss`, keyed on the `severity` property and included in the application sheet. `ContextBanner` is an information notice whose button confirms and whose close cancels. `tests/test_notice_and_status_chip.py` reads the rule and dot colours off a grab. |
 | `StatusChip` (`widgets/status_chip.py`) | A neutral pill naming a state in words with a dot in its tone's colour: `neutral`, `running` (the accent — never amber), `done` (green), `attention` (amber), `failure` (red). Reports only; not pressable. Colours from `status_chip.qss`, keyed on `tone`. |
 | `LabelledField` (`widgets/labelled_field.py`) | A control with its label set outside it — above by default, beside with `above=False` — as one widget: a `QLabel` in the label role (`textRole="label"`, no colon) and the control, the label the control's buddy. The design language's only way to label a field; a label painted into a combo is what it replaces. `BandForm` (phone layout's Controls sheet) finds the label as the first widget of the field's box layout, as it finds `add_scope`'s caption, and moves it into its label column and back. `tests/test_labelled_field_and_form_grid.py`. |
-| `FormGrid` (`widgets/form_grid.py`) | A form as two columns: labels in one column `Metrics.form_label_w` wide, controls in the other, so every row's control starts at the same x. `add_row(label, *controls, help=…)` (several controls sit side by side, a line of help under them), `add_wide` for a control that labels itself, `add_eyebrow` for a group's name. Gaps 12 between rows, 16 between columns. A field with a width ceiling is held to the left of its cell: placed with no alignment its ceiling became the column's, and on a form of short fields alone the grid gave the spare width to the label column and every field sat at the form's far edge. For form pages and inspector pages. |
+| `FormGrid` (`widgets/form_grid.py`) | A form as two columns: labels in one column `Metrics.form_label_w` wide, controls in the other, so every row's control starts at the same x. `add_row(label, *controls, help=…)` (several controls sit side by side, a line of help under them), `add_wide` for a control that labels itself, `add_eyebrow` for a group's name. Gaps 12 between rows, 16 between columns. An empty third column takes the width the field column cannot: on a form of short fields alone the field column stops at the widest ceiling and the spare width lands at the form's right, where it once went to the label column and pushed every field to the far edge. A field is never aligned in its cell for this, because an aligned widget is sized to its hint and a 300 px ceiling then drew 125 px. For form pages and inspector pages. |
 | `SettlingScrollArea` (`widgets/settling_scroll_area.py`) | A resizable `QScrollArea` that answers each content resize once, never from inside its own answer. A plain one holding height-for-width content (a well plate) re-sizes it each time its vertical scroll bar comes or goes, synchronously, and at sizes where neither state is stable recurses until the stack overflows — Review's rail did, on the way to Plotting. Review's rail. `tests/test_settling_scroll_area.py`. |
 | `FooterScrollArea` (`widgets/footer_scroll_area.py`) | A `QScrollArea` with a pinned footer under the viewport; the viewport is shortened by the footer's height, which follows the footer's contents. The Analyze run footer. |
 | `TextCombo` (`widgets/text_combo.py`) | An editable combo with a line edit's text API (`text()`, `setText()`, `clear()`, `textChanged`, `textEdited`) whose list is only suggestions; `set_options` replaces them silently. It has no completer, so a typed prefix of a suggestion (`DAPI` beside `DAPI_405`) is kept as typed rather than completed inline to the listed name. The Analyze form's Segmentation and Cytoplasm channels, offering the channels in the Channels rows (`seg_params._refresh_seg_channel_options`, which also writes the line saying whether the typed name is one of them). |

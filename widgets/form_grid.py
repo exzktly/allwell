@@ -20,13 +20,11 @@ two text-role property values the application stylesheet styles (``ui/text_roles
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QSpacerItem, QWidget
 
 from ui import theme
 
 
-#: Qt's QWIDGETSIZE_MAX: a widget's maximum width when nothing caps it.
-_UNBOUNDED = 16_777_215
 
 
 class _ColumnLabel(QLabel):
@@ -59,6 +57,11 @@ class FormGrid(QWidget):
         # room every row's controls start at one edge, and on a narrow one the labels wrap rather than holding the
         # grid wider than the page.
         self._grid.setColumnStretch(1, 1)
+        # A third, empty column takes what the field column cannot: when every field has a ceiling (a form of short
+        # numbers) the field column stops at the widest ceiling and the spare width lands here, at the form's right,
+        # rather than in the label column, which pushed every field to the far edge away from its label. A field is
+        # never aligned in its cell for this: an aligned widget is sized to its hint, not grown to its ceiling.
+        self._grid.addItem(QSpacerItem(0, 0, QSizePolicy.Expanding, QSizePolicy.Minimum), 0, 2)
         self._label_width = label_width
         self._rows = 0
         # What was added, in order, so the grid can be laid out again in its other form: ("row", label, field,
@@ -130,8 +133,7 @@ class FormGrid(QWidget):
             # A field with a ceiling (a short number's 48 px) is held to the left of its cell. Placed with no
             # alignment its ceiling became the column's, and the grid gave the spare width to the label column:
             # on a form of short fields alone every field sat at the page's far edge, away from its label.
-            capped = field.maximumWidth() < _UNBOUNDED
-            self._grid.addWidget(field, self._rows, 1, Qt.AlignLeft | Qt.AlignVCenter if capped else Qt.Alignment())
+            self._grid.addWidget(field, self._rows, 1)
             self._rows += 1
         if note is not None:
             self._grid.addWidget(note, self._rows, 0 if self._phone else 1, 1, 2 if self._phone else 1)

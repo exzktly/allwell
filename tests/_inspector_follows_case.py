@@ -1,13 +1,13 @@
 """Run by ``tests/test_the_inspector_follows_to_a_page_built_on_its_visit.py`` in a process of its own: the real window,
 on a desk-sized screen, a dataset loaded, walked through the rail as a user (and the every-page tour) walks it.
-Prints one JSON object: for each section visited, whether the inspector is open and which tabs it has."""
+Prints one JSON object: for each section visited, whether the inspector is open and which tabs it has. Writes its
+dataset under the directory given as its one argument, which the test owns and removes."""
 
 from __future__ import annotations
 
 import json
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 
@@ -23,7 +23,7 @@ def main() -> None:
     rect = SCREENS["desk"]
     out: dict[str, object] = {}
     with FakeScreen(rect):
-        data, wells = build("mini", Path(tempfile.mkdtemp()))
+        data, wells = build("mini", Path(sys.argv[1]))
         win = start_window(qapp)
         win.show()
         pump(qapp)
@@ -45,6 +45,8 @@ def main() -> None:
                         "tabs": [k for k, _t in svc.TABS if insp.isTabEnabled(k)]}
 
         visit("Plotting")
+        # The band's help lines as build_centre lays them out (U24): one a line, not side by side.
+        out["notes_layout"] = type(ctx.widgets.get("_plotting_notes").layout()).__name__
         out["opened_on_plotting"] = svc.open_tab(ctx, "appearance")
         pump(qapp, 10, 100)
         out["open_after_opening"] = svc.is_open(ctx)

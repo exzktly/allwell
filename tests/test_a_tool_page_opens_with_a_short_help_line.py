@@ -1,7 +1,7 @@
 """A Datasets tool page opens with a line or two of help, the rest behind a toggle (UX review U24).
 
-Five pages — Concatenate, Convert CZI, Convert ND2, Zip Loose Folder and the Job Queue — opened with a paragraph of
-400 to 540 characters, nine lines on a phone, which pushed the page's first card below the fold.
+Ten pages opened with a paragraph of 240 to 540 characters — the longest, the Job Queue's, nine lines on a phone —
+which pushed the page's first card below the fold.
 ``datasets.core.tool_page`` takes the rest as *more*, shown under a "More about this page" toggle.
 """
 
@@ -15,8 +15,8 @@ from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 from datasets.core import tool_page as tp
 from tests._repo_scan import REPO_ROOT, parse_source
 
-#: The longest help line a page may open with: three lines in the desk's 720 px column, about five on a phone.
-HELP_LINE_MAX = 280
+#: The longest help line a page may open with: two lines in the desk's 720 px column, about three on a phone.
+HELP_LINE_MAX = 190
 
 
 def _help_lines():

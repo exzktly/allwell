@@ -75,7 +75,8 @@ class MergePlatesPage(LogPanelMixin, QWidget):
             self, "Merge Plates",
             "Join two different datasets along the well axis into one — the "
             "well-axis sibling of Concatenate Datasets, which joins the same dataset "
-            "across time. A well present in both is refused, not stitched: "
+            "across time.",
+            more="A well present in both is refused, not stitched: "
             "remap dataset 2's wells onto free positions first if they overlap.")
 
         self._build_equation_row(outer)

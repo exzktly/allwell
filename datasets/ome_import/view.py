@@ -186,7 +186,8 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self, "Convert OME-TIFF",
             "De-interleave a single packed OME-TIFF (every well, channel, "
             "z-plane and timepoint in one file) into a normal dataset folder of "
-            "per-well images. Enter the imaged well grid so each serpentine stage "
+            "per-well images.",
+            more="Enter the imaged well grid so each serpentine stage "
             "position gets its well label, then open the result in Analyze to "
             "process it.")
 

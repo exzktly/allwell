@@ -127,7 +127,7 @@ def build_centre(win, parent: QWidget) -> None:
         # The inspector followed the page change before this body existed and found nothing to show; left open by
         # the user, it opens on the body now built, once the build's own deferred work has run (U21).
         from review.core import inspector_service
-        QTimer.singleShot(0, lambda: inspector_service.retry(win._ctx))
+        QTimer.singleShot(0, win, lambda: inspector_service.retry(win._ctx))  # dropped if the window goes first
 
     win._ctx.runtime.centre.build_pending = _build_pending
 

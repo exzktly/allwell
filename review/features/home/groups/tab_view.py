@@ -219,7 +219,7 @@ def set_replicates_phone_form(ctx, on: bool) -> None:
     on = bool(on and unit)
     page = reg.get_or_none(PAGE_KEY)
     if page is not None and page.layout() is not None:
-        page.layout().setContentsMargins(0 if on else theme.Spacing.md, 0, 0, 0)
+        page.layout().setContentsMargins(0 if on else theme.Metrics.page_inset, 0, 0, 0)
     plate = reg.get_or_none("_rep_map_plate")
     if plate is not None:
         apply_plate_geometry(plate, role="canvas" if on else "editor")

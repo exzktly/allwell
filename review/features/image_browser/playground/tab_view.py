@@ -191,7 +191,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     app = ctx.window
     # No control band: every Playground control lives in the right-hand dock, and an empty band reads as a row
     # of missing controls (``widgets.page_body.build_bandless_body``). The body is a row: the canvas, then the dock.
-    body = build_bandless_body(parent, inset=theme.Spacing.md, horizontal=True)
+    body = build_bandless_body(parent, inset=theme.Metrics.page_inset, horizontal=True)
     on_change = partial(playground_on_change, ctx)
 
     # ── The controls dock (mounted on the right, below) ──────────────────────

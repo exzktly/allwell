@@ -109,6 +109,26 @@ def test_a_form_of_short_fields_keeps_them_beside_their_labels(qtbot, sheet):
     assert [_origin(w, form).x() for w in (fovs, stride, pick)] == [edge, edge, edge]
 
 
+def test_a_field_grows_to_its_ceiling_and_an_uncapped_one_fills_its_cell(qtbot, sheet):
+    """Holding a short field beside its label must not shrink a longer one: a field with a ceiling above its size hint
+    takes its ceiling, and a field with none takes the whole cell. Aligning every capped field left in its cell sized
+    each to its hint instead (a 300 px ceiling drew 125 px)."""
+    form = FormGrid()
+    qtbot.addWidget(form)
+    capped, free = QLineEdit(), QLineEdit()
+    capped.setMaximumWidth(300)
+    assert capped.sizeHint().width() < 300, "the ceiling must sit above the hint, or this measures nothing"
+    form.add_row("Name", capped)
+    form.add_row("Folder", free)
+    form.resize(900, 160)
+    form.show()
+    _settle()
+    edge = sheet.Metrics.form_label_w + form.layout().horizontalSpacing()
+    assert capped.width() == 300
+    assert free.width() == 900 - edge
+    assert _origin(capped, form).x() == _origin(free, form).x() == edge
+
+
 def test_the_phone_form_moves_a_label_set_above_its_control_into_its_column(qtbot, sheet):
     from widgets.control_band import ControlBand
 

@@ -8,7 +8,7 @@ nothing for it, with the wish to have it open kept (``InspectorHost.wanted``) â€
 built on its first visit. ``inspector_service.sync`` follows the page change before such a section exists, found no
 tab, and recorded the page as served, so nothing asked again once the section was built. The sync now forgets a page it
 found nothing on, and ``inspector_service.retry`` asks again after the build (``centre_view._build_pending``) and when
-the band's group is first shown (``band_fixed_actions``).
+the band's group is shown (``band_fixed_actions``).
 
 Driven through the real window in a process of its own (``tests/_inspector_follows_case.py``), on a desk-sized screen,
 walked through the rail in the order the review's tour took. ``loaded_app`` does not reproduce it: there the section
@@ -29,9 +29,9 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.slow
-def test_the_open_inspector_opens_on_a_section_built_on_this_visit():
+def test_the_open_inspector_opens_on_a_section_built_on_this_visit(tmp_path):
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": str(REPO)}
-    done = subprocess.run([sys.executable, "-m", "tests._inspector_follows_case"], cwd=REPO, env=env,
+    done = subprocess.run([sys.executable, "-m", "tests._inspector_follows_case", str(tmp_path)], cwd=REPO, env=env,
                           capture_output=True, text=True, timeout=600)
     lines = [ln for ln in done.stdout.splitlines() if ln.startswith("{")]
     assert lines, f"the case printed no result (exit {done.returncode}):\n{done.stderr[-3000:]}"
@@ -47,3 +47,5 @@ def test_the_open_inspector_opens_on_a_section_built_on_this_visit():
         assert "appearance" in seen[key]["tabs"], f"{key} offers an Appearance tab"
     # Closed by the user, it stays closed on the next section that has a tab for it.
     assert seen["smFISH"]["open"] is False
+    # The band's sentences stack under it through the real builder (``centre_view.notes_row``, U24).
+    assert seen["notes_layout"] == "QVBoxLayout"

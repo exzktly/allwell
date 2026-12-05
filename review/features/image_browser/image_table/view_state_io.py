@@ -12,6 +12,7 @@ import logging
 from typing import Any
 
 from core.safe import swallowed
+from review.features.image_browser.image_table._output_controls import GENERATE_LABEL, is_movie
 from review.features.image_browser.image_table.builder_view import builder_refresh
 # Module scope, like ``builder_refresh`` above: ``controller`` does not import this
 # module, so there is no cycle to work around and no reason to spend one of the
@@ -61,6 +62,9 @@ _DISPLAY_DEFAULTS = {
     "scale_bar_thickness_px": 4, "scale_bar_label": True,
     "label_mode": "none", "label_cells": "all", "label_img_corner": "tl",
     "label_font_px": 12, "label_color": "white", "label_bg": True,
+    # The Output row: what Generate makes, and the movie's settings.
+    "output": "table", "movie_fps": 4, "movie_fmt": "mp4",
+    "movie_cell_size": "standard", "movie_show_time": True,
 }
 
 
@@ -324,6 +328,7 @@ def apply_image_table(ctx, state: dict) -> None:
     _restore_spacing(ctx, state)
     _restore_display(ctx, state)
     _refresh_style_page(ctx)        # the style page shows what was just restored
+    _refresh_output_row(ctx)        # and the Output row, with Generate's label
     # What the table is *of* — before the shelf refresh below, which reads these
     # through ``spec_from_state``'s filters.
     _restore_scope(ctx, state)
@@ -354,6 +359,20 @@ def apply_image_table(ctx, state: dict) -> None:
     # it back to fresh-tab defaults. Reset to False once per dataset load in
     # load_controller.load_directory.
     ctx.runtime.image_table.restored_this_load = True
+
+
+def _refresh_output_row(ctx) -> None:
+    """Re-read the Output row and relabel Generate, when the page has been built.
+
+    A restored view state can switch Output; without this the row would show the
+    old mode and Generate would carry the other mode's label.
+    """
+    binder = ctx.widgets.get_or_none("_image_table_output_binder")
+    if binder is not None:
+        binder.refresh()
+    btn = ctx.widgets.get_or_none("_image_table_generate_btn")
+    if btn is not None:
+        btn.setText(GENERATE_LABEL["movie" if is_movie(ctx) else "table"])
 
 
 def _refresh_style_page(ctx) -> None:

@@ -98,21 +98,22 @@ def find_ffmpeg() -> str | None:
 
 
 def timepoint_axis_refusal(cells) -> str | None:
-    """Why this grid cannot be played as a movie, or ``None`` when it can.
+    """Why this layout cannot be played as a movie, or ``None`` when it can.
 
     The movie animates the timepoint, so every cell must be showing the same one
-    — the timepoint must be held in the Fixed panel, not laid out on a row or
-    column. A grid whose cells already show different timepoints would have each
-    of them overwritten by the frame's timepoint, turning a time-course layout
-    into several copies of the same picture, so it is refused instead.
+    — Timepoint must sit in the shelf's Fixed panel, not on Rows or Columns. A
+    layout whose cells already show different timepoints would have each of them
+    overwritten by the frame's timepoint, turning a time-course layout into
+    several copies of the same picture, so it is refused instead.
     """
     tps = {str(cell.get("tp") or "") for row in (cells or []) for cell in row}
     tps.discard("")
     if len(tps) > 1:
-        return ("Timepoint is laid out on the grid. A movie plays the timepoint, so "
-                "move Timepoint off the rows and columns (into Fixed) first.")
-    if not any(cell for row in (cells or []) for cell in row):
-        return "The Image Table is empty — Generate a grid first."
+        return ("Timepoint is on Rows or Columns. A movie plays the timepoints one per "
+                "frame, so drag Timepoint back to Fixed (or press its × on the shelf).")
+    if not any(cell.get("well") for row in (cells or []) for cell in row):
+        return ("The layout is empty. Put a root (Well, FOV) and its channels on Rows "
+                "or Columns, and pick wells on the plate.")
     return None
 
 
@@ -276,7 +277,7 @@ def even_dims(frame):
 
 @dataclass
 class MovieOptions:
-    """What the user chose in the Export movie dialog."""
+    """The movie's settings, as the Image Table's Output row holds them."""
 
     fmt: str = "mp4"
     fps: int = DEFAULT_FPS

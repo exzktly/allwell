@@ -4895,12 +4895,32 @@ Clear take the snapshot, its vector twin *and* its frame plan; taking only the
 PNG would leave the dataset folder accumulating captures for plots the gallery no
 longer lists, with nothing left to name them.
 
-#### An Image Table grid played over time: the movie export
+#### An Image Table layout played over time: Movie output
 
-**Share ▾ → Export movie…** writes the grid as an MP4 (H.264) or an animated
-GIF in which every cell keeps its well, channel and field and each frame redraws
-all of them at one timepoint. Three modules, split by the feature naming scheme:
+The **Output** switch above the action strip decides what **Generate** makes of
+the shelf's layout: *Table* draws it, *Movie* plays it over the timepoints into
+an MP4 (H.264) or an animated GIF, with Generate relabelled **Export movie…**.
+The movie reads `ctx.runtime.image_table.cells`, which the shelf rebuilds on
+every (debounced) edit without drawing (`build_layout.image_table_apply_spec`
+with `render=False`), so it never needs a drawn table; Generate's handler
+flushes the pending shelf edit first in both modes. Three modules, split by the
+feature naming scheme:
 
+* `image_table/_output_controls.py` — the Output row as specs: a SEGMENTED
+  *Output* and four movie settings visible only in Movie (frames per second,
+  format, cell size, the time label), bound to `ImageTableState.output` and
+  `movie_*` by their own binder (`_image_table_output_binder`) through
+  `OutputStore`, which normalises each value and, on a change of Output,
+  relabels Generate (`GENERATE_LABEL`) and redraws the shelf. The row sits inside
+  the action strip's block so it moves with Generate when a phone stacks the
+  actions at the top. MP4 is offered greyed, with its reason, when
+  `movie_compute.find_ffmpeg` finds nothing, and a saved MP4 choice is moved to
+  GIF on such a machine. The fields are saved with the display options
+  (`view_state_io._DISPLAY_DEFAULTS`), and a restore re-reads the row and
+  relabels Generate (`_refresh_output_row`). In Movie output the shelf's Fixed
+  Timepoint chip (`builder_view._build_fixed`) shows `▶ Timepoint · n of m ›`
+  in place of its value combo and opens the same tick list an axis root opens;
+  that filter is what decides the frames.
 * `image_table/_movie.py` — orchestration. `render_movie` walks the timepoints
   `grid_layout._axis_dim_values(ctx, "timepoint")` gives (every timepoint, or the
   ticked ones when the timepoint filter is set), moves a *copy* of each cell to
@@ -4914,9 +4934,10 @@ all of them at one timepoint. Three modules, split by the feature naming scheme:
   reusing them would play that one picture under every other frame's label
   (`tests/test_image_table_movie_export.py` serves the stale map a grey no
   timepoint has and requires it never to appear). `image_table_export_movie` is
-  the menu entry: refusal, options dialog, save dialog, then a modal cancellable
-  `QProgressDialog` pumping the event loop per frame, the pattern every Image
-  Table export uses on the GUI thread.
+  what Generate calls in Movie output: `movie_refusal` (which names the shelf
+  action that fixes each refusal), the settings from `movie_options`, a save
+  dialog, then a modal cancellable `QProgressDialog` pumping the event loop per
+  frame, the pattern every Image Table export uses on the GUI thread.
 * `image_table/movie_compute.py` — Qt-free. `timepoint_axis_refusal` refuses a
   grid whose cells already show different timepoints (a time-course laid along an
   axis would collapse into copies of one picture); `box_for` / `fit_to_box` /
@@ -4937,9 +4958,6 @@ all of them at one timepoint. Three modules, split by the feature naming scheme:
   system locations a Finder-launched macOS app cannot see on its `PATH`. No
   ffmpeg is a dependency of the app: without one, MP4 is offered greyed with the
   reason and GIF still works.
-* `image_table/movie_view.py` — the options dialog, built from control specs
-  bound to a `DialogState` (format, frames per second, cell size from the same
-  three steps as Save to Saved Plots' quality presets, and the time label).
 
 #### Recent datasets
 

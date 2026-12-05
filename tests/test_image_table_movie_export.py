@@ -1,4 +1,4 @@
-"""Image Table ▸ Share ▸ Export movie… plays the grid over its timepoints.
+"""Image Table in Movie output: Generate plays the layout over its timepoints.
 
 Each test is written against the wrong implementation that would otherwise
 pass it:
@@ -12,6 +12,10 @@ pass it:
   counted — a black square would be indistinguishable from a dark field;
 * a grid that already lays timepoints along an axis is **refused**, not
   silently flattened into copies of one picture;
+* the movie is made from the layout alone — no test here ever draws the table,
+  because Generate in Movie output does not;
+* the **Output** switch is pressed as a user presses it, on the page's real
+  builder, and Generate then exports the movie instead of drawing the table;
 * a cancelled export leaves **no file** — a half-written movie reads as a
   finished one;
 * the timepoint **filter** is honoured — a movie of every timepoint would pass a
@@ -166,7 +170,7 @@ def test_a_cell_without_an_image_is_a_named_grey_placeholder(tmp_path, sources):
 def test_a_grid_with_timepoints_on_an_axis_is_refused(tmp_path, sources):
     cells = [[_cell("A01", tp="0h"), _cell("A01", tp="24h")]]
     out = tmp_path / "m.gif"
-    with pytest.raises(ValueError, match="Timepoint is laid out on the grid"):
+    with pytest.raises(ValueError, match="Timepoint is on Rows or Columns"):
         MV.render_movie(_ctx(cells), out, M.MovieOptions(fmt="gif"))
     assert not out.exists()
     assert sources.loads == []
@@ -289,44 +293,140 @@ def test_mp4_has_one_frame_per_timepoint_at_even_size(tmp_path, sources):
     assert int(info["width"]) % 2 == 0 and int(info["height"]) % 2 == 0
 
 
-# ── the dialog ───────────────────────────────────────────────────────────────
+# ── the Output row and Generate, through the page's real builder ─────────────
 
-def test_the_dialog_greys_mp4_without_ffmpeg_and_returns_what_was_chosen(qtbot):
-    from PySide6.QtWidgets import QComboBox
+def _segment(ctx, text):
+    """A segment of the Output switch itself — not any button with that text: the
+    action strip's **Table** menu button has the same label."""
+    from PySide6.QtWidgets import QToolButton
 
-    from review.features.image_browser.image_table.movie_view import NO_FFMPEG_TIP, MovieDialog
-
-    dlg = MovieDialog(None, has_ffmpeg=False, n_frames=3)
-    qtbot.addWidget(dlg)
-    fmt = next(cb for cb in dlg.findChildren(QComboBox) if cb.itemData(0) == "mp4"
-               or cb.itemText(0).startswith("MP4"))
-    item = fmt.model().item(0)
-    assert not item.isEnabled()
-    assert item.toolTip() == NO_FFMPEG_TIP or NO_FFMPEG_TIP in (fmt.itemData(0, 3) or "")
-    assert dlg.options().fmt == "gif"
-
-    size = next(cb for cb in dlg.findChildren(QComboBox) if cb is not fmt)
-    size.setCurrentIndex(size.count() - 1)          # what a user does: pick "Large"
-    assert dlg.options().cell_size == "high"
-    assert dlg.options().cell_max_px == M.CELL_SIZE_PRESETS["high"]
+    switch = ctx.widgets.get("_image_table_output")
+    return next(b for b in switch.findChildren(QToolButton) if b.text() == text)
 
 
-def test_the_share_menus_export_movie_runs_the_movie_export(qtbot, monkeypatch):
-    """Built through the page's real builder (CLAUDE.md §7.8 rule 3) and pressed."""
-    from PySide6.QtWidgets import QToolButton, QWidget
+def _built_tab(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QWidget
 
+    from review.features.image_browser.image_table import _output_controls as OC
     from review.features.image_browser.image_table import tab_view
     from tests._minimal_shell import minimal_shell
 
+    monkeypatch.setattr(OC.M, "find_ffmpeg", lambda: "/usr/bin/ffmpeg")
     ctx, window = minimal_shell(qtbot)
     host = QWidget()
     window.setCentralWidget(host)
     calls = []
-    monkeypatch.setattr(tab_view, "image_table_export_movie", lambda c: calls.append(c))
+    monkeypatch.setattr(tab_view, "image_table_export_movie", lambda c: calls.append(("movie", c)))
+    monkeypatch.setattr(tab_view, "image_table_generate", lambda c, **k: calls.append(("table", c)))
     tab_view.build_image_table_tab(ctx, host)
+    return ctx, host, calls
+
+
+def test_generate_draws_the_table_by_default(qtbot, monkeypatch):
+    ctx, host, calls = _built_tab(qtbot, monkeypatch)
+    btn = ctx.widgets.get("_image_table_generate_btn")
+    assert btn.text() == "Generate"
+    btn.click()
+    assert calls == [("table", ctx)]
+
+
+def test_choosing_movie_makes_generate_export_the_movie(qtbot, monkeypatch):
+    """Pressed as a user presses it: the Movie segment, then the same button."""
+    ctx, host, calls = _built_tab(qtbot, monkeypatch)
+    _segment(ctx, "Movie").click()
+    assert ctx.state.image_table.output == "movie"
+    btn = ctx.widgets.get("_image_table_generate_btn")
+    assert btn.text() == "Export movie…"
+    btn.click()
+    assert calls == [("movie", ctx)]           # and the table was not drawn
+    _segment(ctx, "Table").click()
+    assert btn.text() == "Generate"
+
+
+def test_the_movie_settings_show_only_in_movie_output(qtbot, monkeypatch):
+    ctx, host, _calls = _built_tab(qtbot, monkeypatch)
+    fps = ctx.widgets.get("_image_table_movie_fps")
+    assert not fps.isVisibleTo(host)
+    _segment(ctx, "Movie").click()
+    assert fps.isVisibleTo(host)
+    fps.setValue(12)                            # what typing a new rate does
+    assert ctx.state.image_table.movie_fps == 12
+    from review.features.image_browser.image_table._movie import movie_options
+    assert movie_options(ctx).fps == 12
+
+
+def test_a_restored_view_state_shows_its_output_on_the_row_and_on_generate(qtbot, monkeypatch):
+    from review.features.image_browser.image_table import view_state_io as VS
+
+    ctx, host, _calls = _built_tab(qtbot, monkeypatch)
+    ctx.state.image_table.output = "movie"          # what restoring a saved Movie view does
+    VS._refresh_output_row(ctx)
+    assert ctx.widgets.get("_image_table_generate_btn").text() == "Export movie…"
+    assert ctx.widgets.get("_image_table_output").currentData() == "movie"
+    assert VS._snapshot_display(ctx)["output"] == "movie"
+
+
+def test_the_share_menu_no_longer_carries_the_movie(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QToolButton
+
+    ctx, host, _calls = _built_tab(qtbot, monkeypatch)
     share = [b for b in host.findChildren(QToolButton) if b.property("bandRole") == "share"]
-    assert len(share) == 1
-    titles = [a.text() for a in share[0].menu().actions()]
-    assert titles.index("Export movie…") == titles.index("Export to PowerPoint…") + 1
-    next(a for a in share[0].menu().actions() if a.text() == "Export movie…").trigger()
-    assert calls == [ctx]
+    assert "Export movie…" not in [a.text() for a in share[0].menu().actions()]
+
+
+def test_mp4_is_greyed_and_a_saved_mp4_falls_back_to_gif_without_ffmpeg(qtbot):
+    from PySide6.QtWidgets import QWidget
+
+    from review.features.image_browser.image_table._output_controls import NO_FFMPEG_TIP, build_output_row
+    from tests._minimal_shell import minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    ctx.state.image_table.movie_fmt = "mp4"
+    host = QWidget()
+    window.setCentralWidget(host)
+    build_output_row(ctx, host, has_ffmpeg=False)
+    assert ctx.state.image_table.movie_fmt == "gif"
+    combo = ctx.widgets.get("_image_table_movie_fmt")
+    mp4 = combo.findData("mp4")
+    item = combo.model().item(mp4)
+    assert not item.isEnabled()
+    assert item.toolTip() == NO_FFMPEG_TIP
+
+
+def test_movie_output_turns_the_fixed_timepoint_into_its_frame_picker(qtbot, monkeypatch):
+    """In Movie output the Fixed Timepoint stops pinning one value and says how many play."""
+    from PySide6.QtWidgets import QComboBox, QToolButton
+
+    from review.features.image_browser.image_table import builder_view as BV
+
+    monkeypatch.setattr(BV, "_timepoint_options", lambda _ctx: list(TPS))
+    ctx, host, _calls = _built_tab(qtbot, monkeypatch)
+    fixed = ctx.runtime.image_table.fixed_panel_body
+    # Table: Timepoint is pinned with a value combo, and no frame picker exists.
+    BV.builder_refresh(ctx)
+    assert not [b for b in fixed.findChildren(QToolButton) if b.text().startswith("▶")]
+    assert fixed.findChildren(QComboBox)
+    _segment(ctx, "Movie").click()
+    pick = [b for b in fixed.findChildren(QToolButton) if b.text().startswith("▶")]
+    assert [b.text() for b in pick] == ["▶ Timepoint · all 3 ›"]
+    BV.apply_root_filter(ctx, "timepoint", {"0h", "24h"})
+    pick = [b for b in fixed.findChildren(QToolButton) if b.text().startswith("▶")]
+    assert [b.text() for b in pick] == ["▶ Timepoint · 2 of 3 ›"]
+
+
+# ── refusals say what to do on the shelf ─────────────────────────────────────
+
+def test_an_empty_layout_is_refused_without_mentioning_generate(sources):
+    from review.features.image_browser.image_table._movie import movie_refusal
+
+    ctx = _ctx([[{"well": "", "chan": "", "tp": "", "fov": ""}]])
+    msg = movie_refusal(ctx)
+    assert msg.startswith("The layout is empty")
+    assert "Generate" not in msg
+
+
+def test_a_timepoint_on_an_axis_is_refused_with_the_shelf_fix(sources):
+    from review.features.image_browser.image_table._movie import movie_refusal
+
+    ctx = _ctx([[_cell("A01", tp="0h"), _cell("A01", tp="24h")]])
+    assert "drag Timepoint back to Fixed" in movie_refusal(ctx)

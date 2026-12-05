@@ -1,4 +1,4 @@
-"""Image Table ▸ Share ▸ Export movie… — the grid played over time.
+"""Image Table in Movie output: the layout played over time.
 
 Every cell of the grid keeps its well, channel and field; each frame of the
 movie redraws all of them at one timepoint, through the same per-cell renderer
@@ -34,7 +34,6 @@ from review.features.image_browser.image_table import movie_compute as M
 from review.features.image_browser.image_table.controller import _prefetch_cell_arrays
 from review.features.image_browser.image_table.export import export_cell_rgb
 from review.features.image_browser.image_table.grid_layout import _axis_dim_values
-from review.features.image_browser.image_table.movie_view import ask_movie_options
 from review.features.image_browser.image_table.image_compose import (
     OVERLAY_CHAN,
     _load_chrome_font,
@@ -121,8 +120,7 @@ def render_movie(ctx, path, opts: M.MovieOptions, *, ffmpeg: str | None = None,
         raise ValueError(refusal)
     tps = movie_timepoints(ctx)
     if len(tps) < 2:
-        raise ValueError("A movie needs at least two timepoints, and this dataset "
-                         f"(or the timepoint filter) gives {len(tps)}.")
+        raise ValueError(movie_refusal(ctx) or "A movie needs at least two timepoints.")
 
     cache = ctx.state.image_table.image_cache
     if not isinstance(cache, dict):
@@ -194,25 +192,52 @@ def _progress_dialog(ctx, total: int) -> Any | None:
         return None
 
 
-def image_table_export_movie(ctx) -> None:
-    """Share ▸ Export movie…: ask for options and a file, then write the movie."""
-    from PySide6.QtWidgets import QApplication
+def movie_options(ctx) -> M.MovieOptions:
+    """The movie settings the Output row holds (``ImageTableState.movie_*``)."""
+    st = ctx.state.image_table
+    return M.MovieOptions(
+        fmt=str(getattr(st, "movie_fmt", "mp4") or "mp4"),
+        fps=int(getattr(st, "movie_fps", M.DEFAULT_FPS) or M.DEFAULT_FPS),
+        cell_size=str(getattr(st, "movie_cell_size", M.DEFAULT_CELL_SIZE) or M.DEFAULT_CELL_SIZE),
+        show_time=bool(getattr(st, "movie_show_time", True)),
+    )
 
+
+def movie_refusal(ctx) -> str | None:
+    """Why the current layout cannot be exported as a movie, or ``None``."""
     cells = getattr(ctx.runtime.image_table, "cells", None) or []
     refusal = M.timepoint_axis_refusal(cells)
-    tps = movie_timepoints(ctx) if not refusal else []
-    if not refusal and len(tps) < 2:
-        refusal = (f"A movie needs at least two timepoints; the timepoint list gives {len(tps)}.")
+    if refusal:
+        return refusal
+    n = len(movie_timepoints(ctx))
+    if n < 2:
+        return (f"A movie needs at least two timepoints, and the Timepoint filter leaves {n}. "
+                "Open Timepoint on the shelf's Fixed panel and tick more.")
+    return None
+
+
+def image_table_export_movie(ctx, *, ffmpeg: str | None = None) -> None:
+    """Generate in Movie output: ask where to save, then write the movie.
+
+    The layout is the shelf's and the settings are the Output row's; nothing
+    has to be drawn first, because every frame is rendered here from the cells.
+    The caller flushes any debounced shelf edit before calling, as Generate does.
+    """
+    from PySide6.QtWidgets import QApplication
+
+    refusal = movie_refusal(ctx)
     if refusal:
         QMessageBox.information(ctx.window, "Export movie", refusal)
         return
-
-    ffmpeg = M.find_ffmpeg()
-    opts = ask_movie_options(ctx.window, has_ffmpeg=bool(ffmpeg), n_frames=len(tps))
-    if opts is None:
-        return
+    opts = movie_options(ctx)
+    if ffmpeg is None:
+        ffmpeg = M.find_ffmpeg()
     if opts.fmt == "mp4" and not ffmpeg:
+        QMessageBox.information(ctx.window, "Export movie",
+                                "MP4 needs ffmpeg, and none was found, so this movie is saved "
+                                "as a GIF. Install ffmpeg to save MP4.")
         opts.fmt = "gif"
+    tps = movie_timepoints(ctx)
 
     data_dir = ctx.state.dataset.data_dir
     initial = str(Path(data_dir) / f"image_table.{opts.fmt}") if data_dir else f"image_table.{opts.fmt}"

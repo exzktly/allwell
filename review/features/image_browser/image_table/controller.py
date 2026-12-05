@@ -1012,7 +1012,7 @@ def image_table_generate(ctx, *, retry_missing: bool = False) -> None:
     # Axis labels + inter-group spacing that mirror the builder's nesting.
     if plan is not None:
         _facet.render_facet_chrome(grid, plan)
-    with swallow("image table: colour key"):
+    with swallow("image table: color key"):
         add_colour_key(ctx, cells, grid, sz)
 
     ctx.state.image_table.last_render = rendered

@@ -1150,9 +1150,9 @@ def refresh_sidebar_map_now(ctx) -> None:
     app = ctx.window  # transitional bridge (A3)
     """Push current selection / rep-set state onto the sidebar plate widget.
 
-    Rep-set mode: each set's wells take that set's colour (muted when the
+    Rep-set mode: each set's wells take that set's color (muted when the
     set is hidden); the plate runs in "passive" mode so clicks toggle a
-    set's visibility. Per-well mode: selected wells take the accent colour
+    set's visibility. Per-well mode: selected wells take the accent color
     and the plate runs in "select" mode (drag-to-select). Wells with no
     loaded data are disabled. The count / group-hint labels are updated
     exactly as before.

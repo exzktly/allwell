@@ -52,7 +52,7 @@ def test_a_coloured_image_is_refused_by_name(tmp_path):
     rgb[10:20, 10:30, 1] = 200        # a green square: the planes differ
     path = tmp_path / "exp_GFP_A01_f1_t0.tif"
     tifffile.imwrite(path, rgb, photometric="rgb")
-    with pytest.raises(ValueError, match="colour image") as caught:
+    with pytest.raises(ValueError, match="color image") as caught:
         frame, _ = load_2d_gray_with_ceiling(path)
         assert frame.shape == (H, W), f"read as a {frame.shape} strip"
     message = str(caught.value)

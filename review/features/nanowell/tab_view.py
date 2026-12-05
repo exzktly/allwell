@@ -71,7 +71,7 @@ _LAYERS = (("nanowells", "Nanowells", "Each nanowell, filled by the metric or ou
                                 "Addresses is on) wherever it is drawn large enough to hold it."),
            ("cells", "Cells", "A dot at the centre of each cell the run counted, from its cell table. A cell's "
                               "outline is drawn on the selected nanowell's crops, where it is large enough to read."),
-           ("tiles", "Tiles", "Each tile's placement, coloured by how the run placed it, with its residual."),
+           ("tiles", "Tiles", "Each tile's placement, colored by how the run placed it, with its residual."),
            ("anchor", "Anchor", "The anchor set by hand, and what the grid record says about addressing this "
                                 "timepoint; with it on, Set anchor is offered."),
            ("record", "Run record", "The grid record of this timepoint and a line for every other, beside the figure."),

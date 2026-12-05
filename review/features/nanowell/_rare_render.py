@@ -389,7 +389,7 @@ def draw_hc(ax, unit, *, heading: bool = True) -> None:
         head = f"Higher Criticism: p = {p:.3g}{floor}"
     else:
         head = "Higher Criticism: no group p"
-    sub = f"colour: {unit.treatment} wells · grey: control"
+    sub = f"color: {unit.treatment} wells · grey: control"
     lines = [*([head] if heading else []), sub,
              *(textwrap.wrap(f"no HC score: {'; '.join(missing)}", 70) if missing else [])]
     _title(ax, "\n".join(lines))

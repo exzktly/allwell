@@ -347,7 +347,7 @@ def test_a_map_page_s_display_page_holds_what_left_its_band(qtbot, mini_dataset,
 
 
 def test_an_ampersand_in_a_panel_s_title_is_drawn_as_written(qtbot):
-    """A button reads a lone "&" as the mark of its shortcut letter: "Colour & split" was drawn "Colour _split", the
+    """A button reads a lone "&" as the mark of its shortcut letter: "Color & split" was drawn "Colour _split", the
     ampersand dropped and the space under it underlined. The button doubles it, and a phone form's label, a QLabel,
     reads it back single."""
     from PySide6.QtWidgets import QWidget
@@ -358,13 +358,13 @@ def test_an_ampersand_in_a_panel_s_title_is_drawn_as_written(qtbot):
     host = QWidget()
     qtbot.addWidget(host)
     band = ControlBand(host)
-    button, _content, _layout = panels.make_popover_button("Colour & split", band, tab="data")
+    button, _content, _layout = panels.make_popover_button("Color & split", band, tab="data")
     band.add_action(button)
-    assert button.text() == "Colour && split ›"
+    assert button.text() == "Color && split ›"
     band.setForm(True)
     from PySide6.QtWidgets import QLabel
 
-    assert "Colour & split" in [label.text() for label in band.findChildren(QLabel)]
+    assert "Color & split" in [label.text() for label in band.findChildren(QLabel)]
 
 
 def test_multivariate_s_standardize_is_on_its_features_page(qtbot, mini_dataset):

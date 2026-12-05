@@ -466,14 +466,14 @@ def restore(ctx, state: dict, *, prefer_home: bool = False) -> list[str]:
         try:
             ctx.state.plot.line_color_mode = str(state["line_color_mode"])
         except Exception:
-            failed.append("line colours")
+            failed.append("line colors")
             swallowed()
 
     if str(state.get("response_color_mode")) in RESPONSE_COLOR_MODES:
         try:
             ctx.state.plot.response_color_mode = str(state["response_color_mode"])
         except Exception:
-            failed.append("response curve colours")
+            failed.append("response curve colors")
             swallowed()
 
     if "show_value_labels" in state:

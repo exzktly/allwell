@@ -145,7 +145,7 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="dimred_method", kind=k.CHOICE, label="Method", place=k.band("dimred"),
                 bind="multivariate.dimred_method", options=_dimred_options, visible=_in(mv_state.MODE_DIMRED),
                 registry="_mv_method_cb"),
-    ControlSpec(id="color_by", kind=k.CHOICE, label="Colour by", place=k.band("dimred"),
+    ControlSpec(id="color_by", kind=k.CHOICE, label="Color by", place=k.band("dimred"),
                 bind="multivariate.color_by", options=tuple(Option(key, label) for key, label in COLOR_BY),
                 visible=_in(mv_state.MODE_DIMRED), registry="_mv_color_cb"),
     # Clustering: method + count + linkage (hierarchical only).

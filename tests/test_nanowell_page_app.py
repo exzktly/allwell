@@ -163,7 +163,7 @@ def test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_ban
     nwc.set_axis(ctx, "wells")
     from tests._fold_change_page import open_row, spec_widget
 
-    colour = spec_widget(open_row(ctx, "Colour & split"), "decor_colour_by")
+    colour = spec_widget(open_row(ctx, "Color & split"), "decor_colour_by")
     colour.setCurrentIndex(colour.findData("line"))
     assert ctx.state.plot.colour_by_variable == "line"
     # The band's page shows it too: opened, it reads the same state.

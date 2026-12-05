@@ -232,7 +232,7 @@ def guide_for(item, hint: Hint, *, index: int, total: int, armed: bool, left_out
         problem = (f"{n} at this timepoint did not land on themselves at the reference"
                    f"{' (' + '; '.join(causes) + ')' if causes else ''}, so they are left out of comparisons over "
                    "time. The rest are used.")
-        action = ("Nothing to click. The map colours each nanowell by status and is centred on the ones left out: "
+        action = ("Nothing to click. The map colors each nanowell by status and is centred on the ones left out: "
                   "check they are the ones that moved (a whole tile left out was placed a lattice step off). Press "
                   "Looks right — next when you have seen them.")
         then = (f"No re-run is needed: the left-out nanowells already stay out of every join. {after}.")

@@ -368,7 +368,7 @@ class FrameCollector:
         if key is not None:
             png = _encode_png(key[0])
             if png:
-                frames.append(ImageFrame(name="Colour key", rect=Rect(0.0, fig_h, fig_w, key[1]), png=png))
+                frames.append(ImageFrame(name="Color key", rect=Rect(0.0, fig_h, fig_w, key[1]), png=png))
                 fig_h += key[1]
         return FramedGrid(width_in=fig_w, height_in=fig_h,
                           frames=tuple(frames), labels=labels)

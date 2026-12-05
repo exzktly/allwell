@@ -774,7 +774,7 @@ def test_the_figure_draws_counts_and_fold_changes_not_p_values_and_logarithms():
     assert counts == ["0/60", "0/60", "0/60", "4/60", "4/60"]
     assert not any(t.get_text().startswith("p=") for t in exceed.texts)
     assert exceed.get_ylim()[0] == 0
-    assert hc_ax.get_title() == "colour: drug wells · grey: control"          # its p is in its row and caption
+    assert hc_ax.get_title() == "color: drug wells · grey: control"          # its p is in its row and caption
     heads = [t.get_text().replace("\n", " ") for t in fig.texts if t.get_gid() == "nw-rare-unit"]
     assert heads and heads[0].startswith("drug: cannot be decided with these wells — with 3 + 2 wells the regression") and "8 of 120" in heads[0]
     # The deciding test's p is in its own row's heading, and in the caption of each of its panels.
@@ -1196,7 +1196,7 @@ def test_a_well_whose_top_nanowells_are_past_every_control_is_marked_as_having_n
     marks = {t.get_gid(): t.get_text() for t in shared.texts if str(t.get_gid()).startswith("rare-hc-peak-missing:")}
     assert marks == {f"rare-hc-peak-missing:{w.key}": "no HC score" for w in unit.treated}
     title = _panel(fig, "nw-rare-panel:hc:0").get_title().replace("\n", " ")
-    assert title.startswith("colour: drug wells · grey: control no HC score: ")
+    assert title.startswith("color: drug wells · grey: control no HC score: ")
     for w in unit.treated:
         assert f"{w.key.split(':', 1)[-1]} (its most extreme nanowells are past all but a few control values" in title
     # A well that simply has nothing extreme is not blamed on the controls.

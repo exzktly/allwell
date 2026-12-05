@@ -6271,6 +6271,19 @@ DESIGN_GUARD_CASES = {
     "color_spelling": ("tests.test_color_is_the_one_spelling", "test_the_interface_spells_it_color",
                        'def build(b):\n    b.setToolTip("Pick the colour of the outline")\n',
                        'def build(b, s):\n    b.setToolTip("Pick the color of the outline")\n    s["colour_by"] = 1\n'),
+    # The evasions that held 101 sites past the first version of the guard: a spec's label, a section name, a
+    # figure's note. The clean side holds a saved key and a style sheet's comment, which are not words.
+    "color_spelling_spec_label": ("tests.test_color_is_the_one_spelling", "test_the_interface_spells_it_color",
+                                  'SPEC = ControlSpec(id="by", label="Colour by", place=k.band("x"))\n',
+                                  'SPEC = ControlSpec(id="by", label="Color by", place=k.band("x"))\n'),
+    "color_spelling_section": ("tests.test_color_is_the_one_spelling", "test_the_interface_spells_it_color",
+                               'SPEC = ControlSpec(id="cmap", label="Map", place=k.appearance("Colours"))\n',
+                               'SPEC = ControlSpec(id="cmap", label="Map", place=k.appearance("Colors"))\n'
+                               'CONFIG = {"colour": 1, "key": "segmentation/colour/a"}\n'),
+    "color_spelling_figure_note": ("tests.test_color_is_the_one_spelling", "test_the_interface_spells_it_color",
+                                   'def draw(ax, n):\n    ax.text(0, 0, f"Dots coloured by {n}")\n',
+                                   'def draw(ax, n):\n    ax.text(0, 0, f"Dots colored by {n}")\n'
+                                   '    return "QLabel { color: red; } /* the canvas colour */"\n'),
     # A page named in prose keeps its name's capitals; any other capital mid-sentence is Title Case.
     "sentence_case_page_name": ("tests.test_labels_are_sentence_case",
                                 "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",

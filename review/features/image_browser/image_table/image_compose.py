@@ -1003,7 +1003,7 @@ def colour_keys(ctx, cells) -> list:
         n = len(wells[chan])
         if spec.get("auto_per_cell") or lo is None or hi is None:
             lo = hi = None
-            scope = "each cell scaled to its own range: colours are not comparable between cells"
+            scope = "each cell scaled to its own range: colors are not comparable between cells"
         elif spec.get("lut_min") is not None or spec.get("lut_max") is not None:
             scope = "a fixed window, the same for every cell"
         else:

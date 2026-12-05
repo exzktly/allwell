@@ -376,7 +376,7 @@ def test_a_list_row_s_caption_given_room_is_drawn_whole(qapp, pixels):
 
     from widgets.list_row import caption_fit
 
-    for caption in ("Layers", "Display range", "Colour & split", "Fold change", "Statistics"):
+    for caption in ("Layers", "Display range", "Color & split", "Fold change", "Statistics"):
         font = QFont()
         font.setPixelSize(pixels)
         _keep, shown = caption_fit(font, caption, "", 380, 8)

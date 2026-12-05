@@ -89,7 +89,7 @@ DECLARATION_ROLES: tuple[DeclarationRole, ...] = (
         key="variables",
         tab="Variables",
         question="What did you change across the plate?",
-        effect="Pools, colours, splits",
+        effect="Pools, colors, splits",
         role=("A variable is something you changed across the plate — cell "
               "line, dose, the timepoint you treated at. Name it, list its "
               "values in order, then fill them onto the wells."),

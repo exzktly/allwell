@@ -191,16 +191,16 @@ offered beside it: open the dataset button at the top of Review's sidebar and
 choose **Palette: Grey** or **Palette: Blue**. The choice is remembered, and it
 applies the next time All-Well starts — the menu says so under the two entries.
 For one launch only, `--theme blue` (or `ALLWELL_THEME=blue`) overrides the
-remembered choice. The two palettes differ only in colour; both keep the same
+remembered choice. The two palettes differ only in color; both keep the same
 layout, control sizes and spacing. Nothing about a dataset or an export changes
-with it: the well colours that identify samples, and the white-background
+with it: the well colors that identify samples, and the white-background
 palette figures are exported in, are the same in either.
 
-The well colours were redrawn so that every one reads against the dark plot
+The well colors were redrawn so that every one reads against the dark plot
 background, and wells you select together — neighbours along a row or down a
-column — stay distinguishable, including for colour-blind readers. A selection
-whose colour is already saved with a dataset keeps it; selections made from now
-on take the new colours, so a dataset saved before the change can show both.
+column — stay distinguishable, including for color-blind readers. A selection
+whose color is already saved with a dataset keeps it; selections made from now
+on take the new colors, so a dataset saved before the change can show both.
 
 The pipeline alone (no GUI) can be invoked directly — useful for CI or
 batch processing on headless workers. `--input_dir` must hold one `<WELL>.zip`
@@ -642,7 +642,7 @@ What each class asks of you:
   click the middle of the central square — on the ring when the ring is on it — and the anchor is saved and, after
   a moment, the next one opens. An anchor you set comes before anything the run found itself, so this also fixes a
   timepoint whose square the run picked wrongly. If you cannot find the square, press **Skip**;
-- **partial** opens on the *Identity* view's Distance map, coloured by status and centred on the nanowells it leaves
+- **partial** opens on the *Identity* view's Distance map, colored by status and centred on the nanowells it leaves
   out. Nothing needs fixing — those nanowells already stay out of every comparison over time — so check they are the
   ones that moved (a whole tile left out was placed a lattice step off) and press **Looks right — next**;
 - **not located** opens on the montage with Set anchor off, since an anchor cannot change it: if the well holds no
@@ -1008,10 +1008,10 @@ same way, so you never have to pick the inner one:
   `<selected folder>/out`.
 
 **Each image is one greyscale frame.** A multi-page image is read as its first
-page. An image saved as RGB whose three colour planes are identical — a grey
-frame a program exported as colour — is read as that grey frame. An image whose
-colour planes differ has no single intensity per pixel, so the field it belongs
-to fails with `… is a colour image` in the run's `errors/` folder, naming the
+page. An image saved as RGB whose three color planes are identical — a grey
+frame a program exported as color — is read as that grey frame. An image whose
+color planes differ has no single intensity per pixel, so the field it belongs
+to fails with `… is a color image` in the run's `errors/` folder, naming the
 file: export each channel as its own greyscale image.
 
 **Loose images and per-well folders are not analysis input.** If the selected
@@ -1463,8 +1463,8 @@ you type.
 
 The editor's other mode, **Assign wells to a blank**, is where the pairing
 itself is drawn: the wells you named appear in a list, you pick one, and you
-drag across the wells it corrects. Each blank's block takes its own colour, and
-the blank is drawn in that colour but darker, and marked, so you can tell the
+drag across the wells it corrects. Each blank's block takes its own color, and
+the blank is drawn in that color but darker, and marked, so you can tell the
 reference from the wells it is correcting.
 
 A line under the plate says how many wells no blank has claimed yet: those are
@@ -2556,23 +2556,23 @@ recently. The log line for a folder the automatic clean-up kept says the same.
 - Click **Run** (in the footer under the form). While the run is going,
   **Suspend** and **Stop** take its place; they are not shown while nothing is
   running. The log streams the pipeline's stdout/stderr live.
-- The **plate map** above the log colours each well by the stage it has reached.
-  The colours are warm grey (pending), gold (uploaded, remote runs only), plum
+- The **plate map** above the log colors each well by the stage it has reached.
+  The colors are warm grey (pending), gold (uploaded, remote runs only), plum
   (processing), blue (processed, or on the server for a remote run) and forest
   green (complete or downloaded). A well with a problem is white and says which
   problem with its mark: a red `✕` (failed) or a dark `!` (partial or
-  unfinished). The colours are chosen to stay distinguishable with red/green
-  colour blindness — complete and processing read as a dark khaki and a slate
+  unfinished). The colors are chosen to stay distinguishable with red/green
+  color blindness — complete and processing read as a dark khaki and a slate
   blue — including a well that has only just started, whose dial is still
-  mostly a pale tint of its colour.
+  mostly a pale tint of its color.
 - The **Stages** list beside the plate shows each stage's progress as a bar and
-  a count (`12/40`), with the running stage in bold. It has no coloured dots, so
-  the only coloured things on the progress view are the wells and their legend.
+  a count (`12/40`), with the running stage in bold. It has no colored dots, so
+  the only colored things on the progress view are the wells and their legend.
   A well that has started is drawn as a dial rather than a flat circle: the
   darker part of it is the work already done, the lighter part what is left,
   filling clockwise from twelve o'clock. So you can see at a glance whether a
   slow well is nearly through or has barely started. A well with a dial carries
-  no cog — the dial and its colour already say it is working. That holds for
+  no cog — the dial and its color already say it is working. That holds for
   every plate map in the app, including the ones on the Datasets tools.
 - The dial follows whichever step the well is actually in. While the well is
   being computed it fills with the fields measured — in a nanowell run, with
@@ -2592,7 +2592,7 @@ recently. The log line for a folder the automatic clean-up kept says the same.
   stops short of its total had nanowells that could not be segmented. While its input archive is
   being uploaded, or its results downloaded, it fills with the bytes moved. It
   never runs backwards: once a well's archive is uploaded the dial stays full
-  while it waits its turn on the remote — its colour is what says the well is
+  while it waits its turn on the remote — its color is what says the well is
   waiting rather than finished — and it empties only when that well actually
   starts computing, then fills again with the fields measured. Wells still to
   be started have no dial, and neither does a failed well: a part-filled ring
@@ -2615,7 +2615,7 @@ recently. The log line for a folder the automatic clean-up kept says the same.
   percentage the transfer last reported.
 - Hover a well for its exact numbers — the stage it is in plus its field count
   (`FOV 7/12`) or transfer percentage. On a remote run an uploaded well waiting
-  its turn has its own colour, distinct from one being computed — see the
+  its turn has its own color, distinct from one being computed — see the
   **Wells** legend beside the plate.
 - **A well that finished short is marked, not painted complete.** A well whose
   FOV-groups partly failed, whose remaining groups were not attempted after a
@@ -2623,7 +2623,7 @@ recently. The log line for a folder the automatic clean-up kept says the same.
   that a suspend reached part way, or — in a nanowell run — some of whose
   timepoints came out without rows, still writes its CSV and `out.zip` from what
   it had, and says `— done.`. On the plate it takes the **partial / unfinished**
-  colour and carries a `!`; hovering it names each shortfall in the pipeline's
+  color and carries a `!`; hovering it names each shortfall in the pipeline's
   own words (`A01: partial — 9 of 12 FOV-group(s) failed; the CSV and out.zip
   cover the rest`). On a remote run the hover also says whether its output is
   fetched locally or still on the server. A well that was still being computed
@@ -3298,10 +3298,10 @@ different moments.
 
 What is on it:
 
-- **The plate.** One dot per well, coloured by what the run actually produced:
+- **The plate.** One dot per well, colored by what the run actually produced:
   complete (forest green), partial (amber, drawn as a dial whose darker part
   is how much of it landed), failures recorded (white), images with no
-  measurements behind them (blue — the same colour the Datasets tools use to
+  measurements behind them (blue — the same color the Datasets tools use to
   flag an odd well), measurements whose output archive is gone (cyan), staged
   but never processed (warm grey). If the run
   ended early — you stopped or suspended it, the remote host lost its node or
@@ -3318,20 +3318,20 @@ What is on it:
   link: clicking it opens **Nanowells → Array** on that well's first timepoint
   without an address, with **Set anchor** already on, so the next click on the
   central square sets the anchor. The well's tooltip on the plate counts its
-  timepoints not addressed. The colours are chosen to stay
-  distinguishable with colour blindness, like the Analyze run plate's: under
-  red/green colour blindness complete reads as a dark khaki, partial as a
+  timepoints not addressed. The colors are chosen to stay
+  distinguishable with color blindness, like the Analyze run plate's: under
+  red/green color blindness complete reads as a dark khaki, partial as a
   yellow, failed stays white and the blues stay blue, so no two states merge.
   Where this plate and the Analyze plate show the same thing they use the same
-  colour — forest green for complete, warm grey for not yet processed, white
+  color — forest green for complete, warm grey for not yet processed, white
   for a well with a problem — and the blue and cyan are the ones the Datasets
-  tools use for the same two conditions, so a colour you have learnt once
+  tools use for the same two conditions, so a color you have learnt once
   reads the same here. Unlike on the Analyze plate a failed well carries no
   `✕`: the only mark a well here carries is the `!` that says it needs a look
   (see *Cell Gating* below). A well the record says nothing about — because no completeness check has
-  been run, or because it produced nothing at all — is left plain, uncoloured:
+  been run, or because it produced nothing at all — is left plain, uncolored:
   the legend beside the plate has a hollow swatch and a count for it, and the
-  well's tooltip says which of the two it is. Every colour on the plate has a
+  well's tooltip says which of the two it is. Every color on the plate has a
   legend row, and no two rows share one.
   Clicking a well selects it, the same selection every other page uses — it does
   not navigate, so you can pick several. Hovering one says what its numbers are.
@@ -3342,7 +3342,7 @@ What is on it:
   looks wrong: the well's measurements are whole, but the `<well>_out.zip` they
   were derived from is no longer on disk. The masks and corrected frames went
   with it, so those rows cannot be reviewed as images, re-gated or
-  re-thresholded. It gets a colour of its own rather than reading as complete
+  re-thresholded. It gets a color of its own rather than reading as complete
   precisely because a plate of them would otherwise summarise as a finished
   plate. Re-running that well restores it.
 - **Notes.** The project notes, and the only place they are edited. Type and
@@ -3374,7 +3374,7 @@ What is on it:
   smFISH thresholds, ratios, notes — with what you have not started yet reading
   "None yet", because that is a real answer rather than a missing one. The four
   ways of saying something about a well each carry what they *do* beside the
-  count — *Pools plots*, *Pools, colours, splits*, *Display only*, *Recall
+  count — *Pools plots*, *Pools, colors, splits*, *Display only*, *Recall
   only* — so the block says which of your declarations are changing the numbers
   and which are only changing the labels.
 - **Saved plots.** Thumbnails of the figures you have captured from this
@@ -3445,7 +3445,7 @@ the wells in no group; an imported group left with none is not added) or
 removed). Cancel on either question leaves everything as it was, and so does an
 import that brings in no group at all — every one left out by Skip, or none
 readable: a warning says so and the current groups are untouched. Each imported
-group keeps its colour, whether it was hidden, and (unless a group here already
+group keeps its color, whether it was hidden, and (unless a group here already
 uses it) its identity, so plots saved
 with that group hidden keep it hidden. It is the app's only groups import, and it is hidden on
 the Variables layer, where there are no groups to import into. Everything on these tabs autosaves to the dataset folder as you
@@ -3470,15 +3470,15 @@ wells, and none of these four is a substitute for another.
 
 | | The question it answers | What it does |
 |---|---|---|
-| **Group** (Home → Sample Map → Replicates) | *Which wells are replicates of one condition?* | **Pools.** Every plot, the Statistics tab and Batch Export draw one bar, trace or row per group instead of per well. A group carries a colour and a place in the plot order. |
-| **Variable** (Home → Sample Map → Variables) | *What did you change across the plate?* | **Pools, colours, splits and names.** A named axis with ordered values — `Dose: 0, 0.1, 1, 10` — assigned per well. Pick one as **Group by** and the plots pool by it; as **Colour by** or **Split by** and they ink or band by it. A numeric one can be a Response Curve's x axis. Filling variables also *names* the wells: a well with no label of its own is drawn as the values it holds — `HeLa · 10 µM` — instead of `A01`. |
+| **Group** (Home → Sample Map → Replicates) | *Which wells are replicates of one condition?* | **Pools.** Every plot, the Statistics tab and Batch Export draw one bar, trace or row per group instead of per well. A group carries a color and a place in the plot order. |
+| **Variable** (Home → Sample Map → Variables) | *What did you change across the plate?* | **Pools, colors, splits and names.** A named axis with ordered values — `Dose: 0, 0.1, 1, 10` — assigned per well. Pick one as **Group by** and the plots pool by it; as **Color by** or **Split by** and they ink or band by it. A numeric one can be a Response Curve's x axis. Filling variables also *names* the wells: a well with no label of its own is drawn as the values it holds — `HeLa · 10 µM` — instead of `A01`. |
 | **Well label** (Home → Sample Map → Well Labels) | *What should this well be called on a figure?* | **Display only.** The label replaces the raw well token in legends, tick labels and exported names, and wins over the name a well's variables would otherwise give it. It pools nothing and changes no number. |
 | **Saved selection** (the rail drawer under the plate map) | *Can I get these wells back later?* | **Nothing but recall.** It lights the same wells again in one click. It is not a group, it is not a replicate set, and loading one never edits a group's membership. |
 
 The one worth knowing before you start painting: **a variable is not a group,
 and it saves you most of the painting.** Two cell lines at six doses is twelve
 conditions. With variables you name two axes once and the plots can group,
-colour and split by either; without them you would paint twelve group names by
+color and split by either; without them you would paint twelve group names by
 hand.
 
 #### Cell Gating
@@ -3552,10 +3552,10 @@ choice applies once, when the menu closes.
   into two size ranges you name — for example *T cells* and *DCs*, when no
   marker you imaged tells them apart. The
   [Segmentation view](#segmentation) then outlines each kept cell in its class's
-  colour: green for the first class, blue for the second, and the usual
+  color: green for the first class, blue for the second, and the usual
   kept-cell outline for a cell in neither. On a nanowell dataset the rows are
   titled **Size classes, counted per nanowell**. There the classes are also
-  counted per nanowell, and the cells on the Nanowells crops are coloured the
+  counted per nanowell, and the cells on the Nanowells crops are colored the
   same way. Each row is a **label** you type and a **min** and
   **max** cell area in pixels, the same area the debris gate's Area row uses.
   Both ends count as inside the range, and a box left blank means no limit on
@@ -4006,7 +4006,7 @@ inside a group). Build one with **Add** (a graphical plate picker —
 rubber-band select, row/column headers), or let **Quick Replicates** chunk the
 current selection into groups of a chosen size via the **Replicates per group**
 spinbox (default 2), walking the wells along the Rows / Columns direction. On
-the Replicates plate every well is tinted by its **group's** colour, so all wells in
+the Replicates plate every well is tinted by its **group's** color, so all wells in
 a group read as one condition and match the group's row swatch.
 
 **On a plotting tab, the plate shows your groups once you have any.** A click
@@ -4024,7 +4024,7 @@ different cell lines are different conditions and land in different groups. A
 well missing a value is grouped with the wells missing the same one, and the
 group's name lists its wells (`HeLa (C01/C02)`) so it cannot be mistaken for a
 fully described condition. The result replaces your current groups — you are
-asked first — and the groups it makes are ordinary groups: rename, recolour, or
+asked first — and the groups it makes are ordinary groups: rename, recolor, or
 click wells in and out of them like any other. The status line says how many
 groups were made, which of them hold only one well (no error bar can be drawn
 for those), and which wells have no values at all and so are in no group. If the
@@ -4078,7 +4078,7 @@ onto the wells.
 It is not a group, and that is the point of having it. Two cell lines at six
 doses is twelve conditions; without variables you would paint twelve group names
 by hand to plot them apart. With them you say "Cell line: HeLa, U2OS" and
-"Dose: 0, 0.1, 0.3, 1, 3, 10" once, and the plots can group, colour and split by
+"Dose: 0, 0.1, 0.3, 1, 3, 10" once, and the plots can group, color and split by
 either.
 
 On a plate with no variables yet, the page is a single panel where the plate will go — what a variable buys you, and a **Add variable** button. Nothing else is drawn, because there is nothing yet to draw it about.
@@ -4087,7 +4087,7 @@ On **Home → Sample Map → Variables** the page is a plate with the definition
 strip across the top always says which variable the plate is showing, and which
 one is drawn on top of it, because one click in the list on the left decides four
 things at once: what the form below it is editing, what the value buttons assign,
-what colour the wells are, and what a fill rewrites. Under that strip is one line
+what color the wells are, and what a fill rewrites. Under that strip is one line
 that says what just happened — what a fill changed, what an edit was refused for
 — and an **Undo** button that puts the variables back the way they were before
 your last change.
@@ -4099,23 +4099,23 @@ it says so rather than quietly clearing the box. Double-click a value to correct
 it: that is a rename, so every well already holding it follows, and fixing `1uM`
 to `1 µM` after you have filled the plate costs nothing. The arrows beside the
 list set the order, which is the order a fill walks and the direction a dose axis
-runs, so it is worth getting right — each row carries the colour its wells will
+runs, so it is worth getting right — each row carries the color its wells will
 take, so you can watch a reorder change the plate.
 
-**No colour means two things at once.** Every value on the plate gets its
+**No color means two things at once.** Every value on the plate gets its
 own ink, across variables and not just within one — the second variable's
 values carry on from where the first one's left off, rather than both
 starting at the same blue. Previously `HeLa` and `0 µM` could be the same
-colour, one in the chip row and the other on the plate a click later. The
+color, one in the chip row and the other on the plate a click later. The
 price of that is worth knowing: adding or removing a value on one variable
-shifts the colours of every variable below it in the list. Nothing about
+shifts the colors of every variable below it in the list. Nothing about
 your data changes, and you see it happen.
 
 **Text or Number.** Number is what lets a variable be a plot's x axis, and it is
 the only type that takes a unit. You can switch at any time and your values are
 re-read, not retyped. A value that is not a number — a `vehicle` row in a dose
 series — is kept, and the tab tells you which ones they are: they still group and
-colour, they just have no place on a numeric axis.
+color, they just have no place on a numeric axis.
 
 **Am I finished?** Every variable in the list carries how much of the plate it
 annotates — `88/96`, or `96/96 ✓` when it is done. That is the number to aim for,
@@ -4126,7 +4126,7 @@ so you can fix them in one go.
 
 **Selecting wells.** Drag a box on the plate, or click a row letter or column
 number. The wells you pick get a white rim — even the ones that already have a
-colour — and the line under the plate says how many you have and what they
+color — and the line under the plate says how many you have and what they
 currently hold: *4 wells selected — 3 hold 1 µM, 1 holds 10 µM*. Beside it are
 four shortcuts: **all** (the wells this dataset has, not always ninety-six),
 **none**, **unassigned**, and **same value**, which grows your selection to every
@@ -4207,7 +4207,7 @@ variable" has to mean, and the note on the figure counts the wells it brought in
 so it is not a silent change to every number on screen.
 
 **Clicking a well on the plate shows or hides its value.** While the plots are
-grouped by a variable, the plate on a plotting tab is coloured by value, and a
+grouped by a variable, the plate on a plotting tab is colored by value, and a
 click on a well hides that well's whole value from every plot — click any well
 holding it to bring it back. Clicking a row or column header hides or shows
 every value on that line, and the plate's corner shows or hides them all. Your
@@ -4217,15 +4217,15 @@ groups. A well with no value is not plotted at all under the grouping, so a
 click on it changes nothing and the status line says why. Changing Group by
 shows every value again.
 
-Group by, Colour by, Split by and Then by are cleared when you open a different
+Group by, Color by, Split by and Then by are cleared when you open a different
 dataset.
 They name that plate's variables, and the next plate's are different ones.
 
-**Colour by and Split by**, on the band's **Colour & split** page beside it, use a
+**Color by and Split by**, on the band's **Color & split** page beside it, use a
 *second* variable to say how the bars look rather than what they are. Neither
 moves a single number: with two cell lines at six doses, set **Group by** to
-`Dose` and **Colour by** to `Cell line` and you get the same twelve bars in two
-colours, with a legend naming the two lines. **Split by** the same variable and
+`Dose` and **Color by** to `Cell line` and you get the same twelve bars in two
+colors, with a legend naming the two lines. **Split by** the same variable and
 those bars are laid out in two labelled bands instead of one run; each of the
 bar figure's panels — the mean, the fraction and the events — names the bands
 above it, so any panel can be read on its own.
@@ -4233,7 +4233,7 @@ above it, so any panel can be read on its own.
 Because they only decorate, nothing is dropped: a group whose wells hold two
 different values gets its own ink and its own band called `—mixed—`, and one
 containing a well you have not filled in yet gets `no value`. Those are
-different mistakes with different fixes, so they are never the same colour.
+different mistakes with different fixes, so they are never the same color.
 
 The bar tab already uses bands for timepoints and for wells, so if **Split by**
 replaces a layout you had, it says so on the figure — and the header it took
@@ -4681,7 +4681,7 @@ narrower; the width is remembered. Its tabs are the same on every page:
 
 - **Appearance** — how the computed values are shown and how the figure looks,
   on one page: the page's own display options first (layout, axes and scale,
-  colour maps, ranges, overlays, highlighting, image brightness), then the
+  color maps, ranges, overlays, highlighting, image brightness), then the
   figure's style under *Figure style* (fonts, axes, legend, limits, layout) as a
   list of sections; press one to open its settings, and **‹** to come back. A page
   with no display options of its own (Line Graphs, Response Curves) shows its
@@ -4696,7 +4696,7 @@ narrower; the width is remembered. Its tabs are the same on every page:
   open here; in phone layout the band is a list in the panel.
 
 A band button that ends in **›** reads its current choice — `Fold change: vs
-DMSO ›`, `Colour & split: Dose · none ›` — and opens that choice's options as a
+DMSO ›`, `Color & split: Dose · none ›` — and opens that choice's options as a
 page of the inspector. Press it again, or **‹**, to leave the page. Picking
 several of a list (timepoints, series, fields of view, gates) is always the same
 page: each item a row with its name on the left and a small tick box on the
@@ -4819,14 +4819,14 @@ row, holding five actions:
   see each one and why. Some of this follows the plot as it is drawn: the Legend
   section appears while the plot has a legend (Multivariate draws one only for
   dimensionality reduction, Spatial not on its maps, Bar Plots only in Plate
-  colours), **Axis #** appears only when there is more than one panel to choose
+  colors), **Axis #** appears only when there is more than one panel to choose
   from, and **X log** is not offered on an axis of categories or positions (Bar
   Plots' bars, a correlation matrix, the Distribution violins), where it would
   move nothing. **Error bars** offers *None* and *95% CI* on Bar Plots and the
   Heat Map, which draw them; the other plots draw SEM or SD and are offered
   those two. **Tight** and **Constrained** are one choice — turning one on turns
   the other off — and in phone layout, which fits each plot itself, both are
-  greyed with a note saying so. Statistics, Overlays, Time, Colours, Bars and
+  greyed with a note saying so. Statistics, Overlays, Time, Colors, Bars and
   Beeswarm are shared, and each says so at its top: a change there reaches every
   plot that uses it. **Lines & markers** styles the data: a threshold or
   reference line keeps its own dash, a curve drawn without points (a density
@@ -4855,20 +4855,20 @@ row, holding five actions:
   limits back to the plot: it clears what you typed on *every* panel of that
   figure and redraws it, so the axes fit their data again. The Heat Map has no
   Limits & scale section: its axes are the plate's rows and columns, which a
-  typed limit could only crop, and its colour range is set under Display. Clearing the four
+  typed limit could only crop, and its color range is set under Display. Clearing the four
   boxes by hand does not do this — an axis keeps the bounds it was last given
   until the plot is drawn again — which is what the button is for. It leaves
   the log scaling and the log base alone: an axis you set to logarithmic stays
   logarithmic and simply chooses its own range.
-  **Colour limits**, in the same section, set the range of a plot's colour
+  **Color limits**, in the same section, set the range of a plot's color
   scale, like MATLAB's `clim` — for example the Nanowells **Array** view's
   filled nanowells, or the Spatial and Multivariate maps: values below the low
-  end take the first colour, values above the high end the last, and the colour
+  end take the first color, values above the high end the last, and the color
   bar follows. Leave a box blank to keep the plot's own end. It applies to every
-  plot with a colour bar on that figure, and **Auto scale** clears it too. The
-  Heat Map has no Colour limits row: its range is set under **Display**. Settings persist across
+  plot with a color bar on that figure, and **Auto scale** clears it too. The
+  Heat Map has no Color limits row: its range is set under **Display**. Settings persist across
   redraws — and across the **Screen / Publication** switch, which decides
-  colours and nothing else. **Show grid** in particular reaches the files you
+  colors and nothing else. **Show grid** in particular reaches the files you
   export: a figure saved, copied, filed in Saved Plots or sent through Batch
   Export carries the grid exactly as the plot on screen carries it, in the same
   dash and opacity. It did not: every capture flips the figure into the
@@ -4885,21 +4885,21 @@ row, holding five actions:
   **The panel shows a figure only the sections it can change.** Most of it is
   shared across every plot, but a section that would style something a
   particular figure does not draw is left out of that figure's panel rather
-  than offered and left inert — the same rule the **Colours**, **Density**,
+  than offered and left inert — the same rule the **Colors**, **Density**,
   **Gates** and **Cell values** sections already followed. On the Heat Map that
-  means no **Legend** (the colour bar is the key, and it is not a legend this
+  means no **Legend** (the color bar is the key, and it is not a legend this
   panel reaches), no **Lines & markers** (there are no lines or markers in a
   grid of cells), no **Overlays** (the threshold marker and the value labels
   are drawn by the bar, line and distribution renderers; the number in a cell
   is formatted under **Cell values**), no **Group label size** (that sizes the
   bar plot's second row of x ticks), no **Show: Mean / Mean+spread / All
   points** (a cell is one value), and no **Log scale** or **Log base** rows —
-  the two axes carry row and column positions rather than values, and colouring
+  the two axes carry row and column positions rather than values, and coloring
   the grid on a log scale is **Display → Log scale**, which acts on the
-  colours. Everything the Heat Map does use is still there, including
+  colors. Everything the Heat Map does use is still there, including
   **Statistics → Error bars** and **Across**, which pick the interval the
   per-cell `±` prints. The **Axis #** picker lists the figure's plot panels and
-  leaves out its colour bar, which no setting in this panel has ever moved.
+  leaves out its color bar, which no setting in this panel has ever moved.
 
 The **Axis #** picker opens on **All**, on every plot: a change applies to every
 panel of the figure until you pick one axis from the list or click a subplot.
@@ -4911,27 +4911,27 @@ band labels above each panel (the inner, *Then by* row one point smaller). The
 plot changes as you type, and the rows above a panel and its title move up to
 make room for a larger size.
 
-#### Bar colours — Plate or Grey
+#### Bar colors — Plate or Grey
 
-The Bar Plots tab's Appearance tab carries a **Colours** section with two
+The Bar Plots tab's Appearance tab carries a **Colors** section with two
 modes for the bars themselves.
 
 **Plate** is the default and is what the tab has always drawn: each column takes
-the colour its well — or its replicate group — carries on the plate picker, so
-the plate beside the figure doubles as its legend. Read a colour off a bar and
+the color its well — or its replicate group — carries on the plate picker, so
+the plate beside the figure doubles as its legend. Read a color off a bar and
 you can find the well it came from without checking the tick label.
 
 **Grey** paints every column one neutral grey instead. That is the mode for a
-figure whose columns are already named on the axis, where the colours are
+figure whose columns are already named on the axis, where the colors are
 decoration competing with the data — most often a figure headed for a paper, or
-one going next to another plot that uses colour to mean something else.
+one going next to another plot that uses color to mean something else.
 
 The setting applies to the whole tab, not just to the bars: switch **Show** to
 **Beeswarm**, **Violin** or **Histogram** and those follow the same mode, as does the Events-above-threshold
 panel beneath them. The **Batch Export** bar figures follow it too, so a plate
 exported in bulk matches the figure you set the mode on.
 
-Two things deliberately keep their own colours in Grey mode. A column whose value
+Two things deliberately keep their own colors in Grey mode. A column whose value
 could not be computed still draws its dashed placeholder, and a bar whose spread
 was never computable still draws its "n/a" mark — greying those to match a real
 bar would make a measurement that does not exist look like one that does. Error
@@ -4988,16 +4988,16 @@ one setting, **Point spacing**:
 It applies to the matching Batch Export figures too, and is saved with the view
 state.
 
-#### Line colours — Plate or Grey
+#### Line colors — Plate or Grey
 
-The Line Graphs tab has the same **Colours** section, with the same two modes,
-and **Plate** means the same thing: each trace keeps the colour its well or
+The Line Graphs tab has the same **Colors** section, with the same two modes,
+and **Plate** means the same thing: each trace keeps the color its well or
 replicate group carries on the plate picker.
 
 **Grey** means something different here, because a line has no tick label under
 it. Painting every trace the one grey the bars use would leave a panel of
 identical curves with nothing but a legend to unpick, which is worse than the
-colours it replaced. So grey mode gives each trace **three** things to be
+colors it replaced. So grey mode gives each trace **three** things to be
 recognised by:
 
 - its own **shade** of grey, from a five-step ramp running dark to light;
@@ -5018,7 +5018,7 @@ panel is the same shape in the next. The CDF panel gets the marker too, spaced
 along the curve rather than drawn at every point — it is the only panel with no
 error band, so without a marker its grey curves would be the one place the mode
 made things harder to read. In Plate mode the CDF stays a plain line, as it
-always has, because there the colour already names it.
+always has, because there the color already names it.
 
 The ramp spans as much of the grey range as it can while every shade stays
 visible on both a white page and the dark plot card. The two backgrounds make
@@ -5027,20 +5027,20 @@ card, the lightest the other way round — so the shade is the quick,
 approximate cue, and the dash and the marker are the ones to rely on when two
 traces sit close together. Neither of those costs anything in contrast. The
 legend shows each trace's dash and marker beside its name, which is what makes
-the figure readable without colour at all.
+the figure readable without color at all.
 
 The **Batch Export** line figures follow the switch too, so a plate exported in
 bulk is drawn the same way as the figure you set it on, and the mode is saved
 with the rest of the view state.
 
-#### Curve colours — Series or Grey
+#### Curve colors — Series or Grey
 
-The Response Curves tab has the same **Colours** section, and its two modes are
+The Response Curves tab has the same **Colors** section, and its two modes are
 named for what that figure actually does. **Series** is the default: each series
 — each value of the Series variable, pooled across every well that holds it —
-takes its own colour, in the order you arranged that variable's values. There is
+takes its own color, in the order you arranged that variable's values. There is
 no *Plate* option here, because a curve is not a well or a group; it is a
-condition drawn from however many wells carry it, so there is no plate colour it
+condition drawn from however many wells carry it, so there is no plate color it
 could take.
 
 **Grey** gives each series its own **shade** and its own **marker**, from the
@@ -5057,11 +5057,11 @@ solid, dashed and dash-dot rather than three solid lines a shade apart.
 The mode reaches a figure with no Series variable set too — a plate drawn as one
 curve per timepoint comes out in grey, told apart by the dashes. That is the
 common case, and a mode that skipped it would be the request refused on the
-figure where colour is most obvious.
+figure where color is most obvious.
 
 The **off-scale** column — the zero doses parked one decade below the axis on a
-log plot, behind the dotted break — takes its curve's own colour in both modes,
-so a grey figure has no stray coloured mark on it. The mode is saved with the
+log plot, behind the dotted break — takes its curve's own color in both modes,
+so a grey figure has no stray colored mark on it. The mode is saved with the
 rest of the view state.
 
 #### Value labels — printing the numbers on the plot
@@ -5087,7 +5087,7 @@ whisker, but the exported figure and the tab will disagree.
 On the aggregate scatter a label states **both** of the point's coordinates —
 `(1200 ± 85, 0.420 ± 0.050)` — because both axes there carry a measured
 statistic, unlike a bar or a line marker where only the height was measured.
-Each label is drawn in its own point's colour, so on a plate with several wells
+Each label is drawn in its own point's color, so on a plate with several wells
 and timepoints you can tell which number belongs to which marker.
 
 The Scatter tab's **per-cell** view takes no labels at all: one point there is a
@@ -5280,7 +5280,7 @@ sample, in the order the plot draws them:
 
 | Column | What it says |
 | --- | --- |
-| Sample | The bar or curve, in its own colour |
+| Sample | The bar or curve, in its own color |
 | Control | Its control — the same list the single-control dropdown offers |
 | Status | `paired`, `own control`, `no control set`, `control not found`, or `no data at this timepoint` |
 | Resolves to | The wells actually used as the denominator |
@@ -5680,7 +5680,7 @@ average intensity of the ON cells and there are none to average.
   **t0** to collapse every curve to a shared start of 1.0 for shape comparison.
 - **Keys.** The Mean panel's key names every trace, and the CDF panel's names its
   traces and the threshold line. The Fraction and N panels draw the same traces in
-  the same colours, so they draw no key of their own until you right-click the
+  the same colors, so they draw no key of their own until you right-click the
   panel, which shows or hides its key (right-click again to hide it).
 - **What the screen draws, and what a file gets.** Two shortcuts keep a
   full-plate selection responsive, and both are screen-only. Each panel's key
@@ -5927,13 +5927,13 @@ that way rather than just this figure: it is the plate-wide control, so
 grouping by `Cell line` there and adding `RNA` here gives the same four curves
 while the Bar tab and Statistics pool by cell line too. Naming one variable in
 both places is not an error — the second mention is ignored rather than
-doubling the label. Colour tells you the series and the dash pattern
+doubling the label. Color tells you the series and the dash pattern
 tells you the timepoint, so with two cell lines at two timepoints you get four
-curves in two colours and two dash patterns, and you can see at a glance which
+curves in two colors and two dash patterns, and you can see at a glance which
 share a cell line and which share a moment. For a figure that has to print
-without colour, Style → **Colours** switches the series onto shades of grey
+without color, Style → **Colors** switches the series onto shades of grey
 and distinct markers and leaves the dashes to the timepoints — see
-[Curve colours](#curve-colours--series-or-grey). Each curve is fitted on its own,
+[Curve colors](#curve-colors--series-or-grey). Each curve is fitted on its own,
 with the same model and the same pinned plateaus, so their EC50s are
 comparable — which is the only reason to overlay them. The variable already on
 **X** is not offered, since a series on the dose axis would be one curve per
@@ -6126,7 +6126,7 @@ either to explain why.
 **What it shows.** Two views, chosen with the **Points** toggle at the left of the
 controls row — **Each observation** (one point per cell, X vs Y feature; one per
 nanowell under *Observations: Nanowells*, below) and **Per well** (one point per
-well/timepoint). Cells can be coloured **by well** or, via **Color by time**, by
+well/timepoint). Cells can be colored **by well** or, via **Color by time**, by
 timepoint.
 
 On a nanowell plate the X-axis and Y-axis pickers also list **Nanowell (of this
@@ -6158,7 +6158,7 @@ cells it kept.
 - **Per-cell controls** — X-axis / Y-axis / Channel pickers inline, with
   **Layout** (*Overlay* all wells on one axis, or *Separate axes* one panel per
   well), **Color by time** (one well → a single cloud's trajectory; several
-  wells → auto-stacked one panel per well so the time-coloured clouds don't
+  wells → auto-stacked one panel per well so the time-colored clouds don't
   overlap) together under **Display**; **Cells** (below) is on the
   band, beside the timepoints, because it changes which cells are plotted. **Show
   gates** is in the Appearance tab; **draw rectangular gates** by dragging
@@ -6175,7 +6175,7 @@ cells it kept.
   the plot is out of date and needs redrawing).
 - **Highlight saved cells** (under **Display**, or **Highlight on scatter** in
   Cell Gating → Saved cells). Draws one saved set's cells solid in cyan over the
-  rest of the cloud, which fades but keeps its colours. A line under the plot
+  rest of the cloud, which fades but keeps its colors. A line under the plot
   says how many of the set are shown and why the others are not (in wells you
   have not plotted, or filtered out here by timepoints, an axis floor, inclusion,
   gates or sampling), how many were lost to re-segmentation, and when the set is
@@ -6248,7 +6248,7 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
 - **Pool replicates** — with replicate groups defined, clicking a well on the
   plate shows its whole group. Ticked (the default), each group is drawn as one
   series of all its wells' cells. Unticked, every well of the shown groups is
-  drawn as its own series, named and coloured as that well, so one replicate can
+  drawn as its own series, named and colored as that well, so one replicate can
   be read beside the others instead of merged into them. The same wells are
   plotted either way; only how they are grouped changes, and **Save plot
   data…** writes the grouping the figure shows. The box is greyed out while no
@@ -6306,11 +6306,11 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
   too.
 - **Controls** — on the controls row:
   - **Aggregation** — how multiple cells/wells in a grid cell combine (e.g.
-    *Rep-set avg*). **Events above threshold** colours each cell by how many
+    *Rep-set avg*). **Events above threshold** colors each cell by how many
     cells clear the ON cutoff — for a rep-set cell, the mean of its wells'
     counts, the number the Bar tab's Events panel draws, not their total.
     With the per-FOV spread on, the fields are the replicates, so a cell shows
-    the mean count per field instead, and the colour scale follows.
+    the mean count per field instead, and the color scale follows.
     **Mean above threshold**, **Fraction above threshold** and **Events above
     threshold** are offered only for a Property that has an ON cutoff of its own — Mean
     Intensity (ThreshFracOn) and smFISH Count (ThreshCountOn). They grey out for
@@ -6338,7 +6338,7 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
   it shows:
   - **Color map** (e.g. *Greys*, *RdYlBu_r*, *Muted*).
   - **Scale** — *Auto*, or *Fixed* with explicit **vmin** / **vmax**. The two
-    fields are read one at a time: fill in both to pin the whole colour range,
+    fields are read one at a time: fill in both to pin the whole color range,
     or fill in one and leave the other blank to pin that end alone and let the
     data set the other — a **vmax** on its own caps a plate whose brightest
     well would otherwise flatten the rest. Any number is a limit, **zero
@@ -6348,8 +6348,8 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
     range — a **vmax** at or below the **vmin** it ends up beside — is refused
     and the status line says so, rather than drawing the automatic range as
     though nothing had been typed.
-  - **Log scale** toggle — colours the map across orders of magnitude (values at
-    or below zero drop out), and the colour bar beside it is labelled on the same
+  - **Log scale** toggle — colors the map across orders of magnitude (values at
+    or below zero drop out), and the color bar beside it is labelled on the same
     log scale. Needs at least two distinct positive values; when the data can't
     support it the status line says so and the linear scale stays. A log scale
     has no floor at zero, so a *Fixed* limit at or below zero cannot be used
@@ -6443,11 +6443,11 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
   With no groups defined it lays out one cell per selected well, in plate order.
   Either way the grid grows (up to 32×32) if the selection needs more cells than
   it currently has, and nothing the plate shows as active is left out of it.
-- **Optimal use** — build a layout once that matches your plate, pin the colour
+- **Optimal use** — build a layout once that matches your plate, pin the color
   **Scale** to *Fixed* vmin/vmax so frames are comparable, then step through
   the **Timepoint** dropdown to watch the metric evolve.
 - **A session that never opens this tab leaves its saved settings alone.** The
-  colour map, the scale mode and its vmin/vmax, the log-scale, rep-set-average,
+  color map, the scale mode and its vmin/vmax, the log-scale, rep-set-average,
   ± error and sample-map tick-label toggles and the timepoint are all stored
   with the dataset, and they are
   rewritten from the controls only once the controls exist. So opening a plate,
@@ -6606,16 +6606,16 @@ divide-by-zero.
   invariant, so unaffected by Standardize), or a scatter-plot matrix (SPLOM)
   via the view toggle. Up to twelve features each cell prints its r value;
   when a cell is too narrow to hold it (a phone held upright, a small window)
-  the value is left out and the colour bar reads it instead. Long feature
+  the value is left out and the color bar reads it instead. Long feature
   names break onto two lines beside and below the matrix, in every heatmap of
   this tab.
 - **Dimension reduction** — project every cell to 2-D. **PCA** (default, always
   available), or **UMAP** / **t-SNE** if `umap-learn` / `scikit-learn` are
-  installed. Colour the points **by group / well / timepoint / cluster**. For
+  installed. Color the points **by group / well / timepoint / cluster**. For
   PCA the axis captions report each PC's explained-variance %, and a **PCA
   loadings** panel is drawn beside the scatter (see below).
 - **Clustering** — **k-means** or **hierarchical** clustering into **k** groups
-  (the `k` spinbox). Three panels: a PCA scatter coloured by cluster; a stacked
+  (the `k` spinbox). Three panels: a PCA scatter colored by cluster; a stacked
   bar of each well/group's **phenotype composition** (fraction of its cells in
   each cluster); and a **cluster feature-profile** heatmap (see below).
   Hierarchical clustering on large selections is fit on a random subsample and
@@ -6664,7 +6664,7 @@ high GFP" has no meaning. You read them a different way:
   adds each cell's embedding coordinates as `pca_1/pca_2`, `tsne_1/tsne_2`, or
   `umap_1/umap_2` columns — matching exactly what's plotted (including any t-SNE /
   UMAP subsample) — so the map is quantifiable downstream.
-- **Colour by cluster** and read the **phenotype-composition** bars to see what
+- **Color by cluster** and read the **phenotype-composition** bars to see what
   fraction of each condition falls in each region.
 - **Click a point to see that cell.** On the projection (and on Clustering's
   left panel) a click makes the nearest cell the *focused cell* — the status
@@ -6680,7 +6680,7 @@ with a **`cluster`** column appended — one row per cell, giving its `well`,
 `group`, `timepoint_hours`, every feature value, its embedding coordinates, and
 its integer cluster id (`0 … k-1`). That's the raw phenotype assignment for
 downstream analysis (count cells per cluster per condition, cross-tabulate
-against treatment, etc.). The cluster ids match the colours in the on-screen
+against treatment, etc.). The cluster ids match the colors in the on-screen
 scatter and the phenotype-composition bars.
 
 ### Spatial analysis
@@ -6719,7 +6719,7 @@ Spatial, and use the controls row:
     (distance to centroid, distance to hull edge, boundary flag).
 - **Viz** — the visualisation. The dropdown shows only the visualisations
   that make sense at the current level; hover any option for its meaning.
-- **Metric** — the per-cell CSV column used as the signal in colour maps,
+- **Metric** — the per-cell CSV column used as the signal in color maps,
   radial profiles, per-colony violins, and boundary/interior splits. Any
   `<channel>_<property>` intensity column, any `shape_*` morphology column,
   or any user-defined ratio is eligible.
@@ -6762,7 +6762,7 @@ the row stays short at Cell level and grows at Colony / Intra-colony / Summary:
 | **How much of my GFP (or any metric) is between colonies vs inside them?** | Colony | **Per-colony distribution** | One violin per colony, sorted by median. The top-left callout gives the intraclass correlation `ICC`, `σ²_between`, `σ²_within`, and the cell / colony count. **ICC → 1** means variability is almost entirely between colonies; **ICC ≈ 0** means colony identity tells you nothing about the signal (it can dip slightly below zero by chance). It is the ANOVA estimate, ICC(1), which stays near zero on unstructured data however small the colonies are; it reads "not defined" with a single colony or when no colony holds two cells. |
 | Do edge cells look different from centre cells? | Intra-colony | Radial profile | Metric ± SEM binned by normalised radius `r/R` (0 = colony centre, 1 = furthest cell). |
 | Do boundary cells look different from interior cells? | Intra-colony | Boundary vs interior | Split violin of the metric partitioned by the Boundary % percentile. |
-| Where are my cells / colonies in the well? | any | Spatial map | Scatter of centroids in the well plane, coloured by metric / colony id / r/R, with optional convex-hull overlays per colony. |
+| Where are my cells / colonies in the well? | any | Spatial map | Scatter of centroids in the well plane, colored by metric / colony id / r/R, with optional convex-hull overlays per colony. |
 | **How do wells / timepoints compare *grossly*?** | **Summary** | **Summary panel** | Per-(well, timepoint) matrix of one summary scalar (median NND, colony count, mean colony size, packing density, ICC on the picked metric, …). Renders as either a wells × timepoints heatmap or one line per well over time. Click **Save summary data…** to write one long-format row per (well, timepoint) with every summary column, or **Save cell data…** for the cells behind them. This is the cross-condition view — everything else on the tab is a single-frame view. |
 
 Every metric name, control label, and viz option carries a hover tooltip
@@ -6802,7 +6802,7 @@ beside the figure, in sections, each shown only on the views that use it:
   *Conditions*), **Cohort** (*Rim focus*, *Fixed cohort*), **Baseline** (*Baseline*, *Average over*), **Smoothing**
   (the *Moving average* and Distribution's *Responding above*), **Statistics** (the unit, the test and what it
   compares against) and **Wells** (*Exclude*, and *Excluded (n)* while a well is excluded);
-- its **Display** tab holds how the open view draws them: **Plot** (*Show*, *Bins*, *Group by*, *Colour & split*),
+- its **Display** tab holds how the open view draws them: **Plot** (*Show*, *Bins*, *Group by*, *Color & split*),
   the open view's own section (**Array**, **QC**, **Identity**, **Extremes**), **Go to a nanowell** (see below) and
   **Pictures** (*Display range*).
 
@@ -6823,7 +6823,7 @@ selected: its well becomes the page's well, the site detail opens as the inspect
 plots over time and its crops (and **Pop out** shows it large), and then each view shows where it is —
 
 - **Distribution** rings its dot in each timepoint's swarm;
-- **Trajectories** draws its own line over the others, in the ring's colour;
+- **Trajectories** draws its own line over the others, in the ring's color;
 - **Array** zooms onto it and rings it, as double-clicking it does;
 - **Identity** zooms onto it (see the Identity view below);
 - **Position**, **Statistics** and **Largest & smallest** summarise many nanowells, so it is shown in the site detail.
@@ -6895,24 +6895,24 @@ A nanowell dataset also opens in every other Review tab, which read it like this
     one brightness window; tick **per cell** in its LUT row to scale each well to its own range instead, which shows
     a dim well at the cost of comparing wells.
   - **NW: *metric name*** (one per nanowell metric: cell count, confluence, cell and nanowell fluorescence, fold changes, growth rate,
-    occupied) — each nanowell drawn as a disc in its metric's colour, *viridis* by default. A fold change is drawn in
-    blue-to-red, and its colour range works like every other LUT's: **Auto** spans the values shown, and a typed min
+    occupied) — each nanowell drawn as a disc in its metric's color, *viridis* by default. A fold change is drawn in
+    blue-to-red, and its color range works like every other LUT's: **Auto** spans the values shown, and a typed min
     or max is used as typed. Tick **centre on 1** on its LUT row to centre the range on no change instead, on a log
-    scale, so grey means unchanged and a doubling and a halving are equally strong; the colour key always marks where
+    scale, so grey means unchanged and a doubling and a halving are equally strong; the color key always marks where
     1 falls. The values
     follow the Nanowells page's **Baseline** and the Cell Gating rules, so they match the page and the plots. To take
     a fold change from a particular timepoint instead, press the channel's ⚙ and choose under **Fold change
     relative to**: the page's baseline, the earliest or first measurable timepoint, or any timepoint of the run. The
     row then reads e.g. *NW: Count fold change vs 0h*, and adding the same metric twice with two baselines shows them
-    side by side. The colour key always says what each fold change is relative to.
+    side by side. The color key always says what each fold change is relative to.
     Outside the nanowells is dark grey, so even the lowest values stand out; a nanowell with no value (no cells for
-    a cell fluorescence, out of focus, gated out) is an **empty ring**, never a coloured disc.
+    a cell fluorescence, out of focus, gated out) is an **empty ring**, never a colored disc.
 
   The metrics sit behind **Nanowell metrics** in the Channels tray (click it to show them), and a new table starts
-  with MONTAGE and the raw channels only. Under the grid a **colour key** names each metric as its row does and
-  then in full, shows its colours with the values at each end ("1 = no change" for a fold change), says whether
+  with MONTAGE and the raw channels only. Under the grid a **color key** names each metric as its row does and
+  then in full, shows its colors with the values at each end ("1 = no change" for a fold change), says whether
   every well shares one window (and, while a crop is set, that Auto fitted it to the cropped region — so a cropped
-  export's colours can differ from a whole one's), and shows the empty ring; the saved figure and the PowerPoint slide carry the same key. The status line
+  export's colors can differ from a whole one's), and shows the empty ring; the saved figure and the PowerPoint slide carry the same key. The status line
   sums, per metric, how many nanowells have no value and why.
 
   All three line up pixel for pixel, so one crop shows the same part of the well in every row, and a cropped metric
@@ -7037,7 +7037,7 @@ the sentence names it.
   listed after those two by its hours — for example the timepoint a treatment was added, so every fold change reads
   against it. Under a named timepoint, a well that was never imaged at it has no fold change (the figure counts its
   nanowells as excluded, "baseline timepoint not in this well") rather than one measured from another timepoint.
-  The occupancy colours and *Starting cells* use the count at the same baseline.
+  The occupancy colors and *Starting cells* use the count at the same baseline.
 - **Subset** — which nanowells every view uses. The quick choices keep the nanowells that held a given number of
   cells at the Baseline: *All nanowells*, *Starting cells ≥1 (occupied)*, *1 (single cell)*, *1–2* and *≥2*.
   *Custom subset…* or the **Conditions** row beside the list (it reads how many conditions the subset has) opens
@@ -7163,18 +7163,18 @@ the sentence names it.
   the name you gave it on Well Labels or, failing that, by the sample variables it holds (`HeLa · 1 µM`). When two
   wells drawn side by side share a name, each gets its well added (`HeLa · 1 µM (A01)`); the views of one well and
   the **Well** list always show both. Under a group of several wells, each well's own swarm is marked with its well.
-- **Group by** (once the plate has a variable, Home → Sample Map → Variables) and **Colour & split** (always
+- **Group by** (once the plate has a variable, Home → Sample Map → Variables) and **Color & split** (always
   listed; with no variables its page says so and where to define them) — the same
   controls as on the Plotting row, and the same settings: choosing one here changes it on every plot, and one chosen
   on a Plotting tab shows here. **Group by** pools the page's wells by a variable's values instead of by your
-  replicate groups, one group per value, on every view; wells with no value are not drawn. **Colour & split** (on
-  *Distribution*) holds **Colour by**, **Split by** and **Then by**, which change how the groups look, never a
-  value. *Colour by* colours each group's dots by its value, with a key naming the values at the top right, in
-  place of the occupancy colours — those come back when *Colour by* is set to *Occupancy* again, and the
+  replicate groups, one group per value, on every view; wells with no value are not drawn. **Color & split** (on
+  *Distribution*) holds **Color by**, **Split by** and **Then by**, which change how the groups look, never a
+  value. *Color by* colors each group's dots by its value, with a key naming the values at the top right, in
+  place of the occupancy colors — those come back when *Color by* is set to *Occupancy* again, and the
   footer says so while they are off. *Split by* arranges the groups into one labelled band per value: on *Along x:
   Wells* the band names sit under the group names with a line between bands, and *Then by* adds a second row of
   bands inside them; on *Along x: Time* each panel's title starts with its band. A group whose wells hold
-  different values is coloured and banded as `—mixed—`, and one with a well you have not filled as `no value`.
+  different values is colored and banded as `—mixed—`, and one with a well you have not filled as `no value`.
   Batch Export's Nanowells mode draws its figures without them.
 **Fixed cohort**, **Moving average**, **Baseline average**, **Rim focus** and **Responding above**, below, are on the
 inspector's Data tab, in its *Cohort*, *Baseline* and *Smoothing* sections:
@@ -7281,13 +7281,13 @@ inspector's Data tab, in its *Cohort*, *Baseline* and *Smoothing* sections:
   room. **Details** is the last button of the row under the figure, and reads how many alerts there are
   (*Details · ⚠ 2*); hover over it for the line of counts. Press it to open the page — beside the figure at a desk,
   a sheet over it on a phone — and press it again or ✕ to close it. The page starts with the line of counts and how
-  many alerts and notes it holds, in the warning colour when there are alerts, then the alerts (wells selected without a nanowell table, excluded
+  many alerts and notes it holds, in the warning color when there are alerts, then the alerts (wells selected without a nanowell table, excluded
   fields, gated cells, rims out of focus, what the Subset kept, a fixed cohort or moving average, the fraction
   responding at your cut, the timepoint names under the hours axis, the identity marks, and anything the figure had
   no room to draw), then the notes on how to read it (how whole-number values are packed, how the line is drawn). The
-  key to the dots' colours stays on the figure. Batch Export writes the whole footer on its figures, which have no
+  key to the dots' colors stays on the figure. Batch Export writes the whole footer on its figures, which have no
   Details beside them.
-- Dots are coloured by the number of cells in the nanowell at baseline: an open ring for 0, then 1, 2 and 3+
+- Dots are colored by the number of cells in the nanowell at baseline: an open ring for 0, then 1, 2 and 3+
   (the key at the top right names the baseline). Grey ("?") is a nanowell whose count at baseline is unknown.
   Saved and copied figures use the white-background shades of the same key.
 - Counts and occupancy are whole numbers, so hundreds of nanowells share a value; their dots are packed into
@@ -7420,7 +7420,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   land on themselves while the array's fitted outline disagrees — is left out of the walk, because an anchor only
   says where the square is and cannot change it; the figure says how many were left out and why. Clicking such a
   cell still opens it, with *Set anchor* off and a card saying what the doubt is.
-- **Trajectories** — one panel per well: a thin line per nanowell through its values over time, coloured by
+- **Trajectories** — one panel per well: a thin line per nanowell through its values over time, colored by
   its occupancy at baseline, and a thick line for each occupancy class's median. A gap is a timepoint without
   a value. Growth rate and occupancy have one value per nanowell, so they are greyed here.
 - **Position** — the metric by ring (lattice steps from the central nanowell), per well: the median and the
@@ -7554,10 +7554,10 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   grey for the supporting tests, amber for the one that is description only.
   1. **Exceedance test — decides the verdict.** Every well's share of nanowells past the control cutoff, with its
      count (*4/60*), all comparisons on one plot: the control wells in grey, the shaded band the range they span
-     (what chance gives on this plate), then each group's wells in their plate colours, with the group's name and p
+     (what chance gives on this plate), then each group's wells in their plate colors, with the group's name and p
      over them. A treatment dot above the band is the effect. Under it, one plot per comparison of the Metric's
      distribution (titled with the Metric): for each value along the bottom (2×, 4×, 8×… for a fold change), the
-     share of nanowells at or below it — the group solid in its plate colour, control dotted, the cutoff dashed.
+     share of nanowells at or below it — the group solid in its plate color, control dotted, the cutoff dashed.
      Responders higher show as the solid curve stopping short of the top, past the cutoff; responders lower as it
      rising early; a whole curve moved sideways is a general shift instead.
   2. **Higher Criticism — supporting.** Every well's highest excess score on one plot, then one plot per comparison
@@ -7612,8 +7612,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     slider, even if the plate went back on the stage rotated. The image, the tiles and the anchor have no
     place on the lattice, so they are greyed there, and the figure says so. A well whose grid record has no
     pitch says so instead of drawing a lattice.
-  - **Layers** — *Nanowells*, either *filled by the metric* (the colour bar names it; a nanowell without a
-    value is a grey outline, never a colour) or *outlined by state* in the colours Test detection uses (blue
+  - **Layers** — *Nanowells*, either *filled by the metric* (the color bar names it; a nanowell without a
+    value is a grey outline, never a color) or *outlined by state* in the colors Test detection uses (blue
     measured, green empty, amber occluded, red clipped, grey for the other states). Either way every reason a
     nanowell has no value draws its own mark, so no two can be confused: occluded is hatched with diagonal lines,
     clipped dashed, absent from the roster dotted, not located dash-dotted, unaddressed (no address) dotted with
@@ -7621,7 +7621,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     filled with dots; a measured nanowell without a value is a plain ring with its reason written inside it. A
     fused nanowell keeps its state's hatch inside its purple dashed ring, and one outside the **Subset** is dimmed
     under a veil. A key along the top of the array shows each
-    outline the view holds as a small ring drawn the same way — colour, dash and hatch — with how many
+    outline the view holds as a small ring drawn the same way — color, dash and hatch — with how many
     nanowells it covers, and lists only what is on screen. Its words are in the figure's own ink, so they read on
     the dark screen theme and on publication white alike. A plain grey ring keyed *no value* is a nanowell that
     was measured — cells may be plainly visible in it — but has no value of the chosen **Metric**. For a fold change
@@ -7636,15 +7636,15 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     the square marks the central one. *Addresses* writes each nanowell's `q,r` inside it once it is drawn
     large enough, and *Values* writes its value of the chosen **Metric** (three significant figures; under the
     `q,r` when both are on). A nanowell without a value never has a number written (never a 0): it writes why instead, as above. A label
-    in a nanowell without a fill has a thin outline of the background colour, and one in a hatched nanowell sits on a
+    in a nanowell without a fill has a thin outline of the background color, and one in a hatched nanowell sits on a
     small patch of it, so it reads over the hatch. *Cells* (off until you turn it on) puts a dot at the centre of every cell the run counted,
     from the run's cell table, so you can see where cells were found and where none were; at the array's scale the
     dot is the cell's centre, not its shape (the crops below draw each cell's outline). The dots are the cells the counts hold:
     a cell Home's Cell Gating leaves out, or one in a field excluded in QC triage, by the field-quality flag or by
     the FOVs chosen on Cell Gating, is not drawn, and the footer counts how many were left out for each. On
     *Lattice* positions each dot keeps its place inside its nanowell, and **Overlays** hides the dots with the
-    other coloured layers. Datasets
-    analysed before this setting existed show their cells too: nothing needs re-running. *Tiles* outlines each tile, coloured by how it was placed (green on the lattice, blue by
+    other colored layers. Datasets
+    analysed before this setting existed show their cells too: nothing needs re-running. *Tiles* outlines each tile, colored by how it was placed (green on the lattice, blue by
     overlap, amber where the acquisition record put it), with its registration residual; a tile whose size the
     record does not give is marked at its corner, and the figure says so. *Anchor* shows the anchor set by
     hand and says how the timepoint was addressed (and, where it was not, how to anchor it), which is what lets
@@ -7656,7 +7656,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     earliest one is shown in amber: most nanowells there may hold cells, and that timepoint's counts and
     confluence may be biased. *Notes* (off until you turn it on; also the **Notes** button beside **Overlays**, under the figure)
     explains how to read the figure — how the positions are drawn, what the fill and outlines mean, what the tile
-    colours mean — under the footer's lines, which stay exactly where they are, saying only what applies to what is on screen. That space is kept whether Notes is on or off, so the array never moves, shrinks or is covered
+    colors mean — under the footer's lines, which stay exactly where they are, saying only what applies to what is on screen. That space is kept whether Notes is on or off, so the array never moves, shrinks or is covered
     when you turn it on. The footer under the figure is the same either way: the page's
     notes, one line of counts that adds up to the roster in the key's own groups (*19 nanowells: 13 with a value ·
     4 no value · 2 rim out of focus*), and anything that went wrong or is missing — no addresses, nothing placed,
@@ -7667,7 +7667,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     press anywhere on the row: *Array map* (lattice places filled by the metric), *Array
     QC* (the run montage, the tiles and the nanowells by state, with the run record) or *Full montage* (full
     resolution, nanowells by state with their addresses and values, and the anchor). *Notes* stays as you set it.
-  - **Overlays** (under the figure) — one button that takes every coloured layer (the nanowells, the tiles, the
+  - **Overlays** (under the figure) — one button that takes every colored layer (the nanowells, the tiles, the
     anchor and the cells) off the image and puts them back, for a quick look at what is underneath. The Layers menu's choices are kept,
     so pressing it again restores exactly what was on; while they are hidden the footer says so, and Set
     anchor is greyed.
@@ -7688,7 +7688,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   about the view's centre when it was last left elsewhere on the figure.
 
   Rest the pointer on a nanowell for a second to see what its row of the nanowell table says at this timepoint: its address and
-  ring, its state (and why, when it has no value), the value it is coloured by, its cell count and
+  ring, its state (and why, when it has no value), the value it is colored by, its cell count and
   confluence, each channel's fluorescence, its fold changes from the baseline and growth rate, its rim focus
   against the well's sharpest rims with the verdict (in focus, out of focus, or why it was not judged), the
   identity check, and where it sits. The readout beside the pointer also leads with the nanowell's address,
@@ -7746,8 +7746,8 @@ and why. A crop is cut a little wider than its nanowell, so its edges show parts
 not drawn, so every outline is a cell the selected nanowell's count is made of. It is one setting, also offered on the Extremes view, and kept with the page's
 settings. As on the Array view, a cell Cell Gating leaves out, or one in an excluded field, is not drawn. The caption
 counts the cells drawn and those left out, and a well without a cell table is named there rather than shown as empty.
-With size classes set on Home ▸ Cell Gating, each cell is outlined (or dotted) in its class's colour — green for the
-first class, blue for the second, white for a cell in neither — and the caption names each colour with its count:
+With size classes set on Home ▸ Cell Gating, each cell is outlined (or dotted) in its class's color — green for the
+first class, blue for the second, white for a cell in neither — and the caption names each color with its count:
 *size classes: T cells in green (4), DCs in blue (1), white in neither (2)*.
 The box beside **Cells** chooses what the crops are an image of: *Phase* (the image the run segmented), or any
 fluorescence channel the run read — EGFP, say — cut from that channel's image of the same tile, at the same place.
@@ -7794,7 +7794,7 @@ Home ▸ Cell Gating has a **Jump to the CDFs** button at the top that scrolls t
 
 **Layout: Hex** draws the same nanowells all at once as an **artificial hex array — a composite, not a well**. Each
 source well has its own labelled patch, and inside a patch the nanowells fill the hexagon **row by row from its top
-left**, so a position says nothing about where a nanowell sat in its well. **Sort** (beside **Colour**) chooses the
+left**, so a position says nothing about where a nanowell sat in its well. **Sort** (beside **Color**) chooses the
 order: *Window rank* (the default), or any of the page's metrics at the latest timepoint shown, with **Descending**
 (largest first) or **Ascending**; a nanowell with no value sorts last, and the title says what the tiles are placed
 by. The order runs across the whole window, so the first page holds the largest (or smallest) of all its nanowells. The wells' patches follow the same order. **Corner** writes a metric of your choice — cell count, confluence, a fluorescence, a
@@ -7803,10 +7803,10 @@ has no value there); the caption names it. With size classes set on Home ▸ Cel
 its split, first class then second — *4 (2/1)* is 4 cells, 2 T cells and 1 DC, the rest in neither class — and the
 caption names the classes. Zoom in to read it on a full page. Tiles are
 drawn apart inside a dashed frame — the edge of each timepoint's panel, so it stays put when you zoom or pan — and the
-title says it is not a real array. Each tile has a coloured **stripe**
-along its foot, and **Colour** (beside **Layout**, in the Hex layout) chooses what it says: *Source well* (a well keeps its colour on every page and whatever the Sort), any of the
-plate's sample variables (each well's value of it, in the same colour that value has on every plot — a well left
-unfilled is named as such), or *None* for no stripe. A key under the title names each colour drawn. Every tile is its nanowell's crop at one size and
+title says it is not a real array. Each tile has a colored **stripe**
+along its foot, and **Color** (beside **Layout**, in the Hex layout) chooses what it says: *Source well* (a well keeps its color on every page and whatever the Sort), any of the
+plate's sample variables (each well's value of it, in the same color that value has on every plot — a well left
+unfilled is named as such), or *None* for no stripe. A key under the title names each color drawn. Every tile is its nanowell's crop at one size and
 all are on one brightness scale, so wells of different exposure compare. It shows 91 nanowells a page (◀ ▶ turn it),
 drawn once for each timepoint ticked in **Timepoints**, side by side in one row — the same tile at the same place in
 every copy, all on the one brightness scale, so a change over time reads as a change in the picture. Pick the
@@ -7875,7 +7875,7 @@ each well's array moved with the plate. Each timepoint gets one of:
 - **partial** — the timepoint registered cleanly and most of its nanowells land on themselves, but some do not:
   those whose address landed on a neighbour, and every nanowell of an imaging tile that was placed a whole nanowell
   spacing off in the montage. Only those nanowells are left out of comparisons over time; the rest of the timepoint
-  is used. The line plots hatch it (`\\`), the Identity view's *Status* colouring shows which were left out, and
+  is used. The line plots hatch it (`\\`), the Identity view's *Status* coloring shows which were left out, and
   the analysis log names the timepoint and how many nanowells it leaves out;
 - **contradicted** — the registration itself, or every address at once, is wrong (all one step off, turned, a decoy
   taken for the square). Its values are still drawn — a count at that timepoint is a count of some nanowell — over a
@@ -7938,12 +7938,12 @@ click opens it here.
 Well list says each well's worst verdict, and it opens on the first timepoint that is not confirmed. *Compare*
 chooses what it draws:
 
-- **Distance map** — every nanowell at its place. *Colour* chooses how it is filled: **Status** sorts the
+- **Distance map** — every nanowell at its place. *Color* chooses how it is filled: **Status** sorts the
   nanowells into lands on itself (green), imprecise (amber), wrong name (red), in a misregistered tile (red,
   hatched) and not compared (grey), with a count of each in the legend, so the few that fail stand out among many
   that pass. In a timepoint contradicted as a whole every nanowell is left out of the figures, so none is green:
   those that land on themselves are drawn red and cross-hatched as *Lands on itself, timepoint left out*; **Distance** fills each by how far its address landed from itself in nanowell spacings (the
-  quarter-spacing limit is marked on the colour bar); **Auto** shows Status unless the timepoint is confirmed.
+  quarter-spacing limit is marked on the color bar); **Auto** shows Status unless the timepoint is confirmed.
   Failing nanowells are outlined in red. An imaging tile a whole spacing off is drawn in red labelled with how far
   it moved; one placed slightly differently, in amber, with how far off it is.
 - **Blink** — the two whole-well images alternating twice a second, the later one turned and moved onto the
@@ -8076,29 +8076,29 @@ segmentation, the status line says so. Opening another dataset clears it.
   read its pixel value, cell id, and **mean fluorescence (MFI)** for the current
   channel (the same per-cell readout the Image Table shows).
 - **Show why cells were removed** — a switch in the **View ▾** menu that outlines every *excluded*
-  cell in the colour of the layer that removed it: you deleted it, the
+  cell in the color of the layer that removed it: you deleted it, the
   intensity gate (lavender), the debris gate, the crop, the scatter gates, the run's field verdict, the focus cut,
   the image border, a field you excluded in **Home → QC Triage** (white), or a
   field left out of the Cell Gating **Fields of view** selection (pale lime).
-  Every one of these colours is clearly different from the red outline round
+  Every one of these colors is clearly different from the red outline round
   the cells that are kept and the yellow outline round the focused cell.
-  A colour key appears under the picture, listing only the layers this field
+  A color key appears under the picture, listing only the layers this field
   actually has cells for, and if the toggle is on and nothing here is excluded
   the line says that rather than leaving you with an unchanged picture and no
   way to tell whether the control worked.
 - **Size classes** — once two size classes are set on Home ▸ Cell Gating, every
-  kept cell whose area falls in a class is outlined in that class's colour
+  kept cell whose area falls in a class is outlined in that class's color
   instead of red: green for the first class, blue for the second. A kept cell in
   neither range keeps the red outline. The area is the one the debris gate reads,
   from the measurement table, not counted from the picture. A key under the
-  picture names each class with its colour and how many of this field's kept
+  picture names each class with its color and how many of this field's kept
   cells it holds, and how many are in neither. If the table has no area column,
-  the key says the outlines could not be coloured by class. Changing the classes
+  the key says the outlines could not be colored by class. Changing the classes
   redraws the field at the zoom you had. Excluded cells keep their **Why
-  removed** colours, which are all clearly different from the two class colours.
+  removed** colors, which are all clearly different from the two class colors.
 
   Being *included* is the AND of all of these layers, so a cell can fail more than
-  one and an outline can only be one colour — it shows the first, and hovering
+  one and an outline can only be one color — it shows the first, and hovering
   the cell names every layer that dropped it. A cell you deleted and a cell below
   the intensity gate are told apart — the first is "deleted here", the second
   "below the intensity gate" — so a deletion you never made is never shown as
@@ -8245,7 +8245,7 @@ channel for every well).
 - **Per-channel render options** — each channel chip's **⚙** opens a page of its options: **Raw /
   Corrected**, **Mask**, **> threshold** (renders that channel's
   ON-cutoff binary — ThreshFracOn, or ThreshCountOn when the selected Property
-  is a spot count — positive cells white), **Colour cells**, a **boundary** outline
+  is a spot count — positive cells white), **Color cells**, a **boundary** outline
   overlay, and a **colormap + LUT** min/max. The options travel with the channel
   wherever it sits, so the same channel looks identical on either axis. Remove a
   chip with its **×**.
@@ -8264,16 +8264,16 @@ channel for every well).
   that. The one place that still shows every segmented cell is the pipeline's
   own **NUC+SEG** overlay channel, whose boundaries are drawn into the saved
   image before All-Well ever sees it.
-- **Colour cells** — in the **Mask** and **> threshold** views, give every cell its
-  own colour instead of painting them all white. Two nuclei that touch are
+- **Color cells** — in the **Mask** and **> threshold** views, give every cell its
+  own color instead of painting them all white. Two nuclei that touch are
   otherwise a single white shape, which is exactly the mistake you are looking at a
-  mask to catch. The colour is a fixed function of the cell's label id, so it does
-  not change between redraws, and it is the same colour the Playground gives that
+  mask to catch. The color is a fixed function of the cell's label id, so it does
+  not change between redraws, and it is the same color the Playground gives that
   cell. Off by default; it has no effect on a **Raw** or **Corrected** row, where
-  there are no per-cell labels to colour, and the menu item is greyed out there.
+  there are no per-cell labels to color, and the menu item is greyed out there.
 - **Separate ↔ Overlay** — a switch on each root's channel group: **Separate** shows
   one cell per channel; **Overlay** additively blends that root's channels into one
-  composite cell (LUT-coloured, clipped to white).
+  composite cell (LUT-colored, clipped to white).
 - **Wrap cols** folds the columns into vertically-stacked bands of *N* (handy for a
   long column axis), repeating the whole rows axis under each band. It works with
   any axis pairing, including one whose channels are nested under a root — with,
@@ -8358,7 +8358,7 @@ channel for every well).
   length (µm)** in the Appearance tab to burn a scale bar into the images (pixel
   size isn't stored by the pipeline, so you supply it). Choose which cell(s) show it
   (**every cell**, or a single grid corner), where in the image it sits, its
-  **thickness**, and its colour (**Auto** picks black or white for contrast against
+  **thickness**, and its color (**Auto** picks black or white for contrast against
   the pixels underneath). The bar's length is written beside it ("50 µm") on a
   small plate behind both; untick **Label the bar** to leave it unlabelled. The bar is drawn
   into the pixels, so the live grid and the exported figure match exactly.
@@ -8375,7 +8375,7 @@ channel for every well).
 - **Cell labels** — set **Mode → Identity** to burn each cell's *well · channel ·
   timepoint* label into the image (calling each well what the plots call it —
   a Well Label, or the variables it holds), with the same
-  which-cell / in-image-corner / colour / background-box controls as the scale bar —
+  which-cell / in-image-corner / color / background-box controls as the scale bar —
   handy for a single-panel figure where the axis strips don't apply.
 - **Matched brightness** — a channel left on **Auto** LUT now shares **one** intensity
   window across every cell of that channel (pooled over the grid), so the same channel
@@ -8400,7 +8400,7 @@ channel for every well).
 - **Export to PowerPoint…** — writes the grid as a slide of **editable frames**
   rather than as a picture of it. Every field of view becomes its own PowerPoint
   group holding that field's image, its identity label as a text box you can
-  retype, and its scale bar as a rectangle you can recolour — so a figure can be
+  retype, and its scale bar as a rectangle you can recolor — so a figure can be
   rearranged, relabelled or cut down for a talk without coming back to All-Well.
   The row and column axis labels sit outside the field groups, so moving one
   field leaves its row header where it was. A scale bar too long for its field is
@@ -8553,12 +8553,12 @@ exact correction and segmentation code).
     read-out names which one you are seeing, and where the threshold came from —
     set on this tab, or the channel's app-wide ON cutoff (its ThreshFracOn, or
     its ThreshCountOn when the selected Property is a spot count).
-  - **Colour cells** (on by default) gives every cell its own colour in Binary
+  - **Color cells** (on by default) gives every cell its own color in Binary
     mode instead of painting them all white. Two nuclei that touch are one white
     shape otherwise, so a segmentation that merged them looks exactly like one
-    that separated them. Each colour is fixed to the label, so it does not
+    that separated them. Each color is fixed to the label, so it does not
     change as you redraw. The per-pixel fallback stays white — there are no
-    cells there to colour.
+    cells there to color.
 - **Segmentation controls** — tick **Live StarDist**, set **Probability** and
   **Overlap (NMS)** (blank = the pretrained model's own values), and press
   **Segment**. The nuclei it finds replace the pipeline's saved mask in the
@@ -8763,7 +8763,7 @@ rather than a single panel.
     yet of what the shelf now describes.
   - A plot saved with **statistics** comes back with its comparison groups in
     the editor on the Statistics page, not only in the test it re-runs. The
-    groups are listed and coloured on the group-editor map exactly as if you
+    groups are listed and colored on the group-editor map exactly as if you
     had defined them, so you can see what the restored brackets were computed
     from and edit it from there.
   - **Every comparison you had run is saved, not just the last one.** The
@@ -8805,7 +8805,7 @@ rather than a single panel.
     grid is a set of photographs, so there is nothing to redraw mark by mark —
     but there is structure worth keeping. Each **field of view arrives as its own
     group**: that field's picture, its identity label as a text box you can
-    retype, and its scale bar as a rectangle you can recolour or move. Drag a
+    retype, and its scale bar as a rectangle you can recolor or move. Drag a
     field out on its own, drop the ones you do not want, regroup the rest — all
     on the slide, without coming back here. The row and column labels stay
     outside the fields, so moving a field does not drag its row header along.
@@ -9006,7 +9006,7 @@ adds or removes throughout instead of flipping each well under the cursor.
 Wells belonging to a **sample definition** are added and removed as that whole
 sample, not one well at a time — touch any well of it and the condition joins
 the group; touch it again and the condition leaves. A well no sample claims
-joins on its own. Each group has its own colour and a well takes the colour of
+joins on its own. Each group has its own color and a well takes the color of
 the group that owns it; the wells of the group you are **currently editing** also carry an accent
 ring, so "which group is this well in" and "which group am I editing" stay
 readable at the same time. Wells the dataset doesn't have are drawn as empty
@@ -9039,7 +9039,7 @@ Quick Setup rather than left out silently.
 
 Batch figures are drawn through the **same renderers as the on-screen plots**, so
 a group's figure matches what the plotting tab shows for that selection: each
-group is drawn in its own **distinct colour**, **solo wells are labelled by their
+group is drawn in its own **distinct color**, **solo wells are labelled by their
 sample name** (their Well Label) rather than the raw well token, and line-graph
 batch panels carry the **timepoint ticks and x-axis label on every time panel**.
 Building a batch no longer writes to the dataset on every click — the panel edits
@@ -9179,7 +9179,7 @@ does the status line when you restore it.
 folder leaves you two decks — with a slide per group. Each figure arrives as
 **editable PowerPoint shapes** rather than a picture, exactly as in the
 gallery's own [PowerPoint export](#saved-plots): a bar is a rectangle you can
-recolour, an axis label a text box you can retype. A figure whose vector capture
+recolor, an axis label a text box you can retype. A figure whose vector capture
 fails is placed as a picture and its slide says so.
 
 Both are produced **only if the whole run succeeds**. A run that
@@ -10090,7 +10090,7 @@ honestly is refused there rather than part-way through a run. What it catches:
   acquisition into numbered companion files that share one index. This
   converter does not follow them. Re-export as a single file, or with the
   scenes split into one file per scene; it reads either.
-- **"stores its images as Bgr24"** (or another colour or complex format) — there
+- **"stores its images as Bgr24"** (or another color or complex format) — there
   is no single intensity per pixel to quantify, and picking one of the samples
   would be an unannounced decision about which. Export the acquisition channels
   as greyscale from ZEN.
@@ -10403,8 +10403,8 @@ How it works:
 4. Once both folders are picked, a status panel appears below showing a
    "Ready — N well(s)" plate preview of what the merge will actually touch —
    before you've pressed anything. Press **Concatenate** and that same plate
-   starts colouring per well as the merge progresses (grey → the accent
-   colour while "merging" → green "merged" with a checkmark, or amber with a
+   starts coloring per well as the merge progresses (grey → the accent
+   color while "merging" → green "merged" with a checkmark, or amber with a
    "!" if a well's images survived without a matching measurements file on one
    side), alongside a
    phase rail (Validate → Merge → Verify → Finalize) and an overall progress
@@ -10737,8 +10737,8 @@ trimming a drifted tail of timepoints.
 1. Pick the **source dataset** folder. The well plate, timepoint checkboxes,
    and FOV checkboxes fill in from what's actually in that dataset, all
    selected by default (meaning "keep everything" until you narrow it down).
-   Selected wells get a distinct highlight colour on the picker, separate
-   from any colour a finished run leaves behind.
+   Selected wells get a distinct highlight color on the picker, separate
+   from any color a finished run leaves behind.
 2. Uncheck the wells, timepoints, or FOVs you don't want kept, and pick a
    **destination folder** (must be new and empty). A status panel below
    shows "Ready — N well(s) selected" as you adjust the selection, before
@@ -10914,10 +10914,10 @@ time.
 3. Once both folders (and any remap) are valid, a status panel appears below
    showing a "Ready — N well(s)" plate preview, with dataset 2's wells shown
    at their remapped positions if you checked the block-placement option.
-   Press **Merge** and that same plate colours dataset 1's wells and dataset
+   Press **Merge** and that same plate colors dataset 1's wells and dataset
    2's wells differently as the merge progresses — dataset 2's wells also
    carry a small "2" marker so the two are distinguishable even without
-   relying on colour.
+   relying on color.
 
 When nothing needs remapping, the merge is a pure copy — nothing about a
 well's images, measurements, or filenames is rewritten. When wells are
@@ -11541,7 +11541,7 @@ the screen's height.
 Everything that scrolls scrolls by dragging it with a finger — pages, the
 sidebar, the controls, the Appearance tab, Home, logs, lists, a drop-down's
 list, and any window that opens on top. A drag that starts on a well plate
-still selects wells, one on a slider still moves it, one on a colour picker
+still selects wells, one on a slider still moves it, one on a color picker
 still picks, and one on an Image Table chip still carries the chip. A drag on a
 log scrolls the log, not the page it sits on — drag beside the log to scroll the
 page. Text boxes you type into keep their drag for selecting text. Scroll bars
@@ -11581,13 +11581,13 @@ in phone layout; switch back to the desktop layout to use them.
 - **Settings ▾** — the run form fills the screen, under a strip with the run's
   headline (*Running · 52 of 96 wells · 1 failed*) and its overall bar.
 - **Progress ▾** — the headline, the overall bar, the stages, and the plate map
-  coloured by each well's progress, one above the other, with a key to the well
-  colours (pending, processing, processed, complete, partial, failed — or, for a
+  colored by each well's progress, one above the other, with a key to the well
+  colors (pending, processing, processed, complete, partial, failed — or, for a
   remote run, uploaded, on server and downloaded) in a few lines just under the
   plate. Tap a well to see what it is doing on the line under the plate. The log is below, with long lines
   wrapped, and scrolls inside its own box. Everything fits on one screen: on a
   short screen the plate map is drawn smaller to leave room for the last few
-  lines of the log. Sideways, the progress sits on the left — the colour key in
+  lines of the log. Sideways, the progress sits on the left — the color key in
   two small lines above the stages and the plate beside them — and the log on
   the right, at its full width.
 
@@ -12116,9 +12116,9 @@ The figure then reads from the top:
 2. **Each comparison's answer**, under its name (*Comparison 1 of 3: Drug X vs DMSO*): the verdict in bold and the
    counts behind it.
 3. **One framed block per test**, headed by the test, its role and every comparison's p, with a bar down its left
-   edge in its role's colour (blue decides, grey supports, amber is description only). A plot of one dot per well holds
+   edge in its role's color (blue decides, grey supports, amber is description only). A plot of one dot per well holds
    every comparison on one set of axes — control wells once, in grey with the band they span, then each group's
-   wells in their plate colours with the group's name and p over them. A plot of curves is drawn once per
+   wells in their plate colors with the group's name and p over them. A plot of curves is drawn once per
    comparison and captioned with it, side by side as far as the width allows and continuing below inside the same
    row (one across on a phone):
    * **Exceedance test** (decides): each well's share past the cutoff with its count (*4/60*; control wells scored

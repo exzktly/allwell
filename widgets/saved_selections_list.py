@@ -943,7 +943,7 @@ class SavedSelectionsList(QWidget):
             self._emit_changed()
         page.colorPicked.connect(_picked)
         self._recolour_page = page
-        self._recolour_pop = (self._page_opener or window_page)("Recolour", page, anchor)
+        self._recolour_pop = (self._page_opener or window_page)("Recolor", page, anchor)
 
     def _on_kebab(self, sel_id: str, anchor: QWidget) -> None:
         s = self._by_id(sel_id)

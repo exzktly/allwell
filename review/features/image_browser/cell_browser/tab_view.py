@@ -247,7 +247,7 @@ def _cb_pick_color(ctx, channel: str, index: int, swatch_btn) -> None:
             return
         _btn.pick(c)                                    # shown, and written by the binder (``cell_browser.tint.<channel>``)
 
-    open_colour(ctx, swatch_btn, key=f"cell_browser/colour/{channel}", title=f"{channel} colour",
+    open_colour(ctx, swatch_btn, key=f"cell_browser/colour/{channel}", title=f"{channel} color",
                 color=QColor(r, g, b), on_pick=_apply)
 
 

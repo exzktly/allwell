@@ -109,7 +109,7 @@ def _nanowells(qtbot, tmp_path):
 
 
 def _nanowells_with_variables(qtbot, tmp_path):
-    """The Nanowells page on a plate that declares sample variables, so *Colour & split* offers its choices."""
+    """The Nanowells page on a plate that declares sample variables, so *Color & split* offers its choices."""
     from tests.test_nanowell_page import _loaded, _page, _write_nanowell_dataset
     from tests.test_nanowell_page_variables import WELLS, _vset
 
@@ -247,7 +247,7 @@ CASES = [
     ("Nanowells / Problem", _nanowells, _named("_nw_qc_walk_btn")),
     ("Nanowells / Layers", _nanowells, _named("_nw_layers_btn")),
     ("Nanowells / Display range", _nanowells, _named("_nw_display_range_btn")),
-    ("Nanowells / Colour & split", _nanowells_with_variables, _named("_nw_decorate_btn")),
+    ("Nanowells / Color & split", _nanowells_with_variables, _named("_nw_decorate_btn")),
     ("Image Table / Cell", _image_table, _named("_image_table_cell_btn")),
     ("Segmentation / Delete scope", _segmentation, _named("_review_delete_scope_btn")),
     ("Segmentation / Crop scope", _segmentation, _named("_review_crop_scope_btn")),
@@ -258,7 +258,7 @@ CASES = [
      lambda ctx: _row(ctx, "Observations")),
     ("Plotting band / Points", _mode_row("POINTS", _points_summary), lambda ctx: _row(ctx, "Points")),
     ("Plotting band / ON threshold", _on_cutoff_row, _named("_plotting_thresh_frac_btn")),
-    ("Bar / Colour & split", _bar_colour_and_split, lambda ctx: _row(ctx, "Color")),
+    ("Bar / Color & split", _bar_colour_and_split, lambda ctx: _row(ctx, "Color")),
     ("Heat Map / Statistics", _heatmap, lambda ctx: _row(ctx, "Statistics")),
     ("Heat Map / Labels", _heatmap, _named("_heatmap_labels_button")),
     ("Multivariate / Features", _multivariate, lambda ctx: _row(ctx, "Features")),

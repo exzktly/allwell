@@ -33,7 +33,7 @@ from .nanowell_focus_view import is_nanowell_dataset
 
 TOOLTIP = (
     "Sort cells into two size classes you name — for example T cells and dendritic cells, told apart by size "
-    "when no marker separates them. The Segmentation view outlines each kept cell in its class's colour; on a "
+    "when no marker separates them. The Segmentation view outlines each kept cell in its class's color; on a "
     "nanowell dataset each nanowell's cells are counted per class too.\n"
     "Each class is a cell area range in pixels, inclusive at both ends, read from the same area as the debris "
     "gate above. Leave a gap between the ranges for sizes that could be either: a cell in neither range is counted "

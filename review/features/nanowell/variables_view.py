@@ -58,7 +58,7 @@ def build_variable_controls(ctx, band) -> SimpleNamespace:
     binder = reg.register("_nw_decoration_binder", Binder(decoration_specs.DecorationStore(
         ctx, lambda field, variable_id: on_decoration(ctx, field, variable_id))))
     button = decoration_specs.make_row(
-        ctx, band, binder, title="Colour & split", note_name="_nw_decorate_note", colour_label=NO_COLOUR_LABEL,
+        ctx, band, binder, title="Color & split", note_name="_nw_decorate_note", colour_label=NO_COLOUR_LABEL,
         summary=lambda: decoration_summary(ctx), tooltip=_DECORATE_TIP)
     reg.register("_nw_decorate_btn", button)
     band.add_action(button)

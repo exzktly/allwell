@@ -399,7 +399,7 @@ def _describe_shown(facts: dict) -> str:
     # Naming the fill colour matters as much as naming the rule: one colour per
     # label is how touching cells stay countable, and all-white is how two of
     # them read as one object.
-    paint = ("each label in its own colour" if facts.get("label_colors")
+    paint = ("each label in its own color" if facts.get("label_colors")
              else "white")
     if rule == "per-cell":
         return (f"Shown: binary — {paint} where a label's MEAN intensity in this "
@@ -408,7 +408,7 @@ def _describe_shown(facts: dict) -> str:
     if rule == "per-pixel":
         return (f"Shown: binary — but with no usable mask this is a PER-PIXEL "
                 f"threshold: every pixel above {thr_txt} is white. There are no "
-                f"labels to colour, and it is not a per-cell measurement.")
+                f"labels to color, and it is not a per-cell measurement.")
     return (f"Shown: binary — every labelled pixel is filled, {paint} "
             f"({_cells(facts['labels_kept'])}); the threshold is not used.")
 

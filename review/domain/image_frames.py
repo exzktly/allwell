@@ -58,7 +58,7 @@ def _hex6(value, field: str) -> str:
     """
     text = str(value or "").lstrip("#").upper()
     if len(text) != 6 or any(c not in "0123456789ABCDEF" for c in text):
-        raise FramedGridError(f"{field}: not a six-digit hex colour: {value!r}")
+        raise FramedGridError(f"{field}: not a six-digit hex color: {value!r}")
     return text
 
 
@@ -157,13 +157,13 @@ class TextMark:
             text=str(d.get("text", "")),
             rect=Rect.from_list(d.get("rect") or [0, 0, 0, 0]),
             size_pt=float(d.get("size_pt", 9.0) or 9.0),
-            color=_hex6(d.get("color", "FFFFFF") or "FFFFFF", "text colour"),
+            color=_hex6(d.get("color", "FFFFFF") or "FFFFFF", "text color"),
             align=str(d.get("align", "l") or "l"),
             anchor=str(d.get("anchor", "t") or "t"),
             bold=bool(d.get("bold", False)),
             plate=bool(d.get("plate", False)),
             plate_color=_hex6(d.get("plate_color", "000000") or "000000",
-                              "plate colour"),
+                              "plate color"),
             plate_alpha=_alpha(d.get("plate_alpha", 55_000)),
             vertical=bool(d.get("vertical", False)),
             name=str(d.get("name", "Label") or "Label"),
@@ -193,7 +193,7 @@ class BarMark:
     def from_dict(cls, d: dict) -> BarMark:
         return cls(
             rect=Rect.from_list(d.get("rect") or [0, 0, 0, 0]),
-            color=_hex6(d.get("color", "FFFFFF") or "FFFFFF", "bar colour"),
+            color=_hex6(d.get("color", "FFFFFF") or "FFFFFF", "bar color"),
             halo=_hex6(d.get("halo", "000000") or "000000", "bar halo"),
             name=str(d.get("name", "Scale bar") or "Scale bar"),
         )

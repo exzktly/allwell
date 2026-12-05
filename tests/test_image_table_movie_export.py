@@ -228,11 +228,11 @@ def test_the_time_label_sits_above_the_grid_not_on_it(tmp_path, sources):
     assert len({tuple(p) for p in a[0][:top].reshape(-1, 3)}) > 1
 
 
-@pytest.mark.parametrize("tp, want", [("24h", "t = 24h"), ("1.5", "t = 1.5 h"),
-                                       ("T03", "t = T03"),
+@pytest.mark.parametrize("tp, want", [("24h", "24 h"), ("1.5", "1.5 h"),
+                                       ("T03", "T03"),
                                        # The app's hours parser reads this as 2 h;
                                        # the label must not.
-                                       ("treated_arm_2", "t = treated_arm_2")])
+                                       ("treated_arm_2", "treated_arm_2")])
 def test_frame_label_writes_the_token_and_never_invents_hours(tp, want):
     assert M.frame_label(tp) == want
 

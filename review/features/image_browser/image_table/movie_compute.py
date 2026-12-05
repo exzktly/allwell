@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from core.safe import swallow, swallowed
-from review.data.metric_labels import timepoint_title
+from util.timepoint import label as timepoint_label
 
 #: The container formats offered, keyed by file suffix.
 MOVIE_FORMATS: dict[str, str] = {
@@ -137,22 +137,17 @@ def timepoint_axis_refusal(cells) -> str | None:
 
 
 def frame_label(tp: str) -> str:
-    """The text written above a frame: the timepoint token as the dataset names it.
+    """The text written above a frame: the timepoint as the interface writes one.
 
-    The token is written as it is (``"t = 24h"``, ``"t = T03"``) rather than
-    re-derived through ``parse_timepoint_hours``: that parser reads a trailing
-    number out of an opaque label (``"treated_arm_2"`` becomes 2 h), and a movie
-    stamped "2 h" over a frame the dataset calls ``treated_arm_2`` would be a
-    number nobody measured. A bare number, which the app reads as hours
-    everywhere, gets its unit.
+    A token that states its hours is written the one way (``"24h"`` and ``"24"``
+    are both ``"24 h"``, ``util.timepoint.label``); any other token is written as
+    the dataset names it (``"T03"``) rather than re-derived through
+    ``parse_timepoint_hours``: that parser reads a trailing number out of an
+    opaque label (``"treated_arm_2"`` becomes 2 h), and a movie stamped "2 h"
+    over a frame the dataset calls ``treated_arm_2`` would be a number nobody
+    measured.
     """
-    token = str(tp).strip()
-    try:
-        float(token)
-    except ValueError:
-        return f"t = {token}"
-    # The one spelling of the hours clause (tests/test_one_spelling_for_the_plot_title_words.py).
-    return timepoint_title([token], token)
+    return timepoint_label(str(tp).strip())
 
 
 def box_for(rgb, max_side: int) -> tuple[int, int]:

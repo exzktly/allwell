@@ -119,7 +119,7 @@ def output_specs(has_ffmpeg: bool) -> list[ControlSpec]:
                           for fmt in ("mp4", "avi")),
                         Option("gif", M.MOVIE_FORMATS["gif"],
                                tip="Plays anywhere, including slides and chat, but holds at most "
-                                   "256 colours a frame and makes much larger files."),
+                                   "256 colors a frame and makes much larger files."),
                     ]),
         ControlSpec(id="image_table_movie_size", registry="_image_table_movie_size", kind=k.CHOICE, label="Cell size", place=place,
                     bind="image_table.movie_cell_size", visible=_movie_only,

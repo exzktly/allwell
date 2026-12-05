@@ -8440,8 +8440,8 @@ channel for every well).
   (1–30; each frame is one timepoint, so 4 fps plays four timepoints a second),
   **Format**, **Cell size** (Small 280 px, Standard 480 px or Large 800 px on the
   longest side; a cell is never enlarged beyond its own pixels) and whether to
-  **write the timepoint above each frame** (as the dataset names it, `t = 24h`,
-  in a strip above the images so it never covers one). The switch and its
+  **write the timepoint above each frame** (`24 h`, or the dataset's own name for a timepoint
+  that states no hours, such as `T03`, in a strip above the images so it never covers one). The switch and its
   settings are saved with the view.
   - **Which timepoints play:** Timepoint must sit in the shelf's **Fixed** panel.
     In Movie output its chip stops pinning one value and reads

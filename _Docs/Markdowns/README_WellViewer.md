@@ -6085,7 +6085,9 @@ them) picking base 2 re-ticks it at the powers of two. That includes the
 Scatter Plot's log axes, which are drawn as log(value + 1) so a zero stays on
 the axis: the label names the base (`(log₂, +1)`, `(ln, +1)`), and the ticks
 sit at 0 and the powers of that base (every second, third… power for a base so close
-to 1 that marking each would crowd the axis). On the Scatter Plot's nanowell points, an
+to 1 that marking each would crowd the axis). When the values shown lie within one power of the base — cells from
+100 to 135, say — a log axis, plain or log(value + 1), is ticked at round numbers across them (100, 110, 120, 130)
+instead, since the powers would leave a single tick to read every point against. On the Scatter Plot's nanowell points, an
 axis whose values include anything below zero (a shrinking nanowell's log₂ fold
 change, a negative growth rate) is drawn linear instead, since log(value + 1)
 cannot place it, and the footer says how many values made it so.
@@ -6692,6 +6694,10 @@ between colonies versus inside each one?"*.
 
 Every cell on a **Spatial map** can be clicked: it becomes the focused cell,
 named in the status bar, ringed on the map and outlined in Segmentation.
+
+With several wells selected, each is drawn in a panel of its own, and every row
+of panels keeps a readable height: on a phone, where the wells stack in one
+column, the page grows and you scroll down through them.
 
 Everything runs on the **currently selected well and one timepoint** at a
 time (spatial statistics are per-frame). Pick a well in the plate map, open

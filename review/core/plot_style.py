@@ -18,6 +18,8 @@ import re
 import logging
 from collections.abc import MutableMapping
 
+from matplotlib.ticker import FixedLocator, LogFormatterSciNotation, LogLocator
+
 from ui import theme
 from core.safe import swallow, swallowed
 from review.core import figure_fit, margin_fit
@@ -634,6 +636,10 @@ def apply_axis_log_scale(ax, which: str, on: bool,
     if not bool(getattr(ax, "_aw_log_plus1", False)):
         if not _already_scaled(ax, which, "log", base):
             set_scale("log", base=base)
+        axis = ax.xaxis if which == "x" else ax.yaxis
+        if type(axis.get_major_locator()) is LogLocator:        # the scale's own, never a renderer's chosen ticks
+            axis.set_major_locator(NarrowLogLocator(base=float(base)))
+            axis.set_major_formatter(NarrowLogFormatter(base=float(base)))
         apply_log_minor_ticks(ax, which, base)
         return
     import math
@@ -649,7 +655,7 @@ def apply_axis_log_scale(ax, which: str, on: bool,
         return _np.expm1(_np.asarray(u, dtype=float) * log_base)
 
     set_scale("function", functions=(_fwd, _inv))
-    from matplotlib.ticker import FixedLocator, FuncFormatter
+    from matplotlib.ticker import FuncFormatter
     mpl_axis = ax.xaxis if which == "x" else ax.yaxis
     # 0, then the powers of the base up to ten million — the reach the decade
     # ticks always had; matplotlib draws only the ones inside the view. A base
@@ -659,8 +665,60 @@ def apply_axis_log_scale(ax, which: str, on: bool,
     steps = int(math.floor(math.log(10_000_000) / log_base + 1e-9))
     stride = max(1, math.ceil((steps + 1) / _LOG1P_MAX_POWERS))
     powers = [0.0] + [base ** k for k in range(0, steps + 1, stride)]
-    mpl_axis.set_major_locator(FixedLocator(powers))
+    mpl_axis.set_major_locator(Log1pLocator(powers))
     mpl_axis.set_major_formatter(FuncFormatter(_log_tick_text))
+
+
+def _round_ticks_across(vmin, vmax) -> list[float]:
+    """Round numbers across a view too narrow to hold two powers of its log axis's base (above zero)."""
+    from matplotlib.ticker import MaxNLocator
+
+    lo, hi = sorted((float(vmin), float(vmax)))
+    return [v for v in MaxNLocator(nbins=4).tick_values(lo, hi) if v > 0.0]
+
+
+class NarrowLogLocator(LogLocator):
+    """A log axis's ticks at the powers of its base — or, when fewer than two of them lie in the view, round
+    numbers across it (``fell_back``), as :class:`Log1pLocator` does for a log(x+1) axis. Still a ``LogLocator``,
+    so the subdivisions between powers (:func:`apply_log_minor_ticks`) are drawn as before."""
+
+    fell_back = False
+
+    def tick_values(self, vmin, vmax):
+        ticks = super().tick_values(vmin, vmax)
+        lo, hi = sorted((float(vmin), float(vmax)))
+        self.fell_back = lo > 0.0 and sum(lo <= t <= hi for t in ticks) < 2
+        return _round_ticks_across(lo, hi) if self.fell_back else ticks
+
+
+class NarrowLogFormatter(LogFormatterSciNotation):
+    """Powers written as matplotlib writes them; the round numbers of a :class:`NarrowLogLocator` that fell back
+    written as plain numbers ("110"), since "1.1 × 10²" on every tick of a narrow axis is a sum to do per tick."""
+
+    def __call__(self, x, pos=None):
+        locator = self.axis.get_major_locator() if self.axis is not None else None
+        if isinstance(locator, NarrowLogLocator) and locator.fell_back:
+            return f"{x:g}"
+        return super().__call__(x, pos)
+
+
+class Log1pLocator(FixedLocator):
+    """A log(x+1) axis's ticks: 0 and the powers of the base (``locs``) — or, when fewer than two of them lie in the
+    view, round numbers across it.
+
+    A range inside one power drew one tick: the per-cell Scatter of cells at 100–135 read "100" on each axis and
+    nothing else, so no point on it could be read off. Across so narrow a range the log(x+1) transform is close to
+    linear, so ticks a linear axis would choose read evenly spaced and say what the values are."""
+
+    def tick_values(self, vmin, vmax):
+        lo, hi = sorted((float(vmin), float(vmax)))
+        if sum(lo <= p <= hi for p in self.locs) >= 2:
+            return super().tick_values(vmin, vmax)
+        return _round_ticks_across(lo, hi)
+
+    def __call__(self):
+        vmin, vmax = self.axis.get_view_interval()
+        return self.tick_values(vmin, vmax)
 
 
 #: The most powers of the base a log(x+1) axis is ticked at between 1 and ten

@@ -11,8 +11,10 @@ a resize does not ratchet the axis up. A y range set since (typed in Properties)
 
 from __future__ import annotations
 
-#: Pixels kept between the key's lower edge and the highest bar or curve beneath it.
-_KEY_CLEARANCE_PX = 6
+from ui import theme
+
+#: Kept between the key's lower edge and the highest bar or curve beneath it: the tightest gap the theme spaces by.
+_KEY_CLEARANCE = theme.Spacing.xs
 #: The most of the panel's height the key may take: past it the data would be squeezed into a strip, and the key is
 #: left where "best" put it.
 _MOST_SHARE = 0.5
@@ -48,7 +50,7 @@ def fit_room_for_key(fig, ax, top: float, drawn_ylim) -> None:
         height = ax.bbox.height
         # The key stands its border pad below the axes' top (``borderaxespad``, in units of its font size).
         pad = legend.borderaxespad * legend.prop.get_size_in_points() * fig.dpi / 72.0
-        key = legend.get_window_extent(fig.canvas.get_renderer()).height + pad + _KEY_CLEARANCE_PX
+        key = legend.get_window_extent(fig.canvas.get_renderer()).height + pad + _KEY_CLEARANCE
         lo, hi = drawn_ylim
         if height > 0 and key < height * _MOST_SHARE and top > lo:
             needed = lo + (top - lo) * height / (height - key)

@@ -32,8 +32,8 @@ def _table(columns, parent: QWidget) -> QTableWidget:
     header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     header.setStretchLastSection(True)
-    # The stretched last column takes what the others leave: on a phone "Effect size" was given 100 px of the 107 its
-    # heading needs. Every column is held at least as wide as its heading; the table scrolls sideways instead.
+    # The stretched last column takes what the others leave: on a phone "Effect size" was given 100 px of the 122 its
+    # heading needs. It is held at least as wide as its heading; the table scrolls sideways instead.
     keep_labels_whole(header)
     table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     table.hide()

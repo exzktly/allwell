@@ -17,7 +17,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QComboBox, QHeaderView, QLineEdit, QStyle, QStyleOptionComboBox, QTableWidget, QVBoxLayout, QWidget,
+    QComboBox, QHeaderView, QLineEdit, QStyle, QStyleOptionComboBox, QTableWidget, QVBoxLayout, QWidget,
 )
 
 from tests._layout_checks import clipped_fields  # noqa: E402
@@ -84,20 +84,54 @@ def test_a_combo_wide_enough_draws_its_entry_as_qt_does(qtbot):
     assert _pixels(box) == _pixels(plain)
 
 
-def test_a_column_squeezed_below_its_label_is_held_at_the_label(qtbot):
-    # A phone's layout left Triage's stretched Problem column 50 px of the 78 its label needs. Squeezed directly
-    # here: Qt clamps a section to the header's minimum, which is what keep_labels_whole sets.
+def _triage_like(width: int):
     table = QTableWidget(1, 6)
     table.setHorizontalHeaderLabels(["Stage", "Well", "Field", "Time", "Problem", "Decision"])
     header = table.horizontalHeader()
-    header.setSectionResizeMode(QHeaderView.Interactive)
+    header.setSectionResizeMode(QHeaderView.ResizeToContents)
+    header.setSectionResizeMode(4, QHeaderView.Stretch)
     keep_labels_whole(header)
+    table.resize(width, 200)
+    return table, header
+
+
+def test_a_stretched_column_too_narrow_for_its_label_is_held_at_the_label(qtbot):
+    # A phone's layout left Triage's stretched Problem column 50 px of the 78 its label needs. Qt holds a stretched
+    # section to no minimum, so the column stops stretching and is sized to its label; the table scrolls instead.
+    table, header = _triage_like(300)
     qtbot.addWidget(table)
     table.show()
     qtbot.waitExposed(table)
-    header.resizeSection(4, 20)
-    QApplication.processEvents()
-    assert header.sectionSize(4) >= header.sectionSizeHint(4) > 20
+    qtbot.waitUntil(lambda: header.sectionResizeMode(4) == QHeaderView.Interactive, timeout=2000)
+    assert header.sectionSize(4) >= header.sectionSizeHint(4)
+
+
+def test_a_stretched_column_stretches_again_given_room(qtbot):
+    table, header = _triage_like(300)
+    qtbot.addWidget(table)
+    table.show()
+    qtbot.waitExposed(table)
+    table.resize(1200, 200)
+    qtbot.waitUntil(lambda: header.sectionResizeMode(4) == QHeaderView.Stretch, timeout=2000)
+    assert header.sectionSize(4) > header.sectionSizeHint(4)
+
+
+def test_a_stretched_last_column_grown_after_it_was_fitted_is_fitted_again(qtbot):
+    # The page tour, phone upright: Statistics' "Effect size", the stretched last column, was given 100 px; its
+    # heading needed 98 in the desk's type and 107 — then 122 — once a phone's touch scaling enlarged it. A style
+    # change (what the phone's scaling makes) has the column decided again.
+    table = QTableWidget(1, 3)
+    table.setHorizontalHeaderLabels(["Comparison", "p", "Effect size"])
+    header = table.horizontalHeader()
+    header.setSectionResizeMode(QHeaderView.ResizeToContents)
+    header.setStretchLastSection(True)
+    keep_labels_whole(header)
+    table.resize(320, 200)
+    qtbot.addWidget(table)
+    table.show()
+    qtbot.waitExposed(table)
+    table.setStyleSheet("QHeaderView::section { font-size: 22pt; }")
+    qtbot.waitUntil(lambda: header.sectionSize(2) >= header.sectionSizeHint(2), timeout=2000)
 
 
 def _window(qtbot, *widgets) -> QWidget:
@@ -133,19 +167,3 @@ def test_the_check_finds_a_cut_placeholder_and_a_cut_header(qtbot):
     assert "placeholder" in details and "'Name of the selected set'" in details
     assert "header" in details and "'Cells inside'" in details
 
-
-def test_a_header_grown_after_it_was_fitted_is_measured_again(qtbot):
-    # The page tour, phone upright: Statistics' "Effect size" was held to the 98 px its heading needed in the desk's
-    # type, then drawn 107 px wide once a phone's touch scaling enlarged the type, and cut. A style change (what the
-    # phone's scaling makes) has the labels measured again.
-    table = QTableWidget(1, 3)
-    table.setHorizontalHeaderLabels(["Comparison", "p", "Effect size"])
-    header = table.horizontalHeader()
-    keep_labels_whole(header)
-    qtbot.addWidget(table)
-    table.show()
-    qtbot.waitExposed(table)
-    before = header.minimumSectionSize()
-    table.setStyleSheet("QHeaderView::section { font-size: 22pt; }")
-    qtbot.waitUntil(lambda: header.minimumSectionSize() > before, timeout=2000)
-    assert header.minimumSectionSize() >= max(header.sectionSizeHint(i) for i in range(header.count()))

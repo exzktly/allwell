@@ -197,7 +197,12 @@ crop strip wraps to its shape) so the controller
 and the tab view only call it — and its renderer never reads the mode: it wraps
 every footer, and sizes its legends and labels, from the figure's own width in points. A page that has to follow a layout change
 for as long as it lives does it with `phone_layout.follow(owner, fn)`, which holds
-the owner weakly and drops the listener once the owner or its C++ object is gone.
+the owner weakly and drops the listener on the owner's `destroyed` signal — not
+only the next time phone layout toggles, which may never happen again in the
+process, so a listener closing over the window (the Plotting pages' tab-row
+listener in `review/core/app_shell_view.register_page_tab_trailing` does) would
+otherwise hold the whole closed `ReviewApp`
+(`tests/test_phone_layout.py::test_a_follower_is_dropped_when_its_owner_is_destroyed_without_a_toggle`).
 
 **Widgets declare their phone form.** `widgets/form_registry.py` records which
 widgets have an alternate form and of what *kind* (`"stepper"`, `"toolbar"`,
@@ -25966,11 +25971,16 @@ few megabytes per construction and by a different amount each run (1.8 to
 zeros, compared by type so a regression names what leaked. Two PySide and
 matplotlib behaviours are behind the shapes that test has caught since. A
 new-style connection on a signal of a C++-created child — a spin box's own text
-field, `lineEdit().textEdited.connect(...)` — keeps that child's Python wrapper
-alive for good, so `widgets/spin_box.py` connects its field with the
-string-signature form (`QObject.connect(field, SIGNAL(...), ...)`), and
-`tests/test_spin_boxes_commit_typed_values_once.py` counts the wrappers a deleted
-box leaves. And matplotlib's `draw_idle` queues its draw with a receiver-less
+field, `lineEdit().textEdited.connect(...)`, or a table widget's own model,
+`table.model().rowsInserted.connect(...)` — keeps that child's Python wrapper
+alive for good: merely reading the signal caches a signal instance on the
+wrapper, a cycle the collector cannot see. So `widgets/spin_box.py`,
+`ui/metrics.keep_columns_fitted` and the Ratios table
+(`review/features/home/ratios/tab_view.py`) connect with the string-signature
+form (`QObject.connect(obj, SIGNAL(...), ...)`), and
+`tests/test_spin_boxes_commit_typed_values_once.py` and
+`tests/test_widths_follow_their_text.py::test_keeping_a_table_fitted_leaves_no_model_wrapper_behind`
+count the wrappers a deleted widget leaves. And matplotlib's `draw_idle` queues its draw with a receiver-less
 `QTimer.singleShot`, which arrives even after the canvas is deleted; Heat Map
 draws its empty state as it is built, with the window, so a window closed in the
 same turn raised from the event loop, and pytest — keeping the unraisable

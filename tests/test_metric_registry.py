@@ -97,8 +97,8 @@ def test_adding_a_metric_flows_everywhere(monkeypatch):
             self._cur = self.items[i] if 0 <= i < len(self.items) else ""
         def findText(self, t):
             return self.items.index(t) if t in self.items else -1
-        def model(self):
-            return None  # skips the smFISH enable/disable item path
+        def setItemData(self, _row, _value, _role):
+            pass  # greys smFISH Count; test_smfish_metric_availability.py reads that on a real combo
 
     class _Chan:
         active_metric = "mean_intensity"

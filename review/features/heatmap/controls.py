@@ -100,8 +100,7 @@ class HeatmapStore:
         if path in ("heatmap.grid_rows", "heatmap.grid_cols"):
             # Read, never made: ``_ensure_sidebar_layout`` creates the Sidebar layout and makes it the active one, so a
             # read through it switched the page off the layout the user had chosen on every refresh.
-            layout = next((lay for lay in (self.ctx.runtime.heatmap.layouts or [])
-                           if lay.name == lv.SIDEBAR_LAYOUT_NAME), None)
+            layout = lv.sidebar_layout_or_none(self.ctx)
             if layout is None:
                 return lv.DEFAULT_GRID[0] if path.endswith("rows") else lv.DEFAULT_GRID[1]
             return layout.rows if path.endswith("rows") else layout.cols

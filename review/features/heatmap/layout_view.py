@@ -63,7 +63,7 @@ from core.safe import swallowed
 
 from review.core.dnd import WELL_MIME  # shared drag/drop token
 from ui import theme
-from review.features.heatmap.controller import refresh_controls
+from review.features.heatmap.controller import active_layout, refresh_controls
 
 #: The one layout this editor owns. Persisted under this name, so it stays
 #: ``"Sidebar"`` although the editor is drawn in the inspector.
@@ -378,9 +378,15 @@ def build_heatmap_layout_editor(ctx, band_parent: QWidget) -> QWidget:
 
 
 def grid_summary(ctx) -> str:
-    """``8 × 12`` — the grid's size, which the band's Layout row reads."""
-    layout = _ensure_sidebar_layout(ctx)
-    return f"{layout.rows} × {layout.cols}"
+    """``8 × 12`` — the grid's size, which the band's Layout row reads.
+
+    Read, never made (:func:`sidebar_layout_or_none`): the row re-reads this on every refresh of the band, including
+    each time the inspector leaves a page, and a read through ``_ensure_sidebar_layout`` switched the page off the
+    layout the user had chosen onto an empty grid, after which the Heat Map drew nothing and its cell export found
+    no grid to export."""
+    layout = sidebar_layout_or_none(ctx)
+    rows, cols = (layout.rows, layout.cols) if layout is not None else DEFAULT_GRID
+    return f"{rows} × {cols}"
 
 
 def layout_panel_shown(ctx) -> bool:
@@ -414,12 +420,17 @@ def open_layout_panel_if_empty(ctx) -> None:
     rather than behind a row. A filled grid leaves the figure its full width.
     In phone layout nothing opens: the inspector is a sheet over the page there
     and would cover the page just opened (``_phone.layout_opens_with_page``).
+
+    The grid asked about is the one the page draws, the active layout. Asked of
+    the Sidebar layout through ``_ensure_sidebar_layout``, the check made that
+    layout the active one each time the page was shown, switching the page off
+    a layout the user had chosen.
     """
     if not layout_opens_with_page():
         return
     if not ctx.state.dataset.well_paths:
         return
-    if _ensure_sidebar_layout(ctx).cells:
+    if active_layout(ctx).cells:
         return
     open_layout_panel(ctx)
 
@@ -606,8 +617,18 @@ def _fit_table(table: QTableWidget, rows: int, cols: int) -> None:
 DEFAULT_GRID = (8, 12)
 
 
+def sidebar_layout_or_none(ctx) -> HeatmapLayout | None:
+    """The ``Sidebar`` layout when it exists, else ``None``.
+
+    Read, never made: :func:`_ensure_sidebar_layout` makes the layout it creates the *active* one, which is right for
+    an edit and wrong for anything that only reads — a summary, a refresh, a check made when the page is shown — since
+    those run on every refresh and would switch the page off the layout the user had chosen."""
+    return next((lay for lay in (ctx.runtime.heatmap.layouts or []) if lay.name == SIDEBAR_LAYOUT_NAME), None)
+
+
 def _ensure_sidebar_layout(ctx) -> HeatmapLayout:
-    """Return (creating if needed) the single ``Sidebar`` layout."""
+    """Return (creating if needed) the single ``Sidebar`` layout, and make it the active one. For edits only; a read
+    goes through :func:`sidebar_layout_or_none`."""
     layouts: list[HeatmapLayout] = list(ctx.runtime.heatmap.layouts or [])
     for lay in layouts:
         if lay.name == SIDEBAR_LAYOUT_NAME:

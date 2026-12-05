@@ -86,17 +86,23 @@ def test_choosing_two_way_anova_reveals_its_two_factor_pickers(loaded_app):
     make them appear or the test can only ever decline."""
     ctx = _open_stats(loaded_app)
     combo = ctx.widgets.get_or_none("_stats_test_cb")
-    var_a = ctx.widgets.get_or_none("_stats_var_a_cb")
-    var_b = ctx.widgets.get_or_none("_stats_var_b_cb")
+    # Measured against the band, not the picker's parent: the binder hides a picker's whole band item, caption and
+    # picker together (#1385, "Statistics' pickers hid without their captions"; ``ui.controls.binding`` hides
+    # ``bound.item``), so the picker's own parent *is* the thing hidden and the picker is always visible to it.
+    band = ctx.widgets.get_or_none("_stats_ctrl")
+    shown = {key: (ctx.widgets.get_or_none(f"_stats_{key}_cb"), ctx.widgets.get_or_none(f"_stats_{key}_caption"))
+             for key in ("var_a", "var_b")}
 
     combo.setCurrentText("t-test (Welch, unequal var)")
-    assert not var_a.isVisibleTo(var_a.parentWidget())
-    assert not var_b.isVisibleTo(var_b.parentWidget())
+    for key, (picker, caption) in shown.items():
+        assert not picker.isVisibleTo(band), f"{key} is offered for a Welch t-test"
+        assert not caption.isVisibleTo(band), f"{key}'s caption stays on the band without its picker"
 
     combo.setCurrentText("Two-way ANOVA")
 
-    assert var_a.isVisibleTo(var_a.parentWidget())
-    assert var_b.isVisibleTo(var_b.parentWidget())
+    for key, (picker, caption) in shown.items():
+        assert picker.isVisibleTo(band), f"{key} is not offered for a two-way ANOVA"
+        assert caption.isVisibleTo(band), f"{key} is offered with no caption"
 
 
 def test_choosing_dunnett_reveals_a_control_picker_of_the_tabs_own_groups(loaded_app):

@@ -14,6 +14,10 @@ page's content. A *form page* has no band (ARCHITECTURE.md §8, *The pages*): it
 its own page title, and its controls are in cards — Analyze and the Datasets
 tools (#1375), and in Review, Home and Batch Export (#1375). Those are
 named in :data:`FORM_PAGES`, each with its row, and must indeed carry no band.
+A page or sub-tab none of whose controls scopes what it shows builds no band
+either (``widgets.page_body.build_bandless_body``, #1375: Saved Cells, the Image
+Table, the Playground); those are named in :data:`BANDLESS`, each with its
+reason, must carry no band, and their body must still start at the stack top.
 
 What this asserts, against a real window with every page and sub-tab built:
 
@@ -93,6 +97,25 @@ FORM_PAGES = {
 }
 
 
+#: Pages and sub-tabs that show no control band because nothing on them scopes what they show, and why each one
+#: is (#1375's ``widgets.page_body.build_bandless_body``: an empty band reads as a row of missing controls). Keyed
+#: by what is on screen: a top-level page, or the sub-tab a page with sub-tabs shows. Their body still starts
+#: level with the centre stack's top, which is what this file is for; the inset below that is the body's own.
+BANDLESS = {
+    "Saved Cells": "its lists carry their own buttons; nothing on the page scopes what it shows",
+    "Image Table": "its builder shelf is its band (ARCHITECTURE.md §8, *Stated exceptions*)",
+    "Playground": "its controls are in the column beside its canvas; none scopes the page",
+}
+
+
+def _shown_leaf(page: QWidget) -> tuple[str | None, QWidget]:
+    """The sub-tab *page* shows and its body, or ``(None, page)`` for a page without sub-tabs."""
+    tabs = [t for t in page.findChildren(QTabWidget) if t.isVisible()]
+    if not tabs:
+        return None, page
+    return tabs[0].tabText(tabs[0].currentIndex()), tabs[0].currentWidget()
+
+
 def _review_pages(shell) -> list[tuple[str, QWidget]]:
     nb = shell._review._notebook
     return [(name, nb._by_name[name]) for name in nb.pageNames() if name]
@@ -110,6 +133,14 @@ def test_every_review_page_starts_its_band_at_the_stack_top(shell, qapp):
             if bands:
                 offenders.append(f"{name}: listed as a form page but shows a band")
             continue
+        leaf, body = _shown_leaf(page)
+        bandless = leaf if leaf in BANDLESS else name if name in BANDLESS else None
+        if bandless is not None:
+            if bands:
+                offenders.append(f"{name}: {bandless} is listed as having no band but shows one")
+            elif _top(shell, body) != stack_top:
+                offenders.append(f"{name}: {bandless}'s body top {_top(shell, body)}, stack top {stack_top}")
+            continue
         if not bands:
             offenders.append(f"{name}: no control band (page reserves no row)")
             continue
@@ -122,6 +153,14 @@ def test_every_review_page_starts_its_band_at_the_stack_top(shell, qapp):
 def test_the_form_page_roster_names_real_pages(shell):
     names = {name for name, _page in _review_pages(shell)}
     assert set(FORM_PAGES) <= names, sorted(set(FORM_PAGES) - names)
+
+
+def test_the_bandless_roster_names_real_pages_and_sub_tabs(shell):
+    names = {name for name, _page in _review_pages(shell)}
+    for _name, page in _review_pages(shell):
+        for tabs in page.findChildren(QTabWidget):
+            names |= {tabs.tabText(i) for i in range(tabs.count())}
+    assert set(BANDLESS) <= names, sorted(set(BANDLESS) - names)
 
 
 def test_nested_sub_tab_bodies_fill_their_host(shell, qapp):

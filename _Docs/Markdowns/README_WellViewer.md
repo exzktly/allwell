@@ -6274,8 +6274,8 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
   and opens the page in the inspector at the right of the window, where every
   page's options open; pressing the row again leaves it, and the inspector's
   **Close** closes it. While the grid is still empty the page opens by itself
-  when you come to the Heat Map, since the map has nothing to draw until a cell
-  holds a well; once the grid is filled it stays out of the way until you press
+  when you come to the Heat Map (in Split View, when you click into the Heat
+  Map's pane), since the map has nothing to draw until a cell holds a well; once the grid is filled it stays out of the way until you press
   **Layout**. In it:
   - **Grid** — the number of rows × columns.
   - **Auto-populate from selection** — fills the grid with the wells the plate

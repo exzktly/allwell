@@ -1,7 +1,8 @@
-"""The Image Table's style options are the inspector's Style tab.
+"""The Image Table's style options are the inspector's Appearance tab.
 
 Spacing, label fonts, the scale bar and cell labels are opened by the page's
-**Style** button as the first page of the inspector's Style tab — beside the
+**Appearance** button as the first page of the inspector's Appearance tab (the
+tab #1375 made of the old Display and Style tabs) — beside the
 page, like every plot's style panel — not in a dock of the page's own and not
 in the left sidebar.
 """
@@ -23,7 +24,7 @@ def test_style_opens_in_the_inspector_not_in_a_dock_or_the_sidebar(image_table_a
     assert image_table_app._notebook.setCurrentByName("Image Browser")
     button = ctx.widgets.get("_image_table_style_btn")
     panel = ctx.widgets.get("_image_table_style_panel")
-    assert button.text() == "Style"
+    assert button.text() == "Appearance"
     assert not svc.is_open(ctx)                       # closed by default
     # 3 spacing gaps + 2 axis label font sizes + scale-bar (pixel size, bar length,
     # bar thickness) + cell-label font size = 9 number specs, and the four export numbers.
@@ -34,8 +35,8 @@ def test_style_opens_in_the_inspector_not_in_a_dock_or_the_sidebar(image_table_a
 
     button.click()
     insp = svc.inspector(ctx)
-    assert svc.is_open(ctx) and insp.currentTab() == "style"
-    assert insp.tabWidget("style") is panel and insp.isAncestorOf(panel)
+    assert svc.is_open(ctx) and insp.currentTab() == "appearance"
+    assert insp.tabWidget("appearance") is panel and insp.isAncestorOf(panel)
     button.click()
     assert not svc.is_open(ctx)                       # and closes it again
     assert not insp.isAncestorOf(panel)

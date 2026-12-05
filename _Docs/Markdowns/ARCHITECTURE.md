@@ -197,7 +197,12 @@ crop strip wraps to its shape) so the controller
 and the tab view only call it — and its renderer never reads the mode: it wraps
 every footer, and sizes its legends and labels, from the figure's own width in points. A page that has to follow a layout change
 for as long as it lives does it with `phone_layout.follow(owner, fn)`, which holds
-the owner weakly and drops the listener once the owner or its C++ object is gone.
+the owner weakly and drops the listener on the owner's `destroyed` signal — not
+only the next time phone layout toggles, which may never happen again in the
+process, so a listener closing over the window (the Plotting pages' tab-row
+listener in `review/core/app_shell_view.register_page_tab_trailing` does) would
+otherwise hold the whole closed `ReviewApp`
+(`tests/test_phone_layout.py::test_a_follower_is_dropped_when_its_owner_is_destroyed_without_a_toggle`).
 
 **Widgets declare their phone form.** `widgets/form_registry.py` records which
 widgets have an alternate form and of what *kind* (`"stepper"`, `"toolbar"`,
@@ -1022,8 +1027,15 @@ toolbar into one area (`ui_helpers.make_plot_area`) and nothing else: every
 panel a page has is a page of the window's one inspector, which sits beside the
 whole page at the desk and is the Controls sheet in phone layout. The Heat
 Map's **Layout** editor is a full-height page of the Data tab, opened by the
-band's `Layout: 8 × 12 ›` row (`heatmap/layout_view.build_heatmap_layout_editor`);
-the Image Table's spacing, label fonts, scale bar and cell labels are the first
+band's `Layout: 8 × 12 ›` row (`heatmap/layout_view.build_heatmap_layout_editor`),
+and opened by itself while the grid is empty — by the tab's activation hook
+(`features/registry._activate_heatmap`), and only when the Heat Map is the
+focused page. In Split View the tab switch runs the unfocused pane's hook as
+well, and pushing an inspector page focuses the pane it belongs to
+(`inspector_service.serve_widget`), so opening it from the unfocused pane
+re-entered the tab switch and handed the focus straight back to the Heat Map;
+`tests/test_heatmap_layout_panel.py::test_an_unfocused_heat_map_pane_does_not_take_the_focus_back`
+holds it. The Image Table's spacing, label fonts, scale bar and cell labels are the first
 page of its Appearance tab, opened by the action strip's **Appearance** button
 (`image_table/tab_view._build_style_panel`); the Nanowells Subset's conditions
 are a full-height page of the Data tab, opened by the band's **Conditions** row
@@ -3210,7 +3222,7 @@ own, and holds nothing but the mode bar and the current page's tabs.
 
 **The armed group is painted, not merely recorded.** `stats_refresh_group_list` sets `state="selected"` on the active group's card, and the rule for `QFrame#StatsGroupCard` in `theme.qss()` is what makes that visible — a left rule in the accent over an elevated fill, rather than a tinted row, because each card already carries its group's rank colour as a dot and a filled background would compete with it for the same meaning. The property was being set with no rule for that object name anywhere, which is a comment rather than a selected state, and the editor's own instruction ("select a group below, then drag wells on the map") depends on it: which row is armed is the difference between a drag landing where the user meant it and landing somewhere else. The results placeholder is refreshed from the same funnel and states only what is still owed — two groups, one more, or just a test — because a panel asking for two groups with both listed above it is the page disagreeing with itself.
 
-**The page below the band scrolls** (`widgets/responsive_row.ResponsiveScroll`). Three things on it have a real minimum height — the map, two rows of group cards, and the results — and on a short pane in Split View their sum exceeds what is there. Something has to give, and the honest answer is that the page is longer than the window rather than that the map is nine pixels of row. Horizontal scrolling is **on demand**. Off was the first choice, reasoning that a page which cannot be dragged sideways is a page whose rows must fit — but the rows flip on the *viewport's* width, which a horizontal bar does not change (it costs height), so nothing about the decision depended on it. What off did cost is the case below the floor: stacked, a row can be no narrower than its widest panel's minimum, and a pane narrower than that has to put the difference somewhere. With the bar off it went behind the page's edge, unreachable and unannounced — measured at an 800×600 window in a split, 54px of the editor simply gone. Degraded output that looks like good output is the one thing §7 will not have, so the shortfall is a scrollbar now: absent at every size where the flip can fit the page, visible when it cannot. There is no matching height floor on the plate — one was written and measured to change no geometry at any of nine window sizes, because the section hugs its content and the page scrolls; `tests/test_stats_group_editor_layout.py` pins both: `test_the_map_keeps_its_floor_rather_than_being_squeezed` is the one that bites when the floor is removed, and `test_a_well_never_shrinks_below_what_it_can_be_dragged_at` states the outcome a reader cares about — a well never smaller than `PLATE_MIN_WIDTH / 12`. The outcome test does not catch the floor's removal on its own, because with groups defined the row stacks and the map then has the whole pane; it is the mechanism test that fails.
+**The page below the band scrolls** (`widgets/responsive_row.ResponsiveScroll`). Three things on it have a real minimum height — the map, two rows of group cards, and the results — and on a short pane in Split View their sum exceeds what is there. Something has to give, and the honest answer is that the page is longer than the window rather than that the map is nine pixels of row. Horizontal scrolling is **on demand**. Off was the first choice, reasoning that a page which cannot be dragged sideways is a page whose rows must fit — but the rows flip on the *viewport's* width, which a horizontal bar does not change (it costs height), so nothing about the decision depended on it. What off did cost is the case below the floor: stacked, a row can be no narrower than its widest panel's minimum, and a pane narrower than that has to put the difference somewhere. With the bar off it went behind the page's edge, unreachable and unannounced — measured at an 800×600 window in a split, 54px of the editor simply gone. Degraded output that looks like good output is the one thing §7 will not have, so the shortfall is a scrollbar now: absent at every size where the flip can fit the page, visible when it cannot. Where the floor is reached depends on more than the window: the inspector's desk column (360px, opened by the Plotting page and kept open when Statistics joins it in a split) comes out of the same width, so the Statistics viewport at a 1200×800 window is 400px with the inspector shut and 207px with it open — under the 244px the editor needs, and the bar shows. `tests/test_stats_group_editor_layout.py` measures the flip with the inspector shut, so a window size there still names the pane width it was chosen for, and `test_with_the_inspector_open_a_shortfall_is_never_hidden` holds the open case to the below-the-floor rule. There is no matching height floor on the plate — one was written and measured to change no geometry at any of nine window sizes, because the section hugs its content and the page scrolls; `tests/test_stats_group_editor_layout.py` pins both: `test_the_map_keeps_its_floor_rather_than_being_squeezed` is the one that bites when the floor is removed, and `test_a_well_never_shrinks_below_what_it_can_be_dragged_at` states the outcome a reader cares about — a well never smaller than `PLATE_MIN_WIDTH / 12`. The outcome test does not catch the floor's removal on its own, because with groups defined the row stacks and the map then has the whole pane; it is the mechanism test that fails.
 
 **What the rail does while Statistics is on screen.** Statistics contributes no `_sidebar_*` frame at all, so in a split the rail belongs unambiguously to the other pane and painting a group needs no focus change. **Outside a split it shows the shared frame,** because there is then no second claimant: the rail selects wells to plot as it does on every other page, the page's own map paints groups, and no slot is carrying two verbs. `_activate_statistics` gates that on `ctx.runtime.split.active` — doing it in a split is precisely the ambiguity the move exists to remove, and leaving the rail empty in both cases reads as an unfinished screen rather than as a page that owns its own controls. The rule for the slot follows from it: a fourth plate that *selects* belongs there; a fourth verb does not. `tests/test_stats_groups_need_no_focus.py` pins it.
 
@@ -3490,8 +3502,16 @@ selection only to outline cells, so gating it on the selection would hide a
 populated saved map the moment the plate was cleared. It gates on an empty
 layout — which is the common case rather than a corner, because
 `_ensure_sidebar_layout` creates an empty `Sidebar` layout while the layout
-editor builds and leaves `active_layout_name` unset, so `active_layout` returns it and
-the populated `make_plate_layout` default is never reached. **Spatial gates only
+editor builds and makes it the active one, so `active_layout` returns it and
+the populated `make_plate_layout` default is never reached. Because it makes the
+layout it returns the active one, `_ensure_sidebar_layout` is for edits only;
+anything that only reads the editor's grid — the Layout and Labels rows'
+summaries, which the band re-reads on every refresh, the grid-size specs, the
+label fields — goes through `layout_view.sidebar_layout_or_none`, and the
+open-with-the-page check asks `active_layout`. A read through the ensuring call
+switched the page off the layout the user had chosen each time the inspector
+left a page, and the Heat Map then drew nothing and its cell export found no
+grid (`tests/test_heatmap_controls_are_specs.py`). **Spatial gates only
 at its three per-frame levels**, where an empty selection otherwise renders the
 first key of `well_paths` — one arbitrary well, unannounced. Its Summary level
 keeps falling back to every loaded well, which is a defensible default rather
@@ -26054,11 +26074,16 @@ few megabytes per construction and by a different amount each run (1.8 to
 zeros, compared by type so a regression names what leaked. Two PySide and
 matplotlib behaviours are behind the shapes that test has caught since. A
 new-style connection on a signal of a C++-created child — a spin box's own text
-field, `lineEdit().textEdited.connect(...)` — keeps that child's Python wrapper
-alive for good, so `widgets/spin_box.py` connects its field with the
-string-signature form (`QObject.connect(field, SIGNAL(...), ...)`), and
-`tests/test_spin_boxes_commit_typed_values_once.py` counts the wrappers a deleted
-box leaves. And matplotlib's `draw_idle` queues its draw with a receiver-less
+field, `lineEdit().textEdited.connect(...)`, or a table widget's own model,
+`table.model().rowsInserted.connect(...)` — keeps that child's Python wrapper
+alive for good: merely reading the signal caches a signal instance on the
+wrapper, a cycle the collector cannot see. So `widgets/spin_box.py`,
+`ui/metrics.keep_columns_fitted` and the Ratios table
+(`review/features/home/ratios/tab_view.py`) connect with the string-signature
+form (`QObject.connect(obj, SIGNAL(...), ...)`), and
+`tests/test_spin_boxes_commit_typed_values_once.py` and
+`tests/test_widths_follow_their_text.py::test_keeping_a_table_fitted_leaves_no_model_wrapper_behind`
+count the wrappers a deleted widget leaves. And matplotlib's `draw_idle` queues its draw with a receiver-less
 `QTimer.singleShot`, which arrives even after the canvas is deleted; Heat Map
 draws its empty state as it is built, with the window, so a window closed in the
 same turn raised from the event loop, and pytest — keeping the unraisable

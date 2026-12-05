@@ -22,13 +22,29 @@ def _band_bar(app, name):
 
     Deliberately not read off ``_page_tabs_bar_by_name``: this file has to be
     able to fail against the code it guards, and that mapping is part of the
-    fix. The band page's layout is stretch-then-bar either way.
+    fix. The band page's layout is a stretch and then the tab row, a horizontal
+    layout that holds the bar first and, after a stretch, the page's trailing
+    widget (``register_page_tab_trailing``, which #1375 added for the Plotting
+    pages' Observations control). So the bar is the row's first item while it
+    is in the band, and that item is the row's stretch while it is lent out.
+
+    The row is found with ``findChildren`` and the bar by ``indexOf`` rather
+    than through ``itemAt``, which wraps layout items Python does not own
+    (CLAUDE.md §7.10 #7).
     """
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
     page = (getattr(app, "_page_tabs_by_name", None) or {}).get(name)
     if page is None or page.layout() is None:
         return None
-    item = page.layout().itemAt(page.layout().count() - 1)
-    return item.widget() if item is not None else None
+    rows = page.findChildren(QHBoxLayout)
+    if len(rows) != 1:
+        return None
+    for child in page.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
+        if rows[0].indexOf(child) == 0:
+            return child
+    return None
 
 
 def _build_all_pages(app) -> None:

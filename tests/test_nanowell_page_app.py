@@ -143,7 +143,11 @@ def test_group_by_and_colour_by_are_one_setting_on_the_page_and_the_plotting_ban
     ctx, st = _open(nanowell_app, qtbot)
     assert ctx.widgets.get("_nw_page_visible")()
     page_cb, band_cb = ctx.widgets.get("_nw_groupby_cb"), ctx.widgets.get("_plotting_groupby_cb")
-    assert ctx.widgets.get("_nw_groupby_grp").isVisibleTo(ctx.window)
+    # Group by sits on the page's Display page in the inspector (#1375, design-language row D16), which is not on
+    # screen until the inspector shows it: offered means its view shows its group there.
+    from review.features.nanowell.sections_panel import is_offered
+
+    assert is_offered(ctx, ctx.widgets.get("_nw_groupby_grp"))
 
     # The page's combo writes the one setting, and the band's combo shows it.
     page_cb.setCurrentIndex(page_cb.findData("line"))

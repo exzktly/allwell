@@ -243,6 +243,13 @@ class _TextAdapter:
     def shown(self):
         return self._from(self.w.text())
 
+    def differs(self, stored) -> bool:
+        """Whether the field shows something other than *stored*, compared as the field's text: the text *stored* is
+        drawn as against the text on screen. Compared as values, a blank field and a state with nothing in it differ
+        whenever the two spell "nothing" differently (``nan`` read from a blank limit against ``None``, or ``nan``
+        against itself), and every press then wrote the blank back into the state."""
+        return self.w.text() != self._to(stored)
+
     def mark_committed(self) -> None:
         """What the field shows is the state's now (the binder flushed it before a press)."""
         self.w.setModified(False)

@@ -269,9 +269,10 @@ class Binder:
             if spec.kind != "text" or not spec.bind:
                 continue
             with swallow(f"read text control {spec.id} before a press", level=logging.WARNING):
-                value = bound.adapter.value()
-                if self.store.read(spec.bind) != value:
-                    pending.append((bound, value))
+                stored = self.store.read(spec.bind)
+                differs = getattr(bound.adapter, "differs", None)
+                if differs(stored) if differs is not None else stored != bound.adapter.value():
+                    pending.append((bound, bound.adapter.value()))
         for bound, value in pending:
             with swallow(f"flush text control {bound.spec.id} before a press", level=logging.WARNING):
                 if hasattr(bound.adapter, "mark_committed"):

@@ -15,14 +15,15 @@ frames and frames into a file:
 * :func:`add_time_header` — the timepoint written in a strip above the grid,
   never over the pixels;
 * :class:`MovieWriter` — MP4 (H.264) or AVI (Motion JPEG), both through an
-  ``ffmpeg`` executable, or an animated GIF (Pillow, always available).
+  ``ffmpeg`` executable, an animated GIF (Pillow), or an ImageJ TIFF stack
+  (tifffile); the last two need nothing outside the app.
 
 Scaling is area-averaging (Pillow's ``BOX`` filter) for the same reason
 ``export._area_pool_rgb`` uses it: it is what the live thumbnail's smooth scale
 does, so a frame reads at the grid's brightness. Peak-preserving reduction would
 dilate sparse fluorescence.
 
-No Qt, no app state: numpy, Pillow and the standard library only.
+No Qt, no app state: numpy, Pillow, tifffile and the standard library only.
 """
 
 from __future__ import annotations
@@ -42,6 +43,13 @@ MOVIE_FORMATS: dict[str, str] = {
     "mp4": "MP4 video (H.264)",
     "avi": "AVI video (Motion JPEG)",
     "gif": "Animated GIF",
+    "tif": "TIFF stack (ImageJ)",
+}
+
+#: Every file suffix a format accepts in the save dialog, the key first. A name
+#: the user ends in another of them (``.tiff``) is kept rather than renamed.
+FORMAT_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "tif": ("tif", "tiff"),
 }
 
 #: The formats encoded by streaming frames into ``ffmpeg``, each with the
@@ -313,11 +321,25 @@ class MovieOptions:
 
 
 class MovieWriter:
-    """Write frames, one call at a time, to an MP4, an AVI or a GIF.
+    """Write frames, one call at a time, to an MP4, an AVI, a GIF or a TIFF stack.
 
     MP4 and AVI frames are streamed straight into an ``ffmpeg`` process, so a long
     movie never sits in memory. A GIF has to be written in one call, so its
     frames are held — quantised to one byte a pixel — until :meth:`close`.
+
+    A TIFF stack is written in one call too, because an ImageJ stack's header
+    states how many frames it holds, and frames appended one write at a time
+    are read by ImageJ as *channels*. So its frames are spooled, uncompressed
+    and lossless, to an anonymous temporary file and read back one at a time by
+    :meth:`close` — the movie never sits in memory, and nothing is left on disk
+    if the process dies. The stack is RGB with the frames on ImageJ's time
+    axis (``TYXS``) and ``fps`` set to the chosen rate, so Fiji opens it as a
+    time series that plays at that speed. No frame interval is written: the
+    rate is a playback speed, and stating it as ``finterval`` would claim that
+    many seconds between timepoints the dataset names in hours.
+
+    Frames for ffmpeg are padded to even dimensions (:func:`even_dims`); GIF and
+    TIFF frames are written at their own size.
 
     Every frame must have the size of the first one. :meth:`abort` stops the
     encoder and removes the partial file, which is what a cancelled export does:
@@ -333,6 +355,7 @@ class MovieWriter:
         self._ffmpeg = ffmpeg
         self._proc: subprocess.Popen | None = None
         self._gif_frames: list[Any] = []
+        self._spool: Any = None
         self._size: tuple[int, int] | None = None
         self.frames_written = 0
         if needs_ffmpeg(self.fmt) and not ffmpeg:
@@ -355,7 +378,9 @@ class MovieWriter:
         import numpy as np
         from PIL import Image
 
-        f = even_dims(np.ascontiguousarray(np.asarray(frame, dtype=np.uint8)[..., :3]))
+        f = np.ascontiguousarray(np.asarray(frame, dtype=np.uint8)[..., :3])
+        if needs_ffmpeg(self.fmt):
+            f = even_dims(f)
         size = (f.shape[1], f.shape[0])
         if self._size is None:
             self._size = size
@@ -369,6 +394,12 @@ class MovieWriter:
                 self._proc.stdin.write(f.tobytes())
             except BrokenPipeError as exc:
                 raise RuntimeError(self._ffmpeg_error() or "ffmpeg stopped early") from exc
+        elif self.fmt == "tif":
+            if self._spool is None:
+                import tempfile
+
+                self._spool = tempfile.TemporaryFile(prefix="allwell-movie-")
+            self._spool.write(f.tobytes())
         else:
             self._gif_frames.append(
                 Image.fromarray(f).quantize(colors=256, method=Image.Quantize.MEDIANCUT))
@@ -394,6 +425,13 @@ class MovieWriter:
                 err = self._ffmpeg_error()
                 self._remove_partial()
                 raise RuntimeError(f"ffmpeg failed ({rc}): {err}")
+        elif self.fmt == "tif":
+            try:
+                self._write_tiff()
+            except Exception:
+                self.abort()
+                raise
+            self._close_spool()
         else:
             first, rest = self._gif_frames[0], self._gif_frames[1:]
             first.save(self.path, save_all=True, append_images=rest,
@@ -410,7 +448,32 @@ class MovieWriter:
             self._proc.kill()
             self._proc.wait()
         self._gif_frames = []
+        self._close_spool()
         self._remove_partial()
+
+    def _write_tiff(self) -> None:
+        import numpy as np
+        import tifffile
+
+        assert self._spool is not None and self._size is not None
+        w, h = self._size
+        n = self.frames_written
+        self._spool.seek(0)
+        spool = self._spool
+
+        def frames():
+            for _ in range(n):
+                yield np.frombuffer(spool.read(w * h * 3), np.uint8).reshape(h, w, 3)
+
+        with tifffile.TiffWriter(self.path, imagej=True) as tw:
+            tw.write(frames(), shape=(n, h, w, 3), dtype=np.uint8, photometric="rgb",
+                     metadata={"axes": "TYXS", "fps": float(self.fps)})
+
+    def _close_spool(self) -> None:
+        if self._spool is not None:
+            with swallow("movie: closing the TIFF frame spool"):
+                self._spool.close()
+            self._spool = None
 
     def _remove_partial(self) -> None:
         try:

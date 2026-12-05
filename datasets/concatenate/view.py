@@ -101,9 +101,10 @@ class ConcatenatePage(LogPanelMixin, QWidget):
         # analyze/tab.py already uses for its own form panel.
         scroll, outer = tool_page(
             self, "Concatenate Datasets",
-            "Append dataset 2 onto dataset 1. The two datasets should be the "
-            "same plate imaged in separate sessions; dataset 2's timepoints are "
-            "relabelled to continue after dataset 1's last timepoint. Both can be "
+            "Append dataset 2 onto dataset 1: the same plate imaged in separate "
+            "sessions, with dataset 2's timepoints relabelled to continue after "
+            "dataset 1's last.",
+            more="Both can be "
             "analysed datasets, or both raw (converted images with no analysis "
             "yet — merge those first, then analyse the plate once). Create a new "
             "dataset to write the merged result to a destination folder, leaving "

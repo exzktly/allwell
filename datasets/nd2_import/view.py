@@ -189,7 +189,8 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self, "Convert ND2",
             "Turn a Nikon <tt>.nd2</tt> plate scan into a dataset folder: one "
             "TIF per channel, well, field and timepoint, grouped into one "
-            "archive per well — the layout Analyze reads. Z stacks are "
+            "archive per well — the layout Analyze reads.",
+            more="Z stacks are "
             "max-projected and each stage position is kept as its own field, "
             "never stitched. Wells normally come from the position names "
             "NIS-Elements saved with the acquisition; a file whose positions "

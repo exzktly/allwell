@@ -120,7 +120,8 @@ class JobQueuePage(QWidget):
         self._scroll, outer = tool_page(
             self, "Job Queue",
             "Line up Analyze runs and Datasets tools to work through "
-            "unattended, in order. One job runs at a time — except that an "
+            "unattended, in order.",
+            more="One job runs at a time — except that an "
             "Analyze run on a remote host, and a Watch Folder job, can each "
             "run beside one job on this computer, when they share no folder. "
             "A queued run proceeds without the interactive confirmations its "

@@ -17219,7 +17219,9 @@ not intensities: `metric_registry` exempts them from the fluorescence gate and t
 
 **The toggle** (`review/core/observation_band.py`). `FeatureDescriptor.observations` says what a Plotting leaf can
 draw; `band_mode` derives what the band shows (nothing on a standard plate or in a build without the feature, the
-toggle on a leaf declaring nanowells, a static line on one declaring cells only), and `effective_observations` what a
+toggle on a leaf declaring nanowells, a static line on one declaring cells only — a sentence, so it sits in the
+help lines under the band, `centre_view.notes_row`, beside the Group by sentence, one sentence a line at the band's
+width), and `effective_observations` what a
 leaf draws — cells on any leaf that cannot draw nanowells, whatever the toggle last said. The choice is
 `PlotState.observations`, the Metric picker's `PlotState.nanowell_metric`. `tests/test_observations_band.py` holds
 every Plotting leaf to a declaration and a cells-only leaf to a written reason.
@@ -19215,8 +19217,12 @@ tool page carries its controls in cards and its actions in a foot row.
 **Every tool page is built from one skeleton**, `datasets/core/tool_page.py`
 (the design language's tool page, §6): `tool_page(page, title, help_line)` lays
 the page out as a scroll area holding a column capped at `Metrics.tool_page_w`
-(720), opening with the tool's title (`text_roles.page_title`) and one line of
-help; `foot_row` builds the foot (`ui.page_chrome.ActionRow`: the reason the
+(720), opening with the tool's title (`text_roles.page_title`) and a line or two
+of help, with the rest of what the page has to say behind a *More about this page*
+toggle (`tool_page(..., more=…)`, closed until pressed, so a phone shows the first
+card without scrolling past a paragraph; a tooltip would never show on a phone).
+`tests/test_a_tool_page_opens_with_a_short_help_line.py` holds every page's help
+line to 280 characters; `foot_row` builds the foot (`ui.page_chrome.ActionRow`: the reason the
 primary action cannot run, any setting of how the run goes, "Add to queue", the
 tool's follow-ups, and the primary action last) and sets `page._run_btn` /
 `page._queue_btn`; `cards(outer, (title, first, last), …)` moves runs of the
@@ -23791,7 +23797,7 @@ column, and one row of actions at the foot (`ui/page_chrome.py`); a dialog is a 
   Beside it, the *Run* card — status, progress, stages, the plate and a sentence-case legend — whose progress stays
   on the card while its log waits behind *Show log* until a run starts.
 - *Datasets* lists its tools under three eyebrows, *Combine*, *Convert* and *Maintain*, each tool naming its group.
-  A tool page is a form page no wider than `Metrics.tool_page_w`: a title, one line of help, cards, and a foot row
+  A tool page is a form page no wider than `Metrics.tool_page_w`: a title, a line or two of help (the rest behind *More about this page*), cards, and a foot row
   with the reason, *Add to queue* and the primary action (`datasets/core/tool_page.py`), and no band. The Job Queue's
   empty state is a heading, two lines and one *Add job*; *Stop* is shown only while a job runs.
 - *Home* has no band: its Overview is a report — title and path, one attention notice with the one button that does

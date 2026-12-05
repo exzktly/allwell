@@ -133,7 +133,8 @@ class ImportLoosePage(LogPanelMixin, QWidget):
         scroll, outer = tool_page(
             self, "Zip Loose Folder",
             "Sort a folder of loose, ungrouped TIFs into one archive per well — "
-            "the layout Analyze reads. By default it writes a new folder and "
+            "the layout Analyze reads.",
+            more="By default it writes a new folder and "
             "leaves your images where they are; tick <b>Group in place</b> to "
             "sort them where they sit and delete the loose originals instead. "
             "Analyze does this for you when it meets a folder of loose TIFs, in "

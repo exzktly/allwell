@@ -108,10 +108,15 @@ def test_a_correlation_matrix_s_values_are_still_hidden_when_its_cells_are_too_s
         return fig, ax, values
 
     # Wide cells, short rows: each value fits its cell's width, so ``_CellValue`` draws it, and the rows run
-    # into each other — which is this pass's to judge.
-    fig, ax, values = draw((4.0, 0.3))
+    # into each other at every size down to the smallest — which is this pass's to judge. (At 0.3 in tall the
+    # rows part at 3.6 pt under the figure's own 100 dpi, so nothing is hidden; 0.15 in is crowded at any dpi.)
+    fig, ax, values = draw((4.0, 0.15))
     _settle(fig)
     assert not any(t.get_visible() for t in values)
+    # What the screen shows is the next draw: ``_CellValue`` decides its visibility at each draw, and must not undo
+    # the crowding pass's hide beneath the note that says the values were not written.
+    fig.canvas.draw()
+    assert not any(t.get_visible() for t in values), "a redraw wrote the values the note says were not written"
     assert _notes(ax) == ["Values not written: the cells are too small at this size."]
 
 

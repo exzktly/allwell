@@ -36,6 +36,7 @@ from ui.controls import spec as k
 from ui.controls.binding import Binder, Bound
 from ui.controls.spec import ControlSpec, Option
 from widgets.labeled_combo import LabeledComboBox
+from widgets.list_row import literal_ampersands
 
 #: What ends a page row (``review.core.inspector_panels.CHEVRON``, spelled here: ui/ may not import a pane).
 CHEVRON = "›"
@@ -273,7 +274,7 @@ class _PageRowAdapter:
     def set_value(self, summary) -> None:
         self._summary = str(summary or "")
         text = (f"{self._label}: {self._summary} {CHEVRON}" if self._summary else f"{self._label} {CHEVRON}")
-        text = text.replace("&", "&&")
+        text = literal_ampersands(text)
         if self.w.text() != text:
             self.w.setText(text)
 

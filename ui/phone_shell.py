@@ -56,6 +56,7 @@ from core.safe import swallowed
 from ui import phone_inspector, phone_window, theme
 from ui.metrics import MEASURES_ITSELF
 from widgets import form_registry
+from widgets.list_row import literal_ampersands
 from widgets.menu_marks import mark_current
 from widgets.control_band import ControlBand
 from ui import buttons
@@ -85,7 +86,7 @@ _QWIDGETSIZE_MAX = 16_777_215
 def _menu_text(name: str) -> str:
     """*name* as button or menu text. Qt reads a single ``&`` as a keyboard mnemonic, drops it and underlines the
     next letter ("Validate & Repair" drew as "Validate ̲Repair"), so every ``&`` of a page or tool name is doubled."""
-    return name.replace("&", "&&")
+    return literal_ampersands(name)
 
 
 def _button_label(name: str) -> str:

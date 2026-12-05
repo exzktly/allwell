@@ -23769,7 +23769,11 @@ Three modules, each with one job:
   (`render_check_list`; each item a `widgets/check_row.CheckRow`, whose name, cut short in the middle on a narrow row,
   always leads its tooltip, an option's description and a greyed reason following it — the row keeps the host's tip
   apart from its name, so a relabel from the store re-composes the tooltip rather than replacing it), and a `PAGE_ROW` is a list row
-  (`widgets/list_row`). A segmented control on such a row is collapsible (`SegmentedControl.setCollapsible`): narrower
+  (`widgets/list_row`). A button's text that carries a name the user wrote (a page row's value, a panel button's,
+  the Subset condition rows and the Nanowells status chips, the phone shell's page and tool names) goes through
+  `widgets.list_row.literal_ampersands`, which doubles every `&` so a gate named *A&B* is drawn whole rather than
+  read as a shortcut mark; the tooltip keeps it single, and `split_row_text` makes it single again for the
+  list-row painter. A segmented control on such a row is collapsible (`SegmentedControl.setCollapsible`): narrower
   than its segments, it shows one pop-up of them instead, the swap made once after the resize (`QTimer.singleShot`
   with the control as the call's context) because showing and hiding its children inside the resize laid the row out
   again until the C stack ran out. The pop-up follows every setter (`setCurrentIndex`, `setCurrentByData`,

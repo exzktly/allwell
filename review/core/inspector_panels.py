@@ -60,6 +60,7 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from core.safe import swallowed
 from review.core import inspector_service
 from widgets.control_band import band_of
+from widgets.list_row import literal_ampersands
 from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROOT, PANEL_ROW, ROLE_PROPERTY
 
 #: What ends a button that opens a page. Not a menu arrow: the button has no
@@ -283,7 +284,7 @@ def refresh(button: QWidget) -> None:
         return
     # "&" doubled: a button reads a lone "&" as the mark of its shortcut letter, so "Colour & split" was drawn as
     # "Colour _split" — the ampersand dropped and the space underlined.
-    text = button_text(panel).replace("&", "&&")
+    text = literal_ampersands(button_text(panel))
     if button.text() != text:
         button.setText(text)
 

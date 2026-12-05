@@ -33,6 +33,14 @@ CHEVRON = "›"
 LIST_ROW_PROPERTY = "listRow"
 
 
+def literal_ampersands(text: str) -> str:
+    """*text* as a button's text that draws every ``&`` in it. A button reads a lone ``&`` as the mark of its shortcut
+    letter — drops it, underlines the next letter and binds Alt+that letter — so a name the user typed (a gate
+    ``A&B``, a tool ``Validate & Repair``) is doubled before it goes into one. Only the text: a tooltip reads no
+    mnemonic, and :func:`split_row_text` makes the doubled ``&`` single again for a row drawn as a list row."""
+    return (text or "").replace("&", "&&")
+
+
 def split_row_text(text: str) -> tuple[str, str]:
     """``("Fold change", "vs DMSO")`` for ``"Fold change: vs DMSO ›"``, ``("Fit", "")`` for ``"Fit ›"``. A literal
     ampersand, which a button's text doubles, is single again."""

@@ -39,6 +39,7 @@ class IconButton(QToolButton):
         self.setAutoRaise(True)
         if tooltip:
             self.setToolTip(tooltip)
+            self.setAccessibleName(tooltip)      # a glyph says nothing to a screen reader: the tooltip is its name
         if text:
             self.setText(text)
             self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)

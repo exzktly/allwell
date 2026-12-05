@@ -1846,6 +1846,12 @@ QToolButton#PhoneOptionsButton:hover, QToolButton#PhoneControlsButton:hover,
 QToolButton#PhoneWellsButton:hover {{
     background-color: {c.hover};
 }}
+/* A Review section with no pages of its own (Saved Cells, Spatial, …) keeps the slot, naming the section, with
+   nothing to pick: it reads as the page's title, not as a greyed button that looks broken. */
+QToolButton#PhonePageButton:disabled {{
+    color: {c.text_primary};
+    border-color: transparent;
+}}
 QToolButton#PhonePageButton::menu-indicator,
 QToolButton#PhoneOptionsButton::menu-indicator {{
     image: none;

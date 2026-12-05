@@ -11485,7 +11485,7 @@ the desktop layout.
 |---|---|
 | **☰** | Slides the sidebar out over the page from the left: the dataset, every section (Home, Plotting, Statistics, …) as a grid of tiles, the well plate and saved selections, just as at the desk. For picking wells, **Wells** in the bottom bar (below) is quicker. Its top line shows the well and nuclei counts the desktop's status bar shows. Tap wells as usual — the sidebar stays out while you pick several; a row or column label selects the whole row or column (except on the smFISH page, which picks one well at a time). Tap a section, **✕**, or the dimmed page at the right to slide it away. In Datasets it holds the tools. Analyze has no sidebar in phone layout — its form is the page — so **☰** is not shown there. |
 | **Review · Analyze · Datasets** | Switches mode, as on the desktop. |
-| **‹** | Back to where you were before — the previous page, page tab or mode, as on the desktop. Greyed out when there is nowhere to go back to. |
+| **‹** | Back to where you were before — the previous page, page tab or mode, as on the desktop. Greyed out when there is nowhere to go back to. A screen reader names it *Back to the previous page*. |
 | **⋯** | **Text size** (S, M, L), **Reload dataset**, **Help**, **App log**, **Forward ›** (where **‹** came from; greyed out when there is nowhere to go forward to), and **Desktop layout** — the way back. A **!** on it means the app log has something new. Holding the phone sideways, **›** sits beside **‹** in the bar instead. |
 
 In Review a bar along the bottom of the screen — where your thumb already is —
@@ -11493,7 +11493,7 @@ holds:
 
 | Control | What it does |
 |---|---|
-| **Bar Plots ▾** | Picks a page within the section you are in (Bar Plots, Line Graphs, Heat Map, …). To change section (Home, Statistics, Image Browser, …), use **☰**. A section with only one page has no such button. |
+| **Bar Plots ▾** | Picks a page within the section you are in (Bar Plots, Line Graphs, Heat Map, …). To change section (Home, Statistics, Image Browser, …), use **☰**. In a section with no pages to pick between (Saved Cells, Saved Plots, Spatial, Statistics) the same place shows the section's name as a title. |
 | **Wells** | Slides the well plate and its **All** / **None** up from the bottom, with the plot still in view above them: tap wells and watch them appear in the plot. A row or column label selects the whole row or column. The button shows how many wells are selected (**Wells · 4**); **Close**, at the panel's top right, or the button again puts the plate away. On pages that do not pick wells (Home, Statistics) the button is greyed out. |
 | **⚙ Controls** | Slides the **inspector** up from the bottom, with the plot still in view above it so you can watch it change. It has the desktop's tabs: **Data** — the page's controls (channel, property, timepoints, threshold, …), one per row with its name on the left and its value on the right; a row ending in **›** opens that choice's options as a page of the same panel — **Appearance** (the page's display options and its figure's style) and **Detail**. **‹** goes back a page and **Close**, at the top right, puts the panel away. Nothing opens on top of it. A page of settings long enough to need it (a table of pairs, an editor) takes the full height, and so does a plot's **Appearance** tab, whose list of settings scrolls above its **Reset · Save preset · Export…** row. |
 | **Share ▾** | The page's menu of commands: save the figure, copy it, save its data. Greyed out on a page with nothing to share. |

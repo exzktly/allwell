@@ -2535,3 +2535,96 @@ def test_a_page_s_status_row_joins_the_strip_while_its_page_shows_and_goes_home_
         assert row.parentWidget() is page and page_lay.indexOf(row) == 1
     finally:
         phone_layout.set_on(False)
+
+
+def test_a_lent_status_row_gives_up_its_own_width_before_the_slots(qapp, app_sheet):
+    """Upright, a status row lent to the strip shows only its ⋯ (``may_empty``); a strip short of room then took width
+    equally from every item that could give some, and Controls and Share, whose touch floor is an explicit minimum
+    under their content, were squeezed 3 px each before the row gave up its own (UX review U18). The slots keep their
+    content's width; the row's ⋯ takes no gap before it when nothing is kept beside it."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QPushButton
+
+    from core import phone_layout
+    from tests._touch_sizes import touch_sizes
+    from widgets import form_registry
+    from widgets.overflow_row import OverflowRow
+
+    win = _window()
+    QVBoxLayout(win)
+    shell = _shell(win)
+    page = QWidget(win)
+    page_lay = QVBoxLayout(page)
+    row = OverflowRow(page, may_empty=True)
+    row.add(QPushButton("Subset: a long subset name ›"))
+    row.add(QPushButton("Details · ⚠ 2"), keep=True)
+    form_registry.declare(row, "strip")
+    page_lay.addWidget(row)
+    win.layout().addWidget(page)
+    _pump(qapp)
+    phone_layout.set_on(True)
+    try:
+        with touch_sizes(qapp, QRect(0, 0, 432, 936), [win]):
+            shell._place_page_controls(landscape=False)
+            shell.page_button.setText("Distribution ▾")
+            for b in shell.strip_buttons():
+                b.show()
+            # What the app's polish leaves on the two glyph slots: the touch floor as an explicit minimum, under their
+            # content (Controls 63 px of 66, measured in the real shell on Nanowells ▸ Distribution). This harness's
+            # sheet does not set it, so it is set here as the app has it.
+            for b in (shell.controls_button, shell.share_button):
+                b.setMinimumWidth(b.sizeHint().width() - 3)
+            shell._lend_strip_row(True)
+            shell._hold_slots_whole()
+            _pump(qapp)
+            slots = shell.strip_buttons()
+            lay = shell._strip.layout()
+            m = lay.contentsMargins()
+            # Room for every slot at its content's width and the ⋯ alone, and no more.
+            room = (sum(b.sizeHint().width() for b in slots) + row.more.sizeHint().width()
+                    + lay.spacing() * len(slots) + m.left() + m.right())
+            shell._strip.setFixedWidth(room)
+            shell._strip.show()
+            _pump(qapp)
+            assert row.minimumSizeHint().width() == row.more.sizeHint().width()
+            squeezed = {b.objectName(): (b.width(), b.sizeHint().width()) for b in slots[1:]
+                        if b.width() < b.sizeHint().width()}
+            assert not squeezed, squeezed
+            assert row.width() == row.more.sizeHint().width(), (row.width(), row.more.sizeHint().width())
+    finally:
+        phone_layout.set_on(False)
+
+
+def test_a_section_with_no_pages_names_itself_as_a_title(qtbot, qapp):
+    """Saved Cells, Saved Plots, Spatial and Statistics have no pages of their own, so their slot names the section
+    and is disabled: it drew the disabled grey ink in a button's edge, which read as a broken control (UX review U18).
+    It reads as the page's title: the primary ink, no edge."""
+    from PySide6.QtGui import QColor
+
+    from ui import buttons, theme
+
+    qapp.setStyleSheet(theme.qss())
+    slot = buttons.tool_button()
+    slot.setObjectName("PhonePageButton")
+    slot.setText("Saved Cells")
+    slot.setEnabled(False)
+    qtbot.addWidget(slot)
+    slot.show()
+    slot.adjustSize()
+    qapp.processEvents()
+    image = slot.grab().toImage()
+    seen = {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())}
+
+    def near(name: str) -> bool:
+        want = QColor(name)
+        return any(max(abs(QColor(c).red() - want.red()), abs(QColor(c).green() - want.green()),
+                       abs(QColor(c).blue() - want.blue())) <= 8 for c in seen)
+
+    assert near(theme.Colors.text_primary) and not near(theme.Colors.text_disabled), sorted(seen)[:12]
+
+
+def test_a_glyph_button_is_named_by_its_tooltip(qapp):
+    """The phone's ‹ (``PageHistory.make_button``) is a chevron with no word: its tooltip is its accessible name."""
+    from widgets.icon_button import IconButton
+
+    assert IconButton("chevron-left", tooltip="Back to the previous page").accessibleName() == "Back to the previous page"

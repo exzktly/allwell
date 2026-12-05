@@ -232,7 +232,10 @@ class OverflowRow(QWidget):
         least = sum(it.widget.minimumSizeHint().width() for it in kept) + self._gap * max(0, len(kept) - 1)
         # The leading widget can go above the items, so it adds nothing to the least width.
         m = self.contentsMargins()
-        return QSize(least + self._gap + self.more.sizeHint().width() + m.left() + m.right(), self.sizeHint().height())
+        # A gap only between a kept item and the ⋯: a row that may empty keeps none, and with the gap its ⋯ took 16 px
+        # more of the phone's bottom strip than it draws, squeezing the slots beside it.
+        gap = self._gap if kept else 0
+        return QSize(least + gap + self.more.sizeHint().width() + m.left() + m.right(), self.sizeHint().height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)

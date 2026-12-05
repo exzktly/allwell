@@ -1765,6 +1765,16 @@ class PhoneShell(QObject):
                 b.setFixedHeight(self.pt(phone_layout.TOUCH_MIN_PT))
             return
 
+    def _hold_slots_whole(self) -> None:
+        """Hold Wells, Controls and Share at their content's width. The touch style sheet's floor is an explicit
+        minimum (``widgets.touch_glyph``), under Controls' gear and Share's ⇪ with their padding, and a box layout short
+        of room takes width equally from every item that can give some: a status row lent to the strip
+        (``_lend_strip_row``), which can give up all but its ⋯, still took 3 px each from the two slots before its own.
+        Set after each polish, since a style sheet's minimum replaces one set in code."""
+        for b in (self.wells_button, self.controls_button, self.share_button):
+            b.setMinimumWidth(0)
+            b.setMinimumWidth(b.sizeHint().width())
+
     def _give_strip_row_back(self) -> None:
         """Put the lent status row back where its page built it."""
         w, (_home, lay, at) = self._strip_row, self._strip_row_home
@@ -2848,6 +2858,7 @@ class PhoneShell(QObject):
         self._strip.setVisible((review or tools or views)
                                and any(b.isVisibleTo(self._strip) for b in self.strip_buttons()))
         self._lend_strip_row(review)
+        self._hold_slots_whole()
         if not review:
             self.close_sheets()
         else:

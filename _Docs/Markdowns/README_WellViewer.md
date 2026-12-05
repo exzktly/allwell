@@ -4816,7 +4816,7 @@ row, holding five actions:
   size* appear on Bar Plots alone, since no other plot reads them. On the
   Nanowells page the Beeswarm section appears on the Distribution view only; a
   spacing you set there is kept while you look at the other views. A line at the
-  foot of the panel counts the settings this plot is not offered — hover it to
+  foot of the panel counts the settings this plot is not offered — press it to
   see each one and why. Some of this follows the plot as it is drawn: the Legend
   section appears while the plot has a legend (Multivariate draws one only for
   dimensionality reduction, Spatial not on its maps, Bar Plots only in Plate

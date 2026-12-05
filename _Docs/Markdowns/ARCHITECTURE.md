@@ -7683,8 +7683,14 @@ own reason (the draw-order lists, whose specs show the one that matches the repl
 row is hidden.
 
 The footer says how many settings the figure's current view is not offered
-(`_refresh_not_offered_note`), and its tooltip names each with its reason, so a
-missing control has an answer that does not need the source.
+(`_refresh_not_offered_note`), as a line that opens, when pressed, the list of
+each with its reason, so a missing control has an answer that does not need the
+source. It is a press rather than a tooltip because a phone has no hover. The
+panel's sections are `CollapsibleSection(level=GROUP)`: they sit under its
+*Figure style* heading, so their titles are set at body size and rank below it,
+where a card's own fold (`level=SECTION`, the default, as the Analyze form's
+cards are) keeps the section-heading size. On a phone every fold's header is a
+touch row (`theme._touch_qss`).
 
 Three rules make this hold up. A facet the figure never has is **not built**,
 rather than built and hidden: an unbuilt section registers no getter and no setter, so `_persist`

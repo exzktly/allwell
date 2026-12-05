@@ -36,7 +36,7 @@ from review.core.plot_style import (
 # binding layer (_bind_getter_setter / _getters / _setters / _persist /
 # apply_export_style_to_current) is unchanged — only the layout was re-skinned.
 from ui import theme
-from widgets.collapsible_section import CollapsibleSection
+from widgets.collapsible_section import GROUP, CollapsibleSection
 from review.core.lazy import lazy as _lazy
 # Lazy so the Export Style sidebar imports without barplot / scatter present
 # (keeps those features deletable); resolves on first call.
@@ -157,7 +157,7 @@ class _SectionGrid:
         if facet not in FACETS:
             raise ValueError(f"Properties section {name!r} names an unknown style facet {facet!r}")
         sp = theme.Spacing
-        sec = CollapsibleSection(name, expanded=expanded)
+        sec = CollapsibleSection(name, expanded=expanded, level=GROUP)   # ranked below the *Figure style* heading
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(sp.sm)
@@ -1006,13 +1006,19 @@ class ExportStyleSidebar(QWidget):
         fl = QVBoxLayout(footer)
         fl.setContentsMargins(0, sp.sm, 0, 0)
         fl.setSpacing(sp.xs)
-        # How many settings this plot is not offered, each named with its
-        # reason on hover (``_refresh_not_offered_note``).
-        self._not_offered_label = QLabel("", footer)
-        self._not_offered_label.setProperty("textRole", "help")
-        self._not_offered_label.setWordWrap(True)
+        # How many settings this plot is not offered, as a line that opens the list of them with each one's reason
+        # (``_refresh_not_offered_note``). The list was a tooltip, which a phone never shows: there the count was a
+        # claim with no way to see what it counted.
+        self._not_offered_label = buttons.quiet("", footer)
+        self._not_offered_label.setCheckable(True)
         self._not_offered_label.setVisible(False)
-        fl.addWidget(self._not_offered_label)
+        self._not_offered_list = QLabel("", footer)
+        self._not_offered_list.setProperty("textRole", "help")
+        self._not_offered_list.setWordWrap(True)
+        self._not_offered_list.setVisible(False)
+        self._not_offered_label.toggled.connect(lambda _on: self._refresh_not_offered_note())
+        fl.addWidget(self._not_offered_label, 0, Qt.AlignLeft)
+        fl.addWidget(self._not_offered_list)
         # One line at any width (``render_action_row``): in a panel too narrow for all three, Export… stays and the
         # others are the ⋯ menu's, rather than Export… being pushed off the panel's right edge. The three sit at their
         # own widths at the panel's right, Export… at the end, as a foot row's commands do; they no longer share the
@@ -1600,22 +1606,26 @@ class ExportStyleSidebar(QWidget):
         return {FACETS[f].split(" — ")[0]: reason for f, reason in sorted(absent.items()) if f in FACETS}
 
     def _refresh_not_offered_note(self) -> None:
-        """The footer's count of the settings left out here, with each one and its reason on hover.
+        """The footer's count of the settings left out here, which opens the list of each one with its reason.
 
         A control that is not offered must still be explicable: without this the
         only answer to "where did Error bars go?" is to read the source.
         """
         note = getattr(self, "_not_offered_label", None)
-        if note is None:
+        listing = getattr(self, "_not_offered_list", None)
+        if note is None or listing is None:
             return
         absent = self._not_offered()
         if not absent:
             note.setVisible(False)
+            listing.setVisible(False)
             return
         n = len(absent)
-        note.setText(f"{n} setting{'s' if n != 1 else ''} not offered for this plot")
-        note.setToolTip("\n".join(f"• {name}: {reason}" for name, reason in absent.items()))
+        # No menu on this button, so the caret in its text is its only arrow (CLAUDE.md §7.12).
+        note.setText(f"{n} setting{'s' if n != 1 else ''} not offered for this plot {'▾' if note.isChecked() else '▸'}")
+        listing.setText("\n".join(f"• {name}: {reason}" for name, reason in absent.items()))
         note.setVisible(True)
+        listing.setVisible(note.isChecked())
 
     def _build_bars_section(self, kit: _SectionGrid) -> None:
         """Properties → Bars: the bar width and the timepoint-group spacing.

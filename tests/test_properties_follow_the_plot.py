@@ -230,10 +230,16 @@ def test_a_hidden_control_never_writes_its_setting(qtbot, monkeypatch):
 
 def test_the_footer_names_what_is_not_offered_and_why(qtbot, monkeypatch):
     _a, _f, sb = _sidebar(qtbot, monkeypatch, "_line_fig")
-    note = sb._not_offered_label
+    note, listing = sb._not_offered_label, sb._not_offered_list
     assert note.isVisibleTo(sb)
-    assert note.text() == "8 settings not offered for this plot"
-    assert "• Statistics → Show: ``bar_show_mode`` is read by the bar renderer alone" in note.toolTip()
+    assert note.text() == "8 settings not offered for this plot ▸"
+    # The list is opened by pressing the line, not by hovering it: a phone has no hover (UX review U13).
+    assert not listing.isVisibleTo(sb)
+    note.click()
+    assert listing.isVisibleTo(sb) and note.text() == "8 settings not offered for this plot ▾"
+    assert "• Statistics → Show: ``bar_show_mode`` is read by the bar renderer alone" in listing.text()
+    note.click()
+    assert not listing.isVisibleTo(sb)
 
 
 def test_the_footer_count_follows_the_view(qtbot, monkeypatch):
@@ -242,9 +248,9 @@ def test_the_footer_count_follows_the_view(qtbot, monkeypatch):
     app, fig, sb = _sidebar(qtbot, monkeypatch, "_nw_fig")
     before = sb._not_offered_label.text()
     mark_style_view(app._ctx, fig, "array")
-    assert before == "12 settings not offered for this plot"
-    assert sb._not_offered_label.text() == "13 settings not offered for this plot"
-    assert "Beeswarm: Only the Distribution view draws a beeswarm" in sb._not_offered_label.toolTip()
+    assert before == "12 settings not offered for this plot ▸"
+    assert sb._not_offered_label.text() == "13 settings not offered for this plot ▸"
+    assert "Beeswarm: Only the Distribution view draws a beeswarm" in sb._not_offered_list.text()
 
 
 # ── what the panel reads off the figure as drawn ───────────────────────────

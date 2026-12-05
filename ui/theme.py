@@ -2055,6 +2055,8 @@ QMenu::item {{
     min-height: {row - 2 * md}px;
 }}
 QFrame#RailNavRow {{ min-height: {row}px; }}
+/* A fold's header is what a thumb presses to open it: a touch row, like a list's. */
+#CollapsibleSectionHeader {{ min-height: {row}px; }}
 QWidget#Drawer[phoneSheet="true"] QPushButton,
 QWidget#Drawer[phoneSheet="true"] QToolButton,
 QWidget#Drawer[phoneSheet="true"] QComboBox,

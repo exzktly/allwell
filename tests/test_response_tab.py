@@ -1571,7 +1571,7 @@ def test_moving_x_onto_the_series_variable_drops_the_series(tab):
 
 
 def test_the_legend_names_the_series_rather_than_only_the_timepoint(tab):
-    """With one timepoint drawn, `t=24` on every entry is pure noise."""
+    """With one timepoint drawn, `24 h` on every entry is pure noise."""
     _load_two_series(tab)
     _pick_series(tab, "cl")
 
@@ -1599,10 +1599,10 @@ def test_two_series_over_two_timepoints_colour_by_series_and_dash_by_time(tab):
     # this test, and it passed.
     by_label = {t.get_text(): m
                 for t, m in zip(tab.ax.get_legend().get_texts(), marks)}
-    assert set(by_label) == {"HeLa · t=24", "HeLa · t=48",
-                             "U2OS · t=24", "U2OS · t=48"}, sorted(by_label)
-    hela24, hela48 = by_label["HeLa · t=24"], by_label["HeLa · t=48"]
-    u2os24 = by_label["U2OS · t=24"]
+    assert set(by_label) == {"HeLa · 24 h", "HeLa · 48 h",
+                             "U2OS · 24 h", "U2OS · 48 h"}, sorted(by_label)
+    hela24, hela48 = by_label["HeLa · 24 h"], by_label["HeLa · 48 h"]
+    u2os24 = by_label["U2OS · 24 h"]
     assert hela24.get_color() == hela48.get_color(), (
         "one cell line drawn in two colours — colour is not the series")
     assert hela24.get_color() != u2os24.get_color(), (
@@ -1612,8 +1612,8 @@ def test_two_series_over_two_timepoints_colour_by_series_and_dash_by_time(tab):
     assert hela24.get_linestyle() != hela48.get_linestyle(), (
         "two timepoints share a dash pattern — dash does not separate them")
     labels = sorted(t.get_text() for t in tab.ax.get_legend().get_texts())
-    assert labels == ["HeLa · t=24", "HeLa · t=48",
-                      "U2OS · t=24", "U2OS · t=48"], labels
+    assert labels == ["HeLa · 24 h", "HeLa · 48 h",
+                      "U2OS · 24 h", "U2OS · 48 h"], labels
 
 
 def test_the_series_reaches_the_exported_csv(tab, monkeypatch):
@@ -2188,7 +2188,7 @@ def test_choosing_a_reference_series_puts_the_shift_on_the_figure(tab, fit_ui):
     import re
 
     caption = _caption(tab.ax)
-    match = re.search(r"EC50 vs U2OS: HeLa t=24 EC50 ×([0-9.]+) \(([0-9.]+)–([0-9.]+)\)",
+    match = re.search(r"EC50 vs U2OS: HeLa 24 h EC50 ×([0-9.]+) \(([0-9.]+)–([0-9.]+)\)",
                       caption)
     assert match, caption
     ratio, low, high = (float(g) for g in match.groups())

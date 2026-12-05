@@ -286,7 +286,7 @@ def test_a_grid_of_whole_wells_names_no_field(qtbot, tmp_path):
     st = ctx.state.image_table
     st.row_dims, st.col_dims = ["channel"], ["well"]
     frames = _cells([MONTAGE_TOKEN, COUNT])
-    assert "FOV" not in plan_facets(ctx, frames).corner and "T:24" in plan_facets(ctx, frames).corner
+    assert "FOV" not in plan_facets(ctx, frames).corner and "24 h" in plan_facets(ctx, frames).corner
     assert "FOV" in plan_facets(ctx, _cells(["GFP"])).corner
     assert "FOV" not in cell_identity_label(ctx, frames[1][0]) and "NW: Cell count" in cell_identity_label(
         ctx, frames[1][0])

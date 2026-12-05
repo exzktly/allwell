@@ -9,7 +9,7 @@ number in four places at once.
 
 That made it the worst of the group rather than merely the last. A tab whose
 title, legend, no-fit caption and omission caption all name hours cannot be
-half-corrected: a title reading ``t = [24, 48] h`` over a legend reading ``t=6``
+half-corrected: a title reading ``24 h, 48 h`` over a legend reading ``6 h``
 is not a smaller version of the original defect, it is a new one *inside a
 single figure*. So the four move together, and
 :func:`test_no_response_site_formats_an_hour_outside_the_helpers` is the guard
@@ -43,43 +43,43 @@ X4 = TimeRescale(factor=4.0, offset=0.0)
 # ── the helper the titles go through ────────────────────────────────────────
 
 def test_a_single_timepoint_reads_singular():
-    assert figure_timepoints_label([6.0], OFF) == "t = 6 h"
+    assert figure_timepoints_label([6.0], OFF) == "6 h"
 
 
 def test_several_timepoints_read_as_a_list():
-    assert figure_timepoints_label([6.0, 12.0], OFF) == "t = [6, 12] h"
+    assert figure_timepoints_label([6.0, 12.0], OFF) == "6 h, 12 h"
 
 
 def test_the_interval_corrects_every_number_in_the_list():
-    assert figure_timepoints_label([6.0, 12.0], X4).startswith("t = [24, 48] h")
+    assert figure_timepoints_label([6.0, 12.0], X4).startswith("24 h, 48 h;")
 
 
 def test_the_offset_composes_after_the_interval():
     """``filename × interval + offset``, in that order — 6 × 4 − 2 = 22."""
     rescale = TimeRescale(factor=4.0, offset=-2.0)
-    assert figure_timepoints_label([6.0], rescale).startswith("t = 22 h")
+    assert figure_timepoints_label([6.0], rescale).startswith("22 h,")
 
 
 def test_the_marker_is_stated_once_however_many_timepoints():
     """Three numbers, one correction. A marker per value would read as three."""
     label = figure_timepoints_label([6.0, 12.0, 18.0], X4)
-    assert label == "t = [24, 48, 72] h, filename value × 4"
+    assert label == "24 h, 48 h, 72 h; filename value × 4"
     assert label.count("filename value") == 1
 
 
 def test_an_uncorrected_label_carries_no_marker():
-    assert figure_timepoints_label([6.0, 12.0], OFF) == "t = [6, 12] h"
+    assert figure_timepoints_label([6.0, 12.0], OFF) == "6 h, 12 h"
 
 
 def test_a_timepoint_the_rescale_cannot_format_is_still_counted():
     """A tidy string that misstates the figure is worse than an ugly honest one.
 
-    Dropping the value made the count lie: two curves gave ``t = 24 h``, naming
+    Dropping the value made the count lie: two curves gave ``24 h``, naming
     one, in the singular form this helper reserves for a genuine single, while
-    the legend beside it read ``t=nan`` and ``t=24``. The fallback matches
+    the legend beside it read ``nan`` and ``24 h``. The fallback matches
     ``renderer._scaled_tp``, which has always kept the raw rendering.
     """
-    assert figure_timepoints_label([float("nan"), 6.0], X4).startswith("t = [nan, 24] h")
+    assert figure_timepoints_label([float("nan"), 6.0], X4).startswith("nan h, 24 h;")
 
 
 def test_a_numpy_array_of_timepoints_is_accepted():
@@ -87,11 +87,11 @@ def test_a_numpy_array_of_timepoints_is_accepted():
     a ``domain/`` helper and a caller will hand it an array eventually."""
     import numpy as np
 
-    assert figure_timepoints_label(np.array([6.0, 12.0]), X4).startswith("t = [24, 48] h")
+    assert figure_timepoints_label(np.array([6.0, 12.0]), X4).startswith("24 h, 48 h;")
 
 
 def test_no_timepoints_names_nothing():
-    """Rather than ``t = [] h``, which reads as a figure whose numbers went
+    """Rather than an empty list, which reads as a figure whose numbers went
     missing instead of one with no timepoint to name."""
     assert figure_timepoints_label([], X4) == ""
 
@@ -150,7 +150,7 @@ def test_the_legend_entry_names_the_corrected_hour():
 
     data = _curves_data([6.0, 12.0])
     labels = [R._curve_label(data, c, rescale=X4) for c in data.curves]
-    assert labels == ["t=24", "t=48"], labels
+    assert labels == ["24 h", "48 h"], labels
 
 
 def test_the_legend_entry_carries_no_marker_of_its_own():
@@ -171,14 +171,14 @@ def test_the_no_fit_caption_names_the_hour_the_legend_shows():
     data = _curves_data([6.0])
     fits = {(6.0, ""): SimpleNamespace(ok=False, reason="too few points")}
     caption = R._fit_caption(fits, data, rescale=X4)
-    assert "No fit at t=24: too few points" == caption, caption
+    assert "No fit at 24 h: too few points" == caption, caption
 
 
 def test_the_omission_caption_names_the_corrected_hour():
     from review.features.response.collect import ResponseData, omission_caption
 
     data = ResponseData(variable_name="Dose", control_gaps=[("A01", 6.0)])
-    assert "A01 t=24" in omission_caption(data, rescale=X4)
+    assert "A01 24 h" in omission_caption(data, rescale=X4)
 
 
 def test_the_omission_caption_is_unchanged_with_no_correction():
@@ -186,7 +186,7 @@ def test_the_omission_caption_is_unchanged_with_no_correction():
 
     data = ResponseData(variable_name="Dose", control_gaps=[("A01", 6.0)])
     assert omission_caption(data, rescale=OFF) == omission_caption(data)
-    assert "A01 t=6" in omission_caption(data)
+    assert "A01 6 h" in omission_caption(data)
 
 
 def test_the_title_and_the_legend_agree_on_one_figure():
@@ -202,8 +202,7 @@ def test_the_title_and_the_legend_agree_on_one_figure():
     title = figure_timepoints_label([6.0, 12.0], X4)
     legend = [R._curve_label(data, c, rescale=X4) for c in data.curves]
     for entry in legend:
-        number = entry.split("=")[-1]
-        assert number in title, (title, legend)
+        assert entry in title, (title, legend)
 
 
 # ── the callers, not just the helpers ───────────────────────────────────────
@@ -222,7 +221,7 @@ def test_the_tabs_own_title_carries_the_correction(tab):  # noqa: F811
     tab.ctx.state.plot.time_scale = 4.0
     tab.ctx.state.plot.time_offset = 0.0
     title = rctl._figure_title(tab.ctx, rctl.response_data(tab.ctx))
-    assert "t = 96 h" in title, title
+    assert "96 h" in title, title
     assert "filename value × 4" in title, title
 
 
@@ -232,7 +231,7 @@ def test_the_tabs_own_title_is_untouched_with_no_correction(tab):  # noqa: F811
 
     _one_dose_plate(tab)
     title = rctl._figure_title(tab.ctx, rctl.response_data(tab.ctx))
-    assert "t = 24 h" in title, title
+    assert "24 h" in title, title
     assert "filename value" not in title, title
 
 
@@ -253,7 +252,7 @@ def test_the_batch_export_title_reads_the_same_correction():
         channel="gfp", metric_key="mean_intensity",
         metric_label="Mean Intensity", draws_fraction=False, use_sem=True,
         variable_name="Dose", timepoints=[6.0, 12.0])
-    assert "t = [24, 48] h" in title, title
+    assert "24 h, 48 h;" in title, title
     assert title.count("filename value") == 1, title
 
 
@@ -298,16 +297,16 @@ def _legend_texts(ax) -> list[str]:
 def test_the_drawn_legend_carries_the_corrected_hours(tab):  # noqa: F811
     """The assertion the review's mutation had to fail and did not.
 
-    Deleting the renderer's ``_rescale`` read makes this read ``['t = 6', 't = 12']``.
+    Deleting the renderer's ``_rescale`` read makes this read ``['6 h', '12 h']``.
     """
     ax = _drawn(tab, scale=4.0)
-    assert _legend_texts(ax) == ["t=24", "t=48"], _legend_texts(ax)
+    assert _legend_texts(ax) == ["24 h", "48 h"], _legend_texts(ax)
 
 
 def test_the_drawn_legend_is_untouched_with_no_correction(tab):  # noqa: F811
     """The other half: a renderer that always corrected would pass the first."""
     ax = _drawn(tab)
-    assert _legend_texts(ax) == ["t=6", "t=12"], _legend_texts(ax)
+    assert _legend_texts(ax) == ["6 h", "12 h"], _legend_texts(ax)
 
 
 def test_the_drawn_title_and_the_drawn_legend_name_the_same_hours(tab):  # noqa: F811
@@ -326,8 +325,7 @@ def test_the_drawn_title_and_the_drawn_legend_name_the_same_hours(tab):  # noqa:
     # unmeasured.
     title = rctl._figure_title(tab.ctx, rctl.response_data(tab.ctx))
     for entry in _legend_texts(ax):
-        number = entry.rsplit("=", 1)[-1]
-        assert number in title, (title, _legend_texts(ax))
+        assert entry in title, (title, _legend_texts(ax))
 
 
 def test_the_drawn_caption_carries_the_corrected_hour(tab):  # noqa: F811
@@ -355,7 +353,7 @@ def test_the_drawn_caption_carries_the_corrected_hour(tab):  # noqa: F811
     finally:
         R.omission_caption = saved
     drawn = " ".join(t.get_text() for t in tab.ax.texts)
-    assert "A01 t=24" in drawn, drawn
+    assert "A01 24 h" in drawn, drawn
 
 
 # ── the fold-change suffix, which lands in the same title string ────────────
@@ -365,8 +363,8 @@ def test_the_fold_change_baseline_hour_agrees_with_the_timepoint_clause(tab):  #
 
     The normalisation suffix is built by ``domain/fold_change`` and appended to
     a title that names its own timepoints corrected, so a raw baseline hour put
-    the same moment on one title twice — ``fold change vs t=6h`` beside
-    ``t = [24, 48] h`` for a plate imaged every four hours. Worse than the state
+    the same moment on one title twice — ``fold change vs 6 h`` beside
+    ``24 h, 48 h`` for a plate imaged every four hours. Worse than the state
     it replaced: before this branch the whole title was raw and at least
     internally consistent.
 
@@ -384,9 +382,9 @@ def test_the_fold_change_baseline_hour_agrees_with_the_timepoint_clause(tab):  #
     plot.fc_vs_t0_on, plot.fc_baseline_tp, plot.fc_op_t0 = True, "6", "ratio"
 
     title = rctl._figure_title(tab.ctx, rctl.response_data(tab.ctx))
-    assert "vs t=24h" in title, title
-    assert "t = [24, 48] h" in title, title
-    assert "t=6h" not in title, title
+    assert "vs 24 h" in title, title
+    assert "24 h, 48 h;" in title, title
+    assert "6 h" not in title, title
 
 
 def test_the_fold_change_baseline_hour_is_raw_with_no_correction(tab):  # noqa: F811
@@ -400,8 +398,8 @@ def test_the_fold_change_baseline_hour_is_raw_with_no_correction(tab):  # noqa: 
     plot.fc_vs_t0_on, plot.fc_baseline_tp, plot.fc_op_t0 = True, "6", "ratio"
 
     title = rctl._figure_title(tab.ctx, rctl.response_data(tab.ctx))
-    assert "vs t=6h" in title, title
-    assert "t = [6, 12] h" in title, title
+    assert "vs 6 h" in title, title
+    assert "6 h, 12 h" in title, title
 
 
 def test_the_fold_change_suffix_carries_no_marker_of_its_own(tab):  # noqa: F811

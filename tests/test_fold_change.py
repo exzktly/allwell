@@ -259,7 +259,7 @@ def test_fold_change_suffix_for_uses_resolved_baseline():
         )
         return SimpleNamespace(state=SimpleNamespace(plot=plot))
 
-    assert "vs t=24h (subtraction)" in fold_change_suffix_for(_app("24"))
+    assert "vs 24 h (subtraction)" in fold_change_suffix_for(_app("24"))
     # Empty baseline → each member's earliest point.
     assert "vs first timepoint (subtraction)" in fold_change_suffix_for(_app(""))
 

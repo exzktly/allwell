@@ -505,5 +505,5 @@ def test_the_timepoints_tile_counts_what_the_rail_counts():
     ctx = _ctx(None, wells=["A01", "A02", "B01"])
     ctx.state.dataset.all_timepoints_cache = [0.0, 5.0]
     tile = next(t for t in hc.stat_tiles(ctx) if t.key == "timepoints")
-    assert (tile.value, tile.sub) == (2, "0h → 5h")
+    assert (tile.value, tile.sub) == (2, "0 h → 5 h")
     assert dataset_detail_text(ctx.state.dataset) == "3 wells · 2 timepoints"

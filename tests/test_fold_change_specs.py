@@ -106,8 +106,8 @@ def test_the_baseline_choice_lists_the_dataset_s_timepoints_when_its_popup_opens
     assert _entries(combo)[0] == "No baseline" and len(_entries(combo)) == 2
     ctx.state.dataset.all_timepoints_cache = [0.0, 24.0]
     combo.popupAboutToShow.emit()
-    assert _entries(combo)[2:] == ["0", "24"]
-    combo.setCurrentIndex(_entries(combo).index("24"))
+    assert _entries(combo)[2:] == ["0 h", "24 h"]
+    combo.setCurrentIndex(_entries(combo).index("24 h"))
     assert ctx.state.plot.fc_vs_t0_on is True and ctx.state.plot.fc_baseline_tp == "24"
     combo.setCurrentIndex(0)
     assert ctx.state.plot.fc_vs_t0_on is False and ctx.state.plot.fc_baseline_tp == ""

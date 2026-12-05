@@ -155,8 +155,8 @@ def test_series_mode_draws_the_palette_and_the_timepoint_dashes():
     assert u2os == [to_hex(cycle[1])] * 2, u2os
     assert hela[0] != u2os[0]
     # …and one dash per timepoint across both of its series.
-    t24 = {ln.get_linestyle() for lab, ln in drawn if "t=24" in lab}
-    t48 = {ln.get_linestyle() for lab, ln in drawn if "t=48" in lab}
+    t24 = {ln.get_linestyle() for lab, ln in drawn if "24 h" in lab}
+    t48 = {ln.get_linestyle() for lab, ln in drawn if "48 h" in lab}
     assert len(t24) == 1 and len(t48) == 1, (t24, t48)
     assert t24 != t48
     assert by_label
@@ -193,8 +193,8 @@ def test_grey_mode_inks_the_series_in_greys_and_leaves_the_dash_to_the_timepoint
     assert u2os_mk == {grey_series_style(1).marker}
 
     # …and the dash is still the timepoint's, not the series'.
-    t24 = {ln.get_linestyle() for lab, ln in drawn if "t=24" in lab}
-    t48 = {ln.get_linestyle() for lab, ln in drawn if "t=48" in lab}
+    t24 = {ln.get_linestyle() for lab, ln in drawn if "24 h" in lab}
+    t48 = {ln.get_linestyle() for lab, ln in drawn if "48 h" in lab}
     assert len(t24) == 1 and len(t48) == 1, (t24, t48)
     assert t24 != t48, "the two timepoints came out with the same dash"
 

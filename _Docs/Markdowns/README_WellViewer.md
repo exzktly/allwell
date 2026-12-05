@@ -4238,7 +4238,7 @@ different mistakes with different fixes, so they are never the same color.
 The bar tab already uses bands for timepoints and for wells, so if **Split by**
 replaces a layout you had, it says so on the figure — and the header it took
 away moves onto each bar's own label rather than disappearing. With several
-timepoints selected every bar reads `<sample> t=<timepoint>` (`CTRL t=24`)
+timepoints selected every bar reads `<sample> <timepoint>` (`CTRL 24 h`)
 inside its variable band, whether you had grouped by well or by timepoint.
 
 **Then by** adds a second level of bands *inside* each Split-by band. Split by
@@ -4945,10 +4945,10 @@ mode you left it in.
 With more than one timepoint selected, the bars of one timepoint group sit
 close together, a sliver apart, so each group reads as one block:
 
-- under **Group by well**, each sample's bars across the timepoints (`A01 t=0`,
-  `A01 t=24`);
+- under **Group by well**, each sample's bars across the timepoints (`A01 0 h`,
+  `A01 24 h`);
 - under **Group by timepoint**, each timepoint's bars across the samples
-  (`A01 t=0`, `A02 t=0`).
+  (`A01 0 h`, `A02 0 h`).
 
 Groups themselves stay a full bar apart, and bands from **Split by** and
 **Then by** keep their wider gaps. With one timepoint nothing changes.
@@ -5174,8 +5174,8 @@ control leaves the other alone.
 
 They change **labels only**. The plotted points, the **Timepoint** dropdowns, the
 Statistics tab and every exported CSV keep the hours read from the filenames, so
-while a correction is in force a bar reading `t=16` sits under a Timepoint menu
-reading `4`. That is deliberate — nothing that another part of All-Well reads is
+while a correction is in force a bar reading `16 h` sits under a Timepoint menu
+reading `4 h`. That is deliberate — nothing that another part of All-Well reads is
 touched — and it is why any axis either control changes names the whole
 correction in its axis label (`Time (hours, filename value × 4 − 2)`), so a
 corrected figure can't be mistaken for one drawn on the hours the run recorded.
@@ -5193,20 +5193,20 @@ all name their timepoints rather than drawing an axis of them, so the title is
 the only place the hour appears — which makes it the only place the correction
 can be stated, not a reason to leave it out. Each of those titles carries the
 whole correction beside the number, the way a corrected axis carries it in its
-axis label: `t = 24 h, filename value × 4`. Set nothing and they read the
-plain `t = 6 h` they always read.
+axis label: `24 h, filename value × 4`. Set nothing and they read the
+plain `6 h` they always read.
 
 **Response Curves names its hours in four places, and all four move together.**
 That tab draws a curve per timepoint, so the hour appears in the title, in every
 legend entry, in the `No fit at …` note under the axes and in the caption naming
-members that had no control — and a title reading `t = [24, 48] h` over a legend
-reading `t=6` would be a worse figure than one corrected nowhere, because the
+members that had no control — and a title reading `24 h, 48 h` over a legend
+reading `6 h` would be a worse figure than one corrected nowhere, because the
 two would disagree with each other rather than with another tab. The numbers are
 corrected on all four; the `filename value × 4` marker is printed **once**, on
 the title, since it describes the plate rather than each curve.
 
 The **fold-change** suffix is the fifth place, and it lands inside that same
-title: normalising against a baseline timepoint prints `fold change vs t=24h`,
+title: normalising against a baseline timepoint prints `fold change vs 24 h`,
 and that hour is corrected too. Left raw it named the same moment twice in one
 sentence, once corrected and once not. Bar Plots and Line Graphs append the same
 suffix and are corrected with it — they carry the marker on their time axis, so
@@ -6317,7 +6317,7 @@ This is the first Plotting sub-tab, and the one Plotting opens on.
     Total / Max / Min / Std intensity, because the cutoff is a *mean* intensity
     and cutting a total with it would compare two different scales; those fall
     back to *Mean (all cells)*.
-  - **Timepoint** dropdown (reads e.g. `Timepoint: 4.0h`). The timepoint you
+  - **Timepoint** dropdown (reads e.g. `Timepoint: 4 h`). The timepoint you
     were on is remembered with the dataset and comes back as *the same hour*, not
     the same position in the list — so extending a plate with more timepoints
     and reloading it (a **Fill in what's missing** re-run, see

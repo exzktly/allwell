@@ -1056,7 +1056,7 @@ desk keeps its 240 px × zoom. The label width is measured off the labels
 themselves — `facet_view.label_columns_width` builds them with the same
 factories `render_facet_chrome` places, and sums their size hints — so the fit
 follows their fonts, padding and rotation with no numbers of its own; the
-corner ("T:0h · FOV:F001") sits over the label columns, so they are at least
+corner ("0 h · FOV:F001") sits over the label columns, so they are at least
 as wide as it is. Each column also spends the grid's spacing and the cell
 host's margin on either side (`facet_view.CELL_MARGIN_PX`, which the controller
 builds the host with), and at 100 % the columns fill the page to within the
@@ -1415,7 +1415,7 @@ engine as its `rect`: constrained layout ignores figure-level text, so the
 Nanowells page's footer was drawn across its lowest dots; a text whose `gid` ends in `footer` is banded whatever `subplotpars.bottom` says, since the engine leaves that stale) — and
 `_fit_labels_to_phone` fits every title into its axes' width (`_fit_title`): one
 line when it fits, else **two lines and never more** — broken at " — " when the
-title has that clause (so "— t = 0 h" stays together), else at the space that
+title has that clause (so "— 0 h" stays together), else at the space that
 balances the two — and if two lines still do not fit, the two lines drawn at the
 size that does, so a title is never clipped. A renderer's own line breaks are kept
 when every line fits and undone when one does not (Line Graphs and the Scatter
@@ -1432,7 +1432,7 @@ cannot hold is fitted (`plot_style.fit_clipped_titles`, the last step of
 it, so the axes stay where the desk's layout puts them): a title is cut off when
 it is wider than twice the distance from its centre (its axes') to the nearer
 figure edge, so one wider than its own axes but inside the figure keeps its one
-line, and one that would be cut off — the per-cell Scatter's "… (t=0h–24h,
+line, and one that would be cut off — the per-cell Scatter's "… (0 h–24 h,
 2 tps) · highlighting <set>" lost its end at a desk width — is broken onto two
 lines like the phone's fit, and **made smaller only when breaking is not
 enough** (`_fit_title(…, shrink=False)` first): at the desk the title's size is
@@ -26976,6 +26976,20 @@ writing into the repository.
   CSV columns and combo text, so `1`, `01` and `1.0` must collapse to one key
   before anything compares them. A local copy that formats differently strands
   a filter silently — a combo whose text never matches any row.
+- **Write a timepoint for a reader with `util.timepoint.hours_label` (a number of
+  hours) or `util.timepoint.label` (a token, read through `parse_hours` and left
+  as it is when it names no hours).** Every timepoint the interface shows reads
+  `24 h` — a legend, a bar's tick, a facet header, a tooltip, a Home tile, a
+  significance note, a status line — and several read `24 h, 48 h`.
+  `metric_labels.timepoint_title` and `time_rescale.figure_timepoint_label` /
+  `figure_timepoints_label` build their title clauses from the same spelling,
+  the last two adding the correction marker once (`24 h, 48 h; filename value ×
+  4`). An axis titled *Time (h)* keeps bare numbers on its ticks, and a stored
+  key stays `f"{hours:g}"`: only the words a reader sees carry the unit.
+  `tests/test_a_timepoint_is_written_one_way.py` scans `review/` and `datasets/`
+  for an f-string that puts an `h` straight after a value or a `T:` / `t=`
+  straight before one, and exempts by function, each with its reason, the sites
+  that write a duration or a filename token rather than a timepoint.
 - **Read a timepoint token as hours with `util.timepoint.parse_hours`, and sort
   timepoints with `util.timepoint.sort_key`.** Both are stdlib-only, so the
   pipeline, `services/` and `review/` all import them (`services/` may not

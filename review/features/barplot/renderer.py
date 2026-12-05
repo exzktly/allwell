@@ -919,8 +919,8 @@ def _explain_no_matching_run(ctx, ax_mean, stats_state, cur_val_col,
     # Right column, wrong timepoint. Named through the Properties → Time
     # correction so the note reads in the units of the ticks beside it.
     _rs = _time_rescale_for(ctx.state.plot)
-    _have = ", ".join(sorted({_rescale_tp(k[1], _rs) for k in same_col}))
-    _shown = ", ".join(_rescale_tp(t, _rs) for t in (target_ts or []))
+    _have = ", ".join(timepoint_label(t) for t in sorted({_rescale_tp(k[1], _rs) for k in same_col}))
+    _shown = ", ".join(timepoint_label(_rescale_tp(t, _rs)) for t in (target_ts or []))
     _no_significance(
         ctx, ax_mean,
         f"the stored comparison{'s' if len(same_col) != 1 else ''} for "

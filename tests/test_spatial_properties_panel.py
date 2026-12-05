@@ -23,7 +23,8 @@ def test_spatial_properties_panel_opens_and_toggles(loaded_app_shape):
     _open_spatial(app)
 
     # Opening resolves the style panel to the Spatial figure and shows it as
-    # the inspector's Style tab — beside the page, not in a dock of the plot's.
+    # the inspector's Appearance tab (Display and Style became one tab in #1375)
+    # — beside the page, not in a dock of the plot's.
     from review.core import inspector_service as svc
     app._ctx.figures.open_style_panel("spatial")
     fig = app._ctx.widgets.get_or_none("_sp_fig")
@@ -31,8 +32,8 @@ def test_spatial_properties_panel_opens_and_toggles(loaded_app_shape):
     sb = sidebars.get(id(fig))
     assert sb is not None, "the style panel was not created for the Spatial figure"
     insp = svc.inspector(app._ctx)
-    assert svc.is_open(app._ctx) and insp.currentTab() == "style"
-    assert insp.tabWidget("style") is sb and insp.isAncestorOf(sb)
+    assert svc.is_open(app._ctx) and insp.currentTab() == "appearance"
+    assert insp.tabWidget("appearance") is sb and insp.isAncestorOf(sb)
     assert not sb.isHidden(), "the panel should be shown after opening"
 
     # The same press again closes it, and the panel goes back to its park.

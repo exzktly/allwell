@@ -27,7 +27,8 @@ from __future__ import annotations
 
 import logging
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -51,6 +52,9 @@ class Store(Protocol):
     def read(self, path: str) -> Any: ...
 
     def write(self, path: str, value: Any) -> None: ...
+
+    # A store may also define ``write_many(values: dict[str, Any])``: several paths written as one change (one save,
+    # one redraw). :meth:`Binder.write_many` uses it where it exists and writes path by path where it does not.
 
 
 class Adapter(Protocol):
@@ -138,6 +142,8 @@ class Binder:
     _after: list[Callable[[], None]] = field(default_factory=list)
     _quiet: int = 0
     _refreshes: int = 0
+    #: The writes a :meth:`batch` is holding back, by path; ``None`` outside one.
+    _held: dict[str, Any] | None = None
 
     # ── registration (the builder's half) ─────────────────────────────────
 
@@ -196,10 +202,44 @@ class Binder:
         if self._refreshes == before:
             self.refresh()
 
+    def write_many(self, values: dict[str, Any]) -> None:
+        """Write several paths as one change: through the store's ``write_many`` where it has one (one save, one
+        redraw), path by path where it has not; then, as :meth:`write`, a refresh if the store started none."""
+        if not values:
+            return
+        before = self._refreshes
+        many = getattr(self.store, "write_many", None)
+        if callable(many):
+            many(dict(values))
+        else:
+            for path, value in values.items():
+                self.store.write(path, value)
+        if self._refreshes == before:
+            self.refresh()
+
+    @contextmanager
+    def batch(self) -> Iterator[None]:
+        """Hold back every user's change to a valued control made inside the block and write them, when it ends, as
+        one :meth:`write_many`. *All* / *None* on a list of check rows ticks each row through its own ``toggled``;
+        written one by one, each tick redrew the page (one Array redraw per Nanowells layer). A nested block joins
+        the outermost."""
+        if self._held is not None:
+            yield
+            return
+        self._held = {}
+        try:
+            yield
+        finally:
+            held, self._held = self._held, None
+            self.write_many(held)
+
     def _user_changed(self, bound: Bound, value) -> None:
         if self._quiet:
             return                  # a value the binder is putting in, not a user's choice
         spec = bound.spec
+        if self._held is not None and spec.valued and spec.kind not in ("action", "page_row"):
+            self._held[spec.bind] = value       # written with the rest of the batch when it ends
+            return
         if spec.kind == "action" or spec.kind == "page_row":
             if spec.on_press is not None:
                 spec.on_press(self.store)

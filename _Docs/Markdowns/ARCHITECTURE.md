@@ -23793,7 +23793,12 @@ Three modules, each with one job:
   tooltip and a page row's summary, then runs the page's `after_refresh` hooks. It owns signal suppression — the
   control's signals blocked and its change handler ignored while it writes one — so no call site calls
   `blockSignals` for a spec-built control and a value put in is never written back. A store whose write starts no
-  refresh still gets one; `Binder.write` is that path for the page's own code. Each rendered widget carries its `Bound` record (`bound_of(widget)`), which is how the
+  refresh still gets one; `Binder.write` is that path for the page's own code. `Binder.batch()` holds back the
+  user's changes made inside it and writes them when it ends as one `Binder.write_many` — through the store's own
+  `write_many` where it has one, path by path where not — then one refresh: `render_check_list` gives the
+  `CheckList` that batch (`CheckList.setBatch`), so *All* / *None* is one change, and the Nanowells store writes a
+  batch of layers through one `controller.set_layers` (one save, one controls refresh, one Array redraw rather than
+  one per layer). Each rendered widget carries its `Bound` record (`bound_of(widget)`), which is how the
   measured checks below ask a widget on screen what it should show. A refresh drops the records of widgets Qt has
   deleted, leaves a widget that has no parent yet unshown (shown unparented, a widget becomes a window of its own),
   and never overwrites a text field while it is being typed in (`isModified`) from another control's refresh.

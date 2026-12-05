@@ -779,6 +779,9 @@ def render_check_list(parent: QWidget | None, specs: Sequence[ControlSpec], bind
     from widgets.check_row import CheckList
 
     rows = CheckList(parent)
+    # All / None tick every row through its own ``toggled`` inside one batch of the binder, written as one change when
+    # it ends: written row by row, a page whose writes redraw drew itself once per row.
+    rows.setBatch(binder.batch)
     out: dict[str, Bound] = {}
     for spec in specs:
         if spec.kind != k.CHECKBOX:

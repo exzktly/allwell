@@ -15,6 +15,8 @@ No All-Well coupling — a plain reusable widget (belongs in ``widgets/``).
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
@@ -109,11 +111,13 @@ class CheckRow(QCheckBox):
 class CheckList(QWidget):
     """A list of :class:`CheckRow` items under an *All* / *None* pair. *All* and *None* tick or clear every row that
     can be changed — a greyed row keeps its tick — each through the row's own ``toggled``, so whatever a row is bound
-    to hears it as it would a press."""
+    to hears it as it would a press. A host that turns each tick into a costly write (a redraw) gives the list a
+    batch (:meth:`setBatch`): the rows are ticked inside it, so the host can write them as one change."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._rows: list[CheckRow] = []
+        self._batch = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(theme.Spacing.sm)
@@ -142,7 +146,13 @@ class CheckList(QWidget):
     def rows(self) -> list[CheckRow]:
         return list(self._rows)
 
+    def setBatch(self, batch) -> None:  # noqa: N802 - Qt naming
+        """*batch* (a callable returning a context manager, or ``None``) wraps every :meth:`setAll`: the rows' ticks
+        are made inside it, for a host that writes them together when it ends (``ui.controls.binding.Binder.batch``)."""
+        self._batch = batch
+
     def setAll(self, value: bool) -> None:  # noqa: N802 - Qt naming
-        for row in self._rows:
-            if row.isEnabled() and not row.isHidden() and row.isChecked() != bool(value):
-                row.setChecked(bool(value))
+        with self._batch() if self._batch is not None else nullcontext():
+            for row in self._rows:
+                if row.isEnabled() and not row.isHidden() and row.isChecked() != bool(value):
+                    row.setChecked(bool(value))

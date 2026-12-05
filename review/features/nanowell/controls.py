@@ -289,6 +289,16 @@ class NanowellStore:
         }[path]
         setter(value)
 
+    def write_many(self, values: dict) -> None:
+        """Several paths as one change (*All* / *None* on the Layers page, ``Binder.write_many``): the layers through
+        one :func:`controller.set_layers` — one save, one refresh of the controls, one redraw — the rest one by one."""
+        layers = {path.rpartition(".")[2]: bool(v) for path, v in values.items() if path.startswith("nanowell.layer.")}
+        if layers:
+            nwc.set_layers(self.ctx, layers)
+        for path, value in values.items():
+            if not path.startswith("nanowell.layer."):
+                self.write(path, value)
+
 
 def _write_problem(ctx, state) -> None:
 

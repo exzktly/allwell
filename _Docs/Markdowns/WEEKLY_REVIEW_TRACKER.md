@@ -41,6 +41,12 @@ is typed here.
 | W10 | #1388 | Low | `widgets/check_row.py::CheckList.setAll` toggles each row in turn, so All / None on Nanowells ▸ Layers runs one synchronous Array redraw per layer. | *Plausible*: read only. | Emit one change for the whole list; count redraws on one press. | `todo` |
 | W11 | #1385, #1388 | Low | 34 code comments cite rows of trackers those PRs deleted ("review row A1 …" from `ADVERSARIAL_REVIEW_TRACKER.md`; "P10", "tracker row P14" from `PHONE_SHEET_TRACKER.md`). | grep. | Cite the PR instead. | `todo` |
 
+### Found while fixing
+
+| Id | PR | Sev | Finding | Evidence | Proposed fix | State |
+|---|---|---|---|---|---|---|
+| W17 | (found while fixing W9) | Low | The Nanowells status line's Subset chip (`review/features/nanowell/status_view.py::chip_texts`) prefixed "Subset: " to `Subset.label()`, which already carries it for any subset but a Starting-cells filter, so a custom subset read "Subset: Subset: …"; and a saved subset was not named on its chip as on its figure. | Chip for two Starting-cells bounds: `Subset: Subset: Starting cells ≥2.0 and Starting cells ≤5.0 ›`. | Read `subset_compute.figure_label`, the wording the figure carries. | `done` — the chip reads `figure_label`; `test_nanowell_subset_chip_says_subset_once.py`, seen failing on main (2 of 3: the doubled prefix, and the saved name missing). |
+
 ### Declarative control specs (#1386, #1387, #1389)
 
 | Id | PR | Sev | Finding | Evidence | Proposed fix | State |

@@ -40,6 +40,7 @@ from PySide6.QtWidgets import QToolButton, QWidget
 from review.core import inspector_panels as panels
 from review.core import inspector_service as svc
 from review.core.inspector_panels import CHEVRON
+from review.features.nanowell.subset_compute import figure_label
 from ui import buttons
 from widgets import form_registry
 from widgets.list_row import literal_ampersands
@@ -78,7 +79,10 @@ def chip_texts(ctx) -> dict[str, str]:
     out: dict[str, str] = {}
     subset = getattr(st, "subset", None)
     if subset is not None and subset.is_active() and st.view not in _NO_VALUE_VIEWS:
-        out["subset"] = f"Subset: {subset.label()} {CHEVRON}"
+        # ``figure_label`` is the one wording of a subset away from its editor: the saved name while it is the one
+        # saved, else the conditions, each prefixed "Subset: " once (``Subset.label`` already carries the prefix
+        # for anything but a Starting-cells filter).
+        out["subset"] = f"{figure_label(subset, getattr(st, 'saved_subsets', None))} {CHEVRON}"
     wells = list(getattr(st, "excluded_wells", ()) or ())
     if wells:
         out["excluded"] = f"Excluded: {wells[0]}" if len(wells) == 1 else f"Excluded: {len(wells)} wells"

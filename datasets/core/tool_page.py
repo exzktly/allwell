@@ -34,17 +34,19 @@ def _more(column: QWidget, text: str, rich: bool) -> tuple[QPushButton, QLabel]:
     """A toggle under the help line and the help it opens, hidden until the toggle is pressed."""
     toggle = buttons.quiet(MORE_SHUT, column)
     toggle.setObjectName("ToolPageMore")
-    toggle.setCheckable(True)
     body = text_roles.help_text(text, column)
     if rich:
         body.setTextFormat(Qt.RichText)
     body.setVisible(False)
 
-    def _show(on: bool) -> None:
+    def _flip() -> None:
+        # A disclosure, not a setting: a press shows or hides the text, and the caret says which (no checkable push
+        # button, ``tests/test_no_state_in_a_button_label.py``).
+        on = body.isHidden()
         body.setVisible(on)
         toggle.setText(MORE_OPEN if on else MORE_SHUT)
 
-    toggle.toggled.connect(_show)
+    toggle.clicked.connect(_flip)
     return toggle, body
 
 

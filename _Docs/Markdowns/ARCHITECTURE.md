@@ -17116,6 +17116,12 @@ its label's percentage is of each group's plotted nanowells. The redraw also reb
 cell redraw does. The **Plot only the gated cells** filter does not thin nanowell points. `tests/test_scatter_gates_on_nanowell_observations.py`.
 The Nanowells page's *Subset* can name such a gate (`nanowell/subset_compute`, *The subset*).
 
+**Scatter's Save plot data declines under Nanowells.** Both Scatter exporters (`export/service.export_scatter_data`,
+`export_scatter_agg_data`) collect cells. When the page draws nanowells (`effective_observations(ctx, "Scatter Plot")`,
+the question the redraw asks), they write nothing and warn `SCATTER_EXPORT_NOT_NANOWELLS`, rather than a cell CSV
+beside a nanowell figure under an "Exported N datapoint(s)" status; the cell collector is not reached
+(`tests/test_scatter_export_matches_its_observations.py`).
+
 **The nanowell scatter obeys the figure's Properties panel.** It is the same figure as the cell scatter on each
 page, so it reads the same preferences: `_observations.redraw` takes them from `plot_style.figure_prefs(ctx, fig)`,
 and on the Cells page `_pin_cells_log_axes` pins `scatter_x_log` / `scatter_y_log` (on unless turned off) on the

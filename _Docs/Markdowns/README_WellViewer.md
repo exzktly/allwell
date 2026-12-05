@@ -6856,7 +6856,9 @@ A nanowell dataset also opens in every other Review tab, which read it like this
     Appearance tab works as on the cell scatter: **X log** / **Y log** (on by default for each nanowell, as for
     each cell, drawn as log(value + 1) so an empty nanowell's zero stays on the axis), the **Log base**, and the
     marker size and shape. Density shading and error bars are not offered, because nanowell points are drawn solid
-    and a per-well median draws no spread. The other plots below draw every nanowell of the selected wells;
+    and a per-well median draws no spread. **Save plot data…** writes cell data, so on a Scatter page drawing
+    nanowells it writes nothing and says why: switch Observations to Cells to export what that figure draws.
+    The other plots below draw every nanowell of the selected wells;
   - **Bar Plots**, **Line Graphs** and **Heat Map** draw each well's median over its nanowells, and a replicate set
     as the mean of its wells' medians with error bars over **wells** — nanowells are never treated as replicates.
     Bar and Line add the **occupied share** and how many nanowells had a value;

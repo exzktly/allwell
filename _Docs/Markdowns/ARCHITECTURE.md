@@ -4919,7 +4919,8 @@ longer lists, with nothing left to name them.
 
 The **Output** switch above the action strip decides what **Generate** makes of
 the shelf's layout: *Table* draws it, *Movie* plays it over the timepoints into
-an MP4 (H.264), an AVI (Motion JPEG) or an animated GIF, with Generate relabelled
+an MP4 (H.264), an AVI (Motion JPEG), an animated GIF or an ImageJ TIFF stack,
+with Generate relabelled
 **Export movie…**.
 The movie reads `ctx.runtime.image_table.cells`, which the shelf rebuilds on
 every (debounced) edit without drawing (`build_layout.image_table_apply_spec`
@@ -4975,9 +4976,16 @@ feature naming scheme:
   holds per format (`needs_ffmpeg` is the one test of which formats those are):
   MP4 is `libx264`, `veryfast`, CRF 18, `yuv420p`; AVI is Motion JPEG at `-q:v 2`,
   `yuvj420p`, because that is the codec Fiji / ImageJ's AVI reader opens and the
-  reason to offer AVI beside MP4 at all. Frames are padded to even dimensions by
-  `even_dims` for both. GIF frames are held quantised to one byte a
-  pixel until `close`; `abort` deletes the partial file, so a cancelled or failed
+  reason to offer AVI beside MP4 at all. Frames for ffmpeg are padded to even
+  dimensions by `even_dims`; GIF and TIFF frames keep their own size. GIF frames
+  are held quantised to one byte a pixel until `close`. A TIFF stack is also
+  written in one call at `close`, because an ImageJ stack's header states its
+  frame count and pages appended one write at a time are read by ImageJ as
+  channels; its frames are spooled uncompressed to an anonymous temporary file
+  and streamed back into `tifffile` as RGB `TYXS` with ImageJ's `fps` set to the
+  chosen rate — and no `finterval`, which would state the playback rate as
+  seconds between timepoints. `FORMAT_SUFFIXES` lets the save dialog keep a
+  `.tiff` name. `abort` deletes the partial file and closes the spool, so a cancelled or failed
   export leaves nothing that reads as a finished movie. `find_ffmpeg` tries the
   optional `imageio-ffmpeg` package's binary, `PATH`, then the Homebrew and
   system locations a Finder-launched macOS app cannot see on its `PATH`. No

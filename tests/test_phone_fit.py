@@ -13,6 +13,7 @@ the labels that still do not fit; ``unfit`` gives the desk form back.
 from __future__ import annotations
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication, QBoxLayout, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QRadioButton,
@@ -433,3 +434,64 @@ def test_an_overflow_row_keeps_its_one_line_however_it_is_nested(qtbot):
     buttons = [b for b in row.items() if isinstance(b, QPushButton) and not b.isHidden()]
     assert len(buttons) >= 1 and len({b.y() for b in buttons}) == 1, "the fit stacked the row's buttons"
     assert row._layout.direction() == QBoxLayout.LeftToRight
+
+
+def _fit_tool(tab, name):
+    tab.show_tool(name)
+    QApplication.processEvents()
+    page = tab._pages.currentWidget()
+    areas = [a for a in page.findChildren(QScrollArea) if a.isVisible() and a.widget() is not None]
+    area = max(areas, key=lambda a: a.widget().height())
+    phone_fit.fit(area)
+    QApplication.processEvents()
+    return page, area
+
+
+def _y(w, top):
+    return w.mapTo(top, w.rect().center()).y()
+
+
+def test_a_grid_s_two_numbers_stay_on_one_line_on_a_phone(datasets_pane):
+    """UX review U15: Convert OME-TIFF's "Grid (rows × cols) [1] × [1] Origin [A01]" was one row of six widgets, and
+    a phone stacked it into six lines, "1", "×" and "1" each on its own. It stacks into its two parts instead."""
+    page, area = _fit_tool(datasets_pane, "Convert OME-TIFF")
+    try:
+        content = area.widget()
+        rows, cols = page._rows_edit, page._cols_edit
+        times = next(lb for lb in rows.parentWidget().findChildren(QLabel) if lb.text() == "×")
+        assert _y(rows, content) == _y(times, content) == _y(cols, content), \
+            (_y(rows, content), _y(times, content), _y(cols, content))
+    finally:
+        phone_fit.unfit(area)
+
+
+def test_the_filename_layout_sets_every_label_one_way_on_a_phone(qapp, datasets_pane):
+    """UX review U15: Zip Loose Folder's filename block set "Separator char" beside its field and "Position 1" above
+    its own, and its detect button sat in the field column beside an empty label column, broken over three lines:
+    the block was wider than the phone, and the generic fit stacked only the rows that overflowed. When the block
+    does not fit, every label of it is above its field and the detect button has no empty column beside it. Run at
+    the larger type, where the block does not fit a 400 px page (at the fixture's own it fits, and is left alone)."""
+    from ui import theme
+
+    before = theme.ui_scale()
+    theme.apply_ui_scale(1.6)
+    qapp.setStyleSheet(theme.qss())
+    page, area = _fit_tool(datasets_pane, "Zip Loose Folder")
+    try:
+        picker = page._schema_picker
+        assert picker.isStacked()
+        for row, lbl in picker._plain_rows:
+            field = next(w for w in row.findChildren(QWidget, options=Qt.FindDirectChildrenOnly) if w is not lbl)
+            if lbl.text():
+                assert lbl.mapTo(row, lbl.rect().bottomLeft()).y() <= field.mapTo(row, field.rect().topLeft()).y(), \
+                    lbl.text()
+            else:
+                assert not lbl.isVisible(), "the detect row still keeps an empty label column"
+        detect = picker._detect_btn
+        assert detect.mapTo(picker, detect.rect().topLeft()).x() == 0
+        assert "\n" not in detect.text(), repr(detect.text())
+    finally:
+        phone_fit.unfit(area)
+        theme.apply_ui_scale(before)
+        qapp.setStyleSheet(theme.qss())
+    assert not picker.isStacked()

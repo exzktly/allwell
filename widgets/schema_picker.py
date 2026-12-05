@@ -104,6 +104,9 @@ class SchemaPicker(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         self._row = row_factory or self._plain_row
+        #: The rows :meth:`_plain_row` built, as ``(row, label)``: what :meth:`setStacked` re-lays.
+        self._plain_rows: list[tuple[QWidget, QLabel]] = []
+        self._stacked = False
 
         # The detect control is opt-in, and deliberately so. A button that is
         # always built is a button a host can forget to connect, and a schema
@@ -220,12 +223,36 @@ class SchemaPicker(QWidget):
         # pixels and the block reads as three separate groups.
         lbl.setFixedWidth(self._label_w)
         rl.addWidget(lbl, 0, Qt.AlignVCenter)
+        self._plain_rows.append((row, lbl))
         cell = QWidget(row)
         cl = QHBoxLayout(cell)
         cl.setContentsMargins(0, 0, 0, 0)
         rl.addWidget(cell, 1)
         parent.layout().addWidget(row)
         return cell
+
+    def setStacked(self, stacked: bool) -> None:  # noqa: N802 — Qt naming
+        """The phone form (``ui.phone_fit``'s convention): every row's label above its field, and the detect row,
+        which has no label, without the empty label column. Left to the generic pass, only the rows too wide for
+        a phone were stacked, so one block set its labels above some fields and beside others, and the detect
+        button was squeezed into the field column beside an empty one, its label broken over three lines (UX
+        review U15). Rows a host's own ``row_factory`` built are the host's to lay out."""
+        stacked = bool(stacked)
+        if stacked == self._stacked:
+            return
+        self._stacked = stacked
+        for row, lbl in self._plain_rows:
+            row.layout().setDirection(QHBoxLayout.TopToBottom if stacked else QHBoxLayout.LeftToRight)
+            row.layout().setAlignment(lbl, Qt.AlignLeft | (Qt.AlignBottom if stacked else Qt.AlignVCenter))
+            if stacked:
+                lbl.setMinimumWidth(0)
+                lbl.setMaximumWidth(16_777_215)
+            else:
+                lbl.setFixedWidth(self._label_w)
+            lbl.setVisible(bool(lbl.text()) or not stacked)
+
+    def isStacked(self) -> bool:  # noqa: N802 — Qt naming
+        return self._stacked
 
     # ── the two views, kept in step ──────────────────────────────────────────
     def _on_combo_changed(self, _index: int) -> None:

@@ -300,6 +300,8 @@ class BandForm:
         label = self._take_label(item)
         row = self._row(sec)
         rl = row.layout()
+        if not label:
+            self._seat_group(item)
         if isinstance(item, QAbstractButton) and item.property(PANEL_PROPERTY) == PANEL_ROW:
             presser = _PressThrough(row, item)      # the whole row opens the page
             row.installEventFilter(presser)
@@ -322,6 +324,30 @@ class BandForm:
         sec["body"].addWidget(row)
         sec["rows"].append((row, item))
         self._watch(item)
+
+    def _seat_group(self, item: QWidget) -> None:
+        """A band group — several fields the page keeps together, each with its label above it (``render_band``'s
+        ``LabelledField`` parts) — stacked one field to a line, each label in the sheet's label column beside its
+        field, so a sheet sets every label one way. Left as the band had them, a group's labels stood above its
+        fields among rows whose labels stood beside theirs, and a field the desk band holds under a ceiling stayed
+        that narrow ("DAPI …" in a column 110 px wide)."""
+        from widgets.labelled_field import LabelledField
+
+        lay = item.layout()
+        parts = [c for c in item.findChildren(LabelledField, options=Qt.FindDirectChildrenOnly)]
+        if not isinstance(lay, QBoxLayout) or len(parts) < 2:
+            return
+        direction, spacing = lay.direction(), lay.spacing()
+        lay.setDirection(QBoxLayout.TopToBottom)
+        lay.setSpacing(self._gap)
+        self._undo.append(lambda lo=lay, d=direction, sp=spacing: (lo.setDirection(d), lo.setSpacing(sp)))
+        for part in parts:
+            part.setLabelBeside(self._label_width, self._gap)
+            part.label().setProperty("sheetLabel", True)
+            self._repolish(part.label())
+            self._stretch(part.control())
+            self._undo.append(lambda p=part: (p.setLabelBeside(None), p.label().setProperty("sheetLabel", None),
+                                              self._repolish(p.label())))
 
     def _add_rebuilt(self, item: QWidget, widget: QWidget, label: str) -> None:
         """A row holding a control built for the form: *item* stays the band's, parked out of sight, and the row

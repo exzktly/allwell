@@ -364,3 +364,53 @@ def test_a_form_gets_its_whole_height_in_a_column_that_does_not_size_to_it(qtbot
     band.setForm(False)
     _settle()
     assert band.minimumHeight() == row_floor == band.band_height()
+
+
+def test_a_group_of_fields_reads_like_every_other_row(qtbot):
+    """UX review U15: a band group — several fields a page keeps together, each labelled above (``render_band``'s
+    ``LabelledField`` parts) — kept its labels above its fields in a sheet whose other rows set theirs beside, and a
+    field the desk band held under a ceiling stayed that narrow. In the form each field of the group is a line with
+    its label in the label column, its field as wide as every other row's; leaving the form puts the labels back."""
+    from widgets.labelled_field import LabelledField
+
+    band = ControlBand()
+    qtbot.addWidget(band)
+    single = QComboBox()
+    single.addItems(["GFP"])
+    band.add_scope("Channel", single)
+    well, value = QComboBox(), QComboBox()
+    well.addItems(["A01"])
+    value.addItems(["DAPI mean intensity"])
+    value.setMaximumWidth(110)                      # a desk ceiling
+    parts = [LabelledField("Well", well), LabelledField("Value", value)]
+    band.add_scope("", *parts)
+    band.resize(400, 600)
+    band.show()
+    qtbot.waitExposed(band)
+
+    band.setForm(True, label_width=LABEL_W, row_height=ROW_H, gap=GAP)
+    _settle()
+    channel_row = band.form().rows("Data")[0][0]
+    channel_label = next(lb for lb in channel_row.findChildren(QLabel) if lb.parentWidget() is channel_row)
+
+    def left(w):
+        return w.mapTo(band, w.rect().topLeft()).x()
+
+    def right(w):
+        return w.mapTo(band, w.rect().topRight()).x()
+
+    for part in parts:
+        lbl, ctl = part.label(), part.control()
+        top, bottom = ctl.mapTo(band, ctl.rect().topLeft()).y(), ctl.mapTo(band, ctl.rect().bottomLeft()).y()
+        middle = lbl.mapTo(band, lbl.rect().center()).y()
+        assert top <= middle <= bottom, f"{lbl.text()}: its label is not beside its field"
+        assert lbl.width() == LABEL_W and left(lbl) == left(channel_label), lbl.text()
+        assert left(ctl) == left(single) and right(ctl) == right(single), (lbl.text(), left(ctl), right(ctl))
+
+    band.setForm(False)
+    _settle()
+    for part in parts:
+        lbl, ctl = part.label(), part.control()
+        assert lbl.mapTo(band, lbl.rect().bottomLeft()).y() <= ctl.mapTo(band, ctl.rect().topLeft()).y(), \
+            f"{lbl.text()}: leaving the form did not put the label back above its field"
+    assert value.maximumWidth() == 110

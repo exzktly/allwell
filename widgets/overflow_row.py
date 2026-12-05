@@ -10,7 +10,8 @@ without it. At a width with room for all of them, every item is shown and the �
 
 Each menu entry presses its item when chosen, so the command is the one the button always ran, and the entries are
 rebuilt as the menu opens, each carrying its item's enabled state and tooltip (the reason it is greyed), and a
-checkable item's check (an armed mode tool reads as ticked). An item that
+checkable item's check (an armed mode tool reads as ticked). A button's own menu is told it is about to show
+(``aboutToShow``) before its actions are copied, so an entry whose text it sets then reads as it would on the button. An item that
 is not a single button — *Expire in [14] days*, a button with its number — names its entry with ``menu_text`` and
 runs ``on_menu``.
 
@@ -357,6 +358,9 @@ class OverflowRow(QWidget):
                 # A section headed by the button's caption, its commands beneath: a ⋯ menu holds
                 # commands only, never a submenu (tests/test_a_menu_holds_commands_only.py).
                 title = it.widget.text().replace("▾", "").strip()
+                # Opened from the ⋯, the button's own menu never shows, so whatever it sets as it opens (an entry that
+                # reads "Stop cropping" while cropping) is set now, before its actions are copied.
+                own_menu.aboutToShow.emit()
                 if it.widget.isEnabled():
                     self.menu.addSection(title)
                     for action in own_menu.actions():

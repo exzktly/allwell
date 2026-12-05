@@ -356,3 +356,31 @@ def test_a_spec_whose_visible_rule_turns_false_while_it_is_in_the_menu_leaves_th
     row.fit()
     assert btn.isHidden(), "the spec withdrew it and it came back when the row widened"
 
+
+# ── a button's own menu is told it is shown before the ⋯ copies it ──
+
+def test_a_button_menu_s_about_to_show_runs_before_its_entries_are_copied(qtbot):
+    """Wrong implementation: copying the actions as they stand, so an entry whose text the menu sets as it opens
+    ("Stop cropping" while cropping) reads its build-time text from the ⋯."""
+    from PySide6.QtWidgets import QMenu, QToolButton
+
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    keep = QPushButton("Keep")
+    keep.setFixedWidth(200)
+    row.add(keep, keep=True)
+    btn = QToolButton()
+    btn.setText("Crop")
+    btn.setFixedWidth(200)
+    menu = QMenu(btn)
+    btn.setMenu(menu)
+    act = menu.addAction("Start")
+    menu.aboutToShow.connect(lambda: act.setText("Stop"))
+    row.add(btn)
+    row.resize(260, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    assert btn in row.hidden_items()
+    row._fill_menu()
+    assert [a.text() for a in row.menu.actions() if not a.isSeparator()] == ["Stop"]

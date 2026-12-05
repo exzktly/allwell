@@ -1,9 +1,14 @@
 """Every control a thumb presses is at least the touch floor on a phone, in both directions (UX review U16).
 
 The touch style sheet held every control's *height* to ``phone_layout.TOUCH_MIN_PT`` and left its width to its text,
-so a one-glyph button — the phone's Share ⇪, the Inspector's ‹, a pencil, a swatch, Fit — was as narrow as its glyph,
-12–45 px. A spin box's arrows are half its height by construction, and a slider was as tall as its groove. Each is
-measured here at phone size the way ``tests/_layout_checks.small_touch_targets`` measures every page of the tour.
+so a one-glyph button — the phone's Share ⇪, the Inspector's ‹, a pencil, a swatch, a folder — was as narrow as its
+glyph, 12–45 px. A spin box's arrows are half its height by construction, and a slider was as tall as its groove. Each
+is measured here at phone size the way ``tests/_layout_checks.small_touch_targets`` measures every page of the tour.
+
+The width floor is for buttons marked one glyph wide (``widgets.touch_glyph``) and no others: a style sheet's
+``min-width`` is an explicit minimum, and on a labelled button it replaced the label's own minimum, so the phone's
+bottom strip squeezed "Dimension reduction ▾" to 184 of its 199 px and ``ui.phone_fit`` stopped stacking rows of
+segments it no longer saw overflow.
 """
 
 from __future__ import annotations
@@ -46,14 +51,23 @@ def _one_glyph_buttons():
     from ui import buttons
     from widgets.color_mark import ColorButton
     from widgets.icon_button import IconButton
+    from widgets.inspector import Inspector
+    from widgets.overflow_row import OverflowRow
+    from widgets.path_field import PathField
 
-    share = buttons.tool_button()
-    share.setText("⇪")
-    back = QToolButton()
-    back.setText("‹")
-    back.setObjectName("InspectorBack")
-    return {"share": share, "back": back, "pencil": IconButton("pencil"), "fit": QPushButton("Fit"),
-            "swatch": ColorButton(size=QSize(20, 20))}
+    x = buttons.tool_button()
+    buttons.set_icon(x, "x")                        # an icon in place of text: one glyph, through the shared helper
+    # The hand-built ones come off the widgets that build them, kept alive by the module-level list.
+    owners = [Inspector(), OverflowRow(None), PathField("Folder", pick=lambda *_a: None)]
+    _OWNERS[:] = owners
+    found = {"x": x, "pencil": IconButton("pencil"), "swatch": ColorButton(size=QSize(20, 20)),
+             "back": owners[0].back_button, "more": owners[1].more, "folder": owners[2]._browse_btn}
+    for b in found.values():
+        b.setVisible(True)
+    return found
+
+
+_OWNERS: list = []
 
 
 def test_a_one_glyph_button_is_a_thumb_wide_on_a_phone(qtbot, qapp):
@@ -67,7 +81,20 @@ def test_a_one_glyph_button_is_a_thumb_wide_on_a_phone(qtbot, qapp):
         narrow = {name: b.width() for name, b in found.items() if b.width() < floor}
         assert not narrow, f"under the {floor} px floor: {narrow}"
         # A floor, not a padding: the outer width is the floor, not the floor plus the padding round the contents.
-        assert found["fit"].width() == floor, found["fit"].width()
+        assert found["swatch"].width() == floor, found["swatch"].width()
+
+
+def test_a_labelled_button_keeps_its_own_minimum_on_a_phone(qtbot, qapp):
+    """No explicit minimum width reaches a button with a label: its label's minimum is what a layout reads."""
+    from tests._touch_sizes import touch_sizes
+    from ui import buttons
+
+    page, push = buttons.tool_button(), QPushButton("Dimension reduction")
+    page.setText("Dimension reduction ▾")
+    host = _row(qtbot, page, push)
+    with touch_sizes(qapp, PHONE, [host]):
+        _settle(qapp, host)
+        assert (page.minimumWidth(), push.minimumWidth()) == (0, 0)
 
 
 def test_the_desk_keeps_its_narrow_buttons(qtbot, qapp):

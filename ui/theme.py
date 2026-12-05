@@ -2046,14 +2046,17 @@ QPushButton, QToolButton, QComboBox, QLineEdit, QAbstractSpinBox {{
     min-height: {floor}px;
 }}
 QPushButton, QComboBox {{ padding-left: {md}px; padding-right: {md}px; }}
-/* The floor is a width too: a one-glyph button (‹, ⇪, a pencil, ✕) is as narrow as its glyph at the desk, and a
-   thumb is not. ``min-width`` sizes the contents rect, so each floor here is the touch floor less the padding and
-   the 1 px border either side that the rules above put round it — the button's outer width is the floor. */
-QPushButton {{ min-width: {floor - 2 * md - 2}px; }}
-QToolButton {{ min-width: {floor - 2 * Metrics.toolbtn_pad_h - 2}px; }}
+/* The floor is a width too, for a button whose face is one glyph (``widgets.touch_glyph``): a ‹, ⇪, a pencil, ✕, a
+   swatch or Fit is as narrow as its glyph at the desk, and a thumb is not. Only for those: ``min-width`` becomes an
+   explicit minimum width, which would let a labelled button be squeezed below its text and hide a row's overflow from
+   ``ui.phone_fit``. It sizes the contents rect, so each floor is the touch floor less the padding and the 1 px border
+   either side. */
+QPushButton[touchGlyph="true"] {{ min-width: {floor - 2 * md - 2}px; }}
+QToolButton[touchGlyph="true"] {{ min-width: {floor - 2 * Metrics.toolbtn_pad_h - 2}px; }}
 /* A spin box's arrows are half its height by construction, so no floor makes them a thumb's size. On a phone the
    box is the target: a tap types the value with the keyboard, the way a phone's own number fields work, and the
-   arrows and the room reserved for them are gone. */
+   arrows and the room reserved for them are gone. A value worth stepping is a ``widgets.stepper.Stepper``, whose
+   − / + take their touch form beside the field. */
 QSlider:horizontal {{ min-height: {floor}px; }}
 QSlider:vertical {{ min-width: {floor}px; }}
 QSpinBox, QDoubleSpinBox {{ padding-right: {md}px; }}

@@ -61,7 +61,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
-from widgets import form_registry
+from widgets import form_registry, touch_glyph
 from widgets.segmented_control import SegmentedControl
 
 #: Qt's QWIDGETSIZE_MAX — what lifts a width pin.
@@ -241,6 +241,7 @@ class Inspector(QWidget):
         row.setSpacing(s.sm)
         self.back_button = QToolButton(head)
         self.back_button.setObjectName("InspectorBack")
+        touch_glyph.mark(self.back_button)
         self.back_button.setText("‹")
         self.back_button.setToolTip("Back")
         self.back_button.setAccessibleName("Back")

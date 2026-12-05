@@ -23,7 +23,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QToolButton
 
 from ui import theme
-from widgets import icons
+from widgets import icons, touch_glyph
 
 
 class IconButton(QToolButton):
@@ -31,6 +31,7 @@ class IconButton(QToolButton):
                  tooltip: str = "", checkable: bool = False, text: str = "") -> None:
         super().__init__(parent)
         self.setObjectName("IconButton")
+        touch_glyph.mark(self)
         self._icon_name = name
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)

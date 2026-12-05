@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 from ui import theme
 from widgets.gradient_strip import GradientStrip
 from widgets.search_input import SearchInput
+from widgets import touch_glyph
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -193,6 +194,7 @@ class LutSelector(QWidget):
 
         self._reverse_btn = QToolButton(self)
         self._reverse_btn.setObjectName("LutReverse")
+        touch_glyph.mark(self._reverse_btn)
         from widgets import icons
         self._reverse_btn.setIcon(icons.make_icon("arrow-left-right", 14))
         self._reverse_btn.setCheckable(True)

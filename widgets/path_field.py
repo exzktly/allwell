@@ -34,6 +34,7 @@ from ui import theme
 from ui.text_roles import NOT_SET
 from widgets.icons import make_icon
 from widgets.owned_action import owned_action
+from widgets import touch_glyph
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -108,7 +109,7 @@ class PathField(QWidget):
         self._edit.setPlaceholderText(NOT_SET)
         self._edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         row_layout.addWidget(self._edit, 1)
-        self._browse_btn = QToolButton(row)
+        self._browse_btn = touch_glyph.mark(QToolButton(row))
         self._browse_btn.setIcon(make_icon("folder-open"))
         self._browse_btn.setAutoRaise(True)
         self._browse_btn.setToolTip("Browse…")

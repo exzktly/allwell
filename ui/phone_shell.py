@@ -55,7 +55,7 @@ from core import phone_layout
 from core.safe import swallowed
 from ui import phone_inspector, phone_window, theme
 from ui.metrics import MEASURES_ITSELF
-from widgets import form_registry
+from widgets import form_registry, touch_glyph
 from widgets.list_row import literal_ampersands
 from widgets.menu_marks import mark_current
 from widgets.control_band import ControlBand
@@ -1364,6 +1364,7 @@ class PhoneShell(QObject):
         # threshold, …) live in a sheet behind this, so the plot gets the screen.
         self.controls_button = buttons.tool_button()
         self.controls_button.setObjectName("PhoneControlsButton")
+        touch_glyph.mark(self.controls_button)
         # The drawn gear beside the word (ARCHITECTURE.md §8, *Seven rules*, rule 7: icons from the drawn set), not the "⚙" character.
         from widgets import icons as _icons
         self.controls_button.setText(CONTROLS_TEXT)
@@ -1387,6 +1388,7 @@ class PhoneShell(QObject):
         # so the one arrow is the caret in its label (CLAUDE.md §7.12).
         self.share_button = buttons.tool_button()
         self.share_button.setObjectName("PhoneShareButton")
+        touch_glyph.mark(self.share_button)
         self.share_button.setText(SHARE_TEXT)
         self.share_button.setAccessibleName("Share")
         # ☰, Wells and Controls are the shell's valued toggles and Share one of its commands: adopted into the shell
@@ -1988,7 +1990,10 @@ class PhoneShell(QObject):
             # "Response Curves ▾" elided to "Respo…ves".
             strip_lay.setContentsMargins(self.pt(HALF_STEP_PT), self.pt(theme.Spacing.xs),
                                          self.pt(HALF_STEP_PT), self.pt(theme.Spacing.xs))
-            strip_lay.setSpacing(self.pt(phone_layout.TOUCH_GAP_PT))
+            # Each slot is at least the touch floor in both directions (theme._touch_qss), so the gap between them
+            # does no touch work: the finest step, which leaves a long page name its room beside Wells, Controls
+            # and Share ("Dimension reduction ▾" was squeezed 15 px at the touch gap).
+            strip_lay.setSpacing(self.pt(theme.Spacing.xs))
             self._strip.setFixedHeight(self.pt(phone_layout.TOP_BAR_PT))
             for b in self.strip_buttons():
                 b.setFixedHeight(self.pt(phone_layout.TOUCH_MIN_PT))

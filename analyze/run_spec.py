@@ -41,6 +41,7 @@ from analyze.form_controls import RUN_PIPELINE, RUN_QUEUE, RUN_STOP, RUN_SUSPEND
 from ui import buttons, theme
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions
+from widgets import touch_glyph
 
 
 class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
@@ -340,6 +341,7 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             return
         button = buttons.tool_button(browse.parentWidget())
         button.setObjectName("QueuedOutputButton")
+        touch_glyph.mark(button)
         # No caret in the text: ``hasMenu`` gives it the theme's one shared
         # chevron. A "▾" label beside Qt's own menu indicator drew two arrows
         # of different sizes.

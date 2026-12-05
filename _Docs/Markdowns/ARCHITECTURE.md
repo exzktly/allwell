@@ -262,7 +262,8 @@ by a thumb), and every other size is read from the design tokens (`ui/theme.py`)
 so the phone is the desk's grid at the phone's unit — a row a thumb picks from
 (a menu item, a rail section, a control in the Controls sheet) is one
 `Spacing.xs` above the floor, 48 pt (`TOUCH_ROW_PT`), gaps are `Spacing.sm`, 8 pt
-(`TOUCH_GAP_PT`), the Controls sheet's label column is `Metrics.form_label_w`,
+(`TOUCH_GAP_PT`; the bottom strip's slots, each at least the floor already, sit
+`Spacing.xs` apart, which leaves a long page name its room), the Controls sheet's label column is `Metrics.form_label_w`,
 112 pt (`SHEET_LABEL_PT`), the scroll track `Spacing.lg` and its handle
 `Spacing.sm`, and the top bar one step above a row, 52 pt (`TOP_BAR_PT`; 44 pt
 on a *short* screen,
@@ -280,6 +281,22 @@ times the chosen text size — Small, Medium or Large, 0.87 / 1 / 1.13
 (`theme._touch_qss`, whose paddings and margins are the spacing tokens scaled by
 the unit, and whose menu item takes the touch row as its content's minimum height
 so a menu row is never under it), so a control built later is touch-sized too.
+The floor holds in both directions. Every control's height is floored; a
+button's width is floored only when it is marked one glyph wide
+(`widgets/touch_glyph.mark`: a `‹`, a ⇪, an × or pencil icon, a swatch, an
+overflow ⋯, a folder button — `ui.buttons.set_icon` marks every button it gives
+an icon in place of text, and `IconButton` and `ColorButton` mark themselves).
+The mark is needed because the style sheet's `min-width` becomes an explicit
+minimum width, which replaces a labelled button's own minimum: the strip's
+"Dimension reduction ▾" was squeezed below its text, and `ui/phone_fit`, which
+stacks a row from its widgets' minimum widths, stopped seeing rows of segments
+overflow. A spin box's arrows are half its height by construction, so on a phone
+they are hidden and the box is the target, typed into; a value worth stepping is
+a `widgets.stepper.Stepper`, whose − / + take their touch form beside the field.
+A slider is the floor across its groove. `tests/_layout_checks.small_touch_targets`
+measures every visible control of every page of the phone tour against the
+floor (a wrapped check box or radio counts its label, which toggles it), and
+`tests/test_touch_targets_on_a_phone.py` holds each half.
 `tests/test_phone_touch_sizes_follow_tokens.py` moves a token and reads the size
 back, and fails a number written where a token belongs. The sheet
 reads `TOUCH_MIN_PT` and `TOUCH_ROW_PT` on every build, as the sizes the shell

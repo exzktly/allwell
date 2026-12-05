@@ -98,8 +98,10 @@ def icon_button(name: str, tooltip: str, parent: QWidget | None = None, *, kind:
 
 
 def set_icon(b, name: str, size: int = 14) -> None:
-    """Show the drawn icon *name* on *b* in place of any text it had."""
-    from widgets import icons
+    """Show the drawn icon *name* on *b* in place of any text it had: a one-glyph button, held a thumb wide on a phone
+    (``widgets.touch_glyph``)."""
+    from widgets import icons, touch_glyph
+    touch_glyph.mark(b)
     b.setText("")
     b.setIcon(icons.make_icon(name, size, dpr=b.devicePixelRatioF() or 1.0))
 

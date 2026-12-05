@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from widgets.owned_action import owned_action
+from widgets import touch_glyph
 
 #: The ⋯ button's icon (``widgets/icons.py``): the sign of a menu, with no caret beside it.
 MORE_ICON = "more-horizontal"
@@ -91,7 +92,7 @@ class OverflowRow(QWidget):
         from widgets.icons import make_icon
 
         self.setProperty(ONE_LINE, True)
-        self.more = QToolButton(self)
+        self.more = touch_glyph.mark(QToolButton(self))
         self.more.setIcon(make_icon(MORE_ICON))
         self.more.setToolTip("More commands")
         self.more.setAccessibleName("More commands")

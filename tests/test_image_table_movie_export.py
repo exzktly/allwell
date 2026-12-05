@@ -344,9 +344,16 @@ def test_choosing_movie_makes_generate_export_the_movie(qtbot, monkeypatch):
 
 
 def test_the_movie_settings_show_only_in_movie_output(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
     ctx, host, _calls = _built_tab(qtbot, monkeypatch)
     fps = ctx.widgets.get("_image_table_movie_fps")
     assert not fps.isVisibleTo(host)
+    # Nothing of the movie's shows in Table output — not a control, and not a
+    # line of text left behind by one (a help caption outlived its hidden control).
+    row = ctx.widgets.get("_image_table_output").parentWidget()
+    shown = [lbl.text() for lbl in row.findChildren(QLabel) if lbl.isVisibleTo(host) and lbl.text()]
+    assert shown == ["Output"], shown
     _segment(ctx, "Movie").click()
     assert fps.isVisibleTo(host)
     fps.setValue(12)                            # what typing a new rate does

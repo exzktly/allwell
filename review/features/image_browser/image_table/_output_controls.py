@@ -95,12 +95,12 @@ def output_specs(has_ffmpeg: bool) -> list[ControlSpec]:
         ControlSpec(id="image_table_output", registry="_image_table_output", kind=k.SEGMENTED, label="Output", place=place,
                     bind="image_table.output",
                     options=[Option("table", "Table"), Option("movie", "Movie")],
-                    help="Table draws the layout below. Movie plays the same layout over the "
+                    tooltip="Table draws the layout below. Movie plays the same layout over the "
                          "timepoints and saves it as a video file."),
         ControlSpec(id="image_table_movie_fps", registry="_image_table_movie_fps", kind=k.NUMBER, label="Frames per second", place=place,
                     bind="image_table.movie_fps", minimum=M.MIN_FPS, maximum=M.MAX_FPS, step=1,
                     visible=_movie_only,
-                    help="Each frame is one timepoint, so 4 fps plays four timepoints a second."),
+                    tooltip="Each frame is one timepoint, so 4 fps plays four timepoints a second."),
         ControlSpec(id="image_table_movie_fmt", registry="_image_table_movie_fmt", kind=k.CHOICE, label="Format", place=place,
                     bind="image_table.movie_fmt", visible=_movie_only,
                     options=[
@@ -114,7 +114,7 @@ def output_specs(has_ffmpeg: bool) -> list[ControlSpec]:
                     bind="image_table.movie_cell_size", visible=_movie_only,
                     options=[Option(key, f"{_SIZE_LABELS[key]} — {px} px")
                              for key, px in M.CELL_SIZE_PRESETS.items()],
-                    help="The longest side of each cell in the movie. A cell is never enlarged "
+                    tooltip="The longest side of each cell in the movie. A cell is never enlarged "
                          "beyond its own pixels."),
         ControlSpec(id="image_table_movie_time", registry="_image_table_movie_time", kind=k.CHECKBOX,
                     label="Write the timepoint above each frame", place=place,

@@ -236,7 +236,7 @@ class JobQueuePage(QWidget):
 
     def add_menu_anchor(self, pressed) -> QPoint:
         """Where the Add job menu opens: under the button pressed — the header's, or the empty state's in the
-        middle of the page (review row E4: it opened under the header's whichever was pressed)."""
+        middle of the page (#1385 review row E4: it opened under the header's whichever was pressed)."""
         button = pressed if isinstance(pressed, QAbstractButton) else self._add_btn
         return button.mapToGlobal(button.rect().bottomLeft())
 

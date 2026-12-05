@@ -330,7 +330,7 @@ def test_the_page_fits_a_phone(case, build, find_row, held, qtbot, tmp_path, qap
     upright; the right-hand panel sideways), registered as the phone's host as ``PhoneShell`` registers one, with the
     phone's touch sizes on the page and the sheet (``tests/_touch_sizes.py``: the type scale, the touch unit, the
     application style sheet and the rescale of what the widgets froze, as entering phone layout applies them) — a page
-    measured at the desk's sizes in a phone-sized frame fitted where the phone's controls do not (tracker row P3)."""
+    measured at the desk's sizes in a phone-sized frame fitted where the phone's controls do not (#1388 phone-sheet tracker row P3)."""
     from PySide6.QtWidgets import QComboBox, QWidget
 
     from core import phone_layout

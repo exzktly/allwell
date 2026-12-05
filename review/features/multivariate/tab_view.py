@@ -78,7 +78,7 @@ def build_multivariate_tab(ctx, parent: QWidget) -> None:
     band = ControlBand(parent)
 
     # The four modes are views of the page, so they are its tabs, in the page-tab strip beside the window's
-    # selector as the Nanowells views are — not a segmented control on the band (review row F11a, the user's
+    # selector as the Nanowells views are — not a segmented control on the band (#1385 review row F11a, the user's
     # choice). One page, one state (``st.mode``): a tab click only writes the mode.
     mode_bar = _build_mode_tabs(ctx, st.mode)
 

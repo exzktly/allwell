@@ -63,7 +63,7 @@ def build_scatter_tab(ctx, parent: QWidget) -> None:
     """Construct the unified Scatter Plot tab inside *parent*."""
     from review.core import inspector_panels
     # Which mode's band slot is the page's is its state's mode, not whichever slot the band happens to show
-    # (review row C2).
+    # (#1385 review row C2).
     inspector_panels.set_page_mode("Scatter Plot", lambda c: c.state.scatter.mode)
     layout = parent.layout()
     if layout is None:
@@ -107,7 +107,7 @@ def build_scatter_tab(ctx, parent: QWidget) -> None:
         if binder is not None:
             binder.refresh()
         # The inspector holds the last mode's pages and figure style until told; a page change would refill it, a
-        # mode change is not one (review row C1).
+        # mode change is not one (#1385 review row C1).
         from review.core import inspector_service
         if inspector_service.current_leaf(ctx) == "Scatter Plot":
             inspector_service.page_mode_changed(ctx)

@@ -41,7 +41,7 @@ def test_a_test_s_pickers_show_and_hide_with_their_captions(qtbot, mini_dataset)
     QApplication.processEvents()
     assert pair.isVisibleTo(window) and caption(pair) == "Pair by" and not control.isVisibleTo(window)
     # The caption is renamed with the test, both ways: "Pair by" is also the caption the group is built with, so
-    # only a test that reads another one can tell a rename from none (review row F4).
+    # only a test that reads another one can tell a rename from none (#1385 review row F4).
     choose("Two-way ANOVA")
     QApplication.processEvents()
     assert caption(pair) == "Factor"
@@ -52,7 +52,7 @@ def test_a_test_s_pickers_show_and_hide_with_their_captions(qtbot, mini_dataset)
 
 def test_the_caption_is_renamed_in_the_phone_form_too(qtbot, mini_dataset):
     """Phone layout's Controls sheet moves a group's caption into its form row, so a caption searched for in the
-    group was not found there, kept its old text, and came back to the desk stale (review row F3)."""
+    group was not found there, kept its old text, and came back to the desk stale (#1385 review row F3)."""
     from PySide6.QtWidgets import QApplication
 
     from tests._minimal_shell import build_page

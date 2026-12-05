@@ -46,7 +46,7 @@ def _pixels(widget):
 def test_a_switch_synced_with_its_signals_blocked_paints_its_state(qtbot, mini_dataset):
     """Distribution syncs Log x axis to a log turned on elsewhere (the Properties sidebar) with its signals blocked,
     and the switch must then look on. It painted off — the knob moved only on ``toggled`` — so pressing it to turn
-    log on turned it off (review row F1)."""
+    log on turned it off (#1385 review row F1)."""
     from review.features.distribution import controller as dc
     from tests._minimal_shell import build_page
     ctx, _window, _frame, _bands = build_page(qtbot, "Distribution", mini_dataset)

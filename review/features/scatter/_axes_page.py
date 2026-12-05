@@ -7,7 +7,7 @@ inspector each time it opens and deleted when it leaves (``inspector_panels.make
 only while it is on show, and nothing reads them by name — the state they are bound to is what the figure, the
 exports and the saved view read. Each picker is an inspector row (``ui.controls.build.ColumnRows``): its caption on
 the left, the picker taking the rest of the row and never more — a picker sized to its longest entry held a phone's
-Controls sheet 838 px wide in a 432 px sheet (tracker row P14). The row is the item the binder shows and hides with
+Controls sheet 838 px wide in a 432 px sheet (#1388 phone-sheet tracker row P14). The row is the item the binder shows and hides with
 its spec.
 """
 

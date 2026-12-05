@@ -106,7 +106,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     reg.register("_review_image_chan_var", chan_cb)
 
     fov_menu = reg.register("_review_image_fov_menu", unlabelled("FOV"))
-    fov_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (row F11c)
+    fov_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (#1385 review row F11c)
     fov_menu.setEnabled(False)
     fov_menu.currentIndexChanged.connect(
         lambda _i: refresh_review_image_ctx(ctx)
@@ -114,7 +114,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     ctrl.add_scope("FOV", fov_menu)
 
     tp_menu = reg.register("_review_image_tp_menu", unlabelled("Timepoint"))
-    tp_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (row F11c)
+    tp_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (#1385 review row F11c)
     tp_menu.setEnabled(False)
     tp_menu.currentIndexChanged.connect(
         lambda _i: refresh_review_image_ctx(ctx)

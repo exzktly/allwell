@@ -575,7 +575,7 @@ def _detail_tab(ctx, detail: QWidget, card):
         st = ctx.state.feature_slice("nanowell")
         picked = tuple(tuple(site) for site in (st.selected_sites or [])) if on else None
         if picked is None:
-            # Only this page's detail is emptied: another page's Detail tab is not this page's to clear (row A3).
+            # Only this page's detail is emptied: another page's Detail tab is not this page's to clear (#1385 review row A3).
             if inspector_service.inspector(ctx).tabWidget("detail") is detail:
                 inspector_service.clear_detail(ctx)
             opened_for[0] = None

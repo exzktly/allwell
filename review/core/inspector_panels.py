@@ -112,7 +112,7 @@ _RECORD = "_aw_inspector_panel"
 #: ``{page title: (ctx) -> mode}`` for a page whose band has a slot per mode (``"<title>/<mode>"``): the mode the
 #: page is in, read from its state. Which mode's controls are current cannot be read off the band, because the
 #: inspector is filled before the band shows the page's slot and, on Scatter, while neither mode's is shown
-#: (review row C2: Scatter in One-per-well mode showed the Cells page's Appearance).
+#: (#1385 review row C2: Scatter in One-per-well mode showed the Cells page's Appearance).
 _page_modes: dict[str, Callable[[Any], str | None]] = {}
 
 

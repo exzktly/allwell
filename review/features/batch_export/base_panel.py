@@ -1930,7 +1930,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         """The ticked timepoints, in the list's own order."""
         return [t for t in self._tps.options if t in self._tps.chosen]
 
-    #: The entry that turns fold change off on its axis, named for what it means (review row F11b: it read "—").
+    #: The entry that turns fold change off on its axis, named for what it means (#1385 review row F11b: it read "—").
     #: Read back by its data (``None``) and by its index, never by these words.
     _FC_NO_CONTROL_LABEL = "No control"
     _FC_NO_BASELINE_LABEL = "No baseline"

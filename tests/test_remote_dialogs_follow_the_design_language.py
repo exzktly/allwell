@@ -122,7 +122,7 @@ def test_pressing_the_forms_primary_writes_the_host_and_accepts(qtbot, isolated_
 
 def test_enter_in_the_form_adds_the_server_and_tests_nothing(qtbot, isolated_config, monkeypatch):  # noqa: F811
     """Enter in a field does what the primary does. It ran *Test SSH*, the first auto-default button in the form,
-    because the footer's primary was not the dialog's default (review row E2)."""
+    because the footer's primary was not the dialog's default (#1385 review row E2)."""
     from PySide6.QtCore import Qt
 
     probes = []
@@ -142,7 +142,7 @@ def test_enter_in_the_form_adds_the_server_and_tests_nothing(qtbot, isolated_con
 def test_enter_on_the_key_wizard_page_uses_the_key(qtbot, isolated_config, monkeypatch, tmp_path,  # noqa: F811
                                                    visit_a_step_first):
     """Shown as a page of the form, the wizard's buttons answer to the form's window, whose default was the form's
-    hidden Add: Enter did nothing, or clicked Generate key once a step button had had focus (review row G5)."""
+    hidden Add: Enter did nothing, or clicked Generate key once a step button had had focus (#1385 review row G5)."""
     from PySide6.QtCore import Qt
 
     monkeypatch.setenv("HOME", str(tmp_path))

@@ -22,7 +22,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
 
-#: The entries that turn fold change off on their axis, named for what they mean (review row F11b: they read "—").
+#: The entries that turn fold change off on their axis, named for what they mean (#1385 review row F11b: they read "—").
 #: The control is read back by its data (``None``); the baseline by these words.
 _NO_CONTROL_LABEL = "No control"
 _NO_BASELINE_LABEL = "No baseline"

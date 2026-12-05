@@ -10,6 +10,7 @@ Qt-free: matplotlib only.
 """
 
 from __future__ import annotations
+from review.core.tick_fit import neighbours_apart, run_together
 from ui import theme
 
 def thin_crowded_ticks(fig, renderer) -> bool:
@@ -44,11 +45,13 @@ def _thin_side(axis, side: str, lo: float, hi: float, renderer) -> bool:
     for label in labels:
         label.set_visible(True)
         boxes.append(label.get_window_extent(renderer))
+    # Side by side, the clearance the tick fit and the page tour hold labels to: a word space, since two labels
+    # nearer than that read as one ("10 11 12" 4 px apart). Stacked, only not overlapping.
+    apart = neighbours_apart(axis, pairs, renderer) if axis.axis_name == "x" else -1.0
     step = 1
     while step < len(labels):
         kept = boxes[::step]
-        if not any(min(a.x1, b.x1) - max(a.x0, b.x0) > 1.0 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.0
-                   for a, b in zip(kept, kept[1:])):
+        if not any(run_together(a, b, along=axis.axis_name, apart=apart) for a, b in zip(kept, kept[1:])):
             break
         step += 1
     for k, label in enumerate(labels):
@@ -212,6 +215,15 @@ def _restore_for_new_size(fig, force: bool = False) -> bool:
 # ── words off the figure, a key over a label, a label into the next panel ────
 #: The smallest share of its own size a text is made to stay on the figure before it is broken onto lines.
 _SMALLEST = 0.6
+#: No text is made smaller than this, whatever share it is fitted to: below it a word is drawn that nobody reads, and
+#: the passes have better answers there — a sentence is broken onto lines, a crowded value or tick is left out, a
+#: key is moved. A text its renderer drew smaller than this to begin with is never made smaller still.
+LEGIBLE_PT = theme.PlotType.caption
+
+
+def _shrunk(size: float, share: float) -> float:
+    """*size* made *share* of itself, never below :data:`LEGIBLE_PT` (nor below *size*, when that is smaller)."""
+    return max(size * share, min(size, LEGIBLE_PT))
 #: Where a key may go, tried in order when the one it has covers a label.
 _LEGEND_PLACES = ("upper right", "upper left", "lower right", "lower left", "center right", "center left",
                   "upper center", "lower center")
@@ -258,7 +270,7 @@ def fit_text_inside(t, fig, renderer) -> bool:
         room = (fig.bbox.height if upright else fig.bbox.width) * 0.92
         fitted = False
         for share in (0.9, 0.8, 0.7, _SMALLEST):
-            t.set_fontsize(size * share)
+            t.set_fontsize(_shrunk(size, share))
             if not _off(t.get_window_extent(renderer), fig):
                 fitted = True
                 break
@@ -319,7 +331,7 @@ def keep_keys_off_labels(fig, renderer) -> bool:
             if best == 0:
                 break
             for t in entries:
-                t.set_fontsize(t._aw_key_src * share)
+                t.set_fontsize(_shrunk(t._aw_key_src, share))
             for place in _LEGEND_PLACES:
                 legend.set_loc(place)
                 now = cost()
@@ -400,7 +412,7 @@ def keep_values_apart(fig, renderer) -> bool:
         apart = False
         for share in (1.0, 0.85, 0.7, _SMALLEST):
             for t in texts:
-                t.set_fontsize(t._aw_crowd_src * share)
+                t.set_fontsize(_shrunk(t._aw_crowd_src, share))
             boxes = [t.get_window_extent(renderer) for t in texts]
             if not any(_overlaps(a, b) for i, a in enumerate(boxes) for b in boxes[i + 1:]):
                 apart = True
@@ -456,7 +468,7 @@ def fit_label_to_axis(ax, renderer) -> bool:
 
         if length() > along or _off(label.get_window_extent(renderer), ax.figure):
             for share in (0.9, 0.8, 0.7, _SMALLEST):
-                label.set_fontsize(size * share)
+                label.set_fontsize(_shrunk(size, share))
                 if length() <= along and not _off(label.get_window_extent(renderer), ax.figure):
                     break
             else:
@@ -465,7 +477,7 @@ def fit_label_to_axis(ax, renderer) -> bool:
                 # phone's figure's foot.
                 prop = label.get_fontproperties()
                 for share in (_SMALLEST, 0.55, 0.5):
-                    label.set_fontsize(size * share)
+                    label.set_fontsize(_shrunk(size, share))
                     broken = _greedy(text, lambda t: renderer.get_text_width_height_descent(t, prop, ismath=False)[0],
                                      along)
                     if broken.count("\n") <= 1:

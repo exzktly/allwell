@@ -256,5 +256,9 @@ def test_a_crop_read_that_failed_says_why_in_its_panels(page, qtbot, monkeypatch
     monkeypatch.setattr(nwc, "crops_for_sites", broken)
     _loaded(qtbot, page)
     nwc.set_view(page, "extremes")
-    qtbot.waitUntil(lambda: any("disk gone" in " ".join(t.split()) for t in _texts(page, "nw-extremes-missing")), timeout=10000)
+    # In the panel when the sentence fits it; else the panel says "no crop" and the caption says why, once
+    # (``renderer`` Extremes: "A crop too small for the sentence says 'no crop', and the caption says why").
+    qtbot.waitUntil(lambda: any("disk gone" in " ".join(t.split())
+                                for t in _texts(page, "nw-extremes-missing") + _texts(page, "nw-extremes-caption")),
+                    timeout=10000)
     assert _images(page) == []

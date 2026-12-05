@@ -100,6 +100,10 @@ _MIN_PANEL_W_IN = 2.2
 #: A figure narrower than this share of its height (a phone held upright) stacks its wells in one column: there the
 #: figure's size in inches is not the screen's, so the width rule alone left them two abreast.
 _STACK_BELOW_ASPECT = 0.8
+#: The least height a row of wells is given, in inches at the figure's DPI: a title, a map at least as tall as its
+#: tick numbers need, and the x label beneath. On a phone four wells stacked in one screen-tall figure were drawn
+#: about 150 px each, the x label against the next well's title (UX review U8); the page grows and scrolls instead.
+_MIN_PANEL_H_IN = 2.6
 
 
 def _grid_shape(n: int, aspect: float = 1.0, width_in: float | None = None) -> tuple[int, int]:
@@ -118,6 +122,16 @@ def _grid_shape(n: int, aspect: float = 1.0, width_in: float | None = None) -> t
         cols = 1
     rows = int(math.ceil(n / cols))
     return rows, cols
+
+
+def least_height_px(fig) -> int:
+    """The least height, in the canvas's logical pixels, *fig* needs for the rows of wells it draws.
+
+    In inches at the figure's DPI, so a phone's larger type (``ui.phone_shell.scale_canvas`` raises the DPI) asks
+    for proportionally more; divided by the device pixel ratio, which the canvas folds into that DPI as well."""
+    rows = (getattr(fig, "_aw_spatial_shape", None) or (1, 1))[0]
+    ratio = getattr(fig.canvas, "device_pixel_ratio", 1.0) or 1.0
+    return int(round(rows * _MIN_PANEL_H_IN * fig.dpi / ratio))
 
 
 def grid_is_stale(fig) -> bool:

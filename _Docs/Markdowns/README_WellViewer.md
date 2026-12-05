@@ -5678,8 +5678,12 @@ average intensity of the ON cells and there are none to average.
 - **Optimal use** — turn on FOV spread when you have several fields per well
   and want the error band to reflect field-to-field variability; normalize vs
   **t0** to collapse every curve to a shared start of 1.0 for shape comparison.
+- **Keys.** The Mean panel's key names every trace, and the CDF panel's names its
+  traces and the threshold line. The Fraction and N panels draw the same traces in
+  the same colours, so they draw no key of their own until you right-click the
+  panel, which shows or hides its key (right-click again to hide it).
 - **What the screen draws, and what a file gets.** Two shortcuts keep a
-  full-plate selection responsive, and both are screen-only. Each panel's legend
+  full-plate selection responsive, and both are screen-only. Each panel's key
   names the first twelve traces and ends with a row saying how many it did not
   list — a legend with one entry per well of a 96-well plate overruns the panel
   it is meant to annotate, and drawing it costs more than drawing all of the
@@ -6085,7 +6089,9 @@ them) picking base 2 re-ticks it at the powers of two. That includes the
 Scatter Plot's log axes, which are drawn as log(value + 1) so a zero stays on
 the axis: the label names the base (`(log₂, +1)`, `(ln, +1)`), and the ticks
 sit at 0 and the powers of that base (every second, third… power for a base so close
-to 1 that marking each would crowd the axis). On the Scatter Plot's nanowell points, an
+to 1 that marking each would crowd the axis). When the values shown lie within one power of the base — cells from
+100 to 135, say — a log axis, plain or log(value + 1), is ticked at round numbers across them (100, 110, 120, 130)
+instead, since the powers would leave a single tick to read every point against. On the Scatter Plot's nanowell points, an
 axis whose values include anything below zero (a shrinking nanowell's log₂ fold
 change, a negative growth rate) is drawn linear instead, since log(value + 1)
 cannot place it, and the footer says how many values made it so.
@@ -6236,6 +6242,9 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
   leaves off (*"117 of 500 values (23.4%) are at or below zero and are not on
   the logarithmic axis"*). The counts in the legend and title still count every
   value, and the CSV export keeps them all.
+- **The key** — with the wells overlaid, the y axis is raised until the key fits
+  above the tallest bar or curve, so it never covers the data (on a linear y axis;
+  a log y axis keeps its range).
 - **Pool replicates** — with replicate groups defined, clicking a well on the
   plate shows its whole group. Ticked (the default), each group is drawn as one
   series of all its wells' cells. Unticked, every well of the shown groups is
@@ -6692,6 +6701,10 @@ between colonies versus inside each one?"*.
 
 Every cell on a **Spatial map** can be clicked: it becomes the focused cell,
 named in the status bar, ringed on the map and outlined in Segmentation.
+
+With several wells selected, each is drawn in a panel of its own, and every row
+of panels keeps a readable height: on a phone, where the wells stack in one
+column, the page grows and you scroll down through them.
 
 Everything runs on the **currently selected well and one timepoint** at a
 time (spatial statistics are per-frame). Pick a well in the plate map, open
@@ -8698,7 +8711,7 @@ on a nanowell plate a third, the subsets saved on the Nanowells page:
   its wells were segmented again says how many of its cells it leaves out.
 - **Gates** — rectangles drawn on the per-cell Scatter Plot. A gate is a rule
   over two measurements, so it takes whatever cells are loaded. Each row gives
-  its axes, the wells it was drawn on, **Cells inside** — how many cells it
+  its axes, the wells it was drawn on, **Inside** — how many cells it
   holds, of how many, counted at every timepoint in those wells among the cells
   every other layer keeps (so excluding a saved set lowers it) — and whether it
   is in force: *Defines the

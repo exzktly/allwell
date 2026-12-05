@@ -14,7 +14,8 @@ def test_defaults():
     ps = PlotState()
     assert ps.use_sem is True
     assert ps.use_fov_replicates is False
-    assert ps.legend_visible == {"mean": True, "frac": True, "cdf": True, "n": True}
+    # The Fraction and N keys repeat the Mean panel's, and the Fraction one had nowhere clear to go (UX review U8).
+    assert ps.legend_visible == {"mean": True, "frac": False, "cdf": True, "n": False}
     assert ps.bar_order is None
     assert ps.fc_vs_control_on is False
     assert ps.fc_control is None

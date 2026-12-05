@@ -68,8 +68,12 @@ def spread_kind_label(err_kind: str, use_sem: bool) -> str:
     return spread_label(use_sem)
 
 
-def _default_legend() -> dict[str, bool]:
-    return {"mean": True, "frac": True, "cdf": True, "n": True}
+def default_legend() -> dict[str, bool]:
+    """Which Line Graphs panels draw a key until the user right-clicks one. The Fraction and N panels draw the same
+    series in the same colours as the Mean panel above them, so their keys only repeat it — and with the area under
+    every curve shaded, the Fraction panel had no clear place for one, so it was written over the data (UX review U8).
+    The CDF panel's key also names the threshold line, which the Mean panel's does not."""
+    return {"mean": True, "frac": False, "cdf": True, "n": False}
 
 
 @dataclass
@@ -126,7 +130,7 @@ class PlotState:
     # dose within it. Inert without ``split_by_variable``, which the controller
     # enforces by clearing this whenever that one is cleared.
     sub_split_by_variable: str = ""
-    legend_visible: dict[str, bool] = field(default_factory=_default_legend)
+    legend_visible: dict[str, bool] = field(default_factory=default_legend)
     # Show the ON/OFF threshold marker overlaid on plots (the vertical line /
     # shaded band at ThreshFracOn on the Distribution, line-plot CDF, and smFISH
     # plots, and the 0.5 reference + "threshold=" label on the bar Fraction

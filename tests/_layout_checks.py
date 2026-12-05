@@ -14,7 +14,8 @@ checks are the defects a manual sweep found, written as measurements:
   layout spilled it over the edge, and its end is simply not drawn (:func:`cut_off_controls`);
 * ``figure`` — matplotlib text (a title, an axis label, a note) that falls outside its figure;
 * ``overlap`` — matplotlib text that overlaps other text (a legend over a panel title);
-* ``ticks`` — neighbouring tick labels that run into each other ("10 11 12" drawn as "101112");
+* ``ticks`` — neighbouring tick labels that run into each other ("10 11 12" drawn as "101112"), or side by side
+  stand closer than a word space, which reads the same;
 * ``sliver`` — a scrollable area squeezed to a fraction of the window;
 * ``table`` — an item view that needs a sideways scroll to show its columns;
 * ``sheet`` — the phone's ⚙ Controls sheet with content wider than itself, scroll bar or not;
@@ -38,8 +39,11 @@ from typing import NamedTuple
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractItemView, QAbstractScrollArea, QComboBox, QLabel, QScrollArea, QWidget,
+    QAbstractButton, QAbstractItemView, QAbstractScrollArea, QComboBox, QHeaderView, QLabel, QLineEdit, QScrollArea,
+    QStyle, QStyleOptionComboBox, QStyleOptionFrame, QWidget,
 )
+
+from review.core.tick_fit import neighbours_apart, run_together
 
 #: Pixels of slack before a measurement counts: font rounding, margins, a frame.
 TEXT_SLACK_PX = 6
@@ -102,7 +106,10 @@ ELIDES = "elidesText"
 
 
 def _elides_on_purpose(w: QWidget) -> bool:
-    # The whole text leads the tooltip; a description may follow it as a second paragraph.
+    # The whole text leads the tooltip; a description may follow it as a second paragraph. A combo marks itself too
+    # (``widgets.elided_combo``) but has no ``text()``: :func:`clipped_fields` judges it.
+    if isinstance(w, QComboBox) or not hasattr(w, "text"):
+        return bool(w.property(ELIDES))
     return bool(w.property(ELIDES)) and w.toolTip().split("\n\n", 1)[0] == w.text()
 
 
@@ -131,6 +138,70 @@ def clipped_text(window: QWidget) -> list[Finding]:
         except RuntimeError:
             continue
     return found
+
+
+def _combo_room(w: QComboBox) -> int:
+    """The width a combo's style gives its current text: the edit field, inside the frame and left of the arrow."""
+    opt = QStyleOptionComboBox()
+    opt.initFrom(w)
+    opt.editable = w.isEditable()
+    opt.currentText = w.currentText()
+    rect = w.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, w)
+    return rect.width()
+
+
+def clipped_fields(window: QWidget) -> list[Finding]:
+    """Text a field cuts without saying so: a combo's chosen entry, an empty field's placeholder, a table's header.
+
+    :func:`clipped_text` reads labels and buttons; these three draw their text through their own style, which clips
+    it at the field's edge with no ellipsis — "Mean Intens", a header reading "oble". A widget that
+    shortens its own text on purpose and carries the whole of it in its tooltip (:data:`ELIDES`) is fitted."""
+    found = []
+    for w in visible_widgets(window):
+        try:
+            if isinstance(w, QComboBox) and not w.isEditable():
+                text = w.currentText()
+                if not text.strip() or _elides_on_purpose_combo(w):
+                    continue
+                need, room = QFontMetrics(w.font()).horizontalAdvance(text), _combo_room(w)
+                if room > 0 and need > room + TEXT_SLACK_PX:
+                    found.append(Finding("field", _name(w), f"combo text {need}px wide in {room}px: {text[:40]!r}"))
+            elif isinstance(w, QLineEdit) and not w.text() and w.placeholderText().strip():
+                text = w.placeholderText()
+                margins = w.textMargins()
+                # The text's rect as the style lays it out, inside the style sheet's padding (``contentsRect`` is
+                # not: a 70 px field with 12 px of padding a side wrote "not…" for "not set" and passed), less
+                # the line edit's own 2 px a side.
+                opt = QStyleOptionFrame()
+                opt.initFrom(w)
+                opt.lineWidth = w.style().pixelMetric(QStyle.PM_DefaultFrameWidth, opt, w)
+                rect = w.style().subElementRect(QStyle.SE_LineEditContents, opt, w)
+                room = rect.width() - margins.left() - margins.right() - 4
+                need = QFontMetrics(w.font()).horizontalAdvance(text)
+                if room > 0 and need > room + TEXT_SLACK_PX:
+                    found.append(Finding("field", _name(w), f"placeholder {need}px wide in {room}px: {text[:40]!r}"))
+            elif isinstance(w, QHeaderView) and w.orientation() == Qt.Horizontal and not w.isHidden():
+                model = w.model()
+                if model is None:
+                    continue
+                for i in range(w.count()):
+                    if w.isSectionHidden(i) or w.sectionSize(i) <= 0:
+                        continue
+                    text = str(model.headerData(i, Qt.Horizontal, Qt.DisplayRole) or "")
+                    # Qt's own measure of the section, with the style sheet's padding and weight: the widget's font
+                    # alone is the regular weight, and the theme draws headings heavier.
+                    need = w.sectionSizeHint(i)
+                    if text.strip() and need > w.sectionSize(i) + TEXT_SLACK_PX:
+                        found.append(Finding("field", _name(w), f"header {need}px wide in {w.sectionSize(i)}px: "
+                                                                f"{text[:40]!r}"))
+        except RuntimeError:
+            continue
+    return found
+
+
+def _elides_on_purpose_combo(w: QComboBox) -> bool:
+    # A combo needs no tooltip to show the whole entry: its open list writes every entry in full.
+    return bool(w.property(ELIDES))
 
 
 def clipped_scroll_content(window: QWidget) -> list[Finding]:
@@ -301,7 +372,8 @@ def figure_text_overlap(window: QWidget) -> list[Finding]:
 
 
 def figure_tick_overlap(window: QWidget) -> list[Finding]:
-    """Tick labels that run into their neighbours ("10 11 12" drawn as "101112"). Only ticks inside the axis
+    """Tick labels that run into their neighbours ("10 11 12" drawn as "101112"), or stand closer than a word space
+    side by side (``review.core.tick_fit.neighbours_apart``). Only ticks inside the axis
     limits are drawn, so only those are compared."""
     found = []
     for canvas in _canvases(window):
@@ -315,14 +387,18 @@ def figure_tick_overlap(window: QWidget) -> list[Finding]:
                     # shown ones, so zipping it with the ticks paired a tick with another's label as soon as one was
                     # hidden, and measured a label outside the limits against one inside.
                     for side in ("label1", "label2"):
-                        drawn = [(tick.get_loc(), getattr(tick, side).get_window_extent(renderer))
+                        drawn = [(tick.get_loc(), getattr(tick, side))
                                  for tick in axis.get_major_ticks()
                                  if getattr(tick, side).get_visible() and getattr(tick, side).get_text().strip()
                                  and lo <= tick.get_loc() <= hi]
                         drawn.sort(key=lambda item: item[0])
-                        if any(min(a.x1, b.x1) - max(a.x0, b.x0) > 1.5 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.5
-                               for (_a_loc, a), (_b_loc, b) in zip(drawn, drawn[1:])):
-                            found.append(Finding("ticks", "FigureCanvas", "neighbouring tick labels overlap"))
+                        # The same clearance the app fits to (``tick_fit``): side by side, a word space.
+                        apart = neighbours_apart(axis, drawn, renderer)
+                        boxes = [label.get_window_extent(renderer) for _loc, label in drawn]
+                        if any(run_together(a, b, along=axis.axis_name, apart=apart)
+                               for a, b in zip(boxes, boxes[1:])):
+                            found.append(Finding("ticks", "FigureCanvas",
+                                                 "neighbouring tick labels overlap or stand closer than a word space"))
                             break
         except Exception as exc:
             found.append(Finding("ticks", "FigureCanvas", f"could not be measured: {exc}"))
@@ -826,7 +902,7 @@ def squeezed_chrome(window: QWidget) -> list[Finding]:
     return found
 
 
-CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
+CHECKS = (clipped_text, clipped_fields, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, figure_missing_glyphs, figure_layout_collapsed, figure_axes_squeezed, scroll_slivers, wide_tables, double_carets,
           one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, squeezed_chrome, *SPEC_CHECKS)
 

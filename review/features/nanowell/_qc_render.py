@@ -224,7 +224,7 @@ def _glyphs(ax, matrix, wells, tps, tops, ground, muted) -> None:
             solid = cell.state == qc.NOT_ADDRESSED
             # On the card's ground over a hatch, so the glyph is not lost in the lines it sits on.
             box = None if solid or not HATCH[cell.state] else {"facecolor": ground, "edgecolor": "none", "pad": 1.0}
-            mark_cell_value(ax.text(i + 0.5, top + 0.5, glyph, ha="center", va="center", fontsize=theme.PlotType.micro,
+            mark_cell_value(ax.text(i + 0.5, top + 0.5, glyph, ha="center", va="center", fontsize=theme.PlotType.caption,
                                     fontweight="bold", color=ground if solid else inks[cell.state], zorder=3,
                                     gid="nw-qc-glyph", clip_on=True, bbox=box))
 

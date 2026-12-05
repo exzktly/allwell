@@ -135,8 +135,11 @@ def _dock_combo(parent: QWidget) -> QComboBox:
 
 def _fit_dock_combo(cb: QComboBox) -> None:
     """Size *cb* to a few characters (see :func:`_dock_combo`) — the spec-built combos of the dock too."""
+    from widgets.elided_combo import elide_text
+
     cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     cb.setMinimumContentsLength(_COMBO_MIN_CHARS)
+    elide_text(cb)                 # Qt clips a combo's label; this is what makes the text elide, as promised above
 
 
 def _row(parent, label_text: str, *, tooltip: str = "") -> QWidget:

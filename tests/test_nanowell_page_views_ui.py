@@ -205,7 +205,8 @@ def test_clicking_a_nanowell_on_the_map_selects_it_and_cuts_its_crop_from_the_mo
     images = [im for ax in detail.axes for im in ax.images]
     assert len(images) == 2
     # What the crops are is stated on the figure, not only on the state.
-    caption = [t.get_text() for t in detail.texts if t.get_gid() == "nw-crop-caption"]
+    # Words, not line breaks: the caption is broken to the figure's width (``figure_fit``) wherever that falls.
+    caption = [" ".join(t.get_text().split()) for t in detail.texts if t.get_gid() == "nw-crop-caption"]
     assert caption == ["Crops (phase image): A01 · nanowell 1,0, from the montage, at its lower resolution; one brightness scale; "
                        "from the montage: the input archive is not beside this dataset"]
     # Nothing kept once delivered. The crops arriving is not every read finishing — the redraw they cause can
@@ -231,7 +232,7 @@ def test_a_crop_job_that_fails_says_so_on_the_figure_and_is_not_relaunched(page,
     # The panel says "no crop" and the reason is said once, in the caption: written in the panel it wrapped to the
     # figure's width and ran across its neighbours.
     missing = [t.get_text() for ax in detail.axes for t in ax.texts if t.get_gid() == "nw-crop-missing"]
-    caption = [t.get_text() for t in detail.texts if t.get_gid() == "nw-crop-caption"]
+    caption = [" ".join(t.get_text().split()) for t in detail.texts if t.get_gid() == "nw-crop-caption"]
     assert missing == ["no crop"] and len(caption) == 1
     assert "The crops could not be cut: " in caption[0] and "disk went away" in caption[0]
     nwc.set_metric(page, "c")                                        # any redraw
@@ -308,7 +309,7 @@ def test_array_qc_draws_the_montage_the_tiles_by_how_they_were_placed_and_the_st
     tp_cb = page.widgets.get("_nw_tp_cb")
     tp_cb.setCurrentIndex(tp_cb.findData("t_a"))
     qtbot.waitUntil(lambda: ("A01", "t_a") in page.state.feature_slice("nanowell").montages, timeout=20000)
-    assert _fig_texts(page, "nw-array-record")[2] == (
+    assert " ".join(_fig_texts(page, "nw-array-record")[2].split()) == (
         "template: own, 1 of 4 sites — its floor moved 3.0-fold against t_c's: most nanowells may hold cells, so "
         "counts and confluence here may be biased")
 

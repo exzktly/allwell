@@ -43,7 +43,9 @@ from ui.controls.build import render_rows
 _SET_COLUMNS = ("Name", "Cells", "From", "In use")
 #: A frame or a padding is drawn on both sides of what it surrounds.
 _BOTH_SIDES = 2
-_GATE_COLUMNS = ("Name", "Axes", "Wells", "Cells inside", "In use")
+#: "Inside" rather than "Cells inside": the columns share a phone's width with no sideways scroll (``_table``), and
+#: at 76 px the longer heading was cut from both sides. The section hint below says what it counts.
+_GATE_COLUMNS = ("Name", "Axes", "Wells", "Inside", "In use")
 _SUBSET_COLUMNS = ("Name", "Conditions", "Nanowells", "In use")
 
 
@@ -229,7 +231,7 @@ class SavedCellsPage(QWidget):
             self, "Gates",
             hint="Rectangles drawn on the per-cell Scatter. A gate is a rule over two "
                  "measurements, so it takes whatever cells are loaded; it changes the analysis "
-                 "only where Cell Gating applies it. Cells inside: at every timepoint in the "
+                 "only where Cell Gating applies it. Inside: the cells inside the gate, at every timepoint in the "
                  "wells it was drawn on, of the cells every other layer keeps."))
         self.gates_empty = QLabel(
             "No gates yet. Draw one on the Scatter Plot's per-cell view with “Draw gate”.", self)

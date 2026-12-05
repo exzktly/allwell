@@ -14,6 +14,10 @@ checkable item's check (an armed mode tool reads as ticked). An item that
 is not a single button — *Expire in [14] days*, a button with its number — names its entry with ``menu_text`` and
 runs ``on_menu``.
 
+An item the row moved to the ⋯ is hidden by the row without Qt's explicit-hide mark, so a page that then hides it
+itself (``setVisible(False)``, a spec's ``visible`` rule) still reaches it: the row reads that as withdrawn, takes it out
+of the ⋯, and leaves it hidden when the row widens.
+
 The decision is made from widths on the next turn of the event loop after a resize, never inside it: showing and
 hiding children inside a resize lays the row out again, and the row reports a size of its own that does not change with
 what it shows, so its host does not resize it again in answer.
@@ -178,6 +182,10 @@ class OverflowRow(QWidget):
         from PySide6.QtCore import QEvent
 
         if not self._toggling and event.type() in (QEvent.ShowToParent, QEvent.HideToParent):
+            if event.type() == QEvent.HideToParent:
+                # Hidden by the page, not by the row — including an item the row had already moved to the ⋯, which the
+                # row hid without Qt's explicit mark so that the page's own hide still arrives here.
+                self._hid.discard(id(obj))
             self._queue_fit()                 # the page showed or hid something: decide again
         return super().eventFilter(obj, event)
 
@@ -290,6 +298,9 @@ class OverflowRow(QWidget):
                     self._hid.discard(id(it.widget))
                 else:
                     self._hid.add(id(it.widget))
+                    # Hidden by the row, not on purpose: without the explicit mark a page's own ``setVisible(False)``
+                    # is not a no-op on an already-hidden widget, and reaches :meth:`eventFilter` as a withdrawal.
+                    it.widget.setAttribute(Qt.WA_WState_ExplicitShowHide, False)
         finally:
             self._toggling = False
         self.more.setVisible(len(shown) < len(wanted))

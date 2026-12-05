@@ -298,3 +298,61 @@ def test_a_checkable_item_s_entry_is_checkable_and_mirrors_its_check(qtbot):
     plain = next(a for a in row.menu.actions() if a.text() == "Storage…")
     assert not plain.isCheckable()
 
+
+# ── an item the page withdraws while it is in the ⋯ ──
+
+def test_an_item_the_page_hides_while_it_is_in_the_menu_leaves_the_menu_and_stays_hidden(qtbot):
+    """Wrong implementation: the row's hide and the page's hide are one state, so a command the page withdraws while
+    the row has it in the ⋯ stays listed, still runs, and is back on the row when the row widens."""
+    row, buttons, pressed = _row(qtbot, 360)
+    storage = buttons["Storage…"]
+    assert storage in row.hidden_items()
+    storage.setVisible(False)                        # the page withdraws it
+    QApplication.processEvents()
+    row.fit()
+    row._fill_menu()
+    assert "Storage…" not in [a.text() for a in row.menu.actions()], "a withdrawn command is still in the ⋯"
+    assert storage not in row.hidden_items()
+    row.resize(700, 40)
+    row.fit()
+    assert storage.isHidden(), "a withdrawn command came back when the row widened"
+    storage.setVisible(True)                         # offered again: the row decides again
+    QApplication.processEvents()
+    row.fit()
+    assert not storage.isHidden()
+
+
+def test_a_spec_whose_visible_rule_turns_false_while_it_is_in_the_menu_leaves_the_menu(qtbot):
+    """The same withdrawal made through the binder's ``visible`` rule, which calls ``setVisible`` only when the
+    widget's hidden state differs from the rule's — and an item in the ⋯ is already hidden."""
+    from ui.controls import spec as k
+    from ui.controls.binding import Binder, MappingStore
+    from ui.controls.build import render_actions
+    from ui.controls.spec import ControlSpec, Placement
+
+    store = MappingStore({"offer": True})
+    binder = Binder(store)
+    spec = ControlSpec(id="cmd", kind=k.ACTION, label="Withdrawn command", place=Placement(k.DIALOG_FOOT),
+                       button=k.DEFAULT, on_press=lambda s: None, visible=lambda s: bool(s.read("offer")))
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    keep = QPushButton("Keep")
+    keep.setFixedWidth(200)
+    row.add(keep, keep=True)
+    (btn,) = render_actions([spec], binder)
+    btn.setFixedWidth(200)
+    row.add(btn)
+    binder.refresh()
+    row.resize(260, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    assert btn in row.hidden_items()
+    binder.write("offer", False)
+    QApplication.processEvents()
+    row.fit()
+    assert btn not in row.hidden_items(), "the spec withdrew it and the ⋯ still lists it"
+    row.resize(700, 40)
+    row.fit()
+    assert btn.isHidden(), "the spec withdrew it and it came back when the row widened"
+

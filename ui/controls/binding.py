@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import shiboken6
-from PySide6.QtCore import QSignalBlocker
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import QWidget
 
 from core.safe import swallow
@@ -353,8 +353,11 @@ class Binder:
         # with no ``visible`` rule leaves its widget's visibility to its home: the shared Plotting band shows only
         # the page on screen's slot by hiding the others' items, and re-showing them on every refresh put Bar's and
         # Scatter's Timepoints pickers on the Heat Map page.
-        if (spec.visible is not _always and target.isHidden() == visible
-                and target.parentWidget() is not None):
+        # Hiding also reaches a widget hidden only implicitly — an item an ``OverflowRow`` moved to its ⋯ menu, which
+        # the row hides without Qt's explicit mark — so the row hears that the page withdrew it.
+        hidden_on_purpose = target.isHidden() and target.testAttribute(Qt.WA_WState_ExplicitShowHide)
+        if (spec.visible is not _always and target.parentWidget() is not None
+                and (target.isHidden() == visible or (not visible and not hidden_on_purpose))):
             target.setVisible(visible)
         reason = spec.disabled(store) if visible else None
         if not spec.extra.get("owns_enabled"):

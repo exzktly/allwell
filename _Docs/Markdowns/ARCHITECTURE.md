@@ -23555,9 +23555,16 @@ or a longer label. **A widget sized for its text is measured instead**, with
   relabelled, and on a show only when the fonts differ from the last fit's, so a
   column the user dragged survives switching tabs. A cell widget is measured by
   its size hint, held to its maximum width and no less than its minimum, unless it
-  names the text it is sized for (`size_cell_for`). The Ratios editor's ε spin box
-  names `"1000.000000"`, because its hint, and the minimum `widgets/spin_box.py`
-  holds it at, are for the 1e9 its range allows (a 383 px column). The Ratios
+  names the text it is sized for (`size_cell_for`), and then by that text, still no
+  less than its minimum, since a table never draws a cell widget narrower than that.
+  `size_cell_for` also tells a spin box to hold its width for the same text
+  (`widgets/spin_box.py`'s `hold_width_for`: its hint, its held minimum and its
+  measured shortfall all follow the text instead of its range's extremes), so the
+  column and the box agree. The Ratios editor's ε spin box names `"1000.000000"`,
+  because its range runs to 1e9, whose hint is a 383 px box; held at its range, the
+  box ran about 250 px past a 134 px column. A spin box measures its field's
+  shortfall only while it is on screen: a hidden box's field is not laid out again
+  until the show, and its stale width read as a shortfall that grew the box. The Ratios
   editor uses this in place of a tuple of pixel widths that cut its headers on a
   phone.
 

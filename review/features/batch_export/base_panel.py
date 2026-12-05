@@ -2053,6 +2053,10 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
         render_rows(_Wide(), [controls.TIMEPOINTS_SPEC], self._cmd_binder, registry=_AttrRegistry(self))
         self._tp_lb.setMinimumHeight(_TP_LB_MIN_H)
+        # A row's label is at its left and its box at its right edge (``widgets.check_row``): across the form's whole
+        # width the two were ~750 px apart (UX review U22). The list keeps the inspector's width, where its rows were
+        # drawn to be read; in phone layout the ceiling yields as every desk ceiling does.
+        theme.hold_desk_ceiling(self._tp_lb, theme.Metrics.dock_w)
         self._cmd_binder.refresh()
 
     def _active_group(self) -> BarGroup | None:

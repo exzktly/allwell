@@ -104,8 +104,10 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
     built = render_rows(_Held(), [spec for spec in controls.SPECS], binder, registry=ctx.widgets)
     for spec_id, text in (("pair_dir", "Group along"), ("rep_size", "Replicates per group"), ("iter_order", "Order")):
         hdr2r_l.addWidget(_field_pair(hdr2r, text, built[spec_id].widget))
-    hdr2r_l.addStretch(1)
+    # The button ends the fields it applies, not the page's width: at the far edge it sat ~500 px from the fields it
+    # reads (UX review U22).
     hdr2r_l.addWidget(built["apply"].widget)
+    hdr2r_l.addStretch(1)
     binder.refresh()
 
     _build_from_variables_row(ctx, parent, layout)

@@ -25,6 +25,10 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QWidget
 from ui import theme
 
 
+#: Qt's QWIDGETSIZE_MAX: a widget's maximum width when nothing caps it.
+_UNBOUNDED = 16_777_215
+
+
 class _ColumnLabel(QLabel):
     """A row's label: it asks for the whole label column, so the column is one width wherever there is room, and can
     still wrap narrower where there is not."""
@@ -123,7 +127,11 @@ class FormGrid(QWidget):
         else:
             cap.setMaximumWidth(self._label_width)
             self._grid.addWidget(cap, self._rows, 0, Qt.AlignLeft | Qt.AlignVCenter)
-            self._grid.addWidget(field, self._rows, 1)
+            # A field with a ceiling (a short number's 48 px) is held to the left of its cell. Placed with no
+            # alignment its ceiling became the column's, and the grid gave the spare width to the label column:
+            # on a form of short fields alone every field sat at the page's far edge, away from its label.
+            capped = field.maximumWidth() < _UNBOUNDED
+            self._grid.addWidget(field, self._rows, 1, Qt.AlignLeft | Qt.AlignVCenter if capped else Qt.Alignment())
             self._rows += 1
         if note is not None:
             self._grid.addWidget(note, self._rows, 0 if self._phone else 1, 1, 2 if self._phone else 1)

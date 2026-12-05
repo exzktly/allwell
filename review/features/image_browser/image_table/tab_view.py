@@ -449,7 +449,9 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     zoom_in.setFixedWidth(_ZOOM_IN_W)
     zoom_in.setToolTip("Zoom in")
     zoom_in.clicked.connect(lambda _=False: image_table_set_zoom(ctx, 1.25, relative=True))
-    strip.add(flow_group(action_row, zoom_out, zoom_lbl, zoom_in), keep=True)
+    # On a line of its own under the strip when it cannot share one with Generate and the ⋯ (a phone's sheet at touch
+    # size), rather than squeezing Generate to a letter.
+    strip.add(flow_group(action_row, zoom_out, zoom_lbl, zoom_in), keep=True, own_line=True)
 
     # One cell's own Well / Channel / Timepoint / FOV: a page of the Data tab.
     strip.add(build_cell_row(ctx, action_row))

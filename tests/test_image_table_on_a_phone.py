@@ -28,9 +28,15 @@ def test_each_chip_offers_the_moves_its_drop_targets_accept():
     assert B.chip_moves(spec, "fov") == [("Move to Rows", "rows"), ("Move to Columns", "cols")]
     assert B.chip_moves(spec, "newchan:GFP") == [("Nest under Rows", "rows"), ("Nest under Columns", "cols")]
     assert B.chip_moves(spec, "chan:rows:0") == [("Move to Columns", "cols"), ("Back to Channels", "tray")]
-    spec.cols.root = None                     # an axis with no root takes no channel
-    assert B.chip_moves(spec, "newchan:GFP") == [("Nest under Rows", "rows")]
-    assert B.chip_moves(spec, "chan:rows:0") == [("Back to Channels", "tray")]
+    spec.cols.root = None                     # an axis with no root still takes a channel dropped on it
+    assert B.chip_moves(spec, "newchan:GFP") == [("Nest under Rows", "rows"), ("Nest under Columns", "cols")]
+    assert B.chip_moves(spec, "chan:rows:0") == [("Move to Columns", "cols"), ("Back to Channels", "tray")]
+    # Each offer is a drop its target accepts.
+    for tok in ("well", "fov", "newchan:GFP", "chan:rows:0"):
+        for _label, zone in B.chip_moves(spec, tok):
+            accepts = {"rows": B._accept_axis, "cols": B._accept_axis, "fixed": B._accept_fixed,
+                       "tray": B._accept_tray}[zone]
+            assert accepts(tok), (tok, zone)
 
 
 def _press(qtbot, chip, monkeypatch, choose: str) -> list[str]:
@@ -118,3 +124,26 @@ def test_a_fixed_one_digit_value_is_shown_three_characters_wide(qtbot):
     three.setObjectName("ITBCombo")
     three.addItems(["000"])
     assert combo.sizeHint().width() >= three.sizeHint().width(), (combo.sizeHint(), three.sizeHint())
+
+
+def test_a_drag_or_a_release_off_the_chip_opens_no_menu(qtbot, monkeypatch):
+    """Only a press let go on the chip, short of a drag, is a tap: a drag carries the chip as before, and a press let
+    go off the chip is let go of."""
+    ctx = _ctx()
+    spec = B.builder_spec(ctx)
+    opened: list = []
+    monkeypatch.setattr("widgets.menu_exec.exec_transient_menu", lambda menu, _pos: opened.append(menu) or None)
+    dragged: list = []
+    monkeypatch.setattr(B.QDrag, "exec", lambda self, *_a: dragged.append(self) or Qt.IgnoreAction)
+    pill = B._root_pill(ctx, spec, "rows", "well")
+    qtbot.addWidget(pill)
+    pill.show()
+    qtbot.mousePress(pill, Qt.LeftButton, pos=QPoint(4, 4))
+    qtbot.mouseMove(pill, QPoint(60, 4))
+    qtbot.mouseRelease(pill, Qt.LeftButton, pos=QPoint(60, 4))
+    assert (len(dragged), opened) == (1, [])
+    qtbot.mousePress(pill, Qt.LeftButton, pos=QPoint(4, 4))
+    qtbot.mouseRelease(pill, Qt.LeftButton, pos=QPoint(4, pill.height() + 40))
+    assert opened == []
+    qtbot.mouseClick(pill, Qt.LeftButton, pos=QPoint(4, 4))
+    assert len(opened) == 1                       # and a tap on it still opens its menu

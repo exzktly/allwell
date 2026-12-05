@@ -220,3 +220,25 @@ def test_a_lut_s_name_is_not_squeezed_under_its_buttons(qtbot, qapp):
         qapp.processEvents()
         name = lut._trigger_name
         assert name.width() >= name.sizeHint().width(), (name.width(), name.sizeHint().width())
+
+
+def test_a_width_fixed_in_code_survives_a_round_trip_to_a_phone(qtbot, qapp):
+    """The touch floor's ``min-width`` replaces a marked widget's code-set minimum, and Qt resets it to 0 when the
+    rule goes: the separator field fixed at 30 px and a 14 px color dot came back from phone layout free to be
+    squeezed. ``phone_shell.remember_code_minimums`` / ``restore_code_minimums`` give the widths back."""
+    from tests._touch_sizes import touch_sizes
+    from ui import theme
+    from widgets.color_mark import ColorButton
+    from widgets.schema_picker import SchemaPicker
+
+    qapp.setStyleSheet(theme.qss())
+    picker, dot = SchemaPicker(), ColorButton(size=QSize(14, 14))
+    host = _row(qtbot, picker, dot)
+    _settle(qapp, host)
+    sep = picker._sep_edit
+    desk = [(w.minimumWidth(), w.maximumWidth()) for w in (sep, dot)]
+    with touch_sizes(qapp, PHONE, [host]) as unit:
+        _settle(qapp, host)
+        assert dot.width() == _floor(unit)
+    _settle(qapp, host)
+    assert [(w.minimumWidth(), w.maximumWidth()) for w in (sep, dot)] == desk, desk

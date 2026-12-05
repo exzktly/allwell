@@ -8250,8 +8250,9 @@ channel for every well).
 - **Press a chip instead of dragging it** — pressing any chip (a root, a nested
   channel, a Fixed root or a channel in the tray) opens a menu of where it can go:
   *Move to Rows / Columns / Fixed*, *Nest under Rows / Columns*, or *Back to
-  Channels*. Each does what dropping the chip there does. On a phone, where a drag
-  across the Controls sheet scrolls it, this is how the layout is built. Wells
+  Channels*. Each does what dropping the chip there does. On a phone the Controls
+  sheet is several screens long and a dragged chip does not scroll it, so this is
+  the way to reach a zone that is off screen. Wells
   come from the sidebar plate; changing that selection — including **Select all /
   none** — re-runs the layout in place.
 - **Per-channel render options** — each channel chip's **⚙** opens a page of its options: **Raw /

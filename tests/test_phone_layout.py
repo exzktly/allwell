@@ -2552,7 +2552,8 @@ def test_a_lent_status_row_gives_up_its_own_width_before_the_slots(qapp, app_she
 
     win = _window()
     QVBoxLayout(win)
-    shell = _shell(win)
+    count = [3]
+    shell = _shell(win, wells_count=lambda: count[0])
     page = QWidget(win)
     page_lay = QVBoxLayout(page)
     row = OverflowRow(page, may_empty=True)
@@ -2572,10 +2573,10 @@ def test_a_lent_status_row_gives_up_its_own_width_before_the_slots(qapp, app_she
             # What the app's polish leaves on the two glyph slots: the touch floor as an explicit minimum, under their
             # content (Controls 63 px of 66, measured in the real shell on Nanowells ▸ Distribution). This harness's
             # sheet does not set it, so it is set here as the app has it.
+            shell._sync_wells_label()             # "Wells · 3" written: the refresh below rewrites nothing
             for b in (shell.controls_button, shell.share_button):
                 b.setMinimumWidth(b.sizeHint().width() - 3)
-            shell._lend_strip_row(True)
-            shell._hold_slots_whole()
+            shell.refresh()                       # lends the row and holds the slots, as on every page change
             _pump(qapp)
             slots = shell.strip_buttons()
             lay = shell._strip.layout()
@@ -2591,6 +2592,13 @@ def test_a_lent_status_row_gives_up_its_own_width_before_the_slots(qapp, app_she
                         if b.width() < b.sizeHint().width()}
             assert not squeezed, squeezed
             assert row.width() == row.more.sizeHint().width(), (row.width(), row.more.sizeHint().width())
+            # The count gains digits while the Wells sheet is open: the slot's width follows its text.
+            count[0] = 12345
+            shell._sync_wells_label()
+            assert shell.wells_button.minimumWidth() == shell.wells_button.sizeHint().width() > 0
+        shell.set_on(False, restyle=False)        # back to the desk, as the app's switch does
+        # At the desk the three are their own again: no width held for a phone's strip.
+        assert shell.wells_button.minimumWidth() == 0, shell.wells_button.minimumWidth()
     finally:
         phone_layout.set_on(False)
 

@@ -110,17 +110,27 @@ class OverflowRow(QWidget):
         self._queued = False
         self._toggling = False
         self._leading: QWidget | None = None
+        #: The kept item that may take a line of its own under the row (``own_line``), whether it has, and where it
+        #: sat in the row's layout.
+        self._below: QWidget | None = None
+        self._below_now = False
+        self._below_at = -1
         #: ``id`` of each item this row hid (the ones in the ⋯ menu now).
         self._hid: set[int] = set()
 
     def add(self, widget: QWidget, *, overflow_first: bool = False, keep: bool = False,
             menu_text: Callable[[], str] | None = None, on_menu: Callable[[], None] | None = None,
-            with_item: QWidget | None = None) -> QWidget:
+            with_item: QWidget | None = None, own_line: bool = False) -> QWidget:
         """Add *widget* at the row's end (before the ⋯). *keep*: it never leaves the row (a primary action, or a
         group such as a zoom control that means nothing as a menu entry). A widget that is neither kept nor a button
         names its menu entry with *menu_text* and runs *on_menu*; a button with a menu of its own (*Edit ▾*) is a
         submenu of the ⋯. *with_item*: an item already on the row that *widget* belongs to — the two leave the row
-        together and come back together (a tool and the scope readout that modifies it)."""
+        together and come back together (a tool and the scope readout that modifies it). *own_line* (a kept item, one
+        per row): when the kept items do not fit on one line, this one takes a line of its own under the row rather
+        than squeezing the others — the Image Table's zoom group, which beside Generate and the ⋯ was wider than a
+        phone's sheet at touch size."""
+        if own_line and (not keep or self._below is not None):
+            raise ValueError("own_line is for one kept item of the row")
         if not keep and not isinstance(widget, QAbstractButton) and (menu_text is None or on_menu is None):
             raise ValueError("an item that is not a button needs menu_text and on_menu, or keep=True")
         unit = id(widget)
@@ -136,6 +146,8 @@ class OverflowRow(QWidget):
         # leading widget added first or after does not shift it.
         more_at = self._layout.indexOf(self.more)
         self._layout.insertWidget(more_at if self._right else more_at - 1, widget)
+        if own_line:
+            self._below = widget
         self._queue_fit()
         return widget
 
@@ -220,6 +232,8 @@ class OverflowRow(QWidget):
         if lead is not None and not lead.isHidden() and self._lead_above:
             # Its own line above the items: as tall as its text needs at the row's width.
             height += max(lead.minimumHeight(), lead.sizeHint().height()) + self._column.spacing()
+        if self._below_now:
+            height += self._below.sizeHint().height() + self._column.spacing()
         # The row's own contents margins come on top: a caller that pads the row (as a page's box row was padded) would
         # otherwise have them taken out of its items' height, every button squeezed by the padding.
         m = self.contentsMargins()
@@ -229,13 +243,20 @@ class OverflowRow(QWidget):
         # What the row can never do without: the items kept on it (or its first item) and the ⋯.
         # Each at its own least width (a field gives way), not the width it would like.
         kept = [] if self._may_empty else [it for it in self._wanted() if it.keep] or self._wanted()[:1]
+        # The item that may take a line of its own adds nothing to the line's least width, only its own.
+        own = [it for it in kept if it.widget is self._below]
+        kept = [it for it in kept if it.widget is not self._below]
         least = sum(it.widget.minimumSizeHint().width() for it in kept) + self._gap * max(0, len(kept) - 1)
+
         # The leading widget can go above the items, so it adds nothing to the least width.
         m = self.contentsMargins()
         # A gap only between a kept item and the ⋯: a row that may empty keeps none, and with the gap its ⋯ took 16 px
         # more of the phone's bottom strip than it draws, squeezing the slots beside it.
         gap = self._gap if kept else 0
-        return QSize(least + gap + self.more.sizeHint().width() + m.left() + m.right(), self.sizeHint().height())
+        line = least + gap + self.more.sizeHint().width()
+        if own:
+            line = max(line, own[0].widget.minimumSizeHint().width())
+        return QSize(line + m.left() + m.right(), self.sizeHint().height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
@@ -274,6 +295,15 @@ class OverflowRow(QWidget):
             self._hold_leading_height(width if above else None)
             if not above:
                 width -= self._lead_width() + self._gap
+        below = next((it for it in wanted if it.widget is self._below), None)
+        if below is not None:
+            kept = [it for it in wanted if it.keep]
+            self._place_below(self.isVisible() and self._natural(kept) + self._gap + self.more.sizeHint().width()
+                              > width)
+            if self._below_now:
+                wanted = [it for it in wanted if it is not below]
+        elif self._below_now:
+            self._place_below(False)
         shown = list(wanted)
         # Not on screen yet, a row has no width of its own to decide by (a widget never laid out reads ~100 px): it
         # shows every item until it is, and decides then.
@@ -349,6 +379,26 @@ class OverflowRow(QWidget):
                 self._column.insertWidget(0, lead)
             else:
                 self._layout.insertWidget(0, lead, self._lead_stretch)
+        finally:
+            self._toggling = False
+        self.updateGeometry()                   # one line or two: the row's height changed
+
+    def _place_below(self, below: bool) -> None:
+        """The ``own_line`` item on a line of its own under the row, or back in its place on it."""
+        if below == self._below_now:
+            return
+        w = self._below
+        self._toggling = True
+        try:
+            if below:
+                self._below_at = self._layout.indexOf(w)
+                self._layout.removeWidget(w)
+                self._column.addWidget(w, 0, Qt.AlignLeft)
+            else:
+                self._column.removeWidget(w)
+                self._layout.insertWidget(self._below_at, w)
+            self._below_now = below
+            w.setVisible(True)
         finally:
             self._toggling = False
         self.updateGeometry()                   # one line or two: the row's height changed

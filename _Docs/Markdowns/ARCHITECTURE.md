@@ -1088,8 +1088,9 @@ tray channel) opens, when pressed and released without a drag, a menu of the
 moves its drop targets accept (`builder_view.chip_moves`: a root to the other
 axis or Fixed, a tray channel under an axis with a root, a nested channel to the
 other axis or back to the tray), each entry running the drop handler a drop
-there runs — on a phone's sheet a drag scrolls the sheet, so a layout built by
-dragging alone could not be built by a thumb. The grid's cells share the page's width
+there runs. On a phone a drag on a chip still carries it, but the sheet is
+several screens long and a carried chip does not scroll it, so a zone off
+screen from the chip was out of reach. The grid's cells share the page's width
 (`image_table/_phone_fit.py`): `fit_cell_px` divides what the row labels, the
 facet gaps and each column's spacing leave between the columns, and the zoom
 multiplies that, so 100 % fills the screen and zooming in scrolls sideways (the
@@ -23585,14 +23586,16 @@ at the desk. `ui/phone_shell.PhoneShell._restyle(factor, unit)` does it in order
      constructors too (`ensurePolished` first), or a widget built at the desk
      and one brought back from phone layout disagree by a pixel or two — every
      rail glyph came back 16 px against 15;
-   - `remember_code_min_heights()` (run before the stylesheet goes on) and
-     `restore_code_min_heights()` (after the pass) keep the minimum heights the
-     widgets' own code set. The touch floors put a `min-height` on buttons,
-     fields, combos and check boxes, and Qt resets a stylesheet-set minimum to
-     0 when the rule goes, not to what the code had — all 96 Home › Labels
-     cells, pinned 26 px tall, came back with no minimum. A minimum the
-     stylesheet owns (Qt's `_q_stylesheet_minh`) is never taken for the
-     code's.
+   - `remember_code_minimums()` (run before the stylesheet goes on) and
+     `restore_code_minimums()` (after the pass) keep the minimum heights and
+     widths the widgets' own code set. The touch floors put a `min-height` on
+     buttons, fields, combos and check boxes, and a `min-width` on the ones
+     marked one glyph wide; Qt resets a stylesheet-set minimum to 0 when the
+     rule goes, not to what the code had — all 96 Home › Labels cells, pinned
+     26 px tall, came back with no minimum, and the filename schema's 30 px
+     separator field and a saved selection's 14 px color dot came back free to
+     be squeezed. A minimum the stylesheet owns (Qt's `_q_stylesheet_minh` /
+     `_q_stylesheet_minw`) is never taken for the code's.
 
 The round trip was measured on the real window by snapshotting every widget's
 stylesheet, size limits and font against a desk-built twin — desk → phone →

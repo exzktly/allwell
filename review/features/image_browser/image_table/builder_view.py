@@ -450,8 +450,10 @@ class _Chip(QFrame):
 
     A press that ends without a drag calls *on_tap* with the chip: the builder
     opens the menu of the moves a drop could make (``_open_chip_moves``). On a
-    phone a drag across the Controls sheet scrolls the sheet, so building the
-    table by dragging alone left a thumb with no way to build it."""
+    phone a drag on a chip still carries the chip (``ui.phone_shell`` leaves it
+    the chip's), but the Controls sheet is several screens long and a carried
+    chip does not scroll it, so a zone off screen from the chip was out of
+    reach."""
 
     def __init__(self, token: str, parent=None, on_tap=None) -> None:
         super().__init__(parent)
@@ -474,7 +476,9 @@ class _Chip(QFrame):
         super().mousePressEvent(e)
 
     def mouseReleaseEvent(self, e) -> None:
-        tapped = self._press is not None and e.button() == Qt.LeftButton
+        # A tap ends on the chip: a press dragged off it and let go elsewhere, short of a drag, is not one.
+        tapped = (self._press is not None and e.button() == Qt.LeftButton
+                  and self.rect().contains(e.position().toPoint()))
         self._press = None
         if tapped and self._on_tap is not None:
             e.accept()
@@ -516,20 +520,20 @@ def _drop_ok(e, accepts) -> bool:
 
 
 def chip_moves(spec, token: str) -> list[tuple[str, str]]:
-    """``(label, zone)`` for each place the chip carrying *token* can go, as its drop targets accept it: a root to
-    the axis it is not on or to Fixed; a channel from the tray under an axis that has a root; a nested channel to the
-    other axis, or back to the tray. *zone* is what ``_on_zone_drop`` / ``_on_tray_drop`` take."""
-    rooted = [(name, zone) for name, zone in (("Rows", "rows"), ("Columns", "cols"))
-              if getattr(spec, zone).root is not None]
+    """``(label, zone)`` for each place the chip carrying *token* can go, exactly as its drop targets accept it
+    (``_accept_axis``, ``_accept_fixed``, ``_accept_tray``): a root to the axis it is not on or to Fixed; a channel
+    from the tray under either axis; a nested channel to the other axis, or back to the tray. *zone* is what
+    ``_on_zone_drop`` / ``_on_tray_drop`` take."""
+    axes = (("Rows", "rows"), ("Columns", "cols"))
     if token in _ROOT_DIMS:
         here = "rows" if spec.rows.root == token else "cols" if spec.cols.root == token else "fixed"
         return [(f"Move to {name}", zone) for name, zone in (("Rows", "rows"), ("Columns", "cols"), ("Fixed", "fixed"))
                 if zone != here]
     if token.startswith("newchan:"):
-        return [(f"Nest under {name}", zone) for name, zone in rooted]
+        return [(f"Nest under {name}", zone) for name, zone in axes]
     if token.startswith("chan:"):
         axis = token.split(":", 2)[1]
-        return ([(f"Move to {name}", zone) for name, zone in rooted if zone != axis]
+        return ([(f"Move to {name}", zone) for name, zone in axes if zone != axis]
                 + [("Back to Channels", "tray")])
     return []
 

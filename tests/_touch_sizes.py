@@ -45,18 +45,18 @@ def touch_sizes(qapp, screen, widgets) -> Iterator[float]:
     try:
         # Only the test's own fonts are rescaled: any other live widget keeps the font it has.
         fonts = {w: f for w, f in phone_shell.explicit_fonts().items() if id(w) in ids}
-        phone_shell.remember_code_min_heights()
+        phone_shell.remember_code_minimums()
         theme.apply_ui_scale(factor)
         theme.set_touch_unit(unit)
         qapp.setStyleSheet(theme.qss())
         phone_shell.rescale_widgets(prev_scale, factor, own, fonts)
-        phone_shell.restore_code_min_heights()
+        phone_shell.restore_code_minimums()
         yield unit
     finally:
         # Back to the desk the way ``_restyle`` goes back: the minimum heights a widget's code set survive the touch
         # floors' leaving.
-        phone_shell.remember_code_min_heights()
+        phone_shell.remember_code_minimums()
         theme.apply_ui_scale(prev_scale)
         theme.set_touch_unit(prev_unit)
         qapp.setStyleSheet(prev_sheet)
-        phone_shell.restore_code_min_heights()
+        phone_shell.restore_code_minimums()

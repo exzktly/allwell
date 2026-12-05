@@ -42,6 +42,7 @@ from review.features.heatmap import layout_view as lv
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 from widgets.lut_selector import LutSelector
+from util.timepoint import hours_label
 
 #: How the colour range is chosen: fitted to the data each draw, or typed.
 SCALES = ("Auto", "Fixed")
@@ -192,7 +193,7 @@ def _timepoint_options(s: HeatmapStore) -> list[Option]:
     tps = [float(t) for t in (s.st.tp_values or [])]
     if not tps:
         return [Option(None, "—")]
-    return [Option(tp, f"{tp:g} h") for tp in tps]
+    return [Option(tp, hours_label(tp)) for tp in tps]
 
 
 def _timepoint_disabled(s: HeatmapStore) -> str | None:
@@ -222,19 +223,19 @@ SPECS: tuple[ControlSpec, ...] = (
                 bind="heatmap.repset_avg", registry="_heatmap_repset_avg_cb",
                 tooltip="When on, cells whose well belongs to a rep-set show the average of the whole rep-set "
                         "instead of the single well."),
-    ControlSpec(id="scale", kind=k.CHOICE, label="Scale", place=k.appearance("Colour"), bind="heatmap.scale_mode",
+    ControlSpec(id="scale", kind=k.CHOICE, label="Scale", place=k.appearance("Color"), bind="heatmap.scale_mode",
                 options=tuple(Option(m, m) for m in SCALES), registry="_heatmap_scale_cb"),
     # The colour-map picker (a ``LutSelector``: gradient strip, searchable list, reverse toggle and its own reset to the
     # default map) paints swatches no option label carries, so the page builds it and ``adopt`` binds it through its
     # ``bindingAdapter()``; the value is the map's name, ``_r`` for a reversed one.
-    ControlSpec(id="cmap", kind=k.CHOICE, label="Color map", place=k.appearance("Colour"), bind="heatmap.cmap",
+    ControlSpec(id="cmap", kind=k.CHOICE, label="Color map", place=k.appearance("Color"), bind="heatmap.cmap",
                 options=lambda s: [Option(name, name) for names in LutSelector.availableLuts().values()
                                    for name in names],
                 registry="_heatmap_cmap_cb"),
-    ControlSpec(id="vmin", kind=k.TEXT, label="vmin", place=k.appearance("Colour"), bind="heatmap.vmin",
+    ControlSpec(id="vmin", kind=k.TEXT, label="vmin", place=k.appearance("Color"), bind="heatmap.vmin",
                 to_text=limit_text, from_text=limit_from_text, max_width=theme.Metrics.num_field_w,
                 registry="_heatmap_vmin_edit", extra={"sample": 1.0}),
-    ControlSpec(id="vmax", kind=k.TEXT, label="vmax", place=k.appearance("Colour"), bind="heatmap.vmax",
+    ControlSpec(id="vmax", kind=k.TEXT, label="vmax", place=k.appearance("Color"), bind="heatmap.vmax",
                 to_text=limit_text, from_text=limit_from_text, max_width=theme.Metrics.num_field_w,
                 registry="_heatmap_vmax_edit", extra={"sample": 1000.0}),
     # The Layout page (the editor beside the figure): the grid's size, then the bulk commands. The grid itself (a
@@ -259,7 +260,7 @@ SPECS: tuple[ControlSpec, ...] = (
                 on_press=lambda s: s.empty_selected_cell(), registry="_heatmap_layout_empty_cell_btn",
                 disabled=lambda s: None if s.has_selected_well() else NO_SELECTED_WELL,
                 tooltip="Take the well out of the cell selected in the grid below"),
-    ControlSpec(id="transpose", kind=k.ACTION, label="Transpose", place=k.appearance("Colour"), button=k.DEFAULT,
+    ControlSpec(id="transpose", kind=k.ACTION, label="Transpose", place=k.appearance("Color"), button=k.DEFAULT,
                 tooltip="Swap rows and columns of the heatmap layout", on_press=lambda s: s.transpose()),
     # Switches, not checkboxes: rows of the inspector that take effect at once (design language, choosing a control).
     ControlSpec(id="log_scale", kind=k.SWITCH, label="Log scale", place=k.appearance("Cells"),

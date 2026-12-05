@@ -37,7 +37,7 @@ from tests._properties_access import _mk_ctx, _stub_app  # noqa: E402,F401
 
 pytestmark = pytest.mark.qt
 
-_SECTION = "Colours"
+_SECTION = "Colors"
 
 
 def _build_sidebar(qtbot, monkeypatch, *, is_bar: bool = False,

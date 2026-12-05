@@ -4,7 +4,7 @@ Two lists, because they are two kinds of thing (``collect.py`` says why). Each
 row says what the population is and what it does to the analysis now; the
 buttons under a list act on its selected row:
 
-* **Saved cell sets** — a line naming every set in force and where (excluded
+* **Cell sets** — a line naming every set in force and where (excluded
   from analysis, highlighted on Scatter, shown in Cell Browser), then
   *View in Cell Browser*, *Highlight on scatter*,
   *Exclude from analysis* (each a toggle; one set at a time can be highlighted
@@ -176,7 +176,7 @@ class SavedCellsPage(QWidget):
     # ── saved sets ──────────────────────────────────────────────────────────
     def _build_sets(self, lay: QVBoxLayout) -> None:
         lay.addWidget(build_section_header(
-            self, "Saved cell sets",
+            self, "Cell sets",
             hint="Cells saved by name with Lasso cells on Spatial or Multivariate. A set is a "
                  "fixed list of cells: saving one changes no number."))
         self.in_force = QLabel("", self)

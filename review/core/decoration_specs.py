@@ -37,7 +37,7 @@ from ui.controls.spec import ControlSpec, Option
 
 #: The three settings, in the order the page lists them, each with its caption and its status quo.
 FIELDS = ("colour_by_variable", "split_by_variable", "sub_split_by_variable")
-TITLES = {"colour_by_variable": "Colour by", "split_by_variable": "Split by", "sub_split_by_variable": "Then by"}
+TITLES = {"colour_by_variable": "Color by", "split_by_variable": "Split by", "sub_split_by_variable": "Then by"}
 NO_LABELS = {"colour_by_variable": NO_COLOUR_LABEL, "split_by_variable": NO_SPLIT_LABEL,
              "sub_split_by_variable": NO_SUBSPLIT_LABEL}
 #: Why *Then by* is greyed while *Split by* is off.
@@ -99,7 +99,7 @@ def settle(ctx) -> None:
 def specs(*, colour_label: str = NO_COLOUR_LABEL) -> tuple[ControlSpec, ...]:
     """The three choices. *colour_label* names the way back from *Colour by* on a surface whose undecorated figure is
     not drawn in the band's plate colours."""
-    place = k.data("Colour & split")
+    place = k.data("Color & split")
 
     def one(field: str, **kw) -> ControlSpec:
         return ControlSpec(
@@ -140,7 +140,7 @@ def refresh_followed(ctx) -> None:
     # A context built without the Plotting groups' runtime (a page that has none) follows no binders.
     groups = getattr(ctx.runtime, "plot_groups", None)
     for binder in list(getattr(groups, "decoration_binders", None) or ()):
-        with swallow("Colour & split: refresh a surface's controls"):
+        with swallow("Color & split: refresh a surface's controls"):
             binder.refresh()
 
 

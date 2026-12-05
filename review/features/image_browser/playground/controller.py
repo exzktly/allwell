@@ -34,7 +34,7 @@ from review.data.frame_load import (
     load_mask_array as _load_mask_array,
 )
 from review.features.image_browser.playground.renderer import (
-    build_playground_rgb, render_playground_display,
+    build_playground_rgb, render_playground_display, show_canvas_message,
 )
 # The sweep reaches its worker and its window through the *modules* rather than
 # through names bound at import. Both are patched by the tests that drive the
@@ -399,7 +399,7 @@ def _describe_shown(facts: dict) -> str:
     # Naming the fill colour matters as much as naming the rule: one colour per
     # label is how touching cells stay countable, and all-white is how two of
     # them read as one object.
-    paint = ("each label in its own colour" if facts.get("label_colors")
+    paint = ("each label in its own color" if facts.get("label_colors")
              else "white")
     if rule == "per-cell":
         return (f"Shown: binary — {paint} where a label's MEAN intensity in this "
@@ -408,7 +408,7 @@ def _describe_shown(facts: dict) -> str:
     if rule == "per-pixel":
         return (f"Shown: binary — but with no usable mask this is a PER-PIXEL "
                 f"threshold: every pixel above {thr_txt} is white. There are no "
-                f"labels to colour, and it is not a per-cell measurement.")
+                f"labels to color, and it is not a per-cell measurement.")
     return (f"Shown: binary — every labelled pixel is filled, {paint} "
             f"({_cells(facts['labels_kept'])}); the threshold is not used.")
 
@@ -651,7 +651,9 @@ def playground_on_change(ctx) -> None:
         # Nothing is rendered on this path, so the facts from the previous frame
         # would otherwise keep a count on screen beside a blank canvas.
         st.display_facts = {}
+        st.base_rgb = None
         _set_frame_status(ctx, frame_lbl)    # frame_lbl carries the reason
+        show_canvas_message(ctx, frame_lbl)  # …and the canvas says it, where the frame would be
         _set_count(win, _count_text(st.display_facts))
         return
     st.raw_arr = np.asarray(raw, dtype=np.float32)

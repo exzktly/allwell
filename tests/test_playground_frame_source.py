@@ -859,11 +859,11 @@ def test_the_readout_names_the_fill_colour_binary_mode_used(framed, monkeypatch)
     _with_mask(framed, monkeypatch, _labels_3())
     st.binary_mask = True
     C.playground_on_change(framed)
-    assert "own colour" in framed.statuses[-1]
+    assert "own color" in framed.statuses[-1]
 
     st.binary_label_colors = False
     C.playground_on_change(framed)
-    assert "white" in framed.statuses[-1] and "own colour" not in framed.statuses[-1]
+    assert "white" in framed.statuses[-1] and "own color" not in framed.statuses[-1]
 
 
 def test_a_mask_that_does_not_fit_reports_no_label_colours(framed, monkeypatch):

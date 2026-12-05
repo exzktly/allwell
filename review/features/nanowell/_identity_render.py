@@ -200,7 +200,7 @@ def _draw_status(fig, ax, status) -> None:
 def _status_lines(pair, tolerance: float) -> list[str]:
     from pipeline.nanowell_identity import CONTRADICTED, PARTIAL
 
-    out = [f"Each nanowell at its position at {pair.reference} (µm, the reference's frame), coloured by what the check "
+    out = [f"Each nanowell at its position at {pair.reference} (µm, the reference's frame), colored by what the check "
            f"found at {pair.timepoint}: lands on itself (within {tolerance:g} spacing of where the registration puts "
            f"it), imprecise (nearest itself but further), wrong name (it lands on another nanowell, or another lands "
            f"on it), or in a tile placed a lattice step off (hatched)."]

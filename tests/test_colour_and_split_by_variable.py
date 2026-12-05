@@ -421,11 +421,11 @@ def test_replacing_an_existing_band_is_reported():
                             "B01": "C1", "B02": "C1"})
     items = _items(ctx)
     for item in items:
-        item.group_key = "t=24"
+        item.group_key = "24 h"
 
     _out, notice = decorate_bar_items(ctx, items)
 
-    assert "replaced" in notice and "t=24" in notice
+    assert "replaced" in notice and "24 h" in notice
 
 
 def test_a_figure_with_no_bands_to_lose_says_nothing():
@@ -478,14 +478,14 @@ def _two_tp_ctx(*, group_mode, pool_reps=True):
 
 
 @pytest.mark.parametrize("group_mode, pool_reps, expected", [
-    ("well", True, [("HeLa", "CTRL t=0"), ("HeLa", "CTRL t=24"),
-                    ("U2OS", "TREAT t=0"), ("U2OS", "TREAT t=24")]),
-    ("timepoint", True, [("HeLa", "CTRL t=0"), ("HeLa", "CTRL t=24"),
-                         ("U2OS", "TREAT t=0"), ("U2OS", "TREAT t=24")]),
-    ("well", False, [("HeLa", "A01 [CTRL] t=0"), ("HeLa", "A01 [CTRL] t=24"),
-                     ("HeLa", "A02 [CTRL] t=0"), ("HeLa", "A02 [CTRL] t=24"),
-                     ("U2OS", "B01 [TREAT] t=0"), ("U2OS", "B01 [TREAT] t=24"),
-                     ("U2OS", "B02 [TREAT] t=0"), ("U2OS", "B02 [TREAT] t=24")]),
+    ("well", True, [("HeLa", "CTRL 0 h"), ("HeLa", "CTRL 24 h"),
+                    ("U2OS", "TREAT 0 h"), ("U2OS", "TREAT 24 h")]),
+    ("timepoint", True, [("HeLa", "CTRL 0 h"), ("HeLa", "CTRL 24 h"),
+                         ("U2OS", "TREAT 0 h"), ("U2OS", "TREAT 24 h")]),
+    ("well", False, [("HeLa", "A01 [CTRL] 0 h"), ("HeLa", "A01 [CTRL] 24 h"),
+                     ("HeLa", "A02 [CTRL] 0 h"), ("HeLa", "A02 [CTRL] 24 h"),
+                     ("U2OS", "B01 [TREAT] 0 h"), ("U2OS", "B01 [TREAT] 24 h"),
+                     ("U2OS", "B02 [TREAT] 0 h"), ("U2OS", "B02 [TREAT] 24 h")]),
 ])
 def test_a_split_multi_timepoint_figure_keeps_every_bar_named(
         group_mode, pool_reps, expected):
@@ -519,8 +519,8 @@ def test_a_split_batch_figure_keeps_every_bar_named():
         pool_replicates=True, group_mode="well")
 
     assert [(i.group_key, i.display) for i in items] == [
-        ("HeLa", "CTRL t=0"), ("HeLa", "CTRL t=24"),
-        ("U2OS", "TREAT t=0"), ("U2OS", "TREAT t=24")]
+        ("HeLa", "CTRL 0 h"), ("HeLa", "CTRL 24 h"),
+        ("U2OS", "TREAT 0 h"), ("U2OS", "TREAT 24 h")]
 
 
 def test_a_single_timepoint_split_leaves_the_ticks_alone():
@@ -1443,12 +1443,12 @@ def test_the_per_cell_figures_name_their_clusters_over_every_panel():
     fig, (ax_mean, ax_frac) = plt.subplots(2, 1)
     try:
         pad = _annotate_group_key_headers((ax_mean, ax_frac), [0.0, 1.0, 3.0],
-                                          ["t=0", "t=0", "t=24"])
+                                          ["0 h", "0 h", "24 h"])
         drawn = [sorted((t.get_text(), round(t.get_position()[0], 2)) for t in ax.texts)
                  for ax in (ax_mean, ax_frac)]
     finally:
         plt.close(fig)
-    assert drawn == [[("t=0", 0.5), ("t=24", 3.0)]] * 2
+    assert drawn == [[("0 h", 0.5), ("24 h", 3.0)]] * 2
     assert pad == 18
 
 

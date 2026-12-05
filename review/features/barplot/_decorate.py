@@ -21,6 +21,7 @@ from review.domain.variable_series import (
     MIXED_LABEL, UNASSIGNED_LABEL, band_order, legend_entries, member_bands,
     member_inks,
 )
+from util.timepoint import label as timepoint_label
 
 #: Bands that are not part of the series sort after every real value, in this
 #: order. A `no value` band wedged between 1 µM and 3 µM would read as a dose.
@@ -182,7 +183,7 @@ def _carry_displaced_band(item, new_band: str, group_mode: str) -> None:
     if not old or old == new_band or old == item.display:
         return
     if group_mode == "timepoint":
-        item.display = f"{item.display} t={old}"
+        item.display = f"{item.display} {timepoint_label(old)}"
     else:
         item.display = f"{old} {item.display}"
 

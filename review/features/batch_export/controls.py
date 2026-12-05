@@ -30,6 +30,7 @@ plots show and a run reads ``ctx.state.plot`` as it always has.
 
 from __future__ import annotations
 
+from util.timepoint import label as timepoint_label
 from typing import Any
 
 from review.core import statistics_specs
@@ -226,8 +227,11 @@ _SPECS_OUTPUT: tuple[ControlSpec, ...] = (
 )
 
 def _channel_options(attr: str):
+    """The Channel list of the pair kept under *attr*: each channel's token as the value, written as every other page
+    writes a channel ("GFP", not the token "gfp"); a ratio's label is already written that way."""
     def options(s: PanelStore) -> list[Option]:
-        return [Option(name, name) for name in s.panel._channel_options_for(attr)]
+        raw = {str(c) for c in (s.panel._ctx.state.channel.fluor_channels or ())} or {"gfp"}
+        return [Option(name, name.upper() if name in raw else name) for name in s.panel._channel_options_for(attr)]
     return options
 
 
@@ -265,7 +269,7 @@ FOLD_CHANGE_SPECS: tuple[ControlSpec, ControlSpec] = (
 #: The Timepoints list of the modes that export per timepoint (Bar, Scatter, Response): check rows under All / None.
 TIMEPOINTS_SPEC = ControlSpec(
     id="timepoints", kind=k.MULTI, label="Timepoints", place=k.card("Timepoints"), bind="tp.chosen",
-    options=lambda s: [Option(t, t) for t in s.panel._tps.options], registry="_tp_lb",
+    options=lambda s: [Option(t, timepoint_label(t)) for t in s.panel._tps.options], registry="_tp_lb",
     tooltip="One figure (or one file) per ticked timepoint, per export group.",
     label_hidden="the eyebrow across the form above the list names it: a label beside a list this tall would sit at its middle")
 

@@ -35,7 +35,7 @@ def style_facets() -> dict[str, FigureFacets]:
                     "The cell number format is the heat map's; this figure prints no cell values."
                 ),
                 "colour_limits": (
-                    "No colour bar here: the series are keyed by a legend, so a colour range would move nothing."
+                    "No color bar here: the series are keyed by a legend, so a color range would move nothing."
                 ),
                 "draw_order": (
                     "No replicate-set / well draw order to change: this figure does not draw one series per well in an "
@@ -46,7 +46,7 @@ def style_facets() -> dict[str, FigureFacets]:
                     "nothing here reads it."
                 ),
                 "scatter_density": (
-                    "Density colouring and gates belong to the per-cell scatter alone."
+                    "Density coloring and gates belong to the per-cell scatter alone."
                 ),
                 "threshold_line": (
                     "``show_threshold_line`` is read by the Line (CDF), Bar (Fraction) and Distribution renderers; not "

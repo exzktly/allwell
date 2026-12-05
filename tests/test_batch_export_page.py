@@ -34,8 +34,8 @@ def test_every_mode_is_a_title_two_cards_and_no_band(loaded_app):
     from widgets.card import Card
     from widgets.form_grid import FormGrid
 
-    titles = {"line": "Line", "bar": "Bar", "scatter_cells": "Scatter (cells)",
-              "scatter_agg": "Scatter (aggregate)", "response": "Response", "nanowell": "Nanowells"}
+    titles = {"line": "Line Graphs", "bar": "Bar Plots", "scatter_cells": "Scatter Plot (cells)",
+              "scatter_agg": "Scatter Plot (aggregate)", "response": "Response Curves", "nanowell": "Nanowells"}
     for mode in _MODES:
         panel = _panel(loaded_app, mode)
         header = panel.findChild(PageHeader)

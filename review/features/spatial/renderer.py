@@ -27,6 +27,7 @@ from review.domain.time_rescale import OFF as tr_OFF
 from review.domain.time_rescale import rescale_for as time_rescale_for
 from review.domain.selections_model import figure_names_map
 from review.features.spatial import state as sp_state
+from util.timepoint import hours_label
 
 _logger = logging.getLogger("review")
 
@@ -274,7 +275,7 @@ def _render_spatial_map(ax, payload, st) -> None:
         _msg_ax(ax, "No cells at the selected timepoint.")
         return
     unit = payload.get("unit") or "px"
-    _style_axes(ax, title=f"t={payload.get('timepoint', 0):.2g} h",
+    _style_axes(ax, title=hours_label(payload.get('timepoint', 0)),
                 xlabel=f"x ({unit})", ylabel=f"y ({unit})")
 
     level = st.level

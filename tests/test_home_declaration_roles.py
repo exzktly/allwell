@@ -185,7 +185,7 @@ def test_your_work_reports_variables_with_their_count():
         "Overview reports groups, labels and ratios and stays silent about the "
         "annotation the plots are pooling by")
     assert rows["variables"]["count"] == 2
-    assert rows["variables"]["effect"] == "Pools, colours, splits"
+    assert rows["variables"]["effect"] == "Pools, colors, splits"
 
 
 def test_every_declaration_row_carries_its_effect():
@@ -216,8 +216,8 @@ def test_the_work_row_paints_its_effect_beside_the_count(qtbot):
     parent = QWidget()
     qtbot.addWidget(parent)
     row = _row_widget(parent, {"label": "Variables", "count": 2,
-                               "effect": "Pools, colours, splits"}, kind="work")
-    assert "Pools, colours, splits" in _texts(row)
+                               "effect": "Pools, colors, splits"}, kind="work")
+    assert "Pools, colors, splits" in _texts(row)
     assert "2" in _texts(row)
     bare = _row_widget(parent, {"label": "Notes", "count": 0}, kind="work")
     assert _texts(bare) == ["Notes", "None yet"], (

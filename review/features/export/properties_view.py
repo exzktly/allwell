@@ -651,7 +651,7 @@ class ExportStyleSidebar(QWidget):
         # figure it is offered on: Bar, Line and Response Curves). Which mode a segment *means* differs per tab, which
         # is why each tab has its own field rather than sharing one.
         if self._supports("colour_mode") and self._store.colour is not None:
-            s_colors = kit.section("Colours", facet="colour_mode", expanded=True)
+            s_colors = kit.section("Colors", facet="colour_mode", expanded=True)
             self._color_seg_preview = QLabel("")
             self._color_seg_preview.setProperty("textRole", "help")
             s_colors.setValueWidget(self._color_seg_preview)
@@ -1553,7 +1553,7 @@ class ExportStyleSidebar(QWidget):
             return {}
         if figure_draws_a_legend(fig):
             return {}
-        return {"legend": "The plot as drawn now has no legend — this view, or this colour mode, keys its marks "
+        return {"legend": "The plot as drawn now has no legend — this view, or this color mode, keys its marks "
                           "another way."}
 
     def _live_facets(self) -> frozenset[str]:

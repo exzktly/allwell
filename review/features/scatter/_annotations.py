@@ -37,6 +37,7 @@ import math
 from review.core.plot_annotations import LABEL_SPAN_HEADROOM, annotate_point
 from review.core.plot_style import style_legend
 from ui import theme
+from util.timepoint import label as timepoint_label
 
 #: Marks the per-cell view's "the overlay draws nothing here" note, so a later
 #: pass — or a test — can find it among the panel's other texts.
@@ -222,7 +223,7 @@ def draw_scatter_agg_legends(ax_agg, scatter_data, marker_fg) -> None:
     if len(tps) > 1:
         _add(
             [Line2D([], [], linestyle='none', marker='o', markersize=8,
-                    color=color, label=f"t={tp}h")
+                    color=color, label=timepoint_label(tp))
              for tp, color in sorted(tps.items())],
             'lower right', "Timepoint",
         )

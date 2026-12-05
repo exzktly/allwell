@@ -1275,7 +1275,7 @@ def _size_class_legend_html(size_classes, include_by_nid, *, on: bool) -> str:
     muted = theme.Colors.text_secondary
     if by_nid is None:
         return (f'<span style="color:{muted}">Size classes: this well\'s table has no cell area or nucleus id '
-                "column, so the outlines are not coloured by class.</span>")
+                "column, so the outlines are not colored by class.</span>")
     kept = [nid for nid, inc in (include_by_nid or {}).items() if inc]
     counts = [sum(1 for nid in kept if by_nid.get(nid) == k) for k in range(len(rule.labels))]
     neither = len(kept) - sum(counts)

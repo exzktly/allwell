@@ -174,7 +174,7 @@ def test_recolour_is_the_colour_page_through_the_list_s_opener(qapp):
     lst.entryRecoloured.connect(lambda i, c: recoloured.append((i, c)))
     lst._on_recolour_requested(sel_id, lst)
     (title, page), = shown
-    assert title == "Recolour" and isinstance(page, ColourPage)
+    assert title == "Recolor" and isinstance(page, ColourPage)
     assert page.color().name().upper() == "#112233"
     page.hex_edit.setText("#AA5500")
     page.hex_edit.editingFinished.emit()

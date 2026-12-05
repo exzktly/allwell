@@ -149,7 +149,7 @@ def test_draw_facet_labels_puts_every_plan_text_in_the_figure():
     plan, cells = _nested_plan()
     drawn = _drawn_texts(_drawn_figure(plan, cells))
     # Column values, row values, the outer well strips, and the corner.
-    assert {"T:0h", "T:24h", "T:48h", "GFP", "DAPI", "A01", "A02", "FOV:1"} <= drawn
+    assert {"0 h", "24 h", "48 h", "GFP", "DAPI", "A01", "A02", "FOV:1"} <= drawn
 
 
 def test_left_group_strip_is_rotated_and_inner_labels_are_not():
@@ -228,7 +228,7 @@ def _blank_export(monkeypatch, **ctx_kw):
 def test_build_export_figure_carries_the_facet_chrome(monkeypatch):
     fig, _kw, _cells = _blank_export(monkeypatch)
     drawn = _drawn_texts(fig)
-    assert {"T:0h", "T:24h", "T:48h", "GFP", "DAPI", "A01", "A02"} <= drawn
+    assert {"0 h", "24 h", "48 h", "GFP", "DAPI", "A01", "A02"} <= drawn
 
 
 def test_export_places_every_cell_and_tags_only_the_chrome(monkeypatch):

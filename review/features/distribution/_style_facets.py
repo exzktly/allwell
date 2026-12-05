@@ -39,10 +39,10 @@ def style_facets() -> dict[str, FigureFacets]:
                     "The cell number format is the heat map's; this figure prints no cell values."
                 ),
                 "colour_limits": (
-                    "No colour bar here: the series are keyed by a legend, so a colour range would move nothing."
+                    "No color bar here: the series are keyed by a legend, so a color range would move nothing."
                 ),
                 "colour_mode": (
-                    "The Colours modes are the Line, Bar and Response renderers'; this figure takes its colours "
+                    "The Colors modes are the Line, Bar and Response renderers'; this figure takes its colors "
                     "elsewhere."
                 ),
                 "draw_order": (
@@ -59,7 +59,7 @@ def style_facets() -> dict[str, FigureFacets]:
                     "nothing here reads it."
                 ),
                 "scatter_density": (
-                    "Density colouring and gates belong to the per-cell scatter alone."
+                    "Density coloring and gates belong to the per-cell scatter alone."
                 ),
                 "value_labels": (
                     "Value labels are drawn by the Bar, Line and Scatter renderers (``review.core.plot_annotations``); "

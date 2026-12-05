@@ -71,7 +71,7 @@ _LAYERS = (("nanowells", "Nanowells", "Each nanowell, filled by the metric or ou
                                 "Addresses is on) wherever it is drawn large enough to hold it."),
            ("cells", "Cells", "A dot at the centre of each cell the run counted, from its cell table. A cell's "
                               "outline is drawn on the selected nanowell's crops, where it is large enough to read."),
-           ("tiles", "Tiles", "Each tile's placement, coloured by how the run placed it, with its residual."),
+           ("tiles", "Tiles", "Each tile's placement, colored by how the run placed it, with its residual."),
            ("anchor", "Anchor", "The anchor set by hand, and what the grid record says about addressing this "
                                 "timepoint; with it on, Set anchor is offered."),
            ("record", "Run record", "The grid record of this timepoint and a line for every other, beside the figure."),
@@ -275,7 +275,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # Clearing the box takes the Identity view back to its whole view, as it always did (typing is never a command).
     goto.textChanged.connect(lambda text: gtc.go_to_nanowell(ctx, "") if not text.strip() else None)
     array_controls = _build_array_controls(ctx, sec_array, positions_seg, grp_positions)
-    on_rows(sec_identity, "identity_mode", "identity_colour", "identity_reset")
+    on_rows(sec_identity, "identity_mode", "identity_colour", "identity_reset", "identity_check")
     build_blink_timer(ctx, band)
     on_rows(sec_stats, "stats_unit", "stats_test", "rare_direction", "rare_flagged")
     on_rows(sec_stats, "rare_donor")
@@ -287,7 +287,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # a page button, a left-hand check box and a command on two ragged lines.
     sec_qc.add_scope("", qc_controls.walk_btn)
     walk = {}
-    for spec_id in ("qc_per_well", "qc_rerun"):
+    for spec_id in ("qc_per_well", "qc_rerun", "qc_identity_check"):
         walk.update(render_rows(sec_qc, [s for s in specs if s.id == spec_id], binder, registry=reg))
     # The Problem row has no spec of its own: it is shown with the walk's settings, on the QC view only.
     binder.attach_group(qc_controls.walk_btn, [walk["qc_per_well"]])

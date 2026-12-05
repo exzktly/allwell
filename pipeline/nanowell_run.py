@@ -1847,7 +1847,7 @@ def flag_template_drift(blocks: dict, order) -> None:
             block["notes"].append(
                 f"{_DRIFT_NOTE} ({earliest_tp}): its floor against the surround is {ratio / earliest:.2f}x the "
                 "earliest's (beyond a factor of two). Cells may now cover most of most nanowells' floor, so the "
-                "template may be cell-coloured and this timepoint's counts and confluence biased")
+                "template may be cell-colored and this timepoint's counts and confluence biased")
 
 
 def record_digest(record: dict, well: str, timepoint: str) -> str:

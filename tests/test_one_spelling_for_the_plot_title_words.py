@@ -74,7 +74,9 @@ def test_the_one_place_really_does_spell_it():
 
 
 def test_the_timepoint_clause_is_spelled_in_exactly_one_place():
-    """``t = 24 h`` / ``t = [24, 48] h`` — the same argument, one layer up.
+    """No title builds the clause the way titles once did, ``t = 24 h``: it is
+    ``24 h`` / ``24 h, 48 h`` now, from ``timepoint_title`` and ``util.timepoint``
+    (``tests/test_a_timepoint_is_written_one_way.py`` holds every other shape).
 
     Matched on the literal, because that is what a second copy would contain
     whatever it called its function.

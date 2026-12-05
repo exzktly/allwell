@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from review.features.nanowell import qc_compute as qc
+from util.timepoint import hours_label
 
 #: The Array view's zoom about a hint, times *Fit*: close enough to tell the square from a round nanowell, wide
 #: enough to see a few rings round it if the hint is a site or two off.
@@ -232,7 +233,7 @@ def guide_for(item, hint: Hint, *, index: int, total: int, armed: bool, left_out
         problem = (f"{n} at this timepoint did not land on themselves at the reference"
                    f"{' (' + '; '.join(causes) + ')' if causes else ''}, so they are left out of comparisons over "
                    "time. The rest are used.")
-        action = ("Nothing to click. The map colours each nanowell by status and is centred on the ones left out: "
+        action = ("Nothing to click. The map colors each nanowell by status and is centred on the ones left out: "
                   "check they are the ones that moved (a whole tile left out was placed a lattice step off). Press "
                   "Looks right — next when you have seen them.")
         then = (f"No re-run is needed: the left-out nanowells already stay out of every join. {after}.")
@@ -261,7 +262,7 @@ def hours_suffix(label: str, hours) -> str:
     if not isinstance(hours, (int, float)) or hours != hours:
         return ""
     digits = "".join(ch for ch in str(label) if ch.isdigit() or ch == ".")
-    return "" if digits and digits == f"{hours:g}" else f"({hours:g} h)"
+    return "" if digits and digits == f"{hours:g}" else f"({hours_label(hours)})"
 
 
 def _unarmed(action: str) -> str:

@@ -43,6 +43,7 @@ reason ``util.well_token`` and ``util.schema`` live here. Listed in
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -148,3 +149,37 @@ def sort_key(value: Any) -> tuple[bool, float, str]:
     token = _token(value).strip()
     hours = parse_hours(token)
     return (hours is None, hours if hours is not None else 0.0, token)
+
+
+def hours_label(hours: float) -> str:
+    """*hours* as the interface writes a timepoint: the number, a space, ``h`` — ``"0 h"``, ``"24 h"``, ``"1.5 h"``.
+
+    The one spelling (UX review U10): pages wrote ``"0 h"``, ``"0"``, ``"0h"`` and ``"0.0"`` for the same timepoint,
+    each formatting it where it drew it. An axis already titled *Time (h)* keeps bare numbers on its ticks; everything
+    else that names a timepoint — a list, a legend, a caption, a table — goes through here or :func:`label`."""
+    return f"{float(hours):g} h"
+
+
+def _states_hours(token: str) -> bool:
+    """Whether *token* itself says how many hours it is: a plain number (``"24"``, ``"0.5"``) or a number with a
+    unit (``"24h"``, ``"2d"``, ``"1d4h30m"``). An ordinal (``"T1"``, ``"tp3"``, ``"d2"``) gives :func:`parse_hours`
+    a number to sort and key by, but it names a position, not an hour, and ``nan`` / ``inf`` name none."""
+    m = _FULL_RE.fullmatch(token)
+    if m and any(m.groups()):
+        return True
+    if _UNIT_RE.fullmatch(token):
+        return True
+    if token.isascii():
+        try:
+            return math.isfinite(float(token))
+        except ValueError:
+            return False
+    return False
+
+
+def label(value: Any) -> str:
+    """A timepoint token as the interface writes it: :func:`hours_label` of its hours when the token states hours,
+    otherwise the token as it is — an opaque label is kept rather than guessed at, as :func:`parse_hours` does, and
+    an ordinal such as ``"T1"`` is not written as ``"1 h"``, a time it never claimed."""
+    token = _token(value).strip()
+    return hours_label(parse_hours(token)) if _states_hours(token) else token

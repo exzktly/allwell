@@ -71,6 +71,7 @@ def timepoint_color_map(timepoints) -> dict[float, Any]:
 # distribution / heat map, so it lives in the data layer now; re-exported here
 # for the existing ``scatter.collect`` / ``scatter.controller`` import paths.
 from review.data.data_loading import get_all_timepoints  # noqa: F401
+from util.timepoint import label as timepoint_label
 
 
 def scatter_points_gated(ctx) -> bool:
@@ -653,7 +654,7 @@ def collect_scatter_agg_data(
                 # Per-point legend text (kept for CSV / click / batch-export
                 # consumers reading ``data["label"]``); the tab renderer builds a
                 # tidy two-part legend from ``group_label`` + ``timepoint``.
-                'label': f"{disp_label} (t={tp}h)",
+                'label': f"{disp_label} ({timepoint_label(tp)})",
                 'group_label': disp_label,
             }
 

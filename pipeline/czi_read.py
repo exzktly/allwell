@@ -1302,7 +1302,7 @@ class CziLayout:
             named = ", ".join(_UNSUPPORTED_PIXEL_TYPES.get(t, f"type {t}")
                               for t in bad_pixels)
             return (
-                f"{subject} stores its images as {named}, which is a colour or "
+                f"{subject} stores its images as {named}, which is a color or "
                 f"complex pixel format rather than the single intensity value "
                 f"per pixel this pipeline quantifies. Export the acquisition "
                 f"channels as greyscale from ZEN and convert that instead."

@@ -210,7 +210,7 @@ def _hex(color: str) -> str:
     """
     digits = (color or "").lstrip("#").upper()
     if len(digits) != 6:
-        raise ValueError(f"not a six-digit hex colour: {color!r}")
+        raise ValueError(f"not a six-digit hex color: {color!r}")
     return digits
 
 

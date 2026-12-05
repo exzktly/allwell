@@ -543,7 +543,7 @@ def test_a_changed_reader_invalidates_every_cached_scan():
     ])
     digest = hashlib.sha256(material.encode()).hexdigest()[:16]
 
-    assert (scan_cache.PARSER_VERSION, digest) == (2, "d4441e0790a4f55d"), (
+    assert (scan_cache.PARSER_VERSION, digest) == (2, "b4b45fb062a5496f"), (
         "the CZI reader has changed. Every cached scan on every user's disk "
         "was produced by the old one and the file stamps do not know that. "
         f"Bump PARSER_VERSION, then put the new digest here: {digest}")

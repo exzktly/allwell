@@ -100,9 +100,9 @@ _ALWAYS = ["Profile & format", "Axes", "Grid", "Layout"]
 
 #: What each figure shows, in panel order — written out, not derived, so the panel is measured against a claim.
 _EXPECTED_SECTIONS = {
-    "_line_fig": ["Profile & format", "Colours", "Axes", "Statistics", "Legend", "Overlays", "Time",
+    "_line_fig": ["Profile & format", "Colors", "Axes", "Statistics", "Legend", "Overlays", "Time",
                   "Lines & markers", "Grid", "Limits & scale", "Layout"],
-    "_bar_fig": ["Profile & format", "Colours", "Bars", "Beeswarm", "Axes", "Statistics", "Legend", "Overlays",
+    "_bar_fig": ["Profile & format", "Colors", "Bars", "Beeswarm", "Axes", "Statistics", "Legend", "Overlays",
                  "Time", "Lines & markers", "Grid", "Limits & scale", "Layout"],
     "_scatter_fig": ["Profile & format", "Density", "Gates", "Axes", "Legend", "Overlays", "Lines & markers",
                      "Grid", "Limits & scale", "Layout"],
@@ -111,7 +111,7 @@ _EXPECTED_SECTIONS = {
     "_heatmap_fig": ["Profile & format", "Cell values", "Axes", "Statistics", "Time", "Grid", "Layout"],
     "_distribution_fig": ["Profile & format", "Axes", "Legend", "Overlays", "Time", "Lines & markers", "Grid",
                           "Limits & scale", "Layout"],
-    "_response_fig": ["Profile & format", "Colours", "Axes", "Statistics", "Legend", "Time", "Lines & markers",
+    "_response_fig": ["Profile & format", "Colors", "Axes", "Statistics", "Legend", "Time", "Lines & markers",
                       "Grid", "Limits & scale", "Layout"],
     "_sp_fig": ["Profile & format", "Axes", "Legend", "Time", "Lines & markers", "Grid", "Limits & scale",
                 "Layout"],
@@ -366,4 +366,4 @@ def test_a_shared_section_says_it_is_shared_and_a_per_plot_one_does_not(qtbot, m
     notes = {sec.titleText(): any(lbl.text().startswith("Shared —") for lbl in sec.findChildren(QLabel))
              for sec in sb.findChildren(CollapsibleSection)}
     assert {t for t, shared in notes.items() if shared} == {
-        "Colours", "Bars", "Beeswarm", "Statistics", "Overlays", "Time"}
+        "Colors", "Bars", "Beeswarm", "Statistics", "Overlays", "Time"}

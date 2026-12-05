@@ -21,6 +21,7 @@ from review.core.plot_style import (
 from review.core.plot_style import apply_export_style_to_current
 from review.core.plot_style import keep_grid_off, mark_position_axes, own_xtick_angle
 from review.core.figure_fit import mark_cell_value
+from util.timepoint import hours_label
 
 #: How much of its panel's height a colour bar spans. Not 1.0: ``fig.colorbar``
 #: at full height lays the bar out in a three-row grid whose outer rows have a
@@ -120,7 +121,7 @@ def _point_colors(data, color_by: str, clusters=None):
         cmap = matplotlib.colormaps["viridis"]
         pos = {t: cmap(v) for t, v in zip(uniq, np.linspace(0, 1, max(len(uniq), 1)))}
         colors = [pos[float(t)] for t in tps.tolist()]
-        legend = [(f"{t:g} h", pos[t]) for t in uniq]
+        legend = [(hours_label(t), pos[t]) for t in uniq]
         return colors, legend
     # group or well: use the collected per-group / per-well colours.
     key = "well" if color_by == "well" else "group"

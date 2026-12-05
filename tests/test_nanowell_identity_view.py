@@ -218,19 +218,23 @@ def test_the_stage_cross_check_is_a_footer_line_when_the_sidecar_has_one(dataset
 
 
 # ── messages ─────────────────────────────────────────────────────────────────
-def test_a_well_never_checked_says_so_and_names_the_audit_command(dataset):
-    out, _data, _ref, _other = dataset
+def test_a_well_never_checked_says_so_once_and_names_the_button_that_runs_it(dataset):
+    """UX review U11: the message told a reader to paste a ``python -m`` command into a terminal, and said "the
+    identity check has not been run on these tables" twice — once as the sentence, once as its own reason in
+    brackets. It says it once now, and points at the page's *Run identity check*."""
+    _out, _data, _ref, _other = dataset
     fig, drawn = _draw(dataset, "A03")
     assert drawn is None
     (said,) = _texts(fig, "nw-identity-message")
-    assert "the nanowell identity check has not been run on these tables" in said
-    assert f"python -m pipeline.nanowell_identity {out}" in said
+    assert said == ("A03 at 24 h: the nanowell identity check has not been run on these tables.\n"
+                    "Run identity check, under Identity or QC on the Nanowells page, runs it on every well that "
+                    "needs it.")
 
 
 def test_the_packaged_app_names_an_audit_it_can_run(monkeypatch):
     """Review tracker M5: in the packaged app ``python -m pipeline.nanowell_identity`` cannot run — there is no
-    interpreter with the app's modules on its path — so the remedy the view named was unreachable there. Frozen, it
-    names the app's own executable with the launcher's sentinel, quoted for a shell."""
+    interpreter with the app's modules on its path. Frozen, the audit's command line is the app's own executable with
+    the launcher's sentinel (the README names it for running the check from a terminal; the page runs it in-app)."""
     import sys
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
@@ -238,10 +242,6 @@ def test_the_packaged_app_names_an_audit_it_can_run(monkeypatch):
     monkeypatch.setattr("os.name", "posix")
     assert ni.audit_argv("/data/run 1") == [
         "/Applications/All Well.app/Contents/MacOS/AllWell", "--run-identity", "/data/run 1"]
-    assert ic.audit_command("/data/run 1") == (
-        "'/Applications/All Well.app/Contents/MacOS/AllWell' --run-identity '/data/run 1'")
-    monkeypatch.setattr(sys, "frozen", False)
-    assert ic.audit_command(None) == "python -m pipeline.nanowell_identity <output folder>"
 
 
 def test_the_launcher_dispatches_the_identity_sentinel_to_the_audit():
@@ -261,7 +261,7 @@ def test_the_reference_timepoint_says_it_is_the_reference(dataset):
     fig, drawn = _draw(dataset, "A01", tp="T0")
     assert drawn is None
     (said,) = _texts(fig, "nw-identity-message")
-    assert said.startswith("T0 is A01's reference timepoint")
+    assert said.startswith("0 h is A01's reference timepoint")
 
 
 def test_an_inconclusive_timepoint_draws_its_surface_and_its_reason(dataset):

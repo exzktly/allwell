@@ -31,7 +31,7 @@ GROUPING_READOUTS: tuple[str, ...] = (
 NO_VARIABLE_LABEL = "Wells / groups"
 
 #: What the two popover combos call "do not do this".
-NO_COLOUR_LABEL = "Plate colours"
+NO_COLOUR_LABEL = "Plate colors"
 NO_SPLIT_LABEL = "One band"
 NO_SUBSPLIT_LABEL = "No sub-bands"
 
@@ -148,7 +148,7 @@ def fill_group_by_combo(ctx, combo) -> bool:
 #: plate has no sample variables. The row is listed all the same: a control
 #: that vanishes until something is defined elsewhere cannot be found.
 NO_VARIABLES_NOTE = ("No sample variables are defined yet. Define them on "
-                     "Home › Sample Map, and this plot can be coloured and "
+                     "Home › Sample Map, and this plot can be colored and "
                      "split by them.")
 
 

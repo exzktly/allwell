@@ -34,7 +34,7 @@ def _page(qtbot, stored):
     host = QWidget()
     qtbot.addWidget(host)
     rows = ColumnRows(host, QVBoxLayout(host))
-    spec = ControlSpec(id="vmin", kind=k.TEXT, label="vmin", place=k.appearance("Colour"), bind="h.vmin",
+    spec = ControlSpec(id="vmin", kind=k.TEXT, label="vmin", place=k.appearance("Color"), bind="h.vmin",
                        to_text=limit_text, from_text=limit_from_text)
     bound = render_rows(rows, [spec], binder)
     binder.refresh()

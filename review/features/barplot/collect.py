@@ -64,6 +64,7 @@ from review.domain.stats_compute import (
 from core import debug_flags as debug_flags
 from domain.tp_match import tp_close
 from review.domain.gating_state import active_fluor_gates
+from util.timepoint import label as timepoint_label
 
 _logger = logging.getLogger(__name__)
 
@@ -720,7 +721,7 @@ class _BarCollector:
         # the per-bar label collapses to the timepoint so the tick row stays
         # single-line.
         if req.multi_tp and req.group_mode == "well":
-            display = f"t={tp_str}"
+            display = timepoint_label(tp_str)
         else:
             display = rset_disp
         # Unified replicate rule (shared with the Statistics tab): with FOV mode
@@ -827,7 +828,7 @@ class _BarCollector:
                     # shows well + set and the bar just its timepoint;
                     # otherwise the bar carries well + set on one line.
                     if req.multi_tp and req.group_mode == "well":
-                        disp = f"t={tp_str}"
+                        disp = timepoint_label(tp_str)
                     else:
                         disp = gk_well
                     gk = gk_well if req.group_mode == "well" else tp_str
@@ -839,7 +840,7 @@ class _BarCollector:
             color = color_for_well(label)
             well_disp = ctx.runtime.barplot.well_display_label(label)
             if req.multi_tp and req.group_mode == "well":
-                display = f"t={tp_str}"
+                display = timepoint_label(tp_str)
             else:
                 display = well_disp
             gk = well_disp if req.group_mode == "well" else tp_str
@@ -1259,7 +1260,7 @@ def collect_bar_items_for_group(
             # Labels stay single-line: cluster headers show the primary
             # identity; per-bar labels show the secondary.
             if multi_tp and group_mode == "well":
-                display = f"t={tp_str}"
+                display = timepoint_label(tp_str)
                 gk = base_display
             elif multi_tp and group_mode == "timepoint":
                 display = base_display
@@ -1435,7 +1436,7 @@ def collect_bar_items_fov_pooled(
         for t in target_ts:
             items.append(BarItem(
                 key=f"t{t:.4g}",
-                display=f"t={_rescale_tp(t, _tp_rescale)} h",
+                display=timepoint_label(_rescale_tp(t, _tp_rescale)),
                 color=color_for_well("A01"),
                 mean=float("nan"), spread=0.0, has_mean=False,
                 frac=float("nan"), frac_spread=0.0, has_frac=False,
@@ -1469,7 +1470,7 @@ def collect_bar_items_fov_pooled(
                 matched = pt
                 break
         color = _WELL_COLORS[i % len(_WELL_COLORS)]
-        display = f"t={_rescale_tp(t, _tp_rescale)}"
+        display = timepoint_label(_rescale_tp(t, _tp_rescale))
         if matched is None:
             items.append(BarItem(
                 key=f"t{float(t):.4g}", display=display, color=color,

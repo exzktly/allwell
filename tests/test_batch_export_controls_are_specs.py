@@ -90,14 +90,29 @@ def test_the_channel_and_property_rows_write_the_pair_the_run_reads(qtbot, name,
     panel = _panel(qtbot, name)
     channel, prop = getattr(panel, attr), getattr(panel, f"{attr}_metric")
     pick = panel._picks[attr]
-    assert channel.currentText() == pick.channel and prop.currentText() == pick.metric
+    assert channel.currentText() == pick.channel.upper() and prop.currentText() == pick.metric
     prop.setCurrentText("Total Intensity")
     assert pick.metric == "Total Intensity"
     assert panel._selected_export_metric_key(attr) == "total_intensity"
     panel._ctx.state.channel.fluor_channels = ["gfp", "mcherry"]
     panel._refresh_channel_combos()
-    channel.setCurrentText("mcherry")
+    # Written as every other page writes a channel, the token kept as the value (UX review U10).
+    assert [channel.itemText(i) for i in range(channel.count())] == ["GFP", "MCHERRY"]
+    channel.setCurrentText("MCHERRY")
     assert pick.channel == "mcherry" and panel._export_val_col_for(attr) == "mcherry_total_intensity"
+
+
+def test_a_ratio_s_label_is_listed_as_it_was_written(qtbot):
+    """Only a channel's token is written upper-case ("gfp" → "GFP"). A ratio's label is already how the user wrote
+    it, and upper-casing it too turned "GFP/mCherry [my ratio]" into "GFP/MCHERRY [MY RATIO]"."""
+    from types import SimpleNamespace
+
+    panel = _panel(qtbot)
+    panel._ctx.state.channel.fluor_channels = ["gfp", "mcherry"]
+    panel._ctx.state.channel.ratio_metrics = [SimpleNamespace(display_label=lambda: "GFP/mCherry [my ratio]")]
+    panel._refresh_channel_combos()
+    channel = panel._line_channel_cb
+    assert [channel.itemText(i) for i in range(channel.count())] == ["GFP", "MCHERRY", "GFP/mCherry [my ratio]"]
 
 
 def test_a_ratio_channel_leaves_the_property_one_entry_and_a_real_one_gets_the_list_back(qtbot):
@@ -211,7 +226,7 @@ def test_the_scatter_axis_rows_write_the_pairs_the_run_snapshots(qtbot):
     panel._ctx.state.channel.fluor_channels = ["gfp", "mcherry"]
     panel._refresh_pick_channels(panel._axis_attrs)
     x, y = panel._axis_attrs
-    panel._sc_agg_x_cb.setCurrentText("mcherry")
+    panel._sc_agg_x_cb.setCurrentText("MCHERRY")
     panel._sc_agg_metric_x_cb.setCurrentText("Total Intensity")
     assert panel._picks[x].channel == "mcherry" and panel._picks[x].metric == "Total Intensity"
     assert panel._scatter_metric_key(x) == "total_intensity"

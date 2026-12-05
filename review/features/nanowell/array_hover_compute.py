@@ -23,6 +23,7 @@ import numpy as np
 from review.domain.nanowell_rim_focus import MEASURABLE, OUT_OF_FOCUS, REFERENCE_PERCENTILE, MIN_SITES
 from review.features.nanowell._array_key import state_word
 from review.features.nanowell.size_class_compute import breakdown_items, breakdown_why
+from util.timepoint import hours_label
 
 #: The fold-change and rate columns the card writes, as (column, words); a channel's are added per channel.
 _DERIVED = (("count_fc", "count fold change"), ("log2_count_fc", "log₂ count fold change"),
@@ -149,7 +150,7 @@ def hover_text(row: dict | None, site, *, timepoint: str, value=None, label: str
     if row is not None and _number(row.get("nw_ring")) is not None:
         head += f" (ring {int(_number(row['nw_ring']))})"
     hours = _number(row.get("time_h")) if row is not None else None
-    lines.append(f"{head} · {timepoint}" + (f" ({hours:.3g} h)" if hours is not None else ""))
+    lines.append(f"{head} · {timepoint}" + (f" ({hours_label(hours)})" if hours is not None else ""))
     if row is None:
         lines.append(f"State: {state_word(state)}" if state else "State: unknown")
         lines.append("The nanowell table has no row for it at this timepoint.")

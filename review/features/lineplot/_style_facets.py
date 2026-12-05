@@ -35,14 +35,14 @@ def style_facets() -> dict[str, FigureFacets]:
                     "The cell number format is the heat map's; this figure prints no cell values."
                 ),
                 "colour_limits": (
-                    "No colour bar here: the series are keyed by a legend, so a colour range would move nothing."
+                    "No color bar here: the series are keyed by a legend, so a color range would move nothing."
                 ),
                 "group_labels": (
                     "``group_label_size`` sizes the bar plot's timepoint group labels (``barplot/renderer.py``); "
                     "nothing here reads it."
                 ),
                 "scatter_density": (
-                    "Density colouring and gates belong to the per-cell scatter alone."
+                    "Density coloring and gates belong to the per-cell scatter alone."
                 ),
             },
         ),

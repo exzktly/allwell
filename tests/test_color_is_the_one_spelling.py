@@ -1,12 +1,15 @@
 """What a user reads in the application spells it "Color" (ARCHITECTURE.md §8, *Seven rules*, rule 7, #1375).
 
 The tracker's decision: one spelling in everything the interface shows — a label, a button, a menu, a tooltip, a
-status line, a dialog. The code's identifiers, its comments and the documents keep whatever spelling they have;
-the rule is about the interface. A site is "colour" in any form (Colour, colours, coloured, colouring) inside a
-string handed to a widget's text or tooltip — the calls the sentence-case guard reads, the helpers that pass a
-label on, and the tooltip, status, title and dialog calls — or held in a module constant whose name says it is
-words for the screen (``…_TIP``, ``…_TOOLTIP``, ``…_HELP``, ``…_TEXT``). A string with no space and an underscore
-in it is a key, not words, and is not read.
+status line, a dialog, a figure's note. The code's identifiers, its comments and the documents keep whatever
+spelling they have; the rule is about the interface. A site is "colour" in any form (Colour, colours, coloured,
+colouring) in any string the code holds, outside a docstring and a style sheet's comment: words reach the screen
+through a ``ControlSpec``'s label, a ``place=`` section name, a figure's ``ax.text``, an exception's message and a
+log line as well as through the widget calls, and a guard that read only the widget calls and the ``…_TIP`` /
+``…_TEXT`` constants missed 102 sites that way (UX review U10) — "Colour & split" on Plotting's band beside a
+Properties section named "Colours", in the one app. A string with no space that is lower case, digits, ``_``, ``/``
+and ``.``, or an object name in camel case, is a key — a state field, a settings path, a widget's name — not words, and is not read: renaming one would orphan what
+was saved under it.
 """
 
 from __future__ import annotations
@@ -25,11 +28,41 @@ _SHOWN = {"setToolTip", "setStatusTip", "setWhatsThis", "addItem", "addItems", "
 _WORDS_CONSTANT = re.compile(r"(_TIP|_TOOLTIP|_HELP|_TEXT)S?$")
 
 
+_KEY = re.compile(r"^[a-z0-9_/.]+$")
+#: An object name or a class-style key ("ImageTableColourKey", "ColourPage:"): a lower-case letter before a capital.
+_CAMEL = re.compile(r"[a-z][A-Z]")
+
+
 def _is_words(value: str) -> bool:
-    return bool(_COLOUR.search(value)) and not (" " not in value and "_" in value)
+    if not _COLOUR.search(value):
+        return False
+    if " " in value:
+        return True
+    return not ("_" in value or _KEY.match(value) or _CAMEL.search(value))
+
+
+def _docstrings(tree: ast.Module) -> set[int]:
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                out.add(id(first.value))
+    return out
 
 
 def find(_path: str, tree: ast.Module):
+    docs = _docstrings(tree)
+    for node in ast.walk(tree):
+        # A style sheet's comment (``/* … */``) is read by no one but the next maintainer.
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs
+                and "/*" not in node.value and _is_words(node.value)):
+            yield node
+
+
+def _find_in_widget_calls(_path: str, tree: ast.Module):
+    """The narrower reading this guard began with: strings handed to a widget's text or tooltip, and the
+    ``…_TIP`` / ``…_TEXT`` constants. :func:`find` reads every string, which includes all of these."""
     takers = _SHOWN | set(_labels.TEXT_ARG) | set(_labels.HELPERS)
     for node in ast.walk(tree):
         roots = []
@@ -59,3 +92,5 @@ def test_the_interface_spells_it_color():
 
 def test_a_key_is_not_words():
     assert _is_words("Colour map") and _is_words("the colours") and not _is_words("colour_limits")
+    assert _is_words("Colours") and _is_words("Recolour") and not _is_words("colour")
+    assert not _is_words("segmentation/colour/") and not _is_words("ImageTableColourKey")

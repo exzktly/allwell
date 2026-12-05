@@ -28,6 +28,7 @@ from review.domain.sample_variables import NAME_JOIN
 # here, so there is no cycle to work around — and a deferred feature import
 # that is not breaking a cycle is one the budget guard counts for nothing.
 from review.features.response.response_compute import FIT_NONE, fit_response
+from util.timepoint import label as timepoint_label
 
 #: Why a member could not be given an x. Each is a different mistake with a
 #: different fix, so they are distinguished rather than pooled into "no value".
@@ -265,13 +266,13 @@ def omission_caption(data: ResponseData, *, rescale=None) -> str:
         names = ", ".join(data.non_numeric[:3])
         parts.append(f"{len(data.non_numeric)} off-scale: {names}")
     if data.control_gaps:
-        names = ", ".join(f"{m} t={_tp(t)}" for m, t in data.control_gaps[:3])
+        names = ", ".join(f"{m} {timepoint_label(_tp(t))}" for m, t in data.control_gaps[:3])
         more = (f" and {len(data.control_gaps) - 3} more"
                 if len(data.control_gaps) > 3 else "")
         parts.append(f"{len(data.control_gaps)} without a control "
                      f"({names}{more})")
     if data.zero_control:
-        names = ", ".join(f"{m} t={_tp(t)}" for m, t in data.zero_control[:3])
+        names = ", ".join(f"{m} {timepoint_label(_tp(t))}" for m, t in data.zero_control[:3])
         more = (f" and {len(data.zero_control) - 3} more"
                 if len(data.zero_control) > 3 else "")
         parts.append(f"{len(data.zero_control)} not divisible: the control "
@@ -311,7 +312,7 @@ def empty_reason(data: ResponseData, *, variable_chosen: bool = True,
     if data.has_points():
         return ""
     if not variable_chosen:
-        return "Pick a Number variable under X to plot against."
+        return "Pick a Number variable under Curves › X to plot against."
     name = data.variable_name or "that variable"
     if not timepoints_chosen:
         return "No timepoints selected — tick at least one under Timepoints."

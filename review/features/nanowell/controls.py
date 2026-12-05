@@ -32,6 +32,7 @@ from review.features.nanowell.moving_compute import MAX_WINDOW
 from review.features.nanowell.series_compute import baseline_at, baseline_timepoint
 from review.features.nanowell import qc_view
 from review.features.nanowell import display_range_view
+from util.timepoint import hours_label
 
 #: The views the page draws, in the order the switch lists them.
 VIEWS = (("distribution", "Distribution"), ("qc", "QC"), ("array", "Array"), ("trajectories", "Trajectories"),
@@ -130,7 +131,7 @@ def timepoint_text(tp: str, times_h: dict) -> str:
     """How the timepoint control names *tp*: by its hours, as the Plotting tabs' control does (``24 h``), or by its
     own name when the acquisition record gives it no time."""
     hours = times_h.get(tp)
-    return f"{hours:g} h" if isinstance(hours, (int, float)) and hours == hours else str(tp)
+    return hours_label(hours) if isinstance(hours, (int, float)) and hours == hours else str(tp)
 
 
 def baseline_moving_greyed(st, column: str | None) -> str | None:

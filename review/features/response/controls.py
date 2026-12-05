@@ -16,6 +16,7 @@ checkbox pages (``inspector_pages.open_multi_select``) through the controller's 
 
 from __future__ import annotations
 
+from util.timepoint import label as timepoint_label
 from typing import Any
 
 from ui.controls import spec as k
@@ -75,7 +76,7 @@ class ResponseStore:
                 for v in rc.series_variables(self.ctx) if v.id != on_x]
 
     def timepoint_options(self) -> list[Option]:
-        return [Option(tp, tp) for tp in sorted(rc._tp_state(self.ctx).keys(), key=float)]
+        return [Option(tp, timepoint_label(tp)) for tp in sorted(rc._tp_state(self.ctx).keys(), key=float)]
 
     def read(self, path: str) -> Any | None:
         if path.startswith("fc."):

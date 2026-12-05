@@ -226,8 +226,10 @@ _SPECS_OUTPUT: tuple[ControlSpec, ...] = (
 )
 
 def _channel_options(attr: str):
+    """The Channel list of the pair kept under *attr*: each channel's token as the value, written as every other page
+    writes a channel ("GFP", not the token "gfp"); a ratio's label is already written that way."""
     def options(s: PanelStore) -> list[Option]:
-        return [Option(name, name) for name in s.panel._channel_options_for(attr)]
+        return [Option(name, name.upper()) for name in s.panel._channel_options_for(attr)]
     return options
 
 

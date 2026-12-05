@@ -2343,6 +2343,7 @@ review/
 │   │                 _common.py, _line_series_runner.py,
 │   │                 _destinations.py (gallery + PowerPoint),
 │   │                 _panels.py (which panels, what axes),
+│   │                 _modes.py (each mode's name and order),
 │   │                 _cell_rows.py (the raw rows behind a figure)
 │   │                 variable_select_panel.py + _variable_groups.py
 │   │                   (group members chosen by sample variable)
@@ -2707,7 +2708,7 @@ and registers every centre page. The current page-list:
 | Inspect | **Image Browser** | Segmentation / Image Table / Cell Browser / Playground |
 | Inspect | **Review CSV** | — |
 | Output | **Saved Plots** | — (the plot gallery; decorates every plot card with a "save to gallery" button, and exports the gallery as a PDF report or a PowerPoint deck — each chart as editable shapes, each Image Table grid as one editable group per field of view) |
-| Output | **Batch Export** | — (one figure + CSV per export group, in six modes — Line, Bar, Scatter cells, Scatter aggregate, Response, Nanowells — and optionally into the Saved Plots gallery and a PowerPoint deck as well as into files) |
+| Output | **Batch Export** | — (one figure + CSV per export group, in six modes — Bar Plots, Line Graphs, Response Curves, Scatter Plot (cells), Scatter Plot (aggregate), Nanowells, each called by the Plotting page it exports and listed in Plotting's order (`batch_export/_modes.py`) — and optionally into the Saved Plots gallery and a PowerPoint deck as well as into files) |
 
 **Plotting** is a `NamedPageStack`; **Image Browser** (`QTabWidget`: the unified
 home for the disparate image-review surfaces — the review-image **Segmentation**
@@ -3179,7 +3180,7 @@ shifts the content below it. `register_page_tabs` mounts a bar and
 register *after* its page is current, so registering also shows it.
 
 Plotting's bar is a standalone `QTabBar` and simply moves; so is Batch Export's
-Line / Bar / Scatter (cells) / Scatter (aggregate) selector, which is a page
+mode selector, which is a page
 selector like any other and reaches the band the same way, and so is the
 Nanowells page's view switch (`nanowell/tab_view.build_view_bar`: Distribution,
 Array, Trajectories, Position, Extremes, Identity, Statistics). Those views stay
@@ -5251,8 +5252,12 @@ for repaints.
 The page takes a set of **export groups** — defined in its own left-hand plate
 editor, persisted in `persistence.json`, and deliberately not the Sample
 Definition replicate sets — and writes one figure and one CSV per group. Its
-modes are a page selector on the shell band, in the order `tab_view._MODES`
-declares them: Line, Bar, Scatter (cells), Scatter (aggregate), Response. Each
+modes are a page selector on the shell band, named and ordered by
+`batch_export/_modes.MODES`: each is called by the Plotting page it exports, in
+Plotting's order — Bar Plots, Line Graphs, Response Curves, Scatter Plot (cells),
+Scatter Plot (aggregate), Nanowells — and `_mode_title` reads the same table, so
+the mode bar and the page title cannot name one plot two ways
+(`tests/test_batch_export_modes_are_called_what_plotting_calls_them.py`). Each
 is a `BatchExportPanel` subclass sharing that base's group editor, output
 settings and job runner, and each declares two things about itself — the
 `_SOURCE_TAB` whose figure it exports, and a `_mode_key()` that names it in a

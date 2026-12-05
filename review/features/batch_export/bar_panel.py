@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
     _bar_render_items,
@@ -114,7 +115,7 @@ class BarBatchExportPanel(BatchExportPanel):
         super().__init__(ctx, parent, use_sidebar_groups=use_sidebar_groups)
 
     def _mode_title(self) -> str:
-        return "Bar"
+        return _modes.label("bar")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
         self._build_output_header_and_io(output)

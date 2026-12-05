@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
     WELL_COLORS,
@@ -188,7 +189,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         super().__init__(ctx, parent, use_sidebar_groups=use_sidebar_groups)
 
     def _mode_title(self) -> str:
-        return "Scatter (cells)" if self._scatter_mode == "cells" else "Scatter (aggregate)"
+        return _modes.label("scatter_cells" if self._scatter_mode == "cells" else "scatter_agg")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
         self._build_output_header_and_io(output)

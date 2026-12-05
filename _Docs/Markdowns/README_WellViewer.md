@@ -4645,7 +4645,7 @@ the same frame, with no dividing lines between them.
 
 The page's own tabs — *Bar Plots · Line Graphs · Scatter Plot · …*, *Image
 Table · Segmentation · Cell Browser · Playground*, or Batch Export's modes
-*Line · Bar · Scatter (cells) · Scatter (aggregate) · Response* — are the first
+*Bar Plots · Line Graphs · Response Curves · Scatter Plot (cells) · …* — are the first
 row inside the page panel, above its controls. Pages without sub-tabs
 (Statistics, Spatial, smFISH, Review CSV, Saved Plots) start with their
 controls. In Split View each pane carries its own row of tabs at its top
@@ -8695,7 +8695,7 @@ per-nucleus rows behind every plot.
 the way to look at each. Two lists, because they are two kinds of thing — and
 on a nanowell plate a third, the subsets saved on the Nanowells page:
 
-- **Saved cell sets** — cells saved by name with **Lasso cells** on a Spatial
+- **Cell sets** — cells saved by name with **Lasso cells** on a Spatial
   map or a Multivariate projection. A set is a fixed list of cells. Each row
   gives its size and wells, where it was drawn, and every place it is in force
   now (*Excluded from analysis*, *Highlighted on Scatter*, *Shown in Cell
@@ -8929,9 +8929,10 @@ points. The bar and line batch panels also expose the same
 panel-local state so a batch run isn't tied to whatever the on-screen
 plot has set.
 
-Pick the mode from the tabs at the top of the page — *Line · Bar ·
-Scatter (cells) · Scatter (aggregate) · Response · Nanowells*, where every other page's tabs are.
-The page is titled with the mode (*Batch Export · Bar*); **Sync from app** beside
+Pick the mode from the tabs at the top of the page — *Bar Plots · Line Graphs ·
+Response Curves · Scatter Plot (cells) · Scatter Plot (aggregate) · Nanowells*, where every other page's tabs are.
+Each mode is called by the Plotting page it exports, in Plotting's order.
+The page is titled with the mode (*Batch Export · Bar Plots*); **Sync from app** beside
 the title replaces the export groups with the app's replicate sets, and
 **Export** starts the run. Below it, the **Groups** card (with **Clear all**,
 **Quick setup** and **Add group** in its header) sits beside the **Output** card,
@@ -8943,7 +8944,7 @@ the plot. (Datasets analysed before this carried a separate set per mode; those
 are merged on first open, with a group appearing in more than one of them kept
 just once.)
 
-**Bar** draws each group's [Bar Plots](#bar-plots) figure. Its **Mean panel
+**Bar Plots** draws each group's [Bar Plots](#bar-plots) figure. Its **Mean panel
 display** chooses how the top panel draws each column — **Bars**, **Beeswarm**,
 **Violin** (with its own **Violin smoothing**) or **Histogram** (with its own
 **Histogram bins**, 2–200, default 30) — independently of what the tab shows,
@@ -8952,7 +8953,7 @@ tab's: every column's bars sum to 1, on one set of bins and one width scale per
 figure, log-spaced when the run's Value row sets a log scale (or the plot's
 Appearance tab does).
 
-**Response** exports the [Response Curves](#response-curves) figure one group at
+**Response Curves** exports the [Response Curves](#response-curves) figure one group at
 a time: a curve per timepoint (and per series value, if you pick a series
 variable) plotted against a Number sample variable, with the same fit models the
 tab offers. The panel carries its own Channel and Property — including *Fraction
@@ -8994,7 +8995,7 @@ to the figure's view and metric.
 
 Fold change is a setting the Response panel does not carry: response
 curves normalise through the shared fold-change setting on the plotting band,
-the same one the tabs use, so set it there. Line, Bar and Scatter keep their own; Nanowells measures a
+the same one the tabs use, so set it there. Line Graphs, Bar Plots and Scatter Plot keep their own; Nanowells measures a
 fold change against the baseline chosen on its panel.
 
 Groups are built on a **plate map**, the same plate control used everywhere else

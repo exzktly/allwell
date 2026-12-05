@@ -169,7 +169,7 @@ def set_combo_values_sectioned(combo: object, sections: list[tuple[str, list[str
                 # item data — the flags a QStandardItemModel keeps at ``Qt.UserRole - 1`` — rather than through a
                 # ``model.item()`` wrapper: a QStandardItem is no QObject, so the binding is never told it was
                 # freed, and a stale wrapper can come back for whatever Qt puts at its address next (CLAUDE.md
-                # §7.10 #7; the suspected cause of review row G8's one-off ``QWidget.event(QStandardItem)``).
+                # §7.10 #7; the suspected cause of #1385 review row G8's one-off ``QWidget.event(QStandardItem)``).
                 if hasattr(combo, "setItemData"):
                     combo.setItemData(row, int(Qt.ItemFlag.NoItemFlags.value), Qt.UserRole - 1)
                     combo.setItemData(row, "header", Qt.UserRole + 1)

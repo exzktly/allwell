@@ -204,9 +204,16 @@ class RunEvidence:
         """The failure text for a run something other than the user ended, or
         ``None`` when the stream holds no such evidence.
 
-        Asked only of a run the user neither stopped nor suspended: a suspend
-        marker on such a run is a signal this app did not send, whatever its
-        source, and the cause is named when the scheduler or the driver said it.
+        Asked only of a run the user neither stopped nor suspended through the
+        run's own Stop or Suspend. A suspend marker on such a run is a SIGTERM
+        the run did not ask for: when the run is a step of a granted node, most
+        often that node's job ending under it — the node's own script releasing
+        it (idle, or this app's heartbeat gone quiet), a Release pressed in
+        Manage Remotes, or the scheduler ending the node's job — and otherwise
+        a time limit, a preemption or an administrator. The cause is named when
+        slurmstepd, the driver or the granted node's own record said it; only
+        when none did is the run said to have ended on a signal this app did
+        not send.
 
         *node_ended* is asked, with the cancelled job's id, when slurmstepd named
         no cause: it returns why the granted node that job is a step of ended

@@ -849,11 +849,31 @@ def _axis_column_names(name_x: str, name_y: str) -> tuple[str, str]:
     return f"{name_x}_x", f"{name_y}_y"
 
 
+#: What **Save plot data…** says on a Scatter page drawing nanowells. Both Scatter exporters collect cells; under
+#: Observations: Nanowells the figure draws nanowells (well medians over them on the aggregate page), so a cell CSV
+#: written beside it would describe a population the figure does not show, under a "Exported N datapoint(s)" status.
+SCATTER_EXPORT_NOT_NANOWELLS = (
+    "This Scatter figure draws nanowells (Observations: Nanowells), and Save plot data writes cell data, which "
+    "would not match it. Nothing was exported. Switch Observations to Cells to export what that figure draws.")
+
+
+def _scatter_draws_nanowells(ctx) -> bool:
+    """Whether the Scatter pages draw nanowells now — the question their redraw asks
+    (``scatter._observations.sync_controls``), asked of the same leaf."""
+    from review.core.observation_band import effective_observations
+    from review.domain.observation import NANOWELLS
+
+    return effective_observations(ctx, "Scatter Plot") == NANOWELLS
+
+
 def export_scatter_data(ctx) -> None:
     """Export scatter plot data to CSV."""
     from review.core.channel_state_controller import get_fluor_gate
     if ctx.widgets.get_or_none("_scatter_canvas") is None:      # the tab is not built
         _warn(ctx.window, "Export", "Select channels and timepoint first.")
+        return
+    if _scatter_draws_nanowells(ctx):
+        _warn(ctx.window, "Export", SCATTER_EXPORT_NOT_NANOWELLS)
         return
     ch_x_entry = _scatter_axis_channel(ctx, "x")
     ch_y_entry = _scatter_axis_channel(ctx, "y")
@@ -954,6 +974,9 @@ def export_scatter_data(ctx) -> None:
 
 def export_scatter_agg_data(ctx) -> None:
     """Export aggregate scatter plot data to CSV."""
+    if _scatter_draws_nanowells(ctx):
+        _warn(ctx.window, "Export", SCATTER_EXPORT_NOT_NANOWELLS)
+        return
     try:
         stat_x, stat_y = _scatter_agg_stats(ctx)        # from each axis's (channel, property) on the Axes page
 

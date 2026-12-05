@@ -9,7 +9,7 @@ No business logic: it reads and writes a selection dict the caller owns and
 calls back into the caller's controller. The dict is read through a getter at every change, never captured
 when the page opens: the page stays open in the inspector while the user clicks wells, and a well click
 (``controller.update_scatter_menus``) puts a new dict in the runtime, so a captured one is written to after
-nothing reads it (review row A1).
+nothing reads it (#1385 review row A1).
 """
 
 from __future__ import annotations

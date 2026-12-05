@@ -4,7 +4,7 @@ A ``QStandardItem`` is no QObject, so the binding is never told when Qt frees it
 ``clear()`` and refill. The wrapper Python still holds then answers for whatever Qt allocates at that address next: CI
 saw ``TypeError: QWidget.event called with wrong argument types: QWidget.event(QStandardItem)`` raised from
 ``ControlBand.event`` on PR #1386, after the choice adapter greyed an option through ``model().item(row)``. The same
-shape had been suspected before (``review/core/ui_helpers.py``, review row G8). Read and write an item's data and flags
+shape had been suspected before (``review/core/ui_helpers.py``, #1385 review row G8). Read and write an item's data and flags
 through the combo instead — ``setItemData(row, flags, Qt.UserRole - 1)`` greys it — or through a ``QModelIndex``.
 
 CLAUDE.md §7.10 #7 is the same rule for ``QLayoutItem``.

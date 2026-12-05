@@ -1,4 +1,4 @@
-"""A converter's short fields are wide enough for what they show at every text size (review row F10).
+"""A converter's short fields are wide enough for what they show at every text size (#1385 review row F10).
 
 The three converters fixed their short fields at 48 pixels, which holds "auto" at the desk's text size and not at a
 larger one: at a UI scale of 1.25 the field had 26 pixels of room for 33 and read "a…". ``widgets.field_fit``

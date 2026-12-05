@@ -129,6 +129,24 @@ class _Row(QTreeWidgetItem):
         return self.text(col).lower() < other.text(col).lower()
 
 
+class _FolderTree(QTreeWidget):
+    """The folders' tree, calling ``on_resized`` after each resize of its own.
+
+    A resize override rather than an event filter: a filter on the tree would run Python for every event it receives
+    (hover, paint, timers) to see the one kind it wants, and it would see that one before the tree had resized its
+    viewport, so a decision read from the viewport's width would use the previous width. Here the base class has laid
+    out the viewport and scroll bars by the time ``on_resized`` runs.
+    """
+
+    def __init__(self, parent: QWidget | None, on_resized) -> None:
+        super().__init__(parent)
+        self._on_resized = on_resized
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().resizeEvent(event)
+        self._on_resized()
+
+
 class RemoteStorageDialog(QDialog):
     """Browse and clean up one host's ``datasets/`` and ``runs/`` folders.
 
@@ -163,7 +181,9 @@ class RemoteStorageDialog(QDialog):
         layout.addWidget(self._summary)
 
         folders = Card("Folders on the server", self)
-        self._tree = QTreeWidget(folders)
+        self._compact = False
+        self._wanted_width = 0
+        self._tree = _FolderTree(folders, self._fit_columns)
         self._tree.setColumnCount(len(COLUMNS))
         self._tree.setHeaderLabels(list(COLUMNS))
         self._tree.setRootIsDecorated(False)
@@ -178,9 +198,6 @@ class RemoteStorageDialog(QDialog):
         from widgets.two_line_delegate import TwoLineDelegate
         self._two_line = TwoLineDelegate(self._tree)
         self._plain = self._tree.itemDelegateForColumn(0)
-        self._compact = False
-        self._wanted_width = 0
-        self._tree.installEventFilter(self)
         folders.body().addWidget(self._tree, 1)
 
         # The selected folders' commands, shown once a folder is selected, on one line at any width: those that do not
@@ -232,16 +249,9 @@ class RemoteStorageDialog(QDialog):
 
     # ── the folders' two forms ──────────────────────────────────────────
 
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
-        from PySide6.QtCore import QEvent
-
-        if obj is self._tree and event.type() == QEvent.Resize:
-            self._fit_columns()
-        return super().eventFilter(obj, event)
-
     def _fit_columns(self) -> None:
         """A table while the tree has room for its columns, two-line rows (the first column alone, its header hidden)
-        while it has not."""
+        while it has not. Called by :class:`_FolderTree` after each resize of the tree, and once the rows are filled."""
         compact = bool(self._wanted_width) and self._tree.viewport().width() < self._wanted_width
         if compact == self._compact:
             return

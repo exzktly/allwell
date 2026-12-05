@@ -66,6 +66,7 @@ from review.domain.heatmap_metrics import (  # noqa: F401
 )
 from review.features.heatmap._observations import nanowell_grid
 from review.core.plot_style import forget_renderer_marks, own_xtick_angle
+from review.core.figure_fit import mark_cell_value
 
 # Selection-rectangle outline. Deliberately its own colour, not
 # ``theme.Colors.danger`` — ``danger`` already marks the drag-reorder
@@ -939,7 +940,7 @@ def _draw_heatmap(ctx) -> None:
         _drag_labels = ax.get_xticklabels() if _kind == "col" else ax.get_yticklabels()
         for _i, _lbl in enumerate(_drag_labels):
             if _i == _src:
-                _lbl.set_color(_title_fg)        # the figure's own strongest ink: readable on its ground (row G9)
+                _lbl.set_color(_title_fg)        # the figure's own strongest ink: readable on its ground (#1385 review row G9)
                 _lbl.set_fontweight("bold")
             elif _over is not None and _i == _over and _over != _src:
                 _lbl.set_color(theme.Colors.danger)
@@ -970,23 +971,25 @@ def _draw_heatmap(ctx) -> None:
         draw_error = show_error and math.isfinite(e)
         value_y = r - 0.20 if draw_error else r - 0.05
         name_y = r + 0.34 if draw_error else r + 0.32
-        ax.text(
+        # The cell's three lines are its values (``figure_fit.mark_cell_value``): too crowded to read at the card's
+        # size, they are made smaller together and then hidden with a note, never written over each other.
+        mark_cell_value(ax.text(
             c, name_y, text,
             ha="center", va="center",
             fontsize=theme.PlotType.micro, color=ink, alpha=0.8,
-        )
-        ax.text(
+        ))
+        mark_cell_value(ax.text(
             c, value_y, _format_cell_value(v, metric, value_fmt),
             ha="center", va="center",
             fontsize=theme.PlotType.small, color=ink,
-        )
+        ))
         if draw_error:
-            ax.text(
+            mark_cell_value(ax.text(
                 c, r + 0.06,
                 f"± {_format_cell_error(e, metric, value_fmt)}",
                 ha="center", va="center",
                 fontsize=theme.PlotType.micro, color=ink, alpha=0.85,
-            )
+            ))
 
     # Selection rectangles.
     selected = set(ctx.state.selection.selected_wells or set())
@@ -1422,7 +1425,7 @@ def _update_drag_label_colors(ctx) -> None:
     # The figure's own inks, for whichever ground it is drawn on (screen or publication): a label at rest is the
     # muted ink every tick label takes (``plot_style._style_axis_typography``) — it was reset to black, unreadable
     # on the dark card — and the one being dragged the strongest ink, in bold. A single colour cannot read at
-    # 4.5 : 1 on both grounds; the accent's pressed shade read 2.6 on the card (review row G9).
+    # 4.5 : 1 on both grounds; the accent's pressed shade read 2.6 on the card (#1385 review row G9).
     from review.core.plot_style import tokens_for
     _bg, title_fg, muted_fg, _grid, _spine = tokens_for(ax)
     for lbl in ax.get_xticklabels():

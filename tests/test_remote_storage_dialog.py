@@ -245,3 +245,45 @@ def test_a_folder_in_use_says_why_in_its_tooltip(qtbot, staged):
     assert busy.text(6) == "In use"
     assert "\nIn use: its heartbeat was touched " in busy.toolTip(6)
     assert "In use" not in idle.toolTip(6)
+
+
+def test_the_folders_tree_carries_no_python_event_filter(qtbot, staged, monkeypatch):
+    """The two-line form follows the tree's width from the tree's own resize, not from a Python event filter: a filter
+    runs Python for every event the tree receives (hover, paint, timers), the kind removed as a suspected crash site."""
+    from PySide6.QtCore import QObject
+
+    host, _ = staged
+    installed = []
+    original = QObject.installEventFilter
+
+    def spy(watched, filter_obj):
+        installed.append((type(watched).__name__, type(filter_obj).__name__))
+        return original(watched, filter_obj)
+
+    monkeypatch.setattr(QObject, "installEventFilter", spy)
+    dlg = _open(qtbot, host)
+    monkeypatch.setattr(QObject, "installEventFilter", original)
+    on_the_dialog = [pair for pair in installed if pair[1] == "RemoteStorageDialog"]
+    assert on_the_dialog == [], f"the dialog filters the events of {on_the_dialog}"
+    assert type(dlg).eventFilter is rsd.QDialog.eventFilter, "RemoteStorageDialog overrides eventFilter"
+
+
+def test_the_folders_turn_two_line_as_the_dialog_narrows_and_back_as_it_widens(qtbot, staged):
+    """Resizing the dialog itself (not pinning the tree's width) is what a user does; the form follows it both ways."""
+    host, _ = staged
+    dlg = _open(qtbot, host)
+    dlg.setModal(False)
+    dlg.show()
+    qtbot.waitExposed(dlg)
+    tree = dlg._tree
+    assert dlg._wanted_width > 0
+    dlg.resize(dlg._wanted_width + 400, 560)
+    qtbot.waitUntil(lambda: tree.viewport().width() >= dlg._wanted_width, timeout=2_000)
+    assert not dlg._compact and not tree.isHeaderHidden() and not tree.isColumnHidden(1)
+    dlg.setMinimumWidth(0)
+    dlg.resize(max(dlg.minimumSizeHint().width(), 200), 560)
+    qtbot.waitUntil(lambda: tree.viewport().width() < dlg._wanted_width, timeout=2_000)
+    assert dlg._compact and tree.isHeaderHidden() and tree.isColumnHidden(1)
+    dlg.resize(dlg._wanted_width + 400, 560)
+    qtbot.waitUntil(lambda: tree.viewport().width() >= dlg._wanted_width, timeout=2_000)
+    assert not dlg._compact and not tree.isHeaderHidden() and not tree.isColumnHidden(1)

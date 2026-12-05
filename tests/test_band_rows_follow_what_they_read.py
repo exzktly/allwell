@@ -1,4 +1,4 @@
-"""A band row reads what it opens, after the thing it reads changes underneath it (review rows B3, C4).
+"""A band row reads what it opens, after the thing it reads changes underneath it (#1385 review rows B3, C4).
 
 B3: Multivariate's "Features: N of M ›" row was re-read on a tick and a page change, never when the feature list
 was refilled for a dataset or a channel change, so it kept the last count. C4: the Plotting band's "ON threshold"

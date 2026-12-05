@@ -52,7 +52,7 @@ def test_a_converting_well_is_the_accent(qapp):
 
 def test_concatenate_s_legend_names_its_wells_colours(qapp):
     """Each legend row is the colour its wells are drawn in. Concatenate's "merged — no CSV on one side" row stayed
-    the accent while its wells turned amber, so the legend had two accent rows and no amber one (review row F2)."""
+    the accent while its wells turned amber, so the legend had two accent rows and no amber one (#1385 review row F2)."""
     from datasets.concatenate.dashboard import ConcatDashboard
 
     rows = dict((label, colour) for colour, label in ConcatDashboard()._legend_items()[1])

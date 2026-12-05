@@ -651,7 +651,7 @@ class RemoteFormDialog(QDialog):
         *on_done* is called with the page's result code first."""
         # The page's own primary was its window's default; reparented into the stack its buttons answer to this
         # window, whose default is the form's hidden primary — so it is handed over while the page is shown, and
-        # back after (review row G5: Enter on the key wizard did nothing, or clicked Generate key).
+        # back after (#1385 review row G5: Enter on the key wizard did nothing, or clicked Generate key).
         page_default = next((b for b in page.findChildren(QPushButton) if b.isDefault()), None)
         self._pages.addWidget(page)          # reparenting into the stack makes it a child widget, not a window
         self._pages.setCurrentWidget(page)
@@ -1111,7 +1111,7 @@ class SSHKeyWizardDialog(QDialog):
         dialog_chrome.fit_to_content(self, width=640, grow_only=True)
         # Enter does the primary, Use this key, once a verify has enabled it. The step buttons (Generate key, Copy,
         # Verify) are not auto-default: one that had focus took Enter from the primary, so Enter in the wizard
-        # clicked Generate key even after Verify had passed (review row G5).
+        # clicked Generate key even after Verify had passed (#1385 review row G5).
         for button in self.findChildren(QPushButton):
             if button is not self._use_btn:
                 button.setAutoDefault(False)

@@ -149,6 +149,13 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
     relaxes to "all" so a selection change isn't met with a silently-blank
     gallery (see ``collect_cells``)."""
     st = ctx.runtime.cell_browser.state
+    if not live_sync:
+        # Generate and the sidebar's Apply filters are hand-built buttons, not ACTION specs, so the binder does not
+        # flush for them: a typed *Per page* or channel colour not yet committed (a clicked macOS button takes no focus
+        # from the field) goes into the staged state here, before it is applied.
+        binder = getattr(ctx.runtime.cell_browser, "binder", None)
+        if binder is not None:
+            binder.flush_text()
     st.criteria = read_criteria(ctx)
     st.timepoints = read_timepoints(ctx)
     st.fovs = read_fovs(ctx)

@@ -276,7 +276,7 @@ def test_a_single_control_panel_offers_no_per_sample_entry(qapp):
     s = _fc_panel("single", {})
     texts = [s._fc_ctrl_combo.itemText(i) for i in range(s._fc_ctrl_combo.count())]
     assert BatchExportPanel._FC_PER_SAMPLE_LABEL not in texts
-    assert s._fc_ctrl_combo.currentText() == "No control"   # named for what it does (review row F11b)
+    assert s._fc_ctrl_combo.currentText() == "No control"   # named for what it does (#1385 review row F11b)
     assert s._fc_baseline_combo.itemText(0) == "No baseline"
 
 

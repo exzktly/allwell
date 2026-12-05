@@ -757,6 +757,7 @@ def test_the_dashed_frame_stays_on_each_panel_s_edge_when_zoomed_and_panned(page
 
 # ── Corner: a metric in each tile's corner ───────────────────────────────────────────────────────────────────────
 def test_corner_writes_each_tile_s_value_at_its_panel_s_timepoint():
+    from review.core.figure_fit import is_cell_value
     from review.features.nanowell._composite_render import TILE, corner_text
 
     comp = cc.composite(_rows())
@@ -772,6 +773,9 @@ def test_corner_writes_each_tile_s_value_at_its_panel_s_timepoint():
             assert abs(tile.x - TILE - x) < 0.1 and abs(tile.y - TILE - y) < 0.1
             written[tile.source] = text.get_text()
         assert written == {s: corner_text(corner[tp].get(s)) for s in sites}
+        # Each corner is a value written in its tile's cell, so on a card too small for them they are made smaller
+        # together and then hidden with a note (``figure_fit.mark_cell_value``), not fitted one at a time.
+        assert all(is_cell_value(t) for t in ax.texts if t.get_gid() == "nw-composite-value")
     assert corner_text(3.0) == "3" and corner_text(2.5) == "2.5" and corner_text(1.23456) == "1.23"
     assert corner_text(float("nan")) == corner_text(None) == "—"
     assert "Corner: each tile's n." in _artists(fig, "nw-composite-caption")[0].get_text()

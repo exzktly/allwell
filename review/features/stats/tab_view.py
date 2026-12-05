@@ -325,7 +325,7 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
                            binder, registry=reg)
     # The caption and its picker are one band item: the test that has no use for the picker hides the item, caption
     # too. Held by name for the phone layout's Controls sheet, which moves a caption out of its item into its form row
-    # (review row F3); the label itself moves, so a held reference follows it.
+    # (#1385 review row F3); the label itself moves, so a held reference follows it.
     for key in ("control", "var_a", "var_b"):
         reg.register(f"_stats_{key}_group", rendered[key].item)
         _register_caption(reg, key)
@@ -427,7 +427,7 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
 def _register_caption(reg, key: str) -> None:
     """Hold a picker group's caption label by name. Phone layout's Controls sheet moves the caption out of the
     group into its form row, so a caption found by searching the group is gone there and its rename is lost
-    (review row F3); the label itself moves, so a held reference follows it."""
+    (#1385 review row F3); the label itself moves, so a held reference follows it."""
     from PySide6.QtWidgets import QLabel
 
     label = reg.get(f"_stats_{key}_group").findChild(QLabel)

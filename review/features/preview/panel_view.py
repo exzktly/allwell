@@ -106,7 +106,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     reg.register("_review_image_chan_var", chan_cb)
 
     fov_menu = reg.register("_review_image_fov_menu", unlabelled("FOV"))
-    fov_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (row F11c)
+    fov_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (#1385 review row F11c)
     fov_menu.setEnabled(False)
     fov_menu.currentIndexChanged.connect(
         lambda _i: refresh_review_image_ctx(ctx)
@@ -114,7 +114,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     ctrl.add_scope("FOV", fov_menu)
 
     tp_menu = reg.register("_review_image_tp_menu", unlabelled("Timepoint"))
-    tp_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (row F11c)
+    tp_menu.setPlaceholderText(_NONE_TO_PICK)              # empty until the renderer offers values (#1385 review row F11c)
     tp_menu.setEnabled(False)
     tp_menu.currentIndexChanged.connect(
         lambda _i: refresh_review_image_ctx(ctx)
@@ -173,7 +173,9 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
 
     # Which frames the next drag-delete reaches. Sits next to the button it
     # modifies, and carries the armed scope in its own label.
-    tools_row.add(build_delete_scope_control(ctx, tools_row))
+    # The two leave the row for ⋯ together (``with_item``): a tool on the row with its scope in the menu acts on
+    # frames nobody can see.
+    tools_row.add(build_delete_scope_control(ctx, tools_row), with_item=delete_btn)
 
     # Crop cells: drag a rectangle to keep only cells whose centroid is inside.
     # Every FOV/timepoint/channel/well by default; the Crop scope control beside
@@ -205,7 +207,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # for the same reason it sits next to the button it modifies and carries the
     # armed scope in its own label — an off-screen scope silently deciding which
     # cells count is exactly what this readout exists to prevent.
-    tools_row.add(build_crop_scope_control(ctx, tools_row))
+    tools_row.add(build_crop_scope_control(ctx, tools_row), with_item=crop_btn)
 
     # ── Edit ▾ menu — the one-shot crop / reset actions ─────────────────
     edit_btn, edit_menu = make_action_menu_button(

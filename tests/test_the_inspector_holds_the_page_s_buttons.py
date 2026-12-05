@@ -103,7 +103,7 @@ def test_a_page_change_gives_the_last_page_s_buttons_back_before_the_tabs_are_fi
 
 def test_the_cap_follows_the_band_as_it_wraps(page, qtbot):  # noqa: F811
     """The cap across the inspector's top is as tall as the band. It was sized once, as the inspector opened, so a
-    band that wrapped to a second row as the page narrowed stood taller than its cap (review row C3)."""
+    band that wrapped to a second row as the page narrowed stood taller than its cap (#1385 review row C3)."""
     _loaded(qtbot, page)
     band, group = _group(page)
     group.segment("appearance").click()

@@ -118,6 +118,17 @@ class ImageTableState:
     label_color: str = "white"
     label_bg: bool = True
 
+    # What Generate makes of the layout the shelf describes: "table" draws it as
+    # the grid below, "movie" plays it over the timepoints and writes a file
+    # (``_movie``). The movie_* fields are the movie's settings, edited on the
+    # Output row above the action strip (``_output_controls``) and saved with
+    # the view state like the display options above.
+    output: str = "table"
+    movie_fps: int = 4
+    movie_fmt: str = "mp4"
+    movie_cell_size: str = "standard"
+    movie_show_time: bool = True
+
     # composite: the shelf's per-root Separate↔Overlay switch. When True the
     # channel axis collapses to a single entry (the OVERLAY_CHAN sentinel value)
     # and each cell additively blends (LUT-colored RGB summed, clipped to white)

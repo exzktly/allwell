@@ -4895,6 +4895,70 @@ Clear take the snapshot, its vector twin *and* its frame plan; taking only the
 PNG would leave the dataset folder accumulating captures for plots the gallery no
 longer lists, with nothing left to name them.
 
+#### An Image Table layout played over time: Movie output
+
+The **Output** switch above the action strip decides what **Generate** makes of
+the shelf's layout: *Table* draws it, *Movie* plays it over the timepoints into
+an MP4 (H.264) or an animated GIF, with Generate relabelled **Export movie…**.
+The movie reads `ctx.runtime.image_table.cells`, which the shelf rebuilds on
+every (debounced) edit without drawing (`build_layout.image_table_apply_spec`
+with `render=False`), so it never needs a drawn table; Generate's handler
+flushes the pending shelf edit first in both modes. Three modules, split by the
+feature naming scheme:
+
+* `image_table/_output_controls.py` — the Output row as specs: a SEGMENTED
+  *Output* and four movie settings visible only in Movie (frames per second,
+  format, cell size, the time label), bound to `ImageTableState.output` and
+  `movie_*` by their own binder (`_image_table_output_binder`) through
+  `OutputStore`, which normalises each value and, on a change of Output,
+  relabels Generate (`GENERATE_LABEL`) and redraws the shelf. The row sits inside
+  the action strip's block so it moves with Generate when a phone stacks the
+  actions at the top. MP4 is offered greyed, with its reason, when
+  `movie_compute.find_ffmpeg` finds nothing, and a saved MP4 choice is moved to
+  GIF on such a machine. The fields are saved with the display options
+  (`view_state_io._DISPLAY_DEFAULTS`), and a restore re-reads the row and
+  relabels Generate (`_refresh_output_row`). In Movie output the shelf's Fixed
+  Timepoint chip (`builder_view._build_fixed`) shows `▶ Timepoint · n of m ›`
+  in place of its value combo and opens the same tick list an axis root opens;
+  that filter is what decides the frames.
+* `image_table/_movie.py` — orchestration. `render_movie` walks the timepoints
+  `grid_layout._axis_dim_values(ctx, "timepoint")` gives (every timepoint, or the
+  ticked ones when the timepoint filter is set), moves a *copy* of each cell to
+  the frame's timepoint (`frame_cells`; the live grid is never touched), warms
+  the decode cache with the same `controller._prefetch_cell_arrays` Generate uses,
+  and renders each cell through **`export.export_cell_rgb`** — the per-cell step
+  extracted out of `_build_export_figure` so the saved figure and the movie share
+  one implementation of the overlay blend, the binary-mask fallback, the LUT and
+  colormap, the chrome and the uncorrected mark. It passes no `rendered` map:
+  `last_render` holds the arrays decoded for the Generate timepoint only, and
+  reusing them would play that one picture under every other frame's label
+  (`tests/test_image_table_movie_export.py` serves the stale map a grey no
+  timepoint has and requires it never to appear). `image_table_export_movie` is
+  what Generate calls in Movie output: `movie_refusal` (which names the shelf
+  action that fixes each refusal), the settings from `movie_options`, a save
+  dialog, then a modal cancellable `QProgressDialog` pumping the event loop per
+  frame, the pattern every Image Table export uses on the GUI thread.
+* `image_table/movie_compute.py` — Qt-free. `timepoint_axis_refusal` refuses a
+  grid whose cells already show different timepoints (a time-course laid along an
+  axis would collapse into copies of one picture); `box_for` / `fit_to_box` /
+  `tile_frame` fit every cell into one box (area-averaged, never enlarged, for the
+  brightness-parity reason `_area_pool_rgb` gives) and lay the frame out with the
+  grid's `cell_gap`; `placeholder` draws a grey cell naming what is missing, so a
+  cell with no image at some timepoint is visible in the movie rather than a black
+  square indistinguishable from a dark field, and `MovieReport` counts them for
+  the status line; `add_time_header` writes the timepoint token in a strip above
+  the grid, never over pixels. `frame_label` writes the token as the dataset names
+  it rather than through `parse_timepoint_hours`, which reads a trailing number out
+  of an opaque label (`treated_arm_2` → 2 h). `MovieWriter` streams MP4 frames
+  into an `ffmpeg` process (`libx264`, `veryfast`, CRF 18, `yuv420p`, frames padded
+  to even dimensions by `even_dims`) and holds GIF frames quantised to one byte a
+  pixel until `close`; `abort` deletes the partial file, so a cancelled or failed
+  export leaves nothing that reads as a finished movie. `find_ffmpeg` tries the
+  optional `imageio-ffmpeg` package's binary, `PATH`, then the Homebrew and
+  system locations a Finder-launched macOS app cannot see on its `PATH`. No
+  ffmpeg is a dependency of the app: without one, MP4 is offered greyed with the
+  reason and GIF still works.
+
 #### Recent datasets
 
 The datasets this user opened, newest first, kept in `QSettings` (the app

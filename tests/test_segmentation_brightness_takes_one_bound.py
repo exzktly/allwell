@@ -1,4 +1,4 @@
-"""Segmentation's Brightness applies a change to one bound with the other left open (review row B2).
+"""Segmentation's Brightness applies a change to one bound with the other left open (#1385 review row B2).
 
 The image's range is resolved a bound at a time — a blank or "auto" field falls back to the data's own min or max
 (``renderer.review_image_resolve_lut``) — so typing only a maximum applied it before the range page arrived. The

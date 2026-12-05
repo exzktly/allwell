@@ -361,15 +361,35 @@ def keep_rows_apart(fig, renderer) -> bool:
     return False
 
 
+#: The attribute a renderer sets on a text it writes inside a cell of a grid (:func:`mark_cell_value`).
+CELL_VALUE_ATTR = "_aw_cell_value"
+
+
+def mark_cell_value(text):
+    """Mark *text* as a value written in a grid's cell — a heat map's value, a matrix's coefficient, a QC cell's
+    glyph — and return it. Only marked texts are fitted together by :func:`keep_values_apart`, and only they are
+    hidden when their cells are too small; every other text on a panel (a significance star, a cluster header, a
+    note) is kept on the figure by :func:`fit_text_inside` like any other word. Opt-in, because a count of texts
+    cannot tell a grid of values from a bar figure's headers and stars: four or more texts on a panel used to be
+    judged a grid, and a narrow Bar Plot lost its significance stars and cluster headers to a note about cells."""
+    setattr(text, CELL_VALUE_ATTR, True)
+    return text
+
+
+def is_cell_value(text) -> bool:
+    """Whether a renderer marked *text* with :func:`mark_cell_value`."""
+    return bool(getattr(text, CELL_VALUE_ATTR, False))
+
+
 def keep_values_apart(fig, renderer) -> bool:
     """Make the values written in one panel's cells smaller together, down to :data:`_SMALLEST` of their size, while
     they run into each other — a correlation matrix's numbers in a phone's small cells. Each keeps the size its
-    renderer gave it as the size it is fitted from."""
+    renderer gave it as the size it is fitted from. Only texts marked with :func:`mark_cell_value` are judged."""
     changed = False
     for ax in fig.axes:
-        texts = [t for t in ax.texts if (t.get_visible() or getattr(t, "_aw_crowd_hidden", False))
-                 and t.get_text().strip() and not hasattr(t, "_aw_source") and t.get_gid() != HIDDEN_GID]
-        if len(texts) < 4:
+        texts = [t for t in ax.texts if is_cell_value(t) and (t.get_visible() or getattr(t, "_aw_crowd_hidden", False))
+                 and t.get_text().strip() and not hasattr(t, "_aw_source")]
+        if len(texts) < 2:
             continue
         for t in texts:
             t.set_visible(True)
@@ -460,8 +480,9 @@ def fit_words(fig, renderer) -> bool:
     """Every text on the figure kept on it, keys moved off labels, rows opened apart. Returns whether anything
     changed."""
     changed = False
-    # A panel's cell values are fitted together by ``keep_values_apart``, not one at a time.
-    values = {id(t) for ax in fig.axes if len(ax.texts) >= 4 for t in ax.texts if t.get_gid() != HIDDEN_GID}
+    # A panel's cell values (marked by their renderer, ``mark_cell_value``) are fitted together by
+    # ``keep_values_apart``, not one at a time.
+    values = {id(t) for ax in fig.axes for t in ax.texts if is_cell_value(t)}
     # Axis labels are fitted to their axis by ``fit_label_to_axis`` (and kept on the figure by the margins): two
     # passes each fitting the same label would each take the other's result for the renderer's.
     values |= {id(lb) for ax in fig.axes for lb in (ax.xaxis.label, ax.yaxis.label)}

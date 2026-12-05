@@ -40,8 +40,10 @@ from PySide6.QtWidgets import QToolButton, QWidget
 from review.core import inspector_panels as panels
 from review.core import inspector_service as svc
 from review.core.inspector_panels import CHEVRON
+from review.features.nanowell.subset_compute import figure_label
 from ui import buttons
 from widgets import form_registry
+from widgets.list_row import literal_ampersands
 from widgets.overflow_row import OverflowRow
 
 #: The chips, in the order they are read.
@@ -77,7 +79,10 @@ def chip_texts(ctx) -> dict[str, str]:
     out: dict[str, str] = {}
     subset = getattr(st, "subset", None)
     if subset is not None and subset.is_active() and st.view not in _NO_VALUE_VIEWS:
-        out["subset"] = f"Subset: {subset.label()} {CHEVRON}"
+        # ``figure_label`` is the one wording of a subset away from its editor: the saved name while it is the one
+        # saved, else the conditions, each prefixed "Subset: " once (``Subset.label`` already carries the prefix
+        # for anything but a Starting-cells filter).
+        out["subset"] = f"{figure_label(subset, getattr(st, 'saved_subsets', None))} {CHEVRON}"
     wells = list(getattr(st, "excluded_wells", ()) or ())
     if wells:
         out["excluded"] = f"Excluded: {wells[0]}" if len(wells) == 1 else f"Excluded: {len(wells)} wells"
@@ -120,8 +125,9 @@ class StatusLine:
         texts = chip_texts(self.ctx)
         for key, chip in self.chips.items():
             text = texts.get(key)
-            if text is not None and chip.text() != text:
-                chip.setText(text)
+            # A chip reads a subset's label, which names a gate or a channel as the user wrote it: "&" drawn whole.
+            if text is not None and chip.text() != literal_ampersands(text):
+                chip.setText(literal_ampersands(text))
             self.host.set_offered(chip, text is not None)
         menu = self.excluded_menu_of()
         if menu is not None and self.chips["excluded"].menu() is not menu:

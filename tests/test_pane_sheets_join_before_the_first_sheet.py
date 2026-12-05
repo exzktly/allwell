@@ -1,4 +1,4 @@
-"""A page's own rules join the application sheet before it is first applied (review row D1).
+"""A page's own rules join the application sheet before it is first applied (#1385 review row D1).
 
 A page that registered its rules (``ui.component_qss.register_pane_sheet``) from its own module did so at that
 module's lazy import, the first time the page opened, and the registration re-applied the whole application sheet:

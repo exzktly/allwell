@@ -20,6 +20,12 @@ def on_phone() -> bool:
     return phone_layout.is_on()
 
 
+def follow(owner, fn) -> None:
+    """Call ``fn(on)`` whenever phone layout turns on or off, for as long as *owner* lives
+    (``core.phone_layout.follow``)."""
+    phone_layout.follow(owner, fn)
+
+
 def strip_columns_for(fig, crops) -> int:
     """The crop strip's columns: one row at a desk (``0``), and in phone layout as many rows as make each crop
     largest in the strip's own figure (``crop_grid_compute.strip_columns``)."""

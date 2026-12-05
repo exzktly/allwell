@@ -16,7 +16,7 @@ from __future__ import annotations
 import ast
 
 import pytest
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QSpinBox, QStyle, QStyleOptionFrame, QWidget)
+from PySide6.QtWidgets import (QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QStyle, QStyleOptionFrame, QWidget)
 
 from tests._repo_scan import parse_source, python_sources, rel
 from ui import theme
@@ -145,3 +145,41 @@ def test_the_field_follows_the_box_s_font_after_a_typed_value(qtbot, qapp, cls):
     bigger.setPointSizeF(bigger.pointSizeF() * 2 if bigger.pointSizeF() > 0 else 24)
     spin.setFont(bigger)
     assert field.font().pointSizeF() == pytest.approx(bigger.pointSizeF())
+
+
+def test_a_box_held_for_a_text_hints_and_holds_that_text_s_width(qtbot, qapp):
+    """A range set far past the values in use (Home ▸ Ratios' ε, to 1e9) names the width it is sized for instead.
+    Wrong implementation: the hint still the range's widest value, so the box's minimum runs past a column sized for
+    the text (383 px against 134)."""
+    from ui import metrics
+
+    box = DoubleSpinBox()
+    qtbot.addWidget(box)
+    box.setRange(0.0, 1e9)
+    box.setDecimals(6)
+    wide = box.sizeHint().width()
+    box.hold_width_for("1000.000000")
+    assert box.sizeHint().width() == metrics.text_width(box, "1000.000000") < wide
+    assert box.minimumWidth() == box.sizeHint().width()
+    box.hold_width_for()                                 # no texts: the range again
+    assert box.sizeHint().width() == wide
+
+
+def test_a_hidden_box_does_not_grow_from_its_unlaid_field(qtbot, qapp):
+    """A hidden box's field keeps its old width when the box is resized (its layout waits for the show), so measured
+    then it read as short of its number on every change and the box grew before it was ever drawn — the Ratios ε box
+    by 105 px."""
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    parent.show()
+    box = DoubleSpinBox(parent)
+    box.hide()
+    box.setRange(0.0, 1e9)
+    box.setDecimals(6)
+    extra_before = box.sizeHint().width() - QDoubleSpinBox.sizeHint(box).width()
+    font = box.font()
+    for size in (11, 12, 13):                        # a style sheet or a UI scale reaching the hidden box
+        font.setPointSize(size)
+        box.setFont(font)
+    extra = box.sizeHint().width() - QDoubleSpinBox.sizeHint(box).width()
+    assert extra == extra_before == 0, f"the box grew {extra} px from measuring a field that was never laid out"

@@ -9,7 +9,7 @@ pytest.importorskip("PySide6")
 
 def test_a_glyph_is_drawn_at_the_size_asked_for_under_the_application_sheet(qapp):
     """The application sheet's ``* { font-size }`` replaces a widget's own font when it is polished, so a glyph's
-    ``point_size`` set on the widget was asked for and never drawn (review row D6)."""
+    ``point_size`` set on the widget was asked for and never drawn (#1385 review row D6)."""
     from PySide6.QtWidgets import QApplication
 
     from ui import theme

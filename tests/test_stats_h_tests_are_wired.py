@@ -441,7 +441,7 @@ def test_a_run_fills_the_groups_and_comparisons_tables_and_a_declined_run_emptie
     app._app_state.stats.groups = app._app_state.stats.groups[:1]
     reason = _run(app, "t-test (Welch, unequal var)")
     assert groups.isHidden() and pairs.isHidden(), "a declined run left the previous run's rows"
-    # The reason is the whole result of a declined run, so it is on screen, not folded away (review row E1).
+    # The reason is the whole result of a declined run, so it is on screen, not folded away (#1385 review row E1).
     assert reason == "Define at least 2 non-empty groups to run a test."
     # (With one group the page's empty state says so too; a decline for any other reason has only the report.)
     report_text = app._ctx.widgets.get("_stats_result_text")
@@ -449,8 +449,8 @@ def test_a_run_fills_the_groups_and_comparisons_tables_and_a_declined_run_emptie
 
 
 def test_a_test_whose_result_is_prose_shows_it(loaded_app):
-    """Dunnett writes its result as text and no Comparisons rows, so the report it writes is on screen (review
-    row E1: it was folded under an empty table, and a run looked like it had done nothing)."""
+    """Dunnett writes its result as text and no Comparisons rows, so the report it writes is on screen (#1385
+    review row E1: it was folded under an empty table, and a run looked like it had done nothing)."""
     from review.features.stats.results_table_view import PAIRS_KEY
 
     app = loaded_app

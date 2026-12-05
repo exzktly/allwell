@@ -169,13 +169,22 @@ def test_the_ratios_table_shows_every_header_whole_at_the_desk_and_on_a_phone(qt
 
     assert table.rowCount() == 1
     assert cut() == []
-    # Each column is its header or its widest cell and no wider. The epsilon spin box's hint, and the minimum
-    # widgets.spin_box holds it at, are for 1e9 at six places (383 px); its column is sized for the text it names.
+    # Each column is its header or its widest cell and no wider. The epsilon spin box's range runs to 1e9 at six
+    # places (a 383 px hint); its column is sized for the text it names, and the box holds its width for the same text,
+    # so the widget fits the column rather than running ~250 px past the table's last column.
     eps = table.cellWidget(0, 5)
     assert table.columnWidth(5) == max(header.sectionSizeHint(5), metrics.text_width(eps, "1000.000000")) < 200
+
+    def eps_fits():
+        QApplication.processEvents()
+        assert eps.minimumWidth() <= table.columnWidth(5), (eps.minimumWidth(), table.columnWidth(5))
+        assert eps.width() <= table.columnWidth(5), (eps.width(), table.columnWidth(5))
+
+    eps_fits()
     desk = table.columnWidth(4)
     _scale_type(themed, 1.7)
     assert cut() == []
+    eps_fits()
     assert table.columnWidth(4) > desk * 1.4
     assert table.columnWidth(4) == header.sectionSizeHint(4)        # "Denominator metric": its header decides it
 

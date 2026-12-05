@@ -27,12 +27,13 @@ from __future__ import annotations
 
 import logging
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import shiboken6
-from PySide6.QtCore import QSignalBlocker
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import QWidget
 
 from core.safe import swallow
@@ -51,6 +52,9 @@ class Store(Protocol):
     def read(self, path: str) -> Any: ...
 
     def write(self, path: str, value: Any) -> None: ...
+
+    # A store may also define ``write_many(values: dict[str, Any])``: several paths written as one change (one save,
+    # one redraw). :meth:`Binder.write_many` uses it where it exists and writes path by path where it does not.
 
 
 class Adapter(Protocol):
@@ -138,6 +142,8 @@ class Binder:
     _after: list[Callable[[], None]] = field(default_factory=list)
     _quiet: int = 0
     _refreshes: int = 0
+    #: The writes a :meth:`batch` is holding back, by path; ``None`` outside one.
+    _held: dict[str, Any] | None = None
 
     # ── registration (the builder's half) ─────────────────────────────────
 
@@ -196,17 +202,85 @@ class Binder:
         if self._refreshes == before:
             self.refresh()
 
+    def write_many(self, values: dict[str, Any]) -> None:
+        """Write several paths as one change: through the store's ``write_many`` where it has one (one save, one
+        redraw), path by path where it has not; then, as :meth:`write`, a refresh if the store started none."""
+        if not values:
+            return
+        before = self._refreshes
+        many = getattr(self.store, "write_many", None)
+        if callable(many):
+            many(dict(values))
+        else:
+            for path, value in values.items():
+                self.store.write(path, value)
+        if self._refreshes == before:
+            self.refresh()
+
+    @contextmanager
+    def batch(self) -> Iterator[None]:
+        """Hold back every user's change to a valued control made inside the block and write them, when it ends, as
+        one :meth:`write_many`. *All* / *None* on a list of check rows ticks each row through its own ``toggled``;
+        written one by one, each tick redrew the page (one Array redraw per Nanowells layer). A nested block joins
+        the outermost."""
+        if self._held is not None:
+            yield
+            return
+        self._held = {}
+        try:
+            yield
+        finally:
+            held, self._held = self._held, None
+            self.write_many(held)
+
     def _user_changed(self, bound: Bound, value) -> None:
         if self._quiet:
             return                  # a value the binder is putting in, not a user's choice
         spec = bound.spec
+        if self._held is not None and spec.valued and spec.kind not in ("action", "page_row"):
+            self._held[spec.bind] = value       # written with the rest of the batch when it ends
+            return
         if spec.kind == "action" or spec.kind == "page_row":
+            # A press runs on the state, so what a text field shows and has not committed goes in first: a field commits
+            # on Enter or on losing focus, and a clicked macOS button takes no focus.
+            self.flush_text()
             if spec.on_press is not None:
                 spec.on_press(self.store)
         elif spec.valued:
             self.write(spec.bind, value)    # a store whose write starts no refresh still gets one
             return
         self.refresh()
+
+    def flush_text(self) -> bool:
+        """Write what every text control shows into the store where it differs from the stored value, then refresh.
+
+        A text spec commits on Enter or on leaving the field (``commit="finish"``), and a button press does not always
+        take the focus off the field — a clicked push button takes no focus on macOS — so a command that reads the state
+        would otherwise run on the value from before the typing while the field shows the typed one. The binder runs
+        this before every ACTION and page-row press; a page's hand-built command button that reads the same state
+        calls it itself. Returns whether anything was written."""
+        if self._quiet:
+            return False
+        # Every field's text is taken before any is written: a write refreshes the controls, which would put the state's
+        # older value back into a field not yet flushed.
+        pending = []
+        for bound in self.controls():
+            spec = bound.spec
+            if spec.kind != "text" or not spec.bind:
+                continue
+            with swallow(f"read text control {spec.id} before a press", level=logging.WARNING):
+                stored = self.store.read(spec.bind)
+                differs = getattr(bound.adapter, "differs", None)
+                if differs(stored) if differs is not None else stored != bound.adapter.value():
+                    pending.append((bound, bound.adapter.value()))
+        for bound, value in pending:
+            with swallow(f"flush text control {bound.spec.id} before a press", level=logging.WARNING):
+                if hasattr(bound.adapter, "mark_committed"):
+                    bound.adapter.mark_committed()
+                self.store.write(bound.spec.bind, value)
+        if pending:
+            self.refresh()
+        return bool(pending)
 
     def _relist(self, bound: Bound) -> None:
         """A ``refresh_on_open`` choice's popup is about to open: re-list its entries and re-read its value, as its
@@ -280,8 +354,11 @@ class Binder:
         # with no ``visible`` rule leaves its widget's visibility to its home: the shared Plotting band shows only
         # the page on screen's slot by hiding the others' items, and re-showing them on every refresh put Bar's and
         # Scatter's Timepoints pickers on the Heat Map page.
-        if (spec.visible is not _always and target.isHidden() == visible
-                and target.parentWidget() is not None):
+        # Hiding also reaches a widget hidden only implicitly — an item an ``OverflowRow`` moved to its ⋯ menu, which
+        # the row hides without Qt's explicit mark — so the row hears that the page withdrew it.
+        hidden_on_purpose = target.isHidden() and target.testAttribute(Qt.WA_WState_ExplicitShowHide)
+        if (spec.visible is not _always and target.parentWidget() is not None
+                and (target.isHidden() == visible or (not visible and not hidden_on_purpose))):
             target.setVisible(visible)
         reason = spec.disabled(store) if visible else None
         if not spec.extra.get("owns_enabled"):

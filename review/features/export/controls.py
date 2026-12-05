@@ -37,12 +37,17 @@ import weakref
 from typing import Any, NamedTuple
 
 from core.safe import swallow, swallowed
+from review.core import statistics_specs
 from review.domain.bar_colors import bar_color_mode
 from review.domain.line_colors import line_color_mode
 from review.domain.response_colors import response_color_mode
 from review.domain.time_rescale import (
     displayed_interval as _displayed_interval,
+)
+from review.domain.time_rescale import (
     factor_for_interval as _factor_for_interval,
+)
+from review.domain.time_rescale import (
     rescale_for as _rescale_for,
 )
 from review.features.export import _pref_controls as pref_controls
@@ -326,6 +331,10 @@ class StyleStore:
                 self.sidebar._app._toggle_sem()
             except Exception:
                 swallowed()
+        # The band's Statistics rows read the error bar in force (``statistics_panel.statistics_summary``); None and a
+        # 95% CI over an SEM already in force leave ``use_sem`` alone, so nothing above refreshes them.
+        with swallow("Properties: refresh the Statistics rows after the error bar changed"):
+            statistics_specs.refresh_all(self.sidebar._app._ctx)
         self._redraw()
 
     def sem_flipped(self, use_sem: bool) -> None:

@@ -114,7 +114,7 @@ def _place_in(home: QWidget | None, widget: QWidget) -> tuple[QLayout | None, in
     """The box layout of *home* that holds *widget*, and its index there — the top layout or one nested in it.
 
     Only the top layout was asked, so a widget in a row of its home's layout was recorded as having no place and
-    came back hidden and outside any layout (review row A5). Nested layouts are found with ``findChildren``, never
+    came back hidden and outside any layout (#1385 review row A5). Nested layouts are found with ``findChildren``, never
     by wrapping ``itemAt``'s items (CLAUDE.md §7.10 #7)."""
     if home is None or home.layout() is None:
         return None, -1

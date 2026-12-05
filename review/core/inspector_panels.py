@@ -60,6 +60,7 @@ from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from core.safe import swallowed
 from review.core import inspector_service
 from widgets.control_band import band_of
+from widgets.list_row import literal_ampersands
 from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROOT, PANEL_ROW, ROLE_PROPERTY
 
 #: What ends a button that opens a page. Not a menu arrow: the button has no
@@ -111,7 +112,7 @@ _RECORD = "_aw_inspector_panel"
 #: ``{page title: (ctx) -> mode}`` for a page whose band has a slot per mode (``"<title>/<mode>"``): the mode the
 #: page is in, read from its state. Which mode's controls are current cannot be read off the band, because the
 #: inspector is filled before the band shows the page's slot and, on Scatter, while neither mode's is shown
-#: (review row C2: Scatter in One-per-well mode showed the Cells page's Appearance).
+#: (#1385 review row C2: Scatter in One-per-well mode showed the Cells page's Appearance).
 _page_modes: dict[str, Callable[[Any], str | None]] = {}
 
 
@@ -283,7 +284,7 @@ def refresh(button: QWidget) -> None:
         return
     # "&" doubled: a button reads a lone "&" as the mark of its shortcut letter, so "Colour & split" was drawn as
     # "Colour _split" — the ampersand dropped and the space underlined.
-    text = button_text(panel).replace("&", "&&")
+    text = literal_ampersands(button_text(panel))
     if button.text() != text:
         button.setText(text)
 

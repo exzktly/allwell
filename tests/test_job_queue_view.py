@@ -350,7 +350,7 @@ def test_a_plain_click_still_opens_the_job(qapp):
 
 
 def test_the_empty_state_s_add_job_opens_its_menu_under_itself(qapp, monkeypatch):
-    """Each Add job opens the menu under itself; the empty state's opened it under the header's (review row E4)."""
+    """Each Add job opens the menu under itself; the empty state's opened it under the header's (#1385 review row E4)."""
     import datasets.job_queue.view as view
 
     opened = []

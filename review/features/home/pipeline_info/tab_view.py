@@ -76,7 +76,7 @@ def _raw_pipeline_info(ctx) -> dict:
 
 # A value the run's record does not hold says so in the design language's words for it, ``not recorded``, in the
 # disabled ink: a dash read as a value of its own, and a pair of unset bounds printed the literal "None, None".
-# Not "not set" (review row F11e): nobody was asked for these; the pipeline did not write them.
+# Not "not set" (#1385 review row F11e): nobody was asked for these; the pipeline did not write them.
 
 
 def _fmt(value) -> str:

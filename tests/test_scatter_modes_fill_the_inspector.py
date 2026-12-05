@@ -1,4 +1,4 @@
-"""Scatter's two modes each fill the inspector with their own pages, in the real app (review rows C1, C2).
+"""Scatter's two modes each fill the inspector with their own pages, in the real app (#1385 review rows C1, C2).
 
 Both modes are the one page, "Scatter Plot", with a band slot each. A mode change is not a page change, so the
 inspector kept the other mode's Appearance page — style edits went to a figure not on screen (C1). And arriving
@@ -110,7 +110,7 @@ def test_arriving_in_one_per_well_mode_shows_that_mode_s_appearance(loaded_app, 
 
 def test_a_mode_change_drops_the_other_mode_s_pages_from_the_data_tab(loaded_app):
     """A page the Cells mode pushed on the Data tab (its Timepoints) stayed under Points after a switch to One per
-    well, so Back landed on it and its ticks edited a plot not on screen (review row G1)."""
+    well, so Back landed on it and its ticks edited a plot not on screen (#1385 review row G1)."""
     from review.core import inspector_service as svc
 
     app = loaded_app

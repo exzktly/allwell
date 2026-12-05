@@ -69,7 +69,7 @@ def test_group_by_reaches_the_plot_state_and_a_restored_mode_reaches_the_control
 
 
 def test_show_and_bins_reach_the_state_and_bins_is_shown_only_under_histogram(page):
-    """Bins is a setting the bars do not offer, so it is hidden under them rather than greyed (P20)."""
+    """Bins is a setting the bars do not offer, so it is hidden under them rather than greyed (#1388 phone-sheet tracker row P20)."""
     from review.features.barplot import _per_cell_mode as pcm
 
     seg, spin = _w(page, "_bar_show_seg"), _w(page, "_hist_bins_spin")

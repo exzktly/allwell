@@ -23,7 +23,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QWidget
 
 from review.core import inspector_panels, statistics_specs
-from review.data.metric_labels import spread_label
+from review.core.plot_state import error_bar_settings, spread_kind_label
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_rows
 
@@ -31,9 +31,15 @@ TITLE = "Statistics"
 
 
 def statistics_summary(ctx, *, with_fov: bool = True) -> str:
-    """``SEM · per FOV`` — what the row's button reads."""
+    """``SEM · per FOV`` — what the row's button reads.
+
+    The statistic is the one the figures draw, read through
+    ``plot_state.error_bar_settings``: Properties → Statistics can ask for a 95% CI (1.96 × SEM) or for no error bar,
+    and ``use_sem`` alone records neither, so a row reading only the boolean said "SEM" over a figure drawing
+    something else."""
     plot = ctx.state.plot
-    stat = spread_label(bool(plot.use_sem))
+    err_kind, _scale, _draw = error_bar_settings(ctx)
+    stat = "No error bar" if err_kind == "none" else spread_kind_label(err_kind, bool(plot.use_sem))
     if not with_fov:
         return stat
     unit = "per FOV" if bool(plot.use_fov_replicates) else "per well"

@@ -288,7 +288,10 @@ def test_the_scatter_aggregate_exports_the_timepoints_its_picker_has_ticked(monk
     monkeypatch.setattr(EX, "_scatter_agg_stats", lambda _c: ("Mean Fluorescence gfp", "Fraction On gfp"))
     monkeypatch.setattr(EX, "_warn", lambda _w, _t, message: warned.append(message))
     monkeypatch.setattr(EX, "_scatter_collect_agg_data", collect)
-    ctx = types.SimpleNamespace(window=None, runtime=_agg_runtime({"24.0": True, "0.0": True, "48.0": False}))
+    # ``state.plot`` with no Observations choice: a cell dataset, so the exporter asks whether the figure draws
+    # nanowells (``tests/test_scatter_export_matches_its_observations.py``) and goes on to collect.
+    ctx = types.SimpleNamespace(window=None, state=types.SimpleNamespace(plot=types.SimpleNamespace()),
+                                runtime=_agg_runtime({"24.0": True, "0.0": True, "48.0": False}))
     with pytest.raises(_Collected) as reached:
         EX.export_scatter_agg_data(ctx)
     assert reached.value.args == ([0.0, 24.0],)

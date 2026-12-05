@@ -153,6 +153,59 @@ def test_the_layers_are_check_rows_under_all_and_none_each_writing_its_layer(pag
     assert not st.layers.values
 
 
+def test_all_or_none_on_the_layers_redraws_the_array_once(page, monkeypatch):
+    """One press of *All* or *None* is one change of the layers: the Array view is drawn once and the page's controls
+    refreshed as often as for one layer pressed, however many layers it turns. ``CheckList.setAll`` ticked each row in turn and each tick went
+    through ``set_layer``, which saves, refreshes the controls and redraws — one synchronous Array redraw per layer
+    (four for *None* on the fixture's layers).
+
+    Name the wrong implementation that still passes: rows set with their signals blocked and nothing written (the
+    redraw count is 0 and the state keeps its layers, both read here); or one redraw while only the first layer is
+    written (every layer's state is read)."""
+    from widgets.check_row import CheckList
+
+    st = page.state.feature_slice("nanowell")
+    content = _layers(page)
+    (checks,) = content.findChildren(CheckList)
+    draws, refreshes = [], []
+    real_redraw = nwc.redraw
+    monkeypatch.setattr(nwc, "redraw", lambda ctx, *a, **kw: (draws.append(1), real_redraw(ctx, *a, **kw))[1])
+    refresh = page.widgets.get("_nw_refresh_controls")
+    page.widgets.register("_nw_refresh_controls", lambda *a, **kw: (refreshes.append(1), refresh(*a, **kw))[1])
+    switchable = [r for r in checks.rows() if r.isEnabled() and not r.isHidden()]
+    on_before = [r.text() for r in switchable if r.isChecked()]
+    assert len(on_before) >= 2, f"the fixture turns on too few layers to tell one redraw from several: {on_before}"
+
+    # One row pressed, the cost of one change: what a single layer's write draws and refreshes.
+    page.widgets.get("_nw_layer_record").click()
+    page.widgets.get("_nw_layer_record").click()
+    one = (len(draws) // 2, len(refreshes) // 2)
+    assert one[0] == 1, f"one layer pressed drew the Array {one[0]} times"
+    draws.clear()
+    refreshes.clear()
+
+    checks.none_button.click()
+    assert (len(draws), len(refreshes)) == one, \
+        f"None over {len(on_before)} layers drew the Array {len(draws)} times and refreshed the controls " \
+        f"{len(refreshes)} times, against {one} for one layer"
+    assert not any(getattr(st.layers, key) for key in ("nanowells", "addresses", "values", "cells", "record",
+                                                       "notes"))
+    assert not any(r.isChecked() for r in switchable)
+
+    draws.clear()
+    refreshes.clear()
+    checks.all_button.click()
+    assert (len(draws), len(refreshes)) == one, \
+        f"All over {len(switchable)} layers drew the Array {len(draws)} times and refreshed the controls " \
+        f"{len(refreshes)} times, against {one} for one layer"
+    assert all(getattr(st.layers, key) for key in ("nanowells", "addresses", "values", "cells", "record", "notes"))
+    assert all(r.isChecked() for r in switchable)
+
+    draws.clear()
+    checks.all_button.click()             # nothing left to turn: no write, no redraw
+    assert draws == []
+
+
 @pytest.mark.parametrize("key", ["map", "qc", "full"])
 def test_a_preset_row_pressed_anywhere_sets_the_layers_its_button_did(page, key):
     """Pressed on its second line — the description — the row applies its preset, as the button did.

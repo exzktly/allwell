@@ -125,7 +125,8 @@ def test_crowded_cell_values_are_made_smaller_together():
     ax = fig.add_axes((0.1, 0.1, 0.8, 0.8))
     for i in range(4):
         for j in range(4):
-            ax.text(i / 4 + 0.125, j / 4 + 0.125, "1.00", fontsize=14, ha="center", va="center", transform=ax.transAxes)
+            figure_fit.mark_cell_value(ax.text(i / 4 + 0.125, j / 4 + 0.125, "1.00", fontsize=14, ha="center",
+                                               va="center", transform=ax.transAxes))
     fig.canvas.draw()
     assert figure_fit.keep_values_apart(fig, fig.canvas.get_renderer())
     sizes = {t.get_fontsize() for t in ax.texts}
@@ -163,7 +164,8 @@ def test_values_too_crowded_to_read_are_hidden_and_the_panel_says_so_and_they_re
     ax = fig.add_axes((0.1, 0.1, 0.8, 0.8))
     for i in range(5):
         for j in range(5):
-            ax.text(i / 5 + 0.1, j / 5 + 0.1, "1.00", fontsize=12, ha="center", va="center", transform=ax.transAxes)
+            figure_fit.mark_cell_value(ax.text(i / 5 + 0.1, j / 5 + 0.1, "1.00", fontsize=12, ha="center",
+                                               va="center", transform=ax.transAxes))
     values = list(ax.texts)
     fig.canvas.draw()
     assert figure_fit.keep_values_apart(fig, fig.canvas.get_renderer())

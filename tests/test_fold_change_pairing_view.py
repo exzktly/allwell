@@ -267,7 +267,7 @@ def test_the_combo_selects_the_single_control_when_that_is_the_mode(qapp, ctx):
 
 
 def test_the_baseline_combo_names_its_off_entry(qapp, ctx):
-    """The entry that turns the baseline off says so, as the control's does (review row F11b: both read "—"), and
+    """The entry that turns the baseline off says so, as the control's does (#1385 review row F11b: both read "—"), and
     choosing it still turns fold change from a baseline off."""
 
     from tests._fold_change_page import baseline_combo

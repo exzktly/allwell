@@ -94,7 +94,11 @@ class ValidatePage(LogPanelMixin, QWidget):
         self._dataset_field.changed.connect(self._on_dataset_changed)
 
         # The two follow-ups a check can offer sit between Add to queue and the primary Check, which is last
-        # (the foot row, datasets/core/tool_page.py).
+        # (the foot row, datasets/core/tool_page.py). Check is the first step and stays last all the same: every tool
+        # page ends its foot row with its primary action, and moving one page's would make it the exception. What the
+        # UX review (row U9) read as "the first step last" was a disabled Check drawn like the buttons beside it; a
+        # disabled primary is edged in the accent now (ui/buttons.py), and the follow-ups stay greyed until a check
+        # finds something they apply to (controls.py).
         follow_ups = render_actions(SPECS, self._binder)
         self._repair_btn, self._complete_btn = follow_ups
         self._action_row = foot_row(self, "Check", on_run=self.checkRequested, on_queue=self.queueRequested,

@@ -23051,7 +23051,10 @@ edge until the pointer is on it, secondary ink — toolbars and the commands
 beside a primary one) and *destructive* (the default button with a red label).
 The kind is the `variant` property; `buttons.qss` writes the four rules, each
 with its own hover, pressed and disabled states, and `theme.qss()` includes
-them. `button(text, kind, …)` and the four named builders build a push button,
+them. A disabled primary keeps the accent on its edge, with the control fill and
+the disabled label ink of any disabled button, so a page that opens with nothing
+chosen (every Datasets tool) still says which button is its action
+(`tests/test_a_disabled_primary_still_reads_as_primary.py`). `button(text, kind, …)` and the four named builders build a push button,
 `tool_button(parent, kind)` a tool button (a menu or icon button), and
 `set_kind` changes a built button's kind and re-polishes. Every pane builds its
 buttons through them (`ui_helpers.btn_*` included), and a page shows at most one

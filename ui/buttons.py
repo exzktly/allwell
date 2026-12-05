@@ -139,8 +139,10 @@ def qss(c, t) -> str:
 }}
 {state(p, "hover")} {{ background-color: {c.accent_hover}; border-color: {c.accent_hover}; }}
 {state(p, "pressed")} {{ background-color: {c.accent_pressed}; border-color: {c.accent_pressed}; }}
+/* A disabled primary keeps the accent on its edge, so a page says which button is its action before it can run
+   (every Datasets tool opens that way); its fill and label are a disabled button's. */
 {state(p, "disabled")} {{
-    background-color: {c.control}; border-color: {c.hairline}; color: {c.text_disabled};
+    background-color: {c.control}; border-color: {c.accent}; color: {c.text_disabled};
 }}
 {d} {{
     background-color: {c.control}; border-color: {c.button_edge}; color: {c.text_primary};

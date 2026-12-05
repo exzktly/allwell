@@ -9395,7 +9395,8 @@ Loose Folder) and **Maintain** (Validate & Repair, Watch Folder, Automation).
 Every tool's page reads the same way: its title and a line saying what it does,
 then cards — **Folders** first, then what the tool does with them — and at the
 foot the reason it cannot run yet (when it cannot), **Add to queue** and the
-tool's own action, last.
+tool's own action, last. The tool's action is the blue button; until it can run
+it is grey with a blue edge, so you can tell it from the buttons beside it.
 
 **Your exclusions travel with the data.** Subset, Merge Plates and Concatenate
 carry what decides which cells count: cells you excluded by hand, your QC limits

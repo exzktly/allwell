@@ -8246,7 +8246,12 @@ channel for every well).
   **Channels** tray can be dropped straight onto a chip to arrive in position.
 - **Fixed panel** — every root dimension **not** on an axis is listed under
   **Fixed**, pinned to a single value you choose. Drag a root out of Fixed onto an
-  axis to make it vary; click the **×** on a root to drop it back to Fixed. Wells
+  axis to make it vary; click the **×** on a root to drop it back to Fixed.
+- **Press a chip instead of dragging it** — pressing any chip (a root, a nested
+  channel, a Fixed root or a channel in the tray) opens a menu of where it can go:
+  *Move to Rows / Columns / Fixed*, *Nest under Rows / Columns*, or *Back to
+  Channels*. Each does what dropping the chip there does. On a phone, where a drag
+  across the Controls sheet scrolls it, this is how the layout is built. Wells
   come from the sidebar plate; changing that selection — including **Select all /
   none** — re-runs the layout in place.
 - **Per-channel render options** — each channel chip's **⚙** opens a page of its options: **Raw /
@@ -11552,7 +11557,8 @@ Everything that scrolls scrolls by dragging it with a finger — pages, the
 sidebar, the controls, the Appearance tab, Home, logs, lists, a drop-down's
 list, and any window that opens on top. A drag that starts on a well plate
 still selects wells, one on a slider still moves it, one on a color picker
-still picks, and one on an Image Table chip still carries the chip. A drag on a
+still picks, and one on an Image Table chip still carries the chip (press the
+chip without dragging for a menu of where it can go). A drag on a
 log scrolls the log, not the page it sits on — drag beside the log to scroll the
 page. Text boxes you type into keep their drag for selecting text. Scroll bars
 are a fingertip wide, with a handle that stays at least a row long, for the long

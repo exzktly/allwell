@@ -44,7 +44,8 @@ from widgets import touch_glyph
 MORE_ICON = "more-horizontal"
 
 #: Set on the row so phone layout's fitting (``ui/phone_fit``) never stacks it: before it has fitted, every item is
-#: shown and its layout's minimum is their whole width, which read as a row too wide for the phone.
+#: shown and its layout's minimum is their whole width, which read as a row too wide for the phone. Any widget whose
+#: row is one control (``widgets.stepper.Stepper``) sets it too.
 ONE_LINE = "_awOneLine"
 
 

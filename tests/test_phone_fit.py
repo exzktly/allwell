@@ -436,6 +436,40 @@ def test_an_overflow_row_keeps_its_one_line_however_it_is_nested(qtbot):
     assert row._layout.direction() == QBoxLayout.LeftToRight
 
 
+
+def test_a_group_inside_an_overflow_row_keeps_its_line(qtbot):
+    """A row inside an ``OverflowRow`` — Image Table's zoom, − 100% + — is given its room by the overflow row, not
+    measured against the page: judged by its offset into the strip as if its right margin were as wide, it stacked into
+    a column with 100 px to spare beside it (UX review U17)."""
+    from ui.phone_fit import fit_content
+    from widgets.flow_layout import flow_group
+    from widgets.overflow_row import OverflowRow
+
+    content = QWidget()
+    qtbot.addWidget(content)
+    outer = QVBoxLayout(content)
+    row = OverflowRow()
+    for text in ("Generate", "Table"):
+        b = QPushButton(text)
+        b.setMinimumWidth(90)
+        row.add(b, keep=text == "Generate")
+    parts = [QPushButton(t) for t in ("−", "100%", "+")]
+    for b in parts:
+        b.setMinimumWidth(50)
+    zoom = flow_group(None, *parts)
+    row.add(zoom, keep=True)
+    outer.addWidget(row)
+    wide = QWidget()                           # holds the content wider than the phone, so the fit reaches every pass
+    wide.setMinimumWidth(500)
+    outer.addWidget(wide)
+    content.resize(900, 200)
+    content.show()
+    qtbot.waitExposed(content)
+
+    fit_content(content, 400)
+    assert zoom.layout().direction() == QBoxLayout.LeftToRight
+    assert len({b.y() for b in parts}) == 1, [b.y() for b in parts]
+
 def _fit_tool(tab, name):
     tab.show_tool(name)
     QApplication.processEvents()
@@ -495,3 +529,37 @@ def test_the_filename_layout_sets_every_label_one_way_on_a_phone(qapp, datasets_
         theme.apply_ui_scale(before)
         qapp.setStyleSheet(theme.qss())
     assert not picker.isStacked()
+
+
+def test_a_stepper_is_never_split_into_a_column(qtbot):
+    """A stepper's − / value / + is one control. Beside a combo in a row too narrow for both, the fit's last pass turned
+    its inner row top-to-bottom — Image Table's ON threshold drew − over the value over + inside a one-row frame, the
+    value on its bottom edge and + out of sight (UX review U17). Only the row around it may stack."""
+    from PySide6.QtWidgets import QComboBox, QHBoxLayout
+
+    from ui.phone_fit import fit_content
+    from widgets.stepper import Stepper
+
+    content = QWidget()
+    qtbot.addWidget(content)
+    outer = QVBoxLayout(content)
+    lines = QWidget()                          # the action strip's lines: a column holding the threshold's line as a
+    column = QVBoxLayout(lines)                # nested layout, as Image Table builds it
+    line = QHBoxLayout()
+    combo = QComboBox()
+    combo.setMinimumWidth(200)
+    stepper = Stepper(lines, value=50.0, minimum=0.0, maximum=1e9, single_step=1.0, decimals=1)
+    stepper.setFixedWidth(200)
+    line.addWidget(combo)
+    line.addWidget(stepper)
+    column.addLayout(line)
+    outer.addWidget(lines)
+    wide = QWidget()                           # holds the content wider than the phone, so the fit reaches its last pass
+    wide.setMinimumWidth(500)
+    outer.addWidget(wide)
+    content.resize(900, 200)
+    content.show()
+    qtbot.waitExposed(content)
+
+    fit_content(content, 300)
+    assert stepper.layout().direction() == QBoxLayout.LeftToRight

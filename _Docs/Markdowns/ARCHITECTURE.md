@@ -489,7 +489,10 @@ pane-free: a widget with a phone form of its own (`setStacked` — `PlateProgres
 and the dashboards on it, `ControlBand`) takes it; any other horizontal box row
 wider than its room is turned top-to-bottom, outermost first, re-measuring after
 each pass so a pair of fields stacks while each keeps its browse button beside
-it; a button (checkbox, radio or push) whose label still does not fit gets
+it — except a row marked `ONE_LINE` (`widgets/overflow_row`) and every row inside
+one, which keep their line: an `OverflowRow`, and a `Stepper`, whose −, value and
++ are one control (turned into a column, the ON threshold's stepper put its value
+on the edge of its field); a button (checkbox, radio or push) whose label still does not fit gets
 line breaks — after a space, a path separator, an underscore or a hyphen, each
 of the author's own lines broken on its own, measured line by line, and broken
 again from its original text if it still does not fit — a `QLabel` that does not
@@ -1071,7 +1074,18 @@ two together let the layout squeeze the Rows zone's channel rows below their
 48 pt touch minimum) — and hides the shape line, which restates the zones and
 is wider than a phone; the Channels tray is a `FlowLayout` and the LUT
 panel's channel-naming hints wrap, at the desk as well, where with room for one
-line they lay out as before. The grid's cells share the page's width
+line they lay out as before. A LUT row is built in parts — the channel and its
+colormap, its limits, then Auto and *per cell* — each a widget of its own, so the
+fit stacks the parts and keeps each on one line (as one flat row it stacked every
+item, a column per channel); at the desk the parts sit on one line as before. A
+Fixed value's combo is at least three characters wide, so a field of view's "1"
+is a thumb wide. Each chip (a root on an axis, a nested channel, a Fixed root, a
+tray channel) opens, when pressed and released without a drag, a menu of the
+moves its drop targets accept (`builder_view.chip_moves`: a root to the other
+axis or Fixed, a tray channel under an axis with a root, a nested channel to the
+other axis or back to the tray), each entry running the drop handler a drop
+there runs — on a phone's sheet a drag scrolls the sheet, so a layout built by
+dragging alone could not be built by a thumb. The grid's cells share the page's width
 (`image_table/_phone_fit.py`): `fit_cell_px` divides what the row labels, the
 facet gaps and each column's spacing leave between the columns, and the zoom
 multiplies that, so 100 % fills the screen and zooming in scrolls sideways (the

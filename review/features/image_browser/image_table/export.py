@@ -101,6 +101,65 @@ def _load_cell_array(ctx, cache, well, chan, tp, fov, *, use_tophat):
     return _load_array(ctx, cache, well, chan, tp, fov, use_tophat=use_tophat)
 
 
+def export_cell_rgb(ctx, cache, cell, r: int, c: int, *, crop_tool, chrome_plan,
+                    overlay_chans, rendered=None) -> tuple:
+    """One grid cell as the saved figure draws it → ``(clean, chrome, rgb)``.
+
+    ``clean`` is the cell's RGB before the scale bar / identity label are burned
+    in (the PowerPoint export re-places those as shapes), ``chrome`` the chrome
+    keyword set that was burned, and ``rgb`` the finished pixels with the chrome
+    and the uncorrected mark on them. ``rgb`` is ``None`` when the cell has no
+    image; the caller draws its own placeholder.
+
+    Shared by the figure builder and the movie exporter (``_movie``) so a movie
+    frame is the same picture as a saved figure of the same cell — the same
+    colormap, LUT, binary / boundary toggles, crop, chrome and marks.
+
+    ``rendered`` is the live grid's ``last_render`` map of already-decoded
+    arrays keyed by ``(r, c)``. It is only valid for the timepoint the grid was
+    generated at, so the movie exporter, which redraws each cell at every
+    timepoint, passes none.
+    """
+    well, chan, tp, fov = cell["well"], cell["chan"], cell["tp"], cell["fov"]
+    if chan == OVERLAY_CHAN:
+        # Blend every selected channel into one image — the same path the
+        # live grid uses (overlay_cell_rgb), so export matches the screen.
+        rgb = overlay_cell_rgb(ctx, cache, cell, r, crop_tool, overlay_chans) \
+            if (well and tp) else None
+    else:
+        arr = (rendered or {}).get((r, c))
+        if arr is None and well and chan and tp:
+            use_tophat, _b, binary_mode = _row_display_opts(ctx, r, chan)
+            arr = _load_cell_array(ctx, cache, well, chan, tp, fov,
+                                   use_tophat=use_tophat)
+            if arr is None and binary_mode:
+                # A binary cell draws its segmentation, not the fluorescence —
+                # same fallback the live grid takes, so the figure does not
+                # lose a row the screen shows.
+                arr = _load_mask_array(ctx, cache, well, tp, fov)
+        # Render exactly the same RGB the live thumbnail shows — full mpl
+        # colormap + show_binary / show_boundaries toggles + crop — via the
+        # shared single-source helper, so anything that changes the live look
+        # auto-propagates to the export.
+        rgb = cell_display_rgb(ctx, cache, cell, r, crop_tool, arr) \
+            if arr is not None else None
+
+    clean = rgb
+    chrome = None
+    # Burn the scale bar / label into the source-res RGB, before any downscale,
+    # so the bar and text scale with the pixels.
+    if rgb is not None:
+        chrome = cell_chrome_kwargs(ctx, r, c, cell, chrome_plan, overlay_chans)
+        rgb = apply_cell_chrome(ctx, rgb, chrome, cell)
+        # A figure that dropped the uncorrected mark would leave the app carrying
+        # exactly the ambiguity the live grid no longer has. ``overlay_chans``
+        # because an overlay cell's own token names no channel the loader ever
+        # recorded — without it the figure would silently drop the mark on
+        # exactly the cells the screen shows it on.
+        rgb = mark_uncorrected(ctx, cell, rgb, overlay_chans)
+    return clean, chrome, rgb
+
+
 def _export_opts(ctx) -> dict[str, Any]:
     """Return the image-table export option dict, seeding any default it lacks.
 
@@ -411,53 +470,10 @@ def _build_export_figure(ctx, *, cell_max_px: int | None = None, progress=None,
         for c, cell in enumerate(row):
             ax = fig.add_subplot(gs[slot_of(r, c)])
             ax.set_facecolor("none" if transparent_bg else "white")
-            well = cell["well"]
-            chan = cell["chan"]
-            tp = cell["tp"]
-            fov = cell["fov"]
-            is_overlay = chan == OVERLAY_CHAN
-
-            if is_overlay:
-                # Blend every selected channel into one image — the same path the
-                # live grid uses (overlay_cell_rgb), so export matches the screen.
-                rgb = overlay_cell_rgb(ctx, cache, cell, r, crop_tool, overlay_chans) \
-                    if (well and tp) else None
-            else:
-                arr = rendered.get((r, c))
-                if arr is None and well and chan and tp:
-                    use_tophat, _b, binary_mode = _row_display_opts(ctx, r, chan)
-                    arr = _load_cell_array(ctx, cache, well, chan, tp, fov,
-                                           use_tophat=use_tophat)
-                    if arr is None and binary_mode:
-                        # A binary cell draws its segmentation, not the
-                        # fluorescence — same fallback the live grid takes, so the
-                        # figure does not lose a row the screen shows.
-                        arr = _load_mask_array(ctx, cache, well, tp, fov)
-                # Render exactly the same RGB the live thumbnail shows —
-                # full mpl colormap + show_binary / show_boundaries toggles +
-                # crop — via the shared single-source helper, so anything that
-                # changes the live look auto-propagates to the export.
-                rgb = cell_display_rgb(ctx, cache, cell, r, crop_tool, arr) \
-                    if arr is not None else None
-
-            # The frame plan keeps this cell's pixels as they are here — before
-            # the chrome below is burned into them — because the PowerPoint
-            # export re-places those overlays as text and a rectangle.
-            clean = rgb
-            chrome = None
-
-            # Burn the scale bar / label into the source-res RGB, before any
-            # gallery downscale, so the bar and text scale with the pixels.
-            if rgb is not None:
-                chrome = cell_chrome_kwargs(ctx, r, c, cell, chrome_plan,
-                                            overlay_chans)
-                rgb = apply_cell_chrome(ctx, rgb, chrome, cell)
-                # A figure that dropped the uncorrected mark would leave the app
-                # carrying exactly the ambiguity the live grid no longer has.
-                # ``overlay_chans`` because an overlay cell's own token names no
-                # channel the loader ever recorded — without it the figure would
-                # silently drop the mark on exactly the cells the screen shows it on.
-                rgb = mark_uncorrected(ctx, cell, rgb, overlay_chans)
+            clean, chrome, rgb = export_cell_rgb(
+                ctx, cache, cell, r, c, crop_tool=crop_tool,
+                chrome_plan=chrome_plan, overlay_chans=overlay_chans,
+                rendered=rendered)
 
             if rgb is not None:
                 if cell_max_px:

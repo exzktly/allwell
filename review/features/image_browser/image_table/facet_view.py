@@ -25,6 +25,7 @@ from review.domain.viewer_state import parse_rc
 from review.features.image_browser.image_table.image_compose import OVERLAY_CHAN
 
 import logging
+from util.timepoint import label as timepoint_label
 
 _logger = logging.getLogger(__name__)
 
@@ -92,7 +93,7 @@ def _fmt(ctx, dim: str, val: str) -> str:
     if not val:
         return ""
     if dim == "timepoint":
-        return f"T:{val}"
+        return timepoint_label(val)
     if dim == "fov":
         return f"FOV:{val}"
     if dim == "channel":

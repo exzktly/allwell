@@ -20,6 +20,7 @@ the swarm's roster. ``hidden`` are dots with a value that did not fit the slot, 
 from __future__ import annotations
 
 import math
+from util.timepoint import hours_label
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -426,7 +427,7 @@ def _time_axis(model, frame) -> dict:
         model.x_label = "Time (h)"
         named = [tp for tp in tps if not names_its_hours(tp, hours[tp])]
         if named:
-            model.time_note = "Timepoints: " + " · ".join(f"{hours[tp]:g} h {tp}" for tp in tps) + "."
+            model.time_note = "Timepoints: " + " · ".join(f"{hours_label(hours[tp])} {tp}" for tp in tps) + "."
         return {tp: f"{hours[tp]:g}" for tp in tps}
     model.x_label = "Timepoint"
     return {tp: str(tp) for tp in tps}

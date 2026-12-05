@@ -25,6 +25,7 @@ from review.features.multivariate.collect import available_feature_columns, colu
 from ui import theme
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option, heading
+from util.timepoint import hours_label
 
 COLOR_BY = (("group", "Group"), ("well", "Well"), ("timepoint", "Timepoint"), ("cluster", "Cluster"))
 FACET_FACTORS = (("well", "Well"), ("timepoint", "Timepoint"), ("group", "Group"))
@@ -124,7 +125,7 @@ def _facet_value_options(s: MultivariateStore) -> list[Option]:
 
 
 def _timepoint_options(s: MultivariateStore) -> list[Option]:
-    return [Option(None, "All timepoints")] + [Option(t, f"{t:g} h") for t in s.timepoints]
+    return [Option(None, "All timepoints")] + [Option(t, hours_label(t)) for t in s.timepoints]
 
 
 def _in(mode: str):

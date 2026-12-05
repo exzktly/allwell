@@ -42,6 +42,7 @@ from review.features.heatmap import layout_view as lv
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 from widgets.lut_selector import LutSelector
+from util.timepoint import hours_label
 
 #: How the colour range is chosen: fitted to the data each draw, or typed.
 SCALES = ("Auto", "Fixed")
@@ -192,7 +193,7 @@ def _timepoint_options(s: HeatmapStore) -> list[Option]:
     tps = [float(t) for t in (s.st.tp_values or [])]
     if not tps:
         return [Option(None, "—")]
-    return [Option(tp, f"{tp:g} h") for tp in tps]
+    return [Option(tp, hours_label(tp)) for tp in tps]
 
 
 def _timepoint_disabled(s: HeatmapStore) -> str | None:

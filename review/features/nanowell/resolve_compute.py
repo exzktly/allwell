@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from review.features.nanowell import qc_compute as qc
+from util.timepoint import hours_label
 
 #: The Array view's zoom about a hint, times *Fit*: close enough to tell the square from a round nanowell, wide
 #: enough to see a few rings round it if the hint is a site or two off.
@@ -261,7 +262,7 @@ def hours_suffix(label: str, hours) -> str:
     if not isinstance(hours, (int, float)) or hours != hours:
         return ""
     digits = "".join(ch for ch in str(label) if ch.isdigit() or ch == ".")
-    return "" if digits and digits == f"{hours:g}" else f"({hours:g} h)"
+    return "" if digits and digits == f"{hours:g}" else f"({hours_label(hours)})"
 
 
 def _unarmed(action: str) -> str:

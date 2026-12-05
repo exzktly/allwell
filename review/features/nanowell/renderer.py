@@ -41,8 +41,9 @@ from review.features.nanowell.full_montage_compute import CentreZoom, fit_region
 from review.features.nanowell._identity_marks import mark_timepoints, split_segments
 from review.features.nanowell.identity_compute import marks_legend
 from review.features.nanowell.series_compute import baseline_text
-from review.features.nanowell.summary_compute import well_statistic, well_value
+from review.features.nanowell.summary_compute import names_its_hours, well_statistic, well_value
 from ui import theme
+from util.timepoint import hours_label
 
 #: A dot's diameter, in points.
 DOT_PT = 3.4
@@ -2600,8 +2601,8 @@ def render_trajectories(fig, panels, *, label: str, time_source: str | None = No
              "timepoint." + (" Times read from the timepoint labels." if time_source == "label" else "")]
     if in_hours and shown:
         names = dict(zip(shown[0].labels, shown[0].times))
-        if any(tp not in (f"{h:g} h", f"{h:g}h", f"{h:g}") for tp, h in names.items()):
-            lines.append("Timepoints: " + " · ".join(f"{h:g} h {tp}" for tp, h in names.items()) + ".")
+        if any(not names_its_hours(tp, h) for tp, h in names.items()):
+            lines.append("Timepoints: " + " · ".join(f"{hours_label(h)} {tp}" for tp, h in names.items()) + ".")
     if len(panels) > len(shown):
         lines.append(f"{len(panels) - len(shown)} more well(s) not drawn; select fewer wells.")
     if marked_kinds:

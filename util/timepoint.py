@@ -148,3 +148,19 @@ def sort_key(value: Any) -> tuple[bool, float, str]:
     token = _token(value).strip()
     hours = parse_hours(token)
     return (hours is None, hours if hours is not None else 0.0, token)
+
+
+def hours_label(hours: float) -> str:
+    """*hours* as the interface writes a timepoint: the number, a space, ``h`` — ``"0 h"``, ``"24 h"``, ``"1.5 h"``.
+
+    The one spelling (UX review U10): pages wrote ``"0 h"``, ``"0"``, ``"0h"`` and ``"0.0"`` for the same timepoint,
+    each formatting it where it drew it. An axis already titled *Time (h)* keeps bare numbers on its ticks; everything
+    else that names a timepoint — a list, a legend, a caption, a table — goes through here or :func:`label`."""
+    return f"{float(hours):g} h"
+
+
+def label(value: Any) -> str:
+    """A timepoint token as the interface writes it: :func:`hours_label` of its hours, or the token as it is when it
+    names no hours (an opaque label is kept rather than guessed at, as :func:`parse_hours` does)."""
+    hours = parse_hours(value)
+    return _token(value).strip() if hours is None else hours_label(hours)

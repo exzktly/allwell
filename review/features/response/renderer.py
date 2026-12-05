@@ -17,6 +17,7 @@ from review.features.response.collect import empty_reason, omission_caption
 from review.features.response.response_compute import (
     curve_y, ec50_text, shift_text, spans_enough_decades, zero_position,
 )
+from util.timepoint import label as timepoint_label
 
 _logger = logging.getLogger("review")
 
@@ -284,7 +285,7 @@ def _curve_name(key, labels: dict, *, rescale) -> str:
     """
     timepoint, _series_id = key
     series = labels.get(key) or ""
-    stamp = f"t={_scaled_tp(timepoint, rescale)}"
+    stamp = timepoint_label(_scaled_tp(timepoint, rescale))
     return f"{series} {stamp}" if series else stamp
 
 
@@ -493,7 +494,7 @@ def _curve_label(data, curve, *, rescale) -> str:
     if curve.series_label and data.series_name:
         parts.append(curve.series_label)
     if len({c.timepoint for c in data.curves if c.points}) > 1 or not parts:
-        parts.append(f"t={_scaled_tp(curve.timepoint, rescale)}")
+        parts.append(timepoint_label(_scaled_tp(curve.timepoint, rescale)))
     return " · ".join(parts)
 
 

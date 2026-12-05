@@ -27,6 +27,7 @@ from pipeline import completeness
 from review.core.lazy import lazy
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
+from util.timepoint import hours_label
 
 # Saved Plots is removable, so this is a proxy rather than an import: it resolves
 # on first call and only in a build that ships the feature. The guard above every
@@ -454,7 +455,7 @@ def stat_tiles(ctx) -> list:
     # which the rail's "N timepoints" and every tab read. The sidecar alone left a dataset whose tables carry their
     # timepoints reading "not recorded" here beside a rail counting two.
     hours = list(getattr(getattr(ctx.state, "dataset", None), "all_timepoints_cache", None) or ())
-    tps = [f"{h:g}h" for h in hours] or list(info.get("available_timepoints") or [])
+    tps = [hours_label(h) for h in hours] or list(info.get("available_timepoints") or [])
     tiles.append(Stat(
         "timepoints", "Timepoints", len(tps) if tps else Missing("none recorded"),
         f"{tps[0]} → {tps[-1]}" if len(tps) > 1 else (tps[0] if tps else "")))

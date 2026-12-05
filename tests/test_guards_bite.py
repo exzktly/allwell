@@ -6289,6 +6289,15 @@ DESIGN_GUARD_CASES = {
                                 "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
                                 'def build(lbl):\n    lbl.setText("Draw one on the Scatter Plot Panel")\n',
                                 'def build(lbl):\n    lbl.setText("Draw one on the Scatter Plot tab")\n'),
+    # A timepoint written by hand, in the two shapes the sweep found most (U10); the clean side writes it through
+    # util.timepoint and leaves a duration alone.
+    "timepoint_by_hand": ("tests.test_a_timepoint_is_written_one_way", "test_a_timepoint_is_written_by_util_timepoint",
+                          'def caption(well, tp):\n    return f"{well}  T:{tp}"\n',
+                          'from util.timepoint import label\n\ndef caption(well, tp):\n    return f"{well}  {label(tp)}"\n'),
+    "timepoint_hours_suffix": ("tests.test_a_timepoint_is_written_one_way",
+                               "test_a_timepoint_is_written_by_util_timepoint",
+                               'def legend(t):\n    return f"t={t:g}h"\n',
+                               'def legend(t, n):\n    return f"{n} hits"\n'),
     "button_by_hand": ("tests.test_buttons_have_one_of_four_kinds",
                        "test_a_pane_builds_its_buttons_through_ui_buttons",
                        'def build(p):\n    return QPushButton("Run", p)\n',

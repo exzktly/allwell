@@ -18,6 +18,7 @@ from __future__ import annotations
 # Names used only in annotations. Under ``from __future__ import
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
+from util.timepoint import label as timepoint_label
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -629,7 +630,7 @@ def _install_cell_events(
         chan_lbl = display_token(chan)
         if readout != chan:
             chan_lbl = f"{chan_lbl} ({display_token(readout)})"
-        prefix = f"{well_display_label(ctx, well)} {chan_lbl} T:{tp}"
+        prefix = f"{well_display_label(ctx, well)} {chan_lbl} {timepoint_label(tp)}"
         if fov and not is_nanowell_frame(chan):
             prefix += f" FOV:{fov}"
         mfi = _cell_mfi(ctx, _lbl, readout, well, tp, fov, x, y)

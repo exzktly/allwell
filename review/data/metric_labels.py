@@ -23,6 +23,7 @@ from review.domain.metric_registry import (
     intensity_keys,
     metric_labels_in_order,
 )
+from util.timepoint import label as timepoint_label
 
 METRIC_LABEL_TO_KEY = {m.label: m.key for m in METRICS}
 
@@ -150,16 +151,13 @@ def spread_label(use_sem) -> str:
 def timepoint_title(timepoints, tp_str: str) -> str:
     """The ``t = …`` clause a plot title ends with, or ``""`` for no timepoint.
 
-    Singular reads ``t = 24 h`` and plural ``t = [24, 48] h``, because a bare
-    list of one is a figure claiming to overlay something it does not. *tp_str*
-    is the already-formatted number (or comma-joined numbers) the caller drew
-    with, so the title cannot round differently from the axis.
+    Each timepoint is written as the interface writes one (``util.timepoint``): ``24 h``, and ``24 h, 48 h`` for
+    several. *tp_str* is the already-formatted number (or comma-joined numbers) the caller drew with, so the title
+    cannot round differently from the axis.
     """
     if not list(timepoints or ()):
         return ""
-    if len(list(timepoints)) == 1:
-        return f"t = {tp_str} h"
-    return f"t = [{tp_str}] h"
+    return ", ".join(timepoint_label(part.strip()) for part in str(tp_str).split(","))
 
 
 def value_column_label(col: str) -> str:

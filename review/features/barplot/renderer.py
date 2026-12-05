@@ -80,6 +80,7 @@ from review.features.barplot._baseline_ratio import relative_suffix as _rel_suff
 from review.core.plot_style import (
     forget_renderer_marks, mark_group_header_rows, mark_group_label, own_xtick_angle,
 )
+from util.timepoint import label as timepoint_label
 
 
 def _annotate_group_key_headers(axes, xs, group_keys) -> int:
@@ -924,7 +925,7 @@ def _explain_no_matching_run(ctx, ax_mean, stats_state, cur_val_col,
         ctx, ax_mean,
         f"the stored comparison{'s' if len(same_col) != 1 else ''} for "
         f"{_val_col_label(cur_val_col)} {'are' if len(same_col) != 1 else 'is'} "
-        f"at t={_have}; these bars show t={_shown}.")
+        f"at {_have}; these bars show {_shown}.")
 
 
 def _match_pairs_to_bars(ctx, items, pairwise, *, xs, rec_tp, val_attr,
@@ -1794,7 +1795,7 @@ def draw_per_cell_bar_mode(
                 plot_wells.append(w)
                 plot_colors.append(c)
                 # cluster header = well/rset identity; per-bar tick = tp
-                plot_labels.append(f"t={tp_lbl}" if multi_tp else full)
+                plot_labels.append(timepoint_label(tp_lbl) if multi_tp else full)
                 plot_tps.append(float(t))
                 group_keys.append(full if multi_tp else "")
 

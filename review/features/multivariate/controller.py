@@ -22,6 +22,7 @@ from review.features.multivariate.collect import (
     collect_feature_matrix, column_display_label,
 )
 from review.features.multivariate.renderer import render_multivariate
+from util.timepoint import hours_label
 
 _logger = logging.getLogger("review")
 
@@ -327,7 +328,7 @@ def _run_clustering(st, X):
 def _factor_array(data, factor: str):
     """Map a facet factor name to the parallel per-cell label array."""
     if factor == "timepoint":
-        return [f"{t:g} h" for t in data["timepoint"].tolist()]
+        return [hours_label(t) for t in data["timepoint"].tolist()]
     if factor == "group":
         return list(data["group"].tolist())
     return list(data["well"].tolist())  # default: well

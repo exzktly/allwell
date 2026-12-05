@@ -175,6 +175,7 @@ def _tint_from_colormap(name: str) -> tuple[float, float, float] | None:
 # ``state`` (which Plate mode's flattening needs it in, and which imports nothing
 # from here) and re-exported under this name.
 from review.features.image_browser.image_table.state import OVERLAY_CHAN  # noqa: E402,F401
+from util.timepoint import label as timepoint_label
 
 
 def _is_binary_variant(chan: str) -> bool:
@@ -1533,7 +1534,7 @@ def cell_identity_label(ctx, cell, overlay_chans=None) -> str:
         label = display_token(chan)
     else:
         return ""
-    s = f"{well_display_label(ctx, well)}  {label}  T:{tp}"
+    s = f"{well_display_label(ctx, well)}  {label}  {timepoint_label(tp)}"
     # A nanowell frame is the whole well: a field would name nothing it shows.
     return s + (f"  FOV:{fov}" if fov and not is_nanowell_frame(chan) else "")
 

@@ -71,6 +71,7 @@ from datasets.concatenate.concatenate_compute import (
     remap_timepoint_label,
     rewrite_member_name,
 )
+from util.timepoint import hours_label
 
 
 # A no-op progress sink, so callers that don't care can omit one.
@@ -595,7 +596,7 @@ def _verify(
     if missing:
         raise ConcatError(
             f"Verification failed: {len(missing)} distinct timepoint(s) in "
-            f"the merged CSVs (e.g. {missing[0]:g}h) aren't listed in the "
+            f"the merged CSVs (e.g. {hours_label(missing[0])}) aren't listed in the "
             "merged pipeline_info.json. The merge did not complete correctly."
         )
 
@@ -815,9 +816,9 @@ def execute_plan(
     report_fraction = sub_progress or _null_sub_progress
 
     emit(
-        f"Dataset 1 last timepoint {plan.ds1_last_hours:g}h; dataset 2 follows "
-        f"{plan.gap_hours:g}h later ({plan.gap_source}) → dataset 2 shifted by "
-        f"{plan.offset_hours:g}h."
+        f"Dataset 1 last timepoint {hours_label(plan.ds1_last_hours)}; dataset 2 follows "
+        f"{hours_label(plan.gap_hours)} later ({plan.gap_source}) → dataset 2 shifted by "
+        f"{hours_label(plan.offset_hours)}."
     )
     if plan.gap_warning:
         emit(f"Note: {plan.gap_warning}")
@@ -969,7 +970,7 @@ def execute_plan(
             warning = f" {len(unshifted)} image(s) had no timepoint to shift; see the log."
         return (
             f"Concatenated {len(all_wells)} well(s) of raw images into {plan.dest.root} "
-            f"(dataset 2 shifted +{plan.offset_hours:g}h).{warning}"
+            f"(dataset 2 shifted +{hours_label(plan.offset_hours)}).{warning}"
         )
     _verify(plan, well_stats, dropped_members)
     if plan.ds2_raw:
@@ -991,5 +992,5 @@ def execute_plan(
 
     return (
         f"Concatenated {len(all_wells)} well(s) into {plan.dest.root} "
-        f"(dataset 2 shifted +{plan.offset_hours:g}h).{_analyze_next(plan)}"
+        f"(dataset 2 shifted +{hours_label(plan.offset_hours)}).{_analyze_next(plan)}"
     )

@@ -31,6 +31,7 @@ from pathlib import Path
 from review.features.nanowell import anchor_queue_compute as aqc
 from review.features.nanowell.collect import timepoint_hours
 from review.features.nanowell.identity_compute import audit_command
+from util.timepoint import hours_label
 
 NOT_ADDRESSED, ANCHOR_WAITING, NOT_LOCATED = "not_addressed", "anchor_waiting", "not_located"
 CONTRADICTED, INCONCLUSIVE, PARTIAL = "contradicted", "inconclusive", "partial"
@@ -271,7 +272,7 @@ def _natural(label: str) -> tuple:
 
 
 def _hours(hours) -> str:
-    return f" ({hours:g} h)" if isinstance(hours, (int, float)) and hours == hours else ""
+    return f" ({hours_label(hours)})" if isinstance(hours, (int, float)) and hours == hours else ""
 
 
 def short_text(cell: QcCell) -> str:

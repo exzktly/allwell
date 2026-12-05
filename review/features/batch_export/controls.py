@@ -30,6 +30,7 @@ plots show and a run reads ``ctx.state.plot`` as it always has.
 
 from __future__ import annotations
 
+from util.timepoint import label as timepoint_label
 from typing import Any
 
 from review.core import statistics_specs
@@ -267,7 +268,7 @@ FOLD_CHANGE_SPECS: tuple[ControlSpec, ControlSpec] = (
 #: The Timepoints list of the modes that export per timepoint (Bar, Scatter, Response): check rows under All / None.
 TIMEPOINTS_SPEC = ControlSpec(
     id="timepoints", kind=k.MULTI, label="Timepoints", place=k.card("Timepoints"), bind="tp.chosen",
-    options=lambda s: [Option(t, t) for t in s.panel._tps.options], registry="_tp_lb",
+    options=lambda s: [Option(t, timepoint_label(t)) for t in s.panel._tps.options], registry="_tp_lb",
     tooltip="One figure (or one file) per ticked timepoint, per export group.",
     label_hidden="the eyebrow across the form above the list names it: a label beside a list this tall would sit at its middle")
 

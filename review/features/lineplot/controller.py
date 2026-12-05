@@ -59,6 +59,7 @@ from review.domain.time_rescale import axis_label as time_axis_label
 from review.domain.time_rescale import rescale_for as time_rescale_for
 from review.features.lineplot import _observations as _nw_lines
 from ui import theme
+from util.timepoint import hours_label
 
 
 #: Written onto an otherwise-empty figure so an *exported* copy states its
@@ -934,8 +935,8 @@ def line_status_text(ctx, series_list, fc_misses, active_rsets, selected) -> str
     if shortfall:
         return shortfall
     if fc_misses:
-        tps = ", ".join(f"{t:g}" for t in sorted(fc_misses))
-        return f"Fold change: control missing at t={tps} — those points dropped."
+        tps = ", ".join(hours_label(t) for t in sorted(fc_misses))
+        return f"Fold change: control missing at {tps} — those points dropped."
     if active_rsets:
         well_paths = ctx.state.dataset.well_paths
         n_wells = sum(sum(1 for w in r.wells if w in well_paths)

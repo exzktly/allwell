@@ -61,6 +61,16 @@ report rather than substituting something else.
    `track_id` / `parent_track_id` available per cell, and export to the standard
    exchange formats. Existing plots then work on the tracked data. A Tracking
    tab in Review is later work, in its own PR.
+6. **Tracks live in a separate per-well file** that Review joins when it loads
+   the per-cell table (§5.3), not in new columns written into the per-cell CSV.
+7. **Nanowell runs are left out of the first version.** The Analyze form's
+   tracking section is unavailable for a nanowell run and says so.
+8. **A field with a missing timepoint has its tracks split at the gap**; the
+   field is still tracked on both sides, and the gap is marked in the file.
+9. **No probe on the user's own plates is required before building.** The user
+   knows what their images need to be for analysis. The probe was run on a
+   public dataset instead (§3, row P0), and the two things only a real host can
+   show are measured on the first real tracked run (row P1), without gating.
 
 ## 3. What was measured before planning
 
@@ -75,23 +85,31 @@ picking the work up; versions on PyPI move.
 - **Trackastra resolves in the `allwell-cellpose` env**, dry-run against that
   env's pins (`requirements-remote-cellpose.txt`: numpy 1.24, torch 2.4.1,
   torchvision 0.19.1, cellpose 4.1.1, tifffile, imagecodecs, pandas 2.2.3):
-  - **`trackastra[ilp]==0.5.3` with `motile==1.0.0`** resolves to numpy 1.24.4,
-    geff 1.3.1, zarr 2.18.x, pydantic 2.14, ilpy 0.6.1, PySCIPOpt 6.3.0 and
-    **no gurobipy**. This is the pin the plan uses.
+  - **`trackastra[ilp]==0.5.3` with `motile==0.4.0`** is the pin the plan
+    uses. It was installed for real, not dry-run, into a Python 3.10 env
+    alongside every pin of `requirements-remote-cellpose.txt` (CPU Torch
+    wheels): numpy stays 1.24.4, with geff 1.3.1, zarr 2.18.3, pydantic 2.14,
+    ilpy 0.6.1, PySCIPOpt 6.3.0, numba 0.68.1 and **no gurobipy**. Both
+    `greedy` and `ilp` then ran (below).
+  - **`motile==1.0.0` resolves but does not work.** Trackastra 0.5.3's ILP code
+    calls `motile.costs.NodeSelection`, which motile 1.0 renamed, and `ilp`
+    fails with `AttributeError` at the first field. motile 0.4.0 and 0.3.0 both
+    work. A dry run could not show this; only running the mode did.
   - 0.5.5 and 0.5.6 make `motile[gurobi]>=1.0` a hard requirement, which
     installs gurobipy. Its pip wheel carries a size-limited licence, so an ILP
     over a real field could fail or be silently restricted on a host with no
     Gurobi licence. 0.5.3 is the newest release where ILP is an optional extra
     (`motile>=0.3; extra == "ilp"`) and the solver is SCIP alone.
-  - `motile` must be pinned to 1.0.0: 1.0.1 requires numpy>=2.0, and pip would
-    then move numpy under conda's scipy and scikit-image — the failure
-    `requirements-remote-cellpose.txt`'s header already describes for opencv.
-  - Caveats: the dry run used Python 3.11, not the hosts' 3.10.14 (zarr's
-    newest 2.18 releases need 3.11; 2.18.3 is the last for 3.10), and it did not
-    start from the packages conda had already placed in the env. Row A1 repeats
-    it on 3.10 against a real env.
-- **Trackastra's API (read from the 0.5.2 and 0.5.6 wheels; to be confirmed by
-  running 0.5.3):** `Trackastra.from_pretrained(name, device=...,
+  - `motile` must be pinned, not left to the extra's `>=0.3`: unpinned, pip
+    takes 1.0.1, which requires numpy>=2.0 and would move numpy under conda's
+    scipy and scikit-image — the failure `requirements-remote-cellpose.txt`'s
+    header already describes for opencv — besides breaking `ilp` as above.
+  - Caveat: the install started from an empty env, so pip chose scipy 1.15.3
+    and scikit-image 0.25.2 itself; on a host those come from conda. Row A1
+    repeats the install on top of a real `allwell-cellpose` env. The Trackastra
+    stack adds roughly 300 MB to the env, most of it llvmlite (172 MB),
+    Trackastra (49 MB) and PySCIPOpt (33 MB).
+- **Trackastra's API (confirmed by running 0.5.3):** `Trackastra.from_pretrained(name, device=...,
   download_dir=...)` with `name` in `{"general_2d", "ctc"}`; weights are
   downloaded from `github.com/weigertlab/trackastra-models` (release `v0.3.0`)
   into `platformdirs.user_data_dir("trackastra")/models` unless `download_dir`
@@ -99,10 +117,54 @@ picking the work up; versions on PyPI move.
   `model.track(imgs, masks, mode="greedy"|"greedy_nodiv"|"ilp")` takes
   `(T, Y, X)` numpy or dask arrays and returns
   `(networkx.DiGraph, relabelled_masks)`; graph nodes carry `time` and the
-  original `label`. `trackastra.tracking.utils` has `graph_to_ctc`,
-  `ctc_tracklets` and `write_to_geff`. No per-frame object limit was found in
-  the inference path, which means a dense field's cost is unbounded rather than
-  refused — row P0 measures it.
+  original `label` (plus `coords` and `weight`), and every node's label
+  was found in its frame's mask. `trackastra.tracking.utils` has
+  `graph_to_ctc`, `ctc_tracklets` and `write_to_geff`. There is no per-frame
+  object limit in the inference path, so a dense field's cost is unbounded
+  rather than refused (measured below).
+- **The probe (row P0).** Run in this repository's cloud container: 4 CPUs,
+  15 GB, no GPU, Trackastra 0.5.3 with the `general_2d` weights. Data: the Cell
+  Tracking Challenge's `Fluo-N2DL-HeLa` training set — HeLa nuclei, 92 frames
+  30 minutes apart, 1100 × 700 px, two sequences. The challenge's silver-truth
+  segmentation stood in for All-Well's `_labels` images, and predicted links
+  were scored against the gold-truth tracks (a ground-truth link counts when
+  both its cells have a mask and the predicted graph joins those two masks).
+
+  | Sequence | Cells per frame | Mode | Link recall | Link precision | Division-link recall | Time | Peak memory |
+  |---|---|---|---|---|---|---|---|
+  | 01 | 43–136 | greedy | 99.88% | 99.79% | 100% (188) | 10.6 s | 1.6 GB |
+  | 01 | 43–136 | ilp | 99.92% | 99.77% | 100% (188) | 12.5 s | 1.9 GB |
+  | 02 | 124–364 | greedy | 99.74% | 99.72% | 97.4% (420) | 33.6 s | 1.8 GB |
+  | 02 | 124–364 | ilp | 99.82% | 99.69% | 97.6% (420) | 44.2 s | 2.5 GB |
+
+  What this does and does not show:
+  - **Both modes work, and `ilp` under SCIP is not slow** at this size: about a
+    third longer than `greedy`, for a gain in recall of under 0.1 point. `ilp`
+    ships.
+  - **The link quality is an upper bound, not a forecast.** Trackastra's
+    published models were trained on Cell Tracking Challenge data, which
+    includes this set, and the masks were the challenge's curated segmentation,
+    cleaner than a StarDist or Cellpose run produces.
+  - **Cost grows much faster than cell count.** Sequence 02 tiled 2 × 2 into
+    one field (496–1,456 cells per frame, 2200 × 1400 px) took 515.6 s and
+    6.8 GB with `greedy`: four times the cells for fifteen times the time and
+    3.7 times the memory. Tiled 3 × 3 (about 3,300 cells per frame) the process
+    was killed for lack of memory in the 15 GB container while a second script
+    of about 1–2 GB ran beside it; it was not re-run alone, so the exact
+    requirement is not known, only that it is above roughly 13 GB on the CPU.
+    A field of a few thousand nuclei therefore needs a design answer (§5.2,
+    row B5), and GPU memory at that density is unmeasured (row P1).
+  - **Whole-field drift matters, and correcting it works when estimated from
+    the masks.** Shifting each frame of sequence 01 by an independent random
+    offset of up to ±30 px (a nucleus there is about 20–25 px across) cut
+    `greedy` link recall from 99.9% to 81.8% and division-link recall to 69.5%;
+    ±10 px cost almost nothing (99.6%). Estimating the shift by phase
+    correlation on the **raw image** failed on most frames — the camera's
+    offset (about 33,000 counts) makes the zero-filled border dominate — and
+    left recall at 96.6%. Estimating it on the **binary masks**
+    (`labels > 0`) recovered every one of 91 frames to within 2 px at both
+    ±10 and ±30 px; a background-subtracted image did nearly as well (one
+    frame at 3 px). Drift correction takes about 5 s for 92 frames.
 - **What the pipeline leaves to track from.** Every processed `(fov, timepoint)`
   writes `<input stem>_labels.tif` (`pipeline/output_images.py`, the
   `suffix="_labels"` write, unconditional) into `<well>_out.zip`. The per-cell
@@ -128,16 +190,16 @@ picking the work up; versions on PyPI move.
 
 ## 4. Order of work, and the one pull request
 
-**Row P0 comes first and gates everything else.** It is a standalone script,
-run by hand in an `allwell-cellpose` env on a real host against one plate the
-user already has, with no change to the app and no pull request. The rest of
-the plan is only worth building if it shows that links on the user's own data
-are good, that a dense field fits in memory, and how long each mode takes. Its
-numbers also settle three things the plan would otherwise guess: whether `ilp`
-is fast enough under SCIP to offer, whether drift correction is needed, and
-whether long movies need lazy loading.
+**Row P0, the probe, is done** (§3). It settled the pin, that `ilp` ships,
+that drift correction is needed and how to estimate it, and that dense fields
+need a design answer. Two things it could not show are left to **row P1**, on
+the first real tracked run on a host: GPU time and memory at the user's own
+cell densities, and link quality on masks All-Well itself produced. P1 does not
+gate the build (decision 9); it is done once the module and self-test exist and
+before the form is wired, so that a surprise there changes the step and not the
+whole feature.
 
-After P0 the work lands as **one pull request**, labelled `minor`, pushed to
+The work lands as **one pull request**, labelled `minor`, pushed to
 the branch as it goes and opened at the end (CLAUDE.md §6). CI is billed per
 push to an open PR, so the phases below are groups of commits, not PRs.
 
@@ -146,7 +208,7 @@ push to an open PR, so the phases below are groups of commits, not PRs.
 ### 5.1 Environment
 
 - Add to `requirements-remote-cellpose.txt`: `trackastra[ilp]==0.5.3` and
-  `motile==1.0.0`, each with its reason beside it (§3), as the file's other
+  `motile==0.4.0`, each with its reason beside it (§3), as the file's other
   pins have.
 - Two rosters must not be confused. `CELLPOSE_REQUIRED_IMPORTS` (what the
   bootstrap installs and probes) gains `trackastra` and `motile`, so the next
@@ -173,7 +235,9 @@ push to an open PR, so the phases below are groups of commits, not PRs.
   has already been bitten by a package that imported and did not work
   (`imagecodecs` after numpy moved); Trackastra sits on a deeper stack (Torch,
   numba, zarr, pydantic, SCIP), and no CI lane can ever run it, so the host is
-  the only place the installed stack is exercised before a real plate.
+  the only place the installed stack is exercised before a real plate. The
+  self-test runs **both** `greedy` and `ilp`: the probe's one real failure was
+  a solver package that installed, imported, and broke only when `ilp` ran.
 
 ### 5.2 The tracking module
 
@@ -191,25 +255,35 @@ Per well, per field of view:
    order timepoints with `util.timepoint.sort_key`, and stack them as
    `(T, Y, X)`. Read the raw nuclear channel for the same groups from the
    staged input archive (§3: the corrected image is not always saved). For a
-   long movie the stack is opened lazily (a dask array over extracted members)
-   if P0 shows that holding it whole does not fit.
+   movie of 92 frames at 1100 × 700 the whole stack and the linker fit in
+   under 2 GB, so the stack is read whole; a field is refused, with its size in
+   the message, only where the arrays alone would not fit the node's memory.
 2. **Check for gaps** against the timepoints the plate holds
    (`pipeline_info.json`'s `available_timepoints`). A field with a missing
-   timepoint is **not linked across the gap** (open question Q3 decides
-   between splitting there and skipping the field), and the sidecar records
-   which, per field. A track must never silently jump a missing frame.
+   timepoint is **not linked across the gap**: its tracks are split there
+   (decision 8), each side linked on its own, and the sidecar records the gap
+   per field. A track must never silently jump a missing frame.
 3. **Correct whole-field drift.** A plate imager returns to each field with a
    small positioning error at every timepoint, which moves every cell together
    and is indistinguishable, to a linker, from motion. Estimate one integer
-   translation per frame from the nuclear images
-   (`skimage.registration.phase_cross_correlation` against the previous frame),
-   apply it to image and labels by shifting, never by interpolating (label
-   values must survive), and record the shift per frame in the sidecar. The
-   correction is on by default and can be turned off; P0 measures what it
-   changes.
-4. **Link** with `model.track(...)`, the model loaded once for the whole batch
+   translation per frame by phase correlation
+   (`skimage.registration.phase_cross_correlation`) of each frame's **binary
+   mask** (`labels > 0`) against the corrected previous frame — not of the raw
+   image, which the probe showed fails on a camera offset (§3). Apply it to
+   image and labels by shifting, never by interpolating (label values must
+   survive), and record the shift per frame in the sidecar. On by default; it
+   can be turned off.
+4. **Bound the cost of a dense field.** Linking cost grows far faster than the
+   cell count (§3: four times the cells, fifteen times the time), and nothing
+   in Trackastra refuses a field it cannot finish. Above a cells-per-frame
+   threshold the field is cut into overlapping spatial tiles, each linked on
+   its own, and a track in an overlap is kept from the tile whose centre it is
+   nearer to. Row B5 builds it and sets the threshold from P1's numbers; until
+   then a field over the threshold is skipped with the reason recorded, not
+   attempted and left to exhaust the node.
+5. **Link** with `model.track(...)`, the model loaded once for the whole batch
    rather than once per well.
-5. **Map back.** Each graph node `(time, label)` becomes
+6. **Map back.** Each graph node `(time, label)` becomes
    `(fov, timepoint, nucleus_id)`. Every cell in the field gets a row,
    including a cell linked to nothing (a track of length one), so "not linked"
    and "not tracked" stay distinguishable.
@@ -228,9 +302,7 @@ Why a sidecar rather than new columns written into the per-cell CSV: re-tracking
 `track_id` in a field, and doing that in the measurements file would mean
 rewriting measurements to change linking. The measurements stay immutable, the
 tracks can be replaced on their own, and a dataset with no sidecar is plainly
-untracked. **This is a design choice made while planning, not one the user has
-made**: the user's answer said "track_id / parent_track_id in the per-cell
-CSV". Confirm it with the user before row C1 (open question Q1).
+untracked. The user chose this (decision 6).
 
 Columns, per cell:
 
@@ -250,7 +322,7 @@ distribution and line plots can already restrict to whole-movie tracks, colour
 by generation, or plot step size, through the filters that exist today.
 
 The sidecar's header block records, per field: status (`tracked`, `split at
-gap`, `skipped` with the reason, `failed` with the error), the drift per frame,
+gap`, `tiled`, `skipped` with the reason, `failed` with the error), the drift per frame,
 and the **key** the tracks were made under — the ordered list of
 `(timepoint, hash of its _labels member)`, the mode, the model name, the hash
 of the weights file, the Trackastra version and whether drift correction was
@@ -306,14 +378,15 @@ on. That one key answers three questions with one comparison:
 ### 5.6 Analyze form
 
 A **Track cells** section: on/off, mode (`greedy` default, `greedy_nodiv`,
-`ilp` if P0 keeps it), model (`general_2d` default, `ctc`), drift correction
+`ilp`), model (`general_2d` default, `ctc`), drift correction
 (on), and the frame interval in minutes, prefilled from the timepoint tokens
 when they parse as hours. When the tokens show uneven spacing the form says so:
 Trackastra links by frame index, so a movie with one long gap links worse
 across it. The section is enabled only when the run's target is a remote host;
 on a local target it is disabled and says why, and a local run spec that
-somehow carries it is refused by the spec, not ignored. Nanowell runs are
-excluded in the first version (open question Q2).
+somehow carries it is refused by the spec, not ignored. For a nanowell run the
+section is unavailable and says that nanowell runs are not tracked
+(decision 7).
 
 ### 5.7 Export
 
@@ -329,20 +402,21 @@ reason, here and at the site).
 
 | Row | Item | State | Evidence / notes |
 |---|---|---|---|
-| P0 | **Gate.** Standalone probe on one real ≤30-minute plate, in an `allwell-cellpose` env on a real host: track the sparsest and the densest field with `greedy` and `ilp`, with and without drift correction; view the result in napari; record link quality, runtime, and peak CPU and GPU memory. Decide from it: is tracking good enough to build, does `ilp` ship, is drift correction needed, do long movies need lazy loading | todo | needs the user's data and host; no app change, no PR |
-| A1 | Dry-run the install of `trackastra[ilp]==0.5.3`, `motile==1.0.0` on Python 3.10.14 starting from a real `allwell-cellpose` env; record what pip changes and how much disk it adds (home-directory quotas have broken env creation on clusters before) | todo | |
+| P0 | Probe on a public dataset: install the pins for real, run `greedy` and `ilp`, score links against ground truth, measure time and memory against cell density, and test drift correction | done | §3: `Fluo-N2DL-HeLa`, Trackastra 0.5.3, CPU. Both modes above 99.7% link recall; `motile` 1.0 breaks `ilp`, 0.4.0 works; cost superlinear in cells; drift must be estimated from masks. The probe script is not in the repository; §3 states its method |
+| P1 | On the first real tracked run on a host: GPU time and peak GPU memory per field at the user's own densities, and a look at the links on All-Well's own masks. Sets B5's threshold. Does not gate the build | todo | needs a host with a GPU and one real plate |
+| A1 | Install `trackastra[ilp]==0.5.3`, `motile==0.4.0` on top of a real `allwell-cellpose` env (Python 3.10.14, conda's scipy and scikit-image already in place); record what pip changes | todo | from an empty env it adds about 300 MB (§3) |
 | A2 | Pin both in `requirements-remote-cellpose.txt`, with reasons, and nothing that installs gurobipy | todo | |
 | A3 | `CELLPOSE_REQUIRED_IMPORTS` gains the new modules; `CELLPOSE_IMPORTS` does not; a separate tracking probe in `services/remote_conda.py` | todo | |
 | A4 | Bootstrap pre-fetches the weights into `~/.allwell-models/trackastra/`; the step refuses to download | todo | |
-| A5 | `--self_test`, run by the bootstrap and reported by the probe | todo | |
+| A5 | `--self_test` covering `greedy` and `ilp`, run by the bootstrap and reported by the probe | todo | |
 | A6 | Rewrite the stale ARCHITECTURE paragraph ("Feature-stack dependencies", which says `requirements-remote.txt` pins trackastra and btrack; it does not) | todo | |
 | B1 | Read the label stack from `<well>_out.zip` and the raw nuclear channel from the staged input archive, for both segmenters | todo | |
-| B2 | Whole-field drift correction: integer shifts, labels never interpolated, shift recorded | todo | |
+| B2 | Whole-field drift correction estimated from the binary masks: integer shifts, labels never interpolated, shift recorded | todo | |
 | B3 | Link, and map graph nodes back to `nucleus_id`; one model load per batch | todo | |
-| B4 | Gap handling, per Q3 | todo | |
-| B5 | Lazy stack for long movies, if P0 says it is needed; otherwise `declined` with P0's number | todo | |
+| B4 | Split tracks at a missing timepoint and mark the gap | todo | |
+| B5 | Dense fields: skip above a cells-per-frame threshold with the reason recorded, then overlapping spatial tiles with the threshold set from P1 | todo | |
 | B6 | Remote manifest and `test_pipeline_is_self_sufficient` cover the module | todo | |
-| C1 | Sidecar: per-cell columns of §5.3, per-field status, atomic write (after Q1) | todo | |
+| C1 | Sidecar: per-cell columns of §5.3, per-field status, atomic write | todo | |
 | C2 | The key: ordered `(timepoint, label hash)` list, mode, model, weights hash, version, drift setting; one comparison for up-to-date and stale | todo | |
 | C3 | Review's per-cell loader joins the sidecar; the parquet cache is keyed on it | todo | |
 | C4 | Stale tracks are shown as stale in Review and not applied | todo | |
@@ -355,7 +429,7 @@ reason, here and at the site).
 | D5 | Fetch the sidecar and exports with the well's CSV | todo | |
 | D6 | Incremental runs re-track a field when its key changed, and only then | todo | |
 | D7 | Failure is per well, in the log and in the completeness record's own field, not in the exit code or the health state | todo | |
-| E1 | Analyze form section, remote-only enablement, run spec refuses it locally | todo | |
+| E1 | Analyze form section, remote-only enablement, unavailable for nanowell runs, run spec refuses it locally | todo | |
 | F1 | GEFF and CTC track-table export | todo | |
 | G1 | README_WellViewer: turning tracking on, what the host needs, what each column means, what tracking does not do (cross-field, editing) | todo | |
 | G2 | ARCHITECTURE: the module, the sidecar and its key, the step, the env rule | todo | |
@@ -370,7 +444,11 @@ reason, here and at the site).
   timepoint, asserting no track crosses it.
 - B2: shift a synthetic stack by known integer offsets and assert the recovered
   shifts exactly, and that the set of label values is unchanged after the
-  correction.
+  correction. Give the synthetic image a large constant offset, as a camera
+  does, so an estimator that reads the raw image fails the test the way it
+  failed the probe.
+- B5: a synthetic field over the threshold is recorded as skipped (and later
+  tiled), and a track that crosses a tile boundary keeps one `track_id`.
 - C2: mutate each part of the key alone — one label hash, the timepoint list
   with hashes unchanged, the mode, the weights hash — and require each to read
   as not up to date (the shape of `tests/test_reuse_is_keyed_completely.py`).
@@ -392,14 +470,9 @@ reason, here and at the site).
 
 ## 7. Open questions for the user
 
-- **Q1.** Sidecar file joined on load (§5.3) instead of writing the columns into
-  the per-cell CSV. Recommended; needs the user's yes.
-- **Q2.** Nanowell runs: excluded from tracking in the first version (cells
-  confined in nanowells are already followed by the per-nanowell counts, and
-  the tile geometry is different). Confirm.
-- **Q3.** Fields with a missing timepoint: split the tracks at the gap, or skip
-  the field. Recommended: split, and mark the gap in the sidecar.
-- **Q4.** Which plate and host to use for P0.
+- **Q5.** How many cells does a typical field hold, and a crowded one? Linking
+  cost grows much faster than cell count (§3), so this decides whether the
+  tiling in row B5 is needed in the first version or can follow it.
 
 ## 8. Later work, not in this tracker
 
@@ -415,5 +488,5 @@ Each gets its own plan.
 
 ## Counts
 
-Derived from the rows above: 30 rows, 30 `todo`, 0 `doing`, 0 `done`,
+Derived from the rows above: 31 rows, 30 `todo`, 0 `doing`, 1 `done`,
 0 `declined`.

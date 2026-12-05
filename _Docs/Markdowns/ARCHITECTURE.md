@@ -1027,8 +1027,15 @@ toolbar into one area (`ui_helpers.make_plot_area`) and nothing else: every
 panel a page has is a page of the window's one inspector, which sits beside the
 whole page at the desk and is the Controls sheet in phone layout. The Heat
 Map's **Layout** editor is a full-height page of the Data tab, opened by the
-band's `Layout: 8 × 12 ›` row (`heatmap/layout_view.build_heatmap_layout_editor`);
-the Image Table's spacing, label fonts, scale bar and cell labels are the first
+band's `Layout: 8 × 12 ›` row (`heatmap/layout_view.build_heatmap_layout_editor`),
+and opened by itself while the grid is empty — by the tab's activation hook
+(`features/registry._activate_heatmap`), and only when the Heat Map is the
+focused page. In Split View the tab switch runs the unfocused pane's hook as
+well, and pushing an inspector page focuses the pane it belongs to
+(`inspector_service.serve_widget`), so opening it from the unfocused pane
+re-entered the tab switch and handed the focus straight back to the Heat Map;
+`tests/test_heatmap_layout_panel.py::test_an_unfocused_heat_map_pane_does_not_take_the_focus_back`
+holds it. The Image Table's spacing, label fonts, scale bar and cell labels are the first
 page of its Appearance tab, opened by the action strip's **Appearance** button
 (`image_table/tab_view._build_style_panel`); the Nanowells Subset's conditions
 are a full-height page of the Data tab, opened by the band's **Conditions** row

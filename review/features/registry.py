@@ -468,13 +468,21 @@ def _activate_heatmap(ctx) -> None:
     # tab is shown rather than on every channel change while it is hidden.
     _refresh_heatmap_timepoints(ctx, redraw=False)     # drawn below
     # The configurator's own refresh no-ops until it is built. An empty grid
-    # leaves the page nothing to draw, so the editor is put in front of it.
+    # leaves the page nothing to draw, so the editor is put in front of it —
+    # but only when the Heat Map is the focused page. In Split View the tab
+    # switch also runs this hook for the pane that is *not* focused, and the
+    # inspector serves the focused page: pushing the Layout page from here
+    # focused the Heat Map's pane again (``inspector_service.serve_widget``),
+    # re-entering the tab switch, so clicking into the other pane bounced the
+    # focus straight back and left both panes' well pickers on the rail.
     try:
+        from review.core.tab_controller import current_centre_tab
         from review.features.heatmap.layout_view import (
             open_layout_panel_if_empty, refresh_heatmap_layout_panel,
         )
         refresh_heatmap_layout_panel(ctx)
-        open_layout_panel_if_empty(ctx)
+        if current_centre_tab(ctx) == "Heat Map":
+            open_layout_panel_if_empty(ctx)
     except Exception:
         _logger.exception("Heatmap layout editor refresh failed")
     redraw_app(ctx)

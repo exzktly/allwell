@@ -303,3 +303,37 @@ def test_the_real_heat_map_page_opens_its_layout_panel_and_fills_from_it(loaded_
 
     button.click()
     assert not LV.layout_panel_shown(ctx)
+
+
+@pytest.mark.slow
+def test_an_unfocused_heat_map_pane_does_not_take_the_focus_back(loaded_app):
+    """In Split View the tab switch activates the unfocused pane's page too.
+
+    The Heat Map's activation opened its Layout page whenever the grid was
+    empty, and opening an inspector page focuses the pane it belongs to — so
+    clicking into the pane beside an empty Heat Map re-entered the tab switch,
+    handed the focus straight back to the Heat Map, and left both panes' well
+    pickers on the rail (``test_split_sidebar_one_well_picker.py``). The panel
+    opens with the page when the page is the focused one, and only then.
+    """
+    from review.core.split_view import enter_split, focus_split
+    from review.core.tab_controller import current_centre_tab
+    from review.features.image_browser.controller import show_image_browser_subtab
+
+    app = loaded_app
+    ctx = app._ctx
+    assert show_image_browser_subtab(ctx, "Segmentation")
+    assert app._notebook.setCurrentByName("Plotting")
+    app._drain_pending_centre_builders()
+    app._plotting_notebook.setCurrentByName("Heat Map")
+    app._drain_pending_centre_builders()
+    assert not LV._ensure_sidebar_layout(ctx).cells
+    enter_split(ctx, "Plotting", "Image Browser")
+
+    focus_split(ctx, "Image Browser")
+    assert current_centre_tab(ctx) == "Segmentation"
+    assert not LV.layout_panel_shown(ctx)
+
+    focus_split(ctx, "Plotting")
+    assert current_centre_tab(ctx) == "Heat Map"
+    assert LV.layout_panel_shown(ctx), "focusing the empty Heat Map must still open its Layout page"

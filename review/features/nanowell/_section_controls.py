@@ -320,7 +320,7 @@ def _offers_check(s, view: str) -> bool:
     """Shown on *view* while a well is unchecked or the check is running: a dataset the pipeline checked has nothing
     for it to do, and a button greyed for good would be one more thing to read past."""
     return (s.st is not None and s.view == view
-            and (s.st.identity_checking or bool(icheck.unchecked_wells(s.ctx))))
+            and (icheck.checking(s.ctx) or bool(icheck.unchecked_wells(s.ctx))))
 
 
 def _check_spec(view: str, place) -> ControlSpec:

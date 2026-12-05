@@ -43,6 +43,7 @@ reason ``util.well_token`` and ``util.schema`` live here. Listed in
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -159,8 +160,26 @@ def hours_label(hours: float) -> str:
     return f"{float(hours):g} h"
 
 
+def _states_hours(token: str) -> bool:
+    """Whether *token* itself says how many hours it is: a plain number (``"24"``, ``"0.5"``) or a number with a
+    unit (``"24h"``, ``"2d"``, ``"1d4h30m"``). An ordinal (``"T1"``, ``"tp3"``, ``"d2"``) gives :func:`parse_hours`
+    a number to sort and key by, but it names a position, not an hour, and ``nan`` / ``inf`` name none."""
+    m = _FULL_RE.fullmatch(token)
+    if m and any(m.groups()):
+        return True
+    if _UNIT_RE.fullmatch(token):
+        return True
+    if token.isascii():
+        try:
+            return math.isfinite(float(token))
+        except ValueError:
+            return False
+    return False
+
+
 def label(value: Any) -> str:
-    """A timepoint token as the interface writes it: :func:`hours_label` of its hours, or the token as it is when it
-    names no hours (an opaque label is kept rather than guessed at, as :func:`parse_hours` does)."""
-    hours = parse_hours(value)
-    return _token(value).strip() if hours is None else hours_label(hours)
+    """A timepoint token as the interface writes it: :func:`hours_label` of its hours when the token states hours,
+    otherwise the token as it is — an opaque label is kept rather than guessed at, as :func:`parse_hours` does, and
+    an ordinal such as ``"T1"`` is not written as ``"1 h"``, a time it never claimed."""
+    token = _token(value).strip()
+    return hours_label(parse_hours(token)) if _states_hours(token) else token

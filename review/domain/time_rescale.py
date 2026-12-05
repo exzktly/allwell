@@ -340,10 +340,11 @@ def describe(rescale) -> str:
     return " ".join(parts)
 
 
-#: The one spelling of the timepoint clause. ``t = 24 h`` — spaces around the
-#: ``=`` — because ``data.metric_labels.timepoint_title`` has always spelled the
-#: Bar and Line titles that way, and two spellings on one plate's figures is a
-#: reader wondering whether they mean different things. The pair below and
+#: The one spelling of the timepoint clause: ``24 h``, and ``24 h, 48 h`` for
+#: several — how ``util.timepoint`` writes a timepoint everywhere else, and how
+#: ``data.metric_labels.timepoint_title`` writes the Bar and Line titles, because
+#: two spellings on one plate's figures is a reader wondering whether they mean
+#: different things. The pair below and
 #: ``timepoint_title`` are the only three places a figure's timepoint clause is
 #: built, and ``tests/test_one_spelling_for_the_plot_title_words.py`` holds them
 #: to it.

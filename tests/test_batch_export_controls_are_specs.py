@@ -102,6 +102,19 @@ def test_the_channel_and_property_rows_write_the_pair_the_run_reads(qtbot, name,
     assert pick.channel == "mcherry" and panel._export_val_col_for(attr) == "mcherry_total_intensity"
 
 
+def test_a_ratio_s_label_is_listed_as_it_was_written(qtbot):
+    """Only a channel's token is written upper-case ("gfp" → "GFP"). A ratio's label is already how the user wrote
+    it, and upper-casing it too turned "GFP/mCherry [my ratio]" into "GFP/MCHERRY [MY RATIO]"."""
+    from types import SimpleNamespace
+
+    panel = _panel(qtbot)
+    panel._ctx.state.channel.fluor_channels = ["gfp", "mcherry"]
+    panel._ctx.state.channel.ratio_metrics = [SimpleNamespace(display_label=lambda: "GFP/mCherry [my ratio]")]
+    panel._refresh_channel_combos()
+    channel = panel._line_channel_cb
+    assert [channel.itemText(i) for i in range(channel.count())] == ["GFP", "MCHERRY", "GFP/mCherry [my ratio]"]
+
+
 def test_a_ratio_channel_leaves_the_property_one_entry_and_a_real_one_gets_the_list_back(qtbot):
     from review.data.metric_labels import CALCULATED_VAL_LABEL
 

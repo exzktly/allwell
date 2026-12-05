@@ -466,6 +466,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     label = QLabel(canvas)
     label.setAlignment(Qt.AlignCenter)
     label.setMouseTracking(True)
+    label.setProperty("textRole", "help")   # the reason a frame could not be shown is written here (show_canvas_message)
     canvas.setWidget(label)
     body.layout().addWidget(canvas, 1)
     body.layout().addWidget(dock)

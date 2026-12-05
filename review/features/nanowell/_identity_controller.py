@@ -23,6 +23,7 @@ from review.features.nanowell.image_compute import read_montage, tile_boxes
 from review.features.nanowell import identity_compute as ic
 from review.features.nanowell import identity_focus_compute as fc
 from review.features.nanowell.state import IDENTITY_MODES
+from review.features.nanowell.summary_compute import timepoint_short
 
 log = logging.getLogger("review")
 
@@ -36,8 +37,6 @@ ZOOM_HINT = "Wheel to zoom about the pointer, drag to pan, Reset zoom (or a doub
 
 def _timepoint_names(data) -> dict:
     """``timepoint -> how the page names it`` (``0 h``; its label when its time is unknown), as the band does."""
-    from review.features.nanowell.summary_compute import timepoint_short
-
     times = getattr(data, "times_h", None) or {}
     return {str(tp): timepoint_short(str(tp), hours) for tp, hours in times.items()}
 

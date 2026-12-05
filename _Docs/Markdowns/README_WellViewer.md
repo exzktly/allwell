@@ -7991,7 +7991,8 @@ selected nanowell on Identity ▸ Blink, in its well and zoomed onto it.
 To check a dataset analysed earlier without analysing it again, press **Run identity check** on the Identity or QC
 view. It is offered while any well has a timepoint the check has not judged — a dataset analysed before the check
 existed, or tables a Datasets tool rewrote — and greyed while it runs; when it finishes the status line says how many
-wells it checked, every view shows the verdicts, and the button goes away. The Identity view's message for an
+wells it checked, every view shows the verdicts, and the button goes away. A well with a grid record but no sites
+table cannot be checked: the status line names it, and the button is not offered for it again. The Identity view's message for an
 unchecked timepoint points at it. From a terminal the same check is
 `python -m pipeline.nanowell_identity <output folder>` (add `--well A01` to check one well; the check of
 stage positions still compares that well with the whole plate): it writes
@@ -8006,8 +8007,7 @@ paths, so they can be shared to check the thresholds against real plates:
 `python -m pipeline.nanowell_identity <output folder> --numbers > identity_numbers.csv`.
 In the packaged app there is no `python` to run this with: run the app's own executable from a terminal with
 `--run-identity` as its first argument, followed by the same arguments — on a Mac,
-`<where the app is>/AllWell-<version>.app/Contents/MacOS/AllWell --run-identity <output folder>`. The Identity view's message for a
-well that has not been checked gives the exact line for the copy of All-Well you are running, ready to paste. A dataset
+`<where the app is>/AllWell-<version>.app/Contents/MacOS/AllWell --run-identity <output folder>`. A dataset
 made by Subset, Concatenate, Merge Plates or a Validate relabel always starts out not checked, since its tables are new;
 run the check on its output folder.
 

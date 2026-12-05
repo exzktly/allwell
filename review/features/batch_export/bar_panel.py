@@ -82,8 +82,7 @@ def _figure_record_title(grp, tp_strs) -> str:
     name = str(getattr(grp, "name", "") or "")
     if not tp_strs:
         return name
-    when = tp_strs[0] if len(tp_strs) == 1 else ", ".join(tp_strs)
-    return f"{name} — t = {when}"
+    return f"{name} — {', '.join(timepoint_label(t) for t in tp_strs)}"
 
 
 class BarBatchExportPanel(BatchExportPanel):

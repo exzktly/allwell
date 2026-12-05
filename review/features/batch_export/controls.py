@@ -230,7 +230,8 @@ def _channel_options(attr: str):
     """The Channel list of the pair kept under *attr*: each channel's token as the value, written as every other page
     writes a channel ("GFP", not the token "gfp"); a ratio's label is already written that way."""
     def options(s: PanelStore) -> list[Option]:
-        return [Option(name, name.upper()) for name in s.panel._channel_options_for(attr)]
+        raw = {str(c) for c in (s.panel._ctx.state.channel.fluor_channels or ())} or {"gfp"}
+        return [Option(name, name.upper() if name in raw else name) for name in s.panel._channel_options_for(attr)]
     return options
 
 

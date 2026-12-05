@@ -14,8 +14,8 @@ frames and frames into a file:
   movie rather than being a black square nobody can tell from a dark field;
 * :func:`add_time_header` — the timepoint written in a strip above the grid,
   never over the pixels;
-* :class:`MovieWriter` — MP4 (H.264, through an ``ffmpeg`` executable) or an
-  animated GIF (Pillow, always available).
+* :class:`MovieWriter` — MP4 (H.264) or AVI (Motion JPEG), both through an
+  ``ffmpeg`` executable, or an animated GIF (Pillow, always available).
 
 Scaling is area-averaging (Pillow's ``BOX`` filter) for the same reason
 ``export._area_pool_rgb`` uses it: it is what the live thumbnail's smooth scale
@@ -37,11 +37,30 @@ from typing import Any
 from core.safe import swallow, swallowed
 from review.data.metric_labels import timepoint_title
 
-#: The two container formats offered, keyed by file suffix.
+#: The container formats offered, keyed by file suffix.
 MOVIE_FORMATS: dict[str, str] = {
     "mp4": "MP4 video (H.264)",
+    "avi": "AVI video (Motion JPEG)",
     "gif": "Animated GIF",
 }
+
+#: The formats encoded by streaming frames into ``ffmpeg``, each with the
+#: codec arguments that follow its raw-video input. AVI carries Motion JPEG
+#: rather than H.264 because that is the codec Fiji / ImageJ's AVI reader opens
+#: (it reads no H.264), which is the reason to choose AVI over MP4 at all;
+#: ``-q:v 2`` is near the top of ffmpeg's JPEG quality scale (2–31, lower is
+#: better). Apple's players open no AVI whatever its codec, so MP4 stays the
+#: format for QuickTime and slides.
+FFMPEG_CODEC_ARGS: dict[str, list[str]] = {
+    "mp4": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+    "avi": ["-c:v", "mjpeg", "-q:v", "2", "-pix_fmt", "yuvj420p"],
+}
+
+
+def needs_ffmpeg(fmt: str) -> bool:
+    """Whether *fmt* can only be written through an ``ffmpeg`` executable."""
+    return str(fmt).lower() in FFMPEG_CODEC_ARGS
 
 #: Frames per second offered by default, and the bounds of the control.
 DEFAULT_FPS = 4
@@ -294,9 +313,9 @@ class MovieOptions:
 
 
 class MovieWriter:
-    """Write frames, one call at a time, to an MP4 or a GIF.
+    """Write frames, one call at a time, to an MP4, an AVI or a GIF.
 
-    MP4 frames are streamed straight into an ``ffmpeg`` process, so a long
+    MP4 and AVI frames are streamed straight into an ``ffmpeg`` process, so a long
     movie never sits in memory. A GIF has to be written in one call, so its
     frames are held — quantised to one byte a pixel — until :meth:`close`.
 
@@ -316,16 +335,15 @@ class MovieWriter:
         self._gif_frames: list[Any] = []
         self._size: tuple[int, int] | None = None
         self.frames_written = 0
-        if self.fmt == "mp4" and not ffmpeg:
-            raise RuntimeError("MP4 needs ffmpeg, and none was found.")
+        if needs_ffmpeg(self.fmt) and not ffmpeg:
+            raise RuntimeError(f"{self.fmt.upper()} needs ffmpeg, and none was found.")
 
     def _start_ffmpeg(self, w: int, h: int) -> None:
         cmd = [
             str(self._ffmpeg), "-y", "-loglevel", "error",
             "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
             "-r", str(self.fps), "-i", "-",
-            "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-            "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+            "-an", *FFMPEG_CODEC_ARGS[self.fmt],
             str(self.path),
         ]
         self._proc = subprocess.Popen(
@@ -341,11 +359,11 @@ class MovieWriter:
         size = (f.shape[1], f.shape[0])
         if self._size is None:
             self._size = size
-            if self.fmt == "mp4":
+            if needs_ffmpeg(self.fmt):
                 self._start_ffmpeg(*size)
         elif size != self._size:
             raise ValueError(f"frame size {size} differs from the first frame's {self._size}")
-        if self.fmt == "mp4":
+        if needs_ffmpeg(self.fmt):
             assert self._proc is not None and self._proc.stdin is not None
             try:
                 self._proc.stdin.write(f.tobytes())
@@ -368,7 +386,7 @@ class MovieWriter:
         if self.frames_written == 0:
             self.abort()
             raise RuntimeError("no frames were written")
-        if self.fmt == "mp4":
+        if needs_ffmpeg(self.fmt):
             assert self._proc is not None and self._proc.stdin is not None
             self._proc.stdin.close()
             rc = self._proc.wait()

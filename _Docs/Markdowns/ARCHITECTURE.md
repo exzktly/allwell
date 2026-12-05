@@ -4919,7 +4919,8 @@ longer lists, with nothing left to name them.
 
 The **Output** switch above the action strip decides what **Generate** makes of
 the shelf's layout: *Table* draws it, *Movie* plays it over the timepoints into
-an MP4 (H.264) or an animated GIF, with Generate relabelled **Export movie…**.
+an MP4 (H.264), an AVI (Motion JPEG) or an animated GIF, with Generate relabelled
+**Export movie…**.
 The movie reads `ctx.runtime.image_table.cells`, which the shelf rebuilds on
 every (debounced) edit without drawing (`build_layout.image_table_apply_spec`
 with `render=False`), so it never needs a drawn table; Generate's handler
@@ -4933,9 +4934,9 @@ feature naming scheme:
   `OutputStore`, which normalises each value and, on a change of Output,
   relabels Generate (`GENERATE_LABEL`) and redraws the shelf. The row sits inside
   the action strip's block so it moves with Generate when a phone stacks the
-  actions at the top. MP4 is offered greyed, with its reason, when
-  `movie_compute.find_ffmpeg` finds nothing, and a saved MP4 choice is moved to
-  GIF on such a machine. The fields are saved with the display options
+  actions at the top. MP4 and AVI are offered greyed, with the reason, when
+  `movie_compute.find_ffmpeg` finds nothing, and a saved MP4 or AVI choice is
+  moved to GIF on such a machine. The fields are saved with the display options
   (`view_state_io._DISPLAY_DEFAULTS`), and a restore re-reads the row and
   relabels Generate (`_refresh_output_row`). In Movie output the shelf's Fixed
   Timepoint chip (`builder_view._build_fixed`) shows `▶ Timepoint · n of m ›`
@@ -4969,15 +4970,19 @@ feature naming scheme:
   the status line; `add_time_header` writes the timepoint token in a strip above
   the grid, never over pixels. `frame_label` writes the token as the dataset names
   it rather than through `parse_timepoint_hours`, which reads a trailing number out
-  of an opaque label (`treated_arm_2` → 2 h). `MovieWriter` streams MP4 frames
-  into an `ffmpeg` process (`libx264`, `veryfast`, CRF 18, `yuv420p`, frames padded
-  to even dimensions by `even_dims`) and holds GIF frames quantised to one byte a
+  of an opaque label (`treated_arm_2` → 2 h). `MovieWriter` streams MP4 and AVI
+  frames into an `ffmpeg` process with the codec arguments `FFMPEG_CODEC_ARGS`
+  holds per format (`needs_ffmpeg` is the one test of which formats those are):
+  MP4 is `libx264`, `veryfast`, CRF 18, `yuv420p`; AVI is Motion JPEG at `-q:v 2`,
+  `yuvj420p`, because that is the codec Fiji / ImageJ's AVI reader opens and the
+  reason to offer AVI beside MP4 at all. Frames are padded to even dimensions by
+  `even_dims` for both. GIF frames are held quantised to one byte a
   pixel until `close`; `abort` deletes the partial file, so a cancelled or failed
   export leaves nothing that reads as a finished movie. `find_ffmpeg` tries the
   optional `imageio-ffmpeg` package's binary, `PATH`, then the Homebrew and
   system locations a Finder-launched macOS app cannot see on its `PATH`. No
-  ffmpeg is a dependency of the app: without one, MP4 is offered greyed with the
-  reason and GIF still works.
+  ffmpeg is a dependency of the app: without one, MP4 and AVI are offered greyed
+  with the reason and GIF still works.
 
 #### Recent datasets
 

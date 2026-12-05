@@ -265,9 +265,10 @@ def test_a_frame_of_a_different_size_is_refused(tmp_path):
         w.add(np.zeros((12, 10, 3), np.uint8))
 
 
-def test_mp4_without_ffmpeg_is_refused_up_front(tmp_path):
-    with pytest.raises(RuntimeError, match="ffmpeg"):
-        M.MovieWriter(tmp_path / "x.mp4", "mp4", 4, ffmpeg=None)
+@pytest.mark.parametrize("fmt", ["mp4", "avi"])
+def test_an_ffmpeg_format_without_ffmpeg_is_refused_up_front(tmp_path, fmt):
+    with pytest.raises(RuntimeError, match=f"{fmt.upper()} needs ffmpeg"):
+        M.MovieWriter(tmp_path / f"x.{fmt}", fmt, 4, ffmpeg=None)
 
 
 # ── MP4, where an ffmpeg exists ──────────────────────────────────────────────
@@ -291,6 +292,56 @@ def test_mp4_has_one_frame_per_timepoint_at_even_size(tmp_path, sources):
     assert int(info["nb_read_frames"]) == 3
     assert info["r_frame_rate"] == "2/1"
     assert int(info["width"]) % 2 == 0 and int(info["height"]) % 2 == 0
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
+                    reason="no ffmpeg / ffprobe on this machine")
+def test_avi_is_motion_jpeg_in_an_avi_container_one_frame_per_timepoint(tmp_path, sources):
+    """Motion JPEG is the codec Fiji's AVI reader opens; an H.264 AVI would be a
+    file named .avi that the reason for choosing AVI cannot read."""
+    ctx = _ctx([[_cell("A01"), _cell("A02"), _cell("A03")]])
+    ctx.state.image_table.cell_gap = 3
+    out = tmp_path / "m.avi"
+    report = MV.render_movie(ctx, out, M.MovieOptions(fmt="avi", fps=3),
+                             ffmpeg=shutil.which("ffmpeg"))
+    assert report.path == out and out.stat().st_size > 0
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+         "-show_entries", "stream=nb_read_frames,width,height,codec_name,r_frame_rate"
+         ":format=format_name",
+         "-of", "default=nw=1", str(out)],
+        capture_output=True, text=True, check=True).stdout
+    info = dict(line.split("=", 1) for line in probe.split())
+    assert info["format_name"] == "avi"
+    assert info["codec_name"] == "mjpeg"
+    assert int(info["nb_read_frames"]) == 3
+    assert info["r_frame_rate"] == "3/1"
+    assert int(info["width"]) % 2 == 0 and int(info["height"]) % 2 == 0
+
+
+def test_avi_streams_motion_jpeg_into_ffmpeg(tmp_path, monkeypatch):
+    """The ffmpeg command line, without needing an ffmpeg: what a machine with
+    none still has to get right."""
+    seen = {}
+
+    class _Proc:
+        def __init__(self, cmd, **kw):
+            seen["cmd"] = cmd
+            self.stdin = open(tmp_path / "sink", "wb")
+            self.stderr = None
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(M.subprocess, "Popen", _Proc)
+    w = M.MovieWriter(tmp_path / "x.avi", "avi", 5, ffmpeg="/fake/ffmpeg")
+    w.add(np.zeros((10, 10, 3), np.uint8))
+    w.close()
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("-c:v") + 1] == "mjpeg"
+    assert cmd[cmd.index("-r") + 1] == "5"
+    assert "libx264" not in cmd
+    assert cmd[-1] == str(tmp_path / "x.avi")
 
 
 # ── the Output row and Generate, through the page's real builder ─────────────
@@ -381,23 +432,44 @@ def test_the_share_menu_no_longer_carries_the_movie(qtbot, monkeypatch):
     assert "Export movie…" not in [a.text() for a in share[0].menu().actions()]
 
 
-def test_mp4_is_greyed_and_a_saved_mp4_falls_back_to_gif_without_ffmpeg(qtbot):
+@pytest.mark.parametrize("fmt", ["mp4", "avi"])
+def test_ffmpeg_formats_are_greyed_and_a_saved_one_falls_back_to_gif_without_ffmpeg(qtbot, fmt):
     from PySide6.QtWidgets import QWidget
 
     from review.features.image_browser.image_table._output_controls import NO_FFMPEG_TIP, build_output_row
     from tests._minimal_shell import minimal_shell
 
     ctx, window = minimal_shell(qtbot)
-    ctx.state.image_table.movie_fmt = "mp4"
+    ctx.state.image_table.movie_fmt = fmt
     host = QWidget()
     window.setCentralWidget(host)
     build_output_row(ctx, host, has_ffmpeg=False)
     assert ctx.state.image_table.movie_fmt == "gif"
     combo = ctx.widgets.get("_image_table_movie_fmt")
-    mp4 = combo.findData("mp4")
-    item = combo.model().item(mp4)
-    assert not item.isEnabled()
-    assert item.toolTip() == NO_FFMPEG_TIP
+    for key in ("mp4", "avi"):
+        item = combo.model().item(combo.findData(key))
+        assert not item.isEnabled()
+        assert item.toolTip() == NO_FFMPEG_TIP.format(fmt=key.upper())
+    assert combo.model().item(combo.findData("gif")).isEnabled()
+
+
+def test_with_ffmpeg_avi_is_offered_and_a_saved_avi_is_kept(qtbot):
+    from PySide6.QtWidgets import QWidget
+
+    from review.features.image_browser.image_table._output_controls import build_output_row
+    from tests._minimal_shell import minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    ctx.state.image_table.movie_fmt = "avi"
+    host = QWidget()
+    window.setCentralWidget(host)
+    build_output_row(ctx, host, has_ffmpeg=True)
+    assert ctx.state.image_table.movie_fmt == "avi"
+    combo = ctx.widgets.get("_image_table_movie_fmt")
+    item = combo.model().item(combo.findData("avi"))
+    assert item.isEnabled()
+    assert "Fiji" in item.toolTip()
+    assert combo.currentData() == "avi"
 
 
 def test_movie_output_turns_the_fixed_timepoint_into_its_frame_picker(qtbot, monkeypatch):

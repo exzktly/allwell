@@ -232,10 +232,11 @@ def image_table_export_movie(ctx, *, ffmpeg: str | None = None) -> None:
     opts = movie_options(ctx)
     if ffmpeg is None:
         ffmpeg = M.find_ffmpeg()
-    if opts.fmt == "mp4" and not ffmpeg:
+    if M.needs_ffmpeg(opts.fmt) and not ffmpeg:
+        name = opts.fmt.upper()
         QMessageBox.information(ctx.window, "Export movie",
-                                "MP4 needs ffmpeg, and none was found, so this movie is saved "
-                                "as a GIF. Install ffmpeg to save MP4.")
+                                f"{name} needs ffmpeg, and none was found, so this movie is saved "
+                                f"as a GIF. Install ffmpeg to save {name}.")
         opts.fmt = "gif"
     tps = movie_timepoints(ctx)
 

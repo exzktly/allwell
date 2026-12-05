@@ -38,10 +38,19 @@ OUTPUT_KEYS: dict[str, Callable[[Any], Any]] = {
     "movie_show_time": bool,
 }
 
-#: The tooltip on MP4 when no ffmpeg was found — the reason the entry is greyed.
-NO_FFMPEG_TIP = ("MP4 needs ffmpeg, and none was found. Install it (for example "
+#: The tooltip on MP4 and AVI when no ffmpeg was found — the reason the entries
+#: are greyed.
+NO_FFMPEG_TIP = ("{fmt} needs ffmpeg, and none was found. Install it (for example "
                  "`brew install ffmpeg`, or `pip install imageio-ffmpeg` into "
                  "All-Well's environment) and restart All-Well, or save a GIF.")
+
+#: What each ffmpeg format is for, shown as its tooltip when ffmpeg is present.
+_FFMPEG_TIPS = {
+    "mp4": "Small files that play in QuickTime, PowerPoint, Keynote and browsers.",
+    "avi": "Motion JPEG in an AVI, which Fiji / ImageJ opens and Windows players play. "
+           "QuickTime and Keynote on a Mac open no AVI — use MP4 there. "
+           "Files are several times larger than MP4.",
+}
 
 _SIZE_LABELS = {"draft": "Small", "standard": "Standard", "high": "Large"}
 
@@ -104,8 +113,10 @@ def output_specs(has_ffmpeg: bool) -> list[ControlSpec]:
         ControlSpec(id="image_table_movie_fmt", registry="_image_table_movie_fmt", kind=k.CHOICE, label="Format", place=place,
                     bind="image_table.movie_fmt", visible=_movie_only,
                     options=[
-                        Option("mp4", M.MOVIE_FORMATS["mp4"], enabled=has_ffmpeg,
-                               tip="" if has_ffmpeg else NO_FFMPEG_TIP),
+                        *(Option(fmt, M.MOVIE_FORMATS[fmt], enabled=has_ffmpeg,
+                                 tip=_FFMPEG_TIPS[fmt] if has_ffmpeg
+                                 else NO_FFMPEG_TIP.format(fmt=fmt.upper()))
+                          for fmt in ("mp4", "avi")),
                         Option("gif", M.MOVIE_FORMATS["gif"],
                                tip="Plays anywhere, including slides and chat, but holds at most "
                                    "256 colours a frame and makes much larger files."),
@@ -127,12 +138,12 @@ def build_output_row(ctx, parent: QWidget, *, on_output: Callable[[], None] | No
     """Build the Output row and bind it; registered as ``_image_table_output_binder``.
 
     *has_ffmpeg* defaults to :func:`movie_compute.find_ffmpeg` at build time. A
-    saved MP4 choice on a machine without ffmpeg is moved to GIF here, so the row
+    saved MP4 or AVI choice on a machine without ffmpeg is moved to GIF here, so the row
     never shows a format that cannot be written.
     """
     if has_ffmpeg is None:
         has_ffmpeg = bool(M.find_ffmpeg())
-    if not has_ffmpeg and ctx.state.image_table.movie_fmt == "mp4":
+    if not has_ffmpeg and M.needs_ffmpeg(ctx.state.image_table.movie_fmt):
         ctx.state.image_table.movie_fmt = "gif"
     binder = ctx.widgets.register("_image_table_output_binder",
                                   Binder(OutputStore(ctx, on_output)))

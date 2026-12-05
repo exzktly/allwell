@@ -8398,7 +8398,7 @@ channel for every well).
 - **Output: Table | Movie** — the switch above the action strip says what
   **Generate** makes of the layout the shelf describes. **Table** (the default)
   draws it as the grid below. **Movie** plays the *same* layout over time and
-  saves it as an **MP4** or an animated **GIF**; Generate then reads **Export
+  saves it as an **MP4**, an **AVI** or an animated **GIF**; Generate then reads **Export
   movie…**. Nothing has to be drawn first: the movie renders every frame itself
   from the shelf's layout, so you can go straight from arranging the shelf to
   Export movie…. Every cell keeps its well, channel and field and its display
@@ -8420,11 +8420,18 @@ channel for every well).
   - **What a frame is short of is in the movie:** a cell with no image at some
     timepoint is drawn as a grey box naming why (*(no image)*), and the status
     line says how many cell-frames that happened to.
-  - **MP4 needs ffmpeg**, which All-Well does not ship: install it
+  - **Which format:** **MP4** (H.264) is the small file that plays in
+    QuickTime, PowerPoint, Keynote and a browser. **AVI** holds Motion JPEG,
+    which is what Fiji / ImageJ opens (File ▸ Import ▸ AVI…; it cannot read the
+    MP4) and Windows players play; files are several times larger than MP4, and
+    on a Mac QuickTime, Quick Look and Keynote open no AVI at all, so use MP4
+    there (VLC and IINA play either). **GIF** plays anywhere, including chat,
+    but holds at most 256 colours a frame and makes much larger files, so
+    prefer MP4 for anything long.
+  - **MP4 and AVI need ffmpeg**, which All-Well does not ship: install it
     (`brew install ffmpeg` on a Mac, or `pip install imageio-ffmpeg` into
-    All-Well's environment) and restart, and MP4 becomes available. Until then
-    MP4 is greyed with that reason and GIF still works. GIFs hold at most 256
-    colours a frame and are much larger files, so prefer MP4 for anything long.
+    All-Well's environment) and restart, and both become available. Until then
+    they are greyed with that reason and GIF still works.
   - **Cancel** on the progress window stops the export and deletes the partial
     file.
 - **Exported layout** — the other ways out of the table (**Save figure…**, **Copy figure as PNG**,

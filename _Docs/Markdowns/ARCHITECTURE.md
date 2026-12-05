@@ -1084,8 +1084,12 @@ step with the Controls sheet.
 
 **The Image Table** authors its grid through the builder shelf and acts on it
 through the action strip, neither of which is a `ControlBand` (its band is empty),
-and at the desk both sit above the grid — on a phone, two screens of drag-and-drop
-before the first image. So the two share one host, `tab_view._TableControls`,
+and at the desk both sit above the grid — a desk's first screen, and on a phone two
+screens of drag-and-drop before the first image. At the desk a press of Generate
+scrolls the page so the table's heading is at the top of its view
+(`tab_view.show_the_table`, after the pending layout requests have run, or the
+page is still its old height); a redraw an edit started leaves the page where it
+is, so editing the shelf never moves the user away from it. So the two share one host, `tab_view._TableControls`,
 declared as `controls`: in phone layout it is hidden from the page, which opens on
 the grid, and ⚙ Controls lends it to the sheet. Stacked, the action strip
 (Generate, crop, the ON threshold, Save, zoom) comes first, and

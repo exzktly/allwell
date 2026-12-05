@@ -10,6 +10,14 @@ Regression: before this, every one of these paired a plain ``QLabel``("FOV")
 with its combo through ``ControlBand.add_scope("FOV", combo)`` — two widgets
 per control, the pattern the Channel/Property/Timepoint folds already moved
 away from.
+
+The design language (PR #1375, row D14: "labels above every band control")
+then put the label back outside the combo, above it, as its band group's
+caption, with the combo built by ``widgets.labeled_combo.unlabelled`` so it
+paints no prefix. The rule this file holds is unchanged in substance: "FOV"
+is shown exactly once per control — painted by the combo or captioning its
+band group, never both and never neither
+(``test_timepoint_control_folding._named_once``).
 """
 
 from __future__ import annotations
@@ -20,7 +28,9 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QLabel, QWidget  # noqa: E402
+from PySide6.QtWidgets import QWidget  # noqa: E402
+
+from tests.test_timepoint_control_folding import _named_once  # noqa: E402
 
 
 def test_fov_combos_use_labeled_combo_with_no_sibling_label(viewer_app, qtbot):
@@ -43,8 +53,7 @@ def test_fov_combos_use_labeled_combo_with_no_sibling_label(viewer_app, qtbot):
         assert cb is not None, f"{attr} was not registered by {fn_name}"
         assert isinstance(cb, LabeledComboBox), f"{attr} is a {type(cb)}, not LabeledComboBox"
         assert cb.label() == "FOV"
-        found = {lbl.text() for lbl in parent.findChildren(QLabel)}
-        assert "FOV" not in found, "found a stranded 'FOV' caption label beside the folded combo"
+        _named_once(parent, cb, "FOV")
 
 
 def test_review_csv_fov_combo_has_no_fixed_width(viewer_app, qtbot):

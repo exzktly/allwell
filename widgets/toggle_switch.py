@@ -89,7 +89,7 @@ class ToggleSwitch(QCheckBox):
 
     def checkStateSet(self) -> None:  # noqa: N802 - Qt's virtual
         """Qt calls this on every ``setChecked``. With the signals blocked no ``toggled`` follows to slide the knob,
-        so put it where the state is now; otherwise the switch paints the opposite of its state (review row F1: a
+        so put it where the state is now; otherwise the switch paints the opposite of its state (#1385 review row F1: a
         controller syncing a switch to a state changed elsewhere blocks its signals to do it)."""
         super().checkStateSet()
         if self.signalsBlocked() and hasattr(self, "_anim"):

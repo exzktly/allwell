@@ -100,7 +100,7 @@ def footer(parent: QWidget, primary: QPushButton | None = None, *others: QWidget
     button (``variant`` ``"destructive"``) is the first to leave it.
     """
     if primary is not None:
-        # The primary is what Enter does (review row E2). Without a default, Qt gives Enter to the first
+        # The primary is what Enter does (#1385 review row E2). Without a default, Qt gives Enter to the first
         # auto-default button in the focus chain — in Add remote server, *Test SSH* inside the form.
         primary.setDefault(True)
         return ActionRow(primary, parent, others=others)

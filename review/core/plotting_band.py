@@ -18,7 +18,7 @@ channel's ON cutoff, whichever one the selected Property is measured against (``
 spot-count cutoff, captioned *ON spots*, a whole number from −1, or the intensity cutoff, captioned *ON threshold*, to
 one decimal place from 0. Its caption, range, places, tooltip and value are read from the state; a change writes
 ``set_on_cutoff``. Its page is built when the row is pressed and deleted when it leaves, and the row and its page are
-titled what the caption says (review row C4).
+titled what the caption says (#1385 review row C4).
 """
 
 from __future__ import annotations
@@ -181,8 +181,8 @@ def on_cutoff_summary(store: PlottingBandStore) -> str:
 def make_on_cutoff_row(ctx, band):
     """The Plotting band's *ON threshold* row (``_plotting_thresh_frac_btn``): a Data row whose page is the one number
     :data:`ON_CUTOFF`, built for the inspector each time the row opens and deleted when it leaves. The row reads the
-    cutoff from the state, and it and its page are titled what the caption says — *ON spots* for a spot count (review
-    row C4) — on every refresh of the band's binder. Returns the row's button."""
+    cutoff from the state, and it and its page are titled what the caption says — *ON spots* for a spot count (#1385
+    review row C4) — on every refresh of the band's binder. Returns the row's button."""
     import shiboken6
 
     from review.core import inspector_panels

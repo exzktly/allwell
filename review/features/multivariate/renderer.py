@@ -20,6 +20,7 @@ from review.core.plot_style import (
 )
 from review.core.plot_style import apply_export_style_to_current
 from review.core.plot_style import keep_grid_off, mark_position_axes, own_xtick_angle
+from review.core.figure_fit import mark_cell_value
 
 #: How much of its panel's height a colour bar spans. Not 1.0: ``fig.colorbar``
 #: at full height lays the bar out in a three-row grid whose outer rows have a
@@ -193,8 +194,8 @@ def _annotated_matrix(
             for j in range(mat.shape[1]):
                 v = mat[i, j]
                 if np.isfinite(v):
-                    ax.add_artist(_CellValue(j, i, fmt.format(v), ha="center", va="center",
-                                             fontsize=theme.PlotType.micro, color=annot_color(v)))
+                    mark_cell_value(ax.add_artist(_CellValue(j, i, fmt.format(v), ha="center", va="center",
+                                                             fontsize=theme.PlotType.micro, color=annot_color(v))))
     return im
 
 
@@ -220,6 +221,10 @@ class _CellValue(Text):
     constrained layout narrows the matrix after the renderer has run — so the
     decision is taken at every draw. A value wider than its cell is hidden
     rather than printed across its neighbours; the colour bar still reads it.
+
+    A value the crowding pass hid (``figure_fit.keep_values_apart``, which also writes "Values not written" on the
+    panel) stays hidden: this draw decides only the width, and setting the value visible here undid that pass on the
+    next draw, so the figure printed the values beneath a note saying they were not written.
     """
 
     def draw(self, renderer):
@@ -229,7 +234,8 @@ class _CellValue(Text):
             x1, _ = ax.transData.transform((1.0, 0.0))
             width = renderer.get_text_width_height_descent(
                 self.get_text(), self.get_fontproperties(), ismath=False)[0]
-            self.set_visible(bool(width <= abs(x1 - x0) * 0.9))
+            fits = bool(width <= abs(x1 - x0) * 0.9)
+            self.set_visible(fits and not getattr(self, "_aw_crowd_hidden", False))
         super().draw(renderer)
 
 

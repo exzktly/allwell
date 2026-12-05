@@ -95,7 +95,7 @@ def test_a_failing_palette_is_named_with_the_pair_it_fails(monkeypatch):
 @pytest.mark.parametrize("name", theme.available_themes())
 def test_a_selected_well_s_edge_stands_off_its_fill(name):
     """The selected well's edge is a non-text mark on the accent fill: at least 3 : 1 against it. It was the accent's
-    pressed shade, which a pressed-state contrast fix brought to 1.2 : 1 in grey (review row G9)."""
+    pressed shade, which a pressed-state contrast fix brought to 1.2 : 1 in grey (#1385 review row G9)."""
     import re
 
     theme.apply_theme(name)

@@ -54,7 +54,7 @@ def test_a_page_with_two_modes_is_told_apart_by_the_one_shown(qtbot, monkeypatch
 def test_a_page_that_says_its_mode_is_answered_by_its_mode_before_the_band_shows_it(qtbot, monkeypatch):
     """Arriving on Scatter in One-per-well mode, the inspector is filled while the band still shows the last page,
     so neither mode's slot is shown and the visibility rule above lets both answer: the Cells page's Appearance
-    was the one shown (review row C2). A page that declares its mode is answered by its mode."""
+    was the one shown (#1385 review row C2). A page that declares its mode is answered by its mode."""
     ctx, band, buttons = _band(qtbot)
     ctx.state = SimpleNamespace(scatter=SimpleNamespace(mode="aggregate"))
     monkeypatch.setattr(inspector_panels, "_page_modes", {"Scatter Plot": lambda c: c.state.scatter.mode})

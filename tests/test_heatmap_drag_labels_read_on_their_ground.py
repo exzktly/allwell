@@ -1,4 +1,4 @@
-"""The Heat Map's row and column labels during a drag are in the figure's own inks (review row G9).
+"""The Heat Map's row and column labels during a drag are in the figure's own inks (#1385 review row G9).
 
 The label being dragged was the accent's pressed shade, which no palette change can make read on both grounds the
 figure is drawn on — 2.6 : 1 on the dark card, 4.2 on publication white once the shade moved — and a label at rest

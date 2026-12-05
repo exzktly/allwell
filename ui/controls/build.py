@@ -36,6 +36,7 @@ from ui.controls import spec as k
 from ui.controls.binding import Binder, Bound
 from ui.controls.spec import ControlSpec, Option
 from widgets.labeled_combo import LabeledComboBox
+from widgets.list_row import literal_ampersands
 
 #: What ends a page row (``review.core.inspector_panels.CHEVRON``, spelled here: ui/ may not import a pane).
 CHEVRON = "›"
@@ -242,6 +243,17 @@ class _TextAdapter:
     def shown(self):
         return self._from(self.w.text())
 
+    def differs(self, stored) -> bool:
+        """Whether the field shows something other than *stored*, compared as the field's text: the text *stored* is
+        drawn as against the text on screen. Compared as values, a blank field and a state with nothing in it differ
+        whenever the two spell "nothing" differently (``nan`` read from a blank limit against ``None``, or ``nan``
+        against itself), and every press then wrote the blank back into the state."""
+        return self.w.text() != self._to(stored)
+
+    def mark_committed(self) -> None:
+        """What the field shows is the state's now (the binder flushed it before a press)."""
+        self.w.setModified(False)
+
     def connect(self, on_user_change) -> None:
         def committed() -> None:
             self.w.setModified(False)           # what was typed is the state's now
@@ -273,7 +285,7 @@ class _PageRowAdapter:
     def set_value(self, summary) -> None:
         self._summary = str(summary or "")
         text = (f"{self._label}: {self._summary} {CHEVRON}" if self._summary else f"{self._label} {CHEVRON}")
-        text = text.replace("&", "&&")
+        text = literal_ampersands(text)
         if self.w.text() != text:
             self.w.setText(text)
 
@@ -471,7 +483,7 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         from widgets.segmented_control import SegmentedControl
         w = SegmentedControl(parent)
         if inspector_row:
-            w.setCollapsible(True)       # a row narrower than its segments shows one pop-up of them (P10)
+            w.setCollapsible(True)       # a row narrower than its segments shows one pop-up of them (#1388 phone-sheet tracker row P10)
         adapter = _SegmentedAdapter(w)
         if store is not None:
             adapter.set_options(spec.options_for(store))
@@ -784,6 +796,9 @@ def render_check_list(parent: QWidget | None, specs: Sequence[ControlSpec], bind
     from widgets.check_row import CheckList
 
     rows = CheckList(parent)
+    # All / None tick every row through its own ``toggled`` inside one batch of the binder, written as one change when
+    # it ends: written row by row, a page whose writes redraw drew itself once per row.
+    rows.setBatch(binder.batch)
     out: dict[str, Bound] = {}
     for spec in specs:
         if spec.kind != k.CHECKBOX:

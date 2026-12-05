@@ -18,6 +18,7 @@ from collections import Counter
 import numpy as np
 from matplotlib.patches import Rectangle, RegularPolygon
 
+from review.core.figure_fit import mark_cell_value
 from review.features.nanowell.renderer import CELL_DOT_PT2, _ink, _inks, crop_scale
 from ui import theme
 
@@ -105,9 +106,9 @@ def _draw_corners(ax, comp, values: dict) -> None:
 
     rim = [patheffects.withStroke(linewidth=1.6, foreground="black")]
     for tile in comp.tiles:
-        ax.text(tile.x - TILE + 0.05, tile.y - TILE + 0.05, corner_text(values.get(tile.source)), fontsize=theme.PlotType.caption,
-                color="white", ha="left", va="top", zorder=6, path_effects=rim, clip_on=True,
-                gid="nw-composite-value")
+        mark_cell_value(ax.text(tile.x - TILE + 0.05, tile.y - TILE + 0.05, corner_text(values.get(tile.source)),
+                                fontsize=theme.PlotType.caption, color="white", ha="left", va="top", zorder=6,
+                                path_effects=rim, clip_on=True, gid="nw-composite-value"))
 
 
 def _draw_panel(ax, comp, crops: dict, timepoint: str, scale, missing: Counter, inks: dict,

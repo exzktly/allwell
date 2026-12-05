@@ -52,3 +52,51 @@ def test_the_crops_pop_out_covers_the_phone_and_closes_from_its_foot(qtbot, tmp_
     close.click()
     _pump(qapp)
     assert not popout.isVisible()
+
+
+def test_the_controls_panel_follows_phone_layout_turned_on_and_off_while_the_pop_out_is_open(
+        qtbot, tmp_path, qapp, phone):  # noqa: F811
+    """The pop-out opened at a desk, then phone layout turned on and off with it still open. Before, the panel was
+    placed only when the window opened: on the phone it stayed a 280 px desk column beside a figure squeezed to 142 px
+    of the 428 px window, and back at the desk a sheet stayed over the figure."""
+    from review.features.nanowell import controller as nwc
+    from review.features.nanowell.popout_panel_view import PopoutPanel
+    from ui import theme
+    from ui.phone_shell import PhoneHandles, PhoneShell
+
+    ctx = _page(qtbot, _write_nanowell_dataset(tmp_path))
+    ctx.state.selection.selected_wells = {"A01"}
+    qapp.setStyleSheet(theme.qss())
+    shell = PhoneShell(ctx.window, PhoneHandles())
+    shell.desk_button.setParent(ctx.window)
+    shell._rail_status.setParent(ctx.window)
+    shell._sweep_timer.stop()
+
+    nwc.pop_out_crops(ctx)                       # opened at a desk
+    popout = ctx.widgets.get("_nw_popout")
+    _WINDOWS.append(popout)
+    _pump(qapp, 10)
+    (panel,) = popout.findChildren(PopoutPanel)
+    card = ctx.widgets.get("_nw_popout_card")
+    toggle = ctx.widgets.get("_nw_popout_controls_btn")
+    assert not panel.is_sheet() and toggle.isChecked()
+
+    shell.set_on(True)                           # phone layout turned on with the pop-out open
+    _pump(qapp)
+    shell._sweep(force=False)
+    _pump(qapp, 20)
+    window = panel.parentWidget()
+    assert panel.is_sheet(), f"the panel is still a desk column at {panel.geometry()} beside the figure"
+    assert not toggle.isChecked() and not panel.isVisible(), "the sheet was left open over the phone's figure"
+    assert card.width() >= window.width() - 2, f"the figure is {card.width()} px of a {window.width()} px window"
+    toggle.setChecked(True)                      # the person opens the sheet
+    _pump(qapp, 10)
+    assert panel.geometry().width() == window.width() and panel.geometry().bottom() == window.height() - 1
+
+    shell.set_on(False)                          # and back to the desk with the panel open
+    _pump(qapp, 10)
+    popout.resize(1180, 680)
+    _pump(qapp, 10)
+    assert not panel.is_sheet(), "the panel is still a sheet over the desk's figure"
+    assert panel.isVisible() and panel.geometry().left() >= card.geometry().right(), \
+        f"the panel {panel.geometry()} is not beside the figure {card.geometry()}"

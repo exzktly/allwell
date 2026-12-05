@@ -222,7 +222,7 @@ def refresh_review_image(win) -> None:
 
 
 #: What an FOV or Timepoint picker reads with nothing to offer: an empty, disabled picker saying so, not a "—" item
-#: that could be chosen and was read back as a sentinel (review row F11c).
+#: that could be chosen and was read back as a sentinel (#1385 review row F11c).
 NONE_TO_PICK = "none"
 
 

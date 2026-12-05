@@ -242,6 +242,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_display_range.py": "The Nanowells page's **Display range**: a *min* / *max* / **Auto** brightness window for …",
     "test_nanowell_values_row.py": "the Display page's Cohort, Baseline and Smoothing lines, and its one Display range row",
     "test_nanowell_display_page.py": "the Nanowells band is Metric, Channel, Subset and Where; every other control is on the Display page and works from it (#1375)",
+    "test_nanowell_subset_chip_says_subset_once.py": "the status line's Subset chip names the subset as its figure does, \"Subset: \" once",
     "test_nanowell_status_line.py": "the Nanowells status line: a chip per condition shaping the figure, each opening the page that owns it",
     "test_nanowell_figures_fit_narrow.py": "the Nanowells figures keep their words inside a phone-sized or short figure",
     "test_nanowell_edge_points_vectorised.py": "``nanowell_detect._edge_points`` is vectorised over its rays without changing a bit",

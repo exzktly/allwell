@@ -29,7 +29,7 @@ SPACING: dict[str, int] = {
     "ui/phone_shell.py": 1,
     # The run plate's column gap (14), plate-to-caption gap (6) and legend dot-to-label gap (7, twice), each named
     # with its measured reason beside it: the scale's neighbours crowd the plate or wrap the rail's text. Seen once
-    # the guard read numbers held in constants (review row D3).
+    # the guard read numbers held in constants (#1385 review row D3).
     "widgets/plate_progress.py": 4,
     # The stage rows' dot-to-label gap, the same 7 px and the same reason as the plate legend's.
     "widgets/run_dashboard.py": 1,

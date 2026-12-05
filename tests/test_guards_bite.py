@@ -6216,7 +6216,7 @@ DESIGN_GUARD_CASES = {
                                  "test_no_style_sheet_is_set_outside_the_theme",
                                  'class W:\n    def __init__(self):\n        self.setStyleSheet(qss())\n',
                                  'def main(app):\n    app.setStyleSheet(theme.qss())\n'),
-    # A number held in a constant is still a number (review row D3).
+    # A number held in a constant is still a number (#1385 review row D3).
     "spacing_in_a_constant": ("tests.test_spacing_comes_from_tokens", "test_spacing_comes_from_the_scale",
                               '_GAP = 7\n\ndef build(lay):\n    lay.setSpacing(_GAP)\n',
                               '_GAP = theme.Spacing.sm\n\ndef build(lay):\n    lay.setSpacing(_GAP)\n'),

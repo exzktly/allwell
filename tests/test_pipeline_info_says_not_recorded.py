@@ -1,6 +1,6 @@
 """Pipeline Info says "not recorded", in the disabled ink, for a value the run's record does not hold — never a dash
 or "None, None" (design language, wording; found by the design-language reconciliation, and given the design
-language's own word for it, ``text_roles.NOT_RECORDED``, by review row F11e)."""
+language's own word for it, ``text_roles.NOT_RECORDED``, by #1385 review row F11e)."""
 
 from __future__ import annotations
 

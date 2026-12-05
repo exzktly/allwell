@@ -123,6 +123,39 @@ def test_a_gate_condition_judges_a_nanowell_on_the_counts_cell_gating_judged_its
     assert kept == [("A01", 0), ("A01", 2), ("A01", 4), ("A01", 5), ("B01", 0), ("B01", 1)]
 
 
+def test_a_gate_named_with_an_ampersand_is_written_whole_on_its_rows(page):
+    """A gate's name is the user's own text, and a button reads a lone ``&`` as the mark of its shortcut letter: the
+    condition's summary row read ``inside “AB”`` for a gate named ``A&B`` (``inside “A  B”`` for ``A & B``) and bound
+    Alt+B, and the status line's Subset chip did the same. Both rows write the name whole; the tooltip, which reads no
+    mnemonic, keeps it single.
+
+    Name the wrong implementation that still passes: escaping in the list-row painter alone leaves the chip (a plain
+    button) wrong, and escaping the tooltip too would show ``A&&B`` on hover — both are read here."""
+    from PySide6.QtWidgets import QApplication
+
+    from widgets.list_row import split_row_text
+
+    page.state.cell_gating.scatter_gates = [dict(GATE, name="A&B")]
+    page.widgets.get("_nw_subset_edit_btn").click()
+    editor = page.widgets.get("_nw_subset_editor")
+    editor.add_btn.click()
+    row = _opened(editor.rows[0])
+    row.field_cb.setCurrentIndex(row.field_cb.findData("gate"))
+    row.at_cb.setCurrentIndex(row.at_cb.findData("any"))
+    row.refresh_summary()
+    # The text the row is drawn from (a button doubles a literal "&"; ``split_row_text`` makes it single again, as the
+    # list-row painter does), and the text a plain button would draw.
+    assert split_row_text(row.summary.text())[1] == "inside “A&B”", row.summary.text()
+    assert row.summary.text().replace("&&", "&") == f"{split_row_text(row.summary.text())[0]}: inside “A&B” ›", \
+        f"the summary's text {row.summary.text()!r} carries a lone '&', which a button reads as a shortcut"
+    assert "&&" not in row.summary.toolTip() and "inside “A&B”" in row.summary.toolTip()
+
+    editor.apply_btn.click()
+    QApplication.processEvents()
+    chip = page.widgets.get("_nw_status_subset")
+    assert "inside “A&&B”" in chip.text(), f"the Subset chip's text {chip.text()!r} carries a lone '&'"
+
+
 def _opened(row):
     """*row*'s condition with its page open, as a press on its summary row opens it: its controls are on that page."""
     row.summary.click()

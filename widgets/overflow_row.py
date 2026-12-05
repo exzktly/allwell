@@ -4,12 +4,20 @@ A row of commands that wraps onto a second or third line on a narrow window (a p
 choices, and buttons stacked one under another take the screen. This keeps the row to one line at whatever width it is
 given: its items are shown in order while they fit, and the rest are entries of a ⋯ menu that opens from the row's end.
 An item marked ``overflow_first`` (a destructive command such as Delete) is the first to leave the row; the others
-leave from the end. At a width with room for all of them, every item is shown and the ⋯ is not.
+leave from the end. An item added ``with_item=`` another leaves the row with it and comes back with it — a readout that
+modifies a tool (Segmentation's *Crop scope* beside *Crop cells*) is never on the row without its tool, nor its tool
+without it. At a width with room for all of them, every item is shown and the ⋯ is not.
 
 Each menu entry presses its item when chosen, so the command is the one the button always ran, and the entries are
-rebuilt as the menu opens, each carrying its item's enabled state and tooltip (the reason it is greyed). An item that
+rebuilt as the menu opens, each carrying its item's enabled state and tooltip (the reason it is greyed), and a
+checkable item's check (an armed mode tool reads as ticked). A button's own menu is told it is about to show
+(``aboutToShow``) before its actions are copied, so an entry whose text it sets then reads as it would on the button. An item that
 is not a single button — *Expire in [14] days*, a button with its number — names its entry with ``menu_text`` and
 runs ``on_menu``.
+
+An item the row moved to the ⋯ is hidden by the row without Qt's explicit-hide mark, so a page that then hides it
+itself (``setVisible(False)``, a spec's ``visible`` rule) still reaches it: the row reads that as withdrawn, takes it out
+of the ⋯, and leaves it hidden when the row widens.
 
 The decision is made from widths on the next turn of the event loop after a resize, never inside it: showing and
 hiding children inside a resize lays the row out again, and the row reports a size of its own that does not change with
@@ -49,6 +57,8 @@ class _Item:
     #: Whether its page wants it on the row: a page hides an item it does not offer (a spec's ``visible`` rule, a
     #: mode's own controls), and the row neither shows that item nor lists it in the ⋯ menu.
     wanted: bool = True
+    #: The items that leave the row together share one unit (``with_item``); an item alone is a unit of its own.
+    unit: int = 0
 
 
 class OverflowRow(QWidget):
@@ -102,15 +112,23 @@ class OverflowRow(QWidget):
         self._hid: set[int] = set()
 
     def add(self, widget: QWidget, *, overflow_first: bool = False, keep: bool = False,
-            menu_text: Callable[[], str] | None = None, on_menu: Callable[[], None] | None = None) -> QWidget:
+            menu_text: Callable[[], str] | None = None, on_menu: Callable[[], None] | None = None,
+            with_item: QWidget | None = None) -> QWidget:
         """Add *widget* at the row's end (before the ⋯). *keep*: it never leaves the row (a primary action, or a
         group such as a zoom control that means nothing as a menu entry). A widget that is neither kept nor a button
         names its menu entry with *menu_text* and runs *on_menu*; a button with a menu of its own (*Edit ▾*) is a
-        submenu of the ⋯."""
+        submenu of the ⋯. *with_item*: an item already on the row that *widget* belongs to — the two leave the row
+        together and come back together (a tool and the scope readout that modifies it)."""
         if not keep and not isinstance(widget, QAbstractButton) and (menu_text is None or on_menu is None):
             raise ValueError("an item that is not a button needs menu_text and on_menu, or keep=True")
+        unit = id(widget)
+        if with_item is not None:
+            anchor = next((it for it in self._items if it.widget is with_item), None)
+            if anchor is None or anchor.keep or keep:
+                raise ValueError("with_item names an item of this row that may leave it, and the item may leave too")
+            unit = anchor.unit
         widget.setParent(self)
-        self._items.append(_Item(widget, overflow_first, keep, menu_text, on_menu))
+        self._items.append(_Item(widget, overflow_first, keep, menu_text, on_menu, unit=unit))
         widget.installEventFilter(self)
         # [leading?, items, stretch, ⋯] — or, at the right, [leading?, stretch, items, ⋯]: placed by the ⋯'s index, so a
         # leading widget added first or after does not shift it.
@@ -165,6 +183,10 @@ class OverflowRow(QWidget):
         from PySide6.QtCore import QEvent
 
         if not self._toggling and event.type() in (QEvent.ShowToParent, QEvent.HideToParent):
+            if event.type() == QEvent.HideToParent:
+                # Hidden by the page, not by the row — including an item the row had already moved to the ⋯, which the
+                # row hid without Qt's explicit mark so that the page's own hide still arrives here.
+                self._hid.discard(id(obj))
             self._queue_fit()                 # the page showed or hid something: decide again
         return super().eventFilter(obj, event)
 
@@ -256,10 +278,17 @@ class OverflowRow(QWidget):
                 [it for it in reversed(wanted) if not it.overflow_first and not it.keep]
             if self._may_empty:
                 order += [it for it in reversed(wanted) if it.keep]       # the kept ones last, and only when they must
+            least = 0 if self._may_empty else 1
             for it in order:
-                if len(shown) <= (0 if self._may_empty else 1) or self._natural(shown) + more <= width:
+                if it not in shown:
+                    continue                  # left already, with the rest of its unit
+                if len(shown) <= least or self._natural(shown) + more <= width:
                     break
-                shown.remove(it)
+                unit = [other for other in shown if other.unit == it.unit]
+                if len(shown) - len(unit) < least:
+                    break
+                for other in unit:
+                    shown.remove(other)
         self._toggling = True
         try:
             for it in wanted:
@@ -270,6 +299,9 @@ class OverflowRow(QWidget):
                     self._hid.discard(id(it.widget))
                 else:
                     self._hid.add(id(it.widget))
+                    # Hidden by the row, not on purpose: without the explicit mark a page's own ``setVisible(False)``
+                    # is not a no-op on an already-hidden widget, and reaches :meth:`eventFilter` as a withdrawal.
+                    it.widget.setAttribute(Qt.WA_WState_ExplicitShowHide, False)
         finally:
             self._toggling = False
         self.more.setVisible(len(shown) < len(wanted))
@@ -326,6 +358,9 @@ class OverflowRow(QWidget):
                 # A section headed by the button's caption, its commands beneath: a ⋯ menu holds
                 # commands only, never a submenu (tests/test_a_menu_holds_commands_only.py).
                 title = it.widget.text().replace("▾", "").strip()
+                # Opened from the ⋯, the button's own menu never shows, so whatever it sets as it opens (an entry that
+                # reads "Stop cropping" while cropping) is set now, before its actions are copied.
+                own_menu.aboutToShow.emit()
                 if it.widget.isEnabled():
                     self.menu.addSection(title)
                     for action in own_menu.actions():
@@ -335,6 +370,9 @@ class OverflowRow(QWidget):
             elif isinstance(it.widget, QAbstractButton) and it.menu_text is None:
                 button = it.widget
                 action = owned_action(self.menu, button.text())
+                # A mode tool pressed in reads as ticked: the entry is how a narrow row shows the mode is armed.
+                action.setCheckable(button.isCheckable())
+                action.setChecked(button.isChecked())
                 action.setEnabled(button.isEnabled())
                 action.setToolTip(button.toolTip())
                 action.triggered.connect(lambda _=False, b=button: b.click())

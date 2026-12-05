@@ -192,16 +192,23 @@ _FIT_TEXT = "_awFitText"
 def size_cell_for(widget: QWidget, *texts: str) -> None:
     """Have :func:`fit_columns` size *widget*'s column for the widest of *texts* (in the widget's font at each fit)
     rather than for its size hint or its minimum width — a spin box hints, and ``widgets.spin_box`` holds its minimum
-    at, the width of the largest value its range allows."""
+    at, the width of the largest value its range allows. A spin box is told to hold its width for the same texts
+    (``hold_width_for``): a cell widget is never drawn narrower than its minimum width, so one held at its range's
+    widest value ran past the column sized for the texts."""
     widget.setProperty(_FIT_TEXT, list(texts))
+    hold = getattr(widget, "hold_width_for", None)
+    if callable(hold):
+        hold(*texts)
 
 
 def _cell_need(cell: QWidget) -> int:
     sample = cell.property(_FIT_TEXT)
     if sample:
-        # The text the caller sized it for decides, its floor included: ``widgets.spin_box`` holds a spin box's
-        # minimum at the widest value of its range, which a table does not enforce on a cell.
-        return min(text_width(cell, *sample), cell.maximumWidth())
+        # The text the caller sized it for decides, not the widget's hint: a spin box's hint is the widest value of its
+        # range, and ``size_cell_for`` has the box hold its minimum at the same text. Never narrower than that minimum,
+        # though: a table cannot draw a widget below it, so a column narrower than its widget's minimum is one the
+        # widget runs past (a spin box whose field its style made short of the text grows by that much).
+        return max(min(text_width(cell, *sample), cell.maximumWidth()), cell.minimumWidth())
     hint = max(cell.sizeHint().width(), cell.minimumSizeHint().width())
     return max(min(hint, cell.maximumWidth()), cell.minimumWidth())
 

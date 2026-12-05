@@ -20,7 +20,7 @@ SETTERS = {"setSpacing", "setHorizontalSpacing", "setVerticalSpacing", "setConte
 
 def _number_names(tree: ast.Module) -> set[str]:
     """Names the module binds to a nonzero integer literal (``_GAP = 7``): a number held in a constant is still a
-    number, and the guard read only the literals written in the call (review row D3: twenty-one sites passed so)."""
+    number, and the guard read only the literals written in the call (#1385 review row D3: twenty-one sites passed so)."""
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant) \

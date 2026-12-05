@@ -233,3 +233,154 @@ def test_render_action_row_refuses_an_id_that_is_not_in_the_row(qtbot):
     row, built = render_action_row(specs, binder, keep=("export",))
     qtbot.addWidget(row)
     assert [b.text() for b in built] == ["Reset", "Export"]
+
+
+# ── a tool and the readout that modifies it leave together; a mode tool's check reaches the ⋯ ──
+
+def _tool_row(qtbot, width):
+    """[Keep] [Tool A] [Scope A] [Tool B] [Scope B] [Edit], each 100 px, the scopes tied to their tools."""
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    widgets = {}
+    for text in ("Keep", "Tool A", "Scope A", "Tool B", "Scope B", "Edit"):
+        b = QPushButton(text)
+        b.setFixedWidth(100)
+        widgets[text] = b
+        tie = {"Scope A": "Tool A", "Scope B": "Tool B"}.get(text)
+        row.add(b, keep=text == "Keep", with_item=widgets[tie] if tie else None)
+    row.resize(width, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    return row, widgets
+
+
+def test_a_scope_leaves_the_row_exactly_when_its_tool_does(qtbot):
+    """Wrong implementation: items leaving one at a time from the end, so at a middle width *Scope B* is in the ⋯
+    while *Tool B* is still on the row (the Segmentation row's *Crop cells* with its scope hidden)."""
+    row, w = _tool_row(qtbot, 700)
+    split = []
+    for width in range(700, 120, -20):
+        row.resize(width, 40)
+        row.fit()
+        for tool, scope in (("Tool A", "Scope A"), ("Tool B", "Scope B")):
+            if w[tool].isHidden() != w[scope].isHidden():
+                split.append((width, tool, w[tool].isHidden(), scope, w[scope].isHidden()))
+    assert split == [], f"(width, tool, hidden, scope, hidden) where a scope and its tool parted: {split}"
+    assert w["Tool B"].isHidden() and w["Tool A"].isHidden(), "the sweep never narrowed the row past both tools"
+
+
+def test_with_item_must_name_an_item_of_the_row_that_may_leave(qtbot):
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    kept = row.add(QPushButton("Keep"), keep=True)
+    with pytest.raises(ValueError):
+        row.add(QPushButton("Scope"), with_item=kept)
+    with pytest.raises(ValueError):
+        row.add(QPushButton("Scope"), with_item=QPushButton("not on the row"))
+
+
+def test_a_checkable_item_s_entry_is_checkable_and_mirrors_its_check(qtbot):
+    """Wrong implementation: a plain action for every button, so an armed mode tool in the ⋯ reads exactly as an
+    unarmed one."""
+    row, buttons, _ = _row(qtbot, 360)
+    tool = buttons["Delete"]
+    tool.setCheckable(True)
+    tool.setChecked(True)
+    row._fill_menu()
+    entry = next(a for a in row.menu.actions() if a.text() == "Delete")
+    assert (entry.isCheckable(), entry.isChecked()) == (True, True)
+    entry.trigger()                                  # pressing the entry presses the tool: unarmed now
+    assert not tool.isChecked()
+    row._fill_menu()
+    entry = next(a for a in row.menu.actions() if a.text() == "Delete")
+    assert (entry.isCheckable(), entry.isChecked()) == (True, False)
+    plain = next(a for a in row.menu.actions() if a.text() == "Storage…")
+    assert not plain.isCheckable()
+
+
+# ── an item the page withdraws while it is in the ⋯ ──
+
+def test_an_item_the_page_hides_while_it_is_in_the_menu_leaves_the_menu_and_stays_hidden(qtbot):
+    """Wrong implementation: the row's hide and the page's hide are one state, so a command the page withdraws while
+    the row has it in the ⋯ stays listed, still runs, and is back on the row when the row widens."""
+    row, buttons, pressed = _row(qtbot, 360)
+    storage = buttons["Storage…"]
+    assert storage in row.hidden_items()
+    storage.setVisible(False)                        # the page withdraws it
+    QApplication.processEvents()
+    row.fit()
+    row._fill_menu()
+    assert "Storage…" not in [a.text() for a in row.menu.actions()], "a withdrawn command is still in the ⋯"
+    assert storage not in row.hidden_items()
+    row.resize(700, 40)
+    row.fit()
+    assert storage.isHidden(), "a withdrawn command came back when the row widened"
+    storage.setVisible(True)                         # offered again: the row decides again
+    QApplication.processEvents()
+    row.fit()
+    assert not storage.isHidden()
+
+
+def test_a_spec_whose_visible_rule_turns_false_while_it_is_in_the_menu_leaves_the_menu(qtbot):
+    """The same withdrawal made through the binder's ``visible`` rule, which calls ``setVisible`` only when the
+    widget's hidden state differs from the rule's — and an item in the ⋯ is already hidden."""
+    from ui.controls import spec as k
+    from ui.controls.binding import Binder, MappingStore
+    from ui.controls.build import render_actions
+    from ui.controls.spec import ControlSpec, Placement
+
+    store = MappingStore({"offer": True})
+    binder = Binder(store)
+    spec = ControlSpec(id="cmd", kind=k.ACTION, label="Withdrawn command", place=Placement(k.DIALOG_FOOT),
+                       button=k.DEFAULT, on_press=lambda s: None, visible=lambda s: bool(s.read("offer")))
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    keep = QPushButton("Keep")
+    keep.setFixedWidth(200)
+    row.add(keep, keep=True)
+    (btn,) = render_actions([spec], binder)
+    btn.setFixedWidth(200)
+    row.add(btn)
+    binder.refresh()
+    row.resize(260, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    assert btn in row.hidden_items()
+    binder.write("offer", False)
+    QApplication.processEvents()
+    row.fit()
+    assert btn not in row.hidden_items(), "the spec withdrew it and the ⋯ still lists it"
+    row.resize(700, 40)
+    row.fit()
+    assert btn.isHidden(), "the spec withdrew it and it came back when the row widened"
+
+
+# ── a button's own menu is told it is shown before the ⋯ copies it ──
+
+def test_a_button_menu_s_about_to_show_runs_before_its_entries_are_copied(qtbot):
+    """Wrong implementation: copying the actions as they stand, so an entry whose text the menu sets as it opens
+    ("Stop cropping" while cropping) reads its build-time text from the ⋯."""
+    from PySide6.QtWidgets import QMenu, QToolButton
+
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    keep = QPushButton("Keep")
+    keep.setFixedWidth(200)
+    row.add(keep, keep=True)
+    btn = QToolButton()
+    btn.setText("Crop")
+    btn.setFixedWidth(200)
+    menu = QMenu(btn)
+    btn.setMenu(menu)
+    act = menu.addAction("Start")
+    menu.aboutToShow.connect(lambda: act.setText("Stop"))
+    row.add(btn)
+    row.resize(260, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    assert btn in row.hidden_items()
+    row._fill_menu()
+    assert [a.text() for a in row.menu.actions() if not a.isSeparator()] == ["Stop"]

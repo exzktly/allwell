@@ -15,6 +15,8 @@ No All-Well coupling — a plain reusable widget (belongs in ``widgets/``).
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
@@ -30,6 +32,8 @@ class CheckRow(QCheckBox):
     """A list item: label left, check box right, the whole row pressable."""
 
     def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        #: The host's own tip (an option's description, a greyed reason), kept apart from the name it follows.
+        self._host_tip = ""
         super().__init__(text, parent)
         self.setObjectName("CheckRow")
         # Cut short in the middle when the row is narrow, the whole text in the tooltip: a feature's name differs from
@@ -65,14 +69,22 @@ class CheckRow(QCheckBox):
         return QSize(full.width() - text + min(text, least), full.height())
 
     def setText(self, text: str) -> None:  # noqa: N802 - Qt naming
+        """Rename the row and lead its tooltip with the new name, the host's own tip still following it: the binder
+        writes the tip (description and greyed reason) before it relabels, so a relabel that dropped the tip left a
+        row greyed in that same refresh with no reason (``tests/test_a_relabelled_check_row_keeps_its_tooltip.py``)."""
         super().setText(text)
-        self.setToolTip(text)
+        self._compose_tooltip()
 
     def setToolTip(self, tip: str) -> None:  # noqa: N802 - Qt naming
         """The whole name always leads the tooltip, since the row may show it cut short; a host's own tip (an
-        option's description) follows it as a second paragraph rather than replacing it."""
-        name = self.text()
-        super().setToolTip(name if not tip or tip == name else f"{name}\n\n{tip}")
+        option's description) follows it as a second paragraph rather than replacing it, and stays through a later
+        :meth:`setText`."""
+        self._host_tip = "" if not tip or tip == self.text() else tip
+        self._compose_tooltip()
+
+    def _compose_tooltip(self) -> None:
+        name, tip = self.text(), getattr(self, "_host_tip", "")
+        super().setToolTip(f"{name}\n\n{tip}" if tip else name)
 
     def hitButton(self, pos) -> bool:  # noqa: N802 - Qt naming
         return self.rect().contains(pos)
@@ -99,11 +111,13 @@ class CheckRow(QCheckBox):
 class CheckList(QWidget):
     """A list of :class:`CheckRow` items under an *All* / *None* pair. *All* and *None* tick or clear every row that
     can be changed — a greyed row keeps its tick — each through the row's own ``toggled``, so whatever a row is bound
-    to hears it as it would a press."""
+    to hears it as it would a press. A host that turns each tick into a costly write (a redraw) gives the list a
+    batch (:meth:`setBatch`): the rows are ticked inside it, so the host can write them as one change."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._rows: list[CheckRow] = []
+        self._batch = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(theme.Spacing.sm)
@@ -132,7 +146,13 @@ class CheckList(QWidget):
     def rows(self) -> list[CheckRow]:
         return list(self._rows)
 
+    def setBatch(self, batch) -> None:  # noqa: N802 - Qt naming
+        """*batch* (a callable returning a context manager, or ``None``) wraps every :meth:`setAll`: the rows' ticks
+        are made inside it, for a host that writes them together when it ends (``ui.controls.binding.Binder.batch``)."""
+        self._batch = batch
+
     def setAll(self, value: bool) -> None:  # noqa: N802 - Qt naming
-        for row in self._rows:
-            if row.isEnabled() and not row.isHidden() and row.isChecked() != bool(value):
-                row.setChecked(bool(value))
+        with self._batch() if self._batch is not None else nullcontext():
+            for row in self._rows:
+                if row.isEnabled() and not row.isHidden() and row.isChecked() != bool(value):
+                    row.setChecked(bool(value))

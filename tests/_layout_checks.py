@@ -39,8 +39,8 @@ from typing import NamedTuple
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractItemView, QAbstractScrollArea, QComboBox, QHeaderView, QLabel, QLineEdit, QScrollArea,
-    QStyle, QStyleOptionComboBox, QStyleOptionFrame, QWidget,
+    QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QComboBox, QHeaderView, QLabel,
+    QLineEdit, QScrollArea, QSlider, QStyle, QStyleOptionComboBox, QStyleOptionFrame, QWidget,
 )
 
 from review.core.tick_fit import neighbours_apart, run_together
@@ -902,6 +902,59 @@ def squeezed_chrome(window: QWidget) -> list[Finding]:
     return found
 
 
+#: Pressable controls a thumb must be able to hit: each is measured, at the size it is drawn, against the touch floor.
+_PRESSABLE = (QAbstractButton, QComboBox, QAbstractSpinBox, QSlider, QLineEdit)
+
+
+def small_touch_targets(window: QWidget) -> list[Finding]:
+    """On a phone, a control a thumb presses that is drawn smaller than the touch floor (``phone_layout.TOUCH_MIN_PT``
+    at the screen's unit) in either direction — a spin box's arrows, a zoom − / +, a folder button, a pencil or ×
+    icon, a ↑ / ↓, a slider (UX review U16). Measured, because whether a control reaches the floor is decided in
+    several places — the touch style sheet, a fixed size its builder set, an icon size, the layout that squeezed it —
+    and reading any one of them does not answer it. A spin box's arrows are judged separately: each is half its
+    height. Only a phone's window is measured (``check_window``), and a control inside a row that takes the press
+    for it (a Controls sheet row that opens a page) is the row's size, not its own."""
+    from core import phone_layout
+    from ui import theme
+
+    unit = theme.touch_unit()
+    if not unit:
+        return []
+    floor = round(phone_layout.TOUCH_MIN_PT * unit) - 1           # a pixel of rounding either way
+    found = []
+    for w in window.findChildren(QWidget):
+        if not isinstance(w, _PRESSABLE) or not w.isVisibleTo(window) or not w.isEnabled():
+            continue
+        if w.window() is not window or w.width() <= 0 or w.height() <= 0:
+            continue
+        if _pressed_by_its_row(w):
+            continue
+        short = []
+        if w.height() < floor:
+            short.append(f"{w.height()} px tall")
+        if w.width() < floor:
+            short.append(f"{w.width()} px wide")
+        if (isinstance(w, QAbstractSpinBox) and w.buttonSymbols() != QAbstractSpinBox.NoButtons
+                and w.height() // 2 < floor):
+            short.append(f"arrows {w.height() // 2} px tall")
+        if short:
+            text = _plain(w.text())[:30] if isinstance(w, QAbstractButton) else ""
+            found.append(Finding("touch target", _name(w), ", ".join(short) + f" (floor {floor + 1} px)"
+                                 + (f": {text!r}" if text else "")))
+    return found
+
+
+def _pressed_by_its_row(w: QWidget) -> bool:
+    """Whether a row round *w* takes the press for it: a Controls sheet row that opens a page
+    (``control_band_form._PressThrough``, on a button whose ``bandPanel`` is ``"row"``)."""
+    from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROW
+
+    if w.property(PANEL_PROPERTY) != PANEL_ROW:
+        return False
+    parent = w.parentWidget()
+    return parent is not None and parent.objectName() == "ControlSheetRow"
+
+
 CHECKS = (clipped_text, clipped_fields, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, figure_missing_glyphs, figure_layout_collapsed, figure_axes_squeezed, scroll_slivers, wide_tables, double_carets,
           one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, squeezed_chrome, *SPEC_CHECKS)
@@ -915,6 +968,7 @@ def check_window(window: QWidget, shell=None) -> list[Finding]:
     """Every finding on *window* as it stands. *shell* is the phone shell, or ``None`` at the desk."""
     found = [f for check in CHECKS for f in check(window)]
     if shell is not None:
+        found += small_touch_targets(window)
         found += stale_page_menu(window, shell)
         found += sideways_sheet(window, shell)
     else:

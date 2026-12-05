@@ -1,8 +1,62 @@
-# Review of the pull requests merged 14 – 20 November — findings and remediation tracker
+# Weekly reviews of merged pull requests — findings and remediation tracker
 
 **This document is temporary.** It is a remediation tracker in the sense of CLAUDE.md §6.1: one row per finding,
 updated in the same commit series as the work, closed only with evidence, and deleted by the pull request that
-closes its last row (which says so in its body).
+closes its last row (which says so in its body). It holds two reviews: the pull requests merged 28 November –
+4 December (first), and the one row still open from the review of 14 – 20 November (below it).
+
+## Review of the pull requests merged 28 November – 4 December
+
+An adversarial review of the twenty-two pull requests merged into `main` between 28 November and 4 December
+(#1375, #1377 – #1397), reviewed against `main` at `3aaf24d` for (1) scientific validity and consistency of
+calculations, gates and inclusion criteria, (2) adherence to CLAUDE.md and ARCHITECTURE.md, and (3) implementation
+accuracy, including whether each diff does what its pull request body says. The pull requests were split among five
+scoped reviewers; each finding was reproduced with a probe against `main` unless marked *plausible* (read, not run).
+States and severities are as defined for the earlier review below. Recount with `grep -c '| \`todo\` |'`; no total
+is typed here.
+
+### Review figures and exports (#1377, #1381, #1397)
+
+| Id | PR | Sev | Finding | Evidence | Proposed fix | State |
+|---|---|---|---|---|---|---|
+| W1 | #1397 | High | `review/features/export/service.py::export_scatter_agg_data` never checks the Observations toggle. With **Observations: Nanowells** the aggregate Scatter page draws well medians over nanowells, but **Save plot data…** writes the cell-level aggregate from the hidden cell axes and reports "Exported N datapoint(s)". `export_scatter_data` (per-cell Scatter) has the same gap, from before #1397. | Stub ctx with the real `effective_observations`: page draws `nanowells`; export called the cell aggregate collector and printed "Exported 1 datapoint(s)". | When the page draws nanowells, refuse the cell export with a message naming the reason (the figure's rows are not cell aggregates), in both exports; test that the collector is never called. | `todo` |
+| W2 | #1377 | Medium | `review/core/figure_fit.py::keep_values_apart` treats any panel with four or more `ax.text` artists as a grid of cell values and, when two still overlap at the smallest size, hides **every** text on it with "Values not written: the cells are too small at this size". On a narrow Bar Plot that hides the significance stars (brackets stay drawn) and the cluster headers. | Real `_annotate_group_key_headers` + `significance_label` + `fit_words`, 3 × 3 in, six clusters: both significance labels and all six headers hidden, the "cells" note written. At 4 in everything visible. | Make the pass opt-in: renderers that write cell values tag those texts (gid `cell-value`) and only tagged texts are judged; a bar-plot test asserts the stars stay, a heat-map test asserts values still hide. | `todo` |
+| W3 | #1381 | Low | `review/core/statistics_panel.py::statistics_summary` reads only `use_sem`, so the Statistics row reads "SEM" while Properties → Statistics has the figures drawing a 95% CI (1.96 × SEM) or no error bar. Choosing None or a 95% CI over an SEM in force also refreshed no row. | `err=ci95` → row "Statistics: SEM · per well", figures 1.96 × SEM; `err=none` → row "SEM", no bars drawn. | Build the summary from `error_bar_settings` / `spread_kind_label`; refresh the Statistics rows from Properties' error-bar write. | `done` — the summary reads `error_bar_settings` ("95% CI · per well", "No error bar · per well") and Properties' error-bar write refreshes every Statistics row; `test_the_statistics_row_names_what_is_drawn.py`, seen failing on main (3 of 5: "SEM · per FOV" against "95% CI · per FOV"). |
+
+### Remote, pop-out and run evidence (#1378 – #1384, #1390)
+
+| Id | PR | Sev | Finding | Evidence | Proposed fix | State |
+|---|---|---|---|---|---|---|
+| W4 | #1390 | Medium | The Nanowells pop-out's Controls panel is placed (sheet or column) only when the pop-out opens. Turning phone layout on while it is open leaves a 280 px desk column beside a figure squeezed to 142 px of a 428 px phone; turning it off leaves a sheet over a desk figure. | `PhoneShell.set_on(True)` on a 432 × 936 screen with the pop-out open: `sheet False card QRect(0,74,142,775) panel QRect(148,74,280,775)`. | Follow phone layout from the pop-out window (`phone_layout.follow` through `nw_phone`) and re-place the panel; test both directions. | `todo` |
+| W5 | #1390 | Low | `analyze/remote_storage_dialog.py` installs a Python event filter on its tree only to see `Resize`, the kind of filter #1378 and #1379 removed as the suspected Windows 365 crash site; it runs Python for every event the tree receives. | Spy on `eventFilter` while hovering, clicking, resizing: Timer, Enter, Move, Resize, MetaCall, Paint. | Fit the columns from the dialog's `resizeEvent` instead; assert the dialog has no event filter of its own and that compact mode still follows a narrow dialog. | `todo` |
+| W6 | #1382 | Low | `services/pipeline_runner.py`'s comment says `_external_end` asks the granted run only when slurmstepd cancelled the step with no cause, and `services/run_evidence.py::termination`'s docstring says a suspend marker is "a signal this app did not send, whatever its source"; since #1382 both are false when the node's own release ended the step. | *Plausible*: read only. | Rewrite both sentences. | `todo` |
+
+### Design language, phone sheet and inspector (#1375, #1385, #1388)
+
+| Id | PR | Sev | Finding | Evidence | Proposed fix | State |
+|---|---|---|---|---|---|---|
+| W7 | #1388 | Medium | `widgets/segmented_control.py`: `setCurrentIndex` / `setCurrentByData` / `setSegmentText` / `setSegmentEnabled` never re-sync the collapsed pop-up, so a collapsible segmented control (every SEGMENTED spec in an inspector row, the whole phone Controls sheet) shows a stale value after any change made elsewhere (restore, reset, another page). | Real `Binder` + `render_rows` in a 200 px row, state written `violin`, `binder.refresh()`: `segment data: violin | popup shows: Bars`. | Re-sync the pop-up from each setter; test value and greyed state after a programmatic change. | `todo` |
+| W8 | #1388 | Low | `widgets/check_row.py::CheckRow.setText` replaces the tooltip with the bare label. The binder sets the tooltip (description and greyed reason) and then relabels, so a Nanowells Layers row greyed in the same refresh that changes its label loses both until the next refresh. | Real `render_check_list` + `Binder`: tooltip `'Tiles\n\nDraw the imaging tiles' outlines.'` becomes `'Tiles (not on the lattice frame)'`, disabled, no reason. | Keep the host's tooltip in `CheckRow` and re-compose it on `setText`; test the reason survives a relabelling refresh. | `todo` |
+| W9 | #1388 | Low | `review/features/nanowell/subset_view.py::_ConditionRow.refresh_summary` puts a gate or channel name into a button unescaped, so `&` is read as a mnemonic: gate `A & B` reads `inside “A  B”`, `A&B` reads `AB`, and an Alt shortcut is bound. | Probe printed both. | Escape `&` as `&&` for the button text; test the summary shows `A&B`. | `todo` |
+| W10 | #1388 | Low | `widgets/check_row.py::CheckList.setAll` toggles each row in turn, so All / None on Nanowells ▸ Layers runs one synchronous Array redraw per layer. | *Plausible*: read only. | Emit one change for the whole list; count redraws on one press. | `todo` |
+| W11 | #1385, #1388 | Low | 34 code comments cite rows of trackers those PRs deleted ("review row A1 …" from `ADVERSARIAL_REVIEW_TRACKER.md`; "P10", "tracker row P14" from `PHONE_SHEET_TRACKER.md`). | grep. | Cite the PR instead. | `todo` |
+
+### Declarative control specs (#1386, #1387, #1389)
+
+| Id | PR | Sev | Finding | Evidence | Proposed fix | State |
+|---|---|---|---|---|---|---|
+| W12 | #1386 | High | smFISH's threshold became a TEXT spec committed on Enter or focus loss, and **Apply global threshold** / Refresh now read the state rather than the box. On macOS a clicked button takes no focus, so a typed threshold never commits: every well's spot counts are computed and written at the old threshold, which is also saved, while the box shows the typed one. Cell Browser's *Per page* has the same shape (*plausible*). | Real page, typed `1750`, Apply clicked with the button at `Qt.TabFocus` (macOS): Apply read `1500.0`, state `1500`. | Flush every TEXT control whose shown value differs from the store before any ACTION spec runs, in `ui/controls/binding`; test with a TabFocus button. | `todo` |
+
+### Phone rows, plot text and widths (#1391 – #1396)
+
+| Id | PR | Sev | Finding | Evidence | Proposed fix | State |
+|---|---|---|---|---|---|---|
+| W13 | #1391 | Medium | `widgets/overflow_row.py` drops items from the end, so in Segmentation's row (`review/features/preview/panel_view.py`) a scope readout goes to ⋯ before the tool it modifies — Crop cells on the row with its scope hidden — which the panel's own comment says must not happen; and `_fill_menu` turns a checkable tool into a plain action, so an armed Delete / Crop mode shows nothing in ⋯. | Real panel: at 540 – 680 px ⋯ holds `['Crop scope: all frames ›', 'Edit ▾']`; the ⋯ entry for a checked tool reads `checkable False checked False`. | Let items leave together (a tool and its scope are one overflow unit); mirror checkability in ⋯; sweep the width and assert each scope is hidden exactly when its tool is. | `todo` |
+| W14 | #1391 | Medium | `widgets/overflow_row.py::_wanted`: an item the row has moved to ⋯ that the page then hides with `setVisible(False)` stays in ⋯, still runs, and comes back when the row widens. | Probe: `menu after page hid it: ['Withdrawn command']`, triggering it ran it, visible again at 800 px. | Track the page's own visibility separately from the row's; test hide-while-overflowed. | `todo` |
+| W15 | #1391 | Low | Image Table's Crop view menu sets "Start / Stop cropping" on `aboutToShow`; from ⋯ that menu is never shown, so the entry reads "Start cropping" while cropping is on. | Real tab, strip at 260 px, crop mode on: ⋯ entry `'Start cropping (drag on an image)'`. | Emit the menu's `aboutToShow` before copying its actions into ⋯; test the entry text. | `todo` |
+| W16 | #1396 | Low | Ratios' ε column is sized for `1000.000000` (134 px) but the spin box keeps a 383 px minimum (range to 1e9), so it runs about 250 px past the table's last column. Not new, but the PR and its test call the column fixed while the test checks only the column. | Real `RatioMetricsPanel`: `col5 width 134`, `eps width 383 minW 383`. | Size the spin box's minimum from the same text; assert the widget fits its column. | `todo` |
+
+## Review of the pull requests merged 14 – 20 November
 
 It records an adversarial review of the thirty pull requests merged into `main` between 14 and 20 November
 (#1334 – #1363), reviewed against `main` at `0519b40` for (1) scientific validity and consistency of calculations,

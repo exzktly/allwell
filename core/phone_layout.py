@@ -97,6 +97,12 @@ TOUCH_ROW_PT = TOUCH_MIN_PT + Spacing.xs
 TOUCH_GAP_PT = Spacing.sm
 TOP_BAR_PT = TOUCH_ROW_PT + Spacing.xs
 
+#: A widget property naming why a control is drawn below ``TOUCH_MIN_PT`` on purpose. Its value is the reason, set
+#: where the size is set and cleared when the control is back at the floor; the touch-target check in the page tour
+#: (``tests/_layout_checks.small_touch_targets``) passes a control that carries one and fails every other. An empty
+#: reason exempts nothing.
+BELOW_TOUCH_FLOOR = "_awBelowTouchFloor"
+
 #: Scroll bars, in phone points. Over VNC a scroll bar is grabbed with a thumb,
 #: so its track is a panel gutter wide (``SCROLLBAR_PT``, ``Spacing.lg``), while
 #: the handle *drawn* inside the track is a control gap (``SCROLL_HANDLE_PT``) so

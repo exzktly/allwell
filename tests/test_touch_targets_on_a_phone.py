@@ -159,6 +159,23 @@ def test_the_check_names_a_control_under_the_floor_and_passes_one_at_it(qtbot, q
     assert [(f[1], f[2]) for f in found] == [("QToolButton", f"20 px wide (floor {_floor(unit)} px): '×'")], found
 
 
+@pytest.mark.parametrize("reason,reported", [("sideways bar", False), ("", True)])
+def test_a_control_below_the_floor_on_purpose_passes_only_with_its_reason(qtbot, qapp, reason, reported):
+    """``phone_layout.BELOW_TOUCH_FLOOR`` with a reason exempts a control; an empty one exempts nothing."""
+    from core import phone_layout
+    from tests._touch_sizes import touch_sizes
+
+    small = QToolButton()
+    small.setText("☰")
+    host = _row(qtbot, small)
+    with touch_sizes(qapp, PHONE, [host]) as unit:
+        small.setFixedSize(20, _floor(unit))
+        small.setProperty(phone_layout.BELOW_TOUCH_FLOOR, reason)
+        _settle(qapp, host)
+        found = _findings(host)
+    assert [f[1] for f in found] == (["QToolButton"] if reported else []), found
+
+
 def test_a_wrapped_check_box_is_its_row_s_size(qtbot, qapp):
     """A wrapped check box's label toggles it, so its narrow indicator is not reported."""
     from tests._touch_sizes import touch_sizes

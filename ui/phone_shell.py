@@ -1058,6 +1058,8 @@ LANDSCAPE_BAR_PT = phone_layout.TOUCH_MIN_PT
 #: ``TOUCH_MIN_PT``, deliberately — sideways the bar's height is taken from the
 #: plots. Upright they are ``TOUCH_ROW_PT`` squares.
 LANDSCAPE_BAR_BUTTON_PT = LANDSCAPE_BAR_PT - theme.Spacing.xs
+_SIDEWAYS_BAR_REASON = ("sideways, the top bar's height is taken from the plots, so its square ☰, ⋯ and history "
+                        "buttons sit a step under the touch floor")
 #: The padding either side of each mode's label in the compact mode bar. Upright
 #: the bar holds ☰, Back, the three modes and ⋯ across 390 pt: at 12 pt a side
 #: Back did not fit, and at 9 the bar was given 242 px of the 252 its labels
@@ -2035,6 +2037,9 @@ class PhoneShell(QObject):
                 for b in self._history_buttons():
                     b.setFixedSize(step, step)
                     b.setIconPixels(round(self.pt(HISTORY_GLYPH_PT) / theme.ui_scale()))
+                below = _SIDEWAYS_BAR_REASON if short else None
+                for b in (self.menu_button, self.options_button, *self._history_buttons()):
+                    b.setProperty(phone_layout.BELOW_TOUCH_FLOOR, below)
                 if self.forward_button is not None:
                     self.forward_button.setVisible(wide)
                 band.setFixedHeight(bar)

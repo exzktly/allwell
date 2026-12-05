@@ -273,9 +273,10 @@ short when it is held sideways and under 500 pt tall (`PhoneShell.is_short`,
 `SHORT_SCREEN_PT`): a phone on its side (360–440 pt) is, and so is the Duo
 folded on its side (466 pt); the Duo unfolded on its side (626 pt) is not, and
 keeps the full bar. On a short screen
-the ☰ and ⋯ are 40 pt squares inside that slim bar
+the ☰, ⋯ and history buttons are 40 pt squares inside that slim bar
 (`phone_shell.LANDSCAPE_BAR_BUTTON_PT`), the one target deliberately below the
-floor. Body text is 15 pt
+floor; the shell sets `phone_layout.BELOW_TOUCH_FLOOR` on them to the reason
+while the bar is short and clears it upright. Body text is 15 pt
 times the chosen text size — Small, Medium or Large, 0.87 / 1 / 1.13
 (`phone_layout.type_scale`) — and becomes the UI scale (§8, *The UI scale*).
 `theme.set_touch_unit(u)` appends the touch floors to the application stylesheet
@@ -299,7 +300,9 @@ they are hidden and the box is the target, typed into; a value worth stepping is
 a `widgets.stepper.Stepper`, whose − / + take their touch form beside the field.
 A slider is the floor across its groove. `tests/_layout_checks.small_touch_targets`
 measures every visible control of every page of the phone tour against the
-floor (a wrapped check box or radio counts its label, which toggles it), and
+floor (a wrapped check box or radio counts its label, which toggles it; a
+control carrying a `BELOW_TOUCH_FLOOR` reason passes, and an empty reason
+exempts nothing), and
 `tests/test_touch_targets_on_a_phone.py` holds each half.
 `tests/test_phone_touch_sizes_follow_tokens.py` moves a token and reads the size
 back, and fails a number written where a token belongs. The sheet

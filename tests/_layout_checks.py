@@ -912,7 +912,8 @@ def small_touch_targets(window: QWidget) -> list[Finding]:
     icon, a ↑ / ↓, a slider (UX review U16). Measured, because whether a control reaches the floor is decided in
     several places — the touch style sheet, a fixed size its builder set, an icon size, the layout that squeezed it —
     and reading any one of them does not answer it. A spin box's arrows are judged separately: each is half its
-    height. Only a phone's window is measured (``check_window``), and a control inside a row that takes the press
+    height. A control that carries ``phone_layout.BELOW_TOUCH_FLOOR`` with a reason is below the floor on purpose
+    (the sideways top bar's buttons) and passes. Only a phone's window is measured (``check_window``), and a control inside a row that takes the press
     for it (a Controls sheet row that opens a page) is the row's size, not its own."""
     from core import phone_layout
     from ui import theme
@@ -929,6 +930,8 @@ def small_touch_targets(window: QWidget) -> list[Finding]:
             continue
         if _pressed_by_its_row(w) or isinstance(w.parentWidget(), (QAbstractSpinBox, QComboBox)):
             continue                                                # a box's own editor is the box's size
+        if w.property(phone_layout.BELOW_TOUCH_FLOOR):
+            continue                                                # below the floor on purpose, with its reason
         short = []
         if w.height() < floor:
             short.append(f"{w.height()} px tall")

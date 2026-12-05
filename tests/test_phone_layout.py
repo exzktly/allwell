@@ -2636,3 +2636,27 @@ def test_a_glyph_button_is_named_by_its_tooltip(qapp):
     from widgets.icon_button import IconButton
 
     assert IconButton("chevron-left", tooltip="Back to the previous page").accessibleName() == "Back to the previous page"
+
+
+def test_only_the_sideways_bar_declares_its_buttons_below_the_touch_floor(qapp, app_sheet):
+    """Sideways the top bar's ☰, ⋯ and history buttons are ``LANDSCAPE_BAR_BUTTON_PT``, a step under the touch floor,
+    and say so (``phone_layout.BELOW_TOUCH_FLOOR``) so the page tour's touch check passes them; turned upright they are
+    back at the floor and the declaration goes, so the check measures them again. Wrong implementation: setting the
+    reason once and never clearing it, which would exempt the upright bar from the check for good."""
+    from tests._screens import FakeScreen
+    key = phone_layout.BELOW_TOUCH_FLOOR
+    with FakeScreen(_PHONE_SIDE) as screen:
+        shell, _drawer = _history_shell(qapp)
+        shell.set_on(True, restyle=False)
+        try:
+            _pump(qapp)
+            buttons = (shell.menu_button, shell.options_button, shell.back_button)
+            assert [bool(b.property(key)) for b in buttons] == [True] * 3
+            assert "plots" in shell.menu_button.property(key)
+            screen.turn(_PHONE_UP)
+            shell._apply_sizes()
+            _pump(qapp)
+            assert [b.property(key) for b in buttons] == [None] * 3
+        finally:
+            shell.set_on(False)
+            _pump(qapp)

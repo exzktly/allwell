@@ -3490,8 +3490,16 @@ selection only to outline cells, so gating it on the selection would hide a
 populated saved map the moment the plate was cleared. It gates on an empty
 layout — which is the common case rather than a corner, because
 `_ensure_sidebar_layout` creates an empty `Sidebar` layout while the layout
-editor builds and leaves `active_layout_name` unset, so `active_layout` returns it and
-the populated `make_plate_layout` default is never reached. **Spatial gates only
+editor builds and makes it the active one, so `active_layout` returns it and
+the populated `make_plate_layout` default is never reached. Because it makes the
+layout it returns the active one, `_ensure_sidebar_layout` is for edits only;
+anything that only reads the editor's grid — the Layout and Labels rows'
+summaries, which the band re-reads on every refresh, the grid-size specs, the
+label fields — goes through `layout_view.sidebar_layout_or_none`, and the
+open-with-the-page check asks `active_layout`. A read through the ensuring call
+switched the page off the layout the user had chosen each time the inspector
+left a page, and the Heat Map then drew nothing and its cell export found no
+grid (`tests/test_heatmap_controls_are_specs.py`). **Spatial gates only
 at its three per-frame levels**, where an empty selection otherwise renders the
 first key of `well_paths` — one arbitrary well, unannounced. Its Summary level
 keeps falling back to every loaded well, which is a defensible default rather

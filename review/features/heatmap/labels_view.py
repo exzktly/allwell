@@ -26,7 +26,8 @@ from review.core import inspector_panels
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
 from review.features.heatmap.layout_view import (
-    SIDEBAR_LAYOUT_NAME, _ensure_sidebar_layout, _persist_and_redraw, refresh_heatmap_layout_panel,
+    _ensure_sidebar_layout, _persist_and_redraw, refresh_heatmap_layout_panel,
+    sidebar_layout_or_none,
 )
 
 #: The Display row's title, and its page's.
@@ -67,12 +68,15 @@ def _layout(ctx):
 def _sidebar_or_none(ctx):
     """The Sidebar layout when it exists. Read, never made: ``_ensure_sidebar_layout`` makes the layout it creates
     the active one, which a read on every refresh of the page's controls must not do."""
-    return next((lay for lay in (ctx.runtime.heatmap.layouts or []) if lay.name == SIDEBAR_LAYOUT_NAME), None)
+    return sidebar_layout_or_none(ctx)
 
 
 def label_text(ctx, kind: str, idx: int) -> str:
-    """The name tick *idx* of that axis carries now (its number when unnamed)."""
-    layout = _layout(ctx)
+    """The name tick *idx* of that axis carries now (its number when unnamed). A read, so never made
+    (:func:`_sidebar_or_none`)."""
+    layout = _sidebar_or_none(ctx)
+    if layout is None:
+        return str(idx + 1)
     labels = list((layout.row_labels if kind == "row" else layout.col_labels) or [])
     return labels[idx] if 0 <= idx < len(labels) else str(idx + 1)
 
@@ -132,8 +136,14 @@ def rename_label(ctx, kind: str, idx: int, text: str) -> None:
 
 
 def summary(ctx) -> str:
-    """``3 named`` when the user has named ticks, else nothing."""
-    layout = _layout(ctx)
+    """``3 named`` when the user has named ticks, else nothing.
+
+    Read, never made (:func:`_sidebar_or_none`): the band re-reads every row's summary on each refresh — each time
+    the inspector leaves a page, among others — and a read through ``_ensure_sidebar_layout`` switched the page off
+    the layout the user had chosen onto an empty grid."""
+    layout = _sidebar_or_none(ctx)
+    if layout is None:
+        return ""
     named = len(layout.row_labels_typed or []) + len(layout.col_labels_typed or [])
     return f"{named} named" if named else ""
 

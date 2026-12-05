@@ -195,9 +195,9 @@ def heatmap_empty_reason(ctx) -> EmptyReason | None:
 
     The empty layout is reached more often than "the user has not filled one in"
     suggests: ``_ensure_sidebar_layout`` creates an empty ``Sidebar`` layout while
-    the layout editor is being built and leaves ``active_layout_name`` unset, so the
-    branch above returns it and the populated ``make_plate_layout`` default is
-    never reached. Whether that seeding should change is a separate question
+    the layout editor is being built and makes it the active one, so
+    ``active_layout`` returns it and the populated ``make_plate_layout`` default
+    is never reached. Whether that seeding should change is a separate question
     about this tab's default; either way the placeholder states the truth.
     """
     from review.core.ui_helpers import EmptyReason

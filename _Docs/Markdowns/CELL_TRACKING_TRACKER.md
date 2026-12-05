@@ -71,6 +71,14 @@ report rather than substituting something else.
    knows what their images need to be for analysis. The probe was run on a
    public dataset instead (§3, row P0), and the two things only a real host can
    show are measured on the first real tracked run (row P1), without gating.
+10. **Assumed field density.** The user does not have a measured figure and
+    gave the working assumption: a standard sCMOS camera (2048 × 2048 px,
+    6.5 µm pixels) at 10×, cells plated at 50,000 per cm². That field is about
+    1.33 mm across, 0.0177 cm², so it holds about **890 cells at plating**,
+    about 1,800 after one doubling and about 3,500 after two. Whole-field
+    linking is already slow at 1,456 cells per frame and ran out of memory near
+    3,300 (§3), so **spatial tiling is part of the first version**, not a
+    follow-up.
 
 ## 3. What was measured before planning
 
@@ -152,8 +160,27 @@ picking the work up; versions on PyPI move.
     was killed for lack of memory in the 15 GB container while a second script
     of about 1–2 GB ran beside it; it was not re-run alone, so the exact
     requirement is not known, only that it is above roughly 13 GB on the CPU.
-    A field of a few thousand nuclei therefore needs a design answer (§5.2,
-    row B5), and GPU memory at that density is unmeasured (row P1).
+    A field of a few thousand nuclei is therefore tiled (§5.2, row B5), and GPU
+    time and memory per tile are unmeasured (row P1).
+  - **Tiled linking matches whole-field linking.** Sequence 02 was linked as
+    overlapping tiles and the tiles' graphs stitched by one rule — a link is
+    taken from the tile whose core (the tile without its overlap margin)
+    contains the centroid of the link's earlier cell — then scored against the
+    same ground truth (whole field: 99.74% link recall, 97.4% division-link):
+
+    | Tiles | Overlap | Link recall | Link precision | Division-link recall | Cells with two parents after stitching | Time |
+    |---|---|---|---|---|---|---|
+    | 2 × 2 | 0 px | 99.60% | 99.69% | 96.4% | 3 | 34.7 s |
+    | 2 × 2 | 32 px | 99.62% | 99.71% | 97.1% | 1 | 36.8 s |
+    | 2 × 2 | 64 px | 99.69% | 99.72% | 97.1% | 0 | 41.9 s |
+    | 3 × 3 | 64 px | 99.62% | 99.72% | 97.4% | 0 | 57.0 s |
+
+    An overlap of 64 px, about three nucleus diameters there, loses 0.05 to
+    0.12 points of recall and leaves no cell with two parents; no overlap
+    loses more and leaves conflicts. Tiling this small field buys no time
+    (its tiles hold only 30 to 90 cells each); the saving is at density, where
+    four tiles of 364 cells cost about 4 × 34 s against 516 s for the same
+    1,456 cells linked whole.
   - **Whole-field drift matters, and correcting it works when estimated from
     the masks.** Shifting each frame of sequence 01 by an independent random
     offset of up to ±30 px (a nucleus there is about 20–25 px across) cut
@@ -273,14 +300,28 @@ Per well, per field of view:
    image and labels by shifting, never by interpolating (label values must
    survive), and record the shift per frame in the sidecar. On by default; it
    can be turned off.
-4. **Bound the cost of a dense field.** Linking cost grows far faster than the
-   cell count (§3: four times the cells, fifteen times the time), and nothing
-   in Trackastra refuses a field it cannot finish. Above a cells-per-frame
-   threshold the field is cut into overlapping spatial tiles, each linked on
-   its own, and a track in an overlap is kept from the tile whose centre it is
-   nearer to. Row B5 builds it and sets the threshold from P1's numbers; until
-   then a field over the threshold is skipped with the reason recorded, not
-   attempted and left to exhaust the node.
+4. **Tile a dense field.** Linking cost grows far faster than the cell count
+   (§3: four times the cells, fifteen times the time), nothing in Trackastra
+   refuses a field it cannot finish, and the assumed field (decision 10) holds
+   890 to 3,500 cells. So a field whose busiest frame holds more cells than a
+   threshold is cut into a grid of tiles, each tile widened by an overlap
+   margin and linked on its own, and the tiles' graphs are stitched by the
+   rule the probe scored: a link is kept from the tile whose core contains the
+   centroid of the link's earlier cell. Nodes are `(timepoint, nucleus_id)`
+   in every tile, so stitching is a union of links, with no relabelling. A
+   cell left with two parents after stitching keeps the link with the higher
+   weight, and the count of such cells is recorded per field.
+   - The grid is chosen so that no tile's busiest frame exceeds the threshold.
+     The starting threshold is **400 cells per frame per tile**, the densest
+     case the probe scored whole (364); P1 may raise it on a GPU.
+   - The overlap is the larger of 64 px and three times the field's median
+     nucleus diameter, measured from the masks, because the margin has to
+     exceed how far a cell moves between frames, in pixels, at whatever
+     magnification the plate was imaged.
+   - Drift correction (step 3) runs on the whole field before tiling, so a
+     tile's margin only has to cover cell motion, not stage error.
+   - The sidecar records the grid and overlap used, per field. A field is
+     never attempted whole above the threshold and never silently skipped.
 5. **Link** with `model.track(...)`, the model loaded once for the whole batch
    rather than once per well.
 6. **Map back.** Each graph node `(time, label)` becomes
@@ -403,7 +444,7 @@ reason, here and at the site).
 | Row | Item | State | Evidence / notes |
 |---|---|---|---|
 | P0 | Probe on a public dataset: install the pins for real, run `greedy` and `ilp`, score links against ground truth, measure time and memory against cell density, and test drift correction | done | §3: `Fluo-N2DL-HeLa`, Trackastra 0.5.3, CPU. Both modes above 99.7% link recall; `motile` 1.0 breaks `ilp`, 0.4.0 works; cost superlinear in cells; drift must be estimated from masks. The probe script is not in the repository; §3 states its method |
-| P1 | On the first real tracked run on a host: GPU time and peak GPU memory per field at the user's own densities, and a look at the links on All-Well's own masks. Sets B5's threshold. Does not gate the build | todo | needs a host with a GPU and one real plate |
+| P1 | On the first real tracked run on a host: GPU time and peak GPU memory per tile and per field at the user's own densities, the real cells-per-field figure (decision 10 is an assumption), and a look at the links on All-Well's own masks. May raise B5's threshold. Does not gate the build | todo | needs a host with a GPU and one real plate |
 | A1 | Install `trackastra[ilp]==0.5.3`, `motile==0.4.0` on top of a real `allwell-cellpose` env (Python 3.10.14, conda's scipy and scikit-image already in place); record what pip changes | todo | from an empty env it adds about 300 MB (§3) |
 | A2 | Pin both in `requirements-remote-cellpose.txt`, with reasons, and nothing that installs gurobipy | todo | |
 | A3 | `CELLPOSE_REQUIRED_IMPORTS` gains the new modules; `CELLPOSE_IMPORTS` does not; a separate tracking probe in `services/remote_conda.py` | todo | |
@@ -414,7 +455,7 @@ reason, here and at the site).
 | B2 | Whole-field drift correction estimated from the binary masks: integer shifts, labels never interpolated, shift recorded | todo | |
 | B3 | Link, and map graph nodes back to `nucleus_id`; one model load per batch | todo | |
 | B4 | Split tracks at a missing timepoint and mark the gap | todo | |
-| B5 | Dense fields: skip above a cells-per-frame threshold with the reason recorded, then overlapping spatial tiles with the threshold set from P1 | todo | |
+| B5 | Dense fields: overlapping spatial tiles above 400 cells per frame per tile, stitched by the earlier cell's owner tile, two-parent conflicts resolved by weight and counted; grid and overlap recorded | todo | probe: 2 × 2 at 64 px overlap scores 99.69% against 99.74% whole (§3) |
 | B6 | Remote manifest and `test_pipeline_is_self_sufficient` cover the module | todo | |
 | C1 | Sidecar: per-cell columns of §5.3, per-field status, atomic write | todo | |
 | C2 | The key: ordered `(timepoint, label hash)` list, mode, model, weights hash, version, drift setting; one comparison for up-to-date and stale | todo | |
@@ -447,8 +488,12 @@ reason, here and at the site).
   correction. Give the synthetic image a large constant offset, as a camera
   does, so an estimator that reads the raw image fails the test the way it
   failed the probe.
-- B5: a synthetic field over the threshold is recorded as skipped (and later
-  tiled), and a track that crosses a tile boundary keeps one `track_id`.
+- B5: the stitching rule is pure logic over per-tile graphs, so it is tested
+  without Trackastra: hand-built tile graphs in which a cell walks across a
+  tile boundary must give one `track_id`, a link offered by a tile that does
+  not own its earlier cell must be dropped, and a cell offered two parents must
+  keep the heavier link and be counted. Order the tiles so that "keep whichever
+  tile came first" gives a different answer (CLAUDE.md §7.8 rule 2).
 - C2: mutate each part of the key alone — one label hash, the timepoint list
   with hashes unchanged, the mode, the weights hash — and require each to read
   as not up to date (the shape of `tests/test_reuse_is_keyed_completely.py`).
@@ -470,9 +515,8 @@ reason, here and at the site).
 
 ## 7. Open questions for the user
 
-- **Q5.** How many cells does a typical field hold, and a crowded one? Linking
-  cost grows much faster than cell count (§3), so this decides whether the
-  tiling in row B5 is needed in the first version or can follow it.
+None open. Decision 10's density is an assumption the user gave in place of a
+measured figure; row P1 replaces it with one.
 
 ## 8. Later work, not in this tracker
 

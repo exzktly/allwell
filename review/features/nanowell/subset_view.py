@@ -31,6 +31,7 @@ from review.features.nanowell import _subset_controls as subset_controls
 from review.features.nanowell._subset_controls import UNSAVED_LABEL, SubsetDraft, SubsetStore  # noqa: F401
 from ui.page_chrome import ActionRow
 from ui import theme
+from widgets.list_row import literal_ampersands
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, build_control
 from widgets.spin_box import DoubleSpinBox
@@ -289,7 +290,7 @@ class _ConditionRow(QWidget):
         noun = "verdicts" if self._filled_for == ss.IDENTITY else "fields"
         text = (", ".join(ss.value_label(self._filled_for, v) for v in chosen) if 0 < len(chosen) <= 2
                 else f"{len(chosen)} {noun}" if chosen else "choose…")
-        self.tiles_btn.setText(f"{text} {inspector_panels.CHEVRON}")
+        self.tiles_btn.setText(literal_ampersands(f"{text} {inspector_panels.CHEVRON}"))
 
     def _visibility(self) -> None:
         name = self.field_cb.currentData()
@@ -318,8 +319,9 @@ class _ConditionRow(QWidget):
             rule = c.text()[len(label):].lstrip(": ").strip() if c.text().startswith(label) else c.text()
         except (KeyError, IndexError, TypeError, ValueError):
             label, rule = self.field_cb.currentText(), ""     # a rule half-written: the test it is of
-        self.summary.setText(f"{label}: {rule} {inspector_panels.CHEVRON}" if rule
-                             else f"{label} {inspector_panels.CHEVRON}")
+        # A gate's or channel's name is the user's own text: every "&" in it is drawn, not read as a shortcut mark.
+        self.summary.setText(literal_ampersands(f"{label}: {rule} {inspector_panels.CHEVRON}" if rule
+                                                else f"{label} {inspector_panels.CHEVRON}"))
         # The row may cut a long rule short; the whole of it, and what a press does, on hover.
         self.summary.setToolTip(f"{label} {rule}".strip() + "\n\nEdit this condition")
 

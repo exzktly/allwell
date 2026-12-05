@@ -2,7 +2,7 @@
 
 A short ``QLineEdit`` — a well count, a step, a field that reads *auto* until it is given a number — is given a
 fixed width so a row of them lines up. Fixed, it cannot grow with its text: at a larger UI scale the converters'
-48-pixel fields held 22 pixels of room for a placeholder needing 41, and *auto* read *a…* (review row F10). The
+48-pixel fields held 22 pixels of room for a placeholder needing 41, and *auto* read *a…* (#1385 review row F10). The
 width is the larger of the one asked for and the one its widest text needs, asked of the style that paints the
 field after it is polished, so the application sheet's font is the one measured.
 """

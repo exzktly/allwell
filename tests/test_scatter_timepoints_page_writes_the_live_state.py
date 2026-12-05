@@ -1,4 +1,4 @@
-"""Scatter's Timepoints page writes the selection the plot reads, however long it has been open (review row A1).
+"""Scatter's Timepoints page writes the selection the plot reads, however long it has been open (#1385 review row A1).
 
 The page stays open in the inspector while the user clicks wells, and a well click runs
 ``controller.update_scatter_menus``, which puts a new timepoint dict in the runtime. The page captured the dict it

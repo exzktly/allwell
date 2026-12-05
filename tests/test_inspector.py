@@ -280,7 +280,7 @@ def test_a_key_pushed_again_with_a_rebuilt_widget_replaces_its_page(insp, qtbot)
 def test_a_page_goes_with_the_widget_it_was_lent_from(insp, qtbot):
     """Image Table's channel page is a child of its pill's ⚙; removing the channel deletes the pill. Lent, the page
     is the inspector's child, so it stayed on show editing a channel no longer there, and on its way back, with no
-    home, became a window of its own (review row A4). It goes with its home, as it would have as its child."""
+    home, became a window of its own (#1385 review row A4). It goes with its home, as it would have as its child."""
     import shiboken6
     from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QLabel, QPushButton
@@ -299,7 +299,7 @@ def test_a_page_goes_with_the_widget_it_was_lent_from(insp, qtbot):
 
 def test_a_widget_from_a_nested_row_goes_back_to_its_row_shown(insp, qtbot):
     """Only the home's top layout was asked for the widget's place, so one in a row of it came back hidden and
-    outside any layout (review row A5)."""
+    outside any layout (#1385 review row A5)."""
     from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
     home = QWidget()
@@ -318,7 +318,7 @@ def test_a_widget_from_a_nested_row_goes_back_to_its_row_shown(insp, qtbot):
 
 def test_a_widget_from_a_flow_layout_goes_back_into_it(insp, qtbot):
     """The search for a lent widget's place asked box layouts only, so one from a ``FlowLayout`` came back hidden
-    and outside it (review row G2)."""
+    and outside it (#1385 review row G2)."""
     from PySide6.QtWidgets import QLabel, QWidget
 
     from widgets.flow_layout import FlowLayout
@@ -337,7 +337,7 @@ def test_a_widget_from_a_flow_layout_goes_back_into_it(insp, qtbot):
 
 def test_a_page_lent_with_no_home_survives_its_return_and_another_home_s_death(insp, qtbot):
     """A page with no parent belongs to whoever holds it: it was deleted on its way back, and when any other
-    loan's home was deleted (review row G3)."""
+    loan's home was deleted (#1385 review row G3)."""
     import shiboken6
     from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QLabel, QPushButton
@@ -357,7 +357,7 @@ def test_a_page_lent_with_no_home_survives_its_return_and_another_home_s_death(i
 
 
 def test_a_home_is_watched_once_however_many_loans_it_has(insp, qtbot):
-    """Each loan from one home connected another ``destroyed`` receiver, and only one was taken away (row G4)."""
+    """Each loan from one home connected another ``destroyed`` receiver, and only one was taken away (#1385 review row G4)."""
     from PySide6.QtCore import SIGNAL
     from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 

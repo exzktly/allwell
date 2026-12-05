@@ -75,7 +75,7 @@ def add_palette_entries(menu) -> list:
 
     The marked entry is the palette the next start will use when nothing overrides it — the stored choice, else the
     build's, else the default, the order ``apply_startup_palette`` follows — which is what choosing an entry
-    changes. (It skipped the build's, so a blue build marked Grey while it ran blue: review row D2.)"""
+    changes. (It skipped the build's, so a blue build marked Grey while it ran blue: #1385 review row D2.)"""
     from widgets.menu_marks import mark_current
     from widgets.owned_action import owned_action
 

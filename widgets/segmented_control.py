@@ -216,9 +216,13 @@ class SegmentedControl(QWidget):
         if index == self._current:
             # Make sure the visual state matches even on a no-op set.
             self._buttons[index].setChecked(True)
+            self._sync_collapsed()
             return
         self._current = index
         self._buttons[index].setChecked(True)
+        # The pop-up a collapsed control draws in the segments' place follows every setter, not only a pick or a
+        # resize: a value restored or written by another page otherwise left it reading the old choice.
+        self._sync_collapsed()
         self.currentChanged.emit(index)
 
     def currentData(self) -> object | None:
@@ -248,16 +252,19 @@ class SegmentedControl(QWidget):
         if 0 <= index < len(self._buttons) and self._buttons[index].text() != text:
             self._buttons[index].setText(text)
             self._buttons[index].updateGeometry()
+            self._sync_collapsed()
 
     def setSegmentToolTip(self, index: int, tip: str) -> None:
         """Name segment *index* in its tooltip — the words for a segment drawn as an icon alone."""
         if 0 <= index < len(self._buttons):
             self._buttons[index].setToolTip(tip)
             self._buttons[index].setAccessibleName(tip)
+            self._sync_collapsed()          # an icon-only segment's pop-up entry reads its tooltip
 
     def setSegmentEnabled(self, index: int, enabled: bool) -> None:
         if 0 <= index < len(self._buttons):
             self._buttons[index].setEnabled(enabled)
+            self._sync_collapsed()
 
     # ── collapsing into a pop-up when the row is too narrow ──────────────
     def setCollapsible(self, on: bool) -> None:  # noqa: N802 — Qt naming
@@ -299,7 +306,9 @@ class SegmentedControl(QWidget):
         return sum(b.sizeHint().width() for b in self._buttons) + gaps + margins.left() + margins.right()
 
     def _sync_collapsed(self) -> None:
-        """The pop-up's entries: the segments' words, greyed where a segment is, and the chosen one current."""
+        """The pop-up's entries: the segments' words, greyed where a segment is, and the chosen one current. Every
+        setter that changes one of the three calls it, so the pop-up shows what the control holds however it changed
+        (``tests/test_a_collapsed_segmented_control_follows_its_setters.py``); without a pop-up it does nothing."""
         combo = getattr(self, "_collapsed", None)
         if combo is None:
             return

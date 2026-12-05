@@ -110,7 +110,7 @@ def test_the_menu_offers_grey_first_marks_the_next_starts_palette_and_says_when_
 
 def test_a_blue_build_marks_blue_until_the_user_chooses(qapp, monkeypatch):
     """The mark follows the order a start follows: the stored choice, else the build's, else the default. A
-    blue-baked build with nothing stored started blue and marked Grey (review row D2)."""
+    blue-baked build with nothing stored started blue and marked Grey (#1385 review row D2)."""
     from PySide6.QtWidgets import QMenu
 
     from widgets.menu_marks import is_current

@@ -62,7 +62,7 @@ class ColorMark(QWidget):
         self._ramp: list[QColor] = []
         #: The face asked for (``bold`` / ``point_size``), kept and painted with rather than set on the widget: the
         #: application sheet's ``* { font-size }`` replaces a widget's own font when it is polished, so a set font
-        #: was a size asked for and never drawn (review row D6: a 12 px glyph drew at 13, and at 22 px in a
+        #: was a size asked for and never drawn (#1385 review row D6: a 12 px glyph drew at 13, and at 22 px in a
         #: 16 px dot under a larger UI scale).
         self._glyph_font: QFont | None = None
         if bold or point_size:

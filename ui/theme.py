@@ -87,8 +87,8 @@ class Colors:
     accent_hover    = "#84A0FF"
     accent_pressed  = "#5772E6"   # darkened accent for :pressed
     #: The accent as the colour of text — a link, a kicker, a selected value: the accent itself where it reads at
-    #: 4.5 : 1 on a card and a control, lighter where it does not (grey's accent measured 4.33 and 3.77; review
-    #: row D7). Fills, edges and marks keep ``accent``.
+    #: 4.5 : 1 on a card and a control, lighter where it does not (grey's accent measured 4.33 and 3.77; #1385
+    #: review row D7). Fills, edges and marks keep ``accent``.
     accent_text     = "#6B8AFD"
     on_accent       = "#0B0F17"   # the label drawn on an accent fill
     selected        = "#24315C"   # a selected item's fill
@@ -1300,7 +1300,7 @@ QPushButton#WellButton {{
 QPushButton#WellButton[state="empty"]      {{ background-color: {c.card};         border: 1px solid transparent; }}
 QPushButton#WellButton[state="available"]  {{ background-color: {c.control}; border: 1px solid {c.hairline}; }}
 /* A selected well's edge is the label ink on the accent (5.6 : 1 in grey), not the accent's pressed shade, which a
-   pressed-state contrast fix brought to 1.2 : 1 against the fill (review row G9). */
+   pressed-state contrast fix brought to 1.2 : 1 against the fill (#1385 review row G9). */
 QPushButton#WellButton[state="selected"]   {{ background-color: {c.accent};         border: 1px solid {c.on_accent}; }}
 QPushButton#WellButton[state="active"]     {{ background-color: {c.accent};         border: 1px solid {c.on_accent}; }}
 QPushButton#WellButton[state="rep_hidden"] {{ background-color: {c.card};          border: 1px solid {c.border_subtle}; }}

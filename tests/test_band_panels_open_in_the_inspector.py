@@ -392,7 +392,7 @@ def test_multivariate_s_standardize_is_on_its_features_page(qtbot, mini_dataset)
 
 def test_multivariate_s_modes_are_its_tabs(qtbot, mini_dataset):
     """The four modes are views of the page, so they are tabs, not a segmented control on the band, and the mode is
-    written by a tab (review row F11a, the user's choice; "Dim. Reduction" now reads in sentence case)."""
+    written by a tab (#1385 review row F11a, the user's choice; "Dim. Reduction" now reads in sentence case)."""
     from review.features.multivariate import state as mv_state
     from widgets.segmented_control import SegmentedControl
 

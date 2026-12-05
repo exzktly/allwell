@@ -575,7 +575,7 @@ def _detail_tab(ctx, detail: QWidget, card):
         st = ctx.state.feature_slice("nanowell")
         picked = tuple(tuple(site) for site in (st.selected_sites or [])) if on else None
         if picked is None:
-            # Only this page's detail is emptied: another page's Detail tab is not this page's to clear (row A3).
+            # Only this page's detail is emptied: another page's Detail tab is not this page's to clear (#1385 review row A3).
             if inspector_service.inspector(ctx).tabWidget("detail") is detail:
                 inspector_service.clear_detail(ctx)
             opened_for[0] = None
@@ -635,18 +635,23 @@ def _crops_header(ctx, parent) -> QWidget:
 
 
 def _open_popout(ctx) -> None:
-    """Show the pop-out, its Controls panel beside the figure at a desk and a sheet over it on a phone. A window first
-    opened at a desk and opened again after phone layout came on closes its panel once, as one built on a phone does;
-    the person's own Controls choice stands after that."""
+    """Show the pop-out, its Controls panel beside the figure at a desk and a sheet over it on a phone."""
     window = _popout_window(ctx)
-    phone = nw_phone.on_phone()
+    _place_popout_panel(ctx, window, nw_phone.on_phone())
+    window.show_raised()
+
+
+def _place_popout_panel(ctx, window, phone: bool) -> None:
+    """The panel beside the figure at a desk, a sheet over it on a phone. Run when the pop-out opens and whenever
+    phone layout turns on or off while it exists (open or not), so a window open when the layout changes is placed
+    again rather than keeping the other layout's panel. A window first placed at a desk that is then placed on a
+    phone closes its panel once, as one built on a phone does; the person's own Controls choice stands after that."""
     window.place_panel(sheet=phone)
     if phone and not getattr(window, "_folded_for_phone", False):
         toggle = ctx.widgets.get_or_none("_nw_popout_controls_btn")
         if toggle is not None:
             toggle.setChecked(False)
     window._folded_for_phone = phone or getattr(window, "_folded_for_phone", False)
-    window.show_raised()
 
 
 def _popout_window(ctx):
@@ -673,6 +678,18 @@ def _popout_window(ctx):
     layout.addLayout(body, 1)
     window.set_panel(panel, body)
     window.place_panel(sheet=nw_phone.on_phone())
+    # Phone layout turned on or off while the window exists: the panel is placed again (``_place_popout_panel``).
+    # The window is reached through a weak reference: the listener is held until the window is gone, and must not be
+    # what keeps it.
+    import weakref
+    ref = weakref.ref(window)
+
+    def follow_phone(on: bool) -> None:
+        live = ref()
+        if live is not None:
+            _place_popout_panel(ctx, live, on)
+
+    nw_phone.follow(window, follow_phone)
     window.resize(1180, 680)
     ctx.widgets.register("_nw_popout", window)
     ctx.widgets.register("_nw_popout_card", card)

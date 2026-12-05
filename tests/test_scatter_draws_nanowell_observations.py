@@ -186,7 +186,7 @@ def test_every_scatter_axis_picker_keeps_one_width_whatever_is_chosen(scatter_ct
 
 
 def test_a_scatter_property_picker_takes_its_row_s_width_not_its_longest_entry_s(scatter_ctx):
-    """A picker in the Axes page's row takes the width the row gives it, never its longest entry's (tracker row P14:
+    """A picker in the Axes page's row takes the width the row gives it, never its longest entry's (#1388 phone-sheet tracker row P14:
     a picker sized to its entries held a phone's Controls sheet 838 px wide in a 432 px sheet). So a channel change
     that refills it with longer entries asks the row for no more room than before; the entries are whole in its list.
 

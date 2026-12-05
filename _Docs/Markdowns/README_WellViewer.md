@@ -6859,7 +6859,9 @@ A nanowell dataset also opens in every other Review tab, which read it like this
     Appearance tab works as on the cell scatter: **X log** / **Y log** (on by default for each nanowell, as for
     each cell, drawn as log(value + 1) so an empty nanowell's zero stays on the axis), the **Log base**, and the
     marker size and shape. Density shading and error bars are not offered, because nanowell points are drawn solid
-    and a per-well median draws no spread. The other plots below draw every nanowell of the selected wells;
+    and a per-well median draws no spread. **Save plot data…** writes cell data, so on a Scatter page drawing
+    nanowells it writes nothing and says why: switch Observations to Cells to export what that figure draws.
+    The other plots below draw every nanowell of the selected wells;
   - **Bar Plots**, **Line Graphs** and **Heat Map** draw each well's median over its nanowells, and a replicate set
     as the mean of its wells' medians with error bars over **wells** — nanowells are never treated as replicates.
     Bar and Line add the **occupied share** and how many nanowells had a value;
@@ -7772,7 +7774,8 @@ and *Grid* (each opening its list), and *Cells*, *Metrics* and *Labels* as switc
 **Share** at its foot. At a desk the panel stands beside the figure; on a phone it slides up over the lower part of the
 figure. **Controls** (top left of the pop-out) opens and closes it, and its ✕ closes it too; **Reset zoom** stays in
 view either way. On a phone the pop-out opens with the panel closed, so the figure is what you see first; tap
-**Controls** to change what it draws.
+**Controls** to change what it draws. Turning phone layout on or off with the pop-out open moves the panel to the new
+layout's place at once, closing it the first time the window goes to a phone.
 
 Home ▸ Cell Gating has a **Jump to the CDFs** button at the top that scrolls to the cumulative distributions, which sit under the gate controls. On a phone's Nanowells ▸ Trajectories and Position, a footer too long for the figure is cut and ends with a line saying how many lines were left out; enlarge the card to read them.
 
@@ -8164,6 +8167,9 @@ on the plate, and read the armed scope straight off the button (*Crop scope: all
 frames*, or *Crop scope: 2 wells · all FOVs · 1 TP*). A field you never touch
 keeps meaning **all** of that field, so narrowing by well leaves every FOV and
 timepoint of those wells cropped. **Reset to all frames** widens it back.
+On a narrow window, where part of the tool row moves into its **⋯** menu, each
+scope goes there with its tool, never one without the other, and a tool that
+is switched on shows a tick in that menu.
 
 The one difference from the delete's scope is the default, and it follows from
 what each control does. A drag-delete is one gesture on one frame, so its scope

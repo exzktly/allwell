@@ -300,7 +300,7 @@ _pushed_by: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 def page_mode_changed(ctx) -> None:
     """The page on screen changed mode without changing page — Scatter between one point per cell and one per
     well, each with its own controls and figure. Refill the inspector as a page change would: kept, it held the
-    other mode's pages, and its Appearance tab edited a figure not on screen (review row C1)."""
+    other mode's pages, and its Appearance tab edited a figure not on screen (#1385 review row C1)."""
     if not ctx.widgets.has(KEY):
         _notify(ctx)
         return
@@ -313,7 +313,7 @@ def page_mode_changed(ctx) -> None:
     for key in ("appearance", "detail"):
         insp.popToRoot(key)
         insp.setTabWidget(key, None)
-    # A Data page pushed by the other mode's control goes too, wherever it is in the stack (review row G1: Back
+    # A Data page pushed by the other mode's control goes too, wherever it is in the stack (#1385 review row G1: Back
     # from Points landed on the Cells Timepoints page in One-per-well mode, editing a plot not on screen). A page
     # pushed from a control the modes share — Points itself — stays.
     from review.core import inspector_panels
@@ -402,7 +402,7 @@ def _sync_page_actions(h: InspectorHost) -> None:
             _level_page_actions(h, anchor)
             QTimer.singleShot(0, lambda: _level_page_actions(h, anchor))   # once the column has its geometry
             # And whenever the band changes height: it wraps to more rows as the page narrows, and a cap fixed at
-            # the height it opened with stopped short of the band's foot (review row C3).
+            # the height it opened with stopped short of the band's foot (#1385 review row C3).
             resized = getattr(band, "resized", None)
             if resized is not None:
                 h.relevel = lambda: _level_page_actions(h, anchor)
@@ -544,7 +544,7 @@ def show_detail(ctx, widget: QWidget, title: str, *, anchor: QWidget | None = No
     inspector the user closed."""
     if not reveal and anchor is not None and not anchor.isVisible():
         # A redraw of a page no longer on screen — a worker's crops arriving after the user moved on — leaves the
-        # Detail tab to the page that is (review row A3: it took over another page's Detail).
+        # Detail tab to the page that is (#1385 review row A3: it took over another page's Detail).
         return False
     serve_widget(ctx, anchor)
     h = host(ctx)

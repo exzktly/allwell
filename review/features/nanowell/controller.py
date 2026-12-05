@@ -1619,14 +1619,28 @@ def set_overlays(ctx, shown: bool) -> None:
 
 def set_layer(ctx, name: str, value) -> None:
     """Turn one of the Array view's layers on or off, or choose its image, positions or colouring."""
+    set_layers(ctx, {name: value})
+
+
+def set_layers(ctx, changes: dict) -> None:
+    """Set several of the Array view's layers as one change — *All* / *None* on the Layers page — with one save, one
+    refresh of the page's controls and one redraw, and nothing at all when no layer changes. Each entry is checked as
+    :func:`set_layer` checks it, and one it refuses is left out."""
     st = _state(ctx)
-    allowed = {"image": IMAGES, "positions": POSITIONS, "colour": COLOURINGS}
-    if st is None or (name in allowed and value not in allowed[name]) or (
-            name not in allowed and name not in LAYER_SWITCHES) or getattr(st.layers, name) == value:
+    if st is None:
         return
-    setattr(st.layers, name, value if name in allowed else bool(value))
-    if name == "positions" or (name == "anchor" and not value):
-        st.anchor_mode = False
+    allowed = {"image": IMAGES, "positions": POSITIONS, "colour": COLOURINGS}
+    changed = False
+    for name, value in changes.items():
+        if (name in allowed and value not in allowed[name]) or (
+                name not in allowed and name not in LAYER_SWITCHES) or getattr(st.layers, name) == value:
+            continue
+        setattr(st.layers, name, value if name in allowed else bool(value))
+        if name == "positions" or (name == "anchor" and not value):
+            st.anchor_mode = False
+        changed = True
+    if not changed:
+        return
     _save_soon(ctx)
     _call(ctx, "_nw_refresh_controls")
     redraw(ctx)

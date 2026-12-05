@@ -176,7 +176,7 @@ def test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in
     assert not w["display"].isHidden(), "parking must keep the visibility the page gave it"
     row_items = [i for _r, i in form.rows("Data")]
     assert w["fold"] in row_items and w["fit"] in row_items
-    # A row that opens a page is drawn as the design's list row (tracker row P6): its title in the label column, the
+    # A row that opens a page is drawn as the design's list row (#1388 phone-sheet tracker row P6): its title in the label column, the
     # button painted as its value and › with no caption of its own; the text the page set is untouched.
     from widgets.list_row import painter_of
 

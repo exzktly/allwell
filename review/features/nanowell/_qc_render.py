@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from review.core.figure_fit import mark_cell_value
 from review.features.nanowell import qc_compute as qc
 from review.features.nanowell.summary_compute import timepoint_short
 from review.features.nanowell._identity_marks import HATCH as _LINE_HATCH
@@ -223,8 +224,9 @@ def _glyphs(ax, matrix, wells, tps, tops, ground, muted) -> None:
             solid = cell.state == qc.NOT_ADDRESSED
             # On the card's ground over a hatch, so the glyph is not lost in the lines it sits on.
             box = None if solid or not HATCH[cell.state] else {"facecolor": ground, "edgecolor": "none", "pad": 1.0}
-            ax.text(i + 0.5, top + 0.5, glyph, ha="center", va="center", fontsize=theme.PlotType.micro, fontweight="bold",
-                    color=ground if solid else inks[cell.state], zorder=3, gid="nw-qc-glyph", clip_on=True, bbox=box)
+            mark_cell_value(ax.text(i + 0.5, top + 0.5, glyph, ha="center", va="center", fontsize=theme.PlotType.micro,
+                                    fontweight="bold", color=ground if solid else inks[cell.state], zorder=3,
+                                    gid="nw-qc-glyph", clip_on=True, bbox=box))
 
 
 def _highlight(ax, highlight, wells, tps, tops) -> None:

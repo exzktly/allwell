@@ -43,6 +43,12 @@ rescaled font that takes room from the text field the hint never counted. So whe
 resized, or the field's font changes, :meth:`_HoldsItsNumber._fit` compares the room the field really has with the
 width its widest value needs, and grows the box's hint (and so its minimum) by any shortfall. Where the hint was
 right this measures nothing and changes nothing. ``tests/test_spin_boxes_keep_their_number.py`` holds it.
+
+**A range far past the values in use can name the width instead.** :meth:`_HoldsItsNumber.hold_width_for` gives the
+texts the box is sized for in place of its range's extremes — Home ▸ Ratios' ε takes up to 1e9 for safety, but a
+minimum held at "1000000000.000000" (383 px) ran the box 250 px past the table column sized for "1000.000000". The
+hint, the explicit minimum and the field's measured shortfall all follow those texts then, so the box fits whatever is
+sized for them (``ui.metrics.size_cell_for`` names them for a table cell).
 """
 
 from __future__ import annotations
@@ -94,6 +100,8 @@ class _HoldsItsNumber:
         self.valueChanged.connect(lambda _value: self._show_pending())
         # Width the style took from the text field that the hint did not count (module docstring).
         self._extra = 0
+        #: The texts the box is sized for when not its range's extremes (:meth:`hold_width_for`).
+        self._hold_texts: tuple[str, ...] = ()
         self.lineEdit().installEventFilter(self)
 
     def pending(self) -> bool:
@@ -153,6 +161,29 @@ class _HoldsItsNumber:
         if self.lineEdit().font() != font:
             self.lineEdit().setFont(font)
 
+    def hold_width_for(self, *texts: str) -> None:
+        """Size the box for the widest of *texts* (each a value as the box writes it) rather than for the widest value
+        of its range: for a range set far past the values it will hold (module docstring). No texts: the range again."""
+        self._hold_texts = tuple(texts)
+        self._extra = 0
+        self._hold()
+        self.updateGeometry()
+
+    def _range_shrink(self) -> int:
+        """How much narrower the held texts are than the range's widest value, measured as Qt's own hint measures
+        the range (each value cut to 18 characters, the prefix, suffix and a space after it): what the hint gives
+        back. 0 with no held texts."""
+        if not self._hold_texts:
+            return 0
+        metrics = self.fontMetrics()
+        fixed = self.prefix() + self.suffix() + " "
+        widest = max(metrics.horizontalAdvance(self.textFromValue(v)[:18] + fixed)
+                     for v in (self.minimum(), self.maximum()))
+        if self.specialValueText():
+            widest = max(widest, metrics.horizontalAdvance(self.specialValueText()))
+        held = max(metrics.horizontalAdvance(text + fixed) for text in self._hold_texts)
+        return max(0, widest - held)
+
     def _hold(self) -> None:
         width = self.sizeHint().width()
         if self.minimumWidth() != width:
@@ -160,7 +191,7 @@ class _HoldsItsNumber:
 
     def sizeHint(self):  # Qt naming
         hint = super().sizeHint()
-        hint.setWidth(hint.width() + self._extra)
+        hint.setWidth(hint.width() + self._extra - self._range_shrink())
         return hint
 
     def minimumSizeHint(self):  # Qt naming
@@ -175,8 +206,8 @@ class _HoldsItsNumber:
         if field is None or field.width() <= 0:
             return 0
         metrics = field.fontMetrics()
-        widest = max(metrics.horizontalAdvance(self.prefix() + self.textFromValue(v) + self.suffix())
-                     for v in (self.minimum(), self.maximum()))
+        texts = self._hold_texts or tuple(self.textFromValue(v) for v in (self.minimum(), self.maximum()))
+        widest = max(metrics.horizontalAdvance(self.prefix() + text + self.suffix()) for text in texts)
         option = QStyleOptionFrame()
         field.initStyleOption(option)
         margins = field.textMargins()
@@ -185,6 +216,11 @@ class _HoldsItsNumber:
         return widest + _FIELD_SLACK - room
 
     def _fit(self) -> None:
+        # Measured only on screen: a hidden box's field is not laid out again when the box is resized (its resize waits
+        # for the show), so its stale width read as a shortfall on every resize before the first show — the Ratios ε
+        # box grew 105 px that way before it was ever drawn.
+        if not self.isVisible():
+            return
         short = self.text_shortfall()
         if short > 0 and self._extra < _MAX_EXTRA:
             self._extra = min(_MAX_EXTRA, self._extra + short)

@@ -1081,7 +1081,11 @@ class PipelineRunner:
         # cancellation, the driver's time budget, ssh's reason for a drop.
         self._evidence = RunEvidence()
         # The run's claim on the host's granted node (`services.remote_hold.GrantedRun`), set by the remote run's
-        # thread; `_external_end` asks it why the node ended when slurmstepd cancelled the run's step with no cause.
+        # thread. `_external_end` passes its `why_ended` to `RunEvidence.termination`, which asks why the node ended
+        # in two cases: slurmstepd cancelled a step of it and named no cause, or the stream holds the pipeline's
+        # suspend marker and no slurmstepd line at all (a step killed with its node often leaves only that). The
+        # node's record then names the end — its own script releasing it (idle, or this app's heartbeat gone quiet),
+        # a Release pressed in Manage Remotes, or the scheduler ending its job.
         self._granted_run: GrantedRun | None = None
         # What the run log says about the batch size a remote run resolved its Batch size of 0 to (`start`).
         self._batch_note = ""
@@ -1610,8 +1614,9 @@ class PipelineRunner:
         never a deleting one for a stopped run.
         """
         # Only when this run asked. A suspend marker on a run that did not is a
-        # SIGTERM from somewhere else — walltime, preemption, an scancel, the
-        # driver's budget — and it is reported as the failure it is
+        # SIGTERM from somewhere else — the granted node ending under its step
+        # (released by itself or from Manage Remotes), walltime, preemption, an
+        # scancel, the driver's budget — and it is reported as the failure it is
         # (``_external_end``), not as the user's suspend (tracker D1).
         if self._evidence.suspend_seen and self._suspend_asked:
             self._suspend_requested.set()

@@ -17,6 +17,8 @@ import pytest
 from PySide6.QtCore import QRect, QSize
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QStyle, QStyleOptionSpinBox, QToolButton, QWidget
 
+from tests._repo_scan import parse_source, python_sources, rel
+
 PHONE = QRect(0, 0, 432, 936)
 
 
@@ -308,3 +310,68 @@ def test_a_spec_s_desk_ceiling_never_holds_a_control_under_the_touch_floor(qtbot
         assert field.maximumWidth() == max(round(40 * theme.ui_scale()), _floor(unit)), field.maximumWidth()
         assert field.width() >= _floor(unit) - 1, field.width()
     assert field.maximumWidth() == 40
+
+
+def _ceiling_field(max_width: int = 40):
+    from ui.controls import spec as k
+    from ui.controls.build import build_control
+
+    field, _adapter = build_control(k.ControlSpec(id="f", kind=k.TEXT, label="F", place=k.card("C"), bind="x.f",
+                                                  max_width=max_width), None)
+    return field
+
+
+def test_a_width_measured_in_the_current_type_is_not_scaled_again(qtbot, qapp):
+    """Batch Export's axis-limit fields carry a spec ceiling measured in the type in force *and* a width
+    ``ui.metrics`` holds. Built in phone layout the ceiling is a phone measurement, which the rescale back to the desk
+    puts on the field as if it were the desk's (the review measured 134 px stored for an 82 px field). The held width
+    is re-fixed at its measure after the pass, so the field still matches the caption column it aligns with: this pins
+    that end state, which a change to either half's order could break."""
+    from ui import metrics, phone_shell
+
+    field = _ceiling_field(max_width=200)           # a width measured in a phone's type, wider than the desk's
+    metrics.hold_chars_width(field, 6)
+    host = _row(qtbot, field)
+    _settle(qapp, host)
+    held = metrics.chars_width(field, 6)
+    phone_shell.rescale_widgets(1.7, 1.0, [field])  # back at the desk
+    _settle(qapp, host)
+    assert field.maximumWidth() == field.minimumWidth() == held, (field.minimumWidth(), field.maximumWidth(), held)
+
+
+def test_a_ceiling_the_controls_sheet_lifted_stays_lifted_and_comes_back_at_the_scale_in_force(qtbot, qapp):
+    """The Controls sheet's form lifts a field's ceiling so every control spans the column. A turn of the phone or a
+    new text size rescales with the sheet still open: that put the ceiling back on a field in the form (MAX to 68 px).
+    And the form gives the ceiling back, on leaving, at the scale then in force rather than the one it captured."""
+    from ui import theme
+    from tests._touch_sizes import touch_sizes
+    from widgets.control_band_form import BandForm
+
+    field = _ceiling_field()
+    host = QWidget()
+    qtbot.addWidget(host)
+    form = BandForm(host, [field], [], label_width=80, row_height=40, gap=4)
+    host.show()
+    lifted = field.maximumWidth()
+    assert lifted > 10_000, lifted
+    with touch_sizes(qapp, _duo(), [field]) as unit:
+        _settle(qapp, host)
+        assert field.maximumWidth() == lifted                    # still the column's, in the form
+        form.undo()
+        assert field.maximumWidth() == theme.desk_ceiling(40) >= _floor(unit), field.maximumWidth()
+
+
+def test_no_code_puts_a_spec_s_ceiling_on_its_widget_by_hand():
+    """``ui.controls.build`` gives a spec's ``max_width`` to its widget as a desk ceiling (``theme.hold_desk_ceiling``).
+    The Cell Gating optimizer set it again raw after building, so a field built in phone layout was held at the
+    desk's 64 px under the Duo's 66 px floor until the next rescale."""
+    import ast
+
+    found = []
+    for path in python_sources():
+        for node in ast.walk(parse_source(path)):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in ("setMaximumWidth", "setFixedWidth")
+                    and any(isinstance(a, ast.Attribute) and a.attr == "max_width" for a in node.args)):
+                found.append(f"{rel(path)}:{node.lineno}")
+    assert found == [], found

@@ -7007,3 +7007,19 @@ def test_plot_size_guard_clears_a_role(tmp_path, monkeypatch):
                   "def draw(ax):\n    ax.text(0, 0, 'n', fontsize=theme.PlotType.caption)\n"
                   "    ax.set_title('A', fontsize=theme.PlotType.small * 0.8)\n")
     assert _run_scan(monkeypatch, "tests.test_hardcoded_tokens", "test_no_literal_plot_text_sizes", [path]) is None
+
+
+@pytest.mark.parametrize("call", ["setMaximumWidth", "setFixedWidth"])
+def test_spec_ceiling_guard_catches_a_ceiling_set_by_hand(tmp_path, monkeypatch, call):
+    """The Cell Gating optimizer's shape: a spec's ``max_width`` put on its widget again after building it."""
+    bad = _write(tmp_path, "bad.py", f"def f(w, spec):\n    w.{call}(spec.max_width)\n")
+    exc = _run_scan(monkeypatch, "tests.test_touch_targets_on_a_phone",
+                    "test_no_code_puts_a_spec_s_ceiling_on_its_widget_by_hand", [bad])
+    assert exc is not None and "bad.py:2" in str(exc), exc
+
+
+def test_spec_ceiling_guard_clears_the_builder_s_own_call(tmp_path, monkeypatch):
+    ok = _write(tmp_path, "ok.py", "def f(w, spec, theme):\n    theme.hold_desk_ceiling(w, spec.max_width)\n")
+    assert _run_scan(monkeypatch, "tests.test_touch_targets_on_a_phone",
+                     "test_no_code_puts_a_spec_s_ceiling_on_its_widget_by_hand", [ok]) is None
+

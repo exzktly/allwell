@@ -114,7 +114,6 @@ class OverflowRow(QWidget):
         #: sat in the row's layout.
         self._below: QWidget | None = None
         self._below_now = False
-        self._below_at = -1
         #: ``id`` of each item this row hid (the ones in the ⋯ menu now).
         self._hid: set[int] = set()
 
@@ -391,17 +390,30 @@ class OverflowRow(QWidget):
         self._toggling = True
         try:
             if below:
-                self._below_at = self._layout.indexOf(w)
                 self._layout.removeWidget(w)
                 self._column.addWidget(w, 0, Qt.AlignLeft)
+                w.setVisible(True)              # the row's fit shows and hides its line's items, not this one
             else:
+                # Back before the next of the row's own items still on the line, not at the index it left: the
+                # leading widget may have come back to the line in the meantime, which moves every index by one.
+                # Its visibility stays the page's: a page that hid it while it was below keeps it hidden.
                 self._column.removeWidget(w)
-                self._layout.insertWidget(self._below_at, w)
+                self._layout.insertWidget(self._index_after(w), w)
             self._below_now = below
-            w.setVisible(True)
         finally:
             self._toggling = False
         self.updateGeometry()                   # one line or two: the row's height changed
+
+    def _index_after(self, w: QWidget) -> int:
+        """Where *w* goes back on the line: before the first item added after it that is on the line, else before
+        the last of them, where :meth:`add` puts a new item."""
+        order = [it.widget for it in self._items]
+        for later in order[order.index(w) + 1:]:
+            at = self._layout.indexOf(later)
+            if at >= 0:
+                return at
+        more_at = self._layout.indexOf(self.more)
+        return more_at if self._right else more_at - 1
 
     def _fill_menu(self) -> None:
         self.menu.clear()

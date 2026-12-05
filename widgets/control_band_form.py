@@ -98,6 +98,15 @@ _COMBO_MIN_CHARS = 6
 _QWIDGETSIZE_MAX = 16_777_215
 
 
+def _ceiling_now(w: QWidget, held: int) -> int:
+    """The width ceiling to give *w* back on leaving the form: a desk ceiling (``theme.DESK_CEILING``) at the scale in
+    force now, since the type may have changed while the field sat in the form; otherwise the one it had."""
+    from ui import theme
+
+    px = w.property(theme.DESK_CEILING)
+    return theme.desk_ceiling(int(px)) if px else held
+
+
 def split_labelled_text(text: str) -> tuple[str, str] | None:
     """``("Timepoints", "1/3 selected")`` for "Timepoints: 1/3 selected", or
     ``None`` for text that carries no label of its own."""
@@ -487,7 +496,7 @@ class BandForm:
             if lo == hi:
                 w.setMinimumWidth(0)
             w.setMaximumWidth(_QWIDGETSIZE_MAX)
-            self._undo.append(lambda i=w, a=lo, b=hi: (i.setMaximumWidth(b), i.setMinimumWidth(a)))
+            self._undo.append(lambda i=w, a=lo, b=hi: (i.setMaximumWidth(_ceiling_now(i, b)), i.setMinimumWidth(a)))
 
     def _let_combos_shrink(self, item: QWidget) -> None:
         """A combo sized to its longest entry holds a narrow row wider than the

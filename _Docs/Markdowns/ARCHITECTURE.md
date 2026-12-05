@@ -301,7 +301,9 @@ a `widgets.stepper.Stepper`, whose − / + take their touch form beside the fiel
 A slider is the floor across its groove. A control spec's `max_width` is a desk ceiling in desk pixels
 (`theme.hold_desk_ceiling`): it is scaled with the type and never falls under the touch floor, on build and on each
 change of scale (`phone_shell._rescale_ceiling`), since a ceiling sized for the desk's text held Playground's fields
-and Auto under the Duo's floor. `tests/_layout_checks.small_touch_targets`
+and Auto under the Duo's floor. A ceiling the Controls sheet's form has lifted is left lifted by the rescale, and the
+form gives it back at the scale in force when the field leaves it; no code sets a spec's `max_width` on its widget
+itself (`test_no_code_puts_a_spec_s_ceiling_on_its_widget_by_hand`). `tests/_layout_checks.small_touch_targets`
 measures every visible control of every page of the phone tour against the
 floor (a wrapped check box or radio counts its label, which toggles it; a
 control carrying a `BELOW_TOUCH_FLOOR` reason passes, and an empty reason
@@ -23614,10 +23616,11 @@ controls (☰, ⋯, the page strip), which keep their touch sizes while hidden a
 the desk. Known gaps, all only for widgets first *built* while phone layout is
 on: a literal fixed size stays desk-sized there; a size measured off the
 polished, scaled font in code that has no `_aw_rescale` keeps it after leaving;
-and a minimum height set in code is lost on the way out when the touch floors
-had already taken it before the shell first read it — on a launch in phone
-layout, the 96 Home › Labels cells come back with no minimum, as every widget
-built after that first read would.
+and a minimum height or width set in code is lost on the way out when the touch
+floors had already taken it before the shell first read it — on a launch in phone
+layout, the 96 Home › Labels cells come back with no minimum, and a 14 px color
+dot built on a page first opened in phone layout comes back with a minimum of 0,
+as every widget built after that first read would.
 
 `widgets/_support.set_variant(widget, variant)` is the smaller, everyday
 sibling of the same repolish problem: it changes a `QPushButton`'s

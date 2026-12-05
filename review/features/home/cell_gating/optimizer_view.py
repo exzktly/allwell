@@ -175,8 +175,6 @@ class _Capture:
 def _field(binder, reg, spec_id: str, *, minimum: int = 0, fixed: int = 0):
     spec = next(s for s in FIELD_SPECS if s.id == spec_id)
     widget = render_rows(_Capture(), [spec], binder, registry=reg)[spec_id].widget
-    if spec.max_width:
-        widget.setMaximumWidth(spec.max_width)
     if minimum:
         widget.setMinimumWidth(minimum)
     if fixed:

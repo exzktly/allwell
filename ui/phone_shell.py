@@ -312,9 +312,11 @@ def _rescale_fixed(w: QWidget, prev: float, new: float) -> None:
 
 
 def _rescale_ceiling(w: QWidget) -> None:
-    """A width ceiling set at the desk (``theme.DESK_CEILING``), at the scale and touch floor now in force."""
+    """A width ceiling set at the desk (``theme.DESK_CEILING``), at the scale and touch floor now in force — unless
+    the Controls sheet's form has lifted it while the field sits in the sheet; the form gives it back, on leaving, at
+    the scale then in force. A field whose width ``ui.metrics`` also holds is re-fixed at its measure after the pass."""
     px = w.property(theme.DESK_CEILING)
-    if px:
+    if px and w.maximumWidth() < _QWIDGETSIZE_MAX:
         w.setMaximumWidth(theme.desk_ceiling(int(px)))
 
 
@@ -2803,6 +2805,7 @@ class PhoneShell(QObject):
             self.wells_button.setText(text)
             if phone_layout.is_on():
                 self._hold_slots_whole()            # a digit more or fewer: the slot's width follows its text
+
     def _give_band_back(self) -> None:
         band, self._sheet_band = self._sheet_band, None
         self._chrome.note(controls_open=False)

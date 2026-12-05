@@ -438,3 +438,40 @@ def test_with_room_the_kept_group_stays_on_the_row(qtbot):
     row.fit()
     QApplication.processEvents()
     assert zoom.geometry().top() == generate.geometry().top(), (zoom.geometry(), generate.geometry())
+
+
+def _refit(row, width):
+    row.resize(width, row.height())
+    QApplication.processEvents()
+    row.fit()
+    QApplication.processEvents()
+
+
+def test_a_group_the_page_hid_while_it_was_under_the_row_stays_hidden(qtbot):
+    """A page hides an item it does not offer; taking the group back onto the line must not show it again."""
+    row, _generate, zoom = _own_line_row(qtbot, 300)
+    zoom.hide()
+    _refit(row, 300)
+    _refit(row, 700)
+    assert zoom.isHidden()
+
+
+def test_the_group_comes_back_in_its_place_when_a_leading_widget_comes_back_too(qtbot):
+    """The group went back to the layout index it left, recorded while the leading label sat above the row; with the
+    label back on the line first, the group landed ahead of Share's neighbour order."""
+    from PySide6.QtWidgets import QLabel
+
+    row, generate, zoom = _own_line_row(qtbot, 700)
+    lead = QLabel("Action")
+    lead.setFixedWidth(160)
+    row.set_leading(lead)
+    _refit(row, 700)
+    share = row._items[2].widget
+    # Positions by ``indexOf``, never by wrapping ``itemAt``'s layout items (CLAUDE.md §7.10 #7).
+    where = lambda: [row._layout.indexOf(w) for w in (lead, generate, zoom, share)]   # noqa: E731
+    wide = where()
+    assert wide == sorted(wide) and -1 not in wide, wide
+    _refit(row, 300)
+    assert row._layout.indexOf(zoom) == -1                    # under the row
+    _refit(row, 700)
+    assert where() == wide, (where(), wide)

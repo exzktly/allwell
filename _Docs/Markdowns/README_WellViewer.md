@@ -7771,7 +7771,8 @@ and *Grid* (each opening its list), and *Cells*, *Metrics* and *Labels* as switc
 **Share** at its foot. At a desk the panel stands beside the figure; on a phone it slides up over the lower part of the
 figure. **Controls** (top left of the pop-out) opens and closes it, and its ✕ closes it too; **Reset zoom** stays in
 view either way. On a phone the pop-out opens with the panel closed, so the figure is what you see first; tap
-**Controls** to change what it draws.
+**Controls** to change what it draws. Turning phone layout on or off with the pop-out open moves the panel to the new
+layout's place at once, closing it the first time the window goes to a phone.
 
 Home ▸ Cell Gating has a **Jump to the CDFs** button at the top that scrolls to the cumulative distributions, which sit under the gate controls. On a phone's Nanowells ▸ Trajectories and Position, a footer too long for the figure is cut and ends with a line saying how many lines were left out; enlarge the card to read them.
 

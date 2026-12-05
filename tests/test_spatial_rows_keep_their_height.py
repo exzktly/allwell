@@ -5,7 +5,8 @@ tall, so each map was about 150 px with its x label against the next well's titl
 to ``least_height_px`` — rows × the least panel height, at the figure's DPI — every time the figure is drawn.
 
 Driven through the real ``build_spatial_tab`` and a recompute, at a phone's width: a page that stopped pinning, or
-pinned to one row, fails the height; the pure function is held to its arithmetic.
+pinned to one row, fails the height, whichever arrangement of rows the canvas's size gave; the pure function is held
+to its arithmetic.
 """
 
 from __future__ import annotations
@@ -44,7 +45,10 @@ def test_least_height_is_rows_times_the_least_panel_height():
     assert renderer.least_height_px(fig) == round(4 * renderer._MIN_PANEL_H_IN * 170)
 
 
-def test_four_stacked_wells_pin_the_card_to_four_rows(shell, qtbot):
+def test_four_wells_pin_the_card_to_the_rows_they_are_drawn_in(shell, qtbot):
+    """How the four wells are arranged follows the canvas's size once Qt has laid it out (four rows on a local
+    offscreen screen, two by two on CI's), so the arrangement is read, not assumed: the card must hold every row it
+    has, and it has more than one — a page that pinned to one row, or stopped pinning, fails."""
     from review.features.spatial import controller as spc
     from review.features.spatial import renderer
     from review.features.spatial.tab_view import build_spatial_tab
@@ -62,6 +66,6 @@ def test_four_stacked_wells_pin_the_card_to_four_rows(shell, qtbot):
     renderer.render_spatial(ctx)
     canvas.draw()
     rows, cols = canvas.figure._aw_spatial_shape
-    assert (rows, cols) == (4, 1)
-    least = round(4 * renderer._MIN_PANEL_H_IN * canvas.figure.dpi / (canvas.device_pixel_ratio or 1.0))
+    assert rows * cols >= 4 and rows > 1, (rows, cols)
+    least = round(rows * renderer._MIN_PANEL_H_IN * canvas.figure.dpi / (canvas.device_pixel_ratio or 1.0))
     assert card.minimumHeight() == least + card.chromeHeight()

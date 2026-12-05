@@ -101,6 +101,9 @@ class QcMatrix:
     #: Whether any well has an identity sidecar at all; without one every addressed timepoint reads *not checked*.
     checked_any: bool = False
     counts: dict = field(default_factory=dict)
+    #: ``timepoint -> hours`` (``PlateRecords.times_h``): each column is headed by its hours, as the Timepoint control
+    #: names it, rather than by the pipeline's label.
+    times_h: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.counts:
@@ -244,7 +247,8 @@ def plate_qc(records: PlateRecords, order=None) -> QcMatrix:
     tps = {tp for blocks in records.grids.values() for tp in blocks}
     timepoints = list(order(list(tps)))
     return QcMatrix(wells=sorted(records.grids), timepoints=timepoints, cells=cells,
-                    anchors_problem=records.anchors_problem, checked_any=records.checked_any)
+                    anchors_problem=records.anchors_problem, checked_any=records.checked_any,
+                    times_h=dict(records.times_h or {}))
 
 
 def _minor(left_out: int, compared) -> bool:

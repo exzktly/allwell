@@ -1229,7 +1229,7 @@ def _timepoint_list(tps: list, of: int) -> str:
 
 def render_crop_grid(fig, crops: dict | None, site, *, cells: bool = False, metrics: dict | None = None,
                      image_channel: str = "", display_range=None, labels: bool = True, more=(),
-                     timepoints=None, grid: str = "auto", cols: int = 0) -> None:
+                     timepoints=None, grid: str = "auto", cols: int = 0, tp_names: dict | None = None) -> None:
     """The selected nanowell over time, large: one panel per timepoint, filling the pop-out's figure.
 
     Asked for: a larger view of a selected nanowell over time than the site detail's strip of small crops. Every
@@ -1271,7 +1271,8 @@ def render_crop_grid(fig, crops: dict | None, site, *, cells: bool = False, metr
             _crop_grid_panel(ax, crop, scales[c], cells=cells, tally=tally, notes=notes, faint=faint,
                              pending=row is None)
             if labels:
-                title = (f"{channel or 'phase'} · {tp}" if several else tp) + (
+                when = (tp_names or {}).get(tp, tp)            # with its hours, as the Timepoint control names it
+                title = (f"{channel or 'phase'} · {when}" if several else when) + (
                     " (montage)" if mixed and crop is not None and crop.source == "montage" else "")
                 _ink(ax.set_title(title, fontsize=theme.PlotType.body, color=ink, gid="nw-crop-title"))
             said = (metrics or {}).get(tp, []) if c == 0 else []
@@ -1873,7 +1874,7 @@ def array_footer(scene, layers, *, label: str, image_note: str = "", note: str =
     if scene.reason:
         lines.append(f"No addresses at this timepoint: {scene.reason}")
     if not len(sites):
-        lines.append(f"{scene.well} at {scene.timepoint}: {scene.no_places}, so no nanowell is drawn.")
+        lines.append(f"{scene.well} at {scene.when or scene.timepoint}: {scene.no_places}, so no nanowell is drawn.")
     lines.append(_head(scene, layers, dimmed))
     if layers.cells and scene.cells_note:
         lines.append(scene.cells_note)
@@ -2003,7 +2004,7 @@ def render_array(fig, scene, layers, *, label: str, image=None, image_note: str 
                               why=scene.why, filled=filled), left=_ARRAY_LEFT, size_pt=_ARRAY_FOOT_PT)[0]
     if in_well and layers.anchor and scene.anchor is not None:
         _draw_anchor(ax, drawn, scene.anchor)
-    _ink(ax.set_title(f"{scene.name or scene.well} · {scene.timepoint}", fontsize=theme.PlotType.body, loc="left", color=ink))
+    _ink(ax.set_title(f"{scene.name or scene.well} · {scene.when or scene.timepoint}", fontsize=theme.PlotType.body, loc="left", color=ink))
     # The footer's lines start straight under the array, where they are with Notes off; the notes go under them, in
     # the reserved room at the foot, so turning Notes on never moves a line being read (UX review, round 3).
     top = len(lines) + len(notes) - 1

@@ -69,6 +69,21 @@ def _selected_wells(ctx) -> list[str]:
     return sel if sel else _well_options(ctx)
 
 
+def count_text(n_picked: int, n_wells: int) -> str:
+    """The picker's count line, saying which wells the table actually draws from.
+
+    An empty pick is not "no wells": the layout falls back to every well in the
+    dataset (``_selected_wells`` above, ``builder_view._root_values``), so
+    a label reading "No wells selected" sat beside a table built from all of them.
+    "No wells selected" stays for the one case it is true — a dataset with none.
+    """
+    if n_picked:
+        return f"{n_picked} well{'s' if n_picked != 1 else ''} selected"
+    if n_wells:
+        return f"All {n_wells} well{'s' if n_wells != 1 else ''} (none picked)"
+    return "No wells selected"
+
+
 def _well_row_options(ctx) -> list[str]:
     """Distinct plate-row letters (A–H) among the selected wells, top→bottom."""
     seen: list[str] = []

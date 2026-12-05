@@ -171,9 +171,14 @@ def test_a_dataset_with_no_record_says_so_on_the_page(loaded_app):
     from review.features.home.controller import refresh_home
     refresh_home(loaded_app._ctx)
 
-    summary = loaded_app._home_plate_summary.text()
-    assert "no completeness record" in summary
+    # Said once, in the notice with the one button that acts on it (UX review U3): not again in the plate caption,
+    # the masthead, or by Health's own re-check button.
+    notice = loaded_app._home_next_step
+    assert notice.lead() == "No completeness record." and notice.action_button().isVisibleTo(loaded_app)
     assert hc.next_step(loaded_app._ctx)["action"] == "validate"
+    assert loaded_app._home_plate_summary.text() == ""
+    assert "completeness" not in loaded_app._home_run_meta.text()
+    assert not loaded_app._home_validate_btn.isVisibleTo(loaded_app)
 
 
 def test_every_tile_reads_as_a_dash_without_a_record(loaded_app):
@@ -259,7 +264,7 @@ def test_a_record_written_while_the_user_was_in_another_pane_reaches_the_page(
     app = loaded_app
     app._app_state.dataset.pipeline_info.pop("run_check", None)
     refresh_home(app._ctx)
-    assert "no completeness record" in app._home_run_meta.text(), (
+    assert app._home_next_step.lead() == "No completeness record.", (
         "premise: the page starts out reporting no record")
 
     # The panes the shell mounts around Review; a bare ReviewApp has none,
@@ -281,6 +286,7 @@ def test_a_record_written_while_the_user_was_in_another_pane_reaches_the_page(
     assert "checked 2026-08-09T12:00:00Z" in meta, meta
     assert hc.next_step(app._ctx)["action"] != "validate", (
         "the page must stop offering the check the user just ran")
+    assert app._home_validate_btn.isVisibleTo(app), "with a record, Health offers a re-check at any time"
 
 
 # ── the rail, across a navigation ───────────────────────────────────────────

@@ -173,3 +173,32 @@ def test_every_state_is_told_apart_as_drawn_under_colour_blindness(painted_in_ea
                 if d < _MIN_DRAWN_APART:
                     close.append((a, b, vision, round(d, 1)))
     assert not close, f"{theme_name} theme: states drawn too alike: {close}"
+
+
+def test_a_selected_well_keeps_the_colour_of_its_state(qapp):
+    """Selection is said by a rim, never by the fill, because the fill is the well's state.
+
+    Without the rim a selected well is lit in its palette colour, and the palette's first colours are this legend's:
+    the four wells of an unchecked dataset, all selected, drew blue, orange, teal and yellow beside a legend reading
+    "Images, no measurements", "Partial" … with every count 0.
+    """
+    from review.features.home.collect import CELL_UNCHECKED
+
+    wells = ["A01", "A02", "A03", "A04"]
+    plate = build_home_plate(None)
+    plate.show()
+    plate.resize(900, 600)
+    plate.setEnabledWells(wells)
+    paint_plate(plate, {w: CELL_UNCHECKED for w in wells}, {})
+    plate.setSelectedWellIds(["A01", "A02", "A03"])
+    for _ in range(3):
+        qapp.processEvents()
+    grid = plate._grid
+    image = QImage(grid.size(), QImage.Format_ARGB32)
+    image.fill(QColor(theme.Colors.card))
+    grid.render(image)
+    centres = [QColor(image.pixel(int(c.x()), int(c.y())))
+               for c in (grid._well_rect(0, i).center() for i in range(4))]
+    plate.deleteLater()
+    unselected = centres[3].name()
+    assert [c.name() for c in centres[:3]] == [unselected] * 3

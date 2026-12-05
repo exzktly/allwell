@@ -3286,12 +3286,15 @@ that quietly ages is worse than none. So the run records the answer when it ends
 it. That has one consequence worth holding on to: **the page describes the
 moment the run finished.** If you have repaired or edited the dataset by hand
 since, the page still shows it as it was, which is why the date the record was
-taken is on the masthead. *Check this dataset now* hands off to
-[Validate & Repair](#validate--repair-dataset), which re-reads it as it stands
-and records what it finds — so a dataset that has never been checked fills this
-page in once you have run that tool on it, and the masthead then reads *checked
-\<date\>* rather than *run finished \<date\>*, because the two describe different
-moments.
+taken is on the masthead. A dataset with no record, or one whose check was
+turned off or did not finish, says so once, in the notice at the top of the
+page, and its **Check it now** hands off to
+[Validate & Repair](#validate--repair-dataset), which re-reads the dataset as it
+stands and records what it finds. Once there is a record, Health's *Check this
+dataset now* does the same at any time. A dataset that has never been checked
+fills this page in once you have run that tool on it, and the masthead then reads
+*checked \<date\>* rather than *run finished \<date\>*, because the two describe
+different moments.
 
 What is on it:
 
@@ -4566,7 +4569,7 @@ one at a time, the plate always selects wells and **All** / **None** select and
 clear them. On a page that shows one well at a time (smFISH, Playground) the
 plate picks a single well and **All** is not offered — unless groups are
 defined, when the plate shows groups as it does elsewhere. The Image Table's own picker ends in
-the same footer. The selection survives across tabs and is what every plot /
+the same footer; with no well picked the table is built from every well, and its count line says so ("All 12 wells (none picked)"). The selection survives across tabs and is what every plot /
 aggregate / export consumes.
 
 The plate lights a well (or dims a group) the moment you click it; the plots

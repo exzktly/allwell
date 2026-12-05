@@ -136,7 +136,7 @@ def test_the_map_draws_the_chosen_well_and_the_timepoint_control_steps_its_timep
     _choose_view(page, "array", "map")
     st = page.state.feature_slice("nanowell")
     title = [t.get_text() for ax in page.widgets.get("_nw_fig").axes for t in (ax.title, ax._left_title)]
-    assert "A01 · t_c" in title                                       # the first well, at its first timepoint
+    assert "A01 · t_c · 0 h" in title                                       # the first well, at its first timepoint
     footer = _fig_texts(page, "nw-array-footer")
     # The fixture's dataset carries no identity check, and the figure must say its addresses are unverified.
     # Its wells hold fewer nanowells than rim focus needs to judge one, and the footer says so before the rest.
@@ -152,13 +152,13 @@ def test_the_map_draws_the_chosen_well_and_the_timepoint_control_steps_its_timep
     tp_cb.setCurrentIndex(1)
     assert st.timepoint == "t_a"
     title = [ax._left_title.get_text() for ax in page.widgets.get("_nw_fig").axes]
-    assert "A01 · t_a" in title
+    assert "A01 · t_a · 5 h" in title
     assert _fig_texts(page, "nw-array-footer")[1] == "4 nanowells: 4 with a value"
     well_cb = page.widgets.get("_nw_well_cb")
     assert [well_cb.itemText(i) for i in range(well_cb.count())] == ["A01", "B01"]
     well_cb.setCurrentIndex(1)
     assert st.well == "B01"
-    assert "B01 · t_a" in [ax._left_title.get_text() for ax in page.widgets.get("_nw_fig").axes]
+    assert "B01 · t_a · 5 h" in [ax._left_title.get_text() for ax in page.widgets.get("_nw_fig").axes]
 
 
 def test_a_well_whose_grid_record_has_no_pitch_says_why_there_is_no_map(qtbot, tmp_path):
@@ -167,7 +167,7 @@ def test_a_well_whose_grid_record_has_no_pitch_says_why_there_is_no_map(qtbot, t
     _loaded(qtbot, ctx)
     _choose_view(ctx, "array", "map")
     assert _fig_texts(ctx, "nw-array-missing") == [
-        "A01 at t_c has no addressed nanowells and no measured pitch to place them on, so there is nothing to draw."]
+        "A01 at t_c · 0 h has no addressed nanowells and no measured pitch to place them on, so there is nothing to draw."]
 
 
 def _click_site(qtbot, ctx, site, modifier=Qt.NoModifier):
@@ -275,10 +275,10 @@ def test_position_defaults_to_the_latest_timepoint_and_follows_the_combo(page, q
     _loaded(qtbot, page)
     _choose_view(page, "position")
     axes = page.widgets.get("_nw_fig").axes
-    assert axes[0]._left_title.get_text() == "By ring from the central nanowell · t_a"
+    assert axes[0]._left_title.get_text() == "By ring from the central nanowell · t_a · 5 h"
     tp_cb = page.widgets.get("_nw_tp_cb")
     tp_cb.setCurrentIndex([tp_cb.itemData(i) for i in range(tp_cb.count())].index("t_c"))
-    assert page.widgets.get("_nw_fig").axes[0]._left_title.get_text() == "By ring from the central nanowell · t_c"
+    assert page.widgets.get("_nw_fig").axes[0]._left_title.get_text() == "By ring from the central nanowell · t_c · 0 h"
     # Rings 0–3 hold one nanowell each, in both wells; at t_c only A01's ring 3 is occluded.
     share = page.widgets.get("_nw_fig").axes[1]
     heights = sorted(round(p.get_height(), 3) for p in share.patches)

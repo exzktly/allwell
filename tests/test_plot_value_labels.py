@@ -201,9 +201,13 @@ def test_a_bar_with_no_computable_spread_is_labelled_with_its_mean_alone():
 def test_a_placeholder_bar_gets_no_label():
     # Nothing was computable, so the column is the dashed placeholder. A number
     # over it would be the one bar whose text and shape disagree.
+    # The panel's own note that nothing is drawable sits in axes coordinates
+    # (tests/test_an_empty_bar_panel_says_so.py); a value label sits over its
+    # bar in data coordinates, so only those are counted here.
     axm, _, _ = _render_bars(
         [_item(mean=float("nan"), spread=0.0, has_mean=False)], (True, ""))
-    assert [t for t in _texts(axm) if t != "n/a"] == []
+    labels = [t.get_text() for t in axm.texts if t.get_transform() != axm.transAxes]
+    assert [t for t in labels if t != "n/a"] == []
 
 
 def test_a_users_format_reaches_the_bars():

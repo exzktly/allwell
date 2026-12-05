@@ -197,6 +197,11 @@ def test_the_qc_view_draws_the_whole_plate_with_nothing_selected(qc_page):
         "5 of 6 timepoints need a look, in 3 of 3 wells."]
     hatched = {c.aw_state: c.get_hatch() for c in drawn.ax.collections if c.get_gid().endswith("-hatch")}
     assert hatched == {"anchor_waiting": "----", "partial": "\\\\\\\\", "not_checked": "...."}
+    # The glyphs are values written in the matrix's cells: on a card too small for them they are made smaller
+    # together and then hidden with a note (``figure_fit.mark_cell_value``), not fitted one at a time.
+    from review.core.figure_fit import is_cell_value
+    glyphs = [t for t in drawn.ax.texts if t.get_gid() == "nw-qc-glyph"]
+    assert glyphs and all(is_cell_value(t) for t in glyphs)
     # The readout names the cell under the pointer.
     assert drawn.ax._aw_hover_label(1.5, drawn.row_y[1] + 0.5) == "A02 · t_a · partial (2 left out)"
     assert drawn.ax._aw_hover_label(2.5, drawn.row_y[1] + 0.5) is None          # right of the last column

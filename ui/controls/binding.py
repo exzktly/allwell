@@ -241,12 +241,45 @@ class Binder:
             self._held[spec.bind] = value       # written with the rest of the batch when it ends
             return
         if spec.kind == "action" or spec.kind == "page_row":
+            # A press runs on the state, so what a text field shows and has not committed goes in first: a field commits
+            # on Enter or on losing focus, and a clicked macOS button takes no focus.
+            self.flush_text()
             if spec.on_press is not None:
                 spec.on_press(self.store)
         elif spec.valued:
             self.write(spec.bind, value)    # a store whose write starts no refresh still gets one
             return
         self.refresh()
+
+    def flush_text(self) -> bool:
+        """Write what every text control shows into the store where it differs from the stored value, then refresh.
+
+        A text spec commits on Enter or on leaving the field (``commit="finish"``), and a button press does not always
+        take the focus off the field — a clicked push button takes no focus on macOS — so a command that reads the state
+        would otherwise run on the value from before the typing while the field shows the typed one. The binder runs
+        this before every ACTION and page-row press; a page's hand-built command button that reads the same state
+        calls it itself. Returns whether anything was written."""
+        if self._quiet:
+            return False
+        # Every field's text is taken before any is written: a write refreshes the controls, which would put the state's
+        # older value back into a field not yet flushed.
+        pending = []
+        for bound in self.controls():
+            spec = bound.spec
+            if spec.kind != "text" or not spec.bind:
+                continue
+            with swallow(f"read text control {spec.id} before a press", level=logging.WARNING):
+                value = bound.adapter.value()
+                if self.store.read(spec.bind) != value:
+                    pending.append((bound, value))
+        for bound, value in pending:
+            with swallow(f"flush text control {bound.spec.id} before a press", level=logging.WARNING):
+                if hasattr(bound.adapter, "mark_committed"):
+                    bound.adapter.mark_committed()
+                self.store.write(bound.spec.bind, value)
+        if pending:
+            self.refresh()
+        return bool(pending)
 
     def _relist(self, bound: Bound) -> None:
         """A ``refresh_on_open`` choice's popup is about to open: re-list its entries and re-read its value, as its

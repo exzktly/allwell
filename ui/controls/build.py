@@ -243,6 +243,10 @@ class _TextAdapter:
     def shown(self):
         return self._from(self.w.text())
 
+    def mark_committed(self) -> None:
+        """What the field shows is the state's now (the binder flushed it before a press)."""
+        self.w.setModified(False)
+
     def connect(self, on_user_change) -> None:
         def committed() -> None:
             self.w.setModified(False)           # what was typed is the state's now

@@ -1455,18 +1455,14 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
         A field commits on Enter or on leaving it, and a button press does not always take the focus off a field (a
         macOS push button does not take focus when clicked), so a figure's limit typed last would otherwise be one the
-        run never saw."""
+        run never saw.
+
+        The binder already does this before the panel's own ACTION presses (Run among them); it is repeated here
+        because these readers are also reached from paths that are no press on this binder — the run summary, the
+        queue's settings snapshot, the gallery's drawn-keys check."""
         binder = getattr(self, "_cmd_binder", None)
-        if binder is None:
-            return
-        # Every field's text is taken before any is written: a write refreshes the controls, which would put the state's
-        # older value back into a field not yet flushed.
-        pending = [(b.spec.bind, b.adapter.value()) for b in binder.controls()
-                   if b.spec.kind == "text" and b.spec.bind and binder.store.read(b.spec.bind) != b.adapter.value()]
-        for path, value in pending:
-            binder.store.write(path, value)
-        if pending:
-            binder.refresh()
+        if binder is not None:
+            binder.flush_text()
 
     def _axes_spec(self) -> AxesSpec:
         """This run's axes answer, or a neutral one outside a run.

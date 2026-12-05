@@ -5259,7 +5259,7 @@ file name. Both are read by the extra destinations below, so a subclass that
 inherited them silently would file its figures under the line tab's name.
 
 Each mode's Output and Plot forms are control specs bound to typed state in `state.py` (§8, *Batch Export*), and a run
-reads that state once, at its start, after `_flush_text_fields`.
+reads that state once, at its start, after `_flush_text_fields` (`Binder.flush_text` on the panel's binder).
 
 A mode whose figure comes from a **removable** feature names that feature in
 `_MODES`, and `_offered_modes` derives the bar from the registry: Response mode
@@ -23798,7 +23798,15 @@ Three modules, each with one job:
   `write_many` where it has one, path by path where not — then one refresh: `render_check_list` gives the
   `CheckList` that batch (`CheckList.setBatch`), so *All* / *None* is one change, and the Nanowells store writes a
   batch of layers through one `controller.set_layers` (one save, one controls refresh, one Array redraw rather than
-  one per layer). Each rendered widget carries its `Bound` record (`bound_of(widget)`), which is how the
+  one per layer). **Before any ACTION or page-row
+  press runs, the binder flushes its text fields** (`Binder.flush_text`): every text control whose shown value
+  differs from the stored one is written first, because a `"finish"` field commits only on Enter or on losing focus
+  and a clicked macOS push button takes no focus — smFISH's *Apply global threshold* otherwise computed and saved
+  every well's counts at the threshold from before the typing while the box showed the typed one. A page's
+  hand-built command button that reads the same state calls `flush_text` itself (Cell Browser's *Generate* and the
+  sidebar's *Apply filters*, through `cell_browser.controller.apply_filters`), as do Batch Export's readers that run
+  outside a press (`_flush_text_fields`); `tests/test_a_press_reads_the_typed_text.py` presses with the button at
+  `Qt.TabFocus`. Each rendered widget carries its `Bound` record (`bound_of(widget)`), which is how the
   measured checks below ask a widget on screen what it should show. A refresh drops the records of widgets Qt has
   deleted, leaves a widget that has no parent yet unshown (shown unparented, a widget becomes a window of its own),
   and never overwrites a text field while it is being typed in (`isModified`) from another control's refresh.

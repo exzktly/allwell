@@ -12,19 +12,22 @@ Two independent defects kept the option unusable on datasets that carry
    the normalised (lower-case) token set, so the item never enabled there at
    all, wiggle or no wiggle.
 
-All Qt-free: the combo tests drive ``populate_metric_combo`` with a fake combo,
-and the ordering test drives ``recalculate_threshold`` against typed state with
-no dataset loaded.
+The combo tests drive ``populate_metric_combo`` with a real ``QComboBox`` and
+read the row's flags from its model; the ordering test drives
+``recalculate_threshold`` against typed state with no dataset loaded.
 """
 from __future__ import annotations
 
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 from review.core.channel_state import ChannelState
 from review.core.dataset_state import DatasetState
 from review.domain.metric_registry import channel_supports_smfish
+
+pytest.importorskip("PySide6")
 
 
 # ── the shared predicate ────────────────────────────────────────────────────
@@ -45,62 +48,30 @@ def test_channel_supports_smfish_handles_empty_inputs():
 
 # ── the Property combo ──────────────────────────────────────────────────────
 
-class _FakeItem:
-    def __init__(self):
-        self.enabled: bool | None = None
+class _Combo:
+    """A real ``QComboBox``, read the way a user meets it: is the smFISH Count
+    row enabled in the combo's model?
 
-    def setEnabled(self, value):
-        self.enabled = bool(value)
-
-
-class _FakeModel:
-    def __init__(self):
-        self.items: dict[int, _FakeItem] = {}
-
-    def item(self, idx):
-        return self.items.setdefault(idx, _FakeItem())
-
-
-class _FakeCombo:
-    """Minimal QComboBox stand-in — enough surface for populate_metric_combo."""
+    This was a hand-built stand-in whose ``model().item(i)`` returned an object
+    with ``setEnabled``, so it could only accept the implementation that took a
+    ``QStandardItem`` wrapper — the wrapper that outlives its item and comes
+    back as another object (``tests/test_no_standard_item_wrappers.py``). Read
+    through the real model, the test accepts any way of greying the row."""
 
     def __init__(self):
-        self.items: list[str] = []
-        self._cur = ""
-        self._model = _FakeModel()
+        from PySide6.QtWidgets import QComboBox
+        self.w = QComboBox()
 
-    def currentText(self):
-        return self._cur
+    @property
+    def items(self) -> list[str]:
+        return [self.w.itemText(i) for i in range(self.w.count())]
 
-    def blockSignals(self, _b):
-        return False
-
-    def clear(self):
-        self.items = []
-
-    def addItem(self, text):
-        self.items.append(text)
-
-    def addItems(self, texts):
-        self.items.extend(texts)
-
-    def setEnabled(self, _b):
-        pass
-
-    def setCurrentText(self, text):
-        self._cur = text
-
-    def setCurrentIndex(self, idx):
-        self._cur = self.items[idx] if 0 <= idx < len(self.items) else ""
-
-    def findText(self, text):
-        return self.items.index(text) if text in self.items else -1
-
-    def model(self):
-        return self._model
-
-    def smfish_item(self) -> _FakeItem:
-        return self._model.item(self.findText("smFISH Count"))
+    def smfish_enabled(self) -> bool:
+        from PySide6.QtCore import Qt
+        row = self.w.findText("smFISH Count")
+        assert row >= 0, self.items
+        model = self.w.model()
+        return bool(model.flags(model.index(row, 0)) & Qt.ItemFlag.ItemIsEnabled)
 
 
 def _ctx_with_smfish(*channels: str):
@@ -109,41 +80,41 @@ def _ctx_with_smfish(*channels: str):
     return SimpleNamespace(state=SimpleNamespace(channel=channel))
 
 
-def test_smfish_item_enables_for_an_upper_case_channel_label():
+def test_smfish_item_enables_for_an_upper_case_channel_label(qapp):
     """The scatter / stats regression: those combos hold "CY5", the state holds
     "cy5". Comparing them raw left the item disabled on every channel."""
     from review.core.channel_state_controller import populate_metric_combo
 
-    cb = _FakeCombo()
+    cb = _Combo()
     populate_metric_combo(
-        _ctx_with_smfish("cy5"), cb, channel_entry="CY5", smfish_channel="CY5",
+        _ctx_with_smfish("cy5"), cb.w, channel_entry="CY5", smfish_channel="CY5",
     )
 
     assert "smFISH Count" in cb.items
-    assert cb.smfish_item().enabled is True
+    assert cb.smfish_enabled() is True
 
 
-def test_smfish_item_enables_for_the_normalised_token():
+def test_smfish_item_enables_for_the_normalised_token(qapp):
     """The global Property combo passes the token itself — still works."""
     from review.core.channel_state_controller import populate_metric_combo
 
-    cb = _FakeCombo()
+    cb = _Combo()
     populate_metric_combo(
-        _ctx_with_smfish("cy5"), cb, channel_entry="CY5", smfish_channel="cy5",
+        _ctx_with_smfish("cy5"), cb.w, channel_entry="CY5", smfish_channel="cy5",
     )
 
-    assert cb.smfish_item().enabled is True
+    assert cb.smfish_enabled() is True
 
 
-def test_smfish_item_stays_disabled_for_a_non_smfish_channel():
+def test_smfish_item_stays_disabled_for_a_non_smfish_channel(qapp):
     from review.core.channel_state_controller import populate_metric_combo
 
-    cb = _FakeCombo()
+    cb = _Combo()
     populate_metric_combo(
-        _ctx_with_smfish("cy5"), cb, channel_entry="GFP", smfish_channel="GFP",
+        _ctx_with_smfish("cy5"), cb.w, channel_entry="GFP", smfish_channel="GFP",
     )
 
-    assert cb.smfish_item().enabled is False
+    assert cb.smfish_enabled() is False
 
 
 # ── recalculate_threshold ordering ──────────────────────────────────────────

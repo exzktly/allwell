@@ -762,18 +762,25 @@ def populate_metric_combo(
             if idx >= 0:
                 cb.setCurrentIndex(idx)
         sm_idx = cb.findText("smFISH Count")
-        if sm_idx >= 0:
-            model = cb.model()
-            item = model.item(sm_idx) if model is not None else None
-            if item is not None:
-                # Case-insensitive by way of the shared helper: the scatter and
-                # stats combos pass the displayed label ("GFP") where this one
-                # passes the normalised token ("gfp"), and a raw ``in`` test
-                # against the normalised set greyed smFISH Count out for good on
-                # the upper-case side.
-                item.setEnabled(
-                    channel_supports_smfish(smfish_channel or "", channel.smfish_channels)
-                )
+        # Case-insensitive by way of the shared helper: the scatter and stats
+        # combos pass the displayed label ("GFP") where this one passes the
+        # normalised token ("gfp"), and a raw ``in`` test against the
+        # normalised set greyed smFISH Count out for good on the upper-case
+        # side.
+        if sm_idx >= 0 and not channel_supports_smfish(smfish_channel or "", channel.smfish_channels):
+            # Greyed through the combo's own item data (the flags a
+            # QStandardItemModel keeps at ``Qt.UserRole - 1``), never through a
+            # ``model.item()`` wrapper: a QStandardItem is no QObject, so the
+            # binding is never told Qt freed it on the next ``clear()``, and the
+            # stale wrapper answers for whatever Qt allocates at that address
+            # next. On CI that was a QAction the Scatter page's toolbar was
+            # building: ``'QStandardItem' object has no attribute 'connect'``,
+            # and the whole Scatter Plot page failed to build (CLAUDE.md
+            # §7.10 #7). The refill above left the row with the default flags,
+            # so only the disabled case writes anything. Qt is imported here, not
+            # at module scope, for the reason ``update_channel_selector`` gives.
+            from PySide6.QtCore import Qt
+            cb.setItemData(sm_idx, int(Qt.ItemFlag.ItemIsSelectable.value), Qt.UserRole - 1)
     finally:
         cb.blockSignals(blocked)
 

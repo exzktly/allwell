@@ -14,6 +14,16 @@ Regression: before this, every one of these paired a plain ``QLabel``
 ("Timepoint" / "Timepoints") with its combo, slider, or button through
 ``ControlBand.add_scope(label, widget)`` — two widgets per control, the
 pattern the Channel/Property fold already moved away from.
+
+The design language (PR #1375, row D14: "labels above every band control
+(``ControlBand.add_scope``, a 64 px band)") then put a band control's label
+back outside it, *above* it, as the band group's caption — and the combos
+there are built with ``widgets.labeled_combo.unlabelled``, which paints no
+prefix. So a combo now carries its name in exactly one of two ways: it paints
+"Timepoint: …" itself and has no caption, or it paints no prefix and its band
+group has exactly one caption naming it. What this file guards is that the
+word is shown **once** — never twice (prefix *and* caption) and never zero
+times (no prefix and no caption) — which is the defect the fold was for.
 """
 
 from __future__ import annotations
@@ -55,6 +65,26 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QLabel, QWidget  # noqa: E402
 
 
+def _named_once(parent, cb, text: str) -> None:
+    """*cb*'s name *text* is on screen exactly once: painted as its own prefix with no caption, or as the one caption
+    of the band group that holds it (``ControlBand.add_scope(text, cb)``) with no prefix painted — and no other
+    *text* label stranded in the tab body *parent*.
+
+    The caption is looked for around *cb* itself, not inside *parent*: a Plotting leaf's band controls (Heat Map,
+    Distribution) are rendered into the Plotting page's shared band, so they never sit in the body the builder
+    was handed."""
+    own = [lbl for lbl in cb.window().findChildren(QLabel)
+           if lbl.text() == text and lbl.parentWidget() is not None and lbl.parentWidget().isAncestorOf(cb)]
+    if cb.labelShown():
+        assert not own, f"{text!r} is painted inside the combo and also captioned above it"
+    else:
+        assert len(own) == 1, (
+            f"the combo paints no {text!r} prefix, so its band group must caption it exactly once; "
+            f"found {len(own)} caption(s)")
+    stray = [lbl for lbl in parent.findChildren(QLabel) if lbl.text() == text and lbl not in own]
+    assert not stray, f"found {len(stray)} stranded {text!r} label(s) that caption nothing"
+
+
 def _no_sibling_label(ctrl_widget, forbidden_texts) -> None:
     found = {lbl.text() for lbl in ctrl_widget.findChildren(QLabel)}
     hit = found & set(forbidden_texts)
@@ -92,7 +122,8 @@ def test_combo_based_timepoint_controls_use_labeled_combo(viewer_app, qtbot):
         assert cb is not None, f"{attr} was not registered by {fn_name}"
         assert isinstance(cb, LabeledComboBox), f"{attr} is a {type(cb)}, not LabeledComboBox"
         assert cb.label() == "Timepoint"
-        forbidden = {"Timepoint", "Timepoints"}
+        _named_once(parent, cb, "Timepoint")
+        forbidden = {"Timepoints"}
         if attr == "_review_image_tp_menu":
             # The review-image band also hosts the Delete scope popover, whose
             # three CheckableDropdowns each print their own noun. Its Wells and

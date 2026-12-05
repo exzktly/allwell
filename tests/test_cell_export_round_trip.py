@@ -377,9 +377,13 @@ def test_heatmap_count_cells_recompute_from_the_exported_cells(
     # Switch to the one metric that IS a row count, and compare the recomputed
     # count per grid cell against the drawn image. ``get_array()`` is a masked
     # array — the NaN cells are masked, not zero — so it is filled first.
-    from tests._fold_change_page import open_row
+    from review.core import inspector_panels, inspector_service
 
-    open_row(ctx, "Statistics")                 # Aggregation is on the page built when its row opens
+    # Aggregation is on the page built when the Heat Map's Statistics row opens, pressed as a user presses it. Every
+    # plot page's band has a Statistics row of its own (``review/core/statistics_panel.py``), so it is the Heat Map's
+    # row, by its registered name, that is pressed — not whichever row in the window carries that title.
+    inspector_service.pop(ctx)
+    assert inspector_panels.press(ctx.widgets.get("_heatmap_statistics_btn")), "the Heat Map's Statistics did not open"
     metric_cb = ctx.widgets.get_or_none("_heatmap_metric_cb")
     assert metric_cb is not None, "the Statistics page did not build the Aggregation choice"
     if metric_cb is not None:

@@ -86,6 +86,26 @@ def _statistics_split(app):
     _settle()
 
 
+def _close_the_inspector(ctx):
+    """Give the page back the inspector's column.
+
+    The Plotting page opens the window's one inspector (#1374, "One inspector in
+    place of the app's pop-ups, menus and side docks"; its body: "Plots are drawn
+    about 360 px narrower once the inspector is open"), and it stays open when
+    Statistics joins it in Split View. That column is 360px of the window the
+    pane widths in ``_SIZES`` were chosen without: measured on the real shell,
+    the Statistics viewport at 1200x800 is 400px with the inspector shut and
+    207px with it open — below the map's floor, where the companion test
+    ``test_with_the_inspector_open_a_shortfall_is_never_hidden`` takes over. A
+    test about where the *flip* puts the editor closes it, so a window size
+    still means the pane width it was picked for.
+    """
+    from review.core import inspector_service
+    inspector_service.close(ctx)
+    _settle()
+    assert not inspector_service.is_open(ctx), "the inspector did not close"
+
+
 def _two_groups(ctx):
     """Two named groups with wells in them — the state the tab needs to run."""
     from review.features.stats.controller import (
@@ -246,6 +266,7 @@ def test_the_page_scrolls_rather_than_crushing_the_editor(loaded_app):
     ctx = app._ctx
     app.resize(1600, 1000)
     _statistics_split(app)
+    _close_the_inspector(ctx)
     _two_groups(ctx)
     scroll = ctx.widgets.get("_stats_page_scroll")
 
@@ -281,11 +302,14 @@ def test_the_page_never_scrolls_sideways(loaded_app, groups):
     them a stacked row can be no narrower than its widest panel's minimum and
     the shortfall has to go somewhere. That case is
     ``test_a_pane_too_narrow_to_fit_shows_the_shortfall_rather_than_hiding_it``.
+    They are pane widths only with the inspector shut (``_close_the_inspector``);
+    with it open the same rule is ``test_with_the_inspector_open_a_shortfall_is_never_hidden``.
     """
     app = loaded_app
     ctx = app._ctx
     app.resize(1600, 1000)
     _statistics_split(app)
+    _close_the_inspector(ctx)
     if groups:
         _two_groups(ctx)
     else:
@@ -301,6 +325,44 @@ def test_the_page_never_scrolls_sideways(loaded_app, groups):
             f"with {groups} groups at {w}x{h} the page is "
             f"{scroll.horizontalScrollBar().maximum()}px wider than its "
             f"viewport at a size where stacking should have fitted it")
+
+
+@pytest.mark.slow
+def test_with_the_inspector_open_a_shortfall_is_never_hidden(loaded_app):
+    """The state a user is in after opening Statistics beside a Plotting page.
+
+    The Plotting page opens the inspector, a 360px column, and with it open the
+    Statistics pane drops below the editor's floor well inside ``_SIZES`` —
+    measured 207px of viewport at 1200x800 against a 244px page. Nothing can
+    absorb that, so the rule is the one below the floor: the page may be wider
+    than its pane only with the scrollbar that reaches the rest on screen.
+    Wrong implementation it rejects: a horizontal policy of ``AlwaysOff``, which
+    clips the editor at its edge with nothing saying so.
+    """
+    from review.core import inspector_service
+
+    app = loaded_app
+    ctx = app._ctx
+    app.resize(1600, 1000)
+    _statistics_split(app)
+    assert inspector_service.is_open(ctx), (
+        "the Plotting page no longer opens the inspector, so this test measures "
+        "the same state as the ones above it")
+    scroll = ctx.widgets.get("_stats_page_scroll")
+    bar = scroll.horizontalScrollBar()
+
+    overflowed = []
+    for w, h in _SIZES:
+        app.resize(w, h)
+        _settle()
+        if bar.maximum() > 0:
+            overflowed.append((w, h))
+            assert bar.isVisible(), (
+                f"at {w}x{h} with the inspector open, {bar.maximum()}px of the "
+                f"editor is past the viewport's edge with no scrollbar to reach it")
+    assert overflowed, (
+        "the page fit at every size with the inspector open, so this test is "
+        "measuring nothing — the inspector or the sizes have changed")
 
 
 @pytest.mark.slow

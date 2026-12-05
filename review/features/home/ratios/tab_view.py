@@ -13,7 +13,7 @@ a redraw of all plots.
 from __future__ import annotations
 
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import SIGNAL, QObject, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -120,8 +120,11 @@ class RatioMetricsPanel(QWidget):
         layout.addLayout(btn_row)
 
         self.refresh_from_app()
-        self._table.model().rowsInserted.connect(lambda *_a: self._binder.refresh())
-        self._table.model().rowsRemoved.connect(lambda *_a: self._binder.refresh())
+        # The string-signature form: reading a signal off the table's C++-created model leaks the model's wrapper
+        # past the window's close under PySide6 6.7 (``ui.metrics._KeepFitted`` says why).
+        model = self._table.model()
+        QObject.connect(model, SIGNAL("rowsInserted(QModelIndex,int,int)"), lambda *_a: self._binder.refresh())
+        QObject.connect(model, SIGNAL("rowsRemoved(QModelIndex,int,int)"), lambda *_a: self._binder.refresh())
 
     # ── Public refresh ───────────────────────────────────────────────────────
 

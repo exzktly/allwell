@@ -327,3 +327,36 @@ def test_a_caption_held_to_its_fields_width_stays_with_the_field_through_a_type_
     for factor in (3.0, 1.0, 1.7):
         _restyle(themed, factor)
         assert caption.width() == field.width() == metrics.chars_width(field, 7)
+
+
+def test_keeping_a_table_fitted_leaves_no_model_wrapper_behind(qapp):
+    """``keep_columns_fitted`` listens to the table's C++-created model. Read as
+    ``model.rowsInserted``, PySide6 6.7 caches a signal instance on the model's
+    wrapper — a cycle the collector cannot see — and the wrapper outlived every
+    closed window (``tests/test_a_closed_review_app_is_freed.py``). The string
+    form connects without it; the refit on a new header must still happen."""
+    import gc
+
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QTableWidget, QWidget
+
+    from ui.metrics import keep_columns_fitted
+
+    def wrappers() -> int:
+        gc.collect()
+        return sum(type(o).__name__ == "QAbstractTableModel" for o in gc.get_objects())
+
+    before = wrappers()
+    parent = QWidget()
+    table = QTableWidget(1, 2, parent)
+    keep_columns_fitted(table)
+    narrow = table.columnWidth(1)
+    table.setHorizontalHeaderLabels(["a", "a header far wider than the column was"])
+    qapp.processEvents()
+    assert table.columnWidth(1) > narrow
+    parent.deleteLater()
+    del parent, table
+    for _ in range(3):
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        qapp.processEvents()
+    assert wrappers() == before

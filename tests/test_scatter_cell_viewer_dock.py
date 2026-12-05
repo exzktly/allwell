@@ -3,7 +3,8 @@
 Clicking a point on the Scatter plot opens a single-cell image viewer. It was
 a modal dialog, then a slide-out sharing the plot's right dock with the
 Properties panel — so only one of the two could be seen. It is the inspector's
-Detail tab now, beside Style: both are one press apart and neither hides the
+Detail tab now, beside Appearance (the old Style tab, merged with Display
+in #1375): both are one press apart and neither hides the
 other for good.
 """
 from __future__ import annotations
@@ -48,14 +49,14 @@ def test_cell_viewer_and_style_are_two_tabs_of_one_inspector(loaded_app):
     viewer = app._ctx.runtime.scatter.cell_viewer
     assert insp.currentTab() == "detail"
 
-    # Opening Style shows the Style tab; the viewer keeps its tab, one press away.
+    # Opening the style shows the Appearance tab; the viewer keeps its tab, one press away.
     app._ctx.figures.open_style_panel("scatter_cells")
     sidebar = app._export_style_sidebars.get(id(app._scatter_fig))
-    assert sidebar is not None and insp.tabWidget("style") is sidebar
-    assert insp.currentTab() == "style"
+    assert sidebar is not None and insp.tabWidget("appearance") is sidebar
+    assert insp.currentTab() == "appearance"
     assert insp.tabWidget("detail") is viewer and insp.isTabEnabled("detail")
 
     # Picking another cell brings Detail back to the front, in the same viewer.
     app._open_scatter_cell_viewer("A02", "", "2", 0)
     assert insp.currentTab() == "detail" and insp.tabWidget("detail") is viewer
-    assert insp.tabWidget("style") is sidebar
+    assert insp.tabWidget("appearance") is sidebar

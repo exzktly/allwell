@@ -259,7 +259,6 @@ def test_phone_layout_round_trip_through_the_real_controls(qapp, win):
 
 def test_touch_details_in_the_real_window(qapp, win, monkeypatch):
     """The UX review's second round, each checked on the widget a thumb meets."""
-    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QComboBox, QPushButton, QTextEdit, QToolButton
     from core import phone_layout
 
@@ -337,18 +336,22 @@ def test_touch_details_in_the_real_window(qapp, win, monkeypatch):
         dash = win._analyze._dashboard
         assert dash.isStacked() and dash._status.isHidden()
         # Sideways (this offscreen screen is square, so the shape is forced):
-        # the page menu and Controls join the bar, and Analyze becomes two
-        # columns, the stage rail beside the plate so the plate keeps height
-        # (its size is fitted by analyze/phone_view, pinned in
-        # tests/test_analyze_phone_view.py).
+        # the page menu, Wells, Controls and Share stay in the strip at the
+        # window's foot, as upright — in the top bar they squeezed the mode bar
+        # below its labels' width (#1392) — and Controls and Share are worded
+        # there, where the strip is long. Analyze becomes two columns, the stage
+        # rail beside the plate so the plate keeps height (its size is fitted by
+        # analyze/phone_view, pinned in tests/test_analyze_phone_view.py).
         monkeypatch.setattr(shell, "is_landscape", lambda: True)
         shell._apply_sizes()
         _pump(qapp)
         from PySide6.QtWidgets import QBoxLayout
-        assert shell.page_button.parentWidget() is review._top_bar
-        bar_lay = review._top_bar.layout()
-        for b in (shell.page_button, shell.controls_button):
-            assert bar_lay.itemAt(bar_lay.indexOf(b)).alignment() == Qt.AlignVCenter
+        from ui.phone_shell import CONTROLS_TEXT, SHARE_TEXT
+        assert all(b.parentWidget() is shell._strip for b in shell.strip_buttons())
+        assert shell._strip.layout().indexOf(shell.page_button) == 0
+        assert review._top_bar.layout().indexOf(shell.page_button) < 0
+        assert shell.controls_button.text() == CONTROLS_TEXT
+        assert shell.share_button.text() == SHARE_TEXT
         assert shell._h.analyze_body.direction() == QBoxLayout.LeftToRight
         assert dash.maximumWidth() == round(440 * u)
         assert dash.isRailBeside()

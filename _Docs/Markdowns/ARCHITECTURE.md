@@ -23771,7 +23771,9 @@ Three modules, each with one job:
   (`widgets/list_row`). A segmented control on such a row is collapsible (`SegmentedControl.setCollapsible`): narrower
   than its segments, it shows one pop-up of them instead, the swap made once after the resize (`QTimer.singleShot`
   with the control as the call's context) because showing and hiding its children inside the resize laid the row out
-  again until the C stack ran out. An `ACTION` spec may name a caption for its row (`extra["row_caption"]`, with
+  again until the C stack ran out. The pop-up follows every setter (`setCurrentIndex`, `setCurrentByData`,
+  `setSegmentText`, `setSegmentEnabled`, `setSegmentToolTip`) as well as a pick and a resize, so a value restored,
+  reset or written by another page shows in it at once. An `ACTION` spec may name a caption for its row (`extra["row_caption"]`, with
   `extra["row_button"]` the button's own text): Bar Plots' *Reset order* is the row *Order* with a *Reset* button at
   its right, its accessible name still the whole label. A setting the page's current plot does not use is hidden with
   its row through the spec's `visible` rule rather than greyed with a reason (Bar Plots' *Smooth* under any Show but

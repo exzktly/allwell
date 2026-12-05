@@ -25,6 +25,7 @@ from review.core.channel_state_controller import (
 )
 from review.core.observation_band import stamp_cells_footer
 from review.features.distribution import _observations as _nw_dist
+from review.features.distribution._key_room import keep_room_for_key
 from review.core.plot_style import forget_renderer_marks, mark_position_axes, own_xtick_angle
 from ui import theme
 
@@ -330,6 +331,7 @@ def _setup_axes(ctx, n_axes: int):
     axes = reconfigure_stacked_axes(ctx.widgets.get("_distribution_fig"), n_axes, _build)
     for ax in axes:
         _apply_card_style(ctx, ax)
+        ax._aw_fit_to_panel = None            # the axes is reused: no fit left from a last draw (``_key_room``)
     # First axis aliased back onto the registry for older single-axis readers.
     ctx.widgets.register("_distribution_ax", axes[0])
     ctx.widgets.register("_distribution_axes", axes)
@@ -855,6 +857,9 @@ def _render_overlay(ctx, ax, groups, mode, bins, log_x, tp_h, *, log_y=False, ex
                 style_legend(ax.legend(fontsize=theme.PlotType.caption, loc="best", framealpha=0.0, facecolor="none"), ax)
             except Exception:
                 swallowed()  # was: pass (silent except)
+            if not log_y:
+                # Bars to the top of the axis leave "best" no clear place: the axis is raised for the key instead.
+                keep_room_for_key(ax)
 
     # Threshold marker for non-violin modes. Drawn for whichever cutoff the
     # metric is measured against; shape/morphology has none, and its resolved

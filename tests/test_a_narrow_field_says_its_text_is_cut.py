@@ -132,3 +132,20 @@ def test_the_check_finds_a_cut_placeholder_and_a_cut_header(qtbot):
     details = " ".join(f.detail for f in found)
     assert "placeholder" in details and "'Name of the selected set'" in details
     assert "header" in details and "'Cells inside'" in details
+
+
+def test_a_header_grown_after_it_was_fitted_is_measured_again(qtbot):
+    # The page tour, phone upright: Statistics' "Effect size" was held to the 98 px its heading needed in the desk's
+    # type, then drawn 107 px wide once a phone's touch scaling enlarged the type, and cut. A style change (what the
+    # phone's scaling makes) has the labels measured again.
+    table = QTableWidget(1, 3)
+    table.setHorizontalHeaderLabels(["Comparison", "p", "Effect size"])
+    header = table.horizontalHeader()
+    keep_labels_whole(header)
+    qtbot.addWidget(table)
+    table.show()
+    qtbot.waitExposed(table)
+    before = header.minimumSectionSize()
+    table.setStyleSheet("QHeaderView::section { font-size: 22pt; }")
+    qtbot.waitUntil(lambda: header.minimumSectionSize() > before, timeout=2000)
+    assert header.minimumSectionSize() >= max(header.sectionSizeHint(i) for i in range(header.count()))

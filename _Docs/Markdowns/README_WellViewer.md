@@ -5678,8 +5678,12 @@ average intensity of the ON cells and there are none to average.
 - **Optimal use** — turn on FOV spread when you have several fields per well
   and want the error band to reflect field-to-field variability; normalize vs
   **t0** to collapse every curve to a shared start of 1.0 for shape comparison.
+- **Keys.** The Mean panel's key names every trace, and the CDF panel's names its
+  traces and the threshold line. The Fraction and N panels draw the same traces in
+  the same colours, so they draw no key of their own until you right-click the
+  panel, which shows or hides its key (right-click again to hide it).
 - **What the screen draws, and what a file gets.** Two shortcuts keep a
-  full-plate selection responsive, and both are screen-only. Each panel's legend
+  full-plate selection responsive, and both are screen-only. Each panel's key
   names the first twelve traces and ends with a row saying how many it did not
   list — a legend with one entry per well of a 96-well plate overruns the panel
   it is meant to annotate, and drawing it costs more than drawing all of the
@@ -6238,6 +6242,9 @@ Plots, Line Graphs, Response Curves, the Scatter Wells view or the Heat Map.
   leaves off (*"117 of 500 values (23.4%) are at or below zero and are not on
   the logarithmic axis"*). The counts in the legend and title still count every
   value, and the CSV export keeps them all.
+- **The key** — with the wells overlaid, the y axis is raised until the key fits
+  above the tallest bar or curve, so it never covers the data (on a linear y axis;
+  a log y axis keeps its range).
 - **Pool replicates** — with replicate groups defined, clicking a well on the
   plate shows its whole group. Ticked (the default), each group is drawn as one
   series of all its wells' cells. Unticked, every well of the shown groups is

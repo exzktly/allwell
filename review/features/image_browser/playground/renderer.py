@@ -38,6 +38,7 @@ def render_playground_display(ctx) -> None:
     if rgb is None:
         label.clear()
         return
+    label.setStyleSheet("")
     rgb = np.ascontiguousarray(rgb)
     ih, iw = rgb.shape[:2]
     vp = canvas.viewport()
@@ -60,3 +61,25 @@ def render_playground_display(ctx) -> None:
     hbar, vbar = canvas.horizontalScrollBar(), canvas.verticalScrollBar()
     hbar.setValue(max(hbar.minimum(), min(hbar.maximum(), cx)))
     vbar.setValue(max(vbar.minimum(), min(vbar.maximum(), cy)))
+
+
+def show_canvas_message(ctx, text: str) -> None:
+    """Say *text* where the frame would be, in place of the blank canvas a frame that could not be loaded left.
+
+    The reason was written only to the status line at the foot of the scrolled control dock, so a page with no frame
+    showed an empty canvas beside controls that all looked set (UX review U11). The next frame drawn replaces it:
+    ``QLabel.setPixmap`` clears the text."""
+    from ui import theme
+
+    win = ctx.window
+    label = getattr(win, "_playground_image_label", None)
+    canvas = getattr(win, "_playground_image_canvas", None)
+    if label is None or canvas is None:
+        return
+    label.clear()
+    label.setWordWrap(True)
+    label.setStyleSheet(f"color: {theme.Colors.text_secondary};")
+    label.setText(text)
+    vp = canvas.viewport()
+    label.resize(max(1, vp.width()), max(1, vp.height()))
+    win._playground_disp = None

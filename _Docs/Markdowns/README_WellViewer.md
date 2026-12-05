@@ -490,7 +490,8 @@ In `nanowells/`, per well:
   that was hidden, has a row with its state and **no number**, never a zero.
 - `<well>_grid.json`: the registration, lattice and status of every timepoint.
 - `<well>_identity.json`: whether each timepoint's addresses stayed on the same physical nanowells. It is
-  missing when the check could not run; `python -m pipeline.nanowell_identity <output_dir>` runs it again.
+  missing when the check could not run; **Run identity check** on the Nanowells page's Identity or QC view runs it
+  again.
 - `<well>_template.npz`: the picture of an empty nanowell, kept so a later incremental run can reuse it.
 - `<well>_outlines.npz`: the outline of every cell the run counted, which the Nanowells crops draw when **Cells** is
   on. Only Review reads it; deleting it turns the outlines back into dots. A remote run fetches it back with the
@@ -6627,7 +6628,9 @@ divide-by-zero.
 > (a footnote reports "N sampled cells (of M)"); a wait cursor shows while they
 > compute. PCA is exact and never capped.
 - **Faceting** — pivot one feature into a row-factor × column-factor grid
-  (e.g. well × timepoint), aggregated by mean / median / count / std.
+  (e.g. well × timepoint), aggregated by mean / median / count / std. It reads
+  only the column under **Value**, so it draws with nothing ticked under
+  **Features**.
 
 #### Extracting PCA weightings (loadings)
 
@@ -7985,7 +7988,11 @@ Blink's labels are bold with a dark outline, green on the reference and amber on
 **Go to nanowell**, in the header above the crops in the side panel and at the top of the pop-out window, shows the
 selected nanowell on Identity ▸ Blink, in its well and zoomed onto it.
 
-To check a dataset analysed earlier without analysing it again, run
+To check a dataset analysed earlier without analysing it again, press **Run identity check** on the Identity or QC
+view. It is offered while any well has a timepoint the check has not judged — a dataset analysed before the check
+existed, or tables a Datasets tool rewrote — and greyed while it runs; when it finishes the status line says how many
+wells it checked, every view shows the verdicts, and the button goes away. The Identity view's message for an
+unchecked timepoint points at it. From a terminal the same check is
 `python -m pipeline.nanowell_identity <output folder>` (add `--well A01` to check one well; the check of
 stage positions still compares that well with the whole plate): it writes
 `nanowells/<well>_identity.json` beside the tables, prints each well's verdicts, and Review picks them up the next
@@ -8505,7 +8512,8 @@ exact correction and segmentation code).
   plate** (single-well here — the tab has no plate of its own, it drives the
   sidebar picker) plus the **channel / timepoint / FOV** dropdowns, or press
   **Open image…** and choose a file. While a file is open the dropdowns grey out
-  and **Use dataset** returns to the plate. A lone file has no reference well to
+  and **Use dataset** returns to the plate. When the dataset holds no image for
+  the frame chosen, the canvas says so where the image would be. A lone file has no reference well to
   sample, so the `empty_well` and `basic` correction modes cannot run on one —
   the status line says which correction was skipped rather than showing you an
   uncorrected frame labelled as corrected.

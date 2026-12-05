@@ -3341,6 +3341,29 @@ failure. The wrap registers a `QStackedWidget` on `win._plot_empty_stacks`
 them together, which is what keeps the wording and the moment of the swap
 identical across tabs.
 
+**A page that is built says what is missing where the content would be.** The
+placeholder covers a page that cannot start (no dataset, no selection, no
+nanowell tables). Inside a page that has started, the sentence is drawn in the
+place its content would occupy: a figure's message is text on the figure
+(`render_message`, `_draw_message`, the Identity view's
+`render_identity_message`), so a saved or batch-exported figure carries it; an
+image canvas that is a `QLabel` says it as the label's text (the Playground's
+`renderer.show_canvas_message`). These are the three looks an empty page can
+have, one per kind of surface, and they are kept apart on purpose: a placeholder
+over a figure would hide the axes a partial result still draws, and a sentence
+drawn into a figure would vanish from a page that has none. Three rules hold for
+all of them. The sentence is said **once** — a status line under the band that
+repeats it in other words is cleared instead (smFISH's missing smFISH/mask pair).
+It names a control by the path a user follows to it, panel then row (Response
+Curves' *Curves › X*, which `tests/test_response_collect.py` reads from the
+spec). And it never asks for a terminal: where the remedy is an action the app
+can take, the page offers the action (the Nanowells page's *Run identity check*,
+`review/features/nanowell/_identity_check.py`, which the Identity and QC
+messages point at; `identity_compute.HOW_TO_RUN`). A page whose content does not
+read what the message asks for does not ask for it — Faceting aggregates its
+Value column and draws with no feature ticked, while Correlation, Dimension
+reduction and Clustering, which read the feature matrix, still ask for one.
+
 **A placeholder may carry one action, and the action replaces the hint.**
 `EmptyState.setAction(label, on_click)` adds a button *in place of* the hint;
 without it there is no button at all, which is what every site but Home wants —
@@ -17357,8 +17380,10 @@ PyInstaller entry point. Two responsibilities:
    from source); the spec lists each as a hidden import, since the launcher
    reaches them through function-level imports. `--run-identity` is the one a
    person types: the Identity view's "not checked" message names it in the
-   packaged app (`nanowell_identity.audit_argv`, quoted for the platform's
-   shell by `identity_compute.audit_command`).
+   packaged app (`nanowell_identity.audit_argv`). Review runs the same
+   `audit` from the Nanowells page's *Run identity check*
+   (`_identity_check`), on a worker over the wells with an unchecked
+   timepoint, then re-reads the tables and the plate's records.
 
 A frozen **windowed** (`console=False`) build leaves `sys.stdout` /
 `sys.stderr` — and `sys.__stdout__` / `sys.__stderr__` — set to None even

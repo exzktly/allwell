@@ -312,7 +312,7 @@ def empty_reason(data: ResponseData, *, variable_chosen: bool = True,
     if data.has_points():
         return ""
     if not variable_chosen:
-        return "Pick a Number variable under X to plot against."
+        return "Pick a Number variable under Curves › X to plot against."
     name = data.variable_name or "that variable"
     if not timepoints_chosen:
         return "No timepoints selected — tick at least one under Timepoints."

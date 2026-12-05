@@ -34,7 +34,7 @@ from review.data.frame_load import (
     load_mask_array as _load_mask_array,
 )
 from review.features.image_browser.playground.renderer import (
-    build_playground_rgb, render_playground_display,
+    build_playground_rgb, render_playground_display, show_canvas_message,
 )
 # The sweep reaches its worker and its window through the *modules* rather than
 # through names bound at import. Both are patched by the tests that drive the
@@ -651,7 +651,9 @@ def playground_on_change(ctx) -> None:
         # Nothing is rendered on this path, so the facts from the previous frame
         # would otherwise keep a count on screen beside a blank canvas.
         st.display_facts = {}
+        st.base_rgb = None
         _set_frame_status(ctx, frame_lbl)    # frame_lbl carries the reason
+        show_canvas_message(ctx, frame_lbl)  # …and the canvas says it, where the frame would be
         _set_count(win, _count_text(st.display_facts))
         return
     st.raw_arr = np.asarray(raw, dtype=np.float32)

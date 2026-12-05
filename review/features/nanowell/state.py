@@ -395,6 +395,9 @@ class NanowellState:
     identity_sidecars: dict = field(default_factory=dict)
     identity_frames: dict = field(default_factory=dict)
     identity_drawn: object = None
+    # *Run identity check* (``_identity_check``): the worker running it (kept so it delivers) and whether one is.
+    identity_check_bridge: object = None
+    identity_checking: bool = False
     # The Identity view's zoom, never persisted: each zoomed axes' ``(xlim, ylim)`` by its name on the drawn view,
     # for the ``(well, timepoint, mode)`` in ``identity_zoom_for`` (another one starts at its full view), and the
     # press a pan started with (``_identity_zoom``).

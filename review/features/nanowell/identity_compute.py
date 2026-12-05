@@ -93,20 +93,13 @@ BLINK_MAX_SIDE = 1024
 HOVER_PITCHES = 0.5
 
 
-def audit_command(out_dir) -> str:
-    """The command that runs the identity check over an analysed dataset, as a line to paste into a terminal: the
-    packaged app's own executable with its sentinel when frozen (``nanowell_identity.audit_argv``), where ``python -m``
-    cannot run, and quoted for the platform's shell. Without a folder it names a placeholder."""
-    import os
-    import shlex
-    import subprocess
-
-    from pipeline.nanowell_identity import audit_argv
-
-    placeholder = "<output folder>"
-    argv = audit_argv(out_dir if out_dir else placeholder)
-    quote = (lambda a: subprocess.list2cmdline([a])) if os.name == "nt" else shlex.quote
-    return " ".join(a if a == placeholder else quote(a) for a in argv)
+#: The Nanowells page's button that runs the identity check (``_identity_check``), named here because the figures
+#: that say the check has not been run point at it, and Batch Export draws those figures with no page around them.
+RUN_CHECK_LABEL = "Run identity check"
+#: What a figure says where the check has not been run: where to run it, rather than a command line for a terminal.
+HOW_TO_RUN = f"{RUN_CHECK_LABEL}, under Identity or QC on the Nanowells page, runs it on every well that needs it."
+#: The reason the check's sidecar gives a timepoint it has never judged, which the sentence around it already says.
+_NOT_RUN = "the identity check has not been run on these tables"
 
 
 def worst_verdict(data, well: str) -> str | None:
@@ -207,7 +200,7 @@ def identity_pair(data, well: str, timepoint: str, payload: dict | None) -> Iden
     if payload is None:
         _verdict, reason = ((getattr(data, "identity", None) or {}).get(well) or {}).get(timepoint, (NOT_CHECKED, ""))
         return IdentityPair(well, timepoint, None, NOT_CHECKED,
-                            reason or "the identity check has not been run on these tables")
+                            reason or _NOT_RUN)
     entry = (payload.get("timepoints") or {}).get(timepoint)
     entry = entry if isinstance(entry, dict) else {}
     reference = payload.get("reference")
@@ -226,19 +219,25 @@ def identity_pair(data, well: str, timepoint: str, payload: dict | None) -> Iden
     return pair
 
 
-def identity_message(pair: IdentityPair, out_dir=None) -> str:
+def identity_message(pair: IdentityPair, out_dir=None, names=None) -> str:
     """What the Identity view says instead of a comparison, or ``""`` when there is one to draw: the check not run
-    on these tables (with the command that runs it), the timepoint being the reference itself, no reference."""
+    on these tables (with where to run it), the timepoint being the reference itself, no reference. *names* maps a
+    timepoint to how the page names it (``0 h``); a timepoint it does not hold is named as it is."""
     from pipeline.nanowell_identity import REFERENCE
 
+    def name(tp):
+        return (names or {}).get(tp, tp)
+
+    del out_dir                                      # kept for callers; the figure no longer prints a command line
     if pair.payload is None or pair.verdict == NOT_CHECKED:
-        return (f"{pair.well} at {pair.timepoint}: the nanowell identity check has not been run on these tables "
-                f"({pair.reason}). Run it in a terminal with:\n{audit_command(out_dir)}")
+        why = "" if pair.reason in ("", _NOT_RUN) else f" ({pair.reason})"
+        return (f"{pair.well} at {name(pair.timepoint)}: the nanowell identity check has not been run on these "
+                f"tables{why}.\n{HOW_TO_RUN}")
     if pair.reference is None:
-        return (f"{pair.well} has no reference timepoint to compare {pair.timepoint} with: "
+        return (f"{pair.well} has no reference timepoint to compare {name(pair.timepoint)} with: "
                 f"{pair.payload.get('reference_reason') or pair.reason}.")
     if pair.timepoint == pair.reference or pair.entry.get("verdict") == REFERENCE:
-        return (f"{pair.timepoint} is {pair.well}'s reference timepoint: every other timepoint of the well is "
+        return (f"{name(pair.timepoint)} is {pair.well}'s reference timepoint: every other timepoint of the well is "
                 "compared with it. Choose another timepoint to see its comparison.")
     return ""
 

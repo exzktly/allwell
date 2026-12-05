@@ -158,9 +158,12 @@ def mv_recompute(ctx) -> None:
     X = data["X"]
     n_feat = X.shape[1]
 
-    if n_feat == 0:
+    # Faceting aggregates its own Value column and never reads the matrix, so an empty Features list is no reason to
+    # stop it: it asked for a feature while its Value was already set.
+    facets_its_value = st.mode == mv_state.MODE_FACET and bool(st.facet_value_col)
+    if n_feat == 0 and not facets_its_value:
         st.last_error = "Select one or more feature columns to build the matrix."
-    elif st.n_cells == 0:
+    elif st.n_cells == 0 and not facets_its_value:
         st.last_error = "No cells in the current selection (check wells / gating / timepoints)."
     else:
         # t-SNE / UMAP block the UI thread for a while; show a wait cursor +
@@ -298,7 +301,7 @@ def _compute_for_mode(ctx, st, data) -> dict:
     if mode == mv_state.MODE_FACET:
         col = st.facet_value_col or (st.feature_cols[0] if st.feature_cols else "")
         if not col:
-            raise ValueError("Pick a feature column to aggregate for faceting.")
+            raise ValueError("Pick the column to aggregate under Value.")
         # Re-collect just the facet value column so it need not be in the matrix.
         fdata = collect_feature_matrix(ctx, feature_cols=[col], timepoints=st.timepoints)
         if fdata["n_cells"] == 0:

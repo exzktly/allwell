@@ -102,3 +102,21 @@ def test_reopening_lands_on_the_channel_whose_threshold_was_applied(page):
     assert sm.channel_options == ["gfp", "MCherry"]
     assert sm.channel == "MCherry", f"reopened on {sm.channel!r}, not the channel the threshold was applied to"
     assert page.widgets.get("_smfish_threshold_edit").text() == "800.0"
+
+
+def test_a_missing_pair_is_said_once_on_the_canvas(page):
+    """UX review U11: with no smFISH/mask pair for the frame, the status line under the band and the canvas both said
+    so, in two wordings, one under the other. The canvas says it; the status line is cleared, so it cannot keep the
+    previous frame's "Loaded …" beside a canvas saying nothing loaded either."""
+    from review.features.smfish import tab_view
+
+    ctx = page
+    ctx.state.selection.selected_wells = {"A01"}
+    status = ctx.runtime.smfish.status_label
+    status.setText("Loaded A01, field 1, 0 h.")        # the last frame's line, which must not survive
+
+    tab_view._smfish_load_selected_images(ctx)
+
+    assert [t.get_text() for t in ctx.runtime.smfish.ax_img.texts] == [
+        "No smFISH/mask pair found for the current well / FOV / timepoint."]
+    assert status.text() == "", status.text()

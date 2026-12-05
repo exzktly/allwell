@@ -479,7 +479,7 @@ def test_exporting_with_no_x_chosen_is_refused_rather_than_written_empty(
     rctl.export_response_csv(tab.ctx)
 
     assert called == [], "an empty CSV was written"
-    assert any("Pick a Number variable under X" in s for s in tab.statuses)
+    assert any("Pick a Number variable under Curves › X" in s for s in tab.statuses)
 
 
 # ── the timepoint picker ────────────────────────────────────────────────────

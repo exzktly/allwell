@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
-from core import phone_layout
 from ui import theme
 from ui.controls.binding import Binder
 from ui.controls.build import adopt
@@ -106,7 +105,7 @@ def build_sample_map_subtab(ctx, frame: QWidget) -> None:
     note.setVisible(False)
     column.addWidget(note)
 
-    inset_above_the_layers(ctx, phone_layout.is_on())
+    inset_above_the_layers(ctx, False)     # the desk's form; ``install_phone_form`` re-applies it in phone layout
 
     stack = reg.register(STACK_KEY, QStackedWidget(body))
     column.addWidget(stack, 1)

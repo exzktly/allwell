@@ -290,7 +290,8 @@ def test_home_subtab_behaviour_is_declared_not_listed():
     subs = {n: reg.get(n) for n in reg.sub_leaves("Home")}
 
     inset = {n for n, d in subs.items() if d.subtab_inset}
-    assert inset == {"Sample Map"}
+    # QC Triage's count line and buttons started at the page's edge until it took the inset (UX review U20).
+    assert inset == {"Sample Map", "QC Triage"}
 
     for field in ("reads_well_selection", "owns_plate"):
         assert not any(hasattr(d, field) for d in build_feature_registry(FULL).all()), (

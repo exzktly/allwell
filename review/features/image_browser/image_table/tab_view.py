@@ -45,6 +45,12 @@ from review.features.image_browser.image_table.controller import (
     image_table_set_thresh_frac,
     image_table_set_zoom,
 )
+from review.features.image_browser.image_table._movie import image_table_export_movie
+from review.features.image_browser.image_table._output_controls import (
+    GENERATE_LABEL,
+    build_output_row,
+    is_movie,
+)
 from review.features.image_browser.image_table._phone_fit import install_refit
 from review.features.image_browser.image_table.build_layout import (
     image_table_clear_render,
@@ -53,7 +59,7 @@ from review.features.image_browser.image_table.build_layout import (
 )
 from review.features.image_browser.image_table.builder_view import (
     build_shelf, builder_mark_inclusion_stale, builder_notify_rendered,
-    builder_flush_pending, builder_set_stacked, builder_transpose,
+    builder_flush_pending, builder_refresh, builder_set_stacked, builder_transpose,
 )
 from review.features.image_browser.image_table import controls
 from ui.controls.binding import Binder
@@ -303,9 +309,12 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     def _generate(_=None) -> None:
         # The one render trigger: flush any debounced shelf edit so the grid
         # reflects the latest builder state on the FIRST click (not the second),
-        # draw the grid from current state, then clear the "edited — press
-        # Generate" cue.
+        # then make what the Output row asks for — draw the grid (and clear the
+        # "edited — press Generate" cue), or play the same layout into a movie.
         builder_flush_pending(ctx)
+        if is_movie(ctx):
+            image_table_export_movie(ctx)
+            return
         image_table_generate(ctx, retry_missing=True)
         builder_notify_rendered(ctx)
         # The builder fills the first screen, so the table began below it, out of view (UX review U22/U23): a press of
@@ -313,7 +322,21 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
         # redraw an edit started, so a user editing the builder is not moved away from it.
         QTimer.singleShot(0, scroll, lambda: show_the_table(scroll, render_lbl))
 
-    strip.add(btn_primary(action_row, "Generate", _generate), keep=True)
+    generate_btn = btn_primary(action_row, GENERATE_LABEL["table"], _generate)
+    reg.register("_image_table_generate_btn", generate_btn)
+    strip.add(generate_btn, keep=True)
+
+    def _output_changed() -> None:
+        # Generate says what it will make, and the shelf's Fixed Timepoint says
+        # whether it is pinned (Table) or played (Movie).
+        generate_btn.setText(GENERATE_LABEL["movie" if is_movie(ctx) else "table"])
+        builder_refresh(ctx)
+
+    # Above the strip, inside the same block, so the switch moves with Generate
+    # when a phone stacks the actions at the top (``_TableControls.setStacked``).
+    output_row = build_output_row(ctx, action_row, on_output=_output_changed)
+    _action_lines.insertWidget(0, output_row)
+    generate_btn.setText(GENERATE_LABEL["movie" if is_movie(ctx) else "table"])
 
     # Two independent clears, under one menu. They are near-neighbours in name
     # and opposite in effect, so as two buttons side by side the row spent its

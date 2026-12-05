@@ -54,8 +54,8 @@ class _FakeCombo:
     def findText(self, t) -> int:
         return self.items.index(t) if t in self.items else -1
 
-    def model(self):
-        return None  # skips the smFISH enable/disable item-model path
+    def setItemData(self, _row, _value, _role) -> None:
+        pass  # greys smFISH Count; tests/test_smfish_metric_availability.py reads that on a real combo
 
 
 class _Chan:

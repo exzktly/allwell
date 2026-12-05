@@ -17,15 +17,36 @@ import ast
 from tests._repo_scan import parsed_sources, rel
 
 
+def _is_model_call(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "model")
+
+
+def _model_names(tree: ast.AST) -> set[str]:
+    """Names bound from a ``<expr>.model()`` call anywhere in *tree* — ``model = cb.model()``, and the same call inside
+    a conditional expression — so a wrapper taken through a local is seen too."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(_is_model_call(n) for n in ast.walk(node.value)):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.NamedExpr) and any(_is_model_call(n) for n in ast.walk(node.value)):
+            names.add(node.target.id)
+    return names
+
+
 def item_wrapper_calls(tree: ast.AST) -> list[int]:
-    """Lines of every ``<expr>.model().item(…)`` / ``<expr>.model().itemFromIndex(…)`` call in *tree*."""
+    """Lines of every ``<expr>.model().item(…)`` / ``<expr>.model().itemFromIndex(…)`` call in *tree*, and of the same
+    call on a name bound from ``<expr>.model()`` (``model = cb.model(); model.item(row)`` — the spelling that walked
+    past this guard in ``review/core/channel_state_controller.py`` while its wrapper broke the Scatter page's build on
+    CI)."""
+    held = _model_names(tree)
     found = []
     for node in ast.walk(tree):
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr in ("item", "itemFromIndex")
-                and isinstance(node.func.value, ast.Call)
-                and isinstance(node.func.value.func, ast.Attribute)
-                and node.func.value.func.attr == "model"):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in ("item", "itemFromIndex")):
+            continue
+        owner = node.func.value
+        if _is_model_call(owner) or (isinstance(owner, ast.Name) and owner.id in held):
             found.append(node.lineno)
     return found
 
@@ -39,5 +60,8 @@ def test_no_code_wraps_a_combo_s_model_item():
 def test_the_guard_bites():
     bad = ast.parse("def f(w, row):\n    w.model().item(row).setEnabled(False)\n")
     also = ast.parse("def f(c, i):\n    it = c.model().itemFromIndex(i)\n")
-    good = ast.parse("def f(w, row):\n    w.setItemData(row, 0, 255)\n    w.model().index(row, 0)\n")
-    assert item_wrapper_calls(bad) == [2] and item_wrapper_calls(also) == [2] and item_wrapper_calls(good) == []
+    local = ast.parse("def f(cb, i):\n    model = cb.model()\n    item = model.item(i) if model is not None else None\n")
+    good = ast.parse("def f(w, row, lst):\n    w.setItemData(row, 0, 255)\n    w.model().index(row, 0)\n"
+                     "    lst.item(row)\n")
+    assert item_wrapper_calls(bad) == [2] and item_wrapper_calls(also) == [2] and item_wrapper_calls(local) == [3]
+    assert item_wrapper_calls(good) == []

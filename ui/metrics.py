@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import SIGNAL, QEvent, QObject, QRect, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QComboBox,
@@ -247,9 +247,13 @@ class _KeepFitted(QObject):
         self._fonts = None
         table.installEventFilter(self)
         table.horizontalHeader().installEventFilter(self)
+        # The string-signature form, not ``model.rowsInserted.connect``: the model is the table's own C++ child, and
+        # PySide6 (6.7) caches a signal instance on the wrapper of a C++-created object the first time one of its
+        # signals is read, a reference cycle the collector cannot see. The wrapper then outlives the table and the
+        # window it was in (``tests/test_a_closed_review_app_is_freed.py``; ``widgets/spin_box.py`` has the same).
         model = table.model()
-        model.rowsInserted.connect(self.schedule)
-        model.headerDataChanged.connect(self.schedule)
+        QObject.connect(model, SIGNAL("rowsInserted(QModelIndex,int,int)"), lambda *_a: self.schedule())
+        QObject.connect(model, SIGNAL("headerDataChanged(Qt::Orientation,int,int)"), lambda *_a: self.schedule())
 
     def schedule(self, *_args) -> None:
         if self._pending:

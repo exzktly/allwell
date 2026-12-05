@@ -208,11 +208,20 @@ def follow(owner, fn: Callable[[bool], None]) -> None:
 
     The listener list is process-wide, so a listener that outlived its page would
     keep it alive and touch widgets that are gone. This holds *owner* only
-    weakly, and takes the listener out the next time it is called after *owner*
-    is collected or its C++ object is deleted (the Python wrapper can outlive
-    it, and then any call on it raises ``RuntimeError``). *fn* is held strongly
-    until then, so it may close over the owner's children but should not own the
-    owner itself."""
+    weakly, and takes the listener out as soon as *owner*'s C++ object is
+    destroyed (its ``destroyed`` signal), or failing that the next time it is
+    called after *owner* is collected or deleted (the Python wrapper can outlive
+    the C++ object, and then any call on it raises ``RuntimeError``).
+
+    The removal on ``destroyed`` is what frees a closed window. Phone layout may
+    never toggle again in the life of the process, so a listener removed only
+    when it is next called stays in the list for good, and with it *fn* and
+    everything *fn* closes over — the whole ``ReviewApp`` when *fn* closes over
+    the window, as the Plotting pages' tab-row listener does
+    (``tests/test_a_closed_review_app_is_freed.py``). *fn* is still held
+    strongly until *owner* is destroyed, so it may close over the owner's
+    window and its children; it should not hold an *owner* that has no parent,
+    whose C++ object is deleted only once its wrapper is collected."""
     import weakref
 
     ref = weakref.ref(owner)
@@ -230,6 +239,11 @@ def follow(owner, fn: Callable[[bool], None]) -> None:
         fn(on)
 
     add_listener(_listener)
+    destroyed = getattr(owner, "destroyed", None)
+    if destroyed is not None:
+        # A plain function rather than a bound method or a lambda over *owner*:
+        # the connection must not hold *owner*, and it dies with the C++ object.
+        destroyed.connect(lambda *_: remove_listener(_listener))
 
 
 def is_phone_shaped(width: int, height: int, dpr: float = 1.0) -> bool:

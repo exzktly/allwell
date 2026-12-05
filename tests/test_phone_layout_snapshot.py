@@ -61,6 +61,7 @@ SNAPSHOT_DATASET = Path("/tmp/allwell-phone-snapshot/mini")
 def scenarios(qapp, phone_screen):
     from allwell import AllWellApp
     from core import phone_layout
+    from startup import mpl_rc
     from tests._screens import place
     from tests.fixtures.mini_dataset import build_mini_dataset
     from ui import theme
@@ -77,6 +78,10 @@ def scenarios(qapp, phone_screen):
     # says why a window built without it shows the blue baseline). A theme bundle moves colours only today, so
     # the recorded geometry is the same in either palette; the theme is applied so that stops being an accident.
     theme.select_theme_from_env()
+    # As ``allwell.main`` does before the first figure exists: a machine's matplotlibrc (a site file saying
+    # ``figure.dpi: 200``) would otherwise set every figure phone layout does not rescale, and the baseline would
+    # record that machine's dpi rather than the app's — 200 in one container, 100 on the slow lane's runner.
+    mpl_rc.pin()
     win = AllWellApp(None)
     win.show()
     place(win, phone_screen.rect, qapp)

@@ -82,5 +82,8 @@ def test_the_groups_card_says_there_are_none_until_one_is_added(loaded_app):
     panel._grp_add()
     rows = _layout_widgets(panel._grp_inner_layout)
     assert len(rows) == 1 and not isinstance(rows[0], Notice)
-    texts = [b.text() for b in rows[0].findChildren(QWidget) if hasattr(b, "text") and b.property("variant")]
-    assert texts[:2] == ["Rename…", "Clear"]
+    # The header's commands are one OverflowRow (#1393, "a row of buttons is one shared row"), whose own ⋯ button
+    # is a child of the card too — so read the commands the row holds, shown or in its menu, not every button.
+    from widgets.overflow_row import OverflowRow
+    (commands,) = rows[0].findChildren(OverflowRow)
+    assert [b.text() for b in commands.items()] == ["Rename…", "Clear"]

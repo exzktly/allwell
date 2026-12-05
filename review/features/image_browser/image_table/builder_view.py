@@ -1290,6 +1290,27 @@ def _overlay_toggle(ctx, ax) -> QWidget:
     return wrap
 
 
+def movie_timepoint_caption(ctx) -> str:
+    """What the Fixed Timepoint chip reads in Movie output: ``▶ Timepoint · 12 of 24``."""
+    all_vals, checked = root_filter_values(ctx, "timepoint")
+    n_all, n_on = len(all_vals), len(checked)
+    count = f"all {n_all}" if n_on == n_all else f"{n_on} of {n_all}"
+    return f"▶ {_ROOT_LABEL['timepoint']} · {count} ›"
+
+
+def _movie_timepoint_button(ctx, chip: QWidget) -> QWidget:
+    """The Fixed Timepoint chip's body in Movie output: a button naming how many
+    timepoints play, opening their tick list."""
+    btn = buttons.tool_button(chip, buttons.QUIET)
+    btn.setObjectName("ITBRootBtn")
+    btn.setText(movie_timepoint_caption(ctx))
+    btn.setAutoRaise(True)
+    btn.setCursor(Qt.PointingHandCursor)
+    btn.setToolTip("Movie output plays these timepoints, one per frame. Choose which.")
+    btn.clicked.connect(lambda _=False, a=btn: _open_root_filter(ctx, "timepoint", a))
+    return btn
+
+
 def _build_fixed(ctx, spec) -> None:
     body = getattr(_rt(ctx), "fixed_panel_body")
     _clear(body)
@@ -1308,6 +1329,13 @@ def _build_fixed(ctx, spec) -> None:
         cl.addWidget(_grip())
         cl.addWidget(_swatch(_DIM_SWATCH.get(dim, theme.Colors.text_secondary)))
         chip.setToolTip("Drag onto Rows or Columns to make it vary, or press it to choose")
+        if dim == "timepoint" and getattr(ctx.state.image_table, "output", "table") == "movie":
+            # Movie output plays the timepoints rather than pinning one: the chip
+            # says so and opens the same tick list an axis root opens, which is
+            # what decides the frames (``_movie.movie_timepoints``).
+            cl.addWidget(_movie_timepoint_button(ctx, chip))
+            lay.addWidget(chip)
+            continue
         cl.addWidget(_text(_ROOT_LABEL[dim], "ITBFixLbl"))
         cl.addWidget(_text("=", "ITBEq"))
         combo = QComboBox(chip)
@@ -1798,6 +1826,9 @@ def _set_dim_filter(ctx, dim: str, values) -> None:
     _rt(ctx).builder_dirty = True
     _schedule_apply(ctx)
     _refresh_shape(ctx, builder_spec(ctx))
+    if dim == "timepoint" and getattr(st, "output", "table") == "movie":
+        # The Fixed chip counts the timepoints the movie plays; recount it.
+        _build_fixed(ctx, builder_spec(ctx))
 
 
 #: The inspector page a root's value filter is, and its title per dimension.

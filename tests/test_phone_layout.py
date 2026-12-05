@@ -2660,3 +2660,35 @@ def test_only_the_sideways_bar_declares_its_buttons_below_the_touch_floor(qapp, 
         finally:
             shell.set_on(False)
             _pump(qapp)
+
+
+# ── follow() lets its owner's window go ─────────────────────────────────────
+
+def test_a_follower_is_dropped_when_its_owner_is_destroyed_without_a_toggle(qapp):
+    """``follow`` used to drop a listener only the next time phone layout
+    toggled, so a listener closing over a window held the whole closed
+    ``ReviewApp`` for the life of the process (the Plotting pages' tab-row
+    listener did; ``tests/test_a_closed_review_app_is_freed.py``). The
+    listener must leave the list when its owner's C++ object is destroyed,
+    with no toggle in between, and the window it closed over must be freed."""
+    import gc
+    import weakref
+
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    window = QWidget()
+    owner = QWidget(window)
+    calls: list[bool] = []
+    before = len(phone_layout._listeners)
+    phone_layout.follow(owner, lambda on, win=window: calls.append(on))
+    assert len(phone_layout._listeners) == before + 1
+    ref = weakref.ref(window)
+    window.deleteLater()
+    del window, owner
+    for _ in range(3):
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        qapp.processEvents()
+    gc.collect()
+    assert len(phone_layout._listeners) == before
+    assert ref() is None
+    assert calls == []

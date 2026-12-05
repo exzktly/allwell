@@ -293,3 +293,41 @@ def test_reading_the_grid_size_leaves_the_chosen_layout_active():
     store = HeatmapStore(ctx)
     assert (store.read("heatmap.grid_rows"), store.read("heatmap.grid_cols")) == lv.DEFAULT_GRID
     assert ctx.state.heatmap.active_layout_name == "Plate" and ctx.runtime.heatmap.layouts == [plate]
+
+
+def test_the_layout_row_s_summary_leaves_the_chosen_layout_active():
+    """The band's Layout row re-reads its ``8 × 12`` summary on every refresh of the band — each time the inspector
+    leaves a page, among others. That read went through ``_ensure_sidebar_layout``, which made the Sidebar layout and
+    made it the active one, so pressing any other row switched the page onto an empty grid: the Heat Map drew nothing
+    and its cell export found no grid to export (the slow lane's
+    ``test_cell_export_round_trip.py::test_heatmap_count_cells_recompute_from_the_exported_cells``)."""
+    from types import SimpleNamespace
+
+    from review.features.heatmap import layout_view as lv
+    from review.features.heatmap.models import HeatmapLayout
+
+    plate = HeatmapLayout(name="Plate", rows=2, cols=3)
+    ctx = SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=[plate])),
+                          state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name="Plate")))
+    assert lv.grid_summary(ctx) == f"{lv.DEFAULT_GRID[0]} × {lv.DEFAULT_GRID[1]}"
+    assert ctx.state.heatmap.active_layout_name == "Plate" and ctx.runtime.heatmap.layouts == [plate]
+
+    sidebar = HeatmapLayout(name=lv.SIDEBAR_LAYOUT_NAME, rows=4, cols=5)
+    ctx.runtime.heatmap.layouts = [plate, sidebar]
+    assert lv.grid_summary(ctx) == "4 × 5"            # the editor's grid, when it exists
+    assert ctx.state.heatmap.active_layout_name == "Plate"
+
+
+def test_the_labels_row_s_summary_leaves_the_chosen_layout_active():
+    """The Labels row's summary is re-read on the same refreshes as the Layout row's, and read through
+    ``_ensure_sidebar_layout`` it switched the page off the chosen layout the same way."""
+    from types import SimpleNamespace
+
+    from review.features.heatmap import labels_view
+    from review.features.heatmap.models import HeatmapLayout
+
+    plate = HeatmapLayout(name="Plate", rows=2, cols=3)
+    ctx = SimpleNamespace(runtime=SimpleNamespace(heatmap=SimpleNamespace(layouts=[plate])),
+                          state=SimpleNamespace(heatmap=SimpleNamespace(active_layout_name="Plate")))
+    assert labels_view.summary(ctx) == "" and labels_view.label_text(ctx, "row", 1) == "2"
+    assert ctx.state.heatmap.active_layout_name == "Plate" and ctx.runtime.heatmap.layouts == [plate]

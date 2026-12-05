@@ -685,6 +685,32 @@ def _reset_analysis_page(qtbot, tmp_path):
     return _dialog(ResetAnalysisDialog)(qtbot, tmp_path)
 
 
+def _image_table_output_page(qtbot, tmp_path):
+    """The Image Table's Output row, built by its real builder in a bare shell."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.features.image_browser.image_table._output_controls import build_output_row
+    from tests._minimal_shell import minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    panel = QWidget()
+    layout = QVBoxLayout(panel)
+    window.setCentralWidget(panel)
+    layout.addWidget(build_output_row(ctx, panel, has_ffmpeg=True))
+    window.show()
+    return ctx
+
+
+def _image_table_output_views(ctx):
+    """Table shows the switch alone; Movie shows its four settings beside it."""
+    def put(mode):
+        def show():
+            ctx.state.image_table.output = mode
+            ctx.widgets.get("_image_table_output_binder").refresh()
+        return show
+    return [("table", put("table")), ("movie", put("movie"))]
+
+
 def _as_shown(c):
     """A dialog has one state, the one it opens in."""
     return [("as shown", lambda: None)]
@@ -854,6 +880,9 @@ WALK_EXEMPT = {
 SPEC_PAGES = {
     "review.core.recipe_view": (_copy_analysis_page, _as_shown, lambda c: c.binder),
     "review.core.reset_scopes_view": (_reset_analysis_page, _as_shown, lambda c: c.binder),
+    "review.features.image_browser.image_table._output_controls": (
+        _image_table_output_page, _image_table_output_views,
+        lambda ctx: ctx.widgets.get("_image_table_output_binder")),
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder, _nanowell_quiet),
     "review.features.distribution.controls": (_distribution_page, _distribution_views,
                                               lambda ctx: ctx.widgets.get("_distribution_binder")),

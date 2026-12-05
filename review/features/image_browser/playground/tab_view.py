@@ -69,6 +69,13 @@ class _StackWhenNarrow(QObject):
         self._body, self._canvas, self._dock = body, canvas, dock
         self._narrow: bool | None = None
         body.installEventFilter(self)
+        # The controls' least width changes after the page is shown — a restyle into phone layout, a LUT row whose
+        # selector takes its touch form — without the body being resized, so the dock follows its content's layout
+        # requests too, or it kept the width it had and its rows ran under the edge (377 px in 363 on an iPhone Duo).
+        scroll = dock.findChild(QScrollArea, "PlaygroundDockScroll")
+        self._content = scroll.widget() if scroll is not None else None
+        if self._content is not None:
+            self._content.installEventFilter(self)
 
     def _dock_width(self) -> int:
         """The dock's width beside the preview: ``Metrics.dock_w``, or what its
@@ -116,7 +123,10 @@ class _StackWhenNarrow(QObject):
         dock.style().polish(dock)
 
     def eventFilter(self, obj, event) -> bool:  # Qt naming
-        if event.type() == QEvent.Resize:
+        if obj is self._content:
+            if event.type() == QEvent.LayoutRequest:
+                self.apply()
+        elif event.type() == QEvent.Resize:
             self.apply()
         return False
 

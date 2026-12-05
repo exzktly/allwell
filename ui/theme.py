@@ -2011,6 +2011,30 @@ def touch_unit() -> float | None:
     return _TOUCH_UNIT[0]
 
 
+#: A widget property holding a width ceiling set at the desk, in desk pixels (``ui.controls``' ``max_width``). Phone
+#: layout scales it with the type (``phone_shell.rescale_widgets``), since a ceiling sized for the desk's text clips
+#: the phone's, and never lets it fall under the touch floor.
+DESK_CEILING = "_awDeskCeiling"
+
+
+def desk_ceiling(px: int) -> int:
+    """The width ceiling a control held to *px* at the desk has now: *px* at the UI scale, and in phone layout at
+    least the touch floor, so the ceiling never undoes the floor the touch sheet puts under the control."""
+    out = round(px * ui_scale())
+    unit = touch_unit()
+    if unit:
+        from core import phone_layout
+
+        out = max(out, round(phone_layout.TOUCH_MIN_PT * unit))
+    return out
+
+
+def hold_desk_ceiling(w, px: int) -> None:
+    """Hold *w*'s width to *px* at the desk, scaled as :func:`desk_ceiling` says, now and on each change of scale."""
+    w.setProperty(DESK_CEILING, int(px))
+    w.setMaximumWidth(desk_ceiling(px))
+
+
 def set_touch_unit(unit: float | None) -> None:
     """Turn touch sizing on at *unit* px per phone point, or off with None.
 

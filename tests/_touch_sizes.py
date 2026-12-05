@@ -59,4 +59,12 @@ def touch_sizes(qapp, screen, widgets) -> Iterator[float]:
         theme.apply_ui_scale(prev_scale)
         theme.set_touch_unit(prev_unit)
         qapp.setStyleSheet(prev_sheet)
+        phone_shell.rescale_widgets(factor, prev_scale, [w for w in own if _alive(w)])
         phone_shell.restore_code_minimums()
+
+
+def _alive(w) -> bool:
+    """Whether *w*'s C++ object still exists: a test may delete a widget it handed in before the block ends."""
+    from shiboken6 import isValid
+
+    return isValid(w)

@@ -561,7 +561,7 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     if spec.extra.get("fixed_width"):
         w.setFixedWidth(int(spec.extra["fixed_width"]))
     if spec.max_width:
-        w.setMaximumWidth(spec.max_width)
+        theme.hold_desk_ceiling(w, spec.max_width)      # scaled with the type, never under the touch floor
     tip = spec.tooltip if isinstance(spec.tooltip, str) else ""
     if tip:
         w.setToolTip(tip)

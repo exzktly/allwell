@@ -259,3 +259,52 @@ def test_a_width_fixed_in_code_survives_a_round_trip_to_a_phone(qtbot, qapp):
         assert dot.width() == _floor(unit)
     _settle(qapp, host)
     assert [(w.minimumWidth(), w.maximumWidth()) for w in (sep, dot)] == desk, desk
+
+
+def _duo() -> QRect:
+    from tests._screens import SCREENS
+
+    return SCREENS["phone-duo-upright"]
+
+
+def test_image_table_s_own_rules_leave_the_touch_floor_to_the_touch_sheet(qtbot, qapp):
+    """The shelf's sheet named its combos, LUT fields and × by object name, which outranks the touch sheet's rules on
+    the bare classes whatever their order: on the iPhone Duo's Controls panel, which no rule of the drawer's own
+    outranks, they were 35, 34 and 61 px under a 66 px floor."""
+    from review.features.image_browser.image_table import builder_view as B
+    from tests._touch_sizes import touch_sizes
+    from tests.test_image_table_on_a_phone import _ctx
+
+    ctx = _ctx()
+    spec = B.builder_spec(ctx)
+    row = B._lut_row(ctx, "GFP", [spec.rows.channels[0]])
+    x = B._x_btn("Remove", lambda: None)
+    host = _row(qtbot, row, x)
+    with touch_sizes(qapp, _duo(), [host]) as unit:
+        _settle(qapp, host)
+        floor = _floor(unit) - 1
+        sizes = {w.objectName(): (w.width(), w.height()) for w in (*host.findChildren(QWidget), x)
+                 if w.objectName() in ("ITBCombo", "ITBLutEdit", "ITBX")}
+    assert sorted(sizes) == ["ITBCombo", "ITBLutEdit", "ITBX"], sizes
+    assert all(h >= floor for _w, h in sizes.values()), (floor, sizes)
+    assert sizes["ITBX"][0] >= floor, (floor, sizes)
+
+
+def test_a_spec_s_desk_ceiling_never_holds_a_control_under_the_touch_floor(qtbot, qapp):
+    """``ControlSpec.max_width`` is a desk ceiling in desk pixels. Playground's Auto (``LUT_AUTO_W``) and its
+    threshold fields (70) kept it on the Duo, where the floor is 66 px: 54 and 56 px wide, the "auto" placeholder
+    clipped. It is scaled with the type now and never under the floor; back at the desk it is the desk's again."""
+    from ui import theme
+    from ui.controls import spec as k
+    from ui.controls.build import build_control
+    from tests._touch_sizes import touch_sizes
+
+    field, _adapter = build_control(k.ControlSpec(id="f", kind=k.TEXT, label="F", place=k.card("C"), bind="x.f", placeholder="auto",
+                                                  max_width=40), None)
+    host = _row(qtbot, field)
+    assert field.maximumWidth() == 40
+    with touch_sizes(qapp, _duo(), [field]) as unit:
+        _settle(qapp, host)
+        assert field.maximumWidth() == max(round(40 * theme.ui_scale()), _floor(unit)), field.maximumWidth()
+        assert field.width() >= _floor(unit) - 1, field.width()
+    assert field.maximumWidth() == 40

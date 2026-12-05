@@ -311,6 +311,13 @@ def _rescale_fixed(w: QWidget, prev: float, new: float) -> None:
     _rescale_axis(w, "h", prev, new)
 
 
+def _rescale_ceiling(w: QWidget) -> None:
+    """A width ceiling set at the desk (``theme.DESK_CEILING``), at the scale and touch floor now in force."""
+    px = w.property(theme.DESK_CEILING)
+    if px:
+        w.setMaximumWidth(theme.desk_ceiling(int(px)))
+
+
 def explicit_fonts() -> dict:
     """Every widget's font that its own code set, captured *before* a restyle.
 
@@ -444,6 +451,7 @@ def rescale_widgets(prev: float, new: float, widgets=None, fonts=None) -> int:
         try:
             _rescale_sheet(w, prev, new)
             _rescale_fixed(w, prev, new)
+            _rescale_ceiling(w)
             if callable(getattr(type(w), "_aw_rescale", None)):
                 owners.append(w)
         except RuntimeError:

@@ -204,7 +204,8 @@ class ControlSpec:
     * *extra["owns_tooltip"]* — a widget that words its own tooltip (a status indicator, a toggle that says what it is
       now): the binder leaves its tooltip alone. *extra["owns_enabled"]* — a widget whose owner enables and disables it
       (the phone strip's buttons, which a page may have nothing for): the binder leaves that alone too.
-    * *max_width* — a ceiling on the control's width at the desk (a ceiling, so it yields on a phone).
+    * *max_width* — a ceiling on the control's width at the desk, in desk pixels. Phone layout scales it with the
+      type and never lets it fall under the touch floor (``theme.hold_desk_ceiling``).
     * *refresh_on_open* — a choice whose entries follow data that fires no event (the wells and timepoints a
       dataset holds): re-list its options and re-read its value from the store each time its popup opens, unless the
       popup is already showing.

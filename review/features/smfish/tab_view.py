@@ -231,6 +231,8 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     # A setting that acts at once: a switch named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     render_rows(ColumnRows(display_panel, display_lay), controls.placed("overlays"), binder, registry=reg)
 
+    # On the page's Display page, not the band (the user's decision, #1375, kept in UX review U14): it opens a view of
+    # the frame on screen and changes no analysis, so it sits with the LUT range and overlays it is read beside.
     cdf_btn = buttons.default("This frame CDF", display_panel)
     cdf_btn.clicked.connect(lambda _=False: _smfish_open_cdf_popup(ctx))
     display_lay.addWidget(cdf_btn)

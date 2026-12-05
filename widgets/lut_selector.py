@@ -33,7 +33,7 @@ if _ROOT not in _sys.path:
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
+    QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
     QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -174,6 +174,9 @@ class LutSelector(QWidget):
         self._trigger.setObjectName("LutTrigger")
         self._trigger.setCursor(Qt.PointingHandCursor)
         tl = QHBoxLayout(self._trigger)
+        # A push button's own minimum is its text's, and this one has none: its minimum is its layout's (the strip's
+        # least and the whole name), or a row short of room squeezes the name under the reverse and reset buttons.
+        tl.setSizeConstraint(QLayout.SetMinimumSize)
         tl.setContentsMargins(theme.Spacing.xs, 0, theme.Spacing.xs, 0)
         tl.setSpacing(theme.Spacing.sm)
         self._trigger_strip = GradientStrip(_cmap_stops(self._lut), reversed=self._reversed)

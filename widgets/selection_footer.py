@@ -22,6 +22,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from ui import theme
+from widgets import touch_glyph
 
 
 class SelectionFooter(QWidget):
@@ -44,7 +45,7 @@ class SelectionFooter(QWidget):
         self._count.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         lay.addWidget(self._count, 1)
 
-        self._all = QPushButton("All", self)
+        self._all = touch_glyph.mark(QPushButton("All", self))        # a short word: a thumb wide on a phone
         self._all.setProperty("variant", "quiet")
         self._all.setToolTip(all_tooltip)
         self._all.clicked.connect(lambda _=False: self.selectAllRequested.emit())

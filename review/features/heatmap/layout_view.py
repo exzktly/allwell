@@ -200,6 +200,9 @@ class _LayoutTable(QTableWidget):
         self.setDragDropMode(QAbstractItemView.DragDrop)
         self.setDefaultDropAction(Qt.MoveAction)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
+        # Qt's corner button selects every cell, which a one-cell selection cannot: it would be a control that does
+        # nothing, and on a phone a 27 px one under the touch floor.
+        self.setCornerButtonEnabled(False)
         self.setSelectionBehavior(QAbstractItemView.SelectItems)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         # Fixed cells: the panel is sized to the grid (``_fit_table``), so a

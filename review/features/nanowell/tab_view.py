@@ -59,6 +59,7 @@ from review.features.nanowell.status_view import build_status_line
 from review.features.nanowell.sections_panel import SectionedPage
 from widgets.control_band import ControlBand
 from widgets.delayed_tooltip import DelayedToolTip
+from widgets import touch_glyph
 from ui import buttons
 
 #: The Array view's image layer, as its combo lists it.
@@ -930,7 +931,7 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     zoom_lbl = QLabel("")
     zoom_lbl.setToolTip(_ZOOM_TIP)
     in_btn = _icon_button("plus", "Zoom in", _ZOOM_IN_TIP, lambda: nwc.array_zoom(ctx, nwc.BUTTON_STEP))
-    fit_btn = _button("Fit", "Show the whole well (everything drawn).", lambda: nwc.array_fit(ctx))
+    fit_btn = touch_glyph.mark(_button("Fit", "Show the whole well (everything drawn).", lambda: nwc.array_fit(ctx)))
     one_btn = render_setting(ctx, "array_one", "_nw_one_btn")
     reg.register("_nw_zoom_out_btn", out_btn)
     reg.register("_nw_zoom_in_btn", in_btn)

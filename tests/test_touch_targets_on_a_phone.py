@@ -184,3 +184,35 @@ def test_the_check_reads_a_spin_box_s_arrows_as_its_style_lays_them_out(qtbot, q
         _settle(qapp, host)
         kinds = [f[2] for f in _findings(host)]
     assert bool(kinds) is arrows and all(k.startswith("arrows ") for k in kinds), kinds
+
+
+def test_a_one_character_field_is_a_thumb_wide_on_a_phone(qtbot, qapp):
+    """The filename schema's separator box is held to the width of one character at the desk; on a phone the touch
+    floor is its minimum, and a spin box's own editor is left to the box."""
+    from PySide6.QtWidgets import QLineEdit
+
+    from tests._touch_sizes import touch_sizes
+    from widgets.spin_box import SpinBox
+
+    sep, box = QLineEdit("_"), SpinBox()
+    sep.setFixedWidth(24)
+    host = _row(qtbot, sep, box)
+    with touch_sizes(qapp, PHONE, [host]) as unit:
+        _settle(qapp, host)
+        assert sep.width() == _floor(unit), sep.width()
+        assert box.lineEdit().minimumWidth() == 0
+
+
+def test_a_lut_s_name_is_not_squeezed_under_its_buttons(qtbot, qapp):
+    """The LUT trigger is a push button with no text of its own, so its minimum was its empty label's: a row short of
+    room squeezed "viridis" to 20 of its 64 px under the reverse and reset buttons. Its minimum is its layout's."""
+    from tests._touch_sizes import touch_sizes
+    from widgets.lut_selector import LutSelector
+
+    lut = LutSelector(lut="viridis")
+    host = _row(qtbot, lut)
+    with touch_sizes(qapp, PHONE, [host]):
+        host.resize(10, 60)
+        qapp.processEvents()
+        name = lut._trigger_name
+        assert name.width() >= name.sizeHint().width(), (name.width(), name.sizeHint().width())

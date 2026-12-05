@@ -25,6 +25,7 @@ from widgets.form_grid import FormGrid
 from widgets.overflow_row import OverflowRow
 from widgets.page_body import build_bandless_body
 from widgets.separator import build_hline_separator
+from widgets import touch_glyph
 from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP  # noqa: F401  (the dock's help strings, reached as tab_view.*)
 from review.features.image_browser.playground import controls
 from review.features.image_browser.playground.controller import (
@@ -429,7 +430,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     zin = buttons.icon_button("plus", "Zoom in", zoom_row, kind=buttons.DEFAULT)
     zin.setFixedWidth(theme.Metrics.icon_btn_w)
     zin.clicked.connect(lambda _=False: _zoom(1.25))
-    zfit = buttons.default("Fit", zoom_row)
+    zfit = touch_glyph.mark(buttons.default("Fit", zoom_row))     # a short word: a thumb wide on a phone
     zfit.clicked.connect(lambda _=False: (setattr(ctx.state.playground, "zoom", 1.0),
                                           render_playground_display(ctx)))
     zl.addWidget(zout)

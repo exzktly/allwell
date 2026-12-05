@@ -242,12 +242,13 @@ def image_table_export_movie(ctx, *, ffmpeg: str | None = None) -> None:
 
     data_dir = ctx.state.dataset.data_dir
     initial = str(Path(data_dir) / f"image_table.{opts.fmt}") if data_dir else f"image_table.{opts.fmt}"
+    suffixes = M.FORMAT_SUFFIXES.get(opts.fmt, (opts.fmt,))
     out, _ = QFileDialog.getSaveFileName(
         ctx.window, "Export movie", initial,
-        f"{M.MOVIE_FORMATS[opts.fmt]} (*.{opts.fmt})")
+        f"{M.MOVIE_FORMATS[opts.fmt]} ({' '.join(f'*.{s}' for s in suffixes)})")
     if not out:
         return
-    if Path(out).suffix.lower() != f".{opts.fmt}":
+    if Path(out).suffix.lower().lstrip(".") not in suffixes:
         out = str(Path(out).with_suffix(f".{opts.fmt}"))
 
     dlg = _progress_dialog(ctx, len(tps))

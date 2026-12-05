@@ -8430,7 +8430,7 @@ channel for every well).
 - **Output: Table | Movie** — the switch above the action strip says what
   **Generate** makes of the layout the shelf describes. **Table** (the default)
   draws it as the grid below. **Movie** plays the *same* layout over time and
-  saves it as an **MP4**, an **AVI** or an animated **GIF**; Generate then reads **Export
+  saves it as an **MP4**, an **AVI**, an animated **GIF** or a **TIFF stack**; Generate then reads **Export
   movie…**. Nothing has to be drawn first: the movie renders every frame itself
   from the shelf's layout, so you can go straight from arranging the shelf to
   Export movie…. Every cell keeps its well, channel and field and its display
@@ -8459,7 +8459,13 @@ channel for every well).
     on a Mac QuickTime, Quick Look and Keynote open no AVI at all, so use MP4
     there (VLC and IINA play either). **GIF** plays anywhere, including chat,
     but holds at most 256 colours a frame and makes much larger files, so
-    prefer MP4 for anything long.
+    prefer MP4 for anything long. **TIFF stack** writes every frame as an
+    uncompressed RGB image in one `.tif`, on ImageJ's time axis at your frames
+    per second, so Fiji opens it as a time series and plays it at that speed
+    with no compression loss. The frames are the rendered picture — LUT,
+    labels and all — not the raw measurements, so analyse the original images,
+    not this stack. The files are the largest of the four. TIFF and GIF need
+    nothing installed.
   - **MP4 and AVI need ffmpeg**, which All-Well does not ship: install it
     (`brew install ffmpeg` on a Mac, or `pip install imageio-ffmpeg` into
     All-Well's environment) and restart, and both become available. Until then

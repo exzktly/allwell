@@ -210,6 +210,94 @@ def test_a_cancelled_export_leaves_no_file(tmp_path, sources):
     assert report.status(4).startswith("Movie export cancelled")
 
 
+# ── the TIFF stack ───────────────────────────────────────────────────────────
+
+def test_a_tiff_stack_is_an_imagej_time_series_of_lossless_unpadded_frames(tmp_path, sources):
+    """Fiji opens it as frames on the time axis at the chosen rate, every pixel as
+    rendered. A writer that appended pages one at a time would be read by ImageJ
+    as channels; one that padded like H.264 would add a black row and column."""
+    import tifffile
+
+    cells = [[_cell("A01"), _cell("A02")]]
+    ctx = _ctx(cells)
+    ctx.state.image_table.cell_gap = 3          # 2·64 + 3 = 131 wide: odd, so padding would show
+    gif = tmp_path / "m.gif"
+    MV.render_movie(ctx, gif, M.MovieOptions(fmt="gif", show_time=False))
+    out = tmp_path / "m.tif"
+    report = MV.render_movie(ctx, out, M.MovieOptions(fmt="tif", fps=6, show_time=False))
+    assert report.path == out and report.frames == 3
+
+    with tifffile.TiffFile(out) as tif:
+        meta = tif.imagej_metadata
+        series = tif.series[0]
+        stack = tif.asarray()
+    assert meta["frames"] == 3 and "channels" not in meta
+    assert meta["fps"] == 6.0
+    assert "finterval" not in meta              # a playback rate, not a time between timepoints
+    assert series.axes == "TYXS"
+    gif_frames, _ = _gif_frames(gif)
+    assert stack.shape == (3, *gif_frames[0].shape) == (3, 64, 131, 3)
+    for frame, tp in zip(stack, TPS):
+        for c in (0, 1):
+            assert _centre(frame, 0, c, box=SRC, gap=3) == (GREY[tp],) * 3, tp
+
+
+def test_a_cancelled_tiff_export_leaves_no_file(tmp_path, sources):
+    ctx = _ctx([[_cell("A01")]])
+    out = tmp_path / "m.tif"
+    calls = []
+
+    def _cancel():
+        calls.append(1)
+        return len(calls) > 1
+
+    report = MV.render_movie(ctx, out, M.MovieOptions(fmt="tif"), cancelled=_cancel)
+    assert report.cancelled and report.path is None
+    assert not out.exists()
+
+
+def test_a_failed_tiff_write_leaves_no_file_and_closes_its_spool(tmp_path, monkeypatch):
+    w = M.MovieWriter(tmp_path / "x.tif", "tif", 4)
+    w.add(np.zeros((6, 7, 3), np.uint8))
+    spool = w._spool
+
+    def _boom():
+        (tmp_path / "x.tif").write_bytes(b"half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(w, "_write_tiff", _boom)
+    with pytest.raises(OSError, match="disk full"):
+        w.close()
+    assert not (tmp_path / "x.tif").exists()
+    assert spool.closed
+
+
+@pytest.mark.parametrize("typed, kept", [("movie.tiff", "movie.tiff"), ("movie.tif", "movie.tif"),
+                                         ("movie", "movie.tif"), ("movie.mp4", "movie.tif")])
+def test_the_save_dialog_keeps_a_tiff_name_and_fixes_any_other(tmp_path, monkeypatch, typed, kept):
+    seen = {}
+    monkeypatch.setattr(MV, "movie_refusal", lambda ctx: None)
+    monkeypatch.setattr(MV, "movie_options", lambda ctx: M.MovieOptions(fmt="tif"))
+    monkeypatch.setattr(MV, "movie_timepoints", lambda ctx: list(TPS))
+    monkeypatch.setattr(MV, "_progress_dialog", lambda ctx, n: None)
+
+    def _ask(parent, title, initial, filt):
+        seen["filter"] = filt
+        return str(tmp_path / typed), filt
+
+    def _render(ctx, out, opts, **kw):
+        seen["out"] = out
+        return SimpleNamespace(path=None, status=lambda fps: "")
+
+    monkeypatch.setattr(MV, "QFileDialog", SimpleNamespace(getSaveFileName=_ask))
+    monkeypatch.setattr(MV, "render_movie", _render)
+    ctx = SimpleNamespace(window=None, state=SimpleNamespace(dataset=SimpleNamespace(data_dir=str(tmp_path))),
+                          notify=SimpleNamespace(set_status=lambda m: None))
+    MV.image_table_export_movie(ctx, ffmpeg=None)
+    assert seen["out"] == str(tmp_path / kept)
+    assert seen["filter"] == "TIFF stack (ImageJ) (*.tif *.tiff)"
+
+
 # ── the time label ───────────────────────────────────────────────────────────
 
 def test_the_time_label_sits_above_the_grid_not_on_it(tmp_path, sources):
@@ -451,6 +539,22 @@ def test_ffmpeg_formats_are_greyed_and_a_saved_one_falls_back_to_gif_without_ffm
         assert not item.isEnabled()
         assert item.toolTip() == NO_FFMPEG_TIP.format(fmt=key.upper())
     assert combo.model().item(combo.findData("gif")).isEnabled()
+    assert combo.model().item(combo.findData("tif")).isEnabled()
+
+
+def test_a_saved_tiff_choice_is_kept_without_ffmpeg(qtbot):
+    from PySide6.QtWidgets import QWidget
+
+    from review.features.image_browser.image_table._output_controls import build_output_row
+    from tests._minimal_shell import minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    ctx.state.image_table.movie_fmt = "tif"
+    host = QWidget()
+    window.setCentralWidget(host)
+    build_output_row(ctx, host, has_ffmpeg=False)
+    assert ctx.state.image_table.movie_fmt == "tif"
+    assert ctx.widgets.get("_image_table_movie_fmt").currentData() == "tif"
 
 
 def test_with_ffmpeg_avi_is_offered_and_a_saved_avi_is_kept(qtbot):

@@ -8163,6 +8163,9 @@ on the plate, and read the armed scope straight off the button (*Crop scope: all
 frames*, or *Crop scope: 2 wells · all FOVs · 1 TP*). A field you never touch
 keeps meaning **all** of that field, so narrowing by well leaves every FOV and
 timepoint of those wells cropped. **Reset to all frames** widens it back.
+On a narrow window, where part of the tool row moves into its **⋯** menu, each
+scope goes there with its tool, never one without the other, and a tool that
+is switched on shows a tick in that menu.
 
 The one difference from the delete's scope is the default, and it follows from
 what each control does. A drag-delete is one gesture on one frame, so its scope

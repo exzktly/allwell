@@ -233,3 +233,68 @@ def test_render_action_row_refuses_an_id_that_is_not_in_the_row(qtbot):
     row, built = render_action_row(specs, binder, keep=("export",))
     qtbot.addWidget(row)
     assert [b.text() for b in built] == ["Reset", "Export"]
+
+
+# ── a tool and the readout that modifies it leave together; a mode tool's check reaches the ⋯ ──
+
+def _tool_row(qtbot, width):
+    """[Keep] [Tool A] [Scope A] [Tool B] [Scope B] [Edit], each 100 px, the scopes tied to their tools."""
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    widgets = {}
+    for text in ("Keep", "Tool A", "Scope A", "Tool B", "Scope B", "Edit"):
+        b = QPushButton(text)
+        b.setFixedWidth(100)
+        widgets[text] = b
+        tie = {"Scope A": "Tool A", "Scope B": "Tool B"}.get(text)
+        row.add(b, keep=text == "Keep", with_item=widgets[tie] if tie else None)
+    row.resize(width, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    return row, widgets
+
+
+def test_a_scope_leaves_the_row_exactly_when_its_tool_does(qtbot):
+    """Wrong implementation: items leaving one at a time from the end, so at a middle width *Scope B* is in the ⋯
+    while *Tool B* is still on the row (the Segmentation row's *Crop cells* with its scope hidden)."""
+    row, w = _tool_row(qtbot, 700)
+    split = []
+    for width in range(700, 120, -20):
+        row.resize(width, 40)
+        row.fit()
+        for tool, scope in (("Tool A", "Scope A"), ("Tool B", "Scope B")):
+            if w[tool].isHidden() != w[scope].isHidden():
+                split.append((width, tool, w[tool].isHidden(), scope, w[scope].isHidden()))
+    assert split == [], f"(width, tool, hidden, scope, hidden) where a scope and its tool parted: {split}"
+    assert w["Tool B"].isHidden() and w["Tool A"].isHidden(), "the sweep never narrowed the row past both tools"
+
+
+def test_with_item_must_name_an_item_of_the_row_that_may_leave(qtbot):
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    kept = row.add(QPushButton("Keep"), keep=True)
+    with pytest.raises(ValueError):
+        row.add(QPushButton("Scope"), with_item=kept)
+    with pytest.raises(ValueError):
+        row.add(QPushButton("Scope"), with_item=QPushButton("not on the row"))
+
+
+def test_a_checkable_item_s_entry_is_checkable_and_mirrors_its_check(qtbot):
+    """Wrong implementation: a plain action for every button, so an armed mode tool in the ⋯ reads exactly as an
+    unarmed one."""
+    row, buttons, _ = _row(qtbot, 360)
+    tool = buttons["Delete"]
+    tool.setCheckable(True)
+    tool.setChecked(True)
+    row._fill_menu()
+    entry = next(a for a in row.menu.actions() if a.text() == "Delete")
+    assert (entry.isCheckable(), entry.isChecked()) == (True, True)
+    entry.trigger()                                  # pressing the entry presses the tool: unarmed now
+    assert not tool.isChecked()
+    row._fill_menu()
+    entry = next(a for a in row.menu.actions() if a.text() == "Delete")
+    assert (entry.isCheckable(), entry.isChecked()) == (True, False)
+    plain = next(a for a in row.menu.actions() if a.text() == "Storage…")
+    assert not plain.isCheckable()
+

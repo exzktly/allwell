@@ -30,6 +30,8 @@ class CheckRow(QCheckBox):
     """A list item: label left, check box right, the whole row pressable."""
 
     def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        #: The host's own tip (an option's description, a greyed reason), kept apart from the name it follows.
+        self._host_tip = ""
         super().__init__(text, parent)
         self.setObjectName("CheckRow")
         # Cut short in the middle when the row is narrow, the whole text in the tooltip: a feature's name differs from
@@ -65,14 +67,22 @@ class CheckRow(QCheckBox):
         return QSize(full.width() - text + min(text, least), full.height())
 
     def setText(self, text: str) -> None:  # noqa: N802 - Qt naming
+        """Rename the row and lead its tooltip with the new name, the host's own tip still following it: the binder
+        writes the tip (description and greyed reason) before it relabels, so a relabel that dropped the tip left a
+        row greyed in that same refresh with no reason (``tests/test_a_relabelled_check_row_keeps_its_tooltip.py``)."""
         super().setText(text)
-        self.setToolTip(text)
+        self._compose_tooltip()
 
     def setToolTip(self, tip: str) -> None:  # noqa: N802 - Qt naming
         """The whole name always leads the tooltip, since the row may show it cut short; a host's own tip (an
-        option's description) follows it as a second paragraph rather than replacing it."""
-        name = self.text()
-        super().setToolTip(name if not tip or tip == name else f"{name}\n\n{tip}")
+        option's description) follows it as a second paragraph rather than replacing it, and stays through a later
+        :meth:`setText`."""
+        self._host_tip = "" if not tip or tip == self.text() else tip
+        self._compose_tooltip()
+
+    def _compose_tooltip(self) -> None:
+        name, tip = self.text(), getattr(self, "_host_tip", "")
+        super().setToolTip(f"{name}\n\n{tip}" if tip else name)
 
     def hitButton(self, pos) -> bool:  # noqa: N802 - Qt naming
         return self.rect().contains(pos)

@@ -23767,7 +23767,8 @@ Three modules, each with one job:
   left and the track at the right edge of a widget that fills the row, bound exactly as a check box is ("checkbox in a
   form, switch in an inspector row"). A group made only of check boxes is a list of check rows under All / None
   (`render_check_list`; each item a `widgets/check_row.CheckRow`, whose name, cut short in the middle on a narrow row,
-  always leads its tooltip, an option's description following it), and a `PAGE_ROW` is a list row
+  always leads its tooltip, an option's description and a greyed reason following it — the row keeps the host's tip
+  apart from its name, so a relabel from the store re-composes the tooltip rather than replacing it), and a `PAGE_ROW` is a list row
   (`widgets/list_row`). A segmented control on such a row is collapsible (`SegmentedControl.setCollapsible`): narrower
   than its segments, it shows one pop-up of them instead, the swap made once after the resize (`QTimer.singleShot`
   with the control as the call's context) because showing and hiding its children inside the resize laid the row out

@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, SCHEMA_FIELDS, parse_schema, validate_schema
 from ui import theme
 from widgets._support import set_variant
+from widgets import touch_glyph
 
 #: Human-readable label per schema field, positionally paired with
 #: ``util.schema.SCHEMA_FIELDS``. ``strict=`` on the zips below turns a dropped
@@ -153,7 +154,7 @@ class SchemaPicker(QWidget):
             outer.addWidget(self._detect_note_lbl)
 
         sep_cell = self._row(self, "Separator char")
-        self._sep_edit = QLineEdit(DEFAULT_SEP, sep_cell)
+        self._sep_edit = touch_glyph.mark(QLineEdit(DEFAULT_SEP, sep_cell))     # one character: a thumb wide on a phone
         self._sep_edit.setFixedWidth(self._sep_edit_w)
         # An empty box still separates on the default, so say which one rather
         # than substituting it invisibly — a blank field beside a readout that

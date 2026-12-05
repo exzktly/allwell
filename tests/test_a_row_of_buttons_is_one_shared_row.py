@@ -65,7 +65,10 @@ def _func_name(node) -> str | None:
 
 def _is_button_call(node) -> bool:
     """A call that makes a button with text. ``QPushButton`` / ``QToolButton`` count only when given text: one made
-    with a parent alone (``QToolButton(self)``) is a glyph of a compound control — a stepper's − and +, a chip's ✕."""
+    with a parent alone (``QToolButton(self)``) is a glyph of a compound control — a stepper's − and +, a chip's ✕.
+    A button passed through ``touch_glyph.mark(…)``, which returns it, is the button it marks."""
+    if isinstance(node, ast.Call) and _func_name(node) == "mark" and len(node.args) == 1:
+        return _is_button_call(node.args[0])
     if not (isinstance(node, ast.Call) and _func_name(node) in _BUTTON_NAMES):
         return False
     if _func_name(node) in ("QPushButton", "QToolButton"):

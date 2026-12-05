@@ -6947,6 +6947,9 @@ ROW_OF_BUTTONS_VIOLATIONS = {
                    "    lay.addWidget(buttons.default('A', p))\n    lay.addWidget(buttons.default('B', p))\n"),
     "menu_buttons": ("def build(p):\n    lay = QHBoxLayout(p)\n    lay.addWidget(make_action_menu_button('Edit', p))\n"
                      "    lay.addWidget(make_popover_button('Share', p))\n"),
+    # A button marked one glyph wide for a phone is still a button (``widgets.touch_glyph.mark`` returns it).
+    "touch_marked": ("def build(p):\n    lay = QHBoxLayout(p)\n    a = touch_glyph.mark(QPushButton('All', p))\n"
+                     "    lay.addWidget(a)\n    lay.addWidget(QPushButton('None', p))\n"),
 }
 
 

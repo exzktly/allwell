@@ -188,19 +188,23 @@ def test_the_check_reads_a_spin_box_s_arrows_as_its_style_lays_them_out(qtbot, q
 
 def test_a_one_character_field_is_a_thumb_wide_on_a_phone(qtbot, qapp):
     """The filename schema's separator box is held to the width of one character at the desk; on a phone the touch
-    floor is its minimum, and a spin box's own editor is left to the box."""
+    floor is its minimum. Only a marked field: on polish a style sheet's minimum replaces one set in code, so a floor
+    on every line edit took a 160 px field down to the floor."""
     from PySide6.QtWidgets import QLineEdit
 
     from tests._touch_sizes import touch_sizes
     from widgets.spin_box import SpinBox
 
-    sep, box = QLineEdit("_"), SpinBox()
-    sep.setFixedWidth(24)
-    host = _row(qtbot, sep, box)
+    from widgets.schema_picker import SchemaPicker
+
+    picker = SchemaPicker()
+    sep, wide, box = picker._sep_edit, QLineEdit(), SpinBox()
+    wide.setMinimumWidth(160)                       # a field a builder sized: the floor must not take it down
+    host = _row(qtbot, picker, wide, box)
     with touch_sizes(qapp, PHONE, [host]) as unit:
         _settle(qapp, host)
         assert sep.width() == _floor(unit), sep.width()
-        assert box.lineEdit().minimumWidth() == 0
+        assert (wide.minimumWidth(), box.lineEdit().minimumWidth()) == (160, 0)
 
 
 def test_a_lut_s_name_is_not_squeezed_under_its_buttons(qtbot, qapp):

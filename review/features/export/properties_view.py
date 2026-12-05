@@ -1006,19 +1006,17 @@ class ExportStyleSidebar(QWidget):
         fl = QVBoxLayout(footer)
         fl.setContentsMargins(0, sp.sm, 0, 0)
         fl.setSpacing(sp.xs)
-        # How many settings this plot is not offered, as a line that opens the list of them with each one's reason
+        # How many settings this plot is not offered, as a fold that opens the list of them with each one's reason
         # (``_refresh_not_offered_note``). The list was a tooltip, which a phone never shows: there the count was a
-        # claim with no way to see what it counted.
-        self._not_offered_label = buttons.quiet("", footer)
-        self._not_offered_label.setCheckable(True)
+        # claim with no way to see what it counted. A fold like the panel's sections, closed: a push button that
+        # toggled the list would be a command's look holding a state (``tests/test_no_state_in_a_button_label.py``).
+        self._not_offered_label = CollapsibleSection("", footer, expanded=False, animated=False, level=GROUP)
         self._not_offered_label.setVisible(False)
-        self._not_offered_list = QLabel("", footer)
+        self._not_offered_list = QLabel("", self._not_offered_label)
         self._not_offered_list.setProperty("textRole", "help")
         self._not_offered_list.setWordWrap(True)
-        self._not_offered_list.setVisible(False)
-        self._not_offered_label.toggled.connect(lambda _on: self._refresh_not_offered_note())
-        fl.addWidget(self._not_offered_label, 0, Qt.AlignLeft)
-        fl.addWidget(self._not_offered_list)
+        self._not_offered_label.addWidget(self._not_offered_list)
+        fl.addWidget(self._not_offered_label)
         # One line at any width (``render_action_row``): in a panel too narrow for all three, Export… stays and the
         # others are the ⋯ menu's, rather than Export… being pushed off the panel's right edge. The three sit at their
         # own widths at the panel's right, Export… at the end, as a foot row's commands do; they no longer share the
@@ -1618,14 +1616,11 @@ class ExportStyleSidebar(QWidget):
         absent = self._not_offered()
         if not absent:
             note.setVisible(False)
-            listing.setVisible(False)
             return
         n = len(absent)
-        # No menu on this button, so the caret in its text is its only arrow (CLAUDE.md §7.12).
-        note.setText(f"{n} setting{'s' if n != 1 else ''} not offered for this plot {'▾' if note.isChecked() else '▸'}")
+        note.setTitle(f"{n} setting{'s' if n != 1 else ''} not offered for this plot")
         listing.setText("\n".join(f"• {name}: {reason}" for name, reason in absent.items()))
         note.setVisible(True)
-        listing.setVisible(note.isChecked())
 
     def _build_bars_section(self, kit: _SectionGrid) -> None:
         """Properties → Bars: the bar width and the timepoint-group spacing.

@@ -14,15 +14,15 @@ from __future__ import annotations
 
 from typing import TypeVar
 
-from PySide6.QtWidgets import QAbstractButton
+from PySide6.QtWidgets import QWidget
 
 #: The dynamic property the touch style sheet selects on (``QToolButton[touchGlyph="true"]``).
 GLYPH = "touchGlyph"
 
-_B = TypeVar("_B", bound=QAbstractButton)
+_B = TypeVar("_B", bound=QWidget)
 
 
 def mark(button: _B) -> _B:
-    """Mark *button* as one glyph wide, and return it."""
+    """Mark *button* (or a field one character wide) as one glyph wide, and return it."""
     button.setProperty(GLYPH, True)
     return button

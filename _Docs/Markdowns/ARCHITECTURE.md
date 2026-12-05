@@ -284,8 +284,11 @@ so a menu row is never under it), so a control built later is touch-sized too.
 The floor holds in both directions. Every control's height is floored; a
 button's width is floored only when it is marked one glyph wide
 (`widgets/touch_glyph.mark`: a `‹`, a ⇪, an × or pencil icon, a swatch, an
-overflow ⋯, a folder button — `ui.buttons.set_icon` marks every button it gives
-an icon in place of text, and `IconButton` and `ColorButton` mark themselves).
+overflow ⋯, a folder button, the words Fit and All, a one-character field —
+`ui.buttons.set_icon` marks every button it gives an icon in place of text, and
+`IconButton` and `ColorButton` mark themselves). Only marked widgets, because on
+polish the style sheet's minimum also replaces one a builder set in code: a
+floor on every line edit took a 160 px field down to the floor.
 The mark is needed because the style sheet's `min-width` becomes an explicit
 minimum width, which replaces a labelled button's own minimum: the strip's
 "Dimension reduction ▾" was squeezed below its text, and `ui/phone_fit`, which
@@ -7705,9 +7708,12 @@ own reason (the draw-order lists, whose specs show the one that matches the repl
 row is hidden.
 
 The footer says how many settings the figure's current view is not offered
-(`_refresh_not_offered_note`), as a line that opens, when pressed, the list of
+(`_refresh_not_offered_note`), as the title of a closed fold whose body lists
 each with its reason, so a missing control has an answer that does not need the
-source. It is a press rather than a tooltip because a phone has no hover. The
+source. It is a fold rather than a tooltip because a phone has no hover, and a
+fold rather than a checkable button because a button's look is a command's
+(`tests/test_no_state_in_a_button_label.py`). It is not one of the panel's
+sections, and the panel's own lists of sections leave it out. The
 panel's sections are `CollapsibleSection(level=GROUP)`: they sit under its
 *Figure style* heading, so their titles are set at body size and rank below it,
 where a card's own fold (`level=SECTION`, the default, as the Analyze form's

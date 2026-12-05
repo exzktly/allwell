@@ -2053,10 +2053,10 @@ QPushButton, QComboBox {{ padding-left: {md}px; padding-right: {md}px; }}
    either side. */
 QPushButton[touchGlyph="true"] {{ min-width: {floor - 2 * md - 2}px; }}
 QToolButton[touchGlyph="true"] {{ min-width: {floor - 2 * Metrics.toolbtn_pad_h - 2}px; }}
-/* A line edit's own minimum is a few characters, so a floor under it squeezes nothing: a one-character field (a
-   filename's separator) is a thumb wide. Not a spin box's editor, which is the box's size. */
-QLineEdit {{ min-width: {floor - 2 * Metrics.input_pad_h - 2}px; }}
-QAbstractSpinBox QLineEdit {{ min-width: 0px; }}
+/* A field one character wide (a filename's separator) is marked the same way, and is a thumb wide. Only marked
+   ones: on polish the style sheet's minimum replaces one a builder set in code, so a floor on every line edit took a
+   160 px field down to 49. */
+QLineEdit[touchGlyph="true"] {{ min-width: {floor - 2 * Metrics.input_pad_h - 2}px; }}
 /* A spin box's arrows are half its height by construction, so no floor makes them a thumb's size. On a phone the
    box is the target: a tap types the value with the keyboard, the way a phone's own number fields work, and the
    arrows and the room reserved for them are gone. A value worth stepping is a ``widgets.stepper.Stepper``, whose

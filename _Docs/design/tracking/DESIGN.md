@@ -1,5 +1,11 @@
 # The Tracking page: visual design
 
+> **Names.** Where a file, column or value name here differs from
+> `_Docs/Markdowns/CELL_TRACKING_TRACKER.md` §5.3, the tracker is correct: it was
+> revised after a code review (`_links` and `_exchange` files, `n_cells`,
+> `span_frames`, `corrected_row_px` / `corrected_col_px`, the `start` and `fate`
+> values). The layouts and interactions described here are unchanged.
+
 This is the visual design for the **Tracking** page of Review and for the **track viewer** that opens beside it.
 It is the companion of `_Docs/Markdowns/CELL_TRACKING_TRACKER.md` §5.9 (the page) and §5.10 (the viewer): that
 document says what the page computes, this one says what it looks like, what every control is called, and what

@@ -311,7 +311,7 @@ repository code; the numbers are from the 4-core container.
 | What | Result |
 |---|---|
 | Cells, tracks, lineages, deepest generation | 25,378 cells; 725 tracks; 259 lineages; generation 4 |
-| Fates | 363 `present at end`, 233 `divided` (each with exactly two daughters), 60 `left the field`, 69 `lost` |
+| Fates | 363 `present_at_end`, 233 `divided` (each with exactly two daughters), 60 `left_field`, 69 `lost` |
 | Whole cell cycles (born and divided inside the movie) | 119, median 34 frames, quartiles 29.5 and 42 |
 | Tracks one frame long | 34 of 725 |
 | Deriving the track columns and the per-track table | 0.12 s for this field; 0.9 s for 406,048 cells (16 copies), about one well of nine dense fields over 48 timepoints |
@@ -478,60 +478,95 @@ this layout next to a standard dataset's and a nanowell run's.
 
 | File | Written by | Holds |
 |---|---|---|
-| `out/tracks/<WELL>_cells.csv.gz` | the tracking step | One row per cell, keyed `(fov, timepoint, nucleus_id)`: the link and the track columns below |
+| `out/tracks/<WELL>_links.csv.gz` | the tracking step | One row per cell, keyed `(fov, timepoint, nucleus_id)`: the link and the track columns below |
 | `out/tracks/<WELL>_tracks.csv.gz` | the tracking step | One row per track (§5.9) |
-| `out/tracks/<WELL>_record.json` | the tracking step | Per field: status, drift per frame, tiling grid, counts; and the key and provenance (below) |
-| `out/tracks/<WELL>_export.zip` | the tracking step | The exchange formats (§5.7) |
+| `out/tracks/<WELL>_record.json` | the tracking step | What made the tracks, per-field status and digests, and what every column means (below) |
+| `out/tracks/<WELL>_exchange.zip` | the tracking step | The exchange formats for other tools (§5.7) |
 | `out/tracks/<WELL>_edits.json` | Review, when corrections come back (§5.8) | The corrections. The tracking step never reads or writes it |
+| `pipeline_info.json`, block `tracking` | the pipeline | For the plate: format version, mode, model, drift setting, frame interval. Lets a reader tell a tracked dataset from an untracked one without listing a folder, as the `nanowell` block does |
 
 Why separate files rather than new columns in the per-cell CSV: re-tracking
-rewrites every `track_id` in a field, and doing that in the measurements file
-would mean rewriting measurements to change linking. The measurements stay
-untouched, the tracks can be replaced on their own, and a dataset with no
-`out/tracks/` is plainly untracked. The user chose this (decision 6).
+or a correction rewrites every `track_id` in a field, and doing that in the
+measurements file would mean rewriting measurements to change linking. The
+measurements stay untouched, the tracks can be replaced on their own, and a
+dataset with no `out/tracks/` is plainly untracked. The user chose this
+(decision 6). A nanowell run does the opposite for its `nw_q`, `nw_r`
+columns, and is right to: a cell's nanowell is fixed when it is measured.
 
-Columns of `<WELL>_cells.csv.gz`:
+The files follow conventions the dataset already has, so nothing here is a
+new idea to learn: compressed CSV as the per-cell table is (`util/csv_gz`);
+`format_version` as `util/acquisition_record.py` names it; JSON written with
+`util/json_write.write_json_atomic`; staleness by a digest of
+`CRC-32:size` read from the zip directory, as
+`pipeline/nanowell_identity.py::inputs_digest` does; no `well` column, the
+file name carries the well, so Merge plates can rename a well without
+rewriting rows. `out/tracks/<WELL>_*` is **the current result** for the
+well; keeping several results side by side is not supported and would be a
+subfolder per result if it ever were.
 
-| Column | Meaning |
-|---|---|
-| `fov`, `timepoint`, `nucleus_id` | The cell, exactly as the per-cell CSV names it (strings for `fov` and `timepoint`, integer `nucleus_id`) |
-| `prev_nucleus_id` | **The link itself**: the `nucleus_id`, in the field's previous timepoint, of the cell this one came from; empty where a track starts. Two cells sharing one value are the daughters of a division |
-| `track_id` | The cell's track. **Unique within the well**, numbered across its fields, so `(well, track_id)` identifies a track |
-| `parent_track_id` | The track this one divided from; empty for a track with no parent |
-| `root_track_id` | The first ancestor's track: one value per lineage |
-| `generation` | Divisions between the root and this track |
-| `track_n_frames` | How many timepoints the track covers |
-| `track_complete` | Whether the track runs from the field's first timepoint to its last |
-| `track_row`, `track_col` | The cell's centroid with the field's drift shift applied; what motility is computed from (§5.9) |
-| `step_px` | Distance from the track's previous frame, on those positions; empty on a track's first frame |
+Columns of `<WELL>_links.csv.gz`:
 
-`prev_nucleus_id` is the only column that is data; every other column is
-derived from it by one function, `pipeline.track_tables.derive_track_columns`
-(row C7). The step uses that function to write the file and Review uses it to
-re-derive the columns after corrections, so the two cannot drift apart.
+| Column | Stored or derived | Meaning |
+|---|---|---|
+| `fov`, `timepoint`, `nucleus_id` | key | The cell, exactly as the per-cell CSV names it (strings for `fov` and `timepoint`, integer `nucleus_id`) |
+| `prev_timepoint`, `prev_nucleus_id` | **stored** | **The link**: the cell this one came from, in the same field. Both empty where a track starts. `nucleus_id` is only unique within one frame, so the timepoint is part of the link; it is normally the previous timepoint and may be earlier after a correction. Two cells sharing one link are the daughters of a division |
+| `corrected_row_px`, `corrected_col_px` | **stored** | The cell's centroid with the field's drift shift applied; what motility is computed from (§5.9) |
+| `track_id` | derived | The cell's track. **Unique within the well**, numbered across its fields, so `(well, track_id)` identifies a track |
+| `parent_track_id` | derived | The track this one divided from; empty for a track with no parent |
+| `root_track_id` | derived | The first ancestor's track: one value per lineage |
+| `generation` | derived | Divisions between the root and this track |
+| `track_n_cells` | derived | How many cells (timepoints with a cell) the track has |
+| `spans_movie` | derived | Whether the track runs from the field's first timepoint to its last |
+| `step_px` | derived | Distance from the track's previous cell, on the corrected positions; empty on a track's first cell |
 
-`<WELL>_record.json` holds, per field: `status` (`tracked`, `split at gap`,
-`tiled`, `skipped` with the reason, `failed` with the error), the drift shift
-per frame, the tiling grid and overlap, the count of two-parent conflicts and
-of cells the linker left unlinked; and for the well, the **key** and the
-provenance (mode, model name, hash of the weights file, Trackastra version,
-drift correction on or off, frame interval).
+Empty means missing: `<NA>` for ids, NaN for numbers, never 0. Every derived
+column comes from the stored ones through one function,
+`pipeline.track_tables.derive_track_columns` (row C7). The step uses it to
+write the file and Review uses it to re-derive after corrections, so the two
+cannot drift apart. A track has one parent: merges are not representable,
+and the plan does not pretend otherwise.
 
-**The key** is the ordered list, per field, of each `_labels` member of
-`<WELL>_out.zip` with its CRC-32 and uncompressed size, read from the zip's
-directory (`zipfile.ZipInfo.CRC`, `.file_size`), together with the mode, model,
-weights hash, version and drift setting. Reading a zip's directory costs
-milliseconds and no decompression, so the key can be recomputed every time a
-well is loaded. It answers three questions with one comparison
-(`pipeline.track_tables.key_matches`):
+**One timepoint index.** Wherever a frame number is needed (spans, lags,
+exported `t`, node ids) it is the timepoint's position in **the well's**
+ordered list of timepoints, the union over its fields. A field missing a
+timepoint keeps the hole, so a span or a lag means the same thing in every
+field, nothing downstream silently closes a gap, and a timepoint added later
+does not renumber the ones before it.
+
+`<WELL>_record.json` is written so the folder explains itself:
+
+- `format_version`, `well`, and `timepoints` (the well's ordered list).
+- `provenance`: mode, model, hash of the weights file, Trackastra version,
+  drift correction on or off, frame interval in minutes.
+- `parameters`: `edge_margin_px`, `tile_max_cells`, `node_id_base`, and the
+  sign convention of the drift shifts, the numbers that decide `fate`,
+  tiling and exported ids.
+- `columns`: for each column of the two tables, whether it is stored or
+  derived, its unit, and one sentence.
+- `fields`: per field, `status` (`tracked`, `split_at_gap`, `tiled`,
+  `skipped` with the reason, `failed` with the error), its `timepoints`,
+  `gaps`, the drift shift per frame, the tiling grid and overlap, the counts
+  of two-parent conflicts and of unlinked cells, and **`labels_digest`**.
+
+**The key.** A field's `labels_digest` is a short hash of, for each of its
+`_labels` members in timepoint order, `timepoint:CRC-32:size`, read from the
+zip directory with nothing decompressed. The member's *name* is left out on
+purpose: Merge plates renames every member when it moves a well, and the
+pixels are what the tracks describe. The digest, with the provenance,
+answers three questions (`pipeline.track_tables.field_is_current`):
 
 - *Is this field up to date?* On a resumed run, the step skips it.
-- *Are these tracks stale?* Review recomputes the label part from the archive
-  it has and, on a mismatch, does not join the tracks and says why
-  (CLAUDE.md §7.7 #3). The list is ordered and complete on purpose: a Subset
-  that removes timepoints leaves every remaining CRC unchanged, and only the
-  list itself shows the tracks now describe a different movie.
+- *Are these tracks stale?* Review recomputes each field's digest from the
+  archive it has. A field that does not match is not joined, and Review says
+  why (CLAUDE.md §7.7 #3). Staleness is per field, so one re-segmented field
+  does not hide a well's other tracks. The digest covers the ordered list:
+  a Subset that removes timepoints changes it even though every remaining
+  image is untouched.
 - *What made these tracks?* Provenance for a methods section.
+
+When the archive is not on this machine the tracks cannot be checked. They
+are joined and marked **unverified**, which the page shows; absence of
+evidence is not staleness.
 
 ### 5.4 Wiring into a remote run
 
@@ -620,6 +655,15 @@ all of them set.
   joined there, by a projector in `review/data/track_join.py`, so both load
   paths get them and **the parquet cache needs no new key**: it never holds a
   track column.
+- **The projector only merges.** Projectors also run on every narrow read,
+  on frames nothing caches (`review/data/narrow_rows.py`), so reading and
+  deriving inside one would repeat for every plate-wide aggregate. The work
+  is done once per well by `review/data/track_store.py::load_well_tracks`,
+  which reads the files, checks the digests, applies corrections, derives
+  the columns and the per-track table, and keeps the result in a memo keyed
+  on the size and modification time of the files it read. The projector, the
+  Tracking page and the viewer all read that one object, so the page's
+  per-track table is the corrected one wherever corrections exist.
 - The projector declares the columns it reads (`columns=`), because an
   undeclared projector makes every narrow read fall back to the whole frame
   (`tests/test_narrow_rows.py`).
@@ -635,7 +679,7 @@ all of them set.
   form, which the record stores. Uneven spacing is reported.
 - **Datasets tools.** None of them carries a file it does not know, so today
   each would silently drop `out/tracks/`. Row C6: Merge plates carries a
-  well's tracking files with the well; Subset carries them only when the
+  well's tracking files, corrections included, under its new well name; Subset carries them only when the
   subset keeps every field and timepoint of the well, and otherwise drops them
   and says so in its log; Concatenate drops them and says so, because joining
   two movies makes a new movie nobody tracked; Validate & Repair reports each
@@ -657,7 +701,7 @@ section is unavailable and says that nanowell runs are not tracked
 ### 5.7 Export
 
 GEFF and the Cell Tracking Challenge track table (`man_track.txt` per field),
-written as `out/tracks/<WELL>_export.zip` on the remote and fetched with the
+written as `out/tracks/<WELL>_exchange.zip` on the remote and fetched with the
 well's other tracking files. Exporting
 relabelled CTC mask stacks is left out of the first version: they duplicate the
 `_labels` images and are large.
@@ -687,36 +731,45 @@ corrections back. All-Well has no editing tools of its own.
 **The edits file.**
 
 - **The tracker's files are never edited.** Corrections live in
-  `out/tracks/<WELL>_edits.json`: the label part of the key they were made
-  against, and an ordered list of operations.
+  `out/tracks/<WELL>_edits.json`: a `format_version` and an ordered list of
+  operations. Reading and writing it is `review/persistence/track_edits.py`,
+  as every file Review writes into a dataset has its module there; applying
+  it is pure and lives in `review/domain/track_edits.py`.
 - **Three operations, each addressing cells, not tracks**, as
   `(fov, timepoint, nucleus_id)`: `cut` (remove the link into a cell), `link`
   (make one cell the predecessor of another; the two may be more than one
   timepoint apart, which the prototype showed an editor producing), and
   `delete` (take a cell out of tracking). A division is two `link`s to one
   parent. `track_id` is never stored: it is derived and changes whenever a
-  link does.
-- **Review applies them on load**, in the tracks projector (§5.5): tracker
+  link does. The same addressing is where a later per-track note or label
+  would go (an `annotate` operation on a cell of the track); none is built
+  now, and a reader ignores an operation it does not know and counts it.
+- **Each operation carries the checksum of the frames its cells are in**
+  (the `CRC-32:size` of those `_labels` images). It is applied only while
+  those frames are unchanged. So adding timepoints to a movie keeps every
+  correction, and re-segmenting one frame drops only the corrections that
+  touch it.
+- **Review applies them on load**, in `load_well_tracks` (§5.5): tracker
   links plus operations give the final links, the columns are derived by
-  `derive_track_columns`, and a `track_edited` column marks every track an
-  operation touched. For a well with edits the per-track table is recomputed
-  from the final links (0.9 s for a dense well, §3) and not read from the
-  step's file.
+  `derive_track_columns`, a `track_edited` column marks every track an
+  operation touched, and the per-track table is recomputed from the final
+  links (0.9 s for a dense well, §3).
 - **Re-tracking keeps the edits.** An operation that no longer applies to the
-  new links (its cells are no longer linked that way, or are gone) is left out
-  and counted; Review reports "*n* of *m* corrections no longer apply".
-- **New masks make them stale.** When the archive's label part no longer
-  matches the edits file's, the edits are not applied and Review says so.
+  new links, or whose frames changed, is left out and counted; Review reports
+  "*n* of *m* corrections no longer apply".
 
 **Out.** *Correct tracks…* on the Tracking page sends **one field of one
-well**, the focused track's field. It writes a bundle folder:
+well**, the focused track's field. It writes a bundle folder under
+`out/.aw_roundtrip/` — a hidden working folder like the dataset's other
+`.aw_*` folders, which no Datasets tool carries and no fetch touches; only
+the edits file is kept:
 
 | File | Holds |
 |---|---|
 | `nuclear.tif` | The field's raw nuclear frames, `(T, Y, X)` |
 | `labels.tif` | The field's label stack, `(T, Y, X)`, the `_labels` images unchanged |
 | `links.csv` | One row per cell: `node_id`, `t`, `y`, `x`, `nucleus_id`, `parent_node_id`, with the current links (tracker plus edits) |
-| `bundle.json` | Well, field, timepoint tokens in order, the label part of the key, and the bundle format version |
+| `bundle.json` | `format_version`, well, field, the well's timepoint tokens in order, each frame's checksum, and `node_id_base` |
 
 and starts Motile Tracker with All-Well's launcher script and the bundle path.
 `node_id` is `timepoint index × 1,000,000 + nucleus_id` (§5.7), so every node
@@ -792,11 +845,12 @@ current.
 
 | Column | Meaning |
 |---|---|
-| `well`, `fov`, `track_id`, `parent_track_id`, `root_track_id`, `generation` | As in the per-cell file |
-| `first_timepoint`, `last_timepoint`, `n_frames` | The track's span |
-| `start` | Why the track begins: `first frame`, `born` (a daughter of a division), `after gap` (decision 8), or `appeared` (anything else: entered the field, or a missed link) |
-| `fate` | Why the track ends: `divided` (two daughters), `present at end`, `before gap`, `left the field` (its last position is within a margin of the field's edge), or `lost` (anything else: a missed link, a missed segmentation, or death, which the first version cannot tell apart and does not claim to) |
-| `cycle_frames` | The track's length, **only** when `start` is `born` and `fate` is `divided`: a whole cell cycle seen from one division to the next. Empty otherwise |
+| `fov`, `track_id`, `parent_track_id`, `root_track_id`, `generation` | As in the links file. The key is `track_id`, unique in the well |
+| `first_timepoint`, `last_timepoint` | The tokens of the track's first and last cell |
+| `n_cells`, `span_frames` | How many cells the track has, and how many timepoints of the well it spans (last index minus first, plus one). They differ only when a correction linked across a missing frame |
+| `start` | Why the track begins: `first_frame`, `born` (a daughter of a division), `after_gap` (decision 8), or `appeared` (anything else: entered the field, or a missed link) |
+| `fate` | Why the track ends: `divided` (two daughters), `present_at_end`, `before_gap`, `left_field` (its last position is within a margin of the field's edge), or `lost` (anything else: a missed link, a missed segmentation, or death, which the first version cannot tell apart and does not claim to) |
+| `cycle_frames` | The track's `span_frames`, **only** when `start` is `born` and `fate` is `divided`: a whole cell cycle seen from one division to the next. Empty otherwise |
 | `path_px`, `net_px` | Distance travelled along the track and from its first position to its last, on drift-corrected positions |
 | `mean_step_px` | Mean distance per frame, over consecutive frames only |
 | `straightness` | `net_px / path_px`; empty when the track did not move |
@@ -805,12 +859,15 @@ Lengths are stored in pixels and frames, because those are what the step
 knows. Review converts to µm when the dataset's acquisition record carries a
 pixel size (`util/acquisition_record.py`, `pixel_size_um`) and to hours when
 the frame interval is recorded (row C5), and labels the axis with the unit it
-actually used; a figure never mixes the two.
+actually used; a figure never mixes the two. A duration (a cycle, a track's
+length) is the difference between its last and first cells'
+`timepoint_hours` whenever the per-cell CSV has them, so an unevenly spaced
+movie gives true hours; the single interval is used only when it does not.
 
 **Positions are drift-corrected.** The centroids in the per-cell CSV are in
 image coordinates, so a path or a displacement computed from them would
 include the stage's drift. The tracks file therefore carries, per cell, the
-corrected position (`track_row`, `track_col`: the centroid with the field's
+corrected position (`corrected_row_px`, `corrected_col_px`: the centroid with the field's
 recorded shift applied). Motility is computed from those two columns and from
 nothing else.
 
@@ -937,18 +994,19 @@ reason, here and at the site).
 | B7 | Cells Trackastra leaves out of its graph get their rows from the masks, as tracks of length one | todo | probe: 3 of 1,069 cells on 20 frames (§3) |
 | B8 | `python -m pipeline.tracking`: the command line for one well, its exit codes and its progress lines | todo | |
 | C7 | `derive_track_columns`: every track column from `prev_nucleus_id` alone | todo | prototype §3 |
-| C1 | `<WELL>_cells.csv.gz`: columns of §5.3, atomic write, exact round trip | todo | |
-| C9 | `track_row` / `track_col` / `step_px` from drift-corrected positions | todo | |
+| C1 | `<WELL>_links.csv.gz`: columns of §5.3, atomic write, exact round trip | todo | |
+| C9 | `corrected_row_px` / `corrected_col_px` / `step_px` from drift-corrected positions | todo | |
 | C8 | `<WELL>_tracks.csv.gz`, the per-track table, from the same module | todo | columns in §5.9; prototype §3 |
 | C10 | `<WELL>_record.json`: per-field status, drift, grid, counts, provenance; written last | todo | |
-| C2 | The key from the zip directory (member, CRC-32, size, in order) plus mode, model, weights hash, version, drift; one comparison | todo | |
-| C3 | Review joins the tracks through a cache projector, on both load paths, with its columns declared | todo | |
-| C4 | Stale or unreadable tracks are not joined and the reason is recorded per well and shown | todo | |
+| C2 | The key: a per-field digest of `timepoint:CRC-32:size` from the zip directory, no member name, plus the provenance; registered as a reuse decision | todo | |
+| C11 | `tracking` block in `pipeline_info.json` | todo | |
+| C3 | Review joins the tracks through a cache projector that only merges; `load_well_tracks` does the work once per well and memoises it | todo | |
+| C4 | A stale field is not joined, an unreadable or newer file is named, and a well whose archive is absent is joined as unverified | todo | |
 | C5 | Frame interval: from `timepoint_hours`, else the acquisition record, else the form; uneven spacing reported | todo | |
 | C6 | Subset, Concatenate, Merge plates and Validate & Repair with `out/tracks/` present | todo | |
 | D1 | The pipeline tracks each well before sealing it, through `pipeline/tracking_launch.py`, in a subprocess | todo | |
 | D2 | `--track_python` resolved by the launch guard; an unready env leaves the well measured and marked skipped | todo | |
-| D3 | One well tracked at a time; a stopped or suspended run leaves whole tracking files or none | todo | |
+| D3 | One well tracked at a time, with the GPU cache released first; a stopped or suspended run leaves the well unsealed with whole tracking files or none | todo | |
 | D4 | Progress lines and a *Tracking* stage on the run dashboard | todo | |
 | D5 | Fetch the well's tracking files with the well, and delete them with it in a batched run | todo | |
 | D6 | Resume skips a field whose key matches; an incremental run re-tracks the wells it processes | todo | |
@@ -956,8 +1014,8 @@ reason, here and at the site).
 | D8 | Tracking options are not in the settings digest; the launch command stays inside its length limit with every flag set | todo | |
 | E1 | Analyze form section, remote-only, unavailable for nanowell runs, refused on a local run | todo | |
 | E2 | The form says how many already-analysed wells will not be tracked, and that Force re-runs them | todo | |
-| F1 | `<WELL>_export.zip`: GEFF per field and CTC track tables, no mask copy | todo | |
-| F2 | Node ids encode `(timepoint index, nucleus_id)` and decode back exactly; a field whose ids would not fit is refused | todo | prototype §3 |
+| F1 | `<WELL>_exchange.zip`: GEFF per field and CTC track tables, no mask copy | todo | |
+| F2 | Node ids encode `(well timepoint index, nucleus_id)` with the base recorded in every file that uses it, and decode back exactly; a field whose ids would not fit is refused | todo | prototype §3 |
 | H1 | `start` and `fate` for every track, from the links, the gap marks and the field's edge | todo | prototype §3 |
 | H2 | Path, net displacement, mean step, straightness and mean squared displacement, on corrected positions, consecutive frames only, vectorised | todo | prototype §3 |
 | H3 | `cycle_frames` only for a track that is born and divides; counts of complete and incomplete cycles | todo | prototype §3 |
@@ -980,7 +1038,7 @@ reason, here and at the site).
 | K3 | *Open in Segmentation* at the current timepoint; `tracking.show_track` service; *Show track* in Scatter's cell viewer | todo | |
 | K4 | Loading off the GUI thread, bounded cache, an abandoned load never paints; missing images named | todo | |
 | K5 | Scrubber and Traces view follow each other | todo | |
-| L1 | The edits file: format, the three operations, applying them to a link table | todo | |
+| L1 | The edits file: format, the three operations with per-operation frame checksums, applying them to a link table | todo | |
 | L2 | The projector applies edits, marks `track_edited`, recomputes the per-track table, and counts edits that no longer apply or are stale | todo | |
 | L3 | Bundle writer: `nuclear.tif`, `labels.tif`, `links.csv`, `bundle.json` for one field | todo | |
 | L4 | The launcher script that runs inside Motile Tracker's environment | todo | calls verified §3 |
@@ -1031,7 +1089,7 @@ reason, here and at the site).
 - C3: open a tracked dataset twice, so the second open is served by the
   parquet cache, and assert the track columns are there both times.
 - H1–H3 are pure logic on hand-built link tables, in the fast lane. H1: one
-  track of each `start` and each `fate`, with the `left the field` track ending
+  track of each `start` and each `fate`, with the `left_field` track ending
   one pixel inside the margin and a `lost` track one pixel outside it. H2: a
   track along a known path (a 3-4-5 triangle) so path, net and straightness
   have exact values, a field with a non-zero drift shift so that reading the
@@ -1164,19 +1222,38 @@ find each symbol by name.
 - **Cell address.** `(fov: str, timepoint: str, nucleus_id: int)` within a
   well, the same values as the per-cell CSV's columns.
 - **Timepoint order.** `util.timepoint.sort_key` on the token. The *timepoint
-  index* of a cell is its timepoint's position in its **field's** ordered list
-  of timepoints that have a `_labels` image.
+  index* of a cell is its timepoint's position in **the well's** ordered list
+  of timepoints (the union, over the well's fields, of timepoints that have a
+  `_labels` image). It is the only frame number used anywhere.
 - **Link table.** A `pandas.DataFrame` with columns `fov, timepoint,
-  nucleus_id, prev_nucleus_id` (nullable `Int64`), one row per cell.
-- **Node id.** `timepoint_index * 1_000_000 + nucleus_id`
-  (`pipeline.track_tables.NODE_ID_BASE = 1_000_000`).
+  nucleus_id, prev_timepoint, prev_nucleus_id` (the last nullable `Int64`,
+  `prev_timepoint` a nullable string), one row per cell.
+- **Node id.** `timepoint_index * node_id_base + nucleus_id`, with
+  `pipeline.track_tables.NODE_ID_BASE = 1_000_000` as the base written today.
+  The base is recorded in the record, in `bundle.json` and in the GEFF's
+  metadata, and every decoder reads it from the file, never from the
+  constant.
+- **Naming in a feature package.** `test_architecture_contracts.py::
+  test_feature_module_naming` accepts `controller.py`, `renderer.py`,
+  `collect.py`, `state.py`, `worker.py`, `callbacks.py`, `controls.py`,
+  `*_view.py`, `*_panel.py`, `*_compute.py`, `view_state_io.py`, or a leading
+  underscore. Any other helper in `review/features/tracking/` starts with an
+  underscore.
+- **Test file names.** Tests of the feature package are
+  `tests/test_tracking_*.py`, which is the glob the build profile removes
+  with the feature. Tests of `pipeline/` and `review/data/` code are
+  `tests/test_track_*.py` (`test_track_tables.py`, `test_track_step.py`,
+  `test_track_launch.py`, `test_track_join.py`, `test_track_edits.py`) and
+  must survive the feature's removal.
 - **Module homes.** `pipeline/track_tables.py` (pure tables: derive, per-track
   table, key, node ids, file readers and writers; numpy and pandas only),
   `pipeline/tracking.py` (the step: reading stacks, drift, tiling, linking;
   the `-m` entry point), `pipeline/tracking_launch.py` (what the pipeline
-  calls), `review/data/track_join.py` (the projector),
-  `review/domain/track_edits.py` (edits, Qt-free), `review/features/tracking/`
-  (the page, the viewer, the round trip).
+  calls), `review/data/track_store.py` (load, check, correct, derive, memo),
+  `review/data/track_join.py` (the projector), `review/domain/track_edits.py`
+  (applying edits, pure), `review/persistence/track_edits.py` (reading and
+  writing the edits file), `review/features/tracking/` (the page, the viewer,
+  the round trip).
 
 ### 9.2 Environment (A)
 
@@ -1197,15 +1274,20 @@ to `1.0.0`; the pin test fails. *Review:* nothing else in the file moved.
 to the version pins. Do **not** add them to `CELLPOSE_IMPORTS`. Add
 `TRACKING_IMPORTS = ("trackastra", "motile", "torch", "pandas", "skimage")`
 and a shell helper `aw_track_env_ready <prefix>` in `CONDA_ENV_SHELL_HELPERS`
-that succeeds only when `<prefix>/bin/python` imports all of them **and** the
-self-test marker of row A5 exists and is not older than the env's
-`.pip_cellpose_done` marker. *Tests:* `tests/test_remote_env_readiness.py`
-pattern (run the helper in bash against stub pythons and marker files): ready
-with imports and marker; not ready without the marker; not ready with a
-marker older than the pip marker; and a test that `CELLPOSE_IMPORTS` contains
-neither module. *Break it:* make the helper ignore the marker; the
-"no marker" case fails. *Review:* a host bootstrapped before this change
-still runs Cellpose (the Cellpose readiness helper is untouched).
+(beside `aw_env_ready` and `aw_cellpose_env_ready`; read how those use the
+markers under `~/.allwell-staging/`) that succeeds only when
+`<prefix>/bin/python` imports all of them **and** the self-test marker of row
+A5 exists and names the Trackastra and Torch versions that interpreter
+imports now. The marker is compared with what is installed, not with another
+marker's age, so a reinstall that changes either version makes the env not
+ready until the self-test has passed again. *Tests:*
+`tests/test_remote_env_readiness.py` pattern (run the helper in bash against
+stub pythons and marker files): ready with imports and a matching marker; not
+ready without the marker; not ready when the marker names another Trackastra
+version; and a test that `CELLPOSE_IMPORTS` contains neither module. *Break
+it:* make the helper ignore the marker; the "no marker" case fails. *Review:*
+a host bootstrapped before this change still runs Cellpose (the Cellpose
+readiness helper is untouched).
 
 **A4 — weights.** *Files:* `services/remote_bootstrap.py` (a step after
 `install_cellpose_deps`), `pipeline/tracking.py`. Constants in
@@ -1264,34 +1346,39 @@ no version literal, no "previously".
 All of this is pure and runs in the fast lane. Test file:
 `tests/test_track_tables.py` unless a row names another.
 
-**C7 — `derive_track_columns(links, n_timepoints_by_fov) -> DataFrame`.**
-Input: a link table (§9.1) plus, per field, the ordered timepoint list.
-Output: the input rows with `track_id, parent_track_id, root_track_id,
-generation, track_n_frames, track_complete` added. Rules: a cell continues
-its predecessor's track when it has a predecessor and that predecessor has
-exactly one successor; otherwise it starts a track, whose parent is the
-predecessor's track when there is a predecessor (a division, or a link across
-more than one timepoint that is not a simple continuation is still a
-continuation if the predecessor has one successor). `track_id` is numbered
-from 1 in order of `(fov order, first timepoint index, nucleus_id)`, across
-all fields of the well. Empty parent is `<NA>`, not 0. `track_complete` is
-true when the track's first and last timepoints are the field's first and
-last. *Tests:* a hand-built table with rows deliberately **not** in time or
-id order, containing: a simple track; a division (two cells sharing a
-`prev_nucleus_id`) whose daughters divide again (generation 2,
-`root_track_id` of the first ancestor); two fields that reuse the same
-`nucleus_id`s (track ids must not collide); a cell with no link at all
-(a track of one frame); a link that skips a timepoint. Assert the exact
-`track_id` of named cells. Then change one `prev_nucleus_id` and assert the
-ids on both sides of it change. *Break it:* number tracks per field from 1;
-the two-field case fails. *Review:* no Python loop over tracks that is
-quadratic; 400,000 rows must take about a second (add a timing test with a
-generous bound of 10 s on 400,000 synthetic rows, since §3 measured 0.7 s).
+**C7 — `derive_track_columns(links, well_timepoints) -> DataFrame`.**
+Input: a link table (§9.1) and the well's ordered timepoint list. Output: the
+input rows with `track_id, parent_track_id, root_track_id, generation,
+track_n_cells, spans_movie` added. A cell's predecessor is the row with its
+`fov`, `prev_timepoint` and `prev_nucleus_id`; a link naming a cell that is
+not in the table is an error that names the cell. Rules: a cell continues
+its predecessor's track when the predecessor has exactly one successor;
+otherwise it starts a track, whose parent is the predecessor's track when
+there is a predecessor. A link across a missing timepoint follows the same
+rules. `track_id` is numbered from 1 in order of `(fov order, first
+timepoint index, nucleus_id)`, across all fields of the well. Empty parent
+is `<NA>`, not 0. `spans_movie` is true when the track's first and last
+timepoints are its **field's** first and last. *Tests:* a hand-built table
+with rows deliberately **not** in time or id order, containing: a simple
+track; a division (two cells sharing a link) whose daughters divide again
+(generation 2, `root_track_id` of the first ancestor); two fields that reuse
+the same `nucleus_id`s **at the same timepoints** and hold **different
+numbers of tracks, the larger first** (so per-field numbering collides and
+is detected); the same `nucleus_id` at two different timepoints of one field
+belonging to different tracks (so a link read without its timepoint picks the
+wrong cell); a cell with no link (a track of one cell); a link that skips a
+timepoint. Assert the exact `track_id` of named cells. Then change one link
+and assert the ids on both sides of it change. *Break it:* number tracks per
+field from 1 (the two-field case fails); and separately, resolve the
+predecessor by `prev_nucleus_id` alone (the reused-id case fails). *Review:*
+no Python loop over tracks that is quadratic; 400,000 rows take about a
+second (a timing test with a bound of 10 s on 400,000 synthetic rows; §3
+measured 0.7 s).
 
 **C9 — corrected positions.** `add_positions(cells, centroids, drift)`:
 `centroids` maps cell address to `(row, col)` (from the masks, by the step),
-`drift` maps `(fov, timepoint)` to the integer `(dy, dx)` that was applied.
-Writes `track_row`, `track_col` (centroid plus shift) and `step_px` (distance
+`drift` maps `(fov, timepoint)` to the integer `(dy, dx)` that was applied
+(the record states the sign: corrected = centroid + shift). Writes `corrected_row_px`, `corrected_col_px` (centroid plus shift) and `step_px` (distance
 to the track's previous cell; empty at a track's first cell). *Tests:* a
 track standing still in image coordinates in a field that drifts 3 px a frame
 must have `step_px` of 3; the same track with zero drift, 0. A step across a
@@ -1300,81 +1387,112 @@ ignore `drift`; the first case gives 0 and fails.
 
 **H1, H2, H3, C8 — `track_table(cells, *, field_shape_by_fov, gaps_by_fov,
 edge_margin_px=15) -> DataFrame`.** One row per track with the columns of
-§5.9. `start`: `first frame` if the track's first timepoint is the field's
+§5.9. `start`: `first_frame` if the track's first timepoint is the field's
 first; `born` if it has a parent track and that parent has two or more
-daughters; `after gap` if its first timepoint is the first after a recorded
+daughters; `after_gap` if its first timepoint is the first after a recorded
 gap; else `appeared`. `fate`: `divided` if it has two or more daughters;
-`present at end` if its last timepoint is the field's last; `before gap`;
-`left the field` if its last `(track_row, track_col)`, with the drift removed
+`present_at_end` if its last timepoint is the field's last; `before_gap`;
+`left_field` if its last `(corrected_row_px, corrected_col_px)`, with the drift removed
 again so it is in image coordinates, is within `edge_margin_px` of an edge;
-else `lost`. Precedence is that order. `cycle_frames` is the track's length
-in timepoints (last index minus first plus one) only when `start == "born"`
-and `fate == "divided"`. `path_px` sums `step_px` over consecutive timepoints
+else `lost`. Precedence is that order. `n_cells` counts the track's cells;
+`span_frames` is last well timepoint index minus first, plus one;
+`cycle_frames` is `span_frames` only when `start == "born"` and
+`fate == "divided"`. The table has no `well` column. `path_px` sums `step_px` over consecutive timepoints
 only; `net_px` is first to last position; `mean_step_px`; `straightness` is
 `net_px / path_px`, empty when `path_px` is 0. `mean_squared_displacement(
 cells, max_lag) -> DataFrame` (`lag, msd_px2, n_tracks`), time-averaged
 within each track and then averaged over tracks, pairs counted only when
-exactly `lag` timepoints apart, with no Python loop over tracks. *Tests:* the
+exactly `lag` well timepoint indices apart, with no Python loop over tracks,
+and `n_tracks` (how many tracks stand behind each lag) returned so the view
+can show it. *Tests:* the
 cases listed under "How the rows are proved" for H1 to H3 in §6, with exact
 expected values; MSD on a track moving 1 px a frame in a straight line is
 `lag²` exactly; a track with a skipped timepoint contributes no pair that
-spans the skip. *Break it:* H1: drop the `left the field` branch (the edge
+spans the skip. *Break it:* H1: drop the `left_field` branch (the edge
 case becomes `lost`); H2: compute from `shape_centroid_*` instead of
-`track_row/col` (the drifting field's numbers change); H3: fill
+`corrected_row_px/col_px` (the drifting field's numbers change); H3: fill
 `cycle_frames` from length alone. *Review:* the per-track MSD loop of the
 prototype is gone; counts of complete and incomplete cycles come from this
 table and nowhere else.
 
-**C1, C8, C10 — files.** `write_well_tracks(tracks_dir, well, cells, table,
-record) -> None` writes `<WELL>_cells.csv.gz`, `<WELL>_tracks.csv.gz` and
-`<WELL>_record.json`, each to a temporary name in the same folder followed by
-`os.replace`, **the record last**. `read_cells(path)`, `read_table(path)`,
-`read_record(path)` read them back with fixed dtypes (`fov` and `timepoint`
-as strings so `"001"` survives, `nucleus_id` and the id columns as nullable
-integers). `record` is a dict with keys `format` (1), `well`, `key`,
-`provenance` (`mode, model, weights_sha256, trackastra_version, drift,
-frame_interval_min`), and `fields`: per field `status`, `reason`,
-`timepoints`, `gaps`, `drift` (list of `[dy, dx]`), `tiles` (`rows, cols,
-overlap_px` or null), `two_parent_conflicts`, `unlinked_cells`, `n_cells`,
-`n_tracks`. *Tests:* write then read gives equal frames, including a field
-named `"001"` and an empty `parent_track_id`; kill the writer between files
-(monkeypatch `os.replace` to raise on the record) and assert the folder has
-no record, so a reader treats the well as untracked; `read_record` on a file
-with an unknown `format` raises a named error. *Break it:* write the record
-first. *Review:* nothing writes a partial file under its final name.
+**C1, C8, C10 — files.** `write_well_tracks(tracks_dir, well, links, table,
+record) -> None` writes `<WELL>_links.csv.gz`, `<WELL>_tracks.csv.gz` and
+`<WELL>_record.json`, the CSVs to a temporary name in the same folder
+followed by `os.replace` and the record with
+`util.json_write.write_json_atomic`, **the record last**. `read_links(path)`,
+`read_table(path)`, `read_record(path)` read them back with fixed dtypes
+(`fov`, `timepoint` and `prev_timepoint` as strings so `"001"` survives,
+`nucleus_id` and the id columns as nullable integers). `RECORD_FORMAT_VERSION
+= 1`; the record's version covers the two tables written with it. The
+record's keys are those of §5.3, including `parameters` and `columns`;
+`describe_columns()` returns the `columns` map and is the single place a
+column's stored-or-derived flag, unit and sentence are written, used by the
+writer and by G1's manual table. `read_record` raises
+`TrackFormatTooNew(found, supported)` on a higher `format_version` and
+`TrackFormatError` on anything unreadable. *Tests:* write then read gives
+equal frames, including a field named `"001"`, an empty `parent_track_id`
+and a link with an earlier `prev_timepoint`; kill the writer between files
+(monkeypatch the record's write to raise) and assert the folder has no
+record, so a reader treats the well as untracked; a record with
+`format_version` 2 raises `TrackFormatTooNew`; every column of both tables
+has an entry in `columns` and no entry names a column that is not written.
+*Break it:* write the record first. *Review:* nothing writes a partial file
+under its final name; neither CSV has a `well` column.
 
-**C2 — the key.** `label_key(out_zip_path) -> list` returns, per field in
-field order and per timepoint in order, `[fov, timepoint, member_name, crc,
-file_size]` for every member whose name ends `_labels.<ext>`, read from
-`zipfile.ZipFile(...).infolist()` with no member opened. The parsing of well,
-field and timepoint from a member name uses the dataset's schema exactly as
-the pipeline's own readers do (find the helper `find_image_groups_in_zip`
-uses; do not write a second parser). `make_key(label_key, *, mode, model,
-weights_sha256, trackastra_version, drift) -> dict`;
-`key_matches(a, b) -> bool`; `labels_match(record_key, out_zip_path) -> bool`
-compares only the label part. *Tests* (the shape of
-`tests/test_reuse_is_keyed_completely.py`): build a zip with real stored
-members; mutate, one at a time, one member's bytes, the set of timepoints
-with the remaining members untouched, the order, the mode, the model, the
-weights hash, the version, the drift flag, and require each to not match; an
-untouched copy made with `datasets.core.containers.copy_container_members`
-must match. *Break it:* drop `file_size` and CRC from the comparison (compare
-names only); the changed-bytes case passes when it must fail. *Review:* no
-member is decompressed; the list is ordered.
+**C2 — the key.** `field_digests(out_zip_path, schema) -> dict[fov, str]`:
+for each field, the first 20 hex characters of the SHA-256 of
+`timepoint:CRC:file_size` joined over its `_labels` members in timepoint
+order, read from `zipfile.ZipFile(...).infolist()` with no member opened
+(the method of `pipeline/nanowell_identity.py::inputs_digest`). The member's
+name is used only to find its field and timepoint, through the dataset's
+schema exactly as the pipeline's own readers do (the helper
+`find_image_groups_in_zip` uses; do not write a second parser), and is not
+hashed. `frame_checksum(out_zip_path, fov, timepoint) -> str` returns one
+frame's `CRC:size`, for edits (L1). `field_is_current(record, fov, digest,
+provenance) -> bool` is the one comparison. Because it decides reuse,
+register it: add `field_is_current` to
+`tests/test_reuse_is_keyed_completely.py::REUSE_PRIMITIVES`, a
+`REUSE_CONTRACTS` entry naming each key (the digest, mode, model, weights
+hash, Trackastra version, drift) with the reason beside it, and the calling
+function in `DECISION_SITES`. *Tests:* build a zip with real stored members;
+mutate, one at a time, one member's bytes, the set of timepoints with the
+remaining members untouched, the mode, the model, the weights hash, the
+version, the drift flag, and require each to read as not current; a copy
+made with `datasets.core.containers.copy_container_members` matches; **a
+copy whose members were renamed to another well, as Merge plates does,
+matches**; changing a field leaves another field's digest equal. *Break it:*
+hash the member name too; the renamed-well case fails. And: drop the size
+and CRC (hash timepoints only); the changed-bytes case fails. *Review:* no
+member is decompressed.
 
-**F2 — node ids.** `node_id(timepoint_index, nucleus_id)`,
-`decode_node_id(node_id) -> (timepoint_index, nucleus_id)`,
-`check_ids_fit(max_nucleus_id)` raising `TrackingRefused("field <fov> has a
-nucleus id of <n>, above the 999,999 an exported id can hold")`. *Tests:*
+**C11 — the plate block.** *Files:* `process_microscopy.py`
+(`write_pipeline_info`) or the helper the nanowell block uses
+(`merge_into_pipeline_info`, called from
+`pipeline/nanowell_task.py::record_nanowell_info`; follow that precedent).
+When the run asks for tracking, `pipeline_info.json` gains `"tracking":
+{"format_version": 1, "mode", "model", "drift", "frame_interval_min"}`. It
+states what the run asked for, not what succeeded; per-well outcome is the
+record's. The block must survive a later run that does not track only if
+`out/tracks/` still exists: read how `pipeline/sidecar.py` preserves blocks
+across a rewrite and say in the row's notes which rule this block follows.
+*Tests:* a run with tracking on writes the block with those values; a run
+without it writes none; Review's `read_pipeline_info` returns it in `data`.
+*Break it:* write the block unconditionally.
+
+**F2 — node ids.** `node_id(timepoint_index, nucleus_id, base=NODE_ID_BASE)`,
+`decode_node_id(node_id, base) -> (timepoint_index, nucleus_id)` with `base`
+a required argument, and `check_ids_fit(max_nucleus_id, base)` raising
+`TrackingRefused("field <fov> has a nucleus id of <n>, above the <base − 1>
+an exported id can hold")`. `timepoint_index` is the well's (§9.1). *Tests:*
 round trip at timepoint 0 and 500 with id 1 and 999,999; refusal at
-1,000,000. *Break it:* use a base of 100,000; the 999,999 case fails.
-
+1,000,000; a decode with base 10,000,000 of an id made with that base. *Break
+it:* decode with the constant instead of the passed base.
 
 ### 9.4 The step (B) — `pipeline/tracking.py`
 
 Trackastra cannot be imported in any CI lane. So the step is written as small
 functions that take arrays or a graph, each tested without Trackastra, and one
-function, `link_stack`, that calls it. Test file: `tests/test_tracking_step.py`.
+function, `link_stack`, that calls it. Test file: `tests/test_track_step.py`.
 
 **B1 — reading.** `read_field_stacks(in_zip, out_zip, *, schema, nuclear_token,
 fov) -> FieldStacks` with `labels (T, Y, X) int32`, `images (T, Y, X)`,
@@ -1394,12 +1512,17 @@ missing reads as skipped with the file named. Assert pixel values of named
 frames. *Break it:* sort timepoints lexically instead of with
 `util.timepoint.sort_key`, on tokens `T2, T10`; the order test fails.
 
-**B4 — gaps.** `split_at_gaps(timepoints, plate_timepoints) -> list[list]`
-returns runs of consecutive plate timepoints; each run is linked on its own
-and the record's `gaps` lists the missing tokens. *Tests:* plate `T1..T6`,
-field missing `T4` gives `[T1..T3], [T5, T6]`; no link in the resulting table
-joins `T3` to `T5`; a run of one timepoint yields tracks of length one.
-*Break it:* return one run; the no-link assertion fails.
+**B4 — gaps.** `well_timepoints(out_zip, schema) -> list` is the ordered
+union of the timepoints of the well's fields; the step computes it itself
+from the archive (the pipeline's `pipeline_info.json` is written after the
+wells and, in a batched run, describes one batch, so it cannot be the
+source). `split_at_gaps(field_timepoints, well_timepoints) -> list[list]`
+returns the field's runs of consecutive well timepoints; each run is linked
+on its own and the record's `gaps` lists the missing tokens. *Tests:* well
+`T1..T6`, field missing `T4` gives `[T1..T3], [T5, T6]`; no link in the
+resulting table joins `T3` to `T5`; a run of one timepoint yields tracks of
+one cell; the cells after the gap have well timepoint indices 4 and 5, not 3
+and 4. *Break it:* return one run; the no-link assertion fails.
 
 **B2 — drift.** `estimate_drift(labels) -> ndarray (T, 2) int` by
 `skimage.registration.phase_cross_correlation` of each frame's `labels > 0`
@@ -1442,13 +1565,13 @@ it:* build rows from graph nodes only; the omitted-cell case fails.
 
 **B8 — the command.** `python -m pipeline.tracking --in_zip P --out_zip P
 --tracks_dir P --well W --schema S --sep S --nuclear_token T --mode M
---model N [--no_drift] [--interval_min F] [--plate_timepoints a,b,c]`, plus
+--model N [--no_drift] [--interval_min F]`, plus
 `--self_test` and `--fetch_weights`. It prints `Well <W>: tracking field <i>
 of <n>` before each field and `Well <W>: tracked <k> of <n> fields` at the
 end; exits 0 when the record was written (even with failed fields), 2 on
 `TrackingUnavailable` (weights or imports), 1 on anything else. A field
-whose key matches an existing record is skipped and its rows carried from the
-existing files. *Tests:* run `main([...])` in-process with `link_stack`
+for which `field_is_current` holds against an existing record is skipped and
+its rows carried from the existing files. *Tests:* run `main([...])` in-process with `link_stack`
 monkeypatched to a nearest-centroid linker, on zips built by the test: the
 three files exist and read back; the printed lines match the two patterns
 exactly; a second run with nothing changed does not call the linker
@@ -1475,7 +1598,7 @@ immediately before `record_well_settings`. It builds the B8 command with
 `options.track_python`, runs it with `subprocess.Popen` (stdout and stderr
 merged, each line passed to `log.info`), and waits. Nanowell wells
 (`pipeline/nanowell_task.py`) never call it. *Tests:*
-`tests/test_tracking_launch.py`: with `track_python` pointing at a stub
+`tests/test_track_launch.py`: with `track_python` pointing at a stub
 script that writes the three files and prints the progress lines, the files
 exist **before** the seal (patch `seal_well_complete` to assert the record is
 on disk when it is called); the argv is asserted in full; with tracking off
@@ -1498,13 +1621,33 @@ cases; assert the launched command string contains `--track_python
 gives the skipped record and the well is still sealed. *Break it:* fall back
 to the pipeline's own interpreter when `AW_TRACK_PY` is empty.
 
-**D3 — one at a time, whole or nothing.** `track_finished_well` holds an
-exclusive `fcntl.flock` on `<output_dir>/.aw_tracking.lock` for the length of
-the subprocess. If the pipeline process is told to stop (the existing
-suspend file or a signal), the subprocess is terminated and the well is not
-sealed. *Tests:* two threads calling `track_finished_well` with a stub that
-records its start and end times never overlap; a stub killed half-way leaves
-no `_record.json`. *Break it:* remove the lock.
+**D3 — one at a time, whole or nothing.** The pipeline already has a
+cross-process lock holder that imports `fcntl` lazily and does nothing where
+it is missing (`pipeline/nanowell_tiles.py::_one_copy_at_a_time`). Move it to
+a small shared module in `pipeline/` (say `pipeline/file_lock.py`,
+`exclusive_file_lock(path)`), use it in both places, and never import `fcntl`
+at module level, which would break importing the pipeline on Windows.
+`track_finished_well` (a) calls `release_cellpose_gpu_cache()` first — today
+it runs in the caller's `finally`, after the point where tracking is called,
+so without this the worker's own Torch cache sits on the GPU beside the
+linker; (b) holds the lock on `<output_dir>/.aw_tracking.lock` for the length
+of the subprocess; (c) checks `_suspend.is_suspended()` after acquiring the
+lock and again after the subprocess returns. When suspended it terminates
+the subprocess if still running, removes any tracking files written for the
+well in this call, and returns the status `suspended`;
+`process_well_zip_task` then returns **without** calling
+`record_well_settings` or `seal_well_complete`, exactly as its existing
+suspend exits do, so the resumed run processes the well again. This discards
+a segmented well's work on suspend; that is the price of never sealing a
+well whose tracking was cut off, and the row's notes say so. *Tests:* **two
+processes** (the real callers are `ProcessPoolExecutor` workers, and a
+thread test proves nothing about `flock`) calling `track_finished_well` with
+a stub that records its start and end times never overlap; a suspend raised
+while the stub runs returns `suspended`, leaves no `_record.json`, and the
+seal is not written; the GPU cache release is called before `Popen` (spy
+both, assert the order). *Break it:* remove the lock; and separately, treat
+a suspended subprocess as a failure (D7), which seals the well and fails the
+no-seal assertion.
 
 **D4 — progress.** *Files:* `services/pipeline_runner.py`
 (`ProgressTracker.parse`, a regex beside `_RE_WELL_DONE_ID`),
@@ -1525,9 +1668,9 @@ shared-format test fails.
 (`_fetch_one`), a helper beside `services/remote_fetch_nanowells.py`
 (`fetch_track_files`, modelled on `fetch_nanowell_tables`),
 `_per_well_remote_paths` / `well_files_to_delete`. Fetch
-`tracks/<WELL>_{cells.csv.gz,tracks.csv.gz,record.json,export.zip}` into the
+`tracks/<WELL>_{links.csv.gz,tracks.csv.gz,record.json,exchange.zip}` into the
 local `out/tracks/`; a missing file is not an error (the well may be
-untracked) but a record without its cells file is reported as a WARNING.
+untracked) but a record without its links file is reported as a WARNING.
 *Tests* (remote lane, `tests/_fake_remote.py`): after a done line the four
 files are local; in batched mode the delete command names them; a well with
 no tracking files fetches cleanly. Use `offline_transport`; spawn no real
@@ -1538,26 +1681,31 @@ test fails.
 *Tests* (remote lane or stand-in cluster): a resumed run whose well files
 are still on the host does not call the linker for an up-to-date field; an
 incremental run that adds a timepoint to a well re-tracks it (the record's
-timepoint list grows). *Break it:* make `key_matches` always true.
+timepoint list grows). *Break it:* make `field_is_current` always true.
 
-**D7 — failure.** In `track_finished_well`: a non-zero exit, or a missing
-record afterwards, writes a record with every field `failed` and the last
-lines of the subprocess output as the reason, logs
-`WARNING Well <W>: tracking failed — <reason>. Measurements are complete.`,
-and returns. *Tests:* a stub that exits 1: the well is sealed, the pipeline's
-exit code is 0, the run report lists the well as complete, the WARNING line
-is logged once, the record says `failed`. *Break it:* let the exception
-propagate. *Review:* `classify_log_line` must not paint a clean run's
-tracking lines red; check a line containing the word "failed" in a path.
+**D7 — failure.** In `track_finished_well`, **when the run is not
+suspended** (D3 decides that first): a non-zero exit, or a missing record
+afterwards, writes a record with every field `failed` and the last lines of
+the subprocess output as the reason, logs `WARNING Well <W>: tracking failed
+— <reason>. Measurements are complete.`, and returns `failed`; the caller
+seals the well. *Tests:* a stub that exits 1: the well is sealed, the
+pipeline's exit code is 0, the run report lists the well as complete, the
+WARNING line is logged once, the record says `failed`. *Break it:* let the
+exception propagate. *Review:* `classify_log_line` must not paint a clean
+run's tracking lines red; check a line containing the word "failed" in a
+path.
 
-**D8 — digest and command length.** *Files:* `util/settings_digest.py`
-(`KEYED_ON`): tracking options are **not** added; say why in a comment at the
-roster. *Tests:* changing each tracking option alone leaves the settings
-digest equal (and `tests/test_reuse_is_keyed_completely.py`'s roster gains
-the tracking options with the written reason they are not keys, if that
-roster lists non-keys); `tests/test_the_launch_command_survives_the_command_line.py`
-gains a case with every tracking flag set. *Break it:* add `track` to
-`KEYED_ON`.
+**D8 — digest and command length.** *File:* `util/settings_digest.py`. The
+parser's destinations must each be in `KEYED_ON` or `NOT_KEYED_ON`, and a
+liveness test holds the two against the parser. Add all five tracking
+destinations (`track`, `track_model`, `track_no_drift`, `track_interval_min`,
+`track_python`) to `NOT_KEYED_ON`, each with its reason: measurements do not
+depend on them, and keying on them would re-segment a plate to change how it
+is linked. *Tests:* that liveness test passes; changing each tracking option
+alone leaves the settings digest equal;
+`tests/test_the_launch_command_survives_the_command_line.py` gains a case
+with every tracking flag set. *Break it:* move `track` to `KEYED_ON`; the
+digest-equal test fails.
 
 **E1 — the form.** *Files:* `analyze/` — a card `k.card("Track cells")`
 declared with `ControlSpec`s like `advanced_controls._REMOTE`; opts carried
@@ -1589,12 +1737,14 @@ sentence with 2; none finished yields no sentence; Force ticked yields none.
 *Break it:* count all wells.
 
 **F1 — export.** *File:* `pipeline/tracking.py` (`write_export`), using
-`util/zip_write.py::atomic_zip`. `<WELL>_export.zip` holds, per field,
+`util/zip_write.py::atomic_zip`. `<WELL>_exchange.zip` holds, per field,
 `<fov>/tracks.geff/…` written with `geff.write(graph, store, axis_names=["t",
 "y", "x"], axis_types=["time", "space", "space"], zarr_format=2)` on a
 `networkx.DiGraph` whose node ids are F2's and whose nodes carry `t, y, x,
 nucleus_id, fov, timepoint`, and `<fov>/man_track.txt` (CTC: `track_id start
-end parent`, 0 for no parent, in timepoint indices). No mask is copied.
+end parent`, 0 for no parent, in well timepoint indices, so a field with a
+missing timepoint keeps the hole) and `<fov>/timepoints.txt` (the tokens, in
+index order). The GEFF's metadata carries `node_id_base` and the tokens. No mask is copied.
 `ctc_rows(table)` is pure. *Tests:* `ctc_rows` on C7's fixture, exact lines;
 an `importorskip("geff")` test that writes and reads back and recovers every
 cell address from the node ids (skips in CI; say so). *Break it:* write
@@ -1602,29 +1752,56 @@ cell address from the node ids (skips in CI; say so). *Break it:* write
 
 ### 9.6 Review: the join, time and units (C3–C6, H4)
 
-**C3, C4 — the projector.** *Files:* `review/data/track_join.py`,
+**C3, C4 — the store and the projector.** *Files:*
+`review/data/track_store.py`, `review/data/track_join.py`,
 `review/features/registry.py::_register_cache_projectors`.
-`apply_tracks_to_cache(ctx, label, frame) -> None` (the signature the other
-projectors have; read `field_exclusions.apply_field_exclusions_to_cache`):
-find `out/tracks/<WELL>_record.json`; if absent, record `untracked`; if
-`labels_match` fails, record `stale` with the reason; else read the cells
-file, apply edits (L2), and assign the track columns onto the frame by
-`(fov, timepoint, nucleus_id)` — a left join that never changes the frame's
-row count or order. Cells with no row get empty values. The per-well state
-(`untracked | tracked | stale | unreadable`, reason, counts) is stored on
-`ctx.state.dataset` in a small typed object (`review/core/` state, per
-CLAUDE.md §5), and stale or unreadable wells are reported once per load
-through `ctx.notify`. Registered with `columns=("fov", "timepoint",
-"nucleus_id")`. *Tests:* `tests/test_track_join.py`: a dataset from J13
-loaded through `tests/_minimal_shell.py::load_dataset` has the columns with
-the exact `track_id` of a named cell, on the lazy path (`get_rows`) **and**
-after a second open that hits the parquet cache; the frame's length is
-unchanged when the cells file lacks a row; corrupt one `_labels` member of
-the out zip and the columns are absent and the state says stale;
-`tests/test_narrow_rows.py` still narrows. *Break it:* join on `nucleus_id`
-alone; a dataset with two fields gets wrong ids and the named-cell assertion
-fails. *Review:* nothing is written into the parquet cache; the projector
-does not import the Tracking feature.
+
+`track_store.load_well_tracks(out_dir, well) -> WellTracks` does everything
+once: finds `out/tracks/<WELL>_record.json`; reads the record (a
+`TrackFormatTooNew` becomes state `unreadable` with "made by a newer
+All-Well", any other read error `unreadable` with the error); reads the
+links; computes `field_digests` from `<WELL>_out.zip` when it is present and
+drops the rows of every field whose digest differs (those fields are
+`stale`); applies edits (L2); derives the columns; builds the per-track
+table. `WellTracks` holds `links` (with derived columns), `table`, and
+`state`: per field `tracked | stale | unverified`, the well-level
+`untracked | unreadable` with its reason, and the edit counts. An absent
+archive makes every field `unverified`, and the rows are kept. The result is
+memoised in a module-level dict keyed on `(out_dir, well)` and invalidated
+when the size or modification time of any file it read (record, links,
+edits, out zip) changes; bound the memo by total rows with the same budget
+idea as `review/data/row_cache.py`.
+
+`track_join.apply_tracks_to_cache(ctx, label) -> None` — a projector takes
+`(ctx, label)` and mutates `ctx.state.dataset.cache[label]` in place (read
+`review/data/cache_projectors.py` and
+`field_exclusions.apply_field_exclusions_to_cache`). It calls
+`load_well_tracks` and assigns the track columns onto the frame by
+`(fov, timepoint, nucleus_id)`: a left join that never changes the frame's
+row count or order; cells with no row get empty values. Registered with
+`columns=lambda ctx, label: ()`: the declaration is a callable naming the
+numeric columns the projector needs beyond the identity columns, and this
+one needs none. Stale, unverified and unreadable wells are reported once per
+load through `ctx.notify`, in the manner of
+`load_controller._report_incomplete_wells`.
+
+*Tests:* `tests/test_track_join.py`: a dataset from J13 loaded through
+`tests/_minimal_shell.py::load_dataset` has the columns with the exact
+`track_id` of a named cell, on the lazy path (`get_rows`) **and** after a
+second open that hits the parquet cache; the frame's length is unchanged
+when the links file lacks a row; change one `_labels` member of one field
+and that field's cells have empty track columns while the well's other
+field keeps its ids, and the state names the stale field; delete the out
+zip and the columns are present with state `unverified`; a record with a
+higher `format_version` gives `unreadable` with that sentence; calling
+`load_well_tracks` twice reads the files once (spy the reader), and touching
+the edits file makes the next call read again; `tests/test_narrow_rows.py`
+still narrows with the projector registered. J13's two fields reuse the
+same `nucleus_id`s at the same timepoints, so *Break it:* join on
+`(timepoint, nucleus_id)` without `fov`; the named-cell assertion fails with
+the other field's id. *Review:* nothing is written into the parquet cache;
+neither module imports the Tracking feature; the projector does no file
+I/O of its own.
 
 **C5 — frame interval.** `review/domain/track_time.py::frame_interval(
 timepoint_hours, started_at, recorded_min) -> Interval(hours, source,
@@ -1645,18 +1822,25 @@ note. *Tests:* with both known, a 10 px step at 0.5 µm/px and 0.5 h is
 neither, `px/frame`. *Break it:* always label µm.
 
 **C6 — Datasets tools.** *Files:* `datasets/core/track_files.py`
-(`has_track_files(out_dir, well)`, `carry_track_files(src_out, dst_out,
-well)`, modelled on `datasets/core/nanowell_tables.py`), called from
-`merge_plates/apply.py` (carry), `subset/apply.py::_copy_one_well` (carry
-only when the well keeps all its fields and timepoints, else log
-"<WELL>: tracks not carried, the subset changes its timepoints or fields"),
-`concatenate/apply.py` (log "<WELL>: tracks not carried, concatenation makes
-a new movie"), `validate/validate_compute.py::_scan_one_well` (report state;
-no repair). *Tests:* one per tool on J13's dataset through each tool's
-`*_compute`/`apply` entry point: files present or absent as specified, and
-the log sentence asserted exactly. *Break it:* carry unconditionally in
-Subset; a timepoint subset then has tracks, and the test fails.
-
+(`has_track_files(out_dir, well)`, `carry_track_files(src_out, dest_out,
+well_map)`, with the signature and behaviour of
+`datasets/core/nanowell_tables.py::carry_nanowell_tables`: both wells
+canonical, the record's `well` rewritten to the destination well, a source
+well the map does not name not carried). It carries the links, the tracks
+table, the record, the exchange archive **and the edits file**; it never
+carries `out/.aw_roundtrip/`. Called from `merge_plates/apply.py` (carry;
+the digests still match because member names are not hashed),
+`subset/apply.py::_copy_one_well` (carry only when the well keeps all its
+fields and timepoints, else log "<WELL>: tracks not carried, the subset
+changes its timepoints or fields"), `concatenate/apply.py` (log "<WELL>:
+tracks not carried, concatenation makes a new movie"),
+`validate/validate_compute.py::_scan_one_well` (report state; no repair).
+*Tests:* one per tool on J13's dataset through each tool's entry point:
+files present or absent as specified, the log sentence asserted exactly;
+for Merge plates **with a well renamed**, the carried well loads through
+`load_well_tracks` as `tracked`, not stale, and its record names the new
+well. *Break it:* carry unconditionally in Subset; a timepoint subset then
+has tracks, and the test fails.
 
 ### 9.7 The Tracking page (J) — `review/features/tracking/`
 
@@ -1725,10 +1909,8 @@ _EXTRA_REP_MIRROR_TABS` and `_GROUP_EDIT_FOLLOWERS`;
 "_tr_canvas", "tracking_figure")`); `ui/help_topics.py::SECTION_BY_PAGE`
 (the README heading G1 adds); `scripts/profile_build.py::
 README_SECTION_FEATURES`; `profiles/full.toml` (`[[feature]]` with `paths =
-["review/features/tracking"]`, `tests = ["tests/test_tracking_*.py",
-"tests/test_track_*.py"]` — check that the second glob does not pull in
-tests of `pipeline/track_tables.py`, which must survive the feature's
-removal; name the files explicitly if it does); `tests/_spec_pages.py::
+["review/features/tracking"]`, `tests = ["tests/test_tracking_*.py"]` only; the `tests/test_track_*.py`
+files test `pipeline/` and `review/data/` code and stay, §9.1); `tests/_spec_pages.py::
 SPEC_PAGES`; `tests/visual/render_views.py`. *Tests:* the existing roster
 guards (`test_feature_slice_names.py`, `test_figure_pref_keys.py`,
 `test_properties_panel_redraws.py`, `test_properties_panel_keys.py`,
@@ -1892,44 +2074,62 @@ one direction.
 
 ### 9.9 Corrections with Motile Tracker (L)
 
-**L1 — edits.** *File:* `review/domain/track_edits.py` (Qt-free).
-`EDITS_FORMAT = 1`. File: `{"format": 1, "label_key": […], "ops": [{"op":
-"cut", "cell": [fov, tp, nid]}, {"op": "link", "parent": […], "child": […]},
-{"op": "delete", "cell": […]}]}`. `read_edits(path)`, `write_edits(path,
-edits)` (atomic), `apply_edits(links, edits) -> (links, report)` where
-`report` has `applied`, `not_applicable` (with each op and why), and the set
-of touched cells. `cut` clears the child's `prev_nucleus_id`; `link` sets
-it, after checking both cells exist, are in one field, and the parent's
-timepoint is earlier; `delete` removes the cell's row and clears the link of
-any cell that pointed to it. A `link` whose parent would then have three
-successors is not applicable. *Tests:* each op on a small table with exact
-resulting links; ops applied in order (cut then link to the same child
-ends linked); each not-applicable case reported with its reason and leaving
-the table unchanged; a round trip through the file. *Break it:* apply ops in
-reverse order.
+**L1 — edits.** *Files:* `review/domain/track_edits.py` (pure) and
+`review/persistence/track_edits.py` (the file). `EDITS_FORMAT_VERSION = 1`.
+File: `{"format_version": 1, "ops": [{"op": "cut", "cell": [fov, tp, nid],
+"frames": {tp: "crc:size"}}, {"op": "link", "parent": […], "child": […],
+"frames": {…}}, {"op": "delete", "cell": […], "frames": {…}}]}`, where
+`frames` holds the checksum (`pipeline.track_tables.frame_checksum`) of each
+frame an addressed cell is in. Persistence: `read_edits(out_dir, well)`,
+`write_edits(out_dir, well, edits)` with `write_json_atomic`,
+`append_ops(out_dir, well, ops)`. Decide, and write the decision at the
+site, whether the file joins `review/persistence/provenance.py::STORED_AT`,
+the persistence registry and `reset_scopes.py`; it is per-well data inside
+the dataset like `cell_overrides.json`, so follow what that file does in
+each of the three. Domain: `apply_edits(links, edits, frame_checksums) ->
+(links, report)` where `report` has `applied`, `not_applicable` (each op and
+why), `stale` (ops whose frames changed), `unknown` (ops with an `op` this
+version does not know: counted, never an error), and the set of touched
+cells. `cut` clears the child's link; `link` sets `prev_timepoint` and
+`prev_nucleus_id`, after checking both cells exist, are in one field, and
+the parent's timepoint is earlier; `delete` removes the cell's row and
+clears the link of any cell that pointed to it. A `link` whose parent would
+then have three successors is not applicable. *Tests:*
+`tests/test_track_edits.py`: each op on a small table with exact resulting
+links; ops applied in order (cut then link to the same child ends linked);
+each not-applicable case reported with its reason and leaving the table
+unchanged; an op whose frame checksum differs is `stale` while another op in
+the same file, on an unchanged frame, applies; an op `{"op": "annotate", …}`
+is counted `unknown` and nothing else changes; a round trip through the
+file. *Break it:* apply ops in reverse order; and separately, compare one
+whole-well digest instead of per-op frames (the mixed stale-and-applied case
+fails).
 
-**L2 — applying them.** In `track_join.apply_tracks_to_cache`: when
-`<WELL>_edits.json` exists and its `label_key` matches the archive, apply
-it, re-derive with `derive_track_columns`, set `track_edited` true on every
-cell of a track that contains a touched cell, and recompute that well's
-per-track table with `track_table`; the well's state gains `edits_applied`,
-`edits_not_applicable`, `edits_stale`. The Tracking page reads the
-recomputed table for such wells. *Tests:* J13 plus an edits file that cuts
-one named link: the two halves have different `track_id`s, both are
-`track_edited`, an untouched track is not, and the page's table has one more
-track than the step's file; an edits file with a different `label_key` is
-not applied and the state says stale; one inapplicable op is counted. *Break
-it:* read the per-track table from the step's file for an edited well.
+**L2 — applying them.** In `track_store.load_well_tracks` (C3): when
+`<WELL>_edits.json` exists, apply it with the current frame checksums,
+re-derive with `derive_track_columns`, set `track_edited` true on every cell
+of a track that contains a touched cell, and build the per-track table from
+the result; the state gains `edits_applied`, `edits_not_applicable`,
+`edits_stale`, `edits_unknown`. The page, the viewer and the projector all
+read `WellTracks`, so none of them can see the uncorrected table. *Tests:*
+J13 plus an edits file that cuts one named link: the two halves have
+different `track_id`s, both are `track_edited`, an untouched track is not,
+and `WellTracks.table` has one more track than the step's file; an op on a
+frame whose image was changed is counted stale and not applied; one
+inapplicable op is counted. *Break it:* build `WellTracks.table` from the
+step's file when edits exist.
 
 **L3 — the bundle.** *File:* `review/features/tracking/bundle_compute.py`
 (Qt-free; `tifffile`, numpy, pandas). `write_bundle(dest, *, well, fov,
-labels, images, timepoints, links, label_key) -> None` writes the four files
+labels, images, well_timepoints, links, frame_checksums) -> None` writes the four files
 of §5.8 and nothing else; `read_returned(dest) -> (links, labels) | None`
 returns None until `returned/done.json` exists. Labels and images are read
 with the Review-side frame loaders (`review.data.frame_load`), one frame at
 a time. *Tests:* write a bundle from J13 (with images) and assert
 `links.csv`'s `node_id` and `parent_node_id` for a named cell, the stacks'
-shapes and a pixel of each, and `bundle.json`'s contents; `read_returned`
+shapes and a pixel of each, and `bundle.json`'s contents. The stacks have
+one frame per **well** timepoint; a timepoint the field lacks is an all-zero
+frame, so the stack index is the timepoint index; `read_returned`
 is None without `done.json`. *Break it:* write `track_id` as `node_id`.
 
 **L4 — the launcher.** *File:* `review/features/tracking/_motile_launcher.py`,
@@ -1979,7 +2179,7 @@ scans the tree still passes with it present (`test_first_party_imports_resolve`,
 `test_no_unbound_names`).
 
 **L5 — finding Motile Tracker.** A setting `tracking/motile_python` in
-`core/app_settings.py`'s store; `review/features/tracking/motile_env.py::
+`core/app_settings.py`'s store; `review/features/tracking/_motile_env.py::
 check_motile_python(path) -> (ok, message)` runs `<path> -c "import
 motile_tracker, funtracks, geff; print(motile_tracker.__version__)"` with a
 timeout, off the GUI thread. The page's *Correct tracks…* button is enabled
@@ -1990,9 +2190,10 @@ and hangs (timeout), asserting each message; the button's enabled state and
 sentence in each case. No test spawns a real interpreter other than the
 stub. *Break it:* treat a timeout as ok.
 
-**L6 — sending.** `roundtrip_controller.py::send_field(ctx, well, fov)`:
+**L6 — sending.** `_roundtrip_controller.py::send_field(ctx, well, fov)`:
 writes the bundle (off the GUI thread) into
-`<dataset>/out/tracks/roundtrip/<WELL>_<fov>/` (cleared first), then
+`<dataset>/out/.aw_roundtrip/<WELL>_<fov>/` (cleared first; a hidden working
+folder that no Datasets tool carries), then
 `subprocess.Popen([motile_python, launcher_path, bundle_dir])` detached, and
 starts watching (L7). The app stays usable. One round trip per field at a
 time; a second press while one is open says so. *Tests:* with `Popen`
@@ -2087,5 +2288,5 @@ how each was exercised; whether A1 and P1 were done on a host.
 
 ## Counts
 
-Derived from the rows of §6: 73 rows, 71 `todo`, 0 `doing`, 2 `done`,
+Derived from the rows of §6: 74 rows, 72 `todo`, 0 `doing`, 2 `done`,
 0 `declined`.

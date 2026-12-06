@@ -22,7 +22,7 @@ Nothing here is application code. The script is not imported by the app and impo
 
 The renders are not drawings of the application; they are the application, with one page grafted in. The script
 starts the real `allwell.AllWellApp`, adds one `FeatureDescriptor` to `review.features.registry` (group
-*Assays*, after Nanowells, icon `waypoints`, `on_phone=True`), loads a small dataset written for the purpose and
+*Assays*, after Nanowells, icon `waypoints` in the renders (Spatial's; the page ships with `move`), `on_phone=True`), loads a small dataset written for the purpose and
 grabs the window. So the following are the **real widgets under the real theme** (`ui/theme.py`, the default
 `grey` theme, the `screen` plot theme), and an implementer who uses the same calls gets the same picture:
 
@@ -282,8 +282,8 @@ Top to bottom:
    sentence: `The track starts here, at the division of #44.` or
    `The cell divides after this frame. Open a daughter to follow it.` A track with no parent and no daughters
    has no relatives row.
-8. **Actions**: **Open in Segmentation** (opens this well, field and timepoint there), **Correct tracks…** (the
-   band's action, for this field), **Pop out** (the viewer in its own window). The heading row has **Clear focus**,
+8. **Actions**: **Open in Segmentation** (opens this well, field and timepoint there) and **Pop out** (the viewer
+   in its own window). **Correct tracks…** is in the page's band only; the renders that draw it here are superseded. The heading row has **Clear focus**,
    which is how the focus is dropped; the inspector's own Close only hides the tab.
 9. **Brightness**: one muted sentence, `Brightness: one range for the whole track (282 to 2,537), so a brighter
    frame is a brighter cell.`, then `min`, `max` and **Auto**. One range for the whole track is the point: a
@@ -302,9 +302,8 @@ Top to bottom:
 - **Images missing** (render 08 F). The frame says
   `The images for A01 were not found: A01.zip is not in .../HeLa_H2B-GFP_46h/in.` and
   `The figures still work; they need only the tables.` Every thumbnail is a plain tile, **Open in
-  Segmentation** and **Pop out** are disabled. The render leaves **Correct tracks…** enabled; if the round trip
-  of tracker §5.8 needs the local images to build what it sends, the implementer should disable it here as well
-  and say why in its tooltip.
+  Segmentation** and **Pop out** are disabled. The band's **Correct tracks…** is disabled in this state too, with its
+  own sentence (tracker rows L5 and L6): the round trip needs the images.
 - **First and last frames** (renders 08 D, 07 B): as above, the lit relatives and the sentence.
 
 ### Why the Detail tab, and what it costs
@@ -357,8 +356,8 @@ drawing. Hours boxes step by one frame interval.
 
 | View | Control | Widget | Default | Options |
 |---|---|---|---|---|
-| Traces | Measurement | combo | Mean intensity | Mean intensity, Integrated intensity, Area, Eccentricity (every per-cell column the run has) |
-| Traces | Channel | combo | first fluorescence channel | the run's channels; disabled for a shape measurement |
+| Traces | Channel | combo | first fluorescence channel | the run's channels, then its shape features under a header (Area, Eccentricity, …), as every plot page lists them |
+| Traces | Property | combo | Mean intensity | what is measured in the channel (Mean intensity, Integrated intensity, …); greyed, saying why, for a shape feature, which has one value |
 | Traces | Time axis | segmented control | Acquisition time | Acquisition time, Since birth |
 | Traces | Tracks | combo | All tracks | All tracks, Whole movie only, Born in the movie |
 | Traces | Shortest track | hours box | 2.0 h | 0 upward |
@@ -368,7 +367,7 @@ drawing. Hours boxes step by one frame interval.
 | Traces (Appearance) | Well means | toggle | on | |
 | Traces (Appearance) | Band: ± SD across wells | toggle | on | |
 | Lineage | Lineage | combo | Of the focused track | the focused track's lineage, then the selected wells' lineages, largest first, as `44 in A01 (11 tracks)` |
-| Lineage | Colour by | combo | Mean intensity | as Measurement, plus None |
+| Lineage | Colour by | segmented control | Property | Property (the Channel and Property chosen beside it), None |
 | Lineage | Channel | combo | first fluorescence channel | the run's channels |
 | Divisions | Shortest cycle counted | hours box | 4.0 h | 0 upward |
 | Motility | Shortest track | hours box | 2.0 h | 0 upward |
@@ -411,9 +410,7 @@ its forms.
   (Table): focus that track and open the viewer at the frame under the pointer (the track's first frame from a
   point or a row). Picking takes the nearest track within 6 px and prefers the focused one, so a hairball stays
   clickable. A click on empty figure area does nothing; the focus is cleared by the viewer's **Clear focus**.
-- **Hover** a line, branch or point: a tooltip with the track's name and the value under the pointer
-  (`A01 · #224 · 12.0 h · 843 a.u.`); the hovered line thickens. Hover a well's point: the well, its value and
-  its count (`B01 · median 17.5 h · 11 cycles`).
+- **Hover** does nothing: tooltips over lines and points, and thickening the hovered line, are not part of this work.
 - **Viewer keyboard**, when the viewer has focus: ← and → step one frame; Home and End go to the first and last
   frame; Space plays and pauses; Page Up and Page Down step one filmstrip row; at the last frame of a divided
   track, ↓ then Enter opens the first daughter (the relatives are ordinary focusable buttons, in tab order after
@@ -456,8 +453,8 @@ Each has a recommendation; the renders show the recommended answer.
    threshold in the band and the count in the caption. The tracker links some divisions as two, which makes
    one-to-three-frame "cycles"; counting them drags every median down. The alternative is 0 by default and the
    artefact left visible.
-3. **Where does "Correct tracks…" live?** Recommended: in the band (always findable) and in the viewer (where
-   the reader is when they see a wrong link), both sending the same field out.
+3. **Where does "Correct tracks…" live?** Settled: in the band only (always findable); the viewer has no such
+   button.
 4. **Viewer in the inspector's Detail tab, or its own wider panel under the figure?** Recommended: the Detail
    tab, with Pop out. It is the app's existing place and keeps the figure large; its cost is the 286 px width
    on a 1440 px window (§4).

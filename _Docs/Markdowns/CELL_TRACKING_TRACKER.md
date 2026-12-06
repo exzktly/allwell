@@ -969,6 +969,93 @@ Clicking a track shows that cell's own images over time, in the app.
   the loader's own sentence saying which file was not found, in place of the
   frame; the figures still work, because they need only the tables.
 
+### 5.11 Tracking is a removable feature
+
+Tracking is removed the way every other removable feature is: by leaving its
+name out of a profile, or by deleting its files from disk. Either way the app
+starts, opens a tracked dataset as an ordinary one, and runs the pipeline
+exactly as it did before tracking existed. Nanowells is the precedent this
+follows, including for the Analyze form (`analyze/nanowell_hook.py`,
+`tests/test_nanowell_removable.py`). Where this section and an earlier one
+disagree about where a module lives or how it is reached, this section is
+correct.
+
+**What the feature owns** (the `Tracking` entry of `profiles/full.toml`;
+a build without the feature may delete all of it):
+
+| Path | What it is |
+|---|---|
+| `review/features/tracking/` | the page, the track viewer, the round trip and its launcher script |
+| `review/data/track_store.py`, `review/data/track_join.py` | reading a well's track files and projecting the track columns onto the cells |
+| `review/domain/track_edits.py`, `review/domain/track_time.py` | applying corrections; frame interval and units |
+| `review/persistence/track_edits.py` | reading and writing `<WELL>_edits.json` |
+| `analyze/tracking_section.py` | the Analyze form's tracking controls (E1, E2) |
+
+Its tests are `tests/test_tracking_*.py`, and only those. A test of any file
+in the table is named `tests/test_tracking_*.py` so that it leaves with the
+feature; a test of anything in the next list is named `tests/test_track_*.py`
+so that it stays.
+
+**What stays in every build**, because it is Qt-free, runs on a remote host
+from the upload manifest, or keeps a tracked dataset whole when a build
+without the page copies it:
+
+- `pipeline/tracking.py`, `pipeline/tracking_launch.py`,
+  `pipeline/track_tables.py` (which holds the file readers and writers),
+  the export F1 adds, and the `--track*` flags of
+  `process_microscopy.py`;
+- the bootstrap and environment steps (A), the remote wiring, fetch and
+  delete (D), and the `tracking` block of `pipeline_info.json` (C11);
+- `datasets/core/track_tables.py::carry_track_files` and Validate's checks
+  (C6), which read the record through `pipeline/track_tables.py` and never
+  through `review/`.
+
+None of these may import a path in the first table. The pipeline's own
+contract already forbids it for `pipeline/` and `services/`; J14 holds it for
+the rest.
+
+**The five places the rest of the app meets the feature**, each of which
+must find nothing and carry on:
+
+1. **The page.** One descriptor in `review/features/registry.py`
+   (`removable` left at its default), so a profile drops it and
+   `build_feature_registry` never imports the package.
+2. **The join.** The track projector is the one cache projector that is not
+   an inclusion layer, so unlike the others it is registered **only when the
+   `Tracking` descriptor is in the registry being built**:
+   `_register_cache_projectors` takes the built registry and skips the track
+   projector when `registry.get("Tracking") is None`. The docstring's
+   sentence "every registration here is unconditional" is rewritten to say
+   which one is not and why: dropping a tab must not change which cells
+   count, and track columns do not. In a build without the feature a tracked
+   dataset therefore loads with no track columns, and its `out/tracks/`
+   folder is left untouched.
+3. **Scatter's *Show track* button.** Reached through the
+   `tracking.show_track` service and built only when the service is
+   registered (§5.10).
+4. **The shared rosters J2 joins** (`_FIG_PREF_KEY_MAP`, `_CARDS`, the
+   Properties scope map and the rest). Each names the page's widgets by
+   string and already tolerates an unbuilt page, as it does for every other
+   removable tab; J2 adds no import of the feature to any of them.
+5. **The Analyze form.** The form reaches its tracking controls only through
+   `analyze/tracking_hook.py`, a copy of the nanowell hook's shape:
+   `tracking_section_mixin()` returns the real
+   `AnalyzeTrackingSectionMixin` when the profile includes `Tracking` and
+   the module imports, and otherwise `NoTrackingSection`, whose methods
+   build nothing, contribute no run options, validate nothing and restore
+   nothing. The four methods mirror the nanowell four:
+   `_build_tracking_section(parent)`, `_tracking_option_values() -> dict`,
+   `_tracking_validation_error(*, check_input, for_run=True) -> str | None`,
+   `_apply_tracking_settings(d) -> None`. With no option values the argv
+   carries no `--track` flag, so the run is the run it was before.
+
+`profiles/thin.toml` and `profiles/plotting_only.toml` do not list
+`Tracking`, and `tests/test_feature_profile.py::
+test_thin_profile_matches_this_branch` gains `"Tracking"` in its list of
+features the thin build leaves out. The feature pulls in no third-party
+package on the user's machine (Motile Tracker runs in its own environment),
+so its `full.toml` entry has no `deps`.
+
 ## 6. Rows
 
 States: `todo`, `doing`, `done` (with the evidence named), `declined` (with the
@@ -1014,6 +1101,7 @@ reason, here and at the site).
 | D8 | Tracking options are not in the settings digest; the launch command stays inside its length limit with every flag set | todo | |
 | E1 | Analyze form section, remote-only, unavailable for nanowell runs, refused on a local run | todo | |
 | E2 | The form says how many already-analysed wells will not be tracked, and that Force re-runs them | todo | |
+| E3 | The form reaches its tracking controls only through `analyze/tracking_hook.py`, with a stand-in for a build without the feature | todo | |
 | F1 | `<WELL>_exchange.zip`: GEFF per field and CTC track tables, no mask copy | todo | |
 | F2 | Node ids encode `(well timepoint index, nucleus_id)` with the base recorded in every file that uses it, and decode back exactly; a field whose ids would not fit is refused | todo | prototype §3 |
 | H1 | `start` and `fate` for every track, from the links, the gap marks and the field's edge | todo | prototype §3 |
@@ -1021,6 +1109,7 @@ reason, here and at the site).
 | H3 | `cycle_frames` only for a track that is born and divides; counts of complete and incomplete cycles | todo | prototype §3 |
 | H4 | Display units: µm from the acquisition record's pixel size, hours from the frame interval, else pixels and frames, the axis naming whichever was used | todo | |
 | J13 | A synthetic tracked dataset for tests, written by the real writers from a hand-built link table | todo | |
+| J14 | Tracking is removable by profile and by deletion: the app, a tracked dataset and the Analyze form all work without it | todo | |
 | J1 | `review/features/tracking/` package and its descriptor in the Assays group; the page builds through the real registry hook | todo | |
 | J2 | Every roster that names Spatial also carries Tracking, or a written exemption | todo | list in §9 |
 | J3 | Untracked, stale and partly tracked datasets: the page says which, and a figure names the wells it could not include | todo | |
@@ -1241,9 +1330,11 @@ find each symbol by name.
   underscore.
 - **Test file names.** Tests of the feature package are
   `tests/test_tracking_*.py`, which is the glob the build profile removes
-  with the feature. Tests of `pipeline/` and `review/data/` code are
-  `tests/test_track_*.py` (`test_track_tables.py`, `test_track_step.py`,
-  `test_track_launch.py`, `test_track_join.py`, `test_track_edits.py`) and
+  with the feature; that covers everything the feature owns (§5.11), so the
+  join and the edits are `test_tracking_join.py` and `test_tracking_edits.py`.
+  Tests of code that stays in every build are `tests/test_track_*.py`
+  (`test_track_tables.py`, `test_track_step.py`, `test_track_launch.py`,
+  `test_track_feature_removable.py`, `test_track_form_removable.py`) and
   must survive the feature's removal.
 - **Module homes.** `pipeline/track_tables.py` (pure tables: derive, per-track
   table, key, node ids, file readers and writers; numpy and pandas only),
@@ -1750,6 +1841,27 @@ an `importorskip("geff")` test that writes and reads back and recovers every
 cell address from the node ids (skips in CI; say so). *Break it:* write
 `track_id`s as node ids.
 
+**E3 — the form's hook.** *Depends on:* E1. *Files:*
+`analyze/tracking_hook.py` (new; copy the shape of
+`analyze/nanowell_hook.py`: `FEATURE = "Tracking"`, `NoTrackingSection`,
+`tracking_in_build()`, `tracking_section_mixin()`),
+`analyze/tracking_section.py` (the real `AnalyzeTrackingSectionMixin`, which
+is where E1 and E2 put their controls), and `analyze/form.py`, which binds
+`AnalyzeTrackingSectionMixin = tracking_section_mixin()` beside the line that
+does the same for the nanowell section and lists it among the form's bases. The four methods and their signatures are
+in §5.11 point 5. `_tracking_option_values()` is the only source of the
+`track*` run options, so a stand-in returning `{}` yields an argv with no
+`--track` flag. *Tests:* `tests/test_track_form_removable.py`, modelled test
+for test on `tests/test_nanowell_removable.py`: the stand-in offers each
+method with the real section's signature (compared with `inspect.signature`);
+no module under `analyze/` other than the hook imports
+`analyze.tracking_section`; the hook returns the stand-in for the `thin`
+profile and for a blocked import, and the real mixin otherwise; and the real
+`AnalyzeTab` built with the stand-in opens, collects a run spec for a remote
+target, and its argv contains no element starting `--track`. *Break it:*
+import `analyze.tracking_section` from `analyze/run_spec.py`; the second test
+names it.
+
 ### 9.6 Review: the join, time and units (C3–C6, H4)
 
 **C3, C4 — the store and the projector.** *Files:*
@@ -1785,7 +1897,7 @@ one needs none. Stale, unverified and unreadable wells are reported once per
 load through `ctx.notify`, in the manner of
 `load_controller._report_incomplete_wells`.
 
-*Tests:* `tests/test_track_join.py`: a dataset from J13 loaded through
+*Tests:* `tests/test_tracking_join.py`: a dataset from J13 loaded through
 `tests/_minimal_shell.py::load_dataset` has the columns with the exact
 `track_id` of a named cell, on the lazy path (`get_rows`) **and** after a
 second open that hits the parquet cache; the frame's length is unchanged
@@ -1909,8 +2021,10 @@ _EXTRA_REP_MIRROR_TABS` and `_GROUP_EDIT_FOLLOWERS`;
 "_tr_canvas", "tracking_figure")`); `ui/help_topics.py::SECTION_BY_PAGE`
 (the README heading G1 adds); `scripts/profile_build.py::
 README_SECTION_FEATURES`; `profiles/full.toml` (`[[feature]]` with `paths =
-["review/features/tracking"]`, `tests = ["tests/test_tracking_*.py"]` only; the `tests/test_track_*.py`
-files test `pipeline/` and `review/data/` code and stay, §9.1); `tests/_spec_pages.py::
+[…]` listing every path in §5.11's first table, `tests =
+["tests/test_tracking_*.py"]` only, and a comment above it saying what stays
+in every build and why, as the Nanowells entry does; the
+`tests/test_track_*.py` files test code that stays, §5.11); `tests/_spec_pages.py::
 SPEC_PAGES`; `tests/visual/render_views.py`. *Tests:* the existing roster
 guards (`test_feature_slice_names.py`, `test_figure_pref_keys.py`,
 `test_properties_panel_redraws.py`, `test_properties_panel_keys.py`,
@@ -2020,6 +2134,46 @@ the viewer panel, the Controls sheet, the corrections summary (CLAUDE.md
 locally (about 19 minutes; it never runs in CI) and say so in the PR body.
 *Break it:* give a control a fixed width of 300 px; the phone test fails.
 
+**J14 — removable.** *Depends on:* J1, J2, C3, E3, J13. *Files:*
+`tests/test_feature_removal.py` (add `("tracking", "Tracking")` to
+`test_app_tolerates_feature_deletion`'s parameters),
+`tests/test_feature_profile.py` (`"Tracking"` joins the thin build's dropped
+list), `review/features/registry.py::_register_cache_projectors` (the
+conditional registration of §5.11 point 2), and a new
+`tests/test_track_feature_removable.py` — named `test_track_`, not
+`test_tracking_`, so that a build without the feature still runs it. The new
+file reads the `Tracking` entry's `paths` from `profiles/full.toml` (never a
+second list) and holds four things:
+
+1. *Nothing that stays imports what goes.* Using `tests/_repo_scan`, every
+   module outside those paths is parsed and none imports a module inside
+   them, at any nesting, except `review/features/registry.py` (lazily, by
+   string) and `analyze/tracking_hook.py` (inside its `try`). The failure
+   names the importer and the line.
+2. *Deleted from disk.* With a `sys.meta_path` blocker raising
+   `ModuleNotFoundError` for **every** module under those paths (the
+   existing blocker covers only `review.features.<pkg>`, which would leave
+   the join and the form section importable) and the descriptor pruned,
+   build a real `ReviewApp`, load J13's tracked dataset, run
+   `test_feature_removal._exercise`, and assert: no `Tracking` feature; the
+   loaded frame has none of the track columns (`track_id`, `root_track_id`,
+   `track_edited` and the rest of §5.3's list); the `tracking.show_track`
+   service is absent and Scatter's viewer has no *Show track* button; the
+   dataset's `out/tracks/` files are byte-identical afterwards. This is a
+   full-app test (`loaded_app`-style), so it is `slow` and runs with
+   `scripts/test.sh tests/test_track_feature_removable.py -m ""`.
+3. *Profiled out.* The same assertions under a `Profile` whose features
+   omit `Tracking`, with nothing blocked, so the gate is the profile and not
+   the missing files.
+4. *Present.* With the full profile the same dataset does carry the track
+   columns and the service, so the assertions above are not passing on an
+   empty fixture (CLAUDE.md §7.8 rule 2).
+
+*Break it:* (a) register the track projector unconditionally; case 2 fails
+on the import blocker. (b) import `review.data.track_store` from
+`datasets/validate/validate_compute.py`; case 1 names it. (c) build the
+*Show track* button without asking for the service; case 2 fails.
+
 ### 9.8 The track viewer (K)
 
 **K1 — the viewer.** `film_compute.py` (Qt-free): `track_cells(frame,
@@ -2095,7 +2249,7 @@ cells. `cut` clears the child's link; `link` sets `prev_timepoint` and
 the parent's timepoint is earlier; `delete` removes the cell's row and
 clears the link of any cell that pointed to it. A `link` whose parent would
 then have three successors is not applicable. *Tests:*
-`tests/test_track_edits.py`: each op on a small table with exact resulting
+`tests/test_tracking_edits.py`: each op on a small table with exact resulting
 links; ops applied in order (cut then link to the same child ends linked);
 each not-applicable case reported with its reason and leaving the table
 unchanged; an op whose frame checksum differs is `stale` while another op in
@@ -2288,5 +2442,5 @@ how each was exercised; whether A1 and P1 were done on a host.
 
 ## Counts
 
-Derived from the rows of §6: 74 rows, 72 `todo`, 0 `doing`, 2 `done`,
+Derived from the rows of §6: 76 rows, 74 `todo`, 0 `doing`, 2 `done`,
 0 `declined`.

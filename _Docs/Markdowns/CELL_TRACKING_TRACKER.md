@@ -1006,7 +1006,7 @@ without the page copies it:
   `process_microscopy.py`;
 - the bootstrap and environment steps (A), the remote wiring, fetch and
   delete (D), and the `tracking` block of `pipeline_info.json` (C11);
-- `datasets/core/track_tables.py::carry_track_files` and Validate's checks
+- `datasets/core/track_files.py::carry_track_files` and Validate's checks
   (C6), which read the record through `pipeline/track_tables.py` and never
   through `review/`.
 

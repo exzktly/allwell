@@ -3341,11 +3341,18 @@ by path), and `env` is a copy of `os.environ` with `PYTHONPATH` set to
 thread passes every output line to `log.info` unchanged and keeps the last
 20 lines, each cut to 300 characters, for D7. The return status follows the step's exit
 codes (B8): exit 0 with `<well>_record.json` present and parsing as a JSON
-object is `"tracked"`, whatever the per-field statuses inside it; exit 2
+object is `"tracked"`, whatever the per-field statuses inside it; exit 3
 with a record present is `"skipped"` (the step found Trackastra or its
 weights unavailable and has already written a record whose every field is
 `skipped`), logged as D2 logs an unready environment; D3 and D7 define the
-others. `track_file_names(well) -> tuple[str, str, str, str]` returns the
+others. The record on disk is read as this run's only after exit 0 or 3
+(ruling 11): after any other exit code, argparse's 2 included, a record
+that is there may be an earlier run's, is not read, and is replaced by
+D7's. The launcher does not remove an existing record before the spawn,
+because the step's per-field skip (B8) reads it. `subprocess` is imported
+inside `track_finished_well`, after the `"off"` return, never at module
+scope: on POSIX it imports `fcntl`, which this module must not load on
+import. `track_file_names(well) -> tuple[str, str, str, str]` returns the
 four names (links, tracks, exchange, record) and is what D3 and D7 remove
 by.
 
@@ -3364,7 +3371,10 @@ harness `tests/test_a_part_way_well_is_not_sealed.py::_main` uses (a small
 plate, the per-group function patched to return one record, the pool
 replaced by a serial loop over `process_well_zip_task`); lift that helper
 into a shared `tests/_pipeline_plate.py` rather than copying it, and pass
-`--track greedy --track_python <wrapper>`: patch `pipeline.run_report.seal_well_complete` with a spy that
+`--track greedy --track_python <wrapper>`: patch
+`process_microscopy.seal_well_complete` (the name `process_microscopy`
+binds at import and calls; patching `pipeline.run_report` changes
+nothing the pipeline runs) with a spy that
 asserts `<well>_record.json` exists when it is called, and assert the spy
 was called once. (4) With `_track` absent, `subprocess.Popen` patched to
 raise is never called and the status is `"off"`. (5)
@@ -3375,8 +3385,11 @@ dict with it, and calls `error` for each of the three refusals. (6)
 `sys.modules`, and they are still absent after a call that returns
 `"off"`. (7) `track_file_names("A1")` equals the `.name` of
 `pipeline.track_tables`' `links_path`, `tracks_path`, `exchange_path` and
-`record_path` for `A1`. (8) A stub exiting 2 after writing an all-skipped
-record gives `"skipped"`, the record is kept, and the well is sealed.
+`record_path` for `A1`. (8) A stub exiting 3 after writing an all-skipped
+record gives `"skipped"`, the record is kept, and the well is sealed. (9)
+With an earlier run's record already on disk, a stub exiting 2 without
+writing anything gives `"failed"`, and the record on disk afterwards is
+the launcher's not-tracked one, not the earlier one.
 *Break it:* move the call after `seal_well_complete`; test 3's spy
 assertion fails. Separately, drop `cwd=` and `PYTHONPATH`; test 2 fails.
 *Review:* the `Well … done.` line still prints last; the well's CSV and
@@ -3458,7 +3471,7 @@ Remotes.")` once per worker process (a module-level flag; the pipeline's
 workers are separate processes, so once per run is not available without a
 shared file, and the guard's own note already says it once per run), and
 `log.info("Well %s: not tracked (the tracking environment is not ready).",
-well)` for each well. The step's exit 2 (D1) logs the same two lines, with
+well)` for each well. The step's exit 3 (D1) logs the same two lines, with
 the step's last output line in place of the bracketed reason.
 
 *Tests:* `tests/test_track_remote_guard.py` (joins `REMOTE_FILES`), modelled
@@ -3486,7 +3499,13 @@ the `_remote_quote` exemption; the remote-command assertion fails.
 
 **D3 — one at a time, whole or nothing.** *Depends on:* D1. *Files:*
 `pipeline/file_lock.py` (new), `pipeline/nanowell_tiles.py`,
-`pipeline/tracking_launch.py`, `process_microscopy.py`.
+`pipeline/tracking_launch.py`, `process_microscopy.py`,
+`services/remote_manifest.py`. `pipeline/file_lock.py` joins
+`_REQUIRED_REMOTE_FILES` in this row's commit, beside
+`pipeline/nanowell_tiles.py`, with a comment naming its two importers:
+`tests/test_remote_manifest.py` fails for any `pipeline/*.py` the
+manifest lacks, and a host without the file could not import
+`nanowell_tiles`. Row B6's list of four gains it.
 
 *The lock.* Move `pipeline/nanowell_tiles.py::_one_copy_at_a_time` into
 `pipeline/file_lock.py` as the context-manager class
@@ -3513,10 +3532,15 @@ while waiting, so return `"suspended"`; (c) start the subprocess and wait
 with `proc.wait(timeout=1.0)` in a loop, checking
 `pipeline.suspend.is_suspended()` after each timeout; (d) on a suspend,
 call `proc.terminate()`, wait up to 10 seconds, then `proc.kill()` and wait
-again; remove the four files `track_file_names(well)` names and the staging
-file of each (`util.zip_write.staging_path(target)`, the temporary name
-C1's writer uses), by exact name and never by a pattern, which could
-match another well; log
+again; remove the four files `track_file_names(well)` names, by exact
+name, and every staging file of each. A staging name cannot be computed
+here, because it carries the pid of the process that wrote it, which was
+the step: `util.zip_write.staging_path` gives
+`__aw_tmp_<name>.pid<pid>` and `util.json_write` gives
+`__aw_tmp_<name>.<random>.tmp`. So for each of the four exact names the
+launcher removes `tracks_dir.glob("__aw_tmp_" + glob.escape(name) +
+".*")`. The pattern holds the whole file name, so `A1`'s cannot match
+`A10`'s. Never glob on the well label alone. Then log
 `log.info("Well %s: tracking stopped by a suspend; the well will be
 processed again on resume.", well)`; return `"suspended"`; (e) also treat
 as `"suspended"` a subprocess that ended, with any exit code, while
@@ -3540,14 +3564,23 @@ workers and a thread test proves nothing about `flock`) each call
 `track_finished_well` on its own well with a stub step that appends
 `start <pid> <time.monotonic()>` and `end …` lines to one shared file and
 sleeps 0.5 s between them; the file's lines strictly alternate start, end.
-(2) With the stub sleeping 30 s, the test calls
-`pipeline.suspend.request_suspend()` (through the request file named by
-`ALLWELL_SUSPEND_FILE`) after the stub's start line appears: the call
-returns `"suspended"` within 15 s, the stub's process is gone, none of the
-well's four files nor their staging names exists, and, through the D1 test's
-`process_well_zip_task` harness, neither `record_well_settings` nor
-`seal_well_complete` was called and the function returned the records. (3)
-A second well's files in `tracks/` (`A10_*` beside `A1`) survive a
+(2) With the stub sleeping 30 s after it has written
+`__aw_tmp_A1_links.csv.gz.pid<its own pid>` into `tracks/`, the test asks
+for a suspend the way a remote run is asked: `monkeypatch.setenv(
+"ALLWELL_SUSPEND_FILE", str(request))` before the call, and a
+`threading.Timer` that creates `request` once the stub's start line has
+appeared (`is_suspended()` reads that variable and the file's existence;
+`request_suspend()` would also work in-process but is not the route a
+host uses). The fixture replaces `pipeline.suspend._SUSPENDED` with a
+fresh `threading.Event` so the flag does not leak into other tests. The
+call returns `"suspended"` within 15 s, the stub's process is gone,
+`tracks/` holds none of the well's four files and no name starting
+`__aw_tmp_A1_`, and, through the D1 test's harness with
+`process_microscopy.record_well_settings` and
+`process_microscopy.seal_well_complete` patched to spies, neither was
+called and `process_well_zip_task` returned the records. (3)
+A second well's files and a staging file of its own in `tracks/`
+(`A10_*` and `__aw_tmp_A10_links.csv.gz.pid1` beside `A1`) survive a
 suspended `A1`. (4) Spies on `release_cellpose_gpu_cache` and
 `subprocess.Popen` record the release first. (5)
 `tests/test_nanowell_tiles.py`, which enters `tiles._one_copy_at_a_time`
@@ -3556,7 +3589,9 @@ directly, is changed to enter the moved class through the name
 nanowell roster). *Break
 it:* remove the lock, test 1 interleaves; return `"failed"` for a
 subprocess terminated by a suspend, test 2's no-seal assertion fails;
-remove with the glob `f"{well}*"`, test 3 fails.
+remove with the glob `f"*{well}*"`, test 3 fails; compute the staging
+name with `staging_path` in the launcher, test 2 finds the stub's
+staging file still there.
 
 **D4 — progress.** *Depends on:* B8, D1. *Files:* `services/pipeline_runner.py`
 (`ProgressTracker.parse`), `analyze/progress.py`
@@ -3567,7 +3602,7 @@ remove with the glob `f"{well}*"`, test 3 fails.
 `PROGRESS_FIELD = "Well {well}: tracking field {i} of {n}"` and
 `PROGRESS_DONE = "Well {well}: tracked {k} of {n} fields"` (row B8), and
 prints them with `.format`; the step prints the second once, last, with
-`k` the number of fields whose status is in `TRACKED_STATUSES`. The
+`k` the number of fields whose status is `tracked` (ruling 3). The
 launcher passes them through `log.info`, so they carry the pipeline's own
 INFO level and `classify_log_line`, which trusts a line's stated level
 first, never colours them.
@@ -3629,8 +3664,16 @@ step without touching the regex, test 1 fails; add `"track"` to
 **D5 — fetch and delete.** *Depends on:* C1, D1. *Files:*
 `services/remote_fetch_tracks.py` (new, beside
 `services/remote_fetch_nanowells.py`), `services/remote_fetch.py`
-(`_fetch_one`), `services/remote_fetch_nanowells.py`
-(`well_files_to_delete`).
+(`_fetch_one`, `FetchedOutputVerifier._retry_one_well`),
+`services/remote_fetch_nanowells.py` (`well_files_to_delete`),
+`services/remote_run_state.py` (`_RemoteRun`), `services/remote_runner.py`.
+
+*The run's flag.* `_RemoteRun` holds no argument list; what it knows of
+one is the boolean `nanowell`. It gains `tracked: bool = False` beside
+that field, with a comment saying it means `--track` was on the run's
+arguments, and `services/remote_runner.py` sets it where it sets
+`nanowell`, in the same call: `tracked="--track" in pipeline_argv`. Every
+"the run is tracked" below is `run.tracked`.
 
 `track_file_names(well) -> tuple[str, str, str, str]` returns the names of
 the links, tracks, exchange and record files, in that order, as the
@@ -3640,7 +3683,7 @@ last so a local record never exists before its tables. `fetch_track_files(fetche
 well) -> int | None` has the contract of `fetch_nanowell_tables`: the
 number of files pulled, or `None` when a remote listing failed and the
 caller must treat the well's fetch as incomplete. It returns 0 at once
-when the run's pipeline arguments do not carry `--track`. It lists the four
+when `fetcher.run.tracked` is false. It lists the four
 exact names `f"{alias}:{run.remote_output_dir}/tracks/{name}"` with
 `fetcher._list_remote_glob` (exact names, never a pattern built on the well
 label, so `A1` cannot match `A10`) and pulls what exists with
@@ -3649,7 +3692,7 @@ it. A well with no tracking files returns 0 and logs nothing. After the
 pull it reads the local record through `pipeline.track_tables.read_record`
 and logs one WARNING, `"[fetch] Well <W>: its tracking record names tracked
 fields but the links file did not arrive; Review will show the well as
-untracked."`, only when some field's status is in `TRACKED_STATUSES` and the links
+untracked."`, only when some field's status is `tracked` and the links
 file is absent locally (decision 15); a record whose fields are all
 skipped or failed, or the launcher's not-tracked record (D2), is silent,
 and a record that cannot be read logs `"[fetch] Well <W>: its tracking
@@ -3666,7 +3709,7 @@ they are fetched."`
 
 *Delete.* `track_paths_to_delete(run, well) -> list[str]` returns the four
 exact remote paths. `well_files_to_delete(run, well, *, keep_tracks=False)`
-appends them for a non-nanowell run whose arguments carry `--track`, unless
+appends them when `run.tracked` is true and `run.nanowell` is false, unless
 `keep_tracks` is true; `_delete_well_files_on_remote` passes
 `keep_tracks=well in self._track_fetch_failed`. They are deleted with the
 well's other files, after the fetch, which is the existing order.
@@ -3676,9 +3719,10 @@ archive and no side file. Give it the tracks too: when it has pulled the
 well's CSV or archive and the run is tracked, pull the four exact names
 with the optional-pull call `pull_nanowell_results` uses
 (`_rsync_optional`, for which an absent source is not an error) into
-`out/tracks/`, record last. Read `_retry_one_well` and
-`pull_nanowell_results` before wiring this: which object owns
-`_rsync_optional` at that point was not traced when this was written.
+`out/tracks/`, record last. Both `_retry_one_well` and `_rsync_optional`
+are methods of `FetchedOutputVerifier` (`services/remote_fetch.py`), so
+the call is `self._rsync_optional(src, dest, log_fn=log)` once per name,
+and the run is `self._run`.
 
 *Tests:* `tests/test_track_remote_fetch.py` (joins `REMOTE_FILES`; uses
 `tests/_fake_remote.py::FakeRemote` and `offline_transport`). A fake run
@@ -3691,8 +3735,10 @@ files): after A1's done line, exactly A1's four files are in the local
 delete list for A1 in a batched run equals the existing four paths plus
 those four; a well with no tracking files returns 0 with no WARNING in the
 captured log; a record with one `tracked` field and no links file logs the
-decision-15 WARNING once; a D2-style record logs none; a run without
-`--track` makes no listing call; a failed listing returns `None`, logs the
+decision-15 WARNING once; a D2-style record logs none; a run whose
+`tracked` is false makes no listing call; `RemoteRunner` given an
+argument list with `--track` builds a run whose `tracked` is true, and
+false without it; a failed listing returns `None`, logs the
 second WARNING, and the delete list for that well has no tracking path; a
 well recovered by the end-of-run retry has its four files locally. *Break
 it:* leave the paths out of `well_files_to_delete`, the delete assertion
@@ -3700,7 +3746,8 @@ fails; list `f"tracks/{well}*"`, the exact-names assertion fails and A10's
 files arrive.
 
 **D6 — resume, re-attach and existing output.** *Depends on:* B8, D1, D3,
-E1. *Files:* `analyze/run_spec.py`. There are four situations, and each has
+E1; it is committed after E1 (ruling 17), and its test 3 lands with B8.
+*Files:* `analyze/run_spec.py`. There are four situations, and each has
 one rule.
 
 1. *"Fill in what's missing" with tracking ticked* is a run problem on the
@@ -3738,8 +3785,16 @@ one rule.
 note; with `track=""`, with `remote=None`, and with `incremental` false it
 returns the spec object unchanged and `""`. (2) Through
 `tests/_analyze_tab.py::tab` with a remote target, tracking ticked and
-`resume_aware_spec` patched to set `incremental`, the argument list from
-`_collect_run_spec`'s spec contains `--track` and not `--incremental`.
+`resume_aware_spec` patched to return the spec with `incremental` set:
+call `tab.start_run(tab._collect_run_spec())`, because
+`resume_aware_spec` and the two resume functions run only inside
+`start_run`, never in `_collect_run_spec`. The seam is the one
+`tests/test_a_subset_run_resumes_only_its_wells.py` uses:
+`tab._set_running_ui_state` patched to do nothing and
+`tab._runner.start` patched to record the options it is handed and
+stop. The assertion is on those options, the boundary the run crosses:
+`opts["track"] == "greedy"` and `opts.get("incremental")` is false; and
+the log pane (spy `tab._log_line`) received the `[resume]` note once.
 (3) In `tests/test_track_step.py` (B8's file): running the step twice on
 J13's well calls the linker (the injected stub) for no field the second
 time, and after one field's `_labels` member is replaced, for that field
@@ -3752,8 +3807,9 @@ call, test 2 finds `--incremental`.
 **D7 — failure.** *Depends on:* D1, D2, D3. *File:*
 `pipeline/tracking_launch.py`. Evaluated only when the run is not suspended
 (D3 decides that first). The well's tracking has failed when the subprocess
-could not be started (`OSError`), exited with a code other than 0 or 2,
-exited 0 or 2 without leaving a record that parses as a JSON object, or
+could not be started (`OSError`), exited with a code other than 0 or 3
+(argparse's 2 is a failure, ruling 11), exited 0 or 3 without leaving a
+record that parses as a JSON object, or
 the launcher itself raised. The launcher then calls
 `write_not_tracked_record(tracks_dir, well, status="failed", reason=…)`
 (D2), which removes the well's four files first. The reason is `"exit code
@@ -3857,11 +3913,34 @@ and so on with no special case.
 | *Correct stage drift* | check | `analyze.track_drift` | on by default |
 | *Frame interval (min)* | text | `analyze.track_interval_min` | blank by default, placeholder "from the data" |
 
-Nothing is prefilled (decision 14). Every control's `disabled=` callable
-returns "Tracking runs on a remote host" when
-`self._form_state.remote_name is None`, "Nanowell runs are not tracked"
-when `self._form_state.nanowell_on` is true, and for the four controls
-under the check, "Tick Track cells first" when it is off; otherwise `None`.
+Nothing is prefilled (decision 14). Every spec is built with
+`place=_TRACK`, where `_TRACK = k.card("Track cells")` is the module's
+one card (the positional `place` argument of `row_check`, `row_choice`
+and `row_text`), and with ids `analyze_track_on`, `analyze_track_mode`,
+`analyze_track_model`, `analyze_track_drift` and
+`analyze_track_interval`. A `disabled=` callable takes the form's
+`store`, as `analyze/nanowell_controls.py::_off` does, and reads state
+only through it: `_unavailable(store)` returns "Tracking runs on a
+remote host" when `store.read("analyze.remote_name") is None`,
+"Nanowell runs are not tracked" when `store.read("analyze.nanowell_on")`
+is true, and `None` otherwise; `_off(store)` returns that reason when
+there is one, else "Tick Track cells first" when
+`store.read("analyze.track_on")` is false, else `None`. The check uses
+`_unavailable` and the four controls under it use `_off`.
+
+*Rendering.* `_build_tracking_section(parent)` in
+`analyze/tracking_section.py` builds the section as
+`analyze/nanowell_section.py` builds its rows: `sec =
+self._section(parent, "Track cells", info=<the fixed sentence below>)`;
+then one row per control with `row = self._row(sec, <label>,
+tooltip=<tip>)`, the control from `self._spec_control(row, spec)` for
+the two checks and the two choices and `self._spec_entry(row, spec)` for
+the text box, and `row.layout().addStretch(1)`. Each widget is kept as
+`self._track_on_cb`, `self._track_mode_combo`, `self._track_model_combo`,
+`self._track_drift_cb` and `self._track_interval_edit`, which is what the
+tests drive. The binder those two helpers use applies each spec's
+`disabled` rule and shows its reason, so the section sets no enabled
+state by hand.
 The module is added to the exemption roster in `tests/_spec_pages.py`
 beside `"analyze.nanowell_controls"`, with the same reason. The section is
 built by `_build_tracking_section(parent)`, which `analyze/form.py::
@@ -3913,7 +3992,9 @@ and would otherwise fail.
 *Tests:* `tests/test_tracking_analyze_form.py` (fast lane, feature-owned;
 `tests/_analyze_tab.py::tab`). With a remote chosen through the form's own
 target control and *Track cells* ticked through its widget: the argument
-list built from `_collect_run_spec`'s spec contains the consecutive
+list built from `_collect_run_spec()`'s spec (through
+`services.pipeline_service.build_pipeline_args`, the call the runner
+makes) contains the consecutive
 elements `--track greedy --track_model general_2d` and no element
 `--track_interval_min` or `--track_no_drift`; typing `30` into the
 interval field adds `--track_interval_min 30`; unticking drift adds
@@ -4016,8 +4097,9 @@ written and before the record (C1). That fixes the call shape of
 are `record["timepoints"]` (decision 1) and the base is
 `record["parameters"]["node_id_base"]`. The archive is published
 atomically through `util/zip_write.py::atomic_zip`. A field is exported
-when its status is in `TRACKED_STATUSES` and its `export_refused` is
-null (F2). Per field, in
+when its status is `tracked` (ruling 3; a field whose ids do not fit is
+`failed` in the record, ruling 16, so there is no separate refusal to
+check). Per field, in
 ascending string order of `fov`, the archive holds three things under
 the folder `<fov>/` (the folder is named `_` when the field token is the
 empty string):
@@ -4048,9 +4130,13 @@ empty string):
    single spaces, ascending `track_id`, where `start` and `end` are the
    well's timepoint indices of the track's first and last cell (so a
    field with a missing timepoint keeps the hole) and `parent` is the
-   parent's `track_id` or `0`. `ctc_rows(links) -> list[tuple[int, int,
-   int, int]]` is pure, takes one field's rows of the link table with
-   derived columns, and returns those tuples in that order.
+   parent's `track_id` or `0`. `ctc_rows(links, timepoints) ->
+   list[tuple[int, int, int, int]]` is pure (ruling 5): it takes one
+   field's rows of the link table with derived columns and the well's
+   ordered timepoint tokens, turns each row's `timepoint` token into its
+   index in that list (the link table holds tokens, not indices), and
+   returns those tuples in that order. `write_export` passes
+   `record["timepoints"]`.
 3. `<fov>/timepoints.txt`, the well's tokens one per line in index
    order.
 
@@ -4058,7 +4144,10 @@ No mask is copied. A field with no rows in the link table gets no
 folder.
 
 *Tests:* `tests/test_track_export.py` (fast lane). `ctc_rows` on C7's
-hand-built fixture equals the exact tuples, including a daughter whose
+hand-built fixture, with a timepoint list in which one token no cell of
+the field has sits between two that it has, equals the exact tuples
+(so a track spanning the hole has `end - start` one more than its cell
+count less one), including a daughter whose
 parent is its mother's `track_id` and a root with parent 0;
 `write_export`, with the one function that writes the GEFF store
 (`_write_geff(graph, store_path, *, extra)`, the only place `geff` is
@@ -4095,9 +4184,12 @@ Three facts hold for every row here.
   pattern from the label: `A1*` matches `A10`.
 - **Field tokens.** The loader normalises the per-cell frame's `fov` column
   (`domain.image_identity.normalize_fov`: empty and `-1` become `1`,
-  numeric tokens lose leading zeros). The links file holds the raw tokens
-  the pipeline wrote. Every comparison between the two normalises the links
-  side with the same function first.
+  numeric tokens lose leading zeros). The links file, the record's keys
+  and everything `WellTracks` holds carry the raw token exactly as the
+  pipeline wrote it, for example `001` (ruling 1). The join normalises
+  both sides only inside the merge, on a temporary key that is dropped
+  before anything is returned; nothing stored, returned or shown to the
+  user holds a normalised field.
 
 **C3, C4 — the store and the projector.** *Depends on:* C1, C7, L1 and L2
 (the edits; until they land the store applies none), J13. *Files:*
@@ -4106,7 +4198,7 @@ feature-owned), `review/features/registry.py`.
 
 *The store.* `track_store.load_well_tracks(out_dir, well, *, schema, sep)
 -> WellTracks` does everything once, in this order: (1) find the well's record under
-`tracks/`; none gives the well-level state `untracked`; (2) read it with
+`tracks/`; none gives the well kind `untracked`; (2) read it with
 `pipeline.track_tables.read_record`: `TrackFormatTooNew` gives
 `unreadable` with the reason "made by a newer All-Well", any other error
 `unreadable` with the error's text, and a record that carries the
@@ -4114,19 +4206,36 @@ launcher's `not_tracked` object (D2, D7) gives `untracked` with that
 object's reason; (3) read the links file; a record that names a tracked field with
 no links file gives `unreadable` with "the links file is missing"; (4)
 when `<well>_out.zip` is present, compute each field's digest from it
-(decision 3; `schema` and `sep` are the filename schema and separator
-Review read from `pipeline_info.json`, which the projector passes in;
-where on `ctx` Review keeps them was not traced when this was written, so
-find the reader's result with `grep -rn read_pipeline_info review/`) and drop the rows of
+(decision 3, with `pipeline.track_tables.field_digests(out_zip, *,
+schema, sep)`; every Review caller passes
+`schema=ctx.state.dataset.pipeline_info["schema"]` and
+`sep=ctx.state.dataset.pipeline_info["separator"]`, ruling 5, and
+`track_join.load_for(ctx, well) -> WellTracks` is the one helper that
+does so, which the projector, the page and the viewer call instead of
+repeating the lookup) and drop the rows of
 every field whose digest differs from the record's: those fields are
 `stale`; when the archive is absent every field is `unverified` and its
 rows are kept; (5) apply the edits file (L2); (6) derive the columns
 (C7's `derive_track_columns`) and build the per-track table. `WellTracks`
-is a frozen dataclass: `links` (a DataFrame with the derived columns and a
-normalised `fov`), `table`, `well_state` (`"tracked" | "untracked" |
-"unreadable"`), `reason` (str), `field_states` (`dict[str, str]`, each
-`"tracked" | "stale" | "unverified"`, plus the record's own `skipped` and
-`failed` fields under those names), and `edit_counts` (L2's).
+is a frozen dataclass with exactly these fields (ruling 2): `well`
+(str); `record` (the dict `read_record` returned; `None` when the well
+has no record; `{"unreadable": <reason>}` when the record or the links
+file could not be read, the one case in which the dict is not a
+record); `links` (a DataFrame with the derived columns and the raw
+`fov`); `table`; `field_states` (`dict[str, str]`, raw field token to
+`"tracked" | "stale" | "unverified" | "skipped" | "failed"`: the
+record's status, ruling 3, with `stale` and `unverified` replacing
+`tracked` as step 4 finds); `deleted` (a frame of the cell addresses
+edits removed); `ops` (the operations read from the edits file); and
+`edit_report` (`review.domain.track_edits.EditReport`). There is no
+state object and no count field. Until rows L1 and L2 land, `deleted`
+is an empty frame with the three address columns, `ops` is `()` and
+`edit_report` is `None`; L2 fills them. `track_store.well_kind(tracks)
+-> tuple[str, str]` is the one reading of the well as a whole, `(kind,
+reason)`: `("untracked", "")` for `record is None`; `("untracked",
+<reason>)` for a record with the launcher's `not_tracked` object;
+`("unreadable", <reason>)` for the unreadable form; otherwise
+`("tracked", "")`. J3's `well_status` builds on it.
 
 *The memo.* A module-level `OrderedDict` keyed on `(str(out_dir), well)`
 holds each result with the signature it was built from: for each of the
@@ -4136,11 +4245,17 @@ returns the held object and moves it to the end; otherwise it rebuilds.
 The memo is bounded by rows: after an insert, entries are dropped from the
 front while the total `len(links)` over all entries exceeds
 `MEMO_MAX_ROWS = 2_000_000` and more than one entry remains.
-`clear_memo()` empties it; the dataset-load path calls it when the data
-folder changes. `invalidate(out_dir, well)` drops one well's entry; row
-L10's refresh calls it after writing the edits file, because two writes
-within one clock tick can leave a file's size and time unchanged. Row L2
-adds `deleted`, `ops` and the edits report to `WellTracks`.
+`clear_memo(keep=None)` drops every entry whose folder is not `keep`
+(all of them for `None`). Core code may not import this module, which
+leaves with the feature, so the caller is the feature's own
+dataset-loaded hook: `controller.tr_on_dataset_loaded` (section 9.7)
+calls `track_store.clear_memo(keep=str(ctx.state.dataset.data_dir))`,
+which frees the previous dataset's tracks and keeps what the load just
+built. Nothing else needs it for correctness, because the key holds the
+folder. `invalidate(out_dir, well)` drops one well's entry; the one
+refresh path of ruling 9 (`apply_track_ops` and `withdraw_track_ops`)
+calls it after writing the edits file, because two writes within one
+clock tick can leave a file's size and time unchanged.
 
 *The projector.* `track_join.apply_tracks_to_cache(ctx, label=None) ->
 list[str]` has the shape of
@@ -4149,12 +4264,16 @@ list[str]` has the shape of
 otherwise over that one; it mutates each frame in place; it returns the
 labels of the wells it could not join (`unreadable`), which is what the
 projector contract uses the return for. For a well it calls
-`load_well_tracks` and assigns the track columns of §5.3 onto the frame by
+`load_for(ctx, well)` and assigns the track columns of §5.3 onto the frame by
 the key `(fov, timepoint, nucleus_id)`, resolving each of the three
 columns in the frame with `domain.image_identity.resolve_identity_column`
 and comparing `fov` and `timepoint` as text
 (`domain.text_columns.text_column`, `timepoint_text`) and `nucleus_id` as
-an integer. It is a left join that never changes the frame's row count or
+an integer. The `fov` key on both sides is
+`domain.image_identity.normalize_fov` of the token, computed into
+temporary arrays for the lookup only (ruling 1); the `fov` column of
+`WellTracks.links` is not changed, and the frame's own `fov` column is
+left as the loader made it. It is a left join that never changes the frame's row count or
 order: build the columns with `Index.get_indexer` on a `MultiIndex` of the
 links, not with `DataFrame.merge`. Cells with no row get empty values
 (`pd.NA` in nullable integer columns for the ids, `NaN` for floats, the
@@ -4181,10 +4300,31 @@ afterwards, so a narrow re-read of the same well says nothing and a
 rebuilt entry (the files changed) speaks again. The projector collects
 the lines for the wells it handled and, when there are any, calls
 `ctx.notify.set_status(...)` with the first and
-`ctx.notify.toast(..., kind="warn", msec=9000)` with a summary:
+`ctx.notify.toast(..., kind="warn", msec=9000)` with a summary built by
+the pure `track_join.summary(stale, unverified, unreadable) -> str` from
+three sorted lists of well labels. It is `"Tracks: "` followed by one
+sentence for each non-empty list, in this order, joined by single
+spaces:
+
+- stale: `"<n> well(s) have fields whose tracks are out of date and are
+  not shown (<wells>)."`
+- unverified: `"<n> well(s) cannot be checked because the image archive
+  is not here (<wells>)."`
+- unreadable: `"<n> well(s) have tracking files that cannot be read
+  (<wells>)."`
+
+`<wells>` is the labels joined by `", "`; with more than five it is the
+first five followed by `", and <k> more"`. A well is in the stale list
+when any of its fields is `stale`, in the unverified list when any is
+`unverified`, and in the unreadable list by `well_kind`. So one stale
+well alone gives "Tracks: 1 well(s) have fields whose tracks are out of
+date and are not shown (A01)."; two stale and one unverified give
 "Tracks: 2 well(s) have fields whose tracks are out of date and are not
-shown (A01, B03). 1 well cannot be checked because its image archive is
-not here." This is the manner of
+shown (A01, B03). 1 well(s) cannot be checked because the image archive
+is not here (C02)."; one unreadable gives "Tracks: 1 well(s) have
+tracking files that cannot be read (A01).". The line
+`take_unreported` returns for a well, used for the status bar, is that
+well's own sentence with `n` 1. This is the manner of
 `load_controller._report_incomplete_wells`. The page's own account of
 each well is J3.
 
@@ -4197,18 +4337,25 @@ path (`get_rows`) and after a second open that hits the parquet cache.
 when the links file lacks a cell (compare the index before and after).
 (3) Replace one `_labels` member of one field in the archive: that
 field's cells have empty track columns, the well's other field keeps its
-ids, `field_states` names the field `stale`, and the toast text (spy
-`ctx.notify.toast`) is the sentence above with the well named, once
-across two projector calls. (4) Delete the archive: the columns are
-present, every field is `unverified`. (5) A record with a higher
-`format_version`: `well_state` is `unreadable`, `reason` is "made by a
-newer All-Well", the projector returns `[well]`, the columns exist and
-are empty. (6) A D2-style record: `untracked` with the record's reason
-and no toast. (7) A dataset whose files are named `A1_*` joins onto the
+ids, `field_states` names the field `stale` under its raw token, and the
+toast text (spy `ctx.notify.toast`) is exactly "Tracks: 1 well(s) have
+fields whose tracks are out of date and are not shown (A01).", once
+across two projector calls. `summary` is also tested alone on the three
+worked examples above and on seven stale wells ("…, and 2 more"). (4) Delete the archive: the columns are
+present, every field is `unverified`, and the toast is the unverified
+sentence. (5) A record with a higher `format_version`: `well_kind` is
+`("unreadable", "made by a newer All-Well")`, the projector returns
+`[well]`, the columns exist and are empty, and the toast is the
+unreadable sentence. (6) A D2-style record: `well_kind` is
+`("untracked", <the record's reason>)` and there is no toast. (7) A dataset whose files are named `A1_*` joins onto the
 cache label `A01`, and a neighbour `A10` does not receive A1's tracks.
-(8) A copy of the dataset whose links file and archive members name
-the fields `01` and `02`, which the loader normalises to `1` and `2` in
-the frame: the named cell still has its `track_id`. (9)
+(8) A copy of the dataset whose links file, record keys and archive
+members name the fields `001` and `002`, which the loader normalises to
+`1` and `2` in the frame: the named cell still has its `track_id`, and
+`WellTracks.links["fov"]` and the keys of `field_states` are still
+`001` and `002`. (12) After loading a second dataset and calling
+`tr_on_dataset_loaded`, the memo holds no entry for the first folder
+and still holds the second's. (9)
 `load_well_tracks` called twice reads the links once (spy
 `pipeline.track_tables.read_links`); touching the edits file makes the
 next call read again; with `MEMO_MAX_ROWS` patched to 1 and two wells
@@ -4298,7 +4445,16 @@ under the output folder's own `in/`.
 `Units` is a frozen dataclass `(um_per_px: float | None, hours_per_frame:
 float | None, length: str, time: str, notes: tuple[str, ...])`, built by
 `make_units(pixel, pixel_why, interval)`: `length` is `"µm"` or `"px"`,
-`time` is `"h"` or `"frames"`. `notes` carries the pixel reason when
+`time` is `"h"` or `"frame"`. `header_unit(units, kind) -> str` gives
+the unit a table header or caption puts in brackets, for `kind` one of
+`"length"` (`µm` or `px`), `"time"` (`h` or `frame`) and `"speed"`
+(`µm/h`, `px/h`, `µm/frame` or `px/frame`); row J8 builds its headers
+(`First (h)`, `Net (µm)`, `Cycle (h)`, and `(frame)`, `(px)`,
+`(px/frame)` in the fallbacks) from its own words and this function,
+and takes the values from `to_display`. The labels in the table below
+are axis labels, which spell the quantity out and use the plural
+`frames`; they and the headers share the conversion and the unit, not
+the wording. `notes` carries the pixel reason when
 there is no size and a record exists, and, when the interval is uneven,
 "Frames are unevenly spaced; times use the median interval of <m> min."
 The two are independent, so `µm` with frames and `px` with hours both
@@ -4329,7 +4485,9 @@ are absent.
 `mean_step_px` 10 at 0.5 µm/px and 0.5 h per frame has `speed` 10.0 and
 the label `Speed (µm/h)`; with no pixel size, 20.0 and `Speed (px/h)`;
 with a pixel size and no interval, 5.0 and `Speed (µm/frame)`; with
-neither, 10.0 and `Speed (px/frame)`. `pixel_size_um` returns the size
+neither, 10.0 and `Speed (px/frame)`. `header_unit` returns `µm/h`,
+`px/h`, `µm/frame` and `px/frame` for `"speed"` in those four cases,
+`h` and `frame` for `"time"`, and `µm` and `px` for `"length"`. `pixel_size_um` returns the size
 for an agreeing record and each of the four reasons for its case (`x`
 0.5 and `y` 0.6 is "the pixels are not square"; 0.5 then 0.65 is "the
 pixel size changes between timepoints"). An uneven interval puts the
@@ -4380,11 +4538,15 @@ rename because member names are not hashed (decision 3).
 - **Concatenate** (`datasets/concatenate/apply.py`): never carries, in
   any of its modes, including the one that keeps the first dataset's
   outputs and adds raw timepoints (the well's timepoint indices change,
-  decision 1). At the two sites that deal with nanowell results
-  (`_keep_nanowell_tables` and `_carry_nanowell_results`' caller), for
-  every well of either source dataset for which `has_track_files` is
-  true, log once "<WELL>: tracks not carried, concatenation makes a new
-  movie. Run the result with Track cells to track it."
+  decision 1). Exactly one site logs it: a new
+  `_note_tracks_not_carried(plan, emit)` called from `execute_plan` on
+  the line after its `_carry_nanowell_results(plan, emit)` call, which
+  every mode reaches once. For each well, in sorted order, of the union
+  of the two source datasets' `wells_with_track_files`, it emits
+  "<WELL>: tracks not carried, concatenation makes a new movie. Run the
+  result with Track cells to track it." A well both datasets tracked is
+  named once. `_keep_nanowell_tables` and `_carry_nanowell_results` are
+  not changed.
 - **Validate & Repair** (`datasets/validate/validate_compute.py`):
   beside the line that extends the findings with `nanowell_findings`,
   extend them with `Finding(*f) for f in track_findings(out_dir, wells,
@@ -4406,7 +4568,7 @@ rename because member names are not hashed (decision 3).
   The first that applies among the first five ends the well's report;
   `tracks_stale` and `tracks_ok` can both be reported for a well with
   some stale and some current fields (`k` counts current fields with
-  status `tracked`, `split_at_gap` or `tiled`). A record for a well that
+  status `tracked`, ruling 3). A record for a well that
   is not in `wells` gives the warning `tracks_orphan`, "`tracks/` holds
   files for <W>, a well this dataset does not have." A dataset with no
   `tracks/` folder gives no finding. Staleness uses the same digest
@@ -4423,8 +4585,9 @@ the destination archive, and the log holds "Carried cell tracks for 1
 well(s)."; `.aw_roundtrip/` placed in the source is absent from the
 destination. Subset by wells: carried. Subset by one timepoint, by one
 field, each: no `tracks/` file for the well and the exact sentence in
-the log. Concatenate of two tracked datasets: no `tracks/` folder
-content in the result and the sentence once per well. Validate: J13
+the log. Concatenate of two tracked datasets that share a well: no `tracks/`
+folder content in the result and the sentence exactly once for each
+well, the shared well included (count the log lines). Validate: J13
 untouched gives exactly one `tracks_ok` per tracked well with the exact
 message and no warning; with one field's `_labels` member replaced,
 `tracks_stale` naming that field and `tracks_ok` with `k` one lower;

@@ -329,35 +329,61 @@ network share.
 
 ## 4. Order of work, and the one pull request
 
-**Row P0, the probe, is done** (§3). It settled the pin, that `ilp` ships,
-that drift correction is needed and how to estimate it, and that dense fields
-need a design answer. Two things it could not show are left to **row P1**, on
-the first real tracked run on a host: GPU time and memory at the user's own
-cell densities, and link quality on masks All-Well itself produced. P1 does not
-gate the build (decision 9); it is done once the module and self-test exist and
-before the form is wired, so that a surprise there changes the step and not the
-whole feature.
+**Rows P0 (the probe) and U1 (the design) are done** (§3, §9.10). The probe
+settled the pin, that `ilp` ships, that drift correction is needed and how
+to estimate it, and that dense fields need a design answer. Two things it
+could not show are left to **row P1**, on a real host: GPU time and memory
+at the user's own cell densities, and link quality on masks All-Well itself
+produced. P1 does not gate the build (decision 9 of §2). It needs only the
+tracking command and a bootstrapped host, so it is done as soon as phase 4
+is in and a host is available, before the remote run and the form are
+wired, so that a surprise there changes the step and not the whole
+feature; with no host it waits until phase 6.
 
-The work lands as **one pull request**, labelled `minor`, pushed to
-the branch as it goes and opened at the end (CLAUDE.md §6). CI is billed per
-push to an open PR, so the phases below are groups of commits, not PRs.
+The work lands as **one pull request**, labelled `minor`. Commits go to the
+branch as they are made; the pull request is opened after the last row
+(CLAUDE.md §6). CI is billed per push to an open pull request, so the
+phases below are groups of commits, not pull requests.
 
-Order, each phase usable by the next and none waiting on a host:
+Within a phase the rows are worked in the order written. A `+` joins rows
+that land in one commit, because one makes a guard fail until the other is
+in (§9.1a decision 20). No row uses anything made by a row after it.
 
-1. `pipeline/track_tables.py`: the tables, the files, the key, node ids
-   (C7, C9, H1–H3, C8, C1, C10, C2, F2). Pure logic, fast lane. Everything
-   after reads what this writes.
-2. The synthetic tracked dataset (J13), then Review's join and time
-   (C3–C5, H4), the Tracking page (J) and the viewer (K), built to the design
-   of row U1. These need no Trackastra and no host.
-3. Corrections (L): edits, bundle, launcher, the return.
-4. The step around the linker (B), the environment (A2–A6), the per-well
-   call and the remote run (D), the form (E), export (F1), the Datasets
-   tools (C6).
-5. A1 and P1 on a real host, then the documents (G1, G2) and the closing
-   reconciliation (G3).
+1. **The tables** — `pipeline/track_tables.py`, pure logic, fast lane:
+   C7 + the first part of B6 (the manifest entry for this module; B6's
+   entry for each later file lands in the commit that creates the file,
+   and B6 is marked done with the last of its four), C9,
+   H1 + H2 + H3 + C8 (one function), C1 + C10 (one writer), C2 (the
+   primitive and its contract; its `DECISION_SITES` entry waits for B8),
+   F2. Everything after reads what this writes.
+2. **Review reads tracks, and the page** — no Trackastra, no host:
+   J13 (the test dataset, written by phase 1's writers), C3 + C4, C5, H4,
+   J1, J2 + the first part of G1 (the README heading and its help topic,
+   §9.10; J2's profile entry lists only paths that exist at that commit,
+   and each later row adds its own), J3, J4, J5, J6, J7, J8, J9, J10,
+   J11, K1, K2, K3, K4, K5.
+3. **Corrections** — L1, L2, B1 + its part of B6 (the bundle reads pixels
+   with the step's own reader, so `pipeline/tracking.py` starts here),
+   L3, L4 + L9, L5, L6, L7 + L8, L10, then J12 (its phone test covers the
+   viewer, the Controls sheet and the corrections notice, so it follows
+   all three).
+4. **The step and its environment** — B4, B2, B5, A2 + its part of B6
+   (the tracking requirements file), A3, B3 + B7, A4, A5, B8 + C2's
+   decision site, F1, A6. After this phase
+   `python -m pipeline.tracking` runs on a host by hand, which is what P1
+   uses.
+5. **The remote run, the form, the Datasets tools** — D1 + D8 + the last
+   part of B6 (`pipeline/tracking_launch.py`), C11, D2, D3, D7, D4, D5,
+   D6, E1 + E3 (the section is written in `analyze/tracking_section.py`
+   and reached through the hook from its first commit), E2, J14 (it needs
+   J1, J2, C3, E3 and J13, and is the last row that changes code under
+   the feature's paths), C6 (it carries the edits file, so it follows L).
+6. **Host, documents, closing** — A1 and P1 on a real host (or left
+   `todo` and said so), the rest of G1, G2, then G3, which deletes this
+   file. The pull request is opened after G3.
 
-§9 gives each row's files, signatures, tests and the edit that must break it.
+§9 gives each row's files, signatures, tests and the edit that must break
+it.
 
 ## 5. Design
 
@@ -1325,41 +1351,100 @@ find each symbol by name.
 
 **Implementer.**
 
-1. Work rows in the order of §4. Read the row here, the part of §5 it cites,
-   and the code it names, before writing anything. A row's claims about the
-   code are hypotheses about a tree that has moved (CLAUDE.md §6.1): confirm
-   each seam exists as described, and if one does not, stop and write what you
-   found in the row's notes rather than improvising a different design.
-2. One row, or one small group named together here, per commit. The same
-   commit sets the row to `done` with its evidence (the test names) and
-   updates the counts line at the end of this file.
-3. Before each commit run, through `scripts/test.sh` and never bare `pytest`:
-   the test files the row names, the guard family of CLAUDE.md §2, and
-   `ruff check .`. Remote-lane files run with `scripts/test.sh --remote` or by
-   naming them. Full-app files run one or two at a time with `-m ""`.
-4. Every row has a **Break it** line: the one edit that must make a named test
-   fail. Make that edit, watch the test fail with an `AssertionError` that
-   says what the row claims, and undo it. A test that stays green under that
-   edit is not finished (CLAUDE.md §7.7 #2, §7.8).
-5. Assert values, not properties, and build each fixture so the right and the
-   wrong answer differ (CLAUDE.md §7.8). The cases named here were chosen for
-   that; do not simplify them.
+1. Work rows in the order of §4. Read the row here, the part of §5 it
+   cites, the decisions of §9.1a it names, and the code it names, before
+   writing anything. A row's claims about the code are hypotheses about a
+   tree that has moved (CLAUDE.md §6.1): confirm each seam exists as
+   described, and if one does not, stop and write what you found in the
+   row's notes rather than improvising a different design. At the start of
+   each phase, `git fetch origin main` and read `git log origin/main --
+   <the files the phase touches>`.
+2. One row, or one group §4 joins with `+`, per commit. The same commit
+   changes that row's cell in §6's table from `todo` to `done` and puts
+   the names of the tests that prove it in its Evidence cell. **No number
+   is typed anywhere**: the line under `## Counts` is regenerated from the
+   table in that same commit, with
+
+   ```bash
+   python - <<'EOF'
+   import re, collections
+   rows = re.findall(r"^\| [A-Z]\d+ \|[^|]*\| (\w+) \|",
+                     open("_Docs/Markdowns/CELL_TRACKING_TRACKER.md").read(),
+                     re.M)
+   c = collections.Counter(rows)
+   print(f"Derived from the rows of §6: {len(rows)} rows, {c['todo']} "
+         f"`todo`, {c['doing']} `doing`, {c['done']} `done`,\n"
+         f"{c['declined']} `declined`.")
+   EOF
+   ```
+
+   and its output pasted over the old line. A row is `done` only when its
+   **Break it** edit has been seen to fail the named test (rule 4);
+   "implemented" is not `done`.
+3. Before each commit run, always through `scripts/test.sh` and never a
+   bare `pytest` (CLAUDE.md §2):
+   - the row's own test files: `scripts/test.sh tests/<file> [tests/<file>
+     …]`;
+   - the guard family, as a set: `scripts/test.sh
+     tests/test_optional_returns_declared.py
+     tests/test_no_unbound_names.py tests/test_no_silent_except.py
+     tests/test_safe_helpers_used_right.py
+     tests/test_architecture_contracts.py tests/test_layering.py
+     tests/test_guardrails.py tests/test_complexity_ratchet.py
+     tests/test_monolith_budgets.py tests/test_stale_app_attrs.py
+     tests/test_doc_version_sync.py tests/test_ctx_app_burndown.py`;
+   - `ruff check .`;
+   - for a row whose tests are in the remote lane, `scripts/test.sh
+     --remote`; for a nanowell roster file, the lane that holds it;
+   - a full-app file (one that builds a `ReviewApp`), one or two at a
+     time: `scripts/test.sh tests/<file> -m ""`;
+   - UI appearance tests, whenever the row touches a widget:
+     `scripts/test.sh --ui`. They never run in CI.
+4. Every row has a **Break it** line: the one edit that must make a named
+   test fail. Make that edit, watch the test fail with an
+   `AssertionError` that says what the row claims (not an `ImportError`
+   or a `NameError`), and undo it. A test that stays green under that edit
+   is not finished (CLAUDE.md §7.7 #2, §7.8). The code is new on this
+   branch, so the mutation is made on the branch's own tree;
+   `scripts/prove_guard.sh` cannot prove a guard over a symbol the base
+   does not have. A new AST guard also gets a case in
+   `tests/test_guards_bite.py`.
+5. Assert values, not properties, and build each fixture so the right and
+   the wrong answer differ (CLAUDE.md §7.8). The cases named here were
+   chosen for that; do not simplify them.
 6. Never raise a budget or a ratchet, never add a module at the repository
-   root, never write a version number into a document, never open the pull
-   request before the last row (CLAUDE.md §4, §3, §6).
+   root, never write a version number into a document, never touch
+   `version.py`, never open the pull request before the last row
+   (CLAUDE.md §4, §3, §6).
 7. New pipeline-side modules are Qt-free and import nothing from `review/`,
    `widgets/`, `ui/`, `analyze/` or `datasets/`. Heavy imports (`torch`,
    `trackastra`, `skimage`, `geff`) happen inside the functions that need
    them.
-8. Report what you ran and what you did not, by commit.
+8. Commit messages are full prose and end with the attribution lines the
+   session supplies, exactly as given and with nothing added to them.
+9. Push after every commit with `git push -u origin <branch>`: with no
+   pull request open a push starts no CI and costs nothing, and the work
+   survives the container. Read `git status` before staging; scratch
+   output (JUnit XML, renders, bundles) stays out of the repository.
+10. At the end of each phase of §4, and again before the pull request is
+    opened, run `scripts/preflight.sh` on the last commit and nothing
+    else at the same time: lint, the fast lane, the gated lanes the change
+    reaches, and the working-tree check. Before the pull request also run
+    `scripts/test.sh tests/test_every_page_renders.py -m ""` (about 19
+    minutes, local only) and the full-app files the rows name. Then open
+    the pull request, subscribe to its activity, and from then on push
+    once per round of work, not once per commit (CLAUDE.md §2, §6).
+11. Report what you ran and what you did not, by commit. A lane's result
+    belongs to the commit it ran against; a result from before a later
+    commit is not evidence for that commit.
 
 **Reviewer.** For each row marked `done`:
 
-1. Read the row's spec, then the diff, then the tests. Do not start from the
-   implementer's summary.
-2. Run the named tests yourself. Then make the **Break it** edit in a
-   `git worktree` of the commit and confirm the named test fails for the
-   stated reason; confirm it passes again undone.
+1. Read the row's spec, then the diff, then the tests. Do not start from
+   the implementer's summary.
+2. Run the named tests yourself, through `scripts/test.sh`. Then make the
+   **Break it** edit in a `git worktree` of the commit and confirm the
+   named test fails for the stated reason; confirm it passes again undone.
 3. For each test, name a wrong implementation that would still pass it. If
    you can, the row is not done; say which implementation.
 4. Check the things listed under **Review** in the row, and these always: no
@@ -1367,8 +1452,10 @@ find each symbol by name.
    context manager, `swallowed` is for inside an `except`); a shortfall is
    visible in the output and not only in a log; no colour or pixel size
    hardcoded in UI code; no new roster where the feature registry could be
-   asked.
-5. Report findings as: row, file and line, what is wrong, the input that
+   asked; a menu button draws one arrow.
+5. Check that §6's table and the Counts line agree by running rule 2's
+   script, and that the row's Evidence cell names tests that exist.
+6. Report findings as: row, file and line, what is wrong, the input that
    shows it. Say separately what you checked and found sound.
 
 ### 9.1 Shared definitions
@@ -3548,192 +3635,1078 @@ one direction.
 
 ### 9.9 Corrections with Motile Tracker (L)
 
-**L1 — edits.** *Files:* `review/domain/track_edits.py` (pure) and
-`review/persistence/track_edits.py` (the file). `EDITS_FORMAT_VERSION = 1`.
-File: `{"format_version": 1, "ops": [{"op": "cut", "cell": [fov, tp, nid],
-"frames": {tp: "crc:size"}}, {"op": "link", "parent": […], "child": […],
-"frames": {…}}, {"op": "delete", "cell": […], "frames": {…}}]}`, where
-`frames` holds the checksum (`pipeline.track_tables.frame_checksum`) of each
-frame an addressed cell is in. Persistence: `read_edits(out_dir, well)`,
-`write_edits(out_dir, well, edits)` with `write_json_atomic`,
-`append_ops(out_dir, well, ops)`. Decide, and write the decision at the
-site, whether the file joins `review/persistence/provenance.py::STORED_AT`,
-the persistence registry and `reset_scopes.py`; it is per-well data inside
-the dataset like `cell_overrides.json`, so follow what that file does in
-each of the three. Domain: `apply_edits(links, edits, frame_checksums) ->
-(links, report)` where `report` has `applied`, `not_applicable` (each op and
-why), `stale` (ops whose frames changed), `unknown` (ops with an `op` this
-version does not know: counted, never an error), and the set of touched
-cells. `cut` clears the child's link; `link` sets `prev_timepoint` and
-`prev_nucleus_id`, after checking both cells exist, are in one field, and
-the parent's timepoint is earlier; `delete` removes the cell's row and
-clears the link of any cell that pointed to it. A `link` whose parent would
-then have three successors is not applicable. *Tests:*
-`tests/test_tracking_edits.py`: each op on a small table with exact resulting
-links; ops applied in order (cut then link to the same child ends linked);
-each not-applicable case reported with its reason and leaving the table
-unchanged; an op whose frame checksum differs is `stale` while another op in
-the same file, on an unchanged frame, applies; an op `{"op": "annotate", …}`
-is counted `unknown` and nothing else changes; a round trip through the
-file. *Break it:* apply ops in reverse order; and separately, compare one
-whole-well digest instead of per-op frames (the mixed stale-and-applied case
-fails).
+Decisions 3, 4, 6 to 10, 8a, 17 and 21 govern this section. The library
+facts below were read in the installed source of Motile Tracker 5.0.1,
+funtracks 2.2.1 and geff 1.4 (§3's editor environment) and then run; where
+something was read and not run, the row says so.
 
-**L2 — applying them.** In `track_store.load_well_tracks` (C3): when
-`<WELL>_edits.json` exists, apply it with the current frame checksums,
-re-derive with `derive_track_columns`, set `track_edited` true on every cell
-of a track that contains a touched cell, and build the per-track table from
-the result; the state gains `edits_applied`, `edits_not_applicable`,
-`edits_stale`, `edits_unknown`. The page, the viewer and the projector all
-read `WellTracks`, so none of them can see the uncorrected table. *Tests:*
-J13 plus an edits file that cuts one named link: the two halves have
-different `track_id`s, both are `track_edited`, an untouched track is not,
-and `WellTracks.table` has one more track than the step's file; an op on a
-frame whose image was changed is counted stale and not applied; one
-inapplicable op is counted. *Break it:* build `WellTracks.table` from the
-step's file when edits exist.
+**Names used by every row here.**
 
-**L3 — the bundle.** *File:* `review/features/tracking/bundle_compute.py`
-(Qt-free; `tifffile`, numpy, pandas). `write_bundle(dest, *, well, fov,
-labels, images, well_timepoints, links, frame_checksums) -> None` writes the four files
-of §5.8 and nothing else; `read_returned(dest) -> (links, labels) | None`
-returns None until `returned/done.json` exists. Labels and images are read
-with the Review-side frame loaders (`review.data.frame_load`), one frame at
-a time. *Tests:* write a bundle from J13 (with images) and assert
-`links.csv`'s `node_id` and `parent_node_id` for a named cell, the stacks'
-shapes and a pixel of each, and `bundle.json`'s contents. The stacks have
-one frame per **well** timepoint; a timepoint the field lacks is an all-zero
-frame, so the stack index is the timepoint index; `read_returned`
-is None without `done.json`. *Break it:* write `track_id` as `node_id`.
+- `out_dir` is the folder that holds the well's per-cell CSV and
+  `<WELL>_out.zip`: `ctx.state.dataset.data_dir`. The tracks folder is
+  `out_dir / "tracks"` and the round-trip folder is
+  `out_dir / ".aw_roundtrip"`. No function in this section takes the
+  dataset's root.
+- A *cell* in JSON is the three-element list `[fov, timepoint,
+  nucleus_id]`: two strings exactly as the per-cell CSV writes them (an
+  absent field is `""`, decision 2) and an integer. In Python it is the
+  tuple `(fov, timepoint, nucleus_id)`.
+- A *frame checksum* is decision 3's string
+  `"<timepoint>:<crc32, 8 lower-case hex digits>:<uncompressed size>"` of
+  one `_labels` member. All of a well's are read in one pass by
+  `pipeline.track_tables.frame_checksums(out_zip, *, schema, sep) ->
+  dict[tuple[str, str], str]` (C2), keyed `(fov, timepoint)`, from the
+  archive's directory with no member opened. Review calls it with the
+  record's `parameters["filename_schema"]` and
+  `parameters["filename_sep"]`. The single-frame `frame_checksum` of C2
+  is not used here: it would list the archive once per operation.
+- Test files are `tests/test_tracking_*.py` (§5.11), all in the fast lane
+  with no entry in any roster of `tests/_lanes.py` unless a row says
+  otherwise. A test that builds the page uses
+  `tests/_minimal_shell.py::build_page`, as J1 does; none builds a full
+  app.
 
-**L4 — the launcher.** *File:* `review/features/tracking/_motile_launcher.py`,
-a script run **by path** with Motile Tracker's Python, importing nothing
-from All-Well. Its docstring says so and that the app never imports it. The
-calls below were run against Motile Tracker 5.0.1 and funtracks 2.2.1 (§3):
+**L1 — the edits file and applying it.** *Files:*
+`review/domain/track_edits.py` (pure: pandas only, no Qt, no file),
+`review/persistence/track_edits.py` (the file).
 
-```python
-viewer = napari.Viewer()
-StartupWidget(viewer, mode="editing")           # motile_tracker.application_menus.main_app
-viewer.add_image(tifffile.imread(bundle / "nuclear.tif"), name="nuclear")
-tracks = import_from_geff(                       # funtracks.import_export
-    geff_dir, node_name_map={"time": "t", "pos": ["y", "x"], "seg_id": "nucleus_id"},
-    segmentation_path=bundle / "labels.tif")
-tv = TracksViewer.get_instance(viewer)           # motile_tracker.data_views.views_coordinator.tracks_viewer
-tv.tracks_list.add_tracks(tracks, name)
-button = QPushButton("Send back to All-Well")    # qtpy
-viewer.window.add_dock_widget(button, name="All-Well", area="bottom")
-# on click:
-export_to_geff(tv.tracks, out_dir, seg_relabel=None, save_segmentation=True,
-               seg_file_format="tiff", overwrite=True)
-napari.run()
+*The file* is `out_dir/tracks/<WELL>_edits.json`:
+
+```json
+{"format_version": 1,
+ "ops": [
+  {"id": "5f0c…", "op": "cut", "cell": ["001", "T03", 5],
+   "frames": {"T03": "T03:0a1b2c3d:4194432"},
+   "source": "motile", "written_at": "2026-12-06T19:18:53Z",
+   "batch": "9e41…"},
+  {"id": "…", "op": "link", "parent": ["001", "T03", 5],
+   "child": ["001", "T05", 5],
+   "frames": {"T03": "T03:…", "T05": "T05:…"},
+   "source": "motile", "written_at": "…", "batch": "9e41…"},
+  {"id": "…", "op": "delete", "cell": ["001", "T04", 5],
+   "frames": {"T04": "T04:…"}, "why": "mask_changed",
+   "source": "motile", "written_at": "…", "batch": "9e41…"}]}
 ```
 
-Around them the script (a) builds `geff_dir` from `links.csv` with
-`geff.write` on a `networkx.DiGraph` (node id = `node_id`; attributes `t, y,
-x, nucleus_id`), in a temporary folder; (b) on click, reads the exported
-GEFF's nodes and edges back into `returned/links.csv`
-(`node_id, t, parent_node_id`) and copies the exported segmentation to
-`returned/labels.tif`, then writes `returned/done.json` last; (c) with
-`--self-check`, performs load, one edit and send-back without user input
-and exits, printing counts — the mode the proof below uses. `tv.tracks.graph`
-is not a `networkx` graph (it has `node_ids()` / `edge_ids()`, not
-`number_of_nodes()`). *Tests:* the pure helpers in the script (CSV to graph
-description, graph description to CSV) are importable without napari
-(imports of `napari`, `funtracks`, `motile_tracker`, `geff`, `qtpy` inside
-`main`) and are tested in the fast lane on a hand-built table, including a
-division and a link that skips a timepoint. The window itself cannot run in
-any lane; its proof is manual and recorded in this row's notes: in an env
-with `motile-tracker==5.0.1`, on a display (`xvfb-run` with
-`LIBGL_ALWAYS_SOFTWARE=1` works; the offscreen platform has no OpenGL and
-fails), run `python _motile_launcher.py <bundle> --self-check` on a bundle
-L3 wrote and confirm `returned/links.csv` has one link fewer than was sent.
-*Break it:* for the helpers, drop `parent_node_id` for skipped-timepoint
-links. *Review:* the script imports nothing first-party; every guard that
-scans the tree still passes with it present (`test_first_party_imports_resolve`,
-`test_no_unbound_names`).
+| Key | Type | Meaning |
+|---|---|---|
+| `format_version` | int | `EDITS_FORMAT_VERSION = 1`. A higher number raises `EditsFormatTooNew(found, supported)`; the file is then neither applied nor rewritten |
+| `ops` | list | The operations, applied in list order |
+| `id` | str | 32 lower-case hex digits (`uuid.uuid4().hex`), unique in the file |
+| `op` | str | `"cut"`, `"link"` or `"delete"`; any other value is an unknown operation |
+| `cell` | cell | `cut`: the child whose link is removed. `delete`: the cell taken out of tracking |
+| `parent`, `child` | cell | `link` only: `child` now comes from `parent` |
+| `frames` | object | Timepoint token to frame checksum, one entry per distinct timepoint of the operation's cells. The field is the cells' own, which is why the key is the timepoint alone: both cells of a `link` are in one field |
+| `source` | str | `"motile"` for a returned bundle; `"app"` is reserved for an in-app editor (§5.12) |
+| `written_at` | str | UTC, ISO-8601 to the second with a `Z` |
+| `batch` | str, optional | 32 hex digits shared by the operations one return wrote together |
+| `why` | str, optional | `"mask_changed"` on a `delete` written under decision 8a; absent otherwise |
 
-**L5 — finding Motile Tracker.** A setting `tracking/motile_python` in
-`core/app_settings.py`'s store; `review/features/tracking/_motile_env.py::
-check_motile_python(path) -> (ok, message)` runs `<path> -c "import
-motile_tracker, funtracks, geff; print(motile_tracker.__version__)"` with a
-timeout, off the GUI thread. The page's *Correct tracks…* button is enabled
-only after a passing check; otherwise its tooltip and a line beside it say
-"Motile Tracker is not set up. Choose its Python in Settings ▸ Tracking."
-*Tests:* `check_motile_python` against a stub script that exits 0, exits 1,
-and hangs (timeout), asserting each message; the button's enabled state and
-sentence in each case. No test spawns a real interpreter other than the
-stub. *Break it:* treat a timeout as ok.
+There is no `well` key: the file name carries the well, so Merge plates
+carries the file under a new name without rewriting it (C6). A key or an
+`op` this version does not know is kept: the file is held as the parsed
+dictionaries, and every rewrite writes each dictionary back unchanged and in
+order, so an operation written by a later All-Well survives an earlier
+one's append or removal.
 
-**L6 — sending.** `_roundtrip_controller.py::send_field(ctx, well, fov)`:
-writes the bundle (off the GUI thread) into
-`<dataset>/out/.aw_roundtrip/<WELL>_<fov>/` (cleared first; a hidden working
-folder that no Datasets tool carries), then
-`subprocess.Popen([motile_python, launcher_path, bundle_dir])` detached, and
-starts watching (L7). The app stays usable. One round trip per field at a
-time; a second press while one is open says so. *Tests:* with `Popen`
-spied: the argv is `[python, <path ending _motile_launcher.py>, <bundle>]`,
-the bundle exists when it is called, and nothing was spawned when the check
-of L5 fails. *Break it:* spawn before the bundle is written.
+*Persistence* (`review/persistence/track_edits.py`):
 
-**L7 — coming back.** `roundtrip_compute.py::compare(sent_links,
-returned_links, sent_labels, returned_labels) -> Comparison` with
-`links_removed`, `links_added`, `cells_deleted`, `cells_changed` (mask
-differs), `cells_added` (ids naming no sent cell), each as cell addresses;
-`to_ops(comparison) -> list` gives `cut`, `link`, `delete` ops only. A
-`QTimer` (not a thread) polls for `returned/done.json`; on arrival the page
-shows a summary panel ("3 links removed, 2 added, 1 cell deleted; 1 cell's
-outline changed and 1 cell was added — these are not imported") with
-*Apply* and *Discard*. Nothing is written until *Apply*, which appends the
-ops to the edits file and reloads the well's tracks. *Tests:* `compare` on
-hand-built tables for each category, with exact addresses; a returned graph
-identical to the sent one yields no ops (in particular, cells the tracker
-left unlinked must not read as deletions — the defect the prototype hit);
-the panel: deliver a returned folder, assert the summary text, press
-*Discard* and assert no edits file, deliver again, press *Apply* and assert
-the file's ops. *Break it:* derive `cells_deleted` from the graph's nodes
-instead of from `links.csv` rows.
+- `edits_path(out_dir, well) -> Path`: `pipeline.track_tables.edits_path(
+  out_dir / TRACKS_DIR, well)`, so the name is spelled in one place.
+- `read_edits(out_dir, well) -> list[dict]`: the `ops` list; `[]` when
+  the file is absent; `EditsFormatTooNew` as above; `EditsUnreadable(path,
+  reason)` for anything that is not that JSON shape.
+- `append_ops(out_dir, well, ops) -> list[str]`: appends and returns the
+  ids written. An operation whose `(op, cell or parent and child,
+  frames)` equals one already in the file is not appended a second time, so
+  applying one return twice writes it once. Raises `EditsFormatTooNew`
+  rather than rewrite a newer file.
+- `remove_ops(out_dir, well, ids) -> int`: removes the operations with
+  those ids and returns how many it removed; an id not in the file is
+  ignored. A file left with no operation is kept, with `"ops": []`.
+- Both write through `review.persistence._io.atomic_write_json`, the
+  writer every Review file uses, because it honours
+  `writes_suspended` (a headless report must not write into a dataset) and
+  retries a Windows `PermissionError`. They are called by the feature
+  controller's `apply_track_ops` and `withdraw_track_ops` and by nothing
+  else (decision 21, row L10).
 
-**L8 — masks.** Covered by L7's `cells_changed` and `cells_added`: listed by
-address in the summary, never turned into ops. *Tests:* a returned
-`labels.tif` in which one cell lost pixels and one new label appears: both
-are named in the summary, `to_ops` contains nothing for them, and the link
-edits of the same session are still returned. *Break it:* emit a `delete`
-for a changed cell.
+*What the file does not join, decided here and written as a comment at the
+top of the persistence module:* (a) the persistence registry
+(`review/persistence/registry.py::build_persistence_registry`), which holds
+debounced whole-dataset state saved from live state objects; this file is
+per well and is written only by an explicit action; (b)
+`review/persistence/provenance.py::STORED_AT`, whose keys are fixed file
+names matched by `path.name`, which a per-well name cannot be; with no row
+there `before_write` returns `None` and the write is not logged, and adding
+a provenance event of its own is not done in this pull request, because a
+new event kind also joins `util/provenance_log.py::EVENT_FIELDS` and the
+Saved Plots cover's roster of events; (c) `reset_scopes.py`, whose
+partition guard (`tests/test_reset_scopes.py`) covers registry names and
+`SIDECAR_DOMAINS` only: corrections are dataset results like
+`out/tracks/` itself, no reset clears them, and the way to withdraw them is
+the page's own *Discard corrections* (L10). None of the three guards
+changes, and the row's test asserts that
+`tests/test_reset_scopes.py` and `tests/test_review_provenance.py` still
+pass with the module present.
 
-**L9 — packaging.** *File:* `_Docs/_Installation/all_well.spec`: ship
-`review/features/tracking/_motile_launcher.py` as a data file, and resolve
-its path at run time through the helper the app uses for bundled resources
-(find how `assets/` paths are resolved in a frozen build). *Tests:* a test
-beside the existing spec tests asserts the launcher is in the spec's data
-list, and `launcher_path()` returns an existing file from source.
-*Break it:* remove the data entry.
+*Domain* (`review/domain/track_edits.py`):
 
-**L10 — one write path, ready for an in-app editor.** *Depends on:* L1,
-L2, L7, K1. *Files:* `review/persistence/track_edits.py` (`append_ops`,
-`remove_ops`; each operation gains `id`, `source`, `written_at`, `batch`),
-the feature's controller (`apply_track_ops(ctx, well, ops) -> EditReport`
-and `withdraw_track_ops(ctx, well, ids) -> EditReport`, the only callers of
-those two and the only place that invalidates the store's memo for a well,
-re-projects and redraws), `review/features/tracking/viewer_view.py`
-(`current_cell()`, `focused_track()`, and the hidden action row, registered
-as a widget so a later editor finds it). L7's *Apply* and *Discard
-corrections* call the controller functions and nothing else. *Tests*
-(`tests/test_tracking_edit_path.py`), written as the editor would use the
-feature, with no Motile Tracker involved: (1) on J13's dataset through the
-real page, read `current_cell()` at a mid-track frame, call
-`apply_track_ops` with one `cut` there with `source="app"`, and assert the
-Traces view now draws two tracks where it drew one, the Table lists both,
-the viewer's track ends at that frame, and the edits file holds exactly
-that operation with an `id`; (2) `withdraw_track_ops` with that id restores
-the original drawing and leaves the file with no operations; (3) a `link`
-that sets a division and a `delete` each change the lineage view as
-decision 8 defines; (4) an operation `apply_edits` declines is not written
-and the report carries the reason; (5) an AST guard over the feature and
-the rest of `review/`: nothing but the controller calls `append_ops` or
-`remove_ops`, and nothing but the persistence module opens an edits file
-for writing. *Break it:* have L7's Apply call `append_ops` directly; the
-guard names it. Skip the memo invalidation in `apply_track_ops`; test (1)
-still draws one track.
+```python
+def apply_edits(links: pd.DataFrame, ops: list[dict],
+                frame_checksums: Mapping[tuple[str, str], str] | None,
+                ) -> tuple[pd.DataFrame, EditReport]: ...
+
+@dataclass(frozen=True)
+class EditReport:
+    applied: tuple[str, ...]                    # ids, in order
+    not_applicable: tuple[tuple[str, str], ...] # (id, reason)
+    stale: tuple[str, ...]
+    unknown: tuple[str, ...]
+    touched: frozenset[tuple[str, str, int]]    # cells still in the table
+    deleted: frozenset[tuple[str, str, int]]    # cells removed from it
+```
+
+`links` is a link table (§9.1) and may carry `corrected_row_px` /
+`corrected_col_px`, which pass through untouched; the input frame is never
+mutated. `frame_checksums` is the mapping above, or `None` when the well's
+archive is not on this machine: then no operation can be checked, none is
+stale, and the well is already `unverified` (C4). An operation with no
+`id` is reported under the id `"#<its index in the list>"`.
+
+Each operation, in list order, against the table as the operations before
+it left it:
+
+1. An `op` that is not one of the three: `unknown`, nothing else happens.
+2. A missing key, or a cell that is not `[str, str, int]`:
+   `not_applicable`, `REASON_MALFORMED`.
+3. *Stale:* with `frame_checksums` given, any entry of `frames` whose
+   value differs from `frame_checksums[(fov, timepoint)]`, or whose frame
+   is no longer in the mapping: `stale`.
+4. Otherwise applied or declined:
+
+| Op | Applied as | Declined when (reason constant, exact text) |
+|---|---|---|
+| `cut` | the child's `prev_timepoint` and `prev_nucleus_id` become empty | `REASON_NO_CELL` = `"the cell is not in the tracks"`; `REASON_NO_LINK` = `"the cell has no link to cut"` |
+| `link` | the child's link is set to the parent, replacing any link it had | `REASON_NO_CELL` for either cell; `REASON_OTHER_FIELD` = `"the two cells are in different fields"`; `REASON_NOT_EARLIER` = `"the parent is not at an earlier timepoint than the child"` (by `util.timepoint.sort_key`); `REASON_ALREADY` = `"the link is already there"`; `REASON_THIRD_DAUGHTER` = `"the parent already has two daughters"` (counted without the child's own present link) |
+| `delete` | the cell's row is removed, and the link of every cell that pointed to it becomes empty | `REASON_NO_CELL` |
+
+`REASON_MALFORMED` = `"the operation is missing a key or has a value of
+the wrong type"`. A declined or stale operation leaves the table exactly as
+it was.
+
+*Touched cells* (what `track_edited` is built from, L2). `cut`: the child
+**and the cell it was linked to**, so both halves of a cut track are
+marked. `link`: the child, the new parent, and the child's former parent
+when it had one. `delete`: the deleted cell's former parent and each cell
+that pointed to it; the cell itself goes into `deleted`. A cell touched
+earlier and deleted later moves from `touched` to `deleted`.
+
+`apply_edits` reads no file and builds no widget, so an editor can call it
+on a proposed operation to preview it or to refuse it (§5.12 point 4).
+
+*Tests:* `tests/test_tracking_edits.py`. Fixture: a hand-built link table
+for field `"001"` over `T1..T5` with a track of five cells (`nucleus_id`
+5), a track that divides at `T3` into two daughters, and a second field
+`"002"` reusing the same ids. Assert, each with the exact resulting
+`prev_*` values of named cells: each op alone; `cut` then `link` to the
+same child ends linked to the new parent, and the reverse order ends
+unlinked (so order matters and reversed application differs); every reason
+in the table by its constant, the table unchanged after it (frame
+equality); `touched` after a cut is exactly `{child, former parent}`; a
+file with one op whose `frames` entry differs and one on an unchanged
+frame gives `stale == (first id,)` and `applied == (second id,)`;
+`frame_checksums=None` applies both; `{"op": "annotate", …}` is `unknown`
+and the table is unchanged; the input frame is not mutated. Persistence, on
+a scratch folder: `append_ops` then `read_edits` returns the same
+dictionaries; appending the same list again leaves the file's length
+unchanged; a file holding an `annotate` op with an extra key `"note"` still
+holds that dictionary, equal and in the same position, after an append and
+after a `remove_ops` of another id; `remove_ops` of the last id leaves
+`{"format_version": 1, "ops": []}`; a file with `format_version` 2 raises
+`EditsFormatTooNew` from both readers and writers and is byte-identical
+afterwards; inside `review.persistence._io.writes_suspended(out_dir)`
+`append_ops` raises `WritesSuspended` and writes nothing. *Break it:*
+apply the list reversed (the order test fails); compare one whole-field
+digest instead of each op's frames (the mixed stale-and-applied test
+fails); record only the child as touched by a cut (the touched-set test
+fails); rebuild the file from the three known ops on rewrite (the
+`annotate` test fails).
+
+**L2 — the store applies them.** *File:* `review/data/track_store.py`
+(`load_well_tracks`, C3). After the record and the links are read and stale
+fields dropped:
+
+1. `ops = read_edits(out_dir, well)`. `EditsFormatTooNew` or
+   `EditsUnreadable` leaves the tracker's links in place and sets
+   `state.edits_problem` to `"The corrections file for <WELL> was written
+   by a newer All-Well and is not applied."` or `"The corrections file for
+   <WELL> could not be read and is not applied: <reason>"`.
+2. `checksums = frame_checksums(out_zip, schema=…, sep=…)`, once per
+   load and only when the edits file holds an operation, or `None`
+   without the archive. With C4's `field_digests` that is at most two
+   listings of the archive's directory per load, however many operations
+   there are, and no member is read.
+3. `links, report = apply_edits(links, ops, checksums)`.
+4. `cells = derive_track_columns(links, record["timepoints"],
+   field_timepoints={fov: entry["timepoints"] for fov, entry in
+   record["fields"].items()})`. By decision 4 that also recomputes
+   `step_px` from the stored corrected positions, so nothing from the
+   per-cell CSV is needed.
+5. `cells["track_edited"]` is true for every cell whose `track_id` is the
+   track of a cell in `report.touched`, false otherwise.
+6. When `report.applied` is not empty, the per-track table is rebuilt:
+   `track_table(cells, well_timepoints=record["timepoints"],
+   fields=record["fields"],
+   edge_margin_px=record["parameters"]["edge_margin_px"])` (C8), which
+   reads each field's `gaps`, `drift` and `shape_px` from the record and
+   so judges `left_field` at `corrected − drift` (decision 4). Everything
+   it needs is in the record and the links file. When
+   nothing was applied the step's `<WELL>_tracks.csv.gz` is used as read.
+7. `WellTracks` gains `deleted` (a frame of the addresses in
+   `report.deleted`) and `ops` (the list read), and its state gains
+   `edits_applied`, `edits_not_applicable` (id and reason), `edits_stale`,
+   `edits_unknown` (counts and ids) and `edits_problem`.
+
+The projector (C3) gives a cell in `deleted` empty track columns and
+`track_edited` true, so a cell taken out of tracking is distinguishable from
+one the tracker never saw (decision 8a: "`track_edited` marks the cells
+afterwards"). `track_edited` is derived in Review and written to no file;
+it is one of the track columns J14 requires to be absent without the
+feature. The page reports `"<n> of <m> corrections no longer apply"` (n =
+not applicable + stale, m = all known ops) in the status line whenever n is
+not 0.
+
+*Tests:* `tests/test_tracking_edits_store.py`, on J13's dataset with an
+edits file written by `append_ops`. A `cut` of one named link: the two
+halves have the exact `track_id`s the numbering rule of decision 5 gives,
+every cell of both halves is `track_edited`, a named untouched track is
+not, `WellTracks.table` has exactly one more row than the step's file and
+the first half's `fate` is `lost`. A `delete` of a mid-track cell: the
+cell is in `WellTracks.deleted`, the cell after it starts a track whose
+`start` is `appeared`, and the joined frame shows the deleted cell with
+empty `track_id` and `track_edited` true. In a field with non-zero drift
+(J13's), a `link` across the gap makes the child's `step_px` the distance
+between the two corrected positions (an exact number from the fixture),
+and the edited track's `path_px` in the rebuilt table includes it. An op
+whose frame's `_labels` member was rewritten with other bytes is counted in
+`edits_stale` and the link it names is still as the tracker wrote it. One
+inapplicable op is counted with its reason. With the out zip removed the
+ops apply and the fields are `unverified`. A `format_version` 2 file gives
+the first sentence above and the tracker's links. A spy on
+`zipfile.ZipFile` counts the same number of openings of the out zip, at
+most two, for an edits file of one operation and of fifty, and
+`ZipFile.open` and `ZipFile.read` patched to raise are never reached.
+*Break it:* take `WellTracks.table`
+from the step's file when edits applied (the one-more-row assertion
+fails); skip the re-derive of `step_px` (the gap-link number fails); call
+`frame_checksum` per operation (the spy's two counts differ).
+
+**L3 — the bundle.** *File:* `review/features/tracking/bundle_compute.py`
+(Qt-free: numpy, pandas, `tifffile` imported inside the functions, and
+`pipeline.tracking` / `pipeline.track_tables`).
+
+```python
+def write_bundle(dest: Path, *, well: str, fov: str,
+                 in_zip: Path, out_zip: Path, record: dict,
+                 cells: pd.DataFrame,
+                 frame_checksums: Mapping[tuple[str, str], str],
+                 session: str, created_at: str) -> BundleInfo: ...
+def read_returned(dest: Path) -> Returned | None: ...
+def max_node_id(cells: pd.DataFrame, record: dict, fov: str) -> int: ...
+```
+
+`dest` exists and is empty (L6 makes it). `record` is the well's parsed
+`<WELL>_record.json`; `cells` is `WellTracks.links`, the links **after**
+corrections with the derived columns; `frame_checksums` is the store's
+mapping. `BundleInfo` is `(n_nodes, n_links, shape_px)`.
+
+*Reading the pixels.* The bundle does not go through
+`review.data.frame_load`, whose loaders return display arrays (float32,
+possibly background-corrected; masks rounded) and need a context and a
+warmed cache. It calls the step's own readers (B1): `frames =
+pipeline.tracking.list_well_frames(in_zip, out_zip, schema=…, sep=…,
+nuclear_token=…)` and `stacks = pipeline.tracking.read_field_stacks(
+in_zip, out_zip, frames, fov)`, which read the raw nuclear members
+straight from `in/<WELL>.zip` and the `_labels` members from
+`<WELL>_out.zip`. The three naming arguments come from the record:
+`record["parameters"]["filename_schema"]`, `["filename_sep"]` and
+`["nuclear_token"]` (C10), which the step wrote from its own flags; they
+are per well, so a well Merge plates brought from another plate is still
+read with its own naming. A record without them raises `BundleRefused(
+"The tracking record of <WELL> does not say how its images are named, so
+the field cannot be sent.")`, and a `FieldSkipped` from the reader raises
+`BundleRefused` with the reader's own sentence. `pipeline.tracking` imports
+nothing heavy at module level (§5.2), so this adds no Torch import to
+Review.
+
+*The four files, and nothing else:*
+
+| File | Exactly |
+|---|---|
+| `nuclear.tif` | `(T, Y, X)`, `T` = the number of the **well's** timepoints (`record["timepoints"]`), in the dtype of `stacks.images` (the raw frames' own dtype when they share one, B1; not corrected); a timepoint the field lacks is an all-zero frame, so the stack index is the timepoint index. Written `tifffile.imwrite(dest / "nuclear.tif", stack)` |
+| `labels.tif` | `(T, Y, X)` `int32`, each frame the `_labels` image with its label values unchanged (a label is a `nucleus_id`); all-zero where the field has no frame. Written the same way |
+| `links.csv` | UTF-8, `\n` line ends, header `node_id,t,y,x,nucleus_id,parent_node_id`, one row per cell of the field in `cells`, sorted by `node_id`. `node_id` = `t * node_id_base + nucleus_id`; `t` is the well timepoint index; `y`, `x` are the cell's **image** coordinates, `corrected_row_px − drift_row` and `corrected_col_px − drift_col` with the field's drift at that timepoint from the record (decision 4), written with three decimals; `parent_node_id` is the node id of the cell's predecessor, or the empty string when it has none. A cell an earlier correction deleted has no row (its mask is still in `labels.tif`) |
+| `bundle.json` | the keys below, written last, with `util.json_write.write_json_atomic` |
+
+| `bundle.json` key | Value |
+|---|---|
+| `format_version` | `BUNDLE_FORMAT_VERSION = 1` |
+| `session` | 32 hex digits, new for every bundle; `done.json` must repeat it |
+| `well`, `fov` | strings |
+| `timepoints` | the well's tokens in index order |
+| `frames` | a list aligned with `timepoints`: the frame checksum, or `null` where the field has no frame |
+| `node_id_base` | `record["parameters"]["node_id_base"]`, never the constant |
+| `shape_px` | `[rows, cols]` |
+| `n_nodes`, `n_links` | rows of `links.csv`, and rows with a parent |
+| `nuclear_dtype`, `labels_dtype` | numpy dtype names of the two stacks |
+| `nuclear_token` | from the record |
+| `created_at` | UTC ISO-8601 |
+
+*The int32 limit (decision 6).* `max_node_id` is `(T − 1) * base +` the
+field's largest `nucleus_id`. `write_bundle` raises `BundleRefused` when it
+exceeds `pipeline.track_tables.MAX_EDITOR_NODE_ID` (2,147,483,647), and
+L5 uses the same function to disable the action
+beforehand. The limit is real and silent in the library: funtracks' TIFF
+export ends with `.astype(np.int32)` (`funtracks/import_export/
+_export_segmentation.py`), which wraps a larger id without an error.
+
+`read_returned(dest)` returns `None` until `dest/returned/done.json`
+exists; then `Returned(done: dict, links: DataFrame, labels: ndarray)` from
+`returned/done.json`, `returned/links.csv` (columns as L4 writes them,
+integer ids, an empty parent as `<NA>`) and `returned/labels.tif`. It
+raises `ReturnRejected("The returned files do not belong to this bundle and
+were not read.")` when `done["session"]` differs from `bundle.json`'s, and
+`ReturnRejected("The returned label stack has a different size from the one
+that was sent and was not read.")` on a shape mismatch.
+
+The stacks are held whole in memory (48 frames of 2048 × 2048 are about
+1.2 GB for the two); L6 runs the writer off the GUI thread, and B1's own
+size refusal applies.
+
+*Tests:* `tests/test_tracking_bundle.py`, on J13 built
+`with_images=True`, whose raw nuclear frames are `uint16` with a constant
+offset and whose second field has a gap and non-zero drift, with a
+`.DS_Store` and a `._` sidecar added to the input zip. Assert: the folder
+holds exactly the four names; `nuclear.tif` is `uint16` and one named
+pixel equals the raw member's (not a corrected value); `labels.tif` is
+`int32` and `np.unique` of a named frame equals the `nucleus_id`s the
+per-cell CSV has for it; both stacks have `len(record["timepoints"])`
+frames and the gap's index is all zero; the `links.csv` row of a named
+cell in the drifting field has the exact `node_id`, `parent_node_id` and
+`y`, `x` (the fixture's raw centroid, which differs from the corrected one
+by the known drift); a track's first cell has an empty parent field in the
+raw text; with an edits file that cuts a link and deletes a cell, the cut
+child's parent is empty and the deleted cell has no row;
+`bundle.json` equals an expected dictionary except `created_at`;
+`frames` has `None` at the gap; a record whose `node_id_base` is
+10,000,000 produces ids on that base; a field whose `max_node_id` is
+2,147,483,648 raises `BundleRefused` and writes no file; a record without
+`nuclear_token` raises `BundleRefused` with that sentence.
+`read_returned`: `None` without
+`done.json`; the two rejections by their sentences. *Break it:* write
+`track_id` as `node_id`; write the corrected position as `y`, `x` (the
+drifting-field assertion fails); read the nuclear frame through a
+background-corrected loader (the pixel assertion fails); index the stack
+by the field's own frame count (the gap assertion fails).
+
+**L4 — the launcher.** *File:*
+`review/features/tracking/_motile_launcher.py`: a script run **by path**
+with Motile Tracker's Python. It imports nothing from All-Well, and its
+docstring says so and that the app never imports it. Standard-library
+imports at module level; `numpy`, `networkx`, `tifffile`, `geff`,
+`napari`, `qtpy`, `funtracks` and `motile_tracker` inside `main`, so the
+pure helpers import in the fast lane.
+
+*Command line:* `<python> _motile_launcher.py <bundle_dir>
+[--self-check]`.
+
+*Exit codes:* 0, the window was closed, whether or not anything was sent
+back (L6 tells the two apart by `returned/done.json`); 2, the bundle is
+missing, unreadable or of a newer `format_version`; 3, a library failed to
+import; 4, `--self-check` failed; 1, any other exception. On every
+non-zero exit the script first writes `<bundle_dir>/launcher_error.json`,
+`{"stage": "<bundle|import|build|window|export|self-check>", "message":
+"<one line>", "traceback": "<text>"}`; the traceback also goes to stderr,
+which L6 redirects into `launcher.log`.
+
+*What it does,* with the calls as they were read and run:
+
+```python
+# 1. the graph, from links.csv — positions are NOT passed (see below)
+G = networkx.DiGraph()
+G.add_node(node_id, t=t, nucleus_id=nucleus_id)        # every row
+G.add_edge(parent_node_id, node_id)                    # rows with a parent
+geff.write(G, bundle / "work" / "sent.geff",
+           axis_names=["t"], axis_types=["time"], zarr_format=2)
+
+# 2. the window
+viewer = napari.Viewer()
+StartupWidget(viewer, mode="editing")
+viewer.add_image(tifffile.imread(bundle / "nuclear.tif"), name="nuclear")
+tracks = import_from_geff(
+    bundle / "work" / "sent.geff",
+    node_name_map={"time": "t", "seg_id": "nucleus_id"},
+    segmentation_path=bundle / "labels.tif")
+tv = TracksViewer.get_instance(viewer)
+tv.tracks_list.add_tracks(tracks, f"All-Well {well} field {fov}")
+button = QPushButton("Send back to All-Well")
+viewer.window.add_dock_widget(button, name="All-Well", area="bottom")
+napari.run()
+
+# 3. on click
+export_to_geff(tv.tracks, returned / "export", seg_relabel=None,
+               save_segmentation=True, seg_file_format="tiff",
+               overwrite=True)
+R, _metadata = geff.read(returned / "export" / "tracks.geff")
+```
+
+with `from funtracks.import_export import import_from_geff,
+export_to_geff`, `from motile_tracker.application_menus.main_app import
+StartupWidget`, `from motile_tracker.data_views.views_coordinator.
+tracks_viewer import TracksViewer`, `from qtpy.QtWidgets import
+QPushButton`. The signatures, as installed:
+
+- `geff.write(graph, store, metadata=None, axis_names=None,
+  axis_units=None, axis_types=None, axis_scales=None, scaled_units=None,
+  axis_offset=None, zarr_format=3, structure_validation=True,
+  metadata_validation=True, overwrite=False, …)`. The default format is 3,
+  so `zarr_format=2` is passed. `bundle/work/` is removed and recreated
+  before the write and left in place afterwards (the bundle folder is
+  removed as a whole by L7).
+- `geff.read(store, structure_validation=True, node_props=None,
+  edge_props=None, data_validation=None, *, backend="networkx",
+  **backend_kwargs) -> tuple[graph, GeffMetadata]`: a `networkx.DiGraph`
+  whose nodes are Python ints.
+- `import_from_geff(directory, node_name_map=None,
+  segmentation_path=None, scale=None, edge_name_map=None, database=None,
+  backend="memory") -> Tracks`.
+- `export_to_geff(tracks, directory, overwrite=False, node_ids=None,
+  zarr_format=2, save_segmentation=True, seg_relabel="tracklet",
+  seg_file_format="zarr")`.
+- `StartupWidget(napari_viewer, mode="all")`;
+  `TracksViewer.get_instance(viewer=None)`;
+  `TracksList.add_tracks(tracks, name, select=True)`, which wraps the
+  tracks in a new object, so what the editor holds afterwards is
+  `tv.tracks`, not the `tracks` that was passed.
+
+Four facts the rest of the design rests on:
+
+1. **Positions are left out of the import on purpose.** With `"pos"` in
+   the name map the import checks that the label image at the last node's
+   position holds that node's label, and raises `ValueError("Error testing
+   seg id: …")` when it does not. A centroid can lie outside its own mask
+   (a ring-shaped or strongly concave nucleus), and it did in a run made
+   for this row. Without `"pos"` funtracks computes each position from the
+   segmentation, and the import, the window and the export all worked.
+   `links.csv` keeps `y` and `x` for a person and for other tools; the
+   launcher does not read them.
+2. **Where the export writes.** The graph goes to
+   `<directory>/tracks.geff` and, for `seg_file_format="tiff"`, the
+   segmentation to `<directory>.parent/segmentation.tif`: a sibling of the
+   export folder, not inside it. Exporting to `returned/export` therefore
+   puts the labels at `returned/segmentation.tif`.
+3. **Label values (decision 7).** With `seg_relabel=None` every exported
+   label is its cell's node id, `int32`: the import relabels each
+   `seg_id` to its node id, and the export writes that array. A mask whose
+   cell has no row in `links.csv` is dropped by the import and is zero in
+   the export. This was run, not only read: on an unedited bundle,
+   `where(returned > 0, returned % base, 0)` equalled the sent frame with
+   the unlisted masks zeroed, on every frame.
+4. **Deleting a cell bridges it.** `UserDeleteNode` removed the cell's two
+   links and added one from its predecessor to its successor, as §3 found.
+
+*Sending back.* The click handler: removes `returned/` if present and
+creates it; exports as above; reads the graph back; writes
+`returned/links.csv`; renames `returned/segmentation.tif` to
+`returned/labels.tif` with `os.replace`; writes `returned/done.json` to a
+temporary name and renames it, **last**; then closes the viewer, which
+ends `napari.run()` and the process with exit code 0. One window sends
+back once; to correct further, the user presses *Correct tracks* again and
+gets a bundle that includes what was applied.
+
+- `returned/links.csv`: header `node_id,t,parent_node_id`, `\n` line
+  ends, sorted by `node_id` then `parent_node_id`. One row per node and
+  parent: a node with no parent has one row with an empty
+  `parent_node_id`, and a node with two parents has **two rows**, so the
+  case decision 8 rejects is representable and reaches All-Well rather
+  than being lost here. `t` is the node's `t` attribute as an integer.
+- `returned/done.json`: `{"format_version": 1, "session": <from
+  bundle.json>, "n_nodes": int, "n_links": int, "labels_dtype": "int32",
+  "sent_at": <UTC ISO-8601>, "versions": {"motile-tracker": …,
+  "funtracks": …, "geff": …, "napari": …}}`, the versions from
+  `importlib.metadata.version`.
+
+*`--self-check`* does everything above without a person, 1.5 s after the
+window is up (`QTimer.singleShot`), and is how the installed libraries are
+proved against a bundle:
+
+1. assert the editor holds `bundle.json`'s `n_nodes` nodes and `n_links`
+   links (`len(list(tv.tracks.graph_solution.node_ids()))` and
+   `edge_ids()`; the object is not a `networkx` graph, and `Tracks.graph`
+   is a deprecated alias of `graph_solution`);
+2. take the row of `links.csv` with the smallest `node_id` that has a
+   parent and cut that link: `funtracks.user_actions.UserDeleteEdge(
+   tv.tracks, (parent_node_id, node_id))`;
+3. click the button (`button.click()`);
+4. assert `returned/links.csv` has exactly one link fewer and not that
+   one; `returned/labels.tif` is `int32` with the sent shape; and, for
+   every frame, `where(returned > 0, returned % node_id_base, 0)` equals
+   the sent frame with every label that has no row in `links.csv` set to
+   zero (decision 7);
+5. print `self-check ok: nodes <n>, links sent <m>, links returned
+   <m − 1>` and exit 0; on any failed assertion write
+   `launcher_error.json` with stage `self-check`, quit the application and
+   exit 4.
+
+*Pure helpers* at module level, importable without any of the libraries:
+`read_links_csv(path) -> list[dict]`, `graph_rows(rows) -> (nodes,
+edges)` (the node tuples and edge pairs step 1 adds),
+`returned_rows(nodes_with_t, edges) -> list[tuple]` (the rows of
+`returned/links.csv`), `decode_labels(frame, base)`, and `parse_args(argv)
+-> (bundle_dir, self_check)`.
+
+*Tests:* `tests/test_tracking_launcher.py`. The module is loaded by path
+with `importlib.util.spec_from_file_location` (the app never imports it).
+Assert: importing it imports none of `napari`, `geff`, `funtracks`,
+`motile_tracker`, `qtpy` (check `sys.modules` in a subprocess-free way:
+the names are absent before and after); `graph_rows` on a hand-built
+`links.csv` with a division and a link that skips a timepoint returns the
+exact node and edge lists, the skipping edge included; `returned_rows`
+gives two rows for a node with two parents and an empty parent for a root;
+`parse_args` on `[script, dir, "--self-check"]`; `main` on a folder with
+no `bundle.json` returns 2 and writes `launcher_error.json` with stage
+`bundle`; with `bundle.json` at `format_version` 2, the same; with the
+libraries absent (they are, in every lane) `main` on a valid bundle
+returns 3 with stage `import`. An AST test asserts the module has no
+import whose top-level name is a first-party package
+(`tests/_repo_scan.PACKAGE_ROOTS`) and no heavy import at module level.
+*The window cannot run in any lane.* Its proof is a recorded run, in this
+row's notes: in an environment holding `motile-tracker` at the version §3
+names, on a display (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a` works; Qt's
+offscreen platform has no OpenGL and napari fails on it), run `python
+_motile_launcher.py <bundle> --self-check` on a bundle L3 wrote from J13
+and record the printed line and exit code 0. A scratch launcher with
+exactly the calls above was run that way while this row was written
+(11 nodes, one of them ring-shaped; 6 links sent, 5 returned; exit 0); the
+row is not `done` until the repository's own file has been. *Break it:*
+drop the edge for a link that skips a timepoint in `graph_rows`; collapse
+a two-parent node to one row in `returned_rows`. *Review:* nothing
+first-party imported; `test_first_party_imports_resolve` and
+`test_no_unbound_names` pass with the file present; `"pos"` is not in the
+name map.
+
+**L9 — the frozen app (lands in L4's commit).** Nothing is added to
+`_Docs/_Installation/all_well.spec`. Its package loop already ships the
+whole `review` package as files (`sibling_scripts.append((str(_pkg_path),
+_pkg))`, or per file through `_pkg_datas` under a profile), so
+`review/features/tracking/_motile_launcher.py` is on disk at
+`<bundle root>/review/features/tracking/` in a frozen build, and a second
+data entry would ship it twice, which
+`tests/test_spec_ships_every_first_party_module.py` exists to prevent.
+What the row adds is the path resolver, in
+`review/features/tracking/_motile_env.py`:
+
+```python
+def launcher_path() -> Path:
+    base = Path(getattr(sys, "_MEIPASS",
+                        Path(__file__).resolve().parents[3]))
+    return base / "review" / "features" / "tracking" / "_motile_launcher.py"
+```
+
+the rule `startup/app_fonts.py` and `core/profile.py` use: `__file__` of a
+module loaded from the frozen archive is not a promise about where data
+files sit, `_MEIPASS` is. *Tests:* `tests/test_tracking_launcher_ships.py`:
+`launcher_path()` is an existing file from source; with `sys._MEIPASS`
+monkeypatched to a scratch folder it returns `<scratch>/review/features/
+tracking/_motile_launcher.py`; the spec's package loop (parsed from the
+spec's syntax tree, as `test_spec_ships_every_first_party_module.py` does)
+names `"review"`; the `Tracking` entry of `profiles/full.toml` has a path
+that contains the launcher, so a build without the feature does not ship
+it. *Break it:* resolve from `Path(__file__).parent` only; the `_MEIPASS`
+test fails. Not verified here: a frozen build was not made, so that the
+file is present in a built bundle rests on reading the spec.
+
+**L5 — finding Motile Tracker, and the button.** *Files:*
+`review/features/tracking/_motile_env.py` (Qt-free),
+`review/features/tracking/_roundtrip_controller.py`, `tab_view.py`.
+
+*The setting.* `core.app_settings.app_settings()` key
+`tracking/motile_python`, a string path, empty when unset. There is no
+settings dialog (decision 10).
+
+*The check.*
+
+```python
+VERIFIED_MOTILE_TRACKER = "5.0.1"
+def check_motile_python(path: str, *, timeout_s: float = 60.0) -> MotileCheck
+# MotileCheck(ok: bool, message: str, versions: dict[str, str])
+```
+
+It runs `[path, "-c", CHECK_SNIPPET]` with `subprocess.run(…,
+capture_output=True, text=True, encoding="utf-8", errors="replace",
+timeout=timeout_s, env=child_environment())`, called through
+`core.worker_bridge.run_off_thread`, never on the GUI thread.
+`CHECK_SNIPPET` prints one JSON object: `importlib.metadata.version` of
+`motile-tracker`, `funtracks`, `geff` and `napari`, and whether
+`importlib.util.find_spec` finds `motile_tracker`, `funtracks`, `geff` and
+`napari`. It does not read `motile_tracker.__version__`, which that
+package does not define (its `__init__` exports only `StartupWidget`), and
+it does not import napari, which takes seconds. Results, exact text:
+
+| Case | `ok` | `message` |
+|---|---|---|
+| empty path | false | `Motile Tracker is not set up. Choose its Python with Set Motile Tracker location…` |
+| no file at the path | false | `There is no file at <path>.` |
+| timeout | false | `<path> did not answer within 60 s.` |
+| non-zero exit, a package missing, or output that is not the JSON | false | `Motile Tracker is not installed in <path>. Install it there with: <path> -m pip install motile-tracker` |
+| found, version equals `VERIFIED_MOTILE_TRACKER` | true | `Motile Tracker <version> found.` |
+| found, another version | true | `Motile Tracker <version> found. The round trip was checked with <VERIFIED_MOTILE_TRACKER>; if a session fails, install that version.` |
+
+Another version does not disable the button: the launcher's own failure
+report (L6) is what says a version does not work. The result is kept on
+the controller for the path and the Python file's modification time, and
+re-run when either changes and when the user sets the location.
+
+*The child's environment.* `child_environment(environ=os.environ,
+meipass=getattr(sys, "_MEIPASS", None)) -> dict[str, str]` returns a copy
+without: `PYTHONHOME`, `PYTHONPATH`, `PYTHONEXECUTABLE`,
+`PYTHONNOUSERSITE`; every variable starting `QT_`, `QML`, `PYSIDE`,
+`_PYI` or `ALLWELL_`, and `_MEIPASS2`; `MPLCONFIGDIR` and `MPLBACKEND`
+(the app sets the first in `startup/mpl_bootstrap.py`);
+`DYLD_LIBRARY_PATH`, `DYLD_FRAMEWORK_PATH`, `DYLD_FALLBACK_LIBRARY_PATH`;
+`TCL_LIBRARY`, `TK_LIBRARY`. `LD_LIBRARY_PATH` is set to
+`LD_LIBRARY_PATH_ORIG` when that exists and removed otherwise, when
+`meipass` is set. Every entry of `PATH` that is `meipass` or under it is
+removed. `PYTHONUNBUFFERED=1` is added. The repository has no such
+function to reuse: every helper the app spawns today is its own
+interpreter (`services/pipeline_service.py::spawn_pipeline`, the frozen
+`--run-*` dispatch of `all_well_launcher.py`) and is given `{**os.environ,
+…}`, which is right for them and wrong for another Python. Which of these
+variables a frozen build actually sets was not measured (no frozen build
+was made); the list is every variable that would point a foreign Python or
+its Qt at All-Well's files, and `QT_QPA_PLATFORM` is in it because the
+test suite sets it to `offscreen`, on which napari cannot start.
+
+*The button.* In the band's actions, before the fixed group:
+`button, menu = review.core.ui_helpers.make_action_menu_button("Correct
+tracks", band, tooltip)`, added with `band.add_action(button)` before
+`finish_band`, and registered as `ctx.widgets.register("_tr_correct_btn",
+button)`. That factory puts the one caret in the label (CLAUDE.md §7.12);
+a case for the button joins
+`tests/test_a_menu_button_draws_one_arrow.py`. The menu, rebuilt on
+`aboutToShow`:
+
+| Action | Shown | Does |
+|---|---|---|
+| `Correct <WELL> · field <fov> in Motile Tracker` | always; disabled with one of the sentences below as its tooltip and as the button's | L6 |
+| `Cancel the Motile Tracker session` | while a session is `starting` or `open` | L6 |
+| `Discard corrections of <WELL> · field <fov>` | when that field has operations in its edits file | L10's `withdraw_track_ops` for all of them |
+| `Set Motile Tracker location…` | always | `QFileDialog.getOpenFileName` for the Python, stores it, runs the check, shows its message in the page's status line |
+
+*Which field.* The focused track's well and field. With no track focused:
+the first well of the plate selection, in well-id order, that has tracks,
+and that well's first field in ascending string order. The action's text
+always names the target, so what will be sent is read before it is
+pressed.
+
+*Why the send action is disabled,* first match wins, exact text:
+
+1. `There are no tracks to correct in the selected wells.`
+2. `The tracks of <WELL> · field <fov> are out of date and cannot be
+   corrected.` (the field is `stale`, C4)
+3. `The images of <WELL> are not on this machine, so its tracks cannot be
+   sent for correction (<name> was not found).` Detected by
+   `bundle_sources(ctx, well) -> (in_zip | None, out_zip | None)`:
+   `review.data.image_discovery.find_plain_well_zips_in_dir(
+   ctx.state.dataset.in_dir, well)` and `find_out_well_zips_in_dir(
+   ctx.state.dataset.data_dir, well)`, the finders the frame loader uses;
+   `in_dir` being `None` counts as not found. `<name>` is `in/<WELL>.zip`
+   or `<WELL>_out.zip`, the input first.
+4. `This field cannot be sent for correction: its movie has more
+   timepoints than Motile Tracker can number.` (`max_node_id` above
+   2,147,483,647, decision 6)
+5. `<WELL> · field <fov> is open in Motile Tracker. Send it back from
+   there, or cancel the session.` (a session is `starting` or `open`,
+   for any field)
+6. `Corrections for <WELL> · field <fov> came back and are waiting. Apply
+   or discard them first.` (state `returned`)
+7. the check's `message` when `ok` is false, or `Checking Motile
+   Tracker…` while the check runs.
+
+*Tests:* `tests/test_tracking_motile_env.py` (pure): `check_motile_python`
+against stub scripts made executable in a scratch folder that print the
+JSON for the verified version, print it for another version, exit 1, print
+nothing, and sleep past a `timeout_s` of 0.5: each exact `message` and
+`ok`; an empty path and a missing file; no test starts an interpreter
+other than the stub. `child_environment` on a hand-built mapping holding
+one variable of each kind above plus `HOME` and a `PATH` of three entries,
+one under a fake `meipass`: the result is exactly the expected mapping
+(`HOME` kept, the `PATH` entry gone, `LD_LIBRARY_PATH` restored from
+`_ORIG`). `tests/test_tracking_correct_button.py` (the page through
+`build_page`, with the check stubbed by setting the controller's cached
+result): for each of the seven causes, built so that only that cause
+holds, the action is disabled and its `toolTip()` is the exact sentence;
+with all clear it is enabled; with no focus, on a selection of `A01`
+(built untracked) and `A02`, the action's text is `Correct A02 · field
+001 in Motile Tracker`, and after focusing a track of `B01` field `002`
+it names that; removing
+`in/A02.zip` gives sentence 3 naming `in/A02.zip`. *Break it:* treat a
+timeout as ok; keep `QT_QPA_PLATFORM` in the child's environment; take the
+first selected well whether or not it is tracked (the no-focus text then
+names `A01`).
+
+**L6 — the session.** *File:* `_roundtrip_controller.py`:
+`class RoundTrip(QObject)`, one per page, kept on the feature's runtime
+slot, constructed with `process_factory=QProcess` so tests can pass a
+fake. `send_field(ctx, well, fov)` is the menu action's slot.
+
+*States and what the page shows.* The status line is the page's muted
+line (`textRole="help"`); the notice strip is DESIGN.md §2's.
+
+| State | Entered when | Shown |
+|---|---|---|
+| `idle` | at start; after *Apply*, *Discard* or *Cancel* | nothing of its own |
+| `starting` | the action is pressed | status: `Preparing <WELL> · field <fov> for Motile Tracker…` |
+| `open` | `QProcess.started` | status: `<WELL> · field <fov> is open in Motile Tracker. Press Send back to All-Well there when you are done.` |
+| `returned` | `returned/done.json` is present and reads | the notice of L7 |
+| `failed` | see below | a `Notice` of severity `failure` with a close symbol (`close_tip="Dismiss"`), which returns to `idle` and leaves the folder |
+
+`failed` texts, lead then text:
+
+- the bundle writer raised: `The field could not be prepared for Motile
+  Tracker.` then the exception's sentence;
+- `QProcess.errorOccurred` before `started`: `Motile Tracker could not be
+  started.` then `<path>: <QProcess.errorString()>`;
+- the process finished with exit code 0 and no `done.json`: `Motile
+  Tracker was closed without sending anything back.` then `Nothing was
+  changed.`;
+- any other finish without `done.json`: `The Motile Tracker session
+  failed.` then the `message` of `launcher_error.json` when that file
+  reads, else the last 10 lines of `launcher.log`, then `The full log is
+  <bundle>/launcher.log.`
+
+*Sending.* (1) The bundle folder is
+`out_dir/.aw_roundtrip/<WELL>_<fov or "nofov">/`. If it holds
+`returned/done.json` the session goes straight to `returned` and nothing
+is written (decision 9: an unapplied return is never overwritten).
+Otherwise the folder is removed and recreated. (2) The bundle is written
+off the GUI thread: `run_off_thread(lambda: write_bundle(…), on_done=…,
+on_failed=…)`, with the bridge kept on the controller. (3) On done, on the
+GUI thread:
+
+```python
+proc = self._process_factory(self)
+env = QProcessEnvironment()
+for k, v in child_environment().items(): env.insert(k, v)
+proc.setProcessEnvironment(env)
+proc.setWorkingDirectory(str(bundle))
+proc.setProcessChannelMode(QProcess.MergedChannels)
+proc.setStandardOutputFile(str(bundle / "launcher.log"))
+proc.started.connect(…); proc.errorOccurred.connect(…)
+proc.finished.connect(…)
+proc.start(motile_python, [str(launcher_path()), str(bundle)])
+```
+
+A `QProcess` and not `subprocess.Popen`, so that start, error and exit
+arrive as queued signals on the GUI thread with no reader thread
+(decision 9). (4) While `open`, a `QTimer` of
+`POLL_INTERVAL_MS = 1000` checks for `returned/done.json`; `finished`
+runs the same check once more. Whichever sees the file first moves to
+`returned` and stops the timer; a `done.json` that fails
+`read_returned`'s checks moves to `failed` with that sentence.
+
+*Ending a session.* `cancel()`: `proc.terminate()`, and `proc.kill()`
+from a single-shot timer `KILL_AFTER_MS = 3000` later if it is still
+running; state `idle`; status `The Motile Tracker session for <WELL> ·
+field <fov> was cancelled. Nothing was changed.`; the folder is kept. The
+descriptor's `on_dataset_loaded` hook calls `RoundTrip.dataset_changed()`,
+and `QApplication.instance().aboutToQuit` is connected to
+`RoundTrip.shutdown()` when the controller is built: both terminate a
+running process the same way (`shutdown` waits up to 3 s with
+`waitForFinished` and then kills) and keep the folder.
+
+*Starting again.* `dataset_changed()` then looks under the new dataset's
+`out_dir/.aw_roundtrip/` for folders whose `returned/done.json` exists and
+reads, in name order, and enters `returned` for the first; the others
+follow as each is applied or discarded. So a return that arrived while
+All-Well was closed, or was left unapplied, is offered again. A folder
+with no return is left where it is until its field is sent again.
+
+*Tests:* `tests/test_tracking_roundtrip_session.py`, the page through
+`build_page`, `process_factory` a `FakeProcess` that records
+`start(program, arguments)`, the environment and the output file, and
+whose `started`, `errorOccurred` and `finished` the test emits;
+`run_off_thread` made synchronous as the feature's other tests do. Assert:
+after pressing the real menu action, `start` was called with exactly
+`(motile_python, [str(launcher_path()), str(bundle)])`, `bundle.json`
+existed at that moment (the fake checks in `start`), the environment has
+no `QT_QPA_PLATFORM`, and the output file is `<bundle>/launcher.log`; the
+status line's exact text in `starting` and `open`; each `failed` text,
+the fourth with a `launcher_error.json` written by the test and again
+with only a 12-line `launcher.log` (the notice holds its last 10 lines
+and not the first two); writing `returned/done.json` and advancing the
+timer (`qtbot.wait` on `POLL_INTERVAL_MS` patched to 10) enters `returned`
+with no `finished`; `cancel()` calls `terminate`, then `kill` after the
+patched delay when the fake stays running, and the folder still exists; a
+second press while `open` starts nothing; pressing with an unapplied
+return in the folder starts nothing, writes nothing (the folder's listing
+and `bundle.json`'s `session` are unchanged) and shows the notice;
+`dataset_changed()` with a running fake terminates it; a controller built
+on a dataset whose folder already holds a return enters `returned`
+without a press. One test uses a real `QProcess` with `sys.executable` and
+a stub script that writes `returned/` files and exits 0, to prove the
+wiring of the real class: the state reaches `returned` and
+`launcher.log` holds the stub's printed line. *Break it:* start the
+process before the bundle is written; clear the folder before looking for
+a return; drop the `finished` handler (the closed-without-sending test
+waits forever on `open` and fails its state assertion).
+
+**L7, L8 — the return.** *Files:*
+`review/features/tracking/roundtrip_compute.py` (Qt-free),
+`_roundtrip_controller.py`.
+
+```python
+def compare(sent: pd.DataFrame, returned: pd.DataFrame,
+            sent_labels: np.ndarray, returned_labels: np.ndarray, *,
+            fov: str, timepoints: Sequence[str],
+            node_id_base: int) -> Comparison: ...
+
+@dataclass(frozen=True)
+class Comparison:
+    deletes: tuple[Cell, ...]              # decision 8
+    cuts: tuple[Cell, ...]                 # the child of each
+    links: tuple[tuple[Cell, Cell], ...]   # (parent, child)
+    mask_changed: tuple[Cell, ...]
+    mask_tracks: tuple[tuple[Cell, ...], ...]  # decision 8a, one per track
+    added_nodes: tuple[int, ...]           # never imported
+    links_not_importable: int
+
+def to_ops(c: Comparison, frames: Mapping[str, str], *, batch: str,
+           written_at: str, new_id: Callable[[], str]) -> list[dict]: ...
+def summary(c: Comparison, well: str, fov: str) -> tuple[str, str]: ...
+```
+
+`sent` and `returned` are the two `links.csv` tables; `frames` maps
+timepoint token to checksum (from `bundle.json`); a `Cell` is
+`(fov, timepoints[node_id // base], node_id % base)`.
+
+*The comparison,* in this order:
+
+1. A node of `returned` with more than one row raises
+   `ReturnRejected("The returned tracks give <WELL> · field <fov>,
+   <timepoint>, cell <nucleus_id> two parents, which All-Well cannot
+   hold. Nothing was imported.")`.
+2. `N_S`, `N_R` are the node sets; `S`, `R` the child-to-parent maps
+   (decision 8). `added_nodes = sorted(N_R − N_S)`.
+   `links_not_importable` counts links of `R` with either end in
+   `added_nodes`; such a link is treated as absent below.
+3. `deletes`: every node of `N_S − N_R`.
+4. For each child in both sets, with `p = S.get(child)`, `q =
+   R.get(child)`: `q == p`, nothing; `q is None` and `p` in `N_R`, a
+   `cut`; `q is None` and `p` deleted, nothing (the delete already clears
+   the link); `q` given and different, a `link (q, child)`. That one rule
+   covers a re-parented cell (one `link`, no `cut` beside it), the bridge
+   the editor draws over a deleted cell, and a division the user set.
+5. `mask_changed`: for each node `n` in both sets, at frame `t = n //
+   base` with `id = n % base`: changed unless
+   `np.array_equal(returned_labels[t] == n, sent_labels[t] == id)`. The
+   returned label is compared **by node id**, not after `% base` on the
+   whole frame: a cell the editor added has an id of the editor's
+   choosing, and its remainder could equal a real `nucleus_id`.
+6. `mask_tracks` (decision 8a): build the link table of the returned
+   graph over `N_S ∩ N_R` (the links of step 2, added nodes left out),
+   run `pipeline.track_tables.derive_track_columns(table, timepoints)`
+   on it, and for each
+   distinct track that contains a `mask_changed` cell take all of that
+   track's cells, sorted. Using the same function is what makes "the
+   track, as the returned links define it" mean what it means everywhere
+   else: the unbroken run between one division or start and the next
+   division or end.
+7. Every tuple is sorted by timepoint index, then `nucleus_id`.
+
+`to_ops` writes, in order: a `delete` for each of `deletes`; a `cut` for
+each of `cuts`; a `link` for each of `links`; then, for each cell of
+`mask_tracks` not already deleted, a `delete` with `"why":
+"mask_changed"`. Every op gets `id = new_id()`, `source = "motile"`,
+`written_at`, `batch`, and `frames` for its cells' timepoints. Nothing is
+written for `added_nodes` or for a changed mask as such (L8): All-Well
+never imports a mask.
+
+*Worked example.* Field `001`, base 1,000,000, timepoints `T1..T5`
+(indices 0 to 4). Sent: track *a*, cell 1 at `T1`, `T2`, `T3`, dividing
+into cell 2 and cell 3 at `T4`, each continuing to `T5`; track *b*, cell
+5 at `T1` to `T5`. In Motile Tracker the user cuts `T2`→`T3` of *b*,
+deletes cell 5 at `T4` (the editor bridges `T3`→`T5`), paints over cell 2
+at `T5`, and adds a cell that receives id 4,000,777 with a link from
+cell 3 at `T4`.
+
+| Returned | Becomes |
+|---|---|
+| node 3,000,005 gone | `delete ["001","T4",5]` |
+| 2,000,005 has no parent; its sent parent 1,000,005 survives | `cut ["001","T3",5]` |
+| 4,000,005's parent was the deleted 3,000,005 and is now 2,000,005 | `link ["001","T3",5] → ["001","T5",5]` |
+| node 4,000,777 not sent; its link from 3,000,003 | `added_nodes = (4000777,)`, `links_not_importable = 1`, no op |
+| mask of 4,000,002 differs | `mask_changed = (("001","T5",2),)`; its track in the returned links is cell 2 at `T4` and `T5`, so `delete ["001","T4",2]` and `delete ["001","T5",2]`, each with `why` |
+
+Five ops, in that order. After they are applied, cell 1 has one successor
+left, cell 3 at `T4`, so by C7's rule cell 3 continues cell 1's track
+(the parent's fate is recomputed from the links that remain, decision 8a),
+and the two cells numbered 2 are in the per-cell table with no track.
+`summary` gives the lead `Corrections came back from Motile Tracker.` and
+the text `A01 · field 001: 1 link removed, 1 link added, 1 cell deleted.
+1 track (2 cells) will be deleted because a mask was changed. 1 cell
+added in Motile Tracker is not imported.`
+
+*The count wording (decision 17).* The text is `<WELL> · field <fov>: `
+followed by these clauses, each left out when its count is 0, numbers
+written as digits, nouns singular at 1:
+
+| Count | Clause |
+|---|---|
+| `len(cuts)` | `<n> link removed` / `<n> links removed` |
+| `len(links)` | `<n> link added` / `<n> links added` |
+| `len(deletes)` | `<n> cell deleted` / `<n> cells deleted` |
+| `len(mask_tracks)`, with the cells they hold | `<n> track (<k> cell[s]) will be deleted because a mask was changed.` / `<n> tracks (<k> cells) will be deleted because a mask was changed.` |
+| `len(added_nodes)` | `<n> cell added in Motile Tracker is not imported.` / `<n> cells added in Motile Tracker are not imported.` |
+
+The first three are joined by `, ` and closed with a full stop; the last
+two are sentences of their own. With every count 0 the text is `<WELL> ·
+field <fov>: nothing was changed.` and the notice has no *Apply*.
+
+*The notice (decision 17).* On entering `returned` the controller reads
+the bundle and the return off the GUI thread, runs `compare`, and shows
+in the notice strip `widgets.notice.Notice(lead, text,
+severity="information", action_text="Apply", close_tip="Discard")`,
+registered as `_tr_return_notice`. There is no dialog, and DESIGN.md §5's
+*Review and apply…* is this notice's *Apply*. A `ReturnRejected` shows
+its sentence as the text, with no *Apply*. Nothing is written until
+*Apply*: the figures stay as they were and the notice stays.
+
+- *Apply* (`actionTriggered`): `ops = to_ops(…, batch=uuid4().hex,
+  written_at=<now>, new_id=lambda: uuid4().hex)`, then
+  `report = apply_track_ops(ctx, well, ops)` (L10), and nothing else
+  touches the edits file or the views. The bundle folder is then removed,
+  the state is `idle`, and the status line reads `<n> corrections applied
+  to <WELL> · field <fov>.`, followed by ` <m> could not be applied.`
+  when the report declined any.
+- *Discard* (`closed`): the bundle folder is removed, state `idle`,
+  status `The returned corrections for <WELL> · field <fov> were
+  discarded.` No edits file is written or changed.
+
+*Tests:* `tests/test_tracking_return.py` (pure). `compare` on hand-built
+tables and small label stacks, one case per rule with exact cells: the
+worked example, asserted as the whole `Comparison` and the whole op list
+(ids from a counter); a returned graph identical to the sent one, in
+which the tracker left two cells unlinked, yields an empty `Comparison`
+(unlinked cells are rows of `links.csv`, so they are not deletions); a
+re-parented child yields one `link` and no `cut`; a child whose parent
+was deleted and that was not bridged yields only the `delete`; two rows
+for one node raises with the sentence; an added node whose id's remainder
+equals a sent `nucleus_id` at that frame, with pixels elsewhere, changes
+no mask. **Decision 8a's case:** a lineage of three generations — parent
+track *P* dividing into *M* and *N*, *M* dividing into *M1* and *M2* —
+with one pixel removed from one cell in the middle of *M*: `mask_tracks`
+is exactly *M*'s cells; after `apply_edits` with the ops and
+`derive_track_columns`, no cell of *M* is in the table, *N*'s cells are
+still tracked and, being now *P*'s only successor, carry *P*'s
+`track_id`, *M1* and *M2* are each tracked with an empty
+`parent_track_id` and `start` `appeared` in the rebuilt table, and
+`report.deleted` equals *M*'s cells. `summary`: every clause at 0, 1 and
+2, and the all-zero text. `tests/test_tracking_return_notice.py` (the
+page, with a returned folder written by the test and `FakeProcess`): the
+notice's `lead()` and `text()` are the worked example's;
+`action_button().text() == "Apply"` and `close_button().toolTip() ==
+"Discard"`; the edits file does not exist while the notice is shown and
+the Traces view's line count is unchanged; *Discard* leaves no edits
+file and no bundle folder; delivered again, *Apply* writes exactly the
+five ops (compared without ids and times) with one shared `batch` and
+`source` `"motile"`, removes the folder, and the status line reads `5
+corrections applied to A01 · field 001.`; a spy shows `append_ops` was
+reached only through `apply_track_ops`. *Break it:* derive deletions from
+the returned label stack instead of `links.csv` (the identical-graph case
+reports deletions wherever a mask has no node); emit a `cut` beside a
+re-parenting `link`; compare masks after `% base` on the whole frame (the
+added-node case reports a changed mask); delete only the changed cell
+under decision 8a (the three-generation case leaves *M*'s other cells
+tracked); delete the changed track's daughters with it (*M1* and *M2*
+vanish); emit an op for an added node.
+
+**L10 — one write path, ready for an in-app editor** (§5.12,
+decision 21). *Depends on:* L1, L2, L7, K1. *Files:*
+`review/features/tracking/controller.py`,
+`review/features/tracking/viewer_view.py`,
+`review/data/track_store.py`.
+
+```python
+def apply_track_ops(ctx, well: str, ops: list[dict]) -> EditReport: ...
+def withdraw_track_ops(ctx, well: str, ids: Iterable[str]) -> EditReport: ...
+```
+
+`apply_track_ops`: (1) completes each op that lacks them with `id`
+(`uuid4().hex`) and `written_at`; `source` must be present and is not
+defaulted; (2) previews: `apply_edits(links, ops, checksums)` on the
+well's present corrected link table (the link columns of
+`load_well_tracks(out_dir, well).links`, which already has every saved
+operation applied), touching no file; (3) calls
+`append_ops` with only the ops the preview applied, so a declined, stale
+or unknown operation is never saved and its reason is in the returned
+report; (4) refreshes. `withdraw_track_ops`: `remove_ops`, then the same
+refresh; its report is the one `load_well_tracks` produces afterwards.
+*The refresh,* one private function `_refresh_well(ctx, well)` and the
+only place that does any of this: `review.data.track_store.invalidate(
+out_dir, well)` (new: drops that well's memo entry);
+`review.data.track_join.apply_tracks_to_cache(ctx, well)` when the well's
+frame is held in `ctx.state.dataset.cache`, so the track columns on the
+loaded cells are the corrected ones (a well not held is projected when it
+is next read); if the focused track's cell no longer has a track, the
+focus is cleared; `tr_recompute(ctx)`; and the viewer's `reload()`.
+
+The viewer (`TrackViewer`) gains `current_cell() -> tuple[str, str, str,
+int] | None` (`well, fov, timepoint, nucleus_id` of the frame under the
+scrubber, `None` on a gap placeholder or with no track),
+`focused_track() -> tuple[str, int] | None`, and an empty `QWidget` row
+beneath the filmstrip, hidden, registered as
+`ctx.widgets.register("_tr_viewer_actions", row)`.
+
+Callers in this pull request: L7's *Apply* (`apply_track_ops`) and the
+menu's *Discard corrections of <WELL> · field <fov>* (L5), which calls
+`withdraw_track_ops` with the id of every op in the well's file whose
+cells are in that field and then shows `<n> corrections of <WELL> · field
+<fov> were discarded.` in the status line. It asks no question first: a
+modal dialog cannot be driven in a test (CLAUDE.md §4), and the
+operations remain recoverable only by correcting again, which the manual
+says (G1).
+
+*Tests:* `tests/test_tracking_edit_path.py`, written as an editor would
+use the feature, with no Motile Tracker and no bundle. On J13's dataset
+through `build_page`, a whole-movie track focused: (1) set the scrubber
+to a mid-track frame, read `current_cell()`, call `apply_track_ops` with
+one `cut` of that cell with `source="app"` and no `id`: the Traces view
+now holds two lines for that lineage where it held one, with the exact
+x-ranges of the two halves; the Table view lists both `track_id`s; the
+viewer's track ends at the frame before the cut; the edits file holds
+exactly one op, with that cell, `source` `"app"`, a 32-hex `id` and a
+`written_at`; the held cache frame's `track_id` for the cut cell changed.
+(2) `withdraw_track_ops` with that id restores the first drawing (same
+line data as before step 1) and leaves `{"format_version": 1, "ops":
+[]}`. (3) A `link` making a second cell a daughter of one parent turns
+the Lineage view's branch into a fork at that timepoint, and a `delete`
+removes exactly that cell's segment, as decision 8 defines. (4) A `link`
+whose parent is later than its child returns a report with
+`REASON_NOT_EARLIER`, and the edits file is absent. (5) The menu action
+*Discard corrections of A01 · field 001*, with ops in two fields of
+`A01`, removes only field `001`'s and the status line has the exact
+sentence. (6) An AST guard over `review/` and `analyze/` built on
+`tests/_repo_scan.parse_source`: a call to `append_ops` or `remove_ops`
+appears only in `review/features/tracking/controller.py`;
+`edits_path` is called only in `review/persistence/track_edits.py` and
+`review/data/track_store.py`; a case in `tests/test_guards_bite.py` hands
+the guard a synthetic module that calls `append_ops` and requires it to
+fire. *Break it:* have L7's *Apply* call `append_ops` directly (the guard
+names the file); skip `invalidate` in `_refresh_well` (test 1 still draws
+one line); skip the re-projection (the cache-frame assertion of test 1
+fails); save before previewing (test 4 finds an edits file).
 
 ### 9.10 Design, documents, closing (U, G, P1)
 
@@ -3750,9 +4723,9 @@ follows its recommendation for each. Five things it found change rows here:
 - **K2.** A gap inside a track cannot occur from the step, which splits
   tracks at a missing timepoint. It arises only when a correction links
   across one, so the placeholder's test builds that track with an edits file.
-- **L5, L6.** The bundle needs the field's images, so *Correct tracks…* is
-  also disabled, with its own sentence, when the dataset's images are not on
-  this machine.
+- **L5.** The bundle needs the field's images, so the send action is also
+  disabled, with its own sentence, when the dataset's images are not on
+  this machine (L5, sentence 3, and how it is detected).
 - **J11.** On the white publication plot theme the focus yellow and the
   warning amber fall below readable contrast; `DESIGN.md` §9 gives the
   fallback colours, taken from `ui.theme`, and J11's test asserts the
@@ -3760,32 +4733,138 @@ follows its recommendation for each. Five things it found change rows here:
 - **K1.** `widgets/icons.py` has no play or pause glyph; add them there, in
   the way that file adds an icon, not as a painted shape in the viewer.
 
-**G1 — manual.** `_Docs/Markdowns/README_WellViewer.md`: a section on
-tracking (the form section and what each option means; what the host needs
-and that Bootstrap installs it; that only wells the run processes are
-tracked; the files in `out/tracks/` and each column; the Tracking page's
-views, counts and captions; the track viewer; correcting tracks with Motile
-Tracker, including the install command `pip install motile-tracker` into
-its own Python ≥ 3.11 environment and the Settings entry; limits: no
-cross-field tracks, no death calls, edited masks not imported, nanowell
-runs not tracked). The heading must be the one `ui/help_topics.py` names.
-No version literal.
+Where DESIGN.md and §9.9 differ, §9.9 is what is built (decision 17): the
+band's button is a menu button labelled *Correct tracks*; returned
+corrections are a notice with *Apply* and a *Discard* close symbol and no
+dialog; and its counts are the five of L7, which have no "division set".
+
+**G1 — manual.** *File:* `_Docs/Markdowns/README_WellViewer.md`. Two
+headings, in two commits.
+
+*With J2 (decision 20), so the help-topic guard never fails:* add the
+heading `### Cell tracking` under `## Review mode — exploring results`,
+immediately after the `### Nanowells` section and before `### Image
+Browser`, with one paragraph saying what the page is; add its line to the
+`## Contents` list beside Nanowells; `ui/help_topics.py::SECTION_BY_PAGE`
+gains `"Tracking": "Cell tracking"`; and `scripts/profile_build.py::
+README_SECTION_FEATURES` gains `"Cell tracking": "Tracking"`, so a build
+without the feature drops the section. The heading text is unique in the
+manual (`tests/test_help_topics.py::test_headings_are_unique`).
+If E1's card is built by a `self._section(parent, "Track cells", …)`
+call, `test_every_analyze_section_has_a_topic` also demands
+`ANALYZE_SECTION_HELP["Track cells"]`; it maps to the second heading
+below, which then lands in E1's commit instead.
+
+*In phase 6:* the body of `### Cell tracking`, with `####` sub-headings
+*The Tracking page*, *The track viewer*, *Correcting tracks with Motile
+Tracker* and *What tracking does not do*; and, in the Analyze chapter,
+`#### Tracking cells over time (remote runs)` placed after `#### Nanowell
+arrays (Analyze ▸ Plate type, or the command line)`. Content: the form
+section and what each option means; what the host needs and that
+Bootstrap installs it; that only wells the run processes are tracked, and
+Force; the files in `out/tracks/` with a table of every column generated
+from `pipeline.track_tables.describe_columns()` (pasted, and held equal
+by a test in `tests/test_track_tables.py` that compares the manual's
+table rows with that function's output); the page's views, counts and
+captions; the viewer; the round trip: installing with `python -m pip
+install motile-tracker` into an environment of its own with Python 3.11
+or later, *Set Motile Tracker location…*, what is sent, *Send back to
+All-Well*, the notice and its five counts, that a changed mask deletes
+its track and why, that added cells are not imported, *Discard
+corrections* and that it cannot be undone except by correcting again,
+that a session's files are in `out/.aw_roundtrip/`; and the limits: no
+cross-field tracks, no death calls, nanowell runs not tracked, movies
+longer than 2,147 timepoints cannot be sent for correction. *Tests:*
+`scripts/test.sh tests/test_help_topics.py tests/test_doc_version_sync.py
+tests/test_profile_build.py`. *Break it:* rename the heading; the
+help-topic test names `SECTION_BY_PAGE['Tracking']`. No version literal:
+the install line names no version, and `tests/test_doc_version_sync.py`
+would fail on one unless its line also held an allow-listed name.
 
 **G2 — architecture.** `_Docs/Markdowns/ARCHITECTURE.md`, in the sections
 that already cover each area: the pipeline modules and the per-well call
 (§6.2, §9.6), the env rule and readiness (§6.6), the files and key (§5.6's
 list of what Review reads, and a dataset-layout entry beside §6.2i), the
-projector, the feature package and its services, the round trip. Present
-tense, no "new", no version.
+projector, the feature package and its services, and the round trip: the
+edits file and its one write path, the bundle, the launcher as a script
+that is shipped and never imported, the session's states, and that the
+child process gets a cleaned environment and why. Present tense, no
+"new", no version. *Tests:* `scripts/test.sh
+tests/test_doc_version_sync.py` and the docs lane.
+
+**P1 — the host measurement.** Needs a GPU host that has been
+bootstrapped with A2 to A5 in place, and one real plate already analysed
+there or uploaded. It needs nothing of D or E: it runs B8's command by
+hand. It does not gate the build (decision 9).
+
+1. *Pick three fields:* from the plate's per-cell CSVs, the field with
+   the most cells in any one frame, the median one and the sparsest.
+   Record each one's cells per frame (minimum, median, maximum) and the
+   image size. The densest figure replaces decision 10's assumption.
+2. *Run,* in the `allwell-cellpose` env on a compute node with the GPU,
+   for the well of each field, once per value of `N` in 400, 800, 1600,
+   3200, and once with `N` = 1000000, which no field reaches, so the
+   field is linked whole:
+
+   ```bash
+   nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader -l 1 \
+       > gpu_$N.csv &  SMI=$!
+   /usr/bin/time -v python -m pipeline.tracking --in_zip in/$W.zip \
+       --out_zip out/${W}_out.zip --tracks_dir p1/$N --well $W \
+       --filename_schema "$SCHEMA" --filename_sep "$SEP" \
+       --nuclear_token $TOK \
+       --mode greedy --model general_2d --tile_max_cells $N 2> time_$N.txt
+   kill $SMI
+   ```
+
+   `--tile_max_cells` is the one option B8 has for this row; without it
+   the step uses `TILE_MAX_CELLS`. Each `N` writes to its own folder, so
+   nothing is reused between runs. Repeat `N = 400` with
+   `--mode ilp`. A run that is killed or exceeds 30 minutes for one well
+   is recorded as such, not repeated.
+3. *Record,* per field and `N`: wall seconds for the well ("Elapsed" in
+   `time_$N.txt`) and for the field (the gap between its progress line
+   and the next, from the output), peak host memory ("Maximum resident
+   set size"), peak GPU memory (the largest `memory.used` in
+   `gpu_$N.csv`) and the GPU's total, the grid the record reports, and
+   the record's counts of two-parent conflicts and unlinked cells.
+4. *Agreement:* for each `N` above 400, the fraction of the links of the
+   `N = 400` result (pairs of `(fov, timepoint, nucleus_id)` and its
+   `prev_*`) that are identical in the `N` result, computed from the two
+   `_links.csv.gz` files.
+5. *Look at the links:* fetch one well, open it in Review, and in the
+   Tracking page's viewer step through 20 tracks of the densest field
+   chosen with a fixed seed from the Table view; record how many have a
+   visibly wrong link and what kind (swap, missed division, false
+   division).
+6. *Decide the threshold.* `pipeline.track_tables.TILE_MAX_CELLS`
+   becomes the
+   largest tested `N` up to 3200 for which, on the densest field: peak
+   GPU memory is
+   at most half the GPU's total; the field's wall time is no longer than
+   at `N = 400`; and agreement with `N = 400` is at least 99.5%. If no `N`
+   above 400 meets all three, it stays 400. If the run with 400 itself
+   fails or exceeds half the GPU, stop and report: that is a design
+   problem, not a threshold.
+7. *Where it is written.* While this tracker exists: a table in this
+   row's notes with the host, GPU model and the numbers of steps 1 to 5,
+   and the decision. Durably: the constant, changed in one commit with
+   B5's test (which reads the constant, so only its fixture count moves)
+   and the manual's sentence about dense fields; and the PR body, which
+   states the measured densities, times and memory. ARCHITECTURE states
+   the threshold as it is, with no history. If no host is available when
+   the rest is done, the row stays `todo`, the threshold stays 400, and
+   the PR body says so.
 
 **G3 — closing.** Re-read every row against the tree (not against this
 file), list anything owed, fix or decline it with the reason, then delete
-this file in the last commit and say so in the PR body. The PR is labelled
-`minor`. The body states: which lanes ran on which commit; that the real
-linker, the GEFF writer and the Motile Tracker window run in no CI lane and
-how each was exercised; whether A1 and P1 were done on a host.
-
-**P1** needs a host and a plate; see its row.
+this file and `_Docs/design/tracking/SPEC_GAPS.md` in the last commit and
+say so in the PR body. The PR is labelled `minor`. The body states: which
+lanes ran on which commit; that the real linker, the GEFF writer and the
+Motile Tracker window run in no CI lane and how each was exercised (the
+self-test, the `importorskip` tests, L4's recorded `--self-check`);
+whether A1 and P1 were done on a host; and that a frozen build was not
+made, so L9 rests on reading the spec.
 
 ## Counts
 

@@ -1229,6 +1229,12 @@ in place of a measured figure; row P1 replaces it with one. The design
 document (row U1) ends with the visual choices that are the user's to make,
 each with a recommendation the build follows unless told otherwise.
 
+Two choices in this plan were made on the user's behalf and are the user's to
+change: that excluded cells contribute no value on the Tracking page while a
+track's structure is unchanged (§9.1a decision 18), and that the track columns
+leave a build together with the Tracking feature rather than staying on every
+cell in every build (§5.11).
+
 ## 8. Later work, not in this tracker
 
 - **Tracking a dataset that was analysed earlier**, without re-running it:
@@ -1345,6 +1351,131 @@ find each symbol by name.
   (applying edits, pure), `review/persistence/track_edits.py` (reading and
   writing the edits file), `review/features/tracking/` (the page, the viewer,
   the round trip).
+
+### 9.1a Decisions that close the dry-run gaps
+
+A dry run of every row by readers with no other context
+(`_Docs/design/tracking/SPEC_GAPS.md`) found the choices below unstated or
+contradictory. They are stated once here; a row's specification names the
+decision it relies on as "(decision N)". Where §5 words something
+differently, this list is correct.
+
+1. **Timepoint index.** Zero-based position of a timepoint token in the
+   well's ordered timepoints. The well's timepoints are the union of the
+   timepoints of the nuclear-channel images in `in/<WELL>.zip` and of the
+   `_labels` members of `out/<WELL>_out.zip`, ordered as the pipeline orders
+   timepoints. A timepoint that has a raw image for a field and no label
+   image for it is a gap in that field, so a timepoint whose segmentation
+   failed in every field is still a gap and is never closed silently.
+2. **Names are parsed with** `pipeline/incremental_keys.py::
+   fov_tp_from_name(name, schema=, sep=)`; an absent field or timepoint is
+   the empty string, exactly as the per-cell CSV writes it. Every function
+   that reads member names takes `schema` and `sep`.
+3. **Checksums.** A frame's checksum is the string
+   `"<timepoint>:<crc32 as 8 lower-case hex digits>:<uncompressed size>"`,
+   read from the zip directory. A field's `labels_digest` is the first 20
+   hex digits of the SHA-256 of its frame checksums joined by `"\n"` in
+   timepoint-index order.
+4. **Positions.** `corrected_row_px` / `corrected_col_px` are the raw
+   centroid plus the field's cumulative drift at that timepoint; the record
+   stores that drift per field and timepoint as `[row, col]` and the field's
+   image shape as `shape_px: [rows, cols]`. A raw position is therefore
+   `corrected − drift`, which is what `left_field` and the round-trip bundle
+   use. `step_px` is the distance between a cell's corrected position and
+   its predecessor's, so it is derived from the links file alone, in
+   `derive_track_columns`, in the pipeline and in Review alike.
+5. **Track numbering.** Fields in ascending string order; within a field,
+   tracks by the timepoint index of their first cell, then by that cell's
+   `nucleus_id`; ids start at 1 and are unique in the well. A root's
+   `root_track_id` is its own id and its `generation` is 0. A link whose
+   predecessor is not in the table raises `TrackFormatError`.
+6. **Node ids** are `timepoint_index * node_id_base + nucleus_id` with
+   `node_id_base = 1_000_000`. A field whose largest node id exceeds
+   2,147,483,647 (int32, which Motile Tracker's label export uses) is
+   tracked normally but cannot be sent for correction; the button says so.
+   That is a movie of more than 2,147 timepoints.
+7. **Returned labels.** Motile Tracker's export writes each cell's label as
+   its node id. The comparison decodes a returned label as
+   `label % node_id_base` at its frame and compares that with the label
+   image that was sent. The launcher's self-check asserts this decoding on
+   an unedited frame, because it rests on reading the library and was not
+   run here.
+8. **From returned links to edit operations.** With `S` the sent
+   `(child → parent)` map, `R` the returned one, and `N_S`, `N_R` the node
+   sets: every node in `N_S − N_R` is a `delete`; nodes in `N_R − N_S` are
+   added cells, counted and reported and never imported, and a returned
+   link that touches one is counted as not importable. For each child in
+   both sets: same parent, nothing; parent now absent and the old parent
+   not deleted, a `cut`; parent now a different surviving node, a `link`
+   (which replaces the old parent, so no `cut` is written beside it, and
+   which covers the bridging link the editor draws when a cell is deleted).
+   A child listed with two parents rejects the whole return with a message.
+   Operations are written deletes first, then cuts, then links, each sorted
+   by timepoint index and `nucleus_id`. `apply_edits` declines, with a
+   named reason, a link whose parent is not earlier than its child or that
+   would give a cell a third daughter.
+9. **The outside process** is a `QProcess` the round-trip controller owns,
+   started with an environment stripped of the variables a frozen app sets
+   for its own interpreter, with its output written to `launcher.log` in
+   the bundle folder. States: idle, starting, open, returned, failed. It
+   is `failed` when the process ends without `returned/done.json`, with the
+   log's last lines shown. *Cancel* terminates it. Changing dataset or
+   quitting terminates it and keeps the bundle. A bundle that already holds
+   an unapplied return is never overwritten: the button offers that return
+   until it is applied or discarded.
+10. **Where Motile Tracker is found.** The *Correct tracks* button's menu
+    has *Set Motile Tracker location…*, which stores the chosen Python in
+    `core.app_settings` under `tracking/motile_python`. Its version is read
+    by running `importlib.metadata.version("motile-tracker")` in that
+    Python. There is no settings dialog.
+11. **Incremental runs are not tracked.** With tracking ticked and the
+    existing-output choice set to add to a dataset, the form reports a run
+    problem naming the two ways out (re-run with Force, or untick
+    tracking). A local run with tracking ticked is refused the same way, in
+    `analyze/run_problems.py`; nothing is "refused by the spec".
+12. **The run address.** `--track`, `--track_model`, `--track_no_drift` and
+    `--track_interval_min` are part of the remote run address, so a run with
+    tracking never re-attaches to a finished run without it. `--track_python`
+    is not, because it is the host's own path. All five stay out of the
+    per-well settings digest (`NOT_KEYED_ON`), which is why a well that is
+    already analysed is not tracked without Force (E2).
+13. **Installing Trackastra cannot break Cellpose.** Its pins live in their
+    own requirements file and install in their own bootstrap step with their
+    own failure marker; a failure leaves the Cellpose environment ready and
+    tracking unavailable.
+14. **The frame interval field** on the form is blank by default, which
+    omits `--track_interval_min`; Review then takes the interval from the
+    acquisition times or the timepoint tokens (C5). Nothing is prefilled.
+15. **The step writes all four files** (`_links`, `_tracks`, `_exchange`,
+    then `_record` last). A record whose fields are all `skipped` or
+    `failed` has no links file, and that is not a fault; the fetch warns
+    only when a record names a `tracked` field and the links file is absent.
+16. **`pipeline_info.json`'s `tracking` block** describes the last run that
+    tracked. A later run that does not track keeps it while `out/tracks/`
+    holds a record, and drops it otherwise.
+17. **Tracker and DESIGN.md.** The tracker decides behaviour and data;
+    DESIGN.md decides appearance. Resolved so: the track viewer is in the
+    inspector's Detail tab on every screen; returned corrections are shown
+    as a notice with *Apply* and *Discard* in the page, with no dialog, and
+    their counts are links removed, links added, cells deleted, cells
+    added (not imported), masks changed (not imported); the lineage view is
+    not compressed (branch pitch is fixed and the card grows); a track's
+    relatives are the thumbnail cards DESIGN.md draws; the scrubber is
+    linked to the Traces view only; *Shortest track* is entered in hours
+    when the interval is known and in frames otherwise, and stored in
+    frames.
+18. **Inclusion.** The Tracking page honours the same inclusion layers its
+    sibling pages do (curation, QC, Cell Gating, field exclusions): an
+    excluded cell contributes no value to a trace, a cycle or a step, and a
+    track's structure is unchanged by it. This is listed in §7 for the user
+    to confirm.
+19. **No new event-bus signal.** The page's focused track is state on
+    `TrackingState`; views and the viewer are told through the feature's own
+    controller, and other pages reach it through the `tracking.show_track`
+    service.
+20. **Order.** A row that makes a guard fail until another row lands is
+    committed with that row: B6 with C7; the reuse roster's decision site
+    with B8; the README heading and its help topic with J2; D8 with D1.
 
 ### 9.2 Environment (A)
 

@@ -1414,6 +1414,21 @@ differently, this list is correct.
    by timepoint index and `nucleus_id`. `apply_edits` declines, with a
    named reason, a link whose parent is not earlier than its child or that
    would give a cell a third daughter.
+8a. **A changed mask deletes its track.** All-Well never imports a mask from
+   the outside editor: every measurement it holds was made on its own
+   segmentation. A cell whose returned mask differs from the one sent
+   (decision 7) is therefore a cell the user has rejected, and a track
+   through it can no longer be trusted. On *Apply*, every cell of the track
+   that contains such a cell — the unbroken run between one division or
+   start and the next division or end, as the returned links define it — is
+   written as a `delete`, after the operations of decision 8. The cells stay
+   in the per-cell table with their measurements and belong to no track.
+   The track's daughters, if it had any, become the starts of their own
+   lineages, with `start` `appeared`; its parent's other daughter is
+   unaffected, and the parent's `fate` is recomputed from the links that
+   remain. The notice says how many tracks will be deleted for this reason
+   before the user applies, and `track_edited` marks the cells afterwards.
+   A mask added for a cell All-Well never segmented is still only reported.
 9. **The outside process** is a `QProcess` the round-trip controller owns,
    started with an environment stripped of the variables a frozen app sets
    for its own interpreter, with its output written to `launcher.log` in
@@ -1458,7 +1473,8 @@ differently, this list is correct.
     inspector's Detail tab on every screen; returned corrections are shown
     as a notice with *Apply* and *Discard* in the page, with no dialog, and
     their counts are links removed, links added, cells deleted, cells
-    added (not imported), masks changed (not imported); the lineage view is
+    added (not imported), tracks deleted because a mask was changed
+    (decision 8a); the lineage view is
     not compressed (branch pitch is fixed and the card grows); a track's
     relatives are the thumbnail cards DESIGN.md draws; the scrubber is
     linked to the Traces view only; *Shortest track* is entered in hours

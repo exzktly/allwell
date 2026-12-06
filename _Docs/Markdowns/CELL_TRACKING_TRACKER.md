@@ -57,10 +57,12 @@ report rather than substituting something else.
 4. **Both linking modes are offered**: Trackastra's `greedy` (with divisions;
    the default) and `ilp` (more accurate, slower, needs a solver). `greedy_nodiv`
    may also be exposed, since it costs nothing extra.
-5. **First pull request: pipeline step and columns.** The remote tracking step,
-   `track_id` / `parent_track_id` available per cell, and export to the standard
-   exchange formats. Existing plots then work on the tracked data. A Tracking
-   tab in Review is later work, in its own PR.
+5. **The first pull request carries the whole feature a user needs to read
+   tracks**: the remote tracking step, `track_id` / `parent_track_id` available
+   per cell, export to the standard exchange formats, **a Tracking page in
+   Review** (§5.9), and **a track viewer** that shows a clicked track's own
+   cells over time (§5.10). The user asked for the page and the viewer to be in
+   the first PR. Editing tracks stays later work (§5.8).
 6. **Tracks live in a separate per-well file** that Review joins when it loads
    the per-cell table (§5.3), not in new columns written into the per-cell CSV.
 7. **Nanowell runs are left out of the first version.** The Analyze form's
@@ -280,6 +282,32 @@ picking the work up; versions on PyPI move.
   fetched on first use and that fails on an offline node (`pipeline/cellpose.py`,
   the comment at the model load); nothing pre-fetches them.
 
+### Prototype of the Tracking page's calculations
+
+Run on the probe's sequence 02 (92 frames, 124 cells growing to 363), linked
+with `greedy`, to check that the per-track table of §5.9 can be derived from
+the links alone and what it costs. The prototype is a scratch script, not
+repository code; the numbers are from the 4-core container.
+
+| What | Result |
+|---|---|
+| Cells, tracks, lineages, deepest generation | 25,378 cells; 725 tracks; 259 lineages; generation 4 |
+| Fates | 363 `present at end`, 233 `divided` (each with exactly two daughters), 60 `left the field`, 69 `lost` |
+| Whole cell cycles (born and divided inside the movie) | 119, median 34 frames, quartiles 29.5 and 42 |
+| Tracks one frame long | 34 of 725 |
+| Deriving the track columns and the per-track table | 0.12 s for this field; 0.9 s for 406,048 cells (16 copies), about one well of nine dense fields over 48 timepoints |
+| Mean squared displacement, 20 lags, written as a per-track Python loop | 1.6 s for one field: to be vectorised (row H2) |
+| Reading a 48-frame track's crops: one channel plus the mask, zipped 2048 × 2048 frames | 1.3 s in all, 27 ms a frame (synthetic frames, local disk) |
+
+What this changed in the plan: deriving a per-track table in Review for a
+whole plate would be about a second a well, so the tracking step writes it
+(§5.9) and Review only reads it; one track in twenty is a single frame, so
+every view states how many tracks its minimum-length filter removed; and the
+69 `lost` tracks are why `fate` has that value and the page does not call it
+death. Not shown by the prototype: none of this ran inside the app, and the
+crop timing used synthetic frames on a local disk, not a real dataset on a
+network share.
+
 ## 4. Order of work, and the one pull request
 
 **Row P0, the probe, is done** (§3). It settled the pin, that `ilp` ships,
@@ -294,6 +322,17 @@ whole feature.
 The work lands as **one pull request**, labelled `minor`, pushed to
 the branch as it goes and opened at the end (CLAUDE.md §6). CI is billed per
 push to an open PR, so the phases below are groups of commits, not PRs.
+
+Order, each phase usable by the next and none waiting on a host:
+
+1. `pipeline/track_tables.py` and the two files (C1, C2, C7–C9, H1–H3). Pure
+   logic, fast lane. Everything after reads what this writes.
+2. The synthetic tracked dataset (J13), then Review's join (C3–C5) and the
+   Tracking page and viewer (J, K, H4). These need no Trackastra and no host,
+   so the page is built and tested against files the real writer produced.
+3. The tracking module around the linker (B), the environment (A), the remote
+   step (D), the form (E), export (F), the Datasets tools (C6).
+4. P1 on a real host, then the documents (G).
 
 ## 5. Design
 
@@ -423,6 +462,7 @@ Columns, per cell:
 | `track_n_frames` | How many timepoints the track covers |
 | `track_complete` | Whether the track runs from the field's first timepoint to its last |
 | `step_px` | Distance moved since the track's previous frame, after drift correction; empty on a track's first frame |
+| `track_row`, `track_col` | The cell's centroid with the field's drift shift applied; what motility is computed from (§5.9) |
 | `prev_nucleus_id` | **The link itself**: the `nucleus_id`, in the field's previous timepoint, of the cell this one came from; empty where a track starts. Two cells sharing one value are the daughters of a division |
 
 `prev_nucleus_id` is the only column that is data; every other column in the
@@ -431,10 +471,10 @@ the file alone — after an edit, on a machine with no Trackastra — and the
 writer derives the other columns from it through the same function Review will
 later use to apply edits, so the two cannot drift apart.
 
-The last five are cheap to derive while the graph is in hand and are what make
-the first version useful without a Tracking tab: with them the existing scatter,
-distribution and line plots can already restrict to whole-movie tracks, colour
-by generation, or plot step size, through the filters that exist today.
+The derived columns are cheap to compute while the graph is in hand, and they
+reach beyond the Tracking page (§5.9): with them the existing scatter,
+distribution and line plots can restrict to whole-movie tracks, colour by
+generation, or plot step size, through the filters that exist today.
 
 The sidecar's header block records, per field: status (`tracked`, `split at
 gap`, `tiled`, `skipped` with the reason, `failed` with the error), the drift per frame,
@@ -601,6 +641,161 @@ exactly, so it is never applied silently, and it is built in two steps.
    This second step is also the answer to correcting segmentation in general,
    with or without tracking, and gets its own plan.
 
+### 5.9 The Tracking page
+
+**Where it lives.** A page of its own, `Tracking`, in the rail's **Assays**
+group beside Nanowells: like that page it means something only on a dataset
+with a particular kind of result. The package is `review/features/tracking/`,
+registered by one `FeatureDescriptor` in `review/features/registry.py` with the
+shape Nanowells and Spatial use (`lazy_only`, `on_phone`, `per_well_selection`,
+`states`, `style_facets`, `redraw`, `on_activate`, `on_dataset_loaded`,
+`on_selection_changed`, `on_channel_changed`, `view_state_io`, `services`).
+Spatial's package is the template for the file split: `tab_view.py`,
+`controls.py`, `controller.py`, `collect.py`, `renderer.py`, `state.py`,
+`_style_facets.py`, `view_state_io.py`, and one Qt-free `*_compute.py` per
+view. It is its own page, not a Plotting leaf, so the *Adding a Plotting leaf*
+rosters do not apply; the rosters that name Spatial do, and row J2 lists them.
+
+**What the page shows when there is nothing to show.** A dataset with no tracks
+file gets a page that says so and says how tracks are made (a remote run with
+tracking ticked). A dataset whose tracks are stale (row C4) gets the reason and
+no figure. A well in the selection that was not tracked, or whose tracking
+failed, is named in the figure's caption with the count of such wells, so a
+figure drawn from five of six wells does not look like six (CLAUDE.md §7).
+
+**The per-track table.** The page's plate-wide views need one row per track,
+not one per cell. A second file, `<well>_track_table.csv.gz`, holds it. It is
+written by the tracking step and by nothing else in the first version, from
+`pipeline/track_tables.py`, a Qt-free module (numpy and pandas only) that the
+step and Review both import; Review already imports `pipeline.*` in the
+Playground and Segmentation. The same module holds the function that derives
+the track columns from `prev_nucleus_id` (row C7), so the per-cell columns, the
+per-track table and, later, the result of an edit all come from one place. It
+shares the tracks file's key (§5.3): one comparison decides whether both are
+current.
+
+| Column | Meaning |
+|---|---|
+| `well`, `fov`, `track_id`, `parent_track_id`, `root_track_id`, `generation` | As in the per-cell file |
+| `first_timepoint`, `last_timepoint`, `n_frames` | The track's span |
+| `start` | Why the track begins: `first frame`, `born` (a daughter of a division), `after gap` (decision 8), or `appeared` (anything else: entered the field, or a missed link) |
+| `fate` | Why the track ends: `divided` (two daughters), `present at end`, `before gap`, `left the field` (its last position is within a margin of the field's edge), or `lost` (anything else: a missed link, a missed segmentation, or death, which the first version cannot tell apart and does not claim to) |
+| `cycle_frames` | The track's length, **only** when `start` is `born` and `fate` is `divided`: a whole cell cycle seen from one division to the next. Empty otherwise |
+| `path_px`, `net_px` | Distance travelled along the track and from its first position to its last, on drift-corrected positions |
+| `mean_step_px` | Mean distance per frame, over consecutive frames only |
+| `straightness` | `net_px / path_px`; empty when the track did not move |
+
+Lengths are stored in pixels and frames, because those are what the step
+knows. Review converts to µm when the dataset's acquisition record carries a
+pixel size (`util/acquisition_record.py`, `pixel_size_um`) and to hours when
+the frame interval is recorded (row C5), and labels the axis with the unit it
+actually used; a figure never mixes the two.
+
+**Positions are drift-corrected.** The centroids in the per-cell CSV are in
+image coordinates, so a path or a displacement computed from them would
+include the stage's drift. The tracks file therefore carries, per cell, the
+corrected position (`track_row`, `track_col`: the centroid with the field's
+recorded shift applied). Motility is computed from those two columns and from
+nothing else.
+
+**Views.** One page, one view selector, as the Nanowells page does it. In
+every view the wells come from the plate selection and are grouped and
+coloured by Sample Definitions, and **the well is the unit**: a group's value
+is taken across its wells' values (each well's median or fraction), with the
+tracks shown as points or thin lines beneath it. A statistic over pooled
+tracks would treat a few thousand cells from one well as a few thousand
+replicates.
+
+1. **Traces.** A chosen measurement (any numeric per-cell column, under the
+   page's channel) against time, one thin line per track with the well and
+   group means over them. The x axis is acquisition time or **time since
+   birth**, which aligns every track that starts `born` on its division.
+   Filters: minimum track length, whole-movie tracks only, tracks with a known
+   birth only. The number of tracks drawn and the number filtered out are in
+   the caption. Above a cap on drawn lines the view draws a random sample of
+   tracks (seeded, so a redraw draws the same ones) and says how many of how
+   many; the means always use every track.
+2. **Lineage.** The family tree of one lineage (`root_track_id`): time along
+   x, one horizontal branch per track, forks at divisions, the branch coloured
+   by the chosen measurement. The lineage is the one containing the focused
+   track, or is chosen from a list sorted by size.
+3. **Divisions.** Cell-cycle length (the distribution of `cycle_frames` per
+   group, wells as points), divisions over time (cumulative, per starting
+   cell), and the fraction of tracks present at the first frame that divided.
+   Cycle length is only observable for a cycle that both started and ended
+   inside the movie, which favours short cycles, more strongly the shorter the
+   movie. The figure states *n* complete cycles of *m* cells born, and the
+   caption says the estimate is biased short when most are incomplete. A
+   censoring-aware estimate is later work, not silently substituted.
+4. **Motility.** Speed and straightness per group, mean squared displacement
+   against lag, and the paths themselves drawn from a common origin. Tracks
+   shorter than a stated minimum are left out of the displacement curve and
+   counted.
+5. **Table.** The per-track table for the selection, sortable, with the
+   columns above in display units. It is also what **Save ▸ Data** exports.
+
+**Scale.** The per-track table is small (the probe field: 725 tracks from
+25,378 cells; §3). The plate-wide views read only it. Traces and Lineage need
+per-cell rows; they read them one well at a time through
+`review.data.data_loading.get_rows`, as Spatial's collector does, because the
+row cache is bounded and a tracked plate need not fit in it, and they run off
+the GUI thread.
+
+**Picking.** A click on a line in Traces, a branch in Lineage, a path in
+Motility or a row in the Table focuses that track: it is highlighted in every
+view, its lineage becomes the Lineage view's subject, and the track viewer
+opens on it (§5.10). The focus is `(well, track_id)` on the page's state
+object, and goes into a Saved Plot with the rest of the view state.
+
+**Phone layout.** The page declares its phone form where it is built
+(CLAUDE.md §3): controls in the ⚙ Controls sheet, the figure full width, the
+track viewer as a panel below the figure rather than beside it.
+
+**What the page does not do in the first version**: edit tracks (§5.8),
+classify death, follow a cell across fields, or estimate cycle length under
+censoring.
+
+### 5.10 The track viewer
+
+Clicking a track shows that cell's own images over time, in the app.
+
+- **What it shows.** A scrubber over the track's timepoints with play and
+  step, the current frame's crop with the nucleus outlined, and a filmstrip of
+  thumbnails across the whole track. Channel and raw/corrected source are
+  chosen as in Scatter's cell viewer (`review/features/scatter/cell_viewer_view.py`),
+  whose crop loader it reuses (`review.data.cell_crop.load_cell`, which reads
+  every frame through `review.data.frame_load`, the resolver that refuses an
+  ambiguous file rather than guessing one).
+- **The crop does not jump and the brightness does not lie.** Every frame is
+  cut to one window size (the track's largest bounding box plus the usual
+  padding) centred on the cell's centroid, so the cell stays put while its
+  surroundings move. One display range is used for the whole track, so a cell
+  that gets brighter looks brighter; a per-frame auto range would hide exactly
+  the change a timecourse is looked at for.
+- **Divisions and ancestry.** At a track's last frame, when it divided, the
+  viewer offers its two daughters; at its first frame, when it was born, its
+  parent. Following them walks the lineage. A frame the track has no cell in
+  (a gap) is a named placeholder in the filmstrip, not a missing tile.
+- **Out to the field.** *Open in Segmentation* opens the current timepoint's
+  whole field with the cell outlined, through the existing
+  `image_browser.show_cell` service; the button is absent in a build without
+  that service.
+- **In from other pages.** The page publishes a `tracking.show_track` service.
+  Scatter's cell viewer gains a *Show track* button that calls it for the cell
+  on show, present only when the dataset is tracked and the service exists, so
+  the Tracking feature stays removable in one line (`test_feature_removal.py`).
+- **Linked to the figure.** Scrubbing marks the current timepoint on the
+  Traces view, and clicking a point on a track's line moves the scrubber
+  there.
+- **Loading.** Off the GUI thread: the current frame first, then outward from
+  it, into a bounded cache, with a request counter so a second click abandons
+  the first load (the pattern in `ScatterCellViewer.reload`). Measured (§3):
+  one channel plus the mask for a 48-frame track from zipped 2048 × 2048
+  frames is 1.3 s in all, 27 ms a frame.
+- **When the images are not there.** A dataset opened without its images shows
+  the loader's own sentence saying which file was not found, in place of the
+  frame; the figures still work, because they need only the tables.
+
 ## 6. Rows
 
 States: `todo`, `doing`, `done` (with the evidence named), `declined` (with the
@@ -637,11 +832,35 @@ reason, here and at the site).
 | D5 | Fetch the sidecar and exports with the well's CSV | todo | |
 | D6 | Incremental runs re-track a field when its key changed, and only then | todo | |
 | D7 | Failure is per well, in the log and in the completeness record's own field, not in the exit code or the health state | todo | |
+| C8 | Per-track table `<well>_track_table.csv.gz`, written by the step from `pipeline/track_tables.py`, sharing the tracks file's key; fetched, and handled by the Datasets tools, with the tracks file | todo | columns in §5.9; prototype §3 |
+| C9 | Per-cell `track_row` / `track_col`: drift-corrected positions in the tracks file | todo | |
 | E1 | Analyze form section, remote-only enablement, unavailable for nanowell runs, run spec refuses it locally | todo | |
 | F1 | GEFF and CTC track-table export, one archive per well, no mask copy | todo | |
 | F2 | GEFF node ids encode `(timepoint index, nucleus_id)` and decode back exactly; a field whose ids would not fit is refused | todo | reserved for edits, §5.8; prototype §3 |
-| G1 | README_WellViewer: turning tracking on, what the host needs, what each column means, what tracking does not do (cross-field, editing) | todo | |
-| G2 | ARCHITECTURE: the module, the sidecar and its key, the step, the env rule | todo | |
+| H1 | `start` and `fate` for every track, from the links, the gap marks and the field's edge | todo | prototype §3 |
+| H2 | Path, net displacement, mean step, straightness and mean squared displacement, on corrected positions, consecutive frames only, vectorised | todo | prototype §3 |
+| H3 | `cycle_frames` only for a track that is born and divides; counts of complete and incomplete cycles | todo | prototype §3 |
+| H4 | Display units: µm from the acquisition record's pixel size, hours from the frame interval, else pixels and frames, the axis naming whichever was used | todo | |
+| J1 | `review/features/tracking/` package and its descriptor in the Assays group; the page builds through the real registry hook | todo | |
+| J2 | Every roster that names Spatial also carries Tracking, or a written exemption: `app_state._FEATURE_STATE_OWNERS`, `plot_style.FIGURE_PLOT_KEYS`, `properties_view._FIGURE_OWNING_FEATURES`, `export/style.py`, `selection_controller`, `ui/help_topics.py`, `profiles/full.toml`, `scripts/profile_build.py`, `tests/_spec_pages.py`, `tests/visual/render_views.py` | todo | |
+| J3 | Untracked, stale and partly tracked datasets: the page says which, and a figure names the wells it could not include | todo | |
+| J4 | Traces view: per-track lines, well and group means, time or time since birth, filters with their counts, seeded sampling above the line cap | todo | |
+| J5 | Lineage view | todo | |
+| J6 | Divisions view, with *n* complete of *m* born and the bias sentence | todo | |
+| J7 | Motility view | todo | |
+| J8 | Table view and Save ▸ Data | todo | |
+| J9 | The well is the unit in every group statistic | todo | |
+| J10 | Picking: a click in any view focuses the track everywhere; focus and view state go into a Saved Plot and come back | todo | |
+| J11 | Properties sidebar, export style and theme apply to the page's figures; every redraw ends with `apply_export_style_to_current` | todo | |
+| J12 | Phone layout, and the page (with a tracked dataset and with its Controls sheet open) joins the every-page render test | todo | |
+| J13 | A synthetic tracked dataset for tests: tracks file and per-track table written by the real writer from a hand-built graph | todo | |
+| K1 | Track viewer: scrubber, play, filmstrip, fixed window on the centroid, one display range for the track | todo | timing §3 |
+| K2 | Daughters, parent and gap placeholders in the viewer | todo | |
+| K3 | *Open in Segmentation* at the current timepoint; `tracking.show_track` service; *Show track* in Scatter's cell viewer | todo | |
+| K4 | Loading off the GUI thread, bounded cache, an abandoned load never paints; missing images named | todo | |
+| K5 | Scrubber and Traces view follow each other | todo | |
+| G1 | README_WellViewer: turning tracking on, what the host needs, what each column means, the Tracking page and its views, the track viewer, what tracking does not do (cross-field, editing, death) | todo | |
+| G2 | ARCHITECTURE: the module, the two files and their key, the step, the env rule, the Tracking feature package and its services | todo | |
 
 ### How the rows are proved
 
@@ -679,6 +898,34 @@ reason, here and at the site).
   as not up to date (the shape of `tests/test_reuse_is_keyed_completely.py`).
 - C3: open a dataset, add a sidecar, reopen, and assert the columns are there —
   through the cache, not around it.
+- H1–H3 are pure logic on hand-built link tables, in the fast lane. H1: one
+  track of each `start` and each `fate`, with the `left the field` track ending
+  one pixel inside the margin and a `lost` track one pixel outside it. H2: a
+  track along a known path (a 3-4-5 triangle) so path, net and straightness
+  have exact values, a field with a non-zero drift shift so that reading the
+  uncorrected centroids gives a different number, and a gap so that a step
+  across it is not counted. H3: a track that is born but still present at the
+  end, and one that divides but was present at the first frame, must both have
+  an empty `cycle_frames`; a rule that uses track length alone fills them.
+- J9: two wells in one group, one with ten times the tracks of the other and a
+  different value, so the mean over wells and the mean over pooled tracks are
+  different numbers; assert the drawn value is the first.
+- J1 and J2: one test builds the page through the registry's real build hook
+  on the synthetic tracked dataset (CLAUDE.md §7.8 rule 3), and the roster test
+  is written against the feature registry, not against a second list. The page
+  joins `test_feature_removal.py` and `test_feature_profile.py`: removing the
+  descriptor must leave the app building and Scatter's *Show track* absent.
+- J4–J8 assert what was drawn, not that something was: the line data of a
+  named track, the tree's fork times, the caption's counts, the exported
+  table's values (§7.4 #1, §7.8 rule 1).
+- J10 and K5 drive the real control (a pick event on the canvas, the
+  scrubber) and assert what reached the other view (§7.6).
+- K1: a synthetic track whose cell brightens and moves; assert the crop window
+  is the same size on every frame, the cell's centroid is at its centre, and
+  the display range is one pair for the track. K4: start a second load before
+  the first returns and assert the first never paints.
+- J12: the every-page render test is the slow lane and runs locally, not in CI;
+  run it for the page before the PR opens and say so in the body.
 - The real Trackastra call cannot run in any CI lane (no Torch there). It is
   covered by one `importorskip("trackastra")` test and, on every host, by the
   self-test (A5). Say so in the PR body rather than letting a green lane imply
@@ -703,8 +950,9 @@ measured figure; row P1 replaces it with one.
 - **Tracking a dataset that was analysed earlier**, without re-segmenting: the
   module already takes directories, so this is a remote job kind that uploads
   or re-uses a dataset's archives and runs only the step.
-- A Tracking tab in Review (per-track plots, lineage view, speed and
-  displacement, time to division, with the well as the statistical unit).
+- On the Tracking page: a cycle-length estimate that accounts for cycles the
+  movie cut off, telling death from a lost link, and a statistical test
+  between groups on the per-well values.
 - Track and mask edits, as designed in §5.8: track-quality flags and an
   exclude filter; the one-click round trip with Motile Tracker, links first;
   then accepting edited masks through a re-measuring pipeline mode. The first
@@ -715,5 +963,5 @@ Each gets its own plan.
 
 ## Counts
 
-Derived from the rows above: 34 rows, 33 `todo`, 0 `doing`, 1 `done`,
+Derived from the rows above: 58 rows, 57 `todo`, 0 `doing`, 1 `done`,
 0 `declined`.

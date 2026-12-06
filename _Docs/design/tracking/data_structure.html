@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>All-Well dataset files: standard, nanowell and tracked runs</title>
+<style>
+:root{--ink:#1c2430;--mute:#5b6676;--line:#d5dbe3;--bg:#f6f7f9;--card:#fff;--base:#3b6ea8;--nw:#b0711b;--tr:#2f8a5b;--rv:#7a5aa8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,"Segoe UI",Inter,Helvetica,Arial,sans-serif}
+.wrap{width:1560px;padding:28px 32px 36px}
+h1{font-size:22px;margin:0 0 4px}p.sub{margin:0 0 18px;color:var(--mute);max-width:1100px}
+.legend{display:flex;gap:18px;margin:0 0 16px;font-size:13px}.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.cols{display:grid;grid-template-columns:1.12fr 1fr 1fr;gap:16px}
+.col{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.col>h2{margin:0;padding:10px 14px;font-size:15px;color:#fff}.col>h2 small{font-weight:400;opacity:.9;font-size:12.5px;display:block}
+.base>h2{background:var(--base)}.nw>h2{background:var(--nw)}.tr>h2{background:var(--tr)}
+.tree{padding:10px 14px 12px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.row{display:grid;grid-template-columns:max-content 1fr;column-gap:14px}.nm{white-space:pre}.nt{font:12.5px/1.5 -apple-system,'Segoe UI',Inter,Helvetica,Arial,sans-serif;white-space:normal}
+.tree .d{color:var(--mute)}.tree b{font-weight:600}.tree .n{color:var(--nw);font-weight:600}.tree .t{color:var(--tr);font-weight:600}.tree .r{color:var(--rv)}.tree i{font-style:normal;color:var(--mute)}
+h3{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0;padding:10px 14px 4px;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:12.5px}td,th{padding:5px 8px 5px 14px;vertical-align:top;text-align:left;border-top:1px solid #eceff3}
+th{font-weight:600;color:var(--mute);font-size:11.5px}td code,.k code{font:12px ui-monospace,Menlo,Consolas,monospace;background:#f0f2f5;border-radius:3px;padding:0 3px}
+td:first-child{white-space:nowrap}
+.join{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px 14px}
+.join h2{font-size:15px;margin:0 0 8px}.lv{display:grid;grid-template-columns:150px 1.12fr 1fr 1fr;gap:0;font-size:12.5px}
+.lv>div{padding:7px 10px;border-top:1px solid #eceff3}.lv .h{font-weight:600;color:var(--mute);font-size:11.5px;border-top:none}
+.lv .l{font-weight:600}.pill{display:inline-block;border-radius:10px;padding:0 7px;font-size:11.5px;color:#fff;margin-right:4px}
+.pb{background:var(--base)}.pn{background:var(--nw)}.pt{background:var(--tr)}
+.note{margin-top:12px;color:var(--mute);font-size:12.5px;max-width:1300px}
+</style></head><body><div class="wrap">
+<h1>What is on disk in an All-Well dataset</h1>
+<p class="sub">Every dataset has the left column. A nanowell run adds the middle column; a tracked run adds the right one. Both additions follow one pattern: the per-cell CSV stays the table of measurements, and a per-well folder beside it holds the objects that group cells (nanowells, or tracks).</p>
+<div class="legend"><span><span class="sw" style="background:var(--base)"></span>written by every run</span><span><span class="sw" style="background:var(--nw)"></span>nanowell run (exists today)</span><span><span class="sw" style="background:var(--tr)"></span>tracked run (planned)</span><span><span class="sw" style="background:var(--rv)"></span>written by Review</span></div>
+<div class="cols">
+<div class="col base"><h2>Every dataset<small>one row per cell, per well</small></h2>
+<div class="tree"><div class="row"><span class="nm"><span class="d">&lt;dataset&gt;/</span></span><span class="nt"></span></div><div class="row"><span class="nm">├─ <span class="d">in/</span></span><span class="nt"></span></div><div class="row"><span class="nm">│  ├─ <b>&lt;WELL&gt;.zip</b></span><span class="nt"><i>raw images, one member per channel · field · timepoint</i></span></div><div class="row"><span class="nm">│  └─ acquisition.json</span><span class="nt"><i>pixel size, tile positions, start times (when known)</i></span></div><div class="row"><span class="nm">└─ <span class="d">out/</span></span><span class="nt"></span></div><div class="row"><span class="nm">   ├─ <b>&lt;prefix&gt;_&lt;WELL&gt;.csv.gz</b></span><span class="nt"><i>per-cell measurements</i></span></div><div class="row"><span class="nm">   ├─ <b>&lt;WELL&gt;_out.zip</b></span><span class="nt"><i>images the run made: …_labels (masks), …_tophat, …_overlay</i></span></div><div class="row"><span class="nm">   ├─ <b>pipeline_info.json</b></span><span class="nt"><i>how to read the plate; run report; Review's definitions</i></span></div><div class="row"><span class="nm">   ├─ errors/  logs/  provenance.jsonl</span><span class="nt"></span></div><div class="row"><span class="nm">   ├─ .aw_complete/&lt;WELL&gt;.json</span><span class="nt"><i>the seal: this well is finished</i></span></div><div class="row"><span class="nm">   ├─ .aw_settings/ .aw_done/ .aw_journal/ .aw_field_quality/</span><span class="nt"></span></div><div class="row"><span class="nm">   ├─ <span class="r">.aw_parquet/&lt;prefix&gt;_&lt;WELL&gt;.parquet</span></span><span class="nt"><i>Review's cache of the CSV</i></span></div><div class="row"><span class="nm">   └─ <span class="r">persistence.json  cell_sets.json</span></span><span class="nt">Review's saved state</span></div><div class="row"><span class="nm">      <span class="r">cell_overrides.json  saved_plots/</span></span><span class="nt"></span></div></div>
+<h3>The per-cell CSV</h3>
+<table><tr><th>Columns</th><th>What</th></tr>
+<tr><td><code>well fov timepoint nucleus_id</code></td><td><b>The key.</b> One cell in one field at one timepoint. Every other file points at cells with these.</td></tr>
+<tr><td><code>timepoint_hours area_px</code></td><td>Parsed time; size</td></tr>
+<tr><td><code>&lt;ch&gt;_mean_intensity …</code></td><td>Five intensity statistics per channel</td></tr>
+<tr><td><code>shape_*  qc_*</code></td><td>Shape (centroid always); quality flags</td></tr></table>
+<h3>Rules</h3>
+<table><tr><td>Written</td><td>Once per run; an incremental run appends new (field, timepoint) groups</td></tr>
+<tr><td>Read by Review</td><td>Parsed once into the parquet cache, then <i>projectors</i> add columns in memory (gates, QC verdicts, …)</td></tr></table>
+</div>
+
+<div class="col nw"><h2>A nanowell run adds<small>one row per nanowell per timepoint; cells belong to nanowells</small></h2>
+<div class="tree"><div class="row"><span class="nm"><span class="d">&lt;dataset&gt;/</span></span><span class="nt"></span></div><div class="row"><span class="nm">├─ <span class="d">in/</span></span><span class="nt"></span></div><div class="row"><span class="nm">│  ├─ acquisition.json</span><span class="nt"><i>required here</i></span></div><div class="row"><span class="nm">│  └─ <span class="r">nanowell_anchors.json</span></span><span class="nt"><i>anchors set by hand in Review</i></span></div><div class="row"><span class="nm">└─ <span class="d">out/</span></span><span class="nt"></span></div><div class="row"><span class="nm">   ├─ &lt;prefix&gt;_&lt;WELL&gt;.csv.gz</span><span class="nt"><i>same file, plus the columns below;</i></span></div><div class="row"><span class="nm">   │</span><span class="nt"><i>only cells counted in a nanowell</i></span></div><div class="row"><span class="nm">   ├─ &lt;WELL&gt;_out.zip</span><span class="nt"><i>one stitched montage per timepoint</i></span></div><div class="row"><span class="nm">   ├─ pipeline_info.json</span><span class="nt"><i>+ "nanowell" and "acquisition" blocks</i></span></div><div class="row"><span class="nm">   └─ <span class="n">nanowells/</span></span><span class="nt"></span></div><div class="row"><span class="nm">      ├─ <span class="n">&lt;WELL&gt;.csv</span></span><span class="nt"><i>the nanowell table</i></span></div><div class="row"><span class="nm">      ├─ <span class="n">&lt;WELL&gt;_grid.json</span></span><span class="nt"><i>where the array was found, per timepoint</i></span></div><div class="row"><span class="nm">      ├─ <span class="n">&lt;WELL&gt;_identity.json</span></span><span class="nt"><i>is each timepoint the same array?</i></span></div><div class="row"><span class="nm">      ├─ <span class="n">&lt;WELL&gt;_outlines.npz</span></span><span class="nt"><i>each cell's outline</i></span></div><div class="row"><span class="nm">      └─ <span class="n">_masks.npz _located.npz _template.npz …</span></span><span class="nt"><i>reuse caches</i></span></div></div>
+<h3>Added to the per-cell CSV</h3>
+<table><tr><td><code>nw_q nw_r</code></td><td><b>The link to a nanowell</b>: its lattice address. Also <code>nw_ring nw_label well_x_um well_y_um</code></td></tr></table>
+<h3>nanowells/&lt;WELL&gt;.csv</h3>
+<table><tr><td>Key</td><td><code>timepoint nw_q nw_r</code></td></tr>
+<tr><td>Holds</td><td>Per nanowell: cell count, position, per-channel integrated signal and background</td></tr>
+<tr><td>Joined</td><td>Not onto cells. The Nanowells page reads it beside the cells and matches on <code>(well, timepoint, nw_q, nw_r)</code></td></tr>
+<tr><td>Stale when</td><td>Settings digest or measure version changes; identity file checks a hash of its inputs</td></tr></table>
+</div>
+
+<div class="col tr"><h2>A tracked run adds<small>one row per track; cells belong to tracks</small></h2>
+<div class="tree"><div class="row"><span class="nm"><span class="d">&lt;dataset&gt;/</span></span><span class="nt"></span></div><div class="row"><span class="nm">├─ <span class="d">in/</span></span><span class="nt"><i>unchanged</i></span></div><div class="row"><span class="nm">└─ <span class="d">out/</span></span><span class="nt"></span></div><div class="row"><span class="nm">   ├─ &lt;prefix&gt;_&lt;WELL&gt;.csv.gz</span><span class="nt"><i><b>unchanged</b>: no column is added on disk</i></span></div><div class="row"><span class="nm">   ├─ &lt;WELL&gt;_out.zip</span><span class="nt"><i>unchanged; its …_labels images are what was tracked</i></span></div><div class="row"><span class="nm">   ├─ pipeline_info.json</span><span class="nt"><i>unchanged</i></span></div><div class="row"><span class="nm">   └─ <span class="t">tracks/</span></span><span class="nt"></span></div><div class="row"><span class="nm">      ├─ <span class="t">&lt;WELL&gt;_cells.csv.gz</span></span><span class="nt"><i>the link and track of every cell</i></span></div><div class="row"><span class="nm">      ├─ <span class="t">&lt;WELL&gt;_tracks.csv.gz</span></span><span class="nt"><i>the track table</i></span></div><div class="row"><span class="nm">      ├─ <span class="t">&lt;WELL&gt;_record.json</span></span><span class="nt"><i>status per field, drift, what made the tracks, the key</i></span></div><div class="row"><span class="nm">      ├─ <span class="t">&lt;WELL&gt;_export.zip</span></span><span class="nt"><i>GEFF + Cell Tracking Challenge tables, for other tools</i></span></div><div class="row"><span class="nm">      ├─ <span class="r">&lt;WELL&gt;_edits.json</span></span><span class="nt"><i>corrections brought back from Motile Tracker</i></span></div><div class="row"><span class="nm">      └─ <span class="r">roundtrip/&lt;WELL&gt;_&lt;fov&gt;/</span></span><span class="nt"><i>the bundle sent out, and what came back</i></span></div></div>
+<h3>tracks/&lt;WELL&gt;_cells.csv.gz</h3>
+<table><tr><td>Key</td><td><code>fov timepoint nucleus_id</code> — the per-cell CSV's key</td></tr>
+<tr><td><code>prev_nucleus_id</code></td><td><b>The link</b>: which cell in the previous timepoint this one came from. The only stored fact; the rest is derived from it</td></tr>
+<tr><td>Derived</td><td><code>track_id parent_track_id root_track_id generation track_n_frames track_complete track_row track_col step_px</code></td></tr>
+<tr><td>Joined</td><td><b>Onto cells, in memory</b>, by a projector when Review loads the well; the columns then look like part of the per-cell table to every plot</td></tr></table>
+<h3>tracks/&lt;WELL&gt;_tracks.csv.gz</h3>
+<table><tr><td>Key</td><td><code>fov track_id</code></td></tr>
+<tr><td>Holds</td><td>Span, how the track starts and ends, cell-cycle length, path, displacement, straightness</td></tr>
+<tr><td>Stale when</td><td>The <code>…_labels</code> images in <code>&lt;WELL&gt;_out.zip</code> no longer match the record's key (name, checksum and size of each, in order). Stale tracks are not shown</td></tr></table>
+</div></div>
+
+<div class="join"><h2>The same levels, side by side</h2>
+<div class="lv">
+<div class="h">Level</div><div class="h">Every dataset</div><div class="h">Nanowell run</div><div class="h">Tracked run</div>
+<div class="l">Plate</div><div>pipeline_info.json</div><div>+ nanowell, acquisition blocks</div><div>—</div>
+<div class="l">Well</div><div>the CSV, the two zips, the seal</div><div>nanowells/&lt;WELL&gt;_grid.json, _identity.json</div><div>tracks/&lt;WELL&gt;_record.json</div>
+<div class="l">Grouping object</div><div>—</div><div><span class="pill pn">nanowell</span> a place: (timepoint, nw_q, nw_r). Groups the cells in it <b>at one time</b></div><div><span class="pill pt">track</span> a cell through time: (fov, track_id). Groups one cell's rows <b>across timepoints</b>; tracks form lineages</div>
+<div class="l">Object table</div><div>—</div><div>nanowells/&lt;WELL&gt;.csv</div><div>tracks/&lt;WELL&gt;_tracks.csv.gz</div>
+<div class="l">Cell → object</div><div><span class="pill pb">cell</span> (well, fov, timepoint, nucleus_id)</div><div>columns <code>nw_q nw_r</code> <b>inside</b> the per-cell CSV</div><div>column <code>track_id</code> in a <b>separate</b> file, joined when loaded</div>
+<div class="l">Why that way</div><div></div><div>A cell's nanowell is fixed when it is measured</div><div>Re-tracking or a correction changes every track_id; the measurements must not be rewritten for that</div>
+<div class="l">Corrections</div><div>Review's JSON files</div><div>in/nanowell_anchors.json, then a re-run</div><div>tracks/&lt;WELL&gt;_edits.json, applied when loaded; no re-run</div>
+</div></div>
+<p class="note">Nanowell runs are not tracked in the first version, so no dataset has both additions. Sources: the standard and nanowell layouts were read from the code that writes them; the tracked layout is the plan in <code>_Docs/Markdowns/CELL_TRACKING_TRACKER.md</code> §5.3 and is not built yet.</p>
+</div></body></html>

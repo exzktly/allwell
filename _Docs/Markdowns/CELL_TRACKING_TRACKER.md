@@ -79,6 +79,11 @@ report rather than substituting something else.
     linking is already slow at 1,456 cells per frame and ran out of memory near
     3,300 (§3), so **spatial tiling is part of the first version**, not a
     follow-up.
+11. **Track edits are a later body of work, and the first version is built so
+    they need no format change** (§5.8). Two things go into the first version
+    for that reason: the tracks file stores each cell's link
+    (`prev_nucleus_id`), and the GEFF export carries `nucleus_id`, field and
+    timepoint on every node.
 
 ## 3. What was measured before planning
 
@@ -356,6 +361,13 @@ Columns, per cell:
 | `track_n_frames` | How many timepoints the track covers |
 | `track_complete` | Whether the track runs from the field's first timepoint to its last |
 | `step_px` | Distance moved since the track's previous frame, after drift correction; empty on a track's first frame |
+| `prev_nucleus_id` | **The link itself**: the `nucleus_id`, in the field's previous timepoint, of the cell this one came from; empty where a track starts. Two cells sharing one value are the daughters of a division |
+
+`prev_nucleus_id` is the only column that is data; every other column in the
+table is derived from it. It is stored so that the tracks can be rebuilt from
+the file alone — after an edit, on a machine with no Trackastra — and the
+writer derives the other columns from it through the same function Review will
+later use to apply edits, so the two cannot drift apart.
 
 The last five are cheap to derive while the graph is in hand and are what make
 the first version useful without a Tracking tab: with them the existing scatter,
@@ -431,10 +443,56 @@ section is unavailable and says that nanowell runs are not tracked
 
 ### 5.7 Export
 
-GEFF (via `write_to_geff`) and the Cell Tracking Challenge track table
-(`man_track.txt` per field) written beside the sidecar on the remote and
-fetched with it. Exporting relabelled CTC mask stacks is left out of the first
-version: they duplicate the `_labels` images and are large.
+GEFF and the Cell Tracking Challenge track table (`man_track.txt` per field),
+written beside the sidecar on the remote and fetched with it. Exporting
+relabelled CTC mask stacks is left out of the first version: they duplicate the
+`_labels` images and are large.
+
+**Every GEFF node carries `nucleus_id`, the field and the timepoint token** as
+node attributes, so a graph corrected in another tool maps back to All-Well's
+cells exactly, by attribute, with no matching by position (§5.8).
+
+Trackastra's own `write_to_geff` (read in the 0.5.3 install) is not used as it
+stands: it writes a zarr **directory**, copies the whole mask stack into it,
+and takes the relabelled masks. The export calls `geff.write` on the graph
+directly, with the attributes above and without a mask copy, and packs the
+result as one archive per well so the fetch moves a file, not a directory
+tree. Row F1 confirms by reading the file back that `geff` preserves the node
+attributes.
+
+### 5.8 Track edits (later work; what the first version reserves for it)
+
+Not built in this tracker. Recorded here because it decides two things the
+first version does, and so the later work starts from a settled design.
+
+- **The tracker's file is never edited.** Corrections live in a second per-well
+  file, `<well>_track_edits.json`: an ordered list of operations — cut a link,
+  join two tracks (optionally across a gap), swap two tracks after a crossing,
+  add or remove a division, delete a detection.
+- **Operations address cells, not tracks**: `(fov, timepoint, nucleus_id)`.
+  `track_id` is derived from the links and changes whenever a link does; a
+  cell's identity does not.
+- **Review applies the edits on load.** Tracker links (`prev_nucleus_id`) plus
+  the operations give the final links, and the derived columns are recomputed
+  from them by the function the tracking step itself uses. A `track_edited`
+  column marks tracks an operation touched. No remote step and no Trackastra
+  are involved.
+- **Re-tracking keeps the edits.** After tracking is re-run on the same masks
+  (another mode, say) each operation is checked against the new links; one
+  that no longer applies — a cut of a link the new run never made — is left
+  out and counted, and Review reports "n of m edits no longer apply".
+- **Re-segmenting makes them stale.** The edits file carries the label part of
+  the sidecar's key (§5.3). When the masks change, `nucleus_id` values change,
+  so the edits are shown as stale and not applied.
+- **Three ways edits get made**, in order of build cost: flags on suspect
+  tracks with an exclude filter (often enough without editing); a round trip
+  through GEFF to Mastodon, TrackMate or napari, where the import stores the
+  difference between the edited graph and the tracker's as the same operation
+  list; and a small editor in the Image Browser (two consecutive frames, click
+  to link, a key to cut, a key to mark a division, undo) that writes the same
+  file.
+- Splitting or merging **masks** is not a track edit: it changes `nucleus_id`
+  and every measurement of the cell, and belongs with re-measuring.
 
 ## 6. Rows
 
@@ -458,6 +516,7 @@ reason, here and at the site).
 | B5 | Dense fields: overlapping spatial tiles above 400 cells per frame per tile, stitched by the earlier cell's owner tile, two-parent conflicts resolved by weight and counted; grid and overlap recorded | todo | probe: 2 × 2 at 64 px overlap scores 99.69% against 99.74% whole (§3) |
 | B6 | Remote manifest and `test_pipeline_is_self_sufficient` cover the module | todo | |
 | C1 | Sidecar: per-cell columns of §5.3, per-field status, atomic write | todo | |
+| C7 | `prev_nucleus_id` is stored, and one Qt-free function derives every other track column from the links; the writer uses it | todo | reserved for edits, §5.8 |
 | C2 | The key: ordered `(timepoint, label hash)` list, mode, model, weights hash, version, drift setting; one comparison for up-to-date and stale | todo | |
 | C3 | Review's per-cell loader joins the sidecar; the parquet cache is keyed on it | todo | |
 | C4 | Stale tracks are shown as stale in Review and not applied | todo | |
@@ -471,7 +530,8 @@ reason, here and at the site).
 | D6 | Incremental runs re-track a field when its key changed, and only then | todo | |
 | D7 | Failure is per well, in the log and in the completeness record's own field, not in the exit code or the health state | todo | |
 | E1 | Analyze form section, remote-only enablement, unavailable for nanowell runs, run spec refuses it locally | todo | |
-| F1 | GEFF and CTC track-table export | todo | |
+| F1 | GEFF and CTC track-table export, one archive per well, no mask copy | todo | |
+| F2 | GEFF nodes carry `nucleus_id`, field and timepoint, confirmed by reading the file back | todo | reserved for edits, §5.8 |
 | G1 | README_WellViewer: turning tracking on, what the host needs, what each column means, what tracking does not do (cross-field, editing) | todo | |
 | G2 | ARCHITECTURE: the module, the sidecar and its key, the step, the env rule | todo | |
 
@@ -483,6 +543,13 @@ reason, here and at the site).
   different ids (CLAUDE.md §7.8 rule 2). Include a division (for
   `parent_track_id`, `root_track_id`, `generation`) and a field with a missing
   timepoint, asserting no track crosses it.
+- C7: rebuild the derived columns from `prev_nucleus_id` alone and require them
+  to equal what the writer stored, on a graph with a division and a gap; then
+  change one link by hand and require the `track_id`s on both sides of it to
+  change, which a function that ignores the links would not do.
+- F2: write a graph, read the file back with `geff`, and assert each node's
+  `nucleus_id`, field and timepoint by value. Where `geff` cannot be imported
+  (the fast lane) the test skips, and the PR body says so.
 - B2: shift a synthetic stack by known integer offsets and assert the recovered
   shifts exactly, and that the set of label values is unchanged after the
   correction. Give the synthetic image a large constant offset, as a camera
@@ -525,12 +592,12 @@ measured figure; row P1 replaces it with one.
   or re-uses a dataset's archives and runs only the step.
 - A Tracking tab in Review (per-track plots, lineage view, speed and
   displacement, time to division, with the well as the statistical unit).
-- Track-quality flags and an exclude filter.
-- Importing tracks corrected in TrackMate or Mastodon.
+- Track edits, as designed in §5.8: track-quality flags and an exclude filter,
+  then importing a corrected GEFF, then the in-app editor.
 
 Each gets its own plan.
 
 ## Counts
 
-Derived from the rows above: 31 rows, 30 `todo`, 0 `doing`, 1 `done`,
+Derived from the rows above: 33 rows, 32 `todo`, 0 `doing`, 1 `done`,
 0 `declined`.

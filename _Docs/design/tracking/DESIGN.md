@@ -73,18 +73,18 @@ Top to bottom, as in `renders/01_traces_desk.png`:
 1. **Tab row**: Traces, Lineage, Divisions, Motility, Table. A `QTabBar` named `PlottingSubTabs` registered with
    `register_page_tabs`, exactly as the Nanowells page does (`review/features/nanowell/tab_view.py`). The order
    runs from the single cell to the plate summary and ends with the listing, the order Nanowells uses.
-2. **Control band**: one `ControlBand` with a slot per view (`band.slot(view)` / `show_slot`), as Plotting and
-   Nanowells do. The data controls of the view on the left; on the right the band's actions: **Correct
+2. **Control band**: one `ControlBand`; each control is shown for its own view through its `ControlSpec`'s
+   `visible` predicate, as every Nanowells control is. The data controls of the view on the left; on the right the band's actions: **Correct
    tracks…**, then the fixed Data / Appearance / Detail / Share group. Display options live in the Appearance
    tab through a Display popover, which is the existing convention: the band holds what changes the numbers, the
    Appearance tab holds what changes only the drawing.
 3. **Notice strip** (only when there is something to say): a `Notice` between the band and the figure. Two uses:
    wells of the selection that have no tracks (`attention`), and corrections that came back from Motile Tracker
-   (`information`). This is where Nanowells puts its run notices.
+   (`information`), which carry **Apply** and **Discard** (tracker decision 17).
 4. **Status line**: one muted line (`textRole="help"`) that says what the figure is drawn from and what a click
    does, following `review/features/nanowell/status_view.py`. It always starts with the well and group count,
    because the well is the unit and the reader should never have to work out n.
-5. **Figure**: one `PlotCard` with its toolbar, or, for Table, a `QTableView`. Both sit in one
+5. **Figure**: one `PlotCard` with its toolbar, or, for Table, a `QTableWidget`. Both sit in one
    `wrap_with_empty_state`, so the three empty states replace the body and never draw on a canvas.
 6. **In-figure caption**: the last lines inside the figure. Counts, what was left out and how the summary was
    formed are drawn *in the figure*, not in the status line, so that a saved PNG carries them. This is the
@@ -98,7 +98,8 @@ Top to bottom, as in `renders/01_traces_desk.png`:
    Lineage to Motility.
 
 The page has no editing tools anywhere. Track correction is a round trip to Motile Tracker (tracker §5.8) and
-the page offers exactly one way out (**Correct tracks…**) and one way back (the notice's **Review and apply…**).
+the page offers exactly one way out (**Correct tracks…**) and one way back (the notice's **Apply**, with
+**Discard** beside it; there is no dialog).
 
 ### The focused track
 
@@ -107,7 +108,7 @@ token, `theme.Colors.focused_cell` (`#FFE640`), which the theme already reserves
 clicked". In every figure the focused track is drawn last, thicker, in that yellow, with a dark casing under it
 so it separates from a yellow-green viridis cell, and it is **labelled with its name** (`A01 · #224`), so the
 highlight is never colour alone. Its start is a filled circle and its end a diamond; the legend says so. The
-viewer's current frame is a white dashed vertical line with the hour written at its top (Traces, Lineage) and
+viewer's current frame is a white dashed vertical line with the hour written at its top (Traces only) and
 an open ring on the focused line.
 
 The name of a track is `well · field n · #id` in headings and `well · #id` in figure labels. Field is omitted
@@ -235,7 +236,7 @@ Two rows.
 
 ### 3.5 Table (`06`)
 
-One row per track in a sortable `QTableView` with alternating rows, as Review CSV shows a table.
+One row per track in a sortable `QTableWidget` with alternating rows, as Review CSV shows a table.
 
 - **Columns.** Well, Field, Track, Parent, Lineage, Gen., First (h), Last (h), Frames, Start, Fate, Cycle (h),
   Speed (µm/h), Net (µm), Path (µm), Straightness. Numbers are right-aligned with a fixed number of decimals.
@@ -270,7 +271,7 @@ Top to bottom:
 6. **Filmstrip**: every frame of the track as a 38 px thumbnail, laid out as a contact sheet that wraps to the
    panel's width, with the hour of each row's first frame at its left (`6 h`, `9.5 h`, …). The current frame has
    a 2 px accent border. **The slider and the filmstrip are two views of one position**: dragging the slider
-   moves the border, clicking a thumbnail moves the slider, and the white line in Traces and Lineage moves with
+   moves the border, clicking a thumbnail moves the slider, and the white line in Traces moves with
    both. The filmstrip is the overview (where does the cell change shape, where is the gap); the slider is for
    stepping. A track longer than six rows scrolls inside a strip of that height and keeps the current frame in
    view.
@@ -282,8 +283,8 @@ Top to bottom:
    `The cell divides after this frame. Open a daughter to follow it.` A track with no parent and no daughters
    has no relatives row.
 8. **Actions**: **Open in Segmentation** (opens this well, field and timepoint there), **Correct tracks…** (the
-   same dialog as the band's, with this field preselected), **Pop out** (the viewer in its own window, as the
-   Nanowells crops header offers).
+   band's action, for this field), **Pop out** (the viewer in its own window). The heading row has **Clear focus**,
+   which is how the focus is dropped; the inspector's own Close only hides the tab.
 9. **Brightness**: one muted sentence, `Brightness: one range for the whole track (282 to 2,537), so a brighter
    frame is a brighter cell.`, then `min`, `max` and **Auto**. One range for the whole track is the point: a
    per-frame auto-range would hide the very change the reader is looking for.
@@ -324,8 +325,8 @@ is recognisably the same page. Exact text:
 | State | Heading | Explanation |
 |---|---|---|
 | No tracks (`09`) | `This dataset has no tracks` | `Tracks are made by a remote run with Track cells ticked on the Analyze form. Nanowell runs are not tracked.` |
-| Stale (`10`) | `The tracks are out of date` | `The plate was segmented again on 2026-12-03 and these tracks were made from the earlier masks, so they no longer describe its cells. Run the plate again with Track cells ticked to draw this page.` |
-| Selection has none | `None of the selected wells has tracks` | `Tracked wells in this dataset: A01 to C03. A04 was not tracked in this run.` |
+| Stale (`10`) | `The tracks are out of date` | `These tracks were made from earlier segmentation masks, so they no longer describe the plate's cells. Run the plate again with Track cells ticked to draw this page.` |
+| Selection has none | `None of the selected wells has tracks` | `Tracked wells in this dataset: A01, A02, … . A04: not tracked in this run.` |
 
 Stale tracks draw **nothing**. A figure with a warning above it would still be exported and still be believed;
 tracks that describe other masks are not degraded data, they are wrong data.
@@ -334,8 +335,8 @@ tracks that describe other masks are not degraded data, they are wrong data.
 four places, each of which survives a different way of looking at the page:
 
 1. a notice above the figure: **`2 of 10 selected wells have no tracks.`** `C03: tracking failed (out of
-   memory). A04: not tracked in this run. The figures are drawn from the other 8, and say so.` with the action
-   **Show the run log**;
+   memory). A04: not tracked in this run. The figures are drawn from the other 8, and say so.` It has no action:
+   Review does not know which run log belongs to a loaded dataset;
 2. the status line: `8 of 10 selected wells in 3 groups · …`;
 3. the first caption line, in the warning colour: `2 of 10 selected wells are not drawn: C03 (tracking failed)
    and A04 (not tracked). 100 nM is drawn from 2 of its 3 wells.`;
@@ -344,10 +345,10 @@ four places, each of which survives a different way of looking at the page:
 The notice distinguishes *failed* from *not asked for*, because they need different actions.
 
 **Corrections came back** (`12`): an `information` notice,
-**`Corrections came back from Motile Tracker.`** `A01 · field 1: 9 links cut, 4 links added, 1 division set. 2
-cells whose masks were changed are listed and not imported.` with the action **Review and apply…**. Nothing is
-applied until that dialog is confirmed; until then the figures are the tracks as they were, and the notice
-stays.
+**`Corrections came back from Motile Tracker.`** with, for the field, the counts of tracker decision 17 (links
+removed, links added, cells deleted, cells added and not imported, tracks deleted because a mask was changed)
+and the actions **Apply** and **Discard**. Nothing is applied until **Apply** is pressed; until then the
+figures are the tracks as they were, and the notice stays.
 
 ## 6. Controls
 
@@ -409,7 +410,7 @@ its forms.
 - **Click** a line (Traces), a branch (Lineage), a small point (Divisions, Motility), a path (Motility) or a row
   (Table): focus that track and open the viewer at the frame under the pointer (the track's first frame from a
   point or a row). Picking takes the nearest track within 6 px and prefers the focused one, so a hairball stays
-  clickable. A click on empty figure area does nothing; the focus is cleared by closing the viewer.
+  clickable. A click on empty figure area does nothing; the focus is cleared by the viewer's **Clear focus**.
 - **Hover** a line, branch or point: a tooltip with the track's name and the value under the pointer
   (`A01 · #224 · 12.0 h · 843 a.u.`); the hovered line thickens. Hover a well's point: the well, its value and
   its count (`B01 · median 17.5 h · 11 cycles`).
@@ -456,7 +457,7 @@ Each has a recommendation; the renders show the recommended answer.
    one-to-three-frame "cycles"; counting them drags every median down. The alternative is 0 by default and the
    artefact left visible.
 3. **Where does "Correct tracks…" live?** Recommended: in the band (always findable) and in the viewer (where
-   the reader is when they see a wrong link), both opening the same dialog.
+   the reader is when they see a wrong link), both sending the same field out.
 4. **Viewer in the inspector's Detail tab, or its own wider panel under the figure?** Recommended: the Detail
    tab, with Pop out. It is the app's existing place and keeps the figure large; its cost is the 286 px width
    on a 1440 px window (§4).

@@ -1056,6 +1056,60 @@ features the thin build leaves out. The feature pulls in no third-party
 package on the user's machine (Motile Tracker runs in its own environment),
 so its `full.toml` entry has no `deps`.
 
+### 5.12 Built so that editing inside the app can be added
+
+Editing tracks inside All-Well is not in this pull request (§8), but it is
+the expected next addition, so the pieces built here are shaped for it. The
+test is concrete: an in-app editor must be a new piece of interface that
+calls what already exists, with no change to the edits file, to how
+corrections are applied, or to how the page refreshes.
+
+1. **One write path.** Every correction, whatever made it, reaches disk
+   through `review/persistence/track_edits.py::append_ops(out_dir, well,
+   ops)` and reaches the screen through one controller call,
+   `apply_track_ops(ctx, well, ops)` in the feature's controller, which
+   appends, drops the well's entry from the track store's memo, re-projects
+   the track columns for that well, and redraws every Tracking view and the
+   viewer. The Motile Tracker return (L7) is one caller: it turns a returned
+   bundle into a list of operations and calls this. An in-app editor is a
+   second caller. Nothing else writes the file or refreshes after an edit.
+2. **Operations are the vocabulary, and they are complete for linking.**
+   `cut`, `link` and `delete` addressed by cell (decision 8) express every
+   change to who a cell came from: break a link, join two cells, set or
+   unset a division, drop a cell from tracking. An editor in the app needs
+   no new operation for linking work. The file ignores-but-keeps operation
+   kinds it does not know (§5.8), so a later kind, such as a note on a
+   track, is added without a format change.
+3. **Each operation records where it came from and can be withdrawn.** An
+   operation carries an `id` unique in the file, a `source` (`"motile"` in
+   this pull request; `"app"` is reserved for the editor), and the time it
+   was written. Withdrawing a correction is removing its operation from the
+   file, by id, through `remove_ops(out_dir, well, ids)` and the same
+   refresh. That is what an undo in the app will call, and it is used in
+   this pull request by *Discard corrections* on the page, so it is tested
+   rather than reserved. Operations returned together by one round trip
+   share a `batch` id, so they can be withdrawn together.
+4. **Applying is pure and incremental-safe.** `apply_edits` (L1) takes the
+   stored links and a list of operations and returns new links plus a
+   report, touching no file and no widget. An editor can call it on a
+   proposed operation to show the result, or to refuse an operation that
+   would not apply (decision 8's named reasons), before anything is saved.
+5. **The viewer is where editing will happen, and has the handles for it.**
+   The track viewer (§5.10) already shows one track frame by frame with its
+   parent and daughters, and identifies the cell under the scrubber by
+   `(fov, timepoint, nucleus_id)`: exactly the address an operation needs.
+   It exposes `current_cell()` and `focused_track()` and is built with an
+   empty, hidden action row beneath the filmstrip that an editor fills; no
+   layout change is needed to add *Cut here*, *Link to…* or *Remove from
+   track*.
+6. **Staleness is per operation** (§5.8), so an edit made in the app and an
+   edit made outside age the same way when a field is re-segmented.
+7. **What stays outside.** Changing a mask is not an edit All-Well can hold:
+   its measurements come from its own segmentation (decision 8a, and §8's
+   mask-acceptance item). An in-app editor edits links only.
+
+Row L10 holds this with a test that plays the editor's part.
+
 ## 6. Rows
 
 States: `todo`, `doing`, `done` (with the evidence named), `declined` (with the
@@ -1136,6 +1190,7 @@ reason, here and at the site).
 | L7 | The return: watch for `done.json`, compare, show the summary, write edits only on accept | todo | prototype §3 |
 | L8 | Changed masks and added cells are listed and not imported | todo | prototype §3 |
 | L9 | The frozen app ships the launcher script as a file | todo | |
+| L10 | One write path for corrections, usable by a future in-app editor: `apply_track_ops`, `remove_ops`, operation `id`/`source`/`batch`, and the viewer's handles | todo | |
 | G1 | README_WellViewer: turning tracking on, what the host needs, the files, the Tracking page and viewer, correcting tracks with Motile Tracker and installing it, what tracking does not do | todo | |
 | G2 | ARCHITECTURE: the pipeline modules, the files and their key, the per-well call, the env rule, the Tracking feature package, its services, the projector, the round trip | todo | |
 | G3 | Reconcile every row against the tree, delete this tracker, and say so in the PR body | todo | |
@@ -1241,6 +1296,10 @@ cell in every build (§5.11).
   the command already takes paths, so this is a remote job kind that uploads
   a dataset's archives and runs only tracking. Until then a finished well is
   tracked only by re-running it with Force (§5.4, row E2).
+- **Editing tracks inside the app.** Cut, link and remove actions in the
+  track viewer, with undo. §5.12 lists what this pull request builds so that
+  the editor is interface only: the operations, the single write path, the
+  withdrawal call and the viewer's handles all exist and are tested.
 - **Accepting masks the editor changed.** The pipeline gains a mode that
   takes label images for named `(fov, timepoint)` groups instead of
   segmenting them (`_segment_image_group` is the one call replaced, §3) and
@@ -1492,6 +1551,11 @@ differently, this list is correct.
 20. **Order.** A row that makes a guard fail until another row lands is
     committed with that row: B6 with C7; the reuse roster's decision site
     with B8; the README heading and its help topic with J2; D8 with D1.
+21. **Corrections have one write path, built for an in-app editor**
+    (§5.12). Every operation has `id`, `source`, `written_at` and, where it
+    came with others, `batch`. `append_ops`, `remove_ops` and the
+    controller's `apply_track_ops` are the only way a correction is written,
+    withdrawn or shown; the Motile Tracker return goes through them.
 
 ### 9.2 Environment (A)
 
@@ -2535,6 +2599,33 @@ beside the existing spec tests asserts the launcher is in the spec's data
 list, and `launcher_path()` returns an existing file from source.
 *Break it:* remove the data entry.
 
+**L10 — one write path, ready for an in-app editor.** *Depends on:* L1,
+L2, L7, K1. *Files:* `review/persistence/track_edits.py` (`append_ops`,
+`remove_ops`; each operation gains `id`, `source`, `written_at`, `batch`),
+the feature's controller (`apply_track_ops(ctx, well, ops) -> EditReport`
+and `withdraw_track_ops(ctx, well, ids) -> EditReport`, the only callers of
+those two and the only place that invalidates the store's memo for a well,
+re-projects and redraws), `review/features/tracking/viewer_view.py`
+(`current_cell()`, `focused_track()`, and the hidden action row, registered
+as a widget so a later editor finds it). L7's *Apply* and *Discard
+corrections* call the controller functions and nothing else. *Tests*
+(`tests/test_tracking_edit_path.py`), written as the editor would use the
+feature, with no Motile Tracker involved: (1) on J13's dataset through the
+real page, read `current_cell()` at a mid-track frame, call
+`apply_track_ops` with one `cut` there with `source="app"`, and assert the
+Traces view now draws two tracks where it drew one, the Table lists both,
+the viewer's track ends at that frame, and the edits file holds exactly
+that operation with an `id`; (2) `withdraw_track_ops` with that id restores
+the original drawing and leaves the file with no operations; (3) a `link`
+that sets a division and a `delete` each change the lineage view as
+decision 8 defines; (4) an operation `apply_edits` declines is not written
+and the report carries the reason; (5) an AST guard over the feature and
+the rest of `review/`: nothing but the controller calls `append_ops` or
+`remove_ops`, and nothing but the persistence module opens an edits file
+for writing. *Break it:* have L7's Apply call `append_ops` directly; the
+guard names it. Skip the memo invalidation in `apply_track_ops`; test (1)
+still draws one track.
+
 ### 9.10 Design, documents, closing (U, G, P1)
 
 **U1 — design (done).** `_Docs/design/tracking/DESIGN.md`, `renders/*.png`,
@@ -2589,5 +2680,5 @@ how each was exercised; whether A1 and P1 were done on a host.
 
 ## Counts
 
-Derived from the rows of §6: 76 rows, 74 `todo`, 0 `doing`, 2 `done`,
+Derived from the rows of §6: 77 rows, 75 `todo`, 0 `doing`, 2 `done`,
 0 `declined`.

@@ -921,7 +921,7 @@ reason, here and at the site).
 |---|---|---|---|
 | P0 | Probe on a public dataset: install the pins for real, run `greedy` and `ilp`, score links against ground truth, measure time and memory against cell density, and test drift correction | done | §3: `Fluo-N2DL-HeLa`, Trackastra 0.5.3, CPU. Both modes above 99.7% link recall; `motile` 1.0 breaks `ilp`, 0.4.0 works; cost superlinear in cells; drift must be estimated from masks. The probe script is not in the repository; §3 states its method |
 | P1 | On the first real tracked run on a host: GPU time and peak GPU memory per tile and per field at the user's own densities, the real cells-per-field figure (decision 10 is an assumption), and a look at the links on All-Well's own masks. May raise B5's threshold. Does not gate the build | todo | needs a host with a GPU and one real plate |
-| U1 | Visual design of the Tracking page and track viewer, with renders, in `_Docs/design/tracking/` | todo | |
+| U1 | Visual design of the Tracking page and track viewer, with renders, in `_Docs/design/tracking/` | done | `DESIGN.md`, 15 renders, `render_mockups.py` (regenerates them from `fixture.npz`; `ruff` clean). Page chrome in the renders is the real app's; figures, the viewer and all numbers are mock-ups on fabricated wells, as `DESIGN.md` §1 says |
 | A1 | Install `trackastra[ilp]==0.5.3`, `motile==0.4.0` on top of a real `allwell-cellpose` env (Python 3.10.14, conda's scipy and scikit-image already in place); record what pip changes | todo | from an empty env it adds about 300 MB (§3); needs a host |
 | A2 | Pin both in `requirements-remote-cellpose.txt`, with reasons, and nothing that installs gurobipy | todo | |
 | A3 | `CELLPOSE_REQUIRED_IMPORTS` gains the new modules; `CELLPOSE_IMPORTS` does not; a tracking readiness helper in `services/remote_conda.py` | todo | |
@@ -2035,9 +2035,28 @@ list, and `launcher_path()` returns an existing file from source.
 
 ### 9.10 Design, documents, closing (U, G, P1)
 
-**U1 — design.** `_Docs/design/tracking/DESIGN.md`, `renders/*.png`,
-`render_mockups.py`. Done when the files are on the branch and every render
-has been looked at. The implementer of J and K reads it first.
+**U1 — design (done).** `_Docs/design/tracking/DESIGN.md`, `renders/*.png`,
+`render_mockups.py`. The implementer of J and K reads it first. It ends with
+nine choices that are the user's; until the user says otherwise the build
+follows its recommendation for each. Five things it found change rows here:
+
+- **J6, H3.** One division linked as two produces "cycles" of one to three
+  frames (7 of the complete cycles in the renders were under 4 h). The
+  Divisions view gets a *Shortest cycle counted* control, default 4 h, and
+  the caption states how many complete cycles it left out. `cycle_frames` in
+  the file is unchanged; the filter is the view's.
+- **K2.** A gap inside a track cannot occur from the step, which splits
+  tracks at a missing timepoint. It arises only when a correction links
+  across one, so the placeholder's test builds that track with an edits file.
+- **L5, L6.** The bundle needs the field's images, so *Correct tracks…* is
+  also disabled, with its own sentence, when the dataset's images are not on
+  this machine.
+- **J11.** On the white publication plot theme the focus yellow and the
+  warning amber fall below readable contrast; `DESIGN.md` §9 gives the
+  fallback colours, taken from `ui.theme`, and J11's test asserts the
+  focused line's colour under both themes.
+- **K1.** `widgets/icons.py` has no play or pause glyph; add them there, in
+  the way that file adds an icon, not as a painted shape in the viewer.
 
 **G1 — manual.** `_Docs/Markdowns/README_WellViewer.md`: a section on
 tracking (the form section and what each option means; what the host needs
@@ -2068,5 +2087,5 @@ how each was exercised; whether A1 and P1 were done on a host.
 
 ## Counts
 
-Derived from the rows of §6: 73 rows, 72 `todo`, 0 `doing`, 1 `done`,
+Derived from the rows of §6: 73 rows, 71 `todo`, 0 `doing`, 2 `done`,
 0 `declined`.

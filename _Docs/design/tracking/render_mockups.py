@@ -51,18 +51,20 @@ PHONE = (432, 936)
 UM_PER_PX = 0.645
 H_PER_FRAME = 0.5
 FATES = ("divided", "present at end", "left the field", "lost")
-WELLS = ("B02", "B03", "B04", "C02", "C03", "C04", "D02", "D03", "D04")
-UNTRACKED = "D05"
+#: Dose runs across the plate's columns and the replicates down its rows, so each group takes its colour from row A.
+WELLS = ("A01", "B01", "C01", "A02", "B02", "C02", "A03", "B03", "C03")
+UNTRACKED = "A04"
 #: (name, wells, speed factor, cycle-length factor, intensity factor, share of divisions kept). The first group is
 #: the field as measured; the other two are the same cells scaled, so the pictures have something to compare.
 GROUPS = (("Vehicle", WELLS[0:3], 1.0, 1.0, 1.0, 1.0),
-          ("Drug 10 nM", WELLS[3:6], 0.85, 1.12, 0.93, 0.85),
-          ("Drug 100 nM", WELLS[6:9], 0.62, 1.30, 0.84, 0.55))
+          ("10 nM", WELLS[3:6], 0.85, 1.12, 0.93, 0.85),
+          ("100 nM", WELLS[6:9], 0.62, 1.30, 0.84, 0.55))
 MEASUREMENT = "GFP mean intensity (a.u.)"
 MIN_FRAMES = 4            # "Shortest track": 2 h
 MIN_CYCLE_H = 4.0         # "Shortest cycle counted"
 MSD_MIN_FRAMES = 10       # tracks shorter than this are left out of the displacement curve
 MAX_LAG = 20
+TICK_PT = 8.5             # tick labels and notes; axis labels are 9 pt and panel titles 11 pt
 LINE_CAP = 300            # thin lines drawn at most, over all panels
 PATH_CAP = 60             # paths drawn at most, per group
 
@@ -176,14 +178,14 @@ def style(ax, k: Ink, *, grid: bool = True) -> None:
 
     apply_axes_style(ax, "screen")
     ax.grid(grid, color=k.grid, linewidth=0.6)
-    ax.tick_params(length=3)
+    ax.tick_params(length=3, labelsize=TICK_PT)
 
 
 def footer(fig, k: Ink, lines: list[str], *, warnings: tuple[str, ...] = (), size: float = 8.5,
            left: float = 0.055) -> float:
     """Write the figure's counts at its foot, warnings first, and return the bottom margin they need."""
     width_in, height_in = fig.get_size_inches()
-    chars = max(40, int(width_in * (1 - 2 * left) * 72 / (size * 0.5)))
+    chars = max(40, int(width_in * (1 - 2 * left) * 72 / (size * 0.44)))
     rows = [(row, True) for line in warnings for row in textwrap.wrap(line, chars)]
     rows += [(row, False) for line in lines for row in textwrap.wrap(line, chars)]
     pitch = size * 1.55 / 72 / height_in
@@ -191,7 +193,7 @@ def footer(fig, k: Ink, lines: list[str], *, warnings: tuple[str, ...] = (), siz
     for text, warning in rows:
         fig.text(left, y, text, fontsize=size, color=k.warn if warning else k.muted, ha="left", va="baseline")
         y -= pitch
-    return 0.018 + pitch * len(rows) + 0.07 * (5.0 / height_in)
+    return 0.018 + pitch * len(rows) + 0.1 * (5.0 / height_in)
 
 
 def stroke(k: Ink, width: float = 2.0):
@@ -233,7 +235,7 @@ def draw_traces(fig, d: Data, k: Ink, *, since_birth: bool = False, together: bo
     warnings = (missing,) if missing else ()
     bottom = footer(fig, k, lines, warnings=warnings, left=0.1 if stacked else 0.055)
     grid = fig.add_gridspec(panels if stacked else 1, 1 if stacked else panels, left=0.16 if stacked else 0.055,
-                            right=0.97 if stacked else 0.985, top=0.9 if stacked else 0.86, bottom=bottom,
+                            right=0.97 if stacked else 0.985, top=0.87 if stacked else 0.86, bottom=bottom,
                             wspace=0.06, hspace=0.32)
     axes = [fig.add_subplot(grid[i]) for i in range(panels)]
     lo, hi = np.nanpercentile(m[keep], [0.5, 99.7])
@@ -359,7 +361,7 @@ def draw_lineage(fig, d: Data, k: Ink, *, cursor: float | None = None) -> None:
             ax.plot(t[-1] + H_PER_FRAME + 0.45, yy, marker=mark[0], color=k.fg, markersize=7, markeredgewidth=1.6,
                     markerfacecolor="none" if mark[0] != "x" else k.fg, zorder=4, clip_on=False)
         focused = r == d.row(d.focus)
-        ax.text(t[0] + 0.15, yy - 0.2, f"#{d.ident[r]}", fontsize=9 if focused else 8, va="bottom",
+        ax.text(t[0] + 0.35, yy - 0.2, f"#{d.ident[r]}", fontsize=9 if focused else 8, va="bottom",
                 color=k.focus if focused else k.muted, fontweight="bold" if focused else "normal")
     if cursor is not None:
         ax.axvline(cursor * H_PER_FRAME, color=k.fg, linewidth=0.9, linestyle=(0, (4, 3)), zorder=5)
@@ -371,7 +373,8 @@ def draw_lineage(fig, d: Data, k: Ink, *, cursor: float | None = None) -> None:
     ax.spines["left"].set_visible(False)
     ax.set_xlabel("Time (h)", fontsize=9)
     bar = fig.colorbar(segs, cax=fig.add_axes((0.93, bottom + 0.08, 0.012, 0.6 - bottom)))
-    bar.set_label(MEASUREMENT, fontsize=9, color=k.muted)
+    head = MEASUREMENT.replace(" mean ", " mean\n", 1) if " mean " in MEASUREMENT else MEASUREMENT
+    fig.text(0.985, 0.68 + 0.02, head, fontsize=8, color=k.muted, ha="right", va="bottom", linespacing=1.15)
     bar.ax.tick_params(colors=k.muted, labelsize=8, length=3)
     bar.outline.set_edgecolor(k.spine)
     key = [Line2D([], [], color=k.fg, marker=m, markersize=7, markeredgewidth=1.6, linestyle="none",
@@ -379,7 +382,7 @@ def draw_lineage(fig, d: Data, k: Ink, *, cursor: float | None = None) -> None:
            (FATE_MARK[1], FATE_MARK[2], FATE_MARK[3])]
     key.append(Line2D([], [], color=k.focus, linewidth=6, label="Focused track"))
     fig.legend(handles=key, loc="upper right", bbox_to_anchor=(0.985, 0.995), ncols=len(key), fontsize=8.5,
-               labelcolor=k.muted, columnspacing=1.6, handletextpad=0.5)
+               labelcolor=k.muted, columnspacing=1.6, handletextpad=0.8)
     fig.text(0.055, 0.925, f"Lineage {root} · {WELLS[d.well[rows[0]]]} · field 1", fontsize=11, fontweight="bold",
              color=k.fg)
 
@@ -391,7 +394,7 @@ def dot_panel(ax, k: Ink, per_well: list[list[float]], specks: list[np.ndarray],
     for g, values in enumerate(per_well):
         colour = k.groups[g]
         if len(specks[g]):
-            ax.scatter(g + rng.uniform(-0.3, 0.3, len(specks[g])), specks[g], s=5, color=colour, alpha=0.3,
+            ax.scatter(g + rng.uniform(-0.3, 0.3, len(specks[g])), specks[g], s=7, color=colour, alpha=0.4,
                        linewidths=0, zorder=1)
         values = np.asarray(values, float)
         values = values[np.isfinite(values)]
@@ -430,9 +433,10 @@ def draw_divisions(fig, d: Data, k: Ink, *, lost_wells: tuple[int, ...] = (), mi
              "Bar: the mean of the wells' values, ± SD across wells. Large points: wells (cycle length: each "
              "well's median). Small points: single cycles."]
     bottom = footer(fig, k, lines, warnings=(missing,) if missing else ())
-    grid = fig.add_gridspec(1, 3, left=0.055, right=0.985, top=0.9, bottom=bottom + 0.035, wspace=0.24,
+    grid = fig.add_gridspec(1, 3, left=0.055, right=0.985, top=0.9, bottom=bottom + (0.06 if lost_wells else 0.035),
+                            wspace=0.3,
                             width_ratios=(1, 1.25, 1))
-    names = [g[0] + (f" · {3 - sum(1 for w in group_wells(i) if w in lost_wells)} of 3 wells"
+    names = [g[0] + (f"\n{3 - sum(1 for w in group_wells(i) if w in lost_wells)} of 3 wells"
                      if any(w in lost_wells for w in group_wells(i)) else "") for i, g in enumerate(GROUPS)]
     wells = [[w for w in group_wells(g) if w not in lost_wells] for g in range(len(GROUPS))]
     dot_panel(fig.add_subplot(grid[0]), k,
@@ -456,12 +460,12 @@ def draw_divisions(fig, d: Data, k: Ink, *, lost_wells: tuple[int, ...] = (), mi
         ax.annotate(GROUPS[g][0], (x[-1], np.mean(curves, axis=0)[-1]), xytext=(5, 0), textcoords="offset points",
                     color=k.groups[g], fontsize=8.5, va="center", fontweight="bold", annotation_clip=False)
     style(ax, k)
-    ax.set_xlim(0, x[-1] + 9)
+    ax.set_xlim(0, x[-1] + 11)
     ax.set_xlabel("Time (h)", fontsize=9)
     ax.set_ylabel("Divisions per starting cell (cumulative)", fontsize=9)
     ax.set_title("Divisions over time", loc="left", fontsize=11, fontweight="bold", color=k.fg, pad=10)
-    ax.text(0.02, 0.96, "Thick: group mean of wells · thin: wells", transform=ax.transAxes, fontsize=8.5,
-            color=k.muted, va="top")
+    ax.text(0.98, 0.03, "Thick: group mean of wells · thin: wells", transform=ax.transAxes, fontsize=8.5,
+            color=k.muted, ha="right")
     dot_panel(fig.add_subplot(grid[2]), k,
               [[float((divided & at_start & (d.well == w)).sum()) / max(int((at_start & (d.well == w)).sum()), 1)
                 for w in ws] for ws in wells], [np.array([])] * len(GROUPS),
@@ -496,21 +500,21 @@ def draw_motility(fig, d: Data, k: Ink, *, focus: bool = True) -> None:
     lines = [f"Speed and straightness: {int(moving.sum())} of {len(d.ident)} tracks; "
              f"{int((~moving).sum())} shorter than {hours(MIN_FRAMES)} left out. Displacement: "
              f"{int(long.sum())} tracks; {int((~long).sum())} shorter than {hours(MSD_MIN_FRAMES)} left out.",
-             f"Paths: {PATH_CAP} per group drawn from a common origin, a random sample that stays the same on a "
-             "redraw. Positions are drift-corrected.",
+             f"Paths: {PATH_CAP} per group, each drawn from its own start at the cross: a random sample that "
+             "stays the same on a redraw. y runs down, as in the image. Positions are drift-corrected.",
              "Bar: the mean of the wells' medians, ± SD across wells (n = 3). Large points: wells. Small points: "
-             "single tracks."]
+             "single tracks; n is the number of tracks."]
     bottom = footer(fig, k, lines)
     outer = fig.add_gridspec(2, 1, left=0.055, right=0.985, top=0.93, bottom=bottom + 0.03, hspace=0.42,
                              height_ratios=(1, 1.08))
-    top = outer[0].subgridspec(1, 3, wspace=0.26)
+    top = outer[0].subgridspec(1, 3, wspace=0.34)
     for i, (values, label, title) in enumerate(((d.speed, "Speed (µm/h)", "Speed"),
                                                 (d.straight, "Straightness (net ÷ path)", "Straightness"))):
         dot_panel(fig.add_subplot(top[i]), k,
                   [[np.nanmedian(values[moving & (d.well == w)]) for w in group_wells(g)]
                    for g in range(len(GROUPS))],
                   [values[moving & (d.group == g) & np.isfinite(values)] for g in range(len(GROUPS))],
-                  [f"{int((moving & (d.group == g)).sum())} tracks" for g in range(len(GROUPS))],
+                  [f"n = {int((moving & (d.group == g)).sum())}" for g in range(len(GROUPS))],
                   ylabel=label, title=title)
     fig.axes[0].set_ylim(0, np.nanpercentile(d.speed[moving], 99.5))
     fig.axes[1].set_ylim(0, 1.02)
@@ -524,12 +528,12 @@ def draw_motility(fig, d: Data, k: Ink, *, focus: bool = True) -> None:
         ax.annotate(GROUPS[g][0], (lag[-1], mean[-1]), xytext=(5, 0), textcoords="offset points",
                     color=k.groups[g], fontsize=8.5, va="center", fontweight="bold", annotation_clip=False)
     style(ax, k)
-    ax.set_xlim(0, lag[-1] + 3.4)
+    ax.set_xlim(0, lag[-1] + 2.6)
     ax.set_ylim(0, None)
     ax.set_xlabel("Lag (h)", fontsize=9)
     ax.set_ylabel("Mean squared displacement (µm²)", fontsize=9)
     ax.set_title("Displacement", loc="left", fontsize=11, fontweight="bold", color=k.fg, pad=10)
-    paths = outer[1].subgridspec(1, len(GROUPS) + 1, wspace=0.1, width_ratios=(1,) * len(GROUPS) + (0.42,))
+    paths = outer[1].subgridspec(1, len(GROUPS), wspace=0.1)
     rng = np.random.default_rng(11)
     reach = 62.0
     for g in range(len(GROUPS)):
@@ -566,10 +570,6 @@ def draw_motility(fig, d: Data, k: Ink, *, focus: bool = True) -> None:
         ax.set_title(f"Paths · {GROUPS[g][0]}", loc="left", fontsize=11, fontweight="bold", color=k.fg, pad=8)
         ax.text(0.03, 0.03, f"{len(chosen)} of {len(rows)} paths", transform=ax.transAxes, fontsize=8.5,
                 color=k.muted)
-    note = fig.add_subplot(paths[len(GROUPS)])
-    note.axis("off")
-    note.text(0.0, 0.98, "Each path starts at the\ncross. Image orientation:\ny runs down, as in the field.",
-              fontsize=8.5, color=k.muted, va="top", linespacing=1.5)
 
 
 # ── the made-up dataset the window opens ─────────────────────────────────────────────────────────────────────────────
@@ -604,10 +604,15 @@ def write_dataset(root: Path) -> Path:
     return folder
 
 
+def viewer_title(d: Data) -> str:
+    return f"Track · {WELLS[d.well[d.row(d.focus)]]} · field 1 · #{d.focus}"
+
+
 # ── the track viewer (a widget built for the picture) ────────────────────────────────────────────────────────────────
 
-THUMB = 40
+THUMB = 38
 STRIP_COLUMNS = 8
+FRAME_PX = 300            # the frame on show, square; Scatter's cell viewer keeps the same minimum
 
 
 def _pixmap(grey: np.ndarray, outline: np.ndarray | None, size: int):
@@ -662,16 +667,20 @@ def _play_icon():
 
 
 def build_viewer(d: Data, *, at: int = 12, state: str = "frame", gap: int | None = None, phone: bool = False,
-                 width: int = 336):
-    """The track viewer's body. *at* is the frame on show (an index into the track); *state* is ``frame``,
-    ``loading`` or ``missing``; *gap* is a frame the field has no image for."""
+                 width: int = 344):
+    """The track viewer's body, laid out for a column *width* pixels wide (the inspector is 280 to 640).
+
+    *at* is the frame on show (an index into the track); *state* is ``frame``, ``loading`` or ``missing``; *gap*
+    is a frame the field has no image for. At the desk the filmstrip is a contact sheet that wraps to the width;
+    on a *phone* it is one row that scrolls sideways, and the frame and its scrubber come first.
+    """
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QFont, QPainter, QPen
     from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea,
-                                   QVBoxLayout, QWidget)
+                                   QToolButton, QVBoxLayout, QWidget)
 
     from ui import buttons, theme
-    from widgets.flow_layout import FlowLayout, sync_flow_height
+    from widgets.flow_layout import FlowLayout, flow_group, sync_flow_height
     from widgets.icon_button import IconButton
     from widgets.styled_slider import StyledSlider
 
@@ -684,33 +693,38 @@ def build_viewer(d: Data, *, at: int = 12, state: str = "frame", gap: int | None
     lay.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.sm, theme.Spacing.sm)
     lay.setSpacing(theme.Spacing.sm)
 
-    facts = QLabel(f"Born {hours(d.start[r])} from #{d.parent[r]} · divided {hours(d.end[r] + 1)} · {n} frames "
-                   f"({hours(n)}) · generation {d.gen[r]}")
-    facts.setProperty("textRole", "help")
-    facts.setWordWrap(True)
-    lay.addWidget(facts)
+    def note(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setProperty("textRole", "help")
+        label.setWordWrap(True)
+        return label
 
-    row = QHBoxLayout()
-    row.addWidget(QLabel("Channel"))
+    def flow(*widgets: QWidget) -> QWidget:
+        host = QWidget()
+        row = FlowLayout(host, h_spacing=theme.Spacing.sm)
+        sync_flow_height(host)
+        for widget in widgets:
+            row.addWidget(widget)
+        return host
+
+    heading = QLabel(viewer_title(d))
+    heading.setProperty("textRole", "sectionHeading")
+    facts = note(f"Born {hours(d.start[r])} from #{d.parent[r]} · divided {hours(d.end[r] + 1)} · {n} frames "
+                 f"({hours(n)}) · generation {d.gen[r]}")
     channel = QComboBox()
     channel.addItems(["GFP", "DAPI"])
-    row.addWidget(channel)
-    row.addSpacing(10)
-    row.addWidget(QLabel("Source"))
     source = QComboBox()
     source.addItems(["Raw", "Corrected"])
-    row.addWidget(source)
-    row.addStretch(1)
-    lay.addLayout(row)
+    choices = flow(flow_group(None, "Channel", channel), flow_group(None, "Source", source))
 
     image = QLabel()
     image.setAlignment(Qt.AlignCenter)
     image.setWordWrap(True)
-    image.setFixedSize(width, width if not phone else 250)
-    side = min(width, image.height())
+    side = 190 if phone else min(FRAME_PX, width)
+    image.setFixedSize(side, side)
     on_gap = gap is not None and at == gap
     if state == "missing":
-        image.setText("The images for B02 were not found:\nB02.zip is not in …/HeLa_H2B-GFP_46h/in.\n\n"
+        image.setText("The images for A01 were not found: A01.zip is not in …/HeLa_H2B-GFP_46h/in.\n\n"
                       "The figures still work; they need only the tables.")
     elif on_gap:
         image.setText(f"No image at T{frame:02d} ({hours(frame)}).\n\nThis field has no frame at this timepoint. "
@@ -725,46 +739,51 @@ def build_viewer(d: Data, *, at: int = 12, state: str = "frame", gap: int | None
         painter.setPen(QColor(c.text_primary))
         painter.drawText(14, 34, f"T{frame:02d} · {hours(frame)}")
         bar = round(10 / UM_PER_PX * art.width() / d.frames.shape[1])
+        painter.drawText(art.width() - 16 - bar, art.height() - 30, "10 µm")
         painter.setPen(QPen(QColor(c.text_primary), 5))
         painter.drawLine(art.width() - 16 - bar, art.height() - 18, art.width() - 16, art.height() - 18)
-        painter.drawText(art.width() - 16 - bar, art.height() - 30, "10 µm")
         painter.end()
         art.setDevicePixelRatio(2.0)
         image.setPixmap(art)
     if state == "missing" or on_gap:
         image.setStyleSheet(f"QLabel {{ background-color: {c.hover}; border: 1px dashed {c.border_strong}; "
-                            f"border-radius: {theme.Radii.md}px; padding: {theme.Spacing.md}px; }}")
-    lay.addWidget(image, 0, Qt.AlignHCenter)
+                            f"border-radius: {theme.Radii.md}px; padding: {theme.Spacing.sm}px; }}")
 
-    scrub = QHBoxLayout()
-    scrub.setSpacing(theme.Spacing.xs)
+    scrub = QWidget()
+    scrub_row = QHBoxLayout(scrub)
+    scrub_row.setContentsMargins(0, 0, 0, 0)
+    scrub_row.setSpacing(theme.Spacing.xs)
     back = IconButton("chevron-left", tooltip="Previous frame (Left)")
-    play = IconButton("chevron-right", tooltip="Play (Space)")
+    play = QToolButton()
+    play.setObjectName("IconButton")
+    play.setAutoRaise(True)
+    play.setToolTip("Play (Space)")
     play.setIcon(_play_icon())
+    play.setIconSize(back.iconSize())
     forward = IconButton("chevron-right", tooltip="Next frame (Right)")
     slider = StyledSlider(Qt.Horizontal)
     slider.setRange(0, n - 1)
     slider.setValue(at)
-    where = QLabel(f"{hours(frame)} · {at + 1} of {n}")
     for widget in (back, play, forward):
-        scrub.addWidget(widget)
-    scrub.addWidget(slider, 1)
-    scrub.addWidget(where)
-    lay.addLayout(scrub)
+        scrub_row.addWidget(widget)
+    scrub_row.addWidget(slider, 1)
+    # The time is written on the frame; a narrow column keeps the slider's length for the slider.
+    scrub_row.addWidget(QLabel(f"{at + 1} / {n}" if width < 320 else f"{hours(frame)} · {at + 1} of {n}"))
+
+    thumb_px = 56 if phone else THUMB
 
     def tile(index: int) -> QLabel:
         label = QLabel()
-        label.setFixedSize(THUMB, THUMB)
+        label.setFixedSize(thumb_px, thumb_px)
         loaded = state == "frame" or abs(index - at) <= 3
         if gap is not None and index == gap:
-            art = _hatched(THUMB)
+            art = _hatched(thumb_px)
         elif state == "missing" or not loaded:
-            art = _hatched(THUMB, hatch=False)
+            art = _hatched(thumb_px, hatch=False)
         else:
-            art = _pixmap(d.frames[index], None, THUMB)
+            art = _pixmap(d.frames[index], None, thumb_px)
         art.setDevicePixelRatio(2.0)
         label.setPixmap(art)
-        label.setToolTip(f"T{d.start[r] + index:02d} · {hours(d.start[r] + index)}")
         if index == at:
             label.setStyleSheet(f"QLabel {{ border: 2px solid {c.accent}; }}")
         return label
@@ -776,102 +795,76 @@ def build_viewer(d: Data, *, at: int = 12, state: str = "frame", gap: int | None
         cells.setSpacing(2)
         for i in range(n):
             cells.addWidget(tile(i))
-        scroller = QScrollArea()
-        scroller.setFrameShape(QFrame.NoFrame)
-        scroller.setWidget(strip)
-        scroller.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroller.setFixedHeight(THUMB + 14)
-        lay.addWidget(scroller)
-        scroller.horizontalScrollBar().setValue(max(0, at * (THUMB + 2) - width // 2))
+        film = QScrollArea()
+        film.setFrameShape(QFrame.NoFrame)
+        film.setWidget(strip)
+        film.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        film.setFixedHeight(thumb_px + 16)
+        film.horizontalScrollBar().setValue(max(0, at * (thumb_px + 2) - width // 2))
     else:
+        columns = max(4, (width - 34) // (THUMB + 2))
         cells = QGridLayout(strip)
         cells.setContentsMargins(0, 0, 0, 0)
         cells.setSpacing(2)
         for i in range(n):
-            cells.addWidget(tile(i), i // STRIP_COLUMNS, 1 + i % STRIP_COLUMNS)
-        for line in range(-(-n // STRIP_COLUMNS)):
-            stamp = QLabel(f"{(d.start[r] + line * STRIP_COLUMNS) * H_PER_FRAME:g} h")
+            cells.addWidget(tile(i), i // columns, 1 + i % columns)
+        for line in range(-(-n // columns)):
+            stamp = QLabel(f"{(d.start[r] + line * columns) * H_PER_FRAME:g} h")
             stamp.setProperty("textRole", "help")
             stamp.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             cells.addWidget(stamp, line, 0)
-        cells.setColumnStretch(STRIP_COLUMNS + 1, 1)
-        lay.addWidget(strip)
-    if state == "loading":
-        note = QLabel("Loading frames: 7 of 27. The frame on show loads first, then its neighbours.")
-        note.setProperty("textRole", "help")
-        note.setWordWrap(True)
-        lay.addWidget(note)
-    if gap is not None:
-        note = QLabel(f"Hatched: T{d.start[r] + gap:02d} has no image for this field.")
-        note.setProperty("textRole", "help")
-        lay.addWidget(note)
+        cells.setColumnStretch(columns + 1, 1)
+        film = strip
 
     def relative(track: int, title: str, lit: bool) -> QWidget:
         card = QFrame()
-        card.setStyleSheet(f"QFrame {{ border: {2 if lit else 1}px solid {c.accent if lit else c.border_subtle}; "
+        card.setStyleSheet(f"QFrame {{ border: {2 if lit else 1}px solid {c.accent if lit else c.border_strong}; "
                            f"border-radius: {theme.Radii.sm}px; }} QLabel {{ border: none; }}")
         inner = QHBoxLayout(card)
         inner.setContentsMargins(4, 4, 8, 4)
         inner.setSpacing(6)
         thumb = QLabel()
-        thumb.setFixedSize(THUMB - 4, THUMB - 4)
-        if state == "missing":
-            art = _hatched(THUMB - 4, hatch=False)
-        else:
-            art = _pixmap(*d.kin[track], THUMB - 4)
+        thumb.setFixedSize(THUMB - 6, THUMB - 6)
+        art = _hatched(THUMB - 6, hatch=False) if state == "missing" else _pixmap(*d.kin[track], THUMB - 6)
         art.setDevicePixelRatio(2.0)
         thumb.setPixmap(art)
         inner.addWidget(thumb)
-        words = QLabel(f"{title}\n#{track}")
-        inner.addWidget(words)
+        inner.addWidget(QLabel(f"{title}\n#{track}"))
         return card
 
-    kin = QHBoxLayout()
-    kin.setSpacing(theme.Spacing.xs)
-    daughters = [int(t) for t in d.ident[d.parent == d.focus]]
-    kin.addWidget(relative(int(d.parent[r]), "Parent", at == 0))
-    kin.addStretch(1)
-    for daughter in daughters:
-        kin.addWidget(relative(daughter, "Daughter", at == n - 1))
-    lay.addLayout(kin)
-    if at == n - 1:
-        ending = QLabel("The cell divides after this frame. Open a daughter to follow it.")
-        ending.setProperty("textRole", "help")
-        ending.setWordWrap(True)
-        lay.addWidget(ending)
-    elif at == 0:
-        beginning = QLabel(f"The track starts here, at the division of #{d.parent[r]}.")
-        beginning.setProperty("textRole", "help")
-        beginning.setWordWrap(True)
-        lay.addWidget(beginning)
+    kin = flow(relative(int(d.parent[r]), "Parent", at == 0),
+               *(relative(int(t), "Daughter", at == n - 1) for t in d.ident[d.parent == d.focus]))
+    actions = flow(*(buttons.default(text) for text in ("Open in Segmentation", "Correct tracks…", "Pop out")))
+    for button in actions.findChildren(type(buttons.default(""))):
+        button.setEnabled(state != "missing" or button.text() == "Correct tracks…")
 
+    order: list[QWidget] = [heading]
+    if not phone:
+        order += [facts, choices]
+    order += [image, scrub, film]
+    if state == "loading":
+        order.append(note(f"Loading frames: 7 of {n}. The frame on show loads first, then its neighbours."))
+    if gap is not None:
+        order.append(note(f"Hatched: T{d.start[r] + gap:02d} has no image for this field."))
+    order.append(kin)
+    if at == n - 1:
+        order.append(note("The cell divides after this frame. Open a daughter to follow it."))
+    elif at == 0:
+        order.append(note(f"The track starts here, at the division of #{d.parent[r]}."))
+    if phone:
+        order += [facts, choices]
+    order.append(actions)
     if state != "missing":
-        window = QLabel(f"Brightness: one range for the whole track ({d.window[0]:,.0f} to {d.window[1]:,.0f}), "
-                        "so a brighter frame is a brighter cell.")
-        window.setProperty("textRole", "help")
-        window.setWordWrap(True)
-        lay.addWidget(window)
-        lut = QHBoxLayout()
-        lut.addWidget(QLabel("Brightness min"))
         low = QLineEdit(f"{d.window[0]:.0f}")
         low.setFixedWidth(theme.Metrics.num_field_w)
-        lut.addWidget(low)
-        lut.addWidget(QLabel("max"))
         high = QLineEdit(f"{d.window[1]:.0f}")
         high.setFixedWidth(theme.Metrics.num_field_w)
-        lut.addWidget(high)
-        lut.addWidget(buttons.default("Auto"))
-        lut.addStretch(1)
-        lay.addLayout(lut)
-
-    actions = QWidget()
-    flow = FlowLayout(actions, h_spacing=theme.Spacing.xs)
-    sync_flow_height(actions)
-    for text in ("Open in Segmentation", "Correct tracks…", "Pop out"):
-        button = buttons.default(text, actions)
-        button.setEnabled(state != "missing" or text == "Correct tracks…")
-        flow.addWidget(button)
-    lay.addWidget(actions)
+        order += [note(f"Brightness: one range for the whole track ({d.window[0]:,.0f} to {d.window[1]:,.0f}), "
+                       "so a brighter frame is a brighter cell."),
+                  flow(flow_group(None, "Brightness min", low), flow_group(None, "max", high),
+                       buttons.default("Auto"))]
+    for widget in order:
+        lay.addWidget(widget, 0, Qt.AlignHCenter if widget is image else Qt.Alignment())
     lay.addStretch(1)
     return body
 
@@ -896,9 +889,9 @@ EMPTY = {
              "tracked."),
     "stale": ("The tracks are out of date",
               "The plate was segmented again on 2026-12-03 and these tracks were made from the earlier masks, so "
-              "they no longer describe its cells. Run tracking again to draw this page."),
+              "they no longer describe its cells. Run the plate again with Track cells ticked to draw this page."),
     "unselected": ("None of the selected wells has tracks",
-                   "Tracked wells in this dataset: B02 to D04. D05 was not tracked in this run."),
+                   "Tracked wells in this dataset: A01 to C03. A04 was not tracked in this run."),
 }
 
 
@@ -927,9 +920,6 @@ class Page:
         self.ctx, self.d = ctx, d
         self.view = "traces"
         self.empty: str | None = None
-        colours = {s["name"]: s["color"] for s in ctx.state.selection.selections}
-        print("DEBUG selections", ctx.state.selection.selections, sorted(ctx.state.selection.selected_wells), flush=True)
-        self.ink = ink(tuple(colours.get(g[0], theme.Colors.trace[i]) for i, g in enumerate(GROUPS)))
 
         self.tabs = QTabBar()
         self.tabs.setObjectName("PlottingSubTabs")
@@ -972,8 +962,8 @@ class Page:
         slot.add_scope("Tracks", combo("All tracks", "Whole movie only", "Born in the movie"))
         slot.add_scope("Shortest track", hours_box(MIN_FRAMES * H_PER_FRAME))
         slot = band.slot("lineage")
-        slot.add_scope("Lineage", combo("Of the focused track · 44 in B02 (11 tracks)",
-                                        "78 in C03 (11 tracks)", "77 in B04 (11 tracks)", width=280))
+        slot.add_scope("Lineage", combo("Of the focused track · 44 in A01 (11 tracks)",
+                                        "78 in B02 (11 tracks)", "77 in C01 (11 tracks)", width=280))
         slot.add_scope("Colour by", combo(*measurement, width=150))
         slot.add_scope("Channel", combo("GFP"))
         slot = band.slot("divisions")
@@ -987,7 +977,7 @@ class Page:
         slot.add_scope("Fate", combo("Any fate", "Divided", "Present at end", "Before gap", "Left the field", "Lost"))
         slot.add_scope("Search", SearchInput(placeholder="Well, track or lineage…"))
 
-        correct = buttons.default("Correct tracks…", band)
+        self.correct = correct = buttons.default("Correct tracks…", band)
         correct.setToolTip("Send one field's tracks to Motile Tracker, and bring the corrections back")
         band.add_action(correct)
         display, _panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)
@@ -1055,7 +1045,7 @@ class Page:
         from PySide6.QtGui import QStandardItem, QStandardItemModel
 
         d = self.d
-        heads = ("Well", "Field", "Track", "Parent", "Lineage", "Generation", "First (h)", "Last (h)", "Frames",
+        heads = ("Well", "Field", "Track", "Parent", "Lineage", "Gen.", "First (h)", "Last (h)", "Frames",
                  "Start", "Fate", "Cycle (h)", "Path (µm)", "Net (µm)", "Speed (µm/h)", "Straightness")
         model = QStandardItemModel(len(d.ident), len(heads))
         model.setHorizontalHeaderLabels(heads)
@@ -1067,13 +1057,13 @@ class Page:
         for line, r in enumerate(order):
             begun = "born" if d.parent[r] else ("first frame" if d.start[r] == 0 else "appeared")
             values = (WELLS[d.well[r]], 1, int(d.ident[r]), int(d.parent[r]) or "", int(d.root[r]), int(d.gen[r]),
-                      d.start[r] * H_PER_FRAME, d.end[r] * H_PER_FRAME, int(d.n[r]), begun, FATES[d.fate[r]],
+                      number(d.start[r] * H_PER_FRAME, 1), number(d.end[r] * H_PER_FRAME, 1), int(d.n[r]), begun,
+                      FATES[d.fate[r]],
                       number(d.cycle_h[r], 1), number(d.path_um[r], 1), number(d.net_um[r], 1),
                       number(d.speed[r], 2), number(d.straight[r], 2))
             for column, value in enumerate(values):
                 item = QStandardItem()
-                item.setData(float(value) if isinstance(value, str) and value.replace(".", "", 1).isdigit()
-                             else value, Qt.DisplayRole)
+                item.setData(value, Qt.DisplayRole)
                 item.setEditable(False)
                 if not isinstance(value, str) or (value and value[0].isdigit()):
                     item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -1084,15 +1074,19 @@ class Page:
         self.table.sortByColumn(0, Qt.AscendingOrder)
         self.table.resizeColumnsToContents()
 
-    def show(self, view: str, *, empty: str | None = None, notice: tuple | None = None, **options) -> None:
+    def show(self, view: str, *, empty: str | None = None, notice: tuple | None = None, hint: str = "",
+             **options) -> None:
+        from PySide6.QtWidgets import QAbstractItemView
+
         from review.core.ui_helpers import refresh_plot_empty_states
 
         self.view, self.empty = view, empty
         self.tabs.setCurrentIndex([v for v, _ in VIEWS].index(view))
         self.band.show_slot(view)
         self.time_axis.setCurrentIndex(1 if options.get("since_birth") else 0)
-        self.hint.setText(HINTS[view])
+        self.hint.setText(hint or HINTS[view])
         self.hint.setVisible(empty is None)
+        self.correct.setEnabled(empty is None)
         while self.notice_lay.count():
             self.notice_lay.takeAt(0).widget().deleteLater()
         self.notice_host.setVisible(bool(notice))
@@ -1102,13 +1096,18 @@ class Page:
         self.body.setCurrentIndex(1 if view == "table" else 0)
         if view == "table":
             self.table.selectRow(self._focus_line)
-            self.table.scrollTo(self.table.model().index(max(self._focus_line - 6, 0), 0), self.table.PositionAtTop)
+            self.table.scrollTo(self.table.model().index(max(self._focus_line - 6, 0), 0), QAbstractItemView.PositionAtTop)
         else:
             self.options = options
             self.draw()
         refresh_plot_empty_states(self.ctx.window)
 
     def draw(self) -> None:
+        from ui import theme
+
+        # The groups' colours are the Sample Definitions colours the rail plate shows, read as a figure reads them.
+        chosen = {s["name"]: self.ctx.window._sel_color(s) for s in self.ctx.state.selection.selections}
+        self.ink = ink(tuple(chosen.get(g[0], theme.Colors.trace[i]) for i, g in enumerate(GROUPS)))
         fig = self.card.figure
         fig.clear()
         fig.set_facecolor(self.ink.bg)
@@ -1120,10 +1119,14 @@ class Page:
     def open_viewer(self, **options) -> None:
         from review.core import inspector_service
 
-        viewer = build_viewer(self.d, **options)
-        self._viewer = viewer
-        inspector_service.show_detail(self.ctx, viewer, f"Track · B02 · field 1 · #{self.d.focus}",
-                                      anchor=self.card.canvas)
+        # Twice: the first shows what width the inspector gives its page (280 px in a 1440 px window), the second
+        # is laid out for it.
+        for _ in range(2):
+            slot = inspector_service.inspector(self.ctx).currentSlot()
+            width = slot.viewport().width() - 20 if slot is not None and slot.isVisible() else 344
+            self._viewer = build_viewer(self.d, width=width, **options)
+            inspector_service.show_detail(self.ctx, self._viewer, viewer_title(self.d), anchor=self.card.canvas)
+            pump(_app(), 400)
 
     def close_viewer(self) -> None:
         from review.core import inspector_service
@@ -1187,6 +1190,12 @@ def start(size: tuple[int, int], d: Data, work: Path):
     return qapp, win, holder
 
 
+def wanted(name: str) -> bool:
+    """Whether *name* is to be rendered: all of them, or those ``TRACKING_MOCKUPS_ONLY=01,06`` names by prefix."""
+    only = [p for p in os.environ.get("TRACKING_MOCKUPS_ONLY", "").split(",") if p]
+    return not only or any(name.startswith(p) for p in only)
+
+
 def save(widget, name: str) -> None:
     OUT.mkdir(exist_ok=True)
     widget.grab().save(str(OUT / name))
@@ -1200,12 +1209,15 @@ def desk(d: Data, work: Path) -> None:
     page: Page = holder["page"]
 
     def shot(name: str, view: str, *, viewer: dict | None = None, **options) -> None:
+        if not wanted(name):
+            return
         page.show(view, **options)
         pump(qapp, 300)
         if viewer is None:
             page.close_viewer()
         else:
             page.open_viewer(**viewer)
+            pump(qapp, 400)
         pump(qapp, 700)
         if view != "table" and not options.get("empty"):
             page.draw()                      # the card has its final width only once the inspector has settled
@@ -1221,14 +1233,16 @@ def desk(d: Data, work: Path) -> None:
     shot("09_empty_no_tracks.png", "traces", empty="none")
     shot("10_empty_stale.png", "traces", empty="stale")
     shot("11_partly_tracked.png", "divisions", lost_wells=(8,),
-         missing="2 of 10 selected wells are not drawn: D04 (tracking failed) and D05 (not tracked). "
-                 "Drug 100 nM is drawn from 2 of its 3 wells.",
+         hint="8 of 10 selected wells in 3 groups · 204 divisions · The well is the unit: each group's value is "
+              "taken across its wells",
+         missing="2 of 10 selected wells are not drawn: C03 (tracking failed) and A04 (not tracked). "
+                 "100 nM is drawn from 2 of its 3 wells.",
          notice=("2 of 10 selected wells have no tracks.",
-                 "D04: tracking failed (out of memory). D05: not tracked in this run. The figures are drawn from "
-                 "the other 8, and say so.", "warning", "Show the run log"))
+                 "C03: tracking failed (out of memory). A04: not tracked in this run. The figures are drawn from "
+                 "the other 8, and say so.", "attention", "Show the run log"))
     shot("12_corrections_returned.png", "lineage", cursor=38,
          notice=("Corrections came back from Motile Tracker.",
-                 "B02 · field 1: 9 links cut, 4 links added, 1 division set. 2 cells whose masks were changed "
+                 "A01 · field 1: 9 links cut, 4 links added, 1 division set. 2 cells whose masks were changed "
                  "are listed and not imported.", "information", "Review and apply…"))
     viewer_sheets(d)
     sys.stdout.flush()
@@ -1237,6 +1251,7 @@ def desk(d: Data, work: Path) -> None:
 
 def viewer_sheets(d: Data) -> None:
     """The track viewer on its own, in each of its states, side by side."""
+    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
     from ui import theme
@@ -1247,6 +1262,7 @@ def viewer_sheets(d: Data) -> None:
         row = QHBoxLayout(host)
         row.setContentsMargins(theme.Spacing.lg, theme.Spacing.lg, theme.Spacing.lg, theme.Spacing.lg)
         row.setSpacing(theme.Spacing.xl)
+        viewers = []
         for caption, options in panels:
             column = QWidget()
             column.setFixedWidth(theme.Metrics.dock_w)
@@ -1256,14 +1272,18 @@ def viewer_sheets(d: Data) -> None:
             what.setProperty("textRole", "help")
             what.setWordWrap(True)
             col.addWidget(what)
-            title = QLabel(f"Track · B02 · field 1 · #{d.focus}")
-            title.setProperty("textRole", "sectionHeading")
-            col.addWidget(title)
-            col.addWidget(build_viewer(d, **options), 1)
-            row.addWidget(column)
+            viewer = build_viewer(d, **options)
+            col.addWidget(viewer, 1)
+            row.addWidget(column, 0, Qt.AlignTop)
+            viewers.append(viewer)
         host.show()
+        pump(_app(), 300)
+        # Wrapped labels and flowed rows know their height only once they have a width.
+        tallest = max(v.layout().totalHeightForWidth(v.width()) for v in viewers) + 44
+        for column in (v.parentWidget() for v in viewers):
+            column.setFixedHeight(tallest)
         host.adjustSize()
-        pump(host.window().windowHandle().screen().virtualSiblings() and _app(), 400)
+        pump(_app(), 400)
         save(host, name)
         host.close()
 
@@ -1304,7 +1324,7 @@ def phone(d: Data, work: Path) -> None:
     save(win, "14_controls_sheet_phone.png")
     shell.close_controls(now=True)
     pump(qapp, 400)
-    page.open_viewer(at=12, phone=True, width=PHONE[0] - 40)
+    page.open_viewer(at=12, phone=True)
     pump(qapp, 1200)
     save(win, "15_viewer_phone.png")
     sys.stdout.flush()
@@ -1314,10 +1334,15 @@ def phone(d: Data, work: Path) -> None:
 def main() -> int:
     if len(sys.argv) == 3:
         import faulthandler
+        import traceback
 
-        faulthandler.dump_traceback_later(150, exit=True)
-        d = load()
-        {"desk": desk, "phone": phone}[sys.argv[1]](d, Path(sys.argv[2]))
+        faulthandler.dump_traceback_later(400, exit=True)       # a case that hangs says where, and ends
+        try:
+            {"desk": desk, "phone": phone}[sys.argv[1]](load(), Path(sys.argv[2]))
+        except BaseException:
+            traceback.print_exc()
+            sys.stderr.flush()
+            os._exit(1)                      # a full window does not unwind; leave at once
         return 0
     for case, (width, height) in (("desk", DESK), ("phone", PHONE)):
         work = Path(tempfile.mkdtemp(prefix=f"tracking-mockups-{case}-"))

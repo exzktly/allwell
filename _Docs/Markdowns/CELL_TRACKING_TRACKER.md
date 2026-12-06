@@ -4334,274 +4334,1457 @@ change any of them, and the row named is where the change would land.
 ### 9.7 The Tracking page (J) — `review/features/tracking/`
 
 The visual design, with renders, is `_Docs/design/tracking/DESIGN.md` (row
-U1). Where it and §5.9 disagree about appearance, the design document wins;
-where they disagree about what is computed, §5.9 wins and the disagreement
-is reported.
+U1). The tracker decides behaviour and data and the design document decides
+appearance (decision 17). Every sentence, label and caption quoted in this
+section is the text to ship; where the design document words one differently,
+this section is correct, because the design document's wording was written
+before decisions 8a, 17, 18 and 19.
 
-Package files (names follow ARCHITECTURE §3's suffix table): `state.py`
-(`TrackingState` dataclass with `to_config`/`from_config`), `controls.py`
-(`TrackingStore`, `SPECS` of `ControlSpec`, as `spatial/controls.py`),
-`tab_view.py` (`build_tracking_tab(ctx)`), `controller.py` (hooks:
-`tr_on_activate`, `tr_on_dataset_loaded`, `tr_on_selection_changed`,
-`tr_on_channel_changed`, `tr_recompute`, `tracking_empty_reason`),
-`collect.py` (Qt-free data collection), one `<view>_compute.py` per view,
-`renderer.py` (pure matplotlib), `view_state_io.py`, `_style_facets.py`,
-`viewer_view.py` and `film_compute.py` (K), `units_compute.py` (H4), and the
-round-trip files of §9.9.
+**The template is the Nanowells page**, not Spatial: a page with a view tab
+bar, one control band whose controls are shown or hidden per view, a status
+line, one plot card inside an empty-state wrapper, and a widget in the
+inspector's Detail tab
+(`review/features/nanowell/tab_view.py::build_nanowell_tab`, `build_view_bar`
+and `_detail_tab`). The band has no slots: a control belongs to a view through
+its `ControlSpec`'s `visible` predicate, as every Nanowells control does.
 
-**J13 — the test dataset (do this first).** *File:*
-`tests/fixtures/tracked_dataset.py::build_tracked_dataset(dest, *, wells=("A01",
-"A02", "B01"), fovs=("001", "002"), n_timepoints=12, stale=(), untracked=(),
-with_images=False)`. Builds on `tests/fixtures/mini_dataset.py` /
-`dataset_builder.py` for the per-cell CSVs and zips, and writes
-`out/tracks/` **with `pipeline.track_tables.write_well_tracks`** from a
-hand-built link table whose shape is documented in the module docstring: per
-field, one whole-movie track, one division at a known timepoint whose
-daughters divide again, one track that leaves at the edge, one lost
-mid-field, one single-frame cell, and one field with a gap. Values of one
-measurement column are assigned so that track means differ by a known
-amount, and `A02` has ten times the tracks of `A01` with a different value
-(for J9). `with_images=True` writes real small TIFs into the zips so the
-viewer can load crops. A `tracked_dataset` fixture in `tests/conftest.py`
-uses `_scratch_dir`, never `tmp_path` in an autouse fixture. *Tests:* the
-builder's own test asserts the documented counts by reading the files back.
+**Package files** (names follow ARCHITECTURE §3's suffix table and §9.1's
+naming rule):
 
-**J1 — the page exists.** *Files:* the package; `review/features/registry.py`
-(lazy helpers and one `FeatureDescriptor(name="Tracking", group="Assays",
-on_phone=True, icon=<an icon that exists in assets/icons>, lazy_only=True,
-per_well_selection=True, states=(StateSpec("tracking", …),), build=…,
-on_activate=…, on_dataset_loaded=…, on_selection_changed=…,
-on_channel_changed=…, redraw=…, view_state_io=…, style_facets=…,
-services={"tracking.show_track": …})`). `build_tracking_tab` follows
-`spatial/tab_view.py::build_spatial_tab` step for step: `Binder(store)`,
-`render_band`, `build_plot_save_menu(…, data_cb=…, cells_cb=…)` (`cells_cb`
-is required), `make_style_button`, `finish_band`, `PlotCard`,
-`apply_plot_card_decorators(ctx, card, "Tracking")`,
-`wrap_with_empty_state(reason=tracking_empty_reason)`; canvases through
-`widgets.canvas.make_canvas`. *Tests:* `tests/test_tracking_page.py`: build
-through `tests/_minimal_shell.py::build_page(qtbot, "Tracking",
-tracked_dataset)` — the registry's real hook, not `build_tracking_tab`
-called directly — and assert the figure has drawn the Traces view's lines
-for the selected well. The page also passes
-`test_app_smoke.py::test_no_tab_builder_raised_while_draining` (slow lane;
-run that one file with `-m ""`). *Break it:* raise inside
-`build_tracking_tab`; the page test fails (and so does the smoke test).
+| File | Holds |
+|---|---|
+| `state.py` | `TrackingState` (dataclass only) |
+| `controls.py` | `TrackingStore`, `SPECS`, the option lists |
+| `tab_view.py` | `build_tracking_tab(ctx, parent)`, `build_view_bar(ctx, view)`, the status label, the notice, the table widget |
+| `controller.py` | the hooks and setters named below, `tracking_empty_reason`, `set_focus`, `clear_focus`, `show_track`, `track_of`; and, from row L10, `apply_track_ops` and `withdraw_track_ops` |
+| `collect.py` | Qt-free: `collect_wells`, `well_status`, `WellData`, `WellStatus` |
+| `time_compute.py` | hours per timepoint, steps from hours, the defaults |
+| `traces_compute.py`, `lineage_compute.py`, `divisions_compute.py`, `motility_compute.py`, `table_compute.py` | one per view |
+| `pick_compute.py` | nearest track to a click |
+| `caption_compute.py` | every caption and status sentence, as functions of counts |
+| `renderer.py` | pure matplotlib: `draw_traces`, `draw_lineage`, `draw_divisions`, `draw_motility`, `move_cursor` |
+| `cell_scope_compute.py` | `cell_scope(ctx)` for Share ▸ Save cell data… |
+| `view_state_io.py` | `snapshot_tracking`, `apply_tracking` |
+| `_style_facets.py` | `style_facets` |
+| `units_compute.py` | row H4 |
+| `film_compute.py`, `_film_load.py`, `viewer_view.py`, `_viewer_phone.py` | the track viewer (§9.8) |
+| the round-trip files | §9.9 |
 
-**J2 — rosters.** Add Tracking, or a written exemption at the roster, to
-each of: `review/core/app_state.py::_FEATURE_STATE_OWNERS`
-(`"tracking": "Tracking"`); `review/core/plot_style.py::_FIG_PREF_KEY_MAP`
-(`("_tr_fig", "tracking")`); `review/core/selection_controller.py::
-_EXTRA_REP_MIRROR_TABS` and `_GROUP_EDIT_FOLLOWERS`;
-`review/core/plot_card_actions.py::_CARDS` (`("_tr_card", "tracking.png")`);
-`review/features/export/properties_view.py::_FIGURE_OWNING_FEATURES`;
-`review/features/export/style.py`'s scope mapping (`"tracking": ("_tr_fig",
-"_tr_canvas", "tracking_figure")`); `ui/help_topics.py::SECTION_BY_PAGE`
-(the README heading G1 adds); `scripts/profile_build.py::
-README_SECTION_FEATURES`; `profiles/full.toml` (`[[feature]]` with `paths =
-[…]` listing every path in §5.11's first table, `tests =
-["tests/test_tracking_*.py"]` only, and a comment above it saying what stays
-in every build and why, as the Nanowells entry does; the
-`tests/test_track_*.py` files test code that stays, §5.11); `tests/_spec_pages.py::
-SPEC_PAGES`; `tests/visual/render_views.py`. *Tests:* the existing roster
-guards (`test_feature_slice_names.py`, `test_figure_pref_keys.py`,
-`test_properties_panel_redraws.py`, `test_properties_panel_keys.py`,
-`test_feature_removal.py`, `test_feature_profile.py`,
-`test_a_page_has_the_three_fixed_actions.py`,
-`test_labels_are_sentence_case.py`) pass with Tracking present, and
-`test_feature_removal.py` passes with it removed. Add one test,
-`tests/test_tracking_is_wired_everywhere.py`, that walks those rosters for
-the name and fails naming the roster that lacks it. *Break it:* delete the
-`_CARDS` entry; the new test names `_CARDS`.
+**Names used by every row.**
 
-**J3 — states.** `tracking_empty_reason(ctx) -> str | None` returns, in
-order: no dataset; "This dataset has no tracks. Tracks are made by a remote
-run with Track cells ticked." when no selected well is tracked; "The tracks
-for <wells> were made for different segmentation masks and are not shown.
-Re-run tracking." when all selected are stale. When some selected wells are
-tracked and some are not, the figure is drawn and its caption ends
-"*k* of *n* selected wells have no usable tracks: <wells>." (exact wording
-from DESIGN.md if it differs). *Tests:* `build_tracked_dataset(untracked=…,
-stale=…)` in each combination; assert the sentence, and for the partial case
-assert the caption text on the figure and that the excluded well's tracks
-are not in the drawn data. *Break it:* drop the caption clause.
+- *Widget keys*, registered with `ctx.widgets.register`: `_tr_view_bar`,
+  `_tr_binder`, `_tr_card`, `_tr_fig`, `_tr_canvas`, `_tr_table`,
+  `_tr_status`, `_tr_notice`, `_tr_refresh_controls`, `_tr_page_visible`,
+  `_tr_viewer`, `_tr_viewer_edit_row`.
+- *Views.* `VIEWS = ("traces", "lineage", "divisions", "motility", "table")`,
+  shown as the tabs `Traces`, `Lineage`, `Divisions`, `Motility`, `Table`.
+- *State.* `ctx.state.feature_slice("tracking")` is a `TrackingState`. Stored
+  fields, with defaults: `view: str = "traces"`; `channel: str = ""` and
+  `metric: str = ""` (empty means the first option offered; they are the
+  channel entry and metric key of
+  `review.core.channel_state_controller.plot_channel_options` and
+  `metric_options`, resolved to a per-cell column with
+  `col_for_scatter_axis(ctx, channel, metric)`, and labelled with
+  `review.data.metric_labels.value_column_label(column)`); `x_mode: str =
+  "time"` (`"time"` or `"since_birth"`); `tracks: str = "all"` (`"all"`,
+  `"whole_movie"`, `"born"`); `min_steps: int | None = None`; `panels: str =
+  "per_group"` (`"per_group"`, `"together"`); `max_lines: int = 300`;
+  `show_tracks: bool = True`; `show_well_means: bool = True`; `show_band: bool
+  = True`; `lineage: tuple[str, int] | None = None` (a well and a
+  `root_track_id`; `None` means the focused track's lineage); `colour_by: str
+  = "measurement"` (`"measurement"` or `"none"`); `min_cycle_steps: int | None
+  = None`; `msd_min_steps: int | None = None`; `max_lag_steps: int | None =
+  None`; `table_start: str = ""`; `table_fate: str = ""`; `table_search: str =
+  ""`; `focus: tuple[str, int] | None = None` (a well and a `track_id`);
+  `frame: str | None = None` (the timepoint token under the viewer's
+  scrubber). `to_config()` returns exactly these as JSON types and
+  `from_config(d)` reads them, ignoring unknown keys and falling back to the
+  default for a missing or mistyped one. Three more fields are not stored and
+  are left out of `to_config`: `data: dict[str, WellData] | None = None` (what
+  the last collection returned), `hits: list = []` (what the last draw left
+  for picking) and `request: int = 0` (the collection counter).
+- *Steps.* Every length of time the user enters is stored as a whole number of
+  *steps* (frame intervals elapsed), per decision 17. A track's length in
+  steps is its last timepoint index minus its first (§9.1's timepoint index),
+  which is `span_frames` minus one. `time_compute.py` holds `DEFAULT_HOURS =
+  {"min_steps": 2.0, "msd_min_steps": 5.0, "max_lag_steps": 10.0,
+  "min_cycle_steps": 4.0}` and `DEFAULT_STEPS = {"min_steps": 4,
+  "msd_min_steps": 10, "max_lag_steps": 20, "min_cycle_steps": 8}`;
+  `steps_from_hours(hours, interval_hours) -> int` is `max(0, round(hours /
+  interval_hours))`; `resolve_steps(stored, key, interval) -> int` returns
+  `stored` when it is not `None`, else `steps_from_hours(DEFAULT_HOURS[key],
+  interval.hours)` when the interval is known, else `DEFAULT_STEPS[key]`. A
+  box shows `steps × interval.hours` with one decimal and the suffix ` h` when
+  the interval is known, and the step count with the suffix ` frames` when it
+  is not; it steps by one step.
+- *Hours.* `time_compute.py::well_hours(timepoints, hours_by_token, interval)
+  -> list[float] | None` gives, for the well's ordered timepoint list, the
+  hours since the well's first timepoint: `hours_by_token[t] −
+  hours_by_token[timepoints[0]]` when the per-cell rows carry a
+  `timepoint_hours` for every timepoint; else `index × interval.hours` when
+  row C5 returned an interval; else `None`. With `None` the page works in
+  frames: x is the timepoint index, the axis says `Frame`, durations are steps
+  and their axes say `frames`. A duration (a track's length, a cycle) is
+  always the hours of its last timepoint minus the hours of its first.
+- *Groups and wells.* The selected wells and their groups come from
+  `review.data.data_loading.plot_group_well_lists(ctx, fallback_to_all=True)`,
+  the call the Nanowells page's `page_groups` rests on (read
+  `review/features/nanowell/controller.py::page_groups` for the shape of what
+  it returns and copy that use; the Tracking package may not import the
+  Nanowells package). A group's colour is
+  `review.core.selection_controller.sel_color(ctx, group)`.
+- *Well status.* `collect.py::well_status(well_tracks) -> WellStatus(kind,
+  reason)` reads row C3's `WellTracks`. `kind` is `"usable"` when one or more
+  fields are `tracked` or `unverified`; `"stale"` when the well has a record
+  and every field that was tracked is `stale`; `"unreadable"` and
+  `"untracked"` as the store says; `"failed"` when the well has a record and
+  no field was tracked. `reason` is the phrase used in notices and captions:
+  `not tracked in this run` (untracked); `tracks are out of date` (stale); the
+  store's own reason (unreadable); for failed, `tracking failed (<text>)` or
+  `tracking skipped (<text>)`, where `<text>` is the first line, cut at 80
+  characters, of the `error` or `reason` of the first field in the record
+  whose status is `failed`, else `skipped`. This needs the record on
+  `WellTracks`; row C3 exposes it as `WellTracks.record` (the dict
+  `read_record` returned, or `None`). A *usable well* is one whose kind is
+  `usable`; only usable wells are drawn, and only their `tracked` and
+  `unverified` fields.
+- *Inclusion* (decision 18). `collect_wells` computes, per cell, `included =
+  review.data.data_loading.df_included_mask(rows, include_gate=True)`, the
+  mask the sibling pages use. An excluded cell keeps its row, so every track
+  keeps its structure. Its measurement is not drawn (Traces and Lineage treat
+  it as missing). A step is used for speed, paths and displacement only when
+  the cell and its predecessor are both included. A track's straightness, path
+  and net distance are read from the per-track table only when all its cells
+  are included, and are empty otherwise. A track none of whose cells is
+  included is left out of every count on the page. Cycle length and divisions
+  are structure and are not changed by exclusion, apart from that last rule.
+- *Cells of no track.* After corrections a cell can be in the per-cell table
+  and in no track (a deleted cell, or a cell of a track deleted under decision
+  8a). `collect_wells` drops rows whose `track_id` is empty, so such a cell is
+  in no view, no count and no caption; it is still in Share ▸ Save cell
+  data…'s file only if it has a `track_id`, by that export's
+  `required_columns`. A daughter that became a start under decision 8a is an
+  ordinary track whose `start` is `appeared`.
+- *Redraw entry points.* `controller.tr_recompute(ctx)` collects again off the
+  GUI thread and then draws; every band control and every hook calls it.
+  `controller.tr_redraw(ctx)` draws the current view from `state.data` without
+  collecting; the Appearance controls, the plot-theme change and the
+  descriptor's `redraw` hook call it. `controller.tr_refresh_well(ctx, well)`
+  is what row L10's `apply_track_ops` and `withdraw_track_ops` call after they
+  have written the file, dropped the store's memo for the well and
+  re-projected its columns: it removes `well` from `state.data`, calls
+  `tr_recompute(ctx)`, and when that collection lands it clears the focus if
+  the focused track is no longer in the well's table (closing the viewer) and
+  otherwise calls the viewer's `set_track` again with the same well, track and
+  timepoint so its frames are rebuilt. Nothing else refreshes the page after
+  an edit.
 
-**J4 — Traces.** `traces_compute.py::collect_traces(frames_by_well, *,
-column, x_mode ("time" | "since_birth"), min_frames, whole_movie_only,
-born_only, max_lines, seed) -> TracesData` with per-track `(x, y)` arrays
-keyed `(well, track_id)`, per-well mean curves, per-group mean-of-wells
-curves, and counts `n_tracks, n_drawn, n_filtered_short, n_filtered_other`.
-`since_birth` uses each track's first timepoint index and only tracks whose
-`start` is `born`. Sampling above `max_lines` is seeded and stable for a
-given selection; means use every track. `collect.py` reads rows one well at
-a time through `review.data.data_loading.get_rows` off the GUI thread
-(`core.worker_bridge.run_off_thread`). *Tests:* pure: exact `(x, y)` of a
-named track in both x modes; the group curve equals the mean of the two
-wells' curves, not of the pooled tracks (J9's fixture); `max_lines=3` on ten
-tracks draws three, the same three twice, and the counts say 3 of 10; a
-filter's count equals the tracks it removed. Page: the renderer drew one
-line per returned track (assert line data). *Break it:* align
-`since_birth` on the track's first row in the frame instead of its first
-timepoint, on a frame that is not time-sorted.
+**Test conventions for this section.** Tests of the feature are
+`tests/test_tracking_*.py`. They run in the fast lane and join no gated roster
+in `tests/_lanes.py`; only `test_tracking_fits_a_phone.py` joins
+`UI_LANE_FILES` (row J12), because every other file asserts what was computed
+or drawn, which is behaviour CI must run. Page tests build through
+`tests/_minimal_shell.py::build_page(qtbot, "Tracking", tracked.out_dir)`,
+which calls the registry's real `build(ctx, frame)`; collection is off the GUI
+thread, so a page test waits with `qtbot.waitUntil(lambda:
+ctx.state.feature_slice("tracking").data is not None)` before asserting. A
+test that needs images sets `ctx.state.dataset.in_dir = tracked.root / "in"`
+by hand, as `tests/test_scatter_cell_popup.py::plate_ctx` does, because the
+minimal shell's `load_dataset` leaves it `None`. Every "Break it" is made on
+HEAD and must produce an `AssertionError` whose message shows the wrong value
+(CLAUDE.md §7.7 #2); `scripts/prove_guard.sh` cannot be used, because the
+feature does not exist on the base branch.
 
-**J5 — Lineage.** `lineage_compute.py::layout_lineage(table, root_track_id)
--> LineageLayout` with, per track, `y` (leaf order by depth-first walk,
-parents centred over daughters), `x0, x1` (first and last timepoint) and the
-fork connectors. Colour values per cell come from the chosen column. A
-lineage with more leaves than a limit is drawn compressed with a note, per
-DESIGN.md. *Tests:* J13's two-generation lineage: exact leaf order, parent
-`y` equal to the mean of its daughters', fork at the division timepoint.
-*Break it:* assign `y` in track-id order.
+**J13 — the test dataset (do this first).** *Depends on:* C1, C2, C7, C9, H1
+(the writers and derivers it calls). *File:*
+`tests/fixtures/tracked_dataset.py`. It does not build on
+`tests/fixtures/mini_dataset.py` or `dataset_builder.py`: neither writes an
+`in/` and `out/` layout, real label images, positions or more than three
+timepoints. The layout it writes is the one
+`tests/_page_datasets.py::image_plate` writes, which Review is known to load.
 
-**J6 — Divisions.** `divisions_compute.py`: `cycle_lengths(table, units) ->
-per-well arrays`, `divisions_over_time(table, cells) -> per-well cumulative
-divisions per starting cell`, `fraction_divided(table) -> per-well`, and
-`cycle_counts(table) -> (n_complete, n_born)`. The caption reads
-"*n* complete cycles of *m* cells born" and, when `n < m/2`, "Most cycles
-were cut off by the end of the movie, so these lengths are biased short."
-*Tests:* exact values on J13; the bias sentence appears at 1 of 4 and not at
-3 of 4; a well with no complete cycle is drawn as "no complete cycle", never
-as zero (CLAUDE.md §7 #3). *Break it:* include tracks present at the first
-frame in cycle lengths.
+`build_tracked_dataset(dest, *, wells=("A01", "A02", "B01"), fovs=("001",
+"002"), n_timepoints=12, gap_fov="002", gap_index=6, copies=None, stale=(),
+untracked=(), failed=(), with_images=False, pixel_size_um=None, edits=None) ->
+TrackedDataset`. `dest` is the dataset's root; Review loads `dest / "out"`.
+`TrackedDataset` is a frozen dataclass with `root`, `out_dir` (`root /
+"out"`), `in_dir` (`root / "in"`), `wells`, `timepoints` and `expected` (the
+dictionary described below). `copies` defaults to `{"A02": 10}`.
 
-**J7 — Motility.** `motility_compute.py` wraps H2 for the selection: per-well
-medians of speed and straightness, MSD per group as the mean of wells' MSD
-curves, and origin-centred paths (sampled as Traces). Tracks under
-`min_frames` are excluded from MSD and counted in the caption. *Tests:*
-exact values on a straight-line and a stationary track; the caption count.
-*Break it:* pool tracks across wells for the group curve.
+*Timepoints.* `n_timepoints` tokens thirty minutes apart, `f"{i // 2:02d}h{(i
+% 2) * 30:02d}m"`: `00h00m`, `00h30m`, … `05h30m` for twelve.
+`util.timepoint.parse_hours` reads them as 0.0, 0.5, … 5.5, and the per-cell
+`timepoint_hours` column holds those numbers.
 
-**J8 — Table.** A sortable table of the per-track table in display units for
-the selection, through the app's existing table widget for such views (find
-the one Nanowells' or Stats' table view uses; do not build a new widget).
-Save ▸ Data writes exactly those rows as CSV through the helper the other
-pages use. *Tests:* export to a temp file and read it back: row count equals
-tracks in the selection, values in display units with unit-bearing headers.
-*Break it:* export the unconverted table.
+*The script.* One block of 64 rows by 64 columns holds nine nuclei; a well
+with `copies[well] = k` repeats the block `k` times side by side (field shape
+`(64, 64 * k)`), copy `c` shifted `64 * c` columns and its nucleus ids raised
+by `10 * c`. Each nucleus is a 5 × 5 square of its id in the label image
+(`area_px` 25), centred on the position given. Timepoint indices are
+inclusive.
 
-**J9 — the well is the unit.** Enforced in each `*_compute.py` by taking
-group values over per-well values. *Tests:* the J13 `A01`/`A02` case in
-Traces, Divisions and Motility: the drawn group value equals the mean of the
-two wells' values and differs from the pooled value by a stated amount.
-*Break it:* pool in any one of the three.
+| Nucleus | Indices | Centre (row, col) at index `i` | Linked from | What it is |
+|---|---|---|---|---|
+| 1 | 0 to 11 | `(8, 8 + 2 * i)` | itself | whole movie, straight line, 2 px a step |
+| 2 | 0 to 3 | `(24, 12)` | itself | divides after index 3 |
+| 3 | 4 to 7 | `(20, 12)` | 2 at index 3 | born, divides after index 7 |
+| 4 | 4 to 11 | `(30, 12)` | 2 at index 3 | born, present at the end |
+| 5 | 8 to 11 | `(17, 12)` | 3 at index 7 | born, present at the end |
+| 6 | 8 to 11 | `(23, 12)` | 3 at index 7 | born, present at the end |
+| 7 | 0 to 5 | `(40 − 7 * i, 40)` | itself | ends at row 5, inside the edge margin of 15: left the field |
+| 8 | 0 to 6 | `(44, 24)` | itself | stationary, ends mid-field: lost |
+| 9 | 3 only | `(44, 44)` | nothing | a track of one cell |
 
-**J10 — picking and Saved Plots.** A pick on a Traces line, Lineage branch,
-Motility path or Table row sets `state.focus = (well, track_id)`, emits one
-bus event, and every view highlights it. `view_state_io.py`
-(`snapshot_tracking`, `apply_tracking`, `reset_tracking`, as Scatter's)
-carries view, column, x mode, filters, focus. *Tests:* fire a real
-matplotlib pick event on the canvas of the built page and assert the state
-and that the Lineage view's root changed; snapshot, reset, apply, and assert
-every field came back. *Break it:* leave `focus` out of the snapshot.
+In a field with no gap, decision 5's numbering gives, for the first field of a
+well with one copy: nucleus 1 is track 1, nucleus 2 track 2, nucleus 7 track
+3, nucleus 8 track 4, nucleus 9 track 5, nucleus 3 track 6, nucleus 4 track 7,
+nucleus 5 track 8, nucleus 6 track 9. Track 2's lineage is tracks 2, 6, 7, 8
+and 9: three generations, two divisions; tracks 6, 7, 8 and 9 are born and
+only track 6 is a complete cycle (one of four). The field named by `gap_fov`
+has no label image, no cells and no rows at index `gap_index`, so the step's
+rule (decision 8) splits its tracks there: the link table the fixture builds
+has no link across the gap, and its record lists the gap. `gap_fov=None`
+writes no gap.
 
-**J11 — style.** Every redraw ends with
-`core.plot_style.apply_export_style_to_current(ctx, fig, canvas)`;
-`_style_facets.py` as Spatial's. *Tests:* the properties-panel tests named
-in J2, plus one that toggles a Properties option and asserts the Tracking
-figure changed. *Break it:* remove the call.
+*Values.* `gfp_mean_intensity` of a cell is `base(well) + 10 * index + n`,
+with `n` the script's nucleus number (1 to 9, the same in every copy) and
+`base` 100 for the first well, 300 for the second, 200 for the third and 100
+more for each further well. `dapi_mean_intensity` is 50. With the default
+wells, at index 0 the nuclei present are 1, 2, 7 and 8 (mean `n` 4.5), so the
+mean over tracks of `A01` is 104.5 and of `A02` 304.5; the mean of those two
+wells is 204.5, and the mean over their pooled tracks, `A02` having ten times
+as many, is 286.32 (to two decimals). Row J9 uses that pair.
 
-**J12 — phone and every-page.** Declare the phone form where built
-(`widgets.form_registry.declare`); the viewer goes below the figure on a
-phone. Add a `"tracked"` dataset to `tests/_page_datasets.py::DATASETS`
-built by J13 with images, and a `prepare` step that focuses a track so the
-viewer is on screen; untracked datasets list Tracking in the `EMPTY` dict of
-`tests/test_every_page_renders.py`. Add
-`tests/test_tracking_fits_a_phone.py` for what appears only after a press:
-the viewer panel, the Controls sheet, the corrections summary (CLAUDE.md
-§7.10). *Run:* `scripts/test.sh tests/test_every_page_renders.py -m ""`
-locally (about 19 minutes; it never runs in CI) and say so in the PR body.
-*Break it:* give a control a fixed width of 300 px; the phone test fails.
+*Files written, per well not in `untracked`:* the per-cell CSV
+`out/measurements_<WELL>.csv` with the columns `image_plate` writes plus
+`shape_centroid_row`, `shape_centroid_col` (the centres above) and `area_px`;
+`out/<WELL>_out.zip` holding one real label TIF per field and timepoint, named
+as `image_plate` names them (`exp_DAPI_<WELL>_<FOV>_<TP>_labels.tif`), always,
+because the key (decision 3) is computed from those members;
+`out/pipeline_info.json` with the keys `image_plate` writes (`schema`,
+`separator`, `schema_fields`, `well_index`, `channel_index`, `fov_index`,
+`tp_index`, `nuclear_token`, `fluor_tokens`, `available_timepoints`,
+`available_fovs`); and `out/tracks/` written by
+`pipeline.track_tables.write_well_tracks(tracks_dir, well, links, table,
+record)`, where `links` is the hand-built link table passed through
+`derive_track_columns` and `add_positions` (drift zero at every timepoint),
+`table` is `track_table(links, field_shape_by_fov=…, gaps_by_fov=…)` with its
+default `edge_margin_px`, and `record` is built by the fixture's
+`_record(...)` with exactly the keys of §5.3: `format_version`
+(`RECORD_FORMAT_VERSION`), `well`, `timepoints`, `provenance` (`mode`
+`"pretrained"`, `model` `"fixture"`, weights hash `"0" * 20`, Trackastra
+version `"0"`, `drift` true, frame interval 30 minutes), `parameters`,
+`columns` (`describe_columns()`), and per field `status` `"tracked"`, its
+timepoints, its gaps, zero drift per timepoint, `shape_px`, its counts and its
+`labels_digest` from `field_digests(out_zip_path, schema)`. Untracked wells
+get the CSV and zip and no `out/tracks/` files. For a well in `stale`, one
+label member of every field is rewritten with different bytes after the tracks
+are written. For a well in `failed`, the record's fields all have `status`
+`"failed"` with `error` `"out of memory"` and no links file is written
+(decision 15). `with_images=True` adds `in/<WELL>.zip` with one raw TIF per
+channel, field and timepoint, and `_tophat` members in the out zip, as
+`image_plate` does; each image is 100 everywhere and `1000 + 100 * index`
+inside each nucleus's square, so a cell brightens by a known amount.
+`pixel_size_um` writes an acquisition record with that calibration through
+`util.acquisition_record.new_record` and `write_record` into the folder row H4
+reads it from. `edits` maps a well to a list of operations and is appended
+with `review.persistence.track_edits.append_ops` (row L1), imported inside the
+function so the fixture works before that row exists; rows K2 and L use it,
+and the fixture's own test does not.
+
+*`expected`* holds, per well, what the tests assert without recomputing it:
+the track id of each `(fov, nucleus)` for copy 0, the lineage of track 2, each
+track's `start` and `fate`, the well's track count, and the number of born and
+complete tracks.
+
+A `tracked_dataset` fixture in `tests/conftest.py` calls the builder with
+`tmp_path` (a plain, non-autouse fixture may; CLAUDE.md §2 rule 4 is about
+autouse fixtures) and returns the `TrackedDataset`.
+
+*Tests* (`tests/test_tracking_fixture.py`): read the files back with
+`read_links`, `read_table` and `read_record` and assert, for `A01` field
+`001`, the nine track ids above, `start` and `fate` of each
+(`first_frame`/`present_at_end` for track 1, `first_frame`/`divided` for 2,
+`first_frame`/`left_field` for 3, `first_frame`/`lost` for 4,
+`appeared`/`lost` for 5, `born`/`divided` for 6, `born`/`present_at_end` for
+7, 8 and 9), `cycle_frames` 4 for track 6 and empty elsewhere; for field
+`002`, that nucleus 1 is two tracks whose fate and start are `before_gap` and
+`after_gap`; that `A02` has ten times the tracks of `A01`; that
+`review.data.track_store.load_well_tracks(out_dir, "A01")` reports every field
+`tracked`, a `stale` well every field `stale`, an `untracked` well
+`untracked`. *Break it:* write the label members after computing the digest
+from different bytes; the `tracked` assertion fails with `stale`.
+
+**J1 — the page exists.** *Depends on:* J13, C3, C4, C5, H4. *Files:* the
+package; `review/features/registry.py`; `widgets/icons.py` only if the icon
+below is refused.
+
+The descriptor, in full, beside the Nanowells one and built with that file's
+helpers (`_lazy_build`, `_lazy_hook`, `_lazy_state`, `_MAIN`), every target
+named as a string so the registry imports nothing of the package at module
+scope:
+
+```
+FeatureDescriptor(
+    name="Tracking", group="Assays", on_phone=True, icon="move",
+    style_facets=_lazy_state("review.features.tracking._style_facets", "style_facets"),
+    rail_sections=_MAIN,
+    build=<lazy: review.features.tracking.tab_view.build_tracking_tab>,
+    lazy_only=True,
+    states=(StateSpec("tracking", <lazy: review.features.tracking.state.TrackingState>),),
+    on_activate=<lazy: controller.tr_on_activate>,
+    on_dataset_loaded=<lazy: controller.tr_on_dataset_loaded>,
+    on_selection_changed=<lazy: controller.tr_on_selection_changed>,
+    on_channel_changed=<lazy: controller.tr_on_channel_changed>,
+    redraw=<lazy factory returning controller.tr_redraw>,
+    view_state_io=<lazy factory returning (snapshot_tracking, apply_tracking)>,
+    per_well_selection=True,
+    services={"tracking.show_track": <lazy: controller.show_track>,
+              "tracking.track_of": <lazy: controller.track_of>},
+)
+```
+
+It passes no `persistence`, `parent`, `plate_drag_source`,
+`fold_change_scope_factory`, `plot_card_decorator`, `observations`,
+`single_well_selection`, `subtab_inset` or `sheet`, and leaves `removable` at
+its default of true. `rail_sections=_MAIN` is what gives the page the rail's
+plate. `"move"` is a glyph `widgets/icons.py::_GLYPHS` already has and no rail
+page uses; `tests/test_rail_sections_are_declared.py` requires a top-level
+page's icon to be one of that dictionary's glyphs.
+
+*The page's settings are not written to the dataset's persistence file.* There
+is no `review/persistence/tracking.py`, no `persistence=` on the descriptor
+and no entry in `review/persistence/reset_scopes.py`. `TrackingState` starts
+at its defaults on every dataset load (`tr_on_dataset_loaded` replaces the
+slice's stored fields with a fresh `TrackingState`'s) and travels only with a
+Saved Plot, through `view_state_io` (row J10). There is no `reset_tracking`:
+`review/persistence/view_state.py` has no place to register one.
+
+`build_tracking_tab(ctx, parent)` follows `build_nanowell_tab` in this order:
+`make_plot_area(parent)`; `build_view_bar(ctx, state.view)` (a `QTabBar` with
+object name `PlottingSubTabs`, one tab per view with the view key as its tab
+data, registered as `_tr_view_bar` and with
+`review.core.app_shell_view.register_page_tabs(ctx.window, "Tracking", bar)`;
+changing tab calls `controller.set_view`); `ControlBand(plot_area)`;
+`Binder(controls.TrackingStore(ctx))` registered as `_tr_binder`;
+`render_band(band, SPECS, binder, …)`; the Display page, made with
+`review.core.inspector_panels.make_popover_button("Display", band, ctx=ctx,
+root=True)` as Nanowells makes its own, holding the Appearance controls of row
+J4; the band's actions, in this order: *Correct tracks…* (built and wired by
+rows L5 and L6; row J1 builds nothing for it), then the Share button from
+`build_plot_save_menu(ctx, band, card_key="_tr_card", data_label="Save track
+table…", data_cb=<row J8's export>, data_tooltip="Save the table of tracks for
+the selected wells, as the Table view lists it.", cells_cb=lambda:
+export_cell_data_from(ctx, cell_scope, unavailable="There are no tracked cells
+in the selected wells."))`, then `make_style_button(ctx, band, "tracking")`,
+then `review.core.band_fixed_actions.finish_band(band)`; a
+`widgets.notice.Notice` built hidden and registered as `_tr_notice` (row J3
+fills it); the status label, a word-wrapped `QLabel` with the property
+`textRole` set to `"help"`, registered as `_tr_status`; a `PlotCard`
+registered as `_tr_card`, its figure as `_tr_fig` and its canvas as
+`_tr_canvas`; `apply_plot_card_decorators(ctx, card, "Tracking")`;
+`card.plotThemeChanged` connected to `tr_redraw`;
+`card.canvas.mpl_connect("button_press_event", …)` (row J10); the table widget
+of row J8, registered as `_tr_table`; a `QStackedWidget` holding the card and
+the table, which is what `wrap_with_empty_state(ctx.window, host, icon="move",
+reason=controller.tracking_empty_reason)` wraps; and the registrations
+`_tr_refresh_controls` and `_tr_page_visible` (`plot_area.isVisible`), as
+Nanowells registers its own.
+
+`cell_scope_compute.py::cell_scope(ctx)` is modelled on
+`review/features/nanowell/cell_scope_compute.py::cell_scope` and returns
+`scope_from_ctx(ctx, plot="Tracking", wells=<the usable wells of the
+selection>, timepoints=(), include_gate=True, tp_fallback=False,
+required_columns=("track_id",), notes=(…))`. So Share ▸ Save cell data… writes
+every included cell that is in a track, at every timepoint, of the selected
+wells that have usable tracks, with every column of the loaded rows, the
+joined track columns among them. It does not follow the view's filters
+(shortest track and the rest); its note says so: `Every cell that is in a
+track, at every timepoint. The page's track filters do not apply to this
+file.`
+
+*Tests* (`tests/test_tracking_page.py`): build through `build_page(qtbot,
+"Tracking", tracked.out_dir)` on `build_tracked_dataset(dest, wells=("A01",),
+fovs=("001",), gap_fov=None)` with `min_steps` set to 0, wait for the
+collection, and assert that the figure registered as `_tr_fig` holds a line
+whose `gid` is `"track:A01:1"` and whose y data are `[101, 111, 121, …, 211]`
+(track 1's twelve values), and that the tab bar's texts are the five view
+names in order. Through the real `ReviewApp`, the page is covered by
+`tests/test_app_smoke.py::test_no_tab_builder_raised_while_draining` (slow
+lane; run that one file with `scripts/test.sh tests/test_app_smoke.py -m ""`).
+In `tests/test_tracking_cell_scope.py`: `cell_scope(ctx).required_columns ==
+("track_id",)` and its `wells` are the usable wells only, on a dataset with
+one untracked well. *Break it:* raise inside `build_tracking_tab`; the page
+test fails on the missing figure, and the smoke test on its log line. Pass
+`timepoints=("00h00m",)` in the scope; the scope test fails.
+
+**J2 — rosters.** *Depends on:* J1; the README heading of row G1 is committed
+with this row (decision 20). Each roster below gains the entry shown, exactly.
+
+| Roster | Entry |
+|---|---|
+| `review/core/app_state.py::_FEATURE_STATE_OWNERS` | `"tracking": "Tracking"` |
+| `review/core/plot_style.py::_FIG_PREF_KEY_MAP` | `("_tr_fig", "tracking")` |
+| `review/core/selection_controller.py::_EXTRA_REP_MIRROR_TABS` | `"Tracking"` added to the frozenset |
+| `review/core/selection_controller.py::_GROUP_EDIT_FOLLOWERS` | `"Tracking"` appended |
+| `review/core/plot_card_actions.py::_CARDS` | `("_tr_card", "tracking.png")` |
+| `review/features/export/properties_view.py::_FIGURE_OWNING_FEATURES` | `("_tr_fig", "Tracking")` (the tuple is widget key, then feature name) |
+| `review/features/export/style.py`, the scope mapping that holds `"nanowell": ("_nw_fig", "_nw_canvas", "nanowell_figure")` | `"tracking": ("_tr_fig", "_tr_canvas", "tracking_figure")` |
+| `ui/help_topics.py::SECTION_BY_PAGE` | `"Tracking": "Tracking"`, with the heading `### Tracking` added to `_Docs/Markdowns/README_WellViewer.md` under `## Review mode — exploring results` in the same commit |
+| `scripts/profile_build.py::README_SECTION_FEATURES` | `"Tracking": "Tracking"` |
+| `profiles/full.toml` | a `[[feature]]` table with `name = "Tracking"`, `paths` listing every path in §5.11's first table, `tests = ["tests/test_tracking_*.py"]`, and a comment above it saying what stays in every build and why, as the Nanowells entry has |
+| `tests/_spec_pages.py::SPEC_PAGES` | `"review.features.tracking.controls": (_tracking_page, _tracking_views, lambda ctx: ctx.widgets.get("_tr_binder"), _tracking_quiet)`, the four helpers written beside the Nanowells ones and doing for Tracking what `_nanowell_page`, `_nanowell_views` and `_nanowell_quiet` do for Nanowells, on J13's dataset |
+| `tests/test_a_page_has_the_three_fixed_actions.py::PAGES` | `"Tracking": ((False, True, False), True)`, the row Spatial has; read that file's docstring for what each flag asserts and correct the row to what the built page has if the test says otherwise |
+| `tests/test_plot_save_menu.py::PLOT_TAB_VIEWS` | `"tracking/tab_view.py"` |
+| `tests/test_export_menu_acts_on_its_own_card.py::_TAB_VIEWS` | `"review/features/tracking/tab_view.py"` |
+| `tests/test_labels_are_sentence_case.py`, the list of pages that names `"Nanowells"` | `"Tracking"` |
+| `tests/test_rail_sections_are_declared.py`, the parametrised rows that hold `("Nanowells", {"_sidebar_main_frame"}, 1)` | `("Tracking", {"_sidebar_main_frame"}, 1)` |
+| `tests/test_properties_panel_redraws.py`, the list `["Spatial", "Multivariate", "Response Curves"]` | `"Tracking"`, if that test's fixture can build the page on its dataset; otherwise row J11's own test stands in for it and the reason is written at the list |
+| `tests/visual/render_views.py` | after the Spatial block, `if goto(app, rev, "Tracking"): grab(w, "27-tracking", "…")` with that file's caption convention |
+| `tests/test_feature_removal.py`, `tests/test_feature_profile.py` | row J14 |
+
+`tests/test_review_bands_fit_one_row.py` is **not** joined, and the reason is
+written as a comment at its list: the Traces band holds five controls and
+wraps to two rows at 1440 px, which the design accepts (`DESIGN.md` §11.11),
+and the Nanowells page is not in that list either. `review/persistence/` gains
+nothing (row J1), so the profile's `paths` name no persistence module.
+
+*Tests:* the existing guards over those rosters
+(`test_feature_slice_names.py`, `test_figure_pref_keys.py`,
+`test_properties_panel_keys.py`,
+`test_every_properties_figure_declares_its_facets.py`,
+`test_every_spec_module_is_walked` in the spec-pages tests,
+`test_a_page_has_the_three_fixed_actions.py`, `test_plot_save_menu.py`,
+`test_export_menu_acts_on_its_own_card.py`,
+`test_labels_are_sentence_case.py`, `test_rail_sections_are_declared.py`) pass
+with Tracking present. One test is added,
+`tests/test_tracking_is_wired_everywhere.py`: it takes the page's name, state
+slice and widget keys from the feature registry's `Tracking` descriptor and
+from `tab_view.py` (never from a second list), imports each production roster
+in the table above, and asserts the exact entry is in it, failing with the
+roster's qualified name. *Break it:* delete the `_CARDS` entry; the test fails
+naming `review.core.plot_card_actions._CARDS`.
+
+**J3 — states.** *Depends on:* J1, C3. *Files:* `controller.py`, `collect.py`,
+`caption_compute.py`, `tab_view.py`.
+
+`tracking_empty_reason(ctx) -> EmptyReason | None`
+(`review.core.ui_helpers.EmptyReason(title, hint)`; the wrapper shows "No
+dataset" itself and does not consult this function without one). It returns,
+first match:
+
+1. No file matches `out/tracks/*_record.json` in the dataset:
+   `EmptyReason("This dataset has no tracks", "Tracks are made by a remote run
+   with Track cells ticked on the Analyze form. Nanowell runs are not
+   tracked.")`. This is a directory listing and loads nothing.
+2. `state.data` is `None` (no collection has landed): `EmptyReason("Reading
+   tracks…", busy=True)`.
+3. No selected well is usable, one or more selected wells are `stale`, and no
+   selected well is `failed`, `unreadable` or `untracked`: `EmptyReason("The
+   tracks are out of date", "These tracks were made from earlier segmentation
+   masks, so they no longer describe the plate's cells. Run the plate again
+   with Track cells ticked to draw this page.")`. The hint carries no date:
+   nothing on disk records when the plate was segmented again.
+4. No selected well is usable, otherwise: `EmptyReason("None of the selected
+   wells has tracks", hint)`, where `hint` is `Tracked wells in this dataset:
+   <names>.` followed by one sentence per selected well, at most three,
+   `<WELL>: <reason>.` (the reasons of *Well status* above), and `And <k>
+   more.` when there are more. `<names>` is the wells that have a record file,
+   in plate order, joined with `, `, cut after twelve with ` and <k> more`.
+5. Otherwise `None`: the page draws.
+
+Stale tracks draw nothing in any state: a stale field's rows are already
+dropped by the store, and a stale well is never usable.
+
+**Partly tracked.** When the page draws and `k` of the `n` selected wells are
+not usable, four things say so, each built by a function in
+`caption_compute.py`:
+
+- the notice (`_tr_notice`, severity `Notice.ATTENTION`, no action button,
+  shown; hidden when `k` is 0): lead `<k> of <n> selected wells have no
+  tracks.` (`1 of <n> selected wells has no tracks.` for one), text `<WELL>:
+  <reason>.` for each, at most five, then `And <j> more.`, then `The figures
+  are drawn from the other <n − k>, and say so.` The design's *Show the run
+  log* action is not built: Review has no record of which run log belongs to a
+  loaded dataset.
+- the status line starts `<n − k> of <n> selected wells in <g> groups` in
+  place of `<n> wells in <g> groups`;
+- the figure's first caption line, drawn in the warning colour (row J11): `<k>
+  of <n> selected wells are not drawn: <WELL> (<reason>), ….` followed, for
+  each group with fewer usable wells than it has, by ` <group> is drawn from
+  <a> of its <b> wells.`;
+- the group's own label under its column or at its panel head gains the line
+  `<a> of <b> wells`.
+
+The corrections notice (returned edits, with *Apply* and *Discard*) is row
+L7's and is a separate widget: `widgets.notice.Notice` has one action button,
+so it cannot carry two.
+
+*Tests* (`tests/test_tracking_states.py`): pure tests of `well_status` on
+hand-made `WellTracks` for each kind, asserting `reason` exactly, with the
+failed case reading `tracking failed (out of memory)` from J13's `failed=`
+record. Page tests through `build_page`: `untracked=` every well gives title
+and hint 1 exactly; `stale=("A01",)` with `A01` selected gives 3; `A01`
+selected with `untracked=("A01",)` and `B01` tracked gives `None of the
+selected wells has tracks` and the hint `Tracked wells in this dataset: A02,
+B01. A01: not tracked in this run.`; with `A01`, `A02`, `B01` selected and
+`failed=("B01",)`, the notice's lead is `1 of 3 selected wells has no
+tracks.`, its text names `B01: tracking failed (out of memory).`, the figure's
+first caption text is `1 of 3 selected wells are not drawn: B01 (tracking
+failed (out of memory)).` plus the group clause, the status label starts `2 of
+3 selected wells`, and no drawn line's `gid` names `B01`. *Break it:* return
+`None` from case 3 (the stale test finds a figure); drop the caption's warning
+line (the partial test fails on the caption text).
+
+**What `collect_wells` returns (used by J4 to J9).**
+`collect.py::collect_wells(ctx, wells, column) -> dict[str, WellData]`, called
+through `core.worker_bridge.run_off_thread` by `tr_recompute` (keep the
+returned bridge on the controller; a result whose request number is not
+`state.request` is dropped). For each well it calls
+`review.data.track_store.load_well_tracks(out_dir, well)` and, for a usable
+well, reads the rows with `review.data.data_loading.get_rows(ctx, well)`, one
+well at a time. `WellData` is a frozen dataclass: `status` (`WellStatus`);
+`timepoints` (the well's ordered tokens); `hours` (`well_hours(...)`, or
+`None`); `interval` (row C5's result, or `None`); `units` (row H4's `Units`);
+`drift_corrected` (the record's provenance `drift`); `table` (the store's
+per-track table with `first_index`, `last_index` and `steps` added, and
+`all_included` and `any_included` per track); `cells` (one row per cell that
+has a `track_id`, with `fov`, `timepoint`, `index`, `nucleus_id`, `track_id`,
+`parent_track_id`, `root_track_id`, `corrected_row_px`, `corrected_col_px`,
+`step_px`, `shape_centroid_row`, `shape_centroid_col`, `area_px`, `included`,
+`track_edited` when the links carry it, and `value`, the chosen column,
+missing where `included` is false or the column is absent). A well that is not
+usable has `status` and nothing else. `column` is `col_for_scatter_axis(ctx,
+state.channel, state.metric)` after the empty defaults are resolved to the
+first options.
+
+**J4 — Traces.** *Depends on:* J1, J3. *Files:* `traces_compute.py`,
+`renderer.py`, `controls.py`, `caption_compute.py`.
+
+*Controls* (band, visible when the view is `traces`; labels exactly):
+`Measurement` (combo; the labels of `metric_options` for the chosen channel,
+default the first; `metric_disabled_reason` greys an option as it does on
+Scatter); `Channel` (combo; `plot_channel_options(ctx)`, default the first;
+disabled, with the tooltip `A shape measurement has no channel.`, when the
+chosen measurement's column does not depend on the channel); `Time axis`
+(segmented: `Acquisition time`, `Since birth`); `Tracks` (combo: `All tracks`,
+`Whole movie only`, `Born in the movie`); `Shortest track` (a steps box as
+defined under *Steps*, key `min_steps`). Display page (Appearance, row J1):
+`Panels` (segmented: `One per group`, `Together`); `Lines drawn at most` (spin
+box, 0 to 5000, default 300); the toggles `Single tracks`, `Well means`,
+`Band: ± SD across wells`, each on by default.
+
+*Compute.* `collect_traces(wells: dict[str, WellData], groups, *, x_mode,
+tracks, min_steps, max_lines, focus=None, min_tracks_for_mean=5) ->
+TracesData`. `groups` is a list of `(name, [wells])`. Per well, each track is
+classified in this order and counted once: `one_frame` (`steps == 0`); `short`
+(`steps < min_steps`); `no_birth` (`x_mode == "since_birth"` or `tracks ==
+"born"`, and `start != "born"`); `not_whole_movie` (`tracks == "whole_movie"`
+and the track's `spans_movie` is false); `excluded` (`any_included` is false);
+else kept. A kept track's points are its cells in timepoint-index order (sort
+by `index`; never rely on the frame's row order): `x` is the well's hours at
+the cell's index (the index itself when hours are `None`), minus, in
+`since_birth`, the hours at the track's first index; `y` is `value` (missing
+stays missing, so the line breaks there). The **well mean** at an `x` is the
+mean of the kept tracks' values present at that `x`; in `time` mode it is
+defined where one or more tracks have a value, in `since_birth` where
+`min_tracks_for_mean` or more do. The **group mean** at an `x` is the mean of
+its usable wells' well means, defined only where every one of those wells'
+means is defined; its spread is the sample standard deviation (`ddof=1`) of
+those well means, and `None` for a group of one well. The **drawn sample**:
+when the kept tracks of the selection outnumber `max_lines`, `max_lines` keys
+are chosen from the sorted list of `(well, track_id)` with
+`numpy.random.default_rng(zlib.crc32("|".join(f"{w}:{t}" for w, t in
+keys).encode()))`, so the same selection draws the same lines; the focused
+track is always drawn in addition. Means use every kept track. `TracesData`
+holds `tracks: dict[(well, track_id), (x, y)]`, `drawn: list`, `well_means:
+dict[well, (x, y)]`, `group_means: dict[name, (x, mean, sd_or_None,
+n_wells)]`, and `counts` with `kept`, `drawn`, `one_frame`, `short`,
+`no_birth`, `not_whole_movie`, `excluded`.
+
+*Draw.* `renderer.draw_traces(fig, data, groups, *, colours, labels, options,
+focus, cursor_x) -> list[Hit]`: one panel per group sharing y, or one panel
+when `panels == "together"`; each drawn track a line with `gid`
+`"track:<WELL>:<track_id>"`, each well mean a line with `gid` `"well:<WELL>"`,
+each group mean a line with `gid` `"group:<name>"` and its band a
+`fill_between` at 30% opacity; widths and the legend entries as `DESIGN.md`
+§3.1; the panel head `<group>` and under it `<w> wells · <t> tracks` (`1
+well`, `1 track`); x label `Time (h)`, `Time since birth (h)`, `Frame` or
+`Frames since birth`; y label `value_column_label(column)`. It returns one
+`Hit(key, xy_pixels, timepoints)` per drawn track for row J10 and ends, as
+every draw function here does, with the caption and
+`apply_export_style_to_current` (row J11).
+
+*Caption* (`caption_compute.traces_caption(counts, …) -> list[str]`, drawn
+inside the figure, warning lines of row J3 first): `All <kept> tracks drawn.`
+or `<drawn> of <kept> tracks drawn: a random sample that stays the same on a
+redraw. The means use all <kept>.`; when anything was left out, `<n> tracks
+left out: <a> one frame long, <b> shorter than <X>, <c> with no birth in the
+movie, <d> not spanning the whole movie, <e> with no included cell.` with zero
+parts omitted and `<X>` written as the box shows it (`2.0 h` or `4 frames`);
+`Thick line: the mean of the group's well means (n = <w> wells). Band: ± SD
+across wells. Thin lines: single tracks.`, with `one well: no spread` in place
+of the band sentence for a group of one; in `since_birth`, `Time since birth
+starts each track at the division that made it. A mean stops where fewer than
+5 tracks of a well remain.` *Status line:* `<n> wells in <g> groups · <T>
+timepoints, 0 to <H> h · <t> tracks in <l> lineages · Click a line to follow
+that cell` (`<T> frames` in place of the hours clause when hours are unknown).
+
+*Tests* (`tests/test_tracking_traces.py`), on `wells=("A01",), fovs=("001",),
+gap_fov=None` unless stated. Pure, on `collect_wells`' output: with
+`min_steps=0`, track 6 is `x = [2.0, 2.5, 3.0, 3.5]`, `y = [143, 153, 163,
+173]` in `time` and `x = [0, 0.5, 1.0, 1.5]` with the same `y` in
+`since_birth`, on a `cells` frame shuffled out of time order first; with the
+default `min_steps` of 4 the kept tracks are 1, 3, 4 and 7 and the counts are
+`one_frame` 1, `short` 4; in `since_birth` with `min_steps=0` the counts are
+`one_frame` 1, `no_birth` 4; `max_lines=3` on the nine tracks of
+`min_steps=0`, one of them excluded as one frame, draws three, the same three
+on a second call, and `counts` says 3 of 8; with `min_tracks_for_mean=5` in
+`since_birth`, `A01` (four born tracks) has no well mean and a well built with
+`copies={"A01": 2}` has one over `x = 0 to 1.5`; a cell with `included` false
+gives a missing `y` at its index and the well mean there is the mean of the
+others. Captions: the two sentences for the default case read exactly `All 4
+tracks drawn.` and `5 tracks left out: 1 one frame long, 4 shorter than 2.0
+h.` Page: after `build_page`, the lines' `gid`s are exactly the four kept
+tracks' and the status label's text is `1 well in 1 group · 12 timepoints, 0
+to 5.5 h · 9 tracks in 5 lineages · Click a line to follow that cell`. *Break
+it:* take the track's first row in the frame as its birth instead of its first
+index (the shuffled since-birth case fails); count a one-frame track under
+`short` (the caption fails); draw the well mean where one track remains in
+`since_birth` (the `min_tracks_for_mean` case fails).
+
+**J5 — Lineage.** *Depends on:* J4 (the collected data), J10 for the focused
+lineage. *Files:* `lineage_compute.py`, `renderer.py`, `controls.py`.
+
+*Controls* (band, view `lineage`): `Lineage` (combo: `Of the focused track`,
+then every lineage of the usable selected wells, largest first, ties by well
+order then root id, each as `<root> in <WELL> (<n> tracks)`, `(1 track)` for
+one); `Colour by` (combo: the Measurement labels, then `None`); `Channel` (as
+Traces). With `Of the focused track` chosen and no track focused, the subject
+is the first entry of that list (the largest lineage).
+
+*Compute.* `layout_lineage(table, root_track_id, x_of_index) ->
+LineageLayout`, on one well's per-track table. Tracks of the lineage are those
+whose `root_track_id` is the root. A track's daughters are the tracks whose
+`parent_track_id` is it, in ascending `track_id`. Leaves (tracks with no
+daughters) take `y = 0, 1, 2, …` in the order of a depth-first walk from the
+root that visits daughters in that order; a track with daughters has the mean
+of its daughters' `y`. `x0` and `x1` are `x_of_index(first_index)` and
+`x_of_index(last_index)`. For each track with daughters there is one
+connector: a vertical segment at the parent's `x1` from the lowest to the
+highest daughter `y`, and for each daughter a horizontal segment at the
+daughter's `y` from the parent's `x1` to the daughter's `x0`. `LineageLayout`
+holds `branches: dict[track_id, (x0, x1, y)]`, `connectors: list[((xa, ya),
+(xb, yb))]`, `leaf_order: list[track_id]`, `generations` (highest `generation`
+minus the root's, plus one), `divisions` (tracks with two or more daughters),
+and `ends` (a count per `fate` of the leaves). `branch_values(cells, layout)
+-> dict[track_id, (x, value)]` gives each branch its cells' values in index
+order; `colour_range(values) -> (lo, hi)` is the 2nd and 98th percentile of
+the lineage's present values (`numpy.nanpercentile`), and `None` when none is
+present.
+
+*Draw.* A branch is a strip coloured per cell by `value` with the map
+Nanowells uses (`MAP_CMAP`; copy the constant's value, do not import the
+package) over `colour_range`, grey where the value is missing or `Colour by`
+is `None`; its id (`#<track_id>`) above its start; the mark at a leaf's end by
+`fate`: `>` for `present_at_end`, a square for `left_field`, `x` for `lost`, a
+short vertical bar for `before_gap`; a dividing branch ends in its connector.
+Legend: `Present at end`, `Left the field`, `Lost`, `Before a gap` (only when
+one is drawn), `Focused track`. The lineage is never compressed (decision 17):
+the row pitch is fixed and the figure's height is `max(base, top + PITCH_IN *
+len(leaf_order))` inches with `PITCH_IN = 0.32`, set through the plot card as
+the Nanowells page sets a taller figure. Title in the figure: `Lineage <root>
+· <WELL> · field <fov>`, the field written as its token.
+
+*Caption:* `Lineage <root> in <WELL> · field <fov>: <n> tracks over <g>
+generations, <d> divisions. Ends: <a> present at end, <b> lost, <c> left the
+field.` (with `, <e> before a gap` when not zero); `A branch is one track; it
+forks where the cell divided. Lost means the link ends: a missed link, a
+missed segmentation, or death, which tracking cannot tell apart.`; `Colour
+runs over the 2nd to 98th percentile of this lineage's values.` (omitted for
+`None`). *Status line:* `The lineage of the focused track · Click a branch to
+open that track`, or `Lineage <root> in <WELL> · Click a branch to open that
+track` when it was chosen from the list.
+
+*Tests* (`tests/test_tracking_lineage.py`): on `A01` field `001`, root 2 with
+`x_of_index = hours`: `leaf_order == [8, 9, 7]`; branch `y` of 8, 9, 6, 7 and
+2 are `0, 1, 0.5, 2, 1.25`; branch 6 is `x0 = 2.0`, `x1 = 3.5`; the connectors
+contain the vertical `((1.5, 0.5), (1.5, 2))` and `((3.5, 0), (3.5, 1))` and
+the horizontal `((1.5, 0.5), (2.0, 0.5))`; `generations == 3`, `divisions ==
+2`, `ends == {"present_at_end": 3}`; `branch_values` of track 6 is `[143, 153,
+163, 173]`; `colour_range` of `[1, 2, …, 101]` is `(3.0, 99.0)`. Caption
+exactly `Lineage 2 in A01 · field 001: 5 tracks over 3 generations, 2
+divisions. Ends: 3 present at end, 0 lost, 0 left the field.` Page: with the
+view set to `lineage` and no focus, the drawn subject is root 2 (the largest
+lineage) and the figure has five artists whose `gid` is `"branch:A01:<id>"`.
+*Break it:* assign `y` in track-id order (the `y` assertions fail); put the
+fork at the daughters' `x0` (the connector assertion fails).
+
+**J6 — Divisions.** *Depends on:* J4. *Files:* `divisions_compute.py`,
+`renderer.py`, `controls.py`.
+
+*Control* (band, view `divisions`): `Shortest cycle counted` (a steps box, key
+`min_cycle_steps`).
+
+*Compute*, each on one well's `WellData`, tracks with `any_included` false
+left out first:
+
+- `cycles(well, min_cycle_steps) -> Cycles(lengths, n_born, n_complete,
+  n_short)`. A *born* track has `start == "born"`. A *complete* cycle is a
+  born track whose `fate` is `divided` (the tracks that have a
+  `cycle_frames`). Its length is the hours of its last timepoint minus the
+  hours of its first (steps when hours are unknown). `n_complete` counts
+  complete cycles **before** the shortest-cycle filter; `n_short` those with
+  `steps < min_cycle_steps`; `lengths` holds the rest.
+- `well_cycle_median(cycles) -> float | None`: the median of `lengths`, and
+  `None`, never 0, when `lengths` is empty.
+- `fraction_divided(well) -> (divided, starting) `: `starting` counts tracks
+  whose `start` is `first_frame`, `divided` those of them whose `fate` is
+  `divided`. The fraction is `None` when `starting` is 0.
+- `divisions_over_time(well) -> (x, y) | None`: a division happens at the
+  dividing track's last timepoint. `y` at each of the well's timepoints is the
+  number of divisions at or before it, divided by `starting`; `x` is the
+  well's hours (or indices). `None` when `starting` is 0.
+- `group_value(values) -> (mean, sd_or_None, n)`: over the wells whose value
+  is not `None`; `sd` is the sample standard deviation, and `None` when `n` is
+  1. This one function is what every bar on the page calls (row J9).
+  `group_curve(curves)` is the mean at each `x` common to all the group's
+  curves.
+
+*Draw.* Three panels, as `DESIGN.md` §3.3. A well with no cycle after the
+filter is drawn as the text `no complete cycle` at its place in the column,
+not as a point; a well with no starting cell is left out of the other two
+panels and named in the caption. Under each group, `<n − short> complete of
+<m> born` and `<divided> of <starting> starting cells`; a group with one
+usable well has no whisker.
+
+*Caption:* `Cell-cycle length counts only cycles seen from one division to the
+next: <n_complete> of <n_born> cells born.` followed, when `n_complete <
+n_born / 2`, by ` Most cycles were cut off by the end of the movie, so this
+estimate is biased short.`; when `n_short` is not 0, `<n_short> cycles shorter
+than <X> left out (most often one division linked as two).` (`1 cycle shorter
+than`); `Bar: the mean of the wells' values, ± SD across wells. Large points:
+wells (cycle length: each well's median). Small points: single cycles.`; `one
+well: no spread` appended for a group of one; `<WELL>: no cell at the first
+timepoint.` for each such well. *Status line:* `<n> wells in <g> groups · <d>
+divisions · The well is the unit: each group's value is taken across its
+wells`.
+
+*Tests* (`tests/test_tracking_divisions.py`): on `A01` field `001`:
+`cycles(well, 0)` gives `lengths == [1.5]`, `n_born == 4`, `n_complete == 1`,
+`n_short == 0`; with the default 8 steps, `lengths == []`, `n_short == 1`,
+`well_cycle_median` is `None`, and the drawn figure holds a text artist `no
+complete cycle` and no point at 0 in that panel; `fraction_divided` is `(1,
+4)`; `divisions_over_time` is 0 before 1.5 h, 0.25 from 1.5 h and 0.5 from 3.5
+h. Caption with the default filter: `Cell-cycle length counts only cycles seen
+from one division to the next: 1 of 4 cells born. Most cycles were cut off by
+the end of the movie, so this estimate is biased short.` and `1 cycle shorter
+than 4.0 h left out (most often one division linked as two).`; on a hand-made
+table with three complete of four born the bias sentence is absent.
+`group_value([2.0, 4.0])` is `(3.0, 1.4142…, 2)` and `group_value([2.0,
+None])` is `(2.0, None, 1)`. *Break it:* count a track present at the first
+frame that divides as a complete cycle (`n_complete` becomes 2); return 0 for
+an empty median (the `no complete cycle` assertion fails); apply the filter
+before counting `n_complete` (the caption reads `0 of 4`).
+
+**J7 — Motility.** *Depends on:* J4, H2, H4. *Files:* `motility_compute.py`,
+`renderer.py`, `controls.py`.
+
+*Controls* (band, view `motility`): `Shortest track` (the same `min_steps` as
+Traces); `Shortest track for displacement` (key `msd_min_steps`); `Longest
+lag` (key `max_lag_steps`, from 1 step to half the selection's longest movie).
+
+*Compute*, per well, tracks with `any_included` false left out first:
+
+- `track_speeds(well, min_steps) -> Series` by `track_id`: over the track's
+  cells whose `step_px` is present, whose predecessor is at the previous
+  timepoint index, and which are included together with that predecessor, the
+  mean `step_px`; tracks with `steps < min_steps` are left out and counted; a
+  kept track with no such step has no speed. Converted for display by row H4
+  (`px/frame`, `px/h`, `µm/h`).
+- `track_straightness(well, min_steps) -> Series`: the table's `straightness`
+  for kept tracks with `all_included`, empty otherwise.
+- `well_msd(well, msd_min_steps, max_lag_steps) -> DataFrame`:
+  `pipeline.track_tables.mean_squared_displacement(cells, max_lag_steps)` on
+  the included cells of tracks with `steps >= msd_min_steps`; its `n_tracks`
+  column is kept in the data and is **not** drawn (`DESIGN.md` §11.9). The
+  group curve is the mean of its wells' `msd` at each lag where every well has
+  one.
+- `paths(wells, groups, max_paths=60, focus=None)`: per group, at most 60 kept
+  tracks, sampled as Traces samples lines (the same seed rule over the group's
+  keys), the focused path added; each path is `(corrected_col_px − its first,
+  corrected_row_px − its first)`, converted for display, broken at a step the
+  rules above do not allow.
+- Group values of speed and straightness are `group_value` (row J6) over the
+  wells' **medians**.
+
+*Draw.* As `DESIGN.md` §3.4: y of the paths panels runs down; each paths
+panel's corner says `<drawn> of <kept> paths`; each path has `gid`
+`"path:<WELL>:<track_id>"`, each small point `gid`
+`"point:<WELL>:<track_id>"`.
+
+*Caption:* `Speed and straightness: <kept> of <all> tracks; <left> shorter
+than <X> left out.`, then ` Displacement: <k2> tracks; <left2> shorter than
+<X2> left out.`; `Paths: 60 per group, each drawn from its own start at the
+cross: a random sample that stays the same on a redraw. y runs down, as in the
+image. Positions are drift-corrected.` (`All paths drawn, each from its own
+start at the cross. y runs down, as in the image.` when none was sampled out);
+`Bar: the mean of the wells' medians, ± SD across wells (n = <w>). Large
+points: wells. Small points: single tracks; n is the number of tracks.` When
+any drawn well's `drift_corrected` is false the caption's and the status
+line's clause is `Positions are not drift-corrected` / `positions are not
+drift-corrected` instead. *Status line:* `<n> wells in <g> groups · positions
+are drift-corrected · Click a path to follow that cell`.
+
+*Tests* (`tests/test_tracking_motility.py`): on `A01` field `001` with the
+default 4 steps: speeds in `px/frame` are `{1: 2.0, 3: 7.0, 4: 0.0, 7: 0.0}`,
+the well's median 1.0, shown as `2.0` under the label `Speed (px/h)`;
+straightness of tracks 1 and 3 is 1.0 and of 4 and 7 empty; with
+`msd_min_steps=10` only track 1 is used and `msd` at lags 1, 2 and 3 is 4, 16
+and 36 px²; track 1's path ends at `(22, 0)`; marking track 1's cell at index
+5 as not included gives it a speed over nine steps (still 2.0), no
+straightness, and a path broken into two pieces. Caption exactly `Speed and
+straightness: 4 of 9 tracks; 5 shorter than 2.0 h left out. Displacement: 1
+track; 8 shorter than 5.0 h left out.` With a record whose provenance `drift`
+is false the status label contains `positions are not drift-corrected`. *Break
+it:* keep the tracks shorter than `min_steps` (the speeds dictionary gains
+tracks 2, 6, 8 and 9 and the caption reads `8 of 9`); do not move a path to
+its own start (track 1's path ends at `(30, 8)`); read `straightness` from the
+table without asking `all_included` (the excluded-cell case finds 1.0).
+
+**J8 — Table.** *Depends on:* J4, H4. *Files:* `table_compute.py`,
+`tab_view.py`, `controls.py`.
+
+*Controls* (band, view `table`): `Start` (combo: `Any start`, `First frame`,
+`Born`, `After gap`, `Appeared`); `Fate` (combo: `Any fate`, `Divided`,
+`Present at end`, `Before gap`, `Left the field`, `Lost`); `Search` (a search
+field with the placeholder `Well, track or lineage…`).
+
+*Compute.* `table_rows(wells, units, *, start="", fate="", search="") ->
+TrackTable(header, rows, keys, n_all, n_one_frame)`. One row per track of the
+usable wells (tracks with no included cell left out), ordered by well, then
+field, then `track_id`. Columns, in order, with these headers: `Well`,
+`Field`, `Track`, `Parent`, `Lineage`, `Gen.`, `First (h)`, `Last (h)`,
+`Frames` (`n_cells`), `Start`, `Fate`, `Cycle (h)`, `Speed (µm/h)`, `Net
+(µm)`, `Path (µm)`, `Straightness`, and `Corrected` (`yes` when any cell of
+the track has `track_edited`, else empty; the column is present only when the
+collected links carry `track_edited`). The unit in a header is the one row H4
+returned (`(frame)`, `(px/frame)`, `(px)` in the fallbacks). `Start` and
+`Fate` are words: `first frame`, `born`, `after gap`, `appeared`; `divided`,
+`present at end`, `before gap`, `left the field`, `lost`. Times and lengths
+have one decimal, speed and straightness two. A value that was not computed is
+the empty string, never `0`. `Cycle` is the duration of row J6, for complete
+cycles only; `Speed` is row J7's `track_speeds` with `min_steps=0`. `search`
+keeps a row when the text, case-folded, is contained in its well, its track id
+or its lineage id written as text. `keys` is the `(well, track_id)` of each
+row.
+
+*View.* A `QTableWidget` built as Review CSV builds its table
+(`review/features/review_csv/tab_view.py`: `SelectRows`, `NoEditTriggers`,
+alternating rows), with sorting enabled and numeric cells sorting as numbers
+(set the number as the item's `Qt.EditRole` data and the formatted text as its
+display). The app has no `QTableView` in `review/` or `widgets/`, so none is
+introduced. Clicking a row focuses its track (row J10); when the focus changes
+elsewhere the row is selected and scrolled to. On a phone the table is the
+same widget and scrolls sideways inside itself; that is the one surface of the
+page that may, and row J12's test says so.
+
+*Share ▸ Save track table…* (`data_cb`, on every view) writes `header` and
+`rows` as the Table view would show them with its current filters, through
+`review.core.csv_export.write_csv_rows(ctx, "tracks", header, rows)`, the
+helper the other pages' CSV exports use. *Status line:* `<n_all> tracks in <w>
+wells · <n_one_frame> are one frame long · Click a row to follow that cell`
+(`1 is one frame long`); with a filter on, `<shown> of <n_all> tracks shown`
+in place of the first clause.
+
+*Tests* (`tests/test_tracking_table.py`): on `A01` field `001`: nine rows; the
+row of track 6 is `["A01", "001", "6", "2", "2", "1", "2.0", "3.5", "4",
+"born", "divided", "1.5", "0.00", "0.0", "0.0", ""]` under the headers above
+with `(px/h)` and `(px)`; the row of track 5 has empty `Parent`, `Cycle`,
+`Speed` and `Straightness` cells, not `0`; `start="born"` keeps tracks 6, 7, 8
+and 9; `search="a01"` keeps all nine and `search="7"` keeps track 7. Through
+the page: trigger the menu's data action with
+`review.core.csv_export.ask_save_csv` monkeypatched to return a path in
+`tmp_path`, read the file back, and assert its header and the row of track 6
+equal the above; with `Start` set to `Born` the file has four rows. The status
+label reads `9 tracks in 1 well · 1 is one frame long · Click a row to follow
+that cell`. *Break it:* export the unconverted table (the header reads
+`mean_step_px`); write `0` for a missing value (the track 5 assertion fails).
+
+**J9 — the well is the unit.** *Depends on:* J4, J6, J7. *Files:* none of its
+own: the rule is `divisions_compute.group_value` and `traces_compute`'s group
+mean, and no view computes a group value any other way. *Tests*
+(`tests/test_tracking_well_is_the_unit.py`): (1) Traces, through
+`collect_wells` and `collect_traces` on the default J13 dataset with
+`fovs=("001",)`, `gap_fov=None`, `min_steps=0` and one group holding `A01` and
+`A02`: the group mean at `x = 0` is 204.5, and the test states in its failure
+message that the pooled value would be 286.32. (2) Divisions, on two hand-made
+`WellData`: well X with 2 starting cells of which 1 divided, well Y with 20 of
+which 2 divided; the group's fraction is 0.3, not 3/22. (3) Motility,
+hand-made: well X one track at 2 px a step, well Y ten tracks at 6; the
+group's speed is 4.0, not 6.0. (4) An AST check of
+`review/features/tracking/renderer.py` through
+`tests/_repo_scan.parse_source`: it calls no `mean`, `median`, `nanmean` or
+`nanmedian`, so every summary it draws was made by a compute module, where the
+three cases above hold it. *Break it:* pool in any one of the three; that case
+fails with the pooled number.
+
+**J10 — focus, picking and Saved Plots.** *Depends on:* J4 to J8, K1. *Files:*
+`controller.py`, `pick_compute.py`, `view_state_io.py`, `tab_view.py`.
+
+*Focus without a bus signal* (decision 19). `controller.set_focus(ctx, well,
+track_id, *, timepoint=None) -> None` sets `state.focus = (well, track_id)`
+and `state.frame` (the given timepoint, else the track's first), calls
+`tr_redraw(ctx)`, selects the Table's row, and shows the viewer (row K1's
+`show_viewer(ctx)`) on that track and timepoint; the inspector is revealed
+only when the focused track changed, so a redraw never re-opens an inspector
+the user closed (the rule of
+`review/features/nanowell/tab_view.py::_detail_tab`).
+`controller.clear_focus(ctx)` sets both to `None`, redraws and closes the
+viewer. Nothing is emitted on `ctx.bus`, and the app-wide focused cell
+(`review.core.cell_focus`) is neither read nor written by the page: a focused
+track is not a focused cell. Changing view keeps the focus.
+`tr_on_selection_changed` clears the focus when the focused well is no longer
+selected. `tr_on_dataset_loaded` clears it.
+
+*Picking.* The page listens to matplotlib's `button_press_event` on the card's
+canvas (not to pick events, which cannot prefer one artist).
+`pick_compute.nearest_track(hits, x, y, *, focus=None, radius=6.0) -> (key,
+timepoint) | None`: for each `Hit` the distance in pixels from the click to
+its nearest vertex; candidates are hits within `radius`; when the focused
+track is a candidate it wins, else the nearest, ties by key; the returned
+timepoint is that vertex's. A left click that returns a hit calls
+`set_focus(ctx, *key, timepoint=timepoint)`; a click that returns `None` does
+nothing. Every draw function returns hits for what it drew: Traces lines,
+Lineage branches (the vertices are the branch's cells), Motility paths (vertex
+timepoints likewise), and the small points of Divisions and Motility (one
+vertex, with the track's first timepoint). A Table row gives the track's first
+timepoint. The focus is cleared by the viewer's *Clear focus* button (row K1),
+never by a click on empty figure area and never by the inspector's own Close,
+which hides the tab and leaves the focus as it is, as it leaves a selected
+nanowell.
+
+*How each view shows the focus.* Drawn last, in `theme.Colors.focused_cell`
+over a dark casing, labelled `<WELL> · #<track_id>` (row J11 gives the
+publication-theme form); in Lineage as rails above and below the branch and a
+bold id.
+
+*Saved Plots.* `view_state_io.snapshot_tracking(ctx) -> dict` returns
+`{"tracking": state.to_config()}`; it reads only the state slice, so it works
+when the page was never built. `apply_tracking(ctx, payload) -> None` replaces
+the stored fields from `payload["tracking"]` with `from_config`, and then, if
+the page is built, refreshes the controls (`_tr_refresh_controls`), selects
+the view's tab and calls `tr_recompute`; if it is not built the state waits
+for the page's first build. When the collection lands and the restored focus
+names a track that is not in its well's table, the focus is cleared and
+`ctx.notify.set_status("The saved track <WELL> · #<id> is not in this
+dataset's tracks.")` is called.
+
+*Tests* (`tests/test_tracking_focus.py`): pure: `nearest_track` returns the
+hit at 5 px and `None` at 7 px; with two hits at 2 px and 4 px it returns the
+nearer, and the farther when that one is the focus. Page, on `A01` field `001`
+with `min_steps=0`: take the display coordinates of track 6's second vertex
+with `ax.transData.transform((2.5, 153))`, build
+`matplotlib.backend_bases.MouseEvent("button_press_event", canvas, x, y,
+button=1)` and send it with `canvas.callbacks.process("button_press_event",
+event)`; assert `state.focus == ("A01", 6)`, `state.frame == "02h30m"`, that
+the widget registered as `_tr_viewer` reports `focused_track() == ("A01", 6)`,
+and, after switching the tab bar to Lineage, that the drawn subject is root 2
+and the artist with `gid` `"focus:A01:6"` exists; a second event sent at a
+corner of the axes far from any line leaves the focus unchanged; clicking the
+Table's row for track 7 gives `state.focus == ("A01", 7)`. Selection: with the
+focus on `A01`, select only `B01` through the shell's selection and call the
+hook; the focus is `None` and the viewer is closed. Saved Plot: set every
+stored field to a non-default value, `snapshot_tracking`, reset the slice to a
+fresh `TrackingState`, `apply_tracking`, and assert `to_config()` equals the
+snapshot's; apply a payload whose focus is `("A01", 99)` and assert the focus
+is `None` after the collection and the status sentence was sent. The bus:
+`ctx.bus` has exactly the five signals it had (`channel_changed`,
+`selection_changed`, `dataset_loaded`, `plot_options_changed`,
+`focused_cell_changed`), and a spy on `focused_cell_changed` sees nothing
+during the click. *Break it:* leave `focus` out of `to_config` (the round trip
+fails); drop the focused-candidate preference (the pure test fails); clear the
+focus on a miss (the corner click fails).
+
+**J11 — style and theme.** *Depends on:* J4 to J7. *Files:* `renderer.py`,
+`_style_facets.py`, `controller.py`. Every draw function ends with
+`review.core.plot_style.apply_export_style_to_current(ctx, fig, canvas)`.
+`_style_facets.py::style_facets` declares the figure's facets as
+`review/features/nanowell/_style_facets.py` does for its own (copy that
+module's shape). Colours come from `ui.theme` only: groups from `sel_color`;
+the focus `theme.Colors.focused_cell`; the warning caption line
+`theme.Colors.warn`; no colour literal in the package. On the plot card's
+white publication plot theme (read from the card as the Nanowells page's
+`plotThemeChanged` handler reads it) three things change, per `DESIGN.md` §9:
+the focused track is drawn in the foreground colour, with the focus yellow as
+the fill of its start and end marks inside a dark casing; the warning caption
+line is drawn in the foreground colour and begins `Warning: `; group names at
+line ends and under columns take the foreground colour. *Tests*
+(`tests/test_tracking_style.py`): on the built page with a focus set, the
+artist `focus:A01:6` has the colour `theme.Colors.focused_cell` on the screen
+theme and the figure's foreground colour after the card is switched to the
+publication theme, where the partial-state caption's first line starts
+`Warning: 1 of 3`; a spy on `apply_export_style_to_current` is called once per
+`tr_redraw` for each of the four figure views; toggling one Properties option
+through the properties panel's own setter changes the corresponding property
+of the Tracking figure (use the option and the assertion
+`tests/test_properties_panel_redraws.py` uses for its pages). *Break it:*
+remove the call from `draw_lineage` (the spy count fails for that view); use
+the yellow on both themes (the publication assertion fails).
+
+**J12 — phone and the every-page test.** *Depends on:* J1 to J11, K1. *Files:*
+`tests/_page_datasets.py`, `tests/_page_tour.py`,
+`tests/test_every_page_renders.py`, `tests/_lanes.py`, a new
+`tests/test_tracking_fits_a_phone.py`.
+
+*Phone form.* The page writes no phone code and makes no
+`form_registry.declare` call of its own: the `ControlBand` declares itself
+`controls`, the `PlotCard` builds its canvas with
+`widgets.canvas.make_canvas`, and the shell does the rest. The status label
+stays in the page and wraps. The band's controls move to the Controls sheet
+and read downward. The track viewer is in the inspector's Detail tab on every
+screen (decision 17), which on a phone is the Detail tab of the same sheet; it
+is never a panel below the figure. In phone layout the viewer orders its parts
+as `DESIGN.md` §7 gives, the filmstrip as one sideways-scrolling row of 56 px
+thumbnails; that reordering lives in `_viewer_phone.py` beside the view
+(CLAUDE.md §3), whose docstring says the interaction differs because a contact
+sheet would push the scrubber off the sheet. No control on the page has a
+fixed width; a field's width at the desk is a `setMaximumWidth`.
+
+*Every-page test.* `DATASETS` becomes `("mini", "nanowell", "images",
+"tracked")`; `build("tracked", root)` calls `build_tracked_dataset(root,
+wells=("A01", "A02"), copies={}, with_images=True)` and returns its `out_dir`
+and wells. `prepare(win, qapp, "tracked", page, wells)` for a page whose name
+starts `Tracking/` sets the focus to `("A01", 6)` through
+`controller.set_focus`, so the viewer is on screen.
+`_page_tour.INSPECTOR_PAGES_OF` becomes `("Nanowells/", "Tracking/")` and the
+condition that walks inspector pages only for the `nanowell` dataset also
+admits `tracked`. In `EMPTY`, each of the keys `("mini", "desk")`, `("mini",
+"phone")`, `("nanowell", "desk")`, `("nanowell", "phone")`, `("images",
+"desk")` and `("images", "phone")` gains the five entries `"Tracking/Traces"`,
+`"Tracking/Lineage"`, `"Tracking/Divisions"`, `"Tracking/Motility"` and
+`"Tracking/Table"`, each with the reason `the dataset has no tracks, so the
+page shows its empty state`. The keys `("tracked", "desk")` and `("tracked",
+"phone")` are added holding what the `images` dataset's entries hold for the
+pages that have nothing to draw on a plate without nanowells; that list is
+settled by running the test and reading what it reports, not by copying, and
+each entry carries its reason. *Run:* `scripts/test.sh
+tests/test_every_page_renders.py -m ""` locally (about nineteen minutes before
+this row, longer with a fourth dataset; it never runs in CI), and say in the
+PR body which commit it ran on.
+
+*What appears only after a press* (CLAUDE.md §7.10 #1).
+`tests/test_tracking_fits_a_phone.py` builds the page through
+`build_page(qtbot, "Tracking", tracked.out_dir, size=(432, 900))` and again at
+`(900, 432)`, in phone layout as `tests/test_nanowell_subset_fits_a_phone.py`
+enters it, and measures, with `tests/_layout_checks.py`'s helpers: the
+Controls sheet's form for each of the five views (no widget wider than the
+sheet, no sideways scroll bar); the viewer in the Detail tab with a track
+focused (no part wider than the tab; the step and play buttons and the
+thumbnails at least 44 px); the notice of row J3 with five wells named; row
+L7's corrections strip when that row has landed. It joins
+`tests/_lanes.py::UI_LANE_FILES` as `"test_tracking_fits_a_phone.py": "The
+Tracking page's Controls sheet, track viewer and notices at a phone's size,
+upright and sideways, in a minimal shell"`. *Break it:* give the `Search`
+field `setFixedWidth(300)`; the Table view's Controls-sheet case fails with
+the field's width.
 
 **J14 — removable.** *Depends on:* J1, J2, C3, E3, J13. *Files:*
 `tests/test_feature_removal.py` (add `("tracking", "Tracking")` to
 `test_app_tolerates_feature_deletion`'s parameters),
 `tests/test_feature_profile.py` (`"Tracking"` joins the thin build's dropped
 list), `review/features/registry.py::_register_cache_projectors` (the
-conditional registration of §5.11 point 2), and a new
+conditional registration of §5.11 point 2), and
 `tests/test_track_feature_removable.py` — named `test_track_`, not
-`test_tracking_`, so that a build without the feature still runs it. The new
-file reads the `Tracking` entry's `paths` from `profiles/full.toml` (never a
-second list) and holds four things:
+`test_tracking_`, so that a build without the feature still runs it. That file
+reads the `Tracking` entry's `paths` from `profiles/full.toml` (never a second
+list) and holds four things:
 
 1. *Nothing that stays imports what goes.* Using `tests/_repo_scan`, every
-   module outside those paths is parsed and none imports a module inside
-   them, at any nesting, except `review/features/registry.py` (lazily, by
-   string) and `analyze/tracking_hook.py` (inside its `try`). The failure
-   names the importer and the line.
+   module outside those paths is parsed and none imports a module inside them,
+   at any nesting, except `review/features/registry.py` (lazily, by string)
+   and `analyze/tracking_hook.py` (inside its `try`). The failure names the
+   importer and the line.
 2. *Deleted from disk.* With a `sys.meta_path` blocker raising
-   `ModuleNotFoundError` for **every** module under those paths (the
-   existing blocker covers only `review.features.<pkg>`, which would leave
-   the join and the form section importable) and the descriptor pruned,
-   build a real `ReviewApp`, load J13's tracked dataset, run
-   `test_feature_removal._exercise`, and assert: no `Tracking` feature; the
-   loaded frame has none of the track columns (`track_id`, `root_track_id`,
-   `track_edited` and the rest of §5.3's list); the `tracking.show_track`
-   service is absent and Scatter's viewer has no *Show track* button; the
-   dataset's `out/tracks/` files are byte-identical afterwards. This is a
-   full-app test (`loaded_app`-style), so it is `slow` and runs with
-   `scripts/test.sh tests/test_track_feature_removable.py -m ""`.
-3. *Profiled out.* The same assertions under a `Profile` whose features
-   omit `Tracking`, with nothing blocked, so the gate is the profile and not
-   the missing files.
+   `ModuleNotFoundError` for **every** module under those paths (the existing
+   blocker covers only `review.features.<pkg>`, which would leave the join and
+   the form section importable) and the descriptor pruned, build a real
+   `ReviewApp`, load J13's tracked dataset
+   (`app._load_path(tracked.out_dir)`), run `test_feature_removal._exercise`,
+   and assert: no `Tracking` feature; the loaded frame has none of the track
+   columns (`track_id`, `root_track_id`, `track_edited` and the rest of §5.3's
+   list); `ctx.features.service("tracking.show_track")` and
+   `ctx.features.service("tracking.track_of")` are `None` and Scatter's viewer
+   has no *Show track* button; the dataset's `out/tracks/` files are
+   byte-identical afterwards. This is a full-app test (`loaded_app`-style), so
+   it is `slow` and runs with `scripts/test.sh
+   tests/test_track_feature_removable.py -m ""`.
+3. *Profiled out.* The same assertions under a `Profile` whose features omit
+   `Tracking`, with nothing blocked, so the gate is the profile and not the
+   missing files.
 4. *Present.* With the full profile the same dataset does carry the track
-   columns and the service, so the assertions above are not passing on an
+   columns and both services, so the assertions above are not passing on an
    empty fixture (CLAUDE.md §7.8 rule 2).
 
-*Break it:* (a) register the track projector unconditionally; case 2 fails
-on the import blocker. (b) import `review.data.track_store` from
-`datasets/validate/validate_compute.py`; case 1 names it. (c) build the
-*Show track* button without asking for the service; case 2 fails.
+*Break it:* (a) register the track projector unconditionally; case 2 fails on
+the import blocker. (b) import `review.data.track_store` from
+`datasets/validate/validate_compute.py`; case 1 names it. (c) build the *Show
+track* button without asking for the service; case 2 fails.
 
 ### 9.8 The track viewer (K)
 
-**K1 — the viewer.** `film_compute.py` (Qt-free): `track_cells(frame,
-track_id) -> list[CellAddress]` in timepoint order with gaps as `None`
-entries; `crop_window(boxes, pad) -> (h, w)` from the largest bounding box;
-`centred_crop(image, centre_rc, size)` (zero-filled at the image edge);
-`shared_window(crops) -> (lo, hi)` using the percentile rule
-`review.data.cell_crop.display_window` uses. `viewer_view.py::TrackViewer(
-QWidget)`: scrubber (`QSlider`), play/step buttons, current-frame label,
-filmstrip, channel and source dropdowns as `ScatterCellViewer` has. *Tests:*
-pure: every crop of a track has the same shape; the cell's centroid is the
-centre pixel; a cell at the image corner is zero-padded, not shifted;
-`shared_window` is one pair. Widget: setting the scrubber to frame *k* shows
-frame *k*'s crop (assert the pixmap came from that frame's array via a spy
-on the composing function). *Break it:* use a per-frame window.
+The viewer is one widget, `viewer_view.py::TrackViewer(QWidget)`, shown in the
+inspector's Detail tab on every screen (decision 17). Its appearance is
+`DESIGN.md` §4; what it loads, computes and exposes is below. It has no
+editing tools, and it is built so that an editor can be added without changing
+it (§5.12 point 5, decision 21): it knows the cell under the scrubber, and it
+holds an empty row for an editor's buttons.
 
-**K2 — family and gaps.** Buttons *Parent* (enabled when the track has one)
-and *Daughter 1* / *Daughter 2* (enabled at a divided track) switch the
-viewer to that track; a `None` entry renders the placeholder "No image at
-<timepoint>". *Tests:* on J13's lineage, pressing the real button changes
-`state.focus` to the expected `track_id`; the gap field shows the
-placeholder text at the right index. *Break it:* enable *Parent* always.
+**The interface other rows rely on.**
 
-**K3 — in and out.** *Open in Segmentation* calls
-`ctx.features.query("image_browser.show_cell", ctx, well, fov, tp, str(nid),
-default=False)` for the current frame and sets a status line when it returns
-falsy. The descriptor's `"tracking.show_track"` service takes `(ctx, well,
-fov, tp, nucleus_id)`, resolves the cell's `track_id` from the joined frame,
-activates the page and focuses the track. `review/features/scatter/
-cell_viewer_view.py` gains a *Show track* button, visible only when
-`ctx.features.service("tracking.show_track")` is not None and the cell has a
-`track_id`. *Tests:* press each real button with the service spied and
-assert the arguments; with the Tracking feature removed from the registry
-the Scatter button is absent and Scatter's viewer still builds. *Break it:*
-pass the first frame's timepoint instead of the current one.
+- `TrackViewer(parent, ctx)`; `set_track(well, track_id, *, timepoint=None) ->
+  None`; `clear() -> None`.
+- `focused_track() -> tuple[str, int] | None`: the `(well, track_id)` on show.
+- `current_cell() -> tuple[str, str, int] | None`: the cell address of §9.1,
+  `(fov, timepoint, nucleus_id)`, of the cell under the scrubber; `None` when
+  no track is on show and `None` when the position is a gap placeholder, which
+  has no cell.
+- `current_timepoint() -> str | None`: the token under the scrubber, a gap
+  included.
+- `set_position(index) -> None` and the signal `positionChanged(str)` (the
+  timepoint token), emitted when the position changes by any means.
+- The *edit row*: a `QWidget` with a `widgets.flow_layout` layout and no
+  children, hidden, directly beneath the filmstrip and above the relatives,
+  with the object name `TrackViewerEditRow`, registered as
+  `_tr_viewer_edit_row`. Nothing in this pull request puts a button in it or
+  shows it.
+- `controller.show_viewer(ctx)` creates the viewer on first use, registers it
+  as `_tr_viewer` (and its edit row), calls `set_track` from `state.focus` and
+  `state.frame`, and shows it with
+  `review.core.inspector_service.show_detail(ctx, viewer, "Track", anchor=<the
+  card>, fill=True, reveal=<the focused track changed>)`.
+  `controller.clear_focus` empties the tab with
+  `inspector_service.clear_detail(ctx)` only when
+  `inspector_service.inspector(ctx).tabWidget("detail") is viewer`, so another
+  page's Detail tab is never cleared.
 
-**K4 — loading.** Crops load through `review.data.cell_crop.load_cell` on
-`core.worker_bridge.run_off_thread`, current frame first, then outward,
-into an LRU of bounded size keyed `(well, fov, tp, nucleus_id, channel,
-source)`, with a request counter as `ScatterCellViewer.reload` has. A
-`CellCrops.problem` or `missing` sentence is shown in place of the frame.
-*Tests:* start a load, focus another track before it returns, deliver the
-first result, and assert nothing of the first track is painted; a dataset
-without images shows the loader's sentence. *Break it:* drop the request
-check.
+**K1 — the viewer.** *Depends on:* J1, J4 (the collected `WellData`), J13 with
+images. *Files:* `film_compute.py` (Qt-free), `_film_load.py`,
+`viewer_view.py`, `_viewer_phone.py`, `widgets/icons.py`.
 
-**K5 — linked.** Moving the scrubber draws a marker at that timepoint on
-the focused line in Traces; a pick on the focused line sets the scrubber.
-*Tests:* drive the real slider and assert the marker's x data; fire a pick
-at a known timepoint and assert the slider value. *Break it:* connect only
-one direction.
+*Frames of a track.* `film_compute.track_frames(cells, track_id,
+well_timepoints) -> list[Frame | None]`: one entry for every timepoint of the
+well from the track's first to its last, inclusive, in order; `Frame(fov,
+timepoint, index, nucleus_id, centre_rc, area_px)` where the track has a cell,
+`None` where it has none (a gap, which arises only when a correction linked
+across a missing timepoint). `centre_rc` is the cell's `(shape_centroid_row,
+shape_centroid_col)`, which are image coordinates; the drift-corrected columns
+are **not** used to place a crop, because they are shifted off the image. The
+viewer needs the timepoint of a `None` entry, so `track_frames` is used
+together with `well_timepoints[first_index + i]`.
+
+*One window for the track.* `film_compute.window_side(max_area_px,
+pad=review.data.cell_crop.CELL_PAD_PX) -> int` is `2 * ceil(sqrt(4 *
+max_area_px / pi)) + 2 * pad + 1`: twice the equivalent diameter of the
+track's largest cell, plus the app's usual padding on each side, made odd so
+there is a centre pixel. It is computed from the `area_px` of the track's
+rows, which are already in memory, so the size is known before any image is
+read; the per-cell table has no bounding-box columns. A cell longer than twice
+its equivalent diameter is cut by the window, and the viewer's docstring says
+so. `film_compute.centred_crop(image, centre_rc, side, fill=0) -> ndarray`
+returns a `side × side` array whose pixel `[side // 2, side // 2]` is the
+image pixel at `(round(row), round(col))`, with `fill` wherever the window
+leaves the image: the cell is never shifted to fit.
+`film_compute.valid_mask(shape, centre_rc, side) -> ndarray[bool]` marks the
+pixels that came from the image.
+
+*One display range for the track.* `film_compute.track_window(crops, valids,
+lo=1.0, hi=99.9) -> (float, float) | None`: the `lo`th and `hi`th percentiles
+of every valid pixel of every loaded frame of the channel on show, taken
+together; `None` when nothing is loaded. This is the design's 1st to 99.9th
+percentile of the track, not `review.data.cell_crop.display_window`'s per-crop
+1st to 99th. While frames are still arriving, the frame on show is drawn with
+the range of the frames loaded so far; when the last frame lands the range is
+final and every thumbnail is redrawn with it once. The brightness sentence
+reads `Brightness: one range for the whole track (<lo> to <hi>), so a brighter
+frame is a brighter cell.` with the final integers, and `Brightness: reading
+the track…` before that. `min` and `max` fields (`QLineEdit`) override the
+range and `Auto` (`buttons.default("Auto")`) returns to it, as in Scatter's
+viewer.
+
+*Loading* is row K4. *Composing.* A frame is normalised with
+`review.data.cell_crop.normalise(crop, window)` and the nucleus outlined with
+`review.data.cell_crop.outline(mask_crop, nucleus_id)` in
+`theme.Colors.cell_outline`, both on the centred crops;
+`viewer_view._compose(frame, crop, mask_crop, window)` is the one function
+that turns them into a pixmap, so a test can spy on it.
+
+*Parts*, top to bottom at the desk (the phone order is `DESIGN.md` §7's, in
+`_viewer_phone.py`): the heading `Track · <WELL> · field <fov> · #<track_id>`
+with a *Clear focus* button at its right (`buttons.default("Clear focus")`,
+tooltip `Stop following this track: its highlight and this viewer go`), which
+calls `controller.clear_focus`; the facts line, `<start phrase> · <fate
+phrase> · <n> frames (<duration>) · generation <g>`, with ` · corrected`
+appended when any cell of the track has `track_edited`, the start phrase one
+of `First frame`, `Born <t> from #<parent>`, `After a gap at <t>`, `Appeared
+<t>` and the fate phrase one of `divided <t>`, `present at end`, `before a gap
+at <t>`, `left the field <t>`, `lost after <t>` (`<t>` is hours with one
+decimal and ` h`, or `frame <index + 1>` without hours); the `Channel` combo
+(`review.features.scatter.cell_viewer_view.popup_channels`' list, reached by
+copying that function's four lines into the viewer, since one feature may not
+import another; default the page's channel) and the `Source` combo (`Raw`,
+`Corrected`); the frame, square, 300 px at the default dock width and never
+under 240 px, with `<timepoint> · <t>` at its top left and a scale bar with
+its length at the bottom right when row H4 has a pixel size; the scrubber row
+(step back, play or pause, step forward, a `QSlider` over the frames, and the
+position `<t> · <k> of <n>`, shortened to `<k> / <n>` under 320 px of width);
+the filmstrip (one thumbnail per entry of `track_frames`, 38 px, wrapping, the
+current one bordered in the accent colour; clicking one calls `set_position`);
+the edit row; the relatives (row K2); the actions (row K3, and *Pop out*); the
+brightness sentence and fields.
+
+*Stepping.* The slider, the step buttons, a thumbnail click, the keys and
+`set_position` all end in one private `_go(index)`, which clamps, repaints the
+frame and the border, and emits `positionChanged`. Keys, when the viewer has
+focus: Left and Right step one frame; Home and End go to the ends; Space plays
+and pauses; Page Up and Page Down step one filmstrip row. Play is a `QTimer`
+at 250 ms that stops at the last frame. The play and pause glyphs do not exist
+in `widgets/icons.py`; add `"play"` and `"pause"` to `_GLYPHS` the way that
+file adds any glyph, and draw the button from them. *Pop out* moves the viewer
+into a non-modal top-level window and back into the Detail tab when that
+window closes; read `review/features/nanowell/popout_view.py` for how the
+Nanowells page opens its own top-level window and open this one the same way,
+with `show()`, never `exec()`.
+
+*Tests.* `tests/test_tracking_film.py` (pure): `track_frames` of track 6 on
+`A01` field `001` is four `Frame`s with timepoints `02h00m` to `03h30m`,
+nucleus 3 and centre `(20, 12)`; on a track built with a link across index 6
+the entry at that index is `None` and the list's length is the span;
+`window_side(25)` is 49; `centred_crop` of a 64 × 64 ramp at `(20, 12)` with
+side 49 has the image's `[20, 12]` at `[24, 24]`, its first 4 rows and first
+12 columns equal to `fill`, and shape `(49, 49)`, and at `(0, 0)` the image's
+`[0, 0]` is still at `[24, 24]`; `track_window` of two arrays holding 0 to 999
+and 1000 to 1999, all valid, is `(19.99, 1997.001)`, and with the second
+array's `valid` all false it is the first array's own percentiles.
+`tests/test_tracking_viewer.py` (widget, on `with_images=True`,
+`wells=("A01",)`, `fovs=("001",)`, `gap_fov=None`, with `in_dir` set as the
+conventions say): build the page, `set_focus(ctx, "A01", 6)`, wait until the
+viewer reports four loaded frames; a spy on `viewer_view._compose` saw, for
+the frame on show, a crop of shape `(49, 49)` whose `[24, 24]` is 1400;
+`set_position(2)` makes the next `_compose` call's crop have 1600 there; every
+`_compose` call after the last frame landed received the same `window`; with
+track 1 focused (it moves 2 px a step) the crop at position 5 has 1500 at
+`[24, 24]`; `current_cell()` is `("001", "03h00m", 3)` at position 2 and
+`focused_track()` is `("A01", 6)`; the widget registered as
+`_tr_viewer_edit_row` is a child of the viewer, is hidden, has no child
+widgets, and sits between the filmstrip and the relatives in the viewer's
+layout; pressing the real step-forward button emits
+`positionChanged("03h30m")`; pressing *Clear focus* leaves `state.focus`
+`None`. On a track with a gap (row K2's fixture) `current_cell()` is `None` at
+the gap's position and `current_timepoint()` is the gap's token. *Break it:*
+compute the window per frame (the same-window assertion fails); centre every
+crop on the track's first position (track 1's centre value at position 5 is
+the background's 100); return the previous frame's address from
+`current_cell()` on a gap (the `None` assertion fails).
+
+**K2 — relatives and gaps.** *Depends on:* K1; L1 and L2 for the gap test.
+*Files:* `viewer_view.py`, `film_compute.py`.
+
+*Relatives.* `film_compute.relatives(table, track_id) -> Relatives(parent,
+daughters)`: `parent` is the track's `parent_track_id` or `None`; `daughters`
+the tracks whose `parent_track_id` is it, ascending. The relatives row is
+absent when both are empty. Otherwise it holds one card per relative, always
+present (decision 17): a `QToolButton` with a thumbnail and the text `Parent
+#<id>` (the parent's last frame) or `Daughter #<id>` (the daughter's first
+frame). A card has the property `lit` set to true, which the theme draws as an
+accent border, when it is the next thing to look at: the parent's card at the
+track's first frame, the daughters' cards at its last. Under the row, at the
+first frame of a born track, `The track starts here, at the division of
+#<parent>.`; at the last frame of a divided track, `The cell divides after
+this frame. Open a daughter to follow it.` Clicking the parent's card calls
+`controller.set_focus(ctx, well, parent, timepoint=<the parent's last
+timepoint>)`; a daughter's, `set_focus(ctx, well, daughter, timepoint=<its
+first timepoint>)`. The cards are ordinary buttons in tab order after the
+filmstrip. After a deletion under decision 8a a track can have a parent and a
+single sibling, or daughters that are no longer its daughters; the row shows
+what the table says and nothing else.
+
+*Gaps.* A `None` entry of `track_frames` is drawn as a placeholder panel with
+a dashed border reading `No image at <timepoint> (<t>).` and `This field has
+no frame at this timepoint. The track continues after it.`; its thumbnail is
+hatched; a line under the filmstrip reads `Hatched: <timepoint> has no image
+for this field.` (the tokens joined with `, ` when several). The placeholder
+is never a black image and never the previous frame. At a gap *Open in
+Segmentation* is disabled.
+
+*Tests* (in `tests/test_tracking_viewer.py`): on `A01` field `001`, focus
+track 6 at its first frame: the cards' texts are `Parent #2`, `Daughter #8`,
+`Daughter #9`, only the parent's has `lit` true, and the sentence is `The
+track starts here, at the division of #2.`; at the last frame only the
+daughters' are lit; clicking the real `Daughter #8` button gives `state.focus
+== ("A01", 8)` and `state.frame == "04h00m"`; clicking `Parent #2` from track
+6 gives `("A01", 2)` and `"01h30m"`; track 1 has no relatives row. Gap:
+`build_tracked_dataset(..., edits={"A01": [<one link operation, made with row
+L1's constructor, whose parent is nucleus 1 of field 002 at index 5 and whose
+child is nucleus 1 of field 002 at index 7>]})`; the track that holds nucleus
+1 of field `002` then spans index 6, the viewer at that position shows a label
+with the text `No image at 03h00m (3.0 h).`, `_compose` is not called for it,
+and the line under the filmstrip reads `Hatched: 03h00m has no image for this
+field.` *Break it:* light the parent's card at every frame; show the previous
+frame at a gap (`_compose` is called).
+
+**K3 — in and out.** *Depends on:* K1, J10. *Files:* `viewer_view.py`,
+`controller.py`, `review/features/scatter/cell_viewer_view.py`.
+
+*Out.* *Open in Segmentation* is built only when
+`ctx.features.service("image_browser.show_cell")` is not `None`. Pressed, it
+takes `current_cell()` and calls
+`ctx.features.query("image_browser.show_cell", ctx, well, fov, timepoint,
+str(nucleus_id), default=False)`; on a falsy result it calls
+`ctx.notify.set_status("The cell could not be opened in Segmentation.")` (the
+service has already reported its own error). It is disabled at a gap and when
+the images are missing (row K4).
+
+*In.* `controller.track_of(ctx, well, fov, timepoint, nucleus_id) -> int |
+None` reads the well's rows with `get_rows` and returns the `track_id` of that
+cell, or `None` when the cell is in no track or the well has no usable tracks.
+`controller.show_track(ctx, well, fov, timepoint, nucleus_id) -> bool`:
+`track_of`; with `None`, `ctx.notify.set_status("This cell is in no track.")`
+and `False`; when `well` is not among the selected wells,
+`ctx.notify.set_status("Select <WELL> on the plate to see its track.")` and
+`False` (focusing a track never changes the selection); otherwise it shows the
+page with `ctx.window._notebook.setCurrentByName("Tracking")` (the call
+`review/features/image_browser/controller.py::show_image_browser_subtab` uses
+to show its own page), calls `set_focus(ctx, well, track_id,
+timepoint=timepoint)` and returns `True`. The state is set whether or not the
+lazy page has been built; a page built by that activation draws the focus from
+the state.
+
+*Scatter's button.* `ScatterCellViewer` gains a *Show track* button beside
+*Open in Segmentation*. It is built only when
+`ctx.features.service("tracking.show_track")` is not `None`, and on each
+`show_cell` it is shown only when `ctx.features.query("tracking.track_of",
+ctx, a.well, a.fov, a.tp, a.nucleus_id, default=None)` is not `None`. Pressed,
+it calls `ctx.features.query("tracking.show_track", ctx, a.well, a.fov, a.tp,
+a.nucleus_id, default=False)`. Scatter imports nothing from the Tracking
+package.
+
+*Tests* (`tests/test_tracking_show_track.py`): `track_of(ctx, "A01", "001",
+"02h30m", 3)` is 6 and is `None` for nucleus 99; press the viewer's real *Open
+in Segmentation* at position 1 of track 6 with the `image_browser.show_cell`
+service replaced by a spy, and assert it received `("A01", "001", "02h30m",
+"3")` after `ctx`; with the service absent from the registry the button does
+not exist; `show_track(ctx, "A01", "001", "02h30m", 3)` returns `True`, the
+notebook's current page is `Tracking`, `state.focus == ("A01", 6)` and
+`state.frame == "02h30m"`; for a well that is not selected it returns `False`,
+the focus is unchanged and the status sentence was sent. Scatter: build
+`ScatterCellViewer` in the minimal shell on J13's dataset, show the cell
+`("A01", "001", "02h30m", 3)`, and the *Show track* button is visible and,
+pressed, calls a spy on the service with those four values; shown a cell with
+no `track_id` (delete its row from the links before loading), the button is
+hidden; with the `Tracking` descriptor pruned from the registry the button
+does not exist and the viewer still builds. *Break it:* pass the track's first
+timepoint to `show_cell` instead of the current one (the spy sees `02h00m`);
+build *Show track* unconditionally (the pruned case fails).
+
+**K4 — loading.** *Depends on:* K1. *Files:* `_film_load.py`,
+`viewer_view.py`.
+
+`_film_load.load_frames(ctx, cache, well, frames, channel, source, side) ->
+list[Loaded]`, run off the GUI thread. For each `Frame` it calls
+`review.data.frame_load.load_frame_array(ctx, cache, well, channel.upper(),
+frame.timepoint, frame.fov, use_tophat=(source == "Corrected"))`, which
+returns the whole field or `None`, and then
+`review.data.frame_load.load_mask_array(ctx, cache, well, frame.timepoint,
+frame.fov)` with the **same** `cache` dictionary (the mask loader relies on
+what the frame loader left in it). `review.data.cell_crop.load_cell` is not
+used: it returns a box around the mask, clipped to the field, whose shape
+changes from frame to frame. `Loaded(frame, crop, mask_crop, valid, problem)`
+holds `centred_crop` of each and `valid_mask`; when the image is `None`,
+`crop` is `None` and `problem` is `No image was found for <WELL>, field <fov>,
+<timepoint> (<channel>).`; when the mask is `None` the crop is shown without
+an outline.
+
+*Order and batches.* The viewer loads the frame on show first, then outward
+from it, alternating later and earlier (`film_compute.load_order(n, start) ->
+list[int]`: `start, start + 1, start − 1, start + 2, …`, skipping indices
+outside the track and gap entries), in batches of `LOAD_BATCH = 8` frames,
+each batch one `core.worker_bridge.run_off_thread(fn, on_done=…, on_failed=…)`
+whose bridge the viewer keeps; a batch's `on_done` paints its frames and
+starts the next. Stepping is never blocked by loading; stepping to a frame not
+yet loaded moves it to the front of what remains. Under the filmstrip while
+loading: `Loading frames: <k> of <n>. The frame on show loads first, then its
+neighbours.`
+
+*An abandoned load never paints.* `set_track`, a change of `Channel` or
+`Source`, and `clear` each add one to `self._request`; every batch carries the
+number it was started with, and `on_done` returns at once when it differs.
+
+*The cache.* Loaded crops are kept in an `OrderedDict` used as a
+least-recently-used cache of at most `FRAME_CACHE_MAX = 512` entries, keyed
+`(well, fov, timepoint, nucleus_id, channel, source, side)`; a frame found
+there is painted without a load. The `cache` dictionary handed to `frame_load`
+belongs to one `set_track` and is dropped with it.
+
+*Images missing.* When `source` is `Raw` and `ctx.state.dataset.in_dir` is
+`None`, or `in_dir / f"{well}.zip"` does not exist, nothing is loaded and the
+frame area reads `The images for <WELL> were not found: <WELL>.zip is not in
+<in_dir>.` (`The images for <WELL> were not found: this dataset was opened
+without its images.` when `in_dir` is `None`) and `The figures still work;
+they need only the tables.`; every thumbnail is a plain tile, and *Open in
+Segmentation* and *Pop out* are disabled. *Correct tracks…* in this state is
+row L5's.
+
+*Tests* (in `tests/test_tracking_viewer.py`): `load_order(5, 2) == [2, 3, 1,
+4, 0]`; with `run_off_thread` replaced in `viewer_view` by a stand-in that
+records `fn` and `on_done` without running them, `set_track("A01", 6)` then
+`set_track("A01", 7)`, then run the first recorded `fn` and deliver its result
+to its `on_done`: `_compose` is never called with a frame of track 6 and the
+frame label still shows track 7's loading text; delivering the second's result
+paints track 7; a second `set_track("A01", 6)` after its frames were loaded
+starts no load (the stand-in records nothing). With `in_dir` left `None` the
+frame area's text is the opened-without-images sentence exactly and the two
+buttons are disabled; with `in_dir` set and `A01.zip` deleted it names the
+file and folder. The same-`cache` rule: a spy on `load_mask_array` receives
+the dictionary object `load_frame_array` received. *Break it:* drop the
+request check (track 6 is painted); pass a fresh dictionary to
+`load_mask_array` (the identity assertion fails, and with real files the
+outline is missing).
+
+**K5 — linked to Traces.** *Depends on:* K1, J4, J10. *Files:*
+`controller.py`, `renderer.py`. The scrubber is linked to the Traces view only
+(decision 17); the Lineage view shows the focus and no cursor.
+
+*Viewer to figure.* The viewer's `positionChanged(timepoint)` is connected to
+`controller.on_frame_changed(ctx, timepoint)`, which sets `state.frame` and,
+when the view is `traces`, calls `renderer.move_cursor(fig, x)` and
+`canvas.draw_idle()`; it does not redraw the figure. The cursor is two artists
+made by `draw_traces`: a white dashed vertical line with `gid` `"cursor"` in
+the focused track's panel, and an open ring with `gid` `"cursor_ring"` on the
+focused line. `x` is the well's hours at the timepoint in `time` mode (the
+index without hours), and that minus the hours of the track's first timepoint
+in `since_birth`; the ring's `y` is the track's value there, and the ring is
+hidden where the value is missing. When the focused track is not among the
+lines the view can draw (in `since_birth`, a track that was not born in the
+movie; or one the filters leave out), there is no cursor and `move_cursor`
+does nothing.
+
+*Figure to viewer.* A click on the focused line is row J10's pick: `set_focus`
+with the nearest vertex's timepoint, which calls the viewer's `set_track` with
+that timepoint; for the track already on show `set_track` only moves the
+position.
+
+*Tests* (in `tests/test_tracking_focus.py`): on the built page with track 6
+focused and `min_steps=0`, drive the viewer's real `QSlider` to 2 and assert
+the `"cursor"` line's x data are `[3.0, 3.0]` and the ring is at `(3.0, 163)`;
+switch `Time axis` to `Since birth` through the band's real control and assert
+the cursor is at `1.0`; send a `button_press_event` at the display coordinates
+of track 6's last vertex and assert the slider's value is 3 and `state.frame
+== "03h30m"`, with the viewer's request number unchanged (no reload); with
+track 1 focused in `since_birth` the figure has no artist with `gid`
+`"cursor"`. *Break it:* connect only the viewer's signal (the click leaves the
+slider at its value); use the acquisition-time x in `since_birth` (the cursor
+is at 3.0).
 
 ### 9.9 Corrections with Motile Tracker (L)
 

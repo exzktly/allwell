@@ -477,8 +477,10 @@ class SubsetEditor(QFrame):
         from PySide6.QtGui import QAction
 
         from review.core.ui_helpers import make_action_menu_button
+        from widgets import touch_glyph
 
         button, menu = make_action_menu_button("⋯", self, tooltip=_NAMES_TIP)
+        touch_glyph.mark(button)                         # one glyph wide, so a thumb wide on a phone
         menu.setToolTipsVisible(True)                    # a greyed entry says why, as the greyed button did
         actions = {}
         for spec_button in (self.save_btn, self.rename_btn, self.delete_btn):

@@ -41,7 +41,7 @@ NO_SUBSET_SAVED = "No subset is saved yet"
 CANNOT_SAVE = "Add a condition and type a name to save the subset"
 CANNOT_RENAME = "Choose a saved subset and type a new name for it"
 CANNOT_DELETE = "Choose a saved subset to delete it"
-NAME_PLACEHOLDER = "Name this subset to save it"
+NAME_PLACEHOLDER = "Name to save this subset"
 
 
 @dataclass

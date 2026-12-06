@@ -290,7 +290,7 @@ def draw_ks_cdf(ctx, group_vals: list[tuple[str, list[float]]], tp_str: str, wel
         ax.step(xs, ys, where="post", label=name, color=color, linewidth=1.5)
     ax.set_xlabel(_channel_label_for_val_col(val_col) or "value", fontsize=theme.PlotType.small)
     ax.set_ylabel("Cumulative fraction", fontsize=theme.PlotType.small)
-    ax.set_title(f"Empirical CDF  —  t = {tp_str} h", fontsize=theme.PlotType.body)
+    ax.set_title(f"Empirical CDF  —  {timepoint_label(tp_str)}", fontsize=theme.PlotType.body)
     from review.core.plot_style import style_legend
     style_legend(ax.legend(fontsize=theme.PlotType.small, framealpha=0.0, facecolor="none"), ax)
     ax.tick_params(labelsize=theme.PlotType.caption)
@@ -540,7 +540,7 @@ def _build_header_lines(
         f"Channel:    {channel_lbl}",
         f"Statistic:  {stat_lbl}" if not is_ks else "Statistic:  per-cell distribution",
         f"Threshold:  {threshold:.2f}",
-        f"Timepoint:  {tp_str} h",
+        f"Timepoint:  {timepoint_label(tp_str)}",
         f"Samples:    {sample_units}",
         "",
     ]
@@ -866,7 +866,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
             if not vals:
                 app._stats_write_result(
                     f"Group '{g.name}' has no per-cell {channel_lbl} data "
-                    f"at t={tp_str} h in the ON population (inside the thresholding "
+                    f"at {timepoint_label(tp_str)} in the ON population (inside the thresholding "
                     f"gate, or above threshold {threshold:.2f})."
                 )
                 return
@@ -880,7 +880,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
                 if use_fov:
                     app._stats_write_result(
                         f"Group '{g.name}' (per-FOV) has fewer than 2 FOV samples "
-                        f"across its well(s) at t={tp_str} h (threshold {threshold:.2f})."
+                        f"across its well(s) at {timepoint_label(tp_str)} (threshold {threshold:.2f})."
                     )
                 elif n_wells <= 1:
                     app._stats_write_result(
@@ -891,7 +891,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
                 else:
                     app._stats_write_result(
                         f"Group '{g.name}' has fewer than 2 {channel_lbl} per-well "
-                        f"samples at t={tp_str} h (threshold {threshold:.2f})."
+                        f"samples at {timepoint_label(tp_str)} (threshold {threshold:.2f})."
                     )
                 return
         group_vals.append((g.name, vals))
@@ -1003,6 +1003,7 @@ from review.domain.plot_members import plot_replicate_sets
 from review.domain.selections_model import (
     color_for_replicate_set as _color_for_replicate_set,
 )
+from util.timepoint import label as timepoint_label
 
 
 def _rank_color_rset(ctx, rset) -> str:

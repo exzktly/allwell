@@ -285,12 +285,29 @@ def sync(ctx) -> None:
     _sync_page_actions(h)
     if _first_usable(h.inspector) is None:
         _close_desk(h)                    # nothing to show here; ``wanted`` holds
+        # Not yet, perhaps: a section built on its first visit has no band when this runs, so the page is not marked
+        # as served, and its band asks again once it is on screen (``retry``).
+        h.leaf = ""
     elif h.wanted and not is_open(ctx):
         _open_desk(h)
         h.inspector.showTab(_first_usable(h.inspector))
     elif not h.inspector.isTabEnabled(h.inspector.currentTab() or ""):
         h.inspector.showTab(_first_usable(h.inspector))
     _notify(ctx)
+
+
+def retry(ctx) -> None:
+    """Fill and open the inspector the user left open, for a page whose band has only now come on screen.
+
+    ``sync`` runs as the page changes, which on a section's first visit is before the section is built: it finds no
+    tab, closes the inspector and leaves ``wanted`` set. The band's tab group calls this when it is shown, so the
+    inspector the user left open opens on this page too, as it does on a page already built."""
+    if ctx is None or not ctx.widgets.has(KEY):
+        return
+    h = host(ctx)
+    if _on_phone(h) or not h.wanted or is_open(ctx):
+        return
+    sync(ctx)
 
 
 #: The control that pushed each page (``push``'s *anchor*), so a mode change can tell the modes' pages apart.

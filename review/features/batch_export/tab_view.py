@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from review.features.batch_export import _modes
 from review.features.batch_export import (
     BatchExportPanel,
     BarBatchExportPanel,
@@ -47,7 +48,8 @@ class _ResponsiveScroll(QScrollArea):
 
 
 #: The page's modes, in bar order, paired with the key each one dispatches on
-#: and the Plotting leaf each one needs in the build. The bar carries no user
+#: and the Plotting leaf each one needs in the build. Their names and order are
+#: ``_modes.MODES``'s: each mode is called by the Plotting page it exports. The bar carries no user
 #: data of its own — a ``QTabBar`` indexes by position — so the order of the
 #: *offered* modes IS the mapping, which is why ``_offered_modes`` is asked for
 #: the list everywhere rather than this tuple being read directly.
@@ -58,14 +60,7 @@ class _ResponsiveScroll(QScrollArea):
 #: anyway would build a panel whose Run button raises. ``None`` means the mode
 #: needs nothing beyond Batch Export itself, which is true of the four that
 #: draw their figures from collectors this package already reaches.
-_MODES = (
-    ("Line", "line", None),
-    ("Bar", "bar", None),
-    ("Scatter (cells)", "scatter_cells", None),
-    ("Scatter (aggregate)", "scatter_agg", None),
-    ("Response", "response", "Response Curves"),
-    ("Nanowells", "nanowell", "Nanowells"),
-)
+_MODES = tuple((_modes.label(key), key, feature) for key, _page, _qualifier, feature in _modes.MODES)
 
 #: The mode the page opens on, and what an unrecognised key falls back to. Line
 #: is always offered, so this is never a key that is not in the bar.
@@ -179,8 +174,10 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
     layout = parent.layout()
     if layout is None:
         layout = QVBoxLayout(parent)
-    pad = theme.Spacing.lg
-    layout.setContentsMargins(pad, pad, pad, pad)
+    # The sides are every Review page's inset (``Metrics.page_inset``); the mode's title started 25 px in, a panel
+    # gutter plus the scroll host's default margins (UX review U20).
+    pad, side = theme.Spacing.lg, theme.Metrics.page_inset
+    layout.setContentsMargins(side, pad, side, pad)
     layout.setSpacing(0)
 
     # The four modes are a page selector, so the bar carrying them lives in the
@@ -237,7 +234,7 @@ def build_batch_export_tab(ctx, parent: QWidget) -> None:
     # narrow window itself.
     from PySide6.QtWidgets import QFrame
     host = QWidget()
-    QVBoxLayout(host)
+    QVBoxLayout(host).setContentsMargins(0, 0, 0, 0)
     scroll = _ResponsiveScroll(parent)
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.NoFrame)

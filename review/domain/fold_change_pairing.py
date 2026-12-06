@@ -28,6 +28,7 @@ from enum import Enum
 
 from review.domain.control_ref import ControlRef
 from review.domain.fold_change import resolve_control_wells
+from util.timepoint import hours_label
 
 
 class ControlOutcome(str, Enum):
@@ -622,7 +623,7 @@ def _shortfall_phrase(counts: dict, timepoints=None) -> str:
     if counts.get(ControlOutcome.CONTROL_NO_SAMPLE):
         when = ""
         if timepoints:
-            when = " t=" + ", ".join(f"{t:g}" for t in sorted(timepoints))
+            when = " " + ", ".join(hours_label(t) for t in sorted(timepoints))
         parts.append(
             f"{counts[ControlOutcome.CONTROL_NO_SAMPLE]} whose control has no "
             f"data at{when or ' this timepoint'}")

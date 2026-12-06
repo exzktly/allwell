@@ -36,7 +36,7 @@ from review.core.plot_style import (
 # binding layer (_bind_getter_setter / _getters / _setters / _persist /
 # apply_export_style_to_current) is unchanged — only the layout was re-skinned.
 from ui import theme
-from widgets.collapsible_section import CollapsibleSection
+from widgets.collapsible_section import GROUP, CollapsibleSection
 from review.core.lazy import lazy as _lazy
 # Lazy so the Export Style sidebar imports without barplot / scatter present
 # (keeps those features deletable); resolves on first call.
@@ -157,7 +157,7 @@ class _SectionGrid:
         if facet not in FACETS:
             raise ValueError(f"Properties section {name!r} names an unknown style facet {facet!r}")
         sp = theme.Spacing
-        sec = CollapsibleSection(name, expanded=expanded)
+        sec = CollapsibleSection(name, expanded=expanded, level=GROUP)   # ranked below the *Figure style* heading
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(sp.sm)
@@ -651,7 +651,7 @@ class ExportStyleSidebar(QWidget):
         # figure it is offered on: Bar, Line and Response Curves). Which mode a segment *means* differs per tab, which
         # is why each tab has its own field rather than sharing one.
         if self._supports("colour_mode") and self._store.colour is not None:
-            s_colors = kit.section("Colours", facet="colour_mode", expanded=True)
+            s_colors = kit.section("Colors", facet="colour_mode", expanded=True)
             self._color_seg_preview = QLabel("")
             self._color_seg_preview.setProperty("textRole", "help")
             s_colors.setValueWidget(self._color_seg_preview)
@@ -1006,12 +1006,16 @@ class ExportStyleSidebar(QWidget):
         fl = QVBoxLayout(footer)
         fl.setContentsMargins(0, sp.sm, 0, 0)
         fl.setSpacing(sp.xs)
-        # How many settings this plot is not offered, each named with its
-        # reason on hover (``_refresh_not_offered_note``).
-        self._not_offered_label = QLabel("", footer)
-        self._not_offered_label.setProperty("textRole", "help")
-        self._not_offered_label.setWordWrap(True)
+        # How many settings this plot is not offered, as a fold that opens the list of them with each one's reason
+        # (``_refresh_not_offered_note``). The list was a tooltip, which a phone never shows: there the count was a
+        # claim with no way to see what it counted. A fold like the panel's sections, closed: a push button that
+        # toggled the list would be a command's look holding a state (``tests/test_no_state_in_a_button_label.py``).
+        self._not_offered_label = CollapsibleSection("", footer, expanded=False, animated=False, level=GROUP)
         self._not_offered_label.setVisible(False)
+        self._not_offered_list = QLabel("", self._not_offered_label)
+        self._not_offered_list.setProperty("textRole", "help")
+        self._not_offered_list.setWordWrap(True)
+        self._not_offered_label.addWidget(self._not_offered_list)
         fl.addWidget(self._not_offered_label)
         # One line at any width (``render_action_row``): in a panel too narrow for all three, Export… stays and the
         # others are the ⋯ menu's, rather than Export… being pushed off the panel's right edge. The three sit at their
@@ -1553,7 +1557,7 @@ class ExportStyleSidebar(QWidget):
             return {}
         if figure_draws_a_legend(fig):
             return {}
-        return {"legend": "The plot as drawn now has no legend — this view, or this colour mode, keys its marks "
+        return {"legend": "The plot as drawn now has no legend — this view, or this color mode, keys its marks "
                           "another way."}
 
     def _live_facets(self) -> frozenset[str]:
@@ -1600,21 +1604,22 @@ class ExportStyleSidebar(QWidget):
         return {FACETS[f].split(" — ")[0]: reason for f, reason in sorted(absent.items()) if f in FACETS}
 
     def _refresh_not_offered_note(self) -> None:
-        """The footer's count of the settings left out here, with each one and its reason on hover.
+        """The footer's count of the settings left out here, which opens the list of each one with its reason.
 
         A control that is not offered must still be explicable: without this the
         only answer to "where did Error bars go?" is to read the source.
         """
         note = getattr(self, "_not_offered_label", None)
-        if note is None:
+        listing = getattr(self, "_not_offered_list", None)
+        if note is None or listing is None:
             return
         absent = self._not_offered()
         if not absent:
             note.setVisible(False)
             return
         n = len(absent)
-        note.setText(f"{n} setting{'s' if n != 1 else ''} not offered for this plot")
-        note.setToolTip("\n".join(f"• {name}: {reason}" for name, reason in absent.items()))
+        note.setTitle(f"{n} setting{'s' if n != 1 else ''} not offered for this plot")
+        listing.setText("\n".join(f"• {name}: {reason}" for name, reason in absent.items()))
         note.setVisible(True)
 
     def _build_bars_section(self, kit: _SectionGrid) -> None:

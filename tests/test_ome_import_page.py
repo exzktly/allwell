@@ -659,7 +659,8 @@ def test_a_run_locks_every_input_that_would_redraw_the_plate(qapp, tmp_path):
     # box is read-only and stays readable on purpose while a run goes (it locks
     # its Browse button instead) — that is the one piece of context someone
     # watching a long run most wants to check.
-    allowed = {page._run_btn, page._queue_btn, page._open_btn}
+    # The page's "More about this page" toggle shows help text and changes nothing the run reads.
+    allowed = {page._run_btn, page._queue_btn, page._open_btn, page.findChild(QPushButton, "ToolPageMore")}
     unlocked = [
         w for w in live
         if w not in allowed

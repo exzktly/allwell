@@ -101,6 +101,20 @@ def _room(w: QWidget, content: QWidget, width: int) -> int:
     return max(0, width - 2 * max(0, x))
 
 
+def _in_one_line_row(w: QWidget, content: QWidget) -> bool:
+    """Whether *w* is inside a row that keeps itself to one line (an ``OverflowRow``): that row gives its items their
+    room, moving what does not fit into its ⋯, so nothing inside it is stacked here. Measured against the page instead,
+    an item to the right of the row's start was judged by :func:`_room`, which assumes a right margin as wide as the
+    item's left offset — Image Table's zoom (− 100% +), 190 px into its strip with 100 px to spare, stacked into a
+    column."""
+    parent = w.parentWidget()
+    while parent is not None and parent is not content:
+        if parent.property(_ONE_LINE):
+            return True
+        parent = parent.parentWidget()
+    return False
+
+
 def _overflowing_rows(content: QWidget, width: int) -> list[QWidget]:
     """Horizontal rows wider than their room, outermost first."""
     rows = []
@@ -108,7 +122,7 @@ def _overflowing_rows(content: QWidget, width: int) -> list[QWidget]:
         lay = w.layout()
         if (isinstance(lay, QBoxLayout) and lay.direction() == QBoxLayout.LeftToRight
                 and w.isVisibleTo(content) and lay.count() > 1 and not w.property(_ONE_LINE)
-                and _min_width(w) > _room(w, content, width)):
+                and not _in_one_line_row(w, content) and _min_width(w) > _room(w, content, width)):
             rows.append(w)
     # Outermost first: a row inside another overflowing row may fit once its
     # parent is stacked, and then needs no change of its own.
@@ -371,8 +385,8 @@ def _stack_inner_rows(content: QWidget, width: int) -> bool:
     for w in [content, *content.findChildren(QWidget)]:
         if w.layout() is None or (w is not content and not w.isVisibleTo(content)):
             continue
-        if w.property(_ONE_LINE):
-            continue        # it keeps one line itself (an OverflowRow): its inner row is never stacked
+        if w.property(_ONE_LINE) or _in_one_line_row(w, content):
+            continue        # it keeps one line itself (an OverflowRow), or is one of its items: never stacked
         for lay in _inner_layouts(w.layout()):
             if (isinstance(lay, QBoxLayout) and lay.direction() == QBoxLayout.LeftToRight
                     and lay.count() > 1):

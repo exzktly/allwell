@@ -41,8 +41,9 @@ from review.features.nanowell.full_montage_compute import CentreZoom, fit_region
 from review.features.nanowell._identity_marks import mark_timepoints, split_segments
 from review.features.nanowell.identity_compute import marks_legend
 from review.features.nanowell.series_compute import baseline_text
-from review.features.nanowell.summary_compute import well_statistic, well_value
+from review.features.nanowell.summary_compute import names_its_hours, well_statistic, well_value
 from ui import theme
+from util.timepoint import hours_label
 
 #: A dot's diameter, in points.
 DOT_PT = 3.4
@@ -171,7 +172,10 @@ SINGLE_TYPE_SCALE = 0.62
 _PREF_PT = 18.0
 #: The page's own annotation sizes — counts, keys, footers — in points: below the axes' type, above legibility.
 ANNOTATION_PT = theme.PlotType.caption
-CROWDED_PT = theme.PlotType.micro
+#: The smallest any text on these figures is drawn (``figure_fit.LEGIBLE_PT``): a label that cannot fit at it is left
+#: out and counted, or broken onto lines, never shrunk past it.
+LEGIBLE_PT = theme.PlotType.caption
+CROWDED_PT = theme.PlotType.caption
 FOOTER_PT = theme.PlotType.small
 
 
@@ -1207,7 +1211,7 @@ def render_crop_strip(fig, crops: dict | None, site, *, cells: bool = False, ima
             # montage are one reason, listed against the timepoints it is for.
             why = (crop.note or "no crop could be cut").replace(f" at {tp}", "")
             missing.setdefault(why, []).append(tp)
-            _ink(ax.text(0.5, 0.5, "no crop", ha="center", va="center", fontsize=theme.PlotType.micro,
+            _ink(ax.text(0.5, 0.5, "no crop", ha="center", va="center", fontsize=LEGIBLE_PT,
                          transform=ax.transAxes, color=faint, gid="nw-crop-missing"), muted=True)
         _ink(ax.set_title(tp + (" (montage)" if mixed and crop.source == "montage" else ""), fontsize=theme.PlotType.caption, color=ink,
                           pad=2, gid="nw-crop-title"))
@@ -1219,7 +1223,7 @@ def render_crop_strip(fig, crops: dict | None, site, *, cells: bool = False, ima
                + scale.said(numbers=scale.chosen)) + "".join(
         f"; {note}" for note in sorted(notes)) + (f"; {_cells_clause(tally)}" if tally else "") + "".join(
         f"; no crop at {_timepoint_list(tps, len(items))}: {why}" for why, tps in missing.items())
-    _ink(fig.text(0.03, 0.03, caption, fontsize=theme.PlotType.micro, color=faint, gid="nw-crop-caption", wrap=True), muted=True)
+    _ink(fig.text(0.03, 0.03, caption, fontsize=LEGIBLE_PT, color=faint, gid="nw-crop-caption", wrap=True), muted=True)
 
 
 def _timepoint_list(tps: list, of: int) -> str:
@@ -1229,7 +1233,7 @@ def _timepoint_list(tps: list, of: int) -> str:
 
 def render_crop_grid(fig, crops: dict | None, site, *, cells: bool = False, metrics: dict | None = None,
                      image_channel: str = "", display_range=None, labels: bool = True, more=(),
-                     timepoints=None, grid: str = "auto", cols: int = 0) -> None:
+                     timepoints=None, grid: str = "auto", cols: int = 0, tp_names: dict | None = None) -> None:
     """The selected nanowell over time, large: one panel per timepoint, filling the pop-out's figure.
 
     Asked for: a larger view of a selected nanowell over time than the site detail's strip of small crops. Every
@@ -1271,7 +1275,8 @@ def render_crop_grid(fig, crops: dict | None, site, *, cells: bool = False, metr
             _crop_grid_panel(ax, crop, scales[c], cells=cells, tally=tally, notes=notes, faint=faint,
                              pending=row is None)
             if labels:
-                title = (f"{channel or 'phase'} · {tp}" if several else tp) + (
+                when = (tp_names or {}).get(tp, tp)            # with its hours, as the Timepoint control names it
+                title = (f"{channel or 'phase'} · {when}" if several else when) + (
                     " (montage)" if mixed and crop is not None and crop.source == "montage" else "")
                 _ink(ax.set_title(title, fontsize=theme.PlotType.body, color=ink, gid="nw-crop-title"))
             said = (metrics or {}).get(tp, []) if c == 0 else []
@@ -1390,7 +1395,7 @@ def _sentence(text: str) -> str:
 
 
 #: The Extremes montage's text sizes, in points: a row's label, the fold change under a crop, its other metrics.
-_EXT_LABEL_PT, _EXT_VALUE_PT, _EXT_METRIC_PT = 8.0, 7.5, 6.5
+_EXT_LABEL_PT, _EXT_VALUE_PT, _EXT_METRIC_PT = 8.0, 7.5, theme.PlotType.caption
 
 
 def _one_line(items, width_pt: float, size_pt: float) -> tuple[str, int]:
@@ -1627,7 +1632,7 @@ class _ExtremesDrawing:
         # ran past the figure's edge), and each column's name its column's: " · ranked" is left off a column too
         # narrow for it — its outline marks it, and the caption says so — and the name made smaller where needed.
         block_pt = (_EXT_LABELS_W + len(columns) * self.cell_w) * 72
-        self.text(bx, by - 0.16, title, color=self.ink, fontsize=_size_to_fit(title, block_pt, 8.5, 5.5),
+        self.text(bx, by - 0.16, title, color=self.ink, fontsize=_size_to_fit(title, block_pt, 8.5, LEGIBLE_PT),
                   fontweight="bold", gid="nw-extremes-block")
         cell_pt = self.cell_w * 72 - 2
         for j, tp in enumerate(columns):
@@ -1637,7 +1642,7 @@ class _ExtremesDrawing:
                 self.ranked_unsaid = self.ranked_unsaid or tp == self.model.timepoint
                 said = name
             self.text(bx + _EXT_LABELS_W + j * self.cell_w + self.layout.side / 2, by - _EXT_HEADER + 0.04, said,
-                      color=self.ink, ha="center", va="bottom", fontsize=_size_to_fit(said, cell_pt, _EXT_VALUE_PT, 4.0),
+                      color=self.ink, ha="center", va="bottom", fontsize=_size_to_fit(said, cell_pt, _EXT_VALUE_PT, LEGIBLE_PT),
                       gid="nw-extremes-tp")
 
     def row_label(self, bx: float, y_crop_top: float, row) -> None:
@@ -1645,7 +1650,7 @@ class _ExtremesDrawing:
         # the size the row holds: on a short figure two lines ran into the next row's label.
         row_pt = self.row_h * 72
         two = row_pt >= 2 * _EXT_LABEL_PT * 1.25
-        size = _EXT_LABEL_PT if two else max(4.0, min(_EXT_LABEL_PT, row_pt / 1.3))
+        size = _EXT_LABEL_PT if two else max(LEGIBLE_PT, min(_EXT_LABEL_PT, row_pt / 1.3))
         self.text(bx + _EXT_LABELS_W - 0.08, y_crop_top - self.layout.side / 2,
                   (f"#{row.rank}  {row.site[0]} " if self.with_well else f"#{row.rank}  ")
                   # The address alone, as the Array view writes it: "nanowell" made the label wider than its column
@@ -1677,8 +1682,11 @@ class _ExtremesDrawing:
             # neighbours. A crop too small for the sentence says "no crop", and the caption says why, once.
             # Measured at the size it is drawn at, every time: a fit at one size and a draw at another let a line
             # accepted at 0.95 of the crop's width run past it.
-            pt = theme.PlotType.micro
+            pt = LEGIBLE_PT
             broken = _fit_text(said, s * 72 * 0.9, pt)
+            # The tile takes the figure's ground, so the sentence has the contrast its ink was chosen for: on the
+            # axes' default white, faint grey read as nothing.
+            ax.set_facecolor(_inks(ax)[0])
             # Between the fold change written in the crop's top-left corner and the metrics along its foot
             # (``crop_text``), with room for both: a sentence in a small crop ran into one or the other.
             # Centred, so the same room above and below: the corner's line, or the foot's where it is taller.
@@ -1873,7 +1881,7 @@ def array_footer(scene, layers, *, label: str, image_note: str = "", note: str =
     if scene.reason:
         lines.append(f"No addresses at this timepoint: {scene.reason}")
     if not len(sites):
-        lines.append(f"{scene.well} at {scene.timepoint}: {scene.no_places}, so no nanowell is drawn.")
+        lines.append(f"{scene.well} at {scene.when or scene.timepoint}: {scene.no_places}, so no nanowell is drawn.")
     lines.append(_head(scene, layers, dimmed))
     if layers.cells and scene.cells_note:
         lines.append(scene.cells_note)
@@ -2003,7 +2011,7 @@ def render_array(fig, scene, layers, *, label: str, image=None, image_note: str 
                               why=scene.why, filled=filled), left=_ARRAY_LEFT, size_pt=_ARRAY_FOOT_PT)[0]
     if in_well and layers.anchor and scene.anchor is not None:
         _draw_anchor(ax, drawn, scene.anchor)
-    _ink(ax.set_title(f"{scene.name or scene.well} · {scene.timepoint}", fontsize=theme.PlotType.body, loc="left", color=ink))
+    _ink(ax.set_title(f"{scene.name or scene.well} · {scene.when or scene.timepoint}", fontsize=theme.PlotType.body, loc="left", color=ink))
     # The footer's lines start straight under the array, where they are with Notes off; the notes go under them, in
     # the reserved room at the foot, so turning Notes on never moves a line being read (UX review, round 3).
     top = len(lines) + len(notes) - 1
@@ -2095,11 +2103,11 @@ def _draw_tiles(ax, tiles, muted) -> None:
             ax.plot([tile.left_um], [tile.top_um], marker="+", markersize=9, color=colour, zorder=2)
             at = (tile.left_um, tile.top_um)
         residual = f" · {tile.residual_um:.1f} µm" if tile.residual_um is not None else ""
-        _ink(ax.text(*at, f"{tile.tile} · {tile.source}{residual}", fontsize=theme.PlotType.micro, color=colour,
+        _ink(ax.text(*at, f"{tile.tile} · {tile.source}{residual}", fontsize=LEGIBLE_PT, color=colour,
                      gid="nw-array-tile", clip_on=True))
     if unsized:
         _ink(ax.text(0.01, 0.01, f"{unsized} tile(s) without a size in the acquisition record: their placed "
-                     "corner is marked (+), not an outline.", transform=ax.transAxes, fontsize=theme.PlotType.micro,
+                     "corner is marked (+), not an outline.", transform=ax.transAxes, fontsize=LEGIBLE_PT,
                      color=muted, gid="nw-array-unsized"), muted=True)
 
 
@@ -2288,7 +2296,7 @@ def _draw_labels(fig, ax, drawn, sites, *, addresses: bool, values: bool, why: d
         return [f"Nanowell {what} are written in a nanowell drawn at least {MIN_LABEL_DIAMETER_PX} px across: zoom "
                 "in to read them."]
     shown = np.nonzero(show)[0]
-    sizes = np.array([max(5.0, min(8.0, diameter[k] * (0.22 if labels[k].count("\n") == 0 else 0.17) * 72.0 / fig.dpi))
+    sizes = np.array([max(LEGIBLE_PT, min(8.0, diameter[k] * (0.22 if labels[k].count("\n") == 0 else 0.17) * 72.0 / fig.dpi))
                       for k in shown])
     # Two labels written over one another read as neither: where a label would overlap one already written, it is
     # left out, and the footer says how many (the nanowell is still there, and a click still finds it).
@@ -2442,7 +2450,8 @@ def _fitted_text_class():
                     # A little under the exact ratio: a face's widths do not scale exactly with its size (hinting,
                     # kerning), and text made smaller to the exact ratio measured a fraction over the room in the CI
                     # runner's DejaVu Sans and was broken onto two lines all the same.
-                    size = max(self._aw_size * self._aw_smallest, 0.98 * self._aw_size * room / widest)
+                    size = max(self._aw_size * self._aw_smallest, min(self._aw_size, LEGIBLE_PT),
+                               0.98 * self._aw_size * room / widest)
                 lines: list[str] = []
                 for part in self._aw_source.split("\n"):
                     lines.extend(_greedy_lines(part, lambda line, at=size: width(line, at), room))
@@ -2592,8 +2601,8 @@ def render_trajectories(fig, panels, *, label: str, time_source: str | None = No
              "timepoint." + (" Times read from the timepoint labels." if time_source == "label" else "")]
     if in_hours and shown:
         names = dict(zip(shown[0].labels, shown[0].times))
-        if any(tp not in (f"{h:g} h", f"{h:g}h", f"{h:g}") for tp, h in names.items()):
-            lines.append("Timepoints: " + " · ".join(f"{h:g} h {tp}" for tp, h in names.items()) + ".")
+        if any(not names_its_hours(tp, h) for tp, h in names.items()):
+            lines.append("Timepoints: " + " · ".join(f"{hours_label(h)} {tp}" for tp, h in names.items()) + ".")
     if len(panels) > len(shown):
         lines.append(f"{len(panels) - len(shown)} more well(s) not drawn; select fewer wells.")
     if marked_kinds:
@@ -2727,7 +2736,7 @@ def render_position(fig, series, *, label: str, timepoint: str, note: str = "") 
     ax.set_ylabel(label, color=ink)
     _no_offset(ax)
     heading = f"By ring · {timepoint}" if narrow else f"By ring from the central nanowell · {timepoint}"
-    _ink(ax.set_title(heading, fontsize=_size_to_fit(heading, fig_w * (right - left), 10.0, 6.5), fontweight="bold",
+    _ink(ax.set_title(heading, fontsize=_size_to_fit(heading, fig_w * (right - left), 10.0, LEGIBLE_PT), fontweight="bold",
                       loc="left", color=ink))
     ax.tick_params(labelbottom=False)
     ax.grid(alpha=0.3)

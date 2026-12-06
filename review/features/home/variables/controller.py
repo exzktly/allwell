@@ -297,7 +297,7 @@ def _note_for(variable) -> str:
             return (
                 f"{len(unreadable)} value(s) are not numbers: "
                 f"{', '.join(unreadable)}. They can still be assigned to wells "
-                "and will still group and colour, but they have no place on a "
+                "and will still group and color, but they have no place on a "
                 "numeric axis — a response curve leaves them out and says so."
             )
     return ""
@@ -768,7 +768,7 @@ def _paint_header(ctx, variable) -> None:
     if label is None:
         return
     unit = f" ({variable.unit})" if variable.unit else ""
-    text = f"{variable.name}{unit} as colour"
+    text = f"{variable.name}{unit} as color"
     other = _vset(ctx).by_id(overlay_variable_id(ctx) or "")
     if other is not None:
         text += f"   ·   {other.name} as letters"

@@ -395,6 +395,13 @@ class NanowellState:
     identity_sidecars: dict = field(default_factory=dict)
     identity_frames: dict = field(default_factory=dict)
     identity_drawn: object = None
+    # *Run identity check* (``_identity_check``): the worker running it (kept so it delivers); the run in flight as
+    # ``(data_dir, token)``, so a dataset opened meanwhile is not shown as checking; and the wells the last run on a
+    # dataset could not check (no sites table) as ``(data_dir, frozenset)``, so the button is not offered for them
+    # for ever.
+    identity_check_bridge: object = None
+    identity_checking: tuple | None = None
+    identity_uncheckable: tuple = ()
     # The Identity view's zoom, never persisted: each zoomed axes' ``(xlim, ylim)`` by its name on the drawn view,
     # for the ``(well, timepoint, mode)`` in ``identity_zoom_for`` (another one starts at its full view), and the
     # press a pan started with (``_identity_zoom``).

@@ -23,6 +23,7 @@ from review.features.spatial import state as sp_state
 from review.features.spatial.collect import available_metric_columns, available_timepoints
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
+from util.timepoint import hours_label
 
 LEVEL_ORDER = (
     (sp_state.LEVEL_CELL, "Cell"),
@@ -265,7 +266,7 @@ def _metric_disabled(s: SpatialStore) -> str | None:
 
 
 def _timepoint_options(s: SpatialStore) -> list[Option]:
-    return [Option(None, "First available")] + [Option(t, f"{t:g} h") for t in s.timepoints]
+    return [Option(None, "First available")] + [Option(t, hours_label(t)) for t in s.timepoints]
 
 
 def _timepoint_disabled(s: SpatialStore) -> str | None:

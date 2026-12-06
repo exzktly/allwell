@@ -90,11 +90,11 @@ def colour_target(sidebar) -> ColourTarget | None:
     if not sidebar._supports("colour_mode"):
         return None
     if sidebar._is_bar_fig():
-        return ColourTarget("bar_color_mode", "Bar colours", bar_color_mode, "plate")
+        return ColourTarget("bar_color_mode", "Bar colors", bar_color_mode, "plate")
     if sidebar._is_line_fig():
-        return ColourTarget("line_color_mode", "Line colours", line_color_mode, "plate")
+        return ColourTarget("line_color_mode", "Line colors", line_color_mode, "plate")
     if sidebar._is_response_fig():
-        return ColourTarget("response_color_mode", "Curve colours", response_color_mode, "series")
+        return ColourTarget("response_color_mode", "Curve colors", response_color_mode, "series")
     return None
 
 
@@ -181,7 +181,7 @@ class StyleStore:
         return self.read("style.swarm_auto")
 
     def colour_label(self) -> str:
-        return self.colour.label if self.colour is not None else "Colours"
+        return self.colour.label if self.colour is not None else "Colors"
 
     def colour_options(self) -> list[Option]:
         target = self.colour
@@ -532,7 +532,7 @@ def _unless_auto(reason: str, is_auto):
 
 
 SPECS: tuple[ControlSpec, ...] = (
-    ControlSpec(id="colour_mode", kind=k.SEGMENTED, label=lambda s: s.colour_label(), place=k.appearance("Colours"),
+    ControlSpec(id="colour_mode", kind=k.SEGMENTED, label=lambda s: s.colour_label(), place=k.appearance("Colors"),
                 bind="style.colour_mode", options=lambda s: s.colour_options(), visible=_live("colour_mode"),
                 registry="_color_seg"),
     # Statistics. The two segments are the figure's spread; Show is the bar plot's alone (a facet of its own).

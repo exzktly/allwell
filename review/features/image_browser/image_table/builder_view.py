@@ -29,7 +29,8 @@ from __future__ import annotations
 from PySide6.QtCore import QMimeData, Qt, QTimer
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QToolButton, QVBoxLayout,
+    QWidget,
 )
 
 from ui import theme
@@ -56,6 +57,7 @@ from review.features.image_browser.image_table.image_compose import (
 from review.data.nanowell_images import display_token, is_metric_map as _is_metric_token
 from ui import buttons
 from widgets import icons
+from widgets.owned_action import owned_action
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -64,6 +66,8 @@ _SW_W = 11
 _SW_H = 11
 _WRAP_W = 84
 _Z_MIN_H = 96
+#: The least a Fixed chip's value combo shows, in characters: a one-digit field of view is a thumb wide on a phone.
+_FIXED_COMBO_MIN_CHARS = 3
 
 _MIME = "application/x-aw-imgtable-token"
 _ROOT_DIMS = ("well", "timepoint", "fov")
@@ -442,12 +446,20 @@ def _filled_cells(ctx) -> int:
 class _Chip(QFrame):
     """A draggable chip carrying a token string. Child labels are made
     mouse-transparent by the builders so a drag starts from anywhere on the
-    chip while its ⚙ / × buttons stay clickable."""
+    chip while its ⚙ / × buttons stay clickable.
 
-    def __init__(self, token: str, parent=None) -> None:
+    A press that ends without a drag calls *on_tap* with the chip: the builder
+    opens the menu of the moves a drop could make (``_open_chip_moves``). On a
+    phone a drag on a chip still carries the chip (``ui.phone_shell`` leaves it
+    the chip's), but the Controls sheet is several screens long and a carried
+    chip does not scroll it, so a zone off screen from the chip was out of
+    reach."""
+
+    def __init__(self, token: str, parent=None, on_tap=None) -> None:
         super().__init__(parent)
         self._token = token
         self._press = None
+        self._on_tap = on_tap
 
     def mousePressEvent(self, e) -> None:
         if e.button() == Qt.LeftButton:
@@ -464,7 +476,14 @@ class _Chip(QFrame):
         super().mousePressEvent(e)
 
     def mouseReleaseEvent(self, e) -> None:
+        # A tap ends on the chip: a press dragged off it and let go elsewhere, short of a drag, is not one.
+        tapped = (self._press is not None and e.button() == Qt.LeftButton
+                  and self.rect().contains(e.position().toPoint()))
         self._press = None
+        if tapped and self._on_tap is not None:
+            e.accept()
+            self._on_tap(self)
+            return
         super().mouseReleaseEvent(e)
 
     def mouseMoveEvent(self, e) -> None:
@@ -500,6 +519,43 @@ def _drop_ok(e, accepts) -> bool:
     return True if accepts is None else bool(accepts(_token_of(e)))
 
 
+def chip_moves(spec, token: str) -> list[tuple[str, str]]:
+    """``(label, zone)`` for each place the chip carrying *token* can go, exactly as its drop targets accept it
+    (``_accept_axis``, ``_accept_fixed``, ``_accept_tray``): a root to the axis it is not on or to Fixed; a channel
+    from the tray under either axis; a nested channel to the other axis, or back to the tray. *zone* is what
+    ``_on_zone_drop`` / ``_on_tray_drop`` take."""
+    axes = (("Rows", "rows"), ("Columns", "cols"))
+    if token in _ROOT_DIMS:
+        here = "rows" if spec.rows.root == token else "cols" if spec.cols.root == token else "fixed"
+        return [(f"Move to {name}", zone) for name, zone in (("Rows", "rows"), ("Columns", "cols"), ("Fixed", "fixed"))
+                if zone != here]
+    if token.startswith("newchan:"):
+        return [(f"Nest under {name}", zone) for name, zone in axes]
+    if token.startswith("chan:"):
+        axis = token.split(":", 2)[1]
+        return ([(f"Move to {name}", zone) for name, zone in axes if zone != axis]
+                + [("Back to Channels", "tray")])
+    return []
+
+
+def _open_chip_moves(ctx, chip: QWidget) -> None:
+    """The menu a pressed chip opens: where it can go, each entry doing what dropping it there does."""
+    from widgets.menu_exec import exec_transient_menu
+
+    token = chip._token
+    moves = chip_moves(builder_spec(ctx), token)
+    if not moves:
+        return
+    menu = QMenu(chip)
+    chosen = {owned_action(menu, label): zone for label, zone in moves}
+    act = exec_transient_menu(menu, chip.mapToGlobal(chip.rect().bottomLeft()))
+    zone = chosen.get(act)
+    if zone == "tray":
+        _on_tray_drop(ctx, token)
+    elif zone is not None:
+        _on_zone_drop(ctx, zone, token)
+
+
 class _ChanPill(_Chip):
     """A nested-channel chip that is itself a drop target, so a channel dropped
     onto it lands *at that position* instead of being appended to the end of the
@@ -508,8 +564,8 @@ class _ChanPill(_Chip):
     drag hovers. Without this the only drop target was the axis zone as a whole,
     whose handler can only append."""
 
-    def __init__(self, token: str, accepts, on_drop, parent=None) -> None:
-        super().__init__(token, parent)
+    def __init__(self, token: str, accepts, on_drop, parent=None, on_tap=None) -> None:
+        super().__init__(token, parent, on_tap)
         self._on_drop = on_drop           # (token, after: bool) -> None
         self._accepts = accepts
         self.setProperty("dropEdge", "none")
@@ -857,7 +913,7 @@ def build_shelf(ctx, parent: QWidget) -> None:
     tl = QVBoxLayout(tray)
     tl.setContentsMargins(theme.Spacing.md, theme.Spacing.sm, theme.Spacing.md, theme.Spacing.sm)
     tl.setSpacing(theme.Spacing.xs)
-    tl.addWidget(_zone_head("Channels", "drag onto a root to nest it"))
+    tl.addWidget(_zone_head("Channels", "drag onto a root to nest it, or press one"))
     tbody = QWidget(tray)
     # A flow, so the chips wrap to the next line when the shelf is narrower than
     # all of them — in phone layout's Controls sheet they otherwise held it
@@ -905,7 +961,7 @@ def build_shelf(ctx, parent: QWidget) -> None:
     fl = QVBoxLayout(fixed)
     fl.setContentsMargins(theme.Spacing.md, theme.Spacing.sm, theme.Spacing.md, theme.Spacing.sm)
     fl.setSpacing(theme.Spacing.sm)
-    fl.addWidget(_zone_head("Fixed", "same value for every cell · drag a root here to pin it"))
+    fl.addWidget(_zone_head("Fixed", "same value for every cell · drag a root here, or press it"))
     fbody = QWidget(fixed)
     fbl = QHBoxLayout(fbody)
     fbl.setContentsMargins(0, 0, 0, 0)
@@ -1140,7 +1196,7 @@ def _build_tree(ctx, spec, axis: str) -> None:
 
 
 def _root_pill(ctx, spec, axis: str, dim: str) -> QFrame:
-    pill = _Chip(dim)
+    pill = _Chip(dim, on_tap=lambda c: _open_chip_moves(ctx, c))
     pill.setObjectName("ITBRoot")
     h = QHBoxLayout(pill)
     h.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.xs, theme.Spacing.xs)
@@ -1171,7 +1227,8 @@ def _root_pill(ctx, spec, axis: str, dim: str) -> QFrame:
 
 def _chan_pill(ctx, spec, axis: str, idx: int, cs: ChannelSpec) -> QFrame:
     pill = _ChanPill(f"chan:{axis}:{idx}", _accept_chan,
-                     lambda tok, after, a=axis, i=idx: _on_pill_drop(ctx, a, i, tok, after))
+                     lambda tok, after, a=axis, i=idx: _on_pill_drop(ctx, a, i, tok, after),
+                     on_tap=lambda c: _open_chip_moves(ctx, c))
     pill.setObjectName("ITBChan")
     h = QHBoxLayout(pill)
     h.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.xs, theme.Spacing.xs)
@@ -1264,14 +1321,14 @@ def _build_fixed(ctx, spec) -> None:
         lay.addStretch(1)
         return
     for dim in dims:
-        chip = _Chip(dim)
+        chip = _Chip(dim, on_tap=lambda c: _open_chip_moves(ctx, c))
         chip.setObjectName("ITBChip")
         cl = QHBoxLayout(chip)
         cl.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.sm, theme.Spacing.xs)
         cl.setSpacing(theme.Spacing.sm)
         cl.addWidget(_grip())
         cl.addWidget(_swatch(_DIM_SWATCH.get(dim, theme.Colors.text_secondary)))
-        chip.setToolTip("Drag onto Rows or Columns to make it vary")
+        chip.setToolTip("Drag onto Rows or Columns to make it vary, or press it to choose")
         if dim == "timepoint" and getattr(ctx.state.image_table, "output", "table") == "movie":
             # Movie output plays the timepoints rather than pinning one: the chip
             # says so and opens the same tick list an axis root opens, which is
@@ -1283,6 +1340,9 @@ def _build_fixed(ctx, spec) -> None:
         cl.addWidget(_text("=", "ITBEq"))
         combo = QComboBox(chip)
         combo.setObjectName("ITBCombo")
+        # At least three characters wide whatever the value: a field of view's "1" sized the combo 40 px, under a
+        # thumb on a phone. A longer value still sizes it by itself.
+        combo.setMinimumContentsLength(_FIXED_COMBO_MIN_CHARS)
         vals = _root_values(ctx, dim)
         combo.addItems(vals)
         cur = spec.fixed.get(dim) or (vals[0] if vals else "")
@@ -1452,9 +1512,26 @@ def _lut_row(ctx, token: str, specs: list) -> QFrame:
     cs0 = specs[0]
     row = QFrame()
     row.setObjectName("ITBLutRow")
-    h = QHBoxLayout(row)
-    h.setContentsMargins(0, 0, 0, 0)
-    h.setSpacing(theme.Spacing.sm)
+    # Parts on one line: the channel and its colormap, then its range — its limits, then Auto and *per cell*. On a
+    # phone the line is wider than the sheet, and the fit stacks a row too wide for its room (``ui/phone_fit``): as
+    # one flat row that was every item, a 600 px column per channel; in parts it is three lines, each part on one.
+    line = QHBoxLayout(row)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(theme.Spacing.sm)
+    head, rng = QWidget(row), QWidget(row)
+    for part in (head, rng):
+        part_lay = QHBoxLayout(part)
+        part_lay.setContentsMargins(0, 0, 0, 0)
+        part_lay.setSpacing(theme.Spacing.sm)
+        line.addWidget(part, 1 if part is head else 0)       # the desk's line as before: the gap is the head's
+    lims, opts = QWidget(rng), QWidget(rng)
+    for part in (lims, opts):
+        part_lay = QHBoxLayout(part)
+        part_lay.setContentsMargins(0, 0, 0, 0)
+        part_lay.setSpacing(theme.Spacing.sm)
+        rng.layout().addWidget(part)
+    rng.layout().addStretch(1)
+    h, lim, r = head.layout(), lims.layout(), opts.layout()
     sw = _swatch(_cmap_swatch(cs0.colormap))
     h.addWidget(sw)
     h.addWidget(_text(display_token(cs0.channel), "ITBLutChan"))
@@ -1495,10 +1572,11 @@ def _lut_row(ctx, token: str, specs: list) -> QFrame:
         le.editingFinished.connect(_committed)
         return le
 
-    h.addWidget(_text("min", "ITBLutTag"))
-    h.addWidget(_edit_field("min"))
-    h.addWidget(_text("max", "ITBLutTag"))
-    h.addWidget(_edit_field("max"))
+    lim.addWidget(_text("min", "ITBLutTag"))
+    lim.addWidget(_edit_field("min"))
+    lim.addWidget(_text("max", "ITBLutTag"))
+    lim.addWidget(_edit_field("max"))
+    lim.addStretch(1)                  # on a phone's line of its own the limits stay together, not spread across it
 
     fit = buttons.tool_button(row)
     fit.setObjectName("ITBLutFit")
@@ -1512,7 +1590,7 @@ def _lut_row(ctx, token: str, specs: list) -> QFrame:
         builder_refresh(ctx)          # rebuild so the cleared fields show blank
         _schedule_apply(ctx)
     fit.clicked.connect(lambda: _auto())
-    h.addWidget(fit)
+    r.addWidget(fit)
 
     per_cell = QCheckBox("per cell", row)
     per_cell.setChecked(bool(cs0.auto_per_cell))
@@ -1524,10 +1602,10 @@ def _lut_row(ctx, token: str, specs: list) -> QFrame:
             cs.auto_per_cell = bool(on)
         _lut_touched(ctx)
     per_cell.toggled.connect(_per_cell)
-    h.addWidget(per_cell)
+    r.addWidget(per_cell)
     centre = _centre_checkbox(ctx, row, specs)
     if centre is not None:
-        h.addWidget(centre)
+        r.addWidget(centre)
     return row
 
 
@@ -1607,7 +1685,7 @@ def _build_tray(ctx, spec) -> None:
 
 
 def _tray_chip(ctx, name: str) -> QWidget:
-    chip = _Chip(f"newchan:{name}")
+    chip = _Chip(f"newchan:{name}", on_tap=lambda c: _open_chip_moves(ctx, c))
     chip.setObjectName("ITBChip")
     cl = QHBoxLayout(chip)
     cl.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.sm, theme.Spacing.xs)
@@ -1615,7 +1693,7 @@ def _tray_chip(ctx, name: str) -> QWidget:
     cl.addWidget(_grip())
     cl.addWidget(_swatch(_cmap_swatch(_default_colormap_for(ctx, name))))
     cl.addWidget(_text(display_token(name), "ITBChanLbl"))
-    tip = "Drag onto a root in Rows or Columns — it keeps this color"
+    tip = "Drag onto a root in Rows or Columns, or press it to choose where — it keeps this color"
     if _is_metric_token(name):
         tip = f"{name}\n{tip}"
     chip.setToolTip(tip)

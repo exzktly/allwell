@@ -157,7 +157,7 @@ def test_a_member_with_no_value_keeps_its_slot_and_is_named_and_the_footer_adds_
     labels = [t.get_text() for t in ctx.widgets.get("_ax_bar_frac").get_xticklabels()]
     assert labels == ["A01", "B01"]
     footer = _footer(ctx.runtime.barplot.fig)
-    assert "No value, so not in their member's mean or spread: B01 (t=24h)" in footer
+    assert "No value, so not in their member's mean or spread: B01 (24 h)" in footer
     used, total = map(int, re.search(r"(\d+) of (\d+) used", footer).groups())
     excluded = sum(int(n) for n in re.findall(r" (\d+)(?:,|$| ·)", footer.split("excluded: ")[1].split("\n")[0]))
     assert (used, total) == (4, 10) and used + excluded == total

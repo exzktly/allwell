@@ -377,7 +377,14 @@ def _reason(data, **kwargs):
 
 
 def test_no_variable_chosen_says_to_choose_one():
-    assert "under X" in _reason(rc.ResponseData(), variable_chosen=False)
+    """And names the control by the path a user follows to it: the band's *Curves* panel, then its *X* row. "under
+    X" alone named a row inside a panel the band calls Curves (UX review U11), so the place is read from the spec
+    rather than written here, and a rename of either fails this."""
+    from review.features.response.controls import SPECS
+
+    x = next(s for s in SPECS if s.id == "x")
+    said = _reason(rc.ResponseData(), variable_chosen=False)
+    assert f"under {x.place.section} › {x.label} " in said, (said, x.place, x.label)
 
 
 def test_no_timepoint_ticked_says_so_rather_than_blaming_the_variables():

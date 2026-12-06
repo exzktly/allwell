@@ -32,6 +32,7 @@ from review.features.nanowell.moving_compute import MAX_WINDOW
 from review.features.nanowell.series_compute import baseline_at, baseline_timepoint
 from review.features.nanowell import qc_view
 from review.features.nanowell import display_range_view
+from util.timepoint import hours_label
 
 #: The views the page draws, in the order the switch lists them.
 VIEWS = (("distribution", "Distribution"), ("qc", "QC"), ("array", "Array"), ("trajectories", "Trajectories"),
@@ -130,7 +131,7 @@ def timepoint_text(tp: str, times_h: dict) -> str:
     """How the timepoint control names *tp*: by its hours, as the Plotting tabs' control does (``24 h``), or by its
     own name when the acquisition record gives it no time."""
     hours = times_h.get(tp)
-    return f"{hours:g} h" if isinstance(hours, (int, float)) and hours == hours else str(tp)
+    return hours_label(hours) if isinstance(hours, (int, float)) and hours == hours else str(tp)
 
 
 def baseline_moving_greyed(st, column: str | None) -> str | None:
@@ -438,7 +439,9 @@ SPECS: tuple[ControlSpec, ...] = (
     # *Where*: the well and the timepoint, one flow item, so "A01 at 5 h" never wraps apart.
     ControlSpec(id="well", kind=k.CHOICE, label="Well", place=k.band("where"), bind="nanowell.well",
                 options=_well_options, visible=lambda s: s.st is not None and s.shows_well(), tooltip=WELL_TIP,
-                registry="_nw_well_cb"),
+                # Sized to its entry, as the timepoint beside it is: Identity names each well with its check's verdict
+                # ("A01 · not checked"), and a box sized when it first showed "A01" cut the verdict off.
+                compact=True, registry="_nw_well_cb"),
     ControlSpec(id="timepoint", kind=k.CHOICE, label="Timepoint", place=k.band("where"), bind="nanowell.timepoint",
                 options=_timepoint_options, visible=lambda s: s.st is not None and s.shows_timepoint(),
                 disabled=_timepoint_disabled, tooltip=TP_TIP, compact=True, registry="_nw_tp_cb"),

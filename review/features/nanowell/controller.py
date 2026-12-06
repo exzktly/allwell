@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 from domain.nanowell_roster import mixed_rules_note
 from review.features.nanowell import cell_gate_compute as cg
 from review.features.nanowell import size_class_compute as scc
-from review.features.nanowell.summary_compute import timepoint_short, well_statistic
+from review.features.nanowell.summary_compute import timepoint_phrase, timepoint_short, well_statistic
 from review.domain import nanowell_rim_focus as rfc
 from review.domain.size_classes import SizeClassRule, classify_rows
 from review.features.nanowell.collect import NanowellSchemeError, load_nanowell_data
@@ -1184,7 +1184,8 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
                                                 f"{', '.join(missing)}."]))
         for line in series:
             line.name = names.get(line.well, "")
-        render_position(fig, series, label=_label(metric, channel, data, sizes), timepoint=timepoint, note=note)
+        render_position(fig, series, label=_label(metric, channel, data, sizes),
+                        timepoint=timepoint_phrase(timepoint, (data.times_h or {}).get(timepoint)), note=note)
         return None, None
     if view == "statistics":
         return None, _compose_statistics(
@@ -1468,6 +1469,8 @@ def draw_array(fig, metrics, data, *, well: str, timepoint: str, metric: str, ch
     scene = array_scene(metrics, data, well, timepoint, metric_column(metric, channel), positions=layers.positions,
                         anchors=layers.anchor, cells=layers.cells, gate=gate)
     scene.name = name                                   # what the title calls the well (``well_name``)
+    # With its hours, as the Timepoint control names it: the label alone ("t_c") read as a different timepoint.
+    scene.when = timepoint_phrase(timepoint, (data.times_h or {}).get(timepoint))
     if scene.frame == "well" and image is not None and hasattr(image, "source"):
         # A plate placed from a scan pattern records no tile size; the tile store read it from the first image.
         width, height = image.source.tile_size_um
@@ -1475,7 +1478,7 @@ def draw_array(fig, metrics, data, *, well: str, timepoint: str, metric: str, ch
                        for t in scene.tiles]
     in_well = scene.frame == "well"
     if not len(scene.sites) and not (in_well and ((layers.tiles and scene.tiles) or image is not None)):
-        says = f"{well} at {timepoint} has {scene.no_places}, so there is nothing to draw."
+        says = f"{well} at {scene.when} has {scene.no_places}, so there is nothing to draw."
         if in_well and layers.image != "off" and image_note:
             says += f" {image_note}"
         if not in_well and (layers.image != "off" or layers.tiles or layers.anchor):
@@ -2297,7 +2300,8 @@ def draw_popout(ctx) -> None:
                                   if st.crop_metrics else None),
                          image_channel=image_channel, display_range=display_range(ctx), labels=st.popout_labels,
                          more=_popout_more(ctx, st, site), timepoints=st.popout_tps, grid=st.popout_grid,
-                         cols=st.popout_cols)
+                         cols=st.popout_cols,
+                         tp_names={tp: timepoint_phrase(tp, h) for tp, h in (st.data.times_h or {}).items()})
     canvas.draw_idle()
 
 

@@ -26,6 +26,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 
 from ui import theme
+from widgets import touch_glyph
 
 SHAPES = ("dot", "swatch", "chip", "text")
 
@@ -185,6 +186,7 @@ class ColorButton(QPushButton):
                  size: QSize | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("ColorButton")
+        touch_glyph.mark(self)
         self._color = QColor(color) if color else QColor(theme.Colors.text_secondary)
         self._round = bool(round)
         if size is not None:

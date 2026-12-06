@@ -24,6 +24,7 @@ from review.features.image_browser.cell_browser.collect import (
 )
 from review.features.image_browser.cell_browser.state import MAX_TOTAL, THUMB_PX
 from review.features.image_browser.review_image._navigate import show_in_segmentation
+from util.timepoint import hours_label
 
 _logger = logging.getLogger("review")
 
@@ -50,7 +51,7 @@ class _CellThumb(QLabel):
 def make_cell_thumb(ctx, rgb, desc) -> QWidget:
     """Build one grid tile for a composed cell (placeholder when rgb is None)."""
     thumb = _CellThumb(ctx, desc)
-    tp = f"t={desc.timepoint_h:g}h" if desc.timepoint_h == desc.timepoint_h else "t=?"
+    tp = hours_label(desc.timepoint_h) if desc.timepoint_h == desc.timepoint_h else "time unknown"
     thumb.setToolTip(
         f"{desc.well}  FOV {desc.fov}  {tp}\nnucleus {desc.nucleus_id}")
     if rgb is None:

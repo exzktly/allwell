@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
     WELL_COLORS,
@@ -41,6 +42,7 @@ from review.core.channel_state_controller import (
     ratio_label_for as _ratio_label_for,
 )
 from review.data.data_loading import get_rows as _get_rows
+from util.timepoint import hours_label
 # Lazy for the same reason every other scatter symbol here is: a profile
 # built without the Scatter feature must still import this panel.
 _annotate_agg_points = _lazy("review.features.scatter._annotations",
@@ -188,7 +190,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
         super().__init__(ctx, parent, use_sidebar_groups=use_sidebar_groups)
 
     def _mode_title(self) -> str:
-        return "Scatter (cells)" if self._scatter_mode == "cells" else "Scatter (aggregate)"
+        return _modes.label("scatter_cells" if self._scatter_mode == "cells" else "scatter_agg")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
         self._build_output_header_and_io(output)
@@ -440,7 +442,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
 
             def _progress(job, step: int, total: int) -> str:
                 grp, tp_h = job
-                return f"'{grp.name}' @ t={tp_h:.1f}h ({step}/{total})"
+                return f"'{grp.name}' @ {hours_label(tp_h)} ({step}/{total})"
 
             def _run_job(job, write_dir) -> str | None:
                 grp, tp_h = job
@@ -536,7 +538,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             # group's files too. Bar and line were converted and these four
             # were not, which is the worse half — one function now held two
             # meanings for the same return and neither looked wrong.
-            return SkippedJob(f"{grp.name}: no scatter-cells data at t={tp_h:.1f}h")
+            return SkippedJob(f"{grp.name}: no scatter-cells data at {hours_label(tp_h)}")
         try:
             from review.features.export.service import figure_names_map, well_name_for
             _well_labels = figure_names_map(self._ctx)
@@ -681,7 +683,7 @@ class ScatterBatchExportPanel(BatchExportPanel):
             # group's files too. Bar and line were converted and these four
             # were not, which is the worse half — one function now held two
             # meanings for the same return and neither looked wrong.
-            return SkippedJob(f"{grp.name}: no scatter-aggregate data at t={tp_h:.1f}h")
+            return SkippedJob(f"{grp.name}: no scatter-aggregate data at {hours_label(tp_h)}")
         try:
             from review.features.export.service import (
                 figure_names_map, _well_paths_keys, spread_cell,

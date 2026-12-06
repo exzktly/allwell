@@ -143,8 +143,8 @@ def test_gate_single_group_multi_tp():
     }}
     rows = compute_gate_stats(data, _gate(0, 0, 1, 1), [0.0, 24.0])
     # t=0h: 2/3 inside → 66.7%; t=24h: 1/1 → 100%.
-    assert ("t=0h: 66.7%", "#123456", 0) in rows
-    assert ("t=24h: 100.0%", "#123456", 0) in rows
+    assert ("0 h: 66.7%", "#123456", 0) in rows
+    assert ("24 h: 100.0%", "#123456", 0) in rows
 
 
 def test_gate_multi_group_multi_tp_indented():
@@ -155,8 +155,8 @@ def test_gate_multi_group_multi_tp_indented():
     rows = compute_gate_stats(data, _gate(0, 0, 1, 1), [0.0, 24.0])
     # Group lines at indent 0, per-tp sub-lines at indent 1.
     assert ("A1: 50.0%", "#aa0000", 0) in rows
-    assert ("t=0h: 100.0%", "#aa0000", 1) in rows
-    assert ("t=24h: 0.0%", "#aa0000", 1) in rows
+    assert ("0 h: 100.0%", "#aa0000", 1) in rows
+    assert ("24 h: 0.0%", "#aa0000", 1) in rows
     assert ("B2: 100.0%", "#0000aa", 0) in rows
 
 

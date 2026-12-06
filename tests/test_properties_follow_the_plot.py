@@ -76,10 +76,15 @@ def _sidebar(qtbot, monkeypatch, attr: str):
     return app, fig, sb
 
 
-def _shown_sections(sb) -> list[str]:
+def _sections(sb) -> list:
+    """The panel's sections: its folds, less the footer's fold of the settings not offered, which is not one."""
     from widgets.collapsible_section import CollapsibleSection
 
-    return [s.titleText() for s in sb.findChildren(CollapsibleSection) if s.isVisibleTo(sb)]
+    return [s for s in sb.findChildren(CollapsibleSection) if s is not sb._not_offered_label]
+
+
+def _shown_sections(sb) -> list[str]:
+    return [s.titleText() for s in _sections(sb) if s.isVisibleTo(sb)]
 
 
 def _shown_labels(sb, title: str) -> list[str]:
@@ -100,9 +105,9 @@ _ALWAYS = ["Profile & format", "Axes", "Grid", "Layout"]
 
 #: What each figure shows, in panel order — written out, not derived, so the panel is measured against a claim.
 _EXPECTED_SECTIONS = {
-    "_line_fig": ["Profile & format", "Colours", "Axes", "Statistics", "Legend", "Overlays", "Time",
+    "_line_fig": ["Profile & format", "Colors", "Axes", "Statistics", "Legend", "Overlays", "Time",
                   "Lines & markers", "Grid", "Limits & scale", "Layout"],
-    "_bar_fig": ["Profile & format", "Colours", "Bars", "Beeswarm", "Axes", "Statistics", "Legend", "Overlays",
+    "_bar_fig": ["Profile & format", "Colors", "Bars", "Beeswarm", "Axes", "Statistics", "Legend", "Overlays",
                  "Time", "Lines & markers", "Grid", "Limits & scale", "Layout"],
     "_scatter_fig": ["Profile & format", "Density", "Gates", "Axes", "Legend", "Overlays", "Lines & markers",
                      "Grid", "Limits & scale", "Layout"],
@@ -111,7 +116,7 @@ _EXPECTED_SECTIONS = {
     "_heatmap_fig": ["Profile & format", "Cell values", "Axes", "Statistics", "Time", "Grid", "Layout"],
     "_distribution_fig": ["Profile & format", "Axes", "Legend", "Overlays", "Time", "Lines & markers", "Grid",
                           "Limits & scale", "Layout"],
-    "_response_fig": ["Profile & format", "Colours", "Axes", "Statistics", "Legend", "Time", "Lines & markers",
+    "_response_fig": ["Profile & format", "Colors", "Axes", "Statistics", "Legend", "Time", "Lines & markers",
                       "Grid", "Limits & scale", "Layout"],
     "_sp_fig": ["Profile & format", "Axes", "Legend", "Time", "Lines & markers", "Grid", "Limits & scale",
                 "Layout"],
@@ -131,10 +136,9 @@ def test_each_plot_is_shown_the_sections_it_can_use(qtbot, monkeypatch, attr):
 def test_a_section_the_plot_cannot_use_is_not_even_built(qtbot, monkeypatch, attr):
     """Not built, rather than built and hidden: a built control holds a getter, and ``_persist`` writes every getter
     it holds, so a hidden-but-built control would write its seeded value onto a figure that never shows it."""
-    from widgets.collapsible_section import CollapsibleSection
 
     _app, _fig, sb = _sidebar(qtbot, monkeypatch, attr)
-    assert [s.titleText() for s in sb.findChildren(CollapsibleSection)] == _EXPECTED_SECTIONS[attr]
+    assert [s.titleText() for s in _sections(sb)] == _EXPECTED_SECTIONS[attr]
 
 
 def test_the_expected_lists_cover_every_panel_figure():
@@ -230,21 +234,27 @@ def test_a_hidden_control_never_writes_its_setting(qtbot, monkeypatch):
 
 def test_the_footer_names_what_is_not_offered_and_why(qtbot, monkeypatch):
     _a, _f, sb = _sidebar(qtbot, monkeypatch, "_line_fig")
-    note = sb._not_offered_label
+    note, listing = sb._not_offered_label, sb._not_offered_list
     assert note.isVisibleTo(sb)
-    assert note.text() == "8 settings not offered for this plot"
-    assert "• Statistics → Show: ``bar_show_mode`` is read by the bar renderer alone" in note.toolTip()
+    assert note.titleText() == "8 settings not offered for this plot"
+    # The list is opened by pressing the fold's header, not by hovering it: a phone has no hover (UX review U13).
+    assert not listing.isVisibleTo(sb)
+    note._header.clicked.emit()
+    assert listing.isVisibleTo(sb)
+    assert "• Statistics → Show: ``bar_show_mode`` is read by the bar renderer alone" in listing.text()
+    note._header.clicked.emit()
+    assert not listing.isVisibleTo(sb)
 
 
 def test_the_footer_count_follows_the_view(qtbot, monkeypatch):
     from review.core.plot_style import mark_style_view
 
     app, fig, sb = _sidebar(qtbot, monkeypatch, "_nw_fig")
-    before = sb._not_offered_label.text()
+    before = sb._not_offered_label.titleText()
     mark_style_view(app._ctx, fig, "array")
     assert before == "12 settings not offered for this plot"
-    assert sb._not_offered_label.text() == "13 settings not offered for this plot"
-    assert "Beeswarm: Only the Distribution view draws a beeswarm" in sb._not_offered_label.toolTip()
+    assert sb._not_offered_label.titleText() == "13 settings not offered for this plot"
+    assert "Beeswarm: Only the Distribution view draws a beeswarm" in sb._not_offered_list.text()
 
 
 # ── what the panel reads off the figure as drawn ───────────────────────────
@@ -360,10 +370,9 @@ def test_phone_layout_says_the_layout_switches_do_nothing_there(qtbot, monkeypat
 
 def test_a_shared_section_says_it_is_shared_and_a_per_plot_one_does_not(qtbot, monkeypatch):
     from PySide6.QtWidgets import QLabel
-    from widgets.collapsible_section import CollapsibleSection
 
     _a, _f, sb = _sidebar(qtbot, monkeypatch, "_bar_fig")
     notes = {sec.titleText(): any(lbl.text().startswith("Shared —") for lbl in sec.findChildren(QLabel))
-             for sec in sb.findChildren(CollapsibleSection)}
+             for sec in _sections(sb)}
     assert {t for t, shared in notes.items() if shared} == {
-        "Colours", "Bars", "Beeswarm", "Statistics", "Overlays", "Time"}
+        "Colors", "Bars", "Beeswarm", "Statistics", "Overlays", "Time"}

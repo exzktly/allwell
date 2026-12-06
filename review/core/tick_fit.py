@@ -6,9 +6,10 @@ fine on 800 px and read "101112" on a phone, and the Multivariate correlation
 matrix names its features in full along both axes, so two neighbours touch at
 the desk as well. Neither renderer can know the width its figure will be given,
 so the fit is made here, from the labels as drawn: if neighbouring labels
-overlap, or one is cut off by the figure's edge, shrink them a step at a time,
-then break a name at its spaces, and when that still does not fit, stand an
-x-axis's labels on end. Nothing is dropped and nothing is
+overlap, or stand closer than a word space side by side, or one is cut off by
+the figure's edge, shrink them a step at a time,
+then break a name at its spaces, then shrink further toward ``LEGIBLE_PT``, and
+when that still does not fit, stand an x-axis's labels on end. Nothing is dropped and nothing is
 elided: a label that vanishes states a different plot, and a tick that reads
 "GFP Mean Inten…" names two features at once.
 
@@ -23,10 +24,28 @@ import textwrap
 
 from matplotlib.ticker import FixedLocator
 
-#: Sizes tried, as a share of the renderer's, before the labels are turned.
-#: Dimensionless, so a phone's larger DPI and a desk's smaller one are the same
-#: question; below the last, a tick label stops being comfortable to read.
+from ui import theme
+
+#: Sizes tried, as a share of the renderer's, before the labels are broken at their spaces. Dimensionless, so a
+#: phone's larger DPI and a desk's smaller one are the same question.
 SHRINK_STEPS = (0.9, 0.8, 0.7)
+#: Then, once breaking has not helped (or there was nothing to break: numbers), smaller still before the labels are
+#: stood on end: a word space between neighbours (:func:`word_space`) is what a fit must reach, and twelve column
+#: numbers reach it below 70% where an upright number is still far easier to read than a turned one. ``LEGIBLE_PT``
+#: bounds every step from below.
+LAST_SHRINK_STEPS = (0.6, 0.5)
+#: The share labels are first drawn at once broken onto lines (then the last steps, still broken), and once stood
+#: on end.
+RESHAPE_STEP = 0.8
+TURN_STEP = 0.7
+#: No tick label is made smaller than this (``figure_fit.LEGIBLE_PT``): past it labels that still collide are broken,
+#: turned, or thinned by ``figure_fit``, never drawn at a size nobody reads. A label drawn smaller than this to begin
+#: with is never made smaller still.
+LEGIBLE_PT = theme.PlotType.caption
+
+
+def _shrunk(size: float, step: float) -> float:
+    return max(size * step, min(size, LEGIBLE_PT))
 
 #: How many lines a label with spaces in it may be broken onto, tried in order,
 #: before the labels are turned.
@@ -57,9 +76,44 @@ def _drawn(axis, renderer, view) -> list:
     return out
 
 
-def _collide(drawn, renderer, fig) -> bool:
-    """Whether the labels do not fit: two neighbours' boxes overlap, or one runs
-    past the figure's left or right edge (cut off, which constrained layout
+def word_space(label, renderer) -> float:
+    """The width of a word space in *label*'s font, in display pixels.
+
+    Two tick labels closer than this read as one string: on a phone the Heat Map's "10", "11" and "12" stood 4 to
+    5 px apart, while the two digits inside "10" stood 3 px apart, so the row read "101112" though no two boxes
+    overlapped. Measured as the difference between ``"0 0"`` and ``"00"`` because a lone space measures as nothing.
+    """
+    prop = label.get_fontproperties()
+    wide = renderer.get_text_width_height_descent("0 0", prop, ismath=False)[0]
+    tight = renderer.get_text_width_height_descent("00", prop, ismath=False)[0]
+    return max(0.0, wide - tight)
+
+
+def run_together(a, b, *, along: str, apart: float) -> bool:
+    """Whether label boxes *a* and *b* share a line and stand closer than *apart* pixels along it.
+
+    *along* is ``"x"`` for labels side by side (an x axis) and ``"y"`` for labels stacked (a y axis). A negative
+    *apart* asks only whether they overlap by more than that."""
+    if along == "x":
+        across = min(a.y1, b.y1) - max(a.y0, b.y0)
+        gap = max(a.x0, b.x0) - min(a.x1, b.x1)
+    else:
+        across = min(a.x1, b.x1) - max(a.x0, b.x0)
+        gap = max(a.y0, b.y0) - min(a.y1, b.y1)
+    return across > _TOUCH_PX and gap < apart
+
+
+def neighbours_apart(axis, drawn, renderer) -> float:
+    """The clearance two neighbouring labels of *axis* need: a word space side by side along an x axis; stacked
+    on a y axis, only not to overlap, since a line's own leading already parts two rows."""
+    if axis.axis_name == "x" and drawn:
+        return word_space(drawn[0][1], renderer)
+    return -_TOUCH_PX
+
+
+def _collide(drawn, renderer, fig, axis=None) -> bool:
+    """Whether the labels do not fit: two neighbours overlap or, along an x axis, stand closer than a word space
+    (:func:`neighbours_apart`), or one runs past the figure's left or right edge (cut off, which constrained layout
     leaves when the labels are wider than the room it has to give).
 
     Only the sideways edges: a label that grows downward is room the layout
@@ -67,11 +121,10 @@ def _collide(drawn, renderer, fig) -> bool:
     boxes = [label.get_window_extent(renderer) for _loc, label in drawn]
     if any(b.x0 < -_TOUCH_PX or b.x1 > fig.bbox.width + _TOUCH_PX for b in boxes):
         return True
-    for a, b in zip(boxes, boxes[1:]):
-        if (min(a.x1, b.x1) - max(a.x0, b.x0) > _TOUCH_PX
-                and min(a.y1, b.y1) - max(a.y0, b.y0) > _TOUCH_PX):
-            return True
-    return False
+    along = axis.axis_name if axis is not None else "x"
+    apart = neighbours_apart(axis, drawn, renderer) if axis is not None else -_TOUCH_PX
+    # Stood on end, x labels are measured side by side all the same: their boxes are narrow and sit in a row.
+    return any(run_together(a, b, along=along, apart=apart) for a, b in zip(boxes, boxes[1:]))
 
 
 def _texts(axis) -> tuple[str, ...] | None:
@@ -127,26 +180,31 @@ def _fit_axis(ax, axis, view, renderer, *, can_turn: bool) -> None:
         source = current
     setattr(axis, _SOURCE, source)
     setattr(axis, _APPLIED, source)
-    if not _collide(_drawn(axis, renderer, view), renderer, ax.figure):
+    if not _collide(_drawn(axis, renderer, view), renderer, ax.figure, axis):
         return
     size, rotation, ha, texts = source
 
     def attempt(look) -> bool:
         _set_look(axis, look)
         setattr(axis, _APPLIED, _look(axis, axis.get_majorticklabels()[0]))
-        return not _collide(_drawn(axis, renderer, view), renderer, ax.figure)
+        return not _collide(_drawn(axis, renderer, view), renderer, ax.figure, axis)
 
     for step in SHRINK_STEPS:
-        if attempt((size * step, rotation, ha, texts)):
+        if attempt((_shrunk(size, step), rotation, ha, texts)):
             return
     if texts is not None and rotation == 0.0:
-        for lines in WRAP_LINES:
-            wrapped = _wrapped(texts, lines)
-            if wrapped != texts and attempt((size * SHRINK_STEPS[1], rotation, ha, wrapped)):
-                return
+        # The largest size that fits first, at the fewest lines that fit at it.
+        for step in (RESHAPE_STEP, *LAST_SHRINK_STEPS):
+            for lines in WRAP_LINES:
+                wrapped = _wrapped(texts, lines)
+                if wrapped != texts and attempt((_shrunk(size, step), rotation, ha, wrapped)):
+                    return
+    for step in LAST_SHRINK_STEPS:
+        if attempt((_shrunk(size, step), rotation, ha, texts)):
+            return
     if can_turn:
         # Stood on end, centred on the tick rather than hanging off its side.
-        attempt((size * SHRINK_STEPS[-1], 90.0, "center", texts))
+        attempt((_shrunk(size, TURN_STEP), 90.0, "center", texts))
 
 
 def fit_tick_labels(fig) -> None:

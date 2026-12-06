@@ -58,7 +58,7 @@ def test_facet_plan_nested_rows_group_space_and_axes():
     inners = [t for (t, *_rest, grp) in plan.left if not grp]
     assert inners == ["GFP", "DAPI", "GFP", "DAPI"]
     tops = [t for (t, *_rest, grp) in plan.top if not grp]
-    assert tops == ["T:0h", "T:24h", "T:48h"]
+    assert tops == ["0 h", "24 h", "48 h"]
     assert plan.corner == "FOV:1"                         # the one fixed dim, shown once
 
 

@@ -30,7 +30,8 @@ from pathlib import Path
 
 from review.features.nanowell import anchor_queue_compute as aqc
 from review.features.nanowell.collect import timepoint_hours
-from review.features.nanowell.identity_compute import audit_command
+from review.features.nanowell.identity_compute import HOW_TO_RUN
+from util.timepoint import hours_label
 
 NOT_ADDRESSED, ANCHOR_WAITING, NOT_LOCATED = "not_addressed", "anchor_waiting", "not_located"
 CONTRADICTED, INCONCLUSIVE, PARTIAL = "contradicted", "inconclusive", "partial"
@@ -101,6 +102,9 @@ class QcMatrix:
     #: Whether any well has an identity sidecar at all; without one every addressed timepoint reads *not checked*.
     checked_any: bool = False
     counts: dict = field(default_factory=dict)
+    #: ``timepoint -> hours`` (``PlateRecords.times_h``): each column is headed by its hours, as the Timepoint control
+    #: names it, rather than by the pipeline's label.
+    times_h: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.counts:
@@ -244,7 +248,8 @@ def plate_qc(records: PlateRecords, order=None) -> QcMatrix:
     tps = {tp for blocks in records.grids.values() for tp in blocks}
     timepoints = list(order(list(tps)))
     return QcMatrix(wells=sorted(records.grids), timepoints=timepoints, cells=cells,
-                    anchors_problem=records.anchors_problem, checked_any=records.checked_any)
+                    anchors_problem=records.anchors_problem, checked_any=records.checked_any,
+                    times_h=dict(records.times_h or {}))
 
 
 def _minor(left_out: int, compared) -> bool:
@@ -267,7 +272,7 @@ def _natural(label: str) -> tuple:
 
 
 def _hours(hours) -> str:
-    return f" ({hours:g} h)" if isinstance(hours, (int, float)) and hours == hours else ""
+    return f" ({hours_label(hours)})" if isinstance(hours, (int, float)) and hours == hours else ""
 
 
 def short_text(cell: QcCell) -> str:
@@ -349,7 +354,7 @@ def notes(matrix: QcMatrix, which: str, out_dir) -> list[str]:
         out.append("Not counted as needing a look: " + "; ".join(parts) + ".")
     if not matrix.checked_any and any(c.state == NOT_CHECKED for c in matrix.cells.values()):
         out.append("The identity check has not been run on these tables, so no addressed timepoint is confirmed. "
-                   f"Run it from a terminal: {audit_command(out_dir)}")
+                   + HOW_TO_RUN)
     if matrix.anchors_problem:
         out.append(f"The anchors file cannot be used: {matrix.anchors_problem}. Anchors waiting for a re-run cannot "
                    "be told apart.")

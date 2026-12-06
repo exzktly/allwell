@@ -78,6 +78,7 @@ from util.nanowell_anchors import anchors_path
 from util.image_exts import is_run_input_member
 from util.aw_safe import swallowed
 from util.zip_append import AppendJournalError, AppendRun, recover
+from util.timepoint import hours_label
 
 #: How many colliding names a refusal spells out before it says "and N more".
 _SHOWN = 5
@@ -388,8 +389,8 @@ def _source_report(plan: MergePlan, items: list[WellAppend]) -> list[str]:
 
 def _preamble(plan: MergePlan, items: list[WellAppend], emit) -> None:
     emit(f"Adding dataset 2 to dataset 1 in place ({plan.ds1.root}). Dataset 1's last "
-         f"timepoint is {plan.ds1_last_hours:g}h; dataset 2 follows {plan.gap_hours:g}h later "
-         f"({plan.gap_source}) → dataset 2 shifted by {plan.offset_hours:g}h.")
+         f"timepoint is {hours_label(plan.ds1_last_hours)}; dataset 2 follows {hours_label(plan.gap_hours)} later "
+         f"({plan.gap_source}) → dataset 2 shifted by {hours_label(plan.offset_hours)}.")
     for note in (plan.gap_warning, plan.scale_warning, plan.format_warning):
         if note:
             emit(f"Note: {note}")
@@ -502,4 +503,4 @@ def _finish(plan: MergePlan, items: list[WellAppend], emit) -> str:
     next_step = (" Run Analyze on it with Incremental ticked: only the new timepoint is processed."
                  if analysed else " Analyze it to process every timepoint.")
     return (f"Added {images} file(s) from dataset 2 to {len(items)} well(s) of {plan.ds1.root} in "
-            f"place (dataset 2 shifted +{plan.offset_hours:g}h).{next_step}")
+            f"place (dataset 2 shifted +{hours_label(plan.offset_hours)}).{next_step}")

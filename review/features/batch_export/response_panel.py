@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 
 from review.core.lazy import lazy as _lazy
 from widgets.form_grid import FormGrid
+from review.features.batch_export import _modes
 from review.features.batch_export._page import form_row
 from review.features.batch_export._common import (
     BarGroup,
@@ -161,7 +162,7 @@ class ResponseBatchExportPanel(BatchExportPanel):
 
     # ── UI ───────────────────────────────────────────────────────────────
     def _mode_title(self) -> str:
-        return "Response"
+        return _modes.label("response")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
         self._build_output_header_and_io(output)

@@ -100,7 +100,7 @@ def test_the_saved_figure_and_the_slide_carry_the_colour_key_and_the_tray_folds_
     fig, _kw = _build_export_figure(ctx, frames=frames)
     assert fig is not None and any(ax.get_position().y1 <= 0.0 + 1e-9 for ax in fig.axes)    # below the grid
     names = [f.name for f in frames.grid.frames]
-    assert names[-1] == "Colour key" and frames.grid.height_in > fig.get_size_inches()[1]
+    assert names[-1] == "Color key" and frames.grid.height_in > fig.get_size_inches()[1]
 
     body = ctx.runtime.image_table.channels_tray_body
     _build_tray(ctx, builder_spec(ctx))

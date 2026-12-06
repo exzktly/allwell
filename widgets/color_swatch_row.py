@@ -301,7 +301,7 @@ if __name__ == "__main__":
     custom = ColorSwatchRow(allow_custom=True,
                             recents=["#9B59B6", "#1ABC9C", "#E67E22"])
     custom.setCurrentColor("#9B59B6")
-    form.addRow("Trace colour:", traces)
+    form.addRow("Trace color:", traces)
     form.addRow("Trace + custom:", custom)
     lay.addLayout(form)
 

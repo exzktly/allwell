@@ -171,7 +171,7 @@ def build_response_tab(ctx, parent: QWidget) -> None:
         reason=no_selection_reason(
             hint="Plots a measurement against a number you varied — dose, "
                  "density, temperature. Define it on Home → Variables as a "
-                 "Number, fill it onto the plate, then pick it under X.",
+                 "Number, fill it onto the plate, then pick it under Curves › X.",
         ),
     ), 1)
 

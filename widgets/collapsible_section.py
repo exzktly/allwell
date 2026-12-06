@@ -12,9 +12,12 @@ API
 * ``setValueWidget(w)`` — put a small preview widget (swatch, label, ...) on the
   right of the header so a collapsed section still shows its state.
 * ``toggled(bool)`` — emitted on expand/collapse.
-* ``CollapsibleSection(title, parent, *, expanded=True, collapsible=True, animated=True)`` — a section that is
-  not *collapsible* is a titled card with no chevron and a header that ignores clicks; one not *animated* shows
-  and hides its body at once, for a caller that reads the body's visibility straight after a toggle.
+* ``CollapsibleSection(title, parent, *, expanded=True, collapsible=True, animated=True, level=SECTION)`` — a
+  section that is not *collapsible* is a titled card with no chevron and a header that ignores clicks; one not
+  *animated* shows and hides its body at once, for a caller that reads the body's visibility straight after a
+  toggle. *level* :data:`GROUP` is a fold inside a group that already has its heading (the Properties panel's
+  sections under *Figure style*): its title is set at body size, so it ranks below that heading rather than above
+  it; the default, :data:`SECTION`, is a card's own title, at the section-heading size.
 * ``addHeaderWidget(w, stretch=0)`` — a widget in the header after the title (an info marker, the section's own
   switch, a line summarising what the fold hides); its clicks are its own and do not fold the section.
 * ``body()`` / ``chevron()`` — the content widget and the chevron label.
@@ -45,6 +48,10 @@ from ui import theme
 _SWATCH_H = 14
 
 _QWIDGETSIZE_MAX = 16_777_215  # Qt's QWIDGETSIZE_MAX
+
+#: A section's rank (``level``): a card's own title, or a fold inside a group that has a heading of its own.
+SECTION = "section"
+GROUP = "group"
 
 
 class _SectionHeader(QWidget):
@@ -103,9 +110,11 @@ class CollapsibleSection(QWidget):
     _CHEVRON_PAGE = "›"   # the header opens a page rather than unfolding
 
     def __init__(self, title: str = "", parent: QWidget | None = None,
-                 *, expanded: bool = True, collapsible: bool = True, animated: bool = True) -> None:
+                 *, expanded: bool = True, collapsible: bool = True, animated: bool = True,
+                 level: str = SECTION) -> None:
         super().__init__(parent)
         self.setObjectName("CollapsibleSection")
+        self.setProperty("level", level if level in (SECTION, GROUP) else SECTION)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
 
@@ -339,6 +348,10 @@ def qss() -> str:
         font-size: {t.h3_size}px;
         font-weight: {t.semibold};
         background: transparent;
+    }}
+    /* A fold inside a group with a heading of its own: body size, so the heading above outranks it. */
+    #CollapsibleSection[level="group"] #CollapsibleSectionTitle {{
+        font-size: {t.body_size}px;
     }}
     #CollapsibleSectionChevron {{
         color: {c.text_secondary};

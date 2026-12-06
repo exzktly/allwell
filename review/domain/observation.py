@@ -24,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import pandas as pd
+from util.timepoint import hours_label
 
 CELLS = "cells"
 NANOWELLS = "nanowells"
@@ -271,4 +272,4 @@ def wells_without_value(medians: pd.DataFrame) -> list[str]:
     if medians.empty:
         return []
     gone = medians[medians["median"].isna()]
-    return [f"{w} (t={h:g}h)" for w, h in zip(gone["well"], gone["timepoint_hours"])]
+    return [f"{w} ({hours_label(h)})" for w, h in zip(gone["well"], gone["timepoint_hours"])]

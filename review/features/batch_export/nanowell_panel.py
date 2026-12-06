@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from review.core.lazy import lazy as _lazy
+from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
     _logger as _shared_logger,
@@ -122,7 +123,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
 
     # ── UI ───────────────────────────────────────────────────────────────
     def _mode_title(self) -> str:
-        return "Nanowells"
+        return _modes.label("nanowell")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
         # No Axes block: a Nanowells figure is several panels the page lays out itself, and a limit typed for "the"

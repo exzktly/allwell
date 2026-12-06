@@ -4,7 +4,7 @@ Two lists, because they are two kinds of thing (``collect.py`` says why). Each
 row says what the population is and what it does to the analysis now; the
 buttons under a list act on its selected row:
 
-* **Saved cell sets** — a line naming every set in force and where (excluded
+* **Cell sets** — a line naming every set in force and where (excluded
   from analysis, highlighted on Scatter, shown in Cell Browser), then
   *View in Cell Browser*, *Highlight on scatter*,
   *Exclude from analysis* (each a toggle; one set at a time can be highlighted
@@ -43,7 +43,9 @@ from ui.controls.build import render_rows
 _SET_COLUMNS = ("Name", "Cells", "From", "In use")
 #: A frame or a padding is drawn on both sides of what it surrounds.
 _BOTH_SIDES = 2
-_GATE_COLUMNS = ("Name", "Axes", "Wells", "Cells inside", "In use")
+#: "Inside" rather than "Cells inside": the columns share a phone's width with no sideways scroll (``_table``), and
+#: at 76 px the longer heading was cut from both sides. The section hint below says what it counts.
+_GATE_COLUMNS = ("Name", "Axes", "Wells", "Inside", "In use")
 _SUBSET_COLUMNS = ("Name", "Conditions", "Nanowells", "In use")
 
 
@@ -174,7 +176,7 @@ class SavedCellsPage(QWidget):
     # ── saved sets ──────────────────────────────────────────────────────────
     def _build_sets(self, lay: QVBoxLayout) -> None:
         lay.addWidget(build_section_header(
-            self, "Saved cell sets",
+            self, "Cell sets",
             hint="Cells saved by name with Lasso cells on Spatial or Multivariate. A set is a "
                  "fixed list of cells: saving one changes no number."))
         self.in_force = QLabel("", self)
@@ -229,7 +231,7 @@ class SavedCellsPage(QWidget):
             self, "Gates",
             hint="Rectangles drawn on the per-cell Scatter. A gate is a rule over two "
                  "measurements, so it takes whatever cells are loaded; it changes the analysis "
-                 "only where Cell Gating applies it. Cells inside: at every timepoint in the "
+                 "only where Cell Gating applies it. Inside: the cells inside the gate, at every timepoint in the "
                  "wells it was drawn on, of the cells every other layer keeps."))
         self.gates_empty = QLabel(
             "No gates yet. Draw one on the Scatter Plot's per-cell view with “Draw gate”.", self)
@@ -317,7 +319,7 @@ class SavedCellsPage(QWidget):
 def build_saved_cells_tab(ctx, parent: QWidget) -> None:
     """Build the page into *parent* and register it for refreshes."""
     # No control band: nothing on the page scopes what it shows (``build_bandless_body``).
-    body = build_bandless_body(parent, inset=theme.Spacing.lg)
+    body = build_bandless_body(parent, inset=theme.Metrics.page_inset)
     # Scrolled, so on a short screen the lists keep their height and the page
     # scrolls, instead of every label being squeezed to fit.
     scroll = QScrollArea(body)

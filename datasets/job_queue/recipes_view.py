@@ -73,7 +73,8 @@ class RecipesPage(QWidget):
         scroll, outer = tool_page(
             self, "Recipes",
             "A recipe is a chain of jobs saved as a plan — a watch, a conversion "
-            "and an Analyze run, say — that you apply to each new acquisition. Applying one "
+            "and an Analyze run, say — that you apply to each new acquisition.",
+            more="Applying one "
             "adds its jobs to the Job Queue. Save a recipe from any queued job's "
             "⋯ menu: “Save chain as recipe…”.")
 

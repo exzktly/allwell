@@ -201,6 +201,8 @@ def apply(ctx) -> None:
         _place_body(body, scroll, on)
     gutter = gutter_px() if on else 0
     body.layout().setContentsMargins(gutter, 0, gutter, gutter)
+    from .tab_view import inset_above_the_layers
+    inset_above_the_layers(ctx, on)
     for layer, (module, name) in LAYER_PHONE_FORMS.items():
         with swallow(f"sample map: the {layer} layer's phone form"):
             getattr(importlib.import_module(module), name)(ctx, on)

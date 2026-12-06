@@ -163,10 +163,10 @@ def test_the_timepoint_note_reads_in_the_units_of_the_axis_beside_it():
     rs = TimeRescale(factor=4.0, offset=-2.0)
     from review.domain.time_rescale import format_scaled
     # 24 × 4 − 2 = 94 and 48 × 4 − 2 = 190 — the numbers the ticks carry.
-    assert f"t={format_scaled(24.0, rs)}" in note
-    assert f"t={format_scaled(48.0, rs)}" in note
+    assert f"at {format_scaled(24.0, rs)} h;" in note
+    assert f"show {format_scaled(48.0, rs)} h." in note
     # And not the uncorrected hours, which appear nowhere on the figure.
-    assert "t=24" not in note and "t=48" not in note
+    assert "24 h" not in note and "48 h" not in note
 
 
 def test_the_note_is_cleared_by_the_next_redraw():

@@ -38,6 +38,35 @@ class LabelledField(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self._label, 0, Qt.AlignLeft | (Qt.AlignBottom if above else Qt.AlignVCenter))
         lay.addWidget(control, 1)
+        self._above = above
+        self._beside: tuple | None = None
+
+    def setLabelBeside(self, width: int | None, gap: int = 0) -> None:  # noqa: N802 — Qt naming
+        """Set the label beside the control in a column *width* wide, *gap* from it — the Controls sheet's label
+        column, so a field of a group reads like every single field of the sheet — or, with ``None``, put it back
+        where it was built."""
+        lay, lbl = self.layout(), self._label
+        if width is None:
+            if self._beside is None:
+                return
+            lo, hi, spacing = self._beside
+            self._beside = None
+            lay.setDirection(QVBoxLayout.TopToBottom if self._above else QHBoxLayout.LeftToRight)
+            lay.setSpacing(spacing)
+            lay.setAlignment(lbl, Qt.AlignLeft | (Qt.AlignBottom if self._above else Qt.AlignVCenter))
+            lbl.setMinimumWidth(lo)
+            lbl.setMaximumWidth(hi)
+            return
+        if self._beside is None:
+            self._beside = (lbl.minimumWidth(), lbl.maximumWidth(), lay.spacing())
+        lay.setDirection(QHBoxLayout.LeftToRight)
+        lay.setSpacing(gap)
+        lay.setAlignment(lbl, Qt.AlignLeft | Qt.AlignVCenter)
+        lbl.setFixedWidth(width)
+
+    def labelIsBeside(self) -> bool:  # noqa: N802 — Qt naming
+        """Whether the label is beside the control (built so, or set so by :meth:`setLabelBeside`)."""
+        return self._beside is not None or not self._above
 
     def label(self) -> QLabel:
         return self._label

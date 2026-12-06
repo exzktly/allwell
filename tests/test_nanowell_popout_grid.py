@@ -175,7 +175,7 @@ def test_timepoints_chooses_the_panels_and_the_last_tick_taken_away_is_none(page
     assert page.widgets.get("_nw_popout_tps_btn").text() == "Timepoints: all ›"
     _action(page, "_nw_popout_tps_menu", "t_a").click()              # a checkbox entry: a click unticks it
     assert st.popout_tps == ["t_c"]
-    assert [p[2] for p in _panels(page)] == ["t_c"]
+    assert [p[2] for p in _panels(page)] == ["t_c · 0 h"]
     assert page.widgets.get("_nw_popout_tps_btn").text() == "Timepoints: 1 of 2 ›"
     page.widgets.get("_nw_popout_rebuild_menus")()
     _action(page, "_nw_popout_tps_menu", "t_c").click()              # the last tick: no panel, said so
@@ -184,7 +184,7 @@ def test_timepoints_chooses_the_panels_and_the_last_tick_taken_away_is_none(page
     page.widgets.get("_nw_popout_rebuild_menus")()
     _menu_entry(page, "All").click()
     assert (st.popout_tps, st.popout_tps_none) == ([], False)
-    assert sorted(p[2] for p in _panels(page)) == ["t_a", "t_c"]
+    assert sorted(p[2] for p in _panels(page)) == ["t_a · 5 h", "t_c · 0 h"]
 
 
 def test_none_clears_every_tick_and_a_tick_from_none_shows_that_timepoint_alone(page, qtbot, channel_crops):  # noqa: F811
@@ -196,7 +196,7 @@ def test_none_clears_every_tick_and_a_tick_from_none_shows_that_timepoint_alone(
     assert not any(_action(page, "_nw_popout_tps_menu", tp).isChecked() for tp in ("t_a", "t_c"))
     _action(page, "_nw_popout_tps_menu", "t_c").click()              # unticked: a click ticks it
     assert (st.popout_tps, st.popout_tps_none) == (["t_c"], False)
-    assert [p[2] for p in _panels(page)] == ["t_c"]
+    assert [p[2] for p in _panels(page)] == ["t_c · 0 h"]
 
 
 def test_channels_adds_a_row_per_channel_each_on_its_own_scale(page, qtbot, channel_crops):  # noqa: F811
@@ -209,8 +209,8 @@ def test_channels_adds_a_row_per_channel_each_on_its_own_scale(page, qtbot, chan
     qtbot.waitUntil(lambda: len(_images(page, "_nw_popout_fig")) == 4, timeout=10000)
     phase_scale = tuple(round(v, 3) for v in np.percentile(np.concatenate([a.ravel() for a in PHASE.values()]), [1, 99]))
     fluor_scale = tuple(round(v, 3) for v in np.percentile(np.concatenate([a.ravel() for a in FLUOR.values()]), [1, 99]))
-    assert _panels(page) == [(0, 0, "phase · t_c", phase_scale), (0, 1, "phase · t_a", phase_scale),
-                             (1, 0, f"{channel} · t_c", fluor_scale), (1, 1, f"{channel} · t_a", fluor_scale)]
+    assert _panels(page) == [(0, 0, "phase · t_c · 0 h", phase_scale), (0, 1, "phase · t_a · 5 h", phase_scale),
+                             (1, 0, f"{channel} · t_c · 0 h", fluor_scale), (1, 1, f"{channel} · t_a · 5 h", fluor_scale)]
     assert page.widgets.get("_nw_popout_channels_btn").text() == "Channels: 2 ›"
     title = [t.get_text() for t in page.widgets.get("_nw_popout_fig").texts if t.get_gid() == "nw-crop-grid-title"]
     assert title == [f"A01 · nanowell 1,0 over time · phase image + {channel} image"]
@@ -224,8 +224,8 @@ def test_grid_lays_the_panels_out_in_the_shape_chosen(page, qtbot, channel_crops
     page.widgets.get("_nw_popout_rebuild_menus")()
     _action(page, "_nw_popout_grid_menu", ("column", 0)).trigger()
     assert (st.popout_grid, st.popout_cols) == ("column", 0)
-    assert [p[:3] for p in _panels(page)] == [(0, 0, "phase · t_c"), (0, 1, f"{channel} · t_c"),
-                                              (1, 0, "phase · t_a"), (1, 1, f"{channel} · t_a")]
+    assert [p[:3] for p in _panels(page)] == [(0, 0, "phase · t_c · 0 h"), (0, 1, f"{channel} · t_c · 0 h"),
+                                              (1, 0, "phase · t_a · 5 h"), (1, 1, f"{channel} · t_a · 5 h")]
     assert page.widgets.get("_nw_popout_grid_btn").text() == "Grid: one column"
     _action(page, "_nw_popout_grid_menu", ("row", 0)).trigger()
     assert [p[:2] for p in _panels(page)] == [(0, 0), (0, 1), (1, 0), (1, 1)]

@@ -42,7 +42,9 @@ class SavedCellsPanel(QWidget):
         lay.addWidget(self.list)
         row = QHBoxLayout()
         self.name = QLineEdit(self)
-        self.name.setPlaceholderText("Name of the selected set")
+        # Short enough to read whole beside the set's commands on a phone (122 px there); the tooltip says the rest.
+        self.name.setPlaceholderText("Set name")
+        self.name.setToolTip("The selected set's name: type a new one and press Enter to rename it.")
         self.name.editingFinished.connect(self._rename)
         row.addWidget(self.name, 1)
         # The set's commands share one row (``widgets.overflow_row``): one line beside the name at any width.

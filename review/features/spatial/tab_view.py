@@ -22,7 +22,7 @@ from review.features.export.service import export_cell_data_from
 from review.features.spatial import controller as sp_ctrl
 from review.features.spatial import controls
 from review.features.spatial.cell_scope_compute import cell_scope
-from review.features.spatial.renderer import grid_is_stale, render_spatial
+from review.features.spatial.renderer import grid_is_stale, least_height_px, render_spatial
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
@@ -131,6 +131,18 @@ def build_spatial_tab(ctx, parent: QWidget) -> None:
     # keep, so through it the grid was never laid out again.
     regrid.timeout.connect(lambda: render_spatial(ctx) if grid_is_stale(card.figure) else None)
     card.canvas.mpl_connect("resize_event", lambda _event: regrid.start())
+
+    # Every row of wells at least ``least_height_px`` tall: the page scrolls rather than squeezing a phone's stacked
+    # wells to a strip each. Read at each draw, since the rows and the DPI are known only once the figure is drawn.
+    pinned = {"px": None}
+
+    def _pin_to_rows(_event) -> None:
+        px = least_height_px(card.figure)
+        if pinned["px"] != px:
+            pinned["px"] = px
+            card.pinFigureHeight(px)
+
+    card.canvas.mpl_connect("draw_event", _pin_to_rows)
     card.plotThemeChanged.connect(lambda _m: sp_ctrl.sp_recompute(ctx))
     layout.addWidget(wrap_with_empty_state(
         ctx.window, card, icon="waypoints",

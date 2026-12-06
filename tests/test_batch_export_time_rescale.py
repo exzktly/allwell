@@ -79,14 +79,14 @@ def _tp_label(factor, tp_h):
 
 
 def test_scatter_title_timepoint_is_unchanged_when_the_factor_is_off():
-    assert _tp_label(1, 1.0) == "t = 1 h"
+    assert _tp_label(1, 1.0) == "1 h"
 
 
 def test_scatter_title_timepoint_follows_the_factor():
     """A scatter figure has no time axis — x and y are both metrics — so before
-    this a batch run wrote a bar figure titled ``t = 4 h`` beside a scatter
+    this a batch run wrote a bar figure titled ``4 h`` beside a scatter
     figure titled ``t = 1.0h`` for the same data."""
-    assert _tp_label(4, 1.0).startswith("t = 4 h")
+    assert _tp_label(4, 1.0).startswith("4 h")
 
 
 def test_scatter_title_says_it_was_rescaled():
@@ -96,7 +96,7 @@ def test_scatter_title_says_it_was_rescaled():
 def test_scatter_title_composes_into_the_shipped_title_text():
     label = _tp_label(4, 2.0)
     assert f"Ctrl — Scatter Cells ({label})" == (
-        "Ctrl — Scatter Cells (t = 8 h, filename value × 4)")
+        "Ctrl — Scatter Cells (8 h, filename value × 4)")
 
 
 # ── every batch figure builder marks itself ────────────────────────────────

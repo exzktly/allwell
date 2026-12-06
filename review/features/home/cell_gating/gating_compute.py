@@ -43,6 +43,7 @@ from review.domain.gating_state import CUT_SYMBOL, active_fluor_gates
 # The one gate predicate, below the features: the Scatter tab and the Cell
 # Browser ask the same function, so a cell is inside a gate everywhere or nowhere.
 from review.domain.gates import compute_gate_inclusion
+from util.timepoint import hours_label
 
 
 # ── Inclusion counts (the Cell Gating tab's readout) ─────────────────────────
@@ -501,7 +502,7 @@ def _timepoint_label(timepoint) -> str:
     """Human-readable label for a ``(kind, value)`` timepoint token."""
     kind, value = timepoint
     if kind == "hours":
-        return f"{value:g} h"
+        return hours_label(value)
     return str(value)
 
 

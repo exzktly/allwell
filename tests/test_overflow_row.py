@@ -384,3 +384,94 @@ def test_a_button_menu_s_about_to_show_runs_before_its_entries_are_copied(qtbot)
     assert btn in row.hidden_items()
     row._fill_menu()
     assert [a.text() for a in row.menu.actions() if not a.isSeparator()] == ["Stop"]
+
+
+def _own_line_row(qtbot, width):
+    """Generate, a zoom group of three and a menu command, the first two kept and the group ``own_line``: the Image
+    Table's action strip."""
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    row = OverflowRow()
+    qtbot.addWidget(row)
+    generate = QPushButton("Generate")
+    generate.setFixedWidth(120)
+    zoom = QWidget()
+    lay = QHBoxLayout(zoom)
+    lay.setContentsMargins(0, 0, 0, 0)
+    for text in ("−", "100%", "+"):
+        b = QPushButton(text)
+        b.setFixedWidth(70)
+        lay.addWidget(b)
+    share = QPushButton("Share")
+    share.setFixedWidth(100)
+    row.add(generate, keep=True)
+    row.add(zoom, keep=True, own_line=True)
+    row.add(share)
+    row.resize(width, 40)
+    row.show()
+    QApplication.processEvents()
+    row.fit()
+    QApplication.processEvents()
+    return row, generate, zoom
+
+
+def test_a_kept_group_takes_a_line_of_its_own_when_the_kept_items_do_not_fit_on_one(qtbot):
+    """Beside Generate and the ⋯, a phone's zoom group was wider than the sheet, and Generate was squeezed to a letter
+    (the every-page render on the iPhone Duo held upright). Too narrow for both, the group goes under the row and
+    Generate keeps its width."""
+    row, generate, zoom = _own_line_row(qtbot, 300)
+    assert generate.width() == 120 and not zoom.isHidden()
+    assert zoom.geometry().top() >= generate.geometry().bottom(), (zoom.geometry(), generate.geometry())
+    assert row.minimumSizeHint().width() < 120 + 230 + row.more.sizeHint().width()
+
+
+def test_with_room_the_kept_group_stays_on_the_row(qtbot):
+    row, generate, zoom = _own_line_row(qtbot, 700)
+    assert zoom.geometry().top() == generate.geometry().top(), (zoom.geometry(), generate.geometry())
+    row.resize(300, row.height())                 # and goes under it, and back, as the width changes
+    QApplication.processEvents()
+    row.fit()
+    QApplication.processEvents()
+    assert zoom.geometry().top() >= generate.geometry().bottom(), (zoom.geometry(), generate.geometry())
+    row.resize(700, row.height())
+    QApplication.processEvents()
+    row.fit()
+    QApplication.processEvents()
+    assert zoom.geometry().top() == generate.geometry().top(), (zoom.geometry(), generate.geometry())
+
+
+def _refit(row, width):
+    row.resize(width, row.height())
+    QApplication.processEvents()
+    row.fit()
+    QApplication.processEvents()
+
+
+def test_a_group_the_page_hid_while_it_was_under_the_row_stays_hidden(qtbot):
+    """A page hides an item it does not offer; taking the group back onto the line must not show it again."""
+    row, _generate, zoom = _own_line_row(qtbot, 300)
+    zoom.hide()
+    _refit(row, 300)
+    _refit(row, 700)
+    assert zoom.isHidden()
+
+
+def test_the_group_comes_back_in_its_place_when_a_leading_widget_comes_back_too(qtbot):
+    """The group went back to the layout index it left, recorded while the leading label sat above the row; with the
+    label back on the line first, the group landed ahead of Share's neighbour order."""
+    from PySide6.QtWidgets import QLabel
+
+    row, generate, zoom = _own_line_row(qtbot, 700)
+    lead = QLabel("Action")
+    lead.setFixedWidth(160)
+    row.set_leading(lead)
+    _refit(row, 700)
+    share = row._items[2].widget
+    # Positions by ``indexOf``, never by wrapping ``itemAt``'s layout items (CLAUDE.md §7.10 #7).
+    where = lambda: [row._layout.indexOf(w) for w in (lead, generate, zoom, share)]   # noqa: E731
+    wide = where()
+    assert wide == sorted(wide) and -1 not in wide, wide
+    _refit(row, 300)
+    assert row._layout.indexOf(zoom) == -1                    # under the row
+    _refit(row, 700)
+    assert where() == wide, (where(), wide)

@@ -184,8 +184,8 @@ if __name__ == "__main__":
     g_empty = GradientStrip(None)
     g_empty.setMinimumHeight(_DEMO_STRIP_H)
 
-    form.addRow("(pos, colour) stops:", g_pairs)
-    form.addRow("flat colour list:", g_flat)
+    form.addRow("(pos, color) stops:", g_pairs)
+    form.addRow("flat color list:", g_flat)
     form.addRow("sampled from a callable:", g_func)
     form.addRow("empty:", g_empty)
     outer.addLayout(form)

@@ -144,6 +144,18 @@ def mark_undefined_spread(ax, x: float, y: float, color: str) -> None:
                 zorder=5, annotation_clip=False)
 
 
+def say_panel_has_no_value(ax, text: str) -> None:
+    """Name a panel in which no bar has a value, in place of an axis that would read as a measured zero.
+
+    Each undefined bar is drawn as a dashed outline of no height. With nothing beside it, the panel autoscales to a
+    hair either side of zero and the outlines sit on its 0.00 tick: a row of zeros, to anyone reading it. So the
+    panel loses its value ticks and says, in its middle, why there is nothing to draw.
+    """
+    ax.set_yticks([])
+    ax.text(0.5, 0.5, text, transform=ax.transAxes, ha="center", va="center", wrap=True,
+            fontsize=theme.PlotType.body, color=theme.Colors.plot_undefined_ink, zorder=6)
+
+
 def label_bar(ax, x: float, value, spread, *, draw_err: bool,
               ci_scale: float, fmt: str, ceiling: float | None = None) -> None:
     """One bar's value label, anchored clear of its error cap.
@@ -489,3 +501,20 @@ def visible_bars(ctx, items) -> list:
 def _bar_slice(ctx):
     reader = getattr(getattr(ctx, "state", None), "feature_slice", None)
     return reader("bar") if callable(reader) else None
+
+
+def say_which_panels_are_empty(items, threshold, ax_mean, ax_frac, ax_n) -> None:
+    """A panel in which no bar has a value says so, after the y-fit (which would otherwise put its ticks back)."""
+    if not items:
+        return
+    if not any(it.has_mean and not math.isnan(it.mean) for it in items):
+        # The mean is the average intensity of the cells above the ON threshold, undefined when there are none. When
+        # every well's fraction is a measured 0 that is the reason, and the reader can act on it.
+        none_above = all(it.has_frac and it.frac == 0 for it in items)
+        say_panel_has_no_value(ax_mean, (
+            f"No cell is above the ON threshold ({threshold:g}) in any well,\nso there is no mean intensity to draw."
+            if none_above else "No well has a mean intensity to draw."))
+    if not any(it.has_frac and not math.isnan(it.frac) for it in items):
+        say_panel_has_no_value(ax_frac, "No well has a fraction to draw.")
+    if ax_n is not None and not any(is_number(it.n_above) for it in items):
+        say_panel_has_no_value(ax_n, "No well has a count to draw.")

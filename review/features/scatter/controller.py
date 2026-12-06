@@ -54,6 +54,7 @@ from review.features.scatter._layout import (
 )
 from review.features.scatter import _axes, _observations
 from ui import theme
+from util.timepoint import hours_label
 
 
 #: Written onto an otherwise-empty figure so an *exported* copy states its
@@ -173,9 +174,9 @@ def redraw_scatter(
     if not tps_list:
         tp_tag = ""
     elif len(tps_list) == 1:
-        tp_tag = f" (t={tps_list[0]:g}h)"
+        tp_tag = f" ({hours_label(tps_list[0])})"
     else:
-        tp_tag = f" (t={min(tps_list):g}h–{max(tps_list):g}h, {len(tps_list)} tps)"
+        tp_tag = f" ({hours_label(min(tps_list))}–{hours_label(max(tps_list))}, {len(tps_list)} tps)"
     ax_scatter.set_title(
         f"Scatter: {_col_label(col_x)} vs {_col_label(col_y)}{tp_tag}"
         f"{gate_filter_title_suffix(ctx)}",
@@ -348,7 +349,7 @@ def redraw_scatter_agg(
         # Format axes
         ax_agg.set_xlabel(stat_x)
         ax_agg.set_ylabel(stat_y)
-        tp_range = f"t={min(timepoints_h)}h to {max(timepoints_h)}h" if timepoints_h else ""
+        tp_range = f"{hours_label(min(timepoints_h))} to {hours_label(max(timepoints_h))}" if timepoints_h else ""
         ax_agg.set_title(
             f"Per-well aggregate ({tp_range})" if tp_range else "Per-well aggregate",
             color=_title_fg,

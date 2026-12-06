@@ -195,7 +195,8 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self, "Convert CZI",
             "Turn a Zeiss <tt>.czi</tt> plate scan into a dataset folder: one "
             "TIF per channel, well, field and timepoint, grouped into one "
-            "archive per well — the layout Analyze reads. Z stacks are "
+            "archive per well — the layout Analyze reads.",
+            more="Z stacks are "
             "max-projected and mosaic tiles are kept as separate fields, never "
             "stitched. Wells normally come from the scene names inside the "
             "file; a file that does not name its scenes can be laid over a "

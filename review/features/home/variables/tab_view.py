@@ -44,7 +44,7 @@ EDITOR_W = 268
 EMPTY_HINT = (
     "Two cell lines at six doses is twelve conditions, and you do not have to "
     "paint twelve group names to plot them separately: name the two variables "
-    "once, fill their values onto the plate, and every plot can group, colour "
+    "once, fill their values onto the plate, and every plot can group, color "
     "and split by either."
 )
 

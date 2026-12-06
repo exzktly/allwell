@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from review.core.figure_fit import mark_cell_value
 from review.features.nanowell import qc_compute as qc
+from review.features.nanowell.summary_compute import timepoint_short
 from review.features.nanowell._identity_marks import HATCH as _LINE_HATCH
 from review.features.nanowell.renderer import _ink, _inks, _mark_colours, _theme_axes, render_message
 from ui import theme
@@ -135,7 +136,7 @@ def draw_qc(fig, matrix, *, which: str, out_dir, message: str = "", highlight=fr
     every = min(rows_px, MAX_CELL_PX) >= _NAME_EACH_PX
 
     def relabel() -> None:
-        _axes_labels(ax, wells, tps, tops, set(excluded), ink, muted, every=every)
+        _axes_labels(ax, wells, tps, tops, set(excluded), ink, muted, every=every, times_h=matrix.times_h)
 
     relabel()
     _legend(fig, matrix, muted)
@@ -223,7 +224,7 @@ def _glyphs(ax, matrix, wells, tps, tops, ground, muted) -> None:
             solid = cell.state == qc.NOT_ADDRESSED
             # On the card's ground over a hatch, so the glyph is not lost in the lines it sits on.
             box = None if solid or not HATCH[cell.state] else {"facecolor": ground, "edgecolor": "none", "pad": 1.0}
-            mark_cell_value(ax.text(i + 0.5, top + 0.5, glyph, ha="center", va="center", fontsize=theme.PlotType.micro,
+            mark_cell_value(ax.text(i + 0.5, top + 0.5, glyph, ha="center", va="center", fontsize=theme.PlotType.caption,
                                     fontweight="bold", color=ground if solid else inks[cell.state], zorder=3,
                                     gid="nw-qc-glyph", clip_on=True, bbox=box))
 
@@ -241,12 +242,13 @@ def _highlight(ax, highlight, wells, tps, tops) -> None:
                                    edgecolor=Colors.accent, linewidth=1.5, zorder=4, gid="nw-qc-highlight"))
 
 
-def _axes_labels(ax, wells, tps, tops, excluded, ink, muted, *, every: bool) -> None:
+def _axes_labels(ax, wells, tps, tops, excluded, ink, muted, *, every: bool, times_h: dict | None = None) -> None:
     """Each timepoint above its column; each well beside its row, or — rows too short to name — each plate row's
     letter beside its band (the readout names the well under the pointer)."""
     ax.xaxis.tick_top()
     ax.set_xticks([i + 0.5 for i in range(len(tps))])
-    ax.set_xticklabels([str(tp) for tp in tps], rotation=90 if len(tps) > 16 else 0, fontsize=theme.PlotType.caption, color=ink)
+    # Each column as the page's Timepoint control names it ("5 h"), not by the pipeline's label ("t_a").
+    ax.set_xticklabels([timepoint_short(str(tp), (times_h or {}).get(tp)) for tp in tps], rotation=90 if len(tps) > 16 else 0, fontsize=theme.PlotType.caption, color=ink)
     if every:
         ax.set_yticks([t + 0.5 for t in tops])
         ax.set_yticklabels([f"{w} · excluded" if w in excluded else w for w in wells], fontsize=theme.PlotType.caption)

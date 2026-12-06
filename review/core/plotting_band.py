@@ -115,12 +115,12 @@ def _metric_reason(store: PlottingBandStore) -> str | None:
 CHANNEL = ControlSpec(
     id="plotting_channel", kind=k.CHOICE, label="Channel", place=k.band(), bind="plot.channel",
     options=lambda s: s.channel_options(), compact=True, registry="_plotting_channel_cb")
-#: A ceiling on the Property's width, so a long entry ("Fraction above threshold") elides rather than pushing the band to
-#: two rows.
+#: A ceiling on the Property's width, so a long entry elides rather than pushing the band to two rows; wide enough
+#: that the entries it offers today are written whole.
 PROPERTY = ControlSpec(
     id="plotting_metric", kind=k.CHOICE, label="Property", place=k.band(), bind="plot.metric",
     options=lambda s: s.metric_options(), disabled=_metric_reason, compact=True,
-    max_width=theme.Metrics.form_label_w, registry="_plotting_metric_cb")
+    max_width=theme.Metrics.band_choice_w, registry="_plotting_metric_cb")
 
 SPECS: tuple[ControlSpec, ...] = (CHANNEL, PROPERTY)
 

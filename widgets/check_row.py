@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
+from widgets import touch_glyph
 
 #: How many characters (and the ellipsis) a squeezed row still shows.
 _MIN_CHARS = 3
@@ -124,7 +125,7 @@ class CheckList(QWidget):
         bulk = QHBoxLayout()
         bulk.setContentsMargins(0, 0, 0, 0)
         bulk.setSpacing(theme.Spacing.sm)
-        self.all_button = QPushButton("All", self)
+        self.all_button = touch_glyph.mark(QPushButton("All", self))        # a short word: a thumb wide on a phone
         self.none_button = QPushButton("None", self)
         for button, value in ((self.all_button, True), (self.none_button, False)):
             button.setProperty("variant", "default")

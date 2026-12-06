@@ -1544,7 +1544,7 @@ def test_the_header_names_the_variable_the_plate_is_showing(tab):
     tab.w("_var_unit").setText("µM")
     tab.w("_var_unit").editingFinished.emit()
 
-    assert tab.w("_var_showing").text() == "Dose (µM) as colour"
+    assert tab.w("_var_showing").text() == "Dose (µM) as color"
 
 
 def test_the_header_names_the_overlay_too(tab):
@@ -1555,7 +1555,7 @@ def test_the_header_names_the_overlay_too(tab):
     combo = tab.w("_var_overlay")
     combo.setCurrentIndex(combo.findData(dose))
 
-    assert tab.w("_var_showing").text() == "Line as colour   ·   Dose as letters"
+    assert tab.w("_var_showing").text() == "Line as color   ·   Dose as letters"
 
 
 def test_the_plate_wears_a_rim_on_the_wells_you_picked(tab):

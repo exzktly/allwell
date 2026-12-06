@@ -65,6 +65,7 @@ from util.aw_safe import swallowed
 from widgets.plate_geometry import PLATE_ALIGNMENT, apply_plate_geometry
 from widgets import menu_exec
 from widgets.owned_action import owned_action
+from widgets import touch_glyph
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -193,7 +194,7 @@ class _SelectionRow(QFrame):
                                theme.Spacing.sm, theme.Spacing.xs)
         row.setSpacing(theme.Spacing.sm)
 
-        self._chev = QToolButton(top)
+        self._chev = touch_glyph.mark(QToolButton(top))
         self._chev.setObjectName("RowGhost")
         self._chev.setText(_CHEV_C)
         self._chev.setCursor(Qt.PointingHandCursor)
@@ -211,7 +212,7 @@ class _SelectionRow(QFrame):
         self._handle.mouseReleaseEvent = self._handle_release  # type: ignore[assignment]
         row.addWidget(self._handle)
 
-        self._eye = QToolButton(top)
+        self._eye = touch_glyph.mark(QToolButton(top))
         self._eye.setObjectName("RowGhost")
         self._eye.setCheckable(True)
         self._eye.setCursor(Qt.PointingHandCursor)
@@ -240,7 +241,7 @@ class _SelectionRow(QFrame):
         self._chip.setAlignment(Qt.AlignCenter)
         row.addWidget(self._chip)
 
-        self._kebab = QToolButton(top)
+        self._kebab = touch_glyph.mark(QToolButton(top))
         self._kebab.setObjectName("RowGhost")
         from widgets import icons
         self._kebab.setIcon(icons.make_icon("more-horizontal", 14))    # the drawn icon, not a "⋯" in the text
@@ -943,7 +944,7 @@ class SavedSelectionsList(QWidget):
             self._emit_changed()
         page.colorPicked.connect(_picked)
         self._recolour_page = page
-        self._recolour_pop = (self._page_opener or window_page)("Recolour", page, anchor)
+        self._recolour_pop = (self._page_opener or window_page)("Recolor", page, anchor)
 
     def _on_kebab(self, sel_id: str, anchor: QWidget) -> None:
         s = self._by_id(sel_id)

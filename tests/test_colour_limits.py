@@ -129,7 +129,7 @@ def test_typing_in_the_properties_bar_recolours_the_figure(qtbot, monkeypatch):
     sb = ExportStyleSidebar(app, None, fig, None, default_name="_nw_fig")
     qtbot.addWidget(sb)
     edits = {e.accessibleName(): e for e in sb.findChildren(QLineEdit)}
-    lo, hi = edits["Colour limit, low end"], edits["Colour limit, high end"]
+    lo, hi = edits["Color limit, low end"], edits["Color limit, high end"]
     lo.setText("3")
     lo.editingFinished.emit()
     hi.setText("6")

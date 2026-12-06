@@ -271,7 +271,11 @@ def test_the_editor_s_name_controls_are_specs_with_the_tooltips_the_hand_written
                          (editor.save_btn, sc.SAVE), (editor.rename_btn, sc.RENAME), (editor.delete_btn, sc.DELETE)):
         assert bound_of(widget).spec is spec, spec.id
     assert (editor.draft.match, editor.draft.name, editor.draft.named) == ("all", "alpha", "alpha")
-    assert editor.name_edit.placeholderText() == "Name this subset to save it"
+    assert editor.name_edit.placeholderText() == "Name to save this subset"
+    from PySide6.QtWidgets import QToolButton
+    from widgets import touch_glyph
+    dots = [b for b in editor.findChildren(QToolButton) if b.text() == "⋯"]
+    assert len(dots) == 1 and dots[0].property(touch_glyph.GLYPH) is True      # one glyph wide: a thumb wide on a phone
     assert editor.save_btn.toolTip() == sc._SAVE_TIP and editor.delete_btn.toolTip() == sc._DELETE_TIP
     editor.name_edit.setText("beta")
     editor.rows[0].op_cb.setCurrentIndex(editor.rows[0].op_cb.findData("ge"))      # an edit not applied

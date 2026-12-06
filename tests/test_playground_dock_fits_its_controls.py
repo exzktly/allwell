@@ -82,3 +82,26 @@ def test_a_page_too_narrow_for_what_the_dock_needs_stacks_it(qapp):
         assert body.layout().direction() == body.layout().Direction.TopToBottom
     finally:
         body.deleteLater()
+
+
+def test_the_dock_follows_its_controls_when_they_grow_after_it_is_shown(qapp):
+    """The controls' least width can grow with no resize of the page — a restyle into phone layout, a LUT row whose
+    selector takes its touch form — and the dock kept the width it had: ``content 377px in a 363px viewport`` on the
+    iPhone Duo. Wrong implementation: following only the body's resizes."""
+    body, canvas, dock, scroll = _page(0)
+    row = QWidget()
+    row.setMinimumWidth(402)
+    QVBoxLayout(scroll.widget()).addWidget(row)
+    try:
+        body.resize(500 + _CANVAS_MIN_W + 200, 600)
+        body.show()
+        _StackWhenNarrow(body, canvas, dock).apply()
+        _settle(qapp)
+        assert scroll.viewport().width() >= scroll.widget().minimumSizeHint().width()
+        row.setMinimumWidth(480)
+        _settle(qapp)
+        assert body.layout().direction() == body.layout().Direction.LeftToRight
+        assert scroll.viewport().width() >= scroll.widget().minimumSizeHint().width() > 480, (
+            scroll.viewport().width(), scroll.widget().minimumSizeHint().width())
+    finally:
+        body.deleteLater()

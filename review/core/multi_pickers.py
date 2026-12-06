@@ -8,6 +8,7 @@ lists its options and keeps its ticks on the state.
 
 from __future__ import annotations
 
+from util.timepoint import label as timepoint_label
 from collections.abc import Callable, Mapping
 
 from ui.controls.build import adopt
@@ -38,7 +39,7 @@ def refresh_face(button, text: str) -> None:
 
 def timepoint_options(selections: Mapping | None) -> list[Option]:
     """One option per timepoint of a ``{timepoint: bool}`` selection, in time order."""
-    return [Option(tp, tp) for tp in sorted((selections or {}).keys(), key=float)]
+    return [Option(tp, timepoint_label(tp)) for tp in sorted((selections or {}).keys(), key=float)]
 
 
 def ticked(selections: Mapping | None) -> list[str]:

@@ -94,6 +94,7 @@ _NO_SIDECAR_MESSAGE = (
 from widgets.canvas import make_canvas
 
 from widgets.page_body import build_page_body
+from util.timepoint import label as timepoint_label
 from util.well_token import canonical_well_label
 
 
@@ -230,6 +231,8 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     # A setting that acts at once: a switch named for what is true when on (ARCHITECTURE.md §8, *Choosing a control*).
     render_rows(ColumnRows(display_panel, display_lay), controls.placed("overlays"), binder, registry=reg)
 
+    # On the page's Display page, not the band (the user's decision, #1375, kept in UX review U14): it opens a view of
+    # the frame on screen and changes no analysis, so it sits with the LUT range and overlays it is read beside.
     cdf_btn = buttons.default("This frame CDF", display_panel)
     cdf_btn.clicked.connect(lambda _=False: _smfish_open_cdf_popup(ctx))
     display_lay.addWidget(cdf_btn)
@@ -728,21 +731,24 @@ def _smfish_load_selected_images(ctx) -> None:
         tp_raw=tp_raw,
         norm_timepoint=lambda value: str(value or "").strip(),
     )
+    # Said once, on the canvas where the image would be. The status line under the band used to say the same thing
+    # in other words, so the page read its one message twice (UX review U11); it is cleared instead, so it cannot
+    # keep the last frame's "Loaded …" beside a canvas saying nothing loaded.
     if sm_ref is None or mk_ref is None:
-        _smfish_set_status(ctx, "No smFISH/mask pair found for current selection.")
+        _smfish_set_status(ctx, "")
         _smfish_paint_empty(
             ctx, "No smFISH/mask pair found for the current well / FOV / timepoint."
         )
         return
     result = read_image_arrays(sm_ref, mk_ref)
     if result is None:
-        _smfish_set_status(ctx, "Failed to load selected image data.")
+        _smfish_set_status(ctx, "")
         _smfish_paint_empty(ctx, "Failed to load the selected image data.")
         return
     (ctx.runtime.smfish.current_log_img, ctx.runtime.smfish.current_labels,
      ctx.runtime.smfish.current_sorted_vals) = result
     well = _smfish_selected_well_token(ctx) or "N/A"
-    _smfish_set_status(ctx, f"Loaded {well} fov={fov_raw} tp={tp_raw}.")
+    _smfish_set_status(ctx, f"Loaded {well}, field {fov_raw}, {timepoint_label(tp_raw)}.")
     ctx.state.smfish.fit_on_next_redraw = True
     _smfish_redraw(ctx)
 

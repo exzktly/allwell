@@ -22,7 +22,10 @@ def build_preview_picker(win, parent: QWidget) -> None:
     if layout is None:
         layout = QVBoxLayout(parent)
         parent.setLayout(layout)
-    layout.setContentsMargins(0, 0, 0, 0)
+    # The rail's side inset is the frame's (``app_shell_view``), kept: the plate goes to the rail's shared slot, and
+    # without the inset "Selected: A01" and the instruction under it started at the rail's very edge (x = 0).
+    m = layout.contentsMargins()
+    layout.setContentsMargins(m.left(), 0, m.right(), 0)
     layout.setSpacing(0)
 
     plate = WellPlateSelector(parent)

@@ -25,6 +25,7 @@ from review.domain.selections_model import (
     well_display_label,
 )
 from review.domain.viewer_state import parse_rc
+from review.core.plot_state import default_legend
 from review.domain.line_colors import (
     LineTraceStyle,
     line_color_mode,
@@ -58,6 +59,7 @@ from review.domain.time_rescale import axis_label as time_axis_label
 from review.domain.time_rescale import rescale_for as time_rescale_for
 from review.features.lineplot import _observations as _nw_lines
 from ui import theme
+from util.timepoint import hours_label
 
 
 #: Written onto an otherwise-empty figure so an *exported* copy states its
@@ -697,7 +699,9 @@ def _has_labeled(ax) -> bool:
     return any(lbl and not str(lbl).startswith("_") for lbl in labels)
 
 
-_DEFAULT_LEGEND_VISIBLE = {"mean": True, "frac": True, "n": True, "cdf": True}
+#: The keys drawn until the user toggles one: the same default as ``PlotState`` (``plot_state.default_legend``, which
+#: says why the Fraction and N keys are off), for a caller with no state of its own such as Batch Export.
+_DEFAULT_LEGEND_VISIBLE = default_legend()
 
 #: How many traces a legend names before it stops naming them individually.
 #: A plate-wide selection puts one entry per well in every panel, and at 96
@@ -931,8 +935,8 @@ def line_status_text(ctx, series_list, fc_misses, active_rsets, selected) -> str
     if shortfall:
         return shortfall
     if fc_misses:
-        tps = ", ".join(f"{t:g}" for t in sorted(fc_misses))
-        return f"Fold change: control missing at t={tps} — those points dropped."
+        tps = ", ".join(hours_label(t) for t in sorted(fc_misses))
+        return f"Fold change: control missing at {tps} — those points dropped."
     if active_rsets:
         well_paths = ctx.state.dataset.well_paths
         n_wells = sum(sum(1 for w in r.wells if w in well_paths)

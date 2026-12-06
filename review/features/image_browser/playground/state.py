@@ -159,6 +159,7 @@ class PlaygroundState:
     display_arr: object = None          # the array currently shown (raw or corrected)
     image_cache: dict = field(default_factory=dict)
     base_rgb: object = None             # last rendered RGB (for zoom/pan re-blit)
+    canvas_message: str = ""            # why there is no frame, said again on a re-blit with none
     # Memoized correct_single_frame() result + the identity key it was computed
     # from, so playground_on_change can skip re-running the expensive pipeline
     # (~1.8s+ per call at 1024², per pipeline/background.py's own docstring) when
@@ -174,6 +175,7 @@ class PlaygroundState:
         self.mask_arr = None
         self.display_arr = None
         self.base_rgb = None
+        self.canvas_message = ""
         self.image_cache.clear()
         self.ref_fields.clear()
         self.ref_missing.clear()

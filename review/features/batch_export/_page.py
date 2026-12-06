@@ -1,7 +1,7 @@
 """Batch Export's page skeleton: a page title, the Groups card, and the card holding the Output and Plot forms.
 
 The design language (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*) draws every Batch Export mode the
-same way: a title naming the mode ("Batch Export · Bar") with a quiet *Sync from app* and the primary *Export* at
+same way: a title naming the mode ("Batch Export · Bar Plots") with a quiet *Sync from app* and the primary *Export* at
 its right; a *Groups* card whose heading carries Clear all, Quick setup and Add group; and one card with two form
 grids, *Output* (where the files go) and *Plot* (what each figure draws). Each panel's row builders lay their
 controls out as they always have, in a row; the helpers here hand that row to a form grid under its label, so a

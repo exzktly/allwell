@@ -34,7 +34,7 @@ def style_facets() -> dict[str, FigureFacets]:
                     "The cell number format is the heat map's; this figure prints no cell values."
                 ),
                 "colour_mode": (
-                    "The Colours modes are the Line, Bar and Response renderers'; this figure takes its colours "
+                    "The Colors modes are the Line, Bar and Response renderers'; this figure takes its colors "
                     "elsewhere."
                 ),
                 "draw_order": (
@@ -59,7 +59,7 @@ def style_facets() -> dict[str, FigureFacets]:
                     "pass leaves alone, and no line carries a marker."
                 ),
                 "scatter_density": (
-                    "Density colouring and gates belong to the per-cell scatter alone."
+                    "Density coloring and gates belong to the per-cell scatter alone."
                 ),
                 "threshold_line": (
                     "``show_threshold_line`` is read by the Line (CDF), Bar (Fraction) and Distribution renderers; not "

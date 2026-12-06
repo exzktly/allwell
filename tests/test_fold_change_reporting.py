@@ -135,7 +135,7 @@ def test_the_status_line_names_the_timepoint_when_that_is_the_problem(ctx):
     misses: set = set()
     _ug, items, _b = collect_bar_items(ctx, 99.0, miss_sink=misses)
     text = shortfall_from_items(items, timepoints=misses)
-    assert "no data at t=99" in text
+    assert "no data at 99 h" in text
 
 
 def test_a_complete_mapping_says_nothing(ctx):

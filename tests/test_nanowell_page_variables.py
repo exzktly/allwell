@@ -181,7 +181,7 @@ def test_coloured_by_a_variable_each_dot_takes_its_group_s_value_ink_and_the_key
     assert legend.get_title().get_text() == "Cell line:"
     # The occupancy key would decode colours the figure no longer has.
     assert not any(t.startswith("Cells at baseline") for t in _texts(fig, "nw-legend"))
-    assert any(t.startswith("Dots coloured by Cell line") for t in _texts(fig, "nw-footer"))
+    assert any(t.startswith("Dots colored by Cell line") for t in _texts(fig, "nw-footer"))
 
 
 def test_undecorated_the_dots_keep_their_occupancy_colours_and_key(plate):
@@ -245,10 +245,10 @@ def test_without_variables_group_by_is_hidden_and_colour_and_split_says_where_to
     nwc.redraw(ctx)
     assert not is_offered(ctx, ctx.widgets.get("_nw_groupby_grp"))
     button = ctx.widgets.get("_nw_decorate_btn")
-    assert is_offered(ctx, button) and button.text() == "Colour && split ›"
+    assert is_offered(ctx, button) and button.text() == "Color && split ›"
     from tests._fold_change_page import open_row
 
-    content = open_row(ctx, "Colour & split")          # built when its row opens
+    content = open_row(ctx, "Color & split")          # built when its row opens
     notes = [lab for lab in content.findChildren(QLabel) if lab.text() == NO_VARIABLES_NOTE]
     assert len(notes) == 1 and not notes[0].isHidden()
     assert all(combo.isHidden() for combo in content.findChildren(QComboBox))
@@ -295,7 +295,7 @@ def test_colour_by_on_the_page_recolours_the_dots_on_the_canvas(page):
     nwc.set_axis(page, dc.WELLS)
     from tests._fold_change_page import open_row, spec_widget
 
-    colour = spec_widget(open_row(page, "Colour & split"), "decor_colour_by")
+    colour = spec_widget(open_row(page, "Color & split"), "decor_colour_by")
     # The way back is named for what the page draws without it, not for the band's plate colours.
     assert colour.itemText(0) == "Occupancy" and colour.itemData(0) == ""
     _choose(colour, "line")
@@ -317,7 +317,7 @@ def test_split_by_on_the_page_bands_the_groups_and_enables_then_by(page):
     nwc.set_axis(page, dc.WELLS)
     from tests._fold_change_page import open_row, spec_widget
 
-    decoration_page = open_row(page, "Colour & split")
+    decoration_page = open_row(page, "Color & split")
     then_by = spec_widget(decoration_page, "decor_sub_split_by")
     assert not then_by.isEnabled()                      # nothing to nest inside yet
     _choose(spec_widget(decoration_page, "decor_split_by"), "dose")

@@ -1,10 +1,14 @@
 """The skeleton every Datasets tool page shares (ARCHITECTURE.md §8, *The pages*).
 
 A tool page is a column no wider than ``theme.Metrics.tool_page_w`` (about 720 px in the mock-up), left on the
-canvas: the tool's title, one line of help, its cards (``widgets.card.Card`` — *Folders*, *What to copy*, …), then a
+canvas: the tool's title, a line or two of help, its cards (``widgets.card.Card`` — *Folders*, *What to copy*, …), then a
 foot row — the reason the primary action cannot run yet, "Add to queue", and the primary action last
 (``ui.page_chrome.ActionRow``). Nine pages built their own heading, rule and blurb by hand, each slightly
 differently; :func:`tool_page` is that opening, once.
+
+What a page needs to say beyond that — the edge cases, the alternatives, what Pause and Stop do — goes in *more*,
+a disclosure under the help line, closed until pressed (UX review U24): on a phone a paragraph of nine lines pushed the
+page's first card below the fold, and a tooltip, which a phone never shows, would hide the detail for good.
 
 The page scrolls, so a tall dashboard or log under the foot row never crushes what is above it (each tool's plate
 map sizes its cells from the room it is given).
@@ -13,19 +17,45 @@ map sizes its cells from the room it is given).
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from ui import buttons, text_roles, theme
 from ui.page_chrome import ActionRow
 from widgets.card import Card
 
 
+#: The disclosure's text, closed and open. A button with no menu, so the caret in its text is its only arrow
+#: (CLAUDE.md §7.12).
+MORE_SHUT = "More about this page ▸"
+MORE_OPEN = "More about this page ▾"
+
+
+def _more(column: QWidget, text: str, rich: bool) -> tuple[QPushButton, QLabel]:
+    """A toggle under the help line and the help it opens, hidden until the toggle is pressed."""
+    toggle = buttons.quiet(MORE_SHUT, column)
+    toggle.setObjectName("ToolPageMore")
+    body = text_roles.help_text(text, column)
+    if rich:
+        body.setTextFormat(Qt.RichText)
+    body.setVisible(False)
+
+    def _flip() -> None:
+        # A disclosure, not a setting: a press shows or hides the text, and the caret says which (no checkable push
+        # button, ``tests/test_no_state_in_a_button_label.py``).
+        on = body.isHidden()
+        body.setVisible(on)
+        toggle.setText(MORE_OPEN if on else MORE_SHUT)
+
+    toggle.clicked.connect(_flip)
+    return toggle, body
+
+
 def tool_page(page: QWidget, title: str, help_line: str, *, rich: bool = False,
-              help_tip: str = "") -> tuple[QScrollArea, QVBoxLayout]:
+              help_tip: str = "", more: str = "") -> tuple[QScrollArea, QVBoxLayout]:
     """Lay *page* out as a tool page titled *title* with *help_line* under it; return its scroll area and the
     column's layout, for the caller to add its cards, foot row and status below the help. *rich* reads the help
-    line as rich text (a page that names a file in ``<code>``); *help_tip* is the help line's tooltip, for the
-    detail a single line leaves out."""
+    line as rich text (a page that names a file in ``<code>``); *help_tip* is the help line's tooltip. *more* is the
+    rest of what the page has to say, behind a "More about this page" toggle (read as rich text when *rich* is)."""
     page_layout = QVBoxLayout(page)
     page_layout.setContentsMargins(0, 0, 0, 0)
     scroll = QScrollArea(page)
@@ -56,6 +86,10 @@ def tool_page(page: QWidget, title: str, help_line: str, *, rich: bool = False,
     if help_tip:
         help_label.setToolTip(help_tip)
     head.addWidget(help_label)
+    if more:
+        toggle, body = _more(column, more, rich)
+        head.addWidget(toggle, 0, Qt.AlignLeft)
+        head.addWidget(body)
     outer.addLayout(head)
     return scroll, outer
 

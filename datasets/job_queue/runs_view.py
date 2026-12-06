@@ -48,7 +48,8 @@ class RunsPage(QWidget):
         scroll, outer = tool_page(
             self, "Runs",
             "Every time a recipe was applied: when, to what, how far it got, and "
-            "its log — which step started on which folder, which file a "
+            "its log.",
+            more="The log says which step started on which folder, which file a "
             "conversion chose, what each step wrote, and any pause, retry or "
             "restart. A run stays here after its jobs are cleared from the queue.")
 

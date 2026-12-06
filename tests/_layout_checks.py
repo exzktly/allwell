@@ -14,7 +14,8 @@ checks are the defects a manual sweep found, written as measurements:
   layout spilled it over the edge, and its end is simply not drawn (:func:`cut_off_controls`);
 * ``figure`` — matplotlib text (a title, an axis label, a note) that falls outside its figure;
 * ``overlap`` — matplotlib text that overlaps other text (a legend over a panel title);
-* ``ticks`` — neighbouring tick labels that run into each other ("10 11 12" drawn as "101112");
+* ``ticks`` — neighbouring tick labels that run into each other ("10 11 12" drawn as "101112"), or side by side
+  stand closer than a word space, which reads the same;
 * ``sliver`` — a scrollable area squeezed to a fraction of the window;
 * ``table`` — an item view that needs a sideways scroll to show its columns;
 * ``sheet`` — the phone's ⚙ Controls sheet with content wider than itself, scroll bar or not;
@@ -38,8 +39,11 @@ from typing import NamedTuple
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractItemView, QAbstractScrollArea, QComboBox, QLabel, QScrollArea, QWidget,
+    QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QComboBox, QHeaderView, QLabel,
+    QLineEdit, QScrollArea, QSlider, QStyle, QStyleOptionComboBox, QStyleOptionFrame, QWidget,
 )
+
+from review.core.tick_fit import neighbours_apart, run_together
 
 #: Pixels of slack before a measurement counts: font rounding, margins, a frame.
 TEXT_SLACK_PX = 6
@@ -102,7 +106,10 @@ ELIDES = "elidesText"
 
 
 def _elides_on_purpose(w: QWidget) -> bool:
-    # The whole text leads the tooltip; a description may follow it as a second paragraph.
+    # The whole text leads the tooltip; a description may follow it as a second paragraph. A combo marks itself too
+    # (``widgets.elided_combo``) but has no ``text()``: :func:`clipped_fields` judges it.
+    if isinstance(w, QComboBox) or not hasattr(w, "text"):
+        return bool(w.property(ELIDES))
     return bool(w.property(ELIDES)) and w.toolTip().split("\n\n", 1)[0] == w.text()
 
 
@@ -131,6 +138,70 @@ def clipped_text(window: QWidget) -> list[Finding]:
         except RuntimeError:
             continue
     return found
+
+
+def _combo_room(w: QComboBox) -> int:
+    """The width a combo's style gives its current text: the edit field, inside the frame and left of the arrow."""
+    opt = QStyleOptionComboBox()
+    opt.initFrom(w)
+    opt.editable = w.isEditable()
+    opt.currentText = w.currentText()
+    rect = w.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, w)
+    return rect.width()
+
+
+def clipped_fields(window: QWidget) -> list[Finding]:
+    """Text a field cuts without saying so: a combo's chosen entry, an empty field's placeholder, a table's header.
+
+    :func:`clipped_text` reads labels and buttons; these three draw their text through their own style, which clips
+    it at the field's edge with no ellipsis — "Mean Intens", a header reading "oble". A widget that
+    shortens its own text on purpose and carries the whole of it in its tooltip (:data:`ELIDES`) is fitted."""
+    found = []
+    for w in visible_widgets(window):
+        try:
+            if isinstance(w, QComboBox) and not w.isEditable():
+                text = w.currentText()
+                if not text.strip() or _elides_on_purpose_combo(w):
+                    continue
+                need, room = QFontMetrics(w.font()).horizontalAdvance(text), _combo_room(w)
+                if room > 0 and need > room + TEXT_SLACK_PX:
+                    found.append(Finding("field", _name(w), f"combo text {need}px wide in {room}px: {text[:40]!r}"))
+            elif isinstance(w, QLineEdit) and not w.text() and w.placeholderText().strip():
+                text = w.placeholderText()
+                margins = w.textMargins()
+                # The text's rect as the style lays it out, inside the style sheet's padding (``contentsRect`` is
+                # not: a 70 px field with 12 px of padding a side wrote "not…" for "not set" and passed), less
+                # the line edit's own 2 px a side.
+                opt = QStyleOptionFrame()
+                opt.initFrom(w)
+                opt.lineWidth = w.style().pixelMetric(QStyle.PM_DefaultFrameWidth, opt, w)
+                rect = w.style().subElementRect(QStyle.SE_LineEditContents, opt, w)
+                room = rect.width() - margins.left() - margins.right() - 4
+                need = QFontMetrics(w.font()).horizontalAdvance(text)
+                if room > 0 and need > room + TEXT_SLACK_PX:
+                    found.append(Finding("field", _name(w), f"placeholder {need}px wide in {room}px: {text[:40]!r}"))
+            elif isinstance(w, QHeaderView) and w.orientation() == Qt.Horizontal and not w.isHidden():
+                model = w.model()
+                if model is None:
+                    continue
+                for i in range(w.count()):
+                    if w.isSectionHidden(i) or w.sectionSize(i) <= 0:
+                        continue
+                    text = str(model.headerData(i, Qt.Horizontal, Qt.DisplayRole) or "")
+                    # Qt's own measure of the section, with the style sheet's padding and weight: the widget's font
+                    # alone is the regular weight, and the theme draws headings heavier.
+                    need = w.sectionSizeHint(i)
+                    if text.strip() and need > w.sectionSize(i) + TEXT_SLACK_PX:
+                        found.append(Finding("field", _name(w), f"header {need}px wide in {w.sectionSize(i)}px: "
+                                                                f"{text[:40]!r}"))
+        except RuntimeError:
+            continue
+    return found
+
+
+def _elides_on_purpose_combo(w: QComboBox) -> bool:
+    # A combo needs no tooltip to show the whole entry: its open list writes every entry in full.
+    return bool(w.property(ELIDES))
 
 
 def clipped_scroll_content(window: QWidget) -> list[Finding]:
@@ -301,7 +372,8 @@ def figure_text_overlap(window: QWidget) -> list[Finding]:
 
 
 def figure_tick_overlap(window: QWidget) -> list[Finding]:
-    """Tick labels that run into their neighbours ("10 11 12" drawn as "101112"). Only ticks inside the axis
+    """Tick labels that run into their neighbours ("10 11 12" drawn as "101112"), or stand closer than a word space
+    side by side (``review.core.tick_fit.neighbours_apart``). Only ticks inside the axis
     limits are drawn, so only those are compared."""
     found = []
     for canvas in _canvases(window):
@@ -315,14 +387,18 @@ def figure_tick_overlap(window: QWidget) -> list[Finding]:
                     # shown ones, so zipping it with the ticks paired a tick with another's label as soon as one was
                     # hidden, and measured a label outside the limits against one inside.
                     for side in ("label1", "label2"):
-                        drawn = [(tick.get_loc(), getattr(tick, side).get_window_extent(renderer))
+                        drawn = [(tick.get_loc(), getattr(tick, side))
                                  for tick in axis.get_major_ticks()
                                  if getattr(tick, side).get_visible() and getattr(tick, side).get_text().strip()
                                  and lo <= tick.get_loc() <= hi]
                         drawn.sort(key=lambda item: item[0])
-                        if any(min(a.x1, b.x1) - max(a.x0, b.x0) > 1.5 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.5
-                               for (_a_loc, a), (_b_loc, b) in zip(drawn, drawn[1:])):
-                            found.append(Finding("ticks", "FigureCanvas", "neighbouring tick labels overlap"))
+                        # The same clearance the app fits to (``tick_fit``): side by side, a word space.
+                        apart = neighbours_apart(axis, drawn, renderer)
+                        boxes = [label.get_window_extent(renderer) for _loc, label in drawn]
+                        if any(run_together(a, b, along=axis.axis_name, apart=apart)
+                               for a, b in zip(boxes, boxes[1:])):
+                            found.append(Finding("ticks", "FigureCanvas",
+                                                 "neighbouring tick labels overlap or stand closer than a word space"))
                             break
         except Exception as exc:
             found.append(Finding("ticks", "FigureCanvas", f"could not be measured: {exc}"))
@@ -826,7 +902,79 @@ def squeezed_chrome(window: QWidget) -> list[Finding]:
     return found
 
 
-CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
+#: Pressable controls a thumb must be able to hit: each is measured, at the size it is drawn, against the touch floor.
+_PRESSABLE = (QAbstractButton, QComboBox, QAbstractSpinBox, QSlider, QLineEdit)
+
+
+def small_touch_targets(window: QWidget) -> list[Finding]:
+    """On a phone, a control a thumb presses that is drawn smaller than the touch floor (``phone_layout.TOUCH_MIN_PT``
+    at the screen's unit) in either direction — a spin box's arrows, a zoom − / +, a folder button, a pencil or ×
+    icon, a ↑ / ↓, a slider (UX review U16). Measured, because whether a control reaches the floor is decided in
+    several places — the touch style sheet, a fixed size its builder set, an icon size, the layout that squeezed it —
+    and reading any one of them does not answer it. A spin box's arrows are judged separately: each is half its
+    height. A control that carries ``phone_layout.BELOW_TOUCH_FLOOR`` with a reason is below the floor on purpose
+    (the sideways top bar's buttons) and passes. Only a phone's window is measured (``check_window``), and a control inside a row that takes the press
+    for it (a Controls sheet row that opens a page) is the row's size, not its own."""
+    from core import phone_layout
+    from ui import theme
+
+    unit = theme.touch_unit()
+    if not unit:
+        return []
+    floor = round(phone_layout.TOUCH_MIN_PT * unit) - 1           # a pixel of rounding either way
+    found = []
+    for w in window.findChildren(QWidget):
+        if not isinstance(w, _PRESSABLE) or not w.isVisibleTo(window) or not w.isEnabled():
+            continue
+        if w.window() is not window or w.width() <= 0 or w.height() <= 0:
+            continue
+        if _pressed_by_its_row(w) or isinstance(w.parentWidget(), (QAbstractSpinBox, QComboBox)):
+            continue                                                # a box's own editor is the box's size
+        if w.property(phone_layout.BELOW_TOUCH_FLOOR):
+            continue                                                # below the floor on purpose, with its reason
+        short = []
+        if w.height() < floor:
+            short.append(f"{w.height()} px tall")
+        if w.width() < floor:
+            short.append(f"{w.width()} px wide")
+        arrow = _spin_arrow(w)
+        if arrow is not None and arrow.width() > 0 and min(arrow.width(), arrow.height()) < floor:
+            short.append(f"arrows {arrow.width()} x {arrow.height()} px")
+        if short:
+            text = _plain(w.text())[:30] if isinstance(w, QAbstractButton) else ""
+            found.append(Finding("touch target", _name(w), ", ".join(short) + f" (floor {floor + 1} px)"
+                                 + (f": {text!r}" if text else "")))
+    return found
+
+
+def _spin_arrow(w: QWidget):
+    """The up arrow of a spin box *w* as its style lays it out (both arrows are the same size), or ``None``."""
+    if not isinstance(w, QAbstractSpinBox) or w.buttonSymbols() == QAbstractSpinBox.NoButtons:
+        return None
+    from PySide6.QtWidgets import QStyle, QStyleOptionSpinBox
+
+    option = QStyleOptionSpinBox()
+    w.initStyleOption(option)
+    return w.style().subControlRect(QStyle.CC_SpinBox, option, QStyle.SC_SpinBoxUp, w)
+
+
+def _pressed_by_its_row(w: QWidget) -> bool:
+    """Whether a row round *w* takes the press for it: a Controls sheet row that opens a page
+    (``control_band_form._PressThrough``, on a button whose ``bandPanel`` is ``"row"``), or a wrapped check box or
+    radio, whose label toggles it."""
+    from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROW
+    from widgets.wrap_checkbox import WrapCheckBox
+    from widgets.wrap_radio import WrapRadioRow
+
+    if isinstance(w.parentWidget(), (WrapCheckBox, WrapRadioRow)):
+        return True                                     # the wrapped label beside the box takes the press for it
+    if w.property(PANEL_PROPERTY) != PANEL_ROW:
+        return False
+    parent = w.parentWidget()
+    return parent is not None and parent.objectName() == "ControlSheetRow"
+
+
+CHECKS = (clipped_text, clipped_fields, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, figure_missing_glyphs, figure_layout_collapsed, figure_axes_squeezed, scroll_slivers, wide_tables, double_carets,
           one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, squeezed_chrome, *SPEC_CHECKS)
 
@@ -835,12 +983,56 @@ CHECKS = (clipped_text, clipped_scroll_content, cut_off_controls, off_window, fi
 DESIGN_CHECKS = {"primary", "band rows", "label inside", "empty band"}
 
 
+#: How far in a page's first text may start and still be read as a margin. The drift U20 found ran 0–25 px; text
+#: further in sits beside a canvas or a table that starts the page (Nanowells' QC view: a button at 873 px).
+PAGE_INSET_REACH = 40
+
+
+def page_inset(window: QWidget) -> list[Finding]:
+    """At the desk, a Review page whose content does not start ``theme.Metrics.page_inset`` in from the page's left
+    edge (UX review U20): pages started their first line at 0, 12, 16 or 24 px, so the eye found a different margin
+    on every page. Measured on what a reader reads — a label with text, a button, a field, a combo — not on a canvas,
+    a table or a scroll area, which may run to the edge. *window* without the Review centre (Analyze, Datasets) has
+    nothing to measure."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QLabel, QLineEdit, QTabBar
+
+    from ui import theme
+
+    notebook = window.findChild(QWidget, "CentreTabs")
+    page = getattr(notebook, "currentWidget", lambda: None)() if notebook is not None else None
+    if page is None or not notebook.isVisibleTo(window):
+        return []
+    origin = page.mapTo(window, QPoint()).x()
+    xs = []
+    for w in page.findChildren(QWidget):
+        if not isinstance(w, (QLabel, QAbstractButton, QComboBox, QLineEdit, QAbstractSpinBox)):
+            continue
+        if isinstance(w.parentWidget(), QTabBar) or not w.isVisibleTo(window) or w.width() <= 0 or w.height() <= 0:
+            continue
+        if isinstance(w, (QLabel, QAbstractButton)) and not w.text():
+            continue                                    # a picture (a thumbnail, an image label) is not a line of text
+        if isinstance(w.parentWidget(), (QAbstractSpinBox, QComboBox)):
+            continue                                    # a box's own editor sits inside the box
+        xs.append((w.mapTo(window, QPoint()).x() + w.contentsMargins().left() - origin, w))   # where its text starts
+    if not xs:
+        return []
+    x, first = min(xs, key=lambda t: t[0])
+    want = theme.Metrics.page_inset
+    if abs(x - want) <= 1 or x > PAGE_INSET_REACH:
+        return []                                   # past a margin's reach the page's left is a picture, not a margin
+    text = _plain(first.text())[:30] if hasattr(first, "text") and callable(first.text) else ""
+    return [Finding("page inset", _name(first), f"content starts {x} px in, not {want}" + (f": {text!r}" if text else ""))]
+
+
 def check_window(window: QWidget, shell=None) -> list[Finding]:
     """Every finding on *window* as it stands. *shell* is the phone shell, or ``None`` at the desk."""
     found = [f for check in CHECKS for f in check(window)]
     if shell is not None:
+        found += small_touch_targets(window)
         found += stale_page_menu(window, shell)
         found += sideways_sheet(window, shell)
     else:
         found += band_is_one_row(window)
+        found += page_inset(window)
     return found

@@ -1,419 +1,173 @@
-# Cell tracking plan: specification gaps found by a dry run
-
-Four reviewers with no prior context each took a group of rows from
-`_Docs/Markdowns/CELL_TRACKING_TRACKER.md` (as of commit ae1d751), opened every file
-and symbol the rows name, and reported what they would have to guess in order to
-implement them. Their reports are reproduced below unedited. They are reviewer
-output, not decisions: each point is a hypothesis to check against the tree before
-the tracker is changed. This file is working state for revising the tracker and is
-deleted once every point is either answered in the tracker or declined there with a
-reason.
-
-## Environment, tables, files, key, tracking step (§9.2–9.4)
-
-Dry run of §9.2 (A), §9.3 (C/H/F2) and §9.4 (B), checked against the tree. Nothing was edited and no lane was run. Trackastra is not installed here, so its API claims are unchecked.
-
-**Cross-section contradictions**
-- §5.2 step 2 and §5.4 say gaps come from `pipeline_info.json`'s `available_timepoints`. B4 and §9.1 say they come from the `_labels` union in the archive.
-- B4's reason is also false: "pipeline_info.json is written after the wells". `process_microscopy.py:2675-2687` writes it before any image work, from `input_dir`. The conclusion (read the archive) is still defensible.
-- The `_labels` union misses a timepoint whose every field failed segmentation, so that gap is silently closed. That contradicts §5.3's "nothing silently closes a gap".
-- §5.3 lists `step_px` as derived "through one function, `derive_track_columns`". C7's output list omits it, and C9's `add_positions` writes it instead.
-- Review needs `step_px` after a correction, but `add_positions(cells, centroids, drift)` needs raw centroids, which Review does not hold.
-- A5's marker JSON holds "result, Trackastra version, time". A3's readiness helper requires the marker to name "the Trackastra and Torch versions".
-- Weights folder: A4's fetch passes the root `WEIGHTS_DIR` as `download_dir`. A4 and B3 then pass `weights_path(model)`, "the model's folder", as `download_dir`. §3 says Trackastra skips the download when the model's folder already exists inside `download_dir`, so the two uses disagree about the layout.
-- B3 says `weight` is an edge attribute and the return may be "a graph". §3 says `track` returns `(DiGraph, masks)` and nodes carry `weight`.
-- B5 says nodes are `(timepoint_index, nucleus_id)`. B3 maps Trackastra nodes by their `time` and `label` attributes. The plan never says where one becomes the other.
-- Phase order in §4 conflicts with the guards:
-  - `tests/test_remote_manifest.py::test_manifest_includes_all_pipeline_and_util_files` fails the moment `pipeline/track_tables.py` exists. So B6 must land with C7 (phase 1), not phase 4.
-  - C2 adds a `DECISION_SITES` entry for a caller (B8) that does not exist yet. `test_every_reuse_decision_is_registered` fails on a rostered site that calls no primitive. The entry has to move to B8's commit.
-  - C11 appears in no phase of §4.
-  - A5 depends on B3 (`link_stack`), and A4/A5 depend on `pipeline/tracking.py`.
-
-**A2**
-- WRONG/AMBIGUOUS: the reason comment must name `motile[gurobi]`, but the test requires "no line of the file names `gurobi`". The existing `_requirements()` helper strips comments; say whether the new test does.
-- BLOCKER: the whole file is one `pip install -r`. If the trackastra pins fail, `.pip_cellpose_failed` is set, `aw_cellpose_env_ready` refuses the env, and Cellpose falls back to float32. §5.1 forbids exactly that regression. Nothing says how to prevent it.
-
-**A3**
-- AMBIGUOUS: the plan does not say how versions are read. `importlib.metadata` cannot see the empty stub modules the `remote` fixture builds, and `__version__` may not exist.
-- AMBIGUOUS: it does not say whether the helper also applies the `pip_cellpose` running/failed markers or `PIPELINE_IMPORTS`.
-- The marker's JSON keys are unnamed.
-- MINOR: both named test files are in the `remote` lane (`tests/_lanes.py:408,433`), not the fast lane.
-- The names `CELLPOSE_REQUIRED_IMPORTS`, `CELLPOSE_VERSION_PINS`, `CELLPOSE_IMPORTS` and `CONDA_ENV_SHELL_HELPERS` are correct.
-
-**A4**
-- BLOCKER: the new bootstrap step has no function name, no working directory, no activation line, and no failure behaviour. `install_cellpose_deps` is non-fatal; this one is not specified.
-- The weights hash is undefined: which file, which algorithm, which function.
-- `TrackingUnavailable` has no home module.
-- `ALLWELL_TRACK_WEIGHTS` versus `~` expansion precedence is unstated.
-- MINOR: the bootstrap test lists steps by function name (`test_bootstrap_cellpose_env.py:143`), so the new step needs one.
-
-**A5**
-- BLOCKER: `link_stack(images, labels, *, mode, model)` has no `device` argument, so the self-test cannot force CPU.
-- The marker writer's name and signature are unspecified.
-- The self-test calls `weights_path`, so it depends on A4.
-
-**A1, A6**: implementable. The A6 paragraph exists at `ARCHITECTURE.md:2080`.
-
-**C7**
-- BLOCKER: "fov order" for numbering is undefined (lexical, numeric, `sort_key`, or first appearance). The test table is deliberately out of order, so first appearance is ill-defined. It changes every `track_id`.
-- The exception type for a missing predecessor is unstated.
-- Output dtypes, row order, and `root_track_id` for a root (its own id?) are not given.
-- "Field's first and last" for `spans_movie` is taken from rows or from the record? Unstated.
-- The 10 s timing test on 400,000 rows is flaky-prone.
-
-**C9**
-- BLOCKER: the type of `cells` is unspecified. A centroid dict keyed by address is slow at 400,000 rows.
-- AMBIGUOUS: the drift shifts are cumulative (B2 registers against the corrected previous frame). C9's test text does not say whether it feeds cumulative or per-frame values.
-
-**H1/H2/H3/C8**
-- BLOCKER: `track_table(cells, *, field_shape_by_fov, gaps_by_fov, edge_margin_px)` has no `well_timepoints` and no `timepoint_index` column. `span_frames`, `after_gap`, `present_at_end` and the MSD lag all need the timepoint index.
-- BLOCKER: `left_field` needs the drift "removed again", but there is no drift argument and no stored raw centroid.
-- The format of `gaps_by_fov` is undefined.
-- The shape order (row, column) and the edge test (`<=` or `<`, and the `H-1` versus `H` convention) are undefined. The 1-px inside/outside test depends on it.
-- The "complete/incomplete cycle counts" function has no name or signature.
-- MINOR: C8 appears in two rows.
-
-**C1/C10**
-- BLOCKER: per-column dtypes beyond "ids nullable integers" are unspecified (`generation`, `n_cells`, `cycle_frames`, `spans_movie`). The exact-round-trip test depends on them.
-- BLOCKER (on-disk format): the JSON key names inside `provenance`, `fields[*]` and each `columns` entry are not given.
-- BLOCKER: if the record write fails while an earlier record exists (re-track), the old record sits beside the new CSVs. The test only covers a fresh folder. Should the writer delete the old record first?
-- `record` is passed in; who adds `format_version` and `columns`?
-- The home of `TrackFormatTooNew` and `TrackFormatError` is not stated.
-
-**C2**
-- WRONG: the plan says to use "the helper `find_image_groups_in_zip` uses". That function (`process_microscopy.py:1368`) does not parse fov or timepoint. The real helpers are:
-  - `pipeline/incremental_keys.py::fov_tp_from_name(name, schema=, sep=)`.
-  - `pipeline/auto_threshold.py::_index_members` and `_SchemaReader`, which already index `_labels` members.
-- BLOCKER: `field_digests(out_zip_path, schema)` and `frame_checksum(out_zip_path, fov, timepoint)` have no `sep`, so names cannot be parsed.
-- The fov/timepoint conventions differ. `_SchemaReader.group_key` maps an unnamed or empty fov to `"0"` and an empty timepoint to `"0"`. `fov_tp_from_name` and the CSV give `""`. The plan says "exactly as the per-cell CSV names it".
-- The digest joiner is unspecified.
-- `provenance`'s key set is undefined. The frame interval, `tile_max_cells` and `edge_margin_px` are not keys, and that is not discussed.
-- AMBIGUOUS: should `field_is_current` accept a field whose status is `failed` or `skipped`?
-
-**C11**
-- WRONG: "Review's `read_pipeline_info` returns it in `data`". `data` is a local variable. The function returns a whitelisted dict as the 4th tuple element (`review/domain/viewer_state.py:101-157`), so a `tracking` key must be added there.
-- BLOCKER: `write_pipeline_info` rewrites the file and preserves only `USER_SIDE_BLOCKS` (`pipeline/sidecar.py:40`). "Survive a later run only if `out/tracks/` exists" is left for the implementer to decide.
-- The source of the values depends on D1's flags.
-
-**F2**: BLOCKER: `check_ids_fit(max_nucleus_id, base)` must raise a message naming `<fov>`, but it has no `fov` argument. The home of `TrackingRefused` is unstated.
-
-**B1**
-- BLOCKER: `find_image_groups_in_zip` needs `fluor_tokens`, `sep` and `dest_dir`. B1 and B8 supply none of them. Without fluor tokens, raw nuclear frames of groups the pipeline skipped appear as "raw with no labels".
-- The function lives in the root `process_microscopy.py`. `pipeline/nanowell_task.py` injects it rather than importing it, so the import direction needs a decision.
-- The skip mechanism (exception or return) is unspecified.
-- §5.2 says "refuse where arrays alone would not fit the node's memory". B1 says a fixed 8 GB env limit.
-- The `images` dtype is not stated.
-
-**B4**
-- AMBIGUOUS: `well_timepoints(out_zip, schema)` has no `sep`.
-- The index base (0 or 1) is not in §9.1. F2's "timepoint 0" implies 0.
-
-**B2**
-- AMBIGUOUS: the sign and meaning of "recovered exactly" are unstated.
-- The constant-offset test cannot call `estimate_drift(labels)`, which takes no image.
-- Behaviour on an all-empty frame is unspecified.
-- Cells shifted off the edge are not addressed.
-
-**B5**
-- BLOCKER: `stitch(tile_graphs, plan)` needs node centroids and tile bounds. Neither is passed, and `TilePlan` is undefined.
-- The grid growth sequence past 2×3 is undefined, as are whether tile counts use the core or the widened window and what stops the loop.
-- Handling of cells cut by a tile window is unspecified.
-
-**B3/B7**: ambiguous only through the `weight` and node-key contradictions above.
-
-**B8**
-- BLOCKER for tests: provenance needs the Trackastra version. With the package absent it raises `PackageNotFoundError`, and the plan does not say to tolerate that.
-- Re-deriving whole-well track ids after carrying unchanged fields is unspecified.
-- The flags `--schema` and `--sep` differ in spelling from the pipeline's `--filename_schema` and `--filename_sep`. `--fluor_tokens` is missing (see B1).
-
-**B6**: WRONG on timing (see the phase-order point above). Otherwise implementable.
-
-**Fully implementable as written**: A1, A6, B6 (once moved earlier).
-
-Everything else needs a gap closed first.
-
-## Remote wiring, Analyze form, export, Review staleness, Datasets tools (§9.5–9.6, C11)
-
-Dry run of §9.5 (D1–D8, E1, E2, F1), §9.6 (C3–C6, H4), C11 (specified in §9.3, line ~1468, not in §9.5/9.6) against the tree. Nothing was run; I read and grepped only.
-
-**Contradictions between sections**
-- §5.6 says a local run spec carrying tracking is "refused by the spec, not ignored". E1 puts the refusal in `analyze/run_problems.py::_run_problems`, which reads form state and never sees a spec. `services/run_spec.py::RunSpec` has `RunSpecError` but no validation hook. E1's test "a spec forced to carry tracking produces the run problem" has no seam.
-- D5 says "a record without its links file is reported as a WARNING". D2 and D7 write records with every field `skipped` or `failed`, and those have no links file. Two rows contradict each other.
-- D1's stub writes "the three files". D5 fetches four, with `exchange.zip`. B8 (§9.4, which prints three files and never calls `write_export`) leaves F1's call site unassigned.
-- C5 says "the record's `frame_interval_min`". `acquisition.json` has no such key (`util/acquisition_record.py::new_timepoint`: `started_at`, `pixel_size_um`, …). §5.3 puts the interval in the tracking record's `provenance`, and C11 names it `frame_interval_min`.
-
-**Rows in my letters with no spec:** none. D6 is only "covered by B8 and D1" (see D6).
-
-**D1**
-- BLOCKER: `track_finished_well(..., options, ...)`. `process_well_zip_task` (`process_microscopy.py:1958`) has no parameter that carries options, and its signature is fixed and picklable. The plan does not say whether options ride in `shared_kwargs_template` or a new parameter, nor what type `options` is.
-- BLOCKER: `python -m pipeline.tracking` needs the repo root on `sys.path` on the host. The pipeline runs as `conda run python <remote_dir>/process_microscopy.py`, and the plan states no cwd or PYTHONPATH.
-- AMBIGUOUS: "the argv is asserted in full", but the order of flags after `-m pipeline.tracking` and the value of `--tracks_dir` (`output_dir/"tracks"`?) are not stated.
-- AMBIGUOUS: the call site. In `process_well_zip_task` the `if records:` guards mean a well can have no CSV. Is tracking skipped then? Which `well_label` spelling (A1 vs A01) names the files?
-- MINOR: D8 requires every parser destination to be classified. D1 adds the flags and D8 classifies them, so they must land in one commit.
-
-**D2**
-- WRONG: the argv carries `--track_python "$AW_TRACK_PY"`, but `services/remote_transport.py::_remote_quote` (line 100) exempts only `AW_PREFIX_ARG` and would single-quote it. It needs the same exemption, and the plan does not mention it.
-- BLOCKER: `_conda_env_guard(selector)` (`services/remote_conda.py:259`) takes only the selector. How it learns "the run asks for tracking" is unstated, and it has three call sites in `remote_commands.py` (385, 463, 543). The guard also needs `aw_env_prefix allwell-cellpose` for every selector kind, not only `prefer`.
-- BLOCKER: the skipped and failed records (D2, D7) need the well's fields and timepoints, which `track_finished_well` does not have. `write_well_tracks(tracks_dir, well, links, table, record)` also has no way to write a record with no tables.
-- AMBIGUOUS: "one WARNING per run, not per well". The pipeline workers are separate processes, so the per-run state is not named.
-- MINOR: A3 says `CELLPOSE_REQUIRED_IMPORTS` "gains" modules. It is a `dict[str, str]` (dist to module, `services/remote_bootstrap.py:592`), so the entries are `"trackastra": "trackastra"` and so on.
-
-**D3**
-- AMBIGUOUS: "terminates the subprocess if still running" while suspended. A suspend can only be seen by polling `_suspend.is_suspended()` during `Popen.wait`. The poll interval, terminate versus kill, and the grace period are unstated.
-- AMBIGUOUS: the existing helper `_one_copy_at_a_time(folder)` is a class that builds its own lock path. The plan's `exclusive_file_lock(path)` has no stated return or context-manager shape.
-- AMBIGUOUS: the plan says to return "exactly as existing suspend exits do". Those return `[], []` (lines 1995, 2093), although the CSV and out.zip were already written.
-- MINOR: `release_cellpose_gpu_cache` lives in `pipeline.nanowell_parallel`. That is fine, since the Torch import is lazy, but it sits oddly with "tracking_launch imports nothing heavy".
-
-**D4**
-- WRONG: "emits `("stage","tracking")` for that well". In `services/pipeline_runner.py`, `("stage", name)` carries no well (it calls `set_active_stage(name)`, run-level). Per-well stages are `("well_stage", (well, stage))` (lines 714–784), and `set_well_stage` rejects any stage not in `_STAGE_KEYS` (`widgets/run_dashboard.py:76`).
-- The test "assert through `set_active_stage`'s effect" therefore tests the wrong seam.
-- BLOCKER: the rail is the module-level `_RAIL_REMOTE`. How the dashboard learns "tracking is on" (a setter, a constructor argument) is unstated, as is the row's denominator. Finished wells are not tracked, so `set_stage_total` is needed.
-- `_STAGE_PHASES` is listed as a file, but no phase mapping is specified.
-- MINOR: `_COMPUTED_STAGES` is listed, but whether "tracking" belongs in it (dial fullness) is not decided.
-
-**D5**
-- BLOCKER: incremental remote runs. `_build_remote_argv` drops `--incremental`, and the remote output and input hold only the uploaded split (§9.5's own premise in `remote_runner.py`). The remote cannot re-track a well "whole", so the fetched record's key would not match the full local zip. D5 and D6 do not address this.
-- AMBIGUOUS: the helper's module name is "beside `remote_fetch_nanowells.py`" with no file name. `fetch_track_files` has no return contract (compare `fetch_nanowell_tables`: count, or `None` when a listing failed). The incremental path uses transit dirs.
-- AMBIGUOUS: `_per_well_remote_paths` and `well_files_to_delete` live in `remote_fetch_nanowells.py:106,112`. Does the delete list name `tracks/<WELL>_*`? Delete after fetch only?
-
-**D6**
-- BLOCKER: no implementation spec. It says "covered by B8's skip". How a resume or incremental run presents an existing record to B8 is not stated.
-- AMBIGUOUS: the test lane is "remote lane or stand-in cluster". The new test file name is not given, and `tests/_lanes.py::REMOTE_FILES` (line 344) must list it.
-
-**D7**
-- AMBIGUOUS: "last lines of the subprocess output" gives no count or length bound.
-- MINOR: the D3 and D7 precedence is clear.
-
-**D8**
-- AMBIGUOUS: `NOT_KEYED_ON` is the settings digest. The remote run address uses `pipeline_argv_digest` with separate `_DIGEST_SKIP_*` sets (`services/remote_run_id.py:148`). The plan never says whether the `--track*` flags join those. If they do not, toggling tracking changes the run address. If they do, a toggled run re-attaches to a complete run and fetches old results with no tracks (the CLAUDE.md §7.7 trap). The choice is not stated.
-
-**E1**
-- BLOCKER: unstated plumbing. The form is a typed store, `analyze/form_state.py` (`analyze.<name>` binds). New controls need form-state fields plus `SPECS` registration (`analyze/advanced_controls.py:258`). They also need preset and "Copy from a run" round trip and `RunSpec.to_json/from_json` persistence (the opts dict). None is mentioned.
-- Existing helpers are `row_check`, `row_choice` and `row_text` (`analyze/form_controls.py:124`), and `ControlSpec` lives in `ui.controls.spec`.
-- BLOCKER: "prefilled from the timepoint tokens when they parse as hours". The form has no timepoint scan before the run, and no source is named.
-- The test expects `--track_interval_min 30` with no fixture that yields 30.
-- AMBIGUOUS: whether a blank interval omits the flag.
-- AMBIGUOUS: option values. `greedy_nodiv` and `ilp` come only from §5.6, and the model values `general_2d` and `ctc` likewise.
-- MINOR: "disabled with reason" uses `disabled=` callables returning a string (`_run_reason`), which is fine. Nanowell mode comes from `opts["nanowell_format"]` (`services/pipeline_service.py:299`).
-
-**E2**
-- AMBIGUOUS: "Tick Force". Force is an `existing_output` choice (`== "force"`), not a checkbox.
-- BLOCKER: "the form's pre-run summary". The only candidate is `analyze/preflight.py::_preflight_headline`, which is unnamed in the plan. `finished_here` (`services/remote_finished_wells.py:58`) takes `(output_dir, pipeline_argv, wells, …)`. The plan does not say which surface calls it for a remote target, or when.
-
-**F1**
-- BLOCKER: `write_export` has no signature, and no caller (B8 prints and writes only three files).
-- UNVERIFIABLE: `geff` is not installed here, so I could not check `geff.write(graph, store, axis_names=…, zarr_format=2)`.
-- The geff 1.x writer is, as I recall, `write_nx`. The plan's own §5.7 names `geff.write`. Verify before coding.
-- BLOCKER: node `y, x` are not said to be corrected or raw. How "node_id_base and the tokens" go into GEFF metadata is not said. Writing zarr into `atomic_zip` (a temp dir then zip?) is not said.
-- AMBIGUOUS: `ctc_rows(table)` input. Is it the link table with derived columns, or the per-track table? It also has no stated line format or separators.
-
-**C3 / C4**
-- `register_cache_projector(fn, *, columns)` and the `(ctx, label)` shape match. The real wrapper passes `label=None` (meaning all wells; `apply_field_exclusions_to_cache`, `field_exclusions.py:79`). The plan's `label` handling is unstated, and `apply_tracks_to_cache` returns `None` where `apply_field_exclusions_to_cache` returns the failed wells.
-- BLOCKER: how the projector finds `out_dir`, and the label-to-file-stem spelling for `<WELL>_*` (A1 vs A01).
-- AMBIGUOUS: "reported once per load via `ctx.notify`". The projector runs per well and on narrow reads, and the dedupe is unstated. `ctx.notify.set_status` and `.toast` are the real calls (`load_controller.py:410`).
-- MINOR: the join should use `domain.image_identity.resolve_identity_column`, since the real column spellings vary (`image_identity.py:640`). The plan names none.
-- MINOR: the memo's size bound "same idea as `row_cache.py`" is vague. `columns=lambda ctx, label: ()` is correct, since a declaration returns columns and the identity columns are carried automatically.
-- `tests/_minimal_shell.py::load_dataset` exists (line 65). `review/features/registry.py::_register_cache_projectors` (line 1670) exists.
-
-**C5**
-- `review/domain/track_time.py` does not exist yet (fine). The signature `frame_interval(timepoint_hours, started_at, recorded_min)` leaves the argument types open (dict by token, or list?), as well as `Interval.source` values and `hours` units.
-- AMBIGUOUS: `started_at` handling is unstated (ISO parse, time zone, median step). Is `uneven` computed for that source too?
-- AMBIGUOUS: Review already has `review/features/nanowell/collect.py::_times`, `recorded_hours`, `label_hours` and `timepoint_hours` for this (lines ~211–290). The plan duplicates it without saying whether to reuse or lift it.
-
-**H4**
-- WRONG: `read_record(dataset_dir)` reads `<dir>/in/acquisition.json`, and Review holds the output folder. The existing precedent tries `data_dir/in` and `data_dir.parent/in` (`nanowell/collect.py:210`). The plan does not.
-- AMBIGUOUS: `pixel_size_um` is per timepoint (`{"x","y"}`). Which timepoint, and what if they differ? Non-square tolerance is unstated.
-- AMBIGUOUS: `to_display` "converts the per-track columns" and only `Speed` is labelled. The list of columns, their units and labels is not given (presumably §5.9, not specified here).
-- AMBIGUOUS: an `uneven` interval, pixel-size and interval partially known (`px/h`), and Units field types.
-- Test file names are unspecified, and the lane (`tests/test_tracking_*` vs `test_track_*`) follows the §9.1 rule but is not applied.
-
-**C6**
-- AMBIGUOUS: `carry_track_files` is said to have "the signature and behaviour of `carry_nanowell_tables`", which also has `keep_timepoint` and `plate` and returns `dict[dest well, rows]`. The return type is unspecified.
-- Edits-file well rewrite: only the record's `well` is rewritten, and whether the edits file names a well is unstated.
-- BLOCKER: Subset's "keeps all its fields and timepoints". How to compute it from `plan.filt` is unstated (`_copy_one_well` is a nested function at `datasets/subset/apply.py:282`). Channel filters are not addressed.
-- Concatenate: which wells get the log line, and which dataset's tracks. For analysed+raw it keeps ds1's outputs (`_keep_nanowell_tables`), so are ds1 tracks dropped?
-- Validate: `_scan_one_well` (`validate_compute.py:746`) already takes `out_dir`. The finding codes, severity and message text for "report state" are not given, so the test's exact sentence cannot be written. Layering also means it must not import `review/data/track_store`.
-- Merge plates carry sites exist at `merge_plates/apply.py:512,515`, so `well_map` usage is clear.
-
-**C11** (in §9.3)
-- BLOCKER: "must survive a later run that does not track only if `out/tracks/` still exists: read `pipeline/sidecar.py` … and say in the row's notes which rule". The on-disk behaviour is delegated to the implementer. `merge_into_pipeline_info` is at `pipeline/run_report.py:654` and `write_pipeline_info` at `process_microscopy.py:2521`.
-- AMBIGUOUS: batched runs write the info per batch, and the plan does not say how the block is merged.
-
-**Rows fully implementable as written:** none. The nearest are A2–A3-style items outside my letters; within my letters every row has at least one AMBIGUOUS or worse.
-
-## Review join, Tracking page, track viewer (§9.7–9.8)
-
-Dry run of §9.7 (J1–J13) and §9.8 (K1–K5) against the tree at ae1d751. I read the whole tracker, DESIGN.md, and the Spatial and Nanowells packages and the seams the rows name. Nothing was run.
-
-**Row table (§6) vs §9.** Every J and K row has a spec in §9. But §9.10 amends J6, J11, K1 and K2, and the row texts were not updated (see those rows).
-
-**J13**
-- WRONG: "Builds on `mini_dataset.py` / `dataset_builder.py`". `build_mini_dataset` has a hard-coded `WELLS`, 3 `TIMEPOINTS` ("0h/24h/48h"), 6 cells per timepoint, fov "1","2", constant centroids, flat output (no `in/`/`out/`, no zips). `dataset_builder.build_dataset` writes stub `b"mask"` zips and one cell. J13 needs its own writer. `fovs=("001","002")`, `n_timepoints=12` and 10× tracks in A02 are unreachable through either.
-- BLOCKER: the record is unspecified. No builder exists for the `fields` block (status, gaps, drift, `labels_digest`). `track_table` also needs `cells` with positions and `field_shape_by_fov`; the fixture must invent them. `_labels` members must be real so `field_digests` matches. Nothing says which `pipeline_info.json` schema keys (`schema`, `fov_index`, `tp_index`) are written, or whether `dest` is the root or `out/`.
-- AMBIGUOUS: which timepoint tokens `n_timepoints=12` produces, and which timepoint the gap field lacks.
-- K2 conflict: the "field with a gap" is split at the gap (decision 8), so no track has an interior gap. K2's test needs an edits file; J13 does not build one.
-
-**J1**
-- WRONG: `build_tracking_tab(ctx)`. The registry calls `build(ctx, frame)`, and `build_spatial_tab(ctx, parent)` has that signature.
-- WRONG: "Spatial and Nanowells shape … `on_dataset_loaded`, `view_state_io`". Spatial has neither, nor `to_config`. Spatial is in group "Analysis", not "Assays".
-- BLOCKER: Spatial is the wrong template. It has no view tab bar, no Notice, no status line and no Detail-tab hosting. Those come from `nanowell/tab_view.py::build_view_bar` (`QTabBar` "PlottingSubTabs" + `register_page_tabs`) and `status_view`. DESIGN says "exactly as Nanowells", but J1 says "Spatial step for step".
-- WRONG (DESIGN §2): "a slot per view (`band.slot(view)`), as Plotting and Nanowells do". Nanowells uses no slots, only `group_visible` and `visible` predicates.
-- BLOCKER: the descriptor kwargs omit `rail_sections=_MAIN`; without it the page has no rail plate.
-- BLOCKER: `cells_cb` is required, so the page needs a `cell_scope_compute.py`. Which cells "Save cell data…" exports is unstated (all selected wells? only the filtered tracks? with track columns?).
-- AMBIGUOUS: whether `TrackingState` persists. `to_config` is named but no `review/persistence/*` module or `persistence=` spec is. `view_state_io` is a `(snapshot, apply)` pair; J10's `reset_tracking` has no registration point. `snapshot` must also cope with an unbuilt lazy page.
-- MINOR: `waypoints` is already Spatial's icon.
-
-**J2**
-- AMBIGUOUS: the roster is incomplete. These also name pages: `tests/test_a_page_has_the_three_fixed_actions.py::PAGES`, `test_plot_save_menu.py::PLOT_TAB_VIEWS`, `test_export_menu_acts_on_its_own_card.py::_TAB_VIEWS`, `test_review_bands_fit_one_row.py`. `profiles/full.toml` also needs the persistence module if one is added.
-- MINOR: the `_FIGURE_OWNING_FEATURES` tuple is `(attr, feature)`, and the row gives no entry text.
-
-**J3**
-- WRONG: `tracking_empty_reason(ctx) -> str | None`. `wrap_with_empty_state(reason=…)` takes `ctx -> EmptyReason | None` (title, hint, icon, in `ui_helpers.py:197`).
-- WRONG vs DESIGN §5: J3 uses one sentence. DESIGN uses heading and explanation, and has a third state ("None of the selected wells has tracks… A04 was not tracked in this run"). J3 conflates "dataset has none" with "selection has none".
-- BLOCKER: DESIGN's stale text uses a re-segmentation date ("2026-12-03"). The record (§5.3) stores no timestamp.
-- AMBIGUOUS: DESIGN's notice action "Show the run log", and the failed vs not-asked-for distinction ("tracking failed (out of memory)"). Failed vs untracked is derivable from the record; the cause "out of memory" has no source. Three caption wordings differ (J3, §5.9, DESIGN §5).
-
-**J4**
-- BLOCKER: `min_frames` vs DESIGN's "Shortest track 2.0 h". The conversion is not stated.
-- BLOCKER: the `TracesData` counts (`n_filtered_short`, `n_filtered_other`) cannot yield DESIGN's caption "34 one frame long, 31 shorter than 2.0 h, 214 with no birth".
-- Missing: the "mean stops where fewer than 5 tracks of a well remain" rule, and the ± SD band across wells.
-- Missing: how a measurement plus channel maps to a column name.
-- Missing: whether QC, Cell Gating or Included exclusions apply (CLAUDE.md §7.11).
-- Missing: how x in hours is obtained, and how the mean handles wells that end at different times.
-
-**J5**
-- WRONG: "drawn compressed with a note, per DESIGN.md". DESIGN has no compression; §11.7 says "fixes branch pitch and lets the card grow".
-- BLOCKER: `layout_lineage(table, root)` takes only the per-track table, but colour is "per cell, frame by frame".
-- AMBIGUOUS: daughter order for the "exact leaf order" test, and whether the "fork at the division timepoint" x is the parent's last or the daughters' first.
-- Missing: end-shape marks (▷ □ ✕), the 2nd–98th percentile colour range, and compression.
-
-**J6**
-- WRONG vs §9.10: no *Shortest cycle counted* parameter. `cycle_lengths(table, units)` takes a per-track table, but §5.9 says durations come from per-cell `timepoint_hours`, and `Units` carries only one interval.
-- AMBIGUOUS: whether `n_complete` in "n of m" is counted before or after the shortest-cycle filter. "Cumulative divisions per starting cell" does not define the division time (parent's last or daughters' first) or the denominator.
-- Open: how per-well arrays are formed when the table has no well column.
-
-**J7**
-- Missing: two thresholds (2.0 h and 5.0 h), the longest lag, and the 60-path cap, all in DESIGN.
-- AMBIGUOUS: the contradiction on showing `n_tracks` per lag (H2 returns it; DESIGN §11.9 says "not yet shown").
-
-**J8**
-- MINOR: "find the existing table widget" is deferred, while DESIGN says `QTableView` as Review CSV does. The label "Save ▸ Data" differs from DESIGN's "Save track table…". The Table's Start, Fate and Search controls are unspecified. The phone form of the Table is not stated.
-
-**J9**
-- MINOR: the "mean of well values" definition is stated, but its inputs depend on J4, J6 and J7 being resolved.
-
-**J10**
-- WRONG: "emits one bus event". `EventBus` has a capped catalogue of five signals, held by a guard. The only candidate is `focused_cell_changed`, whose payload is `FocusState`. The relation to `review.core.cell_focus` (app-wide focused cell) is unstated. Scatter's viewer calls `focus_cell`.
-- AMBIGUOUS: DESIGN §8 says a click takes the nearest track within 6 px on `button_press`, while the row says a matplotlib "pick event". DESIGN also picks from Divisions and Motility points; J10 omits them.
-- MISSING: "selection change clears focus and closes the viewer". The restored focus's behaviour when the `track_id` no longer exists is unspecified.
-
-**J11**
-- MINOR: the colour fallbacks are in §9.10 and DESIGN §9, not in the row.
-
-**J12**
-- AMBIGUOUS: "tracked" in `DATASETS` also needs `EMPTY` entries for each `Tracking/<view>` key (five views × three kinds × desk/phone), and a `("tracked", family)` entry. The row says "list Tracking in EMPTY".
-- Missing: `_page_tour.INSPECTOR_PAGES_OF` (the viewer lives in the inspector). `test_tracking_fits_a_phone.py` must join `tests/_lanes.py::UI_LANE_FILES` with a reason.
-- AMBIGUOUS: which widget and which `form_registry` kind is declared.
-- CONTRADICTION: the viewer is "below the figure" (§5.9, J12) vs the Detail tab in the Controls sheet (DESIGN §7).
-
-**K1**
-- WRONG: `load_cell` (K4, §5.10) returns a bbox-plus-18 px crop clipped to the field, with variable shape and an outline relative to that box. It cannot give a fixed window centred on the centroid and zero-padded. It needs `frame_load.load_frame_array` / `load_mask_array` directly.
-- BLOCKER: the window is the track's largest bbox, but frames load "current first, then outward". The size is unknown until every mask is read. The source of the boxes is unspecified.
-- BLOCKER: the centre must use `shape_centroid_*` or the mask, not `corrected_*` (drift-shifted).
-- WRONG vs DESIGN: the percentile rule is `display_window`'s 1st–99th, but DESIGN says 1st–99.9th "of the track".
-- BLOCKER: `track_cells(frame, track_id)` has no well-timepoint list, so it cannot emit `None` gaps. "CellAddress" is Scatter's 4-field dataclass; §9.1 defines a 3-tuple.
-- Missing from the row: hosting through `inspector_service.show_detail(ctx, widget, title, anchor=…)`, Pop out, the Brightness min/max/Auto fields, the facts line, hover and keyboard, and the play/pause glyph (§9.10 says to add one; `icons.py` has none).
-
-**K2**
-- CONTRADICTION: Parent / Daughter 1 / Daughter 2 buttons (K2) vs DESIGN's always-present thumbnail relative cards, lit at the ends.
-- CONTRADICTION: §9.10 says to build the gap track via an edits file, but K2 says to use J13's gap field.
-
-**K3**
-- MINOR: how the page is activated is unspecified. The button should hide when `image_browser.show_cell` is absent (§5.10), but K3 only sets a status line on a falsy result.
-
-**K4**
-- MINOR: the LRU bound and the per-channel cache key are unspecified (`load_cell` loads every channel in one call).
-
-**K5**
-- CONTRADICTION: Traces only (K5, §5.10) vs Traces and Lineage (DESIGN §2). The conversion of the marker's x for "since birth" is unstated.
-
-**Implementable as written:** none fully. J9, J11 and J8 need only MINOR choices.
-
-## Corrections round trip, docs, guards, host proof (§9.9–9.10) and whole-document checks
-
-Dry run of §9.9 (L1–L9), §9.10 (U1, G1–G3, P1) and the dependent parts of §5.8, §9.0 and §9.1. I checked the repository, and I downloaded the motile-tracker 5.0.1, funtracks 2.2.1 and geff wheels to check the launcher calls. Nothing was edited.
+# Cell tracking plan: what a second dry run still found
+
+After the row specifications were rewritten (tracker at commit 2caa1da), four
+readers with no prior context dry-ran them again. Their reports are below,
+unedited. They are hypotheses to check against the tree. This file replaces the
+first round's report, whose points are accounted for in `revision_notes/`, and is
+deleted with that folder when every point is answered in the tracker.
+
+## Sections 9.2–9.4
+
+Dry-run of §9.2–9.4 against the repo (read/grep only; one throwaway pandas check in /tmp).
+
+BLOCKER
+- B8 `--tile_max_cells INT` (l.3090) has no destination. `track_well` (l.3124) takes no `tile_max_cells`, `track_field` takes `max_cells`, and `field_is_current` is called with the constant `TILE_MAX_CELLS` (l.3142). P1 (l.7097–7101) calls it "the one option B8 has". Missing: whether it reaches `track_field`, the keys and the record's `parameters["tile_max_cells"]`.
+- B8 step 1/3 and C10: an all-`skipped` record (weights missing) or a `failed` field has no stated value for `weights_hash` (the call that raised), `trackastra_version`, the field's `timepoints`, `gaps`, `shape_px` or `labels_digest`. C10 only fixes `drift {}`, `tiling` null and counts 0. These are on-disk values.
+- F2/B8: nothing says who calls `check_ids_fit`, or when `export_refused` is set. F2 says "the step catches it per field", but B8's `track_field`/`track_well` never mention it, and `write_export` receives an already-built record (l.4005).
+- B5 `cell_centroids(labels, timepoint_indices)`: the output `t` is the frame index in the stack, so the purpose of `timepoint_indices` is unstated. The conversion to C9's input frame (`fov, timepoint, …`) is also unstated.
+
+WRONG
+- C1 "two writes of one table are the same bytes" (l.2217, test l.2506): pandas writes the target filename into the gzip header. I checked pandas 2.2.3 with `mtime=0`. Two files with different names give different bytes. C1 step 3 writes to `staging_path(target)`, whose name carries `pid<N>`. Same-process tests pass, but a re-run in another process (B8 `test_a_second_run…bytes equal`, the real resume) does not. The spec needs a fixed header name, for example `gzip.GzipFile(filename="")`.
+- B1 move (l.2748–2754): `process_microscopy.py:1299` is `_is_nuclear_filename(name, stem, nuclear_token, channel_idx, sep)`, positional, with `stem`. The plan's `is_nuclear_name(name, *, nuclear_token, channel_idx, sep)` has no `stem` and is keyword-only. "Bodies unchanged" and "one-line bindings" cannot hold; the call at `process_microscopy.py:1349` is positional.
+- C11 fetch side: the plan puts the `read_user_blocks` line "in `verify_and_cleanup` (services/remote_fetch.py)". It is in the fetch class's `verify` (remote_fetch.py:1529, `restore_user_blocks` ~1542). `verify_and_cleanup` lives in `RemoteRunner`. The variable is `run.local_output_dir`.
+- §9.5 fixture (l.4717–4720) uses `provenance` `mode "pretrained"` and `drift true`, and `field_digests(out_zip_path, schema)`. §9.1/C10 say modes are `greedy/greedy_nodiv/ilp` and the key is `drift_correction`. C2 says `field_digests(out_zip, *, schema, sep)`.
+
+CONTRADICTION
+- Dependency cycles, against l.363 "No row uses anything made by a row after it" and decision 20:
+  - A4 "Depends on B3" (l.1980) vs B3 "Depends on A4's `weights_path`" (l.3019).
+  - B1 `list_well_frames` fills `WellFrames.timepoints` with B4's `well_timepoints` (l.2840), but B1 is committed first and B4 "Depends on B1".
+  - B4's `test_no_link_crosses_a_gap` (l.2857) uses B8's `track_field`.
+  - A4's `--fetch_weights` and A5's `--self_test` CLIs, and A5's `test_the_self_test_command…` (l.2115, B8's `main`), need B8, yet A4/A5 depend only on B3/A4.
+- l.2154 says "none of these test files joins a roster in `tests/_lanes.py`" (§9.3), but C11 adds `tests/test_track_remote_fetch.py` to the remote roster (l.2671).
+- A3 `TRACKING_IMPORTS` includes `geff` (l.1887), but `TRACKING_REQUIRED_IMPORTS` (probe/install, l.1805) does not. A host can be "install complete" yet "not ready". This is deliberate-looking, but the plan never says so.
+
+Verified as matching the repo, with no issue:
+- `services/remote_bootstrap.py`: `_PROBE_SCRIPT` placeholders, `HostProbe`, `probe_host`, `pip_install_script`, `_ssh_run`, `install_cellpose_deps`, and `main` step 6 (second probe).
+- `services/remote_conda.py`: `CONDA_ENV_SHELL_HELPERS`, `aw_env_ready`, `aw_cellpose_env_ready`, `_IMPORT_PROBE_PY`.
+- `_REQUIRED_REMOTE_FILES`, the spec data tuple (all_well.spec:179), and the literal manifest tail (test_remote_runner.py:1959).
+- Both REMOTE_FILES test entries, and the `DECISION_SITES`/`REUSE_PRIMITIVES` scan (it covers `pipeline/`).
+- `util/schema_infer`-style helpers: `fov_tp_from_name`, `is_run_input_member`, `is_group_image`, `staging_path`, `write_json_atomic`, `copy_container_members`, `memory_available`, `sort_key` (timepoint and fov).
+- skimage 0.24 `normalization` argument, label-to-raw pairing via `build_processed_output_path`, and `_UNMERGEABLE_BLOCKS` plus its guard test.
+- Hand-computed literals in C9, H1, H2, H3, F2, A5 and B5 (overlap 120/64) are arithmetically correct.
+
+Implementable as written: A2, A6, C7, C9, H1, H2, H3, C8, C2, F2 (node-id functions only), B2, B5, B6, A5 (code and tests, apart from the B8 `main` dependency).
+Not as written: A3 (the geff mismatch is harmless but ambiguous), A4, B1, B3/B7, B4, B8, C1/C10, C11 (the items above).
+
+Overall: a competent implementer could build most of §9.2–9.4 from the text. The four BLOCKERs, the gzip header defect, the `is_nuclear_name` signature and the A4/B3/B1/B4/B8 ordering cycle need decisions before a faithful, committable-in-order build.
+
+## Sections 9.5–9.6
+
+Dry-run of rows in §9.5–§9.6 (read-only, nothing edited, no lanes run). Line numbers in quotes are the tracker's unless a path is given.
+
+**BLOCKER**
+- **D5.** `fetch_track_files` and `well_files_to_delete` must know "the run's pipeline arguments carry `--track`". `_RemoteRun` (`services/remote_run_state.py:71-112`) holds no argv. Its only argv-derived flag is `nanowell: bool`, set at `services/remote_runner.py:626`. The row's Files list names neither file, and no source for the flag is given. A new `tracked` field there is implied but never stated.
+- **D3 and B6.** D3 creates `pipeline/file_lock.py`. `tests/test_remote_manifest.py:66-88` fails for any new `pipeline/*.py` missing from `_REQUIRED_REMOTE_FILES`, and `nanowell_tiles` would import it. B6 (3205-3222) lists only `track_tables`, `tracking`, `tracking_launch` and the requirements file, and D3's Files omit `services/remote_manifest.py`.
+- **F1.** `ctc_rows(links)` must emit well timepoint indices as `start`/`end`. The link table holds only timepoint tokens, and no derived column is an index (§9.3 `LINK_DERIVED_COLUMNS`). The ordered `timepoints` list is not a parameter, so the signature cannot produce the output.
+- **C3.**
+  - Only one toast sentence is quoted. The text for one stale well with no unverified wells, and for unreadable wells, is not given, yet test 3 asserts the text.
+  - "The dataset-load path calls `clear_memo()`" names no function. Core code (`review/core/dataset_state.py::begin_load`) cannot import a removable module.
+
+**WRONG**
+- **D3 staging names.** `util/zip_write.py:84-86` `staging_path()` embeds `os.getpid()`. The step subprocess writes the staging files, so the launcher computes names with its own pid and cannot find them. The JSON record stages through `util/json_write.py` (`tempfile`), not `staging_path`. The test-2 assertion "none of their staging names exists" is therefore unsatisfiable as written.
+- **D1 test 3 and D3 test 2.** They patch `pipeline.run_report.seal_well_complete`. `process_microscopy.py:186` binds it by name and calls it at `:2139` (same for `record_well_settings`, `:174`/`:2138`). The patch must target `process_microscopy.seal_well_complete`.
+- **D1 test 6.** It asserts `fcntl` is absent after `import pipeline.tracking_launch`. I verified that `import subprocess` pulls in `fcntl` on CPython 3.11 POSIX (`/usr/lib/python3.11/subprocess.py`, top-level `import fcntl`). So `subprocess` must be imported inside the function, which the row never says.
+- **D3 test 2.** `pipeline/suspend.py:105-107` `request_suspend()` only sets the in-process flag. "(through the request file named by `ALLWELL_SUSPEND_FILE`)" is wrong: the file route is `is_suspended()` seeing the path from `watch_request_file`.
+- **E1.** Spec `disabled=` callables receive `store` (`analyze/nanowell_controls.py:138`, `analyze/advanced_controls.py:230-231`: `store.read("analyze.remote_name")`), not `self._form_state`. The `place=` argument required by `row_check`/`row_choice`/`row_text` (`analyze/form_controls.py:114-134`) is not specified. How the section renders specs (`nanowell_section.py:279`, `_spec_entry`) is not stated.
+- **D6 test 2.** It reads the spec from `_collect_run_spec` (`analyze/run_spec.py:56`). `resume_aware_spec` and `_nanowell_remote_resume_by_well` run only inside `start_run` (`:119-124`), so the test seam is unspecified.
+
+**CONTRADICTION**
+- §5.3 line 532 says the edits file is written "through `apply_track_ops` and `withdraw_track_ops` only". §5.12 (1193-1197) and decision 21 (1741) name `remove_ops`.
+- B8 (3100) says argparse errors exit 2. D1 (3345) treats exit 2 plus a record as `"skipped"`. A stale record from an earlier run is never removed before the spawn, so a flag error would read as `"skipped"`.
+- C6 Concatenate says to log "at the two sites … (`_keep_nanowell_tables` and `_carry_nanowell_results`' caller)", yet requires the sentence "once per well". It is unclear whether both sites log, which could duplicate.
+
+**Checked and matching the repository.** Matched as claimed:
+- `pipeline/cli_args.py` (`--incremental` at `:419`, `nanowell_options_from_args` at `:684`).
+- `process_well_zip_task` structure (record/seal at `:2138-2139`), the `_nanowell=` template line (`:2803`) and the `args.*` values passed to `write_pipeline_info`.
+- `ProgressTracker.parse`, `RunDashboard.reset` and `_set_running_ui_state` signatures.
+- The `_compose_*` and `_handover_*` call sites in `services/`, the `_remote_quote` exemption and the `AW_PREFIX_ARG` precedent.
+- `NOT_KEYED_ON`, `_DIGEST_SKIP_VALUE` and the launch-command test.
+- `PipelineRunner._finished_here`.
+- `FetchedOutputVerifier` owns `_rsync_optional` and `_retry_one_well`, which resolves D5's "not traced" note.
+- The cache-projector registry (`_lazy_projector` sets `__name__`; `registry.get` exists) and `ctx.state.dataset.pipeline_info["schema"]` / `["separator"]`, which resolves C3's "not traced" note.
+- The `review/features/nanowell/collect.py` time helpers, `SubsetFilter` fields, `Finding`, `carry_nanowell_tables` and the call sites in `datasets/`.
+
+**Implementable as written** (trivial fixes only): D2, D4, D7, D8, E2, E3, C5, H4, C6.
+
+**Needing the fixes above first:** D1 (code fine, tests 3 and 6 wrong), D3, D5, D6 (test seam), E1, F1, C3/C4.
+
+**Judgement:** a competent implementer could build §9.5–§9.6 from this text, but not blindly. About nine rows are clean. The remaining seven or so each need a short correction or one guess: the D5 run flag, the manifest entry for `file_lock`, the `ctc_rows` signature, the exact toast strings, and the three wrong test patch targets or assertions. None of these changes an on-disk format.
+
+## Sections 9.7–9.8
+
+Dry run of 9.7–9.8 against tree 2caa1da. Read-only; no lanes run. Line numbers are tracker lines unless a path is given.
+
+**BLOCKER**
+- **J4 Steps box.** The `Shortest track`, `Shortest cycle counted` and `Longest lag` controls store steps but show hours with a ` h` or ` frames` suffix. `ui/controls/spec.py` has no suffix or unit-conversion kind. NUMBER has min/max/step/decimals only, and `to_text`/`from_text` exist only for TEXT. The plan says "a steps box as defined under *Steps*" and never names a ControlSpec kind or a custom widget.
+- **J1 Display button.** The band-action order (4819–4821) omits `band.add_action(display_btn)`. `nanowell/tab_view.py:329` adds it, and `review/core/band_fixed_actions.py` finds the Appearance tab through that button. As written, the Display page would be unreachable.
+- **J3 `collect_wells` bridge.** It says "keep the returned bridge on the controller". `AppRuntime` (`review/core/app_runtime.py`) has fixed `__slots__` and no tracking namespace, and `TrackingState` lists only `data`, `hits` and `request`. There is nowhere to keep it.
+- **J3 test.** The partial-state caption's "plus the group clause" for `B01` is not given. `B01` is a solo group with 0 of 1 usable wells, so "drawn from 0 of its 1 wells" reads oddly and the literal is unstated.
+- **K3 test.** It needs `ctx.window._notebook`, which the minimal shell lacks. `image_browser/controller.py:92` guards with `getattr(ctx.window, "_notebook", None)`. The plan does not say whether to use a real `ReviewApp` or a stub notebook.
+- **K3 Scatter test.** "Show the cell (A01, 001, 02h30m, 3)". `ScatterCellViewer.show_cell(well, row_idx, nuclear_id)` (`cell_viewer_view.py:229`) takes a row index. `tests/test_scatter_cell_popup.py` reaches it through `open_scatter_cell_viewer(ctx, well, "", nid, row_idx)`, and the plan names neither.
+- **J10 / K3 selection.** "Selected wells" is ambiguous. `build_page` selects nothing, and `plot_group_well_lists` ignores `selected_wells` once replicate sets exist.
+
+**WRONG**
+- **J4 Measurement/Channel model is inverted.** Shape features and ratios are entries of `plot_channel_options` (`channel_state_controller.py:797`). For them `metric_options` returns only `Calculated Val`, and `metric_disabled_reason` (843) greys the metric control (`NO_PROPERTY_CHOICE`). The plan greys Channel for a shape measurement and says `metric_disabled_reason` greys "an option". It also lists Area and Eccentricity as Measurement entries, as DESIGN §6 does, and no function maps them onto (channel entry, metric key).
+- **"Groups and wells" (4570–4576).**
+  - `page_groups` (`nanowell/controller.py:305`) does not call `plot_group_well_lists`. It calls `active_wells` (277) with `fallback_to_all=False` and then `replicate_groups` → `named_groups`. The plan says copy that use with `fallback_to_all=True`.
+  - Display names come from `replicate_display_label` and `well_names`, not from the raw `name` the function returns.
+  - `sel_color(ctx, group)` (`selection_controller.py:1850`) takes a selection dict, not a group. The helper that fits is `data_loading.plot_group_color(ctx, name, rset)`.
+- **J1 `cell_scope`.** `CellScope.wells` is `tuple[(group_name, well_label)]` (`export/cell_scope_compute.py:128`). The plan says `wells=<the usable wells>`. The J1 test asserts "its `wells` are the usable wells" without giving a shape.
+- **J1 registry helpers.** `redraw`, `view_state_io` and `services` need `() -> callable` factories, as `_redraw_nanowell`, `_nanowell_view_state_io` and `_svc_nanowell_plot_link` are. `_lazy_hook` returns `hook(ctx)` and `_lazy_state` calls the attribute, so none of the four helpers named produces a service factory.
+- **J3 `Notice.ATTENTION`** does not exist. The constant is module-level `widgets.notice.ATTENTION`.
+- **J4 `spans_movie`.** It is a links/cells column. `TRACK_COLUMNS` (2190–2194) has no `spans_movie`, and `WellData.table` is not said to gain it.
+- **J12 tour anchor.** `_page_tour._inspector_pages` (`tests/_page_tour.py:229`) anchors on the hard-coded `_nw_metric_cb`. Adding `"Tracking/"` to `INSPECTOR_PAGES_OF` finds no band and does nothing. The `kind == "nanowell"` gate is at line 58.
+- **K3 button name.** The existing Scatter button is **Show in Segmentation** (`_show_in_seg_btn`, line 197), not "Open in Segmentation". Its own failure sentence differs from the plan's.
+- **K1 Pop out.** `nanowell/popout_view.py` holds control rows only. The top-level window class is in `nanowell/tab_view.py` around lines 695–730.
+- **K1 `popup_channels`** is about six lines, not four. Minor.
+
+**CONTRADICTION**
+- **`current_cell()` return.** 9.8 (5589) gives `(fov, timepoint, nucleus_id)`. L10 (6959) gives `(well, fov, timepoint, nucleus_id)`.
+- **Edit row key.** 9.8 (5598) uses `_tr_viewer_edit_row` with object name `TrackViewerEditRow`. L10 (6964) registers `_tr_viewer_actions`.
+- **Refresh path.** J's `tr_refresh_well` (4613–4621) is called after the file write and re-projection, and it calls `set_track` again. L10's `_refresh_well` (6950–6957) does invalidate, project, recompute and a viewer `reload()`. `reload()` is not in 9.8's interface.
+- **Record key.** 9.7 (4985, J7 test, J13 provenance) says provenance `drift`. C10 (2436) says `drift_correction`, `weights_hash`, `trackastra_version`, `frame_interval_min`.
+- **`WellTracks.record`.** J3 (4588) says C3 exposes it. C3's field list (4118–4122) has no `record`.
+- **Field statuses.** `well_status` counts `tracked` and `unverified` as usable. C3 `field_states` has only `tracked`, `stale`, `unverified`, `skipped`, `failed`, while C10 and C6 also have `split_at_gap` and `tiled`. J13 gives the gap field status `tracked`, but C10's rule makes it `split_at_gap`.
+- **`load_well_tracks` signature.** C3 requires keyword-only `schema` and `sep`. J's `collect_wells` and the J13 tests call it without them. The plan itself says where Review keeps them was "not traced".
+- **Unit labels.** H4 `Units.time` is `"frames"`, and its labels are `Net displacement (µm)` and `Cell cycle`. J8's headers are `First (h)`, `Net (µm)` and `Cycle (h)`, with fallback `(frame)`. J8 says the unit comes from H4 without saying how.
+- **DESIGN vs tracker, no winner stated.**
+  - DESIGN §4.8 and §10.3 put **Correct tracks…** in the viewer's actions. 9.8 lists only K3 and Pop out.
+  - DESIGN §8 specifies hover tooltips and hover thickening, which the tracker never mentions.
+  - DESIGN names the rail icon `waypoints` (Spatial already uses it); the tracker says `move`. The 9.7 preamble covers wording, not icons.
+
+**Implementable as written:** J2, J5, J6, J9, J11, J14, K2, K4, K5. The arithmetic of the J13 fixture and the J4–J9 expected values checked out on spot checks. J1, J3, J4, J7, J8, J10, J12, J13, K1 and K3 each hit an item above.
+
+**Overall:** a competent implementer could build most of 9.7–9.8 from this text, but not all of it without guessing. The Measurement/Channel model, the steps-box control, group naming and colour, the band's Display button, the K3 test setup and the L10 interface mismatches need fixing first.
+
+## Sections 9.9–9.10 and whole-document checks
+
+Dry-run of §9.9 (L1–L10) and §9.10 (U1, G1–G3, P1) against /home/user/allwell. The file is `_Docs/Markdowns/CELL_TRACKING_TRACKER.md`. Every repository symbol I checked exists as claimed, except the one WRONG below. Those include `atomic_write_json`, `writes_suspended`, `WritesSuspended`, `STORED_AT`, `before_write`, `SIDECAR_DOMAINS`, `Notice` and its signals, `make_action_menu_button`, `run_off_thread`, `app_settings`, `find_*_well_zips_in_dir`, `build_page`, `write_json_atomic`, the spec's package loop, and `_MEIPASS` use.
+
+**BLOCKER**
+1. **Field token form (L1, L2, L3, L10).** The plan never says which fov form ops, bundles and links use. `WellTracks.links` has a normalised fov (C3, line 4118; `normalize_fov("001")` returns `"1"`, `domain/image_identity.py:384`). The ops (line 5972), `frame_checksums` keys and `record["fields"]` keys are raw `"001"`. L2 step 4 builds `field_timepoints` from raw record keys. L10 previews against `load_well_tracks(...).links`. L3 filters `cells` by `fov`. As written, J13's `"001"` ops decline with `REASON_NO_CELL`, and the L5 and L10 text "field 001" has no stated form.
+2. **WellTracks attribute names (L2, L10).** L2 line 6160 says "`WellTracks` gains `deleted` and `ops`, and its state gains `edits_applied`, `edits_not_applicable`, `edits_stale`, `edits_unknown`, `edits_problem`". Line 6135 says "sets `state.edits_problem`". C3 (line 4118) defines a frozen `WellTracks` with `edit_counts`. There is no "state" object, and L10 says `withdraw_track_ops` returns "the one `load_well_tracks` produces", which is an `EditReport` that the store never holds.
+3. **J13 cannot supply what L2 and L3 tests need.** L2 (line 6181) and L3 (line 6283) need "non-zero drift (J13's)" and `uint16` raw frames with a drifting second field. J13 (line 4690) writes "drift zero at every timepoint" and gives no dtype.
+4. **RoundTrip test seam (L6, L5).** The plan names no attribute for the `RoundTrip` instance, not even under the feature's runtime slot. It also gives no seam for injecting `FakeProcess` as `process_factory` into a controller that the page builds. L5's causes 5 and 6 need the `starting`, `open` and `returned` states from L6, which is placed after L5.
+5. **`append_ops` and missing ids (L1, J13).** The plan does not say what `append_ops` does with an op that lacks `id` or `written_at`. L10 completes ids, but J13's `edits=` and L2's test call `append_ops` directly.
+
+**WRONG**
+- **G1 (line 7028):** "add its line to the `## Contents` list beside Nanowells". `README_WellViewer.md:34-70` has no Nanowells entry. Image Browser, smFISH and Review CSV share one line (about line 49). `README_SECTION_FEATURES` in `scripts/profile_build.py:127` also has no Nanowells key, which is fine. The `### Nanowells` and `### Image Browser` positions (README lines 6773 and 8015) and the `#### Nanowell arrays` heading (line 215) are correct.
+
+**CONTRADICTION**
+- **Viewer `current_cell()`:** L10 (line 6959) gives `tuple[str, str, str, int]` with the well included. §9.8 (line 5591) gives `tuple[str, str, int]`, which is the address of §9.1.
+- **Viewer edit-row name:** L10 registers `_tr_viewer_actions` (line 6964). §9.8 (line 5599) registers `_tr_viewer_edit_row` with object name `TrackViewerEditRow`.
+- **Refresh path:** L10's `_refresh_well` (line 6951-6957) calls `tr_recompute`, clears the focus itself and calls a viewer `reload()`. §9.7 (line 4613) says `tr_refresh_well(ctx, well)` does that work and calls `set_track`. §9.8 has no `reload`, and L10 never mentions `tr_refresh_well`.
+- **Link across a gap:** L2 (line 6184) says a `link` across the gap makes the edited track's `path_px` include the step. C8 (line 2352) says `path_px` counts only steps whose predecessor is exactly one timepoint index earlier ("a step across a skipped timepoint is not counted").
+- **`track_table` signature:** J13 (line 4712) calls `track_table(links, field_shape_by_fov=…, gaps_by_fov=…)`. C8 (line 2324) takes `(cells, *, well_timepoints, fields, edge_margin_px)`. J13 also writes `error` on failed fields, where C10 (line 2439) says `reason`.
+- **Order, L7 and L10:** L7's Apply and its tests call `apply_track_ops`, defined in L10. L10 lists L7 as a dependency. L5's *Discard* action also calls L10's `withdraw_track_ops`. §4 says no row uses a later row, and it puts L7 before L10.
+- **`invalidate`:** L10 calls `review.data.track_store.invalidate` "(new)", but C3 (line 4140) already defines it.
 
 **Whole-document checks**
-- (a) Row ids: all 74 rows in §6 have a §9 spec, and every §9 id is in §6. P0 has no §9 spec, which is fine because it is done. The Counts line (74 rows, 72 todo, 2 done) matches the table.
-- (b) §4 never names C11 (the `pipeline_info.json` tracking block). The other rows are covered by range or group ("C3–C5", "(B)", "(L)").
-- (b) **BLOCKER (ordering):** J2 (phase 2) adds the `ui/help_topics.py::SECTION_BY_PAGE` entry, but G1 (phase 5) writes the README heading it names. `tests/test_help_topics.py::test_every_topic_names_a_real_heading` fails in between, and it is part of the guard family. The heading text is also never given.
-- (b) J12 (phase 2) tests "the corrections summary", which is built in L7 (phase 3). Nothing in J or L builds the **Correct tracks…** band button that DESIGN.md §2 says is there. The plan also does not say which field is sent when no track is focused.
-- (c) 9.0 does not name `scripts/preflight.sh`, the commit trailer or the push cadence. Those are in CLAUDE.md and §4. It says to "update the counts line" in each row's commit, but line 10 and CLAUDE.md §6.1 #3 say no total is typed. MINOR.
+- **(a) Order against "Depends on".** All 77 ids are in §4. P0 and U1 appear only in the intro paragraph, as done. Dependency violations:
+  - J5 depends on J10 but comes first.
+  - J10 depends on K1 but comes first.
+  - K2 depends on L1 and L2 (the gap test) but sits in phase 2.
+  - D6 depends on E1 but comes first.
+  - L7 depends on L10 (see above).
+- **(b) Specs.** Every id has a §9 spec except P0. P0 is done and described only in §3. C7 does have a spec; its bold heading contains backticks.
+- **(c) Counts.** The `## Counts` line (77 rows, 75 todo, 2 done) matches the table. The rule-2 regex also returns 77.
 
-**L1**
-- BLOCKER: the checksum is written "crc:size" (L1) and "CRC:size" (§9.3), and the CRC base (decimal or hex) is not given. `frames` is keyed by timepoint only, so the fov is implicit. The type of `frame_checksums` in `apply_edits` is not given, and neither is how many zips `load_well_tracks` opens to build it.
-- AMBIGUOUS: "touched cells". L2 requires both halves of a cut track to be `track_edited`, but `cut` stores only the child. Either the touched set includes the old parent (the test needs this), or only the child (the text reads this way).
-- AMBIGUOUS: the not-applicable reasons are not enumerated, though the tests assert their text.
-- AMBIGUOUS: the decision on `STORED_AT` / registry / `reset_scopes`. `cell_overrides.json` is a fixed filename in `data_dir`, handled through `registry.register("cell_overrides", save=…, load=…)` and `STORED_AT[("cell_overrides.json", None)]`. A per-well file under `out/tracks/` does not map onto that, so "follow what that file does" gives no answer.
-- MINOR: it is not said whether `append_ops` keeps unknown ops when it rewrites the file, or what happens to duplicates when *Apply* runs twice. `out_dir` is used for both `out/` and the dataset root: `load_well_tracks(out_dir, …)` "finds `out/tracks/…`", and `nanowell_focus_gate.py:63` says "out/ or its parent".
+**Implementable as written:** L1 (domain and persistence, once blocker 1 is fixed), L4, L9, the pure parts of L7 and L8 (`compare`, `to_ops`, `summary`), U1, G2, G3, P1.
 
-**L2**
-- BLOCKER: `derive_track_columns` (C7) adds six columns, not `step_px` (§5.3 says "derived"). After a correction, `step_px`, `path_px` and `mean_step_px` go stale unless `add_positions` is re-run, and the plan does not say to.
-- BLOCKER: the per-track table is recomputed by `track_table(cells, field_shape_by_fov, …)`, but the record (§5.3) has no field shape. Review cannot recompute `left_field` after an edit.
-- MINOR: `track_edited` is not in C7, in `describe_columns`, or in §5.3's column list. The `describe_columns` test requires every written column to have an entry.
+**Not implementable as written:** L2, L3, L5, L6, L10, G1, and the notice and Apply parts of L7 and L8.
 
-**L3**
-- BLOCKER: the signature `write_bundle(dest, *, well, fov, labels, images, …)` does not say whether `labels` and `images` are arrays or callables. The frame loaders it points to are `load_frame_array(ctx, cache, …)`, which returns float32 and may be top-hat, and `load_mask_array`, which rint-casts to int32. That contradicts "raw nuclear frames" and "the `_labels` images unchanged". Both need `ctx` and a populated cache, which clashes with "Qt-free".
-- BLOCKER: the nuclear channel is never identified on the Review side. The record does not store `nuclear_token`.
-- BLOCKER: `links.csv` `y`/`x` do not say whether they are raw centroids or drift-corrected. `labels.tif` is unshifted, so they must be image coordinates (corrected minus drift).
-- BLOCKER: the dtypes of `nuclear.tif` and `labels.tif` and the fields of `bundle.json` are not given. The per-frame checksum shape is not given, nor its value for a missing timepoint. Empty `parent_node_id` is not defined in the CSV.
-- MINOR: `bundle_compute.py` tests must be named `tests/test_tracking_*.py` (§9.1). The row gives no file names for L3, L4, L5 or L7.
-
-**L4**
-- WRONG: L5 and the launcher assume `motile_tracker.__version__`. In the 5.0.1 wheel `motile_tracker/__init__.py` only exports `StartupWidget`, and the version is in `motile_tracker._version`. L5's check command would always fail with `AttributeError`. Use `importlib.metadata.version("motile-tracker")`.
-- BLOCKER: the exact `geff.write` call is missing. geff 1.4 `write` takes `axis_names`, `axis_types` and `zarr_format` (default 3), and the plan itself says "building the GEFF from a CSV inside the launcher" is unverified. The launcher's read-back call (`geff.read`) is not named.
-- BLOCKER: `export_to_geff` writes the graph to `<out_dir>/tracks.geff` and the segmentation to `<out_dir>.parent/segmentation.tif`, a sibling of `out_dir` (funtracks `_export.py`, checked against the 2.2.1 wheel). The plan says "copies the exported segmentation" without a path.
-- BLOCKER: with `seg_relabel=None` the exported labels are the node ids themselves, as int32 (the import also relabels seg_id to node id). Returned label values are therefore `t*base+nucleus_id`, not `nucleus_id`. The plan never says this. `compare` has no decoding rule, so `cells_changed` cannot be written. At the default base, int32 overflows from t=2148, and a larger base overflows sooner (a base of 10 million from t=215).
-- AMBIGUOUS: `done.json`, the returned `links.csv` and the argv/exit behaviour are unspecified.
-  - `done.json` has no fields; it is only a marker.
-  - The returned `links.csv` is "(node_id, t, parent_node_id)" and a node with two parents is unrepresentable.
-  - `--self-check` does not say which edit it makes.
-  - `name` for `add_tracks`, the temporary GEFF's lifetime and any launcher error report are not given.
-
-**L5**
-- BLOCKER: "Settings ▸ Tracking" does not exist. The app has no settings dialog, only the rail-head Palette menu (`ui/palette_setting.py`). The key `tracking/motile_python` is given and is storable through `core.app_settings.app_settings()`, but nothing says how the user sets it.
-- MINOR: U1 adds a second disabled state, "images not on this machine", with its own sentence. Neither the L5 spec nor its tests say how it is detected or what it says.
-
-**L6 and the process lifecycle**
-- BLOCKER: the lifecycle is undefined. The plan says only a detached `Popen` and a `QTimer` poll for `done.json`.
-  - Not specified: the environment (a frozen app's `PYTHONHOME`/`DYLD_*` would break the child), the platform detach flags, and where stdout/stderr go.
-  - There is no watching of process exit, so a crashed launcher or a closed window leaves the UI waiting forever.
-  - There is no cancel, no poll interval, and no behaviour on dataset change, app quit or restart.
-  - "Cleared first" would delete a returned folder the user has not yet applied.
-  - The UI states (starting, open, returned, failed, cancelled) are not listed.
-
-**L7 and L8**
-- BLOCKER: the diff algorithm is not defined.
-  - A changed parent gives a removal and an addition; whether to emit a `cut` plus a `link`, or only the `link`, is not said.
-  - The bridging link the editor adds on a delete is not covered; whether to import it is not said.
-  - Links touching a deleted, changed or added cell are not covered.
-  - Op order is not given, although L1 applies ops in order.
-  - A node with two parents is not covered.
-  - Returned-label decoding is missing (see L4).
-- AMBIGUOUS: the UI differs from DESIGN.md. L7 describes a panel with *Apply* and *Discard* and the text "3 links removed, 2 added, 1 cell deleted". DESIGN.md §5 describes an information notice with **Review and apply…** opening a dialog, and the text "9 links cut, 4 links added, 1 division set". `Comparison` has no "division" category. §9.7 says DESIGN.md wins on appearance.
-
-**L9**
-- WRONG: `_Docs/_Installation/all_well.spec:199-205` already ships the whole `review` package (as a directory, or per file under a profile), so the launcher is already bundled. A separate data entry would duplicate it, which `test_spec_ships_every_first_party_module` argues against. The "data list" is directory tuples, so the test and the "remove the data entry" break-it do not exist as written. `launcher_path()` has no named home, and the "bundled resources helper" is not identified.
-
-**U1, G1, G2, G3, P1**
-- G1: the heading name and its level and parent in the README are not given. The heading must also be mapped in `scripts/profile_build.py::README_SECTION_FEATURES`. See the ordering BLOCKER above.
-- G2: its section references exist (§6.2, §6.6, §9.6, §5.6, §6.2i). MINOR.
-- P1: BLOCKER for anyone but a human with a host. The row gives no procedure, instrumentation, output location or threshold-change rule, and the record stores no per-field seconds or peak GPU memory. "See its row" in §9.10 points back to a one-line row.
-- MINOR: U1 says ".aw_* folders", but the existing `.aw_*` items in `datasets/` are marker files, not folders.
-
-**Fully implementable as written**
-- G2 (references checked).
-- U1 (done).
-- G3 (only mechanical).
-
-Everything else in L1–L9, G1 and P1 has at least one BLOCKER above.
+**Overall:** A competent implementer could build most of §9.9–§9.10 from this text alone, because the specs are exact in sentences, signatures and worked examples. L2, L3, L5, L6 and L10 would stall on the fov token form, the `WellTracks` and edit-report shape, the drifting J13 fixture, and the RoundTrip seam. I read only the other §9 sections for names, and I ran no tests.

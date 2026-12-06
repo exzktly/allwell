@@ -82,8 +82,9 @@ report rather than substituting something else.
 11. **Track edits are a later body of work, and the first version is built so
     they need no format change** (§5.8). Two things go into the first version
     for that reason: the tracks file stores each cell's link
-    (`prev_nucleus_id`), and the GEFF export carries `nucleus_id`, field and
-    timepoint on every node.
+    (`prev_nucleus_id`), and every node in the GEFF export has an id that
+    encodes its timepoint and `nucleus_id`. The round trip this serves was
+    prototyped before being planned (§3).
 
 ## 3. What was measured before planning
 
@@ -197,6 +198,65 @@ picking the work up; versions on PyPI move.
     (`labels > 0`) recovered every one of 91 frames to within 2 px at both
     ±10 and ±30 px; a background-subtracted image did nearly as well (one
     frame at 3 px). Drift correction takes about 5 s for 92 frames.
+- **Trackastra leaves cells it links to nothing out of its graph.** On 20
+  frames of sequence 01 the masks hold 1,069 cells and the `greedy` graph
+  1,066 nodes; the three missing are cells with no link in either direction.
+  All-Well has to add their rows from the masks itself (row B7), or "linked to
+  nothing" and "never seen by the tracker" become the same absence.
+- **The edit round trip, prototyped end to end without a GUI.** Motile Tracker
+  (a napari application for viewing and correcting tracks and masks; PyPI
+  `motile-tracker` 5.0.1) keeps its data in the `funtracks` library, which has
+  the import, the export and every edit as a Python API. The prototype:
+  1. *Send*, in the Trackastra env (Python 3.10, numpy 1.24, geff 1.3.1,
+     zarr 2): tracked 20 frames, wrote a GEFF whose node ids are
+     `timepoint index × 100000 + nucleus_id` with `nucleus_id`, `fov` and
+     `timepoint` also set as node attributes, and the label stack as a TIFF.
+  2. *Edit*, in a separate env (Python 3.11, numpy 2.4, funtracks 2.2.1,
+     geff 1.4, zarr 3): `import_from_geff` with the label stack, then five
+     edits through Motile Tracker's own actions — `UserDeleteEdge` (cut),
+     `UserAddEdge` (join), `UserDeleteNode` (delete a cell),
+     `UserUpdateSegmentation` (erase half of one cell's mask), `UserAddNode`
+     (a new cell) — then `export_to_geff(seg_relabel=None)`.
+  3. *Receive*, back in the first env: read the returned GEFF and compared it
+     with what was sent.
+
+  What it showed:
+  - **The old stack reads what the new stack writes**, and the reverse:
+    `export_to_geff` defaults to zarr format 2.
+  - **Node ids survive; custom attributes do not.** The import kept only the
+    attributes it has a slot for (`t`, position, `seg_id`); `fov` and
+    `timepoint` were gone from the returned file. Identity therefore travels
+    in the node id, and attributes are a convenience nothing may depend on.
+  - **Link edits come back exactly.** The diff of sent against returned links
+    gave the cut `(8, 1) → (9, 1)` and the join `(8, 363) → (9, 1)` as made.
+  - **Deleting a cell also bridges the gap it leaves.** The returned file had
+    the deletion of `(12, 1)` and a new link `(11, 1) → (13, 1)` that skips a
+    frame, added by the editor. A link that skips a timepoint is therefore a
+    thing the edits format must be able to hold.
+  - **A mask change is detectable per cell, exactly.** The returned file
+    carries every cell's mask and bounding box as node properties; comparing
+    each with the sent label image flagged one cell and no other:
+    `(15, 1)`, 847 px before, 441 after.
+  - **A cell the editor added is recognisable**: its node id (`1900376`,
+    issued by the editor) decodes to a `nucleus_id` the sent masks do not hold.
+  - **Not verified:** the same calls driven from Motile Tracker's window. Its
+    stock launcher (`motile_tracker.__main__`) takes no file argument; the
+    calls a launcher script would use to open it with a field loaded —
+    `StartupWidget(viewer, mode="editing")`, `import_from_geff`,
+    `TracksViewer.get_instance(viewer).tracks_list.add_tracks` — were read in
+    its source and not run, because this container has no display. Whether
+    TrackMate and Mastodon round-trip the same way is also unverified: the
+    GEFF paper says both read and write the format, and nothing here tested
+    them.
+- **Where a "use these masks" pipeline mode would go.**
+  `process_microscopy.process_image_group` runs load → correct → segment →
+  write → measure, and the labels come from exactly one call,
+  `_segment_image_group`; `_quantify_image_group` then measures whatever
+  labels it is handed. Corrections depend on models built once per run
+  (`flatfield_models`, `background_models`), so a cell cannot be re-measured
+  correctly by a helper outside the pipeline: it has to be the pipeline, with
+  the run's own settings, with the segmentation call replaced. That path
+  imports neither TensorFlow nor Torch.
 - **What the pipeline leaves to track from.** Every processed `(fov, timepoint)`
   writes `<input stem>_labels.tif` (`pipeline/output_images.py`, the
   `suffix="_labels"` write, unconditional) into `<well>_out.zip`. The per-cell
@@ -332,7 +392,9 @@ Per well, per field of view:
 6. **Map back.** Each graph node `(time, label)` becomes
    `(fov, timepoint, nucleus_id)`. Every cell in the field gets a row,
    including a cell linked to nothing (a track of length one), so "not linked"
-   and "not tracked" stay distinguishable.
+   and "not tracked" stay distinguishable. Those rows come from the **masks**,
+   not from the graph: Trackastra leaves an unlinked cell out of its graph
+   altogether (§3).
 
 Tracks do not cross fields of view: a cell that leaves one field and enters
 its neighbour ends one track and starts another. The manual says so.
@@ -448,51 +510,96 @@ written beside the sidecar on the remote and fetched with it. Exporting
 relabelled CTC mask stacks is left out of the first version: they duplicate the
 `_labels` images and are large.
 
-**Every GEFF node carries `nucleus_id`, the field and the timepoint token** as
-node attributes, so a graph corrected in another tool maps back to All-Well's
-cells exactly, by attribute, with no matching by position (§5.8).
+**Every GEFF node's id encodes its cell**: `timepoint index × 1,000,000 +
+nucleus_id`, with the export refusing a field whose largest `nucleus_id` does
+not fit. A graph corrected in another tool then maps back to All-Well's cells
+exactly, with no matching by position. `nucleus_id`, field and timepoint token
+are also written as node attributes for a person reading the file, but nothing
+depends on them: the prototype showed an editor's import dropping every
+attribute it has no slot for, while keeping the ids (§3).
 
 Trackastra's own `write_to_geff` (read in the 0.5.3 install) is not used as it
 stands: it writes a zarr **directory**, copies the whole mask stack into it,
 and takes the relabelled masks. The export calls `geff.write` on the graph
 directly, with the attributes above and without a mask copy, and packs the
 result as one archive per well so the fetch moves a file, not a directory
-tree. Row F1 confirms by reading the file back that `geff` preserves the node
-attributes.
+tree.
 
-### 5.8 Track edits (later work; what the first version reserves for it)
+### 5.8 Track and mask edits (later work; what the first version reserves for it)
 
-Not built in this tracker. Recorded here because it decides two things the
-first version does, and so the later work starts from a settled design.
+Not built in this tracker. Recorded here because it decides things the first
+version does, and because the round trip it depends on was prototyped (§3), so
+the later work starts from a tested design rather than a sketch.
+
+**The edits file.**
 
 - **The tracker's file is never edited.** Corrections live in a second per-well
   file, `<well>_track_edits.json`: an ordered list of operations — cut a link,
-  join two tracks (optionally across a gap), swap two tracks after a crossing,
-  add or remove a division, delete a detection.
+  join two cells (the two may be more than one timepoint apart; the prototype
+  showed an editor creating such links), set or clear a division, delete a
+  cell, and, once mask edits are accepted, add a cell and reshape a cell.
 - **Operations address cells, not tracks**: `(fov, timepoint, nucleus_id)`.
   `track_id` is derived from the links and changes whenever a link does; a
   cell's identity does not.
 - **Review applies the edits on load.** Tracker links (`prev_nucleus_id`) plus
   the operations give the final links, and the derived columns are recomputed
-  from them by the function the tracking step itself uses. A `track_edited`
-  column marks tracks an operation touched. No remote step and no Trackastra
-  are involved.
+  from them by the function the tracking step itself uses (row C7). A
+  `track_edited` column marks tracks an operation touched. No remote step and
+  no Trackastra are involved.
 - **Re-tracking keeps the edits.** After tracking is re-run on the same masks
-  (another mode, say) each operation is checked against the new links; one
-  that no longer applies — a cut of a link the new run never made — is left
-  out and counted, and Review reports "n of m edits no longer apply".
-- **Re-segmenting makes them stale.** The edits file carries the label part of
-  the sidecar's key (§5.3). When the masks change, `nucleus_id` values change,
-  so the edits are shown as stale and not applied.
-- **Three ways edits get made**, in order of build cost: flags on suspect
-  tracks with an exclude filter (often enough without editing); a round trip
-  through GEFF to Mastodon, TrackMate or napari, where the import stores the
-  difference between the edited graph and the tracker's as the same operation
-  list; and a small editor in the Image Browser (two consecutive frames, click
-  to link, a key to cut, a key to mark a division, undo) that writes the same
-  file.
-- Splitting or merging **masks** is not a track edit: it changes `nucleus_id`
-  and every measurement of the cell, and belongs with re-measuring.
+  each operation is checked against the new links; one that no longer applies
+  is left out and counted, and Review reports "n of m edits no longer apply".
+- **Re-segmenting by the pipeline makes them stale.** The edits file carries
+  the label part of the sidecar's key (§5.3); when a run rewrites the masks the
+  edits are shown as stale and not applied.
+
+**One click each way, with Motile Tracker.**
+
+- *Out.* **Open in Motile Tracker** on one field writes a bundle — the field's
+  raw nuclear frames, its label stack, and the GEFF of §5.7 with the current
+  links (tracker plus edits) — and starts Motile Tracker through a launcher
+  script All-Well ships. The script opens the window in editing mode with the
+  bundle loaded and adds one button, **Send back to All-Well**, which calls
+  `export_to_geff(seg_relabel=None)` into the bundle's return folder.
+- *Back.* All-Well sees the return folder appear, reads it, and turns the
+  difference between what it sent and what came back into operations: links
+  removed, links added, cells missing, cells whose mask differs, cells whose
+  id decodes to no cell it sent. It shows that summary before applying it.
+- Motile Tracker cannot share All-Well's environment (Python ≥ 3.11,
+  numpy ≥ 2, its own Qt), so it runs as a separate program from an env of its
+  own on the user's machine, which All-Well installs on request. The bundle is
+  the whole interface between the two; the prototype crossed exactly that
+  version boundary in both directions.
+- TrackMate and Mastodon can be offered the same bundle if they prove to
+  round-trip node ids; that is to be tested, not assumed.
+
+**When the editor changes a mask.** The prototype detects this per cell and
+exactly, so it is never applied silently, and it is built in two steps.
+
+1. *Links first.* Link edits and deletions are imported. A cell whose mask
+   changed, and a cell the editor added, are listed by name in the import
+   summary and not imported: their measurements would no longer describe their
+   masks. A deleted cell needs no re-measuring; its rows are excluded.
+2. *Then accept and re-measure.* The pipeline gains a mode that takes label
+   images for named `(fov, timepoint)` groups instead of segmenting them
+   (`_segment_image_group` is the one call replaced), runs with the settings
+   the dataset was made with, and **replaces** those groups' rows in the
+   per-cell CSV instead of appending to them. It needs neither TensorFlow nor
+   Torch, so it runs as a local job. For those groups:
+   - a reshaped cell keeps its `nucleus_id`, so every link to it still holds;
+     an added cell gets the next free id in its frame;
+   - the group's `_labels` image in `<well>_out.zip` is replaced by the edited
+     one, so every reader of masks (overlays, the Cell Browser, the tracking
+     step) sees what was measured, and the run's own image is kept beside it
+     as `_labels_auto`, which is what makes the edit reversible and what the
+     tracker sidecar's key is compared against, so hand-edited masks do not
+     mark the tracker's links stale;
+   - each re-measured cell carries a `mask_edited` flag, and the dataset
+     records which groups were edited, so a hand-drawn mask is never
+     indistinguishable from the segmenter's.
+
+   This second step is also the answer to correcting segmentation in general,
+   with or without tracking, and gets its own plan.
 
 ## 6. Rows
 
@@ -515,6 +622,7 @@ reason, here and at the site).
 | B4 | Split tracks at a missing timepoint and mark the gap | todo | |
 | B5 | Dense fields: overlapping spatial tiles above 400 cells per frame per tile, stitched by the earlier cell's owner tile, two-parent conflicts resolved by weight and counted; grid and overlap recorded | todo | probe: 2 × 2 at 64 px overlap scores 99.69% against 99.74% whole (§3) |
 | B6 | Remote manifest and `test_pipeline_is_self_sufficient` cover the module | todo | |
+| B7 | Cells Trackastra leaves out of its graph get their rows from the masks, as tracks of length one | todo | probe: 3 of 1,069 cells on 20 frames (§3) |
 | C1 | Sidecar: per-cell columns of §5.3, per-field status, atomic write | todo | |
 | C7 | `prev_nucleus_id` is stored, and one Qt-free function derives every other track column from the links; the writer uses it | todo | reserved for edits, §5.8 |
 | C2 | The key: ordered `(timepoint, label hash)` list, mode, model, weights hash, version, drift setting; one comparison for up-to-date and stale | todo | |
@@ -531,7 +639,7 @@ reason, here and at the site).
 | D7 | Failure is per well, in the log and in the completeness record's own field, not in the exit code or the health state | todo | |
 | E1 | Analyze form section, remote-only enablement, unavailable for nanowell runs, run spec refuses it locally | todo | |
 | F1 | GEFF and CTC track-table export, one archive per well, no mask copy | todo | |
-| F2 | GEFF nodes carry `nucleus_id`, field and timepoint, confirmed by reading the file back | todo | reserved for edits, §5.8 |
+| F2 | GEFF node ids encode `(timepoint index, nucleus_id)` and decode back exactly; a field whose ids would not fit is refused | todo | reserved for edits, §5.8; prototype §3 |
 | G1 | README_WellViewer: turning tracking on, what the host needs, what each column means, what tracking does not do (cross-field, editing) | todo | |
 | G2 | ARCHITECTURE: the module, the sidecar and its key, the step, the env rule | todo | |
 
@@ -547,9 +655,14 @@ reason, here and at the site).
   to equal what the writer stored, on a graph with a division and a gap; then
   change one link by hand and require the `track_id`s on both sides of it to
   change, which a function that ignores the links would not do.
-- F2: write a graph, read the file back with `geff`, and assert each node's
-  `nucleus_id`, field and timepoint by value. Where `geff` cannot be imported
-  (the fast lane) the test skips, and the PR body says so.
+- F2: the id encoding is pure arithmetic and is tested in the fast lane:
+  encode and decode at the first and last timepoint and at the largest
+  `nucleus_id` that fits, and require a refusal one above it. Writing and
+  reading a real GEFF needs `geff`, which the fast lane lacks; that test skips
+  there, and the PR body says so.
+- B7: hand the mapper a graph that omits one cell present in the masks and
+  require a row for it with an empty `prev_nucleus_id` and its own `track_id`;
+  a mapper that walks only the graph produces no such row.
 - B2: shift a synthetic stack by known integer offsets and assert the recovered
   shifts exactly, and that the set of label values is unchanged after the
   correction. Give the synthetic image a large constant offset, as a camera
@@ -592,12 +705,15 @@ measured figure; row P1 replaces it with one.
   or re-uses a dataset's archives and runs only the step.
 - A Tracking tab in Review (per-track plots, lineage view, speed and
   displacement, time to division, with the well as the statistical unit).
-- Track edits, as designed in §5.8: track-quality flags and an exclude filter,
-  then importing a corrected GEFF, then the in-app editor.
+- Track and mask edits, as designed in §5.8: track-quality flags and an
+  exclude filter; the one-click round trip with Motile Tracker, links first;
+  then accepting edited masks through a re-measuring pipeline mode. The first
+  task of that plan is to run the launcher script against a real Motile
+  Tracker window, the one part of the round trip the prototype did not run.
 
 Each gets its own plan.
 
 ## Counts
 
-Derived from the rows above: 33 rows, 32 `todo`, 0 `doing`, 1 `done`,
+Derived from the rows above: 34 rows, 33 `todo`, 0 `doing`, 1 `done`,
 0 `declined`.

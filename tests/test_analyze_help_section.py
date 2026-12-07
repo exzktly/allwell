@@ -81,7 +81,7 @@ def _expand_every_section(qapp, tab) -> None:
 
 def _focusable_in(section: QWidget) -> QWidget | None:
     for child in section.findChildren(QWidget):
-        if child.isVisible() and child.focusPolicy() != Qt.NoFocus:
+        if child.isVisible() and child.isEnabled() and child.focusPolicy() != Qt.NoFocus:
             return child
     return None
 
@@ -112,7 +112,7 @@ def test_sections_are_recorded_in_build_order(analyze_tab):
     # the manual numbers its Analyze headings to match. Remote options closes
     # the form, beside the Run on selector pinned under it.
     assert titles == ["Data", "Filename schema", "Channels", "Segmentation",
-                      "Nanowell array", "Image correction", "Measurements & filters",
+                      "Nanowell array", "Track cells", "Image correction", "Measurements & filters",
                       "Auto-threshold", "Run scope", "Advanced", "Remote options"]
 
 
@@ -126,8 +126,9 @@ def test_focus_reaches_every_single_section(qapp, analyze_tab):
     subset-style assertion would have called that a pass."""
     # Remote options is on screen only while a remote is chosen. Nanowell array
     # is on screen only for a nanowell plate and Image correction only for a
-    # standard one, so each plate type is walked and every section must be
-    # reached in one of them.
+    # standard one, and Track cells is enabled only for a standard plate on a
+    # remote, so each plate type is walked and every section must be reached
+    # in one of them.
     add_remote(analyze_tab, "gpu-box")
     analyze_tab._remote_cb.setCurrentIndex(analyze_tab._remote_cb.count() - 1)
     reached = {}
@@ -138,7 +139,12 @@ def test_focus_reaches_every_single_section(qapp, analyze_tab):
             if title in reached or section.isHidden():
                 continue
             target = _focusable_in(section)
-            assert target is not None, f"{title} has no focusable control to test with"
+            if target is None:
+                # Disabled in this plate type (Track cells on a nanowell plate):
+                # a disabled control cannot take focus, so the section is
+                # reached in the other pass, and the assertion below still
+                # demands every section be reached.
+                continue
             target.setFocus()
             _settle(qapp, 2)
             reached[title] = analyze_tab.current_help_section()

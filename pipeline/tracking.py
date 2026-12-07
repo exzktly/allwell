@@ -23,7 +23,6 @@ import argparse
 import hashlib
 import io
 import os
-import shutil
 import sys
 import zipfile
 from collections.abc import Sequence
@@ -35,6 +34,7 @@ import numpy as np
 from pipeline import track_tables as tt
 from pipeline.incremental_keys import fov_tp_from_name
 from util.image_exts import is_run_input_member
+from util.safe_delete import safe_rmtree
 from util.schema import channel_slot, is_nuclear_filename, parse_schema
 from util.timepoint import parse_hours, sort_key as timepoint_sort_key
 
@@ -535,7 +535,7 @@ def fetch_weights(models: Sequence[str] = MODELS) -> dict[str, str]:
             if folder.is_symlink():
                 folder.unlink()
             elif folder.exists():
-                shutil.rmtree(folder)
+                safe_rmtree(folder, inside=root)
         Trackastra.from_pretrained(name, device="cpu", download_dir=str(root))
     return {name: weights_hash(name) for name in models}
 

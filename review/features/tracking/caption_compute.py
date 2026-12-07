@@ -33,7 +33,7 @@ class Coverage:
     """Which of the selected wells are drawn.
 
     ``selected`` is the number of selected wells, ``left_out`` is each well with no usable tracks and its reason, in
-    the order the wells were given, and ``groups`` is every group's :class:`GroupCoverage`.
+    sorted well order, and ``groups`` is every group's :class:`GroupCoverage`.
     """
 
     selected: int
@@ -81,10 +81,11 @@ def notice_text(cover: Coverage) -> str:
     return " ".join(sentences)
 
 
-def wells_clause(cover: Coverage, group_count: int) -> str:
+def wells_clause(cover: Coverage) -> str:
     """The status line's opening words: ``<n − k> of <n> selected wells in <g> groups`` when some are left out and
-    ``<n> wells in <g> groups`` when none is. ``1 well`` and ``1 group`` are singular."""
-    groups = f"{group_count} group{'' if group_count == 1 else 's'}"
+    ``<n> wells in <g> groups`` when none is. ``<g>`` counts the groups of the selected wells, drawn or not, since the
+    clause describes the selection. ``1 well`` and ``1 group`` are singular."""
+    groups = f"{len(cover.groups)} group{'' if len(cover.groups) == 1 else 's'}"
     if not cover.left_out:
         return f"{cover.selected} well{'' if cover.selected == 1 else 's'} in {groups}"
     return f"{cover.selected - len(cover.left_out)} of {cover.selected} selected wells in {groups}"
@@ -107,5 +108,9 @@ def partial_caption(cover: Coverage) -> str | None:
 
 
 def group_label_line(group: GroupCoverage) -> str | None:
-    """The line a group's own label gains, ``<a> of <b> wells``, or ``None`` when every well of the group is drawn."""
-    return f"{group.drawn} of {group.total} wells" if group.drawn < group.total else None
+    """The line a group's own label gains, ``<a> of <b> wells``, or ``None`` when every well of the group is drawn.
+
+    A group with nothing drawn is not drawn at all and gets no label, so it is ``None`` too: a view must never draw
+    ``0 of <b> wells``.
+    """
+    return f"{group.drawn} of {group.total} wells" if 0 < group.drawn < group.total else None

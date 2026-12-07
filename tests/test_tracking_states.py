@@ -90,18 +90,18 @@ def test_a_group_drawn_from_fewer_wells_than_it_has_says_so_and_a_group_with_non
     assert cc.partial_caption(cover) == (
         f"3 of 7 selected wells are not drawn: A02 (tracks are out of date), B01 (not tracked in this run), "
         f"B02 ({OOM}). Control is drawn from 2 of its 3 wells.")
-    assert [cc.group_label_line(g) for g in cover.groups] == ["2 of 3 wells", "0 of 2 wells", None]
+    assert [cc.group_label_line(g) for g in cover.groups] == ["2 of 3 wells", None, None]
 
 
 def test_nothing_is_said_when_every_selected_well_is_drawn():
     cover = cc.coverage([_Group("A01", ("A01",)), _Group("A02", ("A02",))], {"A01": USABLE, "A02": USABLE})
     assert (cover.partial, cc.partial_caption(cover)) == (False, None)
-    assert cc.wells_clause(cover, 2) == "2 wells in 2 groups"
-    assert cc.wells_clause(cc.coverage([_Group("A01", ("A01",))], {"A01": USABLE}), 1) == "1 well in 1 group"
+    assert cc.wells_clause(cover) == "2 wells in 2 groups"
+    assert cc.wells_clause(cc.coverage([_Group("A01", ("A01",))], {"A01": USABLE})) == "1 well in 1 group"
 
 
 def test_the_status_line_counts_the_drawn_wells_of_the_selected_ones():
-    assert cc.wells_clause(_cover_of_three(), 3) == "2 of 3 selected wells in 3 groups"
+    assert cc.wells_clause(_cover_of_three()) == "2 of 3 selected wells in 3 groups"
 
 
 def test_with_no_well_drawn_the_coverage_is_not_partial():
@@ -143,7 +143,7 @@ def test_a_page_drawn_from_two_of_three_wells_says_which_one_is_left_out(qtbot, 
     # the rest of what the figure and status line will say, from the same groups and collected data
     cover = controller.page_coverage(ctx)
     assert cc.partial_caption(cover) == f"1 of 3 selected wells are not drawn: B01 ({OOM})."
-    assert cc.wells_clause(cover, len(cover.groups)) == "2 of 3 selected wells in 3 groups"
+    assert cc.wells_clause(cover) == "2 of 3 selected wells in 3 groups"
 
 
 def test_the_notice_follows_the_selection(qtbot, tmp_path, clean_memo):
@@ -157,13 +157,31 @@ def test_the_notice_follows_the_selection(qtbot, tmp_path, clean_memo):
     assert notice.isHidden()
 
 
+def test_deselecting_wells_changes_the_notice_without_a_new_collection(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx = _page(qtbot, tmp_path, failed=("B01",))
+    notice = ctx.widgets.get_or_none("_tr_notice")
+    _select_and_collect(qtbot, ctx, "A01", "A02", "B01")
+    assert not notice.isHidden()
+    ctx.state.selection.selected_wells = {"A01", "A02"}             # B01 is still in the collected data
+    controller.tr_redraw(ctx)
+    assert notice.isHidden()
+    ctx.state.selection.selected_wells = {"A02", "B01"}
+    controller.tr_redraw(ctx)
+    assert not notice.isHidden()
+    assert notice.lead() == "1 of 2 selected wells has no tracks."
+
+
 def test_a_selected_well_not_yet_read_is_not_reported_as_having_no_tracks(qtbot, tmp_path, clean_memo):
     from review.features.tracking import controller
 
     ctx = _page(qtbot, tmp_path, failed=("B01",))
     notice = ctx.widgets.get_or_none("_tr_notice")
-    st = _select_and_collect(qtbot, ctx, "A01", "A02")
-    ctx.state.selection.selected_wells = {"A01", "A02", "B01"}      # B01 chosen, its tracks not read yet
+    st = _select_and_collect(qtbot, ctx, "A01", "B01")             # a partial draw: the notice is showing
+    assert not notice.isHidden()
+    st.data.pop("A02", None)
+    ctx.state.selection.selected_wells = {"A01", "A02", "B01"}      # A02 chosen, its tracks not read yet
     assert controller.page_coverage(ctx) is None
     controller.tr_redraw(ctx)
-    assert notice.isHidden() and st.data is not None
+    assert notice.isHidden()                                        # the old notice is not left saying "1 of 2"

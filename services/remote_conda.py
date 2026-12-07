@@ -169,6 +169,16 @@ PIPELINE_IMPORTS: tuple[str, ...] = (
 )
 #: What a Cellpose run additionally imports in the ``allwell-cellpose`` env.
 CELLPOSE_IMPORTS: tuple[str, ...] = ("cellpose", "torch", "pandas")
+#: What the tracking step additionally imports in that env, beyond what ``PIPELINE_IMPORTS`` and ``CELLPOSE_IMPORTS``
+#: already probe. ``geff`` is the module the step writes its graph file with; it is not in
+#: ``services.remote_bootstrap.TRACKING_REQUIRED_IMPORTS`` because it has no requirement line of its own and arrives as
+#: a dependency of Trackastra, so the install probe (which checks what the requirements file pins) does not name it,
+#: while readiness checks everything the step imports. That it imports under this name is to confirm on a real host.
+TRACKING_IMPORTS: tuple[str, ...] = ("trackastra", "motile", "geff")
+#: The self-test's marker, in the env's prefix (so removing the env removes it); written by ``pipeline.tracking``.
+TRACK_SELFTEST_MARKER = ".allwell_track_selftest"
+#: The distributions whose installed versions the marker must name, and match, for the env to be ready.
+TRACK_MARKER_DISTS: tuple[str, ...] = ("trackastra", "motile", "torch")
 
 #: Imports each module named on its command line, in order, and on the first
 #: that fails prints ``module: ExceptionType: message`` and exits 1. Importing,
@@ -184,6 +194,40 @@ _IMPORT_PROBE_PY = (
     "        importlib.import_module(m)\n"
     "    except BaseException as e:\n"
     "        print(m + chr(58), type(e).__name__ + chr(58), str(e).strip()[:300])\n"
+    "        sys.exit(1)\n"
+)
+
+
+
+def _chrs(text: str) -> str:
+    """*text* as Python source with no quote character in it: ``t(110, 111, ...)``, ``t`` being defined by the probe
+    below. The probe is embedded in a double-quoted shell string inside a single-quoted one, so it may hold neither."""
+    return "t(" + ", ".join(str(ord(c)) for c in text) + ")"
+
+
+#: Compares the self-test marker with what is installed. ``argv[1]`` is the marker path, ``argv[2]`` the key holding a
+#: ``{distribution: version}`` map, ``argv[3:]`` the distributions. Prints one reason and exits 1 when the marker is
+#: missing or unreadable, when a distribution is not installed, or on the first version that differs from the one the
+#: self-test passed on; exits 0 otherwise. Same rule as :data:`_IMPORT_PROBE_PY`: no quotes, dollar signs or
+#: backslashes, so its text is built from character codes.
+_TRACK_MARKER_PY = (
+    "import importlib.metadata as m, json, sys\n"
+    "def t(*c):\n"
+    "    return str().join(map(chr, c))\n"
+    "try:\n"
+    "    rec = json.load(open(sys.argv[1]))[sys.argv[2]]\n"
+    "    rec.get\n"
+    "except BaseException:\n"
+    f"    print({_chrs('no self-test marker')})\n"
+    "    sys.exit(1)\n"
+    "for d in sys.argv[3:]:\n"
+    "    try:\n"
+    "        v = m.version(d)\n"
+    "    except m.PackageNotFoundError:\n"
+    f"        print(d + {_chrs(' is not installed')})\n"
+    "        sys.exit(1)\n"
+    "    if v != rec.get(d):\n"
+    f"        print(d + {_chrs(' is ')} + v + {_chrs(', the self-test passed on ')} + str(rec.get(d)))\n"
     "        sys.exit(1)\n"
 )
 
@@ -242,6 +286,19 @@ aw_cellpose_env_ready() {
     # install of the env (the pip_cellpose markers).
     aw_env_ready "$1" pip_cellpose __PIPELINE_IMPORTS__ __CELLPOSE_IMPORTS__
 }
+aw_track_env_ready() {
+    # Ready for cell tracking: ready for a Cellpose run, no live or failed tracking install (the pip_tracking markers)
+    # and its imports present, and a self-test that passed on the versions that are installed now.
+    aw_cellpose_env_ready "$1" || return 1
+    aw_env_ready "$1" pip_tracking __TRACKING_IMPORTS__ || return 1
+    _aw_why="$("$1/bin/python" -c "__TRACK_MARKER_PY__" \
+        "$1/__TRACK_MARKER__" versions __TRACK_MARKER_DISTS__ 2>/dev/null)"
+    if [ $? -ne 0 ]; then
+        AW_NOT_READY="the tracking self-test has not passed for what is installed (${_aw_why:-no answer})"
+        return 1
+    fi
+    return 0
+}
 aw_env_stale_dir() {
     for _c in "$HOME/.conda/envs/$1" "$(conda info --base 2>/dev/null)/envs/$1"; do
         if [ -d "$_c" ] && [ ! -f "$_c/conda-meta/history" ]; then
@@ -253,7 +310,11 @@ aw_env_stale_dir() {
 }
 """.replace("__IMPORT_PROBE_PY__", _IMPORT_PROBE_PY) \
     .replace("__PIPELINE_IMPORTS__", " ".join(PIPELINE_IMPORTS)) \
-    .replace("__CELLPOSE_IMPORTS__", " ".join(CELLPOSE_IMPORTS))
+    .replace("__CELLPOSE_IMPORTS__", " ".join(CELLPOSE_IMPORTS)) \
+    .replace("__TRACKING_IMPORTS__", " ".join(TRACKING_IMPORTS)) \
+    .replace("__TRACK_MARKER_PY__", _TRACK_MARKER_PY) \
+    .replace("__TRACK_MARKER_DISTS__", " ".join(TRACK_MARKER_DISTS)) \
+    .replace("__TRACK_MARKER__", TRACK_SELFTEST_MARKER)
 
 
 def _conda_env_guard(selector: EnvSelector) -> str:

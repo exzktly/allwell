@@ -135,13 +135,16 @@ def test_a_bootstrap_installs_the_cellpose_env_after_allwell_s_and_says_when_its
     for name in ("install_miniforge_if_missing", "ensure_env_and_staging", "sync_required_files",
                  "install_pip_deps", "install_cellpose_deps"):
         monkeypatch.setattr(rb, name, step(name))
+    # The tracking step's answer decides whether a later step runs, so unlike the others it must say it succeeded.
+    monkeypatch.setattr(rb, "install_tracking_deps", step("install_tracking_deps", True))
     monkeypatch.setattr(rb, "measure_bandwidth", step("measure_bandwidth", 100.0))
     monkeypatch.setattr(rb, "write_or_update_remotes_toml", step("write", ("/x/remotes.toml", "[remote.h]", True)))
     import services.remote_config as rc
     monkeypatch.setattr(rc, "get_remote", lambda alias: None, raising=False)
     assert rb.main(["h"]) == 0
     assert steps == ["probe", "install_miniforge_if_missing", "ensure_env_and_staging", "sync_required_files",
-                     "install_pip_deps", "install_cellpose_deps", "probe", "measure_bandwidth", "write"]
+                     "install_pip_deps", "install_cellpose_deps", "probe", "install_tracking_deps",
+                     "measure_bandwidth", "write"]
     assert "cannot see the GPU" in capsys.readouterr().out
 
 

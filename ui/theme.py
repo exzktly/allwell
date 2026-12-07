@@ -1210,6 +1210,11 @@ QPushButton:disabled, QToolButton:disabled {{
     border-color: {c.hairline};
 }}
 
+/* A relative's card in the track viewer: the track's parent or a daughter. It is lit (``lit`` true) when it is the next
+   thing to look at, which the viewer sets and re-polishes; the border is the only thing that changes. */
+QToolButton#TrackRelativeCard {{ border: 1px solid {c.border_subtle}; }}
+QToolButton#TrackRelativeCard[lit="true"] {{ border: 2px solid {c.accent}; }}
+
 /* A menu button that draws no indicator of its own: one whose label carries the caret (``ui_helpers
    .make_action_menu_button``) or that says what it opens in words. Keyed on a property so the hide is one rule
    here rather than a style sheet on each button (CLAUDE.md §7.12: one arrow, from one source). */

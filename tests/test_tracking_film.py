@@ -132,3 +132,29 @@ def test_a_fractional_centre_is_rounded_to_the_nearest_pixel_not_cut_off():
     assert crop[2, 2] == image[21, 13]                                           # int() would have said image[20, 12]
     valid = film_compute.valid_mask(image.shape, (0.6, 0.6), 5)
     assert valid[1, 1] and not valid[0, 0]                                       # centre (1, 1): window pixel (1, 1) is image (0, 0)
+
+
+# ── Row K2: relatives ─────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _tracks(rows):
+    """A per-track table from ``(track_id, parent_track_id)``, the parent column nullable as ``collect`` writes it."""
+    return pd.DataFrame({"track_id": [t for t, _p in rows],
+                         "parent_track_id": pd.array([p for _t, p in rows], dtype="Int64")})
+
+
+def test_relatives_are_the_parent_and_the_daughters_the_table_names_and_nothing_else():
+    table = _tracks([(1, None), (2, None), (6, 2), (9, 6), (8, 6), (7, 2), (10, 99)])
+    assert film_compute.relatives(table, 6) == film_compute.Relatives(2, (8, 9))      # the daughters ascending, not in row order
+    assert film_compute.relatives(table, 2) == film_compute.Relatives(None, (6, 7))
+    assert film_compute.relatives(table, 1) == film_compute.Relatives(None, ())
+    assert not film_compute.relatives(table, 1) and film_compute.relatives(table, 8)
+    # a deletion can leave a parent that is no track of the table, or an only child: the table is what is shown
+    assert film_compute.relatives(table, 10) == film_compute.Relatives(99, ())
+    assert film_compute.relatives(table, 7) == film_compute.Relatives(2, ())
+
+
+def test_a_table_without_the_column_or_the_track_has_no_relatives():
+    assert film_compute.relatives(pd.DataFrame({"track_id": [1, 2]}), 1) == film_compute.Relatives(None, ())
+    assert film_compute.relatives(_tracks([(1, None)]), 5) == film_compute.Relatives(None, ())
+    assert film_compute.relatives(None, 1) == film_compute.Relatives(None, ())

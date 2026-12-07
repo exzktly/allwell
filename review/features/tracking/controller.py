@@ -680,6 +680,7 @@ def show_viewer(ctx) -> None:
         viewer = TrackViewer(ctx.window, ctx)
         viewer.hide()
         viewer.clearRequested.connect(lambda: clear_focus(ctx))
+        viewer.relativeRequested.connect(lambda track, timepoint: _open_relative(ctx, track, timepoint))
         ctx.widgets.register("_tr_viewer", viewer)
         ctx.widgets.register("_tr_viewer_edit_row", viewer.edit_row)
     well, track_id = st.focus
@@ -691,6 +692,14 @@ def show_viewer(ctx) -> None:
         return
     inspector_service.show_detail(ctx, viewer, "Track", anchor=ctx.widgets.get_or_none("_tr_card"), fill=True,
                                   reveal=changed)
+
+
+def _open_relative(ctx, track_id: int, timepoint: str) -> None:
+    """A relative's card in the viewer was pressed: focus that track, in the focused track's well, at the frame the card
+    shows (a parent's last, a daughter's first)."""
+    st = _state(ctx)
+    if st is not None and st.focus is not None:
+        set_focus(ctx, st.focus[0], int(track_id), timepoint=timepoint)
 
 
 def _cell_of_track(st, well: str, track_id: int) -> tuple | None:

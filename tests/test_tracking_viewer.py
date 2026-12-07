@@ -482,6 +482,9 @@ def test_the_mask_is_read_with_the_dictionary_the_frame_loader_was_given(qtbot, 
 
     monkeypatch.setattr(frame_load, "load_frame_array", frame)
     monkeypatch.setattr(frame_load, "load_mask_array", mask)
+    from review.features.tracking import viewer_view
+
+    monkeypatch.setattr(viewer_view, "run_cards_off_thread", lambda *a, **k: None)   # this is about the track's own frames
     ctx, _st, _ds = _open(qtbot, tmp_path)
     _focus(qtbot, ctx, "A01", 6, frames=4)
     frames = [c for kind, c in seen if kind == "frame"]
@@ -846,3 +849,125 @@ def test_on_a_432_px_phone_the_viewer_set_focus_opened_fits_and_follows_phone_la
     assert viewer._scroll.viewport().width() <= 432                              # the strip scrolls sideways, inside the width
     phone.set_on(False)
     assert order() == list(_viewer_phone.DESK_ORDER)
+
+
+# ── Row K2: relatives ───────────────────────────────────────────────────────────────────────────────────────
+#
+# Track 6 (nucleus 3, indices 4 to 7) was born from track 2 (whose last frame is ``01h30m``) and divides into tracks 8 and
+# 9 (whose first frames are ``04h00m``); track 1 has neither.
+
+
+def _lit(viewer):
+    return {c.text(): bool(c.property("lit")) for c in viewer.relative_cards()}
+
+
+def test_track_6_shows_its_parent_and_daughters_as_cards_lit_at_the_ends_with_the_sentence_under_them(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    assert [c.text() for c in viewer.relative_cards()] == ["Parent #2", "Daughter #8", "Daughter #9"]
+    assert {c.objectName() for c in viewer.relative_cards()} == {"TrackRelativeCard"}
+    assert viewer._relatives_box.isVisibleTo(viewer)
+    assert viewer.position() == 0
+    assert _lit(viewer) == {"Parent #2": True, "Daughter #8": False, "Daughter #9": False}
+    assert viewer.relatives_text() == "The track starts here, at the division of #2."
+    viewer.set_position(1)
+    assert _lit(viewer) == {"Parent #2": False, "Daughter #8": False, "Daughter #9": False}
+    assert viewer.relatives_text() == ""
+    viewer.set_position(3)
+    assert _lit(viewer) == {"Parent #2": False, "Daughter #8": True, "Daughter #9": True}
+    assert viewer.relatives_text() == "The cell divides after this frame. Open a daughter to follow it."
+
+
+def test_a_lit_card_is_drawn_with_the_accent_border_and_an_unlit_one_without(qtbot, tmp_path):
+    from PySide6.QtGui import QIcon
+
+    from ui import theme
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    parent, daughter = viewer.relative_cards()[:2]
+    for card in (parent, daughter):
+        card.setIcon(QIcon())                            # no picture: the border is the only thing at the left edge
+    viewer.setStyleSheet(theme.qss())                    # the minimal shell applies none; the card's border is a theme rule
+    viewer.show()
+
+    def edge(card):
+        image = card.grab().toImage()
+        return image.pixelColor(0, image.height() // 2).name()
+
+    accent = theme.Colors.accent.lower()
+    assert edge(parent) == accent and edge(daughter) != accent                  # first frame: only the parent's is lit
+    viewer.set_position(3)                                                       # the border follows the property
+    assert edge(parent) != accent and edge(daughter) == accent
+
+
+def test_pressing_a_daughter_card_focuses_that_track_at_its_first_frame_and_the_parent_at_its_last(qtbot, tmp_path):
+    ctx, st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    daughter = next(c for c in viewer.relative_cards() if c.text() == "Daughter #8")
+    daughter.click()
+    assert st.focus == ("A01", 8) and st.frame == "04h00m"
+    assert viewer.focused_track() == ("A01", 8) and viewer.current_timepoint() == "04h00m"
+    assert [c.text() for c in viewer.relative_cards()] == ["Parent #6"]            # the new track's own relatives
+    ctx2, st2, _ds2 = _open(qtbot, tmp_path / "again")
+    viewer2 = _focus(qtbot, ctx2, "A01", 6, frames=4)
+    next(c for c in viewer2.relative_cards() if c.text() == "Parent #2").click()
+    assert st2.focus == ("A01", 2) and st2.frame == "01h30m"
+    assert viewer2.focused_track() == ("A01", 2) and viewer2.current_timepoint() == "01h30m"
+
+
+def test_a_track_with_neither_parent_nor_daughters_has_no_relatives_row(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    assert viewer._relatives_box.isVisibleTo(viewer)
+    viewer = _focus(qtbot, ctx, "A01", 1, frames=12)                              # the row of track 6 goes with track 6
+    assert viewer.relative_cards() == [] and not viewer._relatives_box.isVisibleTo(viewer)
+    assert viewer.relatives_text() == ""
+    again = _focus(qtbot, ctx, "A01", 6, frames=4)                                # and comes back for it
+    assert again._relatives_box.isVisibleTo(again)
+
+
+def test_the_cards_are_ordinary_buttons_in_tab_order_after_the_filmstrip_on_a_desk_and_on_a_phone(qtbot, tmp_path, phone):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    for on in (False, True):                                  # the phone makes the thumbnails again, after the cards
+        phone.set_on(on)
+        qtbot.wait(50)
+        cards = viewer.relative_cards()
+        assert all(c.focusPolicy() & Qt.TabFocus and c.isEnabled() for c in cards)
+        assert viewer._thumbs[-1].nextInFocusChain() is cards[0]
+        assert cards[0].nextInFocusChain() is cards[1] and cards[1].nextInFocusChain() is cards[2]
+
+
+def test_a_card_shows_the_frame_it_opens_and_an_abandoned_read_paints_nothing(qtbot, tmp_path, monkeypatch):
+    from review.features.tracking import viewer_view
+    from review.features.tracking.viewer_view import TrackViewer, _tile
+
+    worker: list[tuple] = []
+    monkeypatch.setattr(viewer_view, "run_cards_off_thread",
+                        lambda fn, *, on_done, on_failed=None, **_kw: worker.append((fn, on_done)))
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = TrackViewer(ctx.window, ctx)
+    qtbot.addWidget(viewer)
+    viewer.set_track("A01", 6)
+    blank = _tile(38).toImage()
+
+    def picture(card):
+        return card.icon().pixmap(card.iconSize()).toImage()
+
+    def centre(card):
+        image = picture(card)
+        return image.pixelColor(image.width() // 2, image.height() // 2).red()
+
+    assert len(worker) == 1
+    viewer.set_track("A01", 7)                                                   # abandoned before the read landed
+    assert len(viewer.relative_cards()) == 1 and len(worker) == 2                # track 7 is a daughter of track 2
+    _deliver(worker, 0)
+    assert all(picture(c) == blank for c in viewer.relative_cards())            # a read of track 6's cards paints nothing
+    viewer.set_track("A01", 6)
+    assert len(worker) == 3
+    _deliver(worker, 2)
+    parent, first, second = viewer.relative_cards()
+    assert picture(first) != blank and picture(parent) != blank and picture(second) != blank
+    assert centre(parent) < centre(first)                                        # the parent's last frame is dimmer than a daughter's first

@@ -21,8 +21,15 @@ was started with and a result whose number is no longer the viewer's is dropped,
 load and an abandoned load never paints. Stepping is never blocked by loading.
 
 **What this module does not show.** A timepoint a track has no cell in (a gap) is drawn as a named placeholder and never
-as a black square or the previous frame; the relatives row has its place in the layout (``_relatives_box``) and is
-filled by the row that builds it.
+as a black square or the previous frame, with a line under the filmstrip that names it.
+
+**Relatives.** A track that has a parent or daughters in the table shows one card for each under the filmstrip
+(``_relatives_box``): the parent's last frame and each daughter's first, with the text ``Parent #<id>`` and
+``Daughter #<id>``. A card is lit (a 2 px accent border, the ``lit`` property) when it is the next thing to look at: the
+parent's at the track's first frame, the daughters' at its last. Pressing one emits :attr:`TrackViewer.relativeRequested`
+and the controller focuses that track at the frame the card shows; the viewer never focuses a track itself. A card's
+picture is read off the GUI thread with the same request number as the track's own frames, so an abandoned load never
+paints it.
 """
 
 from __future__ import annotations
@@ -54,6 +61,9 @@ from widgets.flow_layout import FlowLayout
 
 log = logging.getLogger(__name__)
 
+#: The cards' read goes through its own name, so a test can hold it apart from the batches of the track's own frames.
+run_cards_off_thread = run_off_thread
+
 #: How many frames one background read takes, and how many loaded crops are kept (least recently used leave first).
 LOAD_BATCH = 8
 FRAME_CACHE_MAX = 512
@@ -70,6 +80,7 @@ _STRIP_GAP = theme.Spacing.xs
 _STRIP_EDGES = 2 * _STRIP_GAP
 
 EDIT_ROW_NAME = "TrackViewerEditRow"
+CARD_NAME = "TrackRelativeCard"
 _PLACE = control.card("Track viewer")
 # The viewer's own inputs are built by the one control builder (``build_control``); it keeps no page state, so they
 # are never bound (``bind`` is only the spec's required name) and the viewer reads and writes them directly.
@@ -95,8 +106,14 @@ def popup_channels(ctx) -> list[str]:
 
 
 def _compose(frame, crop, mask_crop, window) -> QImage:
-    """One frame as a picture: *crop* in grey against *window*, with the nucleus outlined in ``theme.Colors.cell_outline``
-    when the mask is there. The only place a crop becomes pixels, so a test can watch what is drawn."""
+    """One frame of the track on show as a picture: *crop* in grey against *window*, with the nucleus outlined in
+    ``theme.Colors.cell_outline`` when the mask is there. The only place a frame of the track on show becomes pixels, so
+    a test can watch what is drawn (a relative's card is made by :func:`_paint` directly)."""
+    return _paint(frame, crop, mask_crop, window)
+
+
+def _paint(frame, crop, mask_crop, window) -> QImage:
+    """*crop* in grey against *window*, with the nucleus outlined when the mask is there."""
     grey = (normalise(crop, window) * 255.0).astype(np.uint8)
     rgb = np.stack([grey, grey, grey], axis=-1)
     if mask_crop is not None and np.shape(mask_crop) == rgb.shape[:2]:
@@ -231,6 +248,9 @@ class TrackViewer(QWidget):
     """One track's frames, a scrubber and a filmstrip (see the module docstring)."""
 
     positionChanged = Signal(str)
+    #: A relative's card was pressed: the track's id and the timepoint token of the frame the card shows. The controller,
+    #: which owns the focus, focuses that track there.
+    relativeRequested = Signal(int, str)
     #: The Clear focus button was pressed; the controller, which owns the focus, forgets it.
     clearRequested = Signal()
 
@@ -261,6 +281,9 @@ class TrackViewer(QWidget):
         self._override: tuple[float, float] | None = None
         self._thumbs: list[_Thumb] = []
         self._popout = None
+        self._relatives = film_compute.Relatives(None, ())
+        self._cards: list[tuple[QToolButton, int, Loaded | None]] = []
+        self._card_bridge = None
         self._phone = _viewer_phone.is_phone()
         self._timer = QTimer(self)
         self._timer.setInterval(PLAY_MS)
@@ -371,8 +394,18 @@ class TrackViewer(QWidget):
         self._edit_row.hide()
         self._sections["edit"] = self._edit_row
 
-        # The relatives row's place; it holds nothing and is hidden until the row that builds it fills it.
+        # The relatives row: one card for each relative, then the sentence about the track's ends. Absent without relatives.
         self._relatives_box = QWidget(self)
+        rvert = QVBoxLayout(self._relatives_box)
+        rvert.setContentsMargins(0, 0, 0, 0)
+        rvert.setSpacing(theme.Spacing.xs)
+        self._cards_host = QWidget(self._relatives_box)
+        self._cards_flow = FlowLayout(self._cards_host, 0, _STRIP_GAP, _STRIP_GAP)
+        rvert.addWidget(self._cards_host)
+        self._relatives_note = QLabel("", self._relatives_box)
+        self._relatives_note.setWordWrap(True)
+        self._relatives_note.setProperty("textRole", "help")
+        rvert.addWidget(self._relatives_note)
         self._relatives_box.hide()
         self._sections["relatives"] = self._relatives_box
 
@@ -427,6 +460,7 @@ class TrackViewer(QWidget):
         self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff if phone else Qt.ScrollBarAsNeeded)
         if self._frames:                       # a thumbnail is made for one form: they are made again, never moved
             self._rebuild_thumbs()
+            self._chain_tab_order()
             self._paint_loaded(everything=True)
         else:
             self._fit_strip()
@@ -487,6 +521,14 @@ class TrackViewer(QWidget):
     def position(self) -> int:
         return self._pos
 
+    def relatives_text(self) -> str:
+        """The sentence under the relatives row, or an empty string."""
+        return self._relatives_note.text()
+
+    def relative_cards(self) -> list[QToolButton]:
+        """The relatives' cards in order: the parent's, then the daughters'."""
+        return [card for card, _id, _loaded in self._cards]
+
     def loaded_count(self) -> int:
         """How many of the track's frames have been read (a frame that could not be is counted: it was answered)."""
         return len(self._loaded)
@@ -543,6 +585,7 @@ class TrackViewer(QWidget):
         self._well = self._track_id = None
         self._frames, self._timepoints = [], []
         self._clear_thumbs()
+        self._clear_cards()
         self._pos = -1
         self._loaded.clear()
         self._missing = ""
@@ -597,6 +640,7 @@ class TrackViewer(QWidget):
         self._loaded = {}
         self._rebuild_thumbs()
         self._header(data, cells, track_id, first)
+        self._fill_relatives(data, cells, track_id, raw)
         self._slider_sync()
         return True
 
@@ -626,6 +670,114 @@ class TrackViewer(QWidget):
             parent_id=None if pd.isna(parent) else parent, n_frames=len(self._frames),
             hours_per_frame=self._hours_per_frame, generation=r["generation"], hours=self._hours,
             n_timepoints=len(data.timepoints), corrected=edited))
+
+    # ── relatives ───────────────────────────────────────────────────────────────────────────────────────────
+
+    def _clear_cards(self) -> None:
+        for card, _id, _loaded in self._cards:
+            card.setParent(None)
+            card.deleteLater()
+        self._cards = []
+        self._relatives = film_compute.Relatives(None, ())
+        self._relatives_note.setText("")
+        self._relatives_box.hide()
+
+    def _relative_frame(self, data, cells, rel_id: int, raw: dict, *, last: bool) -> film_compute.Frame | None:
+        """The frame a card shows: the relative's last (a parent) or first (a daughter), its field mapped to the raw token."""
+        frames = [f for f in film_compute.track_frames(cells, rel_id, data.timepoints) if f is not None]
+        if not frames:
+            return None
+        frame = frames[-1] if last else frames[0]
+        return dataclasses.replace(frame, fov=raw.get(frame.fov, frame.fov))
+
+    def _fill_relatives(self, data, cells, track_id: int, raw: dict) -> None:
+        """One card per relative the table names, always, whatever the images are doing. Nothing is built, and the row is
+        hidden, for a track with neither a parent nor daughters."""
+        self._clear_cards()
+        rel = film_compute.relatives(data.table, track_id)
+        self._relatives = rel
+        if not rel:
+            return
+        px = _viewer_phone.thumb_px(self._phone)
+        wanted = ([] if rel.parent is None else [("Parent", rel.parent, True)]) + [("Daughter", d, False) for d in rel.daughters]
+        for label, rel_id, last in wanted:
+            card = buttons.tool_button(self._cards_host)
+            card.setObjectName(CARD_NAME)
+            card.setText(f"{label} #{rel_id}")
+            card.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            card.setIcon(QIcon(_tile(px)))
+            card.setIconSize(QSize(px, px))
+            card.setProperty("lit", False)
+            frame = self._relative_frame(data, cells, rel_id, raw, last=last)
+            card.setToolTip(f"Open track #{rel_id}" + ("" if frame is None else f" at {frame.timepoint}"))
+            card.setEnabled(frame is not None)
+            card.clicked.connect(lambda _c=False, k=rel_id, f=frame: f is not None and self.relativeRequested.emit(k, f.timepoint))
+            self._cards_flow.addWidget(card)
+            self._cards.append((card, rel_id, Loaded(frame, None, None, None) if frame is not None else None))
+        self._relatives_box.show()
+        self._chain_tab_order()
+        self._light_relatives()
+
+    def _chain_tab_order(self) -> None:
+        """The cards are ordinary buttons in tab order after the filmstrip."""
+        previous = self._thumbs[-1] if self._thumbs else None
+        for card, _id, _loaded in self._cards:
+            if previous is not None:
+                QWidget.setTabOrder(previous, card)
+            previous = card
+
+    def _light_relatives(self) -> None:
+        """Light the card that is the next thing to look at and say what the track's end means: the parent's card at the
+        track's first frame, the daughters' at its last. Re-polished, or the border does not change."""
+        if not self._cards:
+            return
+        rel, n = self._relatives, len(self._frames)
+        at_first, at_last = self._pos == 0, n > 0 and self._pos == n - 1
+        for card, rel_id, _loaded in self._cards:
+            lit = at_first if rel_id == rel.parent else at_last
+            if bool(card.property("lit")) != lit:
+                card.setProperty("lit", lit)
+                card.style().unpolish(card)
+                card.style().polish(card)
+        lines = []
+        if at_first and rel.parent is not None:
+            lines.append(f"The track starts here, at the division of #{rel.parent}.")
+        if at_last and rel.daughters:
+            lines.append("The cell divides after this frame. Open a daughter to follow it.")
+        self._relatives_note.setText("\n".join(lines))
+        self._relatives_note.setVisible(bool(lines))
+
+    def _load_relative_images(self) -> None:
+        """Read the cards' frames off the GUI thread: one batch for all of them, dropped when the request is no longer
+        the viewer's. A card with no picture keeps its blank tile; its text and its button work all the same."""
+        frames = [loaded.frame for _card, _id, loaded in self._cards if loaded is not None]
+        if not frames or self._missing or not self._channel_name():
+            return
+        request, ctx, well = self._request, self.ctx, self._well
+        channel, source, side = self._channel_name(), self._source_name(), self._side
+
+        def job():
+            return _film_load.load_frames(ctx, {}, well, frames, channel, source, side)
+
+        def done(results) -> None:
+            if request == self._request and shiboken6.isValid(self):
+                self._paint_cards(results)
+
+        def failed(message: str) -> None:
+            log.error("Tracking: the relatives' frames of track %s of %s could not be read: %s", self._track_id, well, message)
+
+        self._card_bridge = run_cards_off_thread(job, on_done=done, on_failed=failed)
+
+    def _paint_cards(self, results) -> None:
+        got = [r for r in results if r.crop is not None]
+        window = film_compute.track_window([r.crop for r in got], [r.valid for r in got])
+        if window is None:
+            return
+        by_frame = {r.frame: r for r in got}
+        for card, _id, loaded in self._cards:
+            hit = by_frame.get(loaded.frame) if loaded is not None else None
+            if hit is not None:
+                card.setIcon(QIcon(QPixmap.fromImage(_paint(hit.frame, hit.crop, hit.mask_crop, window))))
 
     def _drop_cached(self, frames) -> None:
         wanted = {(self._well, f.fov, f.timepoint, f.nucleus_id) for f in frames if f is not None}
@@ -684,6 +836,7 @@ class TrackViewer(QWidget):
             self._remaining.remove(index)
             self._remaining.insert(0, index)
         self._update_position_label()
+        self._light_relatives()
         self._show_frame()
         if changed:
             self.positionChanged.emit(self._timepoints[index])
@@ -872,6 +1025,7 @@ class TrackViewer(QWidget):
         self._in_flight = False
         self._missing = self._images_message()
         self._pop_btn.setEnabled(not self._missing or self._popout is not None)
+        self._load_relative_images()
         if not self._frames or self._missing or not self._channel_name():
             self._update_note()
             self._brightness_text()

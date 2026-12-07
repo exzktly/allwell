@@ -20,6 +20,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 
 from review.data.cell_crop import CELL_PAD_PX
 from util.timepoint import hours_label
@@ -66,6 +67,33 @@ def track_frames(cells, track_id: int, well_timepoints) -> list[Frame | None]:
             centre_rc=(float(row.shape_centroid_row), float(row.shape_centroid_col)),
             area_px=float(row.area_px)))
     return out
+
+
+@dataclass(frozen=True)
+class Relatives:
+    """The tracks a track is joined to by the table: its parent's id (or ``None``) and its daughters', ascending."""
+
+    parent: int | None
+    daughters: tuple[int, ...]
+
+    def __bool__(self) -> bool:
+        return self.parent is not None or bool(self.daughters)
+
+
+def relatives(table, track_id: int) -> Relatives:
+    """The parent and the daughters of *track_id* as the per-track *table* says (``parent_track_id``), and nothing else.
+
+    After a deletion a track can have a parent and one sibling, or daughters that are no longer its daughters; this
+    reports what the table holds. A table without the column, or without the track, has no relatives.
+    """
+    if table is None or "parent_track_id" not in table.columns:
+        return Relatives(None, ())
+    track_id = int(track_id)
+    ids, parents = table["track_id"], table["parent_track_id"]
+    mine = parents[ids == track_id]
+    parent = int(mine.iloc[0]) if len(mine) and not pd.isna(mine.iloc[0]) else None
+    daughters = sorted(int(t) for t in ids[parents.notna() & (parents == track_id)])
+    return Relatives(parent, tuple(daughters))
 
 
 def window_side(max_area_px: float, pad: int = CELL_PAD_PX) -> int:

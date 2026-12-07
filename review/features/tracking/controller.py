@@ -478,15 +478,18 @@ def _landed(ctx) -> None:
         show_viewer(ctx)          # a focus set before its well was collected (a Show track from another page)
 
 
-def tr_recompute(ctx) -> None:
+def tr_recompute(ctx, *, activating: bool = False) -> None:
     """Collect the page's wells' tracks off the GUI thread, then draw.
 
     Does nothing while the page is not built or not visible: a hidden page collects when it is next shown
-    (:func:`tr_on_activate`). Each call raises ``state.request``, and a result whose number is no longer the
+    (:func:`tr_on_activate`). *activating* is that call: the page is being chosen, so it is not "hidden" even when it
+    does not yet look shown. On a first visit the lazy builder's frame is shown only after the activation hook has
+    run, so ``_tr_page_visible`` is still false then, and a collection that waited for it never ran until the page was
+    left and chosen again. Each call raises ``state.request``, and a result whose number is no longer the
     state's is dropped, so a quick second selection never shows the first one's wells.
     """
     st = _state(ctx)
-    if st is None or not _page_built(ctx) or _page_deleted(ctx) or not _page_visible(ctx):
+    if st is None or not _page_built(ctx) or _page_deleted(ctx) or not (activating or _page_visible(ctx)):
         return
     st.request += 1
     request = st.request
@@ -533,7 +536,7 @@ def tr_on_activate(ctx) -> None:
         return
     _call(ctx, "_tr_refresh_controls")
     if st.data is None or set(st.data) != set(collect.page_wells(ctx)):
-        tr_recompute(ctx)
+        tr_recompute(ctx, activating=True)
     else:
         tr_redraw(ctx)
 

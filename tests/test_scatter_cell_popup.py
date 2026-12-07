@@ -127,9 +127,13 @@ def test_opening_a_cell_focuses_it_and_the_button_shows_it_in_segmentation(qtbot
 
     calls = []
     # Only this button's own call is recorded: opening a cell also asks the Tracking page whether it is in a track.
-    monkeypatch.setattr(plate_ctx.features, "query",
-                        lambda key, *a, default=None, **k: (key != "image_browser.show_cell"
-                                                            or calls.append((key, a[1:]))) or True)
+
+    def query(key, *args, default=None, **kwargs):
+        if key == "image_browser.show_cell":
+            calls.append((key, args[1:]))
+        return True
+
+    monkeypatch.setattr(plate_ctx.features, "query", query)
     viewer = _open(qtbot, plate_ctx, "A02", 1)
     cell = focused_cell(plate_ctx)
     assert (cell.well, cell.fov, cell.tp, cell.nucleus_id) == ("A02", "F001", "0h", 1)

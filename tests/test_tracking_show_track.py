@@ -122,6 +122,8 @@ def test_open_in_segmentation_sends_the_cell_under_the_scrubber_not_the_track_s_
     viewer.set_position(1)
     assert viewer.current_cell() == ("001", "02h30m", 3)
     assert viewer._open_btn.isEnabled()
+    assert viewer._open_btn.toolTip() == ("Open this timepoint's whole field in Image Browser → Segmentation, "
+                                          "with the cell outlined")
     viewer._open_btn.click()
     assert calls == [("image_browser.show_cell", ("A01", "001", "02h30m", "3"))]
 
@@ -157,6 +159,7 @@ def test_the_button_is_disabled_at_a_gap_and_comes_back_on_a_cell(qtbot, tmp_pat
     gap = viewer._frames.index(None)
     viewer.set_position(gap)
     assert viewer.current_cell() is None and not viewer._open_btn.isEnabled()
+    assert viewer._open_btn.toolTip() == "There is no cell at this frame to open."
     viewer._open_btn.click()                           # a disabled button does nothing, and neither does the method
     viewer.open_in_segmentation()
     assert calls == []
@@ -175,6 +178,7 @@ def test_the_button_is_disabled_when_the_images_are_missing(qtbot, tmp_path, mon
     viewer = ctx.widgets.get("_tr_viewer")
     assert viewer.current_cell() == ("001", "02h00m", 3)
     assert not viewer._open_btn.isEnabled()
+    assert viewer._open_btn.toolTip() == "The images are not available, so there is no field to open."
     viewer._open_btn.click()
     assert calls == []
 
@@ -262,22 +266,19 @@ def _scatter_viewer(qtbot, ctx, cell=CELL):
     return viewer
 
 
-def _scatter_shell(qtbot, tmp_path, *, drop_links_row=None):
+def _scatter_shell(qtbot, tmp_path, *, delete=None):
     """A minimal shell holding J13's dataset with images, set up as ``test_scatter_cell_popup.plate_ctx`` sets its plate
-    up; *drop_links_row* is a ``(fov, timepoint, nucleus_id)`` deleted from ``A01``'s links before loading."""
+    up; *delete* is a ``(fov, timepoint, nucleus_id)`` of ``A01`` removed from its track by a delete correction, which
+    leaves the well tracked and that one cell in no track (a links file with a row missing would make the whole well
+    unreadable, and the test could not tell "this cell is in a track" from "this well has tracks")."""
     ds = build_tracked_dataset(tmp_path / "ds", wells=("A01", "A02"), fovs=("001",), gap_fov=None,
                                copies={}, with_images=True)
-    if drop_links_row is not None:
-        import pandas as pd
+    if delete is not None:
+        from tests.test_tracking_viewer import _write_ops
 
-        from pipeline import track_tables as tt
-
-        path = tt.links_path(ds.out_dir / "tracks", "A01")
-        raw = pd.read_csv(path, dtype=str, keep_default_na=False)
-        fov, timepoint, nucleus = drop_links_row
-        keep = ~((raw["fov"] == fov) & (raw["timepoint"] == timepoint) & (raw["nucleus_id"] == str(nucleus)))
-        assert not keep.all()
-        raw[keep].to_csv(path, index=False, compression="gzip")
+        fov, timepoint, nucleus = delete
+        _write_ops(ds, [{"id": "d" * 32, "op": "delete", "cell": [fov, timepoint, nucleus],
+                         "frames_of": [(fov, timepoint)], "source": "app", "written_at": "2026-12-06T19:18:53Z"}])
     ctx, window = minimal_shell(qtbot)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
     load_dataset(ctx, ds.out_dir)
@@ -299,12 +300,12 @@ def test_scatter_s_show_track_is_offered_for_a_tracked_cell_and_calls_the_servic
     assert calls == [("tracking.show_track", ("A01", "1", "02h30m", 3))]
 
 
-def test_scatter_s_show_track_is_hidden_for_a_cell_in_no_track(qtbot, tmp_path):
-    ctx = _scatter_shell(qtbot, tmp_path, drop_links_row=("001", "02h30m", 3))
+def test_scatter_s_show_track_follows_the_cell_not_the_well(qtbot, tmp_path):
+    ctx = _scatter_shell(qtbot, tmp_path, delete=("001", "02h30m", 3))
     viewer = _scatter_viewer(qtbot, ctx)
     assert viewer._show_track_btn is not None and not viewer._show_track_btn.isVisibleTo(viewer)
-    # The same cell of the well whose links were not touched is in a track, and brings the button back.
-    other = _scatter_viewer(qtbot, ctx, ("A02", "001", "02h30m", 3))
+    # The same well, the same nucleus, the neighbouring timepoint: still in track 6, so the button is back.
+    other = _scatter_viewer(qtbot, ctx, ("A01", "001", "02h00m", 3))
     assert other is viewer and viewer._show_track_btn.isVisibleTo(viewer)
 
 

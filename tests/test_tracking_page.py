@@ -323,7 +323,7 @@ def test_the_hook_says_which_wells_are_out_of_date_once_and_on_the_window_thread
 # ── the hooks ────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_activating_collects_the_selected_wells_and_a_hidden_page_collects_nothing(
+def test_activating_collects_the_selected_wells_even_before_the_page_looks_shown_and_a_selection_on_a_hidden_page_collects_nothing(
         qtbot, tmp_path, monkeypatch, clean_memo):
     from review.features.tracking import controller
 
@@ -333,12 +333,13 @@ def test_activating_collects_the_selected_wells_and_a_hidden_page_collects_nothi
     ctx.state.selection.selected_wells = {"A01", "B01"}
     shown = ctx.widgets.get("_tr_page_visible")
     ctx.widgets.register("_tr_page_visible", lambda: False)
-    controller.tr_on_activate(ctx)
     controller.tr_on_selection_changed(ctx)
     assert st.data is None and st.request == 0 and st.bridge is None
-    ctx.widgets.register("_tr_page_visible", shown)
+    # Choosing the page is what makes it shown, and on a first visit the lazy builder's frame is shown after the hook
+    # has run, so the page does not yet look shown: the activation collects all the same.
     controller.tr_on_activate(ctx)
     assert sorted(_collected(qtbot, ctx)) == ["A01", "B01"]
+    ctx.widgets.register("_tr_page_visible", shown)
     # a second activation with the same wells draws from what was collected
     calls = _spy_loads(monkeypatch)
     request = st.request

@@ -64,12 +64,11 @@ from skimage.segmentation import watershed
 from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts, quantified_channel_tokens
 from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
-    DEFAULT_SEGMENTATION_METHOD,
-    apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args,
-    tracking_options_from_args,
+    DEFAULT_SEGMENTATION_METHOD, apply_labelfree_preset, build_parser, nanowell_options_from_args,
+    qc_options_from_args, tracking_options_from_args,
 )
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
-from pipeline.tracking_launch import track_finished_well
+from pipeline.tracking_launch import set_tracking_block, track_finished_well, tracking_block_from_options
 from util.image_exts import GROUP_IMAGE_EXTS, is_run_input_member
 from util.timepoint import parse_hours as _tp_parse_hours, sort_key as _tp_sort_key
 from util.well_token import canonical_well_label as _canonical_well_label, is_well_archive
@@ -2536,7 +2535,7 @@ def write_pipeline_info(
     phase_token: str = "",
     execution_options: dict | None = None,
     phase_output: str = LEGACY_PHASE_OUTPUT,
-    tophat_dtype: str = LEGACY_TOPHAT_DTYPE,
+    tophat_dtype: str = LEGACY_TOPHAT_DTYPE, tracking: dict | None = None,   # `tracking`: C11 block, see tracking_launch
 ) -> Path:
     """Serialize the run metadata sidecar to ``<output_dir>/pipeline_info.json``."""
     if segmentation_method != "stardist_seeded_watershed_cell":
@@ -2581,6 +2580,7 @@ def write_pipeline_info(
     output_dir.mkdir(parents=True, exist_ok=True)
     p = output_dir / PIPELINE_INFO_FILENAME
     preserve_existing_user_blocks(p, info, logger=log)
+    set_tracking_block(info, p, output_dir / "tracks", tracking)    # decision 16: kept while the plate has records
     write_json_atomic(p, info)
     return p
 
@@ -2702,7 +2702,7 @@ def main() -> None:
             phase_token=args.phase_token or "",
             phase_output=args.phase_output,
             tophat_dtype=args.tophat_dtype,
-            execution_options=vars(args),
+            execution_options=vars(args), tracking=tracking_block_from_options(tracking),
         )
         log.info("Wrote sidecar : %s", info_path)
     except Exception as exc:  # log but don't abort the run

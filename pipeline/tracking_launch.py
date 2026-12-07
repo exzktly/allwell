@@ -40,7 +40,14 @@ from pathlib import Path
 
 from util.aw_safe import swallowed
 
-__all__ = ["CODE_DIR", "track_file_names", "track_finished_well", "write_not_tracked_record"]
+__all__ = ["CODE_DIR", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
+           "carry_tracking_block_into", "read_tracking_block", "set_tracking_block", "track_file_names",
+           "track_finished_well", "tracking_block", "tracking_block_from_options", "write_not_tracked_record"]
+
+#: The key of ``pipeline_info.json`` that says what a tracked run asked for (row C11). It is the run's block and not
+#: the user's, so it is not in ``pipeline.sidecar.USER_SIDE_BLOCKS``.
+TRACKING_BLOCK = "tracking"
+TRACKING_BLOCK_FORMAT_VERSION = 1
 
 #: The folder that holds ``process_microscopy.py`` and the ``pipeline`` package. It is the working directory and the
 #: head of ``PYTHONPATH`` for the step, which is what makes ``-m pipeline.tracking`` importable on a host where the
@@ -202,3 +209,93 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
     except Exception as exc:        # the launcher must never stop a measured well being sealed
         text = f"{type(exc).__name__}: {exc}"
         return _fail(well, tracks_dir, text, text, log)
+
+
+# ---------------------------------------------------------------------------
+# The ``tracking`` block of pipeline_info.json (row C11)
+# ---------------------------------------------------------------------------
+# Here and not in ``pipeline.track_tables``, because ``process_microscopy`` imports these and must not import pandas.
+
+
+def tracking_block(*, mode: str, model: str, drift_correction: bool, frame_interval_min: float | None) -> dict:
+    """What a run asked of tracking, under the key names of a record's ``provenance``.
+
+    It states the request. What became of each well is that well's record, which can differ (a well can be skipped
+    or failed).
+    """
+    return {"format_version": TRACKING_BLOCK_FORMAT_VERSION, "mode": mode, "model": model,
+            "drift_correction": drift_correction, "frame_interval_min": frame_interval_min}
+
+
+def tracking_block_from_options(options: dict | None) -> dict | None:
+    """The block for the options ``pipeline.cli_args.tracking_options_from_args`` returned; ``None`` when off."""
+    if options is None:
+        return None
+    return tracking_block(mode=options["mode"], model=options["model"], drift_correction=bool(options["drift"]),
+                          frame_interval_min=options["interval_min"])
+
+
+def _holds_a_record(tracks_dir: Path) -> bool:
+    try:
+        return next(Path(tracks_dir).glob("*_record.json"), None) is not None
+    except OSError:
+        return False
+
+
+def read_tracking_block(info_path: Path) -> dict | None:
+    """The ``tracking`` block of the sidecar at *info_path*; ``None`` when it is missing, unreadable or has none."""
+    try:
+        info = json.loads(Path(info_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    block = info.get(TRACKING_BLOCK) if isinstance(info, dict) else None
+    return block if isinstance(block, dict) else None
+
+
+def carry_tracking_block(info: dict, info_path: Path, tracks_dir: Path) -> None:
+    """Keep an earlier run's ``tracking`` block through a rewrite by a run that does not track (decision 16).
+
+    The block says how the plate's tracks were made. A run without ``--track`` that rewrites the sidecar leaves
+    those tracks on disk, so while any ``*_record.json`` is in *tracks_dir* the block is copied from the file about
+    to be replaced into *info*; with none, the tracks are gone and so is the block. Does nothing when *info*
+    already has the key, and raises nothing for an unreadable existing file.
+    """
+    if TRACKING_BLOCK in info:
+        return
+    prior = read_tracking_block(info_path)
+    if prior is not None and _holds_a_record(tracks_dir):
+        info[TRACKING_BLOCK] = prior
+
+
+def set_tracking_block(info: dict, info_path: Path, tracks_dir: Path, tracking: dict | None) -> None:
+    """The one call ``write_pipeline_info`` makes: put *tracking* in *info*, or carry the earlier run's block."""
+    if tracking is not None:
+        info[TRACKING_BLOCK] = tracking
+    else:
+        carry_tracking_block(info, info_path, tracks_dir)
+
+
+def carry_tracking_block_into(info_path: Path, prior: dict | None, tracks_dir: Path) -> bool:
+    """Decision 16 for a fetched sidecar: write *prior* into the file at *info_path* when it has no block.
+
+    A remote run's host wrote its sidecar in a folder that held only this run's wells, so it had nothing to carry.
+    Returns whether the file was changed; it is left alone when *prior* is ``None``, when it already has the key, when
+    *tracks_dir* holds no record, or when it cannot be read as a JSON object.
+    """
+    if prior is None or not _holds_a_record(tracks_dir):
+        return False
+    path = Path(info_path)
+    try:
+        info = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(info, dict) or TRACKING_BLOCK in info:
+        return False
+    info[TRACKING_BLOCK] = prior
+    from util.json_write import write_json_atomic
+
+    try:
+        write_json_atomic(path, info)
+    except OSError:
+        return False
+    return True

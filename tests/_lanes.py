@@ -349,6 +349,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_track_launch.py": "The pipeline starts the tracking step for each finished well, and the flags reach it through the remote command (tracker D1)",
     "test_track_remote_fetch.py": "A tracked remote run's tracking files are fetched with the well, retried at the end of the run and deleted with it (tracker D5)",
     "test_track_finished_note.py":"A tracked remote run says before it uploads how many already-analysed wells will not be tracked (tracker E2)",
+    "test_track_tracking_block_fetch.py": "A remote run that does not track keeps the plate's tracking block in the fetched sidecar (tracker C11)",
     "test_a_batched_host_s_blank_copy_is_not_a_setting.py": "A plate a batched host computed against its copy of the blank is finished for a later remote or local run",
     "test_a_finished_remote_rerun_updates_the_plate_record.py": "A remote re-run with nothing to send still records the focus cut and the cell-gating choice, and gates the plate here",
     "test_a_batched_restart_reuses_the_remote.py": "A restarted batched run looks at the remote before it uploads or runs anything",

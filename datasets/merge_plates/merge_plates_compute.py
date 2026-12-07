@@ -246,6 +246,8 @@ _UNMERGEABLE_BLOCKS: tuple[tuple[str, str], ...] = (
     # also remaps well labels, so plate 1's block would be keyed on the labels
     # it had before the remap and would mis-attribute the half it kept.
     ("field_quality", "field quality"),
+    # How the plate was tracked; the tracks themselves are per well and a merge remaps well labels.
+    ("tracking", "tracking settings"),
 )
 
 

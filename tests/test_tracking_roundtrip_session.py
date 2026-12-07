@@ -113,6 +113,12 @@ def _isolated(monkeypatch):
 
     monkeypatch.setattr(bridge, "run_off_thread", run_now)
     monkeypatch.setattr(rc.RoundTrip, "motile_python", property(lambda self: PYTHON))
+    # Preparing a field caps its stacks at half the memory still available (pipeline.tracking.stack_limit_bytes).
+    # Read from this machine, that is whatever the other test workers have left: under a parallel run it fell to
+    # 0.0 GB and the bundle was refused for a reason no test here is about. Pin it, so every test sees a machine
+    # with room for its small fields.
+    from pipeline import nanowell_parallel
+    monkeypatch.setattr(nanowell_parallel, "memory_available", lambda *a, **k: 64 * 2**30)
     track_store.clear_memo()
     yield
     track_store.clear_memo()

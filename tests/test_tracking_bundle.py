@@ -36,6 +36,15 @@ from tests.fixtures.tracked_dataset import SCHEMA, SEPARATOR, build_tracked_data
 tifffile = pytest.importorskip("tifffile")
 
 WELL, FOV = "A02", "002"
+
+@pytest.fixture(autouse=True)
+def _room_for_the_stacks(monkeypatch):
+    """Preparing a field caps its stacks at half the memory still available
+    (``pipeline.tracking.stack_limit_bytes``). Read from this machine, that is whatever the other test workers
+    have left, and under a parallel run it fell to 0.0 GB and refused fields for a reason no test here is about."""
+    from pipeline import nanowell_parallel
+    monkeypatch.setattr(nanowell_parallel, "memory_available", lambda *a, **k: 64 * 2**30)
+
 BASE = 1_000_000
 SESSION = "0123456789abcdef0123456789abcdef"
 CREATED = "2026-01-02T03:04:05Z"

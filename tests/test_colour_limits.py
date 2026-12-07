@@ -141,7 +141,7 @@ def test_typing_in_the_properties_bar_recolours_the_figure(qtbot, monkeypatch):
 
 
 #: Which feature package draws each figure the Colour limits row is offered on.
-_FEATURE_OF = {"_nw_fig": "nanowell", "_sp_fig": "spatial", "_mv_fig": "multivariate"}
+_FEATURE_OF = {"_nw_fig": "nanowell", "_sp_fig": "spatial", "_mv_fig": "multivariate", "_tr_fig": "tracking"}
 
 
 def test_the_row_is_offered_exactly_where_a_colour_bar_is_drawn():

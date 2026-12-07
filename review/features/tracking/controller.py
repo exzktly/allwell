@@ -11,11 +11,13 @@ is first shown (:func:`tr_recompute`), and the page's settings start at their de
 from __future__ import annotations
 
 import logging
+import math
 from pathlib import Path
 
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
 from review.features.tracking import caption_compute, collect, divisions_compute, renderer, traces_compute
+from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking._page_reads import TrackingReads, chosen
 from review.features.tracking.state import VIEWS, TrackingState
 
@@ -165,8 +167,13 @@ def _draw_view(ctx) -> None:
     """Draw the open view into the card's figure and say what it shows on the status line. A view with nothing to draw
     (the page's empty state is showing, or its tracks are still being read) leaves the figure as it is."""
     st = _state(ctx)
+    if st.view != "lineage":
+        _fit_height(ctx, None)
     if st.view == "traces":
         _draw_traces(ctx, st)
+        return
+    if st.view == "lineage":
+        _draw_lineage(ctx, st)
         return
     if st.view == "divisions":
         _draw_divisions(ctx, st)
@@ -235,6 +242,46 @@ def _draw_traces(ctx, st) -> None:
     st.summary = caption_compute.traces_status(
         cover, timepoints=totals.timepoints, hours=totals.hours if hours_known else None,
         tracks=totals.tracks, lineages=totals.lineages)
+    refresh_status(ctx)
+
+
+def _fit_height(ctx, inches: float | None) -> None:
+    """Make the figure's canvas at least *inches* tall (a lineage is never compressed, so a large one scrolls), or leave
+    the height to the window again with ``None``. The size is in logical pixels: the figure's dpi is the screen's, scaled
+    by the device pixel ratio, as ``nanowell._rare_controller.fit_canvas_height`` divides it out. Only a canvas this
+    page pinned is let go."""
+    canvas, fig = ctx.widgets.get_or_none("_tr_canvas"), ctx.widgets.get_or_none("_tr_fig")
+    if canvas is None or fig is None or _page_deleted(ctx):
+        return
+    if inches is None:
+        if canvas.property("trHeightPinned"):
+            canvas.setMinimumHeight(0)
+            canvas.setProperty("trHeightPinned", False)
+        return
+    ratio = getattr(canvas, "device_pixel_ratio", 1.0) or 1.0
+    canvas.setMinimumHeight(int(math.ceil(inches * fig.dpi / ratio)))
+    canvas.setProperty("trHeightPinned", True)
+
+
+def _draw_lineage(ctx, st) -> None:
+    """The Lineage view from ``state.data``: the lineage chosen in the band, or the focused track's, through
+    :func:`_lineage_page.plan_lineage` and :func:`renderer.draw_lineage`, ending with the style pass."""
+    from review.core.plot_style import apply_export_style_to_current
+
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    plan = None
+    if fig is not None and canvas is not None and st.data is not None and tracking_empty_reason(ctx) is None:
+        plan = plan_lineage(ctx, st)
+    if plan is None:                               # nothing to draw: the page's empty state, and no tall card left
+        _fit_height(ctx, None)
+        return _say_nothing(ctx, st, fig, canvas)
+    _fit_height(ctx, plan.height_in)
+    st.hits = renderer.draw_lineage(
+        fig, plan.layout, well=plan.entry.well, values=plan.values, timepoints=plan.timepoints, labels=plan.labels,
+        colour=plan.colour, focus=plan.focus, height_in=plan.height_in)
+    apply_export_style_to_current(ctx, fig, canvas)
+    canvas.draw_idle()
+    st.summary = plan.status
     refresh_status(ctx)
 
 
@@ -384,7 +431,7 @@ def tr_on_selection_changed(ctx) -> None:
         return
     wells = set(collect.page_wells(ctx))
     if st.focus is not None and st.focus[0] not in wells:
-        st.focus = None
+        _drop_focus(ctx)
     _call(ctx, "_tr_refresh_controls")
     tr_redraw(ctx)
     tr_recompute(ctx)
@@ -419,6 +466,54 @@ def _show_view(ctx, view: str) -> None:
     stack = card.parentWidget()
     if isinstance(stack, QStackedWidget):
         stack.setCurrentWidget(table if view == "table" else card)
+
+
+# --- Focus, without a bus signal (decision 19) -----------------------------------------------------------------
+
+
+def _first_timepoint(st, well: str, track_id: int) -> str | None:
+    """The timepoint token of *track_id*'s first cell in *well*, from the last collection; ``None`` when the well was
+    not collected or has no such track."""
+    data = st.data.get(well) if st.data else None
+    table = getattr(data, "table", None)
+    if table is None or not len(table):
+        return None
+    row = table[table["track_id"] == track_id]
+    return str(row["first_timepoint"].iloc[0]) if len(row) else None
+
+
+def _drop_focus(ctx) -> None:
+    """Forget the focused track and the frame under the scrubber, without drawing. What closes the track viewer joins
+    here with row K1, so that every way the focus is lost closes it."""
+    st = _state(ctx)
+    st.focus = None
+    st.frame = None
+
+
+def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) -> None:
+    """Focus the track *track_id* of *well*: ``state.focus`` and ``state.frame`` (the given timepoint, else the track's
+    first), then a redraw of the open view, which draws the track last.
+
+    Nothing is emitted on ``ctx.bus`` and the app-wide focused cell (``review.core.cell_focus``) is neither read nor
+    written: a focused track is not a focused cell. Selecting the Table's row and showing the track viewer belong to
+    rows J8 and K1.
+    """
+    st = _state(ctx)
+    if st is None:
+        return
+    st.focus = (well, int(track_id))
+    st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
+    tr_redraw(ctx)
+
+
+def clear_focus(ctx) -> None:
+    """Forget the focused track and redraw. Changing view keeps the focus; selecting wells that leave the focused
+    track's well out, and loading a dataset, clear it."""
+    st = _state(ctx)
+    if st is None:
+        return
+    _drop_focus(ctx)
+    tr_redraw(ctx)
 
 
 def export_track_table(ctx) -> None:

@@ -20,6 +20,8 @@ from ui.controls.spec import ControlSpec, Option
 
 from review.features.tracking import controller as trc
 from review.features.tracking._page_reads import Chosen, TrackingReads, channel_options, chosen  # noqa: F401  (the page's reads, re-exported)
+from review.features.tracking._lineage_reads import lineage_options
+from review.features.tracking.lineage_compute import parse_key
 from review.features.tracking.time_compute import steps_from_hours
 
 
@@ -36,6 +38,8 @@ class TrackingStore(TrackingReads):
         if path in ("min_steps", "min_cycle_steps"):
             hours = self.interval_hours
             value = steps_from_hours(value, hours) if hours else max(0, round(value))
+        if path == "lineage":
+            value = parse_key(value)                  # ``None`` for "Of the focused track"
         setattr(self.st, path, value)
         (trc.tr_recompute if path in _RECOLLECT else trc.tr_redraw)(self.ctx)
 
@@ -44,6 +48,18 @@ class TrackingStore(TrackingReads):
 
 def _traces(s: TrackingStore) -> bool:
     return s.view == "traces"
+
+
+def _lineage(s: TrackingStore) -> bool:
+    return s.view == "lineage"
+
+
+def _traces_or_lineage(s: TrackingStore) -> bool:
+    return s.view in ("traces", "lineage")
+
+
+def _lineage_options(s: TrackingStore) -> list[Option]:
+    return lineage_options(s.ctx)
 
 
 def _divisions(s: TrackingStore) -> bool:
@@ -95,15 +111,30 @@ CYCLE_TIP = ("The shortest cell cycle counted. A cycle shorter than this is left
              "often because one division was linked as two; the caption says how many. In hours when the movie's "
              "frame interval is known, in frames when it is not.")
 PANELS_TIP = "One panel for each group, side by side on one y axis, or every group in one panel."
+LINEAGE_TIP = ("The family tree to draw: the lineage of the focused track, or any lineage of the selected wells, the "
+               "largest first.")
+COLOUR_BY_TIP = "Color each branch by the value of its cells, or draw every branch grey."
 LINES_TIP = ("The most single tracks drawn, a random sample that stays the same on a redraw. The means use every "
              "track. 0 draws no single track.")
 
 SPECS: tuple[ControlSpec, ...] = (
-    # ── the band: what the Traces view draws ──
+    # ── the band: what the Lineage view draws (Channel and Property are the Traces view's two controls) ──
+    ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(), bind="lineage",
+                options=_lineage_options, visible=_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb"),
+    ControlSpec(id="colour_by", kind=k.SEGMENTED, label="Color by", place=k.band(), bind="colour_by",
+                options=(Option("measurement", "Property"), Option("none", "None")), visible=_lineage,
+                tooltip=COLOUR_BY_TIP, registry="_tr_colour_by_seg"),
+)
+
+SPECS: tuple[ControlSpec, ...] = (
+    # ── the band: the Lineage view's choice of lineage comes first, then Channel and Property (the Traces view's two
+    #    controls, shown in the Lineage view too), the Traces view's own, and the Lineage view's Color by ──
+    ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(), bind="lineage",
+                options=_lineage_options, visible=_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb"),
     ControlSpec(id="channel", kind=k.CHOICE, label="Channel", place=k.band(), bind="channel",
-                options=_channel_options, visible=_traces, tooltip=CHANNEL_TIP, registry="_tr_channel_cb"),
+                options=_channel_options, visible=_traces_or_lineage, tooltip=CHANNEL_TIP, registry="_tr_channel_cb"),
     ControlSpec(id="metric", kind=k.CHOICE, label="Property", place=k.band(), bind="metric",
-                options=_metric_options, visible=_traces, disabled=_metric_disabled, tooltip=PROPERTY_TIP,
+                options=_metric_options, visible=_traces_or_lineage, disabled=_metric_disabled, tooltip=PROPERTY_TIP,
                 registry="_tr_metric_cb"),
     ControlSpec(id="x_mode", kind=k.SEGMENTED, label="Time axis", place=k.band(), bind="x_mode",
                 options=(Option("time", "Acquisition time"), Option("since_birth", "Since birth")), visible=_traces,
@@ -115,6 +146,9 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="min_steps", kind=k.NUMBER, label=_shortest_label, place=k.band(), bind="min_steps", minimum=0,
                 maximum=9999, step=_shortest_step, decimals=_shortest_places, visible=_traces, tooltip=SHORTEST_TIP,
                 registry="_tr_min_steps_spin"),
+    ControlSpec(id="colour_by", kind=k.SEGMENTED, label="Color by", place=k.band(), bind="colour_by",
+                options=(Option("measurement", "Property"), Option("none", "None")), visible=_lineage,
+                tooltip=COLOUR_BY_TIP, registry="_tr_colour_by_seg"),
     # ── the band: what the Divisions view counts ──
     ControlSpec(id="min_cycle_steps", kind=k.NUMBER, label=_shortest_cycle_label, place=k.band(),
                 bind="min_cycle_steps", minimum=0, maximum=9999, step=_shortest_step, decimals=_shortest_places,

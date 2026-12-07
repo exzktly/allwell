@@ -14,6 +14,7 @@ from typing import Any
 from ui.controls.spec import Option
 
 from review.domain.track_time import Interval
+from review.features.tracking._lineage_reads import lineage_value
 from review.features.tracking.state import VIEWS
 from review.features.tracking.time_compute import resolve_steps
 
@@ -101,6 +102,8 @@ class TrackingReads:
             return self.chosen.channel
         if path == "metric":
             return self.chosen.metric
+        if path == "lineage":
+            return lineage_value(self.ctx)
         if path == "min_steps":
             hours = self.interval_hours
             return round(self.min_steps * hours, 1) if hours else self.min_steps

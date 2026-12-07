@@ -5,9 +5,9 @@ Read by the Properties sidebar through this feature's ``FeatureDescriptor.style_
 ``tests/test_every_properties_figure_declares_its_facets.py`` holds the declaration to the vocabulary and, for the
 facets a PlotState field carries, to which feature packages read that field.
 
-The page's five views share one figure (the Table view draws none). No view draws a color bar until the Lineage view's color-by does (J6/J11 then move ``colour_limits``
-to ``has``); the
-Lineage and Table views have no log-scale axes, and the Table view has no figure at all.
+The page's five views share one figure (the Table view draws none). Only the Lineage view draws a color bar (its
+color-by), so ``colour_limits`` is a facet the figure has and every other view withholds; the Lineage and Table views
+have no log-scale axes, and the Table view has no figure at all.
 """
 
 from __future__ import annotations
@@ -15,17 +15,17 @@ from __future__ import annotations
 from review.domain.style_facets import UNIVERSAL, FigureFacets
 from review.features.tracking.state import VIEWS
 
-_COLOUR_BAR = "No view draws a color bar yet; the Lineage view's color-by will, and moves this facet to has."
+_COLOUR_BAR = "Only the Lineage view draws a color bar."
 _NO_LOG = "This view's axes are time and branch position."
 _NO_FIGURE = "The Table view draws no figure."
 
 #: Facets withheld from the views that do not draw them, each with its reason.
 _VIEW_WITHHELD = {
-    "traces": {},
+    "traces": {"colour_limits": _COLOUR_BAR},
     "lineage": {"log_axes": _NO_LOG},
-    "divisions": {},
-    "motility": {},
-    "table": {"log_axes": _NO_FIGURE, "legend": _NO_FIGURE, "line_marks": _NO_FIGURE,
+    "divisions": {"colour_limits": _COLOUR_BAR},
+    "motility": {"colour_limits": _COLOUR_BAR},
+    "table": {"colour_limits": _NO_FIGURE, "log_axes": _NO_FIGURE, "legend": _NO_FIGURE, "line_marks": _NO_FIGURE,
               "point_marks": _NO_FIGURE, "axis_limits": _NO_FIGURE},
 }
 
@@ -34,9 +34,8 @@ def style_facets() -> dict[str, FigureFacets]:
     """``{figure attribute: what it has}`` for every figure this feature draws that Properties opens on."""
     return {
         "_tr_fig": FigureFacets(
-            has=UNIVERSAL | {"axis_limits", "legend", "line_marks", "point_marks", "log_axes"},
+            has=UNIVERSAL | {"axis_limits", "legend", "line_marks", "point_marks", "log_axes", "colour_limits"},
             lacks={
-                "colour_limits": _COLOUR_BAR,
                 "scatter_density": "Density coloring and gates belong to the per-cell scatter alone.",
                 "cell_values": "The cell number format is the heat map's; this figure prints no cell values.",
                 "colour_mode": "The Colors modes are the Line, Bar and Response renderers'; a track takes its "

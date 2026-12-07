@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedWidget, QTabBar, QTab
 
 from review.features.export.service import export_cell_data_from
 from review.features.tracking import controller as trc
-from review.features.tracking import controls
+from review.features.tracking import controls, renderer
 from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
@@ -25,7 +25,7 @@ from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
 from widgets.notice import ATTENTION, Notice
 
-_FIG_W, _FIG_H = 8.0, 6.4
+_FIG_W, _FIG_H = 8.0, renderer.BASE_HEIGHT_IN
 
 #: Each view's tab tooltip.
 _VIEW_TIPS = {

@@ -398,3 +398,211 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
             _ink(artist, muted=True)
         y -= 0.026 * len(lines)
     return hits
+
+
+# --- The Lineage view ------------------------------------------------------------------------------------------
+
+#: The figure height a lineage needs is ``max(BASE_HEIGHT_IN, CHROME_IN + PITCH_IN * leaves)`` inches: the row pitch is
+#: fixed, a lineage is never compressed (decision 17), and the card grows. ``BASE_HEIGHT_IN`` is the page's own figure
+#: height (``tab_view``) and ``CHROME_IN`` what is above and below the branches (legend, title, axis, caption).
+BASE_HEIGHT_IN = 6.4
+PITCH_IN = 0.32
+CHROME_IN = 2.6
+#: The map a colored branch uses: the Nanowells page's ``MAP_CMAP``, copied and not imported (a feature imports no
+#: other feature).
+MAP_CMAP = "viridis"
+#: A branch's width in points, a connector's, and how far above and below a focused branch its rails sit (rows).
+STRIP_PT, CONNECTOR_PT, RAIL_ROWS = 5.0, 1.2, 0.3
+#: What the figure reserves in inches: above the branches (the title, and a row of legend), one more row of legend, the
+#: extra the color bar's title takes, and, to the right of the branches, the color bar with its tick labels.
+TOP_IN, LEGEND_ROW_IN, BAR_TITLE_IN, BAR_ROOM_IN = 0.95, 0.22, 0.3, 1.0
+#: The color bar's gap from the branches, its width, and the characters of its title that fit on a line.
+BAR_GAP_IN, BAR_WIDTH_IN, BAR_TITLE_CHARS = 0.14, 0.16, 16
+#: The mark at a leaf's end by fate: the matplotlib marker and the legend's words.
+END_MARKS = {"present_at_end": (">", "Present at end"), "left_field": ("s", "Left the field"), "lost": ("x", "Lost"),
+             "before_gap": ("|", "Before a gap")}
+
+
+@dataclass(frozen=True)
+class LineageLabels:
+    """The words the Lineage figure carries: its title, the x axis, the color bar's title and the caption lines."""
+
+    title: str
+    x: str
+    colour: str
+    caption: tuple = ()
+
+
+def figure_height(leaves: int) -> float:
+    """The Lineage figure's height in inches for a lineage with *leaves* leaves."""
+    return max(BASE_HEIGHT_IN, CHROME_IN + PITCH_IN * leaves)
+
+
+def _lineage_legend(fig, fates, *, focused: bool, total: float) -> int:
+    """The legend across the top, in as few rows as keep it inside the figure; returns how many rows it took."""
+    from matplotlib.lines import Line2D
+
+    from review.core.plot_style import tokens_for
+
+    ink = tokens_for(fig.axes[0])[1] if fig.axes else theme.CPub.text_muted
+    handles, labels = [], []
+    for fate in ("present_at_end", "left_field", "lost", "before_gap"):
+        if fate == "before_gap" and fate not in fates:
+            continue
+        marker, text = END_MARKS[fate]
+        handles.append(_ink(Line2D([], [], color=ink, ls="none", marker=marker, markersize=6)))
+        labels.append(text)
+    if focused:
+        handles.append(Line2D([], [], color=theme.Colors.focused_cell, lw=FOCUS_PT))
+        labels.append("Focused track")
+    renderer = fig.canvas.get_renderer() if hasattr(fig.canvas, "get_renderer") else None
+    for columns in range(len(handles), 0, -1):
+        legend = fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 1 - 0.05 / total),
+                            ncol=columns, frameon=False, fontsize=theme.PlotType.small)
+        if renderer is None or columns == 1:
+            break
+        box = legend.get_window_extent(renderer)
+        if box.x0 >= 0 and box.x1 <= fig.bbox.width:
+            break
+        legend.remove()
+    for text in legend.get_texts():
+        _ink(text, muted=True)
+    return -(-len(handles) // columns)
+
+
+def _strip(ax, well, track, x, value, y, *, half, cmap, norm, grey):
+    """One branch: a collection with one segment per cell, from half a step before the cell to half a step after it,
+    each colored by that cell's own value (the missing-value color where the cell is not included, or grey where there
+    is no scale), as one artist whose ``gid`` names it."""
+    from matplotlib.collections import LineCollection
+
+    segments = [[(xi - half, y), (xi + half, y)] for xi in x]
+    strip = LineCollection(segments, linewidths=STRIP_PT, capstyle="butt", zorder=3, gid=f"branch:{well}:{track}")
+    if norm is None:
+        strip.set_color(grey)
+    else:
+        strip.set_cmap(cmap)
+        strip.set_norm(norm)
+        strip.set_array(np.asarray(value, dtype="float64"))
+    ax.add_collection(strip, autolim=False)
+    return strip
+
+
+def _focus_rails(ax, well, track, box) -> None:
+    """The focused branch's rails: a line above and a line below it, over a dark casing."""
+    from matplotlib.collections import LineCollection
+
+    x0, x1, y = box
+    rails = [[(x0, y - RAIL_ROWS), (x1, y - RAIL_ROWS)], [(x0, y + RAIL_ROWS), (x1, y + RAIL_ROWS)]]
+    ax.add_collection(LineCollection(rails, colors=theme.CPub.label_group, linewidths=FOCUS_PT + 1.6, zorder=6,
+                                     capstyle="round", gid="focus-casing"), autolim=False)
+    ax.add_collection(LineCollection(rails, colors=theme.Colors.focused_cell, linewidths=FOCUS_PT, zorder=7,
+                                     capstyle="round", gid=f"focus:{well}:{track}"), autolim=False)
+
+
+def _colour_bar(fig, ax, mappable, title: str, fg: str, ink: str) -> None:
+    """The color bar to the right of the branches, in the room reserved for it, headed by what is measured."""
+    width = fig.get_figwidth()
+    box = ax.get_position()
+    cax = fig.add_axes([box.x1 + BAR_GAP_IN / width, box.y0, BAR_WIDTH_IN / width, box.height])
+    bar = fig.colorbar(mappable, cax=cax)
+    setattr(cax, "_aw_colorbar", True)
+    cax.set_title("\n".join(textwrap.wrap(title, BAR_TITLE_CHARS)), loc="right", fontsize=theme.PlotType.small,
+                  color=fg, pad=4)
+    bar.ax.tick_params(colors=ink)
+
+
+def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labels: LineageLabels,
+                 colour=None, focus: int | None = None, height_in: float | None = None) -> list[Hit]:
+    """Draw one lineage onto *fig* and return a :class:`Hit` per branch (key ``(well, track_id)``, the branch's cells).
+
+    *layout* is ``lineage_compute.layout_lineage``'s, *values* its ``branch_values`` and *timepoints* the timepoint
+    token of each cell. A branch is one ``LineCollection`` whose ``gid`` is ``branch:<well>:<track>``, one segment per
+    cell colored over *colour* (``(low, high)``; ``None`` draws every branch grey and no color bar). A leaf's end is
+    marked by its fate, the focused branch gets rails above and below and its name in bold, and the figure is laid out
+    in inches for *height_in* (:func:`figure_height` when not given), so the row pitch is the same whatever the
+    lineage's size. The legend takes more rows when one would run off the figure, and the color bar has its own room in
+    inches, so neither depends on how wide the figure is. The caller ends the redraw with the style pass.
+    """
+    import matplotlib
+    from matplotlib.collections import LineCollection
+    from matplotlib.colors import Normalize
+
+    fig.clear()
+    total = height_in or figure_height(len(layout.leaf_order))
+    width = fig.get_figwidth()
+    wrapped = _wrapped(fig, labels.caption)
+    block = sum(len(w) for w in wrapped)
+    line_in = 0.026 * BASE_HEIGHT_IN                       # the other views' caption line, in inches
+    bottom_in = 0.8 + line_in * block
+    coloured = colour is not None
+    top_in = TOP_IN + (BAR_TITLE_IN if coloured else 0.0)
+    right = 1 - BAR_ROOM_IN / width if coloured else 0.98
+    fig.subplots_adjust(left=0.07, right=right, top=1 - top_in / total, bottom=bottom_in / total)
+    ax = fig.add_subplot(111)
+    _theme_axes(ax)
+    _bg, fg, ink = _inks(ax)
+    ax.grid(alpha=0.3, axis="x")
+    norm, cmap = None, None
+    if coloured:
+        low, high = colour
+        norm = Normalize(low, high if high > low else low + 1.0)
+        cmap = matplotlib.colormaps[MAP_CMAP].copy()
+        cmap.set_bad(ink)
+    hits: list[Hit] = []
+    first = None
+    for track, (x0, _x1, y) in layout.branches.items():
+        if track not in values:
+            continue
+        x, value = values[track]
+        strip = _strip(ax, well, track, x, value, y, half=layout.step / 2, cmap=cmap, norm=norm, grey=ink)
+        if first is None and norm is not None:
+            first = strip                              # the one the color bar is made from; the norm is shared
+        hits.append(Hit((well, track), ax, np.column_stack([x, np.full(len(x), y)]),
+                        tuple(timepoints.get(track, ()))))
+        if track == focus:
+            ax.annotate(f"{well} · #{track}", (x0, y), xytext=(0, 7), textcoords="offset points",
+                        fontsize=theme.PlotType.small, color=theme.Colors.focused_cell, fontweight="bold",
+                        gid=f"id:{well}:{track}")
+        else:
+            _ink(ax.annotate(f"#{track}", (x0, y), xytext=(0, 7), textcoords="offset points",
+                             fontsize=theme.PlotType.small, color=fg, gid=f"id:{well}:{track}"))
+    if layout.connectors:
+        ax.add_collection(LineCollection(layout.connectors, colors=ink, linewidths=CONNECTOR_PT, zorder=2,
+                                         capstyle="round", gid=f"connectors:{well}"), autolim=False)
+    ends: dict[str, list] = {}
+    for track in layout.leaf_order:
+        if track in values:
+            _x0, x1, y = layout.branches[track]
+            ends.setdefault(layout.fates.get(track, ""), []).append((x1, y))
+    for fate, spots in ends.items():
+        if fate not in END_MARKS:
+            continue
+        xs, ys = zip(*spots)
+        mark = _ink(ax.plot(xs, ys, ls="none", marker=END_MARKS[fate][0], color=fg, markersize=7,
+                            markeredgewidth=1.4, zorder=5, gid=f"end:{fate}")[0])
+        mark._aw_no_style_override = True                 # a glyph of the key: its shape says how the track ends
+    drawn_focus = focus is not None and focus in layout.branches and focus in values
+    if drawn_focus:
+        _focus_rails(ax, well, focus, layout.branches[focus])
+    boxes = list(layout.branches.values())
+    left, right_x = min(b[0] for b in boxes) - layout.step / 2, max(b[1] for b in boxes) + layout.step / 2
+    pad = max((right_x - left) * 0.03, 0.5 * layout.step)
+    ax.set_xlim(left - pad, right_x + pad)
+    ax.set_ylim(max(b[2] for b in boxes) + 0.7, -0.9)             # the first leaf on top, room for its id above it
+    ax.set_yticks([])
+    for side in ("left", "right", "top"):
+        ax.spines[side].set_visible(False)
+    _ink(ax.set_xlabel(labels.x, color=fg))
+    _ink(ax.set_title(labels.title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg,
+                      pad=18 + (22 if coloured else 0)))
+    rows = _lineage_legend(fig, {layout.fates[t] for t in layout.leaf_order}, focused=drawn_focus, total=total)
+    fig.subplots_adjust(top=1 - (top_in + LEGEND_ROW_IN * (rows - 1)) / total)
+    if first is not None:
+        _colour_bar(fig, ax, first, labels.colour, fg, ink)
+    y = (0.05 + line_in * block) / total
+    for k, lines in enumerate(wrapped):
+        _ink(fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption, color=ink, va="top",
+                      gid=f"caption:{k}"), muted=True)
+        y -= line_in * len(lines) / total
+    return hits

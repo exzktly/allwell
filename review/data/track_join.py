@@ -45,7 +45,7 @@ from review.data import track_store
 _logger = logging.getLogger("review")
 
 #: The columns the projector writes: the derived columns of ``<WELL>_links.csv.gz`` (tracker section 5.3).
-TRACK_COLUMNS: tuple[str, ...] = tt.LINK_DERIVED_COLUMNS
+TRACK_COLUMNS: tuple[str, ...] = (*tt.LINK_DERIVED_COLUMNS, "track_edited")
 
 _MAX_LISTED = 5
 
@@ -120,8 +120,18 @@ def _link_keys(links: pd.DataFrame, fixed_fov: str | None) -> pd.MultiIndex:
 
 
 def _write_empty(df: pd.DataFrame, template: pd.DataFrame) -> None:
-    for column in TRACK_COLUMNS:
+    """Every track column empty, ``track_edited`` false: the well's cells have no track here."""
+    for column in tt.LINK_DERIVED_COLUMNS:
         df[column] = template[column].array.take(np.full(len(df), -1), allow_fill=True)
+    df["track_edited"] = np.zeros(len(df), dtype=bool)
+
+
+def _deleted_keys(tracks: track_store.WellTracks, fixed_fov: str | None) -> pd.MultiIndex:
+    gone = tracks.deleted
+    fovs = [normalize_fov(v) for v in gone["fov"].astype(str)] if fixed_fov is None else [fixed_fov] * len(gone)
+    return pd.MultiIndex.from_arrays(
+        [fovs, gone["timepoint"].astype(str).tolist(), gone["nucleus_id"].astype("int64").to_numpy()]
+    )
 
 
 def _project_one(df: pd.DataFrame, tracks: track_store.WellTracks) -> str:
@@ -129,6 +139,9 @@ def _project_one(df: pd.DataFrame, tracks: track_store.WellTracks) -> str:
 
     A frame with no ``fov`` column can be joined only when the well has one usable field: with two, the same
     ``(timepoint, nucleus_id)`` is in each, and reading the frame as one field would give a cell another's track.
+
+    A cell a correction removed from tracking (``tracks.deleted``) has empty track columns like a cell the tracker
+    never saw, and ``track_edited`` true, so the two can be told apart.
     """
     links = tracks.links
     fixed = None
@@ -142,9 +155,16 @@ def _project_one(df: pd.DataFrame, tracks: track_store.WellTracks) -> str:
     if not keys.is_unique:
         _write_empty(df, links)
         return "two cells of the links share a field, timepoint and nucleus id"
-    indexer = keys.get_indexer(_frame_keys(df, fixed))
-    for column in TRACK_COLUMNS:
+    wanted = _frame_keys(df, fixed)
+    indexer = keys.get_indexer(wanted)
+    for column in tt.LINK_DERIVED_COLUMNS:
         df[column] = links[column].array.take(indexer, allow_fill=True)
+    edited = np.zeros(len(df), dtype=bool)
+    if len(links):
+        edited = np.where(indexer >= 0, links["track_edited"].to_numpy(dtype=bool)[np.maximum(indexer, 0)], False)
+    if len(tracks.deleted):
+        edited = edited | (_deleted_keys(tracks, fixed).get_indexer(wanted) >= 0)
+    df["track_edited"] = np.asarray(edited, dtype=bool)
     return ""
 
 
@@ -167,11 +187,7 @@ def apply_tracks_to_cache(ctx, label: str | None = None) -> list[str]:
         if df is None:
             continue
         tracks = load_for(ctx, lbl)
-        if tracks.links.empty:
-            _write_empty(df, tracks.links)
-            why = ""
-        else:
-            why = _project_one(df, tracks)
+        why = _project_one(df, tracks)
         if why:
             _logger.warning("Tracks of well %s are not shown: %s.", lbl, why)
         if why or track_store.well_kind(tracks)[0] == "unreadable":

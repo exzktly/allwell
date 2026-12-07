@@ -176,9 +176,9 @@ def test_the_columns_and_dtypes_every_page_relies_on(qtbot, monkeypatch, tmp_pat
     ctx, _ = _open(qtbot, monkeypatch, ds.root)
     frame = ctx.state.dataset.cache["A01"]
     assert TRACK_COLUMNS == ("track_id", "parent_track_id", "root_track_id", "generation", "track_n_cells",
-                             "spans_movie", "step_px")
+                             "spans_movie", "step_px", "track_edited")
     assert [str(frame[c].dtype) for c in TRACK_COLUMNS] == [
-        "Int64", "Int64", "Int64", "Int64", "Int64", "boolean", "float64"]
+        "Int64", "Int64", "Int64", "Int64", "Int64", "boolean", "float64", "bool"]
     # nothing but the tracks' columns was added, and the frame's own fov stays as the loader wrote it
     assert set(frame["fov"].astype(str)) == {"1", "2"}
     # a root track has no parent, and a cell with no predecessor has no step: empty, not zero

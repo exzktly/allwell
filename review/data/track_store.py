@@ -34,6 +34,8 @@ import pandas as pd
 
 from domain.image_identity import normalize_fov
 from pipeline import track_tables as tt
+from review.domain.track_edits import EditReport, apply_edits
+from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
 from util.well_token import canonical_well_label
 
 #: The states a field of a well with tracks can be in. ``tracked``, ``skipped`` and ``failed`` are the record's
@@ -59,8 +61,11 @@ class WellTracks:
     ``record`` is the record's dict, ``None`` when the well has no record, and ``{"unreadable": <reason>}`` when
     the record or the links file could not be read: the one case in which the dict is not a record.
     ``links`` has the derived columns and the raw ``fov``; ``table`` is the per-track table; ``field_states`` maps
-    a raw field token to one of :data:`FIELD_STATES`. ``deleted``, ``ops`` and ``edit_report`` are what
-    corrections (rows L1 and L2) fill: until then an empty frame of cell addresses, ``()`` and ``None``.
+    a raw field token to one of :data:`FIELD_STATES`. ``links`` also has ``track_edited``, true for every cell of
+    a track a correction touched (derived here and stored in no file). ``deleted`` holds the addresses
+    corrections removed from tracking (``fov``, ``timepoint``, ``nucleus_id``, sorted), ``ops`` the operations read
+    from the edits file as a tuple, and ``edit_report`` what applying them did; ``None`` for a well that has no
+    tracks, and, with ``problem`` set, an empty report for a well whose edits file could not be used.
     ``eq=False``: the frames are not comparable with ``==``, and a result is one object held by the memo.
     """
 
@@ -71,7 +76,7 @@ class WellTracks:
     field_states: dict[str, str]
     deleted: pd.DataFrame
     ops: tuple
-    edit_report: object | None
+    edit_report: EditReport | None
 
 
 # --- Empty results --------------------------------------------------------------------------------------------
@@ -80,7 +85,7 @@ class WellTracks:
 def _empty_links() -> pd.DataFrame:
     """The links table with every column and no rows, in the documented dtypes."""
     stored = pd.DataFrame({c: [] for c in tt.LINK_KEY_COLUMNS + tt.LINK_STORED_COLUMNS})
-    return tt.derive_track_columns(stored, [])
+    return tt.derive_track_columns(stored, []).assign(track_edited=pd.Series([], dtype=bool))
 
 
 def _empty_table() -> pd.DataFrame:
@@ -283,6 +288,72 @@ def _parameter(record: dict, key: str, given: object) -> object:
     return parameters.get(key) if isinstance(parameters, Mapping) else None
 
 
+def _deleted_frame(cells: frozenset) -> pd.DataFrame:
+    """The cells corrections removed from tracking, as a frame of addresses in sorted order."""
+    ordered = sorted(cells)
+    return pd.DataFrame(
+        {
+            "fov": pd.Series([c[0] for c in ordered], dtype="string"),
+            "timepoint": pd.Series([c[1] for c in ordered], dtype="string"),
+            "nucleus_id": pd.Series([c[2] for c in ordered], dtype="Int64"),
+        }
+    )[list(_ADDRESS_COLUMNS)]
+
+
+def _no_report(problem: str | None = None) -> EditReport:
+    return EditReport((), (), (), (), frozenset(), frozenset(), problem=problem)
+
+
+def _read_corrections(well: str, files: _Files) -> tuple[list[dict], str | None]:
+    """The well's operations and, when the edits file cannot be used, the sentence that says so.
+
+    A newer or unreadable file leaves the tracker's links in place with no operations: the well still loads,
+    unedited, and the sentence reaches the page through ``edit_report.problem``.
+    """
+    if files.edits is None:
+        return [], None
+    stem = files.edits.name[: -len(_EDITS_SUFFIX)]
+    try:
+        return read_edits(files.edits.parent.parent, stem), None
+    except EditsFormatTooNew:
+        return [], f"The corrections file for {well} was written by a newer All-Well and is not applied."
+    except EditsUnreadable as err:
+        return [], f"The corrections file for {well} could not be read and is not applied: {err.reason}"
+
+
+def _apply_corrections(
+    well: str, files: _Files, record: dict, raw: pd.DataFrame, states: Mapping[str, str],
+    digests: Mapping | None, schema: object, sep: object,
+) -> tuple[pd.DataFrame, list[dict], EditReport]:
+    """*raw* links with the well's corrections applied to the fields that are not stale, and what they did.
+
+    Operations are applied to the live fields only, so one naming a cell of a stale field is not applicable
+    (it names a cell that is not in the tracks). The archive's frame checksums are listed once, and only when
+    there is an operation to judge and an archive to judge it by.
+    """
+    ops, problem = _read_corrections(well, files)
+    if not ops:
+        return raw, [], _no_report(problem)
+    stale_fields = {f for f, s in states.items() if s == "stale"}
+    checksums = None
+    if digests is not None and files.archive is not None:
+        checksums = tt.frame_checksums(
+            files.archive,
+            schema=_parameter(record, "filename_schema", schema),
+            sep=_parameter(record, "filename_sep", sep),
+        )
+    edited, report = apply_edits(raw[~raw["fov"].isin(stale_fields)], ops, checksums)
+    return pd.concat([edited, raw[raw["fov"].isin(stale_fields)]], ignore_index=True), ops, report
+
+
+def _mark_edited(cells: pd.DataFrame, touched: frozenset) -> pd.DataFrame:
+    """*cells* with ``track_edited``: true for every cell of the track of a cell a correction touched."""
+    track_of = dict(zip(zip(cells["fov"].astype(str), cells["timepoint"].astype(str),
+                            cells["nucleus_id"].astype(int)), cells["track_id"].astype(int)))
+    edited_tracks = {track_of[c] for c in touched if c in track_of}
+    return cells.assign(track_edited=cells["track_id"].isin(edited_tracks).to_numpy(dtype=bool))
+
+
 def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
     if files.record is None:
         return _without_tracks(well, None)
@@ -324,16 +395,21 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
                 _logger.warning("Tracks of well %s: the image archive cannot be opened (%s); the tracks are "
                                 "shown unverified.", well, err)
         states = _field_states(record, digests)
+        ops: list[dict] = []
+        report = _no_report()
         if raw is None:
             links, table = _empty_links(), _empty_table()
         else:
-            # Derived over every field and filtered afterwards, so a field's track ids are the ones written to
-            # the files and the exchange formats whether or not an earlier field is stale.
+            # Corrections first, then every column derived over every field and filtered afterwards, so a
+            # field's track ids are the ones written to the files and the exchange formats whether or not an
+            # earlier field is stale.
+            raw, ops, report = _apply_corrections(well, files, record, raw, states, digests, schema, sep)
             derived = tt.derive_track_columns(
                 raw,
                 timepoints,
                 field_timepoints={f: e.get("timepoints", []) for f, e in fields.items() if isinstance(e, Mapping)},
             )
+            derived = _mark_edited(derived, report.touched)
             margin = _parameter(record, "edge_margin_px", None)
             table = tt.track_table(
                 derived,
@@ -352,9 +428,9 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
         links=links,
         table=table,
         field_states=states,
-        deleted=_empty_deleted(),
-        ops=(),
-        edit_report=None,
+        deleted=_deleted_frame(report.deleted),
+        ops=tuple(ops),
+        edit_report=report,
     )
 
 

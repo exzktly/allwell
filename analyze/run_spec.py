@@ -123,10 +123,12 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         except RunSpecError as exc:
             return str(exc)
         spec, resume_note = _nanowell_remote_resume_by_well(spec, remote)
+        spec, tracked_note = _tracked_remote_resume_by_well(spec, remote)
         # From here every line the pane shows belongs to this run, and goes to its log file too.
         self._run_log.begin()
-        if resume_note:
-            self._log_line(resume_note, "INFO")
+        for note in (resume_note, tracked_note):
+            if note:
+                self._log_line(note, "INFO")
         self._run_ok = False
         self._run_error = None
         self._set_running_ui_state(
@@ -580,6 +582,29 @@ def _earlier_run_still_alive(spec: RunSpec) -> str | None:
             "app that started it has closed, which takes about as long as one "
             "field; wait for it to finish, then try again. Starting now would "
             "race it for the same files.")
+
+
+def _tracked_remote_resume_by_well(spec, remote) -> tuple:
+    """``(spec, note)``: a tracked remote run the app made incremental, made a run by whole wells instead.
+
+    ``resume_aware_spec`` and a resume after a suspend turn a run incremental, and ``--track`` combined with
+    ``--incremental`` is refused by the pipeline's parser: a well that gained timepoints can only be tracked whole,
+    and an incremental run adds to a well without running it again. The incremental is dropped, as
+    :func:`_nanowell_remote_resume_by_well` drops it for a nanowell run, and the remote run then skips every well
+    finished here under these settings (they keep the tracks they were fetched with) and sends every other whole, to
+    be analysed again in full and tracked. The ``track`` key is read directly rather than through the tracking
+    form's field rules, which ship with the removable Tracking feature. A run on this computer is left alone: the
+    form offers tracking on a remote only, and refuses an Incremental the user ticked beside it.
+    """
+    import dataclasses
+
+    opts = spec.opts or {}
+    if remote is None or not str(opts.get("track") or "").strip() or not opts.get("incremental"):
+        return spec, ""
+    note = ("[resume] A tracked run cannot add to a well part-way, so this one goes well by well: every well "
+            "finished here under these settings is skipped, and every other well is sent whole, analysed again in "
+            "full and tracked.\n")
+    return dataclasses.replace(spec, opts={**opts, "incremental": False}), note
 
 
 def _nanowell_remote_resume_by_well(spec, remote) -> tuple:

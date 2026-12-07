@@ -18,8 +18,11 @@ from tests.test_a_resumed_run_keeps_its_field_quality import (  # noqa: F401 —
 )
 
 
+_REAL_POOL = pm.process_well_zips        # captured at import, before any test replaces it
+
+
 def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bool = True,
-          extra: tuple[str, ...] = (), suspended_when=None) -> int:
+          extra: tuple[str, ...] = (), suspended_when=None, serial_pool: bool = True) -> int:
     """Run the pipeline over *plate*; with *suspend_after*, a suspend lands once that many groups have run.
 
     *suspended_when*, a callable, replaces that rule: the suspend lands whenever it returns true, which is how a test
@@ -27,6 +30,9 @@ def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bo
 
     *remote* publishes a suspend request file as ``--suspend_file`` does (``pipeline.suspend.watch_request_file``),
     which only the remote launch paths pass; the request itself is the stubbed ``is_suspended``.
+
+    *serial_pool* false leaves the real well pool (``process_well_zips``) in place, which is where a finished well is
+    skipped before any task is submitted; use it only when every well is skipped, or the run starts worker processes.
 
     Returns the exit code ``main`` ended with (0 when it returned).
     """
@@ -52,7 +58,8 @@ def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bo
         return []
 
     monkeypatch.setattr(pm, "process_image_group", _group)
-    monkeypatch.setattr(pm, "process_well_zips", _serial)
+    # Set either way, so that a second call on one `monkeypatch` is not left with the first call's choice.
+    monkeypatch.setattr(pm, "process_well_zips", _serial if serial_pool else _REAL_POOL)
     monkeypatch.setattr(_suspend, "install_handlers", lambda **k: None)
     monkeypatch.setattr(_suspend, "watch_parent", lambda *a, **k: None)
     monkeypatch.setattr(_suspend, "is_suspended", suspended_when or (

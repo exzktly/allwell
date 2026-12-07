@@ -525,3 +525,27 @@ def test_a_failure_record_that_cannot_be_written_is_logged_and_the_status_is_sti
     texts = [r.getMessage() for r in caplog.records]
     assert any("writing the not-tracked record of well A1" in t for t in texts), texts
     assert "Well A1: tracking failed (Well A1: tracking field 1 of 1). Measurements are complete." in texts
+
+
+# D6: a sealed well is not tracked again ------------------------------------------------------------------------------
+
+
+def test_a_sealed_well_is_skipped_before_the_launcher_is_reached(tmp_path, monkeypatch, stubbed_segmenter, caplog):
+    """A re-attached run directory holds a finished well: the pool skips it, and the step is not started for it.
+
+    The skip is the real pool's (``_run_well_worker_pool``), which the shared harness replaces by a serial loop over
+    ``process_well_zip_task``, so the second run keeps the real pool: every well is skipped, no worker is started.
+    """
+    plate = _plate(tmp_path)
+    run_main(monkeypatch, plate)                                  # a first run, without tracking, seals C01
+    from pipeline.run_report import complete_seal_path
+
+    assert complete_seal_path(plate / "out", "C01").is_file()
+    called: list[str] = []
+    monkeypatch.setattr(pm, "track_finished_well", lambda **kw: called.append(kw["well"]) or "tracked")
+    with caplog.at_level(logging.INFO):
+        run_main(monkeypatch, plate, serial_pool=False,
+                 extra=("--track", "greedy", "--track_python", "/nowhere"))
+    assert any(r.getMessage().startswith("SKIP well C01") for r in caplog.records), "the well was not skipped"
+    assert called == [], "a sealed well reached the launcher"
+    assert not (plate / "out" / "tracks").exists()

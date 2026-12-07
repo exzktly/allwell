@@ -91,6 +91,11 @@ class TrackingReads:
         """The shortest track in steps: the user's choice, or the default for this movie's interval."""
         return resolve_steps(self.st.min_steps, "min_steps", self.interval)
 
+    @property
+    def min_cycle_steps(self) -> int:
+        """The shortest cell cycle counted, in steps: the user's choice, or the default for this movie's interval."""
+        return resolve_steps(self.st.min_cycle_steps, "min_cycle_steps", self.interval)
+
     def read(self, path: str) -> Any:
         if path == "channel":
             return self.chosen.channel
@@ -99,4 +104,7 @@ class TrackingReads:
         if path == "min_steps":
             hours = self.interval_hours
             return round(self.min_steps * hours, 1) if hours else self.min_steps
+        if path == "min_cycle_steps":
+            hours = self.interval_hours
+            return round(self.min_cycle_steps * hours, 1) if hours else self.min_cycle_steps
         return getattr(self.st, path)

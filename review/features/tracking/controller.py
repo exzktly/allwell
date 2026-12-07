@@ -15,7 +15,7 @@ from pathlib import Path
 
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
-from review.features.tracking import caption_compute, collect, renderer, traces_compute
+from review.features.tracking import caption_compute, collect, divisions_compute, renderer, traces_compute
 from review.features.tracking._page_reads import TrackingReads, chosen
 from review.features.tracking.state import VIEWS, TrackingState
 
@@ -168,6 +168,9 @@ def _draw_view(ctx) -> None:
     if st.view == "traces":
         _draw_traces(ctx, st)
         return
+    if st.view == "divisions":
+        _draw_divisions(ctx, st)
+        return
     if st.view != "table":
         st.summary = ""                       # the other views are drawn by their own rows
         refresh_status(ctx)
@@ -200,11 +203,7 @@ def _draw_traces(ctx, st) -> None:
         return _say_nothing(ctx, st)
     if tracking_empty_reason(ctx) is not None:
         return _say_nothing(ctx, st, fig, canvas)
-    page_groups = []
-    for g in collect.selection_groups(ctx):
-        held = tuple(w for w in g.wells if w in st.data)
-        if held:
-            page_groups.append(collect.Group(g.name, g.colour, held))
+    page_groups = _page_groups(ctx, st)
     if not page_groups:
         return _say_nothing(ctx, st, fig, canvas)
     cover = caption_compute.coverage(page_groups, {w: st.data[w].status for g in page_groups for w in g.wells})
@@ -236,6 +235,55 @@ def _draw_traces(ctx, st) -> None:
     st.summary = caption_compute.traces_status(
         cover, timepoints=totals.timepoints, hours=totals.hours if hours_known else None,
         tracks=totals.tracks, lineages=totals.lineages)
+    refresh_status(ctx)
+
+
+def _page_groups(ctx, st) -> list:
+    """The page's groups cut to the wells the last collection has read (a well just chosen is added when its tracks
+    land), each group with at least one such well."""
+    out = []
+    for g in collect.selection_groups(ctx):
+        held = tuple(w for w in g.wells if w in st.data)
+        if held:
+            out.append(collect.Group(g.name, g.colour, held))
+    return out
+
+
+def _draw_divisions(ctx, st) -> None:
+    """Collect-free: the Divisions view from ``state.data``, through :func:`divisions_compute.collect_divisions` and
+    :func:`renderer.draw_divisions`, ending with the style pass, and the status line from the divisions counted."""
+    from review.core.plot_style import apply_export_style_to_current
+
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    if fig is None or canvas is None or st.data is None:
+        return _say_nothing(ctx, st)
+    if tracking_empty_reason(ctx) is not None:
+        return _say_nothing(ctx, st, fig, canvas)
+    page_groups = _page_groups(ctx, st)
+    if not page_groups:
+        return _say_nothing(ctx, st, fig, canvas)
+    cover = caption_compute.coverage(page_groups, {w: st.data[w].status for g in page_groups for w in g.wells})
+    groups = [(g.name, list(g.wells)) for g in page_groups]
+    store = TrackingReads(ctx)
+    hours_known = _hours_known(st.data, [w for _n, ms in groups for w in ms])
+    steps = store.min_cycle_steps
+    data = divisions_compute.collect_divisions(st.data, groups, min_cycle_steps=steps, in_hours=hours_known)
+    labels = renderer.DivisionsLabels(
+        y_cycle=divisions_compute.cycle_label(hours_known),
+        x_time=caption_compute.traces_x_label("time", hours_known),
+        caption=tuple(caption_compute.divisions_caption(
+            cover=cover, n_born=data.n_born, n_complete=data.n_complete, n_short=data.n_short,
+            short_text=caption_compute.length_text(steps, store.interval_hours if hours_known else None),
+            one_well=data.one_well(), no_start=data.no_start)),
+        warns=bool(cover.left_out),
+        cycle_notes={n: caption_compute.cycle_note(c) for n, c in data.counts.items()},
+        fraction_notes={n: caption_compute.fraction_note(c) for n, c in data.counts.items()},
+        group_lines={g.name: caption_compute.group_label_line(g) for g in cover.groups})
+    st.hits = renderer.draw_divisions(fig, data, groups, colours={g.name: g.colour for g in page_groups},
+                                      labels=labels)
+    apply_export_style_to_current(ctx, fig, canvas)
+    canvas.draw_idle()
+    st.summary = caption_compute.divisions_status(cover, divisions=data.divisions)
     refresh_status(ctx)
 
 

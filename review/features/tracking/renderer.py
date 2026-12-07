@@ -177,6 +177,161 @@ def _draw_group(ax, name, colour, data, options, hits, focus, ink, fg) -> None:
         _draw_focus(ax, tuple(focus), fx, fy, ink, fg)
 
 
+@dataclass(frozen=True)
+class DivisionsLabels:
+    """The words the Divisions figure carries: the cell-cycle y label and the time axis label, the caption lines (the
+    first is a warning when ``warns``) and, per group, what is written under its column in the cycle panel
+    (``cycle_notes``) and in the fraction panel (``fraction_notes``), and the line its columns gain when it is drawn
+    from some of its wells (``group_lines``)."""
+
+    y_cycle: str
+    x_time: str
+    caption: tuple = ()
+    warns: bool = False
+    cycle_notes: dict = field(default_factory=dict)
+    fraction_notes: dict = field(default_factory=dict)
+    group_lines: dict = field(default_factory=dict)
+
+
+#: Divisions: half the width of the mean's bar, the gap between a group's wells, a small point's size and its sideways
+#: spread, and a large point's size.
+BAR_HALF, WELL_GAP, SPECK_PT, SPECK_SPREAD, DOT_PT = 0.34, 0.2, 2.6, 0.14, 7.5
+#: The characters a note under a column takes before it breaks, so "10 complete of 10 born" is two lines and a column
+#: is not wider than its neighbour.
+NOTE_WIDTH = {"cycle": 12, "fraction": 14}
+_GOLDEN = 0.6180339887
+
+
+def _well_x(position: int, k: int, n: int) -> float:
+    """The x of a group's *k*-th well of *n* in the group's column, centred on the column."""
+    return position + (k - (n - 1) / 2) * WELL_GAP
+
+
+def _bar(ax, x: float, mean, sd, ink: str, gid: str) -> None:
+    """A group's value: a bar across the column at the mean and, for more than one well, a whisker of one SD with caps."""
+    if mean is None:
+        return
+    _ink(ax.plot([x - BAR_HALF, x + BAR_HALF], [mean, mean], color=ink, lw=2.0, zorder=3, gid=f"bar:{gid}")[0])
+    if sd is None:
+        return
+    cap = BAR_HALF / 2
+    xs = [x, x, np.nan, x - cap, x + cap, np.nan, x - cap, x + cap]
+    ys = [mean - sd, mean + sd, np.nan, mean - sd, mean - sd, np.nan, mean + sd, mean + sd]
+    _ink(ax.plot(xs, ys, color=ink, lw=1.4, zorder=3, gid=f"whisker:{gid}")[0])
+
+
+def _column_label(name: str, note: str | None, line: str | None, width: int) -> str:
+    """What is written under a group's column: its name, its note broken to *width* characters, and the line it gains
+    when it is drawn from some of its wells."""
+    return "\n".join(t for t in (name, *textwrap.wrap(note or "", width), line) if t)
+
+
+def _dot_panel(ax, kind: str, shown, data, colours, values, group_values, notes, labels, hits, ink, fg, *,
+               specks=False) -> None:
+    """One value per well as a large point and each group's value as a bar, one column per drawn group.
+
+    *kind* names the panel in each artist's ``gid`` (``cycle`` or ``fraction``). A well with no value in a cycle panel
+    is the text ``no complete cycle`` at its place in the column, never a point.
+    """
+    for position, name in enumerate(shown):
+        wells = data.group_wells[name]
+        colour = colours[name]
+        mean, sd, _n = group_values[name]
+        _bar(ax, position, mean, sd, fg, f"{kind}:{name}")
+        for k, well in enumerate(wells):
+            x = _well_x(position, k, len(wells))
+            value = values[well]
+            if value is None:
+                if specks:
+                    _ink(ax.text(x, 0.03, "no complete cycle", transform=ax.get_xaxis_transform(), rotation=90,
+                                 ha="center", va="bottom", fontsize=theme.PlotType.small, color=ink,
+                                 gid=f"none:{well}"), muted=True)
+                continue
+            ax.plot([x], [value], marker="o", markersize=DOT_PT, color=colour, ls="none", zorder=5,
+                    gid=f"well:{kind}:{well}")
+            c = data.cycles[well] if specks else None
+            if c is not None and c.lengths:
+                sx = [x + ((i * _GOLDEN) % 1 - 0.5) * SPECK_SPREAD for i in range(len(c.lengths))]
+                ax.plot(sx, c.lengths, marker="o", markersize=SPECK_PT, color=colour, alpha=0.5, ls="none",
+                        zorder=2, gid=f"cycles:{well}")
+                for i, (track, token) in enumerate(zip(c.track_ids, c.first_timepoints)):
+                    hits.append(Hit((well, track), ax, np.array([[sx[i], c.lengths[i]]]), (token,)))
+    ax.set_xticks(range(len(shown)))
+    ax.set_xticklabels([_column_label(name, notes.get(name), labels.group_lines.get(name), NOTE_WIDTH[kind])
+                        for name in shown], fontsize=theme.PlotType.caption)
+    ax.set_xlim(-0.6, len(shown) - 0.4)
+    ax.grid(False, axis="x")
+
+
+def _steps_panel(ax, shown, data, colours, labels, fg, ink) -> None:
+    """Divisions per starting cell, cumulative: a thin step line per well, a thick one per group named at its end."""
+    for name in shown:
+        colour = colours[name]
+        for well in data.group_wells[name]:
+            curve = data.well_curve[well]
+            if curve is not None:
+                ax.plot(curve[0], curve[1], color=colour, lw=WELL_PT, alpha=0.75, drawstyle="steps-post", zorder=2,
+                        gid=f"well:steps:{well}")
+        curve = data.curve[name]
+        if curve is not None:
+            ax.plot(curve[0], curve[1], color=colour, lw=GROUP_PT, zorder=3, gid=f"group:steps:{name}")
+            ax.annotate(name, (curve[0][-1], curve[1][-1]), xytext=(5, 0), textcoords="offset points", va="center",
+                        fontsize=theme.PlotType.small, color=colour, fontweight="bold", annotation_clip=False,
+                        gid=f"end:{name}")
+    ax.margins(x=0.0)
+    low, high = ax.get_xlim()
+    ax.set_xlim(low, high + 0.22 * (high - low))
+    _ink(ax.text(0.98, 0.03, "Thick: group mean of wells · thin: wells", transform=ax.transAxes, ha="right",
+                 fontsize=theme.PlotType.small, color=ink, gid="note:steps"), muted=True)
+    _ink(ax.set_xlabel(labels.x_time, color=fg))
+    _ink(ax.set_ylabel("Divisions per starting cell (cumulative)", color=fg))
+
+
+def draw_divisions(fig, data, groups, *, colours: dict, labels: DivisionsLabels) -> list[Hit]:
+    """Draw the Divisions view onto *fig* and return a :class:`Hit` per single-cycle point.
+
+    Three panels side by side, each one question: the cell-cycle length, one column per group (a large point per well
+    at its median, a small point per complete cycle, the group's mean ± SD of the wells' medians as a bar); the
+    divisions over time; and the fraction of the cells present at the first timepoint that divided. *data* is
+    :class:`divisions_compute.DivisionsData`, *groups* ``[(name, [wells])]`` and *colours* each group's colour by name.
+    A group with no usable well is not drawn. The caller ends the redraw with the style pass.
+    """
+    fig.clear()
+    shown = [name for name, _wells in groups if name in data.group_wells]
+    wrapped = _wrapped(fig, labels.caption)
+    block = sum(len(w) for w in wrapped)
+    grid = fig.add_gridspec(1, 3, left=0.08, right=0.985, top=0.90, bottom=min(0.17 + 0.026 * block, 0.6),
+                            wspace=0.42, width_ratios=(1.1, 1.1, 1.1))
+    ax_cycle, ax_steps, ax_fraction = (fig.add_subplot(grid[i]) for i in range(3))
+    hits: list[Hit] = []
+    ink = fg = theme.CPub.text_muted
+    for ax, title in ((ax_cycle, "Cell-cycle length"), (ax_steps, "Divisions over time"),
+                      (ax_fraction, "Fraction divided")):
+        _theme_axes(ax)
+        _bg, fg, ink = _inks(ax)
+        ax.grid(alpha=0.3)
+        _ink(ax.set_title(title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg, pad=10))
+    _dot_panel(ax_cycle, "cycle", shown, data, colours, data.median, data.cycle_value, labels.cycle_notes, labels, hits,
+               ink, fg, specks=True)
+    _ink(ax_cycle.set_ylabel(labels.y_cycle, color=fg))
+    ax_cycle.set_ylim(bottom=0)
+    _steps_panel(ax_steps, shown, data, colours, labels, fg, ink)
+    ax_steps.set_ylim(bottom=0)
+    _dot_panel(ax_fraction, "fraction", shown, data, colours, data.well_fraction, data.fraction_value,
+               labels.fraction_notes, labels, hits, ink, fg)
+    _ink(ax_fraction.set_ylabel("Fraction of starting cells that divided", color=fg))
+    ax_fraction.set_ylim(0, 1.02)
+    y = 0.012 + 0.026 * block
+    for k, lines in enumerate(wrapped):
+        warning = labels.warns and k == 0
+        artist = fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption,
+                          color=theme.Colors.warn if warning else ink, va="top", gid=f"caption:{k}")
+        if not warning:
+            _ink(artist, muted=True)
+        y -= 0.026 * len(lines)
+    return hits
+
+
 def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, options: TraceOptions, focus=None,
                 cursor_x: float | None = None) -> list[Hit]:
     """Draw the Traces view onto *fig* and return a :class:`Hit` per drawn track.

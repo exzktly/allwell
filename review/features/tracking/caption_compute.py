@@ -131,6 +131,55 @@ def length_text(steps: int, interval_hours: float | None) -> str:
     return f"{steps * interval_hours:.1f} h"
 
 
+# --- The Divisions view ----------------------------------------------------------------------------------------
+
+#: What the Divisions status line says last: how each group's number is made.
+DIVISIONS_UNIT = "The well is the unit: each group's value is taken across its wells"
+
+
+def divisions_caption(*, cover: Coverage | None, n_born: int, n_complete: int, n_short: int, short_text: str,
+                      one_well: bool, no_start: list[str]) -> list[str]:
+    """The Divisions figure's caption, one string per line: the warning about wells not drawn first, how many cycles
+    were seen whole of the cells born (with the bias sentence when fewer than half were), how many were left out for
+    being short, what the marks are, and the wells with no cell at the first timepoint.
+
+    *n_complete* is counted **before** the shortest-cycle filter and *n_short* is how many that filter removed;
+    *one_well* is whether any drawn group's value in either panel was made from one well (so has no whisker).
+    """
+    lines: list[str] = []
+    warning = partial_caption(cover) if cover is not None else None
+    if warning:
+        lines.append(warning)
+    head = f"Cell-cycle length counts only cycles seen from one division to the next: {n_complete} of {n_born} cells born."
+    if n_complete < n_born / 2:
+        head += " Most cycles were cut off by the end of the movie, so this estimate is biased short."
+    lines.append(head)
+    if n_short:
+        lines.append(f"{plural(n_short, 'cycle')} shorter than {short_text} left out "
+                     "(most often one division linked as two).")
+    marks = ("Bar: the mean of the wells' values, ± SD across wells. Large points: wells (cycle length: each well's "
+             "median). Small points: single cycles.")
+    lines.append(marks + (" One well: no spread." if one_well else ""))
+    if no_start:
+        lines.append(" ".join(f"{well}: no cell at the first timepoint." for well in no_start))
+    return lines
+
+
+def divisions_status(cover: Coverage, *, divisions: int) -> str:
+    """The Divisions status line: the wells clause (:func:`wells_clause`), the divisions counted and the unit rule."""
+    return " · ".join([wells_clause(cover), plural(divisions, "division"), DIVISIONS_UNIT])
+
+
+def cycle_note(counts) -> str:
+    """Under a group's cycle column: ``<complete after the filter> complete of <born> born``."""
+    return f"{counts.n_complete - counts.n_short} complete of {counts.n_born} born"
+
+
+def fraction_note(counts) -> str:
+    """Under a group's fraction column: ``<divided> of <starting> starting cells``."""
+    return f"{counts.divided} of {counts.starting} starting cells"
+
+
 def _left_out_sentence(counts: dict, *, short_text: str) -> str | None:
     parts = [(counts["one_frame"], "one frame long"), (counts["short"], f"shorter than {short_text}"),
              (counts["no_birth"], "with no birth in the movie"),

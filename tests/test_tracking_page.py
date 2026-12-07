@@ -8,13 +8,14 @@ What a view draws is the views' rows (J4 to J9); this file holds what exists wit
 ``load_well_tracks`` for no well. The cache projector (row C3), which the Tracking descriptor registers, joins tracks
 onto every frame the loader reads, so a plate that fits the row-cache budget is opened with its rows read and each well's
 tracks loaded by the projector on the loader's own thread. What the page adds is asserted: ``tr_on_dataset_loaded`` and
-building the page read no well's tracks, and a plate opened without reading its rows (the loader's other path, for a plate
-over the budget) reads none at all. And the row's drawn-line assertion (a line with ``gid`` ``track:A01:1``) needs the
+building the page read no well's tracks, and a plate opened over the row-cache budget (the loader's other path, run through ``_open_wells``) reads
+none for a well whose rows were not read. And the row's drawn-line assertion (a line with ``gid`` ``track:A01:1``) needs the
 Traces view, which row J4 builds, so it is written there.
 """
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 
@@ -74,24 +75,30 @@ def _collected(qtbot, ctx):
     return st.data
 
 
-def _open_without_rows(ctx, path: Path) -> None:
-    """The loader's path for a plate over the row-cache budget: every well registered, no well's rows read."""
-    from review.core.load_controller import _looks_like_well_measurement_csv, _resolve_fov_tp_extractor
-    from review.data.data_loading import extract_well_token
+def _open_over_budget(ctx, path: Path, monkeypatch) -> None:
+    """The loader's own ``_open_wells`` over a row-cache budget of a kilobyte (``RowCache.set_budget``): the first well's rows are read, the
+    cache evicts, and every later well is registered with no rows read. This is the path a plate too big for memory takes."""
+    from review.core import load_controller
+    from review.core.load_controller import _looks_like_well_measurement_csv, _open_wells, _resolve_fov_tp_extractor
     from review.domain.viewer_state import read_pipeline_info
-    from util.csv_gz import csv_stem, glob_csvs
+    from util.csv_gz import glob_csvs
 
+    # the opening dialog's progress bar is chrome of the full window, which this shell does not have
+    monkeypatch.setattr(load_controller, "_step_progress", lambda *a, **k: None)
+    monkeypatch.setattr(load_controller, "_opening_set_phase", lambda *a, **k: None)
     ds = ctx.state.dataset
     extractor, _fluor, smfish, info = read_pipeline_info(path, logger=None, check_parent=True)
     ds.fov_tp_extractor = _resolve_fov_tp_extractor(extractor, info)
     ds.pipeline_info = info
     ctx.state.channel.smfish_channels = smfish
     ds.begin_load(path)
-    for csv in glob_csvs(path):
-        if csv.name.startswith(".") or not _looks_like_well_measurement_csv(csv):
-            continue
-        token = extract_well_token(csv_stem(csv.name))
-        ctx.state.repo.open_well(token or csv_stem(csv.name), csv, load_rows=False)
+    ds.cache.set_budget(1024)
+    csvs = [c for c in glob_csvs(path) if not c.name.startswith(".") and _looks_like_well_measurement_csv(c)]
+    from types import SimpleNamespace
+
+    from review.data.data_loading import extract_well_token
+
+    _open_wells(ctx, SimpleNamespace(_extract_well_token=extract_well_token), csvs)
 
 
 # ── the descriptor ───────────────────────────────────────────────────────────────────────────────────────
@@ -107,7 +114,6 @@ def test_the_descriptor_is_the_one_the_row_lists():
     assert d.per_well_selection is True
     assert [s.key for s in d.rail_sections] == ["_sidebar_main_frame"]
     assert [s.attr for s in d.states] == ["tracking"]
-    assert sorted(d.services) == ["tracking.show_track", "tracking.track_of"]
     # none of the keywords the row says it passes no value for is given: each is the descriptor's own default
     import dataclasses
 
@@ -123,12 +129,11 @@ def test_the_descriptor_is_the_one_the_row_lists():
 
 
 def test_the_registry_imports_nothing_of_the_package_at_module_scope_and_its_factories_resolve_lazily():
-    import ast
-
     import review.features.registry as registry_module
     from review.features.tracking import controller
+    from tests._repo_scan import parse_source
 
-    tree = ast.parse(Path(registry_module.__file__).read_text())
+    tree = parse_source(registry_module.__file__)
     top_level = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
     named = [getattr(n, "module", None) or n.names[0].name for n in top_level]
     assert not [m for m in named if "features.tracking" in m]
@@ -190,23 +195,33 @@ def test_choosing_a_view_tab_writes_the_view_and_shows_the_table_or_the_card(qtb
 
 def test_a_plate_opened_without_its_rows_reads_no_well_s_tracks_and_neither_does_the_hook(
         qtbot, tmp_path, monkeypatch, clean_memo):
+    from review.data import track_join
     from review.features.tracking import controller
 
     ds = _build(tmp_path, wells=("A01", "A02", "B01"))
     ctx, _window, _frame, _bands = build_page(qtbot, "Tracking")
     calls = _spy_loads(monkeypatch)
-    _open_without_rows(ctx, ds.out_dir)
-    assert sorted(ctx.state.dataset.well_paths) == ["A01", "A02", "B01"] and not ctx.state.dataset.cache
-    assert calls == []
+    joined: list[str] = []
+    real_load_for = track_join.load_for
+    monkeypatch.setattr(track_join, "load_for", lambda c, w: (joined.append(w), real_load_for(c, w))[1])
+    _open_over_budget(ctx, ds.out_dir, monkeypatch)
+    dataset = ctx.state.dataset
+    assert sorted(dataset.well_paths) == ["A01", "A02", "B01"]
+    # the loader read the first wells' rows, met the budget, and registered the rest without rows; the cache projector
+    # read tracks for the wells whose rows were read and for no other
+    assert joined == ["A01", "A02"] and calls == ["A01", "A02"]
+    assert "B01" not in dataset.cache
+    before = (list(joined), list(calls))
     controller.tr_on_dataset_loaded(ctx)
-    assert calls == []                                   # the hook reads no well: 96 wells would be 3 s
+    assert (joined, calls) == before                     # the hook reads no well: 96 wells would be 3 s
     st = ctx.state.feature_slice("tracking")
     assert st.data == {}                                 # nothing is selected, so nothing is read
     # the page reads the wells it is about, and only those, when it is first asked to
-    _select(ctx, "A02")
+    unread = "B01"
+    _select(ctx, unread)
     data = _collected(qtbot, ctx)
-    assert sorted(data) == ["A02"] and data["A02"].status.kind == "usable"
-    assert calls == ["A02"]
+    assert sorted(data) == [unread] and data[unread].status.kind == "usable"
+    assert calls[-1] == unread and joined[-1] == unread
 
 
 def test_building_the_page_and_the_dataset_hook_add_no_read_to_an_eagerly_opened_plate(
@@ -456,11 +471,12 @@ def test_a_usable_well_means_the_page_draws(qtbot, tmp_path, clean_memo):
 
 
 def test_a_well_selected_after_the_collection_is_being_read_and_not_judged(qtbot, tmp_path, clean_memo):
-    ds = _build(tmp_path, wells=("A01", "B01"), untracked=("A01",))
+    # A01 is out of date, so judged on the wells held alone the page would say so; B01 has not been read, which it says
+    ds = _build(tmp_path, wells=("A01", "B01"), stale=("A01",))
     ctx, _window, _frame, _bands = build_page(qtbot, "Tracking", ds.out_dir)
     _select(ctx, "A01")
     _collected(qtbot, ctx)
-    assert _reason(ctx)[0] == "None of the selected wells has tracks"
+    assert _reason(ctx)[0] == "The tracks are out of date"
     ctx.state.selection.selected_wells = {"A01", "B01"}         # B01 is selected and its tracks are not yet read
     assert _reason(ctx) == ("Reading tracks…", "", True)
 
@@ -481,6 +497,19 @@ def test_well_status_of_each_kind(tmp_path, clean_memo, kwargs, kind, reason):
     tracks = clean_memo.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
     status = well_status(tracks)
     assert (status.kind, status.reason) == (kind, reason)
+
+
+def test_a_well_with_one_tracked_field_and_one_stale_is_usable(tmp_path, clean_memo):
+    import dataclasses
+
+    from review.features.tracking.collect import well_status
+
+    ds = _build(tmp_path, fovs=("001", "002"))
+    tracks = clean_memo.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
+    mixed = dataclasses.replace(tracks, field_states={"001": "tracked", "002": "stale"})
+    assert (well_status(mixed).kind, well_status(mixed).reason) == ("usable", "")
+    only_stale = dataclasses.replace(tracks, field_states={"001": "stale", "002": "stale"})
+    assert well_status(only_stale).kind == "stale"
 
 
 def test_a_launcher_that_declined_to_track_a_well_gives_its_own_reason(tmp_path, clean_memo):
@@ -508,10 +537,24 @@ def test_a_failed_field_s_reason_is_its_first_line_cut_at_eighty_characters(tmp_
     assert well_status(tracks).reason == "tracking failed (" + "x" * 80 + ")"
 
 
-def test_record_wells_lists_the_directory_and_reads_nothing(tmp_path, clean_memo):
+def test_record_wells_lists_the_directory_and_reads_nothing(tmp_path, monkeypatch, clean_memo):
     ds = _build(tmp_path, wells=("B01", "A01", "A02"), untracked=("A02",))
+    calls = _spy_loads(monkeypatch)
+    read: list[object] = []
+    real_read_text = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (read.append(self), real_read_text(self, *a, **k))[1])
     assert clean_memo.record_wells(ds.out_dir) == ["A01", "B01"]
     assert clean_memo.record_wells(tmp_path / "nowhere") == []
+    assert calls == [] and read == [] and clean_memo._MEMO == {}
+
+
+def test_record_wells_are_in_plate_order_with_a_name_it_cannot_read_last(tmp_path, clean_memo):
+    tracks = tmp_path / "tracks"
+    tracks.mkdir()
+    for name in ("H01", "B12", "B02", "A10", "A9", "A_extra", "A01"):
+        (tracks / f"{name}_record.json").write_text("{}")
+    # A9 is the canonical A09; a name that is no well position follows every well
+    assert clean_memo.record_wells(tmp_path) == ["A01", "A09", "A10", "B02", "B12", "H01", "A_extra"]
 
 
 # ── the page's groups and the store ──────────────────────────────────────────────────────────────────────

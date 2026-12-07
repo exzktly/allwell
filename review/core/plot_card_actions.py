@@ -88,6 +88,7 @@ _CARDS = (
     ("_heatmap_card", "heatmap.png"),
     ("_sp_card", "spatial.png"),
     ("_nw_card", "nanowells.png"),
+    ("_tr_card", "tracking.png"),
     ("_nw_detail_card", "nanowell_detail.png"),
     ("_nw_strip_card", "nanowell_crops.png"),
     ("_nw_popout_card", "nanowell_over_time.png"),

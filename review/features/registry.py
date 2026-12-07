@@ -1312,9 +1312,7 @@ def _features() -> list[FeatureDescriptor]:
             redraw=_redraw_tracking,
             view_state_io=_tracking_view_state_io,
             per_well_selection=True,
-            # Scatter's *Show track* button and anything else that opens a cell's track reach the page through these.
-            services={"tracking.show_track": _svc_tracking("show_track"),
-                      "tracking.track_of": _svc_tracking("track_of")},
+            # The services tracking.show_track and tracking.track_of are declared here by K5, with their functions.
         ),
         # smFISH is not an image viewer: it sweeps and sets the spot-count
         # threshold that Apply to All writes into the CSVs (``smFISH_Thresh``),

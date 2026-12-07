@@ -5,7 +5,8 @@ Read by the Properties sidebar through this feature's ``FeatureDescriptor.style_
 ``tests/test_every_properties_figure_declares_its_facets.py`` holds the declaration to the vocabulary and, for the
 facets a PlotState field carries, to which feature packages read that field.
 
-The page's five views share one figure (the Table view draws none). The Lineage view alone draws a colour bar, the
+The page's five views share one figure (the Table view draws none). No view draws a colour bar until the Lineage view's colour-by does (J6/J11 then move ``colour_limits``
+to ``has``); the
 Lineage and Table views have no log-scale axes, and the Table view has no figure at all.
 """
 
@@ -14,17 +15,17 @@ from __future__ import annotations
 from review.domain.style_facets import UNIVERSAL, FigureFacets
 from review.features.tracking.state import VIEWS
 
-_COLOUR_BAR = "Only the Lineage view draws a colour bar."
+_COLOUR_BAR = "No view draws a colour bar yet; the Lineage view's colour-by will, and moves this facet to has."
 _NO_LOG = "This view's axes are time and branch position."
 _NO_FIGURE = "The Table view draws no figure."
 
 #: Facets withheld from the views that do not draw them, each with its reason.
 _VIEW_WITHHELD = {
-    "traces": {"colour_limits": _COLOUR_BAR},
+    "traces": {},
     "lineage": {"log_axes": _NO_LOG},
-    "divisions": {"colour_limits": _COLOUR_BAR},
-    "motility": {"colour_limits": _COLOUR_BAR},
-    "table": {"colour_limits": _COLOUR_BAR, "log_axes": _NO_LOG, "legend": _NO_FIGURE, "line_marks": _NO_FIGURE,
+    "divisions": {},
+    "motility": {},
+    "table": {"log_axes": _NO_FIGURE, "legend": _NO_FIGURE, "line_marks": _NO_FIGURE,
               "point_marks": _NO_FIGURE, "axis_limits": _NO_FIGURE},
 }
 
@@ -33,8 +34,9 @@ def style_facets() -> dict[str, FigureFacets]:
     """``{figure attribute: what it has}`` for every figure this feature draws that Properties opens on."""
     return {
         "_tr_fig": FigureFacets(
-            has=UNIVERSAL | {"axis_limits", "legend", "line_marks", "point_marks", "colour_limits", "log_axes"},
+            has=UNIVERSAL | {"axis_limits", "legend", "line_marks", "point_marks", "log_axes"},
             lacks={
+                "colour_limits": _COLOUR_BAR,
                 "scatter_density": "Density colouring and gates belong to the per-cell scatter alone.",
                 "cell_values": "The cell number format is the heat map's; this figure prints no cell values.",
                 "colour_mode": "The Colours modes are the Line, Bar and Response renderers'; a track takes its "

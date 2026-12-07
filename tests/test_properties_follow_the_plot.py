@@ -123,6 +123,7 @@ _EXPECTED_SECTIONS = {
     "_nw_fig": ["Profile & format", "Beeswarm", "Axes", "Legend", "Lines & markers", "Grid", "Limits & scale",
                 "Layout"],
     "_mv_fig": ["Profile & format", "Axes", "Legend", "Grid", "Limits & scale", "Layout"],
+    "_tr_fig": ["Profile & format", "Axes", "Legend", "Lines & markers", "Grid", "Limits & scale", "Layout"],
 }
 
 

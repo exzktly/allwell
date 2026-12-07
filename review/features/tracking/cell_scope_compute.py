@@ -22,11 +22,21 @@ def cell_scope(ctx) -> CellScope | None:
     """
     from review.data.data_loading import plot_group_well_lists
 
+    st = ctx.state.feature_slice("tracking")
+    held = (st.data or {}) if st is not None else {}
+
+    def usable(well: str) -> bool:
+        # the page's own collection has judged the wells it shows; one it has not (a hidden page, a selection that
+        # has not landed) is read here, which is the memoised read the page itself would make
+        data = held.get(well)
+        status = data.status if data is not None else collect.well_status(track_join.load_for(ctx, well))
+        return status.kind == "usable"
+
     wells = tuple(
         (name, well)
         for name, members, _rset in plot_group_well_lists(ctx, fallback_to_all=False)
         for well in members
-        if collect.well_status(track_join.load_for(ctx, well)).kind == "usable"
+        if usable(well)
     )
     if not wells:
         return None

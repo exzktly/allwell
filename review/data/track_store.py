@@ -570,7 +570,7 @@ def clear_memo(keep: str | Path | None = None) -> None:
 
 
 def record_wells(out_dir: Path | str) -> list[str]:
-    """The wells that have a record file in ``<out_dir>/tracks``, as canonical labels in name order.
+    """The wells that have a record file in ``<out_dir>/tracks``, as canonical labels in plate order (a name that is no well position last).
 
     One directory listing and nothing is read: the Tracking page asks it whether a dataset was tracked at all, and
     which wells were, before any well's tracks are loaded. A folder that cannot be listed has none.
@@ -580,7 +580,14 @@ def record_wells(out_dir: Path | str) -> list[str]:
     except OSError:
         return []
     labels = (canonical_well_label(n[: -len(_RECORD_SUFFIX)]) or n[: -len(_RECORD_SUFFIX)] for n in names)
-    return sorted(set(labels))
+    return sorted(set(labels), key=_plate_order)
+
+
+def _plate_order(label: str) -> tuple:
+    """Plate-reading order (row, then column number) for a canonical well label; any other name follows, by name."""
+    if canonical_well_label(label) == label:
+        return (0, label[0], int(label[1:]), label)
+    return (1, "", 0, label)
 
 
 def take_unreported(out_dir: Path | str, well: str) -> str | None:

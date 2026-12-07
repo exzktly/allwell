@@ -7680,7 +7680,7 @@ editor calls to refuse an operation before saving it (§5.12 item 4).
    is projected when it is next read.
 5. `controller.tr_refresh_well(ctx, well)` (§9.7), which recomputes the
    page's data for the well, keeps the focus when the focused track
-   still exists (calling the viewer's `set_track` again), clears it
+   still exists (calling the viewer's `set_track` with `reload=True`), clears it
    otherwise, and redraws.
 6. Returns `load_well_tracks(out_dir, well, schema=…, sep=…)
    .edit_report`, the report of the store's rebuilt entry. A caller that

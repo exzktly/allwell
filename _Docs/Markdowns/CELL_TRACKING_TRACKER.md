@@ -3682,8 +3682,11 @@ manifest lacks, and a host without the file could not import
 *The lock.* Move `pipeline/nanowell_tiles.py::_one_copy_at_a_time` into
 `pipeline/file_lock.py` as the context-manager class
 `exclusive_file_lock(path, *, give_up=None, poll_s=0.5)`. It takes the lock
-file's full path (the nanowell caller passes
-`folder / ".allwell_archive_copy.lock"`, the name it uses now). `fcntl` is
+file's full path. `pipeline/nanowell_tiles.py` imports it and its two
+`with _one_copy_at_a_time(folder):` uses become
+`with exclusive_file_lock(Path(folder) / ".allwell_archive_copy.lock"):`,
+the same lock file as now; the old class is deleted, with no alias left
+behind. `fcntl` is
 imported inside `__enter__`, never at module level, and where the import
 fails the class does nothing and reports the lock as held, as the existing
 helper does. With `give_up=None` it blocks on `flock(LOCK_EX)`, which is the
@@ -3756,8 +3759,9 @@ A second well's files and a staging file of its own in `tracks/`
 suspended `A1`. (4) Spies on `release_cellpose_gpu_cache` and
 `subprocess.Popen` record the release first. (5)
 `tests/test_nanowell_tiles.py`, which enters `tiles._one_copy_at_a_time`
-directly, is changed to enter the moved class through the name
-`nanowell_tiles` now uses and still passes (run it by name; it is in a
+directly, is changed to enter
+`pipeline.file_lock.exclusive_file_lock(folder / ".allwell_archive_copy.lock")`
+and still passes (run it by name; it is in a
 nanowell roster). *Break
 it:* remove the lock, test 1 interleaves; return `"failed"` for a
 subprocess terminated by a suspend, test 2's no-seal assertion fails;
@@ -3807,8 +3811,16 @@ i/n" until its `track` stage arrives.
 passes it to `reset`, and its caller in `analyze/run_spec.py` passes
 `tracking=bool(str(spec.opts.get("track") or "").strip())`.
 `_apply_progress_event` handles `well_track` by calling
-`set_well_tracking`; `("stage", "track")` and `("well_stage", (well,
-"track"))` need no new branch.
+`set_well_tracking`, and `well_track` joins `_COMPUTE_PHASE_EVENTS` in
+`analyze/progress.py`, since a tracking tick is the run computing.
+`("stage", "track")` and `("well_stage", (well, "track"))` need no new
+branch: `set_well_stage` treats `track` as it treats every completed stage,
+which includes dropping the well from the active set
+(`widgets/run_dashboard.py::set_well_stage`); the well's done line follows
+at once and settles it. A test asserts that sequence on the real dashboard:
+after `set_well_stage("A1", "active")`, `set_well_stage("A1", "track")` and
+the done event, the well is counted once under Tracking, once under
+Process, and is not in the active set.
 
 *Tests:* `tests/test_track_progress.py` (fast lane; these assert what
 reached state, so they are behaviour and do not join `UI_LANE_FILES`). (1)
@@ -3843,8 +3855,14 @@ step without touching the regex, test 1 fails; add `"track"` to
 *The run's flag.* `_RemoteRun` holds no argument list; what it knows of
 one is the boolean `nanowell`. It gains `tracked: bool = False` beside
 that field, with a comment saying it means `--track` was on the run's
-arguments, and `services/remote_runner.py` sets it where it sets
-`nanowell`, in the same call: `tracked="--track" in pipeline_argv`. Every
+arguments, and it is set at each of the three places a `_RemoteRun` is
+built, beside `nanowell=` and in the same call, as
+`tracked="--track" in pipeline_argv`: `services/remote_runner.py`,
+`services/remote_process.py` (batched runs) and
+`services/remote_recover.py` (recovered runs). A test builds a run through
+each of the three paths with `--track` in the arguments and asserts
+`run.tracked`; missing one would leave that kind of run never fetching or
+deleting its track files. Every
 "the run is tracked" below is `run.tracked`.
 
 `track_file_names(well) -> tuple[str, str, str, str]` returns the names of
@@ -4454,7 +4472,14 @@ empty string for text). An `untracked` or `unreadable` well gets the same
 columns, all empty, so every page can rely on the columns existing. The
 projector does no file reading of its own.
 
-*Registration.* `_register_cache_projectors` gains a `registry` parameter
+*Registration and its test seam.* This row lands before J1 creates the
+`Tracking` descriptor, so its tests do not rely on one existing: they
+build the registry with `build_feature_registry()` and call
+`_register_cache_projectors(registry)` with a stand-in whose
+`get("Tracking")` returns a non-`None` object for the registered case and
+`None` for the absent case, then assert the projector list. Until J1
+lands, the app itself therefore registers no track projector, which is
+correct: there is no page yet. `_register_cache_projectors` gains a `registry` parameter
 (its one call site, inside `build_feature_registry`, has the registry in
 scope) and registers the projector only when `registry.get("Tracking")`
 is not `None`, through `_lazy_projector("review.data.track_join",
@@ -4554,11 +4579,13 @@ timepoint labels into hours, inside the Nanowells feature
 (`review/features/nanowell/collect.py`). Tracking may not import another
 removable feature, so the four Qt-free helpers move to
 `review/domain/acquisition_time.py` under public names —
-`record_candidates(data_dir)` (the record at `data_dir/in/` and at
-`data_dir.parent/in/`), `parse_start(text)`, `recorded_hours(record,
-timepoints) -> (dict, why)` and `label_hours(timepoints) -> dict` — with
-bodies unchanged, and the nanowell module imports them and keeps its
-private names as aliases so none of its callers or tests change. Add
+`record_candidates` (today `_record_candidates`: the record at
+`data_dir/in/` and at `data_dir.parent/in/`), `parse_start` (today
+`_start`), and `recorded_hours` and `label_hours` under the names they
+already have — each with its signature and body unchanged, read from the
+file rather than from this row. The nanowell module imports the four and
+binds `_record_candidates` and `_start` to the moved functions so none of
+its callers or tests change. Add
 `read_acquisition_record(data_dir) -> (record | None, why)`, which tries
 the candidates in order with `util.acquisition_record.read_record_file`
 and turns `AcquisitionRecordError` into `(None, "the acquisition record

@@ -582,10 +582,14 @@ def test_the_store_reads_and_writes_the_state_and_collects_again(qtbot, tmp_path
     ds = _build(tmp_path)
     ctx, _window, _frame, _bands = build_page(qtbot, "Tracking", ds.out_dir)
     store = TrackingStore(ctx)
-    seen = []
+    seen, drawn = [], []
     monkeypatch.setattr(controller, "tr_recompute", lambda c: seen.append(c))
-    store.write("min_steps", 5)
-    assert ctx.state.feature_slice("tracking").min_steps == 5 and store.read("min_steps") == 5 and seen == [ctx]
+    monkeypatch.setattr(controller, "tr_redraw", lambda c: drawn.append(c))
+    store.write("channel", "GFP")                       # another column: the wells are read again
+    assert ctx.state.feature_slice("tracking").channel == "GFP" and seen == [ctx] and drawn == []
+    store.write("min_steps", 5)                         # a choice among what was collected: only the drawing
+    assert ctx.state.feature_slice("tracking").min_steps == 5 and store.read("min_steps") == 5
+    assert seen == [ctx] and drawn == [ctx]
     ctx.state.feature_slice("tracking").view = "nonsense"
     assert store.view == "traces"
 
@@ -676,3 +680,22 @@ def test_saving_and_restoring_a_page_puts_the_whole_configuration_back(qtbot, tm
     assert ctx.widgets.get("_tr_view_bar").currentIndex() == 1
     apply_tracking(ctx, {})                              # an empty block restores nothing
     assert st.view == "lineage"
+
+
+def test_the_page_draws_track_one_as_a_line_of_its_twelve_values(qtbot, tmp_path, clean_memo):
+    """The test carried from row J1: the drawn line's ``gid`` and its y data, 101 to 211."""
+    from review.data.metric_labels import METRIC_KEY_TO_LABEL
+    from review.features.tracking import controller
+
+    tracked = _build(tmp_path)
+    ctx = build_page(qtbot, "Tracking", tracked.out_dir)[0]
+    ctx.window.show()
+    qtbot.waitExposed(ctx.window)
+    st = ctx.state.feature_slice("tracking")
+    st.channel, st.metric, st.min_steps = "GFP", METRIC_KEY_TO_LABEL["mean_intensity"], 0
+    _select(ctx, "A01")
+    _collected(qtbot, ctx)
+    controller.tr_redraw(ctx)
+    lines = {ln.get_gid(): ln for ax in ctx.widgets.get("_tr_fig").axes for ln in ax.get_lines()}
+    assert "track:A01:1" in lines, sorted(g for g in lines if g)
+    assert lines["track:A01:1"].get_ydata().tolist() == [101 + 10 * i for i in range(12)]

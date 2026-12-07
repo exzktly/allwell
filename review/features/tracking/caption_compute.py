@@ -114,3 +114,102 @@ def group_label_line(group: GroupCoverage) -> str | None:
     ``0 of <b> wells``.
     """
     return f"{group.drawn} of {group.total} wells" if 0 < group.drawn < group.total else None
+
+
+# --- The Traces view -------------------------------------------------------------------------------------------
+
+
+def plural(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def length_text(steps: int, interval_hours: float | None) -> str:
+    """A length of time as the *Shortest track* box shows it: ``2.0 h`` when the interval is known, else ``4 frames``."""
+    if interval_hours is None:
+        return plural(steps, "frame")
+    return f"{steps * interval_hours:.1f} h"
+
+
+def _left_out_sentence(counts: dict, *, short_text: str) -> str | None:
+    parts = [(counts["one_frame"], "one frame long"), (counts["short"], f"shorter than {short_text}"),
+             (counts["no_birth"], "with no birth in the movie"),
+             (counts["not_whole_movie"], "not spanning the whole movie"),
+             (counts["excluded"], "with no included cell")]
+    shown = [f"{n} {text}" for n, text in parts if n]
+    if not shown:
+        return None
+    return f"{plural(sum(n for n, _t in parts), 'track')} left out: {', '.join(shown)}."
+
+
+def _wells_n(group_sizes: list[int]) -> str:
+    low, high = min(group_sizes), max(group_sizes)
+    return f"{low} to {high} wells" if low != high else plural(low, "well")
+
+
+def traces_caption(counts: dict, *, cover: Coverage | None, group_sizes: list[int], x_mode: str, short_text: str,
+                   min_tracks_for_mean: int, show_tracks: bool = True, show_band: bool = True) -> list[str]:
+    """The Traces figure's caption, one string per line: the warning about wells not drawn first (row J3's
+    :func:`partial_caption`), how many tracks are drawn, how many were left out and why, what the marks are and, in
+    "since birth", what that axis does to the means.
+
+    *counts* is ``TracesData.counts``, *group_sizes* the number of usable wells of each drawn group and *short_text*
+    the shortest track as the box shows it (:func:`length_text`). A mark the Display page has switched off is not
+    described: with single tracks off the caption says none is drawn, and with the band off it says nothing of one.
+    """
+    lines: list[str] = []
+    warning = partial_caption(cover) if cover is not None else None
+    if warning:
+        lines.append(warning)
+    kept, drawn = counts["kept"], counts["drawn"]
+    lines_drawn = show_tracks and drawn > 0
+    if kept == 0:
+        lines.append("No track is drawn.")
+    elif not show_tracks:
+        lines.append(f"No single track is drawn: single tracks are switched off. The means use all {kept}.")
+    elif drawn == 0:
+        lines.append(f"No single track is drawn: the most lines drawn is 0. The means use all {kept}.")
+    elif drawn >= kept:
+        lines.append(f"All {plural(kept, 'track')} drawn.")
+    else:
+        lines.append(f"{drawn} of {plural(kept, 'track')} drawn: a random sample that stays the same on a redraw. "
+                     f"The means use all {kept}.")
+    left = _left_out_sentence(counts, short_text=short_text)
+    if left:
+        lines.append(left)
+    if group_sizes:
+        parts = [f"Thick line: the mean of the group's well means (n = {_wells_n(group_sizes)})."]
+        if show_band:
+            if all(n == 1 for n in group_sizes):
+                parts.append("One well: no spread.")
+            elif any(n == 1 for n in group_sizes):
+                parts.append("Band: ± SD across wells; one well: no spread.")
+            else:
+                parts.append("Band: ± SD across wells.")
+        if lines_drawn:
+            parts.append("Thin lines: single tracks.")
+        lines.append(" ".join(parts))
+    if x_mode == "since_birth":
+        lines.append("Time since birth starts each track at the division that made it. A mean stops where fewer "
+                     f"than {min_tracks_for_mean} tracks of a well remain.")
+    return lines
+
+
+def traces_status(cover: Coverage, *, timepoints: int, hours: float | None, tracks: int, lineages: int) -> str:
+    """The Traces status line: the wells clause (:func:`wells_clause`), the timepoints and the hours they span (frames
+    when the hours are unknown), the tracks and lineages, and the hint that a click follows a cell."""
+    span = (f"{plural(timepoints, 'timepoint')}, 0 to {round(hours, 1):g} h" if hours is not None
+            else plural(timepoints, "frame"))
+    return " · ".join([wells_clause(cover), span, f"{plural(tracks, 'track')} in {plural(lineages, 'lineage')}",
+                       "Click a line to follow that cell"])
+
+
+def panel_sub(wells: int, tracks: int) -> str:
+    """The line under a Traces panel's group name: ``3 wells · 177 tracks`` (``1 well``, ``1 track``)."""
+    return f"{plural(wells, 'well')} · {plural(tracks, 'track')}"
+
+
+def traces_x_label(x_mode: str, hours_known: bool) -> str:
+    """The Traces x axis: hours when the movie's hours are known, else the timepoint index."""
+    if x_mode == "since_birth":
+        return "Time since birth (h)" if hours_known else "Frames since birth"
+    return "Time (h)" if hours_known else "Frame"

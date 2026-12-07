@@ -82,6 +82,47 @@ def _nanowell_quiet(monkeypatch):
     monkeypatch.setattr(nwc, "redraw_detail", lambda *a, **k: None)
 
 
+def _tracking_page(qtbot, tmp_path):
+    from tests._minimal_shell import build_page
+    from tests.fixtures.tracked_dataset import build_tracked_dataset
+
+    from review.features.tracking import collect
+
+    ds = build_tracked_dataset(tmp_path / "ds", wells=("A01", "A02"), fovs=("001",), gap_fov=None)
+    ctx = build_page(qtbot, "Tracking", ds.out_dir)[0]
+    ctx.window.show()
+    qtbot.waitExposed(ctx.window)
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    # collected here, in line, so the walk's own quiet patch (which stops every write collecting) is no obstacle
+    ctx.state.feature_slice("tracking").data = collect.collect_wells(ctx, ["A01", "A02"], "gfp_mean_intensity")
+    return ctx
+
+
+def _tracking_views(ctx):
+    """One view per entry of ``state.VIEWS`` (the Traces view offers the controls, the others none yet), and the Traces
+    view again over a dataset with no shape features: the walk writes each Channel's last entry, and for a shape
+    feature the Property is greyed, so it is only offered where the last entry is a real channel."""
+    from review.features.tracking.state import VIEWS
+
+    st = ctx.state.feature_slice("tracking")
+    shapes = list(ctx.state.channel.shape_features)
+
+    def show(view, with_shapes=True):
+        st.view, st.channel, st.metric = view, "", ""
+        ctx.state.channel.shape_features = list(shapes) if with_shapes else []
+        ctx.widgets.get("_tr_refresh_controls")()
+    return [(view, (lambda v=view: show(v))) for view in VIEWS] + [
+        ("traces, no shape features", lambda: show("traces", with_shapes=False))]
+
+
+def _tracking_quiet(monkeypatch):
+    """Each write collects again or redraws the figure, which is none of what the walk measures."""
+    from review.features.tracking import controller
+
+    monkeypatch.setattr(controller, "tr_recompute", lambda *a, **k: None)
+    monkeypatch.setattr(controller, "tr_redraw", lambda *a, **k: None)
+
+
 def _distribution_page(qtbot, tmp_path):
     from tests._minimal_shell import build_page
     from tests.fixtures.mini_dataset import build_mini_dataset
@@ -884,6 +925,8 @@ SPEC_PAGES = {
         _image_table_output_page, _image_table_output_views,
         lambda ctx: ctx.widgets.get("_image_table_output_binder")),
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder, _nanowell_quiet),
+    "review.features.tracking.controls": (_tracking_page, _tracking_views,
+                                          lambda ctx: ctx.widgets.get("_tr_binder"), _tracking_quiet),
     "review.features.distribution.controls": (_distribution_page, _distribution_views,
                                               lambda ctx: ctx.widgets.get("_distribution_binder")),
     "review.features.scatter.controls": (_scatter_page, _scatter_views,

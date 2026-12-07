@@ -185,3 +185,26 @@ def test_a_selected_well_not_yet_read_is_not_reported_as_having_no_tracks(qtbot,
     assert controller.page_coverage(ctx) is None
     controller.tr_redraw(ctx)
     assert notice.isHidden()                                        # the old notice is not left saying "1 of 2"
+
+
+
+def _caption_texts(ctx):
+    texts = ctx.widgets.get("_tr_fig").texts
+    return [t.get_text() for t in sorted((t for t in texts if (t.get_gid() or "").startswith("caption:")),
+                                         key=lambda t: t.get_gid())]
+
+
+def test_the_drawn_figure_names_the_well_it_left_out_first(qtbot, tmp_path, clean_memo):
+    """The test carried from row J3: B01 failed, A01 and A02 are drawn, and the figure, its first caption line and the
+    status line all say which well was left out."""
+    ctx = _page(qtbot, tmp_path, failed=("B01",))
+    _select_and_collect(qtbot, ctx, "A01", "A02", "B01")
+    ctx.window.show()
+    from review.features.tracking import controller
+    controller.tr_redraw(ctx)
+    assert _caption_texts(ctx)[0] == "1 of 3 selected wells are not drawn: B01 (tracking failed (out of memory))."
+    assert ctx.widgets.get("_tr_status").text().startswith("2 of 3 selected wells in 3 groups")
+    gids = [ln.get_gid() for ax in ctx.widgets.get("_tr_fig").axes for ln in ax.get_lines()]
+    assert any(g.startswith("track:A01:") for g in gids) and any(g.startswith("track:A02:") for g in gids)
+    assert not any("B01" in g for g in gids)
+    assert len(ctx.widgets.get("_tr_fig").axes) == 2                                         # B01's group has nothing to draw

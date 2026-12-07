@@ -21,7 +21,7 @@ from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
 from ui.controls.binding import Binder
-from ui.controls.build import render_band
+from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
 from widgets.notice import ATTENTION, Notice
 
@@ -92,11 +92,13 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
 
     binder = Binder(controls.TrackingStore(ctx))
     reg.register("_tr_binder", binder)
-    render_band(band, controls.SPECS, binder, registry=reg)
+    render_band(band, [s for s in controls.SPECS if s.place.home == "band"], binder, registry=reg)
 
     # The Display page: the Appearance controls of the views are laid out in it, as the Nanowells page lays out its own.
     display_btn, _display_panel, display_lay = make_popover_button("Display", band, ctx=ctx, root=True)
     display_btn.setToolTip("How the open view draws what was computed.")
+    render_rows(ColumnRows(_display_panel, display_lay),
+                [s for s in controls.SPECS if s.place.home == "appearance"], binder, registry=reg)
     display_lay.addStretch(1)
 
     # The band's actions, in order: Correct tracks, the Share menu, Display, Style, then the three fixed buttons.

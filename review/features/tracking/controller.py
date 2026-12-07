@@ -157,6 +157,87 @@ def tr_redraw(ctx) -> None:
         return
     _refresh_empty(ctx)
     _refresh_notice(ctx)
+    _draw_view(ctx)
+
+
+def _draw_view(ctx) -> None:
+    """Draw the open view into the card's figure and say what it shows on the status line. A view with nothing to draw
+    (the page's empty state is showing, or its tracks are still being read) leaves the figure as it is."""
+    st = _state(ctx)
+    if st.view == "traces":
+        _draw_traces(ctx, st)
+        return
+    if st.view != "table":
+        st.summary = ""                       # the other views are drawn by their own rows
+        refresh_status(ctx)
+
+
+
+def _hours_known(data: dict, wells) -> bool:
+    return all(data[w].hours is not None for w in wells if data[w].status.kind == "usable")
+
+
+def _say_nothing(ctx, st, fig=None, canvas=None) -> None:
+    """The view has nothing to draw: the status line says nothing either, and a figure (when given) is emptied."""
+    st.summary = ""
+    refresh_status(ctx)
+    if fig is not None:
+        fig.clear()
+        st.hits = []
+        canvas.draw_idle()
+
+
+def _draw_traces(ctx, st) -> None:
+    """Collect-free: the Traces view from ``state.data``, through :func:`traces_compute.collect_traces` and
+    :func:`renderer.draw_traces`, ending with the style pass. Only the page's wells that have been read are drawn, so a
+    well no longer chosen is gone at once and one just chosen is added when its tracks land."""
+    from review.core.plot_style import apply_export_style_to_current
+    from review.data.metric_labels import value_column_label
+    from review.features.tracking import renderer, traces_compute
+    from review.features.tracking.controls import TrackingStore
+
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    if fig is None or canvas is None or st.data is None:
+        return _say_nothing(ctx, st)
+    if tracking_empty_reason(ctx) is not None:
+        return _say_nothing(ctx, st, fig, canvas)
+    page_groups = []
+    for g in collect.selection_groups(ctx):
+        held = tuple(w for w in g.wells if w in st.data)
+        if held:
+            page_groups.append(collect.Group(g.name, g.colour, held))
+    if not page_groups:
+        return _say_nothing(ctx, st, fig, canvas)
+    cover = caption_compute.coverage(page_groups, {w: st.data[w].status for g in page_groups for w in g.wells})
+    groups = [(g.name, list(g.wells)) for g in page_groups]
+    store = TrackingStore(ctx)
+    interval = store.interval_hours
+    data = traces_compute.collect_traces(
+        st.data, groups, x_mode=st.x_mode, tracks=st.tracks, min_steps=store.min_steps, max_lines=st.max_lines,
+        focus=st.focus)
+    drawn_from = [st.data[w] for _n, ms in groups for w in ms if st.data[w].status.kind == "usable"]
+    column = drawn_from[0].column if drawn_from else ""
+    hours_known = _hours_known(st.data, [w for _n, ms in groups for w in ms])
+    labels = renderer.TraceLabels(
+        x=caption_compute.traces_x_label(st.x_mode, hours_known), y=value_column_label(column),
+        caption=tuple(caption_compute.traces_caption(
+            data.counts, cover=cover, group_sizes=[len(data.group_wells[n]) for n, _w in groups
+                                                     if n in data.group_wells],
+            x_mode=st.x_mode, short_text=caption_compute.length_text(store.min_steps, interval),
+            min_tracks_for_mean=traces_compute.MIN_TRACKS_FOR_MEAN, show_tracks=st.show_tracks,
+            show_band=st.show_band)),
+        warns=bool(cover.left_out),
+        group_lines={g.name: caption_compute.group_label_line(g) for g in cover.groups})
+    options = renderer.TraceOptions(st.panels, st.show_tracks, st.show_well_means, st.show_band)
+    st.hits = renderer.draw_traces(fig, data, groups, colours={g.name: g.colour for g in page_groups},
+                                   labels=labels, options=options, focus=st.focus)
+    apply_export_style_to_current(ctx, fig, canvas)
+    canvas.draw_idle()
+    totals = traces_compute.selection_totals(st.data, groups)
+    st.summary = caption_compute.traces_status(
+        cover, timepoints=totals.timepoints, hours=totals.hours if hours_known else None,
+        tracks=totals.tracks, lineages=totals.lineages)
+    refresh_status(ctx)
 
 
 def _landed(ctx) -> None:
@@ -182,8 +263,12 @@ def tr_recompute(ctx) -> None:
         _landed(ctx)
         return
 
+    from review.features.tracking.controls import chosen
+
+    column = chosen(ctx).column
+
     def job():
-        return collect.collect_wells(ctx, wells)
+        return collect.collect_wells(ctx, wells, column)
 
     def done(result) -> None:
         if request != st.request or _page_deleted(ctx):

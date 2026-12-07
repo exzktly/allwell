@@ -12,11 +12,11 @@ own them; this module builds the places they go.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedWidget, QTabBar, QTableWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget
 
 from review.features.export.service import export_cell_data_from
 from review.features.tracking import controller as trc
-from review.features.tracking import controls, renderer
+from review.features.tracking import controls, renderer, table_view
 from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
@@ -68,6 +68,12 @@ def build_view_bar(ctx, view: str) -> QTabBar:
     ctx.widgets.register("_tr_view_bar", bar)
     register_page_tabs(ctx.window, "Tracking", bar)
     return bar
+
+
+def _pick_row(ctx, well: str, track_id: int) -> None:
+    """A row the user selected in the Table: focus its track (the track's first timepoint), unless it is already the one."""
+    if ctx.state.feature_slice("tracking").focus != (well, track_id):
+        trc.set_focus(ctx, well, track_id)
 
 
 def build_tracking_tab(ctx, parent: QWidget) -> None:
@@ -130,7 +136,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     apply_plot_card_decorators(ctx, card, "Tracking")
     card.plotThemeChanged.connect(lambda _m: trc.tr_redraw(ctx))
 
-    table = QTableWidget(main)
+    table = table_view.build_table(main, lambda well, track_id: _pick_row(ctx, well, track_id))
     reg.register("_tr_table", table)
 
     stack = QStackedWidget(main)

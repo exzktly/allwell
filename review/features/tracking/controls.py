@@ -71,6 +71,8 @@ def _divisions(s: TrackingStore) -> bool:
     return s.view == "divisions"
 
 
+def _table(s: TrackingStore) -> bool:
+    return s.view == "table"
 def _motility(s: TrackingStore) -> bool:
     return s.view == "motility"
 
@@ -125,6 +127,17 @@ def _shortest_step(s: TrackingStore) -> float:
 def _shortest_places(s: TrackingStore) -> int:
     return 1 if s.interval_hours else 0
 
+
+TABLE_START_OPTIONS = (Option("", "Any start"), Option("first_frame", "First frame"), Option("born", "Born"),
+                       Option("after_gap", "After gap"), Option("appeared", "Appeared"))
+TABLE_FATE_OPTIONS = (Option("", "Any fate"), Option("divided", "Divided"), Option("present_at_end", "Present at end"),
+                      Option("before_gap", "Before gap"), Option("left_field", "Left the field"),
+                      Option("lost", "Lost"))
+TABLE_START_TIP = ("How a track began: in the first frame, born at a division, after a gap in the movie, or appeared "
+                   "with no earlier cell.")
+TABLE_FATE_TIP = ("How a track ended: it divided, was still there at the end of the movie, ended before a gap, left the "
+                  "field, or was lost.")
+TABLE_SEARCH_TIP = "Keep the tracks whose well, track number or lineage number contains this text."
 
 CHANNEL_TIP = "The channel, or the shape feature, whose value each track's line follows."
 PROPERTY_TIP = "What is measured in that channel: the value of each cell at each timepoint."
@@ -186,6 +199,14 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="min_cycle_steps", kind=k.NUMBER, label=_shortest_cycle_label, place=k.band(),
                 bind="min_cycle_steps", minimum=0, maximum=9999, step=_shortest_step, decimals=_shortest_places,
                 visible=_divisions, tooltip=CYCLE_TIP, registry="_tr_min_cycle_steps_spin"),
+    # ── the band: what the Table view lists ──
+    ControlSpec(id="table_start", kind=k.CHOICE, label="Start", place=k.band(), bind="table_start",
+                options=TABLE_START_OPTIONS, visible=_table, tooltip=TABLE_START_TIP, registry="_tr_table_start_cb"),
+    ControlSpec(id="table_fate", kind=k.CHOICE, label="Fate", place=k.band(), bind="table_fate",
+                options=TABLE_FATE_OPTIONS, visible=_table, tooltip=TABLE_FATE_TIP, registry="_tr_table_fate_cb"),
+    ControlSpec(id="table_search", kind=k.TEXT, label="Search", place=k.band(), bind="table_search",
+                placeholder="Well, track or lineage…", commit="change", visible=_table, tooltip=TABLE_SEARCH_TIP,
+                registry="_tr_table_search", extra={"sample": "a01"}),
     # ── the band: what the Motility view is made from (its Shortest track is the Traces view's box) ──
     ControlSpec(id="msd_min_steps", kind=k.NUMBER, label=_shortest_displacement_label, place=k.band(),
                 bind="msd_min_steps", minimum=0, maximum=9999, step=_shortest_step, decimals=_shortest_places,

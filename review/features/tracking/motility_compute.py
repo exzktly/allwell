@@ -21,7 +21,7 @@ hours only when every drawn well has hours (:func:`page_units`), so one figure n
 from __future__ import annotations
 
 import statistics
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -38,21 +38,9 @@ MAX_PATHS = 60
 # --- Units ------------------------------------------------------------------------------------------------------
 
 
-def page_units(wells, *, in_hours: bool) -> dict:
-    """``{well: Units}`` for *wells* (``{well: WellData}``) as one figure shows them.
-
-    Lengths are µm only when every well has a pixel size, and times are hours only when *in_hours* and the well has an
-    interval: otherwise the unit falls back to pixels or frames for every well, so the label over an axis is true of all
-    that is drawn.
-    """
-    use_um = bool(wells) and all(w.units.um_per_px is not None for w in wells.values())
-    out = {}
-    for well, wd in wells.items():
-        u = wd.units
-        hours = u.hours_per_frame if in_hours else None
-        out[well] = replace(u, um_per_px=u.um_per_px if use_um else None, hours_per_frame=hours,
-                            length="µm" if use_um else "px", time="h" if hours is not None else "frame")
-    return out
+# ``page_units`` is the page's one definition (``_units_page``), kept under its old name for this view's
+# callers.
+from review.features.tracking._units_page import page_units  # noqa: E402,F401
 
 
 # --- Tracks, speeds and straightness ----------------------------------------------------------------------------

@@ -15,6 +15,7 @@ from ui.controls.spec import Option
 
 from review.domain.track_time import Interval
 from review.features.tracking._lineage_reads import lineage_value
+from review.features.tracking._units_page import hours_known
 from review.features.tracking.state import VIEWS
 from review.features.tracking.time_compute import resolve_steps
 
@@ -79,7 +80,7 @@ class TrackingReads:
         """The median of the usable wells' frame intervals in the last collection, or ``None`` unless every usable well
         has hours: a figure draws in hours only then (the controller's ``_hours_known``), so the boxes' unit follows it."""
         usable = [w for w in (self.st.data or {}).values() if w.status.kind == "usable"]
-        if any(w.hours is None for w in usable):
+        if not hours_known(usable):
             return None
         hours = [w.interval.hours for w in usable if getattr(w.interval, "hours", None) is not None]
         return statistics.median(hours) if hours else None

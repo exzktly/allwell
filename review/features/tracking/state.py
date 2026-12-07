@@ -29,6 +29,11 @@ PANELS = ("per_group", "together")
 #: What colours a Lineage branch.
 COLOUR_BY = ("measurement", "none")
 
+#: What the Table view's Start and Fate filters keep: ``""`` is every track, the rest are the per-track table's own
+#: ``start`` and ``fate`` values.
+TABLE_STARTS = ("", "first_frame", "born", "after_gap", "appeared")
+TABLE_FATES = ("", "divided", "present_at_end", "before_gap", "left_field", "lost")
+
 #: The fields that are not settings (see the module docstring).
 _NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary"})
 
@@ -137,8 +142,8 @@ class TrackingState:
             min_cycle_steps=_whole(d.get("min_cycle_steps"), fresh.min_cycle_steps),
             msd_min_steps=_whole(d.get("msd_min_steps"), fresh.msd_min_steps),
             max_lag_steps=_whole(d.get("max_lag_steps"), fresh.max_lag_steps),
-            table_start=_text(d.get("table_start"), fresh.table_start),
-            table_fate=_text(d.get("table_fate"), fresh.table_fate),
+            table_start=_one_of(d.get("table_start"), TABLE_STARTS, fresh.table_start),
+            table_fate=_one_of(d.get("table_fate"), TABLE_FATES, fresh.table_fate),
             table_search=_text(d.get("table_search"), fresh.table_search),
             focus=_pair(d.get("focus"), fresh.focus),
             frame=d["frame"] if isinstance(d.get("frame"), str) else fresh.frame,

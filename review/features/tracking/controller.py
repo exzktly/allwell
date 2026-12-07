@@ -14,10 +14,15 @@ import logging
 import math
 from pathlib import Path
 
+from review.core.csv_export import write_csv_rows
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
-from review.features.tracking import caption_compute, collect, divisions_compute, renderer, traces_compute
+from review.features.tracking import (
+    caption_compute, collect, divisions_compute, renderer, table_compute, table_view, traces_compute,
+)
 from review.features.tracking._lineage_page import plan_lineage
+from review.features.tracking import _units_page as units_page
+from review.features.tracking._table_page import plan_table
 from review.features.tracking._motility_page import plan_motility
 from review.features.tracking._page_reads import TrackingReads, chosen
 from review.features.tracking.state import VIEWS, TrackingState
@@ -179,6 +184,9 @@ def _draw_view(ctx) -> None:
     if st.view == "divisions":
         _draw_divisions(ctx, st)
         return
+    if st.view == "table":
+        _draw_table(ctx, st)
+        return
     if st.view == "motility":
         _draw_motility(ctx, st)
         return
@@ -189,7 +197,8 @@ def _draw_view(ctx) -> None:
 
 
 def _hours_known(data: dict, wells) -> bool:
-    return all(data[w].hours is not None for w in wells if data[w].status.kind == "usable")
+    """Whether the figure is drawn in hours: every usable one of *wells* has hours (``_units_page.hours_known``)."""
+    return units_page.hours_known(data[w] for w in wells)
 
 
 def _say_nothing(ctx, st, fig=None, canvas=None) -> None:
@@ -335,6 +344,22 @@ def _draw_divisions(ctx, st) -> None:
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = caption_compute.divisions_status(cover, divisions=data.divisions)
+    refresh_status(ctx)
+
+
+def _draw_table(ctx, st) -> None:
+    """The Table view from ``state.data``: the rows of :func:`_table_page.plan_table`, the focused track's row selected,
+    and the status line from the table's counts. With nothing to list the table is emptied and the status line says
+    nothing."""
+    table = ctx.widgets.get_or_none("_tr_table")
+    if table is None:
+        return _say_nothing(ctx, st)
+    plan = plan_table(ctx, st) if tracking_empty_reason(ctx) is None else None
+    table_view.fill_table(table, plan)
+    if plan is None:
+        return _say_nothing(ctx, st)
+    table_view.sync_selection(table, st.focus)
+    st.summary = table_compute.status_text(plan)
     refresh_status(ctx)
 
 
@@ -545,6 +570,14 @@ def clear_focus(ctx) -> None:
 
 
 def export_track_table(ctx) -> None:
-    """Share ▸ Save track table…: writes what the Table view lists. The Table view is not drawn yet, so there is
-    nothing to write, and the page says so rather than offering a file that is empty."""
-    ctx.notify.set_status("The Table view does not list any tracks yet, so there is no track table to save.")
+    """Share ▸ Save track table…: writes the Table view's header and rows, with its current filters, through the shared
+    CSV dialog. Offered on every view, so it builds the table itself (:func:`_table_page.plan_table`) and does not read
+    the widget; with no table, or none that the filters keep, it says so and opens no dialog."""
+    st = _state(ctx)
+    plan = plan_table(ctx, st) if st is not None and tracking_empty_reason(ctx) is None else None
+    if plan is None:
+        ctx.notify.set_status("There are no tracks to save: none of the selected wells has tracks that are read.")
+    elif not plan.rows:
+        ctx.notify.set_status("No track matches the Table's filters, so there is no track table to save.")
+    else:
+        write_csv_rows(ctx, "tracks", plan.header, plan.rows)

@@ -59,8 +59,8 @@ if write != "none":
         tt_exchange = None
     from pipeline import track_tables as tt
     tt.write_well_tracks(tracks, well, cells, table, record, exchange=tt_exchange)
-if cfg.get("exit", 0) in (0, 3):
-    print(PROGRESS_DONE.format(well=well, k=1, n=1), flush=True)
+if cfg.get("exit", 0) in (0, 3):      # as the real step: k is the number of fields that are `tracked`
+    print(PROGRESS_DONE.format(well=well, k=1 if cfg.get("exit", 0) == 0 else 0, n=1), flush=True)
 sys.exit(cfg.get("exit", 0))
 '''
 
@@ -140,16 +140,24 @@ def test_through_main_the_record_exists_before_the_well_is_sealed(tmp_path, monk
     plate = _plate(tmp_path)
     stub = make_stub(tmp_path)
     real_seal = pm.seal_well_complete
+    real_settings = pm.record_well_settings
     sealed: list[tuple[str, bool]] = []
+    settings: list[tuple[str, bool]] = []
 
     def seal(output_dir, well, **kw):
         sealed.append((well, (Path(output_dir) / "tracks" / f"{well}_record.json").is_file()))
         return real_seal(output_dir, well, **kw)
 
+    def record_settings(output_dir, well, *a, **kw):
+        settings.append((well, (Path(output_dir) / "tracks" / f"{well}_record.json").is_file()))
+        return real_settings(output_dir, well, *a, **kw)
+
     monkeypatch.setattr(pm, "seal_well_complete", seal)
+    monkeypatch.setattr(pm, "record_well_settings", record_settings)
     with caplog.at_level(logging.INFO):
         run_main(monkeypatch, plate, extra=("--track", "greedy", "--track_python", str(stub)))
     assert sealed == [("C01", True)], "the well was sealed before its record existed, or not sealed once"
+    assert settings == [("C01", True)], "the well's settings were recorded before its record existed, or not once"
     texts = [r.getMessage() for r in caplog.records]
     progress = next(i for i, t in enumerate(texts) if t.startswith("Well C01: tracking field 1 of 1"))
     done = next(i for i, t in enumerate(texts) if t.startswith("Well C01") and t.endswith("done."))
@@ -231,7 +239,7 @@ def test_the_options_are_the_documented_dict():
 
 @pytest.mark.parametrize("extra, sentence", [
     (("--nanowell_format", "100um"), "--track cannot be combined with --nanowell_format: nanowell runs are not tracked"),
-    (("--incremental",), "--track cannot be combined with --incremental: an incremental run is not tracked (decision 11)"),
+    (("--incremental",), "--track cannot be combined with --incremental: a run that fills in what is missing adds to wells without running them again, and a well that gained timepoints can only be tracked whole. Choose a full re-run (Redo it), or leave tracking off."),
     (("--track_interval_min", "0"), "--track_interval_min"),
     (("--track_interval_min", "-5"), "--track_interval_min"),
     (("--track_interval_min", "nan"), "--track_interval_min"),
@@ -304,8 +312,8 @@ def test_the_unavailable_warning_is_once_per_process_and_the_info_line_per_well(
     texts = [r.getMessage() for r in caplog.records]
     assert sum(t.startswith("Tracking is not available on this host") for t in texts) == 1
     assert [t for t in texts if t.startswith("Well ") and ": not tracked" in t] == [
-        "Well A1: not tracked (Well A1: tracked 1 of 1 fields).",
-        "Well B2: not tracked (Well B2: tracked 1 of 1 fields)."]
+        "Well A1: not tracked (Well A1: tracked 0 of 1 fields).",
+        "Well B2: not tracked (Well B2: tracked 0 of 1 fields)."]
 
 
 # (9) ---------------------------------------------------------------------------------------------------------------
@@ -354,7 +362,6 @@ def test_an_interpreter_that_cannot_be_run_is_a_failure_and_does_not_raise(tmp_p
     plain.chmod(0o644)
     assert launch(tmp_path, plain) == "failed"
     assert tt.read_record(tmp_path / "out" / "tracks" / "A1_record.json")["not_tracked"]["status"] == "failed"
-    assert launch(tmp_path, tmp_path / "missing") == "failed"
 
 
 def test_a_failure_through_main_still_seals_the_well_and_the_run_exits_cleanly(
@@ -402,3 +409,40 @@ def test_the_flags_survive_the_form_the_remote_command_and_the_pipeline_s_parser
         "greedy_nodiv", "ctc", False, 30.0, "/host/env/bin/python")
     assert got["schema"] == args.filename_schema and got["sep"] == args.filename_sep
     assert got["nuclear_token"] == args.nuclear_token
+
+
+# An empty interpreter (row D2's rule, built with D1) -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("python", ["", "missing"])
+def test_without_an_interpreter_nothing_is_spawned_and_the_well_is_marked_skipped(tmp_path, monkeypatch, caplog, python):
+    def refuse(*a, **k):
+        raise AssertionError("Popen was called with no interpreter")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    with caplog.at_level(logging.INFO):
+        status = launch(tmp_path, tmp_path / python if python else "")
+    assert status == "skipped"
+    tracks = tmp_path / "out" / "tracks"
+    record = tt.read_record(tracks / "A1_record.json")
+    assert record == {"format_version": tt.RECORD_FORMAT_VERSION, "well": "A1", "timepoints": [], "provenance": {},
+                      "parameters": {}, "columns": {}, "fields": {},
+                      "not_tracked": {"status": "skipped",
+                                      "reason": "the tracking environment is not ready on this host (run Bootstrap)"}}
+    assert [p.name for p in tracks.iterdir()] == ["A1_record.json"]
+    texts = [r.getMessage() for r in caplog.records]
+    assert "Well A1: not tracked (the tracking environment is not ready)." in texts
+    assert sum(t.startswith("Tracking is not available on this host") for t in texts) == 1
+
+
+def test_a_failure_removes_the_staging_files_of_this_well_and_no_other(tmp_path):
+    tracks = tmp_path / "out" / "tracks"
+    tracks.mkdir(parents=True)
+    mine = ["__aw_tmp_A1_links.csv.gz.pid4242", "__aw_tmp_A1_tracks.csv.gz.pid4242",
+            "__aw_tmp_A1_exchange.zip.pid4242", "__aw_tmp_A1_record.json.abc123.tmp"]
+    others = ["__aw_tmp_A10_links.csv.gz.pid4242", "__aw_tmp_A10_record.json.abc123.tmp", "A10_record.json"]
+    for name in mine + others:
+        (tracks / name).write_text("x")
+    stub = make_stub(tmp_path, exit=1, write="none")
+    assert launch(tmp_path, stub) == "failed"
+    assert sorted(p.name for p in tracks.iterdir()) == sorted(["A1_record.json", *others])

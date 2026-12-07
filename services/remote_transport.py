@@ -817,7 +817,7 @@ _PACKED_RE = re.compile(r"printf %s ([A-Za-z0-9+/=]+) \| base64 -d \| gzip -dc")
 #: affected machine (``scripts/ssh_command_line_probe.py``), a command of 8,168 characters arrived whole and one of
 #: 8,208 arrived as its first 8,186 -- and the old handshake clear, cut there, ended in a bare ``"$HOME"``. The cap is
 #: on the command itself, not on the whole Windows command line with ssh's options. The longest launch packs to
-#: ~7,700 (``tests/test_the_launch_command_survives_the_command_line.py``).
+#: ~7,900 (7,864 untracked, 7,956 with every tracking flag; ``tests/test_the_launch_command_survives_the_command_line.py``).
 MAX_COMMAND_LINE = 8_000
 
 

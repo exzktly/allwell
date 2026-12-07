@@ -89,7 +89,7 @@ def test_the_reported_launch_packs_into_a_short_single_line():
     assert unpack_login_shell_command(packed) == script
 
 
-_OVER_THE_LIMIT = pytest.mark.xfail(strict=True, reason=(
+_OVER_THE_LIMIT = pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
     "row D8's bar cannot be kept: with all five tracking flags on the host's argument list and as many earlier "
     "attempts as the journal can name, the line is 8,202 characters, 11 over 8,191, before row D2 adds the "
     "tracking guard's own text. The untracked line is already 8,110. strict: when the command is made shorter "

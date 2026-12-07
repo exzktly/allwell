@@ -2118,6 +2118,13 @@ def process_well_zip_task(
                 n_compressed = compress_images_to_zip(tmp_images, out_zip)
                 log.info("Well %s: %d image(s) -> %s", well_label, n_compressed, out_zip.name)
 
+            # Tracked before the seal (a suspend can cut it off); a well with no cell has nothing to link.
+            if records:
+                status = track_finished_well(
+                    well=well_label, in_zip=zip_path, out_zip=out_zip, output_dir=output_dir,
+                    options=shared_kwargs_template.get("_track"), log=log)
+                if status == "suspended":
+                    return records, failed
             # Mark the well as functionally complete *before* the
             # finally-block cleanup. On slow / unreliable storage (NAS,
             # network mounts) the subsequent ``remove_directory`` calls
@@ -2129,13 +2136,6 @@ def process_well_zip_task(
             # Here, and not in the parent's result loop: see
             # `record_well_settings` on why the caller has to be past every
             # short circuit and after both artefacts are written.
-            # Tracked before the seal (a suspend can cut it off); a well with no cell has nothing to link.
-            if records:
-                status = track_finished_well(
-                    well=well_label, in_zip=zip_path, out_zip=out_zip, output_dir=output_dir,
-                    options=shared_kwargs_template.get("_track"), log=log)
-                if status == "suspended":
-                    return records, failed
             record_well_settings(output_dir, well_label, settings_key)
             seal_well_complete(output_dir, well_label, rewritten=not incremental)
             log.info("Well %s — done.", well_label)

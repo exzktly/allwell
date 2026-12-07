@@ -688,7 +688,9 @@ def tracking_options_from_args(args, error) -> dict | None:
     if args.nanowell_format is not None:
         error("--track cannot be combined with --nanowell_format: nanowell runs are not tracked.")
     if args.incremental:
-        error("--track cannot be combined with --incremental: an incremental run is not tracked (decision 11).")
+        error("--track cannot be combined with --incremental: a run that fills in what is missing adds to wells "
+              "without running them again, and a well that gained timepoints can only be tracked whole. Choose a "
+              "full re-run (Redo it), or leave tracking off.")
     interval = args.track_interval_min
     if interval is not None and not (math.isfinite(interval) and interval > 0):
         error("--track_interval_min must be a number of minutes greater than zero.")

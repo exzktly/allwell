@@ -17,8 +17,9 @@ already complete, so nothing that goes wrong here may stop the well being sealed
     The step exited 0 and left a record that parses as a JSON object. Per-field statuses inside it may still be
     ``skipped`` or ``failed``; Review reports those.
 ``"skipped"``
-    The step exited 3: Trackastra or its weights are unavailable, and it has written a record whose every field is
-    ``skipped``.
+    The step exited 3 (Trackastra or its weights are unavailable, and it has written a record whose every field is
+    ``skipped``), or there is no interpreter to run it with (``options["python"]`` is empty or not a file), in which
+    case nothing is spawned and the launcher writes the not-tracked record itself.
 ``"failed"``
     The step could not be started, exited with any other code, or left no record. The well's four tracking files are
     removed and replaced by a record of the launcher's own (:func:`write_not_tracked_record`) saying so, so a
@@ -29,6 +30,7 @@ already complete, so nothing that goes wrong here may stop the well being sealed
 
 from __future__ import annotations
 
+import glob
 import json
 import logging
 import os
@@ -57,6 +59,9 @@ EXIT_UNAVAILABLE = 3
 #: import pandas.
 RECORD_FORMAT_VERSION = 1
 
+#: Why a well is not tracked when the host has no tracking interpreter (row D2).
+NOT_READY_REASON = "the tracking environment is not ready on this host (run Bootstrap)"
+
 _warned_unavailable = False
 
 
@@ -82,6 +87,11 @@ def write_not_tracked_record(tracks_dir: Path, well: str, *, status: str, reason
     tracks_dir.mkdir(parents=True, exist_ok=True)
     for name in track_file_names(well):
         (tracks_dir / name).unlink(missing_ok=True)
+        # A step that crashed leaves its staging files: `util.zip_write.staging_path` gives `__aw_tmp_<name>.pid<N>`
+        # and `util.json_write` gives `__aw_tmp_<name>.<random>.tmp`. The whole name is in the pattern, so A1's
+        # cannot match A10's.
+        for staging in tracks_dir.glob("__aw_tmp_" + glob.escape(name) + ".*"):
+            staging.unlink(missing_ok=True)
     record = {"format_version": RECORD_FORMAT_VERSION, "well": well, "timepoints": [], "provenance": {},
               "parameters": {}, "columns": {}, "fields": {}, "not_tracked": {"status": status, "reason": reason}}
     write_json_atomic(tracks_dir / track_file_names(well)[3], record)
@@ -169,6 +179,12 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
     tracks_dir = Path(output_dir) / "tracks"
     last_line = ""
     try:
+        python = str(options.get("python") or "")
+        if not python or not Path(python).is_file():
+            # The host's tracking environment is not ready (row D2's rule): nothing is spawned, the well is measured
+            # and marked not tracked.
+            write_not_tracked_record(tracks_dir, well, status="skipped", reason=NOT_READY_REASON)
+            return _skip(well, tracks_dir, "", log)
         argv = _step_argv(well=well, in_zip=in_zip, out_zip=out_zip, tracks_dir=tracks_dir, options=options)
         try:
             code, tail = _run_step(argv, log)

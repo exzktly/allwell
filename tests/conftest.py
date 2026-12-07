@@ -616,6 +616,16 @@ def run_refusals(monkeypatch):
 
 
 @pytest.fixture
+def tracked_dataset(tmp_path):
+    """The small tracked dataset every Review-side test of cell tracking uses (``tests/fixtures/tracked_dataset.py``).
+
+    Plain and not autouse, so it may take ``tmp_path`` (CLAUDE.md §2, rule 4).
+    """
+    from tests.fixtures.tracked_dataset import build_tracked_dataset
+    return build_tracked_dataset(tmp_path / "tracked_dataset")
+
+
+@pytest.fixture
 def mini_dataset(tmp_path):
     """Materialise the deterministic mini dataset; returns its directory."""
     from tests.fixtures.mini_dataset import build_mini_dataset

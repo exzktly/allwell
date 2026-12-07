@@ -1,0 +1,465 @@
+"""A small tracked dataset, written by the real writers, for every Review-side test of cell tracking.
+
+``build_tracked_dataset(dest, ...)`` writes the layout Review loads (``dest / "out"``) with real label images,
+the per-cell CSV, ``pipeline_info.json`` and ``out/tracks/`` made by ``pipeline.track_tables``: the link table is
+hand-built from the script below, positions come from ``add_positions``, the derived columns from
+``derive_track_columns``, the per-track table from ``track_table`` and the record from ``build_record``. Nothing
+under ``out/tracks/`` is written by hand. The specification is row J13 of
+``_Docs/Markdowns/CELL_TRACKING_TRACKER.md``.
+
+**The script.** One block of 64 rows by 64 columns holds nine nuclei. A well with ``copies[well] = k`` repeats the
+block ``k`` times side by side (field shape ``(64, 64 * k)``): copy ``c`` is shifted ``64 * c`` columns and its
+nucleus ids are raised by ``10 * c``. Each nucleus is a 5 x 5 square of its id, centred on the position below, the
+field's **corrected** position. Every field after the first has the cumulative drift ``[0, -i]`` at timepoint index
+``i``, so its images and ``shape_centroid_*`` hold the nucleus at ``(row, col + i)``.
+
+The numbers in ``expected`` are derived here from the script alone (segments, parents, a numbering by the rule of
+decision 5, and the start and fate rules), never by calling ``pipeline.track_tables``: a test that compares the
+tables the module wrote with ``expected`` is therefore a comparison of two implementations.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from pipeline import track_tables as tt
+from util.acquisition_record import new_record, new_timepoint, write_record
+from util.json_write import write_json_atomic
+from util.timepoint import parse_hours
+
+SCHEMA = "experiment:channel:well:fov:timepoint"
+SEPARATOR = "_"
+NUCLEAR_TOKEN = "dapi"
+FLUOR_TOKENS = ["dapi", "gfp"]
+BLOCK = 64
+HALF = 2  # a nucleus is a (2 * HALF + 1) square
+LAST_NUCLEUS = 9
+
+#: (first index, last index, linked_from) per nucleus number; ``linked_from`` is ``None`` when the nucleus
+#: continues itself, else the nucleus it was born from, at its own first index minus one.
+_SCRIPT: dict[int, tuple[int, int, int | None]] = {
+    1: (0, 11, None),
+    2: (0, 3, None),
+    3: (4, 7, 2),
+    4: (4, 11, 2),
+    5: (8, 11, 3),
+    6: (8, 11, 3),
+    7: (0, 5, None),
+    8: (0, 6, None),
+    9: (3, 3, None),
+}
+
+
+def _centre(n: int, i: int) -> tuple[float, float]:
+    """The nucleus *n*'s corrected centre (row, col) at index *i*, in copy 0."""
+    return {
+        1: (8.0, 8.0 + 2 * i),
+        2: (24.0, 12.0),
+        3: (20.0, 12.0),
+        4: (30.0, 12.0),
+        5: (17.0, 12.0),
+        6: (23.0, 12.0),
+        7: (float(40 - 7 * i), 40.0),
+        8: (44.0, 24.0),
+        9: (44.0, 44.0),
+    }[n]
+
+
+def timepoint_token(i: int) -> str:
+    return f"{i // 2:02d}h{(i % 2) * 30:02d}m"
+
+
+@dataclass(frozen=True)
+class TrackedDataset:
+    root: Path
+    out_dir: Path
+    in_dir: Path
+    wells: tuple[str, ...]
+    timepoints: tuple[str, ...]
+    expected: dict
+
+
+@dataclass(frozen=True)
+class _Cell:
+    fov: str
+    index: int
+    nucleus: int  # the id in the label image: the script's number plus 10 * copy
+    n: int  # the script's number, 1 to 9
+    copy: int
+    prev_index: int | None
+    prev_nucleus: int | None
+    row: float  # corrected
+    col: float
+
+
+def _gfp_base(position: int) -> int:
+    """100 for the first well, 300 for the second, 200 for the third and 100 more for each further well."""
+    return (100, 300, 200)[position] if position < 3 else 200 + 100 * (position - 2)
+
+
+def _present(fov: str, i: int, gap_fov: str | None, gap_index: int) -> bool:
+    return not (fov == gap_fov and i == gap_index)
+
+
+def _cells_of_field(fov: str, copies: int, gap_fov: str | None, gap_index: int, n_timepoints: int) -> list[_Cell]:
+    cells: list[_Cell] = []
+    for copy in range(copies):
+        for n, (first, last, source) in _SCRIPT.items():
+            for i in range(first, min(last, n_timepoints - 1) + 1):
+                if not _present(fov, i, gap_fov, gap_index):
+                    continue
+                prev_index = prev_nucleus = None
+                if i > first:
+                    if _present(fov, i - 1, gap_fov, gap_index):
+                        prev_index, prev_nucleus = i - 1, n + 10 * copy
+                elif source is not None and _present(fov, i - 1, gap_fov, gap_index):
+                    prev_index, prev_nucleus = i - 1, source + 10 * copy
+                row, col = _centre(n, i)
+                cells.append(_Cell(fov, i, n + 10 * copy, n, copy, prev_index, prev_nucleus, row, col + BLOCK * copy))
+    return cells
+
+
+def _tif(array: np.ndarray) -> bytes:
+    tifffile = pytest.importorskip("tifffile")
+    buffer = io.BytesIO()
+    tifffile.imwrite(buffer, array)
+    return buffer.getvalue()
+
+
+def _paint(shape: tuple[int, int], cells: list[_Cell], index: int, drift_col: int, value) -> np.ndarray:
+    """The raw-position image of one frame: *value(cell)* inside each nucleus's square."""
+    image = np.zeros(shape, np.int32)
+    for cell in cells:
+        if cell.index != index:
+            continue
+        r, c = int(cell.row), int(cell.col - drift_col)
+        image[r - HALF : r + HALF + 1, c - HALF : c + HALF + 1] = value(cell)
+    return image
+
+
+def _segments(cells: list[_Cell]) -> list[dict]:
+    """The field's tracks as the script defines them, numbered locally by decision 5's rule (not yet well-wide)."""
+    by_nucleus: dict[int, list[_Cell]] = {}
+    for cell in cells:
+        by_nucleus.setdefault(cell.nucleus, []).append(cell)
+    segments: list[dict] = []
+    for nucleus, run in by_nucleus.items():
+        run.sort(key=lambda c: c.index)
+        piece = [run[0]]
+        for cell in run[1:]:
+            if cell.prev_index is None:  # a nucleus continues itself only through a link
+                segments.append({"nucleus": nucleus, "first": piece[0].index, "last": piece[-1].index})
+                piece = []
+            piece.append(cell)
+        segments.append({"nucleus": nucleus, "first": piece[0].index, "last": piece[-1].index})
+    segments.sort(key=lambda s: (s["first"], s["nucleus"]))
+    return segments
+
+
+def _expected_for(
+    well: str,
+    per_field: dict[str, list[_Cell]],
+    fov_order: list[str],
+    n_timepoints: int,
+    gap_fov: str | None,
+    gap_index: int,
+    first_track_id: int,
+) -> tuple[dict, int]:
+    """What the tests assert for one well, from the script alone. Returns it and the next free track id."""
+    next_id = first_track_id
+    track_ids: dict[str, dict[int, tuple[int, ...]]] = {}
+    lineage: dict[str, tuple[int, ...]] = {}
+    start: dict[int, str] = {}
+    fate: dict[int, str] = {}
+    cycle: dict[int, int | None] = {}
+    n_born = n_complete = 0
+    for fov in sorted(per_field):
+        cells = per_field[fov]
+        cell_at = {(c.index, c.nucleus): c for c in cells}
+        segments = _segments(cells)
+        for s in segments:
+            s["id"] = next_id
+            next_id += 1
+        segment_of = {(i, s["nucleus"]): s for s in segments for i in range(s["first"], s["last"] + 1)
+                      if (i, s["nucleus"]) in cell_at}
+        for s in segments:
+            first_cell = cell_at[(s["first"], s["nucleus"])]
+            parent = None
+            if first_cell.prev_index is not None and first_cell.prev_nucleus != first_cell.nucleus:
+                parent = segment_of[(first_cell.prev_index, first_cell.prev_nucleus)]
+            s["parent"] = parent
+        children = {s["id"]: 0 for s in segments}
+        for s in segments:
+            if s["parent"] is not None:
+                children[s["parent"]["id"]] += 1
+        fov_gap = gap_index if fov == gap_fov else None
+        for s in segments:
+            if s["first"] == 0:
+                begin = "first_frame"
+            elif s["parent"] is not None:
+                begin = "born"
+            elif fov_gap is not None and s["first"] - 1 == fov_gap:
+                begin = "after_gap"
+            else:
+                begin = "appeared"
+            last_cell = cell_at[(s["last"], s["nucleus"])]
+            drift_col = 0 if fov == fov_order[0] else -s["last"]
+            if children[s["id"]] >= 2:
+                end = "divided"
+            elif s["last"] == n_timepoints - 1:
+                end = "present_at_end"
+            elif fov_gap is not None and s["last"] + 1 == fov_gap:
+                end = "before_gap"
+            elif _left_the_field(last_cell, drift_col, per_field_shape=BLOCK * (max(c.copy for c in cells) + 1)):
+                end = "left_field"
+            else:
+                end = "lost"
+            start[s["id"]], fate[s["id"]] = begin, end
+            cycle[s["id"]] = s["last"] - s["first"] + 1 if begin == "born" and end == "divided" else None
+            n_born += begin == "born"
+            n_complete += begin == "born" and end == "divided"
+        track_ids[fov] = {}
+        for s in segments:
+            if s["nucleus"] <= LAST_NUCLEUS:  # copy 0
+                track_ids[fov].setdefault(s["nucleus"], ())
+                track_ids[fov][s["nucleus"]] += (s["id"],)
+
+        def root(s):
+            while s["parent"] is not None:
+                s = s["parent"]
+            return s
+
+        two = next(s for s in segments if s["nucleus"] == 2)
+        lineage[fov] = tuple(sorted(s["id"] for s in segments if root(s)["id"] == root(two)["id"]))
+    return (
+        {
+            "track_ids": track_ids,
+            "lineage_of_track_2": lineage,
+            "start": start,
+            "fate": fate,
+            "cycle_frames": cycle,
+            "n_tracks": next_id - first_track_id,
+            "n_born": n_born,
+            "n_complete": n_complete,
+        },
+        next_id,
+    )
+
+
+def _left_the_field(cell: _Cell, drift_col: int, *, per_field_shape: int) -> bool:
+    """Whether the cell's raw centre is strictly within the edge margin of a (64, per_field_shape) frame."""
+    m = tt.EDGE_MARGIN_PX
+    raw_row, raw_col = cell.row, cell.col - drift_col
+    return raw_row < m or raw_col < m or raw_row > BLOCK - 1 - m or raw_col > per_field_shape - 1 - m
+
+
+def _write_out_zip(path: Path, well: str, fovs: list[str], per_field: dict[str, list[_Cell]], tokens: list[str],
+                   copies: int, with_images: bool, altered: bool) -> None:
+    """The well's output archive. *altered* rewrites the first label of every field with a different byte."""
+    shape = (BLOCK, BLOCK * copies)
+    with zipfile.ZipFile(path, "w") as zout:
+        for position, fov in enumerate(fovs):
+            cells = per_field[fov]
+            present = sorted({c.index for c in cells})
+            for i in range(len(tokens)):
+                drift_col = 0 if position == 0 else -i
+                # the drift is [0, -i]: raw = corrected - drift = corrected + i
+                label = _paint(shape, cells, i, drift_col, lambda c: c.nucleus)
+                if i in present:
+                    if altered and i == present[0]:
+                        label[BLOCK - 1, 0] = 99
+                    stem = f"exp_DAPI_{well}_{fov}_{tokens[i]}"
+                    zout.writestr(stem + "_labels.tif", _tif(label))
+                if with_images:
+                    for channel in ("DAPI", "GFP"):
+                        image = np.where(label > 0, 1000 + 100 * i, 100).astype(np.uint16)
+                        zout.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}_tophat.tif", _tif(image))
+
+
+def _write_in_zip(path: Path, well: str, fovs: list[str], per_field: dict[str, list[_Cell]], tokens: list[str],
+                  copies: int) -> None:
+    shape = (BLOCK, BLOCK * copies)
+    with zipfile.ZipFile(path, "w") as zin:
+        for position, fov in enumerate(fovs):
+            for i in range(len(tokens)):
+                drift_col = 0 if position == 0 else -i
+                label = _paint(shape, per_field[fov], i, drift_col, lambda c: 1)
+                image = np.where(label > 0, 1000 + 100 * i, 100).astype(np.uint16)
+                for channel in ("DAPI", "GFP"):
+                    zin.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}.tif", _tif(image))
+
+
+def build_tracked_dataset(
+    dest: Path,
+    *,
+    wells=("A01", "A02", "B01"),
+    fovs=("001", "002"),
+    n_timepoints: int = 12,
+    gap_fov: str | None = "002",
+    gap_index: int = 6,
+    copies: dict[str, int] | None = None,
+    stale=(),
+    untracked=(),
+    failed=(),
+    with_images: bool = False,
+    pixel_size_um: float | None = None,
+    edits: dict[str, list[dict]] | None = None,
+) -> TrackedDataset:
+    """Write the tracked dataset under *dest* and return it. See the module docstring and row J13."""
+    dest = Path(dest)
+    wells, fovs = tuple(wells), tuple(fovs)
+    copies = {"A02": 10} if copies is None else dict(copies)
+    tokens = [timepoint_token(i) for i in range(n_timepoints)]
+    in_dir, out_dir = dest / "in", dest / "out"
+    in_dir.mkdir(parents=True)
+    out_dir.mkdir()
+    tracks_dir = out_dir / tt.TRACKS_DIR
+
+    info = {
+        "schema": SCHEMA, "separator": SEPARATOR, "schema_fields": SCHEMA.split(":"),
+        "well_index": 2, "channel_index": 1, "fov_index": 3, "tp_index": 4,
+        "nuclear_token": NUCLEAR_TOKEN, "fluor_tokens": list(FLUOR_TOKENS),
+        "available_timepoints": list(tokens), "available_fovs": list(fovs),
+    }
+    (out_dir / "pipeline_info.json").write_text(json.dumps(info))
+
+    expected: dict[str, dict] = {}
+    for position, well in enumerate(wells):
+        k = copies.get(well, 1)
+        per_field = {fov: _cells_of_field(fov, k, gap_fov, gap_index, n_timepoints) for fov in fovs}
+        base = _gfp_base(position)
+
+        if with_images:
+            _write_in_zip(in_dir / f"{well}.zip", well, list(fovs), per_field, tokens, k)
+        out_zip = out_dir / f"{well}_out.zip"
+        _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, altered=False)
+
+        rows = []
+        for field_position, fov in enumerate(fovs):
+            for cell in sorted(per_field[fov], key=lambda c: (c.index, c.nucleus)):
+                drift_col = 0 if field_position == 0 else -cell.index
+                rows.append({
+                    "filename": f"exp_DAPI_{well}_{fov}_{tokens[cell.index]}.tif", "experiment": "exp",
+                    "channel": NUCLEAR_TOKEN, "well": well, "fov": fov, "timepoint": tokens[cell.index],
+                    "timepoint_hours": parse_hours(tokens[cell.index]), "nucleus_id": cell.nucleus,
+                    "area_px": (2 * HALF + 1) ** 2,
+                    "gfp_mean_intensity": float(base + 10 * cell.index + cell.n),
+                    "dapi_mean_intensity": 50.0,
+                    "shape_centroid_row": cell.row, "shape_centroid_col": cell.col - drift_col,
+                })
+        with (out_dir / f"measurements_{well}.csv").open("w", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+        if well in untracked:
+            continue
+        digests = tt.field_digests(out_zip, schema=SCHEMA, sep=SEPARATOR)
+        fields: dict[str, dict] = {}
+        link_rows = []
+        centroids = []
+        for field_position, fov in enumerate(fovs):
+            cells = per_field[fov]
+            listed = [tokens[i] for i in range(n_timepoints) if _present(fov, i, gap_fov, gap_index)]
+            if well in failed:
+                fields[fov] = tt.untracked_field("failed", "out of memory", timepoints=listed,
+                                                 labels_digest=digests[fov])
+                continue
+            named = {(c.prev_index, c.prev_nucleus) for c in cells if c.prev_index is not None}
+            n_unlinked = sum(1 for c in cells if c.prev_index is None and (c.index, c.nucleus) not in named)
+            fields[fov] = {
+                "status": "tracked", "reason": None, "timepoints": listed,
+                "gaps": [t for t in tokens if t not in listed],
+                "shape_px": [BLOCK, BLOCK * k],
+                "drift": {tokens[i]: [0, 0 if field_position == 0 else -i]
+                          for i in range(n_timepoints) if tokens[i] in listed},
+                "drift_not_estimated": [], "tiling": None,
+                "n_cells": len(cells), "n_unlinked": n_unlinked,
+                "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0,
+                "labels_digest": digests[fov],
+            }
+            for c in cells:
+                link_rows.append((fov, tokens[c.index], c.nucleus,
+                                  None if c.prev_index is None else tokens[c.prev_index], c.prev_nucleus))
+                drift_col = 0 if field_position == 0 else -c.index
+                centroids.append((fov, tokens[c.index], c.nucleus, c.row, c.col - drift_col))
+
+        links = pd.DataFrame(
+            {
+                "fov": pd.array([r[0] for r in link_rows], dtype="string"),
+                "timepoint": pd.array([r[1] for r in link_rows], dtype="string"),
+                "nucleus_id": pd.array([r[2] for r in link_rows], dtype="Int64"),
+                "prev_timepoint": pd.array([r[3] for r in link_rows], dtype="string"),
+                "prev_nucleus_id": pd.array([r[4] for r in link_rows], dtype="Int64"),
+            }
+        )
+        raw = pd.DataFrame(
+            {
+                "fov": pd.array([r[0] for r in centroids], dtype="string"),
+                "timepoint": pd.array([r[1] for r in centroids], dtype="string"),
+                "nucleus_id": pd.array([r[2] for r in centroids], dtype="Int64"),
+                "row": [r[3] for r in centroids],
+                "col": [r[4] for r in centroids],
+            }
+        )
+        if well in failed:
+            links = links.assign(corrected_row_px=pd.Series([], dtype="float64"),
+                                 corrected_col_px=pd.Series([], dtype="float64"))
+        else:
+            links = tt.add_positions(links, raw, {f: e["drift"] for f, e in fields.items()})
+        derived = tt.derive_track_columns(
+            links, tokens, field_timepoints={f: e["timepoints"] for f, e in fields.items()}
+        )
+        table = tt.track_table(derived, well_timepoints=tokens, fields=fields)
+        record = tt.build_record(
+            well=well, well_timepoints=tokens,
+            provenance={
+                "mode": "greedy", "model": "fixture", "weights_hash": "0" * 20, "trackastra_version": "0",
+                "drift_correction": True, "frame_interval_min": 30, "nuclear_token": NUCLEAR_TOKEN,
+            },
+            parameters={
+                "edge_margin_px": tt.EDGE_MARGIN_PX, "tile_max_cells": tt.TILE_MAX_CELLS,
+                "node_id_base": tt.NODE_ID_BASE, "drift_sign": "corrected = raw + drift",
+                "filename_schema": SCHEMA, "filename_sep": SEPARATOR,
+            },
+            fields=fields,
+        )
+        tt.write_well_tracks(tracks_dir, well, derived, table, record)
+
+        if well in stale:
+            # One label of every field is rewritten with other bytes after the tracks were written.
+            _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, altered=True)
+
+        if well not in failed:
+            first_id = 1
+            expected_well, _ = _expected_for(well, per_field, list(fovs), n_timepoints, gap_fov, gap_index, first_id)
+            expected[well] = expected_well
+
+    if pixel_size_um is not None:
+        payload = new_record()
+        for token in tokens:
+            stamp = new_timepoint()
+            stamp["pixel_size_um"] = {"x": float(pixel_size_um), "y": float(pixel_size_um)}
+            payload["timepoints"][token] = stamp
+            # the record is invalid for a timepoint no tile names; positions are nullable and unknown here
+            payload["tiles"].append({
+                "well": wells[0], "field": fovs[0], "timepoint": token, "mosaic_xy_px": None, "stage_xy_um": None,
+            })
+        write_record(dest, payload)
+
+    for well, operations in (edits or {}).items():
+        tracks_dir.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(tt.edits_path(tracks_dir, well), {"format_version": 1, "ops": [dict(o) for o in operations]})
+
+    return TrackedDataset(
+        root=dest, out_dir=out_dir, in_dir=in_dir, wells=wells, timepoints=tuple(tokens), expected=expected
+    )

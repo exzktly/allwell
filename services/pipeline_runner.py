@@ -243,6 +243,10 @@ _RE_MODE_WELLS = re.compile(r"(?:Zip mode|Flat mode|Folder mode):\s+(\d+)\s+well
 _RE_WELL_START = re.compile(r"Well (\S+)\s+\S+\s+starting")
 _RE_WELL_DONE_ID = re.compile(r"Well (\S+)\s+\S+\s+done\.")
 _RE_WELL_FAIL = re.compile(r"FAILED well (\S+?)[:\s]")
+# The tracking step's two progress lines (``pipeline.tracking.PROGRESS_FIELD`` / ``PROGRESS_DONE``, passed through the
+# launcher at INFO): one before each field, one last with how many fields came out ``tracked``.
+_RE_TRACK_FIELD = re.compile(r"Well (\S+?): tracking field (\d+) of (\d+)")
+_RE_TRACK_WELL = re.compile(r"Well (\S+?): tracked (\d+) of (\d+) fields")
 # Incremental mode: a well with no new FOVs is a cheap no-op — it never emits
 # "— done.", so it needs its own terminal marker to count + colour on the plate.
 _RE_WELL_UPTODATE = re.compile(r"Well (\S+)\s+\S+\s+up to date")
@@ -506,7 +510,7 @@ def parse_well_transfer(line: str) -> tuple[str, str, float] | None:
 #: one-line overflow warning did not say (tracker C11). Progress samples (FOV
 #: counts, transfer fractions) still drop, because the next one replaces them.
 _STATE_PATTERNS: tuple[re.Pattern, ...] = (
-    _RE_MODE_WELLS, _RE_WELL_START, _RE_WELL_DONE_ID, _RE_WELL_FAIL, _RE_WELL_UPTODATE,
+    _RE_MODE_WELLS, _RE_WELL_START, _RE_WELL_DONE_ID, _RE_WELL_FAIL, _RE_WELL_UPTODATE, _RE_TRACK_WELL,
     _RE_WELL_SKIP, _RE_REMOTE_UPTODATE, _RE_WELL_WORKER_FAIL, _RE_WELL_NOT_STARTED,
     *(p for p, _why in _PARTIAL_MARKERS), _RE_REMOTE_UP_WELL, _RE_FETCH_ZIP, _RE_FETCH_CSV,
     _RE_THRESH_WELL, _RE_SCHED_REQUEST, _RE_SCHED_HANDED, _RE_SCHED_EARLY_ENDED, _RE_SCHED_GRANTED, _RE_SCHED_QUEUED,
@@ -514,6 +518,22 @@ _STATE_PATTERNS: tuple[re.Pattern, ...] = (
     _RE_WELL_REANCHOR_FAILED, _RE_WELL_REANCHOR_UNCHANGED, _RE_WELL_HELD,
     _RE_WELL_REFETCHED, _RE_WELL_REFETCH_SHORT,
 )
+
+
+def _tracking_events(line: str) -> list[tuple]:
+    """The events a tracking progress line yields.
+
+    A field line puts the run in the ``track`` stage and says which field of the well is being linked. The well's last
+    line settles the well under Tracking only when at least one field came out ``tracked``, so a well whose tracking was
+    skipped or failed is never counted as tracked.
+    """
+    mf = _RE_TRACK_FIELD.search(line)
+    if mf:
+        return [("stage", "track"), ("well_track", (mf.group(1), int(mf.group(2)), int(mf.group(3))))]
+    mw = _RE_TRACK_WELL.search(line)
+    if mw and int(mw.group(2)) >= 1:
+        return [("well_stage", (mw.group(1), "track"))]
+    return []
 
 
 def _remote_batch_size(opts: dict) -> int:
@@ -779,6 +799,7 @@ class ProgressTracker:
         mf = _RE_WELL_FAIL.search(line)
         if mf:
             events.append(("well_stage", (mf.group(1), "error")))
+        events.extend(_tracking_events(line))
         mt = _RE_THRESH_WELL.search(line)
         if mt:
             events.append(("well_stage", (mt.group(1), "threshold")))

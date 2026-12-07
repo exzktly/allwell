@@ -129,7 +129,8 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
             self._log_line(resume_note, "INFO")
         self._run_ok = False
         self._run_error = None
-        self._set_running_ui_state(remote=remote)
+        self._set_running_ui_state(
+            remote=remote, tracking=bool(str(spec.opts.get("track") or "").strip()))
         if self._detection_note:
             # In the log and on the dashboard, because the values detection
             # wrote are in no field on the form: a run under a detected layout

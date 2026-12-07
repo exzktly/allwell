@@ -598,7 +598,7 @@ def test_the_focused_path_is_added_to_a_sample_and_drawn_last_in_the_focus_colou
     sample = mc.collect_motility({"A": well}, groups, min_steps=0, msd_min_steps=0, max_lag_steps=2).paths["G"]
     missing = next(i for i in range(1, 101) if ("A", i) not in {p.key for p in sample})
     data = mc.collect_motility({"A": well}, groups, min_steps=0, msd_min_steps=0, max_lag_steps=2, focus=("A", missing))
-    fig = Figure(figsize=(10, 8))
+    fig = Figure(figsize=(10, 8), facecolor=theme.Colors.plot_bg)     # a bare figure reads its theme from its ground
     labels = renderer.MotilityLabels(y_speed="s", x_lag="l", y_msd="m", x_path="x", y_path="y", caption=("c",))
     renderer.draw_motility(fig, data, groups, colours={"G": "#112233"}, labels=labels, focus=("A", missing))
     paths = fig.axes[3]

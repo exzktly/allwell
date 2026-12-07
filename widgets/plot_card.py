@@ -118,17 +118,58 @@ def follows_theme(artist, *, muted: bool = False):
 THEME_PAIR_ATTR = "_aw_theme_pair"
 
 
-def theme_paired_colours(collection, *, screen: tuple, publication: tuple):
+def theme_paired_colours(collection, *, screen: tuple, publication: tuple, screen_text: str | None = None,
+                         publication_text: str | None = None):
     """Mark *collection* as drawn in data colours that come in a screen / publication pair; return it.
 
     The rule is that data ink does not change with the theme, and :func:`follows_theme` never tags it. A
     palette that is *defined* as a pair — the same ordered classes, each shade readable on its own ground —
     is the stated exception, and without this a capture (which flips the theme with the redraw suppressed)
     would put the screen shades on publication white. *screen* and *publication* are ``(facecolors,
-    edgecolors)`` for a collection, and one colour each for a line (a ``Line2D``, on the axes or in its legend).
+    edgecolors)`` for a collection, and one colour each for a line (a ``Line2D``, on the axes or in its legend)
+    or a piece of text (a ``Text``, an annotation or a figure's legend entry). A text may also say what it reads
+    in each theme (*screen_text*, *publication_text*): a warning that needs the word "Warning:" only where its
+    colour cannot carry it.
     """
-    setattr(collection, THEME_PAIR_ATTR, {"screen": screen, "publication": publication})
+    pair = {"screen": screen, "publication": publication}
+    if screen_text is not None or publication_text is not None:
+        pair["text"] = {"screen": screen_text, "publication": publication_text}
+    setattr(collection, THEME_PAIR_ATTR, pair)
     return collection
+
+
+#: Attribute naming an axes' tick labels' paired colours (see :func:`theme_paired_ticklabels`).
+THEME_TICKS_ATTR = "_aw_theme_pair_ticklabels"
+
+
+def theme_paired_ticklabels(ax, *, axis: str, screen: str, publication: str):
+    """Mark *ax*'s *axis* (``"x"`` or ``"y"``) tick labels as drawn in a colour that comes in a screen / publication
+    pair, the names of groups under columns being the case: the style pass draws every tick label in the muted ink,
+    and this is what it, a capture and the theme flip all read to put them in the colour their theme needs."""
+    pairs = dict(getattr(ax, THEME_TICKS_ATTR, None) or {})
+    pairs[axis] = {"screen": screen, "publication": publication}
+    setattr(ax, THEME_TICKS_ATTR, pairs)
+    return ax
+
+
+def paired_ticklabel_colours(ax, mode: str) -> dict:
+    """``{axis: colour}`` the tick labels of *ax* marked by :func:`theme_paired_ticklabels` take in *mode*."""
+    side = "publication" if mode == "publication" else "screen"
+    return {axis: pair[side] for axis, pair in (getattr(ax, THEME_TICKS_ATTR, None) or {}).items()}
+
+
+def repaint_theme_pair(artist, side: str) -> None:
+    """Give a line or text *artist* marked by :func:`theme_paired_colours` its colour (and text) for *side*."""
+    pair = getattr(artist, THEME_PAIR_ATTR, None)
+    if pair is None:
+        return
+    try:
+        artist.set_color(pair[side])
+        text = (pair.get("text") or {}).get(side)
+        if text is not None and hasattr(artist, "set_text"):
+            artist.set_text(text)
+    except Exception:
+        swallowed()
 
 
 def repaint_theme_pairs(ax, mode: str) -> None:
@@ -146,10 +187,23 @@ def repaint_theme_pairs(ax, mode: str) -> None:
         except Exception:
             swallowed()
     legend = ax.get_legend()
-    for line in [*ax.lines, *(legend.get_lines() if legend is not None else [])]:
-        pair = getattr(line, THEME_PAIR_ATTR, None)
-        if pair is not None:
-            line.set_color(pair[side])
+    for artist in [*ax.lines, *ax.texts, *(legend.get_lines() if legend is not None else []),
+                   *(legend.get_texts() if legend is not None else [])]:
+        repaint_theme_pair(artist, side)
+    colours = paired_ticklabel_colours(ax, mode)
+    for axis, colour in colours.items():
+        ax.tick_params(axis=axis, labelcolor=colour)
+
+
+def repaint_theme_pairs_on_figure(fig, mode: str) -> None:
+    """:func:`repaint_theme_pairs` for what belongs to the figure and to no axes: a caption written with ``fig.text``
+    and the lines and texts of a ``fig.legend``."""
+    side = "publication" if mode == "publication" else "screen"
+    for artist in fig.texts:
+        repaint_theme_pair(artist, side)
+    for legend in fig.legends:
+        for artist in (*legend.get_lines(), *legend.get_texts()):
+            repaint_theme_pair(artist, side)
 
 
 def repaint_theme_ink(host, fg: str, muted: str) -> None:
@@ -158,7 +212,8 @@ def repaint_theme_ink(host, fg: str, muted: str) -> None:
     *host* is an Axes or a Figure — both carry ``lines`` and ``texts``, and a
     footnote written with ``fig.text`` belongs to neither axes.
     """
-    for artist in (*host.lines, *host.texts):
+    legends = getattr(host, "legends", None) or []
+    for artist in (*host.lines, *host.texts, *(t for legend in legends for t in legend.get_texts())):
         role = getattr(artist, THEME_INK_ATTR, None)
         if role is None:
             continue
@@ -900,6 +955,7 @@ if _HAVE_MPL:
             # to no axes, so the per-axes pass above never reaches it.
             _, _fig_fg, _fig_muted, _, _ = _plot_tokens(mode)
             repaint_theme_ink(self.figure, _fig_fg, _fig_muted)
+            repaint_theme_pairs_on_figure(self.figure, mode)
             self._sync_theme_ui()
             self.draw()
             if not getattr(self, "_theme_signal_suppressed", False):

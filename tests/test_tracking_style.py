@@ -68,6 +68,10 @@ def _caption(ctx, k=0):
     return next(t for t in _fig(ctx).texts if t.get_gid() == f"caption:{k}")
 
 
+def _card(ctx):
+    return ctx.widgets.get("_tr_card")
+
+
 def _publication(ctx):
     from review.features.tracking import controller
 
@@ -75,19 +79,34 @@ def _publication(ctx):
     controller.tr_redraw(ctx)
 
 
-# ── the theme ──────────────────────────────────────────────────────────────────────────────────────────────
+# ── the theme, as drawn ────────────────────────────────────────────────────────────────────────────────────
+
+
+def _screen_ink():
+    from widgets.plot_card import plot_tokens
+
+    return _rgb(plot_tokens("screen")[2])
+
+
+def _fg():
+    from ui import theme
+
+    return _rgb(theme.CPub.text)
+
+
+def _pub_muted():
+    from ui import theme
+
+    return _rgb(theme.CPub.text_muted)
 
 
 def test_the_focused_track_is_the_focus_yellow_on_screen_and_the_foreground_on_the_publication_theme(page):
     from ui import theme
-    from widgets.plot_card import plot_tokens
 
     ctx = page
-    line = _artist(ctx, "focus:A01:6")
-    assert _rgb(line.get_color()) == _rgb(theme.Colors.focused_cell)
+    assert _rgb(_artist(ctx, "focus:A01:6").get_color()) == _rgb(theme.Colors.focused_cell)
     _publication(ctx)
-    line = _artist(ctx, "focus:A01:6")
-    assert _rgb(line.get_color()) == _rgb(plot_tokens("publication")[1]) != _rgb(theme.Colors.focused_cell)
+    assert _rgb(_artist(ctx, "focus:A01:6").get_color()) == _fg()
     # the marks stay the yellow, filled inside a dark casing, on both themes
     for gid in ("focus-start", "focus-end"):
         mark = _artist(ctx, gid)
@@ -95,73 +114,176 @@ def test_the_focused_track_is_the_focus_yellow_on_screen_and_the_foreground_on_t
             _rgb(theme.Colors.focused_cell), _rgb(theme.CPub.label_group))
 
 
-def test_a_capture_that_flips_the_theme_without_a_redraw_repaints_the_focus_line(page):
-    """``PlotCard.setPlotTheme`` repaints paired artists in place; the capture path suppresses the redraw."""
-    from widgets.plot_card import plot_tokens, repaint_theme_pairs
-
-    ctx = page
-    line = _artist(ctx, "focus:A01:6")
-    for ax in _fig(ctx).axes:
-        repaint_theme_pairs(ax, "publication")
-    assert _rgb(line.get_color()) == _rgb(plot_tokens("publication")[1])
-
-
-def test_the_warning_line_is_amber_on_screen_and_a_plain_warning_in_the_foreground_on_the_publication_theme(page):
+def test_a_capture_gives_the_focus_line_the_publication_colour_and_puts_the_screen_one_back(page):
     from ui import theme
 
     ctx = page
-    screen = _caption(ctx)
-    assert screen.get_text().startswith("1 of 3 selected wells are not drawn")
-    assert _rgb(screen.get_color()) == _rgb(theme.Colors.warn)
+    with _card(ctx)._publication_capture():
+        assert _rgb(_artist(ctx, "focus:A01:6").get_color()) == _fg()
+    assert _rgb(_artist(ctx, "focus:A01:6").get_color()) == _rgb(theme.Colors.focused_cell)
+
+
+def test_a_capture_turns_the_warning_into_a_plain_foreground_warning_and_puts_the_amber_back(page):
+    """The real ``_publication_capture``, which flips the theme with the redraw suppressed."""
+    from ui import theme
+
+    ctx = page
+    screen_lines = _caption(ctx).get_text().count("\n")
+    assert _caption(ctx).get_text().startswith("1 of 3 selected wells are not drawn")
+    assert _rgb(_caption(ctx).get_color()) == _rgb(theme.Colors.warn)
+    with _card(ctx)._publication_capture():
+        caption = _caption(ctx)
+        assert caption.get_text().startswith("Warning: 1 of 3 selected wells are not drawn")
+        assert _rgb(caption.get_color()) == _fg()
+        assert caption.get_text().count("\n") == screen_lines                        # one line count on both themes
+    assert _caption(ctx).get_text().startswith("1 of 3 selected wells")
+    assert _rgb(_caption(ctx).get_color()) == _rgb(theme.Colors.warn)
+
+
+def test_the_warning_line_follows_a_theme_change_with_a_redraw_too(page):
+    from ui import theme
+
+    ctx = page
     _publication(ctx)
-    pub = _caption(ctx)
-    assert pub.get_text().startswith("Warning: 1 of 3")
-    assert _rgb(pub.get_color()) == _rgb(theme.CPub.text)
+    assert _caption(ctx).get_text().startswith("Warning: 1 of 3")
+    assert _rgb(_caption(ctx).get_color()) == _fg()
     assert not _caption(ctx, 1).get_text().startswith("Warning")             # only the first line is the warning
+    _card(ctx).setPlotTheme("screen")
+    assert _rgb(_caption(ctx).get_color()) == _rgb(theme.Colors.warn)
 
 
-def test_group_names_at_line_ends_take_the_foreground_on_the_publication_theme(page):
-    """Divisions names each group at the end of its thick line, in the group's colour on screen."""
+def _group_colours(ctx) -> dict:
+    from review.features.tracking import collect
+
+    return {g.name: g.colour for g in collect.selection_groups(ctx)}
+
+
+def _ends(ctx, prefix):
+    return {t.get_gid()[len(prefix):]: t for ax in _fig(ctx).axes for t in ax.texts
+            if (t.get_gid() or "").startswith(prefix)}
+
+
+def test_divisions_names_each_group_at_its_line_end_in_its_colour_on_screen_and_the_foreground_on_publication(page):
     from review.features.tracking import controller
-    from ui import theme
 
     ctx = page
     controller.set_view(ctx, "divisions")
-    names = [t for ax in _fig(ctx).axes for t in ax.texts if (t.get_gid() or "").startswith("end:")]
+    colours = _group_colours(ctx)
+    names = _ends(ctx, "end:")
+    assert names and set(names) <= set(colours)
+    assert {n: _rgb(t.get_color()) for n, t in names.items()} == {n: _rgb(colours[n]) for n in names}
+    with _card(ctx)._publication_capture():                                      # a capture, no redraw
+        assert {_rgb(t.get_color()) for t in _ends(ctx, "end:").values()} == {_fg()}
+    assert {n: _rgb(t.get_color()) for n, t in _ends(ctx, "end:").items()} == {n: _rgb(colours[n]) for n in names}
+    _publication(ctx)                                                            # a redraw on publication
+    assert {_rgb(t.get_color()) for t in _ends(ctx, "end:").values()} == {_fg()}
+
+
+def test_motility_names_each_group_at_its_curve_end_in_its_colour_on_screen_and_the_foreground_on_publication(page):
+    from review.features.tracking import controller
+
+    ctx = page
+    controller.set_view(ctx, "motility")
+    colours = _group_colours(ctx)
+    names = _ends(ctx, "end:msd:")
     assert names
-    colours = {n.get_gid()[4:]: _rgb(n.get_color()) for n in names}
-    assert all(c != _rgb(theme.CPub.text) for c in colours.values())
-    _publication(ctx)
-    names = [t for ax in _fig(ctx).axes for t in ax.texts if (t.get_gid() or "").startswith("end:")]
-    assert [_rgb(n.get_color()) for n in names] == [_rgb(theme.CPub.text)] * len(names)
+    assert {n: _rgb(t.get_color()) for n, t in names.items()} == {n: _rgb(colours[n]) for n in names}
+    with _card(ctx)._publication_capture():
+        assert {_rgb(t.get_color()) for t in names.values()} == {_fg()}
+    assert {n: _rgb(t.get_color()) for n, t in names.items()} == {n: _rgb(colours[n]) for n in names}
 
 
-def test_group_names_under_the_columns_take_the_foreground_on_the_publication_theme(page):
+def _named_axes(ctx):
+    from widgets.plot_card import THEME_TICKS_ATTR
+
+    return [ax for ax in _fig(ctx).axes if getattr(ax, THEME_TICKS_ATTR, None)]
+
+
+def _name_colours(axes):
+    return {_rgb(t.get_color()) for ax in axes for t in ax.get_xticklabels() if t.get_text()}
+
+
+@pytest.mark.parametrize("view", ["divisions", "motility"])
+def test_group_names_under_the_columns_are_the_foreground_on_publication_and_the_tick_ink_on_screen(page, view):
     from review.features.tracking import controller
-    from ui import theme
+
+    ctx = page
+    controller.set_view(ctx, view)
+    named = _named_axes(ctx)
+    assert len(named) == 2
+    assert _name_colours(named) == {_screen_ink()}                                  # screen is not inked
+    with _card(ctx)._publication_capture():
+        assert _name_colours(named) == {_fg()}
+    assert _name_colours(named) == {_screen_ink()}
+    _publication(ctx)
+    assert _name_colours(_named_axes(ctx)) == {_fg()}
+
+
+def test_group_names_under_the_columns_survive_a_properties_style_pass_with_no_redraw(page):
+    """``prepare_sidebar`` and ``_on_fields_changed`` re-run the style pass and nothing else."""
+    from review.core.plot_style import apply_export_style_to_current
+    from review.features.tracking import controller
 
     ctx = page
     controller.set_view(ctx, "divisions")
     _publication(ctx)
-    named = [ax for ax in _fig(ctx).axes if getattr(ax, "_aw_column_names", False)]
-    assert len(named) == 2                                             # the cycle and fraction panels
-    labels = [t for ax in named for t in ax.get_xticklabels() if t.get_text()]
-    assert labels
-    assert {_rgb(t.get_color()) for t in labels} == {_rgb(theme.CPub.text)}
-    steps = [t for ax in _fig(ctx).axes if ax not in named for t in ax.get_xticklabels() if t.get_text()]
-    assert steps and {_rgb(t.get_color()) for t in steps} == {_rgb(theme.CPub.text_muted)}   # the time axis is no name
+    apply_export_style_to_current(ctx, _fig(ctx), ctx.widgets.get("_tr_canvas"))
+    assert _name_colours(_named_axes(ctx)) == {_fg()}
+    _card(ctx).setPlotTheme("screen")
+    apply_export_style_to_current(ctx, _fig(ctx), ctx.widgets.get("_tr_canvas"))
+    assert _name_colours(_named_axes(ctx)) == {_screen_ink()}
 
 
-def test_the_lineage_rails_follow_the_theme_like_the_traces_line(page):
+def test_the_lineage_rails_the_id_label_and_the_legend_swatch_follow_the_theme(page):
     from review.features.tracking import controller
     from ui import theme
 
     ctx = page
     controller.set_view(ctx, "lineage")
-    rails = _artist(ctx, "focus:A01:6")
-    assert _rgb(rails.get_edgecolor()[0]) == _rgb(theme.Colors.focused_cell)
+
+    def ink():
+        rails = _rgb(_artist(ctx, "focus:A01:6").get_edgecolor()[0])
+        label = _rgb(_artist(ctx, "id:A01:6").get_color())
+        swatch = _rgb(_fig(ctx).legends[0].get_lines()[-1].get_color())
+        return rails, label, swatch
+
+    yellow = _rgb(theme.Colors.focused_cell)
+    assert ink() == (yellow, yellow, yellow)
+    with _card(ctx)._publication_capture():
+        assert ink() == (_fg(), _fg(), _fg())
+    assert ink() == (yellow, yellow, yellow)
     _publication(ctx)
-    assert _rgb(_artist(ctx, "focus:A01:6").get_edgecolor()[0]) == _rgb(theme.CPub.text)
+    assert ink() == (_fg(), _fg(), _fg())
+
+
+def test_the_traces_legend_swatch_is_the_focus_line_s_own_colour_on_both_themes(page):
+    ctx = page
+
+    def pair():
+        return (_rgb(_artist(ctx, "focus:A01:6").get_color()), _rgb(_fig(ctx).legends[0].get_lines()[-1].get_color()))
+
+    colour, swatch = pair()
+    assert swatch == colour
+    _publication(ctx)
+    colour, swatch = pair()
+    assert swatch == colour == _fg()
+    _card(ctx).setPlotTheme("screen")
+    with _card(ctx)._publication_capture():
+        colour, swatch = pair()
+        assert swatch == colour == _fg()
+
+
+@pytest.mark.parametrize("view", ["traces", "lineage"])
+def test_the_legend_text_is_the_plot_s_ink_on_screen_and_not_matplotlib_black(page, view):
+    from review.features.tracking import controller
+
+    ctx = page
+    controller.set_view(ctx, view)
+    texts = [t for legend in _fig(ctx).legends for t in legend.get_texts()]
+    assert texts
+    assert {_rgb(t.get_color()) for t in texts} == {_screen_ink()}
+    with _card(ctx)._publication_capture():
+        assert {_rgb(t.get_color()) for t in texts} == {_pub_muted()}
 
 
 # ── the style pass ─────────────────────────────────────────────────────────────────────────────────────────
@@ -211,6 +333,75 @@ def test_the_properties_grid_toggle_reaches_the_traces_panels(page):
     figure_prefs(ctx, fig)["grid_show"] = True
     controller.tr_redraw(ctx)
     assert visible() == [True]
+
+
+def _widths(ctx) -> dict:
+    out = {}
+    for line in _fig(ctx).axes[0].lines:
+        out.setdefault((line.get_gid() or "").split(":")[0], set()).add(round(line.get_linewidth(), 6))
+    return out
+
+
+def test_the_line_hierarchy_is_designs_at_the_default_and_scales_with_line_width(page):
+    """DESIGN §3.1: 0.6 / 1.0 / 2.6 pt for a track, a well's mean and a group's mean, 2.2 pt for the focus over a 3.8 pt
+    casing. Line width scales the first three and leaves the focus and its casing fixed."""
+    from review.core.plot_style import figure_prefs
+    from review.features.tracking import controller
+
+    ctx = page
+    controller.tr_redraw(ctx)
+    keys = ("track", "well", "group", "focus", "focus-casing")
+    got = _widths(ctx)
+    assert {k: got[k] for k in keys} == {"track": {0.6}, "well": {1.0}, "group": {2.6}, "focus": {2.2},
+                                         "focus-casing": {3.8}}
+    figure_prefs(ctx, _fig(ctx))["line_width"] = 3.6                                   # twice the default
+    controller.tr_redraw(ctx)
+    got = _widths(ctx)
+    assert {k: got[k] for k in keys} == {"track": {1.2}, "well": {2.0}, "group": {5.2}, "focus": {2.2},
+                                         "focus-casing": {3.8}}
+
+
+def test_the_divisions_and_motility_curves_keep_their_hierarchy_under_line_width(page):
+    from review.core.plot_style import figure_prefs
+    from review.features.tracking import controller
+
+    ctx = page
+    for view, well_gid, group_gid in (("divisions", "well:steps", "group:steps"), ("motility", "well:msd", "group:msd")):
+        controller.set_view(ctx, view)
+        for width, (well, group) in ((1.8, (1.0, 2.6)), (3.6, (2.0, 5.2))):
+            figure_prefs(ctx, _fig(ctx))["line_width"] = width
+            controller.tr_redraw(ctx)
+            lines = [ln for ax in _fig(ctx).axes for ln in ax.lines]
+            assert {round(ln.get_linewidth(), 6) for ln in lines if (ln.get_gid() or "").startswith(well_gid)} == {well}
+            assert {round(ln.get_linewidth(), 6) for ln in lines if (ln.get_gid() or "").startswith(group_gid)} == {group}
+
+
+def test_the_motility_focus_point_keeps_its_dark_edge_through_the_style_pass(page):
+    from review.features.tracking import controller
+    from ui import theme
+
+    ctx = page
+    controller.set_view(ctx, "motility")
+    points = [ln for ax in _fig(ctx).axes for ln in ax.lines
+              if (ln.get_gid() or "").startswith("focus:") and ln.get_gid().count(":") == 3]
+    assert points
+    assert {(_rgb(p.get_markerfacecolor()), _rgb(p.get_markeredgecolor())) for p in points} == {
+        (_rgb(theme.Colors.focused_cell), _rgb(theme.CPub.label_group))}
+
+
+def test_the_motility_height_counts_the_warning_lead_so_both_themes_have_one_height():
+    from matplotlib.figure import Figure
+
+    from review.features.tracking import renderer
+    from ui import theme
+
+    fig = Figure(figsize=(8.0, 6.0), facecolor=theme.Colors.plot_bg)
+    chars = max(20, int(fig.get_figwidth() * 72 * 0.94 / (0.6 * theme.PlotType.caption)))
+    caption = (" ".join(["abcdefgh"] * 40)[:chars - 3].rstrip(),)
+    assert len(caption[0]) <= chars
+    plain = renderer.motility_height(fig, caption, 1, False)
+    warned = renderer.motility_height(fig, caption, 1, True)
+    assert warned - plain == pytest.approx(renderer.CAPTION_LINE_IN)              # the lead takes a second line
 
 
 def test_the_declared_facets_hold_together():

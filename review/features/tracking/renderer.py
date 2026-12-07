@@ -76,11 +76,27 @@ def _ink(artist, *, muted: bool = False):
     return follows_theme(artist, muted=muted)
 
 
-def _inks(ax) -> tuple[str, str, str]:
+def _host(host):
+    """*host* (an axes or a figure) as an object ``tokens_for`` can read the figure of."""
+    from types import SimpleNamespace
+
+    from matplotlib.figure import Figure
+
+    return SimpleNamespace(figure=host) if isinstance(host, Figure) else host
+
+
+def _inks(host) -> tuple[str, str, str]:
+    """``(ground, ink, secondary ink)`` of the theme the figure of *host* (an axes or a figure) is drawn on."""
     from review.core.plot_style import tokens_for
 
-    bg, fg, muted, _grid, _spine = tokens_for(ax)
+    bg, fg, muted, _grid, _spine = tokens_for(_host(host))
     return bg, fg, muted
+
+
+def _publication(host) -> bool:
+    """Whether the plot card's white publication theme is the one *host* is drawn on: the one definition in this
+    module, ``tokens_for(ax)[0] == CPub.bg``, which ``_theme_axes`` and every ink below read."""
+    return str(_inks(host)[0]).lower() == theme.CPub.bg.lower()
 
 
 def _theme_axes(ax) -> None:
@@ -88,33 +104,37 @@ def _theme_axes(ax) -> None:
     white otherwise."""
     from widgets.plot_card import apply_axes_style
 
-    apply_axes_style(ax, "publication" if str(_inks(ax)[0]).lower() == theme.CPub.bg.lower() else "screen")
+    apply_axes_style(ax, "publication" if _publication(ax) else "screen")
 
 
-def _publication(host) -> bool:
-    """Whether the plot card's white publication theme is the one *host* (an axes or a figure) is drawn on, as the
-    Nanowells page's ``plotThemeChanged`` handler reads it: from the card the figure belongs to. A figure with no card
-    (a test's bare one) is the screen theme, whatever its facecolor."""
-    fig = getattr(host, "figure", host)
-    card = getattr(fig, "_plot_card", None)
-    return card is not None and str(card.plotTheme()) == "publication"
+def _paired(artist, host, *, screen, publication, screen_text=None, publication_text=None):
+    """Mark a line, rails or text as a screen / publication pair and give it what its own theme says now, so a capture
+    that flips the theme with no redraw (``PlotCard._publication_capture``) repaints it as ``setPlotTheme`` would."""
+    from widgets.plot_card import repaint_theme_pair, theme_paired_colours
+
+    if hasattr(artist, "get_paths"):                                     # rails: a LineCollection
+        theme_paired_colours(artist, screen=(("none",), (screen,)), publication=(("none",), (publication,)))
+        colour = publication if _publication(host) else screen
+        artist.set_edgecolors([colour])
+        return artist
+    theme_paired_colours(artist, screen=screen, publication=publication, screen_text=screen_text,
+                         publication_text=publication_text)
+    repaint_theme_pair(artist, "publication" if _publication(host) else "screen")
+    return artist
 
 
-def _focus_ink(ax) -> str:
+def _focus_ink(host) -> str:
     """The colour a focused track's line is drawn in: the focus yellow on the screen theme, the plot's foreground on
     the publication theme, where the yellow has a contrast of 1.3 against white (DESIGN.md §9)."""
-    return _inks(ax)[1] if _publication(ax) else theme.Colors.focused_cell
+    return _inks(host)[1] if _publication(host) else theme.Colors.focused_cell
 
 
-def _paired_focus(artist, ax):
-    """Mark a focus line or rails as a screen / publication pair, so a capture that flips the theme without a redraw
-    gives it the right colour as well."""
-    from widgets.plot_card import plot_tokens, theme_paired_colours
+def _paired_focus(artist, host):
+    """A focus line, rails, id label or legend swatch as a pair: the focus yellow on screen, the foreground on
+    publication."""
+    from widgets.plot_card import plot_tokens
 
-    screen, publication = theme.Colors.focused_cell, plot_tokens("publication")[1]
-    if hasattr(artist, "get_paths"):                                     # rails: a LineCollection
-        return theme_paired_colours(artist, screen=(("none",), (screen,)), publication=(("none",), (publication,)))
-    return theme_paired_colours(artist, screen=screen, publication=publication)
+    return _paired(artist, host, screen=theme.Colors.focused_cell, publication=plot_tokens("publication")[1])
 
 
 def _name_ink(ax, colour: str) -> str:
@@ -123,37 +143,45 @@ def _name_ink(ax, colour: str) -> str:
     return _inks(ax)[1] if _publication(ax) else colour
 
 
+def _paired_name(annotation, ax, colour: str):
+    """A group's name at the end of its line: its colour on screen and the foreground on publication, as a pair."""
+    from widgets.plot_card import plot_tokens
+
+    return _paired(annotation, ax, screen=colour, publication=plot_tokens("publication")[1])
+
+
+def _weighted(line, pt: float):
+    """Give *line* its place in DESIGN §3.1's hierarchy of widths, so the style pass multiplies it by the Line width
+    preference (relative to its default) and does not flatten the hierarchy to one width."""
+    from review.core.plot_style import DEFAULT_LINE_WIDTH
+
+    line._aw_line_weight = pt / DEFAULT_LINE_WIDTH
+    return line
+
+
 def _caption_text(fig, y: float, lines, k: int, *, warns: bool, ink: str):
-    """Caption line *k*: in the warning colour when it is the warning line, in the plot's foreground colour (tagged to
-    follow the theme) on the publication theme, and in the muted ink otherwise."""
+    """Caption line *k*. The warning line is amber on screen, and on the publication theme the foreground colour with
+    ``Warning: `` before it (the amber has a contrast of 1.8 on white): the one line, a pair of the two. Any other
+    line is in the muted ink."""
+    from widgets.plot_card import plot_tokens
+
     warning = warns and k == 0
-    if warning and not _publication(fig):
-        colour, role = theme.Colors.warn, None
-    elif warning:
-        colour, role = theme.CPub.text, "fg"
-    else:
-        colour, role = ink, "muted"
-    artist = fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption, color=colour, va="top",
-                      gid=f"caption:{k}")
-    if role is not None:
-        _ink(artist, muted=role == "muted")
-    return artist
+    text = "\n".join(lines)
+    artist = fig.text(0.02, y, text, fontsize=theme.PlotType.caption, color=ink, va="top", gid=f"caption:{k}")
+    if not warning:
+        return _ink(artist, muted=True)
+    return _paired(artist, fig, screen=theme.Colors.warn, publication=plot_tokens("publication")[1],
+                   screen_text=text.removeprefix(WARNING_LEAD), publication_text=text)
 
 
 def mark_column_names(ax) -> None:
-    """Record that *ax* names its groups under its columns, so :func:`ink_column_names` can give those names the
-    foreground colour once the style pass, which draws every tick label in the muted ink, has run."""
-    ax._aw_column_names = True
+    """Record that *ax* names its groups under its columns, which are drawn in the foreground colour on the publication
+    theme (DESIGN.md §9: group colours are not text colours there) and in the muted tick ink on screen. A pair on the
+    tick labels, so the style pass the Properties panel re-runs, and a capture, keep it."""
+    from widgets.plot_card import plot_tokens, theme_paired_ticklabels
 
-
-def ink_column_names(fig) -> None:
-    """On the publication theme, draw the group names under each column in the plot's foreground colour (DESIGN.md §9:
-    group colours are not text colours there). Run by the controller after ``apply_export_style_to_current``."""
-    if not _publication(fig):
-        return
-    for ax in fig.axes:
-        if getattr(ax, "_aw_column_names", False):
-            ax.tick_params(axis="x", labelcolor=_inks(ax)[1])
+    theme_paired_ticklabels(ax, axis="x", screen=plot_tokens("screen")[2], publication=plot_tokens("publication")[1])
+    ax.tick_params(axis="x", labelcolor=_inks(ax)[1] if _publication(ax) else plot_tokens("screen")[2])
 
 
 def _grid(n: int) -> tuple[int, int]:
@@ -167,7 +195,7 @@ def _wrapped(fig, lines, warns: bool = False) -> list[list[str]]:
     width_pt = fig.get_figwidth() * 72 * 0.94
     chars = max(20, int(width_pt / (0.6 * theme.PlotType.caption)))
     lines = list(lines)
-    if warns and lines and _publication(fig):                 # the amber is unreadable on white: the word carries it
+    if warns and lines:                       # both themes break the line as the publication one, so they agree
         lines[0] = WARNING_LEAD + lines[0]
     return [textwrap.wrap(line, chars) or [""] for line in lines]
 
@@ -198,12 +226,26 @@ def _legend(fig, *, tracks: bool, wells: bool, band: bool, focused: bool, togeth
     elif band:
         add(_ink(Patch(facecolor=ink, alpha=BAND_ALPHA), muted=True), "± SD of wells")
     if focused:
-        add(Line2D([], [], color=theme.Colors.focused_cell, lw=FOCUS_PT, marker="o", markersize=4),
+        add(_paired_focus(Line2D([], [], color=_focus_ink(fig), lw=FOCUS_PT, marker="o", markersize=4), fig),
             "Focused track (● start, ◆ end)")
     legend = fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, top), ncol=len(handles),
                         frameon=False, fontsize=theme.PlotType.small)
+    _legend_ink(legend, handles, ink)
+
+
+def _legend_ink(legend, handles, ink: str) -> None:
+    """The legend's text in the plot's ink now (matplotlib's own is black, unreadable on the screen theme) and tagged to
+    follow the theme, and its sample lines carrying the pair their handles were marked with, which the legend's own
+    copies of them do not."""
+    from matplotlib.lines import Line2D
+
     for text in legend.get_texts():
+        text.set_color(ink)
         _ink(text, muted=True)
+    for copy, orig in zip(legend.get_lines(), [h for h in handles if isinstance(h, Line2D)]):
+        pair = getattr(orig, "_aw_theme_pair", None)
+        if pair is not None:
+            copy._aw_theme_pair = pair
 
 
 def _draw_focus(ax, key, x, y, ink: str, fg: str) -> None:
@@ -216,8 +258,9 @@ def _draw_focus(ax, key, x, y, ink: str, fg: str) -> None:
     casing = theme.CPub.label_group
     ax.plot(x, y, color=casing, lw=FOCUS_PT + 1.6, solid_capstyle="round", zorder=6, gid="focus-casing")[0] \
         ._aw_no_style_override = True
+    # Over its casing, so neither follows Line width / Line style: a fixed 2.2 pt over 3.8 pt, as the Lineage rails are.
     _paired_focus(ax.plot(x, y, color=_focus_ink(ax), lw=FOCUS_PT, solid_capstyle="round", zorder=7,
-                          gid=f"focus:{key[0]}:{key[1]}")[0], ax)
+                          gid=f"focus:{key[0]}:{key[1]}")[0], ax)._aw_no_style_override = True
     xs, ys = x[have], y[have]
     for at, marker, gid in (((xs[0], ys[0]), "o", "focus-start"), ((xs[-1], ys[-1]), "D", "focus-end")):
         ax.plot([at[0]], [at[1]], marker=marker, color=theme.Colors.focused_cell, markeredgecolor=casing, markersize=5,
@@ -233,17 +276,18 @@ def _draw_group(ax, name, colour, data, options, hits, focus, ink, fg) -> None:
             if key[0] not in wells:
                 continue
             x, y = data.tracks[key]
-            ax.plot(x, y, color=colour, lw=TRACK_PT, alpha=TRACK_ALPHA, zorder=2, gid=f"track:{key[0]}:{key[1]}")
+            _weighted(ax.plot(x, y, color=colour, lw=TRACK_PT, alpha=TRACK_ALPHA, zorder=2,
+                              gid=f"track:{key[0]}:{key[1]}")[0], TRACK_PT)
             hits.append(Hit(key, ax, np.column_stack([x, y]), tuple(data.timepoints[key])))
     if options.show_well_means:
         for well in wells:
             x, y = data.well_means[well]
-            ax.plot(x, y, color=colour, lw=WELL_PT, alpha=0.9, zorder=3, gid=f"well:{well}")
+            _weighted(ax.plot(x, y, color=colour, lw=WELL_PT, alpha=0.9, zorder=3, gid=f"well:{well}")[0], WELL_PT)
     x, mean, sd, _n = data.group_means[name]
     if options.show_band and sd is not None and len(x):
         ax.fill_between(x, mean - sd, mean + sd, color=colour, alpha=BAND_ALPHA, linewidth=0, zorder=3,
                         gid=f"band:{name}")
-    ax.plot(x, mean, color=colour, lw=GROUP_PT, zorder=4, gid=f"group:{name}")
+    _weighted(ax.plot(x, mean, color=colour, lw=GROUP_PT, zorder=4, gid=f"group:{name}")[0], GROUP_PT)
     if focus is not None and focus[0] in wells and tuple(focus) in data.tracks:
         fx, fy = data.tracks[tuple(focus)]
         _draw_focus(ax, tuple(focus), fx, fy, ink, fg)
@@ -344,14 +388,15 @@ def _steps_panel(ax, shown, data, colours, labels, fg, ink) -> None:
         for well in data.group_wells[name]:
             curve = data.well_curve[well]
             if curve is not None:
-                ax.plot(curve[0], curve[1], color=colour, lw=WELL_PT, alpha=0.75, drawstyle="steps-post", zorder=2,
-                        gid=f"well:steps:{well}")
+                _weighted(ax.plot(curve[0], curve[1], color=colour, lw=WELL_PT, alpha=0.75, drawstyle="steps-post",
+                                  zorder=2, gid=f"well:steps:{well}")[0], WELL_PT)
         curve = data.curve[name]
         if curve is not None:
-            ax.plot(curve[0], curve[1], color=colour, lw=GROUP_PT, zorder=3, gid=f"group:steps:{name}")
-            ax.annotate(name, (curve[0][-1], curve[1][-1]), xytext=(5, 0), textcoords="offset points", va="center",
-                        fontsize=theme.PlotType.small, color=_name_ink(ax, colour), fontweight="bold",
-                        annotation_clip=False, gid=f"end:{name}")
+            _weighted(ax.plot(curve[0], curve[1], color=colour, lw=GROUP_PT, zorder=3,
+                              gid=f"group:steps:{name}")[0], GROUP_PT)
+            _paired_name(ax.annotate(name, (curve[0][-1], curve[1][-1]), xytext=(5, 0), textcoords="offset points",
+                                     va="center", fontsize=theme.PlotType.small, color=_name_ink(ax, colour),
+                                     fontweight="bold", annotation_clip=False, gid=f"end:{name}"), ax, colour)
     ax.margins(x=0.0)
     low, high = ax.get_xlim()
     ax.set_xlim(low, high + 0.22 * (high - low))
@@ -519,7 +564,7 @@ def _lineage_legend(fig, fates, *, focused: bool, total: float) -> int:
         handles.append(_ink(Line2D([], [], color=ink, ls="none", marker=marker, markersize=6)))
         labels.append(text)
     if focused:
-        handles.append(Line2D([], [], color=theme.Colors.focused_cell, lw=FOCUS_PT))
+        handles.append(_paired_focus(Line2D([], [], color=_focus_ink(fig), lw=FOCUS_PT), fig))
         labels.append("Focused track")
     renderer = fig.canvas.get_renderer() if hasattr(fig.canvas, "get_renderer") else None
     for columns in range(len(handles), 0, -1):
@@ -531,8 +576,7 @@ def _lineage_legend(fig, fates, *, focused: bool, total: float) -> int:
         if box.x0 >= 0 and box.x1 <= fig.bbox.width:
             break
         legend.remove()
-    for text in legend.get_texts():
-        _ink(text, muted=True)
+    _legend_ink(legend, handles, _inks(fig)[2])
     return -(-len(handles) // columns)
 
 
@@ -628,9 +672,9 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
         hits.append(Hit((well, track), ax, np.column_stack([x, np.full(len(x), y)]),
                         tuple(timepoints.get(track, ()))))
         if track == focus:
-            ax.annotate(f"{well} · #{track}", (x0, y), xytext=(0, 7), textcoords="offset points",
-                        fontsize=theme.PlotType.small, color=_focus_ink(ax), fontweight="bold",
-                        gid=f"id:{well}:{track}")
+            _paired_focus(ax.annotate(f"{well} · #{track}", (x0, y), xytext=(0, 7), textcoords="offset points",
+                                      fontsize=theme.PlotType.small, color=_focus_ink(ax), fontweight="bold",
+                                      gid=f"id:{well}:{track}"), ax)
         else:
             _ink(ax.annotate(f"#{track}", (x0, y), xytext=(0, 7), textcoords="offset points",
                              fontsize=theme.PlotType.small, color=fg, gid=f"id:{well}:{track}"))
@@ -858,11 +902,13 @@ def _msd_panel(ax, shown, data, colours, labels, fg, ink) -> None:
             if curve is None:
                 missing.append(well)
                 continue
-            ax.plot(curve[0], curve[1], color=colour, lw=WELL_PT, alpha=0.75, zorder=2, gid=f"well:msd:{well}")
+            _weighted(ax.plot(curve[0], curve[1], color=colour, lw=WELL_PT, alpha=0.75, zorder=2,
+                              gid=f"well:msd:{well}")[0], WELL_PT)
             top = max(top, float(np.nanmax(curve[1])))
         curve = data.msd_curve[name]
         if curve is not None:
-            ax.plot(curve[0], curve[1], color=colour, lw=GROUP_PT, zorder=3, gid=f"group:msd:{name}")
+            _weighted(ax.plot(curve[0], curve[1], color=colour, lw=GROUP_PT, zorder=3,
+                              gid=f"group:msd:{name}")[0], GROUP_PT)
             top = max(top, float(np.nanmax(curve[1])))
             made = sum(1 for well in data.group_wells[name] if data.msd[well] is not None)
             ends.append((name, colour, curve[0][-1], curve[1][-1], made, len(data.group_wells[name])))
@@ -883,9 +929,10 @@ def _msd_panel(ax, shown, data, colours, labels, fg, ink) -> None:
     wanted = [e[3] / (top * MSD_HEADROOM) if top > 0 else 0.5 for e in ends]
     for (name, colour, x, _y, _made, _total), lines, y in zip(ends, texts, _spread(wanted, heights, 0.0, 0.84)
                                                               if ends else []):
-        ax.annotate("\n".join(lines), (x, y), xycoords=ax.get_xaxis_transform(), xytext=(5, 0),
-                    textcoords="offset points", va="center", fontsize=size, color=_name_ink(ax, colour),
-                    fontweight="bold", annotation_clip=False, gid=f"end:msd:{name}")
+        _paired_name(ax.annotate("\n".join(lines), (x, y), xycoords=ax.get_xaxis_transform(), xytext=(5, 0),
+                                 textcoords="offset points", va="center", fontsize=size,
+                                 color=_name_ink(ax, colour), fontweight="bold", annotation_clip=False,
+                                 gid=f"end:msd:{name}"), ax, colour)
     chars = _chars(width_in, size) - 2
     note = textwrap.wrap("Thick: group mean of wells · thin: wells", chars)
     line = size * LINE_EM / 72 / height_in

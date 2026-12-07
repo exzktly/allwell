@@ -347,7 +347,6 @@ def _draw_divisions(ctx, st) -> None:
     st.hits = renderer.draw_divisions(fig, data, groups, colours={g.name: g.colour for g in page_groups},
                                       labels=labels)
     apply_export_style_to_current(ctx, fig, canvas)
-    renderer.ink_column_names(fig)
     canvas.draw_idle()
     st.summary = caption_compute.divisions_status(cover, divisions=data.divisions)
     refresh_status(ctx)
@@ -388,7 +387,6 @@ def _draw_motility(ctx, st) -> None:
     st.hits = renderer.draw_motility(fig, plan.data, plan.groups, colours={g.name: g.colour for g in page_groups},
                                      labels=plan.labels, focus=st.focus, height_in=plan.height_in)
     apply_export_style_to_current(ctx, fig, canvas)
-    renderer.ink_column_names(fig)
     canvas.draw_idle()
     st.summary = plan.status
     refresh_status(ctx)

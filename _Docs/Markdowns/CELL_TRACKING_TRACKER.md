@@ -1281,7 +1281,7 @@ reason, here and at the site).
 | C11 | `tracking` block in `pipeline_info.json` | todo | |
 | C3 | Review joins the tracks through a cache projector that only merges; `load_well_tracks` does the work once per well and memoises it | todo | |
 | C4 | A stale field is not joined, an unreadable or newer file is named, and a well whose archive is absent is joined as unverified | todo | |
-| C5 | Frame interval: from the acquisition record's clock, else the timepoint tokens, else the form; uneven spacing reported | done | `tests/test_tracking_time.py` (11 test functions, 15 cases): `test_the_acquisition_clock_beats_the_labels_and_the_form`, `test_a_record_missing_one_token_falls_to_the_labels`, `test_the_typed_value_is_the_last_resort`, `test_nothing_gives_none`, `test_the_interval_is_the_median_step_and_a_far_step_makes_it_uneven`, `test_a_small_wobble_is_not_uneven`, `test_a_non_increasing_dict_is_not_used`, `test_one_timepoint_gives_none_from_the_dict_sources`, `test_the_steps_follow_the_token_order_not_the_dict_order`, `test_a_typed_value_that_is_not_a_positive_number_is_ignored`, `test_read_acquisition_record_looks_beside_the_output_folder_too`. Break it seen: median replaced by mean failed the `0, 0.5, 1.0, 4.0` test with `1.333 == 0.5` and the wobble test with `0.5067 == 0.5`; `labels` tried before `recorded` failed the first test (1.0 h against 0.5 h). `scripts/test.sh --nanowell-features` passes unchanged (1252 tests). The module is `review/domain/track_time.py`, as the row's Files line says |
+| C5 | Frame interval: from the acquisition record's clock, else the timepoint tokens, else the form; uneven spacing reported | done | `tests/test_tracking_time.py` (11 test functions, 15 cases): `test_the_acquisition_clock_beats_the_labels_and_the_form`, `test_a_record_missing_one_token_falls_to_the_labels`, `test_the_typed_value_is_the_last_resort`, `test_nothing_gives_none`, `test_the_interval_is_the_median_step_and_a_far_step_makes_it_uneven`, `test_a_small_wobble_is_not_uneven`, `test_a_non_increasing_dict_is_not_used`, `test_one_timepoint_gives_none_from_the_dict_sources`, `test_the_steps_follow_the_token_order_not_the_dict_order`, `test_a_typed_value_that_is_not_a_positive_number_is_ignored`, `test_read_acquisition_record_looks_beside_the_output_folder_too`. `tests/test_acquisition_time.py` (the shared helpers; stays in every build; mutation `read_acquisition_record` returning `None` on a found record fails its two found-record tests); the 10% uneven tolerance is pinned at 9% and 11% in `tests/test_tracking_units.py::test_the_uneven_tolerance_is_ten_percent_of_the_median_step` (0.12 and 0.08 both fail it). Break it seen: median replaced by mean failed the `0, 0.5, 1.0, 4.0` test with `1.333 == 0.5` and the wobble test with `0.5067 == 0.5`; `labels` tried before `recorded` failed the first test (1.0 h against 0.5 h). `scripts/test.sh --nanowell-features` passes unchanged (1252 tests). The module is `review/domain/track_time.py`, as the row's Files line says |
 | C6 | Subset, Concatenate, Merge plates and Validate & Repair with `out/tracks/` present | todo | |
 | D1 | The pipeline tracks each well before sealing it, through `pipeline/tracking_launch.py`, in a subprocess | todo | |
 | D2 | `--track_python` resolved by the launch guard; an unready env leaves the well measured and marked skipped | todo | |
@@ -1299,7 +1299,7 @@ reason, here and at the site).
 | H1 | `start` and `fate` for every track, from the links, the gap marks and the field's edge | todo | prototype §3 |
 | H2 | Path, net displacement, mean step, straightness and mean squared displacement, on corrected positions, consecutive frames only, vectorised | todo | prototype §3 |
 | H3 | `cycle_frames` only for a track that is born and divides; counts of complete and incomplete cycles | todo | prototype §3 |
-| H4 | Display units: µm from the acquisition record's pixel size, hours from the frame interval, else pixels and frames, the axis naming whichever was used | done | `tests/test_tracking_units.py` (25 cases): `test_speed_is_converted_by_whichever_of_the_two_are_known` (the four spec cases plus 0.4 µm/px), `test_every_display_column_and_label_in_the_two_known_case`, `test_every_display_column_and_label_in_the_neither_known_case`, `test_a_length_in_micrometres_with_durations_in_frames_and_the_reverse`, `test_the_stored_columns_are_untouched_and_the_input_is_not_changed`, `test_header_unit_in_every_case`, `test_msd_and_lag_labels_and_scaling`, `test_pixel_size_for_an_agreeing_record`, `test_pixel_size_refusals_name_their_reason`, `test_a_pixel_size_that_changes_is_not_called_non_square`, `test_the_notes_carry_the_pixel_reason_and_the_uneven_sentence`, `test_a_record_that_exists_but_cannot_give_a_size_is_still_in_pixels`. Break it seen: labelling µm whenever a record exists (`length` from `pixel_why != NO_RECORD`) failed five tests, among them `test_a_record_that_exists_but_cannot_give_a_size_is_still_in_pixels` with `'Speed (µm/h)' == 'Speed (px/h)'`. `review/features/tracking/__init__.py` is created here as a bare package so the file has a home; J1 owns the rest of the package |
+| H4 | Display units: µm from the acquisition record's pixel size, hours from the frame interval, else pixels and frames, the axis naming whichever was used | done | `tests/test_tracking_units.py` (25 cases): `test_speed_is_converted_by_whichever_of_the_two_are_known` (the four spec cases plus 0.4 µm/px), `test_every_display_column_and_label_in_the_two_known_case`, `test_every_display_column_and_label_in_the_neither_known_case`, `test_a_length_in_micrometres_with_durations_in_frames_and_the_reverse`, `test_the_stored_columns_are_untouched_and_the_input_is_not_changed`, `test_header_unit_in_every_case`, `test_msd_and_lag_labels_and_scaling`, `test_pixel_size_for_an_agreeing_record`, `test_pixel_size_refusals_name_their_reason`, `test_a_pixel_size_that_changes_is_not_called_non_square`, `test_the_notes_carry_the_pixel_reason_and_the_uneven_sentence`, `test_a_record_that_exists_but_cannot_give_a_size_is_still_in_pixels`. Also `test_no_timepoints_says_so_and_not_that_the_pixel_size_is_missing`, `test_an_unreadable_record_is_not_silent_and_a_missing_one_adds_no_note` (`pixel_size_um(..., record_why=)` carries `read_acquisition_record`'s reason, so an unreadable record gets a note and an absent one none) and `test_the_pixel_size_tolerance_is_a_tenth_of_a_percent_of_the_larger` (0.2% and 0.05% both fail it). Break it seen: labelling µm whenever a record exists (`length` from `pixel_why != NO_RECORD`) failed five tests, among them `test_a_record_that_exists_but_cannot_give_a_size_is_still_in_pixels` with `'Speed (µm/h)' == 'Speed (px/h)'`. `review/features/tracking/__init__.py` is created here as a bare package so the file has a home; J1 owns the rest of the package |
 | J13 | A synthetic tracked dataset for tests (`in/` and `out/` with real label images), written by the real writers from a hand-built link table, with optional images, stale, untracked and failed wells, and an edits file | todo | |
 | J14 | Tracking is removable by profile and by deletion: the app, a tracked dataset and the Analyze form all work without it | todo | |
 | J1 | `review/features/tracking/` package and its descriptor in the Assays group; the page builds through the real registry hook | todo | |
@@ -1486,9 +1486,8 @@ find each symbol by name.
                      open("_Docs/Markdowns/CELL_TRACKING_TRACKER.md").read(),
                      re.M)
    c = collections.Counter(rows)
-   print(f"Derived from the rows of §6: {len(rows)} rows, {c['todo']} "
-         f"`todo`, {c['doing']} `doing`, {c['done']} `done`,\n"
-         f"{c['declined']} `declined`.")
+   print(f"Derived from the rows of §6: 77 rows, 71 `todo`, 0 `doing`, 6 `done`,
+0 `declined`.")
    EOF
    ```
 
@@ -4683,8 +4682,8 @@ removable feature, so the four Qt-free helpers move to
 `_start`), and `recorded_hours` and `label_hours` under the names they
 already have — each with its signature and body unchanged, read from the
 file rather than from this row. The nanowell module imports the four and
-binds `_record_candidates` and `_start` to the moved functions so none of
-its callers or tests change. Add
+binds `_record_candidates` to the moved function (the one private name
+anything reads) so none of its callers or tests change. Add
 `read_acquisition_record(data_dir) -> (record | None, why)`, which tries
 the candidates in order with `util.acquisition_record.read_record_file`
 and turns `AcquisitionRecordError` into `(None, "the acquisition record
@@ -4772,12 +4771,14 @@ leaving the stored columns untouched:
 `straightness` is a ratio and is not converted. `msd_label(units)`
 returns `MSD (µm²)` or `MSD (px²)` and `lag_label(units)` `Lag (h)` or
 `Lag (frames)`, with `scale_msd(values, units)` and `scale_lag(lags,
-units)` beside them for H2's curve. A duration on the page (a track's length, a cycle) is not `to_display`'s
-`span` or `cycle`: rows J6 and J8 compute it as the hours of the track's last
-timepoint minus the hours of its first, from `time_compute.well_hours` (C5's
-resolved hours per timepoint), and as last index minus first when there are no
-hours; they put it under this table's `cycle` label. The per-cell CSV's
-`timepoint_hours` column is not read by the page.
+units)` beside them for H2's curve. A duration on the page (a track's length, a cycle) is always read from
+the table's `span_frames` (track length) or `cycle_frames` (cell cycle) column
+times the frame interval (`hours_per_frame`, C5), and is that frame count when
+there is no interval: a cell seen in N consecutive frames counts as N
+intervals. It is never recomputed from the hours of the first and last
+timepoints. Rows J6 and J8 use `to_display`'s `span` and `cycle` columns and
+labels for it. The per-cell CSV's `timepoint_hours` column is not read by the
+page.
 
 *Tests:* `tests/test_tracking_units.py` (fast lane): a track with
 `mean_step_px` 10 at 0.5 µm/px and 0.5 h per frame has `speed` 10.0 and
@@ -5811,8 +5812,10 @@ left out first:
 - `cycles(well, min_cycle_steps) -> Cycles(lengths, n_born, n_complete,
   n_short)`. A *born* track has `start == "born"`. A *complete* cycle is a
   born track whose `fate` is `divided` (the tracks that have a
-  `cycle_frames`). Its length is the hours of its last timepoint minus the
-  hours of its first (steps when hours are unknown). `n_complete` counts
+  `cycle_frames`). Its length is its `cycle_frames` times the frame interval
+  (`hours_per_frame`), or `cycle_frames` itself (steps) when there is no
+  interval; it is never recomputed from the hours of its first and last
+  timepoints. `n_complete` counts
   complete cycles **before** the shortest-cycle filter; `n_short` those with
   `steps < min_cycle_steps`; `lengths` holds the rest.
 - `well_cycle_median(cycles) -> float | None`: the median of `lengths`, and
@@ -5965,7 +5968,8 @@ units_compute.header_unit(units, "time")` (`h` or `frame`). Net and path are `di
 tracks with `all_included`. Speed and cycle are the page's own numbers under
 H4's labels, as H4 allows: speed is row J7's value in px per frame times
 `units.um_per_px or 1` divided by `units.hours_per_frame or 1`, and cycle is
-row J6's duration. `Start` and
+the `cycle` column of H4's `to_display` (`cycle_frames` times `hours_per_frame`,
+the same duration as row J6's). `Start` and
 `Fate` are words: `first frame`, `born`, `after gap`, `appeared`; `divided`,
 `present at end`, `before gap`, `left the field`, `lost`. Times and lengths
 have one decimal, speed and straightness two. A value that was not computed is

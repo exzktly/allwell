@@ -158,3 +158,37 @@ def test_a_record_that_exists_but_cannot_give_a_size_is_still_in_pixels(record):
     assert labels["speed"] == "Speed (px/h)" and labels["path"] == "Path (px)"
     assert shown["speed"].tolist()[0] == pytest.approx(20.0)
     assert make_units(pixel, why, HALF_HOUR).um_per_px is None
+
+
+def test_no_timepoints_says_so_and_not_that_the_pixel_size_is_missing():
+    assert pixel_size_um(_record(), []) == (None, "there are no timepoints")
+
+
+def test_an_unreadable_record_is_not_silent_and_a_missing_one_adds_no_note():
+    why = "the acquisition record cannot be read (Cannot read /x/in/acquisition.json: boom)"
+    pixel, reason = pixel_size_um(None, TPS, record_why=why)
+    assert (pixel, reason) == (None, why)
+    assert make_units(pixel, reason, None).notes == (
+        "Lengths are in pixels: the acquisition record cannot be read (Cannot read /x/in/acquisition.json: boom).",)
+    pixel, reason = pixel_size_um(None, TPS, record_why="there is no acquisition record")
+    assert make_units(pixel, reason, None).notes == ()
+    assert make_units(*pixel_size_um(None, TPS), None).notes == ()
+
+
+def test_the_pixel_size_tolerance_is_a_tenth_of_a_percent_of_the_larger():
+    inside = _record((0.5, 0.5), (0.5 * 1.0009, 0.5), (0.5, 0.5))
+    outside = _record((0.5, 0.5), (0.5 * 1.0012, 0.5), (0.5, 0.5))
+    assert pixel_size_um(inside, TPS) == (0.5, "")
+    assert pixel_size_um(outside, TPS) == (None, "the pixel size changes between timepoints")
+    # x against y obeys the same tolerance
+    assert pixel_size_um(_record((0.5, 0.5 * 1.0009)), TPS[:1]) == (0.5, "")
+    assert pixel_size_um(_record((0.5, 0.5 * 1.0012)), TPS[:1]) == (None, "the pixels are not square")
+
+
+def test_the_uneven_tolerance_is_ten_percent_of_the_median_step():
+    from review.domain.track_time import frame_interval
+
+    tps = ["T0", "T1", "T2", "T3"]
+    for last_step, uneven in ((1.09, False), (1.11, True)):                # median step 1.0; 9% in, 11% out
+        got = frame_interval(tps, recorded=dict(zip(tps, (0.0, 1.0, 2.0, 2.0 + last_step))))
+        assert (got.hours, got.uneven) == (1.0, uneven)

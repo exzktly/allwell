@@ -24,6 +24,7 @@ PIXEL_TOLERANCE = 0.001           # relative: every timepoint's size, and x agai
 NO_RECORD = "there is no acquisition record"
 CHANGES = "the pixel size changes between timepoints"
 NOT_SQUARE = "the pixels are not square"
+NO_TIMEPOINTS = "there are no timepoints"
 
 
 @dataclass(frozen=True)
@@ -47,14 +48,18 @@ def _agree(a: float, b: float) -> bool:
     return abs(a - b) <= PIXEL_TOLERANCE * max(abs(a), abs(b))
 
 
-def pixel_size_um(record, timepoints) -> tuple[float | None, str]:
+def pixel_size_um(record, timepoints, *, record_why: str = "") -> tuple[float | None, str]:
     """``(micrometres per pixel, "")`` when the record gives one size for the whole movie, else ``(None, why)``.
 
     Every timepoint must state a finite ``x`` and ``y`` above zero, all timepoints must agree within a relative
     0.1%, and ``x`` and ``y`` must agree within 0.1%; the size is then the first timepoint's ``x``.
+
+    *record_why* is the reason ``review.domain.acquisition_time.read_acquisition_record`` gave for returning no
+    record; a record that exists but could not be read is thereby told apart from one that is absent, and the
+    reader is told (``make_units`` puts the reason in its notes).
     """
     if record is None:
-        return None, NO_RECORD
+        return None, record_why or NO_RECORD
     entries = record.get("timepoints") or {}
     sizes: list[tuple[float, float]] = []
     for token in timepoints:
@@ -65,7 +70,7 @@ def pixel_size_um(record, timepoints) -> tuple[float | None, str]:
             return None, f"the acquisition record has no pixel size for timepoint {token}"
         sizes.append((x, y))
     if not sizes:
-        return None, "the acquisition record has no pixel size for any timepoint"
+        return None, NO_TIMEPOINTS
     first_x, first_y = sizes[0]
     if any(not _agree(x, first_x) or not _agree(y, first_y) for x, y in sizes):
         return None, CHANGES

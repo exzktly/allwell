@@ -36,7 +36,7 @@ import pandas as pd
 
 from domain.nanowell_roster import roster_rule
 from review.domain.acquisition_time import (
-    label_hours, parse_start, read_acquisition_record, record_candidates, recorded_hours,
+    label_hours, read_acquisition_record, record_candidates, recorded_hours,
 )
 from review.features.nanowell.background_compute import well_mode
 from review.domain.qc_params import AREA_COLS
@@ -209,7 +209,6 @@ def _with_pattern_calibration(acquisition: dict, sidecar: dict, timepoints) -> d
 
 
 _record_candidates = record_candidates
-_start = parse_start
 
 
 def in_dir_for(data_dir: Path) -> Path | None:

@@ -12,7 +12,8 @@ The measured clock is preferred to the label, as the Nanowells page already does
 fallback for data that says nothing. A bare number token such as ``1``, ``2``, ``3`` parses as hours under
 All-Well's existing convention; that is accepted here, and the acquisition clock overrides it when there is one.
 
-Qt-free; imports nothing from a feature, so a removable feature and the shared helpers may both use it.
+Qt-free. This module is owned by the Tracking feature (it leaves with it, tracker section 5.11): shared code
+does not import it, only the tracking feature does. It imports nothing from a feature.
 """
 
 from __future__ import annotations

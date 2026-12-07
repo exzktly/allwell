@@ -200,3 +200,14 @@ def test_the_probe_reads_the_tracking_modules_in_the_cellpose_env_and_nowhere_el
     fields = _probe_run(tmp_path / "b", monkeypatch, with_cellpose_env=False)
     assert fields["cellpose_env"] == "false"
     assert fields["tracking_missing_modules"] == "?" and fields["tracking_off_pin"] == "?"
+
+
+def test_the_pipeline_and_the_readiness_helper_agree_on_the_marker(remote):
+    from pipeline import tracking as trk
+    from services.remote_conda import TRACK_MARKER_DISTS
+
+    assert TRACK_SELFTEST_MARKER == trk.SELFTEST_MARKER_NAME
+    assert TRACK_MARKER_DISTS == trk.SELFTEST_DISTS
+    env = remote.make_env()
+    assert trk.write_selftest_marker(env / TRACK_SELFTEST_MARKER, {"greedy": "ok", "ilp": "ok"}, _DISTS) is True
+    assert _run("aw_track_env_ready", env) == ("rc=0", "")

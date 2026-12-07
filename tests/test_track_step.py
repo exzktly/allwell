@@ -1973,7 +1973,7 @@ def test_self_test_names_the_pairs_of_a_linker_that_pairs_by_label(monkeypatch):
     monkeypatch.setattr(trk, "link_stack", by_label)
     got = trk.self_test(("greedy",))
     assert list(got) == ["greedy"]
-    assert got["greedy"].startswith("wrong pairing: [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6)]")
+    assert got["greedy"].startswith("wrong pairing: [(0, 1, 1, 1), (0, 2, 1, 2), (0, 3, 1, 3), (0, 4, 1, 4), (0, 5, 1, 5), (0, 6, 1, 6)]")
 
 
 def test_self_test_reports_a_failing_mode_without_raising(monkeypatch):
@@ -1996,6 +1996,37 @@ def test_self_test_asks_for_each_mode_with_the_general_model_on_the_given_device
     monkeypatch.setattr(trk, "link_stack", spy)
     trk.self_test()
     assert asked == [("greedy", "general_2d", "cpu"), ("ilp", "general_2d", "cpu")]
+    asked.clear()
+    trk.self_test(("greedy",), device="cuda")
+    assert asked == [("greedy", "general_2d", "cuda")]
+
+
+def test_self_test_refuses_a_linker_that_adds_an_edge_beyond_the_right_six(monkeypatch):
+    def with_extra(images, labels, *, mode, model, device="auto"):
+        right = _nearest_centroid_linker(images, labels, mode=mode, model=model, device=device)
+        return pd.concat([right, edges([(0, 1, 1, 2, 0.1)])], ignore_index=True)
+
+    monkeypatch.setattr(trk, "link_stack", with_extra)
+    got = trk.self_test(("greedy",))
+    assert got["greedy"].startswith("wrong pairing: ")
+    assert "(0, 1, 1, 2)" in got["greedy"]
+
+
+def test_self_test_refuses_a_right_pairing_in_the_wrong_frames(monkeypatch):
+    def shifted(images, labels, *, mode, model, device="auto"):
+        right = _nearest_centroid_linker(images, labels, mode=mode, model=model, device=device)
+        return right.assign(t_prev=1, t_next=2)
+
+    monkeypatch.setattr(trk, "link_stack", shifted)
+    assert trk.self_test(("greedy",))["greedy"].startswith("wrong pairing: [(1, 1, 2, 4), (1, 2, 2, 6)")
+
+
+def test_the_marker_records_the_device_it_was_given(tmp_path):
+    import json
+
+    marker = tmp_path / "m"
+    assert trk.write_selftest_marker(marker, {"greedy": "ok"}, {}, device="cuda") is True
+    assert json.loads(marker.read_text())["device"] == "cuda"
 
 
 def test_the_marker_is_not_written_when_a_mode_fails(tmp_path):

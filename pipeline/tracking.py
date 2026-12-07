@@ -1084,8 +1084,15 @@ _SELFTEST_CENTRES = ((20, 20), (20, 64), (20, 108), (64, 30), (64, 98), (108, 64
 _SELFTEST_MOVES = ((3, 0), (0, 4), (-2, 2), (5, 0), (0, -5), (-3, -3))
 _SELFTEST_LABELS_1 = (4, 6, 1, 5, 2, 3)
 _SELFTEST_RADIUS = 6
-#: Every mode the self-test must pass, which is every mode a run can use.
+#: The modes the self-test must pass. ``greedy_nodiv`` is left out because it runs the same ``track_greedy`` with
+#: ``allow_divisions=False``, so ``greedy`` already exercises its code; and only ``general_2d`` is self-tested,
+#: although ``ctc`` is offered.
 SELFTEST_MODES: tuple[str, ...] = ("greedy", "ilp")
+#: The marker's file name, in the env's prefix; ``services.remote_conda.TRACK_SELFTEST_MARKER`` must equal it
+#: (``tests/test_track_env_readiness.py`` holds the pair).
+SELFTEST_MARKER_NAME = ".allwell_track_selftest"
+#: The distributions whose versions the marker records; ``services.remote_conda.TRACK_MARKER_DISTS`` must equal it.
+SELFTEST_DISTS: tuple[str, ...] = ("trackastra", "motile", "torch")
 
 
 def selftest_frames() -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
@@ -1111,7 +1118,7 @@ def self_test(modes: Sequence[str] = SELFTEST_MODES, *, device: str = "cpu") -> 
     Never raises for a failing mode: the reason is the value, so a caller can say why.
     """
     images, labels, expected = selftest_frames()
-    wanted = sorted((prev, nxt) for nxt, prev in expected.items())
+    wanted = sorted((0, prev, 1, nxt) for nxt, prev in expected.items())
     results: dict[str, str] = {}
     for mode in modes:
         try:
@@ -1119,18 +1126,18 @@ def self_test(modes: Sequence[str] = SELFTEST_MODES, *, device: str = "cpu") -> 
         except Exception as err:  # the contract: a failing mode is a result, and its reason is kept
             results[mode] = f"{type(err).__name__}: {err}"
             continue
-        found = sorted(
-            (int(p), int(n))
-            for p, n in zip(edges["id_prev"], edges["id_next"], strict=True)
+        found = sorted(tuple(int(v) for v in row) for row in edges[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
+        results[mode] = (
+            "ok" if found == wanted
+            else f"wrong pairing: {found} (t_prev, id_prev, t_next, id_next), wanted {wanted}"
         )
-        results[mode] = "ok" if found == wanted else f"wrong pairing: {found} (prev, next), wanted {wanted}"
     return results
 
 
 def linker_versions() -> dict[str, str]:
     """Installed version of each distribution the marker names; ``""`` for one that is not installed."""
     versions: dict[str, str] = {}
-    for name in ("trackastra", "motile", "torch"):
+    for name in SELFTEST_DISTS:
         try:
             versions[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
@@ -1138,7 +1145,9 @@ def linker_versions() -> dict[str, str]:
     return versions
 
 
-def write_selftest_marker(path: Path, results: Mapping[str, str], versions: Mapping[str, str]) -> bool:
+def write_selftest_marker(
+    path: Path, results: Mapping[str, str], versions: Mapping[str, str], *, device: str = "cpu"
+) -> bool:
     """Record a passing self-test at *path*; an existing marker is removed first, so a failure leaves none.
 
     Returns ``False`` and writes nothing unless every result is ``"ok"`` (and there is at least one).
@@ -1151,7 +1160,7 @@ def write_selftest_marker(path: Path, results: Mapping[str, str], versions: Mapp
         "result": "ok",
         "modes": dict(results),
         "versions": dict(versions),
-        "device": "cpu",
+        "device": device,
         "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     })
     return True

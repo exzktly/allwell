@@ -18,7 +18,7 @@ from review.core.csv_export import write_csv_rows
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
 from review.features.tracking import (
-    caption_compute, collect, divisions_compute, renderer, table_compute, table_view, traces_compute,
+    caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
 )
 from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking import _units_page as units_page
@@ -424,6 +424,7 @@ def tr_recompute(ctx) -> None:
         if request != st.request or _page_deleted(ctx):
             return
         st.data, st.bridge = result, None
+        _forget_missing_focus(ctx)
         _landed(ctx)
 
     def failed(message: str) -> None:
@@ -510,11 +511,11 @@ def set_view(ctx, view: str) -> None:
         return
     st.view = view
     _call(ctx, "_tr_refresh_controls")
-    _show_view(ctx, view)
+    show_view(ctx, view)
     tr_redraw(ctx)
 
 
-def _show_view(ctx, view: str) -> None:
+def show_view(ctx, view: str) -> None:
     """Switch the page's stacked widget to the table for the Table view and to the figure's card for every other."""
     from PySide6.QtWidgets import QStackedWidget
 
@@ -562,6 +563,36 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     st.focus = (well, int(track_id))
     st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
     tr_redraw(ctx)
+
+
+def _forget_missing_focus(ctx) -> None:
+    """Clear a focus that names a track its well's table does not hold, and say so: what a Saved Plot restored for a
+    dataset whose tracks were made again since. Only a well whose tracks were read is judged, so a focus waits for a well
+    that is still being collected or could not be read."""
+    st = _state(ctx)
+    if st is None or st.focus is None or not st.data:
+        return
+    well, track_id = st.focus
+    held = st.data.get(well)
+    table = getattr(held, "table", None)
+    if held is None or held.status.kind != "usable" or table is None or (table["track_id"] == track_id).any():
+        return
+    _drop_focus(ctx)
+    ctx.notify.set_status(f"The saved track {well} · #{track_id} is not in this dataset's tracks.")
+
+
+def on_press(ctx, event) -> None:
+    """A mouse press on the figure's canvas: a left press within :data:`pick_compute.PICK_RADIUS_PX` of a drawn track
+    focuses that track at the vertex it is nearest to; a press anywhere else does nothing (the focus is cleared by the
+    viewer's own button, never by a click on empty figure)."""
+    st = _state(ctx)
+    if st is None or st.view == "table" or getattr(event, "button", None) != 1 or event.x is None or event.y is None:
+        return
+    candidates = [(h.key, h.ax.transData.transform(h.xy_data), h.timepoints) for h in st.hits]
+    picked = pick_compute.nearest_track(candidates, event.x, event.y, focus=st.focus)
+    if picked is not None:
+        key, timepoint = picked
+        set_focus(ctx, key[0], key[1], timepoint=timepoint)
 
 
 def clear_focus(ctx) -> None:

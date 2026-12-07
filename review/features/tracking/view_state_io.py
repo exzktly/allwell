@@ -10,7 +10,7 @@ without it stores nothing rather than erroring.
 
 from __future__ import annotations
 
-from review.features.tracking.controller import tr_recompute
+from review.features.tracking.controller import show_view, tr_recompute
 from review.features.tracking.state import TrackingState
 
 
@@ -28,4 +28,5 @@ def apply_tracking(ctx, block: dict) -> None:
     refresh = ctx.widgets.get_or_none("_tr_refresh_controls")
     if callable(refresh):
         refresh()
+    show_view(ctx, st.view)            # the stacked widget: the table for the Table view, the figure for the others
     tr_recompute(ctx)

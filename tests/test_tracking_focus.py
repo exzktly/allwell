@@ -157,3 +157,237 @@ def test_loading_a_dataset_clears_the_focus_and_the_frame(qtbot, tmp_path, clean
     controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
     controller.tr_on_dataset_loaded(ctx)
     assert (st.focus, st.frame) == (None, None)
+
+
+# ── picking: row J10's second part ────────────────────────────────────────────────────────────────────────
+
+
+def test_a_click_within_six_pixels_of_a_vertex_picks_it_and_one_beyond_picks_nothing():
+    from review.features.tracking.pick_compute import nearest_track
+
+    track = [("A01", 6), [(100.0, 100.0), (110.0, 100.0)], ("02h00m", "02h30m")]
+    assert nearest_track([track], 115.0, 100.0) == (("A01", 6), "02h30m")        # 5 px from the second vertex
+    assert nearest_track([track], 117.0, 100.0) is None                          # 7 px from it
+    assert nearest_track([track], 116.0, 100.0) == (("A01", 6), "02h30m")        # 6 px: the radius is inclusive
+    assert nearest_track([track], 100.0, 94.0) == (("A01", 6), "02h00m")         # the timepoint is the nearest vertex's
+
+
+def test_the_nearer_of_two_tracks_wins_and_the_focused_one_wins_over_a_nearer_neighbour():
+    from review.features.tracking.pick_compute import nearest_track
+
+    near = [("A01", 1), [(102.0, 100.0)], ("a",)]
+    far = [("A01", 2), [(104.0, 100.0)], ("b",)]
+    assert nearest_track([far, near], 100.0, 100.0) == (("A01", 1), "a")
+    assert nearest_track([far, near], 100.0, 100.0, focus=("A01", 2)) == (("A01", 2), "b")
+    assert nearest_track([far, near], 100.0, 100.0, focus=("A01", 3)) == (("A01", 1), "a")   # a focus that is no candidate
+    assert nearest_track([[("B01", 1), [(103.0, 100.0)], ("c",)], [("A01", 9), [(97.0, 100.0)], ("d",)]],
+                         100.0, 100.0) == (("A01", 9), "d")                                  # a tie goes to the smaller key
+
+
+def test_a_vertex_that_is_not_a_number_is_never_nearest():
+    from review.features.tracking.pick_compute import nearest_track
+
+    nan = float("nan")
+    assert nearest_track([[("A01", 1), [(nan, nan), (101.0, 100.0)], ("a", "b")]], 100.0, 100.0) == (("A01", 1), "b")
+    assert nearest_track([[("A01", 1), [(nan, nan)], ("a",)]], 100.0, 100.0) is None
+
+
+def _press(ctx, x, y, button=1):
+    """A mouse press at display pixels ``(x, y)`` sent through the canvas's own callback registry, as Qt's mouse press
+    reaches it."""
+    from matplotlib.backend_bases import MouseEvent
+
+    canvas = ctx.widgets.get("_tr_canvas")
+    canvas.callbacks.process("button_press_event", MouseEvent("button_press_event", canvas, x, y, button=button))
+
+
+def _vertex_pixels(ctx, st, key, data_xy):
+    """The display pixels of *data_xy* on the axes of the hit whose key is *key*, after a final layout."""
+    ctx.widgets.get("_tr_canvas").draw()
+    hit = next(h for h in st.hits if h.key == key)
+    return tuple(hit.ax.transData.transform(data_xy))
+
+
+def _artists(ctx, gid):
+    fig = ctx.widgets.get("_tr_fig")
+    return [a for ax in fig.axes for a in (*ax.lines, *ax.collections, *ax.texts) if a.get_gid() == gid]
+
+
+def test_a_press_on_a_drawn_track_focuses_it_at_the_vertex_it_hit_and_every_view_shows_it(qtbot, tmp_path, clean_memo):
+    from matplotlib.colors import to_hex
+
+    from review.features.tracking import controller
+    from ui.theme import Colors
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    x, y = _vertex_pixels(ctx, st, ("A01", 6), (2.5, 153))            # track 6's second vertex
+    _press(ctx, x + 2, y - 1)
+    assert st.focus == ("A01", 6) and st.frame == "02h30m"           # not the track's first, 02h00m
+    assert "focus:A01:6" in _gids(ctx)
+    controller.set_view(ctx, "lineage")                               # the focus follows the page into Lineage
+    assert len(_artists(ctx, "focus:A01:6")) == 1                     # the rails above and below the branch
+    label = _artists(ctx, "id:A01:6")[0]
+    assert label.get_text() == "A01 · #6" and label.get_fontweight() == "bold"
+    assert to_hex(label.get_color()).lower() == Colors.focused_cell.lower()
+    assert "Lineage 2 · A01" in ctx.widgets.get("_tr_fig").axes[0].get_title("left")   # the subject is root 2
+
+
+def test_a_press_far_from_every_line_or_with_another_button_changes_nothing(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
+    ctx.widgets.get("_tr_canvas").draw()
+    ax = next(h.ax for h in st.hits)
+    _x0, _y0, x1, y1 = ax.get_window_extent().extents
+    _press(ctx, x1 - 2, y1 - 2)                                       # a corner of the axes, away from any line
+    assert (st.focus, st.frame) == (("A01", 6), "02h30m")             # a miss clears nothing and moves nothing
+    seven = next(h for h in st.hits if h.key == ("A01", 7))
+    px, py = _vertex_pixels(ctx, st, ("A01", 7), seven.xy_data[-1])
+    _press(ctx, px, py, button=3)                                     # a right press on a line is not a pick
+    assert st.focus == ("A01", 6)
+    _press(ctx, px, py)
+    assert st.focus == ("A01", 7)
+
+
+def test_a_press_on_the_focused_track_keeps_the_focus_where_two_tracks_overlap(qtbot, tmp_path, clean_memo):
+    import numpy as np
+
+    from review.features.tracking import controller
+    from review.features.tracking.renderer import Hit
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    ax = next(h.ax for h in st.hits if h.key == ("A01", 6))
+    x, y = _vertex_pixels(ctx, st, ("A01", 6), (2.5, 153))
+    # A second drawn track whose one vertex is 1 px from the click, nearer than track 6's own (which is 2 px away).
+    ghost = Hit(("A01", 99), ax, np.array([ax.transData.inverted().transform((x + 1, y))]), ("99h00m",))
+    st.hits = [*st.hits, ghost]
+    _press(ctx, x + 2, y)
+    assert st.focus == ("A01", 99)                                    # nothing focused: the nearer wins
+    controller.set_focus(ctx, "A01", 6)                               # redraws: the hits are the figure's own again
+    x, y = _vertex_pixels(ctx, st, ("A01", 6), (2.5, 153))
+    ax = next(h.ax for h in st.hits if h.key == ("A01", 6))
+    st.hits = [*st.hits, Hit(("A01", 99), ax, np.array([ax.transData.inverted().transform((x + 1, y))]), ("99h00m",))]
+    _press(ctx, x + 2, y)
+    assert (st.focus, st.frame) == (("A01", 6), "02h30m")             # the focused one wins though 99 is nearer
+
+
+def test_a_press_sends_nothing_over_the_bus(qtbot, tmp_path, clean_memo):
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    heard = []
+    for name in ("channel_changed", "selection_changed", "dataset_loaded", "plot_options_changed",
+                 "focused_cell_changed"):
+        getattr(ctx.bus, name).connect(lambda *_a, _n=name: heard.append(_n))
+    x, y = _vertex_pixels(ctx, st, ("A01", 6), (2.5, 153))
+    _press(ctx, x, y)
+    assert st.focus == ("A01", 6) and heard == []
+
+
+def test_every_view_that_draws_tracks_leaves_hits_a_press_can_pick(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    st.min_cycle_steps = 1                                            # the fixture's cycles are short
+    for view in ("traces", "lineage", "divisions", "motility"):
+        controller.set_view(ctx, view)
+        assert st.hits, view
+        controller.clear_focus(ctx)
+        key = st.hits[0].key
+        px, py = _vertex_pixels(ctx, st, key, st.hits[0].xy_data[0])
+        _press(ctx, px, py)
+        assert st.focus is not None, view
+        controller.clear_focus(ctx)
+
+
+# ── Saved Plots ───────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _non_default():
+    from review.features.tracking.state import TrackingState
+
+    return TrackingState(
+        view="motility", channel="GFP", metric="Mean intensity", x_mode="since_birth", tracks="born", min_steps=3,
+        panels="together", max_lines=17, show_tracks=False, show_well_means=False, show_band=False,
+        lineage=("A01", 2), colour_by="none", min_cycle_steps=4, msd_min_steps=5, max_lag_steps=6,
+        table_start="born", table_fate="divided", table_search="a01", focus=("A01", 6), frame="02h30m")
+
+
+def test_a_saved_plot_block_round_trips_every_stored_field_through_json(qtbot, tmp_path, clean_memo):
+    import json
+
+    from review.features.tracking.state import TrackingState
+    from review.features.tracking.view_state_io import apply_tracking, snapshot_tracking
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    expected = _non_default().to_config()
+    fresh = TrackingState().to_config()
+    assert [k for k, v in expected.items() if v == fresh[k]] == []    # no field is left at its default
+    st.adopt(_non_default())
+    block = json.loads(json.dumps(snapshot_tracking(ctx)))
+    st.adopt(TrackingState())
+    assert st.to_config() == fresh
+    apply_tracking(ctx, block)
+    assert st.to_config() == expected
+    assert ctx.widgets.get("_tr_view_bar").currentIndex() == 3        # the Motility tab is the one showing
+
+
+def test_a_snapshot_reads_only_the_state_so_a_page_that_was_never_built_can_be_saved():
+    from types import SimpleNamespace
+
+    from review.features.tracking.state import TrackingState
+    from review.features.tracking.view_state_io import snapshot_tracking
+
+    st = _non_default()
+    ctx = SimpleNamespace(state=SimpleNamespace(feature_slice=lambda name: st if name == "tracking" else None))
+    assert snapshot_tracking(ctx) == st.to_config()
+    assert TrackingState.from_config(snapshot_tracking(ctx)).focus == ("A01", 6)
+
+
+def test_a_saved_plot_restores_through_the_apps_own_save_and_restore(qtbot, tmp_path, clean_memo):
+    import json
+
+    from review.features.tracking import controller
+    from review.persistence import view_state
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
+    controller.set_view(ctx, "motility")
+    st.max_lines, st.show_band = 17, False
+    saved = json.loads(json.dumps(view_state.snapshot(ctx)))
+    name = "Tracking"
+    assert saved["tabs"][name]["focus"] == ["A01", 6] and saved["tabs"][name]["view"] == "motility"
+    st.adopt(type(st)())                                              # another view, no focus
+    view_state.restore(ctx, saved)
+    assert view_state.apply_pending_tab_state(ctx, name) is True
+    assert (st.view, st.focus, st.frame, st.max_lines, st.show_band) == ("motility", ("A01", 6), "02h30m", 17, False)
+    assert ctx.widgets.get("_tr_view_bar").currentIndex() == 3
+    qtbot.waitUntil(lambda: st.bridge is None and st.data is not None, timeout=10000)
+    assert st.focus == ("A01", 6)                                     # the track is in the table, so it stays
+
+
+def test_restoring_the_table_view_shows_the_table_not_the_figure(qtbot, tmp_path, clean_memo):
+    from review.features.tracking.state import TrackingState
+    from review.features.tracking.view_state_io import apply_tracking
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    apply_tracking(ctx, TrackingState(view="table").to_config())
+    qtbot.waitUntil(lambda: st.bridge is None and st.data is not None, timeout=10000)
+    assert ctx.widgets.get("_tr_card").parentWidget().currentWidget() is ctx.widgets.get("_tr_table")
+
+
+def test_a_restored_focus_that_names_no_track_is_cleared_when_the_collection_lands_and_the_user_is_told(
+        qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.features.tracking.state import TrackingState
+    from review.features.tracking.view_state_io import apply_tracking
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    said = []
+    monkeypatch.setattr(ctx.notify, "set_status", lambda text, *a, **k: said.append(text))
+    apply_tracking(ctx, TrackingState(focus=("A01", 99), frame="02h00m").to_config())
+    qtbot.waitUntil(lambda: st.bridge is None and st.data is not None and "A01" in st.data, timeout=10000)
+    assert (st.focus, st.frame) == (None, None)
+    assert "The saved track A01 · #99 is not in this dataset's tracks." in said
+    said.clear()
+    apply_tracking(ctx, TrackingState(focus=("A01", 6), frame="02h30m").to_config())
+    qtbot.waitUntil(lambda: st.bridge is None and st.data is not None and "A01" in st.data, timeout=10000)
+    assert (st.focus, st.frame) == (("A01", 6), "02h30m") and not [s for s in said if "saved track" in s]

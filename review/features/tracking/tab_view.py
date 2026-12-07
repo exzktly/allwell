@@ -135,6 +135,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     card.canvas.setFocusPolicy(Qt.ClickFocus)
     apply_plot_card_decorators(ctx, card, "Tracking")
     card.plotThemeChanged.connect(lambda _m: trc.tr_redraw(ctx))
+    card.canvas.mpl_connect("button_press_event", lambda event: trc.on_press(ctx, event))
 
     table = table_view.build_table(main, lambda well, track_id: _pick_row(ctx, well, track_id))
     reg.register("_tr_table", table)

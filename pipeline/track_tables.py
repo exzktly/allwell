@@ -24,6 +24,7 @@ import io
 import json
 import os
 import zipfile
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,7 +117,7 @@ class TrackError(Exception):
     """Base of every error this module raises about a tracked well."""
 
 
-class TrackFormatError(TrackError):
+class TrackFormatError(TrackError, ValueError):
     """A file or table that cannot be read as what it claims to be, or a link table that contradicts itself."""
 
 
@@ -204,7 +205,20 @@ def _link_frame(links: pd.DataFrame) -> pd.DataFrame:
             "corrected_col_px": links["corrected_col_px"].astype("float64").round(_POSITION_DECIMALS),
         }
     )
-    return frame.reset_index(drop=True)
+    frame = frame.reset_index(drop=True)
+    for column in ("fov", "timepoint", "nucleus_id"):
+        bad = frame[column].isna().to_numpy()
+        if bad.any():
+            row = int(np.flatnonzero(bad)[0])
+            raise TrackFormatError(
+                f"row {row} of the link table has no {column}: {_cell_at(frame, row)}"
+            )
+    for column in ("corrected_row_px", "corrected_col_px"):
+        bad = frame[column].isna().to_numpy()
+        if bad.any():
+            row = int(np.flatnonzero(bad)[0])
+            raise TrackFormatError(f"cell {_cell_at(frame, row)} has no {column}")
+    return frame
 
 
 def _empty_derived() -> pd.DataFrame:
@@ -480,7 +494,10 @@ def add_positions(
             "__row": centroids["row"].astype("float64"),
             "__col": centroids["col"].astype("float64"),
         }
-    ).drop_duplicates(subset=list(LINK_KEY_COLUMNS), keep="first")
+    )
+    twice = centre.duplicated(subset=list(LINK_KEY_COLUMNS), keep="first").to_numpy()
+    if twice.any():
+        raise TrackFormatError(f"cell {_cell_at(centre, int(np.flatnonzero(twice)[0]))} has two centroids")
     # One row per (field, timepoint): a loop over those, never over the cells.
     shifts = pd.DataFrame(
         [
@@ -636,7 +653,7 @@ def track_table(
         for tp, rc in (e.get("drift") or {}).items()
     ]
     drift = pd.DataFrame(drift_rows, columns=["fov", "timepoint", "dr", "dc"]).astype(
-        {"fov": object, "timepoint": object}
+        {"fov": object, "timepoint": object, "dr": "float64", "dc": "float64"}
     )
     ends_at = pd.DataFrame({"fov": fov.astype(object), "timepoint": last["timepoint"].astype(object)})
     shift = ends_at.merge(drift, on=["fov", "timepoint"], how="left")
@@ -671,7 +688,13 @@ def track_table(
     # Motion, on the corrected positions: only a step from exactly one timepoint earlier, by a cell that is not
     # its track's first, belongs to the path.
     counted = ~np.isnan(prev_idx) & ((idx - prev_idx) == 1) & (idx != first_idx[track_pos])
-    step = np.where(counted, df["step_px"].to_numpy(dtype="float64", na_value=0.0), 0.0)
+    # Full-precision steps, from the stored positions of each cell and the cell before it in its track: summing the
+    # stored (rounded) ``step_px`` would let a single step be longer than the net distance it makes.
+    rows_sorted = df["corrected_row_px"].to_numpy(dtype="float64")[order]
+    cols_sorted = df["corrected_col_px"].to_numpy(dtype="float64")[order]
+    full_step = np.zeros(len(df))
+    full_step[order[1:]] = np.hypot(np.diff(rows_sorted), np.diff(cols_sorted))
+    step = np.where(counted, full_step, 0.0)
     path = np.bincount(track_pos, weights=step, minlength=n_tracks)
     n_steps = np.bincount(track_pos, weights=counted.astype(float), minlength=n_tracks)
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -682,6 +705,7 @@ def track_table(
     )
     with np.errstate(invalid="ignore", divide="ignore"):
         straightness = np.where(path > 0, net / np.where(path > 0, path, 1), np.nan)
+    straightness = np.minimum(straightness, 1.0)  # a ratio of distances along a path cannot exceed 1
 
     return pd.DataFrame(
         {
@@ -1039,30 +1063,40 @@ _LINK_KINDS: dict[str, str] = {
     "prev_timepoint": "str_na", "prev_nucleus_id": "int_na",
     "corrected_row_px": "float", "corrected_col_px": "float",
     "track_id": "int", "parent_track_id": "int_na", "root_track_id": "int", "generation": "int",
-    "track_n_cells": "int", "spans_movie": "bool", "step_px": "float",
+    "track_n_cells": "int", "spans_movie": "bool", "step_px": "float_na",
 }
 _TRACK_KINDS: dict[str, str] = {
     "fov": "str", "track_id": "int", "parent_track_id": "int_na", "root_track_id": "int", "generation": "int",
     "first_timepoint": "str", "last_timepoint": "str", "n_cells": "int", "span_frames": "int",
     "start": "str", "fate": "str", "cycle_frames": "int_na",
-    "path_px": "float", "net_px": "float", "mean_step_px": "float", "straightness": "float",
+    "path_px": "float", "net_px": "float", "mean_step_px": "float_na", "straightness": "float_na",
 }
+
+
+def _first_empty(text: pd.Series, name: str, path: Path) -> None:
+    """Raise :class:`TrackFormatError` naming the file, column and row of the first empty value of *text*."""
+    empty = (text == "").to_numpy(dtype=bool, na_value=True)
+    if empty.any():
+        row = int(np.flatnonzero(empty)[0])
+        raise TrackFormatError(
+            f"{path.name}: column {name!r} is empty at data row {row + 1}, where a value is required"
+        )
 
 
 def _convert(column: pd.Series, kind: str, name: str, path: Path) -> pd.Series:
     text = column.astype("string")
+    if kind in ("int", "float"):
+        _first_empty(text, name, path)
     try:
         if kind == "str":
             return text
         if kind == "str_na":
             return text.mask(text == "", pd.NA)
         if kind == "int":
-            if (text == "").any():
-                raise ValueError("an empty value")
             return pd.to_numeric(text).astype("Int64")
         if kind == "int_na":
             return pd.to_numeric(text.mask(text == "", pd.NA)).astype("Int64")
-        if kind == "float":
+        if kind in ("float", "float_na"):
             return pd.to_numeric(text.mask(text == "", pd.NA)).astype("float64")
         if kind == "bool":
             mapped = text.map({"True": True, "False": False}, na_action=None)
@@ -1080,7 +1114,8 @@ def _read_table_file(path: Path, kinds: Mapping[str, str]) -> pd.DataFrame:
         raw = pd.read_csv(path, dtype=str, keep_default_na=False, compression="gzip")
     except FileNotFoundError as err:
         raise TrackFormatError(f"{path.name} is missing") from err
-    except (OSError, EOFError, UnicodeDecodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as err:
+    except (OSError, EOFError, zlib.error, ValueError) as err:
+        # OSError covers BadGzipFile and a bad CRC; ValueError covers UnicodeDecodeError and pandas' parser errors.
         raise TrackFormatError(f"{path.name} cannot be read as a gzipped CSV: {err}") from err
     missing = [c for c in kinds if c not in raw.columns]
     if missing:
@@ -1092,7 +1127,14 @@ def _read_table_file(path: Path, kinds: Mapping[str, str]) -> pd.DataFrame:
 def read_links(path: Path) -> pd.DataFrame:
     """Read a links file into the documented dtypes; :class:`TrackFormatError` when it is missing, not gzip, or
     lacks a column. Extra columns are kept as text."""
-    return _read_table_file(path, _LINK_KINDS)
+    frame = _read_table_file(path, _LINK_KINDS)
+    half = frame["prev_timepoint"].isna().to_numpy() != frame["prev_nucleus_id"].isna().to_numpy()
+    if half.any():
+        raise TrackFormatError(
+            f"{Path(path).name}: data row {int(np.flatnonzero(half)[0]) + 1} has only one of prev_timepoint "
+            "and prev_nucleus_id"
+        )
+    return frame
 
 
 def read_table(path: Path) -> pd.DataFrame:
@@ -1119,6 +1161,8 @@ def read_record(path: Path) -> dict:
     version = data.get("format_version")
     if isinstance(version, bool) or not isinstance(version, int):
         raise TrackFormatError(f"{path.name} has no integer format_version")
+    if version < 1:
+        raise TrackFormatError(f"{path.name} has the format_version {version}, which is not a positive integer")
     if version > RECORD_FORMAT_VERSION:
         raise TrackFormatTooNew(version, RECORD_FORMAT_VERSION)
     return data

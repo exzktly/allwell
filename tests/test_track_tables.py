@@ -557,7 +557,7 @@ def test_a_three_four_five_path():
                                                            "T4": [6, 6], "T5": [8, 8], "T6": [10, 10]})}
     _, table = _walk([("T1", 0.0, 0.0), ("T2", 3.0, 0.0), ("T3", 3.0, 4.0)], fields=drifting)
     t = row_of(table, 1)
-    assert (t.path_px, t.net_px, t.mean_step_px, t.straightness) == (11.71, 10.63, 5.855, 0.907784)
+    assert (t.path_px, t.net_px, t.mean_step_px, t.straightness) == (11.71, 10.63, 5.855, 0.907805)
 
 
 def test_a_step_across_a_skipped_timepoint_is_not_path():
@@ -1245,3 +1245,136 @@ def test_a_record_with_a_null_provenance_value_matches_nothing():
         # Even a caller that also has nothing to compare must not be told the field is current.
         assert not tt.field_is_current(record, "001", **{**_CURRENT, key: None})
     assert not tt.labels_match(_current_record(fields={"001": {"status": "tracked", "labels_digest": None}}), "001", "x")
+
+
+# --- review fixes ------------------------------------------------------------------------------------------
+
+
+def _straightness(points):
+    """Straightness of one track through *points* = [(row, col), ...] at consecutive timepoints."""
+    rows = [("001", f"T{i + 1}", 1, f"T{i}" if i else None, 1 if i else None, r, c) for i, (r, c) in enumerate(points)]
+    return row_of(tracked(rows, {"001": field_entry(WELL_TIMEPOINTS)})[1], 1).straightness
+
+
+def test_a_single_step_is_exactly_straight_whatever_its_direction():
+    assert _straightness([(0.0, 0.0), (0.707, 0.707)]) == 1.0  # a diagonal step of about 1 px
+    assert _straightness([(0.0, 0.0), (9.0, 2.0)]) == 1.0  # 9.2195 px, not a multiple of the rounding
+    assert _straightness([(0.0, 0.0), (1.0, 1.0), (2.0, 2.0), (3.0, 3.0)]) == 1.0  # collinear, several steps
+
+
+def test_an_l_shaped_track_has_its_exact_straightness():
+    # (0,0) -> (0,3) -> (4,3): path 3 + 4 = 7, net 5.
+    assert _straightness([(0.0, 0.0), (0.0, 3.0), (4.0, 3.0)]) == 0.714286
+    # Never above 1, whatever the geometry.
+    assert _straightness([(0.0, 0.0), (0.001, 0.001), (0.0, 0.002)]) <= 1.0
+
+
+def _write_links(tmp_path, mutate=None):
+    tracks_dir, *_ = written(tmp_path)
+    path = tt.links_path(tracks_dir, "A01")
+    if mutate is not None:
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+        lines = mutate(lines)
+        path.write_bytes(gzip.compress(("\n".join(lines) + "\n").encode()))
+    return path
+
+
+def test_every_read_failure_is_a_format_error_naming_the_file(tmp_path):
+    good = _write_links(tmp_path)
+    data = good.read_bytes()
+    cases = {
+        "truncated": data[: len(data) // 2],
+        "corrupt_middle": data[:20] + bytes(b ^ 0xFF for b in data[20:40]) + data[40:],
+        "not_gzip": b"fov,timepoint\n001,T1\n",
+        "empty": b"",
+    }
+    for name, payload in cases.items():
+        bad = tmp_path / f"{name}_links.csv.gz"
+        bad.write_bytes(payload)
+        for reader in (tt.read_links, tt.read_table):
+            with pytest.raises(tt.TrackFormatError) as err:
+                reader(bad)
+            assert bad.name in str(err.value), name
+    record = tmp_path / "A01_record.json"
+    record.write_text("{not json")
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.read_record(record)
+    assert "A01_record.json" in str(err.value)
+    record.write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(tt.TrackFormatError):
+        tt.read_record(record)
+
+
+def _blank(column, row):
+    def mutate(lines):
+        header = lines[0].split(",")
+        cells = lines[row].split(",")
+        cells[header.index(column)] = ""
+        return [lines[0], *lines[1:row], ",".join(cells), *lines[row + 1:]]
+
+    return mutate
+
+
+@pytest.mark.parametrize("column", ["nucleus_id", "corrected_row_px", "corrected_col_px", "track_id", "generation"])
+def test_a_required_value_that_is_empty_is_refused_with_its_place(tmp_path, column):
+    path = _write_links(tmp_path, _blank(column, 3))
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.read_links(path)
+    message = str(err.value)
+    assert path.name in message and repr(column) in message and "empty" in message and "row 3" in message
+
+
+def test_a_half_written_link_is_refused_on_read(tmp_path):
+    for column in ("prev_timepoint", "prev_nucleus_id"):
+        path = _write_links(tmp_path, _blank(column, 2))  # data row 2 has a link
+        with pytest.raises(tt.TrackFormatError) as err:
+            tt.read_links(path)
+        assert "only one of prev_timepoint and prev_nucleus_id" in str(err.value) and "row" in str(err.value)
+
+
+def test_a_cell_with_a_missing_identity_or_position_is_named():
+    base = [("001", "T1", 1, None, None, 0.0, 0.0), ("001", "T2", 1, "T1", 1, 1.0, 1.0)]
+    for column, bad in (("nucleus_id", pd.NA), ("fov", pd.NA), ("timepoint", pd.NA)):
+        links = make_links(base)
+        links[column] = links[column].astype(object)
+        links.loc[1, column] = bad
+        with pytest.raises(ValueError) as err:
+            tt.derive_track_columns(links, WELL_TIMEPOINTS)
+        assert f"no {column}" in str(err.value) and "row 1" in str(err.value)
+    links = make_links(base)
+    links.loc[1, "corrected_col_px"] = np.nan
+    with pytest.raises(ValueError) as err:
+        tt.derive_track_columns(links, WELL_TIMEPOINTS)
+    assert "('001', 'T2', 1)" in str(err.value) and "corrected_col_px" in str(err.value)
+
+
+def test_an_unknown_shape_with_no_drift_is_lost_not_a_crash():
+    rows = [("001", "T1", 1, None, None, 0.0, 0.0), ("001", "T2", 1, "T1", 1, 0.0, 0.0)]
+    field = {"timepoints": ["T1", "T2"], "gaps": [], "shape_px": None, "drift": {}}
+    cells = tt.derive_track_columns(make_links(rows), WELL_TIMEPOINTS)
+    table = tt.track_table(cells, well_timepoints=WELL_TIMEPOINTS, fields={"001": field})
+    assert row_of(table, 1).fate == "present_at_end"
+    field["timepoints"] = ["T1", "T2", "T3"]
+    table = tt.track_table(cells, well_timepoints=WELL_TIMEPOINTS, fields={"001": field})
+    assert row_of(table, 1).fate == "lost"  # in the corner, but an unknown shape never means left_field
+
+
+def test_two_centroids_for_one_cell_are_refused():
+    links, centroids = _one_cell_over_three_timepoints()
+    twice = pd.concat([centroids, centroids.iloc[[1]].assign(row=99.0)], ignore_index=True)
+    drift = {"001": {"T1": [0, 0], "T2": [0, 0], "T3": [0, 0]}}
+    with pytest.raises(ValueError) as err:
+        tt.add_positions(links, twice, drift)
+    assert "('001', 'T2', 1)" in str(err.value) and "two centroids" in str(err.value)
+
+
+def test_a_record_format_version_must_be_a_positive_integer(tmp_path):
+    path = tmp_path / "A01_record.json"
+    for version in (0, -1):
+        path.write_text(json.dumps({"format_version": version}))
+        with pytest.raises(tt.TrackFormatError) as err:
+            tt.read_record(path)
+        assert "A01_record.json" in str(err.value) and "positive" in str(err.value)
+    path.write_text(json.dumps({"format_version": 1}))
+    assert tt.read_record(path)["format_version"] == 1

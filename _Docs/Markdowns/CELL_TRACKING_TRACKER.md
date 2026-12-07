@@ -1915,6 +1915,9 @@ GPU note, then calls `install_tracking_deps(ssh_target, after, …)` when
 the host could not be probed after the Cellpose install` and goes on. The
 order of steps is therefore `install_pip_deps`, `install_cellpose_deps`,
 probe, `install_tracking_deps`, `prepare_tracking`, `measure_bandwidth`.
+This row's commit adds `install_tracking_deps` and its call only; the call
+to `prepare_tracking`, and that name in the step-list test below, are added
+by A4's commit, which is the one that defines the function.
 
 *Readiness.* In `services/remote_conda.py`: `TRACKING_IMPORTS: tuple[str,
 ...] = ("trackastra", "motile", "geff")` (what the step imports beyond what
@@ -1986,8 +1989,11 @@ parse test plus the four new lines; assert each field's exact value);
 `__[A-Z][A-Z_]*__` placeholder left, and the joined modules and
 `trackastra==0.5.3 motile==0.4.0` are in the script). The existing
 `test_a_bootstrap_installs_the_cellpose_env_after_allwell_s_…` stubs every
-step by name and asserts the exact list: add the two new step names to its
-stub loop and its expected list, in the order above.
+step by name and asserts the exact list: this row adds
+`install_tracking_deps` to its stub loop and its expected list, and A4 adds
+`prepare_tracking` after it. The existing stub returns `None`; the stub for
+`install_tracking_deps` must return `True`, or `prepare_tracking` is never
+reached and never listed.
 
 `tests/test_track_env_readiness.py` (remote lane; skipped without `bash`),
 with the `remote` fixture of `tests/test_remote_env_readiness.py` copied
@@ -2190,7 +2196,9 @@ env unready. *Tests:* `scripts/test.sh tests/test_doc_version_sync.py`.
 ### 9.3 Tables, files and key (C, H) — `pipeline/track_tables.py`
 
 The module imports the standard library, numpy and pandas at module scope
-and nothing else; it is Qt-free, is imported by the step, by Review and by
+and no other third-party package (the repository's own standard-library-only
+helpers in `util/` and `pipeline/incremental_keys.py` are imported as the
+rows name them); it is Qt-free, is imported by the step, by Review and by
 the Datasets tools, and is **not** imported by `process_microscopy.py` (so
 the pipeline process does not import pandas for it). It joins
 `_REQUIRED_REMOTE_FILES` in the commit that creates it (B6, decision 20).
@@ -2457,7 +2465,10 @@ a frame for six frames: `msd_px2` equals `lag²` exactly for lags 1 to 5,
 `test_cycle_frames_only_for_born_and_divided`: a track born and still
 present at the end, and one present at the first frame that divides, both
 have `<NA>`; a born-and-divided track of span 7 has 7; `cycle_counts` on
-that table is `{"complete": 1, "born": 2}`. *Break it:* H1: drop the
+that table is `{"complete": 1, "born": 2}`. The table for this test is a
+per-track frame written by hand with exactly those three rows, not one
+derived from links, because a link table that contains a division always
+yields the daughters as further born tracks. *Break it:* H1: drop the
 `left_field` branch (the 14.0 and 185.0 tracks become `lost`); skip the
 drift removal (the 184.0 track flips). H2: compute from the raw centroids
 (the drifting field's literals change); count every step into `path_px`
@@ -3138,7 +3149,12 @@ frame's index in the stack passed. An edge whose `time` values are not
 
 `link_stack(images: np.ndarray, labels: np.ndarray, *, mode: str, model:
 str, device: str = "auto") -> pd.DataFrame` is the only function that
-imports Trackastra and Torch. In order: `ValueError` for a `mode` not in
+imports Trackastra and Torch to link; the other import of Trackastra in the
+module is A4's `fetch_weights`. The frame indices it returns are positions in
+the stack it was given: when the step links one run of a field split at a
+gap (B4), it adds the run's first frame's position in the field to every
+index before the links meet `cell_centroids`, `tile_labels` or the table,
+which all count frames from the field's first. In order: `ValueError` for a `mode` not in
 `MODES = ("greedy", "greedy_nodiv", "ilp")` or a `device` not in `("auto",
 "cpu", "cuda")`; `weights_path(model)` (raising `TrackingUnavailable`
 before any import); import `torch` and `trackastra`, an `ImportError`

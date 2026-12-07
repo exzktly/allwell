@@ -213,7 +213,8 @@ def repaint_theme_ink(host, fg: str, muted: str) -> None:
     footnote written with ``fig.text`` belongs to neither axes.
     """
     legends = getattr(host, "legends", None) or []
-    for artist in (*host.lines, *host.texts, *(t for legend in legends for t in legend.get_texts())):
+    for artist in (*host.lines, *host.texts,
+                   *(a for legend in legends for a in (*legend.get_texts(), legend.get_title(), *legend.get_lines()))):
         role = getattr(artist, THEME_INK_ATTR, None)
         if role is None:
             continue

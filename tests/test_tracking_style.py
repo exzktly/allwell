@@ -88,6 +88,12 @@ def _screen_ink():
     return _rgb(plot_tokens("screen")[2])
 
 
+def _screen_fg():
+    from widgets.plot_card import plot_tokens
+
+    return _rgb(plot_tokens("screen")[1])
+
+
 def _fg():
     from ui import theme
 
@@ -284,6 +290,24 @@ def test_the_legend_text_is_the_plot_s_ink_on_screen_and_not_matplotlib_black(pa
     assert {_rgb(t.get_color()) for t in texts} == {_screen_ink()}
     with _card(ctx)._publication_capture():
         assert {_rgb(t.get_color()) for t in texts} == {_pub_muted()}
+
+
+@pytest.mark.parametrize("view, want", [("traces", 3), ("lineage", 3)])
+def test_the_legend_s_sample_lines_that_follow_the_theme_are_repainted_in_a_capture(page, view, want):
+    """matplotlib's legend copies a handle without its tags, so a swatch drawn in the plot's ink kept the screen ink on
+    white paper (Traces' Single track / Well mean / Group mean, Lineage's fate markers)."""
+    from review.features.tracking import controller
+    from widgets.plot_card import THEME_INK_ATTR
+
+    ctx = page
+    controller.set_view(ctx, view)
+    lines = [ln for ln in _fig(ctx).legends[0].get_lines() if getattr(ln, THEME_INK_ATTR, None)]
+    assert len(lines) >= want
+    assert {_rgb(ln.get_color()) for ln in lines} <= {_rgb(c) for c in (_screen_fg(), _screen_ink())}
+    with _card(ctx)._publication_capture():
+        assert {_rgb(ln.get_color()) for ln in lines} <= {_fg(), _pub_muted()}
+        assert not {_rgb(ln.get_color()) for ln in lines} & {_screen_fg(), _screen_ink()}
+    assert {_rgb(ln.get_color()) for ln in lines} <= {_screen_fg(), _screen_ink()}
 
 
 # ── the style pass ─────────────────────────────────────────────────────────────────────────────────────────

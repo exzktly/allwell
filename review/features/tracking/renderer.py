@@ -235,17 +235,19 @@ def _legend(fig, *, tracks: bool, wells: bool, band: bool, focused: bool, togeth
 
 def _legend_ink(legend, handles, ink: str) -> None:
     """The legend's text in the plot's ink now (matplotlib's own is black, unreadable on the screen theme) and tagged to
-    follow the theme, and its sample lines carrying the pair their handles were marked with, which the legend's own
-    copies of them do not."""
+    follow the theme, and its sample lines carrying the pair and the ink tag their handles were marked with, which the
+    legend's own copies of them do not (so a capture repaints a swatch as well as a text)."""
     from matplotlib.lines import Line2D
+
+    from widgets.plot_card import THEME_INK_ATTR
 
     for text in legend.get_texts():
         text.set_color(ink)
         _ink(text, muted=True)
     for copy, orig in zip(legend.get_lines(), [h for h in handles if isinstance(h, Line2D)]):
-        pair = getattr(orig, "_aw_theme_pair", None)
-        if pair is not None:
-            copy._aw_theme_pair = pair
+        for attr in ("_aw_theme_pair", THEME_INK_ATTR):         # matplotlib's copy of a handle carries neither
+            if getattr(orig, attr, None) is not None:
+                setattr(copy, attr, getattr(orig, attr))
 
 
 def _draw_focus(ax, key, x, y, ink: str, fg: str) -> None:

@@ -16,6 +16,10 @@ The tiling half: :func:`cell_centroids` is the one centroid function, :func:`pla
 overlapping windows for a field too dense to link whole, :func:`tile_labels` cuts one window, and :func:`stitch`
 joins the tiles' edge tables by the rule that a link is kept from the tile owning its earlier cell.
 
+The linking half: :func:`link_stack` is the one function that imports Trackastra and Torch to link, :func:`graph_to_edges`
+turns the graph it returns into an edge table (by each node's ``time`` and ``label``, never by node id), and
+:func:`edges_to_links` gives every cell the masks hold a row, linked or not.
+
 The weights half: Trackastra's model weights live in one folder per host, the weights root, each model in the
 sub-folder named after it. :func:`weights_path` only looks, so a compute node with no weights fails before it opens
 a socket; :func:`fetch_weights` is the one function that may download, and Bootstrap runs it on the login node.
@@ -911,6 +915,139 @@ def fetch_weights(models: Sequence[str] = MODELS) -> dict[str, str]:
                 safe_rmtree(folder, inside=root)
         Trackastra.from_pretrained(name, device="cpu", download_dir=str(root))
     return {name: weights_hash(name) for name in models}
+
+
+#: The linking modes Trackastra's ``model.track`` offers, as the step passes them through.
+MODES: tuple[str, ...] = ("greedy", "greedy_nodiv", "ilp")
+DEVICES: tuple[str, ...] = ("auto", "cpu", "cuda")
+
+#: Models already loaded in this process, keyed ``(model, device)``, so a well loads its model once.
+_LOADED_MODELS: dict[tuple[str, str], object] = {}
+
+
+def _node_weight(graph, node) -> float:
+    value = graph.nodes[node].get("weight")
+    return float("nan") if value is None else float(value)
+
+
+def graph_to_edges(graph) -> pd.DataFrame:
+    """The edge table of the graph ``model.track`` returns.
+
+    Each graph edge ``(u, v)`` becomes ``t_prev`` / ``id_prev`` from node *u*'s ``time`` and ``label`` attributes
+    and ``t_next`` / ``id_next`` from node *v*'s; node ids and node order are never used. ``weight`` is the
+    edge's own ``weight`` attribute when it has one, else node *v*'s, else NaN. Raises
+    :class:`pipeline.track_tables.TrackFormatError` for an edge that does not run forward in time.
+    """
+    rows = []
+    for u, v, data in graph.edges(data=True):
+        t_prev, t_next = int(graph.nodes[u]["time"]), int(graph.nodes[v]["time"])
+        id_prev, id_next = int(graph.nodes[u]["label"]), int(graph.nodes[v]["label"])
+        if not t_next > t_prev:
+            raise tt.TrackFormatError(
+                f"the linker returned an edge from frame {t_prev} (label {id_prev}) to frame {t_next} "
+                f"(label {id_next}), which does not run forward in time"
+            )
+        weight = data.get("weight")
+        rows.append((t_prev, id_prev, t_next, id_next, _node_weight(graph, v) if weight is None else float(weight)))
+    if not rows:
+        return _empty_edges()
+    return pd.DataFrame(rows, columns=list(EDGE_COLUMNS)).astype(
+        {"t_prev": np.int64, "id_prev": np.int64, "t_next": np.int64, "id_next": np.int64, "weight": np.float64}
+    )
+
+
+def link_stack(images: np.ndarray, labels: np.ndarray, *, mode: str, model: str, device: str = "auto") -> pd.DataFrame:
+    """Link a ``(T, Y, X)`` stack with Trackastra and return its edge table (frame indices are positions in the
+    stack given, label values are the ``nucleus_id``).
+
+    The only function that imports Trackastra and Torch to link (the other import of Trackastra is
+    :func:`fetch_weights`, the only one that downloads): :func:`weights_path` is asked first, so a host with no
+    weights raises :class:`TrackingUnavailable` before anything is imported or any socket is opened. A step that
+    links one run of a field split at a gap adds the run's first frame's position in the field to the returned
+    frame indices itself.
+    """
+    if mode not in MODES:
+        raise ValueError(f"unknown tracking mode {mode!r}; the modes are {', '.join(MODES)}")
+    if device not in DEVICES:
+        raise ValueError(f"unknown tracking device {device!r}; the devices are {', '.join(DEVICES)}")
+    weights_path(model)
+    try:
+        import torch
+    except ImportError as err:
+        raise TrackingUnavailable("the tracking environment cannot import torch: run Bootstrap") from err
+    try:
+        from trackastra.model import Trackastra
+    except ImportError as err:
+        raise TrackingUnavailable("the tracking environment cannot import trackastra: run Bootstrap") from err
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    if (model, device) not in _LOADED_MODELS:
+        _LOADED_MODELS[(model, device)] = Trackastra.from_pretrained(
+            model, device=device, download_dir=str(weights_root())
+        )
+    graph = _LOADED_MODELS[(model, device)].track(images, labels, mode=mode)[0]
+    return graph_to_edges(graph)
+
+
+def edges_to_links(
+    edges: pd.DataFrame, cell_ids: Sequence[np.ndarray], timepoints: Sequence[str], fov: str
+) -> pd.DataFrame:
+    """The link table's key and link columns, one row for **every** cell, whether or not an edge names it.
+
+    ``cell_ids[t]`` is the sorted array of label values in the **uncorrected** ``labels[t]`` and ``timepoints[t]``
+    is that frame's token. A cell that is some edge's ``(t_next, id_next)`` gets ``prev_timepoint`` and
+    ``prev_nucleus_id`` from it; every other cell, including one Trackastra left out of its graph, has both
+    missing. Raises :class:`pipeline.track_tables.TrackFormatError` when an edge names a cell the masks do not
+    hold, or when a cell is the later cell of two edges.
+    """
+    if len(timepoints) != len(cell_ids):
+        raise ValueError(f"{len(cell_ids)} frames of cell ids but {len(timepoints)} timepoints")
+    frames = [np.asarray(ids, dtype=np.int64) for ids in cell_ids]
+    t_all = np.repeat(np.arange(len(frames), dtype=np.int64), [len(ids) for ids in frames])
+    id_all = np.concatenate(frames) if frames else np.empty(0, dtype=np.int64)
+    cells = pd.MultiIndex.from_arrays([t_all, id_all])
+    if not cells.is_unique:
+        raise ValueError("a frame lists the same cell id twice")
+
+    def locate(side: str) -> np.ndarray:
+        found = cells.get_indexer(pd.MultiIndex.from_arrays([edges[f"t_{side}"], edges[f"id_{side}"]]))
+        if (found < 0).any():
+            bad = edges.iloc[int(np.flatnonzero(found < 0)[0])]
+            t, i = int(bad[f"t_{side}"]), int(bad[f"id_{side}"])
+            when = timepoints[t] if 0 <= t < len(timepoints) else f"frame {t}"
+            raise tt.TrackFormatError(
+                f"the linker named the cell {tt.cell_text(fov, when, i)}, which the masks do not hold"
+            )
+        return found
+
+    later = locate("next")
+    locate("prev")  # an edge from a cell the masks do not hold is refused as well
+    twice = pd.Series(later).duplicated(keep=False).to_numpy()
+    if twice.any():
+        bad = edges.iloc[int(np.flatnonzero(twice)[0])]
+        raise tt.TrackFormatError(
+            f"the cell {tt.cell_text(fov, timepoints[int(bad['t_next'])], int(bad['id_next']))} is the later "
+            "cell of two links"
+        )
+    prev_t = np.full(len(cells), -1, dtype=np.int64)
+    prev_id = np.zeros(len(cells), dtype=np.int64)
+    prev_t[later] = edges["t_prev"].to_numpy(dtype=np.int64)
+    prev_id[later] = edges["id_prev"].to_numpy(dtype=np.int64)
+    linked = prev_t >= 0
+    names = np.asarray(list(timepoints), dtype=object)
+    prev_tp = pd.Series(pd.array([None] * len(cells), dtype="string"))
+    prev_tp[linked] = names[prev_t[linked]]
+    prev_nid = pd.Series(pd.array([pd.NA] * len(cells), dtype="Int64"))
+    prev_nid[linked] = prev_id[linked]
+    return pd.DataFrame(
+        {
+            "fov": pd.Series([fov] * len(cells), dtype="string"),
+            "timepoint": pd.Series(names[t_all] if len(cells) else [], dtype="string"),
+            "nucleus_id": pd.Series(id_all, dtype="Int64"),
+            "prev_timepoint": prev_tp,
+            "prev_nucleus_id": prev_nid,
+        }
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

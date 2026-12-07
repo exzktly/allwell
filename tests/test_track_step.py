@@ -1496,3 +1496,296 @@ def test_a_link_one_tile_lists_twice_is_one_link_and_no_conflict():
     twice = edges([(0, 1, 1, 1, 0.5), (0, 1, 1, 1, 0.5)])
     table, conflicts = trk.stitch([twice, edges([])], cells, two_tiles())
     assert conflicts == 0 and rows_of(table) == [(0, 1, 1, 1, 0.5)]
+
+
+# ── linking and mapping (B3, B7) ─────────────────────────────────────────────
+
+
+class FakeGraph:
+    """The two things :func:`graph_to_edges` asks of a ``networkx.DiGraph``: ``nodes[n]`` and ``edges(data=True)``."""
+
+    def __init__(self, nodes: dict, edge_list: list):
+        self.nodes = nodes
+        self._edges = edge_list
+
+    def edges(self, data=False):
+        return [(u, v, dict(d)) for u, v, d in self._edges]
+
+
+def _shuffled_nodes_and_edges():
+    # node ids are not in frame or label order, and the labels are not in node-id order: a mapper that reads a
+    # node id as a cell, or the node order as time, yields other pairs than the node attributes say
+    nodes = {
+        10: {"time": 0, "label": 5, "weight": 1.0},
+        3: {"time": 1, "label": 2, "weight": 1.0},
+        7: {"time": 1, "label": 9, "weight": 1.0},
+        1: {"time": 2, "label": 4, "weight": 1.0},
+    }
+    return nodes, [(3, 1, {}), (10, 7, {}), (10, 3, {})]
+
+
+def test_a_graph_is_read_by_time_and_label_never_by_node_order():
+    nx = pytest.importorskip("networkx")
+    nodes, edge_list = _shuffled_nodes_and_edges()
+    graph = nx.DiGraph()
+    for node, attrs in nodes.items():
+        graph.add_node(node, **attrs)
+    for u, v, attrs in edge_list:
+        graph.add_edge(u, v, **attrs)
+    table = trk.graph_to_edges(graph)
+    assert list(table.columns) == list(trk.EDGE_COLUMNS)
+    assert [str(d) for d in table.dtypes] == ["int64", "int64", "int64", "int64", "float64"]
+    assert sorted((a, b, c, d) for a, b, c, d, _ in rows_of(table)) == [(0, 5, 1, 2), (0, 5, 1, 9), (1, 2, 2, 4)]
+    # and the same through the stand-in the other tests use
+    again = trk.graph_to_edges(FakeGraph(*_shuffled_nodes_and_edges()))
+    assert sorted((a, b, c, d) for a, b, c, d, _ in rows_of(again)) == [(0, 5, 1, 2), (0, 5, 1, 9), (1, 2, 2, 4)]
+
+
+def test_an_edge_s_weight_falls_back_to_the_later_node():
+    nodes = {
+        1: {"time": 0, "label": 1},
+        2: {"time": 1, "label": 1, "weight": 0.1},
+        3: {"time": 1, "label": 2, "weight": 0.4},
+        4: {"time": 1, "label": 3},
+    }
+    graph = FakeGraph(nodes, [(1, 2, {"weight": 0.9}), (1, 3, {}), (1, 4, {})])
+    weights = trk.graph_to_edges(graph)["weight"].tolist()
+    assert weights[:2] == [0.9, 0.4] and np.isnan(weights[2])
+    # the same through a real networkx graph, which stores an edge's attributes the way the stand-in does
+    nx = pytest.importorskip("networkx")
+    real = nx.DiGraph()
+    for node, attrs in nodes.items():
+        real.add_node(node, **attrs)
+    real.add_edge(1, 2, weight=0.9)
+    real.add_edge(1, 3)
+    real.add_edge(1, 4)
+    again = trk.graph_to_edges(real)["weight"].tolist()
+    assert again[:2] == [0.9, 0.4] and np.isnan(again[2])
+
+
+def test_a_graph_with_no_edges_is_an_empty_edge_table():
+    table = trk.graph_to_edges(FakeGraph({1: {"time": 0, "label": 1}}, []))
+    assert len(table) == 0 and list(table.columns) == list(trk.EDGE_COLUMNS)
+    assert [str(d) for d in table.dtypes] == ["int64", "int64", "int64", "int64", "float64"]
+
+
+def test_an_edge_that_does_not_run_forward_in_time_is_refused():
+    nodes = {1: {"time": 2, "label": 1}, 2: {"time": 2, "label": 2}}
+    with pytest.raises(tt.TrackFormatError, match=r"from frame 2 \(label 1\) to frame 2 \(label 2\)"):
+        trk.graph_to_edges(FakeGraph(nodes, [(1, 2, {})]))
+    nodes = {1: {"time": 3, "label": 1}, 2: {"time": 1, "label": 2}}
+    with pytest.raises(tt.TrackFormatError, match="does not run forward"):
+        trk.graph_to_edges(FakeGraph(nodes, [(1, 2, {})]))
+
+
+TPS = ["T1", "T2", "T3"]
+
+
+def _with_positions(links: pd.DataFrame) -> pd.DataFrame:
+    return links.assign(corrected_row_px=0.0, corrected_col_px=0.0)
+
+
+def test_a_cell_walking_across_a_tile_boundary_has_one_track_id():
+    """B5's walking cell, through ``stitch``, :func:`edges_to_links` and C7's ``derive_track_columns``. Cell 2
+    stays inside tile 0 beside it, so a track number that is merely the same for everything fails."""
+    cells = centroids_at({(0, 1): 95.0, (1, 1): 105.0, (2, 1): 115.0, (0, 2): 20.0, (1, 2): 21.0, (2, 2): 22.0})
+    tile0 = edges([(0, 1, 1, 1, 0.9), (1, 1, 2, 1, 0.7), (0, 2, 1, 2, 0.8), (1, 2, 2, 2, 0.8)])
+    tile1 = edges([(0, 1, 1, 1, 0.5), (1, 1, 2, 1, 0.3)])
+    table, conflicts = trk.stitch([tile0, tile1], cells, two_tiles())
+    assert conflicts == 0 and len(table) == 4
+    ids = [np.array([1, 2])] * 3
+    links = trk.edges_to_links(table, ids, TPS, "001")
+    derived = tt.derive_track_columns(_with_positions(links), TPS)
+    by_cell = {(int(r.timepoint[1:]), int(r.nucleus_id)): int(r.track_id) for r in derived.itertuples()}
+    assert by_cell == {(1, 1): 1, (2, 1): 1, (3, 1): 1, (1, 2): 2, (2, 2): 2, (3, 2): 2}
+    assert set(derived["track_n_cells"]) == {3}
+
+
+def test_every_cell_gets_a_row():
+    # the masks hold cells 1, 2 and 3 in both frames; the linker's graph leaves cell 3 out altogether
+    table = edges([(0, 1, 1, 1, 0.9), (0, 2, 1, 2, 0.8)])
+    ids = [np.array([1, 2, 3]), np.array([1, 2, 3])]
+    links = trk.edges_to_links(table, ids, ["T1", "T2"], "A")
+    assert list(links.columns) == ["fov", "timepoint", "nucleus_id", "prev_timepoint", "prev_nucleus_id"]
+    assert [str(d) for d in links.dtypes] == ["string", "string", "Int64", "string", "Int64"]
+    rows = [
+        (
+            r.fov,
+            r.timepoint,
+            int(r.nucleus_id),
+            None if pd.isna(r.prev_timepoint) else r.prev_timepoint,
+            None if pd.isna(r.prev_nucleus_id) else int(r.prev_nucleus_id),
+        )
+        for r in links.itertuples()
+    ]
+    assert rows == [
+        ("A", "T1", 1, None, None),
+        ("A", "T1", 2, None, None),
+        ("A", "T1", 3, None, None),
+        ("A", "T2", 1, "T1", 1),
+        ("A", "T2", 2, "T1", 2),
+        ("A", "T2", 3, None, None),
+    ]
+    derived = tt.derive_track_columns(_with_positions(links), ["T1", "T2"])
+    three = derived[derived["nucleus_id"] == 3]
+    assert len(three) == 2  # the unlinked cell has both its rows, in two tracks of one cell each
+    assert three["track_n_cells"].tolist() == [1, 1] and three["track_id"].nunique() == 2
+    assert set(three["track_id"]).isdisjoint(set(derived[derived["nucleus_id"] != 3]["track_id"]))
+
+
+def test_a_division_gives_two_rows_one_predecessor():
+    table = edges([(0, 1, 1, 4, 0.9), (0, 1, 1, 5, 0.9)])
+    links = trk.edges_to_links(table, [np.array([1]), np.array([4, 5])], ["T1", "T2"], "A")
+    daughters = links[links["timepoint"] == "T2"]
+    assert daughters["nucleus_id"].tolist() == [4, 5]
+    assert daughters["prev_timepoint"].tolist() == ["T1", "T1"]
+    assert daughters["prev_nucleus_id"].tolist() == [1, 1]
+    assert links["prev_nucleus_id"].isna().tolist() == [True, False, False]
+
+
+def test_an_edge_to_a_cell_that_is_not_in_the_masks_is_refused():
+    ids = [np.array([1, 2]), np.array([1, 2])]
+    with pytest.raises(tt.TrackFormatError, match=r"named the cell \('A', 'T2', 7\)"):
+        trk.edges_to_links(edges([(0, 1, 1, 7, 0.5)]), ids, ["T1", "T2"], "A")
+    with pytest.raises(tt.TrackFormatError, match=r"named the cell \('A', 'T1', 9\)"):
+        trk.edges_to_links(edges([(0, 9, 1, 1, 0.5)]), ids, ["T1", "T2"], "A")
+
+
+def test_a_cell_that_is_the_later_cell_of_two_edges_is_refused():
+    ids = [np.array([1, 2]), np.array([1, 2])]
+    with pytest.raises(tt.TrackFormatError, match=r"\('A', 'T2', 1\) is the later cell of two links"):
+        trk.edges_to_links(edges([(0, 1, 1, 1, 0.5), (0, 2, 1, 1, 0.4)]), ids, ["T1", "T2"], "A")
+
+
+def test_no_edges_still_gives_every_cell_a_row():
+    links = trk.edges_to_links(edges([]), [np.array([1]), np.array([1, 2])], ["T1", "T2"], "A")
+    assert len(links) == 3 and links["prev_nucleus_id"].isna().all() and links["prev_timepoint"].isna().all()
+
+
+# the stand-in Trackastra and Torch ------------------------------------------
+
+
+@pytest.fixture
+def linker(weights, monkeypatch):
+    """Weights on disk for ``general_2d``, and stand-in ``torch`` and ``trackastra.model`` modules in
+    ``sys.modules``. Returns ``(constructions, tracks, cuda)``: each ``from_pretrained`` call, each ``track`` call,
+    and a one-item list that sets what ``torch.cuda.is_available()`` says."""
+    import sys
+    import types
+
+    put(weights, "general_2d/model.pt")
+    monkeypatch.setattr(trk, "_LOADED_MODELS", {})
+    constructions: list[tuple] = []
+    tracks: list[tuple] = []
+    cuda = [False]
+
+    class Model:
+        def track(self, images, labels, mode="greedy"):
+            tracks.append((images, labels, mode))
+            graph = FakeGraph(
+                {1: {"time": 0, "label": 3, "weight": 0.6}, 2: {"time": 1, "label": 8, "weight": 0.6}},
+                [(1, 2, {"weight": 0.75})],
+            )
+            return graph, labels
+
+    class Trackastra:
+        @staticmethod
+        def from_pretrained(name, device="cuda", download_dir=None):
+            constructions.append((name, device, download_dir))
+            return Model()
+
+    torch = types.ModuleType("torch")
+    torch.cuda = types.SimpleNamespace(is_available=lambda: cuda[0])
+    package = types.ModuleType("trackastra")
+    model = types.ModuleType("trackastra.model")
+    model.Trackastra = Trackastra
+    package.model = model
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "trackastra", package)
+    monkeypatch.setitem(sys.modules, "trackastra.model", model)
+    return constructions, tracks, cuda
+
+
+def test_link_stack_passes_the_root_as_download_dir(weights, linker):
+    constructions, tracks, _cuda = linker
+    images, labels = np.zeros((2, 4, 4), np.float32), np.zeros((2, 4, 4), np.int32)
+    first = trk.link_stack(images, labels, mode="ilp", model="general_2d", device="cpu")
+    second = trk.link_stack(images, labels, mode="greedy", model="general_2d", device="cpu")
+    assert constructions == [("general_2d", "cpu", str(weights))]  # the root, not <root>/general_2d; built once
+    assert [t[2] for t in tracks] == ["ilp", "greedy"] and tracks[0][0] is images and tracks[0][1] is labels
+    assert rows_of(first) == [(0, 3, 1, 8, 0.75)] and rows_of(second) == rows_of(first)
+
+
+def test_link_stack_resolves_auto_to_the_device_torch_reports(linker):
+    constructions, _tracks, cuda = linker
+    arrays = (np.zeros((2, 4, 4)), np.zeros((2, 4, 4), np.int32))
+    trk.link_stack(*arrays, mode="greedy", model="general_2d")
+    cuda[0] = True
+    trk.link_stack(*arrays, mode="greedy", model="general_2d")
+    assert [c[1] for c in constructions] == ["cpu", "cuda"]  # one model per (name, device)
+
+
+def test_link_stack_asks_for_weights_before_importing_trackastra(weights, monkeypatch):
+    import sys
+    import types
+
+    (weights / "general_2d").mkdir(parents=True)  # an empty folder holds no weights
+
+    class Explodes(types.ModuleType):
+        def __getattr__(self, name):
+            raise AssertionError(f"trackastra was touched ({name}) before the weights were checked")
+
+    monkeypatch.setitem(sys.modules, "trackastra", Explodes("trackastra"))
+    monkeypatch.setitem(sys.modules, "trackastra.model", Explodes("trackastra.model"))
+    monkeypatch.setitem(sys.modules, "torch", Explodes("torch"))
+    with pytest.raises(trk.TrackingUnavailable) as err:
+        trk.link_stack(np.zeros((1, 2, 2)), np.zeros((1, 2, 2), np.int32), mode="greedy", model="general_2d")
+    assert str(err.value).startswith("weights for general_2d are not on this host: run Bootstrap")
+
+
+@pytest.mark.parametrize("name", ["torch", "trackastra"])
+def test_a_package_that_cannot_be_imported_is_tracking_unavailable(linker, monkeypatch, name):
+    import sys
+
+    monkeypatch.setitem(sys.modules, name, None)  # an import now raises ImportError
+    if name == "trackastra":
+        monkeypatch.setitem(sys.modules, "trackastra.model", None)
+    with pytest.raises(trk.TrackingUnavailable) as err:
+        trk.link_stack(np.zeros((1, 2, 2)), np.zeros((1, 2, 2), np.int32), mode="greedy", model="general_2d")
+    assert str(err.value) == f"the tracking environment cannot import {name}: run Bootstrap"
+
+
+def test_an_unknown_mode_is_refused_before_anything_is_imported(monkeypatch):
+    import sys
+
+    for name in ("torch", "trackastra", "trackastra.model"):
+        monkeypatch.setitem(sys.modules, name, None)
+    arrays = (np.zeros((1, 2, 2)), np.zeros((1, 2, 2), np.int32))
+    with pytest.raises(ValueError, match=r"unknown tracking mode 'fast'; the modes are greedy, greedy_nodiv, ilp"):
+        trk.link_stack(*arrays, mode="fast", model="general_2d")
+    with pytest.raises(ValueError, match=r"unknown tracking device 'tpu'; the devices are auto, cpu, cuda"):
+        trk.link_stack(*arrays, mode="greedy", model="general_2d", device="tpu")
+
+
+def test_link_stack_links_synthetic_discs_with_the_real_trackastra():
+    """Needs Trackastra, Torch and weights on this host (a bootstrapped one): skips everywhere else. The frames
+    are this test's own; A5's self-test frames are not built yet."""
+    pytest.importorskip("torch")
+    pytest.importorskip("trackastra")
+    try:
+        trk.weights_path("general_2d")
+    except trk.TrackingUnavailable as err:
+        pytest.skip(str(err))
+    yy, xx = np.mgrid[:128, :128]
+    centres = {1: (30, 30), 2: (30, 90), 3: (90, 60)}
+    frames = []
+    for shift in (0, 3):
+        labels = np.zeros((128, 128), np.int32)
+        for label, (r, c) in centres.items():
+            labels[(yy - r - shift) ** 2 + (xx - c - shift) ** 2 <= 36] = label
+        frames.append(labels)
+    labels = np.stack(frames)
+    images = (labels > 0).astype(np.float32) * 100
+    got = trk.link_stack(images, labels, mode="greedy", model="general_2d", device="cpu")
+    pairs = sorted(tuple(int(v) for v in row) for row in got[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
+    assert pairs == [(0, 1, 1, 1), (0, 2, 1, 2), (0, 3, 1, 3)]

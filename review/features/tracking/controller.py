@@ -15,7 +15,7 @@ from pathlib import Path
 
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
-from review.features.tracking import collect
+from review.features.tracking import caption_compute, collect
 from review.features.tracking.state import VIEWS, TrackingState
 
 log = logging.getLogger(__name__)
@@ -112,13 +112,38 @@ def _refresh_empty(ctx) -> None:
         refresh_empty_state_pages(ctx.window)
 
 
+def page_coverage(ctx) -> caption_compute.Coverage | None:
+    """Which of the page's wells are drawn, from what the last collection holds; ``None`` while any of them has not
+    been read (nothing is then said about the wells, since "not read yet" is not "has no tracks")."""
+    st = _state(ctx)
+    wells = collect.page_wells(ctx)
+    if st is None or st.data is None or not wells or any(w not in st.data for w in wells):
+        return None
+    return caption_compute.coverage(collect.selection_groups(ctx), {w: st.data[w].status for w in wells})
+
+
+def _refresh_notice(ctx) -> None:
+    """Show the notice naming the selected wells that are not drawn when the page draws from the others, and hide it
+    otherwise (with none drawn the empty state says it, and with all drawn there is nothing to say)."""
+    notice = ctx.widgets.get_or_none("_tr_notice")
+    if notice is None:
+        return
+    cover = page_coverage(ctx)
+    if cover is None or not cover.partial or tracking_empty_reason(ctx) is not None:
+        notice.hide()
+        return
+    notice.setMessage(caption_compute.notice_lead(cover), caption_compute.notice_text(cover))
+    notice.show()
+
+
 def tr_redraw(ctx) -> None:
     """Draw the current view from ``state.data`` without collecting. With no view drawn yet it settles the page's
-    empty state, which is what says why the page has nothing on it."""
+    empty state, which is what says why the page has nothing on it, and the notice about wells left out."""
     st = _state(ctx)
     if st is None or not _page_built(ctx) or _page_deleted(ctx):
         return
     _refresh_empty(ctx)
+    _refresh_notice(ctx)
 
 
 def _landed(ctx) -> None:

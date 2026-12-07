@@ -370,3 +370,306 @@ def test_a_cell_with_no_drift_entry_is_named():
     with pytest.raises(tt.TrackFormatError) as err:
         tt.add_positions(links, centroids, {"002": {"T1": [0, 0], "T2": [0, 0], "T3": [0, 0]}})
     assert "('001', 'T1', 1)" in str(err.value)
+
+
+# --- H1, H2, H3, C8: the per-track table -------------------------------------------------------------------
+
+
+def field_entry(timepoints, *, shape=(100, 200), drift=None, gaps=()):
+    """A record's ``fields[fov]`` entry with just what ``track_table`` reads."""
+    return {
+        "timepoints": list(timepoints),
+        "gaps": list(gaps),
+        "shape_px": list(shape) if shape is not None else None,
+        "drift": drift if drift is not None else {t: [0, 0] for t in timepoints},
+    }
+
+
+def tracked(rows, fields, well_timepoints=WELL_TIMEPOINTS):
+    """Link table -> positions -> derived columns -> per-track table, as the step runs them.
+
+    *rows* are ``(fov, timepoint, nucleus_id, prev_timepoint, prev_nucleus_id, raw_row, raw_col)``; the raw
+    centroids are moved by each field's cumulative drift exactly as the step moves them.
+    """
+    links = make_links(rows)[["fov", "timepoint", "nucleus_id", "prev_timepoint", "prev_nucleus_id"]]
+    centroids = pd.DataFrame(
+        {
+            "fov": [r[0] for r in rows], "timepoint": [r[1] for r in rows], "nucleus_id": [r[2] for r in rows],
+            "row": [r[5] for r in rows], "col": [r[6] for r in rows],
+        }
+    )
+    drift = {fov: entry["drift"] for fov, entry in fields.items()}
+    positioned = tt.add_positions(links, centroids, drift)
+    cells = tt.derive_track_columns(
+        positioned, well_timepoints, field_timepoints={f: e["timepoints"] for f, e in fields.items()}
+    )
+    table = tt.track_table(cells, well_timepoints=well_timepoints, fields=fields)
+    return cells, table
+
+
+def row_of(table: pd.DataFrame, track_id: int) -> pd.Series:
+    hit = table[table.track_id == track_id]
+    assert len(hit) == 1, track_id
+    return hit.iloc[0]
+
+
+# Field "001", 100 rows by 200 columns, no image at T4. Cumulative drift moves every cell from T3 on, and by
+# +3 at T5, so a cell's raw position is its corrected one minus 3 and a test that forgets to remove the drift
+# classifies the edge cases below the other way.
+_DRIFT = {"T1": [0, 0], "T2": [0, 0], "T3": [1, 2], "T5": [3, 3], "T6": [5, 4]}
+_H1_FIELD = field_entry(["T1", "T2", "T3", "T5", "T6"], drift=_DRIFT, gaps=["T4"])
+_H1_CELLS = [
+    # P: first frame, divides at T3 into Q and R, across the gap
+    ("001", "T1", 1, None, None, 40.0, 50.0),
+    ("001", "T2", 1, "T1", 1, 40.0, 51.0),
+    ("001", "T3", 1, "T2", 1, 40.0, 52.0),
+    ("001", "T5", 1, "T3", 1, 42.0, 60.0),  # Q: born; runs to the last frame
+    ("001", "T6", 1, "T5", 1, 42.0, 61.0),
+    ("001", "T5", 2, "T3", 1, 60.0, 100.0),  # R: born; ends mid-frame at T5
+    # S: appears at T2, ends at T3 right before the gap, with its last cell 5 px from the left edge
+    ("001", "T2", 2, None, None, 70.0, 6.0),
+    ("001", "T3", 2, "T2", 2, 70.0, 5.0),
+    # U: appears at T5 right after the gap, runs to the last frame
+    ("001", "T5", 7, None, None, 80.0, 120.0),
+    ("001", "T6", 7, "T5", 7, 80.0, 121.0),
+    # Seven tracks that appear at T3 and end at T5 (neither the last frame nor before the gap), whose last cell's
+    # raw position is at the edge or one step inside it. m = 15, rows 100, columns 200, so left_field is
+    # column < 15 or > 184, row < 15 or > 84.
+    ("001", "T3", 11, None, None, 50.0, 100.0), ("001", "T5", 11, "T3", 11, 50.0, 14.0),
+    ("001", "T3", 12, None, None, 50.0, 100.0), ("001", "T5", 12, "T3", 12, 50.0, 15.0),
+    ("001", "T3", 13, None, None, 50.0, 100.0), ("001", "T5", 13, "T3", 13, 50.0, 185.0),
+    ("001", "T3", 14, None, None, 50.0, 100.0), ("001", "T5", 14, "T3", 14, 50.0, 184.0),
+    ("001", "T3", 15, None, None, 50.0, 100.0), ("001", "T5", 15, "T3", 15, 14.0, 100.0),
+    ("001", "T3", 16, None, None, 50.0, 100.0), ("001", "T5", 16, "T3", 16, 85.0, 100.0),
+    ("001", "T3", 17, None, None, 50.0, 100.0), ("001", "T5", 17, "T3", 17, 84.0, 100.0),
+]
+
+
+def test_every_start_and_every_fate():
+    cells, table = tracked(_H1_CELLS, {"001": _H1_FIELD})
+    # Track ids by first timepoint then nucleus id: P=1, S=2, the seven T3 tracks 3..9, Q=10, R=11, U=12.
+    expected = {
+        1: ("first_frame", "divided"),
+        2: ("appeared", "before_gap"),
+        3: ("appeared", "left_field"),  # last raw column 14.0
+        4: ("appeared", "lost"),  # 15.0: the comparison is strict
+        5: ("appeared", "left_field"),  # 185.0 > 200 - 1 - 15
+        6: ("appeared", "lost"),  # 184.0
+        7: ("appeared", "left_field"),  # last raw row 14.0
+        8: ("appeared", "left_field"),  # 85.0
+        9: ("appeared", "lost"),  # 84.0
+        10: ("born", "present_at_end"),
+        11: ("born", "lost"),
+        12: ("after_gap", "present_at_end"),
+    }
+    assert {int(t): (r.start, r.fate) for t, r in zip(table.track_id, table.itertuples())} == expected
+    # The corrected positions of the edge cells are not their raw ones (T5 drift [3, 3]).
+    last = cells[(cells.timepoint == "T5") & (cells.nucleus_id == 11)].iloc[0]
+    assert (last.corrected_row_px, last.corrected_col_px) == (53.0, 17.0)
+
+
+def test_the_hand_built_table_columns_and_dtypes():
+    _, table = tracked(_H1_CELLS, {"001": _H1_FIELD})
+    assert list(table.columns) == list(tt.TRACK_COLUMNS)
+    assert dict(table.dtypes.astype(str)) == {
+        "fov": "string", "track_id": "Int64", "parent_track_id": "Int64", "root_track_id": "Int64",
+        "generation": "Int64", "first_timepoint": "string", "last_timepoint": "string", "n_cells": "Int64",
+        "span_frames": "Int64", "start": "string", "fate": "string", "cycle_frames": "Int64",
+        "path_px": "float64", "net_px": "float64", "mean_step_px": "float64", "straightness": "float64",
+    }
+    assert list(table.track_id) == list(range(1, 13))
+    p, q = row_of(table, 1), row_of(table, 10)
+    assert (p.first_timepoint, p.last_timepoint, int(p.n_cells), int(p.span_frames)) == ("T1", "T3", 3, 3)
+    assert (q.first_timepoint, q.last_timepoint, int(q.n_cells), int(q.span_frames)) == ("T5", "T6", 2, 2)
+    assert pd.isna(p.parent_track_id) and int(q.parent_track_id) == 1 and int(q.generation) == 1
+    # R spans T3's successor T5 only: one cell, so a span of one frame and no steps at all.
+    r = row_of(table, 11)
+    assert (int(r.n_cells), int(r.span_frames), r.path_px, r.net_px) == (1, 1, 0.0, 0.0)
+    assert pd.isna(r.mean_step_px) and pd.isna(r.straightness)
+
+
+def test_a_field_without_a_shape_never_leaves_the_field():
+    rows = [
+        ("001", "T1", 1, None, None, 50.0, 100.0),
+        ("001", "T2", 1, "T1", 1, 0.0, 0.0),  # in the corner, but the field's shape is unknown
+    ]
+    field = field_entry(["T1", "T2", "T3"], shape=None)
+    _, table = tracked(rows, {"001": field})
+    assert row_of(table, 1).fate == "lost"
+
+
+def test_precedence():
+    # The record's last timepoint for the field is T2, so the track that ends there is present_at_end by one rule
+    # and divided by another (two cells name it as their predecessor): divided wins.
+    rows = [
+        ("001", "T1", 1, None, None, 50.0, 100.0),
+        ("001", "T2", 1, "T1", 1, 50.0, 100.0),
+        ("001", "T3", 1, "T2", 1, 50.0, 100.0),
+        ("001", "T3", 2, "T2", 1, 50.0, 101.0),
+    ]
+    _, table = tracked(rows, {"001": field_entry(["T1", "T2"], drift={t: [0, 0] for t in ("T1", "T2", "T3")})})
+    assert row_of(table, 1).fate == "divided"
+
+    # A track whose last cell is 3 px from the edge at the field's last timepoint is present_at_end.
+    rows = [("001", "T1", 1, None, None, 50.0, 3.0), ("001", "T2", 1, "T1", 1, 50.0, 3.0)]
+    _, table = tracked(rows, {"001": field_entry(["T1", "T2"])})
+    assert (row_of(table, 1).start, row_of(table, 1).fate) == ("first_frame", "present_at_end")
+
+    # before_gap beats left_field: the S track of the main fixture ends 5 px from the left edge, before T4.
+    _, table = tracked(_H1_CELLS, {"001": _H1_FIELD})
+    assert row_of(table, 2).fate == "before_gap"
+
+
+def test_a_cells_field_the_record_lacks_is_refused():
+    cells = derived()
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.track_table(cells, well_timepoints=WELL_TIMEPOINTS, fields={"10": field_entry(WELL_TIMEPOINTS)})
+    assert "'9'" in str(err.value)
+
+
+def test_an_empty_cells_table_gives_an_empty_per_track_table():
+    out = tt.track_table(
+        tt.derive_track_columns(make_links([]), WELL_TIMEPOINTS), well_timepoints=WELL_TIMEPOINTS, fields={}
+    )
+    assert len(out) == 0 and list(out.columns) == list(tt.TRACK_COLUMNS)
+
+
+def _walk(points, *, fields=None, timepoints=("T1", "T2", "T3", "T4", "T5", "T6"), track=1):
+    """One track through *points* = ``[(timepoint, raw_row, raw_col), ...]``, each linked to the one before."""
+    rows, prev = [], None
+    for tp, r, c in points:
+        rows.append(("001", tp, 1, prev[0] if prev else None, 1 if prev else None, r, c))
+        prev = (tp,)
+    fields = fields or {"001": field_entry(timepoints)}
+    return tracked(rows, fields, list(timepoints))
+
+
+def test_a_three_four_five_path():
+    _, table = _walk([("T1", 0.0, 0.0), ("T2", 3.0, 0.0), ("T3", 3.0, 4.0)])
+    t = row_of(table, 1)
+    assert (t.path_px, t.net_px, t.mean_step_px, t.straightness) == (7.0, 5.0, 3.5, 0.714286)
+
+    # The same raw positions in a field drifting 2 px a frame (cumulative [2, 2] and [4, 4]): the corrected
+    # positions are (0,0) (5,2) (7,8), and the numbers are those of the corrected walk, not of the raw one.
+    drifting = {"001": field_entry(WELL_TIMEPOINTS, drift={"T1": [0, 0], "T2": [2, 2], "T3": [4, 4],
+                                                           "T4": [6, 6], "T5": [8, 8], "T6": [10, 10]})}
+    _, table = _walk([("T1", 0.0, 0.0), ("T2", 3.0, 0.0), ("T3", 3.0, 4.0)], fields=drifting)
+    t = row_of(table, 1)
+    assert (t.path_px, t.net_px, t.mean_step_px, t.straightness) == (11.71, 10.63, 5.855, 0.907784)
+
+
+def test_a_step_across_a_skipped_timepoint_is_not_path():
+    fields = {"001": field_entry(["T1", "T2", "T4"], gaps=["T3", "T5", "T6"])}
+    _, table = _walk([("T1", 0.0, 0.0), ("T2", 3.0, 4.0), ("T4", 6.0, 8.0)], fields=fields)
+    t = row_of(table, 1)
+    # One step counted (T1 -> T2, 5 px); T2 -> T4 is a jump of two frames and is not path. The net distance is
+    # still first to last.
+    assert (int(t.n_cells), int(t.span_frames)) == (3, 4)
+    assert (t.path_px, t.mean_step_px, t.net_px) == (5.0, 5.0, 10.0)
+
+
+def test_a_daughter_s_path_excludes_the_jump_from_its_mother():
+    rows = [
+        ("001", "T1", 1, None, None, 0.0, 0.0),
+        ("001", "T2", 1, "T1", 1, 3.0, 4.0),
+        ("001", "T3", 1, "T2", 1, 6.0, 8.0),  # first cell of daughter D1, 5 px from its mother
+        ("001", "T4", 1, "T3", 1, 6.0, 10.0),
+        ("001", "T3", 2, "T2", 1, 30.0, 40.0),  # first cell of daughter D2
+    ]
+    cells, table = tracked(rows, {"001": field_entry(WELL_TIMEPOINTS)})
+    assert cells[(cells.timepoint == "T3") & (cells.nucleus_id == 1)].step_px.iloc[0] == 5.0
+    d1 = row_of(table, 2)
+    assert (int(d1.parent_track_id), d1.path_px, d1.net_px, d1.mean_step_px, d1.straightness) == (1, 2.0, 2.0, 2.0, 1.0)
+    d2 = row_of(table, 3)
+    assert (d2.path_px, d2.net_px) == (0.0, 0.0) and pd.isna(d2.mean_step_px)
+
+
+def _straight_walk(n=6):
+    rows = [("001", f"T{i + 1}", 1, f"T{i}" if i else None, 1 if i else None, 0.0, float(i)) for i in range(n)]
+    fields = {"001": field_entry([f"T{i + 1}" for i in range(n)])}
+    cells, _ = tracked(rows, fields, [f"T{i + 1}" for i in range(n)])
+    return cells
+
+
+def test_msd_of_a_straight_walk_is_lag_squared():
+    cells = _straight_walk(6)
+    out = tt.mean_squared_displacement(cells, well_timepoints=WELL_TIMEPOINTS, max_lag=6)
+    assert list(out.columns) == ["lag", "msd_px2", "n_tracks"]
+    assert list(out.lag) == [1, 2, 3, 4, 5, 6]
+    assert list(out.msd_px2[:5]) == [1.0, 4.0, 9.0, 16.0, 25.0]
+    assert list(out.n_tracks) == [1, 1, 1, 1, 1, 0]  # six frames have no pair six apart
+    assert pd.isna(out.msd_px2.iloc[5])
+
+
+def test_msd_counts_no_pair_across_a_skip():
+    # Cells at T1, T2, T4 on a 1 px per frame walk. Lag 1 has the one pair (T1, T2); T2 and T4 are two apart.
+    rows = [
+        ("001", "T1", 1, None, None, 0.0, 0.0),
+        ("001", "T2", 1, "T1", 1, 0.0, 1.0),
+        ("001", "T4", 1, "T2", 1, 0.0, 3.0),
+    ]
+    cells, _ = tracked(rows, {"001": field_entry(["T1", "T2", "T4"], gaps=["T3", "T5", "T6"])})
+    out = tt.mean_squared_displacement(cells, well_timepoints=WELL_TIMEPOINTS, max_lag=3)
+    # Pairing consecutive rows would call (T2, T4) a lag-1 pair: (1 + 4) / 2 = 2.5.
+    assert list(out.msd_px2) == [1.0, 4.0, 9.0]
+    assert list(out.n_tracks) == [1, 1, 1]
+
+
+def test_msd_is_the_mean_of_the_tracks_means_and_honours_min_cells():
+    rows = [
+        # Track 1: 1 px a frame over four frames, three lag-1 pairs of 1.
+        ("001", "T1", 1, None, None, 0.0, 0.0), ("001", "T2", 1, "T1", 1, 0.0, 1.0),
+        ("001", "T3", 1, "T2", 1, 0.0, 2.0), ("001", "T4", 1, "T3", 1, 0.0, 3.0),
+        # Track 2: 2 px a frame over two frames, one lag-1 pair of 4.
+        ("001", "T1", 2, None, None, 50.0, 0.0), ("001", "T2", 2, "T1", 2, 50.0, 2.0),
+        # Track 3: one cell, no pair.
+        ("001", "T1", 3, None, None, 90.0, 0.0),
+    ]
+    cells, _ = tracked(rows, {"001": field_entry(WELL_TIMEPOINTS)})
+    one = tt.mean_squared_displacement(cells, well_timepoints=WELL_TIMEPOINTS, max_lag=1)
+    # (1 + 4) / 2 per-track means, not the pooled (1 + 1 + 1 + 4) / 4 = 1.75.
+    assert (one.msd_px2.iloc[0], one.n_tracks.iloc[0]) == (2.5, 2)
+    three = tt.mean_squared_displacement(cells, well_timepoints=WELL_TIMEPOINTS, max_lag=1, min_cells=3)
+    assert (three.msd_px2.iloc[0], three.n_tracks.iloc[0]) == (1.0, 1)
+
+
+def _lineage_table():
+    """X (first frame) divides into Y and Z; Y runs on; Z, born, runs seven frames and divides into W1 and W2."""
+    tps = [f"T{i}" for i in range(1, 13)]
+    rows = [("001", "T1", 1, None, None, 50.0, 100.0), ("001", "T2", 1, "T1", 1, 50.0, 100.0)]
+    for t in range(3, 13):  # Y: T3 .. T12
+        rows.append(("001", f"T{t}", 1, f"T{t - 1}", 1, 50.0, 100.0 + t))
+    rows.append(("001", "T3", 2, "T2", 1, 60.0, 100.0))  # Z first cell: T3 .. T9, a span of 7
+    for t in range(4, 10):
+        rows.append(("001", f"T{t}", 2, f"T{t - 1}", 2, 60.0, 100.0 + t))
+    for k, nid in ((1, 3), (2, 4)):  # W1, W2: T10 .. T12
+        rows.append(("001", "T10", nid, "T9", 2, 70.0 + k, 100.0))
+        for t in (11, 12):
+            rows.append(("001", f"T{t}", nid, f"T{t - 1}", nid, 70.0 + k, 100.0 + t))
+    return tracked(rows, {"001": field_entry(tps)}, tps)[1]
+
+
+def test_cycle_frames_only_for_born_and_divided():
+    table = _lineage_table()
+    by = {int(r.track_id): r for r in table.itertuples()}
+    # X: first frame, divided (no cycle seen from the start). Y: born, present at the end. Z: born, divided: the
+    # only whole cycle. W1, W2: born, present at the end.
+    assert [(by[t].start, by[t].fate) for t in (1, 2, 3, 4, 5)] == [
+        ("first_frame", "divided"), ("born", "present_at_end"), ("born", "divided"),
+        ("born", "present_at_end"), ("born", "present_at_end"),
+    ]
+    assert [bool(pd.isna(by[t].cycle_frames)) for t in (1, 2, 4, 5)] == [True] * 4
+    assert int(by[3].span_frames) == 7 and int(by[3].cycle_frames) == 7
+
+
+def test_cycle_counts_come_from_a_hand_written_per_track_table():
+    # Written by hand with exactly these rows: a table derived from links that holds a division always yields the
+    # daughters as further born tracks.
+    table = pd.DataFrame(
+        {
+            "start": pd.array(["born", "first_frame", "born"], dtype="string"),
+            "fate": pd.array(["present_at_end", "divided", "divided"], dtype="string"),
+            "cycle_frames": pd.array([pd.NA, pd.NA, 7], dtype="Int64"),
+        }
+    )
+    assert tt.cycle_counts(table) == {"complete": 1, "born": 2}

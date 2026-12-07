@@ -356,6 +356,29 @@ def test_positions_are_rounded_and_follow_the_link_table_s_row_order():
     assert list(out.corrected_row_px) == [12.0, 11.0, 10.123]
 
 
+def test_a_drift_that_is_not_a_whole_number_of_pixels_is_added_as_it_is():
+    links, centroids = _one_cell_over_three_timepoints()
+    drift = {"001": {"T1": [0.0, 0.0], "T2": [0.2, -0.4], "T3": [0.4, -0.801]}}
+    out = tt.add_positions(links, centroids, drift)
+    assert list(out.corrected_row_px) == [10.0, 10.2, 10.4]
+    assert list(out.corrected_col_px) == [20.0, 19.6, 19.199]
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_a_drift_that_is_not_finite_is_refused_naming_its_field_and_timepoint(bad):
+    links, centroids = _one_cell_over_three_timepoints()
+    drift = {"001": {"T1": [0.0, 0.0], "T2": [0.0, bad], "T3": [0.0, 0.0]}}
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.add_positions(links, centroids, drift)
+    assert "field '001' timepoint 'T2'" in str(err.value) and "not finite" in str(err.value)
+    # The per-track table reads the same entries and refuses them the same way.
+    rows = [("001", "T1", 1, None, None, 50.0, 100.0), ("001", "T2", 1, "T1", 1, 50.0, 100.0)]
+    cells, _ = tracked(rows, {"001": field_entry(["T1", "T2"])})
+    broken = {"001": field_entry(["T1", "T2"], drift={"T1": [0.0, 0.0], "T2": [bad, 0.0]})}
+    with pytest.raises(tt.TrackFormatError, match="field '001' timepoint 'T2'.*not finite"):
+        tt.track_table(cells, well_timepoints=WELL_TIMEPOINTS, fields=broken)
+
+
 def test_a_cell_with_no_centroid_is_named():
     links, centroids = _one_cell_over_three_timepoints()
     drift = {"001": {"T1": [0, 0], "T2": [0, 0], "T3": [0, 0]}}

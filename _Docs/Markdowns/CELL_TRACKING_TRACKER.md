@@ -495,14 +495,20 @@ Per well, per field of view:
    per field. A track must never silently jump a missing frame.
 3. **Correct whole-field drift.** A plate imager returns to each field with a
    small positioning error at every timepoint, which moves every cell together
-   and is indistinguishable, to a linker, from motion. Estimate one integer
-   translation per frame by phase correlation
-   (`skimage.registration.phase_cross_correlation`) of each frame's **binary
-   mask** (`labels > 0`) against the corrected previous frame — not of the raw
-   image, which the probe showed fails on a camera offset (§3). Apply it to
-   image and labels by shifting, never by interpolating (label values must
-   survive), and record the shift per frame in the record. On by default; it
-   can be turned off.
+   and is indistinguishable, to a linker, from motion. Estimate one translation
+   per frame, a number of pixels and not a whole pixel, by phase correlation
+   (`skimage.registration.phase_cross_correlation`, upsampled twenty times) of
+   each **binary mask** (`labels > 0`) against the masks 1, 2, 4, 8, 16 and 32
+   frames earlier, and solve for all the frames' drifts together by reweighted
+   least squares (row B2). Registering each frame only against the one before
+   it never sees a drift of under half a pixel a frame and adds each step's
+   error to the next, which measured 123 px of error on static cells over 200
+   frames. Never the raw image, which the probe showed fails on a camera
+   offset (§3). The recorded drift, and so the corrected positions, are the
+   numbers; the label and image stacks the linker reads are shifted by the
+   drift rounded to whole pixels, by shifting and never by interpolating
+   (label values must survive). The shift is recorded per frame in the
+   record. On by default; it can be turned off.
 4. **Tile a dense field.** Linking cost grows far faster than the cell count
    (§3: four times the cells, fifteen times the time), nothing in Trackastra
    refuses a field it cannot finish, and the assumed field (decision 10) holds
@@ -1269,7 +1275,7 @@ reason, here and at the site).
 | A5 | `--self_test` covering `greedy` and `ilp`, run by the bootstrap, its result kept as a marker the readiness helper reads | todo | |
 | A6 | Rewrite the stale ARCHITECTURE paragraph ("Feature-stack dependencies", which says `requirements-remote.txt` pins trackastra and btrack; it does not) | todo | |
 | B1 | Read a field's label stack from `<WELL>_out.zip` and its raw nuclear frames from `in/<WELL>.zip`, for both segmenters | done | `tests/test_track_step.py`: `test_two_fields_interleaved_read_in_timepoint_order`, `test_the_raw_frame_is_found_by_the_label_s_own_name`, `test_a_missing_raw_frame_skips_the_field_and_names_the_file`, `test_frames_of_two_shapes_skip_the_field`, `test_a_frame_that_is_not_two_dimensional_skips_the_field`, `test_a_stack_over_the_limit_is_refused_with_both_sizes`, `test_the_limit_is_the_smaller_of_the_setting_and_half_the_memory`, `test_the_moved_helpers_answer_as_before`, `test_the_well_s_timepoints_are_the_union_of_raw_and_labels`. Break it seen: sorting timepoints as strings failed the first with `('T10', 'T2') == ('T2', 'T10')`; finding the raw frame by field and timepoint among every input image failed it with `[5000, 5100] == [1100, 1200]` (the second channel's frame); treating every input member as nuclear failed the union test (`T10` appeared). Review fixes, each with its mutation seen: a member whose name has no token in a well, field or timepoint slot the schema declares (`notes_DAPI_thing.tif`) is not an image of the plate and adds no timepoint, field or gap (`test_a_messy_archive_contributes_only_the_plate_s_own_images`); two spellings of one timepoint (`T05` beside `T5`, which `util.timepoint.parse_hours` reads as one index and `sort_key` keeps as two tokens) raise `TrackFormatError` naming a member of each rather than becoming two timepoints (`test_two_spellings_of_one_timepoint_are_refused_naming_both_members`); the first of two members with one base name wins (`test_the_first_of_two_members_with_one_base_name_wins`); a label value that does not fit int32 raises naming the member (`test_labels_that_do_not_fit_int32_are_refused_naming_the_member`); the memory estimate uses the widest raw frame (`test_the_memory_a_field_needs_uses_the_widest_raw_frame`). B6 entry for `pipeline/tracking.py` is in |
-| B2 | Whole-field drift correction estimated from the binary masks: integer shifts, labels never interpolated, shift recorded | todo | Code and tests are in, but review measured that the estimator this row specifies misses drift slower than half a pixel a frame (5.8 px of error over 30 frames at 0.2 px a frame) and is about one pixel noisy under cell jitter, which the balanced-jitter fixture hides. A replacement estimator is being measured; the row stays open until the specification and the code are changed. Earlier evidence: `tests/test_track_step.py`: `test_known_shifts_are_recovered_with_the_documented_sign`, `test_drift_is_cumulative`, `test_the_image_is_never_read`, `test_an_empty_frame_carries_the_previous_shift_and_is_reported`, `test_a_field_that_starts_empty_takes_its_first_cell_frame_as_the_reference`, `test_a_shift_keeps_every_label_value`, `test_a_cell_pushed_off_the_frame_is_counted`, `test_correct_stacks_refuses_a_drift_of_the_wrong_length`. Break it seen: the library's default normalisation failed the jitter case (`[-13, -7]` for `[-12, -9]`); accumulating the returned shifts failed the cumulative case (`[-14, 0]` for `[-6, 0]`); flipping the sign failed every literal; a count of zero failed the pushed-off test. The jitter in the test is balanced (half the cells draw an offset, the rest its negative): an unbalanced draw moved the best registration by a pixel for about two seeds in three. Deviation from the specification: a frame with cells but no earlier frame with cells (a field that starts with empty frames) is reported as not estimated, takes the previous drift, and then serves as the reference for the frames after it; the spec's "not used as a reference" is applied to empty frames only. Probe §3 |
+| B2 | Whole-field drift correction estimated from the binary masks against frames 1 to 32 earlier, solved together by reweighted least squares: drift in pixels to 3 decimals, stacks shifted by whole pixels only, labels never interpolated, shift recorded | done | `tests/test_track_step.py`: `test_a_drift_of_a_fifth_of_a_pixel_a_frame_is_followed_for_forty_frames`, `test_a_drift_of_six_tenths_of_a_pixel_a_frame_is_followed`, `test_a_diagonal_drift_is_followed_on_both_axes`, `test_a_twenty_pixel_jump_does_not_disturb_the_frames_around_it`, `test_a_few_frames_of_mostly_other_cells_do_not_drag_the_frames_around_them`, `test_an_empty_frame_in_the_middle_is_reported_and_the_lags_span_it`, `test_a_field_that_starts_empty_has_its_first_cell_frame_as_the_origin`, `test_the_documented_sign_and_independent_jitter_are_recovered_within_a_pixel`, `test_one_cell_frame_is_the_origin_and_two_are_measured_by_one_lag`, `test_the_drift_is_stored_to_three_decimals_and_not_as_whole_pixels`, `test_no_more_than_thirty_three_frames_transforms_are_held_at_once`, `test_the_image_is_never_read`, `test_a_shift_keeps_every_label_value`, `test_a_cell_pushed_off_the_frame_is_counted`, `test_correct_stacks_refuses_a_drift_of_the_wrong_length`; `tests/test_track_tables.py`: `test_a_drift_that_is_not_a_whole_number_of_pixels_is_added_as_it_is`, `test_a_drift_that_is_not_finite_is_refused_naming_its_field_and_timepoint`. Benchmark that chose it: worst error on static cells, 512², 200 frames: 123 px for the previous-frame estimator, 1.6 px for this one. Worst error on the test fixtures (320², 40 discs): 0.124 px (0.2 px/frame), 0.118 (0.6), 0.171 (diagonal), 0.098 (jump), 0.126 (empty frame), 0.127 (empty start), 0.662 px over ten independent-jitter seeds. Break it seen: the previous-frame rounded estimator failed the 0.2 px fixture with 7.8 px, 0.6 with 13.6, the diagonal with 10.9, the jump with 5.8 and the mostly-other-cells test with 166.9 (AssertionError each); lag 1 only failed the same five (1.6, 1.3, 2.14, 1.75 and 0.9 px); integer-rounded drift failed the 0.2 px fixture with 0.6 px; the sign flipped failed nine tests (15.6 px on the first); no reweighting failed only the mostly-other-cells test (22.8 px; the jump fixture alone did not need it); transforms kept for every frame failed the memory test with `60 == 33`. Deviation from the earlier text: a field starting with empty frames has its first cell frame as the origin, and the empty frames before it are listed. |
 | B3 | Link, and map graph nodes back to `nucleus_id` | todo | |
 | B4 | Split tracks at a missing timepoint and mark the gap | done | `tests/test_track_step.py`: `test_runs_are_cut_at_every_missing_timepoint`, `test_a_timepoint_that_failed_in_every_field_is_still_a_gap`, `test_a_timepoint_the_well_does_not_list_is_named`; `well_timepoints`' own test landed with B1. `test_no_link_crosses_a_gap` lands with B8 (§4). Break it seen: one run from `split_at_gaps` failed the runs test (`['T1', 'T2', 'T3', 'T5', 'T6'] != ['T1', 'T2', 'T3']`); a union over label frames only failed the failed-everywhere test (`['T4'] == ['T4', 'T5']`) |
 | B5 | Dense fields: overlapping spatial tiles above 400 cells per frame per tile, stitched by the earlier cell's owner tile, two-parent conflicts resolved by weight and counted; grid and overlap recorded | todo | probe: 2 × 2 at 64 px overlap scores 99.69% against 99.74% whole (§3) |
@@ -1357,8 +1363,9 @@ reason, here and at the site).
 - B7: hand the mapper a graph that omits one cell present in the masks and
   require a row for it with an empty `prev_nucleus_id` and its own `track_id`;
   a mapper that walks only the graph produces no such row.
-- B2: shift a synthetic stack by known integer offsets and assert the recovered
-  shifts exactly, and that the set of label values is unchanged after the
+- B2: move static synthetic cells by known fractional drifts, slow, fast, with
+  a jump and with empty frames, and assert every frame's estimate within half
+  a pixel, and that the set of label values is unchanged after the
   correction. Give the synthetic image a large constant offset, as a camera
   does, so an estimator that reads the raw image fails the test the way it
   failed the probe.
@@ -2612,7 +2619,7 @@ Each value of `fields`:
 | `timepoints` | list of str | the timepoints the field has a label image for, in order |
 | `gaps` | list of str | every well timepoint not in `timepoints`, in order |
 | `shape_px` | `[rows, cols]` or null | the field's image shape (decision 4) |
-| `drift` | object | timepoint token to `[row, col]` integers, cumulative, one entry per item of `timepoints`; all `[0, 0]` with drift correction off |
+| `drift` | object | timepoint token to `[row, col]`, numbers rounded to 3 decimals (an integer-valued entry is as good as any), cumulative, one entry per item of `timepoints`; all `[0, 0]` with drift correction off. A reader accepts any finite number and refuses one that is not finite, naming the field and timepoint |
 | `drift_not_estimated` | list of str | timepoints whose shift was carried from the previous frame because a frame held no cell (B2) |
 | `tiling` | object or null | `{"rows": int, "cols": int, "overlap_px": int}` when tiled |
 | `n_cells`, `n_unlinked`, `n_two_parent_conflicts`, `n_cells_shifted_out` | int | cells with a row; cells with no link in either direction; cells the stitch gave two parents (B5); cells whose mask the drift shift pushed wholly outside the frame (B2) |
@@ -3081,56 +3088,100 @@ fails.
 `labels` is a field's `(T, Y, X)` stack over **all** its timepoints in
 order, gaps ignored, so one field has one coordinate system and a
 correction that links across a gap measures a real distance. Returns
-`drift`, `(T, 2)` `int64`, and the list of frame indices whose shift was
-not estimated. `drift[t]` is the **cumulative** `(row, col)` shift that
-registers frame `t` onto frame 0; `drift[0]` is `(0, 0)`. Sign (decision
-4): the content of frame `t` is moved by `+drift[t]` to line up with frame
-0, so `corrected position = raw position + drift[t]`. For `t ≥ 1` the
-shift is the rounded first return value of
-`skimage.registration.phase_cross_correlation(reference, moving,
-upsample_factor=1, normalization=None)`, with `moving = labels[t] > 0` and
-`reference` the corrected mask of the latest earlier frame that held a
-cell; because the reference is already in frame 0's coordinates, the value
-returned is cumulative and is not added to the previous one.
-`normalization=None` is required: on synthetic discs with cell jitter, the
-library's default (`"phase"`) recovered none of five known shifts and
-`None` recovered all five (run while writing this row, scikit-image 0.24;
-the probe's own setting was not recorded). When `labels[t]` holds no cell,
-or no earlier frame held one, the frame is not estimated: it takes
-`drift[t − 1]`, its index is returned in the list, and it is not used as a
-reference. The image is never read.
+`drift`, `(T, 2)` `float64` rounded to 3 decimals, and the list of frame
+indices whose shift was not estimated. `drift[t]` is the **cumulative**
+`(row, col)` shift, a number of pixels, that registers frame `t` onto the
+first frame that holds a cell. Sign (decision 4): the content of frame `t`
+is moved by `+drift[t]` to line up with it, so `corrected position = raw
+position + drift[t]`. The image is never read. The estimator, exactly:
+
+- *Input.* The binary masks `labels > 0`. Each mask's Fourier transform is
+  computed once (`np.fft.fft2` of the mask as `float32`) and reused by every
+  lag that measures against it; the library is called with
+  `space="fourier"`.
+- *Frames used.* Only frames that hold a cell, taken in order, `k = 0 …
+  n−1`. The first such frame is the origin, drift `(0.0, 0.0)`.
+- *Measurements.* For each `k` and each lag `L` in `(1, 2, 4, 8, 16, 32)`
+  with `k − L ≥ 0`, `s(k, L) = d[k] − d[k − L]` is the first return value of
+  `skimage.registration.phase_cross_correlation(ref, mov, upsample_factor=20,
+  normalization=None, space="fourier")` with `ref` the transform of cell
+  frame `k − L` and `mov` that of cell frame `k`. `normalization=None` is
+  required: the library's default (`"phase"`) recovered none of five known
+  shifts on discs with cell jitter.
+- *Solve.* A linear least-squares solution for `d[1 … n−1]`, per axis, from
+  all the measurements, then 3 reweighting passes: each measurement is
+  weighted 1 when its residual (the Euclidean norm over the two axes) is at
+  most 1 px and `1 / residual` otherwise, and the system is solved again. A
+  lag whose two frames share few cells is then an outlier and is
+  down-weighted.
+- *Empty frames* are outside the system: the lags span them. An empty frame
+  takes the previous frame's drift and its index is returned in the list; an
+  empty frame before the first cell frame takes `(0.0, 0.0)` and is listed.
+  A field with no cell frame is all `(0.0, 0.0)` and every index is listed.
+  One cell frame is the origin and nothing else; two use only lag 1.
+- *Memory.* At most the last 33 frames' transforms are held (the largest lag
+  plus the frame being measured), never the whole stack's.
+- *Precision.* The drift is a float rounded to 3 decimals in the record and
+  everywhere it is carried (`add_positions` adds it to the raw centroid).
+  It is rounded to whole pixels only where the label and image stacks are
+  shifted for the linker, in `correct_stacks`.
+
+Why not each frame against the previous one: a step of under half a pixel
+rounds to zero and is never seen, every step's error is added to the next,
+and on 200 static-cell frames at 512 × 512 the worst error was 123 px for
+that estimator and 1.6 px for this one.
 
 `apply_shift(a: np.ndarray, d_row: int, d_col: int) -> np.ndarray`: a new
 array of the same shape and dtype with the content moved by `(d_row,
 d_col)` and zeros where nothing moved in; integer slicing only, no
 interpolation, so every surviving label value is unchanged.
 `correct_stacks(stacks: FieldStacks, drift: np.ndarray) ->
-tuple[np.ndarray, np.ndarray, int]` applies each frame's shift to labels
-and images and returns them with the number of cells whose mask no longer
-has any pixel in the frame (the record's `n_cells_shifted_out`). Such a
-cell still gets a row (B7 builds rows from the **uncorrected** masks) with
-no link. With drift correction off the step uses a zero `drift` and the
-stacks as read.
+tuple[np.ndarray, np.ndarray, int]` rounds each frame's drift to whole
+pixels, applies it to labels and images and returns them with the number of
+cells whose mask no longer has any pixel in the frame (the record's
+`n_cells_shifted_out`). Such a cell still gets a row (B7 builds rows from
+the **uncorrected** masks) with no link. With drift correction off the step
+uses a zero `drift` and the stacks as read. A cell's recorded position is
+its raw centroid plus the float drift; the stacks the linker and the tiler
+read are shifted by the rounded one, so the two differ by under half a pixel.
 
-*Tests.* `test_known_shifts_are_recovered_with_the_documented_sign` (a
-stack of 40 discs, seeded, each frame's discs moved together by `(3, −5)`,
-`(−7, 2)`, `(12, 9)` relative to frame 0 **plus** an independent jitter of
-up to 2 px per cell: `drift` equals `[[0, 0], [−3, 5], [7, −2], [−12,
-−9]]` exactly); `test_drift_is_cumulative` (frames moved by `(2, 0)` each
-relative to the previous one: `[[0, 0], [−2, 0], [−4, 0], [−6, 0]]`);
-`test_the_image_is_never_read` (the function takes no image; and
-`correct_stacks` on an image with a constant offset of 30,000 returns
-that image shifted, values intact);
-`test_an_empty_frame_carries_the_previous_shift_and_is_reported` (frame 2
-all zero: `drift[2] == drift[1]`, the list is `[2]`, and frame 3 is still
-recovered exactly); `test_a_shift_keeps_every_label_value` (the set of
-label values after `apply_shift` is a subset of before, and the pixel
-count of an interior label is unchanged);
-`test_a_cell_pushed_off_the_frame_is_counted`. *Break it:* use the
-default normalisation (the jitter case fails); accumulate the returned
-shifts (the cumulative case doubles); flip the sign (every literal
-fails). *Review:* no interpolation anywhere; the masks, not the image,
-are what is registered.
+`pipeline/track_tables.py` reads a record's drift entries as numbers
+(`add_positions`, `track_table`) and refuses one that is not finite, naming
+the field and timepoint.
+
+*Tests.* Cells are 40 discs of radius 7 on a 320 × 320 field, static, seen
+by a camera that moves; each test asserts that **every** cell frame's
+estimate is within 0.5 px per axis of the true cumulative drift:
+`test_a_drift_of_a_fifth_of_a_pixel_a_frame_is_followed_for_forty_frames`,
+`test_a_drift_of_six_tenths_of_a_pixel_a_frame_is_followed`,
+`test_a_diagonal_drift_is_followed_on_both_axes` (0.35 px a frame along
+(0.6, 0.8)), `test_a_twenty_pixel_jump_does_not_disturb_the_frames_around_it`
+(0.2 px a frame plus a jump at frame 15, 30 frames),
+`test_a_few_frames_of_mostly_other_cells_do_not_drag_the_frames_around_them`
+(three frames whose masks are mostly other cells, so every lag touching them
+is an outlier),
+`test_an_empty_frame_in_the_middle_is_reported_and_the_lags_span_it` (frame 8
+of 20 empty; the list is exactly `[8]`),
+`test_a_field_that_starts_empty_has_its_first_cell_frame_as_the_origin`
+(frames 0 to 2 empty: `(0.0, 0.0)` and listed),
+`test_the_documented_sign_and_independent_jitter_are_recovered_within_a_pixel`
+(the shifts `(3, −5)`, `(−7, 2)`, `(12, 9)` with independent, not balanced,
+±2 px jitter per cell, seeds 0 to 9, 1 px),
+`test_one_cell_frame_is_the_origin_and_two_are_measured_by_one_lag`,
+`test_the_drift_is_stored_to_three_decimals_and_not_as_whole_pixels`,
+`test_no_more_than_thirty_three_frames_transforms_are_held_at_once` (a spy on
+the transform sees 60 transforms made and at most 33 alive at once),
+`test_the_image_is_never_read` (the function takes no image; `correct_stacks`
+on an image with a constant offset of 30,000 returns that image shifted,
+values intact), `test_a_shift_keeps_every_label_value`,
+`test_a_cell_pushed_off_the_frame_is_counted`, and in
+`tests/test_track_tables.py` the float and non-finite drift tests.
+*Break it:* the previous-frame rounded estimator (the first five fail);
+only lag 1 (the same five fail); rounded integer drift (the 0.2 px fixture's
+0.5 px tolerance fails); the sign flipped (every fixture fails); no
+reweighting passes (the mostly-other-cells test fails); the transforms kept
+for the whole stack (the memory test fails). *Review:* no interpolation
+anywhere; the masks, not the image, are what is registered.
 
 **B5 — tiling.** *Depends on:* B2.
 

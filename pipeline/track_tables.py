@@ -452,6 +452,26 @@ def derive_track_columns(
     return out[list(LINK_COLUMNS)]
 
 
+def _drift_pair(entry: Sequence[float], fov: object, timepoint: object) -> tuple[float, float]:
+    """A record's drift entry ``[row, col]`` as two floats.
+
+    The step stores drift as numbers with three decimals (an integer-valued entry is as good as any other), so
+    a float is read as it is. A value that is not a finite number is refused naming the field and timepoint:
+    NaN would otherwise read as "no drift entry" and infinity would move every cell of the frame out of it.
+    """
+    try:
+        row, col = float(entry[0]), float(entry[1])
+    except (TypeError, ValueError, IndexError) as err:
+        raise TrackFormatError(
+            f"field {str(fov)!r} timepoint {str(timepoint)!r} has the drift {entry!r}, which is not [row, col]"
+        ) from err
+    if not (np.isfinite(row) and np.isfinite(col)):
+        raise TrackFormatError(
+            f"field {str(fov)!r} timepoint {str(timepoint)!r} has the drift {[row, col]!r}, which is not finite"
+        )
+    return row, col
+
+
 def add_positions(
     links: pd.DataFrame,
     centroids: pd.DataFrame,
@@ -501,7 +521,7 @@ def add_positions(
     # One row per (field, timepoint): a loop over those, never over the cells.
     shifts = pd.DataFrame(
         [
-            (str(fov), str(tp), float(rc[0]), float(rc[1]))
+            (str(fov), str(tp), *_drift_pair(rc, fov, tp))
             for fov, per_timepoint in drift.items()
             for tp, rc in per_timepoint.items()
         ],
@@ -648,7 +668,7 @@ def track_table(
     present_at_end = (last["timepoint"].astype(object) == listed_last.astype(object)).to_numpy()
     before_gap = _in_pairs(fov, last_idx + 1, gaps)
     drift_rows = [
-        (str(f), str(tp), float(rc[0]), float(rc[1]))
+        (str(f), str(tp), *_drift_pair(rc, f, tp))
         for f, e in fields.items()
         for tp, rc in (e.get("drift") or {}).items()
     ]

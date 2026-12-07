@@ -313,19 +313,11 @@ def test_a_timepoint_the_well_does_not_list_is_named():
 # ---------------------------------------------------------------------------------------------------------------
 
 FIELD = (320, 320)
+TOLERANCE_PX = 0.5
 
 
-def disc_centres(seed: int = 7, n: int = 40) -> np.ndarray:
-    """``n`` cell centres on a jittered grid, 44 px apart, at least 40 px from every edge."""
-    rng = np.random.default_rng(seed)
-    grid = [(60 + 44 * r, 60 + 44 * c) for r in range(6) for c in range(6)]
-    picked = rng.choice(len(grid), size=n - 4, replace=False).tolist()
-    base = np.array([grid[i] for i in picked] + [(30 + 44 * k, 30) for k in range(4)], dtype=np.int64)
-    return base + rng.integers(-6, 7, size=base.shape)
-
-
-def paint(centres: np.ndarray, shape=FIELD, radius: int = 7) -> np.ndarray:
-    """A label image with one disc per centre, labelled 1..n in centre order."""
+def paint_discs(centres: np.ndarray, shape=FIELD, radius: int = 7) -> np.ndarray:
+    """A label image with one disc per centre (float centres, so a disc moves by a fraction of a pixel)."""
     rr, cc = np.ogrid[: shape[0], : shape[1]]
     out = np.zeros(shape, dtype=np.int32)
     for number, (r, c) in enumerate(centres, start=1):
@@ -333,45 +325,176 @@ def paint(centres: np.ndarray, shape=FIELD, radius: int = 7) -> np.ndarray:
     return out
 
 
-def moved_stack(base: np.ndarray, shifts, jitter: int = 0, seed: int = 11) -> np.ndarray:
-    """Frame 0 is *base*; frame t has every cell moved by ``shifts[t - 1]`` plus its own jitter.
-
-    The jitter is independent per cell and per frame, up to *jitter* px, and balanced: half the cells draw an
-    offset and the other half its negative, shuffled. An unbalanced draw has a mean of its own, so the best
-    registration is a pixel away from the shift that was applied in about two seeds in three, and the test would
-    be measuring the draw and not the estimator.
-    """
+def disc_centres(seed: int = 7, n: int = 40) -> np.ndarray:
+    """``n`` cell centres on a jittered grid, 44 px apart and at least 24 px from every edge."""
     rng = np.random.default_rng(seed)
-    frames = [paint(base)]
-    for shift in shifts:
-        if jitter:
-            half = rng.integers(-jitter, jitter + 1, size=(len(base) // 2, 2))
-            own = np.concatenate([half, -half])[rng.permutation(len(base))]
-        else:
-            own = 0
-        frames.append(paint(base + np.array(shift) + own))
-    return np.stack(frames)
+    grid = [(60 + 44 * r, 60 + 44 * c) for r in range(6) for c in range(6)]
+    picked = rng.choice(len(grid), size=n - 4, replace=False).tolist()
+    base = np.array([grid[i] for i in picked] + [(30 + 44 * k, 30) for k in range(4)], dtype=np.float64)
+    return base + rng.integers(-6, 7, size=base.shape)
 
 
-def test_known_shifts_are_recovered_with_the_documented_sign():
-    base = disc_centres()
-    assert len(base) == 40
-    stack = moved_stack(base, [(3, -5), (-7, 2), (12, 9)], jitter=2)
+BASE = disc_centres()
+
+
+def static_cells(moves: np.ndarray, shape=FIELD, centres: np.ndarray = BASE) -> tuple[np.ndarray, np.ndarray]:
+    """A stack of cells that do not move, seen by a camera that does, and the drift that registers it.
+
+    ``moves[t]`` is how far the camera moved the whole picture at frame t, so every disc is painted at its
+    centre plus ``moves[t]``; the cumulative drift that registers frame t onto frame 0 is ``-moves[t]``. A NaN
+    row paints nothing at all (an empty frame, whose true drift is not defined and is returned as 0).
+    """
+    moves = np.asarray(moves, dtype=np.float64)
+    frames = [
+        np.zeros(shape, np.int32) if np.isnan(move).any() else paint_discs(centres + move, shape) for move in moves
+    ]
+    return np.stack(frames), -np.nan_to_num(moves)
+
+
+def ramp(per_frame: float, frames: int, direction=(1.0, 0.0)) -> np.ndarray:
+    return np.array([[per_frame * t * direction[0], per_frame * t * direction[1]] for t in range(frames)])
+
+
+def worst_error(drift: np.ndarray, truth: np.ndarray, frames=None) -> float:
+    frames = range(len(truth)) if frames is None else frames
+    return float(max(np.abs(drift[t] - truth[t]).max() for t in frames))
+
+
+def check_recovered(moves: np.ndarray, *, tolerance: float = TOLERANCE_PX) -> tuple[np.ndarray, list[int]]:
+    stack, truth = static_cells(moves)
     drift, missing = trk.estimate_drift(stack)
-    assert drift.dtype == np.int64 and drift.shape == (4, 2)
-    assert drift.tolist() == [[0, 0], [-3, 5], [7, -2], [-12, -9]]
+    assert drift.shape == truth.shape and drift.dtype == np.float64
+    worst = worst_error(drift, truth)
+    assert worst <= tolerance, f"worst error {worst:.3f} px over {len(truth)} frames, limit {tolerance}"
+    return drift, missing
+
+
+def test_a_drift_of_a_fifth_of_a_pixel_a_frame_is_followed_for_forty_frames():
+    # A step of under half a pixel rounds to zero, so a frame-by-frame estimator sees nothing: 0.2 x 39 = 7.8 px.
+    drift, missing = check_recovered(ramp(0.2, 40))
     assert missing == []
-    # The sign says how to line frame t up with frame 0: moving it by +drift puts the discs back, up to the jitter.
-    registered = trk.apply_shift(stack[1], *drift[1])
-    assert np.count_nonzero((registered > 0) & (stack[0] > 0)) > 0.6 * np.count_nonzero(stack[0] > 0)
+    assert drift[39, 0] < -7.0 and drift[0].tolist() == [0.0, 0.0]
 
 
-def test_drift_is_cumulative():
-    base = disc_centres()
-    stack = moved_stack(base, [(2, 0), (4, 0), (6, 0)])
+def test_a_drift_of_six_tenths_of_a_pixel_a_frame_is_followed():
+    check_recovered(ramp(0.6, 40))
+
+
+def test_a_diagonal_drift_is_followed_on_both_axes():
+    drift, _ = check_recovered(ramp(0.35, 40, direction=(0.6, 0.8)))
+    # Rows move 0.21 and columns 0.28 px a frame; the sign says which way to move the frame to register it.
+    assert drift[39, 0] == pytest.approx(-0.21 * 39, abs=0.5) and drift[39, 1] == pytest.approx(-0.28 * 39, abs=0.5)
+
+
+def test_a_twenty_pixel_jump_does_not_disturb_the_frames_around_it():
+    moves = ramp(0.2, 30, direction=(1.0, 0.5))
+    moves[15:, 0] += 20.0
+    check_recovered(moves)
+
+
+def test_a_few_frames_of_mostly_other_cells_do_not_drag_the_frames_around_them():
+    # Frames 10 to 12 keep 6 of the 40 cells and hold 30 others at random places, so every lag that touches them
+    # is a bad measurement. Without the reweighting passes plain least squares is off by 12 to 26 px on these seeds.
+    for seed in (0, 1):
+        rng = np.random.default_rng(seed)
+        moves = ramp(0.3, 24)
+        frames = []
+        for t, move in enumerate(moves):
+            centres = BASE
+            if t in (10, 11, 12):
+                centres = np.concatenate([BASE[rng.choice(40, 6, replace=False)], rng.uniform(30, 290, (30, 2))])
+            frames.append(paint_discs(centres + move))
+        drift, missing = trk.estimate_drift(np.stack(frames))
+        worst = worst_error(drift, -moves)
+        assert missing == []
+        assert worst <= TOLERANCE_PX, f"seed {seed}: worst error {worst:.3f} px"
+
+
+def test_an_empty_frame_in_the_middle_is_reported_and_the_lags_span_it():
+    moves = ramp(0.3, 20)
+    moves[8] = np.nan
+    stack, truth = static_cells(moves)
     drift, missing = trk.estimate_drift(stack)
-    assert drift.tolist() == [[0, 0], [-2, 0], [-4, 0], [-6, 0]]
+    assert missing == [8]
+    assert drift[8].tolist() == drift[7].tolist()
+    assert worst_error(drift, truth, [t for t in range(20) if t != 8]) <= TOLERANCE_PX
+
+
+def test_a_field_that_starts_empty_has_its_first_cell_frame_as_the_origin():
+    moves = np.concatenate([np.full((3, 2), np.nan), ramp(0.3, 12)])
+    stack, truth = static_cells(moves)
+    drift, missing = trk.estimate_drift(stack)
+    assert missing == [0, 1, 2]
+    assert drift[:3].tolist() == [[0.0, 0.0]] * 3
+    assert drift[3].tolist() == [0.0, 0.0]
+    cell_frames = range(3, 15)
+    assert worst_error(drift, truth, cell_frames) <= TOLERANCE_PX
+
+
+def test_the_documented_sign_and_independent_jitter_are_recovered_within_a_pixel():
+    shifts = [(0, 0), (3, -5), (-7, 2), (12, 9)]
+    worst_overall = 0.0
+    for seed in range(10):
+        rng = np.random.default_rng(seed)
+        frames = [
+            paint_discs(BASE + np.array(shift) + (rng.integers(-2, 3, BASE.shape) if i else 0))
+            for i, shift in enumerate(shifts)
+        ]
+        drift, missing = trk.estimate_drift(np.stack(frames))
+        truth = -np.array(shifts, dtype=np.float64)
+        worst = worst_error(drift, truth)
+        assert missing == []
+        assert worst <= 1.0, f"seed {seed}: worst error {worst:.3f} px, drift {drift.tolist()}"
+        worst_overall = max(worst_overall, worst)
+    assert worst_overall > 0.0  # the jitter is real: the estimate is not exact, and the tolerance is the claim
+
+
+def test_one_cell_frame_is_the_origin_and_two_are_measured_by_one_lag():
+    one = paint_discs(BASE)
+    drift, missing = trk.estimate_drift(one[None])
+    assert drift.tolist() == [[0.0, 0.0]] and missing == []
+    # A single frame that holds a cell among empty ones: the others carry it and are listed.
+    drift, missing = trk.estimate_drift(np.stack([np.zeros_like(one), one, np.zeros_like(one)]))
+    assert drift.tolist() == [[0.0, 0.0]] * 3 and missing == [0, 2]
+    # Two cell frames: only lag 1 exists. The cells moved by (+1.5, -2.0), so the drift is (-1.5, +2.0).
+    drift, missing = trk.estimate_drift(np.stack([one, paint_discs(BASE + np.array([1.5, -2.0]))]))
     assert missing == []
+    assert drift[0].tolist() == [0.0, 0.0]
+    assert drift[1] == pytest.approx([-1.5, 2.0], abs=TOLERANCE_PX)
+    # No cell anywhere: nothing is estimated, every frame is listed.
+    drift, missing = trk.estimate_drift(np.zeros((3, 8, 8), np.int32))
+    assert drift.tolist() == [[0.0, 0.0]] * 3 and missing == [0, 1, 2]
+
+
+def test_the_drift_is_stored_to_three_decimals_and_not_as_whole_pixels():
+    drift, _ = trk.estimate_drift(static_cells(ramp(0.2, 12))[0])
+    assert np.array_equal(drift, np.round(drift, 3))
+    assert not np.array_equal(drift, np.rint(drift))
+
+
+def test_no_more_than_thirty_three_frames_transforms_are_held_at_once(monkeypatch):
+    import gc
+    import weakref
+
+    live: list[weakref.ref] = []
+    peak = [0]
+    real = trk._frame_transform
+
+    def spy(mask):
+        out = real(mask)
+        live.append(weakref.ref(out))
+        gc.collect()
+        peak[0] = max(peak[0], sum(1 for ref in live if ref() is not None))
+        return out
+
+    monkeypatch.setattr(trk, "_frame_transform", spy)
+    small = (96, 96)
+    centres = np.array([[20.0, 20.0], [20.0, 70.0], [70.0, 20.0], [70.0, 70.0], [48.0, 48.0]])
+    stack, truth = static_cells(ramp(0.2, 60), shape=small, centres=centres)
+    drift, _ = trk.estimate_drift(stack)
+    assert len(live) == 60  # one transform per frame, never one per lag
+    assert peak[0] == 33
+    assert worst_error(drift, truth) <= TOLERANCE_PX
 
 
 def test_the_image_is_never_read():
@@ -394,28 +517,6 @@ def test_the_image_is_never_read():
     assert np.array_equal(images[1], expected)
     assert np.array_equal(images[0], np.full((6, 7), 30_000, dtype=np.uint16))
     assert out == 0 and not labels.any()
-
-
-def test_an_empty_frame_carries_the_previous_shift_and_is_reported():
-    base = disc_centres()
-    stack = moved_stack(base, [(-3, 4), (0, 0), (5, -6)])
-    stack[2] = 0
-    drift, missing = trk.estimate_drift(stack)
-    assert missing == [2]
-    assert drift[1].tolist() == [3, -4]
-    assert drift[2].tolist() == drift[1].tolist()
-    # Frame 3 is registered against frame 1 (the empty frame is no reference) and is still exact.
-    assert drift[3].tolist() == [-5, 6]
-
-
-def test_a_field_that_starts_empty_takes_its_first_cell_frame_as_the_reference():
-    base = disc_centres()
-    stack = moved_stack(base, [(0, 0), (2, 3)])
-    stack[0] = 0
-    drift, missing = trk.estimate_drift(stack)
-    # Frame 1 has no earlier frame with a cell: not estimated. Frame 2 is then measured against frame 1.
-    assert missing == [1]
-    assert drift.tolist() == [[0, 0], [0, 0], [-2, -3]]
 
 
 def test_a_shift_keeps_every_label_value():

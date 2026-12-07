@@ -257,56 +257,109 @@ def apply_shift(a: np.ndarray, d_row: int, d_col: int) -> np.ndarray:
     return out
 
 
+# The frame gaps over which the drift is measured, and so how many frames' transforms are held at once: the
+# largest lag plus the frame being measured.
+DRIFT_LAGS = (1, 2, 4, 8, 16, 32)
+DRIFT_WINDOW = max(DRIFT_LAGS) + 1
+DRIFT_UPSAMPLE = 20
+DRIFT_DECIMALS = 3
+DRIFT_REWEIGHT_PASSES = 3
+
+
+def _frame_transform(mask: np.ndarray) -> np.ndarray:
+    """A mask's Fourier transform, computed once per frame and reused by every lag that measures against it."""
+    return np.fft.fft2(mask.astype(np.float32))
+
+
+def _solve_drift(pairs: list[tuple[int, int]], shifts: np.ndarray, n: int) -> np.ndarray:
+    """``d[1..n-1]`` (``d[0]`` is zero) from the measurements ``shifts[i] = d[a] - d[b]`` for ``pairs[i] = (a, b)``.
+
+    A linear least-squares solve per axis, then three passes that give each measurement the weight 1 when its
+    residual is at most one pixel and ``1 / residual`` otherwise, so a lag whose two frames share few cells (a
+    jump, a field of other cells) cannot drag the frames between them.
+    """
+    design = np.zeros((len(pairs), n - 1))
+    for row, (later, earlier) in enumerate(pairs):
+        design[row, later - 1] += 1.0
+        if earlier > 0:
+            design[row, earlier - 1] -= 1.0
+    solution = np.linalg.lstsq(design, shifts, rcond=None)[0]
+    for _ in range(DRIFT_REWEIGHT_PASSES):
+        residual = np.linalg.norm(design @ solution - shifts, axis=1)
+        weight = np.where(residual > 1.0, 1.0 / np.maximum(residual, 1e-9), 1.0)
+        solution = np.linalg.lstsq(design * weight[:, None], shifts * weight[:, None], rcond=None)[0]
+    return solution
+
+
 def estimate_drift(labels: np.ndarray) -> tuple[np.ndarray, list[int]]:
     """The field's cumulative whole-frame drift, estimated from the binary masks, never from the image.
 
     *labels* is the field's ``(T, Y, X)`` stack over **all** its timepoints in order, gaps ignored, so one field
     has one coordinate system and a correction that links across a gap measures a real distance. Returns
-    ``drift``, ``(T, 2)`` ``int64``, and the frame indices whose shift was not estimated.
+    ``drift``, ``(T, 2)`` ``float64`` rounded to three decimals, and the frame indices whose shift was not
+    estimated.
 
-    ``drift[t]`` is the cumulative ``(row, col)`` shift that registers frame *t* onto frame 0, and ``drift[0]``
-    is ``(0, 0)``: the content of frame *t* is moved by ``+drift[t]`` to line up with frame 0, so a corrected
-    position is the raw position plus ``drift[t]``. For ``t >= 1`` it is the rounded shift
-    ``skimage.registration.phase_cross_correlation`` returns for the frame's mask against the corrected mask of
-    the latest earlier frame that held a cell; that reference is already in frame 0's coordinates, so the value
-    is cumulative and is not added to the previous one. ``normalization=None`` is required: on discs with cell
-    jitter the library's default (``"phase"``) recovered none of five known shifts and ``None`` recovered all.
+    ``drift[t]`` is the cumulative ``(row, col)`` shift that registers frame *t* onto the first frame that holds
+    a cell: the content of frame *t* is moved by ``+drift[t]`` to line up with it, so a corrected position is the
+    raw position plus ``drift[t]``. It is a number, not a whole pixel; the label and image stacks are shifted by
+    the rounded value (:func:`correct_stacks`), the recorded positions by the number.
 
-    A frame that holds no cell, or that no earlier frame held a cell before, is not estimated: it takes the
-    previous frame's drift, its index is returned, and an empty frame is never a reference.
+    Only frames that hold a cell are measured, in order, ``k = 0 .. n-1``; the first is the origin, drift
+    ``(0, 0)``. Each frame is registered against the frames ``k - L`` for ``L`` in :data:`DRIFT_LAGS`
+    (``skimage.registration.phase_cross_correlation`` at ``upsample_factor=20``, ``normalization=None``, on the
+    Fourier transforms of the masks, each computed once), which gives ``s(k, L) = d[k] - d[k - L]``, and the
+    drifts are the reweighted least-squares solution of all of them (:func:`_solve_drift`). A single previous
+    frame cannot do it: a rounded step of under half a pixel is zero, so a drift of 0.2 px a frame was never
+    seen, and the error of every step is added to the next. Lags up to 32 keep the error from growing with the
+    number of frames, and ``normalization=None`` is required (the library's default recovered none of five known
+    shifts on discs with cell jitter).
+
+    Frames that hold no cell are outside the system, and the lags span them. One takes the previous frame's drift
+    (``(0, 0)`` before the first cell frame) and its index is returned. At most :data:`DRIFT_WINDOW` frames'
+    transforms are held at once. The image is never read.
     """
     from skimage.registration import phase_cross_correlation
 
     stack = np.asarray(labels)
     if stack.ndim != 3:
         raise ValueError(f"the label stack must be (T, Y, X), not {stack.shape}")
-    drift = np.zeros((stack.shape[0], 2), dtype=np.int64)
+    n_frames = stack.shape[0]
+    cell_frames = [t for t in range(n_frames) if stack[t].any()]
+    n = len(cell_frames)
+    measured = np.zeros((n, 2))
+    if n > 1:
+        window: dict[int, np.ndarray] = {}
+        pairs: list[tuple[int, int]] = []
+        shifts: list[np.ndarray] = []
+        for k, t in enumerate(cell_frames):
+            window.pop(k - DRIFT_WINDOW, None)
+            window[k] = _frame_transform(stack[t] > 0)
+            for lag in DRIFT_LAGS:
+                if k - lag < 0:
+                    continue
+                shift = phase_cross_correlation(
+                    window[k - lag], window[k], upsample_factor=DRIFT_UPSAMPLE, normalization=None, space="fourier"
+                )[0]
+                pairs.append((k, k - lag))
+                shifts.append(np.asarray(shift, dtype=np.float64))
+        measured[1:] = _solve_drift(pairs, np.array(shifts), n)
+    drift = np.zeros((n_frames, 2))
     not_estimated: list[int] = []
-    reference: np.ndarray | None = None
-    for t in range(stack.shape[0]):
-        mask = stack[t] > 0
-        if t == 0:
-            if mask.any():
-                reference = mask
-            continue
-        if not mask.any():
-            drift[t] = drift[t - 1]
-            not_estimated.append(t)
-            continue
-        if reference is None:
-            drift[t] = drift[t - 1]
-            not_estimated.append(t)
+    position = {t: k for k, t in enumerate(cell_frames)}
+    for t in range(n_frames):
+        if t in position:
+            drift[t] = measured[position[t]]
         else:
-            shift, _error, _phase = phase_cross_correlation(
-                reference, mask, upsample_factor=1, normalization=None
-            )
-            drift[t] = np.rint(shift).astype(np.int64)
-        reference = apply_shift(mask, int(drift[t, 0]), int(drift[t, 1]))
-    return drift, not_estimated
+            drift[t] = drift[t - 1] if t > 0 else 0.0
+            not_estimated.append(t)
+    return np.round(drift, DRIFT_DECIMALS), not_estimated
 
 
 def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, np.ndarray, int]:
     """Each frame's shift applied to its labels and its image, and how many cells it pushed out of the frame.
+
+    *drift* holds numbers (:func:`estimate_drift`); the stacks move by whole pixels, so each shift is rounded
+    here and nowhere else, and labels are never interpolated.
 
     The third value is the number of ``(frame, cell)`` pairs whose mask had a pixel before the shift and has
     none after (the record's ``n_cells_shifted_out``). Such a cell still gets a row, which is built from the
@@ -320,7 +373,7 @@ def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, 
     images = np.empty_like(stacks.images)
     shifted_out = 0
     for t in range(n_frames):
-        d_row, d_col = int(drift[t, 0]), int(drift[t, 1])
+        d_row, d_col = int(np.rint(drift[t, 0])), int(np.rint(drift[t, 1]))
         labels[t] = apply_shift(stacks.labels[t], d_row, d_col)
         images[t] = apply_shift(stacks.images[t], d_row, d_col)
         before = np.unique(stacks.labels[t])

@@ -31,6 +31,7 @@ from datasets.core.dataset_paths import dataset_wells, split_stem_well
 from datasets.core.inclusion_carry import InclusionSource, carry_inclusion
 from datasets.core.nanowell_anchors_carry import AnchorSource, carry_anchors
 from datasets.core.nanowell_tables import carry_nanowell_tables
+from datasets.core.track_files import carry_track_files
 from util.csv_gz import csv_stem, is_gz_csv_name, open_csv_text
 from datasets.core.containers import (
     FILENAME_COLUMN,
@@ -518,6 +519,12 @@ def execute_plan(
     if nanowell_rows:
         emit(f"Carried the nanowell tables of {len(nanowell_rows)} well(s) "
              f"({sum(nanowell_rows.values()):,} site rows).")
+    # Cell tracks follow their wells, renamed with them; the digests still match because member names are not hashed.
+    for source, well_map in ((plan.ds1, {well: well for well in dataset_wells(plan.ds1)}),
+                             (plan.ds2, {well: plan.well_map.get(well, well) for well in dataset_wells(plan.ds2)})):
+        tracked = carry_track_files(source.out_dir, plan.dest.out_dir, well_map)
+        if tracked:
+            emit(f"Carried cell tracks for {len(tracked)} well(s).")
     if acquisition is not None:
         validation = validate_against_archives(
             plan.dest.root, acquisition, schema=":".join(plan.schema.fields), sep=plan.schema.sep)

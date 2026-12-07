@@ -55,6 +55,7 @@ from datasets.subset.apply_raw import execute_raw_plan
 from datasets.core.nanowell_anchors_carry import AnchorSource, carry_anchors
 from util.well_token import canonical_well_label
 from datasets.core.nanowell_tables import carry_nanowell_tables, recheck_identity
+from datasets.core.track_files import carry_track_files, has_track_files
 
 
 def _null_log(_message: str) -> None:
@@ -213,6 +214,25 @@ def _require_rows_name_kept_images(well: str, kept_rows: list[dict], kept_in_nam
                     else "."
                 )
             )
+
+
+def _carry_tracks(plan: SubsetPlan, emit) -> None:
+    """Carry each kept well's cell tracks when the subset takes nothing from inside a well; else say it did not.
+
+    A subset by wells alone leaves every kept well's labels, timepoints and fields as they were, so its tracks stay
+    true. A timepoint, field or channel filter changes what the tracks were made from (the labels digest covers the
+    ordered list of timepoints, and a track runs across the fields' frames), so the tracks are left out and each
+    tracked well says so.
+    """
+    filt = plan.filt
+    if filt.timepoint_labels is None and filt.fovs is None and filt.channels is None:
+        carried = carry_track_files(plan.src.out_dir, plan.dest.out_dir, {well: well for well in plan.wells_kept})
+        if carried:
+            emit(f"Carried cell tracks for {len(carried)} well(s).")
+        return
+    for well in plan.wells_kept:
+        if has_track_files(plan.src.out_dir, well):
+            emit(f"{well}: tracks not carried, the subset changes its timepoints, fields or channels.")
 
 
 def execute_plan(
@@ -375,6 +395,7 @@ def execute_plan(
         emit(f"Carried the nanowell tables of {len(nanowell_rows)} well(s) "
              f"({sum(nanowell_rows.values()):,} site rows).")
         recheck_identity(plan.dest.out_dir, nanowell_rows, emit)
+    _carry_tracks(plan, emit)
     if acquisition is not None:
         write_record(plan.dest.root, filter_record_to_archives(
             plan.dest.root, acquisition, schema=":".join(plan.schema.fields), sep=plan.schema.sep))

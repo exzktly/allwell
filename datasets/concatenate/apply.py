@@ -24,6 +24,7 @@ import threading
 import zipfile
 from datasets.core.dataset_paths import dataset_wells
 from datasets.core.nanowell_tables import carry_nanowell_tables
+from datasets.core.track_files import wells_with_track_files
 from datasets.concatenate.nanowell_link import MONTAGE_SUFFIX, carry_linked_tables, counted_cells
 from datasets.core.containers import container_dest, publish_container
 from util.json_write import write_json_atomic
@@ -756,6 +757,19 @@ def _carry_nanowell_results(plan: MergePlan, emit) -> None:
         _join_nanowell_tables(plan, emit)
 
 
+def _note_tracks_not_carried(plan: MergePlan, emit) -> None:
+    """Say, once for each well either source tracked, that its cell tracks are not in the result.
+
+    Concatenation never carries tracks, in any mode, including the one that keeps dataset 1's outputs and adds
+    dataset 2's raw timepoints: the well's timepoint indices change, so a track file would address frames that are
+    no longer the same ones, and joining two movies makes a new movie nobody has tracked.
+    """
+    tracked = set(wells_with_track_files(plan.ds1.out_dir)) | set(wells_with_track_files(plan.ds2.out_dir))
+    for well in sorted(tracked):
+        emit(f"{well}: tracks not carried, concatenation makes a new movie. "
+             "Run the result with Track cells to track it.")
+
+
 def _analyze_next(plan: MergePlan) -> str:
     """The summary's last sentence: what an Analyze run still has to do on the merged dataset, if anything."""
     if plan.ds2_raw:
@@ -982,6 +996,7 @@ def execute_plan(
                      InclusionSource(plan.ds2.out_dir, "dataset 2", timepoint=lambda tp: _shifted_or_none(plan, tp))],
                     plan.dest.out_dir, emit)
     _carry_nanowell_results(plan, emit)
+    _note_tracks_not_carried(plan, emit)
 
     write_json_atomic(plan.dest.out_dir / "pipeline_info.json", plan.merged_info)
     marker_path.unlink(missing_ok=True)

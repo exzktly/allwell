@@ -272,3 +272,37 @@ def test_the_well_s_timepoints_are_the_union_of_raw_and_labels(tmp_path):
     assert trk.well_timepoints(
         in_zip, out_zip, schema=SCHEMA.split(":"), sep=SEP, nuclear_token=TOKEN
     ) == ["T1", "T2", "T3", "T4", "T5"]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# B4: gaps
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def test_a_timepoint_that_failed_in_every_field_is_still_a_gap(tmp_path):
+    in_zip, out_zip = gap_well(tmp_path)
+    frames = frames_of(in_zip, out_zip)
+    one = [f.timepoint for f in frames.labels["1"]]
+    two = [f.timepoint for f in frames.labels["2"]]
+    assert one == ["T1", "T2", "T3"] and two == ["T2", "T3", "T4"]
+    # T5 has raw images in both fields and a label image in neither: it is a gap in each, and T4 in field 1.
+    assert trk.field_gaps(one, frames.timepoints) == ["T4", "T5"]
+    assert trk.field_gaps(two, frames.timepoints) == ["T1", "T5"]
+    # Nothing missing: no gaps.
+    assert trk.field_gaps(["T1", "T2"], ["T1", "T2"]) == []
+
+
+def test_runs_are_cut_at_every_missing_timepoint():
+    well = ["T1", "T2", "T3", "T4", "T5", "T6"]
+    assert trk.split_at_gaps(["T1", "T2", "T3", "T5", "T6"], well) == [["T1", "T2", "T3"], ["T5", "T6"]]
+    # Two holes, a run of one between them, and a field given out of order: the well's order decides.
+    assert trk.split_at_gaps(["T6", "T4", "T1", "T2"], well) == [["T1", "T2"], ["T4"], ["T6"]]
+    assert trk.split_at_gaps(well, well) == [well]
+    assert trk.split_at_gaps([], well) == []
+    # Consecutive in the field is not consecutive in the well when the well has a timepoint between them.
+    assert trk.split_at_gaps(["T2", "T10"], ["T2", "T3", "T10"]) == [["T2"], ["T10"]]
+
+
+def test_a_timepoint_the_well_does_not_list_is_named():
+    with pytest.raises(ValueError, match="'T9'"):
+        trk.split_at_gaps(["T1", "T9"], ["T1", "T2"])

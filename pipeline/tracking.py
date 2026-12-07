@@ -128,6 +128,38 @@ def list_well_frames(
     return WellFrames(timepoints=tuple(timepoints), labels=labels, raw=raw)
 
 
+def _well_index(well: Sequence[str]) -> dict[str, int]:
+    return {token: position for position, token in enumerate(well)}
+
+
+def field_gaps(field_timepoints: Sequence[str], well_timepoints: Sequence[str]) -> list[str]:
+    """Every timepoint of the well the field lacks, in the well's order (the record's ``gaps``)."""
+    present = set(field_timepoints)
+    return [token for token in well_timepoints if token not in present]
+
+
+def split_at_gaps(field_timepoints: Sequence[str], well_timepoints: Sequence[str]) -> list[list[str]]:
+    """The field's timepoints cut into runs of consecutive well indices.
+
+    Each run is linked on its own and no link is made between runs, so a track never jumps a missing frame. A
+    run of one timepoint is not linked and gives tracks of one cell. A timepoint the well does not list raises
+    :class:`ValueError` naming it: the well's list is the union over the field's frames, so one that is missing
+    means the two were read from different archives.
+    """
+    index = _well_index(well_timepoints)
+    unknown = [token for token in field_timepoints if token not in index]
+    if unknown:
+        raise ValueError(f"timepoint {unknown[0]!r} of the field is not one of the well's timepoints")
+    runs: list[list[str]] = []
+    previous = None
+    for token in sorted(set(field_timepoints), key=index.__getitem__):
+        if previous is None or index[token] != previous + 1:
+            runs.append([])
+        runs[-1].append(token)
+        previous = index[token]
+    return runs
+
+
 def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize: int) -> int:
     """What a field's stacks need: the label and image stacks, each held raw and drift-corrected."""
     rows, cols = shape_px

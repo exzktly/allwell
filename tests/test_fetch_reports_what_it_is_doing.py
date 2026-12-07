@@ -242,6 +242,7 @@ def test_the_per_well_remote_delete_pipes_its_script_to_bash(monkeypatch, tmp_pa
     f.host = RemoteHost(name="h", ssh_alias="h", remote_staging_dir="/r")
     f.run = _run(tmp_path)
     f._log = lambda _m: None
+    f._track_fetch_failed = set()
     f._delete_well_files_on_remote("A01")
 
     assert seen["argv"][-2:] == ["bash", "-s"]

@@ -115,6 +115,7 @@ def test_the_batched_constructor_wires_the_fetcher_s_removals_to_the_next_batch(
             built["fetcher"] = self
             self.host, self.run, self._log = host, run, (lambda _m: None)
             self.on_well_removed = None
+            self._track_fetch_failed = set()
 
         _delete_well_files_on_remote = rf.Fetcher._delete_well_files_on_remote
 

@@ -95,6 +95,7 @@ from services.remote_listing import list_completed_wells, list_remote_glob
 from services.remote_registration import localize_recorded_registration
 from services.remote_fetch_nanowells import (
     fetch_nanowell_tables, pull_nanowell_results, well_files_to_delete)
+from services.remote_fetch_tracks import fetch_tracks_of, pull_tracks_again
 from services.remote_wire import (
     TRANSIENT_PREFIX,
     _BREADCRUMB_INTERVAL_S,
@@ -435,6 +436,7 @@ class Fetcher:
         self._log = log_fn or (lambda _msg: None)
         self._progress = getattr(progress_fn, "download", progress_fn)  # its own direction (TransferProgress)
         self._delete_after_download = delete_after_download
+        self._track_fetch_failed: set[str] = set()   # wells whose tracking listing failed: kept on the remote
         # Told each well whose remote files were deleted: a batched run sends a well of its next batch in its place
         # (``remote_batch_step.well_removed``).
         self.on_well_removed: Callable[[str], None] | None = None
@@ -1003,6 +1005,7 @@ class Fetcher:
             retire_superseded_csvs(csv_files or [], csv_dest)
         csv_elapsed = time.monotonic() - t1
         fetch_nanowell_tables(self, well)
+        fetch_tracks_of(self, well)
         # Held back until the zip is in place: this line is the half that
         # paints the well fetched on the plate (ProgressTracker._mark_fetch_part).
         csv_line = (
@@ -1117,7 +1120,7 @@ class Fetcher:
         """rm the remote input + output zips + per-well CSVs for ``well`` once
         its download is safe — bounds peak remote disk to about one well's
         output. Non-fatal; ``verify_and_cleanup`` is the backstop."""
-        paths = well_files_to_delete(self.run, well)      # none for a nanowell run: see remote_fetch_nanowells
+        paths = well_files_to_delete(self.run, well, keep_tracks=well in self._track_fetch_failed)      # none for a nanowell run: see remote_fetch_nanowells
         if paths and delete_remote_paths(self.host, paths, what=f"per-well files of {well}", log_fn=self._log):
             removed = getattr(self, "on_well_removed", None)
             if removed is not None:
@@ -1840,6 +1843,7 @@ class FetchedOutputVerifier:
         pull_done_record(pull_small_file, self.host, run.remote_output_dir, run.local_output_dir, well,
                          incremental=run.incremental, stop_event=self._cancelled,
                          what=f"the record of finished FOV-groups for {well}")
+        pull_tracks_again(self, well, log)
         run.fetched_wells.add(well)
         return True
 

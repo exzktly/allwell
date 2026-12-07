@@ -110,6 +110,9 @@ class _RemoteRun:
     #: each pipeline invocation, which re-runs some of them from their input archives and earlier output, so a well
     #: is deleted from the remote when its batch ends rather than when it is fetched (``remote_fetch_nanowells``).
     nanowell: bool = False
+    #: ``--track`` was on the run's arguments: each well also has tracking files under ``tracks/``, fetched with the
+    #: well and deleted with it in a batched run (``remote_fetch_tracks``).
+    tracked: bool = False
     #: The nanowell wells whose remote files ``release_batch`` has already pulled again and deleted.
     nanowell_released: set[str] = field(default_factory=set)
     #: Wells an earlier attempt held for an end-of-run re-anchoring it never ran, taken into this run's ``keep/``

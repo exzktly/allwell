@@ -103,10 +103,20 @@ def _fetch_masks(fetcher, well: str, dest: Path) -> None:
             fetcher._pull_listed(host, files, dest)
 
 
-def well_files_to_delete(run, well: str) -> list[str]:
+def well_files_to_delete(run, well: str, *, keep_tracks: bool = False) -> list[str]:
     """The remote files of *well* the Fetcher may delete once it is fetched: none for a nanowell run, whose
-    re-anchoring may re-run the well from them; ``verify_and_cleanup`` removes the run directory at the end."""
-    return [] if run.nanowell else _per_well_remote_paths(run, well)
+    re-anchoring may re-run the well from them; ``verify_and_cleanup`` removes the run directory at the end.
+
+    A tracked run's well also has its four tracking files (``remote_fetch_tracks``), unless *keep_tracks*: their
+    listing failed, so they were never seen here and stay on the remote."""
+    if run.nanowell:
+        return []
+    paths = _per_well_remote_paths(run, well)
+    if run.tracked and not keep_tracks:
+        from services.remote_fetch_tracks import track_paths_to_delete
+
+        paths += track_paths_to_delete(run, well)
+    return paths
 
 
 def _per_well_remote_paths(run, well: str) -> list[str]:

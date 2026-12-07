@@ -624,6 +624,7 @@ class RemoteRunner:
             output_filter=output_filter,
             incremental=zipped.incremental,
             force=_force, force_wells=_forced_wells, nanowell="--nanowell_format" in pipeline_argv,
+            tracked="--track" in pipeline_argv,
             pre_run_artifacts=_snapshot_local_artifacts(local_output_dir),
             reattached=reattached,
         )

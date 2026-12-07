@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QTimer
+from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
 from pipeline import track_tables as tt
 from review.data import track_join, track_store
@@ -151,12 +151,16 @@ def _session_reason(session: tuple[str, str, str] | None) -> str | None:
     return None
 
 
+#: Sentence 5b: an earlier Motile Tracker window (cancelled, or left behind by a rejected return) has not ended yet.
+STILL_CLOSING = "The previous Motile Tracker window is still closing. Try again in a moment."
+
+
 def disabled_reason(ctx, target: Target | None, check: MotileCheck | None,
-                    session: tuple[str, str, str] | None = None) -> str | None:
+                    session: tuple[str, str, str] | None = None, *, closing: bool = False) -> str | None:
     """Why the send action is disabled, first match wins; ``None`` when it may be pressed.
 
     *session* is ``(state, well, fov)`` of the round trip's session, which sentences 5 and 6 name; the node-id
-    sentence comes before them and the check's after.
+    sentence comes before them and the check's after. *closing* is whether an earlier process still runs.
     """
     if target is None:
         return "There are no tracks to correct in the selected wells."
@@ -166,7 +170,7 @@ def disabled_reason(ctx, target: Target | None, check: MotileCheck | None,
     reason = _images_reason(ctx, target.well) or _node_id_reason(target)
     if reason:
         return reason
-    reason = _session_reason(session)
+    reason = _session_reason(session) or (STILL_CLOSING if closing else None)
     if reason:
         return reason
     if check is None:
@@ -185,7 +189,12 @@ class RoundTrip(QObject):
     started with; ``None`` means :func:`launcher_path`, read each time a session starts), ``process_factory`` (a
     callable taking the parent and returning the process object; default ``QProcess``, read each time a session
     starts), ``check`` and ``motile_python``.
+
+    The status line has one owner, ``controller.refresh_status``: this object keeps the session's sentence
+    (:meth:`status_text`), emits ``status_changed`` when it changes, and never sets the label itself.
     """
+
+    status_changed = Signal()
 
     def __init__(self, ctx, parent=None) -> None:
         super().__init__(parent)
@@ -200,6 +209,8 @@ class RoundTrip(QObject):
         self.well: str | None = None
         self.fov: str | None = None
         self.bundle: Path | None = None
+        #: What ``read_returned`` read when a live session's return landed; row L7 compares it. ``None`` otherwise.
+        self.returned = None
         self.page = None                                       # the page's widget and its band (the notice's place)
         self.band = None
         self.button = None
@@ -210,11 +221,16 @@ class RoundTrip(QObject):
         self._proc = None
         self._program = ""
         self._started = False
+        self._ended = False
         self._validating = False
+        self._status = ""
+        self._live: list = []                                  # every process started and not yet finished
         self._epoch = 0                                        # raised when a session ends, so a late result is dropped
         self._jobs: list = []                                  # the bridges of the session's off-thread jobs
         self._poll = QTimer(self)
         self._poll.timeout.connect(self._poll_tick)
+        # ``destroyed`` is emitted before the children are deleted; the lambda holds the list and not ``self``.
+        self.destroyed.connect(lambda *_a, live=self._live: _stop_for_good(live))
         from PySide6.QtWidgets import QApplication
 
         app = QApplication.instance()
@@ -285,10 +301,13 @@ class RoundTrip(QObject):
         if path:
             self.set_motile_python(path)
 
+    def status_text(self) -> str:
+        """The session's sentence for the status line, or ``""``."""
+        return self._status
+
     def _say(self, text: str) -> None:
-        status = self.ctx.widgets.get_or_none("_tr_status")
-        if status is not None:
-            status.setText(text)
+        self._status = text
+        self.status_changed.emit()
 
     # -- The menu --
 
@@ -302,7 +321,7 @@ class RoundTrip(QObject):
         """Set the button's tooltip when it is about to be shown, so it states why sending is disabled as of now."""
         if obj is self.button and event.type() == QEvent.ToolTip:
             self.ensure_check()
-            reason = disabled_reason(self.ctx, pick_target(self.ctx), self.check, self._session())
+            reason = disabled_reason(self.ctx, pick_target(self.ctx), self.check, self._session(), closing=self._closing())
             self.button.setToolTip(reason or BUTTON_TIP)
         return False
 
@@ -315,7 +334,7 @@ class RoundTrip(QObject):
         if self.menu is None or not _alive(self.menu):
             return
         target = pick_target(self.ctx)
-        reason = disabled_reason(self.ctx, target, self.check, self._session())
+        reason = disabled_reason(self.ctx, target, self.check, self._session(), closing=self._closing())
         self.menu.clear()
         label = (f"Correct {target.well} · field {target.fov} in Motile Tracker" if target
                  else "Correct tracks in Motile Tracker")
@@ -349,7 +368,7 @@ class RoundTrip(QObject):
         if state != "failed":
             self._hide_notice()
         if state == "idle":
-            self.well = self.fov = self.bundle = None
+            self.well = self.fov = self.bundle = self.returned = None
         if status is not None:
             self._say(status)
 
@@ -381,13 +400,13 @@ class RoundTrip(QObject):
         """Enter ``failed``: a failure notice with *lead* and *text*, the folder left where it is."""
         log.warning("Motile Tracker session for %s: %s %s", self.well, lead, text)
         self._poll.stop()
-        self._release_process()
+        self._release_process(stop=True)
         self._validating = False
         self.state = "failed"
         notice = self._notice()
         notice.setMessage(lead, text)
         notice.show()
-        self._say("")
+        self._say("")                       # the session's sentence goes; the page's own summary stays
 
     def send_field(self, well: str, fov: str) -> None:
         """The menu action's slot: write the field's bundle off the GUI thread, then start Motile Tracker on it."""
@@ -398,7 +417,7 @@ class RoundTrip(QObject):
         if root is None:
             return
         tracks = track_join.load_for(self.ctx, well)
-        reason = disabled_reason(self.ctx, Target(well, fov, tracks), self.check)
+        reason = disabled_reason(self.ctx, Target(well, fov, tracks), self.check, closing=self._closing())
         if reason:
             self._say(reason)
             return
@@ -416,12 +435,14 @@ class RoundTrip(QObject):
         session = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        def job():
+        def job() -> bundle_compute.BundleInfo | None:
             from util.safe_delete import safe_rmtree
 
+            if (bundle / bundle_compute.RETURNED_DIR / bundle_compute.DONE_FILE).exists():
+                return None                 # a return arrived since the press: it is never removed
             safe_rmtree(bundle, inside=root)
             bundle.mkdir(parents=True)
-            schema, sep, _nuclear = bundle_compute._naming(record)
+            schema, sep, _nuclear = bundle_compute.naming(record)
             checksums = tt.frame_checksums(out_zip, schema=schema, sep=sep)
             return bundle_compute.write_bundle(
                 bundle, well=well, fov=fov, in_zip=in_zip, out_zip=out_zip, record=record, cells=tracks.links,
@@ -429,8 +450,12 @@ class RoundTrip(QObject):
 
         epoch = self._epoch
 
-        def written(_info) -> None:
-            if epoch == self._epoch and _alive(self):
+        def written(info) -> None:
+            if epoch != self._epoch or not _alive(self):
+                return
+            if info is None:
+                self._enter_returned()
+            else:
                 self._start_process(bundle)
 
         def failed(message: str) -> None:
@@ -439,7 +464,7 @@ class RoundTrip(QObject):
 
         from core.worker_bridge import run_off_thread
 
-        self._jobs.append(run_off_thread(job, on_done=written, on_failed=failed))
+        self._submit(run_off_thread, job, written, failed)
 
     def _start_process(self, bundle: Path) -> None:
         proc = self.process_factory(self)
@@ -450,16 +475,22 @@ class RoundTrip(QObject):
         proc.setWorkingDirectory(str(bundle))
         proc.setProcessChannelMode(QProcess.MergedChannels)
         proc.setStandardOutputFile(str(bundle / LOG_FILE))
-        self._proc, self._started = proc, False
+        self._proc, self._started, self._ended = proc, False, False
+        self._live.append(proc)
         proc.started.connect(lambda: self._on_started(proc))
         proc.errorOccurred.connect(lambda _error: self._on_error(proc))
         proc.finished.connect(lambda code, status: self._on_finished(proc, code, status))
+        proc.finished.connect(lambda *_a: self._forget(proc))
         proc.finished.connect(proc.deleteLater)
         self._program = self.motile_python
         proc.start(self._program, [str(self.launcher or launcher_path()), str(bundle)])
 
+    def _usable(self, proc) -> bool:
+        """Whether a signal of *proc* is for the current session of a controller that still exists."""
+        return proc is self._proc and _alive(self) and _alive(self._poll)
+
     def _on_started(self, proc) -> None:
-        if proc is not self._proc:
+        if not self._usable(proc):
             return
         self._started = True
         self._set_state("open", f"{self._where()} is open in Motile Tracker. "
@@ -469,7 +500,7 @@ class RoundTrip(QObject):
     def _on_error(self, proc) -> None:
         # An error after the start is followed by ``finished``, which says what happened; one before it is the only
         # signal there will be.
-        if proc is not self._proc or self._started:
+        if not self._usable(proc) or self._started:
             return
         self._fail("Motile Tracker could not be started.", f"{self._program}: {proc.errorString()}")
 
@@ -482,8 +513,9 @@ class RoundTrip(QObject):
             self._read_return()
 
     def _on_finished(self, proc, exit_code: int, exit_status) -> None:
-        if proc is not self._proc:
+        if not self._usable(proc):
             return
+        self._ended = True
         self._poll.stop()
         if self._validating:
             return                       # the read that is running decides what the session became
@@ -511,28 +543,69 @@ class RoundTrip(QObject):
             if epoch != self._epoch or not _alive(self):
                 return
             self._validating = False
-            if result is None:
-                self._poll.start(POLL_INTERVAL_MS)
+            if result is None:                  # the file went again
+                if self._ended:
+                    self._fail("Motile Tracker was closed without sending anything back.", "Nothing was changed.")
+                else:
+                    self._poll.start(POLL_INTERVAL_MS)
                 return
-            self._release_process()
+            self.returned = result
+            self._release_process(stop=False)
             self._enter_returned()
 
         def rejected(message: str) -> None:
             if epoch == self._epoch and _alive(self):
                 self._fail("The corrections could not be read.", message)
 
-        self._jobs.append(run_off_thread(lambda: bundle_compute.read_returned(bundle),
-                                         on_done=landed, on_failed=rejected))
+        self._submit(run_off_thread, lambda: bundle_compute.read_returned(bundle), landed, rejected)
 
     def _enter_returned(self) -> None:
         # The notice that offers the return is row L7's; until then the status line says one is waiting.
         self._set_state("returned", f"Corrections for {self._where()} came back from Motile Tracker.")
 
-    def _release_process(self) -> None:
-        """Let go of the process; one still running is deleted when it finishes (``_start_process`` arranged that)."""
+    def _release_process(self, *, stop: bool) -> None:
+        """Let go of the current process. With *stop* a process still running is asked to end and killed after
+        ``KILL_AFTER_MS``; without it, it is left to end by itself (it has just sent its return). Either way a
+        running one is deleted when it finishes (``_start_process`` arranged that)."""
         proc, self._proc = self._proc, None
-        if proc is not None and _alive(proc) and proc.state() == QProcess.NotRunning:
+        if proc is None or not _alive(proc):
+            return
+        if proc.state() == QProcess.NotRunning:
+            self._forget(proc)
             proc.deleteLater()
+        elif stop:
+            proc.terminate()
+            QTimer.singleShot(KILL_AFTER_MS, lambda: _kill_if_running(proc))
+
+    def _forget(self, proc) -> None:
+        if proc in self._live:
+            self._live.remove(proc)
+
+    def _closing(self) -> bool:
+        """Whether a process other than the current session's is still running (cancelled, or left by a failure)."""
+        self._live[:] = [p for p in self._live if _alive(p) and p.state() != QProcess.NotRunning]
+        return any(p is not self._proc for p in self._live)
+
+    def _submit(self, run_off_thread, job, on_done, on_failed) -> None:
+        """Run *job* off the GUI thread, holding its bridge only until its result has landed."""
+        box: dict = {"landed": False}
+
+        def forget() -> None:
+            box["landed"] = True
+            if box.get("bridge") in self._jobs:
+                self._jobs.remove(box["bridge"])
+
+        def done(result) -> None:
+            forget()
+            on_done(result)
+
+        def failed(message: str) -> None:
+            forget()
+            on_failed(message)
+
+        box["bridge"] = run_off_thread(job, on_done=done, on_failed=failed)
+        if not box["landed"]:
+            self._jobs.append(box["bridge"])
 
     # -- Ending a session --
 
@@ -544,13 +617,10 @@ class RoundTrip(QObject):
         if self.state not in _SESSION_OPEN:
             return
         where = self._where()
-        proc, self._proc = self._proc, None
         self._epoch += 1
         self._poll.stop()
         self._validating = False
-        if proc is not None:
-            proc.terminate()
-            QTimer.singleShot(KILL_AFTER_MS, lambda: _kill_if_running(proc))
+        self._release_process(stop=True)
         self._set_state("idle", f"The Motile Tracker session for {where} was cancelled. Nothing was changed.")
 
     def shutdown(self) -> None:
@@ -569,10 +639,15 @@ class RoundTrip(QObject):
     def dataset_changed(self) -> None:
         """A dataset was loaded (or the page was built): end any session, then offer a return the folder holds."""
         self.shutdown()
-        self._set_state("idle")
+        self._set_state("idle", "")
+        self.offer_waiting_return()
+
+    def offer_waiting_return(self) -> bool:
+        """Enter ``returned`` for the first folder under ``.aw_roundtrip`` (in name order) that holds a return;
+        ``False`` when there is none. Row L7 calls this again after each Apply or Discard, so the others follow."""
         root = self._root()
         if root is None or not root.is_dir():
-            return
+            return False
         for folder in sorted(p for p in root.iterdir() if p.is_dir()):
             if not (folder / bundle_compute.RETURNED_DIR / bundle_compute.DONE_FILE).is_file():
                 continue
@@ -582,7 +657,18 @@ class RoundTrip(QObject):
                 continue
             self.well, self.fov, self.bundle = named[0], named[1], folder
             self._enter_returned()
-            return
+            return True
+        return False
+
+
+def _stop_for_good(live: list) -> None:
+    """The controller is being destroyed: silence and kill every process it started, so none outlives the page."""
+    for proc in list(live):
+        if _alive(proc):
+            proc.blockSignals(True)
+            proc.kill()
+            proc.waitForFinished(SHUTDOWN_WAIT_MS)
+    live.clear()
 
 
 def _kill_if_running(proc) -> None:
@@ -637,6 +723,9 @@ def build_correct_button(ctx, band, page) -> None:
     button, menu = make_action_menu_button("Correct tracks", band, BUTTON_TIP)
     round_trip = RoundTrip(ctx, parent=page)
     round_trip.page, round_trip.band = page, band
+    from review.features.tracking import controller
+
+    round_trip.status_changed.connect(lambda: controller.refresh_status(ctx))
     round_trip.attach(button, menu)
     band.add_action(button)
     ctx.widgets.register("_tr_correct_btn", button)

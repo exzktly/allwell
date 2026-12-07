@@ -638,10 +638,10 @@ def test_the_state_round_trips_through_json_and_stores_exactly_the_settings():
                        show_well_means=False, show_band=False, lineage=("A01", 2), colour_by="none",
                        min_cycle_steps=1, msd_min_steps=2, max_lag_steps=4, table_start="born", table_fate="lost",
                        table_search="a", focus=("B01", 9), frame="02h00m")
-    st.data, st.hits, st.request, st.bridge = {"A01": 1}, [1], 5, object()
+    st.data, st.hits, st.request, st.bridge, st.summary = {"A01": 1}, [1], 5, object(), "2 wells in 1 group"
     config = json.loads(json.dumps(st.to_config()))
     assert sorted(config) == sorted(f for f in TrackingState().__dataclass_fields__
-                                    if f not in ("data", "hits", "request", "bridge"))
+                                    if f not in ("data", "hits", "request", "bridge", "summary"))
     assert config["focus"] == ["B01", 9] and config["lineage"] == ["A01", 2]
     back = TrackingState.from_config(config)
     assert back.to_config() == st.to_config() and back.focus == ("B01", 9) and back.lineage == ("A01", 2)

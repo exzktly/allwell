@@ -114,7 +114,7 @@ def _timepoints(record: Mapping) -> list[str]:
     return timepoints
 
 
-def _naming(record: Mapping) -> tuple[str, str, str]:
+def naming(record: Mapping) -> tuple[str, str, str]:
     """The record's own ``filename_schema``, ``filename_sep`` and ``nuclear_token``, or a refusal."""
     parameters = record.get("parameters")
     provenance = record.get("provenance")
@@ -274,7 +274,7 @@ def write_bundle(
     dest = Path(dest)
     if not _SESSION.fullmatch(session if isinstance(session, str) else ""):
         raise BundleRefused("The bundle's session must be 32 lower-case hexadecimal digits.")
-    schema, sep, nuclear_token = _naming(record)
+    schema, sep, nuclear_token = naming(record)
     base = _node_id_base(record)
     well_timepoints = _timepoints(record)
     largest = max_node_id(cells, record, fov)

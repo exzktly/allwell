@@ -30,7 +30,7 @@ PANELS = ("per_group", "together")
 COLOUR_BY = ("measurement", "none")
 
 #: The fields that are not settings (see the module docstring).
-_NOT_STORED = frozenset({"data", "hits", "request", "bridge"})
+_NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary"})
 
 
 def _one_of(value, allowed, default):
@@ -100,6 +100,9 @@ class TrackingState:
     hits: list = field(default_factory=list)
     request: int = 0
     bridge: object | None = None
+    #: The page's summary sentence for the status line; the view that draws sets it and calls
+    #: ``controller.refresh_status``, which joins it with the round trip's own sentence. ``""`` until a view fills it.
+    summary: str = ""
 
     def to_config(self) -> dict:
         """The settings as JSON types (a pair becomes a two-item list)."""
@@ -154,3 +157,4 @@ class TrackingState:
         self.data = None
         self.hits = []
         self.bridge = None
+        self.summary = ""

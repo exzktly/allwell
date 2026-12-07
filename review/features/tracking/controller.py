@@ -122,6 +122,19 @@ def page_coverage(ctx) -> caption_compute.Coverage | None:
     return caption_compute.coverage(collect.selection_groups(ctx), {w: st.data[w].status for w in wells})
 
 
+def refresh_status(ctx) -> None:
+    """Set the page's status line: the views' summary (``state.summary``) and the round trip's sentence, joined by
+    ``" · "`` when both are present. The one writer of ``_tr_status``: a view sets ``state.summary`` and calls this,
+    and ``RoundTrip`` emits ``status_changed``, which is connected here; neither sets the label."""
+    st = _state(ctx)
+    label = ctx.widgets.get_or_none("_tr_status")
+    if st is None or label is None or _page_deleted(ctx):
+        return
+    rt = ctx.widgets.get_or_none("_tr_roundtrip")
+    session = rt.status_text() if rt is not None else ""
+    label.setText(" · ".join(t for t in (st.summary, session) if t))
+
+
 def _refresh_notice(ctx) -> None:
     """Show the notice naming the selected wells that are not drawn when the page draws from the others, and hide it
     otherwise (with none drawn the empty state says it, and with all drawn there is nothing to say)."""
@@ -230,6 +243,7 @@ def tr_on_dataset_loaded(ctx) -> None:
     rt = ctx.widgets.get_or_none("_tr_roundtrip")
     if rt is not None:
         rt.dataset_changed()
+    refresh_status(ctx)
 
 
 def tr_on_selection_changed(ctx) -> None:

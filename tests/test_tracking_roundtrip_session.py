@@ -18,6 +18,7 @@ import json
 import os
 import stat
 import sys
+import time
 
 import pytest
 from PySide6.QtCore import QObject, QProcess, Signal
@@ -53,6 +54,7 @@ class FakeProcess(QObject):
         self.bundle_json_when_started = None
         self.status_when_started = None
         self.status_label = None
+        self.finished.connect(lambda *_a: setattr(self, "running", False))      # a process that finished is not running
 
     def setProcessEnvironment(self, env) -> None:      # noqa: N802
         self.env = env
@@ -453,11 +455,18 @@ def test_shutdown_kills_a_process_that_does_not_end_in_time(qtbot, tmp_path):
 
 
 def test_quitting_the_application_shuts_the_session_down(qtbot, tmp_path):
+    """``shutdown`` is connected to ``aboutToQuit`` (asserted by disconnecting it: the shared application is not made
+    to quit), and what it does is terminate and wait."""
     from PySide6.QtWidgets import QApplication
 
-    _ctx, _rt, _ds, proc = _open_session(qtbot, tmp_path)
-    QApplication.instance().aboutToQuit.emit()
-    assert proc.calls[0] == "terminate"
+    _ctx, rt, _ds, proc = _open_session(qtbot, tmp_path)
+    try:
+        connected = QApplication.instance().aboutToQuit.disconnect(rt.shutdown)
+    except (RuntimeError, TypeError):
+        connected = False
+    assert connected is True
+    rt.shutdown()
+    assert proc.calls[:1] == ["terminate"]
 
 
 # --- a return found again ------------------------------------------------------------------------------------
@@ -606,3 +615,215 @@ def test_a_real_process_that_cannot_start_fails_with_the_systems_reason(qtbot, t
     _settle(qtbot, rt, "failed")
     assert _notice(ctx).lead() == "Motile Tracker could not be started."
     assert _notice(ctx).text().startswith(f"{missing}: ") and len(_notice(ctx).text()) > len(missing) + 2
+
+
+# --- a session that ends badly leaves nothing running ------------------------------------------------------------
+
+_SLEEPER = """\
+import json, sys, time
+from pathlib import Path
+out = Path(sys.argv[1]) / "returned"
+out.mkdir()
+(out / "done.json").write_text(json.dumps({"session": "0" * 32}))      # not this bundle's session
+time.sleep(30)
+"""
+
+_SLEEP_ONLY = "import time\ntime.sleep(30)\n"
+
+
+def _recording_qprocess(rt):
+    made = []
+
+    def factory(parent):
+        proc = QProcess(parent)
+        made.append(proc)
+        return proc
+
+    rt.process_factory = factory
+    return made
+
+
+def _wait_until(qtbot, predicate, timeout_ms=10_000):
+    waited = 0
+    while not predicate() and waited < timeout_ms:
+        qtbot.wait(20)
+        waited += 20
+
+
+def _ended(proc) -> bool:
+    import shiboken6
+
+    return not shiboken6.isValid(proc) or proc.state() == QProcess.NotRunning
+
+
+def _pid_gone(pid) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stub is run by path with the test's own interpreter")
+def test_a_return_rejected_during_a_live_session_ends_the_process_that_is_still_running(qtbot, tmp_path, monkeypatch):
+    stub = tmp_path / "sleeper.py"
+    stub.write_text(_SLEEPER)
+    monkeypatch.setattr(rc.RoundTrip, "motile_python", property(lambda self: sys.executable))
+    monkeypatch.setattr(rc, "POLL_INTERVAL_MS", 20)
+    ctx, rt, _ds = _page(qtbot, tmp_path)
+    rt.launcher = stub
+    made = _recording_qprocess(rt)
+    _press_send(ctx)
+    try:
+        _settle(qtbot, rt, "failed", timeout_ms=20_000)
+        assert _notice(ctx).text() == "The returned files do not belong to this bundle and were not read."
+        _wait_until(qtbot, lambda: _ended(made[0]))
+        assert _ended(made[0])
+    finally:
+        if made and not _ended(made[0]):
+            made[0].kill()
+            made[0].waitForFinished(3000)
+
+
+def test_pressing_again_while_a_cancelled_process_still_runs_starts_nothing(qtbot, tmp_path):
+    ctx, rt, ds, proc = _open_session(qtbot, tmp_path)
+    proc.stubborn = True
+    rt.cancel()
+    assert rt.state == "idle" and proc.running
+    made = _fake(rt, ctx)
+    _press_send(ctx)
+    rt.send_field("A02", "001")
+    assert made == []
+    assert _status(ctx) == rc.STILL_CLOSING
+    _disabled_with(ctx, rc.STILL_CLOSING)
+    proc.kill()                                                    # once it has ended, sending is allowed again
+    _press_send(ctx)
+    assert len(made) == 1
+
+
+def test_a_return_that_lands_between_the_press_and_the_bundle_job_is_not_removed(qtbot, tmp_path, monkeypatch):
+    import core.worker_bridge as bridge
+
+    landing = {}
+    monkeypatch.setattr(bridge, "run_off_thread", lambda fn, *, on_done, on_failed=None, **kw:
+                        landing.update(done=on_done, job=fn) or object())
+    ctx, rt, ds = _page(qtbot, tmp_path)
+    made = _fake(rt, ctx)
+    _press_send(ctx)
+    assert rt.state == "starting" and len(rt._jobs) == 1            # the job's bridge is held while it runs
+    (_bundle(ds) / "returned").mkdir(parents=True)
+    (_bundle(ds) / "returned" / "done.json").write_text(json.dumps({"session": "a" * 32}))
+    landing["done"](landing["job"]())                              # the worker runs now, after the return arrived
+    assert (_bundle(ds) / "returned" / "done.json").is_file()
+    assert made == []
+    assert rt.state == "returned"
+
+
+def test_the_bridge_of_a_job_is_dropped_when_its_result_lands(qtbot, tmp_path, monkeypatch):
+    import core.worker_bridge as bridge
+
+    class Bridge:
+        pass
+
+    held = []
+
+    def deferred(fn, *, on_done, on_failed=None, **kw):
+        held.append((fn, on_done))
+        return Bridge()
+
+    ctx, rt, _ds = _page(qtbot, tmp_path)
+    _fake(rt, ctx)
+    monkeypatch.setattr(bridge, "run_off_thread", deferred)
+    _press_send(ctx)
+    assert len(rt._jobs) == 1
+    fn, on_done = held[0]
+    on_done(fn())
+    assert rt._jobs == []
+
+
+def test_a_return_that_is_gone_when_read_after_the_process_ended_fails_and_does_not_poll_a_dead_process(
+        qtbot, tmp_path, monkeypatch):
+    ctx, rt, ds, proc = _open_session(qtbot, tmp_path)
+    _write_return(_bundle(ds))
+    monkeypatch.setattr(rc.bundle_compute, "read_returned", lambda _bundle: None)
+    proc.finished.emit(0, QProcess.NormalExit)
+    _expect_failed(ctx, rt, "Motile Tracker was closed without sending anything back.", "Nothing was changed.")
+    assert not rt._poll.isActive()
+
+
+def test_the_return_a_live_session_read_is_kept_for_the_comparison(qtbot, tmp_path):
+    ctx, rt, ds, proc = _open_session(qtbot, tmp_path)
+    _write_return(_bundle(ds))
+    proc.finished.emit(0, QProcess.NormalExit)
+    assert rt.state == "returned"
+    assert rt.returned is not None
+    sent = json.loads((_bundle(ds) / "bundle.json").read_text())
+    assert rt.returned.done == {"session": sent["session"]}
+    assert rt.returned.labels.shape == (len(sent["timepoints"]), *sent["shape_px"])
+
+
+def test_the_next_waiting_return_is_offered_when_the_first_is_gone(qtbot, tmp_path):
+    def two(ds):
+        _leave_a_return(ds, "A02_001", "A02", "001")
+        _leave_a_return(ds, "B01_001", "B01", "001")
+
+    _ctx, rt, ds = _page(qtbot, tmp_path, prebuilt=two)
+    assert (rt.well, rt.fov) == ("A02", "001")
+    (_bundle(ds) / "returned" / "done.json").unlink()
+    rt.state = "idle"
+    assert rt.offer_waiting_return() is True
+    assert (rt.state, rt.well, rt.fov) == ("returned", "B01", "001")
+    (_bundle(ds, "B01_001") / "returned" / "done.json").unlink()
+    rt.state = "idle"
+    assert rt.offer_waiting_return() is False
+
+
+# --- the status line has one owner ---------------------------------------------------------------------------
+
+
+def test_the_status_line_joins_the_pages_summary_with_the_sessions_sentence_and_keeps_both(qtbot, tmp_path):
+    from review.features.tracking import controller
+
+    ctx, rt, _ds, proc = _open_session(qtbot, tmp_path)
+    st = ctx.state.feature_slice("tracking")
+    opened = "A02 · field 001 is open in Motile Tracker. Press Send back to All-Well there when you are done."
+    assert _status(ctx) == opened and st.summary == ""
+    st.summary = "1 well in 1 group"
+    controller.refresh_status(ctx)
+    assert _status(ctx) == f"1 well in 1 group · {opened}"
+    st.summary = "2 wells in 1 group"                              # the page redraws: the session's sentence stays
+    controller.refresh_status(ctx)
+    assert _status(ctx) == f"2 wells in 1 group · {opened}"
+    proc.finished.emit(0, QProcess.NormalExit)                     # a failure takes the session's sentence, not the page's
+    assert rt.state == "failed"
+    assert _status(ctx) == "2 wells in 1 group"
+    st.summary = ""
+    controller.refresh_status(ctx)
+    assert _status(ctx) == ""
+
+
+# --- the page is destroyed with a process running -------------------------------------------------------------
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stub is run by path with the test's own interpreter")
+def test_deleting_the_page_with_a_live_process_raises_nothing_and_ends_the_process(qtbot, tmp_path, monkeypatch):
+    import shiboken6
+
+    stub = tmp_path / "sleep_only.py"
+    stub.write_text(_SLEEP_ONLY)
+    monkeypatch.setattr(rc.RoundTrip, "motile_python", property(lambda self: sys.executable))
+    ctx, rt, _ds = _page(qtbot, tmp_path)
+    rt.launcher = stub
+    made = _recording_qprocess(rt)
+    _press_send(ctx)
+    _settle(qtbot, rt, "open", timeout_ms=20_000)
+    pid = made[0].processId()
+    assert pid > 0 and not _pid_gone(pid)
+    with qtbot.capture_exceptions() as exceptions:
+        shiboken6.delete(rt.page)
+        qtbot.wait(200)
+    assert exceptions == []
+    deadline = time.monotonic() + 5
+    while not _pid_gone(pid) and time.monotonic() < deadline:
+        qtbot.wait(20)
+    assert _pid_gone(pid)

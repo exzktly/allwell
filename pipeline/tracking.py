@@ -1,7 +1,7 @@
 """The tracking step: read a well's label and raw stacks, correct drift, tile, link, write the tracks.
 
-This module is Qt-free and imports the standard library, numpy and :mod:`pipeline.track_tables` at module scope.
-``tifffile``, ``skimage``, ``torch``, ``trackastra``, ``networkx`` and ``geff`` are imported inside the functions
+This module is Qt-free and imports the standard library, numpy, pandas and :mod:`pipeline.track_tables` at module
+scope. ``tifffile``, ``skimage``, ``torch``, ``trackastra``, ``networkx`` and ``geff`` are imported inside the functions
 that use them, so the module can be imported (and most of it tested) without any of them. It never imports
 ``process_microscopy``: it runs in another process, in another environment, so nothing can be passed in; the one
 helper it needs from there, the nuclear-filename classifier, lives in :mod:`util.schema`.
@@ -11,6 +11,10 @@ This part of the module is the reading half: which frames a well has, and the st
 * :func:`well_timepoints` and :func:`list_well_frames` read **names only** from the two archives of a well.
 * :func:`read_field_stacks` reads the pixels of one field, never from a sibling folder, and refuses a field whose
   arrays alone would not fit in memory, with both sizes in the message.
+
+The tiling half: :func:`cell_centroids` is the one centroid function, :func:`plan_tiles` chooses a grid of
+overlapping windows for a field too dense to link whole, :func:`tile_labels` cuts one window, and :func:`stitch`
+joins the tiles' edge tables by the rule that a link is kept from the tile owning its earlier cell.
 
 The weights half: Trackastra's model weights live in one folder per host, the weights root, each model in the
 sub-folder named after it. :func:`weights_path` only looks, so a compute node with no weights fails before it opens
@@ -30,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from pipeline import track_tables as tt
 from pipeline.incremental_keys import fov_tp_from_name
@@ -545,6 +550,267 @@ def read_field_stacks(
         images=image_stack,
         shape_px=(int(shape[0]), int(shape[1])),
     )
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Tiling: a field too dense to link whole is cut into overlapping windows, linked one by one, and stitched.
+# --------------------------------------------------------------------------------------------------------------
+
+#: The columns of an edge table: every link, from a whole field or from a tile. ``t_*`` is the frame's index in
+#: the stack that was linked, ``id_*`` the label value (the ``nucleus_id``); ``weight`` is NaN when the linker
+#: gave none.
+EDGE_COLUMNS = ("t_prev", "id_prev", "t_next", "id_next", "weight")
+#: The smallest overlap between neighbouring windows, whatever the cells' size.
+TILE_MIN_OVERLAP_PX = 64
+#: The overlap in cell diameters: the margin has to exceed how far a cell moves between two frames.
+TILE_OVERLAP_DIAMETERS = 3
+
+
+@dataclass(frozen=True)
+class TilePlan:
+    """A grid of tiles over a field. The cores partition the field; the windows overlap and are what is linked.
+
+    ``row_edges`` and ``col_edges`` hold ``rows + 1`` and ``cols + 1`` values, ``(i * H) // rows`` and
+    ``(j * W) // cols``. Tile ``(i, j)`` has index ``i * cols + j``.
+    """
+
+    rows: int
+    cols: int
+    overlap_px: int
+    shape_px: tuple[int, int]
+    row_edges: tuple[int, ...]
+    col_edges: tuple[int, ...]
+
+    def core(self, index: int) -> tuple[int, int, int, int]:
+        """``(row0, row1, col0, col1)``, half-open: the part of the field this tile owns."""
+        i, j = divmod(index, self.cols)
+        return self.row_edges[i], self.row_edges[i + 1], self.col_edges[j], self.col_edges[j + 1]
+
+    def window(self, index: int) -> tuple[int, int, int, int]:
+        """The core widened by the overlap on each side and clipped to the image, half-open."""
+        row0, row1, col0, col1 = self.core(index)
+        height, width = self.shape_px
+        pad = self.overlap_px
+        return max(0, row0 - pad), min(height, row1 + pad), max(0, col0 - pad), min(width, col1 + pad)
+
+    def owner(self, row: float, col: float) -> int:
+        """The tile whose core contains the point."""
+        return int(self.owners(np.asarray([row]), np.asarray([col]))[0])
+
+    def owners(self, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
+        """:meth:`owner` for arrays of points; a point on a shared edge belongs to the tile after it."""
+        i = np.searchsorted(np.asarray(self.row_edges[1:-1]), rows, side="right")
+        j = np.searchsorted(np.asarray(self.col_edges[1:-1]), cols, side="right")
+        return (i * self.cols + j).astype(np.int64)
+
+
+def _make_plan(rows: int, cols: int, overlap: int, shape_px: tuple[int, int]) -> TilePlan:
+    height, width = int(shape_px[0]), int(shape_px[1])
+    return TilePlan(
+        rows=rows,
+        cols=cols,
+        overlap_px=overlap,
+        shape_px=(height, width),
+        row_edges=tuple((i * height) // rows for i in range(rows + 1)),
+        col_edges=tuple((j * width) // cols for j in range(cols + 1)),
+    )
+
+
+def _centroid_frame(t, ids, rows, cols, area) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "t": np.asarray(t, dtype=np.int64),
+            "nucleus_id": np.asarray(ids, dtype=np.int64),
+            "row": np.asarray(rows, dtype=np.float64),
+            "col": np.asarray(cols, dtype=np.float64),
+            "area": np.asarray(area, dtype=np.int64),
+        }
+    )
+
+
+def cell_centroids(labels: np.ndarray) -> pd.DataFrame:
+    """One row per label per frame of a ``(T, Y, X)`` stack: ``t``, ``nucleus_id``, ``row``, ``col``, ``area``.
+
+    ``t`` is the frame's index in the stack passed (so it takes no timepoints), ``row`` and ``col`` the mean
+    row and column of the mask's pixels, ``area`` its pixel count. Label 0 is left out; rows are ordered by
+    ``t`` then ``nucleus_id``. Each frame is counted with ``np.bincount``, never cell by cell.
+    """
+    labels = np.asarray(labels)
+    if labels.ndim != 3:
+        raise ValueError(f"cell_centroids takes a (T, Y, X) stack, not an array of shape {labels.shape}")
+    height, width = labels.shape[1:]
+    rows_of = np.repeat(np.arange(height, dtype=np.float64), width)
+    cols_of = np.tile(np.arange(width, dtype=np.float64), height)
+    parts: list[pd.DataFrame] = []
+    for t in range(labels.shape[0]):
+        flat = labels[t].ravel()
+        counts = np.bincount(flat)
+        ids = np.flatnonzero(counts)
+        ids = ids[ids > 0]
+        if ids.size == 0:
+            continue
+        sum_rows = np.bincount(flat, weights=rows_of, minlength=counts.size)
+        sum_cols = np.bincount(flat, weights=cols_of, minlength=counts.size)
+        parts.append(
+            _centroid_frame(
+                np.full(ids.size, t), ids, sum_rows[ids] / counts[ids], sum_cols[ids] / counts[ids], counts[ids]
+            )
+        )
+    if not parts:
+        return _centroid_frame([], [], [], [], [])
+    return pd.concat(parts, ignore_index=True)
+
+
+def overlap_px(centroids: pd.DataFrame) -> int:
+    """``max(64, ceil(3 * median diameter))``, a cell's diameter being ``2 * sqrt(area / pi)``.
+
+    The median is over every cell of every frame; a field with no cell gets the 64 px floor.
+    """
+    if len(centroids) == 0:
+        return TILE_MIN_OVERLAP_PX
+    diameters = 2.0 * np.sqrt(centroids["area"].to_numpy(dtype=np.float64) / np.pi)
+    return max(TILE_MIN_OVERLAP_PX, int(np.ceil(TILE_OVERLAP_DIAMETERS * float(np.median(diameters)))))
+
+
+def _next_grid(a: int, b: int) -> tuple[int, int]:
+    """The grid after ``(a, b)`` in ``(1, 2), (2, 2), (2, 3), (3, 3), (3, 4), ...``: ``b`` grows when ``a == b``."""
+    return (a, b + 1) if a == b else (a + 1, b)
+
+
+def _busiest_window(centroids: pd.DataFrame, plan: TilePlan) -> int:
+    """The most cells any one frame has in any one tile's window."""
+    t = centroids["t"].to_numpy()
+    rows = centroids["row"].to_numpy()
+    cols = centroids["col"].to_numpy()
+    busiest = 0
+    for index in range(plan.rows * plan.cols):
+        row0, row1, col0, col1 = plan.window(index)
+        inside = (rows >= row0) & (rows < row1) & (cols >= col0) & (cols < col1)
+        if inside.any():
+            busiest = max(busiest, int(np.bincount(t[inside]).max()))
+    return busiest
+
+
+def plan_tiles(
+    centroids: pd.DataFrame, shape_px: tuple[int, int], *, max_cells: int = tt.TILE_MAX_CELLS
+) -> TilePlan | None:
+    """The grid that keeps every tile's busiest frame at or under *max_cells*; ``None`` for a field already under.
+
+    Grids are tried in the order ``(1, 2), (2, 2), (2, 3), (3, 3), (3, 4), ...``: ``(a, b)`` with ``a <= b``,
+    ``b`` the number of tiles along the longer side (columns when ``W >= H``). A tile's count in a frame is the
+    cells whose corrected centroid lies in its **window**, since the window is what the linker is given. When
+    the next grid would make a core narrower than twice the overlap, on either side, the field is skipped with
+    the numbers (the grid last tried, written ``rows × cols``, and its busiest tile), so a field is never
+    linked whole above the threshold and never dropped without a reason.
+    """
+    if len(centroids) == 0:
+        return None
+    busiest = int(np.bincount(centroids["t"].to_numpy()).max())
+    if busiest <= max_cells:
+        return None
+    height, width = int(shape_px[0]), int(shape_px[1])
+    overlap = overlap_px(centroids)
+    a = b = 1
+    last = (1, 1)
+    while True:
+        a, b = _next_grid(a, b)
+        rows, cols = (a, b) if width >= height else (b, a)
+        plan = _make_plan(rows, cols, overlap, (height, width))
+        narrowest = min(min(np.diff(plan.row_edges)), min(np.diff(plan.col_edges)))
+        if narrowest < 2 * overlap:
+            raise FieldSkipped(
+                f"too dense to tile: a {last[0]} × {last[1]} grid still has {busiest} cells in one tile, "
+                f"and smaller tiles would be narrower than twice the {overlap} px overlap"
+            )
+        busiest = _busiest_window(centroids, plan)
+        if busiest <= max_cells:
+            return plan
+        last = (rows, cols)
+
+
+def tile_labels(labels: np.ndarray, centroids: pd.DataFrame, plan: TilePlan, index: int) -> np.ndarray:
+    """The window's crop of the ``(T, Y, X)`` label stack, with every cell centred outside the window set to 0.
+
+    A cell whose centroid is inside keeps the pixels that fall inside the window, cut at its edge; a sliver of
+    a cell that belongs to a neighbouring window is not offered to the linker. *centroids* is
+    :func:`cell_centroids` of the same stack.
+    """
+    row0, row1, col0, col1 = plan.window(index)
+    crop = np.array(labels[:, row0:row1, col0:col1], copy=True)
+    inside = centroids[
+        (centroids["row"] >= row0) & (centroids["row"] < row1) & (centroids["col"] >= col0) & (centroids["col"] < col1)
+    ]
+    kept = inside.groupby("t")["nucleus_id"]
+    for t in range(crop.shape[0]):
+        frame = crop[t]
+        keep = kept.get_group(t).to_numpy() if t in kept.groups else np.empty(0, dtype=np.int64)
+        frame[~np.isin(frame, keep)] = 0
+    return crop
+
+
+def _empty_edges() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "t_prev": np.empty(0, dtype=np.int64),
+            "id_prev": np.empty(0, dtype=np.int64),
+            "t_next": np.empty(0, dtype=np.int64),
+            "id_next": np.empty(0, dtype=np.int64),
+            "weight": np.empty(0, dtype=np.float64),
+        }
+    )
+
+
+def _owners_of(
+    edges: pd.DataFrame, centroids: pd.DataFrame, plan: TilePlan, which: str
+) -> np.ndarray:
+    """The owner tile of each edge's earlier (``which="prev"``) or later (``"next"``) cell."""
+    keys = pd.MultiIndex.from_frame(edges[[f"t_{which}", f"id_{which}"]])
+    place = centroids.set_index(["t", "nucleus_id"])[["row", "col"]]
+    found = place.reindex(keys)
+    if found["row"].isna().any():
+        missing = edges[found["row"].isna().to_numpy()].iloc[0]
+        raise ValueError(
+            f"an edge names the cell (t={int(missing[f't_{which}'])}, id={int(missing[f'id_{which}'])}), which has "
+            "no centroid in the table, so no tile owns it"
+        )
+    return plan.owners(found["row"].to_numpy(), found["col"].to_numpy())
+
+
+def stitch(
+    tile_edges: Sequence[pd.DataFrame], centroids: pd.DataFrame, plan: TilePlan
+) -> tuple[pd.DataFrame, int]:
+    """One edge table from the tiles' own, and the number of cells that were left with two parents.
+
+    ``tile_edges[k]`` is tile *k*'s edge table in whole-stack frame indices and field label values (labels are
+    never relabelled, so the tiles agree on them). An edge is kept only from the tile that owns the centroid of
+    its earlier cell. A cell then left with more than one kept edge keeps one: the highest ``weight`` (NaN
+    counting as lowest), then the edge from the tile that owns the **later** cell's centroid, then the lowest
+    tile index. A cell with two *children* is a division and is untouched. The table is sorted by ``t_next``,
+    ``id_next``.
+    """
+    kept: list[pd.DataFrame] = []
+    for k, table in enumerate(tile_edges):
+        if len(table) == 0:
+            continue
+        table = table[list(EDGE_COLUMNS)].astype(
+            {"t_prev": np.int64, "id_prev": np.int64, "t_next": np.int64, "id_next": np.int64, "weight": np.float64}
+        )
+        mine = table[_owners_of(table, centroids, plan, "prev") == k].copy()
+        if len(mine) == 0:
+            continue
+        mine["tile"] = k
+        mine["later_owned"] = _owners_of(mine, centroids, plan, "next") == k
+        kept.append(mine)
+    if not kept:
+        return _empty_edges(), 0
+    both = pd.concat(kept, ignore_index=True)
+    n_conflicts = int((both.groupby(["t_next", "id_next"]).size() > 1).sum())
+    ranked = both.sort_values(
+        ["weight", "later_owned", "tile"], ascending=[False, False, True], na_position="last", kind="stable"
+    )
+    one = ranked.drop_duplicates(["t_next", "id_next"], keep="first")
+    out = one[list(EDGE_COLUMNS)].sort_values(["t_next", "id_next"], kind="stable").reset_index(drop=True)
+    return out, n_conflicts
 
 
 def weights_root() -> Path:

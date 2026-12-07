@@ -11,6 +11,7 @@ import io
 import zipfile
 
 import numpy as np
+import pandas as pd
 import pytest
 import tifffile
 
@@ -1120,3 +1121,321 @@ def test_an_unknown_flag_is_argparse_s_exit_2():
 def test_no_flag_prints_usage_and_exits_2(capsys):
     assert trk.main([]) == 2
     assert "usage:" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Tiling (B5): centroids, the grid, a window's labels, and the stitching of the tiles' edge tables
+# --------------------------------------------------------------------------------------------------------------
+
+GRIDS = [(1, 2), (2, 2), (2, 3), (3, 3), (3, 4), (4, 4), (4, 5)]
+
+
+def centroid_table(rows_cols, *, t=0, area: int = 100, first_id: int = 1) -> pd.DataFrame:
+    """A centroid table with one cell per ``(row, col)`` given, all in frame *t*, ids counting up from *first_id*."""
+    points = np.asarray(rows_cols, dtype=np.float64).reshape(-1, 2)
+    n = len(points)
+    return pd.DataFrame(
+        {
+            "t": np.full(n, t, dtype=np.int64),
+            "nucleus_id": np.arange(first_id, first_id + n, dtype=np.int64),
+            "row": points[:, 0],
+            "col": points[:, 1],
+            "area": np.full(n, area, dtype=np.int64),
+        }
+    )
+
+
+def busiest_by_hand(cells: pd.DataFrame, shape, rows: int, cols: int, overlap: int, *, by_core: bool = False) -> int:
+    """The most cells one frame has in one tile, counted with plain loops from the documented formulas."""
+    height, width = shape
+    pad = 0 if by_core else overlap
+    worst = 0
+    for t in sorted(set(cells["t"])):
+        frame = cells[cells["t"] == t]
+        for i in range(rows):
+            for j in range(cols):
+                row0, row1 = max(0, (i * height) // rows - pad), min(height, ((i + 1) * height) // rows + pad)
+                col0, col1 = max(0, (j * width) // cols - pad), min(width, ((j + 1) * width) // cols + pad)
+                inside = frame[(frame["row"] >= row0) & (frame["row"] < row1)]
+                inside = inside[(inside["col"] >= col0) & (inside["col"] < col1)]
+                worst = max(worst, len(inside))
+    return worst
+
+
+def test_tile_cores_partition_the_field():
+    plan = trk._make_plan(3, 4, 64, (1000, 1300))
+    assert plan.row_edges == (0, 333, 666, 1000)
+    assert plan.col_edges == (0, 325, 650, 975, 1300)
+    assert (plan.rows, plan.cols, plan.overlap_px, plan.shape_px) == (3, 4, 64, (1000, 1300))
+    assert plan.core(0) == (0, 333, 0, 325)
+    assert plan.core(5) == (333, 666, 325, 650)  # index = i * cols + j: tile (1, 1)
+    assert plan.core(11) == (666, 1000, 975, 1300)
+    rows = np.concatenate([np.arange(0, 1000, 7), [332, 333, 665, 666, 999]])
+    cols = np.concatenate([np.arange(0, 1300, 7), [324, 325, 649, 650, 974, 975, 1299]])
+    rr, cc = np.meshgrid(rows, cols, indexing="ij")
+    owners = np.full(rr.shape, -1)
+    in_cores = np.zeros(rr.shape, dtype=int)
+    for index in range(12):
+        row0, row1, col0, col1 = plan.core(index)
+        inside = (rr >= row0) & (rr < row1) & (cc >= col0) & (cc < col1)
+        in_cores += inside
+        owners[inside] = index
+    assert (in_cores == 1).all()  # every point is in exactly one core
+    assert (np.vectorize(plan.owner)(rr, cc) == owners).all()
+    assert plan.owner(332.9, 324.9) == 0 and plan.owner(333.0, 325.0) == 5  # a shared edge belongs to the later tile
+    assert plan.owner(999.5, 1299.5) == 11
+
+
+def test_a_window_is_the_core_widened_and_clipped_to_the_image():
+    plan = trk._make_plan(3, 4, 64, (1000, 1300))
+    assert plan.window(0) == (0, 397, 0, 389)
+    assert plan.window(5) == (269, 730, 261, 714)
+    assert plan.window(11) == (602, 1000, 911, 1300)
+
+
+def grid_of_cells(n: int) -> list[tuple[float, float]]:
+    return [(r * 100 + 50.0, c * 100 + 50.0) for r in range(20) for c in range(20)][:n]
+
+
+def test_a_field_under_the_threshold_is_not_tiled():
+    at_limit = centroid_table(grid_of_cells(400))
+    assert len(at_limit) == 400
+    assert trk.plan_tiles(at_limit, (2048, 2048), max_cells=400) is None
+    # the busiest frame decides, not the total over frames
+    many_frames = pd.concat([centroid_table([(r + 5, 5) for r in range(300)], t=t) for t in range(3)])
+    assert trk.plan_tiles(many_frames, (2048, 2048), max_cells=400) is None
+    one_more = centroid_table(grid_of_cells(400) + [(1000.0, 1000.0)])
+    plan = trk.plan_tiles(one_more, (2048, 2048), max_cells=400)
+    assert (plan.rows, plan.cols) == (1, 2)
+    assert trk.plan_tiles(centroid_table([]), (2048, 2048)) is None
+
+
+def clustered_field(seed: int = 7) -> pd.DataFrame:
+    """1,000 cells on 2048 x 2048: 500 in a 1000-px corner, the rest anywhere, so the first grids do not fit."""
+    rng = np.random.default_rng(seed)
+    corner = rng.uniform(0, 1000, size=(500, 2))
+    spread = rng.uniform(0, 2048, size=(500, 2))
+    return centroid_table(np.vstack([corner, spread]))
+
+
+@pytest.mark.parametrize("max_cells", [700, 500, 400, 300, 220, 200])
+def test_the_grid_grows_in_the_documented_order_until_every_window_fits(max_cells):
+    cells = clustered_field()
+    shape = (2048, 2048)
+    overlap = 64  # area 100: a diameter of 11.3 px, so the 64 px floor
+    fits = [busiest_by_hand(cells, shape, a, b, overlap) <= max_cells for a, b in GRIDS]
+    first = fits.index(True)
+    plan = trk.plan_tiles(cells, shape, max_cells=max_cells)
+    assert (plan.rows, plan.cols) == GRIDS[first]
+    assert first == 0 or not fits[first - 1]  # the grid before it, by the test's own count, does not fit
+    assert plan.overlap_px == overlap and plan.shape_px == shape
+
+
+def test_the_grids_the_limits_pick_are_every_one_of_the_sequence():
+    cells = clustered_field()
+    picked = [trk.plan_tiles(cells, (2048, 2048), max_cells=m) for m in (700, 500, 400, 300, 220, 200)]
+    assert [(p.rows, p.cols) for p in picked] == [(2, 2), (2, 3), (3, 3), (3, 4), (4, 4), (4, 5)]
+
+
+def test_the_longer_side_of_the_image_gets_the_larger_count():
+    cells = clustered_field()
+    wide = trk.plan_tiles(cells, (1500, 2048), max_cells=400)
+    tall = trk.plan_tiles(cells, (2048, 1500), max_cells=400)
+    assert (wide.rows, wide.cols) == (2, 3) and (tall.rows, tall.cols) == (3, 2)
+
+
+def test_counts_use_the_window_not_the_core():
+    # 280 cells in a band across the boundary of a 1 x 2 grid on 1000 x 2000, 140 in each core
+    band = [(5 + 990 * i / 279, 980 + (i % 40)) for i in range(280)]
+    cells = centroid_table(band)
+    shape = (1000, 2000)
+    assert busiest_by_hand(cells, shape, 1, 2, 64, by_core=True) == 140  # by core, 200 allows a 1 x 2 grid
+    assert busiest_by_hand(cells, shape, 1, 2, 64) == 280  # by window every cell is in both
+    plan = trk.plan_tiles(cells, shape, max_cells=200)
+    assert (plan.rows, plan.cols) == (2, 2)
+
+
+def test_a_field_too_dense_to_tile_is_skipped_with_the_numbers():
+    rng = np.random.default_rng(3)
+    cells = centroid_table(rng.uniform(0, 300, size=(1000, 2)))
+    with pytest.raises(trk.FieldSkipped) as err:
+        trk.plan_tiles(cells, (300, 300), max_cells=400)
+    n = busiest_by_hand(cells, (300, 300), 2, 2, 64)
+    assert n > 400
+    assert str(err.value) == (
+        f"too dense to tile: a 2 × 2 grid still has {n} cells in one tile, "
+        "and smaller tiles would be narrower than twice the 64 px overlap"
+    )
+    # a field too narrow even for the first grid reports the whole field as the grid last tried
+    with pytest.raises(trk.FieldSkipped) as err:
+        trk.plan_tiles(centroid_table(rng.uniform(0, 100, size=(500, 2))), (100, 100), max_cells=400)
+    assert str(err.value).startswith("too dense to tile: a 1 × 1 grid still has 500 cells in one tile, ")
+
+
+def test_a_core_too_narrow_on_either_side_stops_the_search():
+    # 150 px high: a 1 x 2 grid has cores 150 and 1000 wide, but the next grid cuts the rows to 75 < 2 * 64
+    cells = centroid_table([(5 + 140 * (i % 7) / 6, 5 + 1990 * i / 999) for i in range(1000)])
+    with pytest.raises(trk.FieldSkipped) as err:
+        trk.plan_tiles(cells, (150, 2000), max_cells=300)
+    n = busiest_by_hand(cells, (150, 2000), 1, 2, 64)
+    assert n > 300
+    assert str(err.value).startswith(f"too dense to tile: a 1 × 2 grid still has {n} cells in one tile, ")
+
+
+def test_the_overlap_is_three_diameters_or_64():
+    assert trk.overlap_px(centroid_table([(5, 5), (9, 9)], area=1256)) == 120
+    assert trk.overlap_px(centroid_table([(5, 5), (9, 9)], area=79)) == 64
+    # the median, not the mean: one huge cell among three of 1,256 px leaves it at 120
+    mixed = pd.concat(
+        [centroid_table([(5, 5), (9, 9), (7, 7)], area=1256), centroid_table([(1, 1)], area=90000, first_id=9)]
+    )
+    assert trk.overlap_px(mixed) == 120
+    assert trk.overlap_px(centroid_table([])) == 64
+
+
+def test_cell_centroids_counts_each_frame_with_its_own_pixels():
+    labels = np.zeros((3, 6, 8), dtype=np.int32)
+    labels[0, 1:3, 1:3] = 7  # a 2 x 2 block: centre (1.5, 1.5)
+    labels[0, 4, 5:8] = 3  # a row of three: centre (4, 6), and a lower id further right
+    labels[2, 0, 0] = 5  # frame 1 is empty
+    labels[2, 5, 7] = 5  # the same label in two places: one cell, the mean of both
+    got = trk.cell_centroids(labels)
+    want = pd.DataFrame(
+        {
+            "t": np.array([0, 0, 2], dtype=np.int64),
+            "nucleus_id": np.array([3, 7, 5], dtype=np.int64),
+            "row": np.array([4.0, 1.5, 2.5]),
+            "col": np.array([6.0, 1.5, 3.5]),
+            "area": np.array([3, 4, 2], dtype=np.int64),
+        }
+    )
+    pd.testing.assert_frame_equal(got, want)
+    empty = trk.cell_centroids(np.zeros((2, 3, 3), dtype=np.int32))
+    assert list(empty.columns) == list(want.columns) and len(empty) == 0
+
+
+def test_a_tile_s_labels_drop_cells_centred_outside_its_window():
+    labels = np.zeros((2, 20, 40), dtype=np.int32)
+    labels[0, 8:12, 18:27] = 1  # centre col 22: inside both windows, and cut by tile 0's edge at col 25
+    labels[0, 2:6, 8:12] = 2  # only tile 0
+    labels[0, 14:18, 30:34] = 3  # only tile 1
+    labels[1, 8:12, 23:32] = 4  # centre col 27: outside tile 0's window, though cols 23 and 24 are inside it
+    plan = trk._make_plan(1, 2, 5, (20, 40))
+    assert plan.window(0) == (0, 20, 0, 25) and plan.window(1) == (0, 20, 15, 40)
+    cells = trk.cell_centroids(labels)
+    before = labels.copy()
+    left = trk.tile_labels(labels, cells, plan, 0)
+    right = trk.tile_labels(labels, cells, plan, 1)
+    want_left = before[:, :, 0:25].copy()
+    want_left[0][want_left[0] == 3] = 0
+    want_left[1][want_left[1] == 4] = 0  # its sliver at cols 23, 24 is not offered
+    assert np.array_equal(left, want_left)
+    want_right = before[:, :, 15:40].copy()
+    want_right[0][want_right[0] == 2] = 0
+    assert np.array_equal(right, want_right)
+    assert left.shape == (2, 20, 25) and left.dtype == np.int32
+    assert np.array_equal(labels, before)  # the stack handed in is not touched
+    assert (left[0] == 1).sum() == 4 * 7  # cell 1 keeps cols 18..24 only
+
+
+def edges(rows) -> pd.DataFrame:
+    """An edge table from ``(t_prev, id_prev, t_next, id_next, weight)`` tuples."""
+    return pd.DataFrame(rows, columns=list(trk.EDGE_COLUMNS)).astype(
+        {"t_prev": np.int64, "id_prev": np.int64, "t_next": np.int64, "id_next": np.int64, "weight": np.float64}
+    )
+
+
+def centroids_at(cells: dict[tuple[int, int], float]) -> pd.DataFrame:
+    """A centroid table from ``{(t, id): col}``, every cell at row 50."""
+    return pd.DataFrame(
+        [(t, i, 50.0, col, 100) for (t, i), col in cells.items()], columns=["t", "nucleus_id", "row", "col", "area"]
+    ).astype({"t": np.int64, "nucleus_id": np.int64, "area": np.int64})
+
+
+def two_tiles():
+    """A field 100 x 200 cut at col 100, with a 20 px overlap."""
+    return trk._make_plan(1, 2, 20, (100, 200))
+
+
+def rows_of(table: pd.DataFrame) -> list[tuple]:
+    return [(int(a), int(b), int(c), int(d), round(float(w), 6)) for a, b, c, d, w in table.itertuples(index=False)]
+
+
+def test_a_cell_walking_across_a_boundary_is_one_chain():
+    cells = centroids_at({(0, 1): 95.0, (1, 1): 105.0, (2, 1): 115.0})
+    # each link is offered by both tiles; each tile gives it a different weight
+    tile0 = edges([(0, 1, 1, 1, 0.9), (1, 1, 2, 1, 0.7)])
+    tile1 = edges([(0, 1, 1, 1, 0.5), (1, 1, 2, 1, 0.3)])
+    table, conflicts = trk.stitch([tile0, tile1], cells, two_tiles())
+    # the first link's earlier cell (col 95) belongs to tile 0, the second's (col 105) to tile 1
+    assert rows_of(table) == [(0, 1, 1, 1, 0.9), (1, 1, 2, 1, 0.3)]
+    assert conflicts == 0
+    assert list(table.columns) == list(trk.EDGE_COLUMNS)
+    assert [str(d) for d in table.dtypes] == ["int64", "int64", "int64", "int64", "float64"]
+
+
+def test_a_link_from_a_tile_that_does_not_own_the_earlier_cell_is_dropped():
+    cells = centroids_at({(0, 1): 150.0, (1, 1): 152.0, (0, 2): 40.0, (1, 2): 41.0})
+    # tile 0 offers a link whose earlier cell sits in tile 1's core; it also offers a link of its own
+    tile0 = edges([(0, 1, 1, 1, 0.99), (0, 2, 1, 2, 0.6)])
+    table, conflicts = trk.stitch([tile0, edges([])], cells, two_tiles())
+    assert rows_of(table) == [(0, 2, 1, 2, 0.6)]
+    assert conflicts == 0
+    nothing, zero = trk.stitch([edges([(0, 1, 1, 1, 0.9)]), edges([])], cells, two_tiles())
+    assert len(nothing) == 0 and zero == 0 and list(nothing.columns) == list(trk.EDGE_COLUMNS)
+
+
+@pytest.mark.parametrize(
+    ("weight_in_first_tile", "weight_in_second_tile", "kept_parent"),
+    [(0.2, 0.8, 2), (0.9, 0.1, 1), (float("nan"), 0.1, 2), (0.1, float("nan"), 1)],
+)
+def test_two_parents_keep_the_heavier_link_and_are_counted(weight_in_first_tile, weight_in_second_tile, kept_parent):
+    # cell (1, 5) is offered a parent by each tile, each parent owned by the tile that offers it; the cases are
+    # chosen so that 'the first tile wins' and 'the last tile wins' are each wrong in two of the four
+    cells = centroids_at({(0, 1): 90.0, (0, 2): 110.0, (1, 5): 100.0})
+    tile0 = edges([(0, 1, 1, 5, weight_in_first_tile)])
+    tile1 = edges([(0, 2, 1, 5, weight_in_second_tile)])
+    table, conflicts = trk.stitch([tile0, tile1], cells, two_tiles())
+    assert conflicts == 1
+    assert len(table) == 1
+    row = table.iloc[0]
+    assert (int(row["t_prev"]), int(row["id_prev"]), int(row["t_next"]), int(row["id_next"])) == (0, kept_parent, 1, 5)
+    kept_weight = weight_in_first_tile if kept_parent == 1 else weight_in_second_tile
+    assert float(row["weight"]) == kept_weight
+
+
+def test_equal_weights_go_to_the_later_cell_s_owner():
+    # the later cell sits at col 150, tile 1's core; both parents' links weigh the same, so 'the lowest tile
+    # index' would keep the link from tile 0
+    cells = centroids_at({(0, 1): 90.0, (0, 2): 110.0, (1, 5): 150.0})
+    tile0 = edges([(0, 1, 1, 5, 0.5)])
+    tile1 = edges([(0, 2, 1, 5, 0.5)])
+    table, conflicts = trk.stitch([tile0, tile1], cells, two_tiles())
+    assert conflicts == 1 and rows_of(table) == [(0, 2, 1, 5, 0.5)]
+    # and with the later cell in tile 0's core it is tile 0's link that stays
+    cells = centroids_at({(0, 1): 90.0, (0, 2): 110.0, (1, 5): 50.0})
+    table, _ = trk.stitch([tile0, tile1], cells, two_tiles())
+    assert rows_of(table) == [(0, 1, 1, 5, 0.5)]
+
+
+def test_with_no_other_reason_the_lowest_tile_wins():
+    plan = trk._make_plan(1, 3, 20, (100, 300))  # cores [0, 100), [100, 200), [200, 300)
+    cells = centroids_at({(0, 1): 150.0, (0, 2): 250.0, (1, 5): 50.0})  # the later cell is in tile 0
+    tile1 = edges([(0, 1, 1, 5, 0.5)])
+    tile2 = edges([(0, 2, 1, 5, 0.5)])
+    table, conflicts = trk.stitch([edges([]), tile1, tile2], cells, plan)
+    assert conflicts == 1 and rows_of(table) == [(0, 1, 1, 5, 0.5)]
+
+
+def test_a_division_is_not_a_conflict():
+    cells = centroids_at({(0, 1): 95.0, (1, 1): 96.0, (1, 2): 99.0, (0, 2): 30.0, (1, 3): 31.0})
+    tile0 = edges([(0, 2, 1, 3, 0.8), (0, 1, 1, 2, 0.6), (0, 1, 1, 1, 0.7)])  # offered out of order
+    table, conflicts = trk.stitch([tile0, edges([])], cells, two_tiles())
+    assert conflicts == 0
+    assert rows_of(table) == [(0, 1, 1, 1, 0.7), (0, 1, 1, 2, 0.6), (0, 2, 1, 3, 0.8)]  # sorted by t_next, id_next
+
+
+def test_an_edge_naming_a_cell_with_no_centroid_is_refused_with_the_cell():
+    cells = centroids_at({(0, 1): 95.0})
+    with pytest.raises(ValueError, match=r"\(t=1, id=9\).*no centroid"):
+        trk.stitch([edges([(0, 1, 1, 9, 0.5)]), edges([])], cells, two_tiles())

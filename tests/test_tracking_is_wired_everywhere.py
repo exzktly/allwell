@@ -8,8 +8,10 @@ what is true of the page from the places that define it, never from a second lis
 imports each production roster and asserts the exact entry is in it, and a failure names the roster by its qualified
 name.
 
-The rosters that live in tests (``tests/_spec_pages.py``, the fixed-actions and Save-menu lists and the rest) are held
-by the guards that own them, which this commit makes pass with Tracking present; they are not repeated here.
+The rosters that live in tests are held here too, because deleting Tracking from each of them leaves the guard that owns
+it green: the fixed-actions page list, the two Save-menu lists, the rail-sections row and the sentence-case names.
+``tests/_spec_pages.py::SPEC_PAGES`` is not among them until the first row that makes a ``ControlSpec`` in the page's
+``controls.py`` (row J4); an entry for a module with none fails ``test_every_spec_module_is_walked``.
 """
 
 from __future__ import annotations
@@ -92,10 +94,36 @@ def test_the_full_profile_has_a_tracking_entry_that_names_the_page_s_files_and_t
         assert (REPO_ROOT / path).exists(), path
 
 
-def test_the_readme_has_the_one_heading_the_help_topic_names():
+def test_the_tests_own_rosters_carry_the_tracking_page():
+    from tests import (test_a_page_has_the_three_fixed_actions as fixed, test_export_menu_acts_on_its_own_card as export,
+                       test_labels_are_sentence_case as labels, test_plot_save_menu as save,
+                       test_rail_sections_are_declared as rails)
+
+    d = _descriptor()
+    rail_rows = next(m.args[1] for m in rails.test_the_tab_switch_shows_exactly_the_page_s_frames.pytestmark
+                     if m.name == "parametrize")
+    checks = [
+        ("tests.test_a_page_has_the_three_fixed_actions.PAGES", fixed.PAGES.get(d.name), ((False, True, False), True)),
+        ("tests.test_plot_save_menu.PLOT_TAB_VIEWS", "tracking/tab_view.py" in save.PLOT_TAB_VIEWS, True),
+        ("tests.test_export_menu_acts_on_its_own_card._TAB_VIEWS",
+         "review/features/tracking/tab_view.py" in export._TAB_VIEWS, True),
+        ("tests.test_rail_sections_are_declared's rows", (d.name, {"_sidebar_main_frame"}, 1) in rail_rows, True),
+        ("tests.test_labels_are_sentence_case.PROPER", d.name in labels.PROPER, True),
+    ]
+    wrong = [(roster, held, wanted) for roster, held, wanted in checks if held != wanted]
+    assert not wrong, "\n".join(f"{roster} holds {held!r}, not {wanted!r}" for roster, held, wanted in wrong)
+
+
+def test_the_readme_has_the_one_heading_the_help_topic_names_in_its_place():
     from ui import help_topics
 
     readme = (REPO_ROOT / "_Docs" / "Markdowns" / "README_WellViewer.md").read_text(encoding="utf-8")
     heading = help_topics.SECTION_BY_PAGE[_descriptor().name]
     assert readme.count(f"\n### {heading}\n") == 1
-    assert "   - [Cell tracking](#cell-tracking)\n" in readme
+    # the section sits inside "Review mode", after Nanowells and before Image Browser
+    review_mode = readme.index("\n## Review mode")
+    next_h2 = readme.index("\n## ", review_mode + 1)
+    at = readme.index(f"\n### {heading}\n")
+    assert review_mode < readme.index("\n### Nanowells\n") < at < readme.index("\n### Image Browser\n") < next_h2
+    # and the Contents line is the one directly above Image Browser's
+    assert f"   - [{heading}](#cell-tracking)\n   - [Image Browser](#image-browser)" in readme

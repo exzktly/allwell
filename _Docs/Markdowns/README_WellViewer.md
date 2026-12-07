@@ -8053,9 +8053,9 @@ timepoint (scores and labels only, no images or paths) to share.
 The **Tracking** page, in the **Assays** group of the rail beside Nanowells and smFISH, explores the cell tracks that
 Analyze writes when **Track cells** is ticked (see *11. Track cells* under Analyze mode). A track is one cell followed from
 timepoint to timepoint, and the page reads the track files each analysed well holds in the dataset's `out/tracks/` folder.
-Its views are **Traces**, **Lineage**, **Divisions**, **Motility** and **Table**, and it acts on the wells selected on the
-plate. A dataset with no tracks opens as an ordinary dataset, and the page then says why it has nothing to show. A build made
-from a profile without the Tracking feature has no such page.
+It acts on the wells selected on the plate, or on the active groups in replicate mode, and its view tabs are **Traces**,
+**Lineage**, **Divisions**, **Motility** and **Table**. A dataset with no tracks opens as an ordinary dataset, and the page
+says why it has nothing to show.
 
 ### Image Browser
 

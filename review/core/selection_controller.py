@@ -354,7 +354,8 @@ PLOTTING_TABS = frozenset({
 #: ``selected_wells``, which is empty in passive rep-mode); without this they
 #: fall back to first/all wells. Nanowells draws ``plot_group_well_lists``, the
 #: same active set; left out, its plate was painted empty in rep-mode while the
-#: figure drew the visible sets, and a click could not toggle a solo well.
+#: figure drew the visible sets, and a click could not toggle a solo well. Tracking reads
+#: ``plot_group_well_lists`` as well (its cell scope and its groups), so it needs the same active set for the same reason.
 _EXTRA_REP_MIRROR_TABS = frozenset({"Spatial", "Multivariate", "Nanowells", "Tracking"})
 
 #: Per-well tabs whose figure follows the replicate-mode active set and so must
@@ -366,7 +367,7 @@ _GROUP_EDIT_FOLLOWERS = ("Cell Browser", "Spatial", "Multivariate", "Nanowells",
 def _rep_mirror_tabs(ctx) -> frozenset[str]:
     """The tabs whose plate mirrors the replicate-mode active set.
 
-    Every Plotting leaf plus the two per-well tabs above. **Read from the
+    Every Plotting leaf plus the per-well tabs above. **Read from the
     feature registry**, not from a list written when there were five leaves:
     Response Curves was added to Plotting and to no roster here, so on that tab
     in rep-mode the plate painted no wells at all — ``setSelectedWellIds([])``,

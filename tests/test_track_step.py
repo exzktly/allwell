@@ -196,23 +196,26 @@ def test_a_stack_over_the_limit_is_refused_with_both_sizes(tmp_path, monkeypatch
     in_zip = zip_of(tmp_path / "big.zip", members_in)
     out_zip = zip_of(tmp_path / "big_out.zip", members_out)
     frames = frames_of(in_zip, out_zip)
-    assert trk.field_memory_bytes(2, shape, 2) == 216_000_000
+    assert trk.field_memory_bytes(2, shape, 2) == 360_000_000
     # Nothing is decoded before the refusal.
     monkeypatch.setattr(tifffile, "imread", lambda *a, **k: pytest.fail("a pixel was read before the refusal"))
     with pytest.raises(trk.FieldSkipped) as err:
         trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=100_000_000)
     assert str(err.value) == (
-        "the field's stacks need 0.2 GB and the limit here is 0.1 GB (ALLWELL_TRACK_MAX_STACK_GB)"
+        "the field's stacks need 0.3 GB and the limit here is 0.1 GB (ALLWELL_TRACK_MAX_STACK_GB)"
     )
     # One byte over and the limit itself both decide: a limit equal to the need reads the field.
     monkeypatch.undo()
-    stacks = trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=216_000_000)
+    stacks = trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=360_000_000)
     assert stacks.labels.shape == (2, 3000, 3000)
 
 
-def test_the_memory_a_field_needs_counts_both_stacks_raw_and_corrected():
-    assert trk.field_memory_bytes(2, SHAPE, 2) == 2 * 2 * 20 * (4 + 2) == 480
-    assert trk.field_memory_bytes(3, (10, 10), 4) == 2 * 3 * 100 * 8 == 4800
+def test_the_memory_a_field_needs_counts_both_stacks_and_what_track_adds():
+    # raw and corrected label (4 B) and image stacks, plus Trackastra's zeros_like(masks) (4 B) and float32 copy
+    # of the images (4 B), per pixel per frame
+    assert trk.field_memory_bytes(2, SHAPE, 2) == 2 * 20 * (2 * (4 + 2) + 4 + 4) == 800
+    assert trk.field_memory_bytes(3, (10, 10), 4) == 3 * 100 * (2 * (4 + 4) + 8) == 7200
+    assert trk.field_memory_bytes(1, (1, 1), 1) == 2 * 5 + 8
 
 
 def test_the_limit_is_the_smaller_of_the_setting_and_half_the_memory(monkeypatch):
@@ -808,7 +811,7 @@ def test_the_memory_a_field_needs_uses_the_widest_raw_frame(tmp_path):
     )
     frames = frames_of(in_zip, out_zip)
     need = trk.field_memory_bytes(2, SHAPE, 2)
-    assert need == 480
+    assert need == 800
     with pytest.raises(trk.FieldSkipped):
         trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=need - 1)
     assert trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=need).labels.shape == (2, *SHAPE)
@@ -832,6 +835,26 @@ def put(root, relative: str, data: bytes = b"w"):
     return path
 
 
+#: The three files Trackastra's ``from_pretrained`` / ``from_folder`` read from a model's folder.
+REQUIRED_FILES = ("config.yaml", "model.pt", "train_config.yaml")
+
+
+def model_files(name: str, model: bytes | None = None) -> list[tuple[str, bytes]]:
+    """The three files of a complete model folder, as ``(relative path, bytes)``."""
+    return [
+        ("config.yaml", b"config"),
+        ("model.pt", f"weights of {name}".encode() if model is None else model),
+        ("train_config.yaml", b"train"),
+    ]
+
+
+def put_model(root, name: str, model: bytes | None = None):
+    """A complete model folder under *root*; returns it."""
+    for relative, data in model_files(name, model):
+        put(root, f"{name}/{relative}", data)
+    return root / name
+
+
 def test_weights_path_refuses_an_empty_folder(weights):
     (weights / "general_2d").mkdir(parents=True)
     with pytest.raises(trk.TrackingUnavailable) as err:
@@ -853,11 +876,40 @@ def test_weights_path_refuses_a_missing_folder_and_creates_nothing(weights):
 
 
 def test_weights_path_returns_the_model_s_folder(weights):
-    put(weights, "general_2d/model.pt")
+    put_model(weights, "general_2d")
     assert trk.weights_path("general_2d") == weights / "general_2d"
-    # A file at any depth counts, and the other model's folder is its own question.
+    # Files beyond the three are allowed at any depth, and the other model's folder is its own question.
+    put_model(weights, "ctc")
     put(weights, "ctc/a/b/c.bin")
     assert trk.weights_path("ctc") == weights / "ctc"
+
+
+@pytest.mark.parametrize("missing", REQUIRED_FILES)
+def test_weights_path_refuses_a_folder_that_lacks_one_of_the_three_files(weights, missing):
+    """``from_pretrained`` skips its download for an existing folder and then reads all three files, so a folder
+    with only some of them (an interrupted download) would fail at the first tracked well with a
+    ``FileNotFoundError``."""
+    folder = put_model(weights, "general_2d")
+    (folder / missing).unlink()
+    put(weights, "general_2d/extra.bin")  # a file is there, so the folder is not "empty"
+    with pytest.raises(trk.TrackingUnavailable) as err:
+        trk.weights_path("general_2d")
+    assert str(err.value) == (
+        f"weights for general_2d are not on this host: run Bootstrap "
+        f"(the folder {folder} lacks {missing}; delete it)"
+    )
+
+
+def test_a_required_file_must_be_a_file_in_the_model_s_own_folder(weights):
+    folder = put_model(weights, "general_2d")
+    (folder / "model.pt").unlink()
+    put(weights, "general_2d/sub/model.pt")  # a file of that name deeper down is not the one Trackastra reads
+    with pytest.raises(trk.TrackingUnavailable, match="lacks model.pt"):
+        trk.weights_path("general_2d")
+    (folder / "sub" / "model.pt").unlink()
+    (folder / "model.pt").mkdir()  # nor is a folder
+    with pytest.raises(trk.TrackingUnavailable, match="lacks model.pt"):
+        trk.weights_path("general_2d")
 
 
 def test_weights_path_refuses_an_unknown_model_with_a_value_error(weights):
@@ -869,7 +921,7 @@ def test_weights_path_refuses_an_unknown_model_with_a_value_error(weights):
 def test_weights_path_imports_nothing_heavy(weights, monkeypatch):
     import sys
 
-    put(weights, "general_2d/model.pt")
+    put_model(weights, "general_2d")
     for name in ("trackastra", "torch"):
         monkeypatch.setitem(sys.modules, name, None)  # an import of either now raises ImportError
     assert trk.weights_path("general_2d") == weights / "general_2d"
@@ -894,7 +946,7 @@ def _expected_hash(files: list[tuple[str, bytes]]) -> str:
     import hashlib
 
     h = hashlib.sha256()
-    for relative, data in files:
+    for relative, data in sorted(files):  # the rule: ascending order of the POSIX relative path string
         name = relative.encode()
         h.update(f"{len(name)}\n".encode() + name + f"\n{len(data)}\n".encode() + data)
     return h.hexdigest()[:20]
@@ -902,7 +954,7 @@ def _expected_hash(files: list[tuple[str, bytes]]) -> str:
 
 def test_the_weights_hash_reads_names_sizes_and_bytes(weights, tmp_path, monkeypatch):
     # "a.txt" sorts before "a/b" as a POSIX path string but after it as a tuple of parts: the rule is the string.
-    files = [("a.txt", b"first"), ("a/b", b"nested!"), ("z.bin", b"")]
+    files = [("a.txt", b"first"), ("a/b", b"nested!"), ("z.bin", b"")] + model_files("general_2d")
     for relative, data in files:
         put(weights, f"general_2d/{relative}", data)
     expected = _expected_hash(files)
@@ -943,7 +995,7 @@ def stand_in(monkeypatch):
             calls.append((name, device, download_dir))
             state["existed"].append((Path(download_dir) / name).exists())
             if state["write"]:
-                put(Path(download_dir), f"{name}/model.pt", f"weights of {name}".encode())
+                put_model(Path(download_dir), name)
 
     package = types.ModuleType("trackastra")
     model = types.ModuleType("trackastra.model")
@@ -958,8 +1010,8 @@ def test_fetch_weights_downloads_into_the_root_and_returns_each_hash(weights, st
     calls, _state = stand_in
     result = trk.fetch_weights()
     assert calls == [("general_2d", "cpu", str(weights)), ("ctc", "cpu", str(weights))]
-    assert result == {"general_2d": _expected_hash([("model.pt", b"weights of general_2d")]),
-                      "ctc": _expected_hash([("model.pt", b"weights of ctc")])}
+    assert result == {"general_2d": _expected_hash(model_files("general_2d")),
+                      "ctc": _expected_hash(model_files("ctc"))}
     assert list(result) == list(trk.MODELS)
 
 
@@ -998,9 +1050,11 @@ def test_only_fetch_weights_may_download():
 def test_the_hash_cannot_be_forged_by_a_file_name(weights, monkeypatch, tmp_path):
     """Two folders whose naive ``name\\nsize\\ndata`` streams are the same bytes: one file ``p`` holding
     ``q\\n0\\n`` and one file named ``p\\n4\\nq`` holding nothing."""
+    put_model(weights, "general_2d")
     put(weights, "general_2d/p", b"q\n0\n")
     first = trk.weights_hash("general_2d")
     other = tmp_path / "other"
+    put_model(other, "general_2d")
     put(other, "general_2d/p\n4\nq", b"")
     monkeypatch.setenv(trk.WEIGHTS_ENV, str(other))
     assert trk.weights_hash("general_2d") != first
@@ -1011,9 +1065,9 @@ def test_a_dot_file_is_not_a_weight(weights):
         put(weights, f"general_2d/{hidden}")
     with pytest.raises(trk.TrackingUnavailable):
         trk.weights_path("general_2d")
-    put(weights, "general_2d/model.pt", b"real")
+    put_model(weights, "general_2d", b"real")
     before = trk.weights_hash("general_2d")
-    assert before == _expected_hash([("model.pt", b"real")])
+    assert before == _expected_hash(model_files("general_2d", b"real"))
     put(weights, "general_2d/.DS_Store", b"changed")
     put(weights, ".partial2/x", b"y")
     assert trk.weights_hash("general_2d") == before
@@ -1022,21 +1076,22 @@ def test_a_dot_file_is_not_a_weight(weights):
 def test_a_linked_sub_folder_s_files_are_included(weights, tmp_path):
     target = tmp_path / "shared"
     put(target, "w.bin", b"linked")
-    (weights / "general_2d").mkdir(parents=True)
+    put_model(weights, "general_2d")
     try:
         (weights / "general_2d" / "link").symlink_to(target, target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("symbolic links are not available here")
     assert trk.weights_path("general_2d") == weights / "general_2d"
-    assert trk.weights_hash("general_2d") == _expected_hash([("link/w.bin", b"linked")])
+    linked = [("link/w.bin", b"linked")] + model_files("general_2d")
+    assert trk.weights_hash("general_2d") == _expected_hash(linked)
     # A link back up the tree ends the walk instead of repeating for ever.
     (target / "back").symlink_to(weights / "general_2d", target_is_directory=True)
-    assert trk.weights_hash("general_2d") == _expected_hash([("link/w.bin", b"linked")])
+    assert trk.weights_hash("general_2d") == _expected_hash(linked)
 
 
 def test_a_complete_model_is_not_downloaded_again(weights, stand_in):
     calls, _state = stand_in
-    put(weights, "general_2d/model.pt", b"already here")
+    put_model(weights, "general_2d", b"already here")
     before = trk.weights_hash("general_2d")
     result = trk.fetch_weights()
     assert [c[0] for c in calls] == ["ctc"]
@@ -1051,8 +1106,16 @@ def test_an_empty_model_folder_is_removed_before_the_download(weights, stand_in)
     result = trk.fetch_weights(["general_2d"])
     assert state["existed"] == [False]  # the folder was gone when the downloader was asked
     assert [c[0] for c in calls] == ["general_2d"]
-    assert result == {"general_2d": _expected_hash([("model.pt", b"weights of general_2d")])}
+    assert result == {"general_2d": _expected_hash(model_files("general_2d"))}
     assert not (weights / "general_2d" / "stale").exists()
+
+
+def test_a_partly_downloaded_model_folder_is_removed_and_fetched_again(weights, stand_in):
+    calls, state = stand_in
+    put(weights, "general_2d/model.pt", b"half a download")  # one file of three: not "empty", not complete
+    result = trk.fetch_weights(["general_2d"])
+    assert state["existed"] == [False] and [c[0] for c in calls] == ["general_2d"]
+    assert result == {"general_2d": _expected_hash(model_files("general_2d"))}
 
 
 # ── the command line (A4) ────────────────────────────────────────────────────
@@ -1086,8 +1149,8 @@ def test_fetch_weights_command_prints_the_root_and_each_hash(weights, stand_in, 
     assert trk.main(["--fetch_weights"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out == [f"weights folder: {weights}",
-                   f"general_2d: {_expected_hash([('model.pt', b'weights of general_2d')])}",
-                   f"ctc: {_expected_hash([('model.pt', b'weights of ctc')])}"]
+                   f"general_2d: {_expected_hash(model_files('general_2d'))}",
+                   f"ctc: {_expected_hash(model_files('ctc'))}"]
 
 
 def test_fetch_weights_command_exits_1_with_the_reason_when_a_model_is_missing(weights, stand_in, capsys):
@@ -1541,26 +1604,28 @@ def test_a_graph_is_read_by_time_and_label_never_by_node_order():
     assert sorted((a, b, c, d) for a, b, c, d, _ in rows_of(again)) == [(0, 5, 1, 2), (0, 5, 1, 9), (1, 2, 2, 4)]
 
 
-def test_an_edge_s_weight_falls_back_to_the_later_node():
-    nodes = {
-        1: {"time": 0, "label": 1},
-        2: {"time": 1, "label": 1, "weight": 0.1},
-        3: {"time": 1, "label": 2, "weight": 0.4},
-        4: {"time": 1, "label": 3},
+def _constant_weight_nodes():
+    # Trackastra 0.5.3 gives every node weight 1 (tracking/tracking.py): it is not a score
+    return {
+        1: {"time": 0, "label": 1, "weight": 1},
+        2: {"time": 1, "label": 1, "weight": 1},
+        3: {"time": 1, "label": 2, "weight": 1},
     }
-    graph = FakeGraph(nodes, [(1, 2, {"weight": 0.9}), (1, 3, {}), (1, 4, {})])
+
+
+def test_an_edge_s_weight_is_its_own_and_a_missing_one_is_nan_never_the_node_s():
+    graph = FakeGraph(_constant_weight_nodes(), [(1, 2, {"weight": 0.9}), (1, 3, {})])
     weights = trk.graph_to_edges(graph)["weight"].tolist()
-    assert weights[:2] == [0.9, 0.4] and np.isnan(weights[2])
+    assert weights[0] == 0.9 and np.isnan(weights[1])  # a node-weight fallback would give 1.0
     # the same through a real networkx graph, which stores an edge's attributes the way the stand-in does
     nx = pytest.importorskip("networkx")
     real = nx.DiGraph()
-    for node, attrs in nodes.items():
+    for node, attrs in _constant_weight_nodes().items():
         real.add_node(node, **attrs)
     real.add_edge(1, 2, weight=0.9)
     real.add_edge(1, 3)
-    real.add_edge(1, 4)
     again = trk.graph_to_edges(real)["weight"].tolist()
-    assert again[:2] == [0.9, 0.4] and np.isnan(again[2])
+    assert again[0] == 0.9 and np.isnan(again[1])
 
 
 def test_a_graph_with_no_edges_is_an_empty_edge_table():
@@ -1673,7 +1738,7 @@ def linker(weights, monkeypatch):
     import sys
     import types
 
-    put(weights, "general_2d/model.pt")
+    put_model(weights, "general_2d")
     monkeypatch.setattr(trk, "_LOADED_MODELS", {})
     constructions: list[tuple] = []
     tracks: list[tuple] = []
@@ -1683,7 +1748,7 @@ def linker(weights, monkeypatch):
         def track(self, images, labels, mode="greedy"):
             tracks.append((images, labels, mode))
             graph = FakeGraph(
-                {1: {"time": 0, "label": 3, "weight": 0.6}, 2: {"time": 1, "label": 8, "weight": 0.6}},
+                {1: {"time": 0, "label": 3, "weight": 1}, 2: {"time": 1, "label": 8, "weight": 1}},
                 [(1, 2, {"weight": 0.75})],
             )
             return graph, labels
@@ -1700,6 +1765,7 @@ def linker(weights, monkeypatch):
     model = types.ModuleType("trackastra.model")
     model.Trackastra = Trackastra
     package.model = model
+    monkeypatch.setitem(sys.modules, "motile", types.ModuleType("motile"))
     monkeypatch.setitem(sys.modules, "torch", torch)
     monkeypatch.setitem(sys.modules, "trackastra", package)
     monkeypatch.setitem(sys.modules, "trackastra.model", model)
@@ -1727,20 +1793,27 @@ def test_link_stack_resolves_auto_to_the_device_torch_reports(linker):
 
 def test_link_stack_asks_for_weights_before_importing_trackastra(weights, monkeypatch):
     import sys
-    import types
 
     (weights / "general_2d").mkdir(parents=True)  # an empty folder holds no weights
+    imported: list[str] = []
 
-    class Explodes(types.ModuleType):
-        def __getattr__(self, name):
-            raise AssertionError(f"trackastra was touched ({name}) before the weights were checked")
+    class Recorder:
+        """A ``sys.meta_path`` finder that records an import of torch or trackastra and finds nothing."""
 
-    monkeypatch.setitem(sys.modules, "trackastra", Explodes("trackastra"))
-    monkeypatch.setitem(sys.modules, "trackastra.model", Explodes("trackastra.model"))
-    monkeypatch.setitem(sys.modules, "torch", Explodes("torch"))
+        @staticmethod
+        def find_spec(name, path=None, target=None):
+            if name.split(".")[0] in ("torch", "trackastra", "motile"):
+                imported.append(name)
+            return None
+
+    for name in [n for n in sys.modules if n.split(".")[0] in ("torch", "trackastra", "motile")]:
+        monkeypatch.delitem(sys.modules, name)  # so that an import has to go through the finders
+    monkeypatch.setattr(sys, "meta_path", [Recorder, *sys.meta_path])
+    arrays = (np.zeros((1, 2, 2)), np.zeros((1, 2, 2), np.int32))
     with pytest.raises(trk.TrackingUnavailable) as err:
-        trk.link_stack(np.zeros((1, 2, 2)), np.zeros((1, 2, 2), np.int32), mode="greedy", model="general_2d")
+        trk.link_stack(*arrays, mode="ilp", model="general_2d")
     assert str(err.value).startswith("weights for general_2d are not on this host: run Bootstrap")
+    assert imported == []
 
 
 @pytest.mark.parametrize("name", ["torch", "trackastra"])
@@ -1755,6 +1828,33 @@ def test_a_package_that_cannot_be_imported_is_tracking_unavailable(linker, monke
     assert str(err.value) == f"the tracking environment cannot import {name}: run Bootstrap"
 
 
+def test_ilp_without_motile_is_tracking_unavailable_and_greedy_does_not_need_it(linker, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "motile", None)  # an import now raises ImportError
+    arrays = (np.zeros((1, 2, 2)), np.zeros((1, 2, 2), np.int32))
+    with pytest.raises(trk.TrackingUnavailable) as err:
+        trk.link_stack(*arrays, mode="ilp", model="general_2d", device="cpu")
+    assert str(err.value) == "the tracking environment cannot import motile (needed for mode ilp): run Bootstrap"
+    assert linker[0] == []  # nothing was loaded
+    assert len(trk.link_stack(*arrays, mode="greedy", model="general_2d", device="cpu")) == 1
+
+
+@pytest.mark.parametrize("has_gpu", [False, True])
+def test_cuda_is_refused_on_a_host_without_a_gpu(linker, has_gpu):
+    constructions, _tracks, cuda = linker
+    cuda[0] = has_gpu
+    arrays = (np.zeros((1, 2, 2)), np.zeros((1, 2, 2), np.int32))
+    if has_gpu:
+        trk.link_stack(*arrays, mode="greedy", model="general_2d", device="cuda")
+        assert [c[1] for c in constructions] == ["cuda"]
+        return
+    with pytest.raises(trk.TrackingUnavailable) as err:
+        trk.link_stack(*arrays, mode="greedy", model="general_2d", device="cuda")
+    assert str(err.value) == "cuda was asked for but this host has no usable GPU"
+    assert constructions == []  # no model was loaded under a device it would not run on
+
+
 def test_an_unknown_mode_is_refused_before_anything_is_imported(monkeypatch):
     import sys
 
@@ -1767,11 +1867,14 @@ def test_an_unknown_mode_is_refused_before_anything_is_imported(monkeypatch):
         trk.link_stack(*arrays, mode="greedy", model="general_2d", device="tpu")
 
 
-def test_link_stack_links_synthetic_discs_with_the_real_trackastra():
-    """Needs Trackastra, Torch and weights on this host (a bootstrapped one): skips everywhere else. The frames
-    are this test's own; A5's self-test frames are not built yet."""
+@pytest.mark.parametrize("mode", ["greedy", "ilp"])
+def test_link_stack_links_synthetic_discs_with_the_real_trackastra(mode):
+    """Needs Trackastra, Torch and weights on this host (a bootstrapped one), and motile for ``ilp``: skips
+    everywhere else, with the reason. The frames are this test's own; A5's self-test frames are not built yet."""
     pytest.importorskip("torch")
     pytest.importorskip("trackastra")
+    if mode == "ilp":
+        pytest.importorskip("motile")
     try:
         trk.weights_path("general_2d")
     except trk.TrackingUnavailable as err:
@@ -1786,6 +1889,30 @@ def test_link_stack_links_synthetic_discs_with_the_real_trackastra():
         frames.append(labels)
     labels = np.stack(frames)
     images = (labels > 0).astype(np.float32) * 100
-    got = trk.link_stack(images, labels, mode="greedy", model="general_2d", device="cpu")
+    try:
+        got = trk.link_stack(images, labels, mode=mode, model="general_2d", device="cpu")
+    except (FileNotFoundError, trk.TrackingUnavailable) as err:  # a malformed weights folder, or a broken solver
+        pytest.skip(f"this host's tracking install is not usable: {err}")
     pairs = sorted(tuple(int(v) for v in row) for row in got[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
     assert pairs == [(0, 1, 1, 1), (0, 2, 1, 2), (0, 3, 1, 3)]
+
+
+def test_unsorted_cell_ids_are_read_as_the_sorted_set_they_are():
+    # a caller that passes ids in label-image order would otherwise get rows (and a lookup) in the wrong order
+    table = edges([(0, 2, 1, 3, 0.5)])
+    links = trk.edges_to_links(table, [np.array([5, 2, 9]), np.array([3, 1])], ["T1", "T2"], "A")
+    assert links["nucleus_id"].tolist() == [2, 5, 9, 1, 3]
+    assert links["prev_nucleus_id"].isna().tolist() == [True, True, True, True, False]
+    assert int(links["prev_nucleus_id"].iloc[4]) == 2
+    assert links["timepoint"].tolist() == ["T1", "T1", "T1", "T2", "T2"]
+
+
+def test_a_cell_id_listed_twice_in_a_frame_is_one_cell():
+    links = trk.edges_to_links(edges([]), [np.array([4, 4, 1])], ["T1"], "A")
+    assert links["nucleus_id"].tolist() == [1, 4]
+
+
+@pytest.mark.parametrize("bad", [0, -4])
+def test_a_cell_id_that_is_not_positive_is_refused(bad):
+    with pytest.raises(tt.TrackFormatError, match=rf"frame T2 of field 'A' lists the cell id {bad}"):
+        trk.edges_to_links(edges([]), [np.array([1]), np.array([bad, 2])], ["T1", "T2"], "A")

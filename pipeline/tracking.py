@@ -439,9 +439,12 @@ def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, 
 
 
 def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize: int) -> int:
-    """What a field's stacks need: the label and image stacks, each held raw and drift-corrected."""
+    """What a field's arrays need at their peak: the label and image stacks, each held raw and drift-corrected,
+    plus what ``Trackastra.track`` allocates on top of the arrays it is given (Trackastra 0.5.3): an
+    ``np.zeros_like`` of the label stack (``int32``, 4 bytes a pixel; ``utils.py`` ``graph_to_ctc`` via
+    ``model_api.py``) and a ``float32`` copy of the image stack (4 bytes a pixel; ``utils/utils.py``)."""
     rows, cols = shape_px
-    return 2 * n_frames * rows * cols * (4 + image_itemsize)
+    return n_frames * rows * cols * (2 * (4 + image_itemsize) + 4 + 4)
 
 
 def stack_limit_bytes() -> int:
@@ -831,6 +834,12 @@ def weights_root() -> Path:
     return Path(os.path.expanduser(raw if raw.strip() else WEIGHTS_DIR))
 
 
+#: The files ``Trackastra.from_pretrained`` reads from a model's folder (``model_api.py`` ``from_folder`` and
+#: ``model.py`` ``from_folder``); it skips its download when the folder exists, so a folder without all three
+#: would fail at the first tracked well.
+REQUIRED_WEIGHT_FILES: tuple[str, ...] = ("config.yaml", "model.pt", "train_config.yaml")
+
+
 def _weight_files(folder: Path) -> list[tuple[str, Path]]:
     """Each regular file under *folder* at any depth, as ``(POSIX relative path, path)`` in ascending path order.
 
@@ -855,21 +864,25 @@ def _weight_files(folder: Path) -> list[tuple[str, Path]]:
 
 
 def weights_path(model: str) -> Path:
-    """The folder of *model*'s weights, which must hold at least one regular file at any depth (see
-    :func:`_weight_files` for what counts).
+    """The folder of *model*'s weights, which must hold each of :data:`REQUIRED_WEIGHT_FILES` as a regular file
+    directly inside it (see :func:`_weight_files` for what else counts as a weight).
 
-    Raises ``ValueError`` for a model not in :data:`MODELS` and :class:`TrackingUnavailable` for a missing or
-    empty folder; for an empty one the message names the folder, which :func:`fetch_weights` removes before it
-    downloads (Trackastra skips its download when the folder exists, so an empty one would never fill).
-    Creates nothing and imports nothing heavy.
+    Raises ``ValueError`` for a model not in :data:`MODELS` and :class:`TrackingUnavailable` for a missing,
+    empty or incomplete folder; for the last two the message names the folder (and the files it lacks), which
+    :func:`fetch_weights` removes before it downloads (Trackastra skips its download when the folder exists, so an
+    empty or half-filled one would never be completed). Creates nothing and imports nothing heavy.
     """
     if model not in MODELS:
         raise ValueError(f"unknown tracking model {model!r}; the models are {', '.join(MODELS)}")
     folder = weights_root() / model
-    if folder.is_dir() and _weight_files(folder):
+    present = folder.is_dir() and bool(_weight_files(folder))
+    lacking = [n for n in REQUIRED_WEIGHT_FILES if not (folder / n).is_file()]
+    if present and not lacking:
         return folder
     said = f"weights for {model} are not on this host: run Bootstrap"
-    if folder.is_dir():
+    if present:
+        said += f" (the folder {folder} lacks {', '.join(lacking)}; delete it)"
+    elif folder.is_dir():
         said += f" (the folder {folder} holds no weights; delete it)"
     raise TrackingUnavailable(said)
 
@@ -925,17 +938,13 @@ DEVICES: tuple[str, ...] = ("auto", "cpu", "cuda")
 _LOADED_MODELS: dict[tuple[str, str], object] = {}
 
 
-def _node_weight(graph, node) -> float:
-    value = graph.nodes[node].get("weight")
-    return float("nan") if value is None else float(value)
-
-
 def graph_to_edges(graph) -> pd.DataFrame:
     """The edge table of the graph ``model.track`` returns.
 
     Each graph edge ``(u, v)`` becomes ``t_prev`` / ``id_prev`` from node *u*'s ``time`` and ``label`` attributes
     and ``t_next`` / ``id_next`` from node *v*'s; node ids and node order are never used. ``weight`` is the
-    edge's own ``weight`` attribute when it has one, else node *v*'s, else NaN. Raises
+    edge's own ``weight`` attribute (Trackastra puts the link probability there; its nodes all carry a constant
+    ``weight`` of 1, which is not a score and is never read), else NaN. Raises
     :class:`pipeline.track_tables.TrackFormatError` for an edge that does not run forward in time.
     """
     rows = []
@@ -948,7 +957,7 @@ def graph_to_edges(graph) -> pd.DataFrame:
                 f"(label {id_next}), which does not run forward in time"
             )
         weight = data.get("weight")
-        rows.append((t_prev, id_prev, t_next, id_next, _node_weight(graph, v) if weight is None else float(weight)))
+        rows.append((t_prev, id_prev, t_next, id_next, float("nan") if weight is None else float(weight)))
     if not rows:
         return _empty_edges()
     return pd.DataFrame(rows, columns=list(EDGE_COLUMNS)).astype(
@@ -979,6 +988,18 @@ def link_stack(images: np.ndarray, labels: np.ndarray, *, mode: str, model: str,
         from trackastra.model import Trackastra
     except ImportError as err:
         raise TrackingUnavailable("the tracking environment cannot import trackastra: run Bootstrap") from err
+    if mode == "ilp":
+        # model.track imports trackastra.tracking.ilp only for this mode, and that imports motile (and through it
+        # ilpy and the SCIP solver); without this the failure would escape as a bare ModuleNotFoundError.
+        try:
+            import motile  # noqa: F401
+        except ImportError as err:
+            raise TrackingUnavailable(
+                "the tracking environment cannot import motile (needed for mode ilp): run Bootstrap"
+            ) from err
+    if device == "cuda" and not torch.cuda.is_available():
+        # Trackastra falls back to the CPU by itself; the cache key and the record would then say cuda.
+        raise TrackingUnavailable("cuda was asked for but this host has no usable GPU")
     if device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
     if (model, device) not in _LOADED_MODELS:
@@ -1002,12 +1023,15 @@ def edges_to_links(
     """
     if len(timepoints) != len(cell_ids):
         raise ValueError(f"{len(cell_ids)} frames of cell ids but {len(timepoints)} timepoints")
-    frames = [np.asarray(ids, dtype=np.int64) for ids in cell_ids]
+    frames = [np.unique(np.asarray(ids, dtype=np.int64)) for ids in cell_ids]
+    for t, ids in enumerate(frames):
+        if len(ids) and ids[0] <= 0:
+            raise tt.TrackFormatError(
+                f"frame {timepoints[t]} of field {fov!r} lists the cell id {int(ids[0])}; cell ids are positive"
+            )
     t_all = np.repeat(np.arange(len(frames), dtype=np.int64), [len(ids) for ids in frames])
     id_all = np.concatenate(frames) if frames else np.empty(0, dtype=np.int64)
     cells = pd.MultiIndex.from_arrays([t_all, id_all])
-    if not cells.is_unique:
-        raise ValueError("a frame lists the same cell id twice")
 
     def locate(side: str) -> np.ndarray:
         found = cells.get_indexer(pd.MultiIndex.from_arrays([edges[f"t_{side}"], edges[f"id_{side}"]]))

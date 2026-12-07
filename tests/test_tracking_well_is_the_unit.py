@@ -219,6 +219,7 @@ ALLOWED = {
     ("lineage_compute.py", "layout_lineage"): "One lineage's geometry: a mother's row among its daughters, a gap step.",
     ("lineage_compute.py", "colour_range"): "The colour limits of one drawn lineage's values; no group is drawn.",
     ("_page_reads.py", "TrackingReads.interval_hours"): "The median interval of one well, for the box's unit only.",
+    ("film_compute.py", "track_window"): "One track's display range over its own frames' pixels; no value is made for a group.",
 }
 
 

@@ -1,4 +1,4 @@
-"""Row J10, the part that needs no viewer: the focus state, ``set_focus`` and ``clear_focus``, and what clears the focus.
+"""Row J10: the focus state, ``set_focus`` and ``clear_focus``, what clears the focus, and the track viewer they show and close.
 
 What is not here, and lands later: picking (a press sent to the canvas), Saved Plots, and every assertion that names
 the track viewer (row K1). The focused lineage's highlight (the artist with ``gid`` ``focus:A01:6`` in the Lineage
@@ -87,6 +87,46 @@ def test_clear_focus_forgets_the_track_the_frame_and_the_drawing(qtbot, tmp_path
     assert "track:A01:6" in _gids(ctx)                # the track itself is still drawn, as every other
 
 
+def test_set_focus_shows_the_viewer_and_reveals_the_inspector_only_when_the_focused_track_changes(
+        qtbot, tmp_path, clean_memo):
+    from review.core import inspector_service
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
+    viewer = ctx.widgets.get("_tr_viewer")
+    assert viewer.focused_track() == ("A01", 6) and viewer.current_timepoint() == "02h30m"
+    assert inspector_service.inspector(ctx).tabWidget("detail") is viewer and inspector_service.is_open(ctx)
+    inspector_service.close(ctx)
+    controller.set_focus(ctx, "A01", 6, timepoint="03h00m")             # the same track again: a redraw, not a new focus
+    assert not inspector_service.is_open(ctx)
+    controller.set_focus(ctx, "A01", 1)
+    assert viewer.focused_track() == ("A01", 1) and inspector_service.is_open(ctx)
+
+
+def test_clear_focus_closes_the_viewer_and_empties_the_detail_tab_it_held(qtbot, tmp_path, clean_memo):
+    from review.core import inspector_service
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    viewer = ctx.widgets.get("_tr_viewer")
+    controller.clear_focus(ctx)
+    assert viewer.focused_track() is None
+    assert inspector_service.inspector(ctx).tabWidget("detail") is None
+
+
+def test_the_viewer_s_clear_focus_button_is_the_controllers_clear_focus(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    viewer = ctx.widgets.get("_tr_viewer")
+    viewer._clear_btn.click()
+    assert (st.focus, st.frame) == (None, None) and viewer.focused_track() is None
+    assert not [g for g in _gids(ctx) if g.startswith("focus")]
+
+
 def test_focus_is_not_a_signal_on_the_bus_and_not_a_focused_cell(qtbot, tmp_path, monkeypatch, clean_memo):
     from PySide6.QtCore import QMetaMethod
 
@@ -148,6 +188,8 @@ def test_selecting_wells_that_leave_the_focused_well_out_clears_the_focus_and_it
     controller.tr_on_selection_changed(ctx)
     assert (st.focus, st.frame) == (None, None)
     assert not [g for g in _gids(ctx) if g.startswith("focus")]
+    viewer = ctx.widgets.get("_tr_viewer")
+    assert viewer.focused_track() is None and viewer.current_cell() is None      # the viewer is closed with the focus
 
 
 def test_loading_a_dataset_clears_the_focus_and_the_frame(qtbot, tmp_path, clean_memo):
@@ -155,8 +197,17 @@ def test_loading_a_dataset_clears_the_focus_and_the_frame(qtbot, tmp_path, clean
 
     ctx, st = _show(qtbot, tmp_path, "A01")
     controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
+    viewer = ctx.widgets.get("_tr_viewer")
+    viewer.pop_out()
+    assert viewer.popped_out()
+    window = viewer._popout
     controller.tr_on_dataset_loaded(ctx)
     assert (st.focus, st.frame) == (None, None)
+    assert viewer.focused_track() is None and viewer.current_cell() is None          # the old dataset's frames are gone
+    assert not viewer.popped_out() and not window.isVisible()
+    from review.core import inspector_service
+
+    assert inspector_service.inspector(ctx).tabWidget("detail") is None
 
 
 # ── picking: row J10's second part ────────────────────────────────────────────────────────────────────────
@@ -223,6 +274,7 @@ def test_a_press_on_a_drawn_track_focuses_it_at_the_vertex_it_hit_and_every_view
     x, y = _vertex_pixels(ctx, st, ("A01", 6), (2.5, 153))            # track 6's second vertex
     _press(ctx, x + 2, y - 1)
     assert st.focus == ("A01", 6) and st.frame == "02h30m"           # not the track's first, 02h00m
+    assert ctx.widgets.get("_tr_viewer").focused_track() == ("A01", 6)   # the click opened the viewer on it
     assert "focus:A01:6" in _gids(ctx)
     controller.set_view(ctx, "lineage")                               # the focus follows the page into Lineage
     assert len(_artists(ctx, "focus:A01:6")) == 1                     # the rails above and below the branch

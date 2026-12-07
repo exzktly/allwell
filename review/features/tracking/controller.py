@@ -24,6 +24,7 @@ from review.features.tracking import (
 from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking import _units_page as units_page
 from review.features.tracking._table_page import plan_table
+from review.features.tracking.viewer_view import TrackViewer
 from review.features.tracking._motility_page import plan_motility
 from review.features.tracking._page_reads import TrackingReads, chosen
 from review.features.tracking.state import VIEWS, TrackingState
@@ -395,6 +396,7 @@ def _draw_motility(ctx, st) -> None:
 
 def _landed(ctx) -> None:
     _call(ctx, "_tr_refresh_controls")
+    _refocus(ctx)
     tr_redraw(ctx)
 
 
@@ -425,7 +427,8 @@ def tr_recompute(ctx) -> None:
         if request != st.request or _page_deleted(ctx):
             return
         st.data, st.bridge = result, None
-        _forget_missing_focus(ctx)
+        if st.refocus is None:                       # a refresh finds its track by its cell, so ids that moved are not "missing"
+            _forget_missing_focus(ctx)
         _landed(ctx)
 
     def failed(message: str) -> None:
@@ -469,6 +472,10 @@ def tr_on_dataset_loaded(ctx) -> None:
     data_dir = ctx.state.dataset.data_dir
     track_store.clear_memo(keep=str(data_dir) if data_dir else None)
     st.request += 1                                  # a collection still running is for the old dataset
+    _drop_focus(ctx)                                 # closes the viewer and its pop-out, which hold the old dataset's frames
+    viewer = _viewer(ctx)
+    if viewer is not None:
+        viewer.forget_images()
     st.adopt(TrackingState())
     if data_dir:
         track_join.report_unreported(ctx)
@@ -542,13 +549,30 @@ def _first_timepoint(st, well: str, track_id: int) -> str | None:
     return str(row["first_timepoint"].iloc[0]) if len(row) else None
 
 
+def _viewer(ctx):
+    """The track viewer when it has been built and still exists, else ``None``."""
+    import shiboken6
+
+    viewer = ctx.widgets.get_or_none("_tr_viewer")
+    return viewer if viewer is not None and shiboken6.isValid(viewer) else None
+
+
 def _drop_focus(ctx) -> None:
-    """Forget the focused track and the frame under the scrubber, without drawing. What closes the track viewer joins
-    here with row K1, so that every way the focus is lost closes it."""
+    """Forget the focused track and the frame under the scrubber, without drawing, and close the track viewer: empty it,
+    and empty the inspector's Detail tab when that tab holds it (another page's Detail tab is never cleared). Every way
+    the focus is lost goes through here."""
     st = _state(ctx)
     st.focus = None
     st.frame = None
     st.restored = False
+    viewer = _viewer(ctx)
+    if viewer is None:
+        return
+    from review.core import inspector_service
+
+    viewer.clear()
+    if ctx.widgets.has(inspector_service.KEY) and inspector_service.inspector(ctx).tabWidget("detail") is viewer:
+        inspector_service.clear_detail(ctx)
 
 
 def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) -> None:
@@ -556,8 +580,9 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     first), then a redraw of the open view, which draws the track last.
 
     Nothing is emitted on ``ctx.bus`` and the app-wide focused cell (``review.core.cell_focus``) is neither read nor
-    written: a focused track is not a focused cell. Selecting the Table's row and showing the track viewer belong to
-    rows J8 and K1.
+    written: a focused track is not a focused cell. The track viewer is shown on the track at that timepoint; the
+    inspector is revealed only when the focused track changed, so a redraw never re-opens an inspector the user closed.
+    Selecting the Table's row belongs to row J8.
     """
     st = _state(ctx)
     if st is None:
@@ -566,6 +591,7 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     st.restored = False
     st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
     tr_redraw(ctx)
+    show_viewer(ctx)
 
 
 def _forget_missing_focus(ctx) -> None:
@@ -610,8 +636,8 @@ def on_press(ctx, event) -> None:
 
 
 def clear_focus(ctx) -> None:
-    """Forget the focused track and redraw. Changing view keeps the focus; selecting wells that leave the focused
-    track's well out, and loading a dataset, clear it."""
+    """Forget the focused track, close the track viewer and redraw. Changing view keeps the focus; selecting wells that
+    leave the focused track's well out, and loading a dataset, clear it."""
     st = _state(ctx)
     if st is None:
         return
@@ -631,3 +657,114 @@ def export_track_table(ctx) -> None:
         ctx.notify.set_status("No track matches the Table's filters, so there is no track table to save.")
     else:
         write_csv_rows(ctx, "tracks", plan.header, plan.rows)
+
+
+# --- The track viewer and the refresh after an edit ------------------------------------------------------------
+
+
+def show_viewer(ctx) -> None:
+    """Show the track viewer on the focused track at ``state.frame``, in the inspector's Detail tab.
+
+    The viewer is made on first use and registered as ``_tr_viewer`` (and its empty edit row as
+    ``_tr_viewer_edit_row``). The inspector is revealed only when the focused track changed since the viewer last showed
+    it, the rule of ``review.features.nanowell.tab_view._detail_tab``: a redraw must not re-open an inspector the user
+    closed. A viewer popped out into its own window is not taken back into the tab.
+    """
+    st = _state(ctx)
+    if st is None or st.focus is None:
+        return
+    from review.core import inspector_service
+
+    viewer = _viewer(ctx)
+    if viewer is None:
+        viewer = TrackViewer(ctx.window, ctx)
+        viewer.hide()
+        viewer.clearRequested.connect(lambda: clear_focus(ctx))
+        ctx.widgets.register("_tr_viewer", viewer)
+        ctx.widgets.register("_tr_viewer_edit_row", viewer.edit_row)
+    well, track_id = st.focus
+    changed = viewer.focused_track() != st.focus
+    viewer.set_track(well, track_id, st.frame)
+    if viewer.focused_track() is None:
+        return                                       # the track is not in the collected data: nothing to show
+    if viewer.popped_out():
+        return
+    inspector_service.show_detail(ctx, viewer, "Track", anchor=ctx.widgets.get_or_none("_tr_card"), fill=True,
+                                  reveal=changed)
+
+
+def _cell_of_track(st, well: str, track_id: int) -> tuple | None:
+    """The first cell of *track_id* in the collected *well*, as ``(fov, timepoint, nucleus_id)``, or ``None``."""
+    data = st.data.get(well) if st.data else None
+    cells = getattr(data, "cells", None)
+    if cells is None:
+        return None
+    rows = cells[cells["track_id"] == track_id].sort_values("index")
+    if not len(rows):
+        return None
+    first = rows.iloc[0]
+    return str(first["fov"]), str(first["timepoint"]), int(first["nucleus_id"])
+
+
+def _track_of_cell(st, well: str, cell: tuple) -> int | None:
+    """The ``track_id`` holding *cell* in the collected *well*, or ``None`` when no track does."""
+    data = st.data.get(well) if st.data else None
+    cells = getattr(data, "cells", None)
+    if cells is None or not len(cells):
+        return None
+    from domain.image_identity import normalize_fov
+
+    fov, timepoint, nucleus = cell
+    fovs = cells["fov"].astype(str).map(normalize_fov)          # the table's field is "1", an address's is "001"
+    hit = cells[(fovs == normalize_fov(fov)) & (cells["timepoint"] == timepoint) & (cells["nucleus_id"] == nucleus)]
+    return int(hit.iloc[0]["track_id"]) if len(hit) else None
+
+
+def tr_refresh_well(ctx, well: str) -> None:
+    """Refresh the page after an edit of *well*: every other writer of the edits file ends here, and nothing else
+    refreshes the page.
+
+    Track ids are numbered well-wide in field order, so a cut in one field shifts every id after it, and the focus is held
+    by a cell address ``(fov, timepoint, nucleus_id)`` and never by the id. When the focus is on *well* an anchor cell is
+    taken first (the viewer's current cell when it belongs to the focused track, else the focused track's first cell),
+    then *well* is removed from ``state.data`` and collected again (:func:`tr_recompute`). When that collection lands
+    the track that holds the anchor cell is found in the new rows: the focus moves to it and the viewer is rebuilt
+    (``set_track(well, id, timepoint=<the anchor's>, reload=True)``); when no track holds it (the cell was deleted, or
+    its track was) the focus is cleared, which closes the viewer. A focus on another well is left as it is, and the well
+    is still collected again.
+    """
+    st = _state(ctx)
+    if st is None:
+        return
+    pending, st.refocus = st.refocus, None
+    if pending is not None and pending[0] == well and st.focus is not None and st.focus[0] == well:
+        st.refocus = pending                         # a second edit before the first landed: the anchor is still the first's
+    elif st.focus is not None and st.focus[0] == well:
+        anchor = None
+        viewer = _viewer(ctx)
+        current = viewer.current_cell() if viewer is not None and viewer.focused_track() == st.focus else None
+        if current is not None and _track_of_cell(st, well, current) == st.focus[1]:
+            anchor = tuple(current)
+        else:
+            anchor = _cell_of_track(st, well, st.focus[1])
+        st.refocus = (well, anchor)
+    if st.data is not None:
+        st.data.pop(well, None)
+    tr_recompute(ctx)
+
+
+def _refocus(ctx) -> None:
+    """Finish :func:`tr_refresh_well` once the well's new rows are in ``state.data``."""
+    st = _state(ctx)
+    pending, st.refocus = st.refocus, None
+    if pending is None or st.focus is None or st.focus[0] != pending[0]:
+        return
+    well, anchor = pending
+    track = _track_of_cell(st, well, anchor) if anchor is not None else None
+    if track is None:
+        _drop_focus(ctx)
+        return
+    st.focus, st.frame = (well, track), anchor[1]
+    viewer = _viewer(ctx)
+    if viewer is not None:
+        viewer.set_track(well, track, timepoint=anchor[1], reload=True)

@@ -6,10 +6,11 @@ Qt-free and dataclass only. The page's settings are not written to the dataset's
 values it recognises, so a block written by another version, or edited by hand, cannot put the page in a state its
 controls cannot show.
 
-Four fields are not settings and are left out of ``to_config``: ``data`` (what the last collection returned),
+Seven fields are not settings and are left out of ``to_config``: ``data`` (what the last collection returned),
 ``hits`` (what the last draw left for picking), ``request`` (the collection counter) and ``bridge`` (the
 ``WorkerBridge`` of the collection in flight, kept here so it is not garbage-collected; ``ctx.runtime`` has a fixed
-set of namespaces and Tracking adds none).
+set of namespaces and Tracking adds none), ``summary`` (the status line's sentence), ``restored`` (whether the focus came from a Saved Plot and has not been
+checked yet) and ``refocus`` (a refresh after an edit waiting for its collection).
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ TABLE_STARTS = ("", "first_frame", "born", "after_gap", "appeared")
 TABLE_FATES = ("", "divided", "present_at_end", "before_gap", "left_field", "lost")
 
 #: The fields that are not settings (see the module docstring).
-_NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary", "restored"})
+_NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary", "restored", "refocus"})
 
 
 def _one_of(value, allowed, default):
@@ -111,6 +112,9 @@ class TrackingState:
     #: Whether ``focus`` came from a Saved Plot and has not been checked against a collection yet (it words the notice
     #: when the track is missing); any other way the focus changes clears it.
     restored: bool = False
+    #: A refresh of one well after an edit that is waiting for its collection: ``(well, (fov, timepoint,
+    #: nucleus_id))``, the cell the focused track is found again by (track ids shift across an edit).
+    refocus: tuple | None = None
 
     def to_config(self) -> dict:
         """The settings as JSON types (a pair becomes a two-item list)."""
@@ -167,3 +171,4 @@ class TrackingState:
         self.bridge = None
         self.summary = ""
         self.restored = False
+        self.refocus = None

@@ -553,20 +553,24 @@ def _draw_cursor(ax, cursor_x: float, fx, fy) -> None:
 
 
 def move_cursor(fig, x: float) -> bool:
-    """Move the cursor drawn by :func:`draw_traces` to *x* without redrawing: the line's x, and the ring to the focused
-    line's value there (hidden where the track has none). Returns whether there was a cursor to move; a figure with no
-    cursor (no focus, or a focus the view cannot draw) is left as it is."""
-    found = [(ax, a) for ax in fig.axes for a in ax.lines if a.get_gid() == CURSOR_GID]
-    if not found:
-        return False
-    ax, line = found[0]
-    line.set_xdata([x, x])
-    focus = next((a for a in ax.lines if str(a.get_gid() or "").startswith("focus:")), None)
-    at = _value_at(*focus.get_data(), x) if focus is not None else None
-    for ring in (a for a in ax.lines if a.get_gid() == RING_GID):
-        ring.set_data([x], [np.nan if at is None else at])
-        ring.set_visible(at is not None)
-    return True
+    """Move every cursor drawn by :func:`draw_traces` to *x* without redrawing: each line's x, and each ring to the value
+    of the focused line of its own panel there (hidden where the track has none). A well in two groups is focused in
+    each group's panel, so there can be several. Returns whether there was a cursor to move; a figure with no cursor (no
+    focus, or a focus the view cannot draw) is left as it is."""
+    moved = False
+    for ax in fig.axes:
+        lines = [a for a in ax.lines if a.get_gid() == CURSOR_GID]
+        if not lines:
+            continue
+        moved = True
+        for line in lines:
+            line.set_xdata([x, x])
+        focus = next((a for a in ax.lines if str(a.get_gid() or "").startswith("focus:")), None)
+        at = _value_at(*focus.get_data(), x) if focus is not None else None
+        for ring in (a for a in ax.lines if a.get_gid() == RING_GID):
+            ring.set_data([x], [np.nan if at is None else at])
+            ring.set_visible(at is not None)
+    return moved
 
 
 # --- The Lineage view ------------------------------------------------------------------------------------------

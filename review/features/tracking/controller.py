@@ -283,7 +283,7 @@ def on_frame_changed(ctx, timepoint: str) -> None:
     if st is None:
         return
     st.frame = timepoint
-    if st.view != "traces":
+    if not _page_built(ctx) or _page_deleted(ctx) or st.view != "traces":
         return
     fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
     x = _cursor_x(st)
@@ -323,11 +323,13 @@ def show_track(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> bool:
     ``True`` when it is shown. A cell in no track and a well the page is not about say so on the status line and return
     ``False``; focusing a track never changes the selection."""
     st = _state(ctx)
+    if st is None:
+        return False
     track = track_of(ctx, well, fov, timepoint, nucleus_id)
-    if st is None or track is None:
+    if track is None:
         ctx.notify.set_status("This cell is in no track.")
         return False
-    if well not in {w for g in collect.selection_groups(ctx) for w in g.wells}:
+    if well not in collect.page_wells(ctx):
         ctx.notify.set_status(f"Select {well} on the plate to see its track.")
         return False
     notebook = getattr(ctx.window, "_notebook", None)
@@ -470,6 +472,10 @@ def _landed(ctx) -> None:
     _call(ctx, "_tr_refresh_controls")
     _refocus(ctx)
     tr_redraw(ctx)
+    st = _state(ctx)
+    viewer = _viewer(ctx)
+    if st is not None and st.focus is not None and (viewer is None or viewer.focused_track() != st.focus):
+        show_viewer(ctx)          # a focus set before its well was collected (a Show track from another page)
 
 
 def tr_recompute(ctx) -> None:

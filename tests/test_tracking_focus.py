@@ -160,6 +160,7 @@ def test_set_focus_reads_the_first_timepoint_from_the_focused_well_not_another(q
         first_timepoint=["03h00m" if t == 6 else v for t, v in zip(b01.table["track_id"], b01.table["first_timepoint"])]))
     controller.set_focus(ctx, "B01", 6)
     assert st.frame == "03h00m"                               # A01's track 6 starts at 02h00m
+    assert st.frame == ctx.widgets.get("_tr_viewer").current_timepoint()
     controller.set_focus(ctx, "A01", 6)
     assert st.frame == "02h00m"
 
@@ -565,9 +566,12 @@ def test_the_scrubber_moves_the_cursor_and_the_ring_on_the_focused_line_without_
 
     ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
     assert list(_one(ctx, "cursor").get_xdata()) == [2.0, 2.0]              # the track's first frame
-    redraws = []
+    redraws, repaints = [], []
     monkeypatch.setattr(controller, "tr_redraw", lambda c: redraws.append(1))
+    canvas = ctx.widgets.get("_tr_canvas")
+    monkeypatch.setattr(canvas, "draw_idle", lambda: repaints.append(1))
     viewer._slider.setValue(2)                                                  # the real QSlider
+    assert repaints == [1]                                                      # the canvas is asked to repaint, once
     assert list(_one(ctx, "cursor").get_xdata()) == [3.0, 3.0]
     ring = _one(ctx, "cursor_ring")
     assert (list(ring.get_xdata()), list(ring.get_ydata()), ring.get_visible()) == ([3.0], [163], True)
@@ -633,14 +637,18 @@ def test_the_ring_is_hidden_where_the_track_has_no_value_and_back_where_it_has(q
     assert (ring.get_visible(), list(ring.get_ydata())) == (True, [173])
 
 
-def test_the_lineage_view_shows_the_focus_and_no_cursor(qtbot, tmp_path, clean_memo):
+def test_the_lineage_view_shows_the_focus_and_no_cursor(qtbot, tmp_path, clean_memo, monkeypatch):
     from review.features.tracking import controller
 
     ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
     controller.set_view(ctx, "lineage")
+    moves = []
+    monkeypatch.setattr(controller.renderer, "move_cursor", lambda fig, x: moves.append(x))
     viewer._slider.setValue(2)
+    assert moves == []                                            # nothing is asked to move in the Lineage view
     assert _artists(ctx, "cursor") == [] and _artists(ctx, "cursor_ring") == []
     assert st.frame == "03h00m"                                   # the position is still remembered
+    monkeypatch.undo()
     controller.set_view(ctx, "traces")
     assert list(_one(ctx, "cursor").get_xdata()) == [3.0, 3.0]
 
@@ -704,13 +712,53 @@ def test_the_cursor_x_of_a_timepoint_without_hours_is_its_index_and_an_unknown_t
     assert traces_compute.cursor_x(wd, 6, "T3", x_mode="since_birth") is None
 
 
-def test_track_of_finds_a_cell_s_track_by_the_cell_s_own_address(qtbot, tmp_path, clean_memo):
+def test_track_of_finds_a_cell_s_track_by_its_field_and_timepoint_and_the_field_as_the_join_writes_it(
+        qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01", fovs=("001", "002"))
+    assert controller.track_of(ctx, "A01", "002", "02h30m", 3) == 15       # the same nucleus id in another field
+    assert controller.track_of(ctx, "A01", "001", "00h00m", 3) is None     # nucleus 3 has no cell at that timepoint
+    assert controller.track_of(ctx, "A01", "1", "02h30m", 3) == 6          # "1" is "001" as the join writes it
+    assert controller.track_of(ctx, "A01", "001", "02h30m", "3") == 6
+    assert controller.track_of(ctx, "A01", "001", "02h30m", 99) is None
+
+
+def test_a_well_in_two_groups_has_a_cursor_and_a_ring_in_each_panel_and_the_scrubber_moves_them_all(
+        qtbot, tmp_path, clean_memo):
+    from matplotlib.figure import Figure
+
+    from review.features.tracking import renderer, traces_compute
+
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    groups = [("g1", ["A01"]), ("g2", ["A01"])]
+    data = traces_compute.collect_traces(st.data, groups, x_mode="time", tracks="all", min_steps=0, max_lines=300,
+                                         focus=("A01", 6))
+    fig = Figure()
+    renderer.draw_traces(fig, data, groups, colours={"g1": "#1f77b4", "g2": "#d62728"},
+                         labels=renderer.TraceLabels(x="x", y="y"), options=renderer.TraceOptions(), focus=("A01", 6),
+                         cursor_x=2.0)
+    assert len(fig.axes) == 2
+    assert renderer.move_cursor(fig, 3.0) is True
+    for ax in fig.axes:
+        cursor = next(a for a in ax.lines if a.get_gid() == "cursor")
+        ring = next(a for a in ax.lines if a.get_gid() == "cursor_ring")
+        assert (list(cursor.get_xdata()), list(ring.get_xdata()), list(ring.get_ydata()), ring.get_visible()) == (
+            [3.0, 3.0], [3.0], [163], True)
+
+
+def test_a_focus_set_before_its_well_was_collected_shows_the_viewer_when_the_collection_lands(
+        qtbot, tmp_path, clean_memo):
     from review.features.tracking import controller
 
     ctx, st = _show(qtbot, tmp_path, "A01")
-    assert controller.track_of(ctx, "A01", "001", "02h30m", 3) == 6
-    assert controller.track_of(ctx, "A01", "001", "02h30m", "3") == 6
-    assert controller.track_of(ctx, "A01", "001", "02h30m", 99) is None
+    st.data = {}                                              # as when Show track reaches a page nobody has opened
+    controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
+    assert ctx.widgets.get_or_none("_tr_viewer") is None or ctx.widgets.get("_tr_viewer").focused_track() is None
+    controller.tr_recompute(ctx)
+    qtbot.waitUntil(lambda: st.bridge is None and "A01" in st.data, timeout=10000)
+    viewer = ctx.widgets.get("_tr_viewer")
+    assert (viewer.focused_track(), viewer.current_timepoint(), st.focus) == (("A01", 6), "02h30m", ("A01", 6))
 
 
 def test_show_track_focuses_the_cell_s_track_at_its_timepoint_and_refuses_a_well_that_is_not_selected(

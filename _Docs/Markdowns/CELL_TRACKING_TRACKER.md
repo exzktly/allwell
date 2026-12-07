@@ -1319,7 +1319,7 @@ reason, here and at the site).
 | K3 | *Open in Segmentation* at the current timepoint; `tracking.show_track` service; *Show track* in Scatter's cell viewer | todo | |
 | K4 | Loading off the GUI thread, bounded cache, an abandoned load never paints; missing images named | todo | |
 | K5 | Scrubber and Traces view follow each other | todo | |
-| L1 | The edits file: format, the three operations with per-operation frame checksums, applying them to a link table | done | `tests/test_tracking_edits.py` (56 cases: `test_cut_then_link_ends_linked_and_the_reverse_ends_unlinked`, `test_every_reason_leaves_the_table_exactly_as_it_was`, `test_touched_after_a_cut_is_exactly_the_child_and_its_former_parent`, `test_an_op_on_a_changed_frame_is_stale_and_one_on_an_unchanged_frame_applies`, `test_without_checksums_nothing_is_stale_and_everything_applies`, `test_a_kind_this_version_does_not_know_is_unknown_and_changes_nothing`, `test_the_input_frame_is_not_mutated_and_the_dtypes_are_kept`, `test_the_same_op_applied_twice_applies_once_and_is_reported_the_second_time`, `test_two_ops_on_two_fields_with_the_same_nucleus_id_touch_only_their_own_field`, `test_deleting_a_divisions_mother_leaves_both_daughters_as_new_tracks`) and `tests/test_tracking_edits_file.py` (32 cases: `test_append_then_read_returns_the_same_dictionaries`, `test_the_same_operation_appended_again_is_written_once`, `test_an_operation_of_a_later_version_is_kept_whole_through_append_and_remove`, `test_removing_the_last_operation_keeps_the_file_with_an_empty_list`, `test_a_newer_format_is_refused_by_every_function_and_the_file_is_not_touched`, `test_a_suspended_write_raises_and_writes_nothing`). `tests/test_reset_scopes.py` and `tests/test_review_provenance.py` still pass. Break it seen: applying the list reversed failed `test_cut_then_link_ends_linked_and_the_reverse_ends_unlinked` (`None == ('T2', 7)`); one stale verdict for the whole list failed `test_an_op_on_a_changed_frame_is_stale_and_one_on_an_unchanged_frame_applies` (`stale` held both ids); touching only the child of a cut failed the touched-set test (`('001', 'T2', 5)` missing); rebuilding the file from the three known kinds failed `test_an_operation_of_a_later_version_is_kept_whole_through_append_and_remove` (the `annotate` op gone). Specification choices: a missing or non-mapping `frames` is `REASON_MALFORMED`; `append_ops` raises `ValueError` for an id the file already holds for a different operation and returns only the ids it wrote; the exceptions live in the persistence module; unknown top-level keys of the file are kept on rewrite |
+| L1 | The edits file: format, the three operations with per-operation frame checksums, applying them to a link table | done | `tests/test_tracking_edits.py` (63 cases: `test_cut_then_link_ends_linked_and_the_reverse_ends_unlinked`, `test_every_reason_leaves_the_table_exactly_as_it_was`, `test_touched_after_a_cut_is_exactly_the_child_and_its_former_parent`, `test_an_op_on_a_changed_frame_is_stale_and_one_on_an_unchanged_frame_applies`, `test_without_checksums_nothing_is_stale_and_everything_applies`, `test_a_kind_this_version_does_not_know_is_unknown_and_changes_nothing`, `test_the_input_frame_is_not_mutated_and_the_dtypes_are_kept`, `test_the_same_op_applied_twice_applies_once_and_is_reported_the_second_time`, `test_an_op_whose_frames_miss_one_of_its_two_timepoints_is_malformed_and_never_applied_unchecked`, `test_deleting_a_daughter_frees_its_place_under_the_mother`, `test_two_ops_on_two_fields_with_the_same_nucleus_id_touch_only_their_own_field`, `test_deleting_a_divisions_mother_leaves_both_daughters_as_new_tracks`) and `tests/test_tracking_edits_file.py` (47 cases: `test_append_then_read_returns_the_same_dictionaries`, `test_resending_the_same_operations_with_the_same_ids_writes_them_once`, `test_a_repeated_correction_is_a_new_act_cut_link_cut_ends_unlinked`, `test_link_a_b_then_link_c_b_then_link_a_b_writes_three_ops_and_ends_linked_to_a`, `test_two_unknown_operations_with_different_notes_are_both_kept`, `test_an_id_that_is_not_32_lower_case_hex_digits_raises_and_writes_nothing`, `test_a_numpy_nucleus_id_is_written_as_a_plain_int_and_the_file_is_valid_json`, `test_remove_ops_refuses_a_bare_string_of_ids`, `test_the_folder_is_synced_after_the_replace`, `test_an_operation_of_a_later_version_is_kept_whole_through_append_and_remove`, `test_removing_the_last_operation_keeps_the_file_with_an_empty_list`, `test_a_newer_format_is_refused_by_every_function_and_the_file_is_not_touched`, `test_a_suspended_write_raises_and_writes_nothing`). `tests/test_reset_scopes.py` and `tests/test_review_provenance.py` still pass. Break it seen: applying the list reversed failed `test_cut_then_link_ends_linked_and_the_reverse_ends_unlinked` (`None == ('T2', 7)`); one stale verdict for the whole list failed `test_an_op_on_a_changed_frame_is_stale_and_one_on_an_unchanged_frame_applies` (`stale` held both ids); touching only the child of a cut failed the touched-set test (`('001', 'T2', 5)` missing); rebuilding the file from the three known kinds failed `test_an_operation_of_a_later_version_is_kept_whole_through_append_and_remove` (the `annotate` op gone). Review fixes, each mutation seen: de-duplicating on content failed the cut, link, cut test (`AssertionError`); dropping the frames-cover rule failed the half-frames test (`AssertionError`); dropping the id check, the bare-string check and the directory sync each failed their test; leaving a deleted daughter counted under its mother failed `test_deleting_a_daughter_frees_its_place_under_the_mother` (`AssertionError`); not coercing numpy ids failed with `TypeError: Object of type int64 is not JSON serializable`. Specification choices: a missing or non-mapping `frames`, or one that does not cover every timepoint the operation names, is `REASON_MALFORMED`; `append_ops` returns only the ids it wrote; the exceptions live in the persistence module; unknown top-level keys of the file are kept on rewrite |
 | L2 | `load_well_tracks` applies edits, marks `track_edited`, recomputes the per-track table, and counts edits that no longer apply or are stale | todo | |
 | L3 | Bundle writer: `nuclear.tif`, `labels.tif`, `links.csv`, `bundle.json` for one field | todo | |
 | L4 | The launcher script that runs inside Motile Tracker's environment, and its `--self-check` | todo | calls and the whole script verified §3 |
@@ -6824,13 +6824,21 @@ one's append or removal.
   `child`; `source` and `frames` are the caller's to give and are not
   checked here. The persistence test adds: two operations appended with
   no `id` come back with two different 32-hex ids and a `written_at`
-  each, and a dictionary with no `op` raises and leaves no file. An
-  operation whose `(op, cell or parent and child,
-  frames)` equals one already in the file is not appended a second time, so
-  applying one return twice writes it once. Raises `EditsFormatTooNew`
-  rather than rewrite a newer file.
+  each, and a dictionary with no `op` raises and leaves no file.
+  De-duplication is by `id` only: an operation whose `id` the file already
+  holds with the same content is skipped, so re-sending one return is
+  idempotent; an `id` the file holds with different content raises
+  `ValueError` before anything is written; two operations with different ids
+  are both written whatever their content, because a repeated correction
+  (cut, link, cut again) is a different act each time and the last one must
+  win. Applying one return twice is already refused upstream by the preview
+  (`REASON_NO_LINK`, `REASON_ALREADY`). An `id` that is present must be 32
+  lower-case hex digits (what `uuid4().hex` is), or `ValueError`. A nucleus id
+  that is a numpy integer (any `numbers.Integral`) is written as a plain
+  `int`. Raises `EditsFormatTooNew` rather than rewrite a newer file, and
+  syncs the folder after the replace where the platform allows.
 - `remove_ops(out_dir, well, ids) -> int`: removes the operations with
-  those ids and returns how many it removed; an id not in the file is
+  those ids (an iterable of ids; a bare string raises `TypeError`) and returns how many it removed; an id not in the file is
   ignored. A file left with no operation is kept, with `"ops": []`.
 - Both write through `review.persistence._io.atomic_write_json`, the
   writer every Review file uses, because it honours
@@ -6894,10 +6902,14 @@ it left it:
 1. An `op` that is not one of the three: `unknown`, nothing else happens.
 2. A missing key, or a cell that is not `[str, str, int]`:
    `not_applicable`, `REASON_MALFORMED`.
-3. *Stale:* with `frame_checksums` given, any entry of `frames` whose
+3. *Frames cover the cells:* `frames` must hold an entry for every
+   distinct timepoint of the cells the operation names, or it is
+   `not_applicable`, `REASON_MALFORMED` (whether or not checksums are given),
+   because staleness could not be judged for the rest.
+4. *Stale:* with `frame_checksums` given, any entry of `frames` whose
    value differs from `frame_checksums[(fov, timepoint)]`, or whose frame
    is no longer in the mapping: `stale`.
-4. Otherwise applied or declined:
+5. Otherwise applied or declined:
 
 | Op | Applied as | Declined when (reason constant, exact text) |
 |---|---|---|

@@ -32,11 +32,15 @@ from __future__ import annotations
 
 import copy
 import json
+import numbers
+import os
+import re
 import uuid
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.safe import swallowed
 from pipeline import track_tables
 from review.persistence._io import atomic_write_json
 
@@ -51,6 +55,8 @@ __all__ = [
 ]
 
 EDITS_FORMAT_VERSION = 1
+
+_ID = re.compile(r"[0-9a-f]{32}")  # what uuid.uuid4().hex is
 
 
 class EditsFormatTooNew(Exception):
@@ -121,23 +127,59 @@ def _check_op(op: object) -> None:
             ok = bool(op.get("parent")) and bool(op.get("child"))
     if not ok:
         raise ValueError("an operation needs an op and the cells it addresses")
+    op_id = op.get("id")
+    if op_id is not None and not (isinstance(op_id, str) and _ID.fullmatch(op_id)):
+        raise ValueError(f"an operation's id must be 32 lower-case hex digits, not {op_id!r}")
 
 
-def _same_op_key(op: dict) -> str:
-    """What makes two operations the same one: its kind, the cells it addresses and the frames it was made on."""
-    return json.dumps(
-        [op.get("op"), op.get("cell"), op.get("parent"), op.get("child"), op.get("frames")], sort_keys=True
-    )
+def _plain_cell(value: object) -> object:
+    """A ``[fov, timepoint, nucleus_id]`` with an integral id (``numpy.int64`` included) as a plain ``int``."""
+    if isinstance(value, (list, tuple)) and len(value) == 3:
+        fov, timepoint, nucleus_id = value
+        if isinstance(nucleus_id, numbers.Integral) and not isinstance(nucleus_id, bool):
+            return [fov, timepoint, int(nucleus_id)]
+    return value
+
+
+def _fsync_dir(directory: Path) -> None:
+    """Make the replace itself durable by syncing the folder, where the platform allows (not Windows)."""
+    if os.name == "nt":
+        return
+    fd = None
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+        os.fsync(fd)
+    except OSError:
+        swallowed("track_edits: directory fsync unsupported here")
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _write(path: Path, doc: dict) -> None:
+    atomic_write_json(path, doc)
+    _fsync_dir(path.parent)
+
+
+def _same_op(stored: dict, given: dict) -> bool:
+    """Whether *stored* is *given* as an earlier call wrote it: every key *given* has agrees, and the file
+    holds at most an ``id`` and a ``written_at`` that were filled in for it."""
+    given = json.loads(json.dumps(given))
+    return all(stored.get(k) == v for k, v in given.items()) and set(stored) - set(given) <= {"id", "written_at"}
 
 
 def append_ops(out_dir: Path, well: str, ops: Iterable[dict]) -> list[str]:
     """Append *ops* to the well's file and return the ids written, in order.
 
     A missing ``id`` becomes ``uuid4().hex`` and a missing ``written_at`` the present UTC time to the second with
-    a ``Z``; the caller's dictionaries are not mutated. Raises ``ValueError`` before writing anything when an
-    operation has no string ``op`` or lacks the cells it addresses (or reuses an id the file holds for another
-    operation). An operation whose kind, cells and frames equal one already in the file (or earlier in this call)
-    is not appended again, so applying one return twice writes it once, and its id is not in the result.
+    a ``Z``; the caller's dictionaries are not mutated, and a nucleus id that is a numpy integer is written as a
+    plain ``int``. Raises ``ValueError`` before writing anything when an operation has no string ``op``, lacks the
+    cells it addresses, or has an ``id`` that is not 32 lower-case hex digits.
+
+    De-duplication is by ``id`` only. An operation whose id the file already holds with the same content is
+    skipped (re-sending one return is idempotent) and is not in the result; an id the file holds with different
+    content raises ``ValueError``; two operations with different ids are both written whatever their content,
+    because a repeated correction (cut, link, cut again) is a different act each time.
     Raises :class:`EditsFormatTooNew` rather than rewrite a newer file.
     """
     ops = list(ops)
@@ -146,27 +188,27 @@ def append_ops(out_dir: Path, well: str, ops: Iterable[dict]) -> list[str]:
     path = edits_path(out_dir, well)
     doc = _read_doc(path)
     existing: list[dict] = doc["ops"]
-    seen = {_same_op_key(op) for op in existing}
-    ids = {op.get("id") for op in existing}
+    by_id = {op["id"]: op for op in existing if "id" in op}
     fresh: list[dict] = []
     for op in ops:
-        key = _same_op_key(op)
-        if key in seen:
-            continue
         done = copy.deepcopy(op)
-        if not done.get("id"):
+        for name in ("cell", "parent", "child"):
+            if name in done:
+                done[name] = _plain_cell(done[name])
+        if done.get("id") is None:
             done["id"] = uuid.uuid4().hex
-        if done["id"] in ids:
-            raise ValueError(f"the id {done['id']} is already used by another operation in the file")
+        elif done["id"] in by_id:
+            if _same_op(by_id[done["id"]], done):
+                continue
+            raise ValueError(f"the id {done['id']} is already used by a different operation in the file")
         if not done.get("written_at"):
             done["written_at"] = _now()
-        seen.add(key)
-        ids.add(done["id"])
+        by_id[done["id"]] = done
         fresh.append(done)
     if not fresh:
         return []
     doc["ops"] = existing + fresh
-    atomic_write_json(path, doc)
+    _write(path, doc)
     return [op["id"] for op in fresh]
 
 
@@ -176,6 +218,8 @@ def remove_ops(out_dir: Path, well: str, ids: Iterable[str]) -> int:
     A file left with no operation is kept, with ``"ops": []``. Raises :class:`EditsFormatTooNew` rather than
     rewrite a newer file.
     """
+    if isinstance(ids, (str, bytes)):
+        raise TypeError("ids must be an iterable of operation ids, not a single string")
     wanted = set(ids)
     path = edits_path(out_dir, well)
     doc = _read_doc(path)
@@ -183,5 +227,5 @@ def remove_ops(out_dir: Path, well: str, ids: Iterable[str]) -> int:
     removed = len(doc["ops"]) - len(kept)
     if removed:
         doc["ops"] = kept
-        atomic_write_json(path, doc)
+        _write(path, doc)
     return removed

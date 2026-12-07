@@ -19,6 +19,7 @@ The input frame is never mutated. Pandas only; no Qt, no file access.
 
 from __future__ import annotations
 
+import numbers
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -77,7 +78,7 @@ def _cell(value: object) -> Cell | None:
     fov, timepoint, nucleus_id = value
     if not isinstance(fov, str) or not isinstance(timepoint, str):
         return None
-    if isinstance(nucleus_id, bool) or not isinstance(nucleus_id, (int, np.integer)):
+    if isinstance(nucleus_id, bool) or not isinstance(nucleus_id, numbers.Integral):
         return None
     return (fov, timepoint, int(nucleus_id))
 
@@ -232,7 +233,9 @@ def apply_edits(
             continue
         cells = _cells_of(op)
         frames = _frames(op)
-        if cells is None or frames is None:
+        # every distinct timepoint the operation names must carry a frame digest, or its staleness could not
+        # be judged (decision 8a): an operation that does not cover them is malformed, never applied unchecked
+        if cells is None or frames is None or not {c[1] for c in cells} <= frames.keys():
             not_applicable.append((op_id, REASON_MALFORMED))
             continue
         if frame_checksums is not None and _is_stale(cells, frames, frame_checksums):

@@ -73,17 +73,22 @@ def _with(df, **changes):
     return state
 
 
+def _fr(*cells):
+    """Real frame digests for the timepoints of *cells* (the same text for every field)."""
+    return {c[1]: f"{c[1]}:00000000:100" for c in cells}
+
+
 def _cut(cell, **extra):
-    return {"id": "c" * 32, "op": "cut", "cell": list(cell), "frames": {}, "source": "motile", **extra}
+    return {"id": "c" * 32, "op": "cut", "cell": list(cell), "frames": _fr(cell), "source": "motile", **extra}
 
 
 def _link(parent, child, **extra):
-    return {"id": "e" * 32, "op": "link", "parent": list(parent), "child": list(child), "frames": {},
-            "source": "motile", **extra}
+    return {"id": "e" * 32, "op": "link", "parent": list(parent), "child": list(child),
+            "frames": _fr(parent, child), "source": "motile", **extra}
 
 
 def _delete(cell, **extra):
-    return {"id": "d" * 32, "op": "delete", "cell": list(cell), "frames": {}, "source": "motile", **extra}
+    return {"id": "d" * 32, "op": "delete", "cell": list(cell), "frames": _fr(cell), "source": "motile", **extra}
 
 
 A, B = "a" * 32, "b" * 32
@@ -250,15 +255,19 @@ def test_the_reason_texts_are_the_documented_ones():
 
 
 @pytest.mark.parametrize("op", [
-    {"id": "m" * 32, "op": "cut", "frames": {}},                                              # no cell
+    {"id": "m" * 32, "op": "cut", "frames": {"T3": "T3:00000000:100"}},                       # no cell
     {"id": "m" * 32, "op": "delete", "cell": [F1, "T3", 5]},                                  # no frames
-    {"id": "m" * 32, "op": "link", "parent": [F1, "T1", 5], "frames": {}},                    # no child
-    {"id": "m" * 32, "op": "cut", "cell": [1, "T3", 5], "frames": {}},                        # fov not a str
-    {"id": "m" * 32, "op": "cut", "cell": [F1, 3, 5], "frames": {}},                          # timepoint not a str
-    {"id": "m" * 32, "op": "cut", "cell": [F1, "T3", "5"], "frames": {}},                     # id not an int
-    {"id": "m" * 32, "op": "cut", "cell": [F1, "T3", True], "frames": {}},                    # bool is no id
-    {"id": "m" * 32, "op": "cut", "cell": [F1, "T3"], "frames": {}},                          # two elements
-    {"id": "m" * 32, "op": "cut", "cell": "001:T3:5", "frames": {}},                          # not a list
+    {"id": "m" * 32, "op": "link", "parent": [F1, "T1", 5], "frames": {"T1": "T1:00000000:100"}},  # no child
+    {"id": "m" * 32, "op": "link", "parent": [F1, "T1", 5], "child": [F1, "T3", 5],
+     "frames": {"T1": "T1:00000000:100"}},                                                    # T3 not covered
+    {"id": "m" * 32, "op": "cut", "cell": [F1, "T3", 5], "frames": {}},                       # nothing covered
+    {"id": "m" * 32, "op": "delete", "cell": [F1, "T3", 5], "frames": {"T4": "T4:00000000:100"}},  # wrong frame
+    {"id": "m" * 32, "op": "cut", "cell": [1, "T3", 5], "frames": {"T3": "T3:00000000:100"}},                        # fov not a str
+    {"id": "m" * 32, "op": "cut", "cell": [F1, 3, 5], "frames": {"T3": "T3:00000000:100"}},                          # timepoint not a str
+    {"id": "m" * 32, "op": "cut", "cell": [F1, "T3", "5"], "frames": {"T3": "T3:00000000:100"}},                     # id not an int
+    {"id": "m" * 32, "op": "cut", "cell": [F1, "T3", True], "frames": {"T3": "T3:00000000:100"}},                    # bool is no id
+    {"id": "m" * 32, "op": "cut", "cell": [F1, "T3"], "frames": {"T3": "T3:00000000:100"}},                          # two elements
+    {"id": "m" * 32, "op": "cut", "cell": "001:T3:5", "frames": {"T3": "T3:00000000:100"}},                          # not a list
     {"id": "m" * 32, "op": "cut", "cell": [F1, "T3", 5], "frames": ["T3"]},                   # frames not a map
     {"id": "m" * 32, "op": "cut", "cell": [F1, "T3", 5], "frames": {"T3": 7}},                # checksum not a str
 ])
@@ -273,7 +282,7 @@ def test_a_malformed_operation_is_reported_and_changes_nothing(op):
 
 def test_a_malformed_op_does_not_stop_the_ones_after_it():
     links = _links()
-    ops = [{"op": "cut", "frames": {}}, _cut((F1, "T3", 5), id=A)]
+    ops = [{"op": "cut", "frames": _fr((F1, "T3", 5))}, _cut((F1, "T3", 5), id=A)]
     out, report = apply_edits(links, ops, None)
     assert report.not_applicable == (("#0", te.REASON_MALFORMED),)
     assert report.applied == (A,)
@@ -281,7 +290,7 @@ def test_a_malformed_op_does_not_stop_the_ones_after_it():
 
 
 def test_an_op_without_an_id_is_named_by_its_index():
-    ops = [_cut((F1, "T3", 5), id=A), {"op": "cut", "cell": [F1, "T1", 5], "frames": {}},
+    ops = [_cut((F1, "T3", 5), id=A), {"op": "cut", "cell": [F1, "T1", 5], "frames": _fr((F1, "T1", 5))},
            {"op": "annotate"}]
     _, report = apply_edits(_links(), ops, None)
     assert report.applied == (A,)
@@ -360,7 +369,7 @@ def test_a_cell_touched_earlier_and_deleted_later_moves_from_touched_to_deleted(
 
 
 def _sums():
-    return {(F1, tp): f"{tp}:0000000{i}:100" for i, tp in enumerate(TPS)}
+    return {(F1, tp): f"{tp}:00000000:100" for tp in TPS}
 
 
 def test_an_op_on_a_changed_frame_is_stale_and_one_on_an_unchanged_frame_applies():
@@ -377,7 +386,7 @@ def test_an_op_on_a_changed_frame_is_stale_and_one_on_an_unchanged_frame_applies
 def test_a_frame_that_is_gone_from_the_archive_makes_the_op_stale():
     sums = _sums()
     del sums[(F1, "T3")]
-    op = _cut((F1, "T3", 5), frames={"T3": "T3:00000002:100"})
+    op = _cut((F1, "T3", 5))
     out, report = apply_edits(_links(), [op], sums)
     assert report.stale == (C,)
     pd.testing.assert_frame_equal(out, _links())
@@ -393,12 +402,12 @@ def test_one_changed_frame_among_two_makes_a_link_stale():
 
 def test_the_checksum_is_read_from_the_cells_own_field():
     sums = _sums()
+    sums.update({(F2, tp): f"{tp}:00000000:100" for tp in TPS})
     sums[(F2, "T3")] = "T3:aaaaaaaa:7"
-    other_fields = _link((F2, "T2", 5), (F2, "T3", 5), frames={"T3": sums[(F1, "T3")]})
+    other_fields = _link((F2, "T2", 5), (F2, "T3", 5), frames={"T2": sums[(F2, "T2")], "T3": sums[(F1, "T3")]})
     _, report = apply_edits(_links(), [other_fields], sums)
     assert report.stale == (E,)
-    own = dict(other_fields, frames={"T3": sums[(F2, "T3")]})
-    sums[(F2, "T2")] = "T2:0"      # the entry for T2 is not named by the op's frames and is not consulted
+    own = dict(other_fields, frames={"T2": sums[(F2, "T2")], "T3": sums[(F2, "T3")]})
     _, report = apply_edits(_links(), [own], sums)
     assert report.applied == (E,)
 
@@ -415,7 +424,7 @@ def test_without_checksums_nothing_is_stale_and_everything_applies():
 def test_a_kind_this_version_does_not_know_is_unknown_and_changes_nothing():
     links = _links()
     ops = [{"id": "u" * 32, "op": "annotate", "cell": [F1, "T3", 5], "note": "x", "frames": {}},
-           {"id": "v" * 32, "cell": [F1, "T3", 5], "frames": {}}]
+           {"id": "v" * 32, "cell": [F1, "T3", 5], "frames": _fr((F1, "T3", 5))}]
     out, report = apply_edits(links, ops, {})
     pd.testing.assert_frame_equal(out, links)
     assert report.unknown == ("u" * 32, "v" * 32)
@@ -451,3 +460,50 @@ def test_an_empty_table_reports_every_cell_missing():
     out, report = apply_edits(empty, [_cut((F1, "T3", 5))], None)
     assert len(out) == 0
     assert report.not_applicable == ((C, te.REASON_NO_CELL),)
+
+
+# --- review fixes --------------------------------------------------------------------------------------------
+
+
+def test_an_op_whose_frames_miss_one_of_its_two_timepoints_is_malformed_and_never_applied_unchecked():
+    links = _links()
+    sums = _sums()
+    # the link names T2 and T4; the digest of T4 is missing, so its staleness cannot be judged
+    half = _link((F1, "T2", 7), (F1, "T4", 5), frames={"T2": sums[(F1, "T2")]})
+    for checksums in (sums, None):
+        out, report = apply_edits(links, [half], checksums)
+        pd.testing.assert_frame_equal(out, links)
+        assert report.not_applicable == ((E, te.REASON_MALFORMED),)
+        assert report.applied == () and report.stale == ()
+    # an extra digest for a timepoint the op does not name is harmless
+    extra = _link((F1, "T2", 7), (F1, "T4", 5), frames=dict(_fr((F1, "T2", 7), (F1, "T4", 5)), T1="T1:00000000:100"))
+    _, report = apply_edits(links, [extra], sums)
+    assert report.applied == (E,)
+
+
+def test_two_cells_at_one_timepoint_need_one_digest():
+    # both cells are at T3: one digest covers them, and the op is judged (declined for its order, not malformed)
+    _, report = apply_edits(_links(), [_link((F1, "T3", 5), (F1, "T3", 7))], None)
+    assert report.not_applicable == ((E, te.REASON_NOT_EARLIER),)
+
+
+def test_a_numpy_integer_nucleus_id_is_accepted():
+    import numpy as np
+    links = _links()
+    out, report = apply_edits(links, [_cut((F1, "T3", np.int64(5)))], None)
+    assert report.applied == (C,)
+    assert _state(out)[(F1, "T3", 5)] is None
+
+
+def test_deleting_a_daughter_frees_its_place_under_the_mother():
+    links = _frame([_row(F1, tp, n, prev) for tp, n, prev in (
+        ("T1", 7, None), ("T2", 7, ("T1", 7)), ("T3", 7, ("T2", 7)), ("T4", 8, ("T3", 7)), ("T4", 9, ("T3", 7)),
+        ("T5", 3, None))])
+    delete = _delete((F1, "T4", 8), id=A)
+    link = _link((F1, "T3", 7), (F1, "T5", 3), id=B)
+    out, report = apply_edits(links, [link], None)
+    assert report.not_applicable == ((B, te.REASON_THIRD_DAUGHTER),)    # with two daughters it is refused
+    out, report = apply_edits(links, [delete, link], None)
+    assert report.applied == (A, B)
+    assert _state(out)[(F1, "T5", 3)] == ("T3", 7)
+    assert (F1, "T4", 8) not in _state(out)

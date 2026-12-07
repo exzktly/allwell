@@ -160,6 +160,97 @@ def split_at_gaps(field_timepoints: Sequence[str], well_timepoints: Sequence[str
     return runs
 
 
+def apply_shift(a: np.ndarray, d_row: int, d_col: int) -> np.ndarray:
+    """A new array of the same shape and dtype with the content moved by ``(d_row, d_col)``.
+
+    Zeros fill what nothing moved into, and what moves past the edge is dropped. Integer slicing only, no
+    interpolation, so every label value that survives is unchanged.
+    """
+    d_row, d_col = int(d_row), int(d_col)
+    out = np.zeros_like(a)
+    rows, cols = a.shape[-2:]
+    if abs(d_row) >= rows or abs(d_col) >= cols:
+        return out
+    src_r = slice(max(0, -d_row), rows - max(0, d_row))
+    dst_r = slice(max(0, d_row), rows - max(0, -d_row))
+    src_c = slice(max(0, -d_col), cols - max(0, d_col))
+    dst_c = slice(max(0, d_col), cols - max(0, -d_col))
+    out[..., dst_r, dst_c] = a[..., src_r, src_c]
+    return out
+
+
+def estimate_drift(labels: np.ndarray) -> tuple[np.ndarray, list[int]]:
+    """The field's cumulative whole-frame drift, estimated from the binary masks, never from the image.
+
+    *labels* is the field's ``(T, Y, X)`` stack over **all** its timepoints in order, gaps ignored, so one field
+    has one coordinate system and a correction that links across a gap measures a real distance. Returns
+    ``drift``, ``(T, 2)`` ``int64``, and the frame indices whose shift was not estimated.
+
+    ``drift[t]`` is the cumulative ``(row, col)`` shift that registers frame *t* onto frame 0, and ``drift[0]``
+    is ``(0, 0)``: the content of frame *t* is moved by ``+drift[t]`` to line up with frame 0, so a corrected
+    position is the raw position plus ``drift[t]``. For ``t >= 1`` it is the rounded shift
+    ``skimage.registration.phase_cross_correlation`` returns for the frame's mask against the corrected mask of
+    the latest earlier frame that held a cell; that reference is already in frame 0's coordinates, so the value
+    is cumulative and is not added to the previous one. ``normalization=None`` is required: on discs with cell
+    jitter the library's default (``"phase"``) recovered none of five known shifts and ``None`` recovered all.
+
+    A frame that holds no cell, or that no earlier frame held a cell before, is not estimated: it takes the
+    previous frame's drift, its index is returned, and an empty frame is never a reference.
+    """
+    from skimage.registration import phase_cross_correlation
+
+    stack = np.asarray(labels)
+    if stack.ndim != 3:
+        raise ValueError(f"the label stack must be (T, Y, X), not {stack.shape}")
+    drift = np.zeros((stack.shape[0], 2), dtype=np.int64)
+    not_estimated: list[int] = []
+    reference: np.ndarray | None = None
+    for t in range(stack.shape[0]):
+        mask = stack[t] > 0
+        if t == 0:
+            if mask.any():
+                reference = mask
+            continue
+        if not mask.any():
+            drift[t] = drift[t - 1]
+            not_estimated.append(t)
+            continue
+        if reference is None:
+            drift[t] = drift[t - 1]
+            not_estimated.append(t)
+        else:
+            shift, _error, _phase = phase_cross_correlation(
+                reference, mask, upsample_factor=1, normalization=None
+            )
+            drift[t] = np.rint(shift).astype(np.int64)
+        reference = apply_shift(mask, int(drift[t, 0]), int(drift[t, 1]))
+    return drift, not_estimated
+
+
+def correct_stacks(stacks: FieldStacks, drift: np.ndarray) -> tuple[np.ndarray, np.ndarray, int]:
+    """Each frame's shift applied to its labels and its image, and how many cells it pushed out of the frame.
+
+    The third value is the number of ``(frame, cell)`` pairs whose mask had a pixel before the shift and has
+    none after (the record's ``n_cells_shifted_out``). Such a cell still gets a row, which is built from the
+    uncorrected masks, and has no link. With drift correction off the step passes a zero *drift*.
+    """
+    drift = np.asarray(drift)
+    n_frames = stacks.labels.shape[0]
+    if drift.shape != (n_frames, 2):
+        raise ValueError(f"drift must be ({n_frames}, 2) for {n_frames} frames, not {drift.shape}")
+    labels = np.empty_like(stacks.labels)
+    images = np.empty_like(stacks.images)
+    shifted_out = 0
+    for t in range(n_frames):
+        d_row, d_col = int(drift[t, 0]), int(drift[t, 1])
+        labels[t] = apply_shift(stacks.labels[t], d_row, d_col)
+        images[t] = apply_shift(stacks.images[t], d_row, d_col)
+        before = np.unique(stacks.labels[t])
+        after = np.unique(labels[t])
+        shifted_out += int(np.count_nonzero(before > 0)) - int(np.count_nonzero(after > 0))
+    return labels, images, shifted_out
+
+
 def field_memory_bytes(n_frames: int, shape_px: tuple[int, int], image_itemsize: int) -> int:
     """What a field's stacks need: the label and image stacks, each held raw and drift-corrected."""
     rows, cols = shape_px

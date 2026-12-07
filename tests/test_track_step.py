@@ -306,3 +306,162 @@ def test_runs_are_cut_at_every_missing_timepoint():
 def test_a_timepoint_the_well_does_not_list_is_named():
     with pytest.raises(ValueError, match="'T9'"):
         trk.split_at_gaps(["T1", "T9"], ["T1", "T2"])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# B2: drift
+# ---------------------------------------------------------------------------------------------------------------
+
+FIELD = (320, 320)
+
+
+def disc_centres(seed: int = 7, n: int = 40) -> np.ndarray:
+    """``n`` cell centres on a jittered grid, 44 px apart, at least 40 px from every edge."""
+    rng = np.random.default_rng(seed)
+    grid = [(60 + 44 * r, 60 + 44 * c) for r in range(6) for c in range(6)]
+    picked = rng.choice(len(grid), size=n - 4, replace=False).tolist()
+    base = np.array([grid[i] for i in picked] + [(30 + 44 * k, 30) for k in range(4)], dtype=np.int64)
+    return base + rng.integers(-6, 7, size=base.shape)
+
+
+def paint(centres: np.ndarray, shape=FIELD, radius: int = 7) -> np.ndarray:
+    """A label image with one disc per centre, labelled 1..n in centre order."""
+    rr, cc = np.ogrid[: shape[0], : shape[1]]
+    out = np.zeros(shape, dtype=np.int32)
+    for number, (r, c) in enumerate(centres, start=1):
+        out[(rr - r) ** 2 + (cc - c) ** 2 <= radius**2] = number
+    return out
+
+
+def moved_stack(base: np.ndarray, shifts, jitter: int = 0, seed: int = 11) -> np.ndarray:
+    """Frame 0 is *base*; frame t has every cell moved by ``shifts[t - 1]`` plus its own jitter.
+
+    The jitter is independent per cell and per frame, up to *jitter* px, and balanced: half the cells draw an
+    offset and the other half its negative, shuffled. An unbalanced draw has a mean of its own, so the best
+    registration is a pixel away from the shift that was applied in about two seeds in three, and the test would
+    be measuring the draw and not the estimator.
+    """
+    rng = np.random.default_rng(seed)
+    frames = [paint(base)]
+    for shift in shifts:
+        if jitter:
+            half = rng.integers(-jitter, jitter + 1, size=(len(base) // 2, 2))
+            own = np.concatenate([half, -half])[rng.permutation(len(base))]
+        else:
+            own = 0
+        frames.append(paint(base + np.array(shift) + own))
+    return np.stack(frames)
+
+
+def test_known_shifts_are_recovered_with_the_documented_sign():
+    base = disc_centres()
+    assert len(base) == 40
+    stack = moved_stack(base, [(3, -5), (-7, 2), (12, 9)], jitter=2)
+    drift, missing = trk.estimate_drift(stack)
+    assert drift.dtype == np.int64 and drift.shape == (4, 2)
+    assert drift.tolist() == [[0, 0], [-3, 5], [7, -2], [-12, -9]]
+    assert missing == []
+    # The sign says how to line frame t up with frame 0: moving it by +drift puts the discs back, up to the jitter.
+    registered = trk.apply_shift(stack[1], *drift[1])
+    assert np.count_nonzero((registered > 0) & (stack[0] > 0)) > 0.6 * np.count_nonzero(stack[0] > 0)
+
+
+def test_drift_is_cumulative():
+    base = disc_centres()
+    stack = moved_stack(base, [(2, 0), (4, 0), (6, 0)])
+    drift, missing = trk.estimate_drift(stack)
+    assert drift.tolist() == [[0, 0], [-2, 0], [-4, 0], [-6, 0]]
+    assert missing == []
+
+
+def test_the_image_is_never_read():
+    import inspect
+
+    assert list(inspect.signature(trk.estimate_drift).parameters) == ["labels"]
+    stacks = trk.FieldStacks(
+        fov="1",
+        timepoints=("T1", "T2"),
+        labels=np.zeros((2, 6, 7), dtype=np.int32),
+        images=np.full((2, 6, 7), 30_000, dtype=np.uint16),
+        shape_px=(6, 7),
+    )
+    stacks.images[1, 2, 3] = 41_000
+    labels, images, out = trk.correct_stacks(stacks, np.array([[0, 0], [1, 2]]))
+    expected = np.zeros((6, 7), dtype=np.uint16)
+    expected[1:, 2:] = 30_000
+    expected[3, 5] = 41_000
+    assert images.dtype == np.uint16
+    assert np.array_equal(images[1], expected)
+    assert np.array_equal(images[0], np.full((6, 7), 30_000, dtype=np.uint16))
+    assert out == 0 and not labels.any()
+
+
+def test_an_empty_frame_carries_the_previous_shift_and_is_reported():
+    base = disc_centres()
+    stack = moved_stack(base, [(-3, 4), (0, 0), (5, -6)])
+    stack[2] = 0
+    drift, missing = trk.estimate_drift(stack)
+    assert missing == [2]
+    assert drift[1].tolist() == [3, -4]
+    assert drift[2].tolist() == drift[1].tolist()
+    # Frame 3 is registered against frame 1 (the empty frame is no reference) and is still exact.
+    assert drift[3].tolist() == [-5, 6]
+
+
+def test_a_field_that_starts_empty_takes_its_first_cell_frame_as_the_reference():
+    base = disc_centres()
+    stack = moved_stack(base, [(0, 0), (2, 3)])
+    stack[0] = 0
+    drift, missing = trk.estimate_drift(stack)
+    # Frame 1 has no earlier frame with a cell: not estimated. Frame 2 is then measured against frame 1.
+    assert missing == [1]
+    assert drift.tolist() == [[0, 0], [0, 0], [-2, -3]]
+
+
+def test_a_shift_keeps_every_label_value():
+    labels = np.zeros((8, 9), dtype=np.int32)
+    labels[1:4, 2:5] = 7
+    labels[5:7, 6:9] = 11
+    moved = trk.apply_shift(labels, 2, -1)
+    assert moved.dtype == labels.dtype and moved.shape == labels.shape
+    assert set(np.unique(moved).tolist()) <= set(np.unique(labels).tolist())
+    assert np.count_nonzero(moved == 7) == np.count_nonzero(labels == 7) == 9
+    expected = np.zeros((8, 9), dtype=np.int32)
+    expected[3:6, 1:4] = 7
+    expected[7:8, 5:8] = 11
+    assert np.array_equal(moved, expected)
+    assert not np.shares_memory(trk.apply_shift(labels, 0, 0), labels)
+    assert np.array_equal(trk.apply_shift(labels, 0, 0), labels)
+    assert not trk.apply_shift(labels, 8, 0).any() and not trk.apply_shift(labels, 0, -9).any()
+
+
+def test_a_cell_pushed_off_the_frame_is_counted():
+    labels = np.zeros((3, 10, 10), dtype=np.int32)
+    labels[0, 1:3, 1:3] = 1  # 2 x 2 cell near the top-left corner, and a cell far from every edge
+    labels[0, 6:8, 6:8] = 2
+    labels[1] = labels[0]
+    labels[2, 4:6, 0:2] = 3  # leaves by the left edge
+    stacks = trk.FieldStacks(
+        fov="1", timepoints=("T1", "T2", "T3"), labels=labels,
+        images=np.ones((3, 10, 10), dtype=np.uint8), shape_px=(10, 10),
+    )
+    drift = np.array([[0, 0], [-2, -2], [0, -2]])
+    shifted, images, out = trk.correct_stacks(stacks, drift)
+    # Frame 1: cell 1 sits at rows/cols 1..2 and moves by -2, so one row and one column remain only for the part
+    # that is still inside: rows -1..0, cols -1..0 keep one pixel. It is clipped, not pushed out.
+    assert shifted[1, 0, 0] == 1 and np.count_nonzero(shifted[1] == 1) == 1
+    # Frame 2: cell 3 spans cols 0..1 and moves by -2: none of it is left.
+    assert not (shifted[2] == 3).any()
+    assert out == 1
+    # Pushing cell 2 out of frame 1 as well (its rows 6..7 move to -2..-1) counts it, once per frame it is lost in.
+    _, _, out_two = trk.correct_stacks(stacks, np.array([[0, 0], [-8, -8], [0, -2]]))
+    assert out_two == 3  # frame 1 loses cells 1 and 2, frame 2 loses cell 3
+
+
+def test_correct_stacks_refuses_a_drift_of_the_wrong_length():
+    stacks = trk.FieldStacks(
+        fov="1", timepoints=("T1",), labels=np.zeros((1, 4, 4), np.int32),
+        images=np.zeros((1, 4, 4), np.uint8), shape_px=(4, 4),
+    )
+    with pytest.raises(ValueError, match=r"drift must be \(1, 2\) for 1 frames, not \(2, 2\)"):
+        trk.correct_stacks(stacks, np.zeros((2, 2)))

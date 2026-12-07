@@ -5378,6 +5378,15 @@ test fails on the missing figure, and the smoke test on its log line. Pass
 
 **J2 — rosters.** *Depends on:* J1; the README heading of row G1 is committed
 with this row (decision 20). Each roster below gains the entry shown, exactly.
+Two existing tests pin the list of pages and must change in this row's
+commit: `tests/test_rail_nav_groups.py::
+test_each_group_after_home_opens_with_its_caption`, whose expected listing
+gains `"Tracking"` after `"Nanowells"` in the `# Assays` group (the order is
+the registry's, so place the descriptor between Nanowells and smFISH); and
+`tests/test_surface_depth.py::PAGES`, which gains `"Tracking"` beside
+`"Nanowells"` so `test_the_page_list_is_the_registry_s` still holds. Before
+committing, run `grep -rn '"Nanowells"' tests/` and account for every hit:
+either it is in the table below, or it is a nanowell-only test.
 
 | Roster | Entry |
 |---|---|
@@ -5776,9 +5785,13 @@ the box writes them.
 *Compute*, per well, tracks with `any_included` false left out first:
 
 - `track_speeds(well, min_steps) -> Series` by `track_id`: over the track's
-  cells whose `step_px` is present, whose predecessor is at the previous
-  timepoint index, and which are included together with that predecessor, the
-  mean `step_px`; tracks with `steps < min_steps` are left out and counted; a
+  cells whose `step_px` is present, whose predecessor is **in the same
+  track** and at the previous timepoint index, and which are included
+  together with that predecessor, the mean `step_px`. A track's first cell
+  is therefore never counted: for a daughter its step is the jump from its
+  mother, which is no part of the daughter's path (the rule of H2 and
+  §5.3). A daughter that does not move after birth has speed 0.00, not the
+  jump averaged over its steps; tracks with `steps < min_steps` are left out and counted; a
   kept track with no such step has no speed. Converted for display by row H4
   (`px/frame`, `px/h`, `µm/h`).
 - `track_straightness(well, min_steps) -> Series`: the table's `straightness`
@@ -6090,7 +6103,8 @@ adding a prefix alone would find no band and silently walk nothing.
 of a control in that page's band, `{"Nanowells/": "_nw_metric_cb",
 "Tracking/": "_tr_channel_cb"}`; `_inspector_pages` takes the key for the
 prefix that `name` starts with, and its `startswith` test becomes one over the
-dictionary's keys. The gate in `pages` that walks inspector pages only when
+dictionary's keys. The gate in `tour` (the function in `tests/_page_tour.py`
+that yields each stop) that walks inspector pages only when
 `kind == "nanowell"` becomes `kind in ("nanowell", "tracked")`. The every-page
 run must then yield a page named `Tracking/Traces ▸ Display`; say in the PR
 body that it did. In `EMPTY`, each of the keys `("mini", "desk")`, `("mini",
@@ -6346,8 +6360,16 @@ the tracks whose `parent_track_id` is it, ascending. The relatives row is
 absent when both are empty. Otherwise it holds one card per relative, always
 present (decision 17): a `QToolButton` with a thumbnail and the text `Parent
 #<id>` (the parent's last frame) or `Daughter #<id>` (the daughter's first
-frame). A card has the property `lit` set to true, which the theme draws as an
-accent border, when it is the next thing to look at: the parent's card at the
+frame). A card has the object name `TrackRelativeCard` and the dynamic
+property `lit` set to true, which the theme draws as an accent border,
+through a rule this row adds to `ui/theme.py` beside the other
+property-driven button rules, written with the theme's own tokens and no
+literal colour: `QToolButton#TrackRelativeCard {{ border: 1px solid
+{c.border}; }}` and `QToolButton#TrackRelativeCard[lit="true"] {{ border:
+2px solid {c.accent}; }}` (use the border token the neighbouring rules use
+if it is named differently). After changing `lit` the card is re-polished
+(`style().unpolish(card); style().polish(card)`), or the border does not
+change. The card is lit when it is the next thing to look at: the parent's card at the
 track's first frame, the daughters' cards at its last. Under the row, at the
 first frame of a born track, `The track starts here, at the division of
 #<parent>.`; at the last frame of a divided track, `The cell divides after

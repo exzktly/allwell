@@ -705,7 +705,10 @@ def track_table(
     )
     with np.errstate(invalid="ignore", divide="ignore"):
         straightness = np.where(path > 0, net / np.where(path > 0, path, 1), np.nan)
-    straightness = np.minimum(straightness, 1.0)  # a ratio of distances along a path cannot exceed 1
+    # A track with a step across a skipped timepoint has a path that leaves that step out and a net distance that
+    # spans it, so their ratio describes nothing (it can pass 1): it is not computed, never clipped to look straight.
+    uncounted = (idx != first_idx[track_pos]) & ~counted
+    straightness[np.bincount(track_pos, weights=uncounted.astype(float), minlength=n_tracks) > 0] = np.nan
 
     return pd.DataFrame(
         {

@@ -966,7 +966,7 @@ current.
 | `cycle_frames` | The track's `span_frames`, **only** when `start` is `born` and `fate` is `divided`: a whole cell cycle seen from one division to the next. Empty otherwise |
 | `path_px`, `net_px` | Distance travelled along the track and from its first position to its last, on drift-corrected positions |
 | `mean_step_px` | Mean distance per frame, over consecutive frames only |
-| `straightness` | `net_px / path_px`; empty when the track did not move |
+| `straightness` | `net_px / path_px`; empty when the track did not move, and when it has a step across a skipped timepoint |
 
 Lengths are stored in pixels and frames, because those are what the step
 knows. Review converts to µm when the dataset's acquisition record carries a
@@ -2515,6 +2515,9 @@ of the track's first and last cells:
   counted. `mean_step_px`: the mean of those same steps, NaN when there are
   none. `net_px`: the distance from the first cell's corrected position to
   the last's. `straightness`: `net_px / path_px`, NaN when `path_px` is 0.
+  It is also NaN for a track with a step across a skipped timepoint: its path
+  leaves that step out while its net distance spans it, so the ratio could pass
+  1, and it is never clipped.
   A track of one cell has `path_px` and `net_px` of 0.0.
 
 `mean_squared_displacement(cells: pd.DataFrame, *, well_timepoints:
@@ -8018,5 +8021,5 @@ made, so L9 rests on reading the spec.
 
 ## Counts
 
-Derived from the rows of §6: 77 rows, 65 `todo`, 0 `doing`, 12 `done`,
+Derived from the rows of §6: 77 rows, 63 `todo`, 0 `doing`, 14 `done`,
 0 `declined`.

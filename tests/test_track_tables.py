@@ -568,6 +568,9 @@ def test_a_step_across_a_skipped_timepoint_is_not_path():
     # still first to last.
     assert (int(t.n_cells), int(t.span_frames)) == (3, 4)
     assert (t.path_px, t.mean_step_px, t.net_px) == (5.0, 5.0, 10.0)
+    # Net over path would be 2.0 here. The ratio is not computed for a track with a skipped step; clipping it to 1.0
+    # would call this track perfectly straight.
+    assert pd.isna(t.straightness)
 
 
 def test_a_daughter_s_path_excludes_the_jump_from_its_mother():

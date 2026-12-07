@@ -27,6 +27,7 @@ folder as it was.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +51,7 @@ RETURNED_DIR = "returned"
 DONE_FILE = "done.json"
 
 _POSITION_DECIMALS = 3
+_SESSION = re.compile(r"[0-9a-f]{32}")
 _LABELS_DTYPE = np.dtype(np.int32)
 
 SENTENCE_NOT_THIS_BUNDLE = "The returned files do not belong to this bundle and were not read."
@@ -264,11 +266,14 @@ def write_bundle(
     *record* is the well's parsed record, *cells* its link table after corrections (``WellTracks.links``) and
     *frame_checksums* the store's ``(fov, timepoint)`` mapping. Raises :class:`BundleRefused`, with nothing
     written, when the record does not say how the images are named, when the field's largest node id exceeds the
-    editor's limit, or when the reader cannot read the field.
+    editor's limit, when *session* is not 32 lower-case hex digits, or when the reader cannot read the field. A
+    ``TrackFormatError`` from the reader (an input or output archive that cannot be opened) propagates unchanged.
     """
     import tifffile
 
     dest = Path(dest)
+    if not _SESSION.fullmatch(session if isinstance(session, str) else ""):
+        raise BundleRefused("The bundle's session must be 32 lower-case hexadecimal digits.")
     schema, sep, nuclear_token = _naming(record)
     base = _node_id_base(record)
     well_timepoints = _timepoints(record)
@@ -332,7 +337,8 @@ def read_returned(dest: Path) -> Returned | None:
     """What the launcher sent back, or ``None`` until ``returned/done.json`` exists.
 
     Raises :class:`ReturnRejected` when ``done.json``'s session is not ``bundle.json``'s, when a returned file is
-    missing, and when the returned label stack's shape is not the one that was sent.
+    missing or cannot be read as what it should be, and when the returned label stack's shape is not the one that
+    was sent.
     """
     import tifffile
 
@@ -346,17 +352,29 @@ def read_returned(dest: Path) -> Returned | None:
     if done.get("session") != sent.get("session") or not isinstance(sent.get("session"), str):
         raise ReturnRejected(SENTENCE_NOT_THIS_BUNDLE)
     try:
+        expected = _sent_shape(sent)
         links = pd.read_csv(
             returned / "links.csv",
             dtype={"node_id": "Int64", "t": "Int64", "parent_node_id": "Int64"},
             encoding="utf-8",
         )
+        if links.columns.tolist() != ["node_id", "t", "parent_node_id"]:
+            raise ValueError("the returned links have the wrong columns")
         labels = np.asarray(tifffile.imread(returned / "labels.tif"))
-    except (OSError, ValueError) as err:
+    except (OSError, ValueError, TypeError, tifffile.TiffFileError) as err:
         raise ReturnRejected(SENTENCE_INCOMPLETE) from err
     if labels.ndim == 2:
         labels = labels[np.newaxis]
-    expected = (len(sent.get("timepoints", [])), *(int(n) for n in sent.get("shape_px", [])))
     if tuple(labels.shape) != expected:
         raise ReturnRejected(SENTENCE_WRONG_SIZE)
     return Returned(done=done, links=links, labels=labels)
+
+
+def _sent_shape(sent: Mapping) -> tuple[int, int, int]:
+    """``(T, rows, cols)`` of the stack that was sent, from ``bundle.json``; ``ValueError`` when it does not say."""
+    timepoints, shape = sent.get("timepoints"), sent.get("shape_px")
+    if not isinstance(timepoints, list) or not isinstance(shape, list) or len(shape) != 2:
+        raise ValueError("bundle.json does not say what size was sent")
+    if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in shape):
+        raise ValueError("bundle.json does not say what size was sent")
+    return len(timepoints), shape[0], shape[1]

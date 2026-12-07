@@ -202,7 +202,7 @@ def test_the_per_cell_csv_and_pipeline_info(tracked_dataset):
     assert float(cell["gfp_mean_intensity"]) == 100 + 10 * 5 + 1
     info = json.loads((tracked_dataset.out_dir / "pipeline_info.json").read_text())
     assert (info["schema"], info["separator"], info["nuclear_token"], info["fluor_tokens"]) == (
-        SCHEMA, SEPARATOR, "dapi", ["dapi", "gfp"],
+        SCHEMA, SEPARATOR, "DAPI", ["DAPI", "GFP"],
     )
     assert info["available_timepoints"][:3] == ["00h00m", "00h30m", "01h00m"]
     assert info["available_fovs"] == ["001", "002"]
@@ -228,7 +228,7 @@ def test_the_record_says_what_made_the_tracks(tracked_dataset):
     _, _, record = _tracks(tracked_dataset, "A01")
     assert record["provenance"] == {
         "mode": "greedy", "model": "fixture", "drift_correction": True, "weights_hash": "0" * 20,
-        "trackastra_version": "0", "frame_interval_min": 30, "nuclear_token": "dapi",
+        "trackastra_version": "0", "frame_interval_min": 30, "nuclear_token": "DAPI",
     }
     assert record["parameters"]["filename_schema"] == SCHEMA
     assert record["parameters"]["filename_sep"] == SEPARATOR

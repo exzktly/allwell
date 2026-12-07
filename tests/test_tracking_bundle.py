@@ -75,28 +75,21 @@ def _load(ds):
 
 
 def _record(tracks) -> dict:
-    """A copy of the well's record that names its images the way the step would have.
-
-    J13 writes ``nuclear_token`` ``"dapi"`` into the record but names its image members ``..._DAPI_...``; the step
-    matches the token exactly (as ``process_microscopy`` does), so with the fixture's own record the reader finds
-    no raw image. The token here is the one the archives' names carry, which is what a real run records.
-    """
-    record = json.loads(json.dumps(tracks.record))
-    record["provenance"]["nuclear_token"] = "DAPI"
-    return record
+    """A deep copy of the well's record, for a test that changes it."""
+    return json.loads(json.dumps(tracks.record))
 
 
 def _sums(ds):
     return tt.frame_checksums(ds.out_dir / f"{WELL}_out.zip", schema=SCHEMA, sep=SEPARATOR)
 
 
-def _write(ds, tracks, dest: Path, *, record=None, fov=FOV, cells=None):
+def _write(ds, tracks, dest: Path, *, record=None, fov=FOV, cells=None, sums=None, session=SESSION):
     dest.mkdir(parents=True, exist_ok=True)
     return bc.write_bundle(
         dest, well=WELL, fov=fov, in_zip=ds.in_dir / f"{WELL}.zip", out_zip=ds.out_dir / f"{WELL}_out.zip",
         record=_record(tracks) if record is None else record,
         cells=tracks.links if cells is None else cells,
-        frame_checksums=_sums(ds), session=SESSION, created_at=CREATED,
+        frame_checksums=_sums(ds) if sums is None else sums, session=session, created_at=CREATED,
     )
 
 
@@ -369,6 +362,93 @@ def test_a_field_the_reader_skips_is_refused_with_the_readers_own_sentence(tmp_p
     assert os.listdir(dest) == []
 
 
+def _refused(ds, tracks, tmp_path, sentence, **kwargs):
+    """Write with what the keyword arguments change; the refusal is exactly *sentence* and nothing was written."""
+    dest = tmp_path / "refused"
+    try:
+        _write(ds, tracks, dest, **kwargs)
+    except bc.BundleRefused as err:
+        assert str(err) == sentence
+    else:
+        raise AssertionError(f"the bundle was written; it should have been refused with: {sentence}")
+    assert os.listdir(dest) == []
+
+
+def _tp5_cell(tracks, **changes):
+    """The link table with nucleus 1 of field 002 at index 5 changed as *changes* say."""
+    cells = tracks.links.copy()
+    at = (cells["fov"] == FOV) & (cells["nucleus_id"] == 1) & (cells["timepoint"] == "02h30m")
+    assert at.sum() == 1
+    for column, value in changes.items():
+        cells.loc[at, column] = value
+    return cells
+
+
+def test_a_cell_with_no_drift_entry_is_refused_and_not_given_a_zero_shift(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    record = _record(tracks)
+    del record["fields"][FOV]["drift"]["02h30m"]
+    _refused(ds, tracks, tmp_path, "The tracking record of A02 has no drift for field 002 at 02h30m, so the "
+             "cells' positions in the images cannot be given.", record=record)
+
+
+def test_a_frame_with_no_checksum_is_refused_and_not_written_as_a_missing_frame(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    sums = {key: value for key, value in _sums(ds).items() if key != (FOV, "02h30m")}
+    _refused(ds, tracks, tmp_path, "Field 002 at 02h30m has no checksum, so the field cannot be sent.", sums=sums)
+
+
+def test_a_cell_at_a_timepoint_the_well_does_not_have_is_refused(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    _refused(ds, tracks, tmp_path, "Cell 1 of field 002 is at 99h99m, which is not a timepoint of the well.",
+             cells=_tp5_cell(tracks, timepoint="99h99m"))
+
+
+def test_a_parent_at_a_timepoint_the_well_does_not_have_is_refused_and_not_dropped(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    _refused(ds, tracks, tmp_path,
+             "Cell 1 of field 002 follows a cell at 99h99m, which is not a timepoint of the well.",
+             cells=_tp5_cell(tracks, prev_timepoint="99h99m"))
+
+
+def test_a_parent_with_no_row_is_refused_and_not_written_as_a_dangling_id(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    cells = tracks.links
+    gone = (cells["fov"] == FOV) & (cells["nucleus_id"] == 1) & (cells["timepoint"] == "02h00m")
+    assert gone.sum() == 1
+    _refused(ds, tracks, tmp_path,
+             "Cell 1 of field 002 follows a cell that is not in the field's tracks, so the field cannot be sent.",
+             cells=cells[~gone])
+
+
+@pytest.mark.parametrize("session", ["", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef", "0" * 33, "g" * 32])
+def test_a_session_that_is_not_32_lower_case_hex_digits_is_refused_and_nothing_is_written(tmp_path, memo, session):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    _refused(ds, tracks, tmp_path, "The bundle's session must be 32 lower-case hexadecimal digits.", session=session)
+
+
+def test_bundle_json_is_written_last_and_after_the_three_files_it_describes(tmp_path, memo, monkeypatch):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    dest = tmp_path / "order"
+    seen = []
+    real = bc.write_json_atomic
+
+    def spy(path, data, **kwargs):
+        seen.append(sorted(os.listdir(dest)))
+        return real(path, data, **kwargs)
+
+    monkeypatch.setattr(bc, "write_json_atomic", spy)
+    _write(ds, tracks, dest)
+    assert seen == [["labels.tif", "links.csv", "nuclear.tif"]]
+
+
 # ── a hand-built well: string order, and the editor's limit ────────────────────────────────────────────────
 
 
@@ -540,3 +620,45 @@ def test_a_return_that_lacks_a_file_is_rejected_and_not_read(sent):
     with pytest.raises(bc.ReturnRejected) as caught:
         bc.read_returned(dest)
     assert str(caught.value) == "The returned files are incomplete and were not read."
+
+
+def _expect_incomplete(dest):
+    with pytest.raises(bc.ReturnRejected) as caught:
+        bc.read_returned(dest)
+    assert str(caught.value) == "The returned files are incomplete and were not read."
+
+
+def test_a_returned_labels_file_that_is_not_a_tiff_is_rejected_not_leaked(sent):
+    _ds, _tracks, dest, _info = sent
+    _returned(dest)
+    (dest / "returned" / "labels.tif").write_bytes(b"this is not a tiff file at all")
+    _expect_incomplete(dest)
+
+
+def test_a_returned_labels_file_that_is_missing_is_rejected(sent):
+    _ds, _tracks, dest, _info = sent
+    _returned(dest)
+    (dest / "returned" / "labels.tif").unlink()
+    _expect_incomplete(dest)
+
+
+@pytest.mark.parametrize("links", [
+    "node_id,t,parent_node_id\n1.5,0,\n",        # an id that is not an integer
+    "node_id,t\n1,0\n",                          # no parent column
+    "node_id,t,parent_node_id,extra\n1,0,,9\n",  # a column that is not expected
+    "node_id,parent_node_id,t\n1,,0\n",          # the columns in another order
+], ids=["non-integer", "no-parent-column", "extra-column", "other-order"])
+def test_returned_links_of_another_shape_are_rejected_not_leaked(sent, links):
+    _ds, _tracks, dest, _info = sent
+    _returned(dest, links=links)
+    _expect_incomplete(dest)
+
+
+@pytest.mark.parametrize("shape_px", [["a", 2], [64], "64x192", [64.5, 192], None], ids=str)
+def test_a_bundle_json_with_a_malformed_shape_is_rejected_not_leaked(sent, shape_px):
+    _ds, _tracks, dest, _info = sent
+    manifest = json.loads((dest / "bundle.json").read_text())
+    manifest["shape_px"] = shape_px
+    (dest / "bundle.json").write_text(json.dumps(manifest))
+    _returned(dest)
+    _expect_incomplete(dest)

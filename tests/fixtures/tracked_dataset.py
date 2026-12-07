@@ -39,8 +39,8 @@ from util.timepoint import parse_hours
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
 SEPARATOR = "_"
-NUCLEAR_TOKEN = "dapi"
-FLUOR_TOKENS = ["dapi", "gfp"]
+NUCLEAR_TOKEN = "DAPI"
+FLUOR_TOKENS = ["DAPI", "GFP"]
 BLOCK = 64
 HALF = 2  # a nucleus is a (2 * HALF + 1) square
 LAST_NUCLEUS = 9

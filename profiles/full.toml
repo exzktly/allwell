@@ -53,6 +53,21 @@ tests = ["tests/test_nanowell_review_*.py", "tests/test_nanowell_page*.py", "tes
          "tests/test_nanowell_sites_*.py"]
 
 [[feature]]
+name = "Tracking"
+# Review's page and track viewer, the files that read a well's track files and join them onto the cells, the two modules
+# that apply and store corrections, and Analyze's Track cells section with its control specs. The form reaches the section
+# only through analyze/tracking_hook.py, which stands in nothing when these are gone. The pipeline's tracking step
+# (pipeline/tracking*.py, pipeline/track_tables.py and process_microscopy.py's --track flags), the remote wiring and fetch
+# of the track files, the tracking block of pipeline_info.json and the Datasets tools' carrying of out/tracks/ stay in
+# every build: they are Qt-free, run on remote hosts from the upload manifest, and keep a tracked dataset whole when a
+# build without the page copies it. The launcher script (review/features/tracking/_motile_launcher.py) is inside the
+# page's folder, so a build without the feature does not ship it.
+paths = ["review/features/tracking", "review/data/track_store.py", "review/data/track_join.py",
+         "review/domain/track_edits.py", "review/domain/track_time.py", "review/persistence/track_edits.py",
+         "analyze/tracking_section.py", "analyze/tracking_controls.py"]
+tests = ["tests/test_tracking_*.py"]
+
+[[feature]]
 name = "smFISH"
 paths = ["review/features/smfish", "review/persistence/smfish.py"]
 tests = ["tests/test_smfish_*.py"]

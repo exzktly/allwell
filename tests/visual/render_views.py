@@ -190,6 +190,10 @@ def capture_review(app) -> None:
     if goto(app, rev, "Spatial"):
         grab(w, "26-spatial", "Spatial — per-well cell positions")
 
+    # 4b) Tracking.
+    if goto(app, rev, "Tracking"):
+        grab(w, "27-tracking", "Tracking — cell tracks over time")
+
     # 5) Image Browser + its four sub-tabs. "Image Table" and "Segmentation" are
     #    both leaves of this one rail entry, so a separate top-level grab for
     #    each only re-shot whichever sub-tab happened to be current.

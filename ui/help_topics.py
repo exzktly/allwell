@@ -63,6 +63,7 @@ SECTION_BY_PAGE: dict[str, str] = {
     "Multivariate": "Multivariate analysis",
     "Spatial": "Spatial analysis",
     "Nanowells": "Nanowells",
+    "Tracking": "Cell tracking",
     "Spatial Map": "Spatial analysis",
     "Image Table": "Image Table",
     "Segmentation": "Segmentation",

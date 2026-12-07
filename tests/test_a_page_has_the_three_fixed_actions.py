@@ -114,6 +114,7 @@ PAGES = {
     "Distribution": ((False, True, False), True),
     "Multivariate": ((False, True, False), True),
     "Spatial": ((False, True, False), True),
+    "Tracking": ((False, True, False), True),
     "Nanowells": ((True, True, False), True),     # its Data page: the Subset, Cohort, Baseline, Smoothing, …
 }
 

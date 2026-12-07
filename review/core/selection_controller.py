@@ -355,12 +355,12 @@ PLOTTING_TABS = frozenset({
 #: fall back to first/all wells. Nanowells draws ``plot_group_well_lists``, the
 #: same active set; left out, its plate was painted empty in rep-mode while the
 #: figure drew the visible sets, and a click could not toggle a solo well.
-_EXTRA_REP_MIRROR_TABS = frozenset({"Spatial", "Multivariate", "Nanowells"})
+_EXTRA_REP_MIRROR_TABS = frozenset({"Spatial", "Multivariate", "Nanowells", "Tracking"})
 
 #: Per-well tabs whose figure follows the replicate-mode active set and so must
 #: be refreshed by a group edit (:func:`rebuild_all`), which never emits
 #: ``selection_changed``.
-_GROUP_EDIT_FOLLOWERS = ("Cell Browser", "Spatial", "Multivariate", "Nanowells")
+_GROUP_EDIT_FOLLOWERS = ("Cell Browser", "Spatial", "Multivariate", "Nanowells", "Tracking")
 
 
 def _rep_mirror_tabs(ctx) -> frozenset[str]:

@@ -43,7 +43,7 @@ PROPER = {
     "Bonferroni", "Holm", "Benjamini-Hochberg", "Wilcoxon", "Pearson", "Spearman", "Hill", "Ripley", "Moran",
     "Student", "Šidák", "Ctrl", "Shift", "Cmd", "Esc", "Enter", "Tab",
     # The app's single-word sections, which the sidebar names: a name, wherever a sentence mentions it.
-    "Home", "Plotting", "Statistics", "Multivariate", "Spatial", "Nanowells", "smFISH",
+    "Home", "Plotting", "Statistics", "Multivariate", "Spatial", "Nanowells", "Tracking", "smFISH",
     # The standalone runner's window ("Well Viewer", review/runtime_app.py ``main``): the product's earlier name.
     "Viewer",
 }

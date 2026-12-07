@@ -32,6 +32,7 @@ PLOT_TAB_VIEWS = (
     "scatter/agg_tab_view.py",
     "scatter/cells_tab_view.py",
     "spatial/tab_view.py",
+    "tracking/tab_view.py",
 )
 
 

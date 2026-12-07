@@ -128,7 +128,7 @@ def test_the_dispatch_names_no_figure_the_panel_never_opens():
         f"on: {stale}")
 
 
-@pytest.mark.parametrize("feature", ["Spatial", "Multivariate", "Response Curves"])
+@pytest.mark.parametrize("feature", ["Spatial", "Multivariate", "Response Curves", "Tracking"])
 def test_each_named_feature_really_owns_a_redraw(feature):
     """The roster's other half is a *feature name*, resolved through the
     registry at runtime. A name that no descriptor carries, or a descriptor

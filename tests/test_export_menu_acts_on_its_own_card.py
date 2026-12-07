@@ -46,6 +46,7 @@ _TAB_VIEWS = [
     "review/features/barplot/tab_view.py",
     "review/features/multivariate/tab_view.py",
     "review/features/distribution/tab_view.py",
+    "review/features/tracking/tab_view.py",
 ]
 
 

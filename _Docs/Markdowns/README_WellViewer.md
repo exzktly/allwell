@@ -45,6 +45,7 @@ to add features, how to debug, and build / environment troubleshooting), see
    - [Controls shared by every tab](#controls-shared-by-every-tab)
    - Plotting: [Heat Map](#heat-map) · [Bar Plots](#bar-plots) · [Line Graphs](#line-graphs) · [Response Curves](#response-curves) · [Scatter Plot](#scatter-plot) · [Distribution](#distribution)
    - [Statistics](#statistics) · [Multivariate analysis](#multivariate-analysis) · [Spatial analysis](#spatial-analysis)
+   - [Cell tracking](#cell-tracking)
    - [Image Browser](#image-browser) (Segmentation · Image Table · Cell Browser · Playground) · [smFISH](#smfish) · [Review CSV](#review-csv)
    - [Saved Plots](#saved-plots) · [Batch export](#batch-export)
    - [Starting over](#starting-over)
@@ -8046,6 +8047,15 @@ that, for the partial timepoints, how many nanowells each leaves out and why, an
 array's outline, how far the outline's centre lands from the square's (in nanowell spacings). With few wrong guesses to test against it says so: check a sample of the newly
 accepted timepoints before relying on the suggestion. It changes nothing in the dataset. Add `--csv` for one row per
 timepoint (scores and labels only, no images or paths) to share.
+
+### Cell tracking
+
+The **Tracking** page, in the **Assays** group of the rail beside Nanowells and smFISH, explores the cell tracks that
+Analyze writes when **Track cells** is ticked (see *11. Track cells* under Analyze mode). A track is one cell followed from
+timepoint to timepoint, and the page reads the track files each analysed well holds in the dataset's `out/tracks/` folder.
+Its views are **Traces**, **Lineage**, **Divisions**, **Motility** and **Table**, and it acts on the wells selected on the
+plate. A dataset with no tracks opens as an ordinary dataset, and the page then says why it has nothing to show. A build made
+from a profile without the Tracking feature has no such page.
 
 ### Image Browser
 

@@ -30,3 +30,16 @@ def test_the_specs_package_loop_ships_the_whole_review_package():
     ]
     assert len(loops) == 1
     assert "review" in {e.value for e in loops[0].iter.elts if isinstance(e, ast.Constant)}
+
+
+def test_the_full_profile_s_tracking_entry_contains_the_launcher():
+    """A build without the feature must not ship the launcher: the script is inside a path the Tracking entry owns."""
+    import tomllib
+
+    data = tomllib.loads((REPO_ROOT / "profiles" / "full.toml").read_text(encoding="utf-8"))
+    entries = [f for f in data["feature"] if f["name"] == "Tracking"]
+    assert len(entries) == 1
+    launcher = launcher_path().relative_to(REPO_ROOT).as_posix()
+    assert launcher == "review/features/tracking/_motile_launcher.py"
+    owners = [p for p in entries[0]["paths"] if launcher == p or launcher.startswith(p.rstrip("/") + "/")]
+    assert owners == ["review/features/tracking"]

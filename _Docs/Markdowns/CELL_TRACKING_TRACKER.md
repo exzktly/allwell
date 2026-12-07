@@ -1277,7 +1277,7 @@ reason, here and at the site).
 | C9 | `corrected_row_px` / `corrected_col_px`: the raw centroid plus the field's cumulative drift | done | `tests/test_track_tables.py`: `test_corrected_is_raw_plus_cumulative_drift`, `test_drift_is_cumulative_not_per_frame`, `test_a_cell_with_no_centroid_is_named`, `test_a_cell_with_no_drift_entry_is_named`, `test_positions_are_rounded_and_follow_the_link_table_s_row_order`. Break-it edits watched failing: subtracting the drift (`[10.0, 7.0, 4.0] == [10.0, 13.0, 16.0]`), ignoring it (`[10.0, 10.0, 10.0] == [10.0, 13.0, 16.0]`) |
 | C8 | `<WELL>_tracks.csv.gz`, the per-track table, from the same module | done | `track_table` and `TRACK_COLUMNS`, proved by the H1 to H3 tests below (`test_the_hand_built_table_columns_and_dtypes`, `test_a_cells_field_the_record_lacks_is_refused`, `test_an_empty_cells_table_gives_an_empty_per_track_table`); the file itself is written by C1's `write_well_tracks`, which has not landed |
 | C10 | `<WELL>_record.json`: per-field status, drift, grid, counts, provenance; written last | done | `test_the_record_is_written_after_the_exchange`, `test_a_failed_record_write_leaves_no_record_even_over_an_old_one`, `test_a_well_with_no_tracked_field_has_a_record_and_no_tables`, `test_a_newer_record_is_refused_by_name`, `test_an_unreadable_record_is_a_format_error`, `test_every_column_is_described_and_nothing_else_is`, `test_build_record_names_a_missing_key`, `test_the_record_has_exactly_the_documented_keys`, `test_an_untracked_field_has_every_key_and_the_stated_values`. Break-it edits watched failing: writing the record before the exchange (`test_the_record_is_written_after_the_exchange`), not removing the old record at step 1 (`test_a_failed_record_write_leaves_no_record_even_over_an_old_one`: `assert not True`) |
-| C2 | The key: a per-field digest of `timepoint:CRC-32:size` from the zip directory, no member name, plus the provenance; registered as a reuse decision | todo | |
+| C2 | The key: a per-field digest of `timepoint:CRC-32:size` from the zip directory, no member name, plus the provenance; registered as a reuse decision | done | The primitive and its contract only: `field_is_current` is in `REUSE_PRIMITIVES` and `REUSE_CONTRACTS["track_tables.field_is_current"]` has its seven keys with reasons; its `DECISION_SITES` entry (`pipeline/tracking.py::track_well`) lands with B8, as §4 says. `tests/test_track_tables.py`: `test_frames_are_listed_per_field_in_timepoint_order`, `test_the_suffix_is_removed_before_the_name_is_parsed`, `test_a_checksum_is_timepoint_crc_size`, `test_the_digest_is_the_documented_hash`, `test_changing_one_frame_s_bytes_changes_its_field_only`, `test_removing_a_timepoint_changes_the_digest_with_the_rest_untouched`, `test_a_copied_archive_matches`, `test_members_renamed_to_another_well_match`, `test_two_label_images_for_one_frame_are_refused`, `test_no_member_is_opened`; `tests/test_reuse_is_keyed_completely.py`: `test_changing_one_tracking_key_alone_declines_the_reuse[<each of the seven>]`, `test_a_matching_tracking_key_reuses`, `test_a_failed_or_skipped_field_is_never_current`, `test_the_tracking_roster_names_every_key_the_decision_takes`. Break-it edits watched failing: hashing the member name (`test_members_renamed_to_another_well_match` and `test_the_digest_is_the_documented_hash`), hashing timepoints only (`test_changing_one_frame_s_bytes_changes_its_field_only`), dropping `weights_hash` from the comparison (`test_changing_one_tracking_key_alone_declines_the_reuse[weights_hash]`: `field_is_current still reused a field's tracks with 'weights_hash' changed alone`) |
 | C11 | `tracking` block in `pipeline_info.json` | todo | |
 | C3 | Review joins the tracks through a cache projector that only merges; `load_well_tracks` does the work once per well and memoises it | todo | |
 | C4 | A stale field is not joined, an unreadable or newer file is named, and a well whose archive is absent is joined as unverified | todo | |
@@ -1486,7 +1486,7 @@ find each symbol by name.
                      open("_Docs/Markdowns/CELL_TRACKING_TRACKER.md").read(),
                      re.M)
    c = collections.Counter(rows)
-   print(f"Derived from the rows of §6: 77 rows, 67 `todo`, 0 `doing`, 10 `done`,
+   print(f"Derived from the rows of §6: 77 rows, 66 `todo`, 0 `doing`, 11 `done`,
 0 `declined`.")
    EOF
    ```
@@ -8015,5 +8015,5 @@ made, so L9 rests on reading the spec.
 
 ## Counts
 
-Derived from the rows of §6: 77 rows, 67 `todo`, 0 `doing`, 10 `done`,
+Derived from the rows of §6: 77 rows, 66 `todo`, 0 `doing`, 11 `done`,
 0 `declined`.

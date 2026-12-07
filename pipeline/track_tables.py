@@ -19,21 +19,28 @@ from __future__ import annotations
 
 import contextlib
 import gzip
+import hashlib
 import io
 import json
 import os
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from pipeline.incremental_keys import fov_tp_from_name
+from util.image_exts import is_group_image
 from util.json_write import write_json_atomic
+from util.timepoint import sort_key as timepoint_sort_key
 from util.zip_write import staging_path
 
 __all__ = [
     "EDGE_MARGIN_PX",
     "FIELD_STATUSES",
+    "LabelFrame",
     "RECORD_FORMAT_VERSION",
     "TILE_MAX_CELLS",
     "TRACKS_DIR",
@@ -54,6 +61,13 @@ __all__ = [
     "describe_columns",
     "edits_path",
     "exchange_path",
+    "field_digests",
+    "field_is_current",
+    "frame_checksum",
+    "frame_checksum_text",
+    "frame_checksums",
+    "label_frames",
+    "labels_match",
     "links_path",
     "mean_squared_displacement",
     "read_links",
@@ -1094,3 +1108,170 @@ def read_record(path: Path) -> dict:
     if version > RECORD_FORMAT_VERSION:
         raise TrackFormatTooNew(version, RECORD_FORMAT_VERSION)
     return data
+
+
+# --- The key -----------------------------------------------------------------------------------------------
+#
+# Whether a well's tracks are current is decided from the label images they were made from, read from the zip
+# directory with nothing decompressed. A field's digest is a hash of, for each of its ``_labels`` members in
+# timepoint order, ``timepoint:CRC-32:size``. The member's *name* is left out on purpose: Merge plates renames every
+# member when it moves a well, and the pixels are what the tracks describe.
+
+_LABELS_SUFFIX = "_labels"
+
+
+@dataclass(frozen=True)
+class LabelFrame:
+    """One label image of a field, as the archive's directory describes it."""
+
+    fov: str
+    timepoint: str
+    member: str
+    crc: int
+    size: int
+
+
+def label_frames(out_zip: Path, *, schema: str | Sequence[str], sep: str) -> dict[str, list[LabelFrame]]:
+    """The label images of an output archive, per field, in timepoint order.
+
+    Reads ``ZipFile.infolist()`` and opens no member. A member is a label image when its name has no ``/`` and no
+    leading ``.``, its suffix is one the pipeline groups as an image, and its name without the suffix ends in
+    ``_labels``: the rule ``pipeline.auto_threshold`` applies to the same archive. Its field and timepoint are
+    read by :func:`pipeline.incremental_keys.fov_tp_from_name` from the name with ``_labels`` removed *first*,
+    because with a separator other than ``_`` and the timepoint in the last slot the suffix would otherwise be
+    read as part of the token. An absent field or timepoint is the empty string, as the per-cell table has it.
+
+    Raises :class:`TrackFormatError` when the archive cannot be opened, and when two label members give the same
+    ``(fov, timepoint)``, naming both.
+    """
+    try:
+        with zipfile.ZipFile(out_zip) as archive:
+            infos = archive.infolist()
+    except (OSError, zipfile.BadZipFile) as err:
+        raise TrackFormatError(f"{Path(out_zip).name} cannot be opened as an archive: {err}") from err
+    seen: dict[tuple[str, str], str] = {}
+    per_field: dict[str, list[LabelFrame]] = {}
+    for info in infos:
+        name = info.filename
+        if "/" in name or name.startswith(".") or not is_group_image(name):
+            continue
+        stem, dot, suffix = name.rpartition(".")
+        if not stem.endswith(_LABELS_SUFFIX):
+            continue
+        fov, timepoint = fov_tp_from_name(
+            stem[: -len(_LABELS_SUFFIX)] + dot + suffix, schema=schema, sep=sep
+        )
+        earlier = seen.get((fov, timepoint))
+        if earlier is not None:
+            raise TrackFormatError(
+                f"{Path(out_zip).name} holds two label images for field {fov!r} at timepoint {timepoint!r}: "
+                f"{earlier!r} and {name!r}"
+            )
+        seen[(fov, timepoint)] = name
+        per_field.setdefault(fov, []).append(
+            LabelFrame(fov=fov, timepoint=timepoint, member=name, crc=int(info.CRC), size=int(info.file_size))
+        )
+    return {
+        fov: sorted(frames, key=lambda f: timepoint_sort_key(f.timepoint))
+        for fov, frames in sorted(per_field.items())
+    }
+
+
+def frame_checksum_text(timepoint: str, crc: int, size: int) -> str:
+    """``"<timepoint>:<crc32 as 8 lower-case hex digits>:<uncompressed size>"``, the form a frame is hashed in."""
+    return f"{timepoint}:{crc:08x}:{size}"
+
+
+def frame_checksums(out_zip: Path, *, schema: str | Sequence[str], sep: str) -> dict[tuple[str, str], str]:
+    """``(fov, timepoint)`` to that frame's checksum text, for every label image of the archive."""
+    return {
+        (f.fov, f.timepoint): frame_checksum_text(f.timepoint, f.crc, f.size)
+        for frames in label_frames(out_zip, schema=schema, sep=sep).values()
+        for f in frames
+    }
+
+
+def frame_checksum(out_zip: Path, fov: str, timepoint: str, *, schema: str | Sequence[str], sep: str) -> str:
+    """One frame's checksum text; :class:`TrackFormatError` when the archive has no such frame.
+
+    For a caller that needs one frame. A caller that needs several takes the whole mapping from
+    :func:`frame_checksums`, once.
+    """
+    try:
+        return frame_checksums(out_zip, schema=schema, sep=sep)[(fov, timepoint)]
+    except KeyError:
+        raise TrackFormatError(
+            f"{Path(out_zip).name} has no label image for field {fov!r} at timepoint {timepoint!r}"
+        ) from None
+
+
+def field_digests(out_zip: Path, *, schema: str | Sequence[str], sep: str) -> dict[str, str]:
+    """Each field's ``labels_digest``: the first 20 hex digits of the SHA-256 of its frames' checksum texts.
+
+    The texts are joined by ``"\\n"`` and encoded as UTF-8, in timepoint order. The member's name is not hashed.
+    """
+    return {
+        fov: hashlib.sha256(
+            "\n".join(frame_checksum_text(f.timepoint, f.crc, f.size) for f in frames).encode("utf-8")
+        ).hexdigest()[:20]
+        for fov, frames in label_frames(out_zip, schema=schema, sep=sep).items()
+    }
+
+
+def labels_match(record: Mapping, fov: str, labels_digest: str) -> bool:
+    """Whether the record has this field, tracked, from label images that hash to *labels_digest*.
+
+    Review's staleness check is this and nothing more.
+    """
+    entry = (record.get("fields") or {}).get(fov)
+    if not isinstance(entry, Mapping) or entry.get("status") != "tracked":
+        return False
+    recorded = entry.get("labels_digest")
+    return isinstance(recorded, str) and isinstance(labels_digest, str) and recorded == labels_digest
+
+
+def _recorded_equals(recorded: object, wanted: object) -> bool:
+    """Equal, of one type, and recorded at all: a null or missing record value matches nothing."""
+    return recorded is not None and type(recorded) is type(wanted) and recorded == wanted
+
+
+def field_is_current(
+    record: Mapping,
+    fov: str,
+    *,
+    labels_digest: str,
+    mode: str,
+    model: str,
+    weights_hash: str,
+    trackastra_version: str,
+    drift_correction: bool,
+    tile_max_cells: int,
+) -> bool:
+    """Whether a field's recorded tracks are what this run would make again: the step's decision to skip it.
+
+    :func:`labels_match`, and each of the five provenance values equals the record's ``provenance`` entry of the
+    same name, and *tile_max_cells* equals the record's ``parameters["tile_max_cells"]``. A key missing from the
+    record is a mismatch. A ``failed`` or ``skipped`` field is therefore never current, so it is tried again on
+    the next run, which is what lets a host whose weights were missing recover after a bootstrap. A record whose
+    ``weights_hash`` or ``trackastra_version`` is null matches no value passed, so its fields are never current.
+
+    Four recorded values are deliberately **not** keys: ``frame_interval_min`` (no link depends on it; the record
+    of a re-written well takes the new value), ``edge_margin_px`` (it decides ``fate`` only, and the per-track
+    table is rebuilt from the links on every write), ``node_id_base`` (the exchange archive is rewritten on every
+    write) and ``provenance["nuclear_token"]`` (the labels are segmented from the nuclear images, so a run with
+    another token writes other label images and ``labels_digest`` already differs).
+    """
+    if not labels_match(record, fov, labels_digest):
+        return False
+    provenance = record.get("provenance")
+    parameters = record.get("parameters")
+    if not isinstance(provenance, Mapping) or not isinstance(parameters, Mapping):
+        return False
+    return (
+        _recorded_equals(provenance.get("mode"), mode)
+        and _recorded_equals(provenance.get("model"), model)
+        and _recorded_equals(provenance.get("weights_hash"), weights_hash)
+        and _recorded_equals(provenance.get("trackastra_version"), trackastra_version)
+        and _recorded_equals(provenance.get("drift_correction"), drift_correction)
+        and _recorded_equals(parameters.get("tile_max_cells"), tile_max_cells)
+    )

@@ -989,3 +989,218 @@ def test_an_untracked_field_has_every_key_and_the_stated_values():
     assert listed["timepoints"] == ["T1", "T2"] and listed["labels_digest"] == "ab" * 10
     with pytest.raises(ValueError):
         tt.untracked_field("tracked", "x")
+
+
+# --- C2: the key -------------------------------------------------------------------------------------------
+
+_SCHEMA = "experiment:well:fov:channel:timepoint"
+
+
+def make_zip(path, members: dict[str, bytes]):
+    """An output archive holding *members* (name -> bytes), stored; a name ending in ``/`` is a directory."""
+    import zipfile
+
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return path
+
+
+def _label_name(fov, tp, *, well="A01", sep="_"):
+    return sep.join(["exp", well, fov, "DAPI", tp]) + "_labels.tif"
+
+
+_JUNK = {
+    ".DS_Store": b"junk",
+    "__MACOSX/._exp_A01_001_DAPI_T1_labels.tif": b"fork",
+    "sub/": b"",
+    "sub/exp_A01_001_DAPI_T9_labels.tif": b"nested",
+    "exp_A01_001_DAPI_T1_overlay.tif": b"overlay",
+    "exp_A01_001_DAPI_T1_tophat.tif": b"tophat",
+    "exp_A01_001_DAPI_T1.tif": b"the raw frame is not a label image",
+    "._exp_A01_001_DAPI_T3_labels.tif": b"sidecar",
+}
+
+
+def test_frames_are_listed_per_field_in_timepoint_order(tmp_path):
+    members = {
+        _label_name("002", "T1"): b"a",
+        _label_name("001", "T10"): b"bb",
+        _label_name("001", "T2"): b"ccc",
+        **_JUNK,
+    }
+    frames = tt.label_frames(make_zip(tmp_path / "A01_out.zip", members), schema=_SCHEMA, sep="_")
+    assert list(frames) == ["001", "002"]
+    # Added in the other order: T10 first. Timepoint order, not archive order and not string order.
+    assert [(f.timepoint, f.member, f.size) for f in frames["001"]] == [
+        ("T2", "exp_A01_001_DAPI_T2_labels.tif", 3),
+        ("T10", "exp_A01_001_DAPI_T10_labels.tif", 2),
+    ]
+    assert [f.member for f in frames["002"]] == ["exp_A01_002_DAPI_T1_labels.tif"]
+    assert all(isinstance(f, tt.LabelFrame) for fs in frames.values() for f in fs)
+
+
+def test_the_suffix_is_removed_before_the_name_is_parsed(tmp_path):
+    schema = "experiment:well:fov:channel:timepoint"
+    zip_path = make_zip(tmp_path / "A01_out.zip", {"exp-A01-001-DAPI-T01_labels.tif": b"x"})
+    frames = tt.label_frames(zip_path, schema=schema, sep="-")
+    assert [(f.fov, f.timepoint) for f in frames["001"]] == [("001", "T01")]  # not "T01_labels"
+
+
+def test_a_token_with_a_dot_survives_the_suffix_removal(tmp_path):
+    zip_path = make_zip(tmp_path / "A01_out.zip", {"exp_A01_001_DAPI_0.5_labels.tif": b"x"})
+    frames = tt.label_frames(zip_path, schema=_SCHEMA, sep="_")
+    assert [(f.fov, f.timepoint) for f in frames["001"]] == [("001", "0.5")]
+
+
+def test_an_absent_slot_is_the_empty_string(tmp_path):
+    zip_path = make_zip(tmp_path / "A01_out.zip", {"A01_DAPI_T1_labels.tif": b"x"})
+    frames = tt.label_frames(zip_path, schema="well:channel:timepoint", sep="_")
+    assert [(f.fov, f.timepoint) for f in frames[""]] == [("", "T1")]
+
+
+def test_a_checksum_is_timepoint_crc_size(tmp_path):
+    import zlib
+
+    zip_path = make_zip(tmp_path / "A01_out.zip", {_label_name("001", "T1"): b"hello"})
+    assert zlib.crc32(b"hello") == 0x3610A686
+    assert tt.frame_checksum_text("T1", 0x3610A686, 5) == "T1:3610a686:5"
+    assert tt.frame_checksums(zip_path, schema=_SCHEMA, sep="_") == {("001", "T1"): "T1:3610a686:5"}
+    assert tt.frame_checksum(zip_path, "001", "T1", schema=_SCHEMA, sep="_") == "T1:3610a686:5"
+    assert tt.frame_checksum_text("T1", 0x1, 70_000) == "T1:00000001:70000"
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.frame_checksum(zip_path, "001", "T7", schema=_SCHEMA, sep="_")
+    assert "'T7'" in str(err.value)
+
+
+def test_the_digest_is_the_documented_hash(tmp_path):
+    import hashlib
+    import zlib
+
+    data = {"T1": b"first", "T2": b"second!", "T10": b"third"}
+    zip_path = make_zip(tmp_path / "A01_out.zip", {_label_name("001", tp): b for tp, b in data.items()})
+    texts = [f"{tp}:{zlib.crc32(data[tp]):08x}:{len(data[tp])}" for tp in ("T1", "T2", "T10")]
+    expected = hashlib.sha256("\n".join(texts).encode("utf-8")).hexdigest()[:20]
+    assert tt.field_digests(zip_path, schema=_SCHEMA, sep="_") == {"001": expected}
+    assert len(expected) == 20
+
+
+def _digests(path):
+    return tt.field_digests(path, schema=_SCHEMA, sep="_")
+
+
+def test_changing_one_frame_s_bytes_changes_its_field_only(tmp_path):
+    base = {
+        _label_name("001", "T1"): b"aaaa", _label_name("001", "T2"): b"bbbb",
+        _label_name("002", "T1"): b"cccc", _label_name("002", "T2"): b"dddd",
+    }
+    before = _digests(make_zip(tmp_path / "before.zip", base))
+    after = _digests(make_zip(tmp_path / "after.zip", {**base, _label_name("001", "T2"): b"bbbX"}))
+    assert after["001"] != before["001"]
+    assert after["002"] == before["002"]
+    # The same size and a different CRC is a different frame; the same CRC and a different size cannot occur here,
+    # so the size alone is checked with a longer payload.
+    longer = _digests(make_zip(tmp_path / "longer.zip", {**base, _label_name("001", "T2"): b"bbbbb"}))
+    assert longer["001"] != before["001"] and longer["002"] == before["002"]
+
+
+def test_removing_a_timepoint_changes_the_digest_with_the_rest_untouched(tmp_path):
+    full = {_label_name("001", tp): tp.encode() * 3 for tp in ("T1", "T2", "T3")}
+    fewer = {name: data for name, data in full.items() if "_T2_" not in name}
+    a = make_zip(tmp_path / "a.zip", full)
+    b = make_zip(tmp_path / "b.zip", fewer)
+    sums_a = tt.frame_checksums(a, schema=_SCHEMA, sep="_")
+    sums_b = tt.frame_checksums(b, schema=_SCHEMA, sep="_")
+    assert sums_b == {k: v for k, v in sums_a.items() if k[1] != "T2"}  # every remaining frame is untouched
+    assert _digests(a)["001"] != _digests(b)["001"]
+
+
+def test_a_copied_archive_matches(tmp_path):
+    from datasets.core.containers import copy_container_members
+
+    members = {_label_name("001", "T1"): b"one", _label_name("001", "T2"): b"two", "keep.txt": b"x"}
+    src = make_zip(tmp_path / "A01_out.zip", members)
+    dest = tmp_path / "copy" / "A01_out.zip"
+    dest.parent.mkdir()
+    # A rename that changes a member forces the raw-passthrough tier rather than a whole-file copy.
+    written, _ = copy_container_members(dest, [src], lambda _src, name: name.replace("keep", "kept"))
+    assert "kept.txt" in written
+    assert _digests(dest) == _digests(src)
+
+
+def test_members_renamed_to_another_well_match(tmp_path):
+    original = {_label_name("001", "T1"): b"one", _label_name("001", "T2"): b"two"}
+    moved = {_label_name("001", "T1", well="H12"): b"one", _label_name("001", "T2", well="H12"): b"two"}
+    a = make_zip(tmp_path / "A01_out.zip", original)
+    b = make_zip(tmp_path / "H12_out.zip", moved)
+    assert {m.member for fs in tt.label_frames(b, schema=_SCHEMA, sep="_").values() for m in fs} == set(moved)
+    assert _digests(a) == _digests(b)
+
+
+def test_two_label_images_for_one_frame_are_refused(tmp_path):
+    zip_path = make_zip(
+        tmp_path / "A01_out.zip",
+        {"exp_A01_001_DAPI_T1_labels.tif": b"one", "exp_A01_001_DAPI_T1_labels.png": b"two"},
+    )
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.label_frames(zip_path, schema=_SCHEMA, sep="_")
+    message = str(err.value)
+    assert "exp_A01_001_DAPI_T1_labels.tif" in message and "exp_A01_001_DAPI_T1_labels.png" in message
+
+
+def test_an_archive_that_cannot_be_opened_is_a_format_error(tmp_path):
+    (tmp_path / "A01_out.zip").write_bytes(b"not a zip")
+    with pytest.raises(tt.TrackFormatError):
+        tt.label_frames(tmp_path / "A01_out.zip", schema=_SCHEMA, sep="_")
+    with pytest.raises(tt.TrackFormatError):
+        tt.label_frames(tmp_path / "missing.zip", schema=_SCHEMA, sep="_")
+
+
+def test_no_member_is_opened(tmp_path, monkeypatch):
+    import zipfile
+
+    zip_path = make_zip(tmp_path / "A01_out.zip", {_label_name("001", "T1"): b"one", **_JUNK})
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a member was opened: the key reads the zip directory only")
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", refuse)
+    monkeypatch.setattr(zipfile.ZipFile, "read", refuse)
+    assert set(_digests(zip_path)) == {"001"}
+    assert list(tt.frame_checksums(zip_path, schema=_SCHEMA, sep="_")) == [("001", "T1")]
+
+
+def _current_record(**overrides):
+    record = {
+        "fields": {"001": {"status": "tracked", "labels_digest": "d" * 20}},
+        "provenance": {"mode": "ilp", "model": "ctc", "weights_hash": "abc", "trackastra_version": "0.5.3",
+                       "drift_correction": True},
+        "parameters": {"tile_max_cells": 400},
+    }
+    return {**record, **overrides}
+
+
+_CURRENT = dict(labels_digest="d" * 20, mode="ilp", model="ctc", weights_hash="abc", trackastra_version="0.5.3",
+                drift_correction=True, tile_max_cells=400)
+
+
+def test_a_field_with_every_key_matching_is_current():
+    assert tt.labels_match(_current_record(), "001", "d" * 20)
+    assert tt.field_is_current(_current_record(), "001", **_CURRENT)
+    assert not tt.labels_match(_current_record(), "002", "d" * 20)  # a field the record has no entry for
+
+
+def test_a_failed_or_skipped_field_is_never_current_here_either():
+    for status in ("failed", "skipped"):
+        record = _current_record(fields={"001": {**_current_record()["fields"]["001"], "status": status}})
+        assert not tt.labels_match(record, "001", "d" * 20)
+        assert not tt.field_is_current(record, "001", **_CURRENT)
+
+
+def test_a_record_with_a_null_provenance_value_matches_nothing():
+    for key in ("weights_hash", "trackastra_version"):
+        record = _current_record(provenance={**_current_record()["provenance"], key: None})
+        assert not tt.field_is_current(record, "001", **_CURRENT)
+        # Even a caller that also has nothing to compare must not be told the field is current.
+        assert not tt.field_is_current(record, "001", **{**_CURRENT, key: None})
+    assert not tt.labels_match(_current_record(fields={"001": {"status": "tracked", "labels_digest": None}}), "001", "x")

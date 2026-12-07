@@ -29,12 +29,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import io
 import os
 import sys
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +45,7 @@ import pandas as pd
 from pipeline import track_tables as tt
 from pipeline.incremental_keys import fov_tp_from_name
 from util.image_exts import is_run_input_member
+from util.json_write import write_json_atomic
 from util.safe_delete import safe_rmtree
 from util.schema import channel_slot, is_nuclear_filename, parse_schema
 from util.timepoint import parse_hours, sort_key as timepoint_sort_key
@@ -1072,6 +1075,86 @@ def edges_to_links(
             "prev_nucleus_id": prev_nid,
         }
     )
+
+
+#: The self-test's discs: ``(row, column)`` of each frame-0 centre, the move each makes, and the label it carries in
+#: frame 1. Frame 0 labels the discs 1 to 6 in this order. The frame-1 labels are a permutation, so pairing by label
+#: value is wrong for every disc, and the moves are small against the spacing, so pairing by position is right.
+_SELFTEST_CENTRES = ((20, 20), (20, 64), (20, 108), (64, 30), (64, 98), (108, 64))
+_SELFTEST_MOVES = ((3, 0), (0, 4), (-2, 2), (5, 0), (0, -5), (-3, -3))
+_SELFTEST_LABELS_1 = (4, 6, 1, 5, 2, 3)
+_SELFTEST_RADIUS = 6
+#: Every mode the self-test must pass, which is every mode a run can use.
+SELFTEST_MODES: tuple[str, ...] = ("greedy", "ilp")
+
+
+def selftest_frames() -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
+    """``(images, labels, expected)``: two 128 x 128 frames of six discs, the second moved and relabelled.
+
+    ``labels`` is ``int32`` and ``images`` ``float32`` (1000 inside a disc, 100 outside). ``expected`` maps each
+    frame-1 label to its frame-0 label, and is not the identity for any label.
+    """
+    rows, cols = np.mgrid[0:128, 0:128]
+    labels = np.zeros((2, 128, 128), dtype=np.int32)
+    for k, (r0, c0) in enumerate(_SELFTEST_CENTRES):
+        dr, dc = _SELFTEST_MOVES[k]
+        labels[0][(rows - r0) ** 2 + (cols - c0) ** 2 <= _SELFTEST_RADIUS**2] = k + 1
+        labels[1][(rows - r0 - dr) ** 2 + (cols - c0 - dc) ** 2 <= _SELFTEST_RADIUS**2] = _SELFTEST_LABELS_1[k]
+    images = np.where(labels > 0, 1000.0, 100.0).astype(np.float32)
+    expected = {_SELFTEST_LABELS_1[k]: k + 1 for k in range(len(_SELFTEST_CENTRES))}
+    return images, labels, expected
+
+
+def self_test(modes: Sequence[str] = SELFTEST_MODES, *, device: str = "cpu") -> dict[str, str]:
+    """Link the synthetic stack in each mode: ``"ok"``, ``"wrong pairing: <pairs found>"`` or ``"<Type>: <message>"``.
+
+    Never raises for a failing mode: the reason is the value, so a caller can say why.
+    """
+    images, labels, expected = selftest_frames()
+    wanted = sorted((prev, nxt) for nxt, prev in expected.items())
+    results: dict[str, str] = {}
+    for mode in modes:
+        try:
+            edges = link_stack(images, labels, mode=mode, model="general_2d", device=device)
+        except Exception as err:  # the contract: a failing mode is a result, and its reason is kept
+            results[mode] = f"{type(err).__name__}: {err}"
+            continue
+        found = sorted(
+            (int(p), int(n))
+            for p, n in zip(edges["id_prev"], edges["id_next"], strict=True)
+        )
+        results[mode] = "ok" if found == wanted else f"wrong pairing: {found} (prev, next), wanted {wanted}"
+    return results
+
+
+def linker_versions() -> dict[str, str]:
+    """Installed version of each distribution the marker names; ``""`` for one that is not installed."""
+    versions: dict[str, str] = {}
+    for name in ("trackastra", "motile", "torch"):
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            versions[name] = ""
+    return versions
+
+
+def write_selftest_marker(path: Path, results: Mapping[str, str], versions: Mapping[str, str]) -> bool:
+    """Record a passing self-test at *path*; an existing marker is removed first, so a failure leaves none.
+
+    Returns ``False`` and writes nothing unless every result is ``"ok"`` (and there is at least one).
+    """
+    Path(path).unlink(missing_ok=True)
+    if not results or any(v != "ok" for v in results.values()):
+        return False
+    write_json_atomic(path, {
+        "format_version": 1,
+        "result": "ok",
+        "modes": dict(results),
+        "versions": dict(versions),
+        "device": "cpu",
+        "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    })
+    return True
 
 
 def build_parser() -> argparse.ArgumentParser:

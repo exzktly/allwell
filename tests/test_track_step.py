@@ -1916,3 +1916,138 @@ def test_a_cell_id_listed_twice_in_a_frame_is_one_cell():
 def test_a_cell_id_that_is_not_positive_is_refused(bad):
     with pytest.raises(tt.TrackFormatError, match=rf"frame T2 of field 'A' lists the cell id {bad}"):
         trk.edges_to_links(edges([]), [np.array([1]), np.array([bad, 2])], ["T1", "T2"], "A")
+
+
+# ---- A5: the self-test (the --self_test command's own test lands with B8) -------------------------------------------
+
+
+def _nearest_centroid_linker(images, labels, *, mode, model, device="auto"):
+    """A stand-in for ``link_stack`` that is right by construction: each frame-1 disc to the nearest frame-0 centre."""
+    cells = trk.cell_centroids(labels)
+    first, second = cells[cells["t"] == 0], cells[cells["t"] == 1]
+    rows = []
+    for _, cell in second.iterrows():
+        dist = (first["row"] - cell["row"]) ** 2 + (first["col"] - cell["col"]) ** 2
+        rows.append((0, int(first["nucleus_id"].iloc[int(np.argmin(dist.to_numpy()))]), 1, int(cell["nucleus_id"]), 1.0))
+    return edges(rows)
+
+
+def test_the_self_test_frames_are_what_the_spec_says():
+    images, labels, expected = trk.selftest_frames()
+    assert (images.shape, images.dtype, labels.shape, labels.dtype) == ((2, 128, 128), np.float32, (2, 128, 128), np.int32)
+    assert expected == {4: 1, 6: 2, 1: 3, 5: 4, 2: 5, 3: 6}
+    assert sorted(np.unique(labels[0]).tolist()) == [0, 1, 2, 3, 4, 5, 6]
+    assert sorted(np.unique(labels[1]).tolist()) == [0, 1, 2, 3, 4, 5, 6]
+    assert set(np.unique(images).tolist()) == {100.0, 1000.0}
+    assert bool(((images == 1000.0) == (labels > 0)).all())
+    cells = trk.cell_centroids(labels)
+    first = cells[cells["t"] == 0].set_index("nucleus_id")
+    second = cells[cells["t"] == 1].set_index("nucleus_id")
+    assert (first.loc[1, "row"], first.loc[1, "col"]) == (20.0, 20.0)
+    assert (second.loc[4, "row"], second.loc[4, "col"]) == (23.0, 20.0)   # frame-0 disc 1 moved by (+3, 0)
+    assert (second.loc[2, "row"], second.loc[2, "col"]) == (64.0, 93.0)   # frame-0 disc 5 moved by (0, -5)
+    assert set(first["area"]) == set(second["area"]) and len(set(first["area"])) == 1 and first["area"].iloc[0] > 100
+
+
+def test_the_self_test_frames_cannot_be_paired_by_label():
+    _, labels, expected = trk.selftest_frames()
+    assert [k for k, v in expected.items() if k == v] == []     # pairing label k with label k is right for none
+    cells = trk.cell_centroids(labels)
+    first, second = cells[cells["t"] == 0], cells[cells["t"] == 1]
+    nearest = {}
+    for _, cell in second.iterrows():
+        dist = (first["row"] - cell["row"]) ** 2 + (first["col"] - cell["col"]) ** 2
+        nearest[int(cell["nucleus_id"])] = int(first["nucleus_id"].iloc[int(np.argmin(dist.to_numpy()))])
+    assert nearest == expected
+
+
+def test_self_test_passes_a_linker_that_pairs_by_position(monkeypatch):
+    monkeypatch.setattr(trk, "link_stack", _nearest_centroid_linker)
+    assert trk.self_test() == {"greedy": "ok", "ilp": "ok"}
+
+
+def test_self_test_names_the_pairs_of_a_linker_that_pairs_by_label(monkeypatch):
+    def by_label(images, labels, *, mode, model, device="auto"):
+        return edges([(0, k, 1, k, 1.0) for k in range(1, 7)])
+
+    monkeypatch.setattr(trk, "link_stack", by_label)
+    got = trk.self_test(("greedy",))
+    assert list(got) == ["greedy"]
+    assert got["greedy"].startswith("wrong pairing: [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6)]")
+
+
+def test_self_test_reports_a_failing_mode_without_raising(monkeypatch):
+    def only_greedy(images, labels, *, mode, model, device="auto"):
+        if mode == "ilp":
+            raise RuntimeError("boom")
+        return _nearest_centroid_linker(images, labels, mode=mode, model=model, device=device)
+
+    monkeypatch.setattr(trk, "link_stack", only_greedy)
+    assert trk.self_test() == {"greedy": "ok", "ilp": "RuntimeError: boom"}
+
+
+def test_self_test_asks_for_each_mode_with_the_general_model_on_the_given_device(monkeypatch):
+    asked = []
+
+    def spy(images, labels, *, mode, model, device="auto"):
+        asked.append((mode, model, device))
+        return _nearest_centroid_linker(images, labels, mode=mode, model=model, device=device)
+
+    monkeypatch.setattr(trk, "link_stack", spy)
+    trk.self_test()
+    assert asked == [("greedy", "general_2d", "cpu"), ("ilp", "general_2d", "cpu")]
+
+
+def test_the_marker_is_not_written_when_a_mode_fails(tmp_path):
+    marker = tmp_path / ".allwell_track_selftest"
+    marker.write_text("{}")                       # a marker from an earlier, passing run
+    versions = {"trackastra": "0.5.3", "motile": "0.4.0", "torch": "2.4.1"}
+    assert trk.write_selftest_marker(marker, {"greedy": "ok", "ilp": "AttributeError: x"}, versions) is False
+    assert not marker.exists()
+    assert trk.write_selftest_marker(tmp_path / "fresh", {"greedy": "ok", "ilp": "wrong pairing: []"}, versions) is False
+    assert not (tmp_path / "fresh").exists()
+
+
+def test_the_marker_is_not_written_for_no_results_at_all(tmp_path):
+    assert trk.write_selftest_marker(tmp_path / "m", {}, {}) is False      # nothing tested is not a pass
+    assert not (tmp_path / "m").exists()
+
+
+def test_the_marker_holds_the_versions_the_readiness_helper_reads(tmp_path):
+    import json
+    from datetime import datetime
+
+    marker = tmp_path / ".allwell_track_selftest"
+    versions = {"trackastra": "0.5.3", "motile": "", "torch": "2.4.1"}
+    assert trk.write_selftest_marker(marker, {"greedy": "ok", "ilp": "ok"}, versions) is True
+    data = json.loads(marker.read_text())
+    assert data["versions"] == versions
+    assert data["result"] == "ok"
+    assert data["format_version"] == 1
+    assert data["modes"] == {"greedy": "ok", "ilp": "ok"}
+    assert data["device"] == "cpu"
+    assert set(data) == {"format_version", "result", "modes", "versions", "device", "written_at"}
+    assert datetime.fromisoformat(data["written_at"]).utcoffset().total_seconds() == 0
+
+
+def test_linker_versions_are_empty_for_what_is_not_installed(monkeypatch):
+    import importlib.metadata as md
+
+    def version(name):
+        if name == "motile":
+            raise md.PackageNotFoundError(name)
+        return {"trackastra": "0.5.3", "torch": "2.4.1"}[name]
+
+    monkeypatch.setattr(md, "version", version)
+    assert trk.linker_versions() == {"trackastra": "0.5.3", "motile": "", "torch": "2.4.1"}
+
+
+def test_the_real_linker_passes_the_self_test():
+    pytest.importorskip("torch")
+    pytest.importorskip("trackastra")
+    pytest.importorskip("motile")
+    try:
+        trk.weights_path("general_2d")
+    except trk.TrackingUnavailable as err:
+        pytest.skip(str(err))
+    assert trk.self_test() == {"greedy": "ok", "ilp": "ok"}

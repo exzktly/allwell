@@ -163,6 +163,9 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/tracking.py",
     # Starts that step for each finished well, from the pipeline itself: process_microscopy imports it.
     "pipeline/tracking_launch.py",
+    # The lock between a node's worker processes: tracking_launch runs the step one well at a time, and
+    # nanowell_tiles copies an archive one worker at a time. A host without it could import neither.
+    "pipeline/file_lock.py",
     "pipeline/auto_threshold.py",
     # The post-run pass over that sampler: which estimator this run's
     # arguments call for, and the merge into pipeline_info.json.

@@ -38,6 +38,7 @@ import numpy as np
 
 from pipeline.node_disk import (  # noqa: F401 — re-exported: callers and tests read them here
     MEMORY_FILESYSTEMS, NETWORK_FILESYSTEMS, NODE_SCRATCH_MOUNT, _unescape, filesystem_type, is_network)
+from pipeline.file_lock import exclusive_file_lock
 from pipeline.zip_members import ZipMemberReader
 
 log = logging.getLogger("process_microscopy")
@@ -131,7 +132,7 @@ class WellTiles:
         target = folder / f"allwell_{self.well}_{os.getpid()}_{self.zip_path.name}"
         started = time.monotonic()
         try:
-            with _one_copy_at_a_time(folder):
+            with exclusive_file_lock(Path(folder) / ".allwell_archive_copy.lock"):
                 shutil.copyfile(self.zip_path, target)
         except OSError as exc:
             target.unlink(missing_ok=True)
@@ -195,33 +196,6 @@ class WellTiles:
         elif self.copy is not None:
             self.copy.unlink(missing_ok=True)
         self.copy = None
-
-
-class _one_copy_at_a_time:
-    """An exclusive lock on a file in *folder* while one archive is copied there, so the node's workers copy one at a
-    time rather than all at the start of their wells, which is the burst on the shared filesystem the copy is meant to
-    avoid. Where ``fcntl`` is missing (not POSIX) it does nothing; nothing copies there anyway."""
-
-    def __init__(self, folder: Path):
-        self.path = Path(folder) / ".allwell_archive_copy.lock"
-        self.handle = None
-
-    def __enter__(self):
-        try:
-            import fcntl
-        except ImportError:
-            return self
-        self.handle = open(self.path, "a")
-        fcntl.flock(self.handle, fcntl.LOCK_EX)
-        return self
-
-    def __exit__(self, *exc):
-        if self.handle is not None:
-            import fcntl
-
-            fcntl.flock(self.handle, fcntl.LOCK_UN)
-            self.handle.close()
-            self.handle = None
 
 
 def read_native(fileobj) -> np.ndarray:

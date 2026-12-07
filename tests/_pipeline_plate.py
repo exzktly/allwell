@@ -19,8 +19,11 @@ from tests.test_a_resumed_run_keeps_its_field_quality import (  # noqa: F401 —
 
 
 def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bool = True,
-          extra: tuple[str, ...] = ()) -> None:
+          extra: tuple[str, ...] = (), suspended_when=None) -> None:
     """Run the pipeline over *plate*; with *suspend_after*, a suspend lands once that many groups have run.
+
+    *suspended_when*, a callable, replaces that rule: the suspend lands whenever it returns true, which is how a test
+    asks for one at a moment the group count cannot name (while a well's tracking step is running).
 
     *remote* publishes a suspend request file as ``--suspend_file`` does (``pipeline.suspend.watch_request_file``),
     which only the remote launch paths pass; the request itself is the stubbed ``is_suspended``.
@@ -50,8 +53,8 @@ def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bo
     monkeypatch.setattr(pm, "process_well_zips", _serial)
     monkeypatch.setattr(_suspend, "install_handlers", lambda **k: None)
     monkeypatch.setattr(_suspend, "watch_parent", lambda *a, **k: None)
-    monkeypatch.setattr(_suspend, "is_suspended",
-                        lambda: suspend_after is not None and len(ran) >= suspend_after)
+    monkeypatch.setattr(_suspend, "is_suspended", suspended_when or (
+        lambda: suspend_after is not None and len(ran) >= suspend_after))
     monkeypatch.setattr(sys, "argv", [
         "process_microscopy.py", "--input_dir", str(plate / "in"), "--output_dir", str(plate / "out"),
         "--scratch_dir", str(plate / "scratch"), "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",

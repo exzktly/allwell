@@ -25,7 +25,9 @@ already complete, so nothing that goes wrong here may stop the well being sealed
     removed and replaced by a record of the launcher's own (:func:`write_not_tracked_record`) saying so, so a
     record that is there after a failure is never an earlier run's.
 ``"suspended"``
-    Reserved for the caller's contract: the run was asked to stop while the well was being tracked.
+    The run was asked to suspend while the well waited for its turn or was being tracked (or the step ended while
+    that request stood). The step is stopped, the well's tracking files are removed, and the caller must not seal
+    the well: a resumed run then reports it as left part way and runs it again.
 """
 
 from __future__ import annotations
@@ -38,9 +40,11 @@ import threading
 from collections import deque
 from pathlib import Path
 
+from pipeline import suspend
+from pipeline.file_lock import exclusive_file_lock
 from util.aw_safe import swallowed
 
-__all__ = ["CODE_DIR", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
+__all__ = ["CODE_DIR", "remove_well_files", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
            "carry_tracking_block_into", "read_tracking_block", "set_tracking_block", "track_file_names",
            "track_finished_well", "tracking_block", "tracking_block_from_options", "write_not_tracked_record"]
 
@@ -69,6 +73,9 @@ RECORD_FORMAT_VERSION = 1
 #: Why a well is not tracked when the host has no tracking interpreter (row D2).
 NOT_READY_REASON = "the tracking environment is not ready on this host (run Bootstrap)"
 
+#: The lock file in the output folder that makes the step run for one well at a time (row D3).
+TRACKING_LOCK_NAME = ".aw_tracking.lock"
+
 _warned_unavailable = False
 
 
@@ -79,6 +86,21 @@ def track_file_names(well: str) -> tuple[str, str, str, str]:
     ``tests/test_track_launch.py`` holds each equal to that module's own path function.
     """
     return (f"{well}_links.csv.gz", f"{well}_tracks.csv.gz", f"{well}_exchange.zip", f"{well}_record.json")
+
+
+def remove_well_files(tracks_dir: Path, well: str) -> None:
+    """Remove the well's four tracking files, by exact name, and every staging file of each.
+
+    A staging name cannot be computed here, because it carries the pid of the process that wrote it, which was the
+    step: `util.zip_write.staging_path` gives `__aw_tmp_<name>.pid<N>` and `util.json_write` gives
+    `__aw_tmp_<name>.<random>.tmp`. The whole file name is in the pattern, so A1's cannot match A10's; never glob on
+    the well label alone.
+    """
+    tracks_dir = Path(tracks_dir)
+    for name in track_file_names(well):
+        (tracks_dir / name).unlink(missing_ok=True)
+        for staging in tracks_dir.glob("__aw_tmp_" + glob.escape(name) + ".*"):
+            staging.unlink(missing_ok=True)
 
 
 def write_not_tracked_record(tracks_dir: Path, well: str, *, status: str, reason: str) -> None:
@@ -92,13 +114,7 @@ def write_not_tracked_record(tracks_dir: Path, well: str, *, status: str, reason
 
     tracks_dir = Path(tracks_dir)
     tracks_dir.mkdir(parents=True, exist_ok=True)
-    for name in track_file_names(well):
-        (tracks_dir / name).unlink(missing_ok=True)
-        # A step that crashed leaves its staging files: `util.zip_write.staging_path` gives `__aw_tmp_<name>.pid<N>`
-        # and `util.json_write` gives `__aw_tmp_<name>.<random>.tmp`. The whole name is in the pattern, so A1's
-        # cannot match A10's.
-        for staging in tracks_dir.glob("__aw_tmp_" + glob.escape(name) + ".*"):
-            staging.unlink(missing_ok=True)
+    remove_well_files(tracks_dir, well)
     record = {"format_version": RECORD_FORMAT_VERSION, "well": well, "timepoints": [], "provenance": {},
               "parameters": {}, "columns": {}, "fields": {}, "not_tracked": {"status": status, "reason": reason}}
     write_json_atomic(tracks_dir / track_file_names(well)[3], record)
@@ -128,10 +144,30 @@ def _step_env() -> dict[str, str]:
     return env
 
 
-def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str]]:
-    """Run the step to its end, passing each output line to *log* and keeping the last few; ``(exit code, tail)``.
+#: How often a running step is checked for a suspend request, and how long it is given to leave after SIGTERM.
+POLL_S = 1.0
+TERMINATE_GRACE_S = 10.0
 
-    Raises ``OSError`` when the process cannot be started.
+
+def _stop(proc) -> None:
+    """End the step: ``terminate``, a grace period, then ``kill``."""
+    import subprocess
+
+    proc.terminate()
+    try:
+        proc.wait(timeout=TERMINATE_GRACE_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str], bool]:
+    """Run the step to its end, passing each output line to *log* and keeping the last few.
+
+    Returns ``(exit code, tail, suspended)``. *suspended* is true when the run was asked to suspend while the step
+    was running (the step is then stopped) or when the step ended while that request stood, whatever its exit code:
+    a well whose tracking was cut off, or may have been, is never sealed (row D3). Raises ``OSError`` when the
+    process cannot be started.
     """
     import subprocess
 
@@ -147,9 +183,19 @@ def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str]]:
 
     reader = threading.Thread(target=_read, name="tracking-output", daemon=True)
     reader.start()
-    code = proc.wait()
-    reader.join()
-    return code, list(tail)
+    cut_off = False
+    while True:
+        try:
+            code = proc.wait(timeout=POLL_S)
+            break
+        except subprocess.TimeoutExpired:
+            if suspend.is_suspended():
+                cut_off = True
+                _stop(proc)
+                code = proc.returncode
+                break
+    reader.join(timeout=TERMINATE_GRACE_S)      # a grandchild that kept the pipe open must not hold the worker
+    return code, list(tail), cut_off or suspend.is_suspended()
 
 
 def _record_is_an_object(path: Path) -> bool:
@@ -193,10 +239,26 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
             write_not_tracked_record(tracks_dir, well, status="skipped", reason=NOT_READY_REASON)
             return _skip(well, tracks_dir, "", log)
         argv = _step_argv(well=well, in_zip=in_zip, out_zip=out_zip, tracks_dir=tracks_dir, options=options)
-        try:
-            code, tail = _run_step(argv, log)
-        except OSError as exc:
-            return _fail(well, tracks_dir, str(exc), str(exc), log)
+        # The caller's own GPU release runs in a `finally` after tracking, so this worker's Torch cache would
+        # otherwise sit on the GPU beside the linker.
+        from pipeline.nanowell_parallel import release_cellpose_gpu_cache
+
+        release_cellpose_gpu_cache()
+        Path(output_dir).mkdir(parents=True, exist_ok=True)      # the lock file lives in it
+        lock = exclusive_file_lock(Path(output_dir) / TRACKING_LOCK_NAME, give_up=lambda: suspend.is_suspended())
+        with lock:
+            if not lock.held:
+                return "suspended"          # the run was asked to stop while this well waited for its turn
+            try:
+                code, tail, suspended = _run_step(argv, log)
+            except OSError as exc:
+                return _fail(well, tracks_dir, str(exc), str(exc), log)
+        if suspended:
+            # Suspension is decided before failure. The step's files may be half written, and a record that is not
+            # there cannot be mistaken for a finished well's, so none is kept; the caller leaves the well unsealed.
+            remove_well_files(tracks_dir, well)
+            log.info("Well %s: tracking stopped by a suspend; the well will be processed again on resume.", well)
+            return "suspended"
         last_line = tail[-1] if tail else ""
         record = tracks_dir / track_file_names(well)[3]
         if code in (0, EXIT_UNAVAILABLE) and _record_is_an_object(record):

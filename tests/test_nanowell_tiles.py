@@ -18,6 +18,7 @@ from tifffile import imwrite
 
 from pipeline import nanowell_task as nt
 from pipeline import nanowell_tiles as tiles
+from pipeline.file_lock import exclusive_file_lock
 
 
 def _archive(tmp_path: Path, n: int = 3) -> tuple[Path, list[str]]:
@@ -131,7 +132,7 @@ def test_workers_on_one_node_copy_one_at_a_time(tmp_path):
     lock = threading.Lock()
 
     def copy():
-        with tiles._one_copy_at_a_time(tmp_path):
+        with exclusive_file_lock(tmp_path / ".allwell_archive_copy.lock"):
             with lock:
                 state["in"] += 1
                 state["most"] = max(state["most"], state["in"])

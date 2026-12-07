@@ -1445,6 +1445,42 @@ track's structure is unchanged (§9.1a decision 18), and that the track columns
 leave a build together with the Tracking feature rather than staying on every
 cell in every build (§5.11).
 
+Choices made while building, each recorded in its row with the reason; the
+build follows them unless the user says otherwise:
+
+- **Length in steps (J4 against H4 and J6).** A cell cycle's length counts
+  every frame the cell was seen (`cycle_frames`, H4), so a cycle seen in four
+  frames 0.5 h apart lasts 2.0 h, and J6's *Shortest cycle counted* compares
+  that count. J4's *Shortest track* filter compares last index minus first,
+  one fewer. One of the two should change so a track and a cycle of the same
+  frames are the same length.
+- **The cell-cycle axis label (J6).** `Cell cycle (h)`, word for word J8's
+  column header as H4 rules, against DESIGN §3.3's `Cell-cycle length (h)`.
+- **Divisions column notes (J6)** are on two lines (`10 complete` / `of 10
+  born`) so neighbouring columns do not overlap; DESIGN shows one line.
+- **Divisions per starting cell (J6)** counts the divisions of every track,
+  including tracks that appeared after the first timepoint, over the cells
+  present at the start, so the curve can pass 1.
+- **An empty field (B8).** A field with no cell in any frame is `skipped`, so
+  a well whose every field is empty exits 3 (the reasons for exit 3 now say
+  so).
+- **Lineage property in the exchange archive (F1).** The GEFF metadata
+  declares no `track_node_props`; adding a `track_id` node property and
+  `track_node_props={"tracklet": "track_id"}` would let GEFF tools read
+  lineages. Not built, because the spec does not ask for it.
+- **The re-export Merge plates points to (C6, F1).** Merge plates logs "export
+  them again from the Tracking page" for a renamed well's exchange archive,
+  and F1's specification says it provides that re-export, but no row builds a
+  Tracking-page export, and the desktop application does not install geff,
+  zarr or networkx, so `write_export` cannot run on the desktop as it stands.
+  Either a row gains the action and the desktop dependency, or C6's sentence
+  is reworded (for instance, to running tracking for the well again).
+- **Lineage view (J5).** With no focused track the largest lineage is drawn
+  and the status names it; a lineage with no included track is not listed; a
+  track with no included cell keeps its place, drawn grey, and is counted
+  nowhere; typed Properties color limits survive a change of lineage and the
+  caption states them.
+
 ## 8. Later work, not in this tracker
 
 - **Tracking a dataset that was analysed earlier**, without re-running it:

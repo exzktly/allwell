@@ -1260,6 +1260,32 @@ def install_tracking_deps(alias: str, probe: HostProbe, *, ssh_key_path: str = "
     return True
 
 
+def tracking_prepare_script() -> str:
+    """The bash that makes a host ready to track: in the ``allwell-cellpose`` env and the synced ``~/allwell``
+    folder, fetch Trackastra's weights, then run the self-test. ``set -e`` ends it at the first failing line."""
+    return ("set -euo pipefail\n" + _LOCATE_CONDA_SH
+            + f"conda activate {CELLPOSE_ENV_NAME}\n"
+            + 'cd "$HOME/allwell"\n'
+            + "python -m pipeline.tracking --fetch_weights\n"
+            + "python -m pipeline.tracking --self_test\n")
+
+
+def prepare_tracking(alias: str, *, ssh_key_path: str = "") -> bool:
+    """Fetch the tracking weights and self-test the install, on the login node; returns whether both succeeded.
+
+    Output goes to the bootstrap log (``capture=False``). A failure is said and is not the bootstrap's, and it
+    cannot touch the Cellpose env: nothing here writes a Cellpose marker."""
+    result = _ssh_run(
+        alias, ["bash", "-s"], input=tracking_prepare_script(),
+        check=False, capture=False, ssh_key_path=ssh_key_path,
+    )
+    if result.returncode != 0:
+        say(f"WARNING: cell tracking is not ready on this host (exit {result.returncode}): the weights could not "
+            "be fetched or the self-test failed; see the lines above. Cellpose runs are unaffected.")
+        return False
+    return True
+
+
 def cellpose_cuda_note(probe: HostProbe) -> str:
     """What to say about the Cellpose env's GPU, read by a probe after its install: ``""`` when it sees one or the
     host has none to see. Its Torch's CUDA 12 wheels need a recent NVIDIA driver, and on an older one Torch runs on
@@ -1661,7 +1687,8 @@ def main(argv: list[str] | None = None) -> int:
         say(note)
     # Cell tracking goes into the Cellpose env by a step of its own, judged by the probe taken after that env's install.
     if after is not None:
-        install_tracking_deps(ssh_target, after, ssh_key_path=key_path)
+        if install_tracking_deps(ssh_target, after, ssh_key_path=key_path):
+            prepare_tracking(ssh_target, ssh_key_path=key_path)
     else:
         say("cell tracking was not installed: the host could not be probed after the Cellpose install")
 

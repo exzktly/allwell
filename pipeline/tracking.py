@@ -11,10 +11,15 @@ This part of the module is the reading half: which frames a well has, and the st
 * :func:`well_timepoints` and :func:`list_well_frames` read **names only** from the two archives of a well.
 * :func:`read_field_stacks` reads the pixels of one field, never from a sibling folder, and refuses a field whose
   arrays alone would not fit in memory, with both sizes in the message.
+
+The weights half: Trackastra's model weights live in one folder per host, the weights root, each model in the
+sub-folder named after it. :func:`weights_path` only looks, so a compute node with no weights fails before it opens
+a socket; :func:`fetch_weights` is the one function that may download, and Bootstrap runs it on the login node.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import zipfile
@@ -29,6 +34,18 @@ from pipeline.incremental_keys import fov_tp_from_name
 from util.image_exts import is_run_input_member
 from util.schema import channel_slot, is_nuclear_filename, parse_schema
 from util.timepoint import parse_hours, sort_key as timepoint_sort_key
+
+
+#: Where a host keeps Trackastra's weights, one sub-folder per model; ``download_dir`` is this folder itself.
+WEIGHTS_DIR = "~/.allwell-models/trackastra"
+#: The variable that moves the weights root, for a host whose home folder is not where the weights should sit.
+WEIGHTS_ENV = "ALLWELL_TRACK_WEIGHTS"
+#: The pretrained models the bootstrap fetches; ``general_2d`` is the one the self-test and a run use.
+MODELS: tuple[str, ...] = ("general_2d", "ctc")
+
+
+class TrackingUnavailable(RuntimeError):
+    """Tracking cannot run on this host: its weights (or its packages) are not there."""
 
 
 class FieldSkipped(Exception):
@@ -425,3 +442,58 @@ def read_field_stacks(
         images=image_stack,
         shape_px=(int(shape[0]), int(shape[1])),
     )
+
+
+def weights_root() -> Path:
+    """The folder that holds every model's weights: ``$ALLWELL_TRACK_WEIGHTS`` when set and not blank, else
+    :data:`WEIGHTS_DIR`, with ``~`` expanded. Not resolved and not created."""
+    raw = os.environ.get(WEIGHTS_ENV, "")
+    return Path(os.path.expanduser(raw if raw.strip() else WEIGHTS_DIR))
+
+
+def _weight_files(folder: Path) -> list[tuple[str, Path]]:
+    """Each regular file under *folder* at any depth, as ``(POSIX relative path, path)`` in ascending path order."""
+    found = [(p.relative_to(folder).as_posix(), p) for p in folder.rglob("*") if p.is_file()]
+    return sorted(found, key=lambda pair: pair[0])
+
+
+def weights_path(model: str) -> Path:
+    """The folder of *model*'s weights, which must hold at least one regular file at any depth.
+
+    Raises ``ValueError`` for a model not in :data:`MODELS` and :class:`TrackingUnavailable` for a missing or
+    empty folder (Trackastra skips its download when the folder exists, so an empty one would never fill).
+    Creates nothing and imports nothing heavy.
+    """
+    if model not in MODELS:
+        raise ValueError(f"unknown tracking model {model!r}; the models are {', '.join(MODELS)}")
+    folder = weights_root() / model
+    if folder.is_dir() and _weight_files(folder):
+        return folder
+    raise TrackingUnavailable(f"weights for {model} are not on this host: run Bootstrap")
+
+
+def weights_hash(model: str) -> str:
+    """The first 20 hex digits of a SHA-256 over *model*'s weights folder: for each regular file in ascending
+    order of its POSIX relative path, the bytes of ``"<relative path>\\n<size>\\n"`` and then the file's bytes."""
+    digest = hashlib.sha256()
+    for relative, path in _weight_files(weights_path(model)):
+        data = path.read_bytes()
+        digest.update(f"{relative}\n{len(data)}\n".encode())
+        digest.update(data)
+    return digest.hexdigest()[:20]
+
+
+def fetch_weights(models: Sequence[str] = MODELS) -> dict[str, str]:
+    """Download each model's weights into the weights root and return ``{model: weights_hash(model)}``.
+
+    The only function that downloads. ``download_dir`` is the root in every call, never a model's own folder:
+    Trackastra puts a model in ``<download_dir>/<model name>``. Raises :class:`TrackingUnavailable` when a model's
+    folder is still missing or empty afterwards.
+    """
+    from trackastra.model import Trackastra
+
+    root = weights_root()
+    root.mkdir(parents=True, exist_ok=True)
+    for name in models:
+        Trackastra.from_pretrained(name, device="cpu", download_dir=str(root))
+    return {name: weights_hash(name) for name in models}

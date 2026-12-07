@@ -11,6 +11,8 @@ import re
 import types
 from pathlib import Path
 
+import pytest
+
 from services import remote_bootstrap as rb
 from services.remote_conda import CELLPOSE_IMPORTS
 from services.remote_manifest import _REQUIRED_REMOTE_FILES
@@ -160,8 +162,9 @@ def test_the_tracking_helper_is_not_in_the_helpers_every_run_carries():
 # ── main's use of the step (A3) ──────────────────────────────────────────────
 
 
-def _run_main(monkeypatch, probes):
-    """``rb.main(["h"])`` with every remote step stubbed; returns ``(steps, tracking_probe_args)``."""
+def _run_main(monkeypatch, probes, *, installed=True, prepared=True):
+    """``rb.main(["h"])`` with every remote step stubbed; returns ``(steps, tracking_probe_args)``. *installed* is
+    what the tracking install step answers."""
     steps, given = [], []
     queue = iter(probes)
 
@@ -182,7 +185,8 @@ def _run_main(monkeypatch, probes):
                  "install_pip_deps", "install_cellpose_deps"):
         monkeypatch.setattr(rb, name, step(name))
     monkeypatch.setattr(rb, "install_tracking_deps",
-                        lambda alias, p, **k: steps.append("install_tracking_deps") or given.append(p) or True)
+                        lambda alias, p, **k: steps.append("install_tracking_deps") or given.append(p) or installed)
+    monkeypatch.setattr(rb, "prepare_tracking", step("prepare_tracking", prepared))
     monkeypatch.setattr(rb, "measure_bandwidth", step("measure_bandwidth", 100.0))
     monkeypatch.setattr(rb, "write_or_update_remotes_toml", step("write", ("/x/remotes.toml", "[remote.h]", True)))
     import services.remote_config as rc
@@ -198,7 +202,17 @@ def test_a_fresh_host_gets_tracking_judged_by_the_probe_taken_after_the_cellpose
     after = _probe(cellpose_env=True, tracking_missing_modules=("trackastra", "motile"))
     steps, given = _run_main(monkeypatch, [first, after])
     assert len(given) == 1 and given[0] is after
+    assert steps[-5:] == ["probe", "install_tracking_deps", "prepare_tracking", "measure_bandwidth", "write"]
+
+
+def test_the_weights_are_not_prepared_when_the_tracking_install_declined_or_failed(monkeypatch):
+    """``prepare_tracking`` builds on an installed Trackastra, so a ``False`` from the install step skips it and
+    the bootstrap still measures bandwidth and writes the remote."""
+    steps, given = _run_main(monkeypatch, [_probe(), _probe(tracking_missing_modules=("trackastra",))],
+                             installed=False)
+    assert len(given) == 1
     assert steps[-4:] == ["probe", "install_tracking_deps", "measure_bandwidth", "write"]
+    assert "prepare_tracking" not in steps
 
 
 def test_a_host_that_cannot_be_probed_after_the_install_is_said_and_the_bootstrap_goes_on(monkeypatch, capsys):
@@ -208,3 +222,87 @@ def test_a_host_that_cannot_be_probed_after_the_install_is_said_and_the_bootstra
     assert given == [] and "install_tracking_deps" not in steps and steps[-2:] == ["measure_bandwidth", "write"]
     assert ("cell tracking was not installed: the host could not be probed after the Cellpose install"
             in capsys.readouterr().out)
+
+
+# ── the weights step (A4) ────────────────────────────────────────────────────
+
+
+def _prepare(monkeypatch, returncode=0):
+    calls, said = [], []
+    monkeypatch.setattr(rb, "_ssh_run", lambda *a, **k: calls.append((a, k))
+                        or types.SimpleNamespace(stdout="", returncode=returncode))
+    monkeypatch.setattr(rb, "say", said.append)
+    return rb.prepare_tracking("h", ssh_key_path="/k"), calls, said
+
+
+def test_the_prepare_script_fetches_then_self_tests():
+    script = rb.tracking_prepare_script()
+    assert script.startswith("set -euo pipefail\n" + rb._LOCATE_CONDA_SH)
+    lines = script.splitlines()
+    activate = lines.index("conda activate allwell-cellpose")
+    enter = lines.index('cd "$HOME/allwell"')
+    fetch = lines.index("python -m pipeline.tracking --fetch_weights")
+    selftest = lines.index("python -m pipeline.tracking --self_test")
+    assert activate < enter < fetch < selftest
+    assert lines[-1] == "python -m pipeline.tracking --self_test"
+
+
+def test_the_prepare_script_stops_at_the_first_failing_line(tmp_path):
+    """Run under bash with a stub ``python`` that fails the fetch: the self-test line never runs, and the exit
+    status is the fetch's. The conda part is replaced by a stub ``conda.sh`` in a temp HOME."""
+    import shutil
+    import subprocess
+
+    if shutil.which("bash") is None:
+        pytest.skip("needs bash")
+    home = tmp_path / "home"
+    (home / "miniforge3" / "etc" / "profile.d").mkdir(parents=True)
+    (home / "allwell").mkdir()
+    (home / "miniforge3" / "etc" / "profile.d" / "conda.sh").write_text("conda() { :; }\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    py = bin_dir / "python"
+    py.write_text(f'#!/bin/sh\necho "$PWD $@" >> "{tmp_path}/ran.txt"\n[ "$2" = pipeline.tracking ] && '
+                  f'[ "$3" = --fetch_weights ] && exit 7\nexit 0\n')
+    py.chmod(0o755)
+    env = {"HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin"}
+    done = subprocess.run(["bash", "-s"], input=rb.tracking_prepare_script(), text=True, env=env,
+                          capture_output=True, timeout=60)
+    assert done.returncode == 7
+    assert (tmp_path / "ran.txt").read_text() == f"{home}/allwell -m pipeline.tracking --fetch_weights\n"
+    # With the fetch succeeding, both lines run, in order, from ~/allwell.
+    py.write_text(f'#!/bin/sh\necho "$PWD $@" >> "{tmp_path}/ran2.txt"\nexit 0\n')
+    done = subprocess.run(["bash", "-s"], input=rb.tracking_prepare_script(), text=True, env=env,
+                          capture_output=True, timeout=60)
+    assert done.returncode == 0
+    assert (tmp_path / "ran2.txt").read_text() == (
+        f"{home}/allwell -m pipeline.tracking --fetch_weights\n{home}/allwell -m pipeline.tracking --self_test\n")
+
+
+def test_the_prepare_step_sends_its_script_to_bash_logged_not_captured(monkeypatch):
+    result, calls, said = _prepare(monkeypatch)
+    assert result is True and said == []
+    (args, kwargs), = calls
+    assert args == ("h", ["bash", "-s"])
+    assert kwargs["input"] == rb.tracking_prepare_script()
+    assert kwargs["check"] is False and kwargs["capture"] is False and kwargs["ssh_key_path"] == "/k"
+
+
+def test_a_failed_prepare_is_said_and_does_not_stop_the_bootstrap(monkeypatch):
+    result, _calls, said = _prepare(monkeypatch, returncode=3)
+    assert result is False
+    assert said == ["WARNING: cell tracking is not ready on this host (exit 3): the weights could not be fetched or "
+                    "the self-test failed; see the lines above. Cellpose runs are unaffected."]
+    # Through main: the step answering False leaves the rest of the bootstrap running.
+    monkeypatch.undo()
+    steps, _given = _run_main(monkeypatch, [_probe(), _probe()], prepared=False)
+    assert steps[-3:] == ["prepare_tracking", "measure_bandwidth", "write"]
+
+
+def test_the_prepare_script_touches_no_cellpose_marker_and_is_not_in_the_every_run_helpers():
+    from services.remote_conda import CONDA_ENV_SHELL_HELPERS, _conda_env_guard
+
+    script = rb.tracking_prepare_script()
+    assert "pip_cellpose" not in script and ".pip_" not in script
+    assert "pipeline.tracking" not in CONDA_ENV_SHELL_HELPERS
+    assert "pipeline.tracking" not in _conda_env_guard(("name", "allwell"))

@@ -581,3 +581,179 @@ def test_the_memory_a_field_needs_uses_the_widest_raw_frame(tmp_path):
     with pytest.raises(trk.FieldSkipped):
         trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=need - 1)
     assert trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=need).labels.shape == (2, *SHAPE)
+
+
+# ── the weights (A4) ─────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def weights(tmp_path, monkeypatch):
+    """A weights root in a temp folder, named by the environment variable."""
+    root = tmp_path / "weights-root"
+    monkeypatch.setenv(trk.WEIGHTS_ENV, str(root))
+    return root
+
+
+def put(root, relative: str, data: bytes = b"w"):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def test_weights_path_refuses_an_empty_folder(weights):
+    (weights / "general_2d").mkdir(parents=True)
+    with pytest.raises(trk.TrackingUnavailable) as err:
+        trk.weights_path("general_2d")
+    assert str(err.value) == "weights for general_2d are not on this host: run Bootstrap"
+    # A folder holding only sub-folders is as empty as one holding nothing.
+    (weights / "general_2d" / "deep" / "deeper").mkdir(parents=True)
+    with pytest.raises(trk.TrackingUnavailable):
+        trk.weights_path("general_2d")
+
+
+def test_weights_path_refuses_a_missing_folder_and_creates_nothing(weights):
+    with pytest.raises(trk.TrackingUnavailable) as err:
+        trk.weights_path("ctc")
+    assert str(err.value) == "weights for ctc are not on this host: run Bootstrap"
+    assert not weights.exists()
+
+
+def test_weights_path_returns_the_model_s_folder(weights):
+    put(weights, "general_2d/model.pt")
+    assert trk.weights_path("general_2d") == weights / "general_2d"
+    # A file at any depth counts, and the other model's folder is its own question.
+    put(weights, "ctc/a/b/c.bin")
+    assert trk.weights_path("ctc") == weights / "ctc"
+
+
+def test_weights_path_refuses_an_unknown_model_with_a_value_error(weights):
+    put(weights, "other/x.bin")
+    with pytest.raises(ValueError):
+        trk.weights_path("other")
+
+
+def test_weights_path_imports_nothing_heavy(weights, monkeypatch):
+    import sys
+
+    put(weights, "general_2d/model.pt")
+    for name in ("trackastra", "torch"):
+        monkeypatch.setitem(sys.modules, name, None)  # an import of either now raises ImportError
+    assert trk.weights_path("general_2d") == weights / "general_2d"
+
+
+def test_the_environment_variable_wins_over_the_home_folder(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv(trk.WEIGHTS_ENV, "~/x")
+    assert trk.weights_root() == home / "x"
+    for blank in ("", "   "):
+        monkeypatch.setenv(trk.WEIGHTS_ENV, blank)
+        assert trk.weights_root() == home / ".allwell-models" / "trackastra"
+    monkeypatch.delenv(trk.WEIGHTS_ENV)
+    assert trk.weights_root() == home / ".allwell-models" / "trackastra"
+    assert not (home / "x").exists() and not (home / ".allwell-models").exists()
+
+
+def _expected_hash(files: list[tuple[str, bytes]]) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    for relative, data in files:
+        h.update(f"{relative}\n{len(data)}\n".encode() + data)
+    return h.hexdigest()[:20]
+
+
+def test_the_weights_hash_reads_names_sizes_and_bytes(weights, tmp_path, monkeypatch):
+    # "a.txt" sorts before "a/b" as a POSIX path string but after it as a tuple of parts: the rule is the string.
+    files = [("a.txt", b"first"), ("a/b", b"nested!"), ("z.bin", b"")]
+    for relative, data in files:
+        put(weights, f"general_2d/{relative}", data)
+    expected = _expected_hash(files)
+    assert len(expected) == 20 and trk.weights_hash("general_2d") == expected
+
+    put(weights, "general_2d/a/b", b"nested?")
+    assert trk.weights_hash("general_2d") != expected
+    put(weights, "general_2d/a/b", b"nested!")
+    assert trk.weights_hash("general_2d") == expected
+
+    (weights / "general_2d" / "z.bin").rename(weights / "general_2d" / "y.bin")
+    assert trk.weights_hash("general_2d") != expected
+    (weights / "general_2d" / "y.bin").rename(weights / "general_2d" / "z.bin")
+
+    # The same folder copied to another root hashes alike: the root is not part of it.
+    import shutil
+
+    other = tmp_path / "elsewhere"
+    shutil.copytree(weights, other)
+    monkeypatch.setenv(trk.WEIGHTS_ENV, str(other))
+    assert trk.weights_hash("general_2d") == expected
+
+
+@pytest.fixture
+def stand_in(monkeypatch):
+    """A ``trackastra.model`` whose ``Trackastra.from_pretrained`` records its call and writes a file where the real
+    one would (``<download_dir>/<name>/model.pt``), unless told not to."""
+    import sys
+    import types
+    from pathlib import Path
+
+    calls: list[tuple[str, str, str]] = []
+    state = {"write": True}
+
+    class Trackastra:
+        @staticmethod
+        def from_pretrained(name, device="cuda", download_dir=None):
+            calls.append((name, device, download_dir))
+            if state["write"]:
+                put(Path(download_dir), f"{name}/model.pt", f"weights of {name}".encode())
+
+    package = types.ModuleType("trackastra")
+    model = types.ModuleType("trackastra.model")
+    model.Trackastra = Trackastra
+    package.model = model
+    monkeypatch.setitem(sys.modules, "trackastra", package)
+    monkeypatch.setitem(sys.modules, "trackastra.model", model)
+    return calls, state
+
+
+def test_fetch_weights_downloads_into_the_root_and_returns_each_hash(weights, stand_in):
+    calls, _state = stand_in
+    result = trk.fetch_weights()
+    assert calls == [("general_2d", "cpu", str(weights)), ("ctc", "cpu", str(weights))]
+    assert result == {"general_2d": _expected_hash([("model.pt", b"weights of general_2d")]),
+                      "ctc": _expected_hash([("model.pt", b"weights of ctc")])}
+    assert list(result) == list(trk.MODELS)
+
+
+def test_fetch_weights_takes_the_models_it_is_given(weights, stand_in):
+    calls, _state = stand_in
+    assert list(trk.fetch_weights(["ctc"])) == ["ctc"]
+    assert [c[0] for c in calls] == ["ctc"] and not (weights / "general_2d").exists()
+
+
+def test_fetch_weights_says_so_when_a_model_is_still_missing(weights, stand_in):
+    _calls, state = stand_in
+    state["write"] = False
+    with pytest.raises(trk.TrackingUnavailable) as err:
+        trk.fetch_weights()
+    assert str(err.value) == "weights for general_2d are not on this host: run Bootstrap"
+    assert weights.is_dir()  # the root is made before the download, the models' folders are not
+
+
+def test_only_fetch_weights_may_download():
+    """``from_pretrained`` is the call that can open a socket; this module has it in one function (B3 adds the
+    second, ``link_stack``, which asks :func:`weights_path` first)."""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path(trk.__file__).read_text(encoding="utf-8"))
+    owners = set()
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.FunctionDef):
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Attribute) and node.attr == "from_pretrained":
+                    owners.add(fn.name)
+    assert owners <= {"fetch_weights", "link_stack"} and "fetch_weights" in owners

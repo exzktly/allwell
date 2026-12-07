@@ -26025,8 +26025,9 @@ you're in before you type the command.
   1.9 s took 69–88 s. The app's own event loop (`QApplication.exec`) releases the GIL
   and has no such cost. `tests/test_screens_wait_frees_workers.py` fails if the wait
   holds the GIL again.
-  The file runs three datasets (`tests/_page_datasets.py`: `mini`, `nanowell`,
-  `images`) on those six screens, eighteen cases, each in a **subprocess of its own**
+  The file runs four datasets (`tests/_page_datasets.py`: `mini`, `nanowell`,
+  `images`, and `tracked`, which fills the Tracking page) on those six screens,
+  twenty-four cases, each in a **subprocess of its own**
   (`python -m tests._page_render_case <dataset> <screen> <out.json>`, three at a
   time), because a process that builds nine full apps slows to minutes a page.
   Each case first gives the application the bundled fonts every launch uses

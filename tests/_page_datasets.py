@@ -6,12 +6,14 @@ datasets that carry data for the pages they cover, select the wells, and configu
 pages whose content depends on a choice the user makes (comparison groups, feature
 columns, a generated gallery). :func:`prepare` does that when the tour reaches a page.
 
-Three datasets, because no single one carries everything:
+Four datasets, because no single one carries everything:
 
 * ``mini`` — four wells, three timepoints, two fluorescent channels, per-cell shape features (so
   Spatial and Multivariate have columns) and an smFISH spot-count column, no images;
 * ``nanowell`` — a nanowell plate with measurements, for every Nanowells page;
-* ``images`` — two wells of real TIFFs with segmentation labels, for the Image Browser.
+* ``images`` — two wells of real TIFFs with segmentation labels, for the Image Browser;
+* ``tracked`` — two wells of tracked cells with their images (``tests/fixtures/tracked_dataset.py``), for the
+  Tracking page's five views and its track viewer.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from PySide6.QtWidgets import QAbstractButton
 
 from tests._screens import pump
 
-DATASETS = ("mini", "nanowell", "images")
+DATASETS = ("mini", "nanowell", "images", "tracked")
 
 
 def build(kind: str, root: Path) -> tuple[Path, set[str]]:
@@ -44,6 +46,11 @@ def build(kind: str, root: Path) -> tuple[Path, set[str]]:
         return out, set(COUNTS)
     if kind == "images":
         return image_plate(root / "images") / "out", {"A01", "A02"}
+    if kind == "tracked":
+        from tests.fixtures.tracked_dataset import build_tracked_dataset
+
+        wells = ("A01", "A02")
+        return build_tracked_dataset(root / "tracked", wells=wells, copies={}, with_images=True).out_dir, set(wells)
     raise ValueError(kind)
 
 
@@ -179,6 +186,20 @@ def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
              "y_col": "area", "name": "Gate 2", "wells": []}]
         cg.use_scatter_gates, cg.gating_choices = True, {"Gate 1"}
         refresh(ctx)
+    elif kind == "tracked" and page.startswith("Tracking/"):
+        # The viewer is in the inspector's Detail tab, and shows nothing until a track is focused (decision 17).
+        import time
+
+        from review.features.tracking import controller as tracking
+
+        # The page reads each well's tracks on a worker and shows "Reading tracks…" until they land; a page measured
+        # before then is measured on that empty state.
+        state = ctx.state.feature_slice("tracking")
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and (state.bridge is not None or state.data is None
+                                               or not wells <= set(state.data)):
+            pump(qapp, 10, 100)
+        tracking.set_focus(ctx, "A01", 6)
     elif kind == "images" and page == "Image Browser/Image Table":
         from review.features.image_browser.image_table import controller as table
 

@@ -331,7 +331,9 @@ def test_the_card_is_pinned_to_the_lineage_s_height_and_let_go_on_leaving_the_vi
     canvas = ctx.widgets.get("_tr_canvas")
     wanted = int(renderer.BASE_HEIGHT_IN * _fig(ctx).dpi)
     assert canvas.minimumHeight() >= wanted
-    controller.set_view(ctx, "traces")
+    # The Table never pins the card. (Traces does when its figure is narrower than ``renderer.NARROW_IN``, as the stacked
+    # panels of a phone's are, and the figure of this shell is.)
+    controller.set_view(ctx, "table")
     assert canvas.minimumHeight() == 0
     controller.set_view(ctx, "lineage")
     assert canvas.minimumHeight() >= wanted
@@ -518,6 +520,7 @@ def test_a_view_with_nothing_to_draw_lets_the_pinned_card_go(qtbot, tmp_path, cl
     ctx = _page(qtbot, tmp_path, wells=("A01", "A02"), untracked=("A02",))
     st = _show(qtbot, ctx, "A01", min_steps=0)
     card = ctx.widgets.get("_tr_canvas")
+    controller.set_view(ctx, "table")                 # not Traces: its narrow figure pins the card too (a phone's stacked panels)
     unpinned = card.minimumHeight()
     controller.set_view(ctx, "lineage")
     assert card.minimumHeight() > unpinned and card.property("trHeightPinned")

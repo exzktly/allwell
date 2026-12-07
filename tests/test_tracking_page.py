@@ -707,3 +707,27 @@ def test_the_page_draws_track_one_as_a_line_of_its_twelve_values(qtbot, tmp_path
     lines = {ln.get_gid(): ln for ax in ctx.widgets.get("_tr_fig").axes for ln in ax.get_lines()}
     assert "track:A01:1" in lines, sorted(g for g in lines if g)
     assert lines["track:A01:1"].get_ydata().tolist() == [101 + 10 * i for i in range(12)]
+
+
+def test_a_page_opened_with_wells_already_selected_reads_them_when_it_is_first_shown(qtbot, tmp_path, clean_memo):
+    """The page is built lazily, while the tab change that chooses it runs, and its ``on_activate`` hook runs before the
+    page is visible; ``tr_recompute`` reads nothing for a hidden page, so a page opened over a selection stayed on
+    "Reading tracks..." until the selection changed. The page now asks again when it is first shown.
+
+    Built here as the app builds it: hidden, with the wells already chosen, ``on_activate`` called while it is hidden
+    (nothing is read), and then shown."""
+    from review.features.tracking import controller
+
+    ds = _build(tmp_path, wells=("A01", "A02"))
+    ctx, window, _frame, _bands = build_page(qtbot, "Tracking", ds.out_dir)
+    st = ctx.state.feature_slice("tracking")
+    window.hide()
+    st.data = None
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    controller.tr_on_activate(ctx)
+    qtbot.wait(200)
+    assert st.data is None and st.bridge is None, "a hidden page must read nothing: the premise of the defect"
+    window.show()
+    qtbot.waitExposed(window)
+    qtbot.waitUntil(lambda: st.bridge is None and st.data is not None, timeout=10000)
+    assert set(st.data) == {"A01", "A02"}

@@ -287,6 +287,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_page_on_a_phone.py": "The Nanowells page's site detail, crop strip and footer in phone layout, in a minimal shell",
     "test_nanowell_conditions_and_layers_rows.py": "the Conditions page's Match row and ⋯ menu, and the Layers page's check rows and preset rows, each still writing what its control wrote",
     "test_nanowell_subset_fits_a_phone.py": "The Nanowells page's Subset editor at a phone's size, upright and sideways, in a minimal shell",
+    "test_tracking_fits_a_phone.py": "The Tracking page's Controls sheet, track viewer and notices at a phone's size, upright and sideways, in a minimal shell",
     "test_phone_nanowell_popout.py": "The nanowell crops pop-out in phone layout covers the phone and closes from its foot",
     "test_nanowell_counts_follow_cell_gating.py": "The Nanowells page counts only the cells Home's Cell Gating includes …",
     "test_nanowell_size_classes.py": "Two labelled size classes, counted per nanowell over the cells Cell Gating keeps …",

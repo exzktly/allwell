@@ -30,7 +30,7 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
 
     win._on_titlebar_mode_seg(0)
     pump(qapp)
-    seen: set[str] = set()                            # the inspector pages already measured, by title
+    seen: dict[str, set[str]] = {}                    # the inspector pages already measured, by title, per top-level page
     nav = review._section_nav
     for key, _label in nav.shownItems():
         row = getattr(nav, "_rows", {}).get(key)
@@ -52,11 +52,11 @@ def tour(win, qapp, *, kind: str, wells: set[str], phone: bool, sheet_pages: boo
             prepare(win, qapp, kind, name, wells)
             yield name
             yield from _controls_sheet(shell, qapp, name, phone, opened)
-            # On the nanowell dataset only: on the others the Nanowells page shows its empty state, and the pages
-            # opened over it would be measured as pages with nothing to show. Not where the sheet's own walk runs,
-            # which opens these pages and every other page's besides.
-            if kind == "nanowell" and opened is None:
-                yield from _inspector_pages(review, qapp, name, seen)
+            # On the nanowell and tracked datasets only: on the others the Nanowells and Tracking pages show their
+            # empty states, and the pages opened over them would be measured as pages with nothing to show. Not where
+            # the sheet's own walk runs, which opens these pages and every other page's besides.
+            if kind in ("nanowell", "tracked") and opened is None:
+                yield from _inspector_pages(review, qapp, name, seen.setdefault(name.split("/")[0], set()))
     if kind == "mini":
         win._on_titlebar_mode_seg(2)
         pump(qapp)
@@ -204,8 +204,12 @@ def _sheet_pages(shell, qapp, name: str, seen: set[str]) -> Iterator[str]:
 #: The pages whose inspector pages the tour opens, each once, on the first of the page's views that offers it, on the
 #: screens where the Controls sheet's own walk (:func:`_sheet_pages`) does not run — the desk, where the inspector is
 #: docked, and the phone and Duo screens other than :data:`SHEET_PAGES_SCREEN`: the Nanowells page, whose views share
-#: most of the inspector's pages. Every page's on every screen would be the whole app's cost five times over.
-INSPECTOR_PAGES_OF = ("Nanowells/",)
+#: most of the inspector's pages, and the Tracking page, whose views share a band. Every page's on every screen would be
+#: the whole app's cost five times over.
+#:
+#: Each prefix maps to the registry key of one control in that page's band: the band is found by walking up from that
+#: widget, so a page named by a prefix alone, with no key, would find no band and silently walk nothing.
+INSPECTOR_PAGES_OF = {"Nanowells/": "_nw_metric_cb", "Tracking/": "_tr_channel_cb"}
 
 
 def _inspector_pages(review, qapp, name: str, seen: set[str]) -> Iterator[str]:
@@ -218,10 +222,12 @@ def _inspector_pages(review, qapp, name: str, seen: set[str]) -> Iterator[str]:
     from review.core import inspector_service
     from widgets.control_band import ControlBand
 
-    if not name.startswith(INSPECTOR_PAGES_OF):
+    if not name.startswith(tuple(INSPECTOR_PAGES_OF)):
         return
-    # The page's own band: the one holding its Metric (on a phone it may be lent to the Controls sheet, closed).
-    anchor = review._ctx.widgets.get_or_none("_nw_metric_cb")
+    # The page's own band: the one holding the control the page names (on a phone it may be lent to the Controls
+    # sheet, closed).
+    key = next(key for prefix, key in INSPECTOR_PAGES_OF.items() if name.startswith(prefix))
+    anchor = review._ctx.widgets.get_or_none(key)
     band = anchor
     while band is not None and not isinstance(band, ControlBand):
         band = band.parentWidget()
@@ -260,10 +266,15 @@ def _inspector_pages(review, qapp, name: str, seen: set[str]) -> Iterator[str]:
 
 
 def _offered(button, band) -> bool:
-    """Whether *button* is on the band's current view: not hidden itself nor by any group between it and the band."""
+    """Whether *button* is on the band's current view: not hidden itself nor by any group between it and the band.
+
+    The band's display and style buttons are parked in a hidden holder of the band (``band_fixed_actions._sources``), out
+    of its row and never painted: they are what the Appearance tab is found by. The holder is hidden on purpose, so it is
+    not a group that hides what is in it; a leaf's slot shows and hides the buttons themselves."""
+    holder = getattr(band, "_aw_tab_sources", None)         # ``band_fixed_actions._sources`` makes it
     widget = button
     while widget is not None and widget is not band:
-        if widget.isHidden():
+        if widget.isHidden() and widget is not holder:
             return False
         widget = widget.parentWidget()
     return widget is band

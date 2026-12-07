@@ -258,8 +258,14 @@ def _draw_traces(ctx, st) -> None:
         warns=bool(cover.left_out),
         group_lines={g.name: caption_compute.group_label_line(g) for g in cover.groups})
     options = renderer.TraceOptions(st.panels, st.show_tracks, st.show_well_means, st.show_band)
+    # On a figure narrower than a desk's the panels stack, and the card is as tall as they need (it scrolls when taller
+    # than the window), or the card's own height again when they do not.
+    n_panels = 1 if st.panels == "together" else max(1, sum(1 for name, _w in groups if name in data.group_means))
+    height_in = renderer.traces_height(fig, n_panels, labels.caption, labels.warns)
+    _fit_height(ctx, height_in)
     st.hits = renderer.draw_traces(fig, data, groups, colours={g.name: g.colour for g in page_groups},
-                                   labels=labels, options=options, focus=st.focus, cursor_x=_cursor_x(st))
+                                   labels=labels, options=options, focus=st.focus, cursor_x=_cursor_x(st),
+                                   height_in=height_in)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     totals = traces_compute.selection_totals(st.data, groups)

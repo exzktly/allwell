@@ -189,6 +189,14 @@ def _grid(n: int) -> tuple[int, int]:
     return math.ceil(n / cols), cols
 
 
+def _margins(fig, **margins) -> None:
+    """``fig.subplots_adjust``, and the margins recorded as the figure's own when a layout engine (the one phone layout
+    gives every figure) refuses the call: the engine places the panels itself, but what it reads to keep a caption out of
+    their way (``plot_style._figure_text_band``) is the margin the renderer asked for."""
+    fig.subplots_adjust(**margins)
+    fig.subplotpars.update(**margins)
+
+
 def _wrapped(fig, lines, warns: bool = False) -> list[list[str]]:
     """Each caption line broken to the figure's own width: a character is taken as 0.6 of the type size wide, which
     over-counts on purpose, so a line ends inside the figure whatever its width (a phone's is 432 px)."""
@@ -200,7 +208,10 @@ def _wrapped(fig, lines, warns: bool = False) -> list[list[str]]:
     return [textwrap.wrap(line, chars) or [""] for line in lines]
 
 
-def _legend(fig, *, tracks: bool, wells: bool, band: bool, focused: bool, together: list, top: float) -> None:
+def _legend(fig, *, tracks: bool, wells: bool, band: bool, focused: bool, together: list, top: float,
+            below: bool = False):
+    """The legend across the top (the bottom edge, ``below``), in as few rows as keep it inside the figure; returns the
+    legend."""
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
@@ -228,9 +239,18 @@ def _legend(fig, *, tracks: bool, wells: bool, band: bool, focused: bool, togeth
     if focused:
         add(_paired_focus(Line2D([], [], color=_focus_ink(fig), lw=FOCUS_PT, marker="o", markersize=4), fig),
             "Focused track (● start, ◆ end)")
-    legend = fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, top), ncol=len(handles),
-                        frameon=False, fontsize=theme.PlotType.small)
+    renderer = fig.canvas.get_renderer() if hasattr(fig.canvas, "get_renderer") else None
+    for columns in range(len(handles), 0, -1):
+        legend = fig.legend(handles, labels, loc="lower center" if below else "upper center",
+                            bbox_to_anchor=(0.5, top), ncol=columns, frameon=False, fontsize=theme.PlotType.small)
+        if renderer is None or columns == 1:
+            break
+        box = legend.get_window_extent(renderer)
+        if box.x0 >= 0 and box.x1 <= fig.bbox.width:
+            break
+        legend.remove()
     _legend_ink(legend, handles, ink)
+    return legend
 
 
 def _legend_ink(legend, handles, ink: str) -> None:
@@ -454,8 +474,39 @@ def draw_divisions(fig, data, groups, *, colours: dict, labels: DivisionsLabels)
     return hits
 
 
+#: A Traces figure narrower than ``NARROW_IN`` (a phone's) stacks its panels, one group above the other (DESIGN.md
+#: sections 3.1 and 7), each ``TRACES_PANEL_IN`` high with its heading in the gap above it; ``TRACES_TOP_IN`` is the room
+#: above the first panel for its heading, and ``TRACES_LEGEND_IN`` what the legend, drawn under the panels, takes. The
+#: stacked figure is laid out in inches, as the Lineage and Motility figures are, so a panel is the same height whatever
+#: the card's.
+TRACES_PANEL_IN, TRACES_TOP_IN, TRACES_LEGEND_IN = 2.0, 0.8, 0.7
+#: The height of the one panel a narrow figure holds when every group is drawn together (or there is one group).
+TRACES_ALONE_IN = 3.2
+
+
+def traces_narrow(fig) -> bool:
+    """Whether *fig* is narrower than a desk's: a phone's, whose panels stack and whose legend goes under them."""
+    return fig.get_figwidth() < NARROW_IN
+
+
+def traces_height(fig, n_panels: int, caption, warns: bool = False) -> float | None:
+    """The Traces figure's height in inches when it is narrow (panels stacked, one group above the other, or the one
+    panel of every group together), else ``None`` (the card's own height)."""
+    if not traces_narrow(fig):
+        return None
+    block = sum(len(w) for w in _wrapped(fig, caption, warns))
+    panel = TRACES_PANEL_IN if n_panels > 1 else TRACES_ALONE_IN
+    gaps = (n_panels - 1) * TRACES_HSPACE
+    return (TRACES_TOP_IN + panel * (n_panels + gaps) + TRACES_LEGEND_IN + 0.10 * BASE_HEIGHT_IN
+            + CAPTION_LINE_IN * block)
+
+
+#: The gap between stacked panels, as a fraction of a panel's height (the grid's ``hspace``).
+TRACES_HSPACE = 0.55
+
+
 def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, options: TraceOptions, focus=None,
-                cursor_x: float | None = None) -> list[Hit]:
+                cursor_x: float | None = None, height_in: float | None = None) -> list[Hit]:
     """Draw the Traces view onto *fig* and return a :class:`Hit` per drawn track.
 
     *groups* is ``[(name, [wells])]`` and *colours* each group's colour by name. One panel per group sharing the y axis
@@ -468,12 +519,17 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
     shown = [(name, wells) for name, wells in groups if name in data.group_means]
     together = options.panels == "together"
     n_axes = 1 if together or not shown else len(shown)
-    rows, cols = _grid(n_axes)
+    stacked = traces_narrow(fig)
+    rows, cols = (n_axes, 1) if stacked else _grid(n_axes)
     wrapped = _wrapped(fig, labels.caption, labels.warns)
     block = sum(len(w) for w in wrapped)
-    bottom = 0.10 + 0.026 * block
-    top = 0.80 if rows == 1 else 0.84
-    fig.subplots_adjust(left=0.08, right=0.98, top=top, bottom=min(bottom, 0.5), wspace=0.08, hspace=0.55)
+    # A stacked figure is laid out in inches for its own height, so the fractions below are scaled by what the base
+    # height's fractions were: ``unit`` is one base-height fraction in this figure's own.
+    total = (height_in or traces_height(fig, n_axes, labels.caption, labels.warns)) if stacked else fig.get_figheight()
+    unit = BASE_HEIGHT_IN / total if stacked else 1.0
+    bottom = (0.10 + 0.026 * block) * unit
+    top = 1 - TRACES_TOP_IN / total if stacked else (0.80 if rows == 1 else 0.84)
+    _margins(fig, left=0.08, right=0.98, top=top, bottom=min(bottom, 0.5), wspace=0.08, hspace=TRACES_HSPACE)
     axes = []
     for i in range(n_axes):
         axes.append(fig.add_subplot(rows, cols, i + 1, sharey=axes[0] if axes else None))
@@ -491,8 +547,10 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
             _ink(ax.set_title(name, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg, pad=22))
             sub = caption_compute.panel_sub(len(data.group_wells[name]), data.group_tracks[name])
             line = labels.group_lines.get(name)
-            _ink(ax.text(0.0, 1.02, f"{sub} · {line}" if line else sub, transform=ax.transAxes, va="bottom",
-                         fontsize=theme.PlotType.small, color=ink, gid=f"head:{name}"), muted=True)
+            head = ax.text(0.0, 1.02, f"{sub} · {line}" if line else sub, transform=ax.transAxes, va="bottom",
+                           fontsize=theme.PlotType.small, color=ink, gid=f"head:{name}")
+            head.set_in_layout(not stacked)           # a phone's engine would narrow the axes to give it room
+            _ink(head, muted=True)
         if i % cols:
             ax.tick_params(labelleft=False)
         if i == 0:
@@ -508,14 +566,21 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
                           color=ink, gid="head:together"), muted=True)
     focused = focus is not None and tuple(focus) in data.tracks and any(
         focus[0] in data.group_wells.get(n, []) for n, _w in shown)
-    _legend(fig, tracks=options.show_tracks, wells=options.show_well_means,
-            band=options.show_band and any(data.group_means[n][2] is not None for n, _w in shown), focused=focused,
-            together=[(n, colours[n], len(data.group_wells[n])) for n, _w in shown] if together else [],
-            top=0.985)
-    y = 0.012 + 0.026 * block
+    # Stacked, on a phone, the legend goes under the panels and above the caption: a phone's layout engine places the
+    # panels from their own text and not from a figure legend, and a legend of several rows across the top was drawn over
+    # the first panel's heading. Its height is the room the caption is moved up by.
+    legend = _legend(fig, tracks=options.show_tracks, wells=options.show_well_means,
+                     band=options.show_band and any(data.group_means[n][2] is not None for n, _w in shown),
+                     focused=focused, together=[(n, colours[n], len(data.group_wells[n])) for n, _w in shown]
+                     if together else [], top=0.004 if stacked else 0.985, below=stacked)
+    lift = 0.0
+    if stacked and hasattr(fig.canvas, "get_renderer"):
+        lift = legend.get_window_extent(fig.canvas.get_renderer()).height / fig.bbox.height + 0.004
+        _margins(fig, bottom=min(bottom + lift, 0.6))
+    y = (0.012 + 0.026 * block) * unit + lift
     for k, lines in enumerate(wrapped):
         _caption_text(fig, y, lines, k, warns=labels.warns, ink=ink)
-        y -= 0.026 * len(lines)
+        y -= 0.026 * len(lines) * unit
     return hits
 
 

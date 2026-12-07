@@ -503,7 +503,7 @@ def test_a_view_with_nothing_to_draw_clears_the_status_and_lets_the_card_go(qtbo
     controller.tr_on_selection_changed(ctx)
     qtbot.waitUntil(lambda: ctx.widgets.get("_tr_status").text() != "", timeout=10000)
     assert canvas.property("trHeightPinned")
-    controller.set_view(ctx, "traces")
+    controller.set_view(ctx, "table")      # the Table never pins; a narrow Traces figure does (stacked panels)
     assert not canvas.property("trHeightPinned") and canvas.minimumHeight() == 0
 
 

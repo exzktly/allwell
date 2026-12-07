@@ -15,6 +15,7 @@ import math
 from pathlib import Path
 
 from review.core.csv_export import write_csv_rows
+from review.core.figure_toolbar import toolbar_owns
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
 from review.features.tracking import (
@@ -547,6 +548,7 @@ def _drop_focus(ctx) -> None:
     st = _state(ctx)
     st.focus = None
     st.frame = None
+    st.restored = False
 
 
 def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) -> None:
@@ -561,6 +563,7 @@ def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) ->
     if st is None:
         return
     st.focus = (well, int(track_id))
+    st.restored = False
     st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
     tr_redraw(ctx)
 
@@ -575,10 +578,16 @@ def _forget_missing_focus(ctx) -> None:
     well, track_id = st.focus
     held = st.data.get(well)
     table = getattr(held, "table", None)
-    if held is None or held.status.kind != "usable" or table is None or (table["track_id"] == track_id).any():
+    if held is None or held.status.kind != "usable" or table is None:
+        return
+    restored, st.restored = st.restored, False          # the first judgement of a restored focus is the only one
+    if (table["track_id"] == track_id).any():
         return
     _drop_focus(ctx)
-    ctx.notify.set_status(f"The saved track {well} · #{track_id} is not in this dataset's tracks.")
+    if restored:
+        ctx.notify.set_status(f"The saved track {well} · #{track_id} is not in this dataset's tracks.")
+    else:
+        ctx.notify.set_status(f"Track {well} · #{track_id} is no longer in this dataset's tracks.")
 
 
 def on_press(ctx, event) -> None:
@@ -588,8 +597,13 @@ def on_press(ctx, event) -> None:
     st = _state(ctx)
     if st is None or st.view == "table" or getattr(event, "button", None) != 1 or event.x is None or event.y is None:
         return
+    if toolbar_owns(event):                    # Pan or Zoom is on: the press begins a drag, and a redraw would end it
+        return
     candidates = [(h.key, h.ax.transData.transform(h.xy_data), h.timepoints) for h in st.hits]
-    picked = pick_compute.nearest_track(candidates, event.x, event.y, focus=st.focus)
+    # matplotlib's Qt events and transData are in physical pixels, so the radius is scaled to stay six logical ones.
+    ratio = getattr(getattr(event, "canvas", None), "device_pixel_ratio", 1.0) or 1.0
+    picked = pick_compute.nearest_track(candidates, event.x, event.y, focus=st.focus,
+                                        radius=pick_compute.PICK_RADIUS_PX * ratio)
     if picked is not None:
         key, timepoint = picked
         set_focus(ctx, key[0], key[1], timepoint=timepoint)

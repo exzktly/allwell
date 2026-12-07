@@ -391,3 +391,97 @@ def test_a_restored_focus_that_names_no_track_is_cleared_when_the_collection_lan
     apply_tracking(ctx, TrackingState(focus=("A01", 6), frame="02h30m").to_config())
     qtbot.waitUntil(lambda: st.bridge is None and st.data is not None and "A01" in st.data, timeout=10000)
     assert (st.focus, st.frame) == (("A01", 6), "02h30m") and not [s for s in said if "saved track" in s]
+
+
+# ── fix round: the toolbar, a HiDPI screen, the wording of a lost focus, a restore not yet visited ──────────
+
+
+def test_equally_near_vertices_of_one_track_pick_the_first():
+    from review.features.tracking.pick_compute import nearest_track
+
+    track = [("A01", 6), [(100.0, 100.0), (110.0, 100.0)], ("02h00m", "02h30m")]
+    assert nearest_track([track], 105.0, 100.0) == (("A01", 6), "02h00m")
+    track = [("A01", 6), [(110.0, 100.0), (100.0, 100.0)], ("02h30m", "02h00m")]
+    assert nearest_track([track], 105.0, 100.0) == (("A01", 6), "02h30m")        # the first listed, not the earlier time
+
+
+def test_a_press_while_pan_is_on_is_the_toolbars_and_focuses_nothing(qtbot, tmp_path, clean_memo):
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    card = ctx.widgets.get("_tr_card")
+    x, y = _vertex_pixels(ctx, st, ("A01", 6), (2.5, 153))
+    card._nav.pan()
+    assert card._nav.mode                                             # Pan is on
+    _press(ctx, x, y)
+    assert st.focus is None
+    card._nav.pan()                                                   # off again
+    _press(ctx, x, y)
+    assert st.focus == ("A01", 6)
+
+
+def test_the_pick_radius_is_six_logical_pixels_on_a_screen_with_a_device_pixel_ratio_of_two(
+        qtbot, tmp_path, clean_memo, monkeypatch):
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    canvas = ctx.widgets.get("_tr_canvas")
+    x, y = _vertex_pixels(ctx, st, ("A01", 6), (2.5, 153))
+    monkeypatch.setattr(type(canvas), "device_pixel_ratio", property(lambda _self: 2.0))
+    _press(ctx, x + 14, y)                                            # 7 logical pixels: outside
+    assert st.focus is None
+    _press(ctx, x + 10, y)                                            # 5 logical pixels: inside
+    assert (st.focus, st.frame) == (("A01", 6), "02h30m")
+    st.focus = None
+    monkeypatch.setattr(type(canvas), "device_pixel_ratio", property(lambda _self: 1.0))
+    _press(ctx, x + 10, y)                                            # the same 10 pixels on an ordinary screen: outside
+    assert st.focus is None
+
+
+def test_a_focus_that_was_not_saved_and_is_lost_is_cleared_with_a_neutral_sentence(
+        qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    said = []
+    monkeypatch.setattr(ctx.notify, "set_status", lambda text, *a, **k: said.append(text))
+    controller.set_focus(ctx, "A01", 99)                              # a track the table does not hold
+    controller.tr_recompute(ctx)
+    qtbot.waitUntil(lambda: st.bridge is None and st.focus is None, timeout=10000)
+    assert said[-1] == "Track A01 · #99 is no longer in this dataset's tracks."
+    assert not [s for s in said if "saved" in s]
+
+
+def test_a_restored_focus_is_called_saved_only_until_it_has_been_judged_once(qtbot, tmp_path, clean_memo, monkeypatch):
+    from review.features.tracking import controller
+    from review.features.tracking.state import TrackingState
+    from review.features.tracking.view_state_io import apply_tracking
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    said = []
+    monkeypatch.setattr(ctx.notify, "set_status", lambda text, *a, **k: said.append(text))
+    apply_tracking(ctx, TrackingState(focus=("A01", 6), frame="02h00m").to_config())
+    qtbot.waitUntil(lambda: st.bridge is None and st.data is not None and "A01" in st.data, timeout=10000)
+    assert st.focus == ("A01", 6) and st.restored is False            # judged, found, and no longer "restored"
+    st.focus = ("A01", 99)                                            # lost later, by some other route
+    controller.tr_recompute(ctx)
+    qtbot.waitUntil(lambda: st.bridge is None and st.focus is None, timeout=10000)
+    assert said[-1] == "Track A01 · #99 is no longer in this dataset's tracks."
+
+
+def test_saving_again_before_the_tracking_page_is_visited_keeps_the_restored_block(qtbot, tmp_path, clean_memo):
+    import json
+
+    from review.features.tracking import controller
+    from review.persistence import view_state
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    controller.set_focus(ctx, "A01", 6, timepoint="02h30m")
+    controller.set_view(ctx, "motility")
+    saved = json.loads(json.dumps(view_state.snapshot(ctx)))
+    st.adopt(type(st)())                                              # a fresh session: the page's slice is defaults
+    view_state.restore(ctx, saved)                                    # the block waits in view_state.pending
+    again = json.loads(json.dumps(view_state.snapshot(ctx)))          # saved without visiting Tracking
+    assert (again["tabs"]["Tracking"]["view"], again["tabs"]["Tracking"]["focus"]) == ("motility", ["A01", 6])
+    assert view_state.apply_pending_tab_state(ctx, "Tracking") is True
+    assert (st.view, st.focus) == ("motility", ("A01", 6))
+    # Once visited the page is the authority, defaults included: a deliberate return to them is saved.
+    st.adopt(type(st)())
+    last = view_state.snapshot(ctx)
+    assert last["tabs"]["Tracking"]["view"] == "traces" and last["tabs"]["Tracking"]["focus"] is None

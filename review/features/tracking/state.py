@@ -35,7 +35,7 @@ TABLE_STARTS = ("", "first_frame", "born", "after_gap", "appeared")
 TABLE_FATES = ("", "divided", "present_at_end", "before_gap", "left_field", "lost")
 
 #: The fields that are not settings (see the module docstring).
-_NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary"})
+_NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary", "restored"})
 
 
 def _one_of(value, allowed, default):
@@ -108,6 +108,9 @@ class TrackingState:
     #: The page's summary sentence for the status line; the view that draws sets it and calls
     #: ``controller.refresh_status``, which joins it with the round trip's own sentence. ``""`` until a view fills it.
     summary: str = ""
+    #: Whether ``focus`` came from a Saved Plot and has not been checked against a collection yet (it words the notice
+    #: when the track is missing); any other way the focus changes clears it.
+    restored: bool = False
 
     def to_config(self) -> dict:
         """The settings as JSON types (a pair becomes a two-item list)."""
@@ -163,3 +166,4 @@ class TrackingState:
         self.hits = []
         self.bridge = None
         self.summary = ""
+        self.restored = False

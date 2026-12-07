@@ -23,6 +23,7 @@ from review.features.nanowell import cell_gate_compute as cg
 from review.features.nanowell import size_class_compute as scc
 from review.features.nanowell.summary_compute import timepoint_phrase, timepoint_short, well_statistic
 from review.core.group_names import _untaken, _with_well, named_groups, well_names  # noqa: F401 — moved to review/core; callers import them from here
+from review.core.figure_toolbar import toolbar_owns
 from review.domain import nanowell_rim_focus as rfc
 from review.domain.size_classes import SizeClassRule, classify_rows
 from review.features.nanowell.collect import NanowellSchemeError, load_nanowell_data
@@ -2525,16 +2526,6 @@ def on_click(ctx, event) -> None:
     # selection, and the site detail it opens, with no way to clear it from the figure.
     site = st.hits.nearest(event.inaxes, event.x, event.y, CLICK_RADIUS_PX) if st.hits is not None else None
     _select(ctx, site)
-
-
-def toolbar_owns(event) -> bool:
-    """Whether the figure card's toolbar has Pan or Zoom on, so a press or release on the figure is its, not the
-    page's. Reported: the Statistics figures ignored Pan and Zoom. They did not: each drag panned, and the press that
-    began it was also read as a click on empty space, which cleared the selection and drew the figure again from
-    scratch, throwing the pan away."""
-    toolbar = getattr(getattr(event, "canvas", None), "toolbar", None)
-    mode = getattr(toolbar, "mode", "")
-    return mode not in ("", None)
 
 
 def _select(ctx, site, *, in_popout: bool = False) -> None:

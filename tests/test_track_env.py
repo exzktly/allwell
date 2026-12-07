@@ -247,36 +247,84 @@ def test_the_prepare_script_fetches_then_self_tests():
     assert lines[-1] == "python -m pipeline.tracking --self_test"
 
 
-def test_the_prepare_script_stops_at_the_first_failing_line(tmp_path):
-    """Run under bash with a stub ``python`` that fails the fetch: the self-test line never runs, and the exit
-    status is the fetch's. The conda part is replaced by a stub ``conda.sh`` in a temp HOME."""
+def _bash_host(tmp_path, *, fail: dict[str, int] | None = None):
+    """A temp HOME with a stub ``conda.sh`` (``conda activate X`` sets ``CONDA_DEFAULT_ENV``) and a stub ``python``
+    that appends ``<cwd> <env> <args>`` to ``ran.txt`` and exits with the status *fail* gives its first flag. Returns
+    ``(env, ran_path, home)``."""
     import shutil
-    import subprocess
 
     if shutil.which("bash") is None:
         pytest.skip("needs bash")
     home = tmp_path / "home"
     (home / "miniforge3" / "etc" / "profile.d").mkdir(parents=True)
     (home / "allwell").mkdir()
-    (home / "miniforge3" / "etc" / "profile.d" / "conda.sh").write_text("conda() { :; }\n")
+    (home / "miniforge3" / "etc" / "profile.d" / "conda.sh").write_text(
+        'conda() { if [ "$1" = activate ]; then export CONDA_DEFAULT_ENV="$2"; fi; }\n')
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    ran = tmp_path / "ran.txt"
+    codes = " ".join(f'[ "$3" = {flag} ] && exit {code};' for flag, code in (fail or {}).items())
     py = bin_dir / "python"
-    py.write_text(f'#!/bin/sh\necho "$PWD $@" >> "{tmp_path}/ran.txt"\n[ "$2" = pipeline.tracking ] && '
-                  f'[ "$3" = --fetch_weights ] && exit 7\nexit 0\n')
+    py.write_text(f'#!/bin/sh\necho "$PWD $CONDA_DEFAULT_ENV $*" >> "{ran}"\n{codes}\nexit 0\n')
     py.chmod(0o755)
-    env = {"HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin"}
-    done = subprocess.run(["bash", "-s"], input=rb.tracking_prepare_script(), text=True, env=env,
-                          capture_output=True, timeout=60)
+    return {"HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin"}, ran, home
+
+
+def _run_script(env):
+    import subprocess
+
+    return subprocess.run(["bash", "-s"], input=_rb_script(), text=True, env=env, capture_output=True, timeout=60)
+
+
+def _rb_script():
+    return rb.tracking_prepare_script()
+
+
+def test_the_prepare_script_stops_at_the_first_failing_line_and_runs_in_the_cellpose_env(tmp_path):
+    env, ran, home = _bash_host(tmp_path, fail={"--fetch_weights": 7})
+    done = _run_script(env)
     assert done.returncode == 7
-    assert (tmp_path / "ran.txt").read_text() == f"{home}/allwell -m pipeline.tracking --fetch_weights\n"
-    # With the fetch succeeding, both lines run, in order, from ~/allwell.
-    py.write_text(f'#!/bin/sh\necho "$PWD $@" >> "{tmp_path}/ran2.txt"\nexit 0\n')
-    done = subprocess.run(["bash", "-s"], input=rb.tracking_prepare_script(), text=True, env=env,
-                          capture_output=True, timeout=60)
+    assert ran.read_text() == f"{home}/allwell allwell-cellpose -m pipeline.tracking --fetch_weights\n"
+    # With the fetch succeeding, both lines run, in order, from ~/allwell, both in the Cellpose env (an extra
+    # ``conda activate allwell`` after the right one would put the second line in the wrong env).
+    ran.unlink()
+    env, ran, home = _bash_host(tmp_path / "ok")
+    done = _run_script(env)
     assert done.returncode == 0
-    assert (tmp_path / "ran2.txt").read_text() == (
-        f"{home}/allwell -m pipeline.tracking --fetch_weights\n{home}/allwell -m pipeline.tracking --self_test\n")
+    assert ran.read_text() == (
+        f"{home}/allwell allwell-cellpose -m pipeline.tracking --fetch_weights\n"
+        f"{home}/allwell allwell-cellpose -m pipeline.tracking --self_test\n")
+
+
+@pytest.mark.parametrize("flag", ["--fetch_weights", "--self_test"])
+@pytest.mark.parametrize("code", [1, 2, 3])
+def test_prepare_reports_any_nonzero_exit_of_either_line(monkeypatch, tmp_path, flag, code):
+    """``prepare_tracking`` is run against the real script under bash: exit 1 and 2 (the commands' own failure and
+    argparse's) are as much a failure as any other status, and the self-test line is never reached after a failed
+    fetch."""
+    import subprocess
+
+    env, ran, _home = _bash_host(tmp_path, fail={flag: code})
+    said = []
+    monkeypatch.setattr(rb, "say", said.append)
+    monkeypatch.setattr(rb, "_ssh_run", lambda alias, argv, *, input, check, capture, ssh_key_path:
+                        subprocess.run(argv, input=input, text=True, env=env, capture_output=True, timeout=60))
+    assert rb.prepare_tracking("h") is False
+    assert said == [f"WARNING: cell tracking is not ready on this host (exit {code}): the weights could not be "
+                    "fetched or the self-test failed; see the lines above. Cellpose runs are unaffected."]
+    lines = ran.read_text().splitlines()
+    assert len(lines) == (1 if flag == "--fetch_weights" else 2)
+
+
+def test_prepare_succeeds_when_both_lines_do(monkeypatch, tmp_path):
+    import subprocess
+
+    env, _ran, _home = _bash_host(tmp_path)
+    said = []
+    monkeypatch.setattr(rb, "say", said.append)
+    monkeypatch.setattr(rb, "_ssh_run", lambda alias, argv, *, input, check, capture, ssh_key_path:
+                        subprocess.run(argv, input=input, text=True, env=env, capture_output=True, timeout=60))
+    assert rb.prepare_tracking("h") is True and said == []
 
 
 def test_the_prepare_step_sends_its_script_to_bash_logged_not_captured(monkeypatch):

@@ -19,9 +19,12 @@ a socket; :func:`fetch_weights` is the one function that may download, and Boots
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import io
 import os
+import shutil
+import sys
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -452,16 +455,35 @@ def weights_root() -> Path:
 
 
 def _weight_files(folder: Path) -> list[tuple[str, Path]]:
-    """Each regular file under *folder* at any depth, as ``(POSIX relative path, path)`` in ascending path order."""
-    found = [(p.relative_to(folder).as_posix(), p) for p in folder.rglob("*") if p.is_file()]
+    """Each regular file under *folder* at any depth, as ``(POSIX relative path, path)`` in ascending path order.
+
+    Files and folders whose name starts with ``.`` (``.DS_Store``, a downloader's ``.tmp``) are not weights and are
+    skipped. Symbolic links are followed, so a linked sub-folder's files count; a folder reached a second time
+    through a link is not walked again, so a link loop ends.
+    """
+    found: list[tuple[str, Path]] = []
+    seen: set[str] = set()
+    for here, dirs, names in os.walk(folder, followlinks=True):
+        real = os.path.realpath(here)
+        if real in seen:
+            dirs[:] = []
+            continue
+        seen.add(real)
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in names:
+            path = Path(here) / name
+            if not name.startswith(".") and path.is_file():
+                found.append((path.relative_to(folder).as_posix(), path))
     return sorted(found, key=lambda pair: pair[0])
 
 
 def weights_path(model: str) -> Path:
-    """The folder of *model*'s weights, which must hold at least one regular file at any depth.
+    """The folder of *model*'s weights, which must hold at least one regular file at any depth (see
+    :func:`_weight_files` for what counts).
 
     Raises ``ValueError`` for a model not in :data:`MODELS` and :class:`TrackingUnavailable` for a missing or
-    empty folder (Trackastra skips its download when the folder exists, so an empty one would never fill).
+    empty folder; for an empty one the message names the folder, which :func:`fetch_weights` removes before it
+    downloads (Trackastra skips its download when the folder exists, so an empty one would never fill).
     Creates nothing and imports nothing heavy.
     """
     if model not in MODELS:
@@ -469,31 +491,86 @@ def weights_path(model: str) -> Path:
     folder = weights_root() / model
     if folder.is_dir() and _weight_files(folder):
         return folder
-    raise TrackingUnavailable(f"weights for {model} are not on this host: run Bootstrap")
+    said = f"weights for {model} are not on this host: run Bootstrap"
+    if folder.is_dir():
+        said += f" (the folder {folder} holds no weights; delete it)"
+    raise TrackingUnavailable(said)
 
 
 def weights_hash(model: str) -> str:
-    """The first 20 hex digits of a SHA-256 over *model*'s weights folder: for each regular file in ascending
-    order of its POSIX relative path, the bytes of ``"<relative path>\\n<size>\\n"`` and then the file's bytes."""
+    """The first 20 hex digits of a SHA-256 over *model*'s weights folder.
+
+    For each file of :func:`_weight_files` in ascending order of its POSIX relative path, the bytes of
+    ``"<n>\\n"`` where *n* is the byte length of the UTF-8 relative path, the relative path itself,
+    ``"\\n<size>\\n"``, and then the file's *size* bytes. The length prefix makes the stream unambiguous: no
+    file name can be read as a size and a content. Modification times and the folder's own location are not in it.
+    """
     digest = hashlib.sha256()
     for relative, path in _weight_files(weights_path(model)):
         data = path.read_bytes()
-        digest.update(f"{relative}\n{len(data)}\n".encode())
-        digest.update(data)
+        name = relative.encode("utf-8")
+        digest.update(f"{len(name)}\n".encode() + name + f"\n{len(data)}\n".encode() + data)
     return digest.hexdigest()[:20]
 
 
 def fetch_weights(models: Sequence[str] = MODELS) -> dict[str, str]:
-    """Download each model's weights into the weights root and return ``{model: weights_hash(model)}``.
+    """Download each missing model's weights into the weights root and return ``{model: weights_hash(model)}``.
 
     The only function that downloads. ``download_dir`` is the root in every call, never a model's own folder:
-    Trackastra puts a model in ``<download_dir>/<model name>``. Raises :class:`TrackingUnavailable` when a model's
-    folder is still missing or empty afterwards.
+    Trackastra puts a model in ``<download_dir>/<model name>``. A model whose folder is already complete is not
+    downloaded again; a folder with no weights in it is removed first, because Trackastra would skip the download
+    for an existing folder and leave it empty for ever. Raises :class:`TrackingUnavailable` when a model's folder
+    is still missing or empty afterwards.
     """
     from trackastra.model import Trackastra
 
     root = weights_root()
     root.mkdir(parents=True, exist_ok=True)
     for name in models:
+        try:
+            weights_path(name)
+            continue
+        except TrackingUnavailable:
+            folder = root / name
+            if folder.is_symlink():
+                folder.unlink()
+            elif folder.exists():
+                shutil.rmtree(folder)
         Trackastra.from_pretrained(name, device="cpu", download_dir=str(root))
     return {name: weights_hash(name) for name in models}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The command line of ``python -m pipeline.tracking``. Bootstrap's script passes ``--fetch_weights`` and
+    ``--self_test``; ``tests/test_track_step.py`` holds every flag it passes against this parser."""
+    parser = argparse.ArgumentParser(prog="python -m pipeline.tracking", description="Cell tracking for one well.")
+    parser.add_argument("--fetch_weights", action="store_true",
+                        help="download Trackastra's weights into the weights root and print their hashes")
+    parser.add_argument("--self_test", action="store_true",
+                        help="link a synthetic stack in every mode and write the self-test marker")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command; the return value is the exit code. An unknown flag is argparse's own exit 2."""
+    parser = build_parser()
+    args = parser.parse_args(None if argv is None else list(argv))
+    if args.fetch_weights:
+        try:
+            hashes = fetch_weights()
+        except Exception as err:  # the command's contract: any failure is said, with exit 1
+            print(f"{type(err).__name__}: {err}", file=sys.stderr)
+            return 1
+        print(f"weights folder: {weights_root()}")
+        for model, digest in hashes.items():
+            print(f"{model}: {digest}")
+        return 0
+    if args.self_test:
+        print("the tracking self-test is not built yet", file=sys.stderr)
+        return 1
+    parser.print_usage(sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

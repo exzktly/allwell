@@ -605,7 +605,9 @@ def test_weights_path_refuses_an_empty_folder(weights):
     (weights / "general_2d").mkdir(parents=True)
     with pytest.raises(trk.TrackingUnavailable) as err:
         trk.weights_path("general_2d")
-    assert str(err.value) == "weights for general_2d are not on this host: run Bootstrap"
+    # The refusal names the folder, which is the one thing to delete by hand.
+    assert str(err.value) == (f"weights for general_2d are not on this host: run Bootstrap "
+                              f"(the folder {weights / 'general_2d'} holds no weights; delete it)")
     # A folder holding only sub-folders is as empty as one holding nothing.
     (weights / "general_2d" / "deep" / "deeper").mkdir(parents=True)
     with pytest.raises(trk.TrackingUnavailable):
@@ -662,7 +664,8 @@ def _expected_hash(files: list[tuple[str, bytes]]) -> str:
 
     h = hashlib.sha256()
     for relative, data in files:
-        h.update(f"{relative}\n{len(data)}\n".encode() + data)
+        name = relative.encode()
+        h.update(f"{len(name)}\n".encode() + name + f"\n{len(data)}\n".encode() + data)
     return h.hexdigest()[:20]
 
 
@@ -701,12 +704,13 @@ def stand_in(monkeypatch):
     from pathlib import Path
 
     calls: list[tuple[str, str, str]] = []
-    state = {"write": True}
+    state = {"write": True, "existed": []}
 
     class Trackastra:
         @staticmethod
         def from_pretrained(name, device="cuda", download_dir=None):
             calls.append((name, device, download_dir))
+            state["existed"].append((Path(download_dir) / name).exists())
             if state["write"]:
                 put(Path(download_dir), f"{name}/model.pt", f"weights of {name}".encode())
 
@@ -747,9 +751,10 @@ def test_only_fetch_weights_may_download():
     """``from_pretrained`` is the call that can open a socket; this module has it in one function (B3 adds the
     second, ``link_stack``, which asks :func:`weights_path` first)."""
     import ast
-    from pathlib import Path
 
-    tree = ast.parse(Path(trk.__file__).read_text(encoding="utf-8"))
+    from tests._repo_scan import parse_source
+
+    tree = parse_source(trk.__file__)
     owners = set()
     for fn in ast.walk(tree):
         if isinstance(fn, ast.FunctionDef):
@@ -757,3 +762,132 @@ def test_only_fetch_weights_may_download():
                 if isinstance(node, ast.Attribute) and node.attr == "from_pretrained":
                     owners.add(fn.name)
     assert owners <= {"fetch_weights", "link_stack"} and "fetch_weights" in owners
+
+
+def test_the_hash_cannot_be_forged_by_a_file_name(weights, monkeypatch, tmp_path):
+    """Two folders whose naive ``name\\nsize\\ndata`` streams are the same bytes: one file ``p`` holding
+    ``q\\n0\\n`` and one file named ``p\\n4\\nq`` holding nothing."""
+    put(weights, "general_2d/p", b"q\n0\n")
+    first = trk.weights_hash("general_2d")
+    other = tmp_path / "other"
+    put(other, "general_2d/p\n4\nq", b"")
+    monkeypatch.setenv(trk.WEIGHTS_ENV, str(other))
+    assert trk.weights_hash("general_2d") != first
+
+
+def test_a_dot_file_is_not_a_weight(weights):
+    for hidden in (".DS_Store", ".tmp", ".partial/model.pt", "sub/.hidden"):
+        put(weights, f"general_2d/{hidden}")
+    with pytest.raises(trk.TrackingUnavailable):
+        trk.weights_path("general_2d")
+    put(weights, "general_2d/model.pt", b"real")
+    before = trk.weights_hash("general_2d")
+    assert before == _expected_hash([("model.pt", b"real")])
+    put(weights, "general_2d/.DS_Store", b"changed")
+    put(weights, ".partial2/x", b"y")
+    assert trk.weights_hash("general_2d") == before
+
+
+def test_a_linked_sub_folder_s_files_are_included(weights, tmp_path):
+    target = tmp_path / "shared"
+    put(target, "w.bin", b"linked")
+    (weights / "general_2d").mkdir(parents=True)
+    try:
+        (weights / "general_2d" / "link").symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symbolic links are not available here")
+    assert trk.weights_path("general_2d") == weights / "general_2d"
+    assert trk.weights_hash("general_2d") == _expected_hash([("link/w.bin", b"linked")])
+    # A link back up the tree ends the walk instead of repeating for ever.
+    (target / "back").symlink_to(weights / "general_2d", target_is_directory=True)
+    assert trk.weights_hash("general_2d") == _expected_hash([("link/w.bin", b"linked")])
+
+
+def test_a_complete_model_is_not_downloaded_again(weights, stand_in):
+    calls, _state = stand_in
+    put(weights, "general_2d/model.pt", b"already here")
+    before = trk.weights_hash("general_2d")
+    result = trk.fetch_weights()
+    assert [c[0] for c in calls] == ["ctc"]
+    assert (weights / "general_2d" / "model.pt").read_bytes() == b"already here"
+    assert result["general_2d"] == before
+
+
+def test_an_empty_model_folder_is_removed_before_the_download(weights, stand_in):
+    calls, state = stand_in
+    (weights / "general_2d" / "stale").mkdir(parents=True)
+    put(weights, "general_2d/.DS_Store")
+    result = trk.fetch_weights(["general_2d"])
+    assert state["existed"] == [False]  # the folder was gone when the downloader was asked
+    assert [c[0] for c in calls] == ["general_2d"]
+    assert result == {"general_2d": _expected_hash([("model.pt", b"weights of general_2d")])}
+    assert not (weights / "general_2d" / "stale").exists()
+
+
+# ── the command line (A4) ────────────────────────────────────────────────────
+
+
+def test_every_flag_the_prepare_script_passes_is_an_option_of_the_parser():
+    import re
+
+    from services import remote_bootstrap as rb
+
+    flags = set(re.findall(r"python -m pipeline\.tracking (--\w+)", rb.tracking_prepare_script()))
+    assert flags == {"--fetch_weights", "--self_test"}
+    assert flags <= set(trk.build_parser()._option_string_actions)
+
+
+def test_the_module_imports_no_heavy_package_at_module_scope():
+    import ast
+
+    from tests._repo_scan import parse_source
+
+    top = set()
+    for node in parse_source(trk.__file__).body:
+        if isinstance(node, ast.Import):
+            top |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            top.add(node.module.split(".")[0])
+    assert not top & {"trackastra", "torch", "networkx", "geff", "skimage", "tifffile"}
+
+
+def test_fetch_weights_command_prints_the_root_and_each_hash(weights, stand_in, capsys):
+    assert trk.main(["--fetch_weights"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out == [f"weights folder: {weights}",
+                   f"general_2d: {_expected_hash([('model.pt', b'weights of general_2d')])}",
+                   f"ctc: {_expected_hash([('model.pt', b'weights of ctc')])}"]
+
+
+def test_fetch_weights_command_exits_1_with_the_reason_when_a_model_is_missing(weights, stand_in, capsys):
+    _calls, state = stand_in
+    state["write"] = False
+    assert trk.main(["--fetch_weights"]) == 1
+    captured = capsys.readouterr()
+    assert "weights for general_2d are not on this host: run Bootstrap" in captured.err
+    assert captured.out == ""
+
+
+def test_fetch_weights_command_exits_1_on_any_failure(weights, stand_in, capsys, monkeypatch):
+    def boom(models=trk.MODELS):
+        raise OSError("no network")
+
+    monkeypatch.setattr(trk, "fetch_weights", boom)
+    assert trk.main(["--fetch_weights"]) == 1
+    assert "OSError: no network" in capsys.readouterr().err
+
+
+def test_the_self_test_flag_fails_loudly_until_it_is_built(capsys):
+    assert trk.main(["--self_test"]) == 1
+    assert "the tracking self-test is not built yet" in capsys.readouterr().err
+
+
+def test_an_unknown_flag_is_argparse_s_exit_2():
+    with pytest.raises(SystemExit) as err:
+        trk.main(["--bogus"])
+    assert err.value.code == 2
+
+
+def test_no_flag_prints_usage_and_exits_2(capsys):
+    assert trk.main([]) == 2
+    assert "usage:" in capsys.readouterr().err

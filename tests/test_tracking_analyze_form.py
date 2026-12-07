@@ -100,14 +100,61 @@ def test_a_blank_interval_is_never_sent_and_a_padded_one_is_trimmed(tab):
     assert _value_of(_argv(tab), "--track_interval_min") == "12.5"
 
 
-def test_with_a_local_target_the_check_is_disabled_with_its_reason_and_no_track_option_is_sent(tab):
-    tab._form_state.track_on = True      # as a restored job or preset would leave it
-    tab._form_binder.refresh()
-    assert not tab._track_on_cb.isEnabled()
+def test_with_a_local_target_an_unticked_check_is_disabled_with_its_reason_and_no_track_option_is_sent(tab):
+    assert not tab._track_on_cb.isChecked() and not tab._track_on_cb.isEnabled()
     assert tc.NO_REMOTE == "Tracking runs on a remote host"
     assert tc.NO_REMOTE in tab._track_on_cb.toolTip()
     assert tab._collect_run_options()["track"] == ""
     assert _track_args(_argv(tab)) == []
+
+
+def _go_local(tab) -> None:
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.findData(None))
+
+
+def _stuck_free(tab) -> None:
+    """The box is ticked, tracking cannot apply, and the person can still clear the problem by clicking the box."""
+    assert tab._track_on_cb.isChecked() and tab._track_on_cb.isEnabled()
+    assert list(_problems(tab)) == ["Track cells"]
+    tab._track_on_cb.click()
+    assert not tab._track_on_cb.isChecked()
+    assert _problems(tab) == {}
+    assert not tab._track_on_cb.isEnabled()          # unticked and still unavailable: greyed again, with its reason
+
+
+def test_ticking_on_a_remote_then_switching_to_local_leaves_a_box_that_can_be_unticked(tab):
+    _remote(tab)
+    tab._track_on_cb.setChecked(True)
+    _go_local(tab)
+    assert tab._form_state.remote_name is None
+    assert _problems(tab) == {"Track cells": ts.NO_REMOTE_PROBLEM}
+    assert tab._collect_run_options()["track"] == ""          # the run itself sends nothing, and is refused above
+    _stuck_free(tab)
+    assert tc.NO_REMOTE in tab._track_on_cb.toolTip()
+
+
+def test_ticking_on_a_remote_then_choosing_nanowell_leaves_a_box_that_can_be_unticked(tab):
+    _remote(tab)
+    tab._track_on_cb.setChecked(True)
+    tab._nanowell_cb.setChecked(True)
+    assert _problems(tab) == {"Track cells": ts.NANOWELL_PROBLEM}
+    _stuck_free(tab)
+    assert tc.NANOWELL in tab._track_on_cb.toolTip()
+
+
+def test_a_restored_job_with_tracking_on_and_no_remote_configured_can_be_unticked(tab):
+    assert tab._form_state.remotes == []
+    tab._apply_pipeline_info({"execution_options": {"track": "greedy"}})
+    assert tab._form_state.track_on
+    _stuck_free(tab)
+
+
+def test_the_controls_under_a_ticked_check_stay_greyed_while_tracking_cannot_apply(tab):
+    _remote(tab)
+    tab._track_on_cb.setChecked(True)
+    _go_local(tab)
+    below = (tab._track_mode_combo, tab._track_model_combo, tab._track_drift_cb, tab._track_interval_edit)
+    assert all(not w.isEnabled() and tc.NO_REMOTE in w.toolTip() for w in below)
 
 
 def test_the_four_controls_under_the_check_say_to_tick_it_first_and_wake_when_it_is_ticked(tab):
@@ -119,11 +166,11 @@ def test_the_four_controls_under_the_check_say_to_tick_it_first_and_wake_when_it
     assert all(w.isEnabled() for w in below)
 
 
-def test_nanowell_mode_disables_the_whole_section_and_sends_nothing(tab):
+def test_nanowell_mode_sends_nothing_and_greys_everything_under_the_check(tab):
     _remote(tab)
     tab._track_on_cb.setChecked(True)
     tab._nanowell_cb.setChecked(True)
-    assert not tab._track_on_cb.isEnabled() and tc.NANOWELL in tab._track_on_cb.toolTip()
+    assert not tab._track_mode_combo.isEnabled() and tc.NANOWELL in tab._track_mode_combo.toolTip()
     assert tab._collect_run_options()["track"] == ""
     assert _track_args(_argv(tab)) == []
 
@@ -247,3 +294,33 @@ def test_a_queued_job_with_a_tracked_remote_spec_round_trips_whole(tab):
     spec["opts"].update({"track": "ilp", "track_model": "ctc", "track_no_drift": True, "track_interval_min": "20"})
     tab.hydrate_job(spec)
     assert tab.collect_spec() == spec
+
+
+# ── appearance ───────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_each_label_of_the_section_appears_once(tab):
+    from PySide6.QtWidgets import QAbstractButton, QLabel
+
+    body = tab._track_mode_combo.parentWidget()
+    while body.objectName() != "CollapsibleSectionBody":
+        body = body.parentWidget()
+    texts = [w.text() for kind in (QLabel, QAbstractButton) for w in body.findChildren(kind)]
+    for text in ("Track cells", "Linking", "Model", "Correct stage drift", "Frame interval (min)"):
+        assert texts.count(text) == 1, (text, texts)
+
+
+def test_the_interval_placeholder_fits_its_field_at_desk_size(tab, qtbot):
+    from PySide6.QtCore import QCoreApplication
+
+    tab.show()
+    qtbot.waitExposed(tab)
+    QCoreApplication.processEvents()
+    edit = tab._track_interval_edit
+    margins = edit.textMargins()
+    available = edit.contentsRect().width() - margins.left() - margins.right()
+    needed = edit.fontMetrics().horizontalAdvance(edit.placeholderText())
+    assert edit.placeholderText() == "from the data"
+    # A ceiling, not a fixed width: a fixed one is what cut the placeholder to "from th…" at the theme's font.
+    assert edit.minimumWidth() < edit.maximumWidth()
+    assert needed <= available, f"the placeholder needs {needed}px and the field offers {available}px"

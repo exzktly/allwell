@@ -2103,6 +2103,16 @@ short by it, however long it runs. It applies when the scheduler command is an
 `srun` command. It also bounds *Request a node* (below), and a run that is
 waiting for a granted node another run is using.
 
+### 11. Track cells
+
+The **Track cells** section of Analyze belongs to the Tracking feature, so a build made from a profile without it shows no such
+section. Tick **Track cells** to link each cell to the same cell at the next timepoint after a well is analysed. Tracking runs
+on a remote host and not for nanowell arrays, so the box is greyed, with its reason, while **Run on** is Local or **Plate type**
+is **Nanowell array**; once ticked, the box stays available so that it can always be unticked. **Linking** chooses Greedy,
+Greedy with no divisions, or Optimised (ILP); **Model** chooses General 2D or Cell Tracking Challenge; **Correct stage drift**
+removes the shift of the whole field between timepoints before linking; **Frame interval (min)** is read from the data when blank.
+Wells that are already analysed are not tracked: choose **Redo it** under **If a well already has output** to track them.
+
 ### Keeping a node between runs
 
 The **server** icon in the title bar (to the left of the storage button, in

@@ -1291,7 +1291,7 @@ reason, here and at the site).
 | D6 | Resume skips a field whose key matches; a resumed tracked run goes by whole wells, and an incremental run is never tracked | todo | |
 | D7 | Failure is per well: in the record and the log, not in the seal, the exit code or the run report's completeness | todo | |
 | D8 | Tracking options are not in the settings digest; the launch command stays inside its length limit with every flag set | todo | |
-| E1 | Analyze form section, remote-only, unavailable for nanowell runs; a local, nanowell or fill-in run with tracking is a run problem | done | `tests/test_tracking_analyze_form.py` (drives the real `AnalyzeTab` through its widgets and a remote chosen in *Run on*): `test_ticking_track_cells_on_a_remote_sends_the_default_flags`, `test_typing_an_interval_unticking_drift_and_choosing_a_mode_reach_the_argument_list`, `test_with_a_local_target_the_check_is_disabled_with_its_reason_and_no_track_option_is_sent`, `test_nanowell_mode_disables_the_whole_section_and_sends_nothing`, the run-problem tests (remote, nanowell, incremental, interval `abc`/`0`/`-5`/`nan`/`inf`), the restore, preset and whole-spec round-trip tests; `tests/test_analyze_job_edit.py::_OPTS` carries the four keys; `tests/test_track_form_removable.py` now also runs the real-section signature tests and holds that a stand-in option reaches the spec. Break-it edits watched failing: dropping the `_emit_tracking_flags` call (`AssertionError: --track is not in [...]`), returning `None` for `incremental` (`assert {} == {'Track cells': ...}`). The `--track*` flags are accepted by `process_microscopy.py` only once D1 lands, so a tracked run from the form needs D1 before it can start |
+| E1 | Analyze form section, remote-only, unavailable for nanowell runs; a local, nanowell or fill-in run with tracking is a run problem | done | `tests/test_tracking_analyze_form.py` (drives the real `AnalyzeTab` through its widgets and a remote chosen in *Run on*): `test_ticking_track_cells_on_a_remote_sends_the_default_flags`, `test_typing_an_interval_unticking_drift_and_choosing_a_mode_reach_the_argument_list`, `test_with_a_local_target_the_check_is_disabled_with_its_reason_and_no_track_option_is_sent`, `test_nanowell_mode_disables_the_whole_section_and_sends_nothing`, the run-problem tests (remote, nanowell, incremental, interval `abc`/`0`/`-5`/`nan`/`inf`), the restore, preset and whole-spec round-trip tests; `tests/test_analyze_job_edit.py::_OPTS` carries the four keys; `tests/test_track_form_removable.py` now also runs the real-section signature tests and holds that a stand-in option reaches the spec. Break-it edits watched failing: dropping the `_emit_tracking_flags` call (`AssertionError: --track is not in [...]`), returning `None` for `incremental` (`assert {} == {'Track cells': ...}`). A tracked run cannot start from the form until row D1 adds the `--track*` flags to `process_microscopy.py`; today it fails at argparse on the host. Further tests: `test_ticking_on_a_remote_then_switching_to_local_leaves_a_box_that_can_be_unticked`, `test_ticking_on_a_remote_then_choosing_nanowell_leaves_a_box_that_can_be_unticked`, `test_a_restored_job_with_tracking_on_and_no_remote_configured_can_be_unticked` (a ticked box stays enabled and clears the problem), `test_each_label_of_the_section_appears_once`, `test_the_interval_placeholder_fits_its_field_at_desk_size`; mutations watched failing: the check back on `_unavailable` (`assert (True and False)`), the interval back to a fixed width (`assert 80 < 80`), a labelled row around the check (`assert 2 == 1`) |
 | E2 | The run log says, before uploading, how many already-analysed wells will not be tracked and that "Redo it" re-runs them; the form states the rule | todo | |
 | E3 | The form reaches its tracking controls only through `analyze/tracking_hook.py`, with a stand-in for a build without the feature | done | `tests/test_track_form_removable.py`: `test_the_stand_in_offers_what_the_form_calls_with_the_real_signatures` (against a reference class transcribing 5.11 point 5; `test_the_real_section_keeps_the_same_signatures_once_it_exists` skips until E1 writes the module and then holds the real one to it), `test_the_form_reaches_the_section_only_through_the_hook`, `test_the_hook_picks_the_section_by_profile_and_presence` (a stand-in module under the section's name for the real-mixin case until E1), `test_the_analyze_form_opens_and_runs_without_the_section` (subprocess, thin profile, remote target, no `track*` option, no `--track` argv element). Break-it edit watched failing: importing `analyze.tracking_section` from `analyze/run_spec.py` (`test_the_form_reaches_the_section_only_through_the_hook`: `assert ['analyze/run_spec.py: analyze.tracking_section'] == []`); also dropping the mixin from the form's bases fails the subprocess test, and ignoring the profile fails the hook's `thin` case |
 | F1 | `<WELL>_exchange.zip`: GEFF per field and CTC track tables, no mask copy | todo | |
@@ -4040,7 +4040,11 @@ E1; it is committed after E1 (ruling 17), and its test 3 lands with B8.
 one rule.
 
 1. *"Fill in what's missing" with tracking ticked* is a run problem on the
-   form (E1, decision 11). Nothing here.
+   form (E1, decision 11). Nothing here for the form's own checks, but
+   `resume_aware_spec` and `_resume_suspended` can set `incremental` on a
+   tracked spec after the form's checks have passed; D6 must make that path
+   decline tracking or refuse the resume with the incremental sentence, and
+   test it through those two functions.
 2. *A Resume the app itself makes incremental*
    (`resume_aware_spec`, or a resume after a suspend) would otherwise
    reach the parser's refusal. Beside `_nanowell_remote_resume_by_well`, and
@@ -4214,8 +4218,15 @@ remote host" when `store.read("analyze.remote_name") is None`,
 "Nanowell runs are not tracked" when `store.read("analyze.nanowell_on")`
 is true, and `None` otherwise; `_off(store)` returns that reason when
 there is one, else "Tick Track cells first" when
-`store.read("analyze.track_on")` is false, else `None`. The check uses
-`_unavailable` and the four controls under it use `_off`.
+`store.read("analyze.track_on")` is false, else `None`. The four controls
+under the check use `_off`. The check itself is disabled only while it is
+unticked and tracking cannot apply: its rule returns `None` when
+`store.read("analyze.track_on")` is true and `_unavailable(store)`
+otherwise, so a ticked box always stays enabled and can always be unticked
+(a person who ticks it on a remote and then chooses Local or nanowell mode,
+or a restored job or preset that ticks it where no remote is configured,
+must never be left with a run problem whose remedy is a box that cannot be
+cleared).
 
 *Rendering.* `_build_tracking_section(parent)` in
 `analyze/tracking_section.py` builds the section as
@@ -4262,9 +4273,11 @@ what is missing is not tracked. Choose Redo it under If a well already has
 output, or untick Track cells." (`existing_output == "incremental"`,
 decision 11); "Frame interval (min) must be a number greater than 0, or
 blank." (the text is non-empty and does not parse to a positive finite
-float). Because the disabled reasons already keep the first two from being
-reachable by hand, they matter for a restored job or preset; the problem is
-reported from form state, not from a spec.
+float). Each sentence names only actions that are possible in that state
+(the box stays enabled while ticked, and a remote can be chosen under Run
+on). The first two are reachable by hand (tick on a remote, then switch to
+Local or to nanowell mode) as well as by a restored job or preset; the
+problem is reported from form state, not from a spec.
 
 *Restore, presets, copy from a run.* `_apply_tracking_settings(d)` reads
 the four keys from `d` with the argparse-destination names; an absent

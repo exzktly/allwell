@@ -110,6 +110,7 @@ ANALYZE_SECTION_HELP: dict[str, str] = {
     "Run scope": "8. Run scope",
     "Advanced": "9. Advanced — output, performance, scratch folder",
     "Remote options": "10. Running on a remote host",
+    "Track cells": "11. Track cells",
 }
 
 #: Datasets rail label (the ``_Feature.name`` values in ``datasets/tab.py``,

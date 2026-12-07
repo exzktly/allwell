@@ -7,14 +7,19 @@ keeps each on its state in both directions, so a run reads the state and a resto
 the state through the same change signal a click does.
 
 Tracking runs on a remote host and not in nanowell mode (rows D1 and E1 of the tracker), so every control of the section
-is greyed, with its reason, while the form is local or in nanowell mode; the four controls under the check are also
-greyed while it is unticked. The module ships with the Tracking feature (``profiles/full.toml``); the form reaches it
+is greyed, with its reason, while the form is local or in nanowell mode, except the check itself once it is ticked: a
+ticked box always stays enabled so that it can be unticked (a job restored with tracking on, or a switch to Local after
+ticking it, must never leave a run blocked by a box that cannot be cleared). The four controls under the check are
+also greyed while it is unticked. The module ships with the Tracking feature (``profiles/full.toml``); the form reaches it
 only through ``analyze.tracking_hook``.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from analyze.form_controls import options, row_check, row_choice, row_text
+from ui import theme
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
 
@@ -54,8 +59,13 @@ def _off(store) -> str | None:
     return None if store.read("analyze.track_on") else TICK_FIRST
 
 
+def _unavailable_unless_ticked(store) -> str | None:
+    """The check's own rule: disabled only while it is unticked and tracking cannot apply."""
+    return None if store.read("analyze.track_on") else _unavailable(store)
+
+
 TRACK_ON = row_check(
-    "analyze_track_on", "Track cells", "analyze.track_on", _TRACK, disabled=_unavailable,
+    "analyze_track_on", "Track cells", "analyze.track_on", _TRACK, disabled=_unavailable_unless_ticked,
     tooltip="Link each cell to the same cell at the next timepoint, on the remote host, after a well is analysed.")
 LINKING = row_choice(
     "analyze_track_mode", "Linking", "analyze.track_mode", _TRACK, options(TRACK_MODES), disabled=_off,
@@ -67,9 +77,11 @@ MODEL = row_choice(
 DRIFT = row_check(
     "analyze_track_drift", "Correct stage drift", "analyze.track_drift", _TRACK, disabled=_off,
     tooltip="Estimate the shift of the whole field between timepoints and remove it before linking.")
-INTERVAL = row_text(
-    "analyze_track_interval", "Frame interval (min)", "analyze.track_interval_min", _TRACK, width=70,
+#: A ceiling, not a fixed width: the field takes the room its placeholder needs at the theme's font and yields on a phone.
+INTERVAL = replace(row_text(
+    "analyze_track_interval", "Frame interval (min)", "analyze.track_interval_min", _TRACK,
     placeholder="from the data", disabled=_off,
-    tooltip="Minutes between timepoints. Blank takes it from the acquisition record, else the images' timestamps.")
+    tooltip="Minutes between timepoints. Blank takes it from the acquisition record, else the images' timestamps."),
+    max_width=theme.Metrics.form_column_w)
 
 SPECS: tuple[ControlSpec, ...] = (TRACK_ON, LINKING, MODEL, DRIFT, INTERVAL)

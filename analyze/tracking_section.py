@@ -17,6 +17,8 @@ from analyze import tracking_controls as tc
 SECTION_NOTE = ("Wells that are already analysed are not tracked; choose Redo it under If a well already has output "
                 "to track them.")
 
+# Each sentence names only what the person can do in that state: the box stays enabled while it is ticked, and a
+# remote can be chosen under Run on.
 NO_REMOTE_PROBLEM = "Tracking runs on a remote host. Choose a remote under Run on, or untick Track cells."
 NANOWELL_PROBLEM = "Nanowell runs are not tracked. Untick Track cells."
 INCREMENTAL_PROBLEM = ("A run that fills in what is missing is not tracked. Choose Redo it under If a well already "
@@ -41,21 +43,18 @@ class AnalyzeTrackingSectionMixin:
             parent, "Track cells",
             info="Follow each cell through the timepoints of a well. Tracking runs on the remote host, after a well "
                  "is analysed, and writes its tracks beside the well's other results.")
-        row = self._row(sec, "Track cells", tooltip=tc.TRACK_ON.tooltip)
-        self._track_on_cb = self._spec_control(row, tc.TRACK_ON)
-        row.layout().addStretch(1)
+        # The check boxes label themselves, so they sit in the section as the other sections place theirs
+        # (analyze/advanced_section.py), not in a labelled row, which would print the label twice.
+        self._track_on_cb = self._spec_control(sec, tc.TRACK_ON)
         row = self._row(sec, "Linking", tooltip=tc.LINKING.tooltip)
         self._track_mode_combo = self._spec_control(row, tc.LINKING)
         row.layout().addStretch(1)
         row = self._row(sec, "Model", tooltip=tc.MODEL.tooltip)
         self._track_model_combo = self._spec_control(row, tc.MODEL)
         row.layout().addStretch(1)
-        row = self._row(sec, "Correct stage drift", tooltip=tc.DRIFT.tooltip)
-        self._track_drift_cb = self._spec_control(row, tc.DRIFT)
-        row.layout().addStretch(1)
+        self._track_drift_cb = self._spec_control(sec, tc.DRIFT)
         row = self._row(sec, "Frame interval (min)", tooltip=tc.INTERVAL.tooltip)
         self._track_interval_edit = self._spec_entry(row, tc.INTERVAL)
-        row.layout().addStretch(1)
         note = QLabel(SECTION_NOTE, sec)
         note.setProperty("textRole", "help")
         note.setWordWrap(True)

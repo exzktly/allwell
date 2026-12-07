@@ -12,12 +12,16 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Iterable
 from pathlib import Path
 
 from review.core.csv_export import write_csv_rows
 from review.core.figure_toolbar import toolbar_owns
 from review.core.ui_helpers import EmptyReason
+from pipeline import track_tables as tt
 from review.data import track_join, track_store
+from review.domain.track_edits import EditReport, apply_edits
+from review.persistence.track_edits import append_ops, remove_ops
 from review.features.tracking import (
     caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
 )
@@ -859,3 +863,84 @@ def _refocus(ctx) -> None:
     viewer = _viewer(ctx)
     if viewer is not None:
         viewer.set_track(well, track, timepoint=anchor[1], reload=True)
+
+
+# --- The one write path of corrections (decision 21, row L10) ------------------------------------------------------
+
+
+def _no_report() -> EditReport:
+    return EditReport((), (), (), (), frozenset(), frozenset())
+
+
+def _out_dir(ctx) -> Path:
+    return Path(ctx.state.dataset.data_dir)
+
+
+def _report_of(ctx, well: str) -> EditReport:
+    """The report of the store's entry for *well* as it stands now (``None`` for a well with no tracks is empty)."""
+    return track_join.load_for(ctx, well).edit_report or _no_report()
+
+
+def _checksums(ctx, well: str, tracks) -> dict | None:
+    """The archive's frame checksums as the store reads them (``None`` without the archive, or one that cannot be read)."""
+    record = tracks.record
+    archive = _out_dir(ctx) / f"{well}_out.zip"
+    if not isinstance(record, dict) or not archive.is_file():
+        return None
+    info = ctx.state.dataset.pipeline_info or {}
+    parameters = record.get("parameters") if isinstance(record.get("parameters"), dict) else {}
+    schema = info.get("schema") if info.get("schema") is not None else parameters.get("filename_schema")
+    sep = info.get("separator") if info.get("separator") is not None else parameters.get("filename_sep")
+    try:
+        return tt.frame_checksums(archive, schema=schema, sep=sep)
+    except tt.TrackFormatError:
+        log.warning("Tracking: the image archive of %s cannot be read, so corrections to it are not checked.", well)
+        return None
+
+
+def preview_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:
+    """What applying *ops* to *well* would do, touching no file and no widget.
+
+    The links are the store's, which already have every saved correction applied; the frame checksums are read as the
+    store reads them. An operation with no ``id`` is reported as ``"#<index>"``. An editor calls this to refuse an
+    operation before it saves it.
+    """
+    tracks = track_join.load_for(ctx, well)
+    checksums = _checksums(ctx, well, tracks) if ops else None
+    return apply_edits(tracks.links, list(ops), checksums)[1]
+
+
+def _refresh_after_write(ctx, well: str) -> None:
+    """Steps 3 to 5 of both writers, in this order: the store forgets the well, the loaded cells are projected again,
+    and the page refreshes by :func:`tr_refresh_well` (which holds the focus by a cell, never by an id)."""
+    track_store.invalidate(_out_dir(ctx), well)
+    if well in ctx.state.dataset.cache:
+        track_join.apply_tracks_to_cache(ctx, well)
+    tr_refresh_well(ctx, well)
+
+
+def apply_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:
+    """Save the operations that apply to *well*, and refresh everything that shows its tracks.
+
+    The only writer of corrections besides :func:`withdraw_track_ops`. An operation that :func:`preview_track_ops`
+    does not report as applied (declined, stale or unknown) is never saved. ``source`` and ``batch`` are the caller's;
+    a missing ``id`` and ``written_at`` are filled in on writing. Returns the report of the store's rebuilt entry, in
+    which a caller that gave its operations ids finds them in ``applied``; when nothing was saved it is the entry as
+    it was. Raises ``EditsFormatTooNew`` rather than overwrite a file a newer All-Well wrote.
+    """
+    ops = list(ops)
+    applied = set(preview_track_ops(ctx, well, ops).applied)
+    keep = [op for i, op in enumerate(ops) if (op.get("id") or f"#{i}") in applied]
+    if keep and append_ops(_out_dir(ctx), well, keep):
+        _refresh_after_write(ctx, well)
+    return _report_of(ctx, well)
+
+
+def withdraw_track_ops(ctx, well: str, ids: Iterable[str]) -> EditReport:
+    """Remove the operations with these ids from *well*'s corrections and refresh as :func:`apply_track_ops` does.
+
+    When no operation was removed nothing is refreshed. Returns the report of the store's entry as it is now.
+    """
+    if remove_ops(_out_dir(ctx), well, ids):
+        _refresh_after_write(ctx, well)
+    return _report_of(ctx, well)

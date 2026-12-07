@@ -105,6 +105,17 @@ def pick_target(ctx) -> Target | None:
     return _focused_target(ctx, st) or _first_target(ctx)
 
 
+def field_op_ids(target: Target) -> list[str]:
+    """The ids of the saved operations that name a cell of the target's field (raw token), in file order."""
+    ids = []
+    for op in target.tracks.ops:
+        named = (op.get(key) for key in ("cell", "parent", "child"))
+        if isinstance(op.get("id"), str) and any(
+                isinstance(c, (list, tuple)) and c and str(c[0]) == target.fov for c in named):
+            ids.append(op["id"])
+    return ids
+
+
 def bundle_sources(ctx, well: str) -> tuple[Path | None, Path | None]:
     """The well's input archive and its output archive, as the frame loader finds them; ``None`` for one not found."""
     from review.data.image_discovery import find_out_well_zips_in_dir, find_plain_well_zips_in_dir
@@ -349,8 +360,18 @@ class RoundTrip(QObject):
         if self.state in _SESSION_OPEN:
             owned_action(self.menu, "Cancel the Motile Tracker session").triggered.connect(
                 lambda _=False: self.cancel_session())
+        discardable = field_op_ids(target) if target is not None else []
+        if discardable:
+            owned_action(self.menu, f"Discard corrections of {target.well} · field {target.fov}").triggered.connect(
+                lambda _=False, t=target, ids=discardable: self.discard_corrections(t.well, t.fov, ids))
         owned_action(self.menu, "Set Motile Tracker location…").triggered.connect(lambda _=False: self.choose_location())
         self.button.setToolTip(reason or BUTTON_TIP)
+
+    def discard_corrections(self, well: str, fov: str, ids: list[str]) -> None:
+        """The menu's *Discard corrections* slot: withdraw these operations through the one write path and say how many
+        went. It asks nothing first (a modal question cannot be driven in a test, CLAUDE.md section 4)."""
+        controller.withdraw_track_ops(self.ctx, well, ids)
+        self._say(f"{len(ids)} corrections of {well} · field {fov} were discarded.")
 
     # -- The session --
 

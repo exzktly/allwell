@@ -7023,3 +7023,28 @@ def test_spec_ceiling_guard_clears_the_builder_s_own_call(tmp_path, monkeypatch)
     assert _run_scan(monkeypatch, "tests.test_touch_targets_on_a_phone",
                      "test_no_code_puts_a_spec_s_ceiling_on_its_widget_by_hand", [ok]) is None
 
+
+
+# ── the one write path of track corrections ─────────────────────────────────
+
+EDIT_PATH_VIOLATIONS = {
+    "bare_append": "from review.persistence.track_edits import append_ops\n\n\ndef apply(d, w, ops):\n    append_ops(d, w, ops)\n",
+    "attribute_remove": "from review.persistence import track_edits\n\n\ndef undo(d, w, ids):\n    track_edits.remove_ops(d, w, ids)\n",
+    "locating_the_file": "from review.persistence.track_edits import edits_path\n\n\ndef where(d, w):\n    return edits_path(d, w)\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(EDIT_PATH_VIOLATIONS))
+def test_edit_path_guard_catches_a_second_writer(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_edit_writer.py", EDIT_PATH_VIOLATIONS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_tracking_edit_path",
+                    "test_no_module_writes_or_locates_the_edits_file_except_the_one_write_path", [bad])
+    assert exc is not None, f"the {shape} writer of the edits file went uncaught"
+    assert "bad_edit_writer.py" in str(exc)
+
+
+def test_edit_path_guard_clears_a_module_that_only_imports_the_writers(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_edit_reader.py",
+                  "from review.persistence.track_edits import append_ops, read_edits\n\n\ndef ops(d, w):\n    return read_edits(d, w)\n")
+    assert _run_scan(monkeypatch, "tests.test_tracking_edit_path",
+                     "test_no_module_writes_or_locates_the_edits_file_except_the_one_write_path", [good]) is None

@@ -12,7 +12,10 @@ the same treatment.
 
 from __future__ import annotations
 
+import weakref
+
 from core import phone_layout
+from ui import theme
 
 
 def on_phone() -> bool:
@@ -24,6 +27,22 @@ def follow(owner, fn) -> None:
     """Call ``fn(on)`` whenever phone layout turns on or off, for as long as *owner* lives
     (``core.phone_layout.follow``)."""
     phone_layout.follow(owner, fn)
+
+
+def inset_status_line(line) -> None:
+    """At the desk the status line under the figure starts where the band's text does
+    (``theme.Metrics.page_inset``); lent to the phone's bottom strip it is padded by the strip, so its own inset goes.
+    Applied now and on every switch, for as long as *line* lives."""
+    ref = weakref.ref(line)
+
+    def apply(on: bool) -> None:
+        live = ref()
+        if live is not None:
+            side = 0 if on else theme.Metrics.page_inset
+            live.setContentsMargins(side, 0, side, 0)
+
+    apply(on_phone())
+    follow(line, apply)
 
 
 def strip_columns_for(fig, crops) -> int:

@@ -30,7 +30,7 @@ def test_picking_a_map_through_the_page_changes_the_figure_s_colour_map(qtbot, m
     insp = svc.inspector(ctx)
     listing = selector.listWidget()
     assert insp.currentWidget() is listing and insp.depth() == 1
-    assert insp.title_label.text() == "Colour map" and insp.crumb_label.text() == "Appearance"
+    assert insp.title_label.text() == "Color map" and insp.crumb_label.text() == "Appearance"
     assert surf.depth(window) == 0, "the list opened a surface: " + surf.describe(surf.open_transients(window))
     target = next(row for row in selector._rows if row.name() not in (before,) and row.name() == "magma")
     assert target.isVisibleTo(window)

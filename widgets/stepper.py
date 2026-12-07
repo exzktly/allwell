@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from widgets import form_registry
+from widgets.overflow_row import ONE_LINE
 
 
 #: The narrowest a stepper shrinks to, so a long value elides before the arrows disappear.
@@ -106,6 +107,10 @@ class Stepper(QFrame):
         super().__init__(parent)
         self._pinned_w: int | None = None
         self.setObjectName("Stepper")
+        # One control, never split: phone layout's fit stacks a row wider than its room, and a stepper's − / value /
+        # + is a row — measured beside a combo, Image Table's threshold stood −, the value and + in a column inside a
+        # one-row frame, the value at its bottom edge and + out of sight.
+        self.setProperty(ONE_LINE, True)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
 

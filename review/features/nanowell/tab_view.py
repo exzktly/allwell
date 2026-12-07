@@ -59,6 +59,7 @@ from review.features.nanowell.status_view import build_status_line
 from review.features.nanowell.sections_panel import SectionedPage
 from widgets.control_band import ControlBand
 from widgets.delayed_tooltip import DelayedToolTip
+from widgets import touch_glyph
 from ui import buttons
 
 #: The Array view's image layer, as its combo lists it.
@@ -71,7 +72,7 @@ _LAYERS = (("nanowells", "Nanowells", "Each nanowell, filled by the metric or ou
                                 "Addresses is on) wherever it is drawn large enough to hold it."),
            ("cells", "Cells", "A dot at the centre of each cell the run counted, from its cell table. A cell's "
                               "outline is drawn on the selected nanowell's crops, where it is large enough to read."),
-           ("tiles", "Tiles", "Each tile's placement, coloured by how the run placed it, with its residual."),
+           ("tiles", "Tiles", "Each tile's placement, colored by how the run placed it, with its residual."),
            ("anchor", "Anchor", "The anchor set by hand, and what the grid record says about addressing this "
                                 "timepoint; with it on, Set anchor is offered."),
            ("record", "Run record", "The grid record of this timepoint and a line for every other, beside the figure."),
@@ -275,7 +276,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # Clearing the box takes the Identity view back to its whole view, as it always did (typing is never a command).
     goto.textChanged.connect(lambda text: gtc.go_to_nanowell(ctx, "") if not text.strip() else None)
     array_controls = _build_array_controls(ctx, sec_array, positions_seg, grp_positions)
-    on_rows(sec_identity, "identity_mode", "identity_colour", "identity_reset")
+    on_rows(sec_identity, "identity_mode", "identity_colour", "identity_reset", "identity_check")
     build_blink_timer(ctx, band)
     on_rows(sec_stats, "stats_unit", "stats_test", "rare_direction", "rare_flagged")
     on_rows(sec_stats, "rare_donor")
@@ -287,7 +288,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     # a page button, a left-hand check box and a command on two ragged lines.
     sec_qc.add_scope("", qc_controls.walk_btn)
     walk = {}
-    for spec_id in ("qc_per_well", "qc_rerun"):
+    for spec_id in ("qc_per_well", "qc_rerun", "qc_identity_check"):
         walk.update(render_rows(sec_qc, [s for s in specs if s.id == spec_id], binder, registry=reg))
     # The Problem row has no spec of its own: it is shown with the walk's settings, on the QC view only.
     binder.attach_group(qc_controls.walk_btn, [walk["qc_per_well"]])
@@ -432,6 +433,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     status = build_status_line(ctx, plot_area, window_page=window_strip, resolve_page=guide.frame,
                                excluded_menu_of=lambda: exclusion.excluded.menu(), details=details)
     layout.addWidget(status.host)
+    nw_phone.inset_status_line(status.host)
 
     show_detail = _detail_tab(ctx, detail, card)
     # The crop strip wraps its crops to its own shape in phone layout (``_phone.strip_columns_for``): laid out again
@@ -930,7 +932,7 @@ def _build_array_controls(ctx, band, positions_seg, grp_positions) -> SimpleName
     zoom_lbl = QLabel("")
     zoom_lbl.setToolTip(_ZOOM_TIP)
     in_btn = _icon_button("plus", "Zoom in", _ZOOM_IN_TIP, lambda: nwc.array_zoom(ctx, nwc.BUTTON_STEP))
-    fit_btn = _button("Fit", "Show the whole well (everything drawn).", lambda: nwc.array_fit(ctx))
+    fit_btn = touch_glyph.mark(_button("Fit", "Show the whole well (everything drawn).", lambda: nwc.array_fit(ctx)))
     one_btn = render_setting(ctx, "array_one", "_nw_one_btn")
     reg.register("_nw_zoom_out_btn", out_btn)
     reg.register("_nw_zoom_in_btn", in_btn)

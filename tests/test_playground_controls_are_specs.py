@@ -43,7 +43,7 @@ def test_a_frame_choice_writes_the_state_and_renders(dock):
     combo = _w(ctx, "_playground_tp_cb")
     assert combo.count() > 1, "the mini dataset needs several timepoints"
     combo.setCurrentIndex(combo.count() - 1)
-    assert st.timepoint == combo.currentText() and renders == ["render"]
+    assert st.timepoint == combo.currentData() and renders == ["render"]   # the token; the item reads "48 h"
 
 
 def test_a_loose_image_greys_the_dataset_selectors_and_says_why(dock):
@@ -140,3 +140,46 @@ def test_the_toggles_write_their_own_field(dock):
     before = (st.binary_mask, st.binary_label_colors, st.show_overlay)
     _w(ctx, "_playground_binary_cb").setChecked(not before[0])
     assert (st.binary_mask, st.binary_label_colors, st.show_overlay) == (not before[0], before[1], before[2])
+
+
+def test_a_frame_that_cannot_load_is_said_on_the_canvas_and_timepoints_read_in_hours(qtbot, mini_dataset):
+    """UX review U11: a frame the dataset holds no image for left the canvas blank, its reason written only to the
+    status line at the foot of the scrolled dock, beside Channel / Timepoint / FOV all looking set. The canvas says
+    it now, and the Timepoint list names its timepoints the way every page does ("0 h", not "0h")."""
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    from review.features.image_browser.playground import controller as ctl
+    from review.features.image_browser.playground.tab_view import build_playground_tab
+    from tests._minimal_shell import load_dataset, minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+    load_dataset(ctx, mini_dataset)
+    frame = QWidget()
+    QHBoxLayout(frame)
+    window.setCentralWidget(frame)
+    build_playground_tab(ctx, frame)
+    window.show()
+    qtbot.waitExposed(window)
+    ctx.state.selection.selected_wells = {"A01"}
+    ctl.playground_activate(ctx)
+
+    tp = _w(ctx, "_playground_tp_cb")
+    texts = [tp.itemText(i) for i in range(tp.count())]
+    assert texts and all(t.endswith(" h") for t in texts), texts
+
+    ctl.playground_on_change(ctx)
+    label = window._playground_image_label
+    assert ctx.state.playground.raw_arr is None, "the fixture has an image after all: this measures nothing"
+    assert label.text() == "No raw image for the selected frame.", label.text()
+
+    # A resize, a zoom or a pan re-blits the canvas with no frame; each kept clearing the message, so the canvas went
+    # blank again the moment the window moved — the symptom the message is there to end.
+    from review.features.image_browser.playground.renderer import render_playground_display
+
+    window._playground_image_canvas.resize(window._playground_image_canvas.width() + 40,
+                                           window._playground_image_canvas.height())
+    render_playground_display(ctx)
+    assert label.text() == "No raw image for the selected frame.", label.text()
+    # Its colour is the theme's, not an inline sheet that a theme switch would leave behind.
+    assert label.property("textRole") == "help" and not label.styleSheet()

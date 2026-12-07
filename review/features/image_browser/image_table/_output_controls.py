@@ -119,7 +119,7 @@ def output_specs(has_ffmpeg: bool) -> list[ControlSpec]:
                           for fmt in ("mp4", "avi")),
                         Option("gif", M.MOVIE_FORMATS["gif"],
                                tip="Plays anywhere, including slides and chat, but holds at most "
-                                   "256 colours a frame and makes much larger files."),
+                                   "256 colors a frame and makes much larger files."),
                         Option("tif", M.MOVIE_FORMATS["tif"],
                                tip="Every frame as an uncompressed RGB image in one TIFF, on "
                                    "ImageJ's time axis at the chosen frame rate: Fiji opens it "

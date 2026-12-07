@@ -133,7 +133,7 @@ def test_the_pop_out_has_its_own_controls_and_each_changes_what_it_draws(page, q
     strip_cb, own_cb = page.widgets.get("_nw_strip_image_channel_cb"), page.widgets.get("_nw_popout_image_channel_cb")
     assert [own_cb.itemText(i) for i in range(own_cb.count())] == [strip_cb.itemText(i) for i in range(strip_cb.count())]
     assert page.widgets.get("_nw_popout_metrics_box").isChecked() and page.widgets.get("_nw_popout_labels_box").isChecked()
-    assert sorted(_popout_texts(page, "nw-crop-title")) == ["t_a", "t_c"]
+    assert sorted(_popout_texts(page, "nw-crop-title")) == ["t_a · 5 h", "t_c · 0 h"]
     assert len(_popout_texts(page, "nw-crop-grid-caption")) == 1
     assert _popout_texts(page, "nw-crop-grid-metrics")
     # Labels off: no timepoint over the crops and no caption; the title stays.
@@ -154,7 +154,7 @@ def test_the_pop_out_has_its_own_controls_and_each_changes_what_it_draws(page, q
     assert [im.get_clim() for im in _images(page, "_nw_popout_fig")] == [(2.0, 50.0), (2.0, 50.0)]
     assert page.widgets.get("_nw_display_range_btn").text() == "Display range: 2–50 ›"
     page.widgets.get("_nw_popout_labels_box").click()
-    assert st.popout_labels is True and sorted(_popout_texts(page, "nw-crop-title")) == ["t_a", "t_c"]
+    assert st.popout_labels is True and sorted(_popout_texts(page, "nw-crop-title")) == ["t_a · 5 h", "t_c · 0 h"]
     window.hide()
 
 

@@ -55,7 +55,7 @@ from core import phone_layout
 from core.safe import swallowed
 from ui import phone_inspector, phone_window, theme
 from ui.metrics import MEASURES_ITSELF
-from widgets import form_registry
+from widgets import form_registry, touch_glyph
 from widgets.list_row import literal_ampersands
 from widgets.menu_marks import mark_current
 from widgets.control_band import ControlBand
@@ -213,11 +213,13 @@ _P_SHEET_BASE, _P_SHEET_WRITTEN = "_awSheetBase", "_awSheetWritten"
 _P_FIXED_BASE, _P_FIXED_WRITTEN = "_awFixedBase", "_awFixedWritten"
 _P_FONT_BASE, _P_FONT_WRITTEN = "_awFontBase", "_awFontWritten"
 #: A minimum height the widget's own code set, kept while the touch floors'
-#: ``min-height`` rules own the minimum (see :func:`code_min_heights`).
+#: ``min-height`` rules own the minimum (see :func:`remember_code_minimums`; ``_P_CODE_MIN_W`` the same for a width).
 _P_CODE_MIN_H = "_awCodeMinH"
 #: Qt's own marker for a minimum height a stylesheet rule set. Qt resets the
 #: minimum to 0 when the rule goes, whatever the code had set before it.
 _QSS_MIN_H = "_q_stylesheet_minh"
+_QSS_MIN_W = "_q_stylesheet_minw"
+_P_CODE_MIN_W = "_awCodeMinW"
 
 #: The posted events the rescale pass delivers before the widgets that size
 #: themselves re-measure: the re-polish the restyle queued, and the layouts it
@@ -309,6 +311,15 @@ def _rescale_fixed(w: QWidget, prev: float, new: float) -> None:
     _rescale_axis(w, "h", prev, new)
 
 
+def _rescale_ceiling(w: QWidget) -> None:
+    """A width ceiling set at the desk (``theme.DESK_CEILING``), at the scale and touch floor now in force — unless
+    the Controls sheet's form has lifted it while the field sits in the sheet; the form gives it back, on leaving, at
+    the scale then in force. A field whose width ``ui.metrics`` also holds is re-fixed at its measure after the pass."""
+    px = w.property(theme.DESK_CEILING)
+    if px and w.maximumWidth() < _QWIDGETSIZE_MAX:
+        w.setMaximumWidth(theme.desk_ceiling(int(px)))
+
+
 def explicit_fonts() -> dict:
     """Every widget's font that its own code set, captured *before* a restyle.
 
@@ -327,8 +338,8 @@ def explicit_fonts() -> dict:
     return out
 
 
-def remember_code_min_heights() -> None:
-    """Record every minimum height a widget's own code set, before a restyle.
+def remember_code_minimums() -> None:
+    """Record every minimum height and width a widget's own code set, before a restyle.
 
     The touch floors (``theme._touch_qss``) put a ``min-height`` on buttons,
     fields, combos and check boxes. Qt writes a stylesheet's ``min-height``
@@ -337,32 +348,41 @@ def remember_code_min_heights() -> None:
     26 px, came back from one round trip with no minimum at all. A minimum the
     stylesheet owns (Qt's ``_q_stylesheet_minh``) is not the code's, so an
     earlier record of the code's survives a restyle made inside phone layout
-    (a text-size change). :func:`restore_code_min_heights` puts them back.
+    (a text-size change). :func:`restore_code_minimums` puts them back.
+
+    Widths the same way: the floor a phone gives a button or field one glyph wide (``widgets.touch_glyph``) is a
+    ``min-width``, and a separator field fixed at 30 px and a 14 px color dot came back from a round trip with no
+    minimum width, free to be squeezed.
     """
     for w in all_live_widgets():
         try:
-            if w.property(_QSS_MIN_H):
-                continue
-            h = w.minimumHeight()
-            if h > 0:
-                w.setProperty(_P_CODE_MIN_H, h)
-            elif w.property(_P_CODE_MIN_H) is not None:
-                w.setProperty(_P_CODE_MIN_H, None)
+            for qss, prop, value in ((_QSS_MIN_H, _P_CODE_MIN_H, w.minimumHeight()),
+                                     (_QSS_MIN_W, _P_CODE_MIN_W, w.minimumWidth())):
+                if w.property(qss):
+                    continue
+                if value > 0:
+                    w.setProperty(prop, value)
+                elif w.property(prop) is not None:
+                    w.setProperty(prop, None)
         except RuntimeError:
             swallowed()  # deleted C++ widget still listed by allWidgets
 
 
-def restore_code_min_heights() -> None:
-    """After a restyle: give back the minimum heights a stylesheet rule took
-    and has now let go of (see :func:`remember_code_min_heights`)."""
+def restore_code_minimums() -> None:
+    """After a restyle: give back the minimum heights and widths a stylesheet rule took
+    and has now let go of (see :func:`remember_code_minimums`)."""
     for w in all_live_widgets():
         try:
             h = w.property(_P_CODE_MIN_H)
-            if h is None or w.property(_QSS_MIN_H):
-                continue
-            if w.minimumHeight() == 0:
-                w.setMinimumHeight(int(h))
-            w.setProperty(_P_CODE_MIN_H, None)
+            if h is not None and not w.property(_QSS_MIN_H):
+                if w.minimumHeight() == 0:
+                    w.setMinimumHeight(int(h))
+                w.setProperty(_P_CODE_MIN_H, None)
+            v = w.property(_P_CODE_MIN_W)
+            if v is not None and not w.property(_QSS_MIN_W):
+                if w.minimumWidth() == 0:
+                    w.setMinimumWidth(int(v))
+                w.setProperty(_P_CODE_MIN_W, None)
         except RuntimeError:
             swallowed()  # deleted C++ widget still listed by allWidgets
 
@@ -433,6 +453,7 @@ def rescale_widgets(prev: float, new: float, widgets=None, fonts=None) -> int:
         try:
             _rescale_sheet(w, prev, new)
             _rescale_fixed(w, prev, new)
+            _rescale_ceiling(w)
             if callable(getattr(type(w), "_aw_rescale", None)):
                 owners.append(w)
         except RuntimeError:
@@ -1047,6 +1068,8 @@ LANDSCAPE_BAR_PT = phone_layout.TOUCH_MIN_PT
 #: ``TOUCH_MIN_PT``, deliberately — sideways the bar's height is taken from the
 #: plots. Upright they are ``TOUCH_ROW_PT`` squares.
 LANDSCAPE_BAR_BUTTON_PT = LANDSCAPE_BAR_PT - theme.Spacing.xs
+_SIDEWAYS_BAR_REASON = ("sideways, the top bar's height is taken from the plots, so its square ☰, ⋯ and history "
+                        "buttons sit a step under the touch floor")
 #: The padding either side of each mode's label in the compact mode bar. Upright
 #: the bar holds ☰, Back, the three modes and ⋯ across 390 pt: at 12 pt a side
 #: Back did not fit, and at 9 the bar was given 242 px of the 252 its labels
@@ -1364,6 +1387,7 @@ class PhoneShell(QObject):
         # threshold, …) live in a sheet behind this, so the plot gets the screen.
         self.controls_button = buttons.tool_button()
         self.controls_button.setObjectName("PhoneControlsButton")
+        touch_glyph.mark(self.controls_button)
         # The drawn gear beside the word (ARCHITECTURE.md §8, *Seven rules*, rule 7: icons from the drawn set), not the "⚙" character.
         from widgets import icons as _icons
         self.controls_button.setText(CONTROLS_TEXT)
@@ -1387,6 +1411,7 @@ class PhoneShell(QObject):
         # so the one arrow is the caret in its label (CLAUDE.md §7.12).
         self.share_button = buttons.tool_button()
         self.share_button.setObjectName("PhoneShareButton")
+        touch_glyph.mark(self.share_button)
         self.share_button.setText(SHARE_TEXT)
         self.share_button.setAccessibleName("Share")
         # ☰, Wells and Controls are the shell's valued toggles and Share one of its commands: adopted into the shell
@@ -1612,6 +1637,8 @@ class PhoneShell(QObject):
         if not on:
             unfitted = self._unfit_windows()
             self._adapt_all(False)
+            # Before the restyle, which records the minimums code set: these are phone layout's, not the code's.
+            self._hold_slots_whole(release=True)
         if restyle:
             self._restyle(self.text_scale() if on else 1.0, self.unit() if on else None)
         elif on:
@@ -1619,7 +1646,7 @@ class PhoneShell(QObject):
             # Launched in phone layout: the window is built but not yet shown,
             # so not yet polished, and the minimum heights its code set are
             # still readable — the touch floors take them at the first show.
-            remember_code_min_heights()
+            remember_code_minimums()
         if on:
             self._adapt_all(True)
         self._apply_sizes()
@@ -1762,6 +1789,18 @@ class PhoneShell(QObject):
             for b in w.findChildren(QAbstractButton):
                 b.setFixedHeight(self.pt(phone_layout.TOUCH_MIN_PT))
             return
+
+    def _hold_slots_whole(self, *, release: bool = False) -> None:
+        """Hold Wells, Controls and Share at their content's width. The touch style sheet's floor is an explicit
+        minimum (``widgets.touch_glyph``), under Controls' gear and Share's ⇪ with their padding, and a box layout short
+        of room takes width equally from every item that can give some: a status row lent to the strip
+        (``_lend_strip_row``), which can give up all but its ⋯, still took 3 px each from the two slots before its own.
+        Set after each polish, since a style sheet's minimum replaces one set in code, and after Wells' count is
+        rewritten; *release* gives the three their own minimums back as phone layout ends."""
+        for b in (self.wells_button, self.controls_button, self.share_button):
+            b.setMinimumWidth(0)
+            if not release:
+                b.setMinimumWidth(b.sizeHint().width())
 
     def _give_strip_row_back(self) -> None:
         """Put the lent status row back where its page built it."""
@@ -1959,7 +1998,7 @@ class PhoneShell(QObject):
             with phone_layout.switching():
                 prev = theme.ui_scale()
                 fonts = explicit_fonts()
-                remember_code_min_heights()
+                remember_code_minimums()
                 theme.apply_ui_scale(factor)
                 theme.set_touch_unit(unit)
                 if app is not None:
@@ -1968,7 +2007,7 @@ class PhoneShell(QObject):
                                                if w is not overlay and w.parentWidget() is not overlay], fonts)
                 # Once the pass is done, so it saw every widget as the new
                 # stylesheet left it.
-                restore_code_min_heights()
+                restore_code_minimums()
         finally:
             self._applying = False
             QTimer.singleShot(_OVERLAY_LINGER_MS, overlay.deleteLater)
@@ -1988,7 +2027,10 @@ class PhoneShell(QObject):
             # "Response Curves ▾" elided to "Respo…ves".
             strip_lay.setContentsMargins(self.pt(HALF_STEP_PT), self.pt(theme.Spacing.xs),
                                          self.pt(HALF_STEP_PT), self.pt(theme.Spacing.xs))
-            strip_lay.setSpacing(self.pt(phone_layout.TOUCH_GAP_PT))
+            # Each slot is at least the touch floor in both directions (theme._touch_qss), so the gap between them
+            # does no touch work: the finest step, which leaves a long page name its room beside Wells, Controls
+            # and Share ("Dimension reduction ▾" was squeezed 15 px at the touch gap).
+            strip_lay.setSpacing(self.pt(theme.Spacing.xs))
             self._strip.setFixedHeight(self.pt(phone_layout.TOP_BAR_PT))
             for b in self.strip_buttons():
                 b.setFixedHeight(self.pt(phone_layout.TOUCH_MIN_PT))
@@ -2005,6 +2047,9 @@ class PhoneShell(QObject):
                 for b in self._history_buttons():
                     b.setFixedSize(step, step)
                     b.setIconPixels(round(self.pt(HISTORY_GLYPH_PT) / theme.ui_scale()))
+                below = _SIDEWAYS_BAR_REASON if short else None
+                for b in (self.menu_button, self.options_button, *self._history_buttons()):
+                    b.setProperty(phone_layout.BELOW_TOUCH_FLOOR, below)
                 if self.forward_button is not None:
                     self.forward_button.setVisible(wide)
                 band.setFixedHeight(bar)
@@ -2755,7 +2800,11 @@ class PhoneShell(QObject):
         except RuntimeError:
             swallowed()  # read while the dataset was being swapped
             n = None
-        self.wells_button.setText(f"Wells · {n}" if n else "Wells")
+        text = f"Wells · {n}" if n else "Wells"
+        if text != self.wells_button.text():
+            self.wells_button.setText(text)
+            if phone_layout.is_on():
+                self._hold_slots_whole()            # a digit more or fewer: the slot's width follows its text
 
     def _give_band_back(self) -> None:
         band, self._sheet_band = self._sheet_band, None
@@ -2843,6 +2892,7 @@ class PhoneShell(QObject):
         self._strip.setVisible((review or tools or views)
                                and any(b.isVisibleTo(self._strip) for b in self.strip_buttons()))
         self._lend_strip_row(review)
+        self._hold_slots_whole()
         if not review:
             self.close_sheets()
         else:

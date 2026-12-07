@@ -9,6 +9,7 @@ import re
 import tempfile
 
 from widgets.color_mark import ColorMark
+from review.features.batch_export import _modes
 from review.features.batch_export import _group_card_qss  # noqa: F401 — registers the group card's rule
 from widgets.overflow_row import OverflowRow
 from ui import metrics, theme
@@ -542,8 +543,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         self._split_right_index = 1   # left(0), right(1)
 
     def _mode_title(self) -> str:
-        """The mode's name, as the page's mode bar spells it."""
-        return "Line"
+        """The mode's name, as the page's mode bar spells it (``_modes``)."""
+        return _modes.label("line")
 
     def _build_page_header(self) -> QWidget:
         """"Batch Export · <mode>", with a quiet Sync from app and the primary Export."""
@@ -2052,6 +2053,10 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
 
         render_rows(_Wide(), [controls.TIMEPOINTS_SPEC], self._cmd_binder, registry=_AttrRegistry(self))
         self._tp_lb.setMinimumHeight(_TP_LB_MIN_H)
+        # A row's label is at its left and its box at its right edge (``widgets.check_row``): across the form's whole
+        # width the two were ~750 px apart (UX review U22). The list keeps the inspector's width, where its rows were
+        # drawn to be read; in phone layout the ceiling yields as every desk ceiling does.
+        theme.hold_desk_ceiling(self._tp_lb, theme.Metrics.dock_w)
         self._cmd_binder.refresh()
 
     def _active_group(self) -> BarGroup | None:

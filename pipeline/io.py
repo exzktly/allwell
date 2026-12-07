@@ -110,7 +110,7 @@ def first_2d_plane(img: np.ndarray, name: object = "") -> np.ndarray:
         if all(np.array_equal(first, arr[..., c]) for c in (1, 2)):
             return first
         raise ColourImageError(
-            f"{name or 'an input image'} is a colour image "
+            f"{name or 'an input image'} is a color image "
             f"({arr.shape[1]} x {arr.shape[0]}, {arr.shape[-1]} planes that differ). "
             "The pipeline measures one grey plane per channel; export each "
             "channel as its own greyscale image."

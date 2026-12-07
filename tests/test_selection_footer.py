@@ -101,7 +101,8 @@ def test_image_table_all_and_none_change_its_wells_and_its_count(image_table, qt
     assert footer.text() == "3 wells selected"
     qtbot.mouseClick(footer.noneButton(), Qt.LeftButton)
     assert ctx.state.image_table.active_wells == set()
-    assert footer.text() == "No wells selected"
+    # An empty pick builds the table from every well, and the count says so.
+    assert footer.text() == "All 3 wells (none picked)"
 
 
 def test_image_table_puts_help_and_saved_selections_right_under_the_footer(image_table):
@@ -168,3 +169,41 @@ def test_the_main_frame_puts_saved_selections_under_the_footer(main_frame):
     assert items[i + 2].objectName() == "PlotGroupsDrawer", (
         "Saved selections is not directly under the footer and hint")
     assert items[-1] == "stretch" and items.count("stretch") == 1
+
+
+def _inset_frame(qtbot):
+    """A rail section frame as ``app_shell_view`` builds it: inset by ``Spacing.sm`` either side."""
+    from PySide6.QtWidgets import QVBoxLayout
+    from ui import theme
+
+    frame = QWidget()
+    qtbot.addWidget(frame)
+    QVBoxLayout(frame).setContentsMargins(theme.Spacing.sm, 0, theme.Spacing.sm, 0)
+    return frame
+
+
+def test_the_image_table_picker_keeps_the_rail_s_side_inset(qtbot):
+    """The picker reset its frame's margins to 0, so the footer and the instruction under the plate started at the
+    rail's very edge (x = 0 at the desk, UX review U20). The plate lives in the rail's shared slot, so the inset no
+    longer narrows it."""
+    from review.features.image_browser.image_table.picker_view import build_image_table_picker
+    from ui import theme
+
+    frame = _inset_frame(qtbot)
+    build_image_table_picker(_image_table_ctx(), frame)
+    m = frame.layout().contentsMargins()
+    assert (m.left(), m.right()) == (theme.Spacing.sm, theme.Spacing.sm), m
+
+
+def test_the_segmentation_picker_keeps_the_rail_s_side_inset(qtbot):
+    """"Selected: A01" and "Click one well to load its images" started at x = 0 for the same reason (U20)."""
+    from review.features.preview.preview_view import build_preview_picker
+    from ui import theme
+
+    ctx = _image_table_ctx()
+    win = SimpleNamespace(_ctx=ctx, _app_state=SimpleNamespace(feature_slice=lambda _n: None),
+                          _refresh_preview_picker=lambda: None)
+    frame = _inset_frame(qtbot)
+    build_preview_picker(win, frame)
+    m = frame.layout().contentsMargins()
+    assert (m.left(), m.right()) == (theme.Spacing.sm, theme.Spacing.sm), m

@@ -42,6 +42,17 @@ def _rows(table):
             for r in range(table.rowCount())]
 
 
+
+def test_the_sections_are_named_for_what_they_list_and_not_for_the_page(ctx):
+    """The rail calls the page *Saved Cells*; its first section was headed *Saved cell sets*, which read as the page's
+    title spelled a second way (UX review U10). Its sections are *Cell sets* and *Gates*, beside each other."""
+    from PySide6.QtWidgets import QLabel
+
+    page = _page(ctx)
+    texts = [label.text() for label in page.findChildren(QLabel)]
+    assert "Cell sets" in texts and "Gates" in texts, texts
+    assert not any(t.lower().startswith("saved cell") for t in texts), texts
+
 #: Two cells of A01 and one of B02, nucleus ids against the plate's order.
 _CELLS = [("A01", "1", "24h", 2), ("A01", "1", "0h", 5), ("B02", "1", "0h", 1)]
 _GATE = {"x0": 0, "y0": 0, "x1": 200, "y1": 200, "x_col": "gfp_mean_intensity",

@@ -340,10 +340,11 @@ def describe(rescale) -> str:
     return " ".join(parts)
 
 
-#: The one spelling of the timepoint clause. ``t = 24 h`` — spaces around the
-#: ``=`` — because ``data.metric_labels.timepoint_title`` has always spelled the
-#: Bar and Line titles that way, and two spellings on one plate's figures is a
-#: reader wondering whether they mean different things. The pair below and
+#: The one spelling of the timepoint clause: ``24 h``, and ``24 h, 48 h`` for
+#: several — how ``util.timepoint`` writes a timepoint everywhere else, and how
+#: ``data.metric_labels.timepoint_title`` writes the Bar and Line titles, because
+#: two spellings on one plate's figures is a reader wondering whether they mean
+#: different things. The pair below and
 #: ``timepoint_title`` are the only three places a figure's timepoint clause is
 #: built, and ``tests/test_one_spelling_for_the_plot_title_words.py`` holds them
 #: to it.
@@ -352,8 +353,8 @@ def describe(rescale) -> str:
 def figure_timepoint_label(value, rescale, *, unit: str = "h") -> str:
     """A timepoint named in a figure *title*, carrying its own marker.
 
-    Returns the whole parenthetical body — ``"t = 4 h"`` while the rescale is
-    off, ``"t = 4 h, filename value × 4"`` while it is on — so a caller writes
+    Returns the whole parenthetical body — ``"4 h"`` while the rescale is
+    off, ``"4 h, filename value × 4"`` while it is on — so a caller writes
     ``f"… ({figure_timepoint_label(tp, rescale)})"`` and the unit stays beside
     the number instead of ending up outside the bracket.
 
@@ -370,7 +371,7 @@ def figure_timepoint_label(value, rescale, *, unit: str = "h") -> str:
     text = format_scaled(value, rescale)
     if not text:
         return ""
-    body = f"t = {text}{' ' + unit if unit else ''}"
+    body = f"{text} {unit}" if unit else text
     marker = describe(rescale)
     return f"{body}, {marker}" if marker else body
 
@@ -379,12 +380,13 @@ def figure_timepoints_label(values, rescale, *, unit: str = "h") -> str:
     """Several timepoints named in a figure *title*, carrying one marker.
 
     The plural of :func:`figure_timepoint_label`, for a figure that draws a
-    curve or a series **per** timepoint rather than picking one: ``"t=24 h"``
-    for a single value and ``"t=[24, 48] h"`` for several, with the correction
-    appended once — ``"t=[24, 48] h, filename value × 4"``. The bracket for the
-    plural and the bare number for the singular follow
-    :func:`data.metric_labels.timepoint_title`, because a bare list of one is a
-    figure claiming to overlay something it does not.
+    curve or a series **per** timepoint rather than picking one: ``"24 h"``
+    for a single value and ``"24 h, 48 h"`` for several, with the correction
+    appended once after a semicolon — ``"24 h, 48 h; filename value × 4"`` — so
+    the marker cannot be read as one more item of the list. Each timepoint is
+    written the way :func:`data.metric_labels.timepoint_title` and
+    ``util.timepoint`` write one, so the title and the legend beside it name the
+    same hours in the same words.
 
     One marker, however many numbers: the correction is a property of the plate,
     not of each timepoint, and repeating it per value would read as several
@@ -401,7 +403,7 @@ def figure_timepoints_label(values, rescale, *, unit: str = "h") -> str:
 
     An empty list still returns ``""`` — the same answer the caller gets for no
     timepoints at all, which is what a title clause has to be absent for rather
-    than reading ``t=[] h``.
+    than reading an empty list.
     """
     # ``list(values)`` before any truth test: ``values or ()`` asks a numpy
     # array whether it is truthy, which raises. This is a ``domain/`` helper and
@@ -410,14 +412,11 @@ def figure_timepoints_label(values, rescale, *, unit: str = "h") -> str:
     texts = [format_scaled(v, rescale) or f"{v:g}" for v in items]
     if not texts:
         return ""
-    if len(texts) == 1:
-        body = f"t = {texts[0]}"
-    else:
-        body = f"t = [{', '.join(texts)}]"
-    if unit:
-        body = f"{body} {unit}"
+    body = ", ".join(f"{t} {unit}" if unit else t for t in texts)
     marker = describe(rescale)
-    return f"{body}, {marker}" if marker else body
+    if not marker:
+        return body
+    return f"{body}{'; ' if len(texts) > 1 else ', '}{marker}"
 
 
 def axis_label(base: str, rescale) -> str:

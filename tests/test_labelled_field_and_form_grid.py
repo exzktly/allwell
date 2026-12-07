@@ -86,6 +86,49 @@ def test_every_row_of_a_form_starts_its_control_at_one_x(qtbot, sheet):
     assert form.row_count() == 5
 
 
+def test_a_form_of_short_fields_keeps_them_beside_their_labels(qtbot, sheet):
+    """Fields with a ceiling start at the label column's edge, not at the form's far edge (UX review U22).
+
+    Convert OME-TIFF's *How was each well sampled?* holds two 48 px fields and a picker that grows only to its hint:
+    placed with no alignment, the fields' ceiling became their column's, and the grid gave the spare width to the
+    label column, so every field sat 440 px from its label while Convert CZI's, beside a field that stretches,
+    started at the label column's edge."""
+    form = FormGrid()
+    qtbot.addWidget(form)
+    fovs, stride = QLineEdit(), QLineEdit()
+    for f in (fovs, stride):
+        f.setMaximumWidth(48)
+    pick = QPushButton("Every timepoint ›")
+    form.add_row("FOVs/well", fovs)
+    form.add_row("Keep every nth timepoint", stride)
+    form.add_row("Timepoints", pick)
+    form.resize(686, 160)
+    form.show()
+    _settle()
+    edge = sheet.Metrics.form_label_w + form.layout().horizontalSpacing()
+    assert [_origin(w, form).x() for w in (fovs, stride, pick)] == [edge, edge, edge]
+
+
+def test_a_field_grows_to_its_ceiling_and_an_uncapped_one_fills_its_cell(qtbot, sheet):
+    """Holding a short field beside its label must not shrink a longer one: a field with a ceiling above its size hint
+    takes its ceiling, and a field with none takes the whole cell. Aligning every capped field left in its cell sized
+    each to its hint instead (a 300 px ceiling drew 125 px)."""
+    form = FormGrid()
+    qtbot.addWidget(form)
+    capped, free = QLineEdit(), QLineEdit()
+    capped.setMaximumWidth(300)
+    assert capped.sizeHint().width() < 300, "the ceiling must sit above the hint, or this measures nothing"
+    form.add_row("Name", capped)
+    form.add_row("Folder", free)
+    form.resize(900, 160)
+    form.show()
+    _settle()
+    edge = sheet.Metrics.form_label_w + form.layout().horizontalSpacing()
+    assert capped.width() == 300
+    assert free.width() == 900 - edge
+    assert _origin(capped, form).x() == _origin(free, form).x() == edge
+
+
 def test_the_phone_form_moves_a_label_set_above_its_control_into_its_column(qtbot, sheet):
     from widgets.control_band import ControlBand
 

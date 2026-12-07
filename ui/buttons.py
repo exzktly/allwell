@@ -98,8 +98,10 @@ def icon_button(name: str, tooltip: str, parent: QWidget | None = None, *, kind:
 
 
 def set_icon(b, name: str, size: int = 14) -> None:
-    """Show the drawn icon *name* on *b* in place of any text it had."""
-    from widgets import icons
+    """Show the drawn icon *name* on *b* in place of any text it had: a one-glyph button, held a thumb wide on a phone
+    (``widgets.touch_glyph``)."""
+    from widgets import icons, touch_glyph
+    touch_glyph.mark(b)
     b.setText("")
     b.setIcon(icons.make_icon(name, size, dpr=b.devicePixelRatioF() or 1.0))
 
@@ -139,8 +141,10 @@ def qss(c, t) -> str:
 }}
 {state(p, "hover")} {{ background-color: {c.accent_hover}; border-color: {c.accent_hover}; }}
 {state(p, "pressed")} {{ background-color: {c.accent_pressed}; border-color: {c.accent_pressed}; }}
+/* A disabled primary keeps the accent on its edge, so a page says which button is its action before it can run
+   (every Datasets tool opens that way); its fill and label are a disabled button's. */
 {state(p, "disabled")} {{
-    background-color: {c.control}; border-color: {c.hairline}; color: {c.text_disabled};
+    background-color: {c.control}; border-color: {c.accent}; color: {c.text_disabled};
 }}
 {d} {{
     background-color: {c.control}; border-color: {c.button_edge}; color: {c.text_primary};

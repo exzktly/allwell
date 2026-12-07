@@ -136,7 +136,7 @@ def test_the_map_draws_the_chosen_well_and_the_timepoint_control_steps_its_timep
     _choose_view(page, "array", "map")
     st = page.state.feature_slice("nanowell")
     title = [t.get_text() for ax in page.widgets.get("_nw_fig").axes for t in (ax.title, ax._left_title)]
-    assert "A01 · t_c" in title                                       # the first well, at its first timepoint
+    assert "A01 · t_c · 0 h" in title                                       # the first well, at its first timepoint
     footer = _fig_texts(page, "nw-array-footer")
     # The fixture's dataset carries no identity check, and the figure must say its addresses are unverified.
     # Its wells hold fewer nanowells than rim focus needs to judge one, and the footer says so before the rest.
@@ -152,13 +152,13 @@ def test_the_map_draws_the_chosen_well_and_the_timepoint_control_steps_its_timep
     tp_cb.setCurrentIndex(1)
     assert st.timepoint == "t_a"
     title = [ax._left_title.get_text() for ax in page.widgets.get("_nw_fig").axes]
-    assert "A01 · t_a" in title
+    assert "A01 · t_a · 5 h" in title
     assert _fig_texts(page, "nw-array-footer")[1] == "4 nanowells: 4 with a value"
     well_cb = page.widgets.get("_nw_well_cb")
     assert [well_cb.itemText(i) for i in range(well_cb.count())] == ["A01", "B01"]
     well_cb.setCurrentIndex(1)
     assert st.well == "B01"
-    assert "B01 · t_a" in [ax._left_title.get_text() for ax in page.widgets.get("_nw_fig").axes]
+    assert "B01 · t_a · 5 h" in [ax._left_title.get_text() for ax in page.widgets.get("_nw_fig").axes]
 
 
 def test_a_well_whose_grid_record_has_no_pitch_says_why_there_is_no_map(qtbot, tmp_path):
@@ -167,7 +167,7 @@ def test_a_well_whose_grid_record_has_no_pitch_says_why_there_is_no_map(qtbot, t
     _loaded(qtbot, ctx)
     _choose_view(ctx, "array", "map")
     assert _fig_texts(ctx, "nw-array-missing") == [
-        "A01 at t_c has no addressed nanowells and no measured pitch to place them on, so there is nothing to draw."]
+        "A01 at t_c · 0 h has no addressed nanowells and no measured pitch to place them on, so there is nothing to draw."]
 
 
 def _click_site(qtbot, ctx, site, modifier=Qt.NoModifier):
@@ -205,7 +205,8 @@ def test_clicking_a_nanowell_on_the_map_selects_it_and_cuts_its_crop_from_the_mo
     images = [im for ax in detail.axes for im in ax.images]
     assert len(images) == 2
     # What the crops are is stated on the figure, not only on the state.
-    caption = [t.get_text() for t in detail.texts if t.get_gid() == "nw-crop-caption"]
+    # Words, not line breaks: the caption is broken to the figure's width (``figure_fit``) wherever that falls.
+    caption = [" ".join(t.get_text().split()) for t in detail.texts if t.get_gid() == "nw-crop-caption"]
     assert caption == ["Crops (phase image): A01 · nanowell 1,0, from the montage, at its lower resolution; one brightness scale; "
                        "from the montage: the input archive is not beside this dataset"]
     # Nothing kept once delivered. The crops arriving is not every read finishing — the redraw they cause can
@@ -231,7 +232,7 @@ def test_a_crop_job_that_fails_says_so_on_the_figure_and_is_not_relaunched(page,
     # The panel says "no crop" and the reason is said once, in the caption: written in the panel it wrapped to the
     # figure's width and ran across its neighbours.
     missing = [t.get_text() for ax in detail.axes for t in ax.texts if t.get_gid() == "nw-crop-missing"]
-    caption = [t.get_text() for t in detail.texts if t.get_gid() == "nw-crop-caption"]
+    caption = [" ".join(t.get_text().split()) for t in detail.texts if t.get_gid() == "nw-crop-caption"]
     assert missing == ["no crop"] and len(caption) == 1
     assert "The crops could not be cut: " in caption[0] and "disk went away" in caption[0]
     nwc.set_metric(page, "c")                                        # any redraw
@@ -275,10 +276,10 @@ def test_position_defaults_to_the_latest_timepoint_and_follows_the_combo(page, q
     _loaded(qtbot, page)
     _choose_view(page, "position")
     axes = page.widgets.get("_nw_fig").axes
-    assert axes[0]._left_title.get_text() == "By ring from the central nanowell · t_a"
+    assert axes[0]._left_title.get_text() == "By ring from the central nanowell · t_a · 5 h"
     tp_cb = page.widgets.get("_nw_tp_cb")
     tp_cb.setCurrentIndex([tp_cb.itemData(i) for i in range(tp_cb.count())].index("t_c"))
-    assert page.widgets.get("_nw_fig").axes[0]._left_title.get_text() == "By ring from the central nanowell · t_c"
+    assert page.widgets.get("_nw_fig").axes[0]._left_title.get_text() == "By ring from the central nanowell · t_c · 0 h"
     # Rings 0–3 hold one nanowell each, in both wells; at t_c only A01's ring 3 is occluded.
     share = page.widgets.get("_nw_fig").axes[1]
     heights = sorted(round(p.get_height(), 3) for p in share.patches)
@@ -308,7 +309,7 @@ def test_array_qc_draws_the_montage_the_tiles_by_how_they_were_placed_and_the_st
     tp_cb = page.widgets.get("_nw_tp_cb")
     tp_cb.setCurrentIndex(tp_cb.findData("t_a"))
     qtbot.waitUntil(lambda: ("A01", "t_a") in page.state.feature_slice("nanowell").montages, timeout=20000)
-    assert _fig_texts(page, "nw-array-record")[2] == (
+    assert " ".join(_fig_texts(page, "nw-array-record")[2].split()) == (
         "template: own, 1 of 4 sites — its floor moved 3.0-fold against t_c's: most nanowells may hold cells, so "
         "counts and confluence here may be biased")
 

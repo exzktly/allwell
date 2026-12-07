@@ -21,7 +21,7 @@ def style_facets() -> dict[str, FigureFacets]:
                     "X and Y limits on a heat map are ranges of row and column *positions*: a typed limit only crops "
                     "the plate or pads it with empty space, which no one asks a plate map for. The axes are marked "
                     "``_aw_no_typed_limits``, so the style pass applies none — a limit typed before this row was hidden "
-                    "cannot go on cropping the grid with nothing left to clear it. With Colour limits Display ▾'s and "
+                    "cannot go on cropping the grid with nothing left to clear it. With Color limits Display ▾'s and "
                     "no log axes, Limits & scale has nothing left and is not built."
                 ),
                 "bar_geometry": (
@@ -36,12 +36,12 @@ def style_facets() -> dict[str, FigureFacets]:
                     "No beeswarm is drawn here; ``swarm_spacing`` is read by the bar and Nanowells renderers only."
                 ),
                 "colour_limits": (
-                    "Its colour range is Display ▾'s — Auto, Global or typed, and the log norm — and the image is "
-                    "marked ``_aw_owns_clim``, so the style pass's Colour limits leave it alone rather than fight that "
+                    "Its color range is Display ▾'s — Auto, Global or typed, and the log norm — and the image is "
+                    "marked ``_aw_owns_clim``, so the style pass's Color limits leave it alone rather than fight that "
                     "control."
                 ),
                 "colour_mode": (
-                    "The Colours modes are the Line, Bar and Response renderers'; this figure takes its colours "
+                    "The Colors modes are the Line, Bar and Response renderers'; this figure takes its colors "
                     "elsewhere."
                 ),
                 "draw_order": (
@@ -53,7 +53,7 @@ def style_facets() -> dict[str, FigureFacets]:
                     "ordinary ticks, which Tick label size already governs."
                 ),
                 "legend": (
-                    "A heat map draws no legend. Its colour bar is the key, and that is the mappable's, not an "
+                    "A heat map draws no legend. Its color bar is the key, and that is the mappable's, not an "
                     "``ax.legend()`` this section can reach."
                 ),
                 "line_marks": (
@@ -62,7 +62,7 @@ def style_facets() -> dict[str, FigureFacets]:
                 ),
                 "log_axes": (
                     "Both axes are marked ``_categorical_xaxis`` / ``_categorical_yaxis``: they carry row and column "
-                    "positions, not values, so the log pass skips them. Colouring on a log scale is Display ▾ → Log "
+                    "positions, not values, so the log pass skips them. Coloring on a log scale is Display ▾ → Log "
                     "scale, which acts on the norm."
                 ),
                 "point_marks": (
@@ -70,7 +70,7 @@ def style_facets() -> dict[str, FigureFacets]:
                     "``_aw_marker_collection``."
                 ),
                 "scatter_density": (
-                    "Density colouring and gates belong to the per-cell scatter alone."
+                    "Density coloring and gates belong to the per-cell scatter alone."
                 ),
                 "threshold_line": (
                     "The renderer never reads ``show_threshold_line``."

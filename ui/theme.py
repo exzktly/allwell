@@ -589,6 +589,10 @@ class Metrics:
     # that nearly agree. It lived as
     # `app_shell_view.RAIL_W` inside the Review pane while the other two panes
     # imported it across a package boundary to stay aligned.
+    #: How far in from a Review page's left edge its content starts: its first line, its controls, its notes. A
+    #: canvas, a table or a scroll area may run to the edge. Measured on every page by the page tour
+    #: (``tests/_layout_checks.page_inset``).
+    page_inset   = Spacing.md
     rail_w       = 329
     # Analyze's form column. Analyze has no rail (ARCHITECTURE.md §8, *The pages*): the form
     # is the page's left column, its sections cards holding a label column and
@@ -635,6 +639,10 @@ class Metrics:
     # The label column of a form (``widgets/form_grid.FormGrid``): one width for every row, so the controls
     # line up. The redraws' 112.
     form_label_w   = 112
+    # The widest a band's choice field (``ControlSpec(max_width=…)``) is held at, so one long entry elides rather than
+    # pushing the band onto a second row. Wide enough for every Property entry the Plotting band offers ("Mean
+    # Intensity" needs 121 px under this stylesheet); 112, the label column's width, cut every one of them short.
+    band_choice_w  = 136
 
 
 def _icon_path(name: str) -> str:
@@ -1842,6 +1850,12 @@ QToolButton#PhoneOptionsButton:hover, QToolButton#PhoneControlsButton:hover,
 QToolButton#PhoneWellsButton:hover {{
     background-color: {c.hover};
 }}
+/* A Review section with no pages of its own (Saved Cells, Spatial, …) keeps the slot, naming the section, with
+   nothing to pick: it reads as the page's title, not as a greyed button that looks broken. */
+QToolButton#PhonePageButton:disabled {{
+    color: {c.text_primary};
+    border-color: transparent;
+}}
 QToolButton#PhonePageButton::menu-indicator,
 QToolButton#PhoneOptionsButton::menu-indicator {{
     image: none;
@@ -2001,6 +2015,30 @@ def touch_unit() -> float | None:
     return _TOUCH_UNIT[0]
 
 
+#: A widget property holding a width ceiling set at the desk, in desk pixels (``ui.controls``' ``max_width``). Phone
+#: layout scales it with the type (``phone_shell.rescale_widgets``), since a ceiling sized for the desk's text clips
+#: the phone's, and never lets it fall under the touch floor.
+DESK_CEILING = "_awDeskCeiling"
+
+
+def desk_ceiling(px: int) -> int:
+    """The width ceiling a control held to *px* at the desk has now: *px* at the UI scale, and in phone layout at
+    least the touch floor, so the ceiling never undoes the floor the touch sheet puts under the control."""
+    out = round(px * ui_scale())
+    unit = touch_unit()
+    if unit:
+        from core import phone_layout
+
+        out = max(out, round(phone_layout.TOUCH_MIN_PT * unit))
+    return out
+
+
+def hold_desk_ceiling(w, px: int) -> None:
+    """Hold *w*'s width to *px* at the desk, scaled as :func:`desk_ceiling` says, now and on each change of scale."""
+    w.setProperty(DESK_CEILING, int(px))
+    w.setMaximumWidth(desk_ceiling(px))
+
+
 def set_touch_unit(unit: float | None) -> None:
     """Turn touch sizing on at *unit* px per phone point, or off with None.
 
@@ -2042,6 +2080,28 @@ QPushButton, QToolButton, QComboBox, QLineEdit, QAbstractSpinBox {{
     min-height: {floor}px;
 }}
 QPushButton, QComboBox {{ padding-left: {md}px; padding-right: {md}px; }}
+/* The floor is a width too, for a button whose face is one glyph (``widgets.touch_glyph``): a ‹, ⇪, a pencil, ✕, a
+   swatch or Fit is as narrow as its glyph at the desk, and a thumb is not. Only for those: ``min-width`` becomes an
+   explicit minimum width, which would let a labelled button be squeezed below its text and hide a row's overflow from
+   ``ui.phone_fit``. It sizes the contents rect, so each floor is the touch floor less the padding and the 1 px border
+   either side. */
+QPushButton[touchGlyph="true"] {{ min-width: {floor - 2 * md - 2}px; }}
+QToolButton[touchGlyph="true"] {{ min-width: {floor - 2 * Metrics.toolbtn_pad_h - 2}px; }}
+/* A field one character wide (a filename's separator) is marked the same way, and is a thumb wide. Only marked
+   ones: on polish the style sheet's minimum replaces one a builder set in code, so a floor on every line edit took a
+   160 px field down to 49. */
+QLineEdit[touchGlyph="true"] {{ min-width: {floor - 2 * Metrics.input_pad_h - 2}px; }}
+/* A spin box's arrows are half its height by construction, so no floor makes them a thumb's size. On a phone the
+   box is the target: a tap types the value with the keyboard, the way a phone's own number fields work, and the
+   arrows and the room reserved for them are gone. A value worth stepping is a ``widgets.stepper.Stepper``, whose
+   − / + take their touch form beside the field. */
+QSlider:horizontal {{ min-height: {floor}px; }}
+QSlider:vertical {{ min-width: {floor}px; }}
+QSpinBox, QDoubleSpinBox {{ padding-right: {md}px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button,
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ width: 0px; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow,
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: none; width: 0px; }}
 QComboBox QAbstractItemView::item, QListView::item, QListWidget::item,
 QTreeView::item {{
     min-height: {row}px;
@@ -2051,6 +2111,8 @@ QMenu::item {{
     min-height: {row - 2 * md}px;
 }}
 QFrame#RailNavRow {{ min-height: {row}px; }}
+/* A fold's header is what a thumb presses to open it: a touch row, like a list's. */
+#CollapsibleSectionHeader {{ min-height: {row}px; }}
 QWidget#Drawer[phoneSheet="true"] QPushButton,
 QWidget#Drawer[phoneSheet="true"] QToolButton,
 QWidget#Drawer[phoneSheet="true"] QComboBox,

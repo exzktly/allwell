@@ -169,6 +169,9 @@ def build_home_plate(parent: QWidget) -> WellPlateSelector:
     # widget registry (``_home_plate``), not through a selector.
     plate = WellPlateSelector(parent)
     plate.setColoredWellsLit(True)
+    # The fill is the well's state, so selection is a rim over it. Lit by selection, an unchecked well took its palette
+    # colour, and the palette's first colours are this legend's: selected wells read as Images-only and Partial.
+    plate.setSelectionRim(True)
     apply_plate_geometry(plate, role="editor")
     return plate
 

@@ -225,7 +225,8 @@ class ControlBand(QWidget):
 
         s = theme.Spacing
         root = QHBoxLayout(self)
-        root.setContentsMargins(s.md, s.sm, s.md, s.sm)
+        # The page inset (``theme.Metrics.page_inset``) is defined here: what sits under the band starts where its text does.
+        root.setContentsMargins(theme.Metrics.page_inset, s.sm, theme.Metrics.page_inset, s.sm)
         root.setSpacing(s.md)
 
         # The host and the label/control groups are pure containers, but

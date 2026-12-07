@@ -158,7 +158,7 @@ def test_a_frame_carries_the_field_without_its_overlays_burned_in(monkeypatch):
     # And the same source *with* the chrome burned in is a different picture —
     # otherwise the assertion above would hold for either implementation.
     decorated = IC.draw_cell_chrome(
-        E._area_pool_rgb(source, POOLED_PX), label_text="A01  GFP  T:0h  FOV:1",
+        E._area_pool_rgb(source, POOLED_PX), label_text="A01  GFP  0 h  FOV:1",
         label_corner="tl", label_font_px=12, label_color="white", label_bg=True)
     assert not np.array_equal(np.asarray(decorated), want)
 
@@ -168,7 +168,7 @@ def test_every_field_becomes_its_own_frame_named_for_the_field(monkeypatch):
     ctx = _export_ctx(cells)
     grid = _build(monkeypatch, ctx, cells, [_source_rgb(2)])
     names = [f.name for f in grid.frames]
-    assert names == ["A01  GFP  T:0h  FOV:1", "A01  GFP  T:0h  FOV:2"]
+    assert names == ["A01  GFP  0 h  FOV:1", "A01  GFP  0 h  FOV:2"]
     # Distinct rectangles: two fields side by side, not two frames on one box.
     assert grid.frames[0].rect.x != grid.frames[1].rect.x
 
@@ -178,7 +178,7 @@ def test_the_identity_label_arrives_as_text(monkeypatch):
     ctx = _export_ctx(cells)
     grid = _build(monkeypatch, ctx, cells, [_source_rgb(3)])
     label = grid.frames[0].texts[0]
-    assert label.text == "A01  GFP  T:0h  FOV:1"
+    assert label.text == "A01  GFP  0 h  FOV:1"
     assert label.plate is True            # the translucent backing, as drawn
     assert label.color == "FFFFFF"
     # Inside the field it names, not floating beside it.

@@ -25,6 +25,7 @@ from widgets.form_grid import FormGrid
 from widgets.overflow_row import OverflowRow
 from widgets.page_body import build_bandless_body
 from widgets.separator import build_hline_separator
+from widgets import touch_glyph
 from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP  # noqa: F401  (the dock's help strings, reached as tab_view.*)
 from review.features.image_browser.playground import controls
 from review.features.image_browser.playground.controller import (
@@ -68,6 +69,13 @@ class _StackWhenNarrow(QObject):
         self._body, self._canvas, self._dock = body, canvas, dock
         self._narrow: bool | None = None
         body.installEventFilter(self)
+        # The controls' least width changes after the page is shown — a restyle into phone layout, a LUT row whose
+        # selector takes its touch form — without the body being resized, so the dock follows its content's layout
+        # requests too, or it kept the width it had and its rows ran under the edge (377 px in 363 on an iPhone Duo).
+        scroll = dock.findChild(QScrollArea, "PlaygroundDockScroll")
+        self._content = scroll.widget() if scroll is not None else None
+        if self._content is not None:
+            self._content.installEventFilter(self)
 
     def _dock_width(self) -> int:
         """The dock's width beside the preview: ``Metrics.dock_w``, or what its
@@ -115,7 +123,10 @@ class _StackWhenNarrow(QObject):
         dock.style().polish(dock)
 
     def eventFilter(self, obj, event) -> bool:  # Qt naming
-        if event.type() == QEvent.Resize:
+        if obj is self._content:
+            if event.type() == QEvent.LayoutRequest:
+                self.apply()
+        elif event.type() == QEvent.Resize:
             self.apply()
         return False
 
@@ -135,8 +146,11 @@ def _dock_combo(parent: QWidget) -> QComboBox:
 
 def _fit_dock_combo(cb: QComboBox) -> None:
     """Size *cb* to a few characters (see :func:`_dock_combo`) — the spec-built combos of the dock too."""
+    from widgets.elided_combo import elide_text
+
     cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     cb.setMinimumContentsLength(_COMBO_MIN_CHARS)
+    elide_text(cb)                 # Qt clips a combo's label; this is what makes the text elide, as promised above
 
 
 def _row(parent, label_text: str, *, tooltip: str = "") -> QWidget:
@@ -177,7 +191,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     app = ctx.window
     # No control band: every Playground control lives in the right-hand dock, and an empty band reads as a row
     # of missing controls (``widgets.page_body.build_bandless_body``). The body is a row: the canvas, then the dock.
-    body = build_bandless_body(parent, inset=theme.Spacing.md, horizontal=True)
+    body = build_bandless_body(parent, inset=theme.Metrics.page_inset, horizontal=True)
     on_change = partial(playground_on_change, ctx)
 
     # ── The controls dock (mounted on the right, below) ──────────────────────
@@ -426,7 +440,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     zin = buttons.icon_button("plus", "Zoom in", zoom_row, kind=buttons.DEFAULT)
     zin.setFixedWidth(theme.Metrics.icon_btn_w)
     zin.clicked.connect(lambda _=False: _zoom(1.25))
-    zfit = buttons.default("Fit", zoom_row)
+    zfit = touch_glyph.mark(buttons.default("Fit", zoom_row))     # a short word: a thumb wide on a phone
     zfit.clicked.connect(lambda _=False: (setattr(ctx.state.playground, "zoom", 1.0),
                                           render_playground_display(ctx)))
     zl.addWidget(zout)
@@ -463,6 +477,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     label = QLabel(canvas)
     label.setAlignment(Qt.AlignCenter)
     label.setMouseTracking(True)
+    label.setProperty("textRole", "help")   # the reason a frame could not be shown is written here (show_canvas_message)
     canvas.setWidget(label)
     body.layout().addWidget(canvas, 1)
     body.layout().addWidget(dock)

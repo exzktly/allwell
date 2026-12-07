@@ -21,7 +21,7 @@ def _ctx(*, colour="", split="", sub="", ids=("line", "dose")):
 def test_each_choice_offers_its_status_quo_then_the_plates_variables():
     ctx = _ctx()
     assert [(o.value, o.label) for o in ds.options(ctx, "colour_by_variable")] == [
-        ("", "Plate colours"), ("line", "Line"), ("dose", "Dose")]
+        ("", "Plate colors"), ("line", "Line"), ("dose", "Dose")]
     assert ds.options(ctx, "split_by_variable")[0].label == "One band"
     assert ds.options(ctx, "sub_split_by_variable")[0].label == "No sub-bands"
     # A surface whose undecorated figure is not drawn in plate colours names the way back for itself.
@@ -64,4 +64,4 @@ def test_then_by_is_greyed_with_its_reason_while_split_by_is_off_and_every_choic
     assert by_id["decor_sub_split_by"].disabled(store) is None
     assert all(s.visible(store) for s in by_id.values())
     assert not any(s.visible(SimpleNamespace(ctx=_ctx(ids=()))) for s in by_id.values())
-    assert [s.label for s in ds.specs()] == ["Colour by", "Split by", "Then by"]
+    assert [s.label for s in ds.specs()] == ["Color by", "Split by", "Then by"]

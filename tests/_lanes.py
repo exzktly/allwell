@@ -49,6 +49,7 @@ from __future__ import annotations
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
+    "test_a_narrow_field_says_its_text_is_cut.py": "a narrow combo drawn with an ellipsis and a header held at its label, measured in pixels and geometry",
     "test_alternate_rows_follow_the_theme.py": "a tree's alternating rows drawn in the theme's colour, measured in pixels",
     "test_a_spec_page_fits_once_its_row_is_pressed.py": "every make_spec_panel page, opened by its row, measured at the desk and on a phone",
     "test_a_segmented_control_too_wide_becomes_a_choice.py": "a segmented spec in a row narrower than its segments: drawn as a choice, not cut off",
@@ -202,6 +203,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_site_table_read.py": "the nanowell focus filter reads its site tables with pyarrow, as pandas did",
     "test_nanowell_focus_filter.py": "the nanowell focus filter (NW_Focus_Pass) reaches every tab and the Cell Gating panel",
     "test_nanowell_identity_view.py": "The Nanowells page's Identity view: distances, blink, side by side, diagnostics (tracker D1-D5)",
+    "test_nanowell_identity_check_button.py": "Run identity check: the Identity view's button runs the check and the page re-reads its verdicts",
     "test_nanowell_identity_diagnostics_layout.py": "The Identity view's Diagnostics holds together at every size the plot card takes",
     "test_nanowell_square_calibration.py": "the central square's thresholds calibrated against hand-set anchors and the identity check",
     "test_nanowell_identity_rules.py": "The identity check's verdict rules on hand-built tables (review tracker M3, M4, M6, L17-L19)",
@@ -332,6 +334,8 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_subset_row_flags.py": "The Subset's per-timepoint nanowell properties (found, identity, focus, …), read through site_metrics",
     "test_nanowell_synth.py": "Ground-truth geometry is checked independently of the fitting code",
     "test_nanowell_timepoint_hours.py": "A nanowell run's per-cell CSV carries ``timepoint_hours``, as the per-field path's does",
+    "test_nanowell_timepoints_are_named_by_their_hours.py": "Array, the pop-out grid and QC name a timepoint by its hours, as the page's controls do",
+    "test_nanowell_text_is_legible.py": "Every Nanowells view, drawn through the real page at the desk and a phone's width, draws no text under the caption size",
     "test_playground_nanowell_button.py": "The Playground's Nanowell array buttons, pressed for real, fill the window with the Analyze …",
     "test_playground_nanowell_compute.py": "The Playground's nanowell array search: from one well to the Analyze form's Nanowells settings",
     "test_remote_fetch_nanowells.py": "A nanowell well's tables come back with its other output (tracker P9)",

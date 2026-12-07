@@ -161,3 +161,27 @@ def test_a_failed_reload_leaves_the_persisted_feature_selection_alone():
     finally:
         mvc._state = original
     assert st.feature_cols == ["Mean_C1"], "a successful reload must still drop a column the dataset lacks"
+
+
+def test_faceting_draws_its_value_with_no_features_ticked(page):
+    """UX review U11: Faceting aggregates the column under Value and never reads the feature matrix, yet with nothing
+    ticked under Features it said "Select one or more feature columns to build the matrix" over a Value already
+    set. It draws the facets now; the other modes, which do read the matrix, still ask for features."""
+    from review.features.multivariate import controller as mv_ctrl
+    from review.features.multivariate import state as mv_state
+
+    ctx, _window = page
+    st = ctx.state.feature_slice("multivariate")
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    _go(ctx, mv_state.MODE_FACET)
+    value = ctx.widgets.get("_mv_facet_value_cb")
+    assert value.count() and value.currentData(), "the fixture offers no Value column"
+    st.feature_cols = []
+    mv_ctrl.mv_recompute(ctx)
+    assert st.last_error == "", st.last_error
+    assert (st.last_result or {}).get("kind") == mv_state.MODE_FACET
+    assert (st.last_result or {}).get("value_label")
+
+    _go(ctx, mv_state.MODE_CORRELATION)
+    mv_ctrl.mv_recompute(ctx)
+    assert st.last_error == "Select one or more feature columns to build the matrix."

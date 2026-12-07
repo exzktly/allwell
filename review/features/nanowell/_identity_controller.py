@@ -23,6 +23,7 @@ from review.features.nanowell.image_compute import read_montage, tile_boxes
 from review.features.nanowell import identity_compute as ic
 from review.features.nanowell import identity_focus_compute as fc
 from review.features.nanowell.state import IDENTITY_MODES
+from review.features.nanowell.summary_compute import timepoint_short
 
 log = logging.getLogger("review")
 
@@ -32,6 +33,12 @@ READ = object()
 BLINK_MS = 500
 #: The footer line every drawn Identity view ends with: how to zoom it (``_identity_zoom``).
 ZOOM_HINT = "Wheel to zoom about the pointer, drag to pan, Reset zoom (or a double-click) for the whole view."
+
+
+def _timepoint_names(data) -> dict:
+    """``timepoint -> how the page names it`` (``0 h``; its label when its time is unknown), as the band does."""
+    times = getattr(data, "times_h", None) or {}
+    return {str(tp): timepoint_short(str(tp), hours) for tp, hours in times.items()}
 
 
 def _tile_sizes(data, well: str, timepoint: str) -> dict:
@@ -74,7 +81,7 @@ def _draw_mode(fig, data, *, well, timepoint, mode, payload, images, frames_cach
     if payload is READ:
         payload = read_sidecar(out_dir, well) if out_dir is not None else None
     pair = ic.identity_pair(data, well, timepoint, payload)
-    said = ic.identity_message(pair, out_dir)
+    said = ic.identity_message(pair, out_dir, _timepoint_names(data))
     if said:
         ir.render_identity_message(fig, said)
         return None
@@ -100,7 +107,8 @@ def _draw_mode(fig, data, *, well, timepoint, mode, payload, images, frames_cach
             lines.append(images.get("why") or "The montages are not read: only the nanowells' positions are drawn.")
         return ir.render_sides(fig, pair, ref_image, other_image, lines + [ZOOM_HINT])
     if pair.forward is None or pair.inverse is None:
-        ir.render_identity_message(fig, f"{well} at {timepoint}: the registration on the square located nothing, so "
+        ir.render_identity_message(fig, f"{well} at {_timepoint_names(data).get(timepoint, timepoint)}: the "
+                                         f"registration on the square located nothing, so "
                                          f"there is nothing to map the montages with — {pair.reason}.")
         return None
     if ref_image is None or other_image is None:

@@ -210,7 +210,9 @@ def test_the_statistics_view_tests_the_wells_drawn_and_names_what_it_compared(pa
     assert state.view == "statistics"
     seg = page.widgets.get("_nw_view_bar")
     assert seg.tabText(seg.count() - 1) == "Statistics"
-    header = " ".join(_report(page, sc.GID_HEADER))
+    # Wrapped lines are joined with their continuation indent taken out, so a phrase reads the same wherever the
+    # figure's width happens to break it.
+    header = " ".join(" ".join(_report(page, sc.GID_HEADER)).split())
     # The timepoint is named as the Timepoint control names it (by its hours, 5 h from the acquisition record) beside
     # its label, so the report never reads as a different timepoint from the one chosen.
     assert header.startswith("t-test (Welch, unequal var) · Cell count · at t_a · 5 h")

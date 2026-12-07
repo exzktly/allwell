@@ -24,12 +24,11 @@ def build_image_table_picker(ctx, parent: QWidget) -> None:
     if layout is None:
         layout = QVBoxLayout(parent)
         parent.setLayout(layout)
-    # No horizontal inset: the plate spans the full rail width, identical to every
-    # other sidebar tab's plate (the main / Preview / Groups pickers are all
-    # flush at 0). A left/right gutter here used to make *only* this tab's plate
-    # render ~24px narrower — the aspect-locked plate then shrank in both dimensions,
-    # so the well picker looked smaller on the Image Table tab than anywhere else.
-    layout.setContentsMargins(0, 0, 0, theme.Spacing.sm)
+    # The rail's side inset is the frame's (``app_shell_view``), kept: the plate is mounted in the rail's shared
+    # slot (``rail_plate.mount_rail_plate``), not in this frame, so the inset no longer narrows it, and without it
+    # the footer and the instruction under the plate started at the rail's very edge (x = 0).
+    m = layout.contentsMargins()
+    layout.setContentsMargins(m.left(), 0, m.right(), theme.Spacing.sm)
     layout.setSpacing(0)
 
     plate = WellPlateSelector(parent)

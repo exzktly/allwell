@@ -16,7 +16,7 @@ matplotlib.use("Agg")
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from review.core.tick_fit import SHRINK_STEPS, fit_tick_labels
+from review.core.tick_fit import fit_tick_labels, word_space
 
 FEATURES = ["GFP Mean Intensity", "MCHERRY Mean Intensity", "Area"]
 
@@ -41,12 +41,25 @@ def _figure(width_in: float, labels: list[str], size: float):
     return fig, ax
 
 
-def _touching(fig, ax) -> bool:
+def _overlapping(fig, ax) -> bool:
     renderer = fig.canvas.get_renderer()
     ax.apply_aspect()
     boxes = [t.get_window_extent(renderer) for t in ax.get_xticklabels()]
     return any(min(a.x1, b.x1) - max(a.x0, b.x0) > 1.5 and min(a.y1, b.y1) - max(a.y0, b.y0) > 1.5
                for a, b in zip(boxes, boxes[1:]))
+
+
+def _gaps(fig, ax) -> list[float]:
+    """Pixels between each pair of neighbouring x labels, side by side."""
+    renderer = fig.canvas.get_renderer()
+    ax.apply_aspect()
+    boxes = [t.get_window_extent(renderer) for t in ax.get_xticklabels()]
+    return [b.x0 - a.x1 for a, b in zip(boxes, boxes[1:])]
+
+
+def _touching(fig, ax) -> bool:
+    """Closer than a word space: "10 11 12" with 2 px between them reads "101112" although nothing overlaps."""
+    return min(_gaps(fig, ax)) < word_space(ax.get_xticklabels()[0], fig.canvas.get_renderer())
 
 
 def test_numbers_that_touch_are_shrunk_until_they_clear():
@@ -56,9 +69,21 @@ def test_numbers_that_touch_are_shrunk_until_they_clear():
     fit_tick_labels(fig)
     assert not _touching(fig, ax)
     size = ax.get_xticklabels()[0].get_fontsize()
-    assert 14 * SHRINK_STEPS[-1] <= size < 14
+    assert 14 * 0.5 <= size < 14             # shrunk past 70% (9.8 pt leaves 2 px between "11" and "12"), upright
     assert [t.get_text() for t in ax.get_xticklabels()] == labels
     assert ax.get_xticklabels()[0].get_rotation() == 0.0
+
+
+def test_numbers_that_merely_do_not_overlap_are_shrunk_until_a_word_space_parts_them():
+    # The phone's Heat Map: at 70% of 14 pt the twelve column numbers no longer overlap, and "11" and "12" stand
+    # 2 px apart against a 4.3 px word space, so the row reads as one number. They are shrunk on, upright.
+    labels = [str(i) for i in range(1, 13)]
+    fig, ax = _figure(3.0, labels, size=14 * 0.7)
+    assert not _overlapping(fig, ax) and _touching(fig, ax), "the fixture must be clear of overlap yet too close"
+    fit_tick_labels(fig)
+    assert not _touching(fig, ax)
+    assert ax.get_xticklabels()[0].get_rotation() == 0.0
+    assert ax.get_xticklabels()[0].get_fontsize() < 14 * 0.7
 
 
 def test_long_names_that_shrinking_cannot_save_are_broken_at_their_spaces():

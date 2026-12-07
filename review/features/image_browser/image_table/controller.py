@@ -18,6 +18,7 @@ from __future__ import annotations
 # Names used only in annotations. Under ``from __future__ import
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
+from util.timepoint import label as timepoint_label
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -144,8 +145,8 @@ def image_table_refresh_picker(ctx) -> None:
         plate.setSelectedWellIds(active)
     lbl = getattr(ctx.runtime.image_table, "count_lbl", None)
     if lbl is not None:
-        n = len(ctx.state.image_table.active_wells)
-        lbl.setText(f"{n} well{'s' if n != 1 else ''} selected" if n else "No wells selected")
+        lbl.setText(count_text(len(ctx.state.image_table.active_wells), len(ctx.state.dataset.well_paths)))
+
 
 
 def image_table_refresh_empty_state(ctx) -> None:
@@ -203,6 +204,7 @@ def _rebuild_layout_for_well_change(ctx) -> None:
 # enumeration, cell snapshot) lives in ``grid_layout``. Re-exported so call
 # sites + external importers (playground) are unchanged.
 from review.features.image_browser.image_table.grid_layout import (  # noqa: F401
+    count_text,
     _DIM_KEY,
     _all_dim_options,
     _axis_dim_values,
@@ -628,7 +630,7 @@ def _install_cell_events(
         chan_lbl = display_token(chan)
         if readout != chan:
             chan_lbl = f"{chan_lbl} ({display_token(readout)})"
-        prefix = f"{well_display_label(ctx, well)} {chan_lbl} T:{tp}"
+        prefix = f"{well_display_label(ctx, well)} {chan_lbl} {timepoint_label(tp)}"
         if fov and not is_nanowell_frame(chan):
             prefix += f" FOV:{fov}"
         mfi = _cell_mfi(ctx, _lbl, readout, well, tp, fov, x, y)
@@ -1011,7 +1013,7 @@ def image_table_generate(ctx, *, retry_missing: bool = False) -> None:
     # Axis labels + inter-group spacing that mirror the builder's nesting.
     if plan is not None:
         _facet.render_facet_chrome(grid, plan)
-    with swallow("image table: colour key"):
+    with swallow("image table: color key"):
         add_colour_key(ctx, cells, grid, sz)
 
     ctx.state.image_table.last_render = rendered

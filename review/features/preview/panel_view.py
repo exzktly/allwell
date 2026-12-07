@@ -38,6 +38,7 @@ from ui.controls.build import ColumnRows, adopt, render_rows
 from widgets.color_mark import ColorButton
 from widgets.stepper import Stepper
 from widgets.labeled_combo import unlabelled
+from widgets import touch_glyph
 from functools import partial
 from core.safe import swallowed
 from review.core.lazy import lazy as _lazy
@@ -141,7 +142,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     zoom_in_btn = buttons.icon_button("plus", "Zoom in", ctrl, kind=buttons.DEFAULT,
                                      on_click=lambda: review_image_zoom_step(ctx, +1))
     zoom_in_btn.setToolTip("Zoom in (scroll wheel works on the image too)")
-    zoom_fit_btn = btn_secondary(ctrl, "Fit", lambda: review_image_zoom_fit(ctx))
+    zoom_fit_btn = touch_glyph.mark(btn_secondary(ctrl, "Fit", lambda: review_image_zoom_fit(ctx)))
     zoom_fit_btn.setToolTip("Fit the whole image in the view (100%) and recentre")
     # The zoom and the editing tools below are a tool row under the image, not band items: the band keeps what is
     # shown on one row (the user's decision, #1375). Still on screen and grouped, never in a popover.
@@ -151,7 +152,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     from widgets.overflow_row import OverflowRow
 
     tools_row = OverflowRow()
-    tools_row.setContentsMargins(0, theme.Spacing.xs, 0, 0)
+    tools_row.setContentsMargins(theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)
     tools_row.add(flow_group(tools_row, zoom_out_btn, zoom_lbl, zoom_in_btn, zoom_fit_btn), keep=True)
     reg.register("_review_image_tools_row", tools_row)
 
@@ -266,6 +267,8 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # Property, ThreshCountOn for a spot count.
     status = reg.register("_review_image_status", QLabel("", inner))
     status.setProperty("textRole", "help")
+    # The band above pads its row by the page inset; the status line under it starts where the band's text does.
+    status.setContentsMargins(theme.Metrics.page_inset, 0, theme.Metrics.page_inset, 0)
     il.addWidget(status)
 
     # ── LUT ▾ popover — display brightness (min/max) ────────────────────

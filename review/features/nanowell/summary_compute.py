@@ -28,6 +28,7 @@ import pandas as pd
 
 from review.features.nanowell import size_class_compute
 from review.features.nanowell.series_compute import exclusion_reason
+from util.timepoint import hours_label
 
 #: Metrics read on a log scale: compared to control by difference.
 LOG_METRICS = frozenset({"log2_count_fc"})
@@ -55,7 +56,7 @@ def timepoint_phrase(timepoint: str, hours: float | None) -> str:
     from the one chosen. The label alone when the time is unknown, or when the label already is the hours."""
     if hours is None or not math.isfinite(hours) or names_its_hours(timepoint, hours):
         return timepoint
-    return f"{timepoint} · {hours:g} h"
+    return f"{timepoint} · {hours_label(hours)}"
 
 
 def timepoint_short(timepoint: str, hours: float | None) -> str:
@@ -63,7 +64,7 @@ def timepoint_short(timepoint: str, hours: float | None) -> str:
     unknown. For column headers, where the label beside the hours (:func:`timepoint_phrase`) does not fit."""
     if hours is None or not math.isfinite(hours):
         return timepoint
-    return f"{hours:g} h"
+    return hours_label(hours)
 
 
 def well_statistic(column: str) -> str:

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTab
 
 from review.features.stats._result_rows import GROUP_COLUMNS, PAIR_COLUMNS
 from ui import text_roles, theme
+from widgets.header_fit import keep_labels_whole
 
 GROUPS_KEY = "_stats_groups_table"
 PAIRS_KEY = "_stats_pairs_table"
@@ -31,6 +32,9 @@ def _table(columns, parent: QWidget) -> QTableWidget:
     header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     header.setStretchLastSection(True)
+    # The stretched last column takes what the others leave: on a phone "Effect size" was given 100 px of the 122 its
+    # heading needs. It is held at least as wide as its heading; the table scrolls sideways instead.
+    keep_labels_whole(header)
     table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     table.hide()
     return table

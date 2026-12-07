@@ -29,7 +29,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QHBoxLayout, QVBoxLayout, QWidget,
+    QVBoxLayout, QWidget,
 )
 from review.core.tab_controller import on_tab_change
 from core.safe import swallow, swallowed
@@ -54,6 +54,18 @@ def _build_preview_picker(win) -> None:
     frame = win._ctx.widgets.get_or_none("_sidebar_preview_frame")
     if frame is not None:
         win._ctx.features.call("preview.build_picker", win, frame)
+
+
+def notes_row(parent: QWidget) -> QWidget:
+    """The help lines under the Plotting band: one sentence a line, each the band's width, starting at the page inset.
+
+    Side by side in a row, each word-wrapped label was given its narrow wrapped hint, and one sentence ran down a
+    column of three words a line (UX review U24)."""
+    notes = QWidget(parent)
+    lay = QVBoxLayout(notes)
+    lay.setContentsMargins(theme.Metrics.page_inset, 0, theme.Metrics.page_inset, 0)
+    lay.setSpacing(theme.Spacing.xs)
+    return notes
 
 
 def build_centre(win, parent: QWidget) -> None:
@@ -112,6 +124,10 @@ def build_centre(win, parent: QWidget) -> None:
             refresh_plot_empty_states(win)
         except Exception:
             swallowed()
+        # The inspector followed the page change before this body existed and found nothing to show; left open by
+        # the user, it opens on the body now built, once the build's own deferred work has run (U21).
+        from review.core import inspector_service
+        QTimer.singleShot(0, win, lambda: inspector_service.retry(win._ctx))  # dropped if the window goes first
 
     win._ctx.runtime.centre.build_pending = _build_pending
 
@@ -223,10 +239,8 @@ def build_centre(win, parent: QWidget) -> None:
         # The band's sentences — what Group by did, why a plot has no nanowell view — are a help line under it, not
         # band items: they state rather than choose, and on the band they took a quarter of the row (the user's
         # decision, #1375). Laid out under the band below; empty, it takes no height.
-        notes = QWidget(plotting_container)
-        notes_lay = QHBoxLayout(notes)
-        notes_lay.setContentsMargins(theme.Spacing.md, 0, theme.Spacing.md, 0)
-        notes_lay.setSpacing(theme.Spacing.md)
+        notes = notes_row(plotting_container)
+        notes_lay = notes.layout()
         win._ctx.widgets.register("_plotting_notes", notes)
         # First in the row: Observations (cells | nanowells) changes what every other control lists.
         from review.core.observation_band import build_observation_controls
@@ -367,7 +381,6 @@ def build_centre(win, parent: QWidget) -> None:
         # invoke it without re-importing centre_view.
 
         plotting_container.layout().addWidget(band, 0)
-        notes_lay.addStretch(1)
         plotting_container.layout().addWidget(notes, 0)
 
         # ── renderer pages (per-tab views in a NamedPageStack — Phase 15) ─

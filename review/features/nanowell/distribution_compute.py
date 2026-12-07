@@ -20,6 +20,7 @@ the swarm's roster. ``hidden`` are dots with a value that did not fit the slot, 
 from __future__ import annotations
 
 import math
+from util.timepoint import hours_label
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -426,7 +427,7 @@ def _time_axis(model, frame) -> dict:
         model.x_label = "Time (h)"
         named = [tp for tp in tps if not names_its_hours(tp, hours[tp])]
         if named:
-            model.time_note = "Timepoints: " + " · ".join(f"{hours[tp]:g} h {tp}" for tp in tps) + "."
+            model.time_note = "Timepoints: " + " · ".join(f"{hours_label(hours[tp])} {tp}" for tp in tps) + "."
         return {tp: f"{hours[tp]:g}" for tp in tps}
     model.x_label = "Timepoint"
     return {tp: str(tp) for tp in tps}
@@ -532,8 +533,8 @@ def _notes(model: DistributionModel, metric: str, time_source: str | None) -> No
     # A cut set is a result, written whatever the page's Notes switch; "not computed" is only how to get one.
     (model.notes if model.responding_above is None else model.alerts).append(responding_note(model))
     if model.decoration.colours:
-        model.notes.append(f"Dots coloured by {model.decoration.colour_name or 'a sample variable'} (Decorate); "
-                           "the occupancy colours return when Colour by is off.")
+        model.notes.append(f"Dots colored by {model.decoration.colour_name or 'a sample variable'} (Decorate); "
+                           "the occupancy colors return when Color by is off.")
     # The timepoint names are the key to an axis of hours, and where the times came from is what that axis means.
     if model.time_note:
         model.alerts.append(model.time_note)

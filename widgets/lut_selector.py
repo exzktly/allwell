@@ -33,13 +33,14 @@ if _ROOT not in _sys.path:
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
+    QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
     QToolButton, QVBoxLayout, QWidget,
 )
 
 from ui import theme
 from widgets.gradient_strip import GradientStrip
 from widgets.search_input import SearchInput
+from widgets import touch_glyph
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -173,6 +174,9 @@ class LutSelector(QWidget):
         self._trigger.setObjectName("LutTrigger")
         self._trigger.setCursor(Qt.PointingHandCursor)
         tl = QHBoxLayout(self._trigger)
+        # A push button's own minimum is its text's, and this one has none: its minimum is its layout's (the strip's
+        # least and the whole name), or a row short of room squeezes the name under the reverse and reset buttons.
+        tl.setSizeConstraint(QLayout.SetMinimumSize)
         tl.setContentsMargins(theme.Spacing.xs, 0, theme.Spacing.xs, 0)
         tl.setSpacing(theme.Spacing.sm)
         self._trigger_strip = GradientStrip(_cmap_stops(self._lut), reversed=self._reversed)
@@ -193,6 +197,7 @@ class LutSelector(QWidget):
 
         self._reverse_btn = QToolButton(self)
         self._reverse_btn.setObjectName("LutReverse")
+        touch_glyph.mark(self._reverse_btn)
         from widgets import icons
         self._reverse_btn.setIcon(icons.make_icon("arrow-left-right", 14))
         self._reverse_btn.setCheckable(True)

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 from review.features.nanowell import _rare_controller as rc
 from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import _anchor_queue as aq
+from review.features.nanowell import _identity_check as icheck
 from review.features.nanowell.state import EXTREMES_MAX_N
 from review.features.nanowell import _goto_controller as gtc
 from review.features.nanowell import goto_view as gv
@@ -311,6 +312,27 @@ QC_SPECS: tuple[ControlSpec, ...] = (
                 registry="_nw_queue_btn"),
 )
 SECTION_SPECS = SECTION_SPECS + QC_SPECS
+
+
+# ── Run identity check: offered on Identity and QC while a well's timepoints are unchecked ──────────────────────
+
+def _offers_check(s, view: str) -> bool:
+    """Shown on *view* while a well is unchecked or the check is running: a dataset the pipeline checked has nothing
+    for it to do, and a button greyed for good would be one more thing to read past."""
+    return (s.st is not None and s.view == view
+            and (icheck.checking(s.ctx) or bool(icheck.unchecked_wells(s.ctx))))
+
+
+def _check_spec(view: str, place) -> ControlSpec:
+    prefix = "" if view == "identity" else f"{view}_"
+    return ControlSpec(id=f"{prefix}identity_check", kind=k.ACTION, label=lambda s: icheck.label(s.ctx), place=place,
+                       button=k.DEFAULT, visible=lambda s: _offers_check(s, view),
+                       disabled=lambda s: icheck.disabled_reason(s.ctx), tooltip=icheck.TIP,
+                       on_press=lambda s: icheck.run(s.ctx), registry=f"_nw_{prefix}identity_check_btn")
+
+
+SECTION_SPECS = SECTION_SPECS + (_check_spec("qc", k.appearance("QC", "walk")),
+                                 _check_spec("identity", k.appearance("Identity")))
 
 
 # ── Identity: what the view compares and how the distance map is coloured ────

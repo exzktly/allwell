@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from review.features.batch_export import _modes
 from review.features.batch_export._common import (
     BarGroup,
     _bar_render_items,
@@ -55,6 +56,12 @@ from review.domain.selections_model import (
 )
 from review.domain.bar_colors import mono_bar_color as _mono_bar_color
 from review.domain.fold_change import parse_fc_op_ctrl as _parse_fc_op_ctrl
+from util.timepoint import label as timepoint_label
+
+
+def _tps_text(tps) -> str:
+    """Timepoints as the interface writes them (``util.timepoint``): ``24 h``, or ``0 h, 24 h`` for several."""
+    return ", ".join(timepoint_label(t) for t in tps)
 
 # Pixel geometry for this module's controls. Named rather than written
 # inline so the number is stated once and a reader can see what it sizes
@@ -75,8 +82,7 @@ def _figure_record_title(grp, tp_strs) -> str:
     name = str(getattr(grp, "name", "") or "")
     if not tp_strs:
         return name
-    when = tp_strs[0] if len(tp_strs) == 1 else ", ".join(tp_strs)
-    return f"{name} — t = {when}"
+    return f"{name} — {', '.join(timepoint_label(t) for t in tp_strs)}"
 
 
 class BarBatchExportPanel(BatchExportPanel):
@@ -114,7 +120,7 @@ class BarBatchExportPanel(BatchExportPanel):
         super().__init__(ctx, parent, use_sidebar_groups=use_sidebar_groups)
 
     def _mode_title(self) -> str:
-        return "Bar"
+        return _modes.label("bar")
 
     def _build_output_panel(self, output: FormGrid, plot: FormGrid) -> None:
         self._build_output_header_and_io(output)
@@ -263,8 +269,8 @@ class BarBatchExportPanel(BatchExportPanel):
 
         def _progress(job, step: int, total: int) -> str:
             grp, tp_strs = job
-            tp_lbl = tp_strs[0] if len(tp_strs) == 1 else f"[{','.join(tp_strs)}]"
-            return f"'{grp.name}' @ t={tp_lbl}h  ({step}/{total})"
+            tp_lbl = ", ".join(timepoint_label(s) for s in tp_strs)
+            return f"'{grp.name}' @ {tp_lbl}  ({step}/{total})"
 
         used_stems: set = set()
 
@@ -274,7 +280,7 @@ class BarBatchExportPanel(BatchExportPanel):
             try:
                 target_ts = [float(s) for s in tp_strs]
             except ValueError:
-                return f"{grp.name} t={tp_strs}: invalid timepoint"
+                return f"{grp.name} {_tps_text(tp_strs)}: invalid timepoint"
 
             if len(tp_strs) == 1:
                 safe_tp = tp_strs[0].replace(".", "_").replace("-", "m")
@@ -413,7 +419,7 @@ class BarBatchExportPanel(BatchExportPanel):
                             wrt.writeheader()
                             wrt.writerows(rows_csv)
             except Exception as exc:
-                return f"{grp.name} t={tp_strs} CSV: {exc}"
+                return f"{grp.name} {_tps_text(tp_strs)} CSV: {exc}"
 
             if not rows_csv:
                 # Nothing to draw and nothing written. The figure would still
@@ -424,7 +430,7 @@ class BarBatchExportPanel(BatchExportPanel):
                 # ``SkippedJob`` rather than an error string because the runner
                 # treats any error as grounds to discard the entire staged
                 # export.
-                return SkippedJob(f"{grp.name} t={tp_strs}: no data for this "
+                return SkippedJob(f"{grp.name} {_tps_text(tp_strs)}: no data for this "
                                   f"group — nothing exported")
 
             try:
@@ -443,7 +449,7 @@ class BarBatchExportPanel(BatchExportPanel):
                     group=grp, title=_figure_record_title(grp, tp_strs),
                     val_col=_val_col)
             except Exception as exc:
-                return f"{grp.name} t={tp_strs} figure: {exc}"
+                return f"{grp.name} {_tps_text(tp_strs)} figure: {exc}"
             self._write_cell_rows_for(grp, write_dir, base,
                                       val_col=_val_col, timepoints=target_ts)
             return None
@@ -508,8 +514,7 @@ class BarBatchExportPanel(BatchExportPanel):
         from review.domain.time_rescale import rescale_for as _time_rescale_for
         _tp_rescale = _time_rescale_for(self._ctx.state.plot)
         _tp_titles = [_rescale_tp(t, _tp_rescale) for t in target_ts]
-        tp_title = (_tp_titles[0] if len(_tp_titles) == 1
-                    else f"[{', '.join(_tp_titles)}]")
+        tp_title = _tps_text(_tp_titles)
         spec = self._axes_spec()
         drawn = spec.drawn_keys() or tuple(p.key for p in self._PANELS)
         fig = _Figure(figsize=self._panel_figsize(8, 10, len(drawn)),
@@ -520,7 +525,7 @@ class BarBatchExportPanel(BatchExportPanel):
         ax_n = laid.axes["n"]
         fig.subplots_adjust(hspace=0.55, top=0.94, bottom=0.10,
                             left=0.13, right=0.97)
-        fig.suptitle(f"{grp.name}  \u2014  t = {tp_title} h",
+        fig.suptitle(f"{grp.name}  \u2014  {tp_title}",
                      fontsize=theme.PlotType.emph, fontweight="bold", color=theme.CPub.text, y=0.97)
         _ch = (self._selected_export_channel() or self._ctx.state.channel.active_channel).upper()
         from review.data.metric_labels import (
@@ -844,7 +849,7 @@ class BarBatchExportPanel(BatchExportPanel):
                 for t, t_str in zip(target_ts, tp_labels):
                     plot_wells.append(w)
                     plot_colors.append(c)
-                    plot_labels.append(f"t={t_str}" if multi_tp else full)
+                    plot_labels.append(timepoint_label(t_str) if multi_tp else full)
                     plot_tps.append(float(t))
                     group_keys.append(full if multi_tp else "")
 

@@ -26,7 +26,7 @@ import shiboken6
 
 from ui import buttons
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import QToolButton, QWidget
 
 from review.core import inspector_service
@@ -117,7 +117,11 @@ class _RefreshOnShow(QObject):
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802 — Qt naming
         if ev.type() == QEvent.Show:
             band = band_of(obj.parentWidget())
-            refresh(getattr(band, "_aw_ctx", None) if band is not None else None)
+            ctx = getattr(band, "_aw_ctx", None) if band is not None else None
+            # The inspector left open opens on a section built on this visit (U21), once the show has settled: a
+            # group is shown before the page under it has built what its tabs hold.
+            QTimer.singleShot(0, obj, lambda c=ctx: inspector_service.retry(c))  # dropped with the group
+            refresh(ctx)
         return False
 
 

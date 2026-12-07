@@ -48,7 +48,8 @@ class WatchFolderPage(LogPanelMixin, QWidget):
         scroll, outer = tool_page(
             self, "Watch Folder",
             "Wait for a folder to finish receiving files, then let the jobs "
-            "queued after this one run. Put it first in a chain — a watch, then "
+            "queued after this one run.",
+            more="Put it first in a chain — a watch, then "
             "a conversion, then an Analyze run — so an acquisition is processed as soon as "
             "the microscope stops writing it.")
 

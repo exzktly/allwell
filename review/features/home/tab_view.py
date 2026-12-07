@@ -218,8 +218,10 @@ def build_home_overview(ctx, parent: QWidget) -> None:
     page = QWidget(scroll)
     scroll.setWidget(page)
     body = QVBoxLayout(page)
-    body.setContentsMargins(theme.Spacing.xl, theme.Spacing.lg,
-                            theme.Spacing.xl, theme.Spacing.xl)
+    # Its sides are every Review page's inset (``Metrics.page_inset``), not a gutter of its own: the report started
+    # 24 px in where every other page starts at 12 (UX review U20).
+    body.setContentsMargins(theme.Metrics.page_inset, theme.Spacing.lg,
+                            theme.Metrics.page_inset, theme.Spacing.xl)
     body.setSpacing(theme.Spacing.lg)
 
     body.addWidget(_build_masthead(ctx, page, reg))

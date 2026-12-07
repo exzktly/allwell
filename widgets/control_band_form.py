@@ -98,6 +98,15 @@ _COMBO_MIN_CHARS = 6
 _QWIDGETSIZE_MAX = 16_777_215
 
 
+def _ceiling_now(w: QWidget, held: int) -> int:
+    """The width ceiling to give *w* back on leaving the form: a desk ceiling (``theme.DESK_CEILING``) at the scale in
+    force now, since the type may have changed while the field sat in the form; otherwise the one it had."""
+    from ui import theme
+
+    px = w.property(theme.DESK_CEILING)
+    return theme.desk_ceiling(int(px)) if px else held
+
+
 def split_labelled_text(text: str) -> tuple[str, str] | None:
     """``("Timepoints", "1/3 selected")`` for "Timepoints: 1/3 selected", or
     ``None`` for text that carries no label of its own."""
@@ -300,6 +309,8 @@ class BandForm:
         label = self._take_label(item)
         row = self._row(sec)
         rl = row.layout()
+        if not label:
+            self._seat_group(item)
         if isinstance(item, QAbstractButton) and item.property(PANEL_PROPERTY) == PANEL_ROW:
             presser = _PressThrough(row, item)      # the whole row opens the page
             row.installEventFilter(presser)
@@ -322,6 +333,30 @@ class BandForm:
         sec["body"].addWidget(row)
         sec["rows"].append((row, item))
         self._watch(item)
+
+    def _seat_group(self, item: QWidget) -> None:
+        """A band group — several fields the page keeps together, each with its label above it (``render_band``'s
+        ``LabelledField`` parts) — stacked one field to a line, each label in the sheet's label column beside its
+        field, so a sheet sets every label one way. Left as the band had them, a group's labels stood above its
+        fields among rows whose labels stood beside theirs, and a field the desk band holds under a ceiling stayed
+        that narrow ("DAPI …" in a column 110 px wide)."""
+        from widgets.labelled_field import LabelledField
+
+        lay = item.layout()
+        parts = [c for c in item.findChildren(LabelledField, options=Qt.FindDirectChildrenOnly)]
+        if not isinstance(lay, QBoxLayout) or len(parts) < 2:
+            return
+        direction, spacing = lay.direction(), lay.spacing()
+        lay.setDirection(QBoxLayout.TopToBottom)
+        lay.setSpacing(self._gap)
+        self._undo.append(lambda lo=lay, d=direction, sp=spacing: (lo.setDirection(d), lo.setSpacing(sp)))
+        for part in parts:
+            part.setLabelBeside(self._label_width, self._gap)
+            part.label().setProperty("sheetLabel", True)
+            self._repolish(part.label())
+            self._stretch(part.control())
+            self._undo.append(lambda p=part: (p.setLabelBeside(None), p.label().setProperty("sheetLabel", None),
+                                              self._repolish(p.label())))
 
     def _add_rebuilt(self, item: QWidget, widget: QWidget, label: str) -> None:
         """A row holding a control built for the form: *item* stays the band's, parked out of sight, and the row
@@ -461,7 +496,7 @@ class BandForm:
             if lo == hi:
                 w.setMinimumWidth(0)
             w.setMaximumWidth(_QWIDGETSIZE_MAX)
-            self._undo.append(lambda i=w, a=lo, b=hi: (i.setMaximumWidth(b), i.setMinimumWidth(a)))
+            self._undo.append(lambda i=w, a=lo, b=hi: (i.setMaximumWidth(_ceiling_now(i, b)), i.setMinimumWidth(a)))
 
     def _let_combos_shrink(self, item: QWidget) -> None:
         """A combo sized to its longest entry holds a narrow row wider than the

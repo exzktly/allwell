@@ -18,6 +18,7 @@ from widgets.plot_card import follows_theme
 
 from review.domain.observation import NANOWELLS
 from ui import theme
+from util.timepoint import hours_label
 
 LEAF = "Bar Plots"
 
@@ -71,7 +72,7 @@ def draw(ctx, ax_mean, ax_frac, ax_n, target_ts, tp_label: str) -> bool:
             ws = dict(pairs)[lbl]
             here = medians[medians["well"].isin(ws) & (medians["timepoint_hours"] == h)]
             ax_n.bar(i, float(here["n"].sum()), color=colors.get(lbl), alpha=0.85)
-    ticks = [lbl if len(hours) == 1 else f"{lbl}\nt={h:g}h" for lbl, h in slots]
+    ticks = [lbl if len(hours) == 1 else f"{lbl}\n{hours_label(h)}" for lbl, h in slots]
     for ax in (ax_mean, ax_frac, ax_n):
         if ax is not None:
             ax.set_xticks(range(len(ticks)))

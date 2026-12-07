@@ -48,8 +48,8 @@ def test_no_unscaled_timepoint_text_survives_anywhere(rescaled):
     _, items, _ = collect_bar_items(rescaled._ctx, [1.0, 2.0])
     printed = {it.display for it in items} | {it.group_key for it in items if it.group_key}
     assert printed, "nothing drawn — the assertion below would be vacuous"
-    assert not (printed & {"t=1", "t=2", "1", "2"}), printed
-    assert printed & {"t=4", "t=8"}, printed
+    assert not (printed & {"1 h", "2 h", "1", "2"}), printed
+    assert printed & {"4 h", "8 h"}, printed
 
 
 def test_labels_are_untouched_when_the_factor_is_off(mock_app):

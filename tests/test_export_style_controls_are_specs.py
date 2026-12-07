@@ -103,7 +103,7 @@ def test_the_response_segment_offers_series_not_plate(qtbot, monkeypatch):
     _a, _f, sb, _c = _build(qtbot, monkeypatch, "_response_fig")
     seg = _w(sb, "colour_mode")
     assert [seg.segmentText(i) for i in range(seg.count())] == ["Series", "Grey"]
-    assert sb._binder.bound("colour_mode").label.text() == "Curve colours"
+    assert sb._binder.bound("colour_mode").label.text() == "Curve colors"
 
 
 # ── the Statistics segments, and the app's own flags ─────────────────────────

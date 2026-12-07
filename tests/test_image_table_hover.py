@@ -82,7 +82,7 @@ def test_move_shows_pixel_readout(monkeypatch):
     lbl = _label()
     lbl._image_table_event_filter.eventFilter(lbl, _FakeMove(5, 5))
     assert calls, "moving over the image should show the readout"
-    assert "(5, 5) = 55" in calls[-1][1] and "A01 GFP T:1" in calls[-1][1]
+    assert "(5, 5) = 55" in calls[-1][1] and "A01 GFP 1 h" in calls[-1][1]
 
 
 def test_tooltip_event_reshows_readout_and_is_consumed(monkeypatch):

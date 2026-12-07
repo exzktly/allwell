@@ -19,11 +19,12 @@ data — no per-cell selector grid, per-row LUT table, or held-value combos here
 from __future__ import annotations
 
 
+import shiboken6
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QMenu, QProgressBar, QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 
 from review.data.crop_tool import CropTool
 from review.core.ui_helpers import btn_primary
@@ -141,6 +142,19 @@ class _TableControls(QWidget):
             lay.removeWidget(self._actions)
             lay.insertWidget(0 if self._stacked else lay.count(), self._actions)
         builder_set_stacked(self._ctx, self._stacked)
+
+
+def show_the_table(scroll: QScrollArea, heading: QWidget) -> None:
+    """Scroll *scroll* so the table's *heading* is at the top of its view, or as near as the page allows."""
+    if not (shiboken6.isValid(scroll) and shiboken6.isValid(heading)):
+        return
+    # The table just generated has asked for its layout but not had it: until it has, the page is still the old
+    # height and the scroll bar's range stops short of the heading.
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+    QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+    top = heading.mapTo(scroll.widget(), heading.rect().topLeft()).y()
+    scroll.verticalScrollBar().setValue(max(0, top - theme.Spacing.xs))
 
 
 def toggle_style_panel(ctx) -> None:
@@ -303,6 +317,10 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
             return
         image_table_generate(ctx, retry_missing=True)
         builder_notify_rendered(ctx)
+        # The builder fills the first screen, so the table began below it, out of view (UX review U22/U23): a press of
+        # Generate brings the table's heading to the top, the builder one scroll up. Only on the press, never on a
+        # redraw an edit started, so a user editing the builder is not moved away from it.
+        QTimer.singleShot(0, scroll, lambda: show_the_table(scroll, render_lbl))
 
     generate_btn = btn_primary(action_row, GENERATE_LABEL["table"], _generate)
     reg.register("_image_table_generate_btn", generate_btn)
@@ -472,7 +490,9 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     zoom_in.setFixedWidth(_ZOOM_IN_W)
     zoom_in.setToolTip("Zoom in")
     zoom_in.clicked.connect(lambda _=False: image_table_set_zoom(ctx, 1.25, relative=True))
-    strip.add(flow_group(action_row, zoom_out, zoom_lbl, zoom_in), keep=True)
+    # On a line of its own under the strip when it cannot share one with Generate and the ⋯ (a phone's sheet at touch
+    # size), rather than squeezing Generate to a letter.
+    strip.add(flow_group(action_row, zoom_out, zoom_lbl, zoom_in), keep=True, own_line=True)
 
     # One cell's own Well / Channel / Timepoint / FOV: a page of the Data tab.
     strip.add(build_cell_row(ctx, action_row))

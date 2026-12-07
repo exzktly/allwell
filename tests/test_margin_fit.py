@@ -130,7 +130,7 @@ def test_tick_labels_are_fitted_again_after_the_inset_narrows_the_grid():
     fig._aw_margin_fitted = True
     plot_style._fit_ticks(fig)
     renderer = fig.canvas.get_renderer()
-    assert not _collide(_drawn(ax.xaxis, renderer, ax.get_xlim()), renderer, fig), (
+    assert not _collide(_drawn(ax.xaxis, renderer, ax.get_xlim()), renderer, fig, ax.xaxis), (
         "the column numbers overlap once the grid is inset: they were fitted to the grid before the inset")
 
 

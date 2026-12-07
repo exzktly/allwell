@@ -62,7 +62,7 @@ def test_group_by_well_draws_each_sample_s_timepoints_as_one_block():
     items = _items(_two_tp_ctx("well"))
 
     assert [(i.key, i.display) for i in items] == [
-        ("CTRL", "t=0"), ("CTRL", "t=24"), ("TREAT", "t=0"), ("TREAT", "t=24")]
+        ("CTRL", "0 h"), ("CTRL", "24 h"), ("TREAT", "0 h"), ("TREAT", "24 h")]
     assert bar_layout(items, False, GEOMETRY)[0] == 0.5
     assert _xs(items) == [0.0, 0.6, 2.6, 3.2]
 
@@ -95,10 +95,10 @@ def test_the_blocks_survive_both_split_levels():
     items = _items(_nested_ctx(timepoints=(0.0, 24.0)))
 
     assert [(i.group_key, i.subgroup_key, i.display) for i in items] == [
-        ("HeLa", "0 µM", "B01 t=0"), ("HeLa", "0 µM", "B01 t=24"),
-        ("HeLa", "10 µM", "A01 t=0"), ("HeLa", "10 µM", "A01 t=24"),
-        ("U2OS", "0 µM", "B02 t=0"), ("U2OS", "0 µM", "B02 t=24"),
-        ("U2OS", "10 µM", "A02 t=0"), ("U2OS", "10 µM", "A02 t=24")]
+        ("HeLa", "0 µM", "B01 0 h"), ("HeLa", "0 µM", "B01 24 h"),
+        ("HeLa", "10 µM", "A01 0 h"), ("HeLa", "10 µM", "A01 24 h"),
+        ("U2OS", "0 µM", "B02 0 h"), ("U2OS", "0 µM", "B02 24 h"),
+        ("U2OS", "10 µM", "A02 0 h"), ("U2OS", "10 µM", "A02 24 h")]
     assert _xs(items) == [0.0, 0.6, 2.1, 2.7, 5.2, 5.8, 7.3, 7.9]
 
 
@@ -111,8 +111,8 @@ def test_two_samples_in_one_sub_band_are_two_blocks():
     items = _items(ctx)
 
     assert [(i.group_key, i.display) for i in items][:4] == [
-        ("HeLa", "A01 t=0"), ("HeLa", "A01 t=24"),
-        ("HeLa", "B01 t=0"), ("HeLa", "B01 t=24")]
+        ("HeLa", "A01 0 h"), ("HeLa", "A01 24 h"),
+        ("HeLa", "B01 0 h"), ("HeLa", "B01 24 h")]
     assert _xs(items)[:4] == [0.0, 0.6, 1.6, 2.2]
 
 

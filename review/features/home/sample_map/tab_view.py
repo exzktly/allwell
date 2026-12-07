@@ -28,6 +28,27 @@ from review.features.home.sample_map.controller import (
 )
 
 
+#: The switch row's host, so its inset can follow the layout (:func:`inset_above_the_layers`).
+HEAD_KEY = "_sample_map_head"
+
+
+def inset_above_the_layers(ctx, on_phone: bool) -> None:
+    """At the desk, the switch row, the role sentence and the pooling note start where the layer under them does:
+    each layer insets its own content by ``Metrics.page_inset`` (Replicates' plate, Variables' list, Well Labels'
+    grid), and the three above started at the frame's edge, 12 px to the left of everything under them (UX review
+    U20). On a phone the body carries a gutter instead, and the layers drop their own."""
+    inset = 0 if on_phone else theme.Metrics.page_inset
+    head = ctx.widgets.get_or_none(HEAD_KEY)
+    if head is not None and head.layout() is not None:
+        head.layout().setContentsMargins(inset, 0, 0, 0)
+    strip = ctx.widgets.get_or_none(STRIP_KEY)
+    if strip is not None and strip.layout() is not None:
+        strip.layout().setContentsMargins(inset, 0, 0, 0)
+    note = ctx.widgets.get_or_none("_sample_map_grouping_note")
+    if note is not None:
+        note.setContentsMargins(inset, 0, 0, 0)
+
+
 def build_sample_map_subtab(ctx, frame: QWidget) -> None:
     """Build the tab body into *frame*. Registered lazily, like every sub-tab."""
     import importlib
@@ -36,8 +57,8 @@ def build_sample_map_subtab(ctx, frame: QWidget) -> None:
 
     reg = ctx.widgets
     outer = frame.layout() or QVBoxLayout(frame)
-    # No margins of its own: ``subtab_inset`` on the descriptor already insets
-    # the frame, and a second set here would double it on one tab only.
+    # The frame's margins are zeroed, which undoes ``subtab_inset``'s on this tab: the
+    # rows above the layers and each layer inset their own content (``inset_above_the_layers``).
     outer.setContentsMargins(0, 0, 0, 0)
     outer.setSpacing(theme.Spacing.sm)
 
@@ -46,11 +67,14 @@ def build_sample_map_subtab(ctx, frame: QWidget) -> None:
         switch.addSegment(layer, data=layer)
     # Import (groups from a JSON file) beside the switch, quiet: the one command Home's band held, and the groups
     # it brings in are this tab's (``home.import_view``).
-    head = QHBoxLayout()
+    head_host = reg.register(HEAD_KEY, QWidget(frame))
+    head = QHBoxLayout(head_host)
+    head.setContentsMargins(0, 0, 0, 0)
     head.setSpacing(theme.Spacing.sm)
+    switch.setParent(head_host)
     head.addWidget(switch, 1)
-    head.addWidget(build_import_button(ctx, frame))
-    outer.addLayout(head)
+    head.addWidget(build_import_button(ctx, head_host))
+    outer.addWidget(head_host)
 
     # The role strip is rebuilt per layer rather than three strips being
     # stacked and hidden: the sentence is about what the plate below it means
@@ -80,6 +104,8 @@ def build_sample_map_subtab(ctx, frame: QWidget) -> None:
     note.setWordWrap(True)
     note.setVisible(False)
     column.addWidget(note)
+
+    inset_above_the_layers(ctx, False)     # the desk's form; ``install_phone_form`` re-applies it in phone layout
 
     stack = reg.register(STACK_KEY, QStackedWidget(body))
     column.addWidget(stack, 1)

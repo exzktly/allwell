@@ -104,7 +104,7 @@ def test_dataset_2_lands_shifted_in_dataset_1_s_own_archives_and_no_folder_is_wr
         assert names.count(".DS_Store") == 1
         assert not any(n.startswith("__MACOSX/._") and n.endswith("_48h.tif") for n in names)
         assert reader.testzip() is None
-    assert "in place (dataset 2 shifted +48h)" in summary
+    assert "in place (dataset 2 shifted +48 h)" in summary
     assert sorted(p.name for p in (pair / "d1").iterdir()) == ["in"]
 
 

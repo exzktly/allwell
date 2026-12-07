@@ -22,6 +22,7 @@ hand-written copy of the state in each widget.
 
 from __future__ import annotations
 
+from util.timepoint import label as timepoint_label
 from typing import Any
 
 from ui.controls import spec as k
@@ -108,7 +109,7 @@ def baseline_options(ctx) -> list[Option]:
     from review.core import fold_change_controls_view as view
 
     return [Option(BASELINE_OFF, view._NO_BASELINE_LABEL), Option(BASELINE_EARLIEST, view._EARLIEST_LABEL),
-            *[Option(tp, tp) for tp in view._available_timepoint_strs(ctx)]]
+            *[Option(tp, timepoint_label(tp)) for tp in view._available_timepoint_strs(ctx)]]
 
 
 def baseline_value(ctx) -> str:

@@ -61,6 +61,7 @@ from __future__ import annotations
 # Names used only in annotations. Under ``from __future__ import
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
+from util.timepoint import label as timepoint_label
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -1217,7 +1218,7 @@ def fold_change_suffix_for(ctx, scope: str = "") -> str:
     # ``plot_style.mark_time_rescale``, Response in its own timepoint clause —
     # and a second copy in the suffix would read as a second correction.
     baseline_label = (
-        f"t={format_scaled(base_tp, rescale_for(plot))}h"
+        timepoint_label(format_scaled(base_tp, rescale_for(plot)))
         if base_tp is not None else "first timepoint")
     controls = None
     if scope and bool(getattr(plot, "fc_vs_control_on", False)) \

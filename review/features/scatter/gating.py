@@ -27,6 +27,7 @@ from core.safe import swallowed
 from domain.tp_match import tp_close_mask
 from review.domain.gates import in_gate as _in_gate, norm_gate as _norm_gate
 from review.features.scatter.collect import timepoint_color_map
+from util.timepoint import hours_label
 
 
 # ── density ──────────────────────────────────────────────────────────────────
@@ -208,7 +209,7 @@ def render_scatter_points(
         tp_color = timepoint_color_map(all_tps)
         legend_handles = [
             Line2D([], [], marker="o", linestyle="none", color=tp_color[tp],
-                   label=f"t={tp:g}h")
+                   label=hours_label(tp))
             for tp in sorted(tp_color)
         ]
 
@@ -399,7 +400,7 @@ def compute_gate_stats(
             for t in sorted(tps_list):
                 pct_t, _, tot_t = _group_pct(data, t)
                 if pct_t is not None and tot_t > 0:
-                    rows.append((f"t={float(t):g}h: {pct_t:.1f}%", color, indent))
+                    rows.append((f"{hours_label(t)}: {pct_t:.1f}%", color, indent))
 
         if multi_groups:
             pct, _, _ = _group_pct(data)

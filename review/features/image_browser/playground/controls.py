@@ -26,6 +26,7 @@ from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP
 from review.features.image_browser.playground import controller as ctl
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
+from util.timepoint import label as timepoint_label
 
 STAGES = (("raw", "Raw"), ("flatfield", "Flat-field only"), ("corrected", "Corrected"))
 STAGE_TIP = (
@@ -202,7 +203,8 @@ class PlaygroundStore:
 def _frame_options(which: str):
     def options(s: PlaygroundStore) -> list[Option]:
         values = list(s.frame_options.get(which) or [])
-        return [Option(v, v) for v in values] if values else [Option(None, "—")]
+        name = timepoint_label if which == "timepoint" else str
+        return [Option(v, name(v)) for v in values] if values else [Option(None, "—")]
     return options
 
 

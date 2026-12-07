@@ -6271,11 +6271,33 @@ DESIGN_GUARD_CASES = {
     "color_spelling": ("tests.test_color_is_the_one_spelling", "test_the_interface_spells_it_color",
                        'def build(b):\n    b.setToolTip("Pick the colour of the outline")\n',
                        'def build(b, s):\n    b.setToolTip("Pick the color of the outline")\n    s["colour_by"] = 1\n'),
+    # The evasions that held 101 sites past the first version of the guard: a spec's label, a section name, a
+    # figure's note. The clean side holds a saved key and a style sheet's comment, which are not words.
+    "color_spelling_spec_label": ("tests.test_color_is_the_one_spelling", "test_the_interface_spells_it_color",
+                                  'SPEC = ControlSpec(id="by", label="Colour by", place=k.band("x"))\n',
+                                  'SPEC = ControlSpec(id="by", label="Color by", place=k.band("x"))\n'),
+    "color_spelling_section": ("tests.test_color_is_the_one_spelling", "test_the_interface_spells_it_color",
+                               'SPEC = ControlSpec(id="cmap", label="Map", place=k.appearance("Colours"))\n',
+                               'SPEC = ControlSpec(id="cmap", label="Map", place=k.appearance("Colors"))\n'
+                               'CONFIG = {"colour": 1, "key": "segmentation/colour/a"}\n'),
+    "color_spelling_figure_note": ("tests.test_color_is_the_one_spelling", "test_the_interface_spells_it_color",
+                                   'def draw(ax, n):\n    ax.text(0, 0, f"Dots coloured by {n}")\n',
+                                   'def draw(ax, n):\n    ax.text(0, 0, f"Dots colored by {n}")\n'
+                                   '    return "QLabel { color: red; } /* the canvas colour */"\n'),
     # A page named in prose keeps its name's capitals; any other capital mid-sentence is Title Case.
     "sentence_case_page_name": ("tests.test_labels_are_sentence_case",
                                 "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
                                 'def build(lbl):\n    lbl.setText("Draw one on the Scatter Plot Panel")\n',
                                 'def build(lbl):\n    lbl.setText("Draw one on the Scatter Plot tab")\n'),
+    # A timepoint written by hand, in the two shapes the sweep found most (U10); the clean side writes it through
+    # util.timepoint and leaves a duration alone.
+    "timepoint_by_hand": ("tests.test_a_timepoint_is_written_one_way", "test_a_timepoint_is_written_by_util_timepoint",
+                          'def caption(well, tp):\n    return f"{well}  T:{tp}"\n',
+                          'from util.timepoint import label\n\ndef caption(well, tp):\n    return f"{well}  {label(tp)}"\n'),
+    "timepoint_hours_suffix": ("tests.test_a_timepoint_is_written_one_way",
+                               "test_a_timepoint_is_written_by_util_timepoint",
+                               'def legend(t):\n    return f"t={t:g}h"\n',
+                               'def legend(t, n):\n    return f"{n} hits"\n'),
     "button_by_hand": ("tests.test_buttons_have_one_of_four_kinds",
                        "test_a_pane_builds_its_buttons_through_ui_buttons",
                        'def build(p):\n    return QPushButton("Run", p)\n',
@@ -6925,6 +6947,9 @@ ROW_OF_BUTTONS_VIOLATIONS = {
                    "    lay.addWidget(buttons.default('A', p))\n    lay.addWidget(buttons.default('B', p))\n"),
     "menu_buttons": ("def build(p):\n    lay = QHBoxLayout(p)\n    lay.addWidget(make_action_menu_button('Edit', p))\n"
                      "    lay.addWidget(make_popover_button('Share', p))\n"),
+    # A button marked one glyph wide for a phone is still a button (``widgets.touch_glyph.mark`` returns it).
+    "touch_marked": ("def build(p):\n    lay = QHBoxLayout(p)\n    a = touch_glyph.mark(QPushButton('All', p))\n"
+                     "    lay.addWidget(a)\n    lay.addWidget(QPushButton('None', p))\n"),
 }
 
 
@@ -6982,3 +7007,19 @@ def test_plot_size_guard_clears_a_role(tmp_path, monkeypatch):
                   "def draw(ax):\n    ax.text(0, 0, 'n', fontsize=theme.PlotType.caption)\n"
                   "    ax.set_title('A', fontsize=theme.PlotType.small * 0.8)\n")
     assert _run_scan(monkeypatch, "tests.test_hardcoded_tokens", "test_no_literal_plot_text_sizes", [path]) is None
+
+
+@pytest.mark.parametrize("call", ["setMaximumWidth", "setFixedWidth"])
+def test_spec_ceiling_guard_catches_a_ceiling_set_by_hand(tmp_path, monkeypatch, call):
+    """The Cell Gating optimizer's shape: a spec's ``max_width`` put on its widget again after building it."""
+    bad = _write(tmp_path, "bad.py", f"def f(w, spec):\n    w.{call}(spec.max_width)\n")
+    exc = _run_scan(monkeypatch, "tests.test_touch_targets_on_a_phone",
+                    "test_no_code_puts_a_spec_s_ceiling_on_its_widget_by_hand", [bad])
+    assert exc is not None and "bad.py:2" in str(exc), exc
+
+
+def test_spec_ceiling_guard_clears_the_builder_s_own_call(tmp_path, monkeypatch):
+    ok = _write(tmp_path, "ok.py", "def f(w, spec, theme):\n    theme.hold_desk_ceiling(w, spec.max_width)\n")
+    assert _run_scan(monkeypatch, "tests.test_touch_targets_on_a_phone",
+                     "test_no_code_puts_a_spec_s_ceiling_on_its_widget_by_hand", [ok]) is None
+

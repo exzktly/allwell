@@ -66,8 +66,7 @@ QToolButton#ITBOpt:hover { color: $text_primary; border-color: $accent; }
 QToolButton#ITBOpt::menu-indicator { image: none; width: 0px; }
 
 QToolButton#ITBX {
-    color: $text_secondary; background: transparent; border: none;
-    font-size: ${fs_h3}px; padding: 0px 4px;
+    color: $text_secondary; background: transparent; font-size: ${fs_h3}px; ${x_box}
 }
 QToolButton#ITBX:hover { color: $danger; }
 
@@ -81,7 +80,7 @@ QToolButton#ITBSeg[on="true"][ov="true"] { background: $threshold_dim; color: $t
 
 QComboBox#ITBCombo {
     background: $canvas; color: $text_primary; border: 1px solid $field_edge;
-    border-radius: 6px; padding: 2px 6px; min-height: 20px;
+    border-radius: 6px; padding: 2px 6px; ${combo_min}
 }
 QComboBox#ITBCombo:hover { border-color: $text_secondary; }
 QLabel#ITBFixLbl { color: $text_primary; font-size: ${fs_small}px; }
@@ -93,7 +92,7 @@ QLabel#ITBLutChan { color: $text_primary; font-size: ${fs_small}px; font-weight:
 QLabel#ITBLutTag { color: $text_secondary; font-size: ${fs_caption}px; }
 QLineEdit#ITBLutEdit {
     background: $canvas; color: $text_primary; border: 1px solid $field_edge;
-    border-radius: 6px; padding: 2px 6px; min-height: 18px; max-width: 66px;
+    border-radius: 6px; padding: 2px 6px; ${edit_min} max-width: 66px;
 }
 QLineEdit#ITBLutEdit:focus { border-color: $accent; }
 QToolButton#ITBLutFit {
@@ -123,10 +122,18 @@ def _qss_for_shelf() -> str:
     sizes the shelf was drawn with between the scale's own steps.
     """
     t = theme.Typography
+    # In phone layout the touch sheet (``theme._touch_qss``) owns these controls' minimums. Its floors are rules on
+    # the bare classes, which a rule naming an object outranks whatever its order, so a desk ``min-height`` here held
+    # the LUT fields and combos at 34 px under a 66 px floor wherever no rule of the sheet's own outranked it (the
+    # Duo's Controls panel). The × keeps the theme's edge, transparent, and its padding, because the floor's width
+    # for a glyph button is the touch floor less those.
+    touch = theme.touch_unit() is not None
     return _QSS_TEMPLATE.substitute(
         vars(theme.Colors), fs_xs=t.caption_size - 1, fs_var=t.caption_size - 0.5,
         fs_caption=t.caption_size, fs_small=t.small_size,
-        fs_title=t.small_size + 0.5, fs_h3=t.h3_size)
+        fs_title=t.small_size + 0.5, fs_h3=t.h3_size,
+        combo_min="" if touch else "min-height: 20px;", edit_min="" if touch else "min-height: 18px;",
+        x_box="border-color: transparent;" if touch else "border: none; padding: 0px 4px;")
 
 
 component_qss.register_pane_sheet("image_table.shelf", _qss_for_shelf)

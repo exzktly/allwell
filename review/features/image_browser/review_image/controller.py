@@ -588,7 +588,7 @@ def pick_review_image_color(ctx, which: str) -> None:
                      if QColor(x).rgb() != c.rgb()]
         ctx.runtime.review_image.color_recents = rec[:8]
 
-    open_colour(ctx, anchor, key=f"segmentation/colour/{which}", title=f"{str(which).capitalize()} colour",
+    open_colour(ctx, anchor, key=f"segmentation/colour/{which}", title=f"{str(which).capitalize()} color",
                 color=QColor(int(r), int(g), int(b)), on_pick=_apply, recents=recents)
 
 

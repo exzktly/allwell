@@ -715,6 +715,193 @@ def test_loading_a_dataset_empties_the_image_cache_so_the_same_key_reads_again(q
     assert len(worker) == 2 and viewer.loaded_count() == 0                       # read again, not served from the old cache
 
 
+
+# ── row K4: the loading rules, checked against the row's text ────────────────────────────────────────────────
+
+
+def _focus_viewer(ctx, track_id, **kw):
+    """Focus a track through the page's own ``set_focus`` and return the viewer it built."""
+    from review.features.tracking import controller
+
+    controller.set_focus(ctx, "A01", track_id, **kw)
+    return ctx.widgets.get("_tr_viewer")
+
+
+def _deliver_last(worker):
+    _deliver(worker, len(worker) - 1)
+
+
+def test_load_frames_reads_each_field_whole_with_the_channel_upper_cased_and_the_mask_through_the_same_dictionary(
+        qtbot, tmp_path, worker, monkeypatch):
+    from review.data import cell_crop, frame_load
+    from review.features.tracking import _film_load
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    frames = [f for f in viewer._frames if f is not None]
+    side = viewer._side
+    calls: list[tuple] = []
+    real_frame, real_mask = frame_load.load_frame_array, frame_load.load_mask_array
+
+    def frame(ctx_, cache, well, chan, tp, fov, **kw):
+        calls.append(("frame", chan, tp, fov, kw.get("use_tophat")))
+        return None if tp == frames[1].timepoint else real_frame(ctx_, cache, well, chan, tp, fov, **kw)
+
+    def mask(ctx_, cache, well, tp, fov, **kw):
+        calls.append(("mask", tp, fov))
+        return None if tp == frames[2].timepoint else real_mask(ctx_, cache, well, tp, fov, **kw)
+
+    def forbidden(*_a, **_k):
+        raise AssertionError("load_cell crops a box around the mask whose shape changes from frame to frame")
+
+    monkeypatch.setattr(frame_load, "load_frame_array", frame)
+    monkeypatch.setattr(frame_load, "load_mask_array", mask)
+    monkeypatch.setattr(cell_crop, "load_cell", forbidden)
+    out = _film_load.load_frames(ctx, {}, "A01", frames, "gfp", "Corrected", side)
+    assert [c for c in calls if c[0] == "frame"] == [("frame", "GFP", f.timepoint, f.fov, True) for f in frames]
+    assert [c[1] for c in calls if c[0] == "mask"] == [f.timepoint for f in frames if f is not frames[1]]   # none for a missing image
+    assert out[1].crop is None and out[1].mask_crop is None and out[1].valid is None
+    assert out[1].problem == f"No image was found for A01, field {frames[1].fov}, {frames[1].timepoint} (gfp)."
+    assert out[2].crop is not None and out[2].mask_crop is None and out[2].problem == ""   # an image with no mask: no outline
+    assert {o.crop.shape for o in out if o.crop is not None} == {(side, side)}
+    assert out[0].mask_crop is not None and out[0].mask_crop.shape == (side, side)
+    calls.clear()
+    _film_load.load_frames(ctx, {}, "A01", frames[:1], "gfp", "Raw", side)
+    assert calls[0] == ("frame", "GFP", frames[0].timepoint, frames[0].fov, False)
+
+
+def test_the_first_batch_is_the_frame_on_show_and_the_batches_go_outward_from_it(qtbot, tmp_path, worker, monkeypatch):
+    from review.features.tracking import _film_load, viewer_view
+
+    seen: list[list[str]] = []
+    real = _film_load.load_frames
+
+    def spy(ctx, cache, well, frames, *a, **k):
+        seen.append([f.timepoint for f in frames])
+        return real(ctx, cache, well, frames, *a, **k)
+
+    monkeypatch.setattr(_film_load, "load_frames", spy)
+    monkeypatch.setattr(viewer_view, "LOAD_BATCH", 2)
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 1)                                               # 12 frames
+    tps = list(viewer._timepoints)
+    viewer._clear_btn.click()
+    seen.clear()
+    _focus_viewer(ctx, 1, timepoint=tps[5])                                      # the sixth frame is on show
+    _deliver_last(worker)
+    _deliver_last(worker)
+    assert seen == [[tps[5], tps[6]], [tps[4], tps[7]]]
+
+
+def test_the_note_under_the_filmstrip_counts_the_frames_and_goes_when_the_last_has_landed(qtbot, tmp_path, worker):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    assert viewer.note_text() == "Loading frames: 0 of 4. The frame on show loads first, then its neighbours."
+    _deliver_last(worker)
+    assert viewer.note_text() == ""
+    viewer = _focus_viewer(ctx, 1)
+    _deliver_last(worker)                                                        # eight of twelve
+    assert viewer.note_text() == "Loading frames: 8 of 12. The frame on show loads first, then its neighbours."
+
+
+def test_stepping_is_never_blocked_by_a_load_that_has_not_landed(qtbot, tmp_path, worker):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    seen: list[str] = []
+    viewer.positionChanged.connect(seen.append)
+    viewer.set_position(3)
+    assert viewer.position() == 3 and seen == [viewer._timepoints[3]] and viewer.frame_text() == "Loading…"
+    assert len(worker) == 1                                                      # and nothing was started by stepping
+
+
+def test_a_cache_hit_is_the_most_recently_used_so_the_oldest_untouched_frames_leave_first(qtbot, tmp_path, worker,
+                                                                                         monkeypatch):
+    from review.features.tracking import viewer_view
+
+    monkeypatch.setattr(viewer_view, "LOAD_BATCH", 2)
+    monkeypatch.setattr(viewer_view, "FRAME_CACHE_MAX", 6)
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    for _ in range(2):
+        _deliver_last(worker)                                                    # track 6: four entries
+    _focus_viewer(ctx, 7)
+    _deliver_last(worker)                                                        # two of track 7: the cache is full
+    mine = {k for k in viewer._lru if k[3] == 3}                                 # track 6 is nucleus 3
+    assert len(viewer._lru) == 6 and len(mine) == 4
+    jobs = len(worker)
+    _focus_viewer(ctx, 6)                                                        # all four come from the cache: they are read again
+    assert len(worker) == jobs
+    _focus_viewer(ctx, 1)
+    _deliver_last(worker)                                                        # two new entries push two out
+    assert len(viewer._lru) == 6 and mine <= set(viewer._lru)                    # track 7's untouched pair went, not track 6's
+
+
+def test_the_cache_is_keyed_on_the_source_so_neither_answers_for_the_other(qtbot, tmp_path, worker):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    _deliver_last(worker)
+    viewer._source.setCurrentIndex(1)                                            # Corrected: nothing of it was read
+    assert len(worker) == 2 and viewer.loaded_count() == 0
+    _deliver_last(worker)
+    viewer._source.setCurrentIndex(0)                                            # Raw again: all four are still in the cache
+    assert len(worker) == 2 and viewer.loaded_count() == 4
+
+
+def test_each_request_reads_with_a_dictionary_of_its_own(qtbot, tmp_path, worker, monkeypatch):
+    from review.features.tracking import _film_load
+
+    caches: list[dict] = []
+    real = _film_load.load_frames
+
+    def spy(ctx, cache, well, frames, *a, **k):
+        caches.append(cache)
+        return real(ctx, cache, well, frames, *a, **k)
+
+    monkeypatch.setattr(_film_load, "load_frames", spy)
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    _deliver_last(worker)
+    first = caches[-1]
+    _focus_viewer(ctx, 7)
+    _deliver_last(worker)
+    second = caches[-1]
+    viewer._source.setCurrentIndex(1)
+    _deliver_last(worker)
+    third = caches[-1]
+    assert len({id(first), id(second), id(third)}) == 3 and first and second and third
+
+
+def test_a_batch_that_failed_says_so_for_its_frames_and_is_read_again_on_the_next_visit(qtbot, tmp_path, worker):
+    from review.features.tracking import controller
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    worker[0][2]("disk on fire")
+    assert viewer.loaded_count() == 4 and viewer.frame_text() == "The frame could not be read (disk on fire)."
+    assert len(viewer._lru) == 0                                                 # a failure is not kept as an answer
+    viewer._clear_btn.click()
+    assert ctx.state.feature_slice("tracking").focus is None
+    controller.set_focus(ctx, "A01", 6)
+    assert len(worker) == 2 and viewer.loaded_count() == 0                       # read again, not served the failure
+
+
+def test_with_the_images_missing_nothing_is_read_every_thumbnail_is_a_plain_tile_and_the_two_buttons_are_off(
+        qtbot, tmp_path, worker):
+    from review.features.tracking import viewer_view
+
+    ctx, _st, _ds = _open(qtbot, tmp_path, in_dir=False)
+    viewer = _focus_viewer(ctx, 6)
+    assert len(worker) == 0 and worker.cards == []                               # no track read and no card read
+    from PySide6.QtGui import QIcon
+
+    t0 = viewer._thumbs[0]
+    plain = QIcon(viewer_view._tile(t0.width())).pixmap(t0.iconSize()).toImage()
+    assert len(viewer._thumbs) == 4
+    assert all(t.icon().pixmap(t.iconSize()).toImage() == plain for t in viewer._thumbs)
+    assert not viewer._open_btn.isEnabled() and not viewer._pop_btn.isEnabled()
+    assert viewer.note_text() == ""                                              # nothing is loading, so nothing is counted
+
+
 # ── loading rules the first tests left open ───────────────────────────────────────────────────────────────────
 
 

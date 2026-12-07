@@ -1148,18 +1148,22 @@ class TrackViewer(QWidget):
         def failed(message: str) -> None:
             log.error("Tracking: frames of track %s of %s could not be read: %s", self._track_id, well, message)
             self._on_batch(request, batch, [
-                Loaded(f, None, None, None, f"The frame could not be read ({message}).") for f in frames])
+                Loaded(f, None, None, None, f"The frame could not be read ({message}).") for f in frames], remember=False)
 
         self._in_flight = True
         self._bridge = run_off_thread(job, on_done=done, on_failed=failed)
 
-    def _on_batch(self, request: int, batch: list[int], results) -> None:
+    def _on_batch(self, request: int, batch: list[int], results, *, remember: bool = True) -> None:
+        """Paint a batch that has landed. A batch that *failed* is shown but not kept in the cache: a read that failed
+        (a file held open, a disk that blinked) says nothing about whether the next read will, and a kept failure would
+        answer every return to the track with the same sentence until the dataset was loaded again."""
         if request != self._request or not shiboken6.isValid(self):
             return                                        # abandoned: a later request owns the viewer now
         self._in_flight = False
         for i, loaded in zip(batch, results):
             self._loaded[i] = loaded
-            self._remember(loaded)
+            if remember:
+                self._remember(loaded)
         self._paint_loaded(new=set(batch))
         self._next_batch()
 

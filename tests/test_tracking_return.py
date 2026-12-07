@@ -75,6 +75,29 @@ def compare(sent_rows, returned_rows, timepoints, **kw):
                       well=WELL, fov=FOV, timepoints=timepoints, node_id_base=BASE)
 
 
+def ops_of(c, tokens):
+    ids = iter(f"{i:032x}" for i in range(1, 99))
+    frames = {t: f"{t}:00000000:1" for t in tokens}
+    return rc.to_ops(c, frames, batch="b" * 32, written_at="2026-01-02T03:04:05Z", new_id=lambda: next(ids))
+
+
+def link_table(rows, tokens):
+    return pd.DataFrame({
+        "fov": [FOV] * len(rows),
+        "timepoint": [tokens[r[0] // BASE] for r in rows],
+        "nucleus_id": [r[0] % BASE for r in rows],
+        "prev_timepoint": [None if r[1] is None else tokens[r[1] // BASE] for r in rows],
+        "prev_nucleus_id": pd.array([None if r[1] is None else r[1] % BASE for r in rows], dtype="Int64"),
+        "corrected_row_px": 1.0,
+        "corrected_col_px": 1.0,
+    })
+
+
+def parents_after(table) -> dict:
+    return {(r.timepoint, int(r.nucleus_id)): (None if pd.isna(r.prev_timepoint) else (r.prev_timepoint, int(r.prev_nucleus_id)))
+            for r in table.itertuples()}
+
+
 def cell(t: int, nucleus: int, tokens=TP5) -> rc.Cell:
     return (FOV, tokens[t], nucleus)
 
@@ -159,6 +182,11 @@ def test_a_reparented_child_is_one_link_and_no_cut():
     returned = [(n(0, 1), None), (n(0, 2), None), (n(1, 3), n(0, 2))]
     c = compare(sent, returned, TP5)
     assert (c.cuts, c.links, c.deletes) == ((), (((FOV, "T1", 2), (FOV, "T2", 3)),), ())
+    assert c.reparented == ((FOV, "T2", 3),)
+    assert rc.summary(c, WELL, FOV)[1] == "A01 · field 001: 1 link added."          # the user made one link
+    ops = ops_of(c, TP5)
+    assert [(op["op"], op.get("cell"), op.get("child")) for op in ops] == [
+        ("cut", [FOV, "T2", 3], None), ("link", None, [FOV, "T2", 3])]
 
 
 def test_a_child_whose_parent_was_deleted_and_not_bridged_is_only_the_delete():
@@ -213,6 +241,46 @@ def test_an_added_cell_painted_over_a_sent_cell_changes_that_cells_mask():
     c = rc.compare(sent_table(rows), returned_table(returned), sent_labels, returned_labels,
                    well=WELL, fov=FOV, timepoints=tokens, node_id_base=BASE)
     assert c.mask_changed == ((FOV, "T2", 1),)
+
+
+# --- the order of operations: any valid returned graph is accepted ------------------------------------------------
+
+
+def daughters_rows(parents, daughters):
+    """Parents at T1 (ids *parents*), each with two daughters at T2: ``{parent: (d1, d2)}``."""
+    rows = [(n(0, p), None) for p in parents]
+    return rows + [(n(1, d), n(0, p)) for p, ds in daughters.items() for d in ds]
+
+
+def test_two_parents_swapping_a_daughter_are_both_applied_with_the_exact_resulting_links():
+    sent = daughters_rows((10, 11), {10: (1, 2), 11: (5, 6)})
+    returned = daughters_rows((10, 11), {10: (1, 5), 11: (2, 6)})
+    c = compare(sent, returned, TP5)
+    assert c.links == (((FOV, "T1", 11), (FOV, "T2", 2)), ((FOV, "T1", 10), (FOV, "T2", 5)))
+    out, report = apply_edits(link_table(sent, TP5), ops_of(c, TP5), None)
+    assert (len(report.applied), report.not_applicable) == (4, ())
+    assert parents_after(out) == {(t, k): v for (t, k), v in parents_after(link_table(returned, TP5)).items()}
+
+
+def test_without_the_cuts_the_engine_declines_both_links_of_a_swap():
+    """The reason the cuts exist: the same two links alone are each declined for a third daughter."""
+    sent = daughters_rows((10, 11), {10: (1, 2), 11: (5, 6)})
+    returned = daughters_rows((10, 11), {10: (1, 5), 11: (2, 6)})
+    only_links = [op for op in ops_of(compare(sent, returned, TP5), TP5) if op["op"] == "link"]
+    _out, report = apply_edits(link_table(sent, TP5), only_links, None)
+    assert report.applied == () and [r for _i, r in report.not_applicable] == ["the parent already has two daughters"] * 2
+
+
+def test_a_rotation_of_daughters_among_three_parents_is_applied_whatever_the_order():
+    sent = daughters_rows((10, 11, 12), {10: (1, 2), 11: (3, 4), 12: (5, 6)})
+    returned = daughters_rows((10, 11, 12), {10: (1, 4), 11: (3, 6), 12: (5, 2)})     # 4 to 10, 6 to 11, 2 to 12
+    c = compare(sent, returned, TP5)
+    assert len(c.links) == 3 and len(c.reparented) == 3
+    ops = ops_of(c, TP5)
+    for order in (ops, ops[:3] + ops[3:][::-1]):                  # the links in either order
+        out, report = apply_edits(link_table(sent, TP5), order, None)
+        assert (len(report.applied), report.not_applicable) == (6, ())
+        assert parents_after(out) == parents_after(link_table(returned, TP5))
 
 
 # --- decision 8a --------------------------------------------------------------------------------------------------
@@ -270,6 +338,23 @@ def test_after_the_operations_the_track_is_out_of_tracking_and_its_relatives_are
         mine = after[after["nucleus_id"] == nucleus]
         assert len(mine) == 2 and mine["track_id"].notna().all()
         assert mine["parent_track_id"].isna().all()
+    fields = {FOV: {"timepoints": TP7, "gaps": [], "drift": {t: [0.0, 0.0] for t in TP7}, "shape_px": [10, 4]}}
+    per_track = tt.track_table(after, well_timepoints=TP7, fields=fields).set_index("track_id")
+    for nucleus in (4, 5):
+        track = int(after[after["nucleus_id"] == nucleus]["track_id"].iloc[0])
+        assert per_track.loc[track, "start"] == "appeared"
+
+
+def test_the_changed_tracks_are_listed_by_their_first_cell_in_time_then_id():
+    """Two unrelated tracks with changed masks. By first cell P (T1, id 7) comes before Q (T2, id 1); by id, or by last
+    cell, Q would come first."""
+    rows = [(n(0, 7), None), (n(1, 7), n(0, 7)), (n(2, 7), n(1, 7)), (n(3, 7), n(2, 7)),
+            (n(1, 1), None), (n(2, 1), n(1, 1))]
+    c = compare(rows, rows, TP5, repaint=[n(1, 7), n(1, 1)])
+    assert c.mask_tracks == (
+        ((FOV, "T1", 7), (FOV, "T2", 7), (FOV, "T3", 7), (FOV, "T4", 7)),
+        ((FOV, "T2", 1), (FOV, "T3", 1)),
+    )
 
 
 # --- summary ------------------------------------------------------------------------------------------------------

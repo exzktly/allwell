@@ -187,18 +187,37 @@ def test_the_notice_states_the_worked_summary_with_apply_and_discard_and_nothing
 def test_the_notice_is_built_from_a_return_read_off_the_gui_thread(qtbot, tmp_path, monkeypatch):
     import core.worker_bridge as bridge
 
+    from review.features.tracking import roundtrip_compute
+
     jobs: list = []
+    inside = {"job": False}
+    called_in_job: list[bool] = []
     ctx, rt, ds, proc = _session(qtbot, tmp_path)
     real = bridge.run_off_thread
+    real_compare = roundtrip_compute.compare
+
+    def spy(*args, **kwargs):
+        called_in_job.append(inside["job"])
+        return real_compare(*args, **kwargs)
 
     def recorded(fn, **kw):
         jobs.append(fn)
-        return real(fn, **kw)
+
+        def wrapped():
+            inside["job"] = True
+            try:
+                return fn()
+            finally:
+                inside["job"] = False
+
+        return real(wrapped, **kw)
 
     write_return(_bundle(ds, "A01_001"), _scripted)
     monkeypatch.setattr(bridge, "run_off_thread", recorded)
+    monkeypatch.setattr(roundtrip_compute, "compare", spy)
     proc.finished.emit(0, QProcess.NormalExit)
     assert len(jobs) == 2                                          # the read of the return, then the comparison
+    assert called_in_job == [True]                                 # and the comparison runs inside the second one
     assert ctx.widgets.get("_tr_return_notice").text() == SCRIPTED_TEXT
 
 
@@ -378,14 +397,167 @@ def _second_return(ds):
     write_return(second)                                     # nothing changed in it
 
 
-@pytest.mark.parametrize("button", ["action", "close"])
-def test_the_next_waiting_return_is_offered_when_this_one_is_applied_or_discarded(qtbot, tmp_path, button):
+@pytest.mark.parametrize("button, result", [
+    ("action", "9 corrections applied to A01 · field 001."),
+    ("close", "The returned corrections for A01 · field 001 were discarded."),
+])
+def test_the_next_waiting_return_is_offered_beside_the_result_of_this_one(qtbot, tmp_path, button, result):
     ctx, rt, ds, notice = _returned(qtbot, tmp_path)
     _second_return(ds)
     getattr(notice, f"{button}_button")().click()
     assert (rt.state, rt.well, rt.fov) == ("returned", "A01", "002")
     assert (notice.lead(), notice.text()) == (LEAD, "A01 · field 002: nothing was changed.")
     assert not notice.isHidden()
-    assert rt.status_text() == "Corrections for A01 · field 002 came back from Motile Tracker."
+    assert rt.status_text() == f"{result} Corrections for A01 · field 002 came back from Motile Tracker."
     notice.close_button().click()
     assert rt.state == "idle" and not _bundle(ds, "A01_002").exists()
+
+
+# --- an Apply that wrote nothing keeps the return --------------------------------------------------------------------
+
+
+def _kept(ctx, rt, ds, notice, sentence):
+    assert rt.status_text() == sentence
+    assert rt.state == "returned" and not notice.isHidden()
+    assert (_bundle(ds, "A01_001") / "returned" / "done.json").is_file()
+    assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()
+
+
+def test_an_apply_that_could_not_check_anything_says_why_and_keeps_the_notice_and_the_folder(qtbot, tmp_path, monkeypatch):
+    from pipeline import track_tables as tt
+
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
+
+    def unreadable(*args, **kwargs):
+        raise tt.TrackFormatError("boom")
+
+    monkeypatch.setattr(tt, "frame_checksums", unreadable)
+    notice.action_button().click()
+    _kept(ctx, rt, ds, notice, "A01_out.zip cannot be read (boom), so corrections to A01 cannot be checked.")
+
+
+def test_an_apply_whose_every_operation_is_stale_says_so_and_keeps_the_notice_and_the_folder(qtbot, tmp_path, monkeypatch):
+    from pipeline import track_tables as tt
+
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
+    real = tt.frame_checksums
+    monkeypatch.setattr(tt, "frame_checksums", lambda *a, **k: {key: value + "x" for key, value in real(*a, **k).items()})
+    notice.action_button().click()
+    _kept(ctx, rt, ds, notice, "None of the 9 corrections for A01 · field 001 could be applied, so nothing was written: "
+                               "the images may have changed since they were sent. Discard the return to dismiss it.")
+    notice.close_button().click()                                   # and Discard is the way out
+    assert rt.state == "idle" and not _bundle(ds, "A01_001").exists()
+
+
+# --- a folder that cannot be removed ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("button, sentence", [
+    ("action", "9 corrections applied to A01 · field 001."),
+    ("close", "The returned corrections for A01 · field 001 were discarded."),
+])
+def test_a_folder_that_cannot_be_removed_is_not_offered_again_and_the_sentence_stays(qtbot, tmp_path, monkeypatch, button, sentence):
+    import util.safe_delete as safe_delete
+
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(safe_delete, "safe_rmtree", refuse)
+    getattr(notice, f"{button}_button")().click()
+    folder = _bundle(ds, "A01_001")
+    assert rt.state == "idle" and notice.isHidden()
+    assert rt.status_text() == f"{sentence} The working folder {folder} could not be removed."
+    assert folder.is_dir()
+    assert not (folder / "returned" / "done.json").exists() and (folder / "returned" / "consumed.json").is_file()
+    assert rt.offer_waiting_return() is False                         # not offered again
+    rt.dataset_changed()                                              # nor after a restart
+    assert rt.state == "idle" and notice.isHidden()
+    if button == "action":
+        assert len(_edits(ds)["ops"]) == 9                            # and never applied twice
+
+
+# --- the write and what follows it ---------------------------------------------------------------------------------------
+
+
+def test_a_refresh_that_fails_after_the_write_is_said_as_written_and_the_return_is_done(qtbot, tmp_path, monkeypatch):
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
+
+    def refresh_fails(*args, **kwargs):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(controller, "tr_refresh_well", refresh_fails)
+    notice.action_button().click()
+    assert len(_edits(ds)["ops"]) == 9
+    assert rt.status_text() == "9 corrections written to A01 · field 001, but the page could not be refreshed: boom."
+    assert rt.state == "idle" and notice.isHidden() and not _bundle(ds, "A01_001").exists()
+
+
+# --- a read that lands after the offer it was for is over ------------------------------------------------------------------
+
+
+class Deferred:
+    """A ``run_off_thread`` that holds each job until the test lands it, as a real thread would finish later."""
+
+    def __init__(self) -> None:
+        self.jobs: list = []
+
+    def __call__(self, fn, *, on_done, on_failed=None, **_kw):
+        self.jobs.append((fn, on_done, on_failed))
+        return object()
+
+    def land(self, i: int) -> None:
+        fn, done, _failed = self.jobs[i]
+        done(fn())
+
+    def fail(self, i: int, message: str) -> None:
+        self.jobs[i][2](message)
+
+
+def _waiting(qtbot, tmp_path):
+    """The page with a return in the folder, state ``idle`` and the offer's read held: ``(ctx, rt, ds, notice, held)``."""
+    import core.worker_bridge as bridge
+
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
+    rt._set_state("idle", "")
+    _fake(rt, ctx)
+    held = Deferred()
+    _PATCH["mp"].setattr(bridge, "run_off_thread", held)
+    _press_send(ctx)
+    assert rt.state == "returned" and len(held.jobs) == 1 and notice.isHidden()
+    return ctx, rt, ds, notice, held
+
+
+def test_a_read_that_lands_after_the_session_left_returned_shows_no_notice(qtbot, tmp_path):
+    ctx, rt, ds, notice, held = _waiting(qtbot, tmp_path)
+    rt._set_state("idle", "")
+    held.land(0)
+    assert notice.isHidden() and rt.state == "idle" and rt._return.offer_made is None
+
+
+def test_a_failed_read_that_lands_after_the_session_left_returned_shows_no_notice(qtbot, tmp_path):
+    ctx, rt, ds, notice, held = _waiting(qtbot, tmp_path)
+    rt._set_state("idle", "")
+    held.fail(0, "boom")
+    assert notice.isHidden() and rt.state == "idle"
+
+
+def test_the_read_of_an_earlier_offer_is_dropped_when_a_later_one_was_made(qtbot, tmp_path):
+    ctx, rt, ds, notice, held = _waiting(qtbot, tmp_path)
+    rt._return.offer()
+    assert len(held.jobs) == 2
+    held.land(0)
+    assert notice.isHidden() and rt._return.offer_made is None
+    held.land(1)
+    assert not notice.isHidden() and notice.text() == SCRIPTED_TEXT
+
+
+def test_a_dataset_change_drops_the_read_in_flight_and_the_offer_it_makes_stands(qtbot, tmp_path):
+    ctx, rt, ds, notice, held = _waiting(qtbot, tmp_path)
+    rt.dataset_changed()                                           # the folder still holds the return: offered again
+    assert rt.state == "returned" and len(held.jobs) == 2
+    held.land(0)
+    assert notice.isHidden()
+    held.land(1)
+    assert not notice.isHidden() and notice.text() == SCRIPTED_TEXT

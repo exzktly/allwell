@@ -46,6 +46,10 @@ class Comparison:
     mask_tracks: tuple[tuple[Cell, ...], ...]   # decision 8a: the cells of each track that holds a changed mask
     added_nodes: tuple[int, ...]                # node ids the editor created; never imported
     links_not_importable: int                   # returned links with an added node at either end
+    #: children that moved from one surviving parent to another. Each is cut from its old parent before the links are
+    #: made: the engine declines a link to a parent that already has two daughters, so two parents swapping a daughter
+    #: each would decline the other's link whichever came first. Not counted in the summary: the user made one link.
+    reparented: tuple[Cell, ...] = ()
 
 
 def _is_missing(value: object) -> bool:
@@ -180,6 +184,7 @@ def compare(
     deletes = sorted(sent_nodes - returned_nodes)
     cuts: list[int] = []
     links: list[tuple[int, int]] = []
+    reparented: list[int] = []
     for child in sorted(common):
         before, now = sent_parent.get(child), usable.get(child)
         if now == before:
@@ -189,6 +194,8 @@ def compare(
                 cuts.append(child)
         else:
             links.append((now, child))
+            if before is not None and before in returned_nodes:
+                reparented.append(child)
     links.sort(key=lambda pair: (pair[1], pair[0]))
 
     changed = _masks_changed(common, sent_labels, returned_labels, base)
@@ -205,13 +212,15 @@ def compare(
         mask_tracks=tuple(tuple(cell(n) for n in track) for track in tracks),
         added_nodes=tuple(sorted(added)),
         links_not_importable=not_importable,
+        reparented=tuple(cell(n) for n in reparented),
     )
 
 
 def to_ops(
     c: Comparison, frames: Mapping[str, str], *, batch: str, written_at: str, new_id: Callable[[], str]
 ) -> list[dict]:
-    """The operations *c* is, in the order they are written: deletes, cuts, links, then the changed masks' tracks.
+    """The operations *c* is, in the order they are written: deletes, cuts, a cut of each re-parented child, links, then
+    the changed masks' tracks.
 
     *frames* maps a timepoint token to the checksum of its frame (``bundle.json``); each operation carries the
     checksums of the frames of its own cells. Nothing is written for an added node, and none for a changed mask as
@@ -230,6 +239,7 @@ def to_ops(
 
     ops: list[dict] = [stamp({"op": "delete", "cell": list(cell)}, cell) for cell in c.deletes]
     ops += [stamp({"op": "cut", "cell": list(cell)}, cell) for cell in c.cuts]
+    ops += [stamp({"op": "cut", "cell": list(cell)}, cell) for cell in c.reparented]
     ops += [stamp({"op": "link", "parent": list(parent), "child": list(child)}, parent, child)
             for parent, child in c.links]
     already = set(c.deletes)

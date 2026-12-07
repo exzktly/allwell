@@ -15,9 +15,12 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from review.features.tracking import controller, roundtrip_compute
+from review.features.tracking import bundle_compute, controller, roundtrip_compute
 
 log = logging.getLogger(__name__)
+
+#: What ``returned/done.json`` is renamed to once the return has been applied or discarded.
+CONSUMED_FILE = "consumed.json"
 
 #: The notice's lead when the return could not be read or must not be imported.
 UNREADABLE_LEAD = "The corrections could not be read."
@@ -120,7 +123,12 @@ class ReturnOffer:
     # -- the two buttons --
 
     def apply(self) -> None:
-        """*Apply*: write the operations of the comparison through ``apply_track_ops``, then clean up."""
+        """*Apply*: write the operations of the comparison through ``apply_track_ops``, then clean up.
+
+        The return is consumed (and its folder removed) only when something was written, or when there was nothing to
+        write. A write that applied none of the operations (the images changed since the return was sent, or they could
+        not be read to check against) leaves the notice and the folder, and says why: *Discard* is the way out.
+        """
         from review.persistence._io import WritesSuspended
         from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 
@@ -138,14 +146,41 @@ class ReturnOffer:
             report = controller.apply_track_ops(rt.ctx, well, ops)
         except (EditsFormatTooNew, EditsUnreadable, WritesSuspended, OSError, ValueError) as exc:
             log.warning("Apply the return for %s: %s", where, exc)
-            rt._say(f"The corrections of {where} could not be applied: {str(exc).rstrip('.')}.")
+            written = self._written(well, ops)
+            if not written:
+                rt._say(f"The corrections of {where} could not be applied: {str(exc).rstrip('.')}.")
+                return
+            # the write went through and the refresh after it did not: the corrections are saved, so the return is done
+            self._finish(f"{_corrections(written)} written to {where}, but the page could not be refreshed: "
+                         f"{str(exc).rstrip('.')}.")
             return
         saved = set(report.applied)
         n = sum(1 for op in ops if op["id"] in saved)
+        if ops and n == 0:
+            problem = report.problem or controller.preview_track_ops(rt.ctx, well, ops).problem
+            rt._say(problem or (f"None of the {_corrections(len(ops))} for {where} could be applied, so nothing was "
+                                "written: the images may have changed since they were sent. Discard the return to "
+                                "dismiss it."))
+            return
         sentence = f"{_corrections(n)} applied to {where}."
         if len(ops) - n:
             sentence += f" {len(ops) - n} could not be applied."
         self._finish(sentence)
+
+    def _written(self, well: str, ops: list[dict]) -> int:
+        """How many of *ops* the edits file holds now (by id); 0 when it cannot be read."""
+        from pathlib import Path
+
+        from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
+
+        data_dir = self.rt.ctx.state.dataset.data_dir
+        if not data_dir:
+            return 0
+        try:
+            held = {op.get("id") for op in read_edits(Path(data_dir), well)}
+        except (EditsFormatTooNew, EditsUnreadable, OSError):
+            return 0
+        return sum(1 for op in ops if op["id"] in held)
 
     def discard(self) -> None:
         """*Discard* (the notice's close symbol): the return is dropped and nothing is written."""
@@ -155,13 +190,20 @@ class ReturnOffer:
         self._finish(f"The returned corrections for {rt.well} · field {rt.fov} were discarded.")
 
     def _finish(self, sentence: str) -> None:
-        """Remove the bundle folder, go back to ``idle`` saying *sentence*, and offer the next waiting return."""
+        """Consume the return, remove the bundle folder, go back to ``idle`` saying *sentence*, and offer the next one.
+
+        Consuming comes first: ``returned/done.json`` is renamed to ``consumed.json``, so a folder that cannot be removed
+        (on Windows the launcher's log may still be open) is never found again as a waiting return, by the next offer, a
+        press of the send action or a restart. The sentence stays on the status line beside the next offer, if any.
+        """
         from util.safe_delete import DeleteRefused, safe_rmtree
 
         rt = self.rt
         bundle, root = rt.bundle, rt._root()
         rt._epoch += 1                       # a read still running for this return is dropped when it lands
         self.hide()
+        if bundle is not None and not self._consume(bundle):
+            sentence += f" The return in {Path(bundle)} could not be marked as done and may be offered again."
         if bundle is not None and root is not None:
             try:
                 safe_rmtree(bundle, inside=root)
@@ -169,4 +211,18 @@ class ReturnOffer:
                 log.warning("The folder %s could not be removed: %s", bundle, exc)
                 sentence += f" The working folder {Path(bundle)} could not be removed."
         rt._set_state("idle", sentence)
-        rt.offer_waiting_return()
+        if rt.offer_waiting_return():
+            rt._say(f"{sentence} {rt.status_text()}")
+
+    @staticmethod
+    def _consume(bundle) -> bool:
+        """Rename ``returned/done.json`` to ``returned/consumed.json``; ``False`` when that cannot be done."""
+        done = Path(bundle) / bundle_compute.RETURNED_DIR / bundle_compute.DONE_FILE
+        try:
+            done.replace(done.with_name(CONSUMED_FILE))
+        except FileNotFoundError:
+            return True
+        except OSError as exc:
+            log.warning("The return in %s could not be marked as done: %s", bundle, exc)
+            return False
+        return True

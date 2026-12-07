@@ -72,6 +72,13 @@ EXEMPT: dict[tuple[str, str], str] = {
         "names itself (tests/test_deletes_keep_to_what_the_app_made.py)",
     ("pipeline/stardist_cache.py", "_stardist_download_lock"):
         "the fixed-name lock directory this function made with os.mkdir; shutil.rmtree refuses a link there",
+    ("review/features/tracking/_motile_launcher.py", "_write_graph"):
+        "the Motile Tracker launcher's own `work/` folder, a fixed name inside the bundle folder the app wrote and "
+        "passed it; the launcher runs in Motile Tracker's Python, which cannot import util.safe_delete",
+    ("review/features/tracking/_motile_launcher.py", "_send_back"):
+        "the launcher's own `returned/` folder, a fixed name inside the bundle folder the app wrote and passed it, "
+        "cleared before a new export; the launcher runs in Motile Tracker's Python, which cannot import "
+        "util.safe_delete",
     ("review/data/cell_pool.py", "_release"):
         "the spill directory this pool made with tempfile.mkdtemp, removed by the pool's own finalizer",
     ("review/features/batch_export/_destinations.py", "DestinationSpool.discard"):

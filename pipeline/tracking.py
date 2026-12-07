@@ -28,7 +28,7 @@ from pipeline import track_tables as tt
 from pipeline.incremental_keys import fov_tp_from_name
 from util.image_exts import is_run_input_member
 from util.schema import channel_slot, is_nuclear_filename, parse_schema
-from util.timepoint import sort_key as timepoint_sort_key
+from util.timepoint import parse_hours, sort_key as timepoint_sort_key
 
 
 class FieldSkipped(Exception):
@@ -89,9 +89,41 @@ def _nuclear_members(in_zip: Path, *, schema: str | Sequence[str], sep: str, nuc
         base = name.rsplit("/", 1)[-1]
         if base in found:
             continue
-        if is_nuclear_filename(base, Path(base).stem, nuclear_token, slot, sep):
+        if is_nuclear_filename(base, Path(base).stem, nuclear_token, slot, sep) and _parses(
+            Path(base).stem, fields, sep
+        ):
             found[base] = name
     return found
+
+
+def _parses(stem: str, fields: list[str], sep: str) -> bool:
+    """Whether a name has a non-empty token in every well, field and timepoint slot the schema declares.
+
+    A member that does not is not an image of the plate (``notes_DAPI_thing.tif``): it contributes no timepoint,
+    no field and no gap, as the pipeline's grouping ignores it. A slot the schema does not declare is not asked
+    for, so a plate with no timepoint in its names still reads as one timepoint, ``""``.
+    """
+    parts = stem.split(sep)
+    for slot in ("well", "fov", "timepoint"):
+        if slot in fields:
+            at = fields.index(slot)
+            if at >= len(parts) or not parts[at]:
+                return False
+    return True
+
+
+def _plate_labels(out_zip: Path, *, schema: str | Sequence[str], sep: str) -> dict[str, list[tt.LabelFrame]]:
+    """The label images whose names parse under the schema, per field."""
+    fields = _schema_fields(schema)
+    kept: dict[str, list[tt.LabelFrame]] = {}
+    for fov, frames in tt.label_frames(out_zip, schema=schema, sep=sep).items():
+        good = [
+            f for f in frames
+            if _parses(Path(f.member).stem[: -len(tt._LABELS_SUFFIX)], fields, sep)
+        ]
+        if good:
+            kept[fov] = good
+    return kept
 
 
 def _order(tokens: set[str]) -> list[str]:
@@ -109,13 +141,39 @@ def well_timepoints(
     batch. A timepoint with a raw image and no label image in a field is a gap in that field, so a timepoint
     whose segmentation failed in every field is still in the list.
     """
-    tokens = {
-        fov_tp_from_name(base, schema=schema, sep=sep)[1]
-        for base in _nuclear_members(in_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
-    }
-    for frames in tt.label_frames(out_zip, schema=schema, sep=sep).values():
-        tokens.update(f.timepoint for f in frames)
-    return _order(tokens)
+    raw = _nuclear_members(in_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
+    labels = _plate_labels(out_zip, schema=schema, sep=sep)
+    return _well_timepoints_of(raw, labels, schema=schema, sep=sep)
+
+
+def _well_timepoints_of(
+    raw: dict[str, str], labels: dict[str, list[tt.LabelFrame]], *, schema: str | Sequence[str], sep: str
+) -> list[str]:
+    """The union of the raw and label timepoints, refusing two spellings of one timepoint.
+
+    ``T05`` and ``T5`` are one index to :func:`util.timepoint.parse_hours` and two tokens to everything that
+    keys on the token, so a well holding both would silently get two timepoints one frame apart. It raises
+    :class:`TrackFormatError` naming a member of each instead.
+    """
+    where: dict[str, str] = {}
+    for base, member in raw.items():
+        where.setdefault(fov_tp_from_name(base, schema=schema, sep=sep)[1], member)
+    for frames in labels.values():
+        for f in frames:
+            where.setdefault(f.timepoint, f.member)
+    by_hours: dict[float, str] = {}
+    for token in sorted(where, key=timepoint_sort_key):
+        hours = parse_hours(token)
+        if hours is None:
+            continue
+        if hours in by_hours:
+            other = by_hours[hours]
+            raise tt.TrackFormatError(
+                f"timepoints {other!r} (in {where[other]}) and {token!r} (in {where[token]}) are the same "
+                "time spelled two ways"
+            )
+        by_hours[hours] = token
+    return _order(set(where))
 
 
 def list_well_frames(
@@ -123,8 +181,8 @@ def list_well_frames(
 ) -> WellFrames:
     """Name the well's frames: its timepoints, its label images per field and its nuclear images. Reads names only."""
     raw = _nuclear_members(in_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
-    labels = tt.label_frames(out_zip, schema=schema, sep=sep)
-    timepoints = well_timepoints(in_zip, out_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
+    labels = _plate_labels(out_zip, schema=schema, sep=sep)
+    timepoints = _well_timepoints_of(raw, labels, schema=schema, sep=sep)
     return WellFrames(timepoints=tuple(timepoints), labels=labels, raw=raw)
 
 
@@ -306,6 +364,18 @@ def _read_2d(archive: zipfile.ZipFile, member: str, shape: tuple[int, ...]) -> n
     return pixels
 
 
+def _as_int32(pixels: np.ndarray, member: str) -> np.ndarray:
+    """A label frame as ``int32``; a value that does not fit raises, naming the member, and never wraps."""
+    if pixels.dtype != np.int32 and pixels.size:
+        low, high = int(pixels.min()), int(pixels.max())
+        if low < 0 or high > np.iinfo(np.int32).max:
+            raise tt.TrackFormatError(
+                f"{member} holds label values {low} to {high}, which do not fit the 32-bit signed labels "
+                "the step works in"
+            )
+    return pixels.astype(np.int32)
+
+
 def read_field_stacks(
     in_zip: Path, out_zip: Path, frames: WellFrames, fov: str, *, max_bytes: int | None = None
 ) -> FieldStacks:
@@ -330,18 +400,21 @@ def read_field_stacks(
         shape, _ = _header(labels_zip, members[0].member)
         if len(shape) != 2:
             raise FieldSkipped(f"{members[0].member} is not a 2-D image")
-        raw_shape, raw_dtype = _header(raw_zip, raw_members[0])
-        if len(raw_shape) != 2:
-            raise FieldSkipped(f"{raw_members[0]} is not a 2-D image")
-        if raw_shape != shape:
-            raise FieldSkipped(f"{raw_members[0]} is {raw_shape}, the field's other frames are {shape}")
-        need = field_memory_bytes(len(members), (shape[0], shape[1]), raw_dtype.itemsize)
+        itemsize = 0
+        for member in raw_members:
+            raw_shape, raw_dtype = _header(raw_zip, member)
+            if len(raw_shape) != 2:
+                raise FieldSkipped(f"{member} is not a 2-D image")
+            if raw_shape != shape:
+                raise FieldSkipped(f"{member} is {raw_shape}, the field's other frames are {shape}")
+            itemsize = max(itemsize, raw_dtype.itemsize)
+        need = field_memory_bytes(len(members), (shape[0], shape[1]), itemsize)
         if need > limit:
             raise FieldSkipped(
                 f"the field's stacks need {need / 2**30:.1f} GB and the limit here is {limit / 2**30:.1f} GB "
                 "(ALLWELL_TRACK_MAX_STACK_GB)"
             )
-        label_stack = np.stack([_read_2d(labels_zip, f.member, shape) for f in members]).astype(np.int32)
+        label_stack = np.stack([_as_int32(_read_2d(labels_zip, f.member, shape), f.member) for f in members])
         images = [_read_2d(raw_zip, member, shape) for member in raw_members]
     dtypes = {image.dtype for image in images}
     image_stack = np.stack(images) if len(dtypes) == 1 else np.stack(images).astype(np.float32)

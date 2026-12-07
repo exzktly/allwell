@@ -465,3 +465,119 @@ def test_correct_stacks_refuses_a_drift_of_the_wrong_length():
     )
     with pytest.raises(ValueError, match=r"drift must be \(1, 2\) for 1 frames, not \(2, 2\)"):
         trk.correct_stacks(stacks, np.zeros((2, 2)))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Review of B1 and B4: what is and is not an image of the plate
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def well_of(tmp_path, raw, labels, extra_in=(), extra_out=()):
+    in_zip = zip_of(tmp_path / "A01.zip", [(n, tif(a)) for n, a in raw] + list(extra_in))
+    out_zip = zip_of(tmp_path / "A01_out.zip", [(n, tif(a)) for n, a in labels] + list(extra_out))
+    return in_zip, out_zip
+
+
+def test_a_messy_archive_contributes_only_the_plate_s_own_images(tmp_path):
+    messy_in = [
+        (".DS_Store", b"\x00"),
+        ("__MACOSX/._" + raw_name("1", "T1"), b"x"),
+        ("A01/", b""),
+        ("notes_DAPI_thing.tif", tif(frame(1))),
+        (raw_name("1", "T1", prefix="._"), b"x"),
+    ]
+    messy_out = [
+        (f"exp_{TOKEN}_A01_1_T1_overlay.tif", tif(frame(9))),
+        ("notes_labels.tif", tif(frame(8))),
+    ]
+    in_zip, out_zip = well_of(
+        tmp_path,
+        [(raw_name("1", t), frame(1)) for t in ("T1", "T2", "T3")],
+        [(label_name("1", t), frame(1)) for t in ("T1", "T2")],
+        extra_in=messy_in,
+        extra_out=messy_out,
+    )
+    frames = frames_of(in_zip, out_zip)
+    # 'notes_DAPI_thing.tif' has no timepoint slot: no '' timepoint, no '' field, no gap.
+    assert frames.timepoints == ("T1", "T2", "T3")
+    assert sorted(frames.labels) == ["1"]
+    assert sorted(frames.raw) == [raw_name("1", t) for t in ("T1", "T2", "T3")]
+    assert trk.field_gaps([f.timepoint for f in frames.labels["1"]], frames.timepoints) == ["T3"]
+
+
+def test_two_spellings_of_one_timepoint_are_refused_naming_both_members(tmp_path):
+    in_zip, out_zip = well_of(
+        tmp_path,
+        [(raw_name("1", "T5"), frame(1)), (raw_name("2", "T05"), frame(1)), (raw_name("1", "T6"), frame(1))],
+        [(label_name("1", "T5"), frame(1))],
+    )
+    with pytest.raises(trk.tt.TrackFormatError) as err:
+        frames_of(in_zip, out_zip)
+    text = str(err.value)
+    assert "'T05'" in text and "'T5'" in text and raw_name("2", "T05") in text and raw_name("1", "T5") in text
+    # A label spelled one way and a raw image the other is the same refusal.
+    in_zip, out_zip = well_of(tmp_path, [(raw_name("1", "T5"), frame(1))], [(label_name("1", "T05"), frame(1))])
+    with pytest.raises(trk.tt.TrackFormatError, match="same time spelled two ways"):
+        trk.well_timepoints(in_zip, out_zip, schema=SCHEMA, sep=SEP, nuclear_token=TOKEN)
+
+
+def test_the_first_of_two_members_with_one_base_name_wins(tmp_path):
+    first, second = "A01/" + raw_name("1", "T1"), "B02/" + raw_name("1", "T1")
+    in_zip = zip_of(tmp_path / "A01.zip", [(first, tif(frame(100))), (second, tif(frame(900)))])
+    out_zip = zip_of(tmp_path / "A01_out.zip", [(label_name("1", "T1"), tif(frame(5)))])
+    frames = frames_of(in_zip, out_zip)
+    assert frames.raw == {raw_name("1", "T1"): first}
+    assert trk.read_field_stacks(in_zip, out_zip, frames, "1").images[0, 0, 0] == 100
+
+
+def test_a_field_s_gaps_come_in_the_well_s_order_not_the_alphabet(tmp_path):
+    in_zip, out_zip = well_of(
+        tmp_path,
+        [(raw_name("1", t), frame(1)) for t in ("T2", "T3", "T10")],
+        [(label_name("1", "T3"), frame(1))],
+    )
+    frames = frames_of(in_zip, out_zip)
+    assert frames.timepoints == ("T2", "T3", "T10")
+    assert trk.field_gaps([f.timepoint for f in frames.labels["1"]], frames.timepoints) == ["T2", "T10"]
+
+
+def test_the_well_s_timepoints_hold_a_label_only_and_a_raw_only_timepoint(tmp_path):
+    in_zip, out_zip = well_of(
+        tmp_path,
+        [(raw_name("1", "T1"), frame(1)), (raw_name("1", "T9"), frame(1))],
+        [(label_name("1", "T1"), frame(1)), (label_name("1", "T7"), frame(1))],
+    )
+    # T7 has a label image and no raw image, T9 a raw image and no label image; each is in the list.
+    assert trk.well_timepoints(in_zip, out_zip, schema=SCHEMA, sep=SEP, nuclear_token=TOKEN) == ["T1", "T7", "T9"]
+
+
+def test_labels_that_do_not_fit_int32_are_refused_naming_the_member(tmp_path):
+    big = frame(0, np.uint32)
+    big[1, 1] = 2**31
+    ok = frame(0, np.uint32)
+    ok[1, 1] = 2**31 - 1
+    in_zip, out_zip = well_of(
+        tmp_path,
+        [(raw_name(f, "T1"), frame(1)) for f in ("1", "2")],
+        [(label_name("1", "T1"), big), (label_name("2", "T1"), ok)],
+    )
+    frames = frames_of(in_zip, out_zip)
+    with pytest.raises(trk.tt.TrackFormatError) as err:
+        trk.read_field_stacks(in_zip, out_zip, frames, "1")
+    assert label_name("1", "T1") in str(err.value) and str(2**31) in str(err.value)
+    # The largest value that fits survives exactly, and is not what the refusal was about.
+    assert trk.read_field_stacks(in_zip, out_zip, frames, "2").labels[0, 1, 1] == 2**31 - 1
+
+
+def test_the_memory_a_field_needs_uses_the_widest_raw_frame(tmp_path):
+    in_zip, out_zip = well_of(
+        tmp_path,
+        [(raw_name("1", "T1"), frame(1, np.uint8)), (raw_name("1", "T2"), frame(1, np.uint16))],
+        [(label_name("1", t), frame(1)) for t in ("T1", "T2")],
+    )
+    frames = frames_of(in_zip, out_zip)
+    need = trk.field_memory_bytes(2, SHAPE, 2)
+    assert need == 480
+    with pytest.raises(trk.FieldSkipped):
+        trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=need - 1)
+    assert trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=need).labels.shape == (2, *SHAPE)

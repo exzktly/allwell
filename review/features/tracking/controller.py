@@ -18,6 +18,7 @@ from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
 from review.features.tracking import caption_compute, collect, divisions_compute, renderer, traces_compute
 from review.features.tracking._lineage_page import plan_lineage
+from review.features.tracking._motility_page import plan_motility
 from review.features.tracking._page_reads import TrackingReads, chosen
 from review.features.tracking.state import VIEWS, TrackingState
 
@@ -178,6 +179,9 @@ def _draw_view(ctx) -> None:
     if st.view == "divisions":
         _draw_divisions(ctx, st)
         return
+    if st.view == "motility":
+        _draw_motility(ctx, st)
+        return
     if st.view != "table":
         st.summary = ""                       # the other views are drawn by their own rows
         refresh_status(ctx)
@@ -331,6 +335,30 @@ def _draw_divisions(ctx, st) -> None:
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = caption_compute.divisions_status(cover, divisions=data.divisions)
+    refresh_status(ctx)
+
+
+def _draw_motility(ctx, st) -> None:
+    """Collect-free: the Motility view from ``state.data``, through :func:`_motility_page.plan_motility` and
+    :func:`renderer.draw_motility`, ending with the style pass. The figure is as tall as its panels need (a figure of
+    several rows of path panels scrolls); a view with nothing to draw leaves no tall card behind."""
+    from review.core.plot_style import apply_export_style_to_current
+
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    if fig is None or canvas is None or st.data is None:
+        return _say_nothing(ctx, st)
+    page_groups = _page_groups(ctx, st) if tracking_empty_reason(ctx) is None else []
+    if not page_groups:
+        return _say_nothing(ctx, st, fig, canvas)
+    cover = caption_compute.coverage(page_groups, {w: st.data[w].status for g in page_groups for w in g.wells})
+    plan = plan_motility(fig, st, TrackingReads(ctx), page_groups, cover,
+                         hours_known=_hours_known(st.data, [w for g in page_groups for w in g.wells]))
+    _fit_height(ctx, plan.height_in)
+    st.hits = renderer.draw_motility(fig, plan.data, plan.groups, colours={g.name: g.colour for g in page_groups},
+                                     labels=plan.labels, focus=st.focus, height_in=plan.height_in)
+    apply_export_style_to_current(ctx, fig, canvas)
+    canvas.draw_idle()
+    st.summary = plan.status
     refresh_status(ctx)
 
 

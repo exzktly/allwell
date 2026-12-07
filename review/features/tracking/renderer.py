@@ -221,9 +221,10 @@ def _bar(ax, x: float, mean, sd, ink: str, gid: str) -> None:
 
 
 def _column_label(name: str, note: str | None, line: str | None, width: int) -> str:
-    """What is written under a group's column: its name, its note broken to *width* characters, and the line it gains
-    when it is drawn from some of its wells."""
-    return "\n".join(t for t in (name, *textwrap.wrap(note or "", width), line) if t)
+    """What is written under a group's column: its name, its note and the line it gains when it is drawn from some of
+    its wells, each broken to *width* characters, so no label is wider than the column it names."""
+    parts = (*textwrap.wrap(name, width), *textwrap.wrap(note or "", width), *textwrap.wrap(line or "", width))
+    return "\n".join(t for t in parts if t)
 
 
 def _dot_panel(ax, kind: str, shown, data, colours, values, group_values, notes, labels, hits, ink, fg, *,
@@ -605,4 +606,338 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
         _ink(fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption, color=ink, va="top",
                       gid=f"caption:{k}"), muted=True)
         y -= line_in * len(lines) / total
+    return hits
+
+
+# --- The Motility view -----------------------------------------------------------------------------------------
+
+#: The Motility figure is laid out in inches, as the Lineage figure is, so its panels are the same size whatever the
+#: card's height: above the panels (the titles), one panel's height, the room under a row of column panels (the group
+#: names and the notes under them, then a path panel's title), and what the caption's first line and last line take and
+#: what each line adds. A path panel is as high as it is wide (its axes are equal), with ``PATH_GAP_IN`` between two
+#: rows (the x label and ticks of one, the title of the next) and ``PATH_BOTTOM_IN`` under the last. A figure narrower
+#: than ``NARROW_IN`` stacks its three top panels in one column and its path panels in one; a path panel takes
+#: ``PATH_PANEL_IN`` of width at least. ``EDGE_IN`` is the room a figure keeps at its right for a tick label and
+#: ``Y_AXIS_IN`` the room at the left of an axes for its ticks and label.
+MOTILITY_TOP_IN, MOTILITY_PANEL_IN, MOTILITY_GAP_IN = 0.55, 3.0, 1.25
+PATH_GAP_IN, PATH_BOTTOM_IN = 1.0, 0.65
+CAPTION_BASE_IN, CAPTION_LINE_IN = 0.3, 0.026 * BASE_HEIGHT_IN
+NARROW_IN, PATH_PANEL_IN = 7.5, 2.0
+EDGE_IN, Y_AXIS_IN = 0.3, 0.8
+#: The most a path panel's side is, so one group on a wide figure is not a square as wide as the figure.
+PATH_SIDE_MAX_IN = 3.2
+#: A path's width in points and opacity, and the size of the mark a lone vertex gets.
+PATH_PT, PATH_ALPHA, LONE_PT = 0.9, 0.55, 3.0
+#: The width of a character as a fraction of its point size (a bold sans face is the widest), and a line's height.
+CHAR_EM, LINE_EM = 0.68, 1.3
+#: A displacement panel's room above its highest curve, for the notes at its top left.
+MSD_HEADROOM = 1.4
+
+
+@dataclass(frozen=True)
+class MotilityLabels:
+    """The words the Motility figure carries: the y labels of the speed and displacement panels, the displacement's x
+    label, the paths' two axis labels, the caption lines (the first is a warning when ``warns``) and, per group, what is
+    written under its column in the speed and straightness panels and the line its columns and path panel gain when it is
+    drawn from some of its wells."""
+
+    y_speed: str
+    x_lag: str
+    y_msd: str
+    x_path: str
+    y_path: str
+    caption: tuple = ()
+    warns: bool = False
+    speed_notes: dict = field(default_factory=dict)
+    straightness_notes: dict = field(default_factory=dict)
+    group_lines: dict = field(default_factory=dict)
+
+
+def _top_grid(width: float) -> tuple[int, int]:
+    """Rows and columns of the three column panels: one row on a figure wide enough, else one column."""
+    return (1, 3) if width >= NARROW_IN else (3, 1)
+
+
+def _edges(width: float) -> tuple[float, float, float]:
+    """``(top_left, path_left, right)`` as figure fractions: where the column panels and the path panels start and where
+    every panel ends."""
+    top_left = 0.08 if width >= NARROW_IN else 0.17
+    return top_left, max(0.12, Y_AXIS_IN / width), 1 - EDGE_IN / width
+
+
+def _path_grid(n: int, width: float) -> tuple[int, int, float]:
+    """``(rows, columns, side_in)`` of *n* path panels: one column on a narrow figure, else as many as the width holds, at
+    most :data:`MAX_COLUMNS`; *side_in* is the side of each panel's square in inches."""
+    if n == 0:
+        return 0, 0, 0.0
+    _top_left, left, right = _edges(width)
+    cols = 1 if width < NARROW_IN else max(1, min(n, MAX_COLUMNS, int(width // PATH_PANEL_IN)))
+    side = min(PATH_SIDE_MAX_IN, width * (right - left) / (cols + (cols - 1) * PATH_WSPACE))
+    return math.ceil(n / cols), cols, side
+
+
+#: The gap between two path panels in a row, as a fraction of a panel's width.
+PATH_WSPACE = 0.35
+
+
+def motility_height(fig, caption, n_groups: int) -> float:
+    """The Motility figure's height in inches for *n_groups* path panels and *caption* at *fig*'s current width."""
+    width = fig.get_figwidth()
+    top_rows, _cols = _top_grid(width)
+    path_rows, _cols, side = _path_grid(n_groups, width)
+    paths = path_rows * side + max(0, path_rows - 1) * PATH_GAP_IN + PATH_BOTTOM_IN if path_rows else 0.0
+    block = sum(len(w) for w in _wrapped(fig, caption))
+    return (MOTILITY_TOP_IN + top_rows * (MOTILITY_PANEL_IN + MOTILITY_GAP_IN) + paths
+            + CAPTION_BASE_IN + CAPTION_LINE_IN * block)
+
+
+def _axes_in(ax) -> tuple[float, float]:
+    """The axes' ``(width, height)`` in inches."""
+    box = ax.get_position()
+    return box.width * ax.figure.get_figwidth(), box.height * ax.figure.get_figheight()
+
+
+def _chars(inches: float, size: float) -> int:
+    """How many characters of a bold face at *size* points fit in *inches*, at least 4."""
+    return max(4, int(inches * 72 / (size * CHAR_EM)))
+
+
+def _focus_point(ax, kind: str, well: str, track, x: float, v: float) -> None:
+    """The focused track's small point in a column panel: the focus colour with a dark edge, over everything."""
+    ax.plot([x], [v], marker="o", markersize=SPECK_PT + 2.5, color=theme.Colors.focused_cell,
+            markeredgecolor=theme.CPub.label_group, ls="none", zorder=8, gid=f"focus:{kind}:{well}:{track}")
+
+
+def _value_panel(ax, kind: str, shown, data, colours, medians, group_values, series, notes, labels, none_text, hits, ink,
+                 fg, focus=None) -> None:
+    """One value per track, per well and per group, one column per drawn group: a small point for each track (``gid``
+    ``point:<WELL>:<track_id>``, a :class:`Hit` of its own), a large point at each well's median, the group's bar at the
+    mean of the wells' medians with a whisker for more than one well. A well with no value is *none_text* in its place.
+    The focused track's point is drawn last in the focus colour (``focus:<kind>:<WELL>:<track_id>``)."""
+    focus = None if focus is None else (focus[0], int(focus[1]))
+    wanted = []
+    for position, name in enumerate(shown):
+        wells = data.group_wells[name]
+        colour = colours[name]
+        mean, sd, _n = group_values[name]
+        _bar(ax, position, mean, sd, fg, f"{kind}:{name}")
+        for k, well in enumerate(wells):
+            x = _well_x(position, k, len(wells))
+            value = medians[well]
+            if value is None:
+                _ink(ax.text(x, 0.03, none_text, transform=ax.get_xaxis_transform(), rotation=90, ha="center",
+                             va="bottom", fontsize=theme.PlotType.small, color=ink, gid=f"none:{kind}:{well}"),
+                     muted=True)
+                continue
+            for i, (track, v) in enumerate(series[well].items()):
+                sx = x + ((i * _GOLDEN) % 1 - 0.5) * SPECK_SPREAD
+                if (well, int(track)) == focus:
+                    wanted.append((well, track, sx, v))
+                    continue
+                ax.plot([sx], [v], marker="o", markersize=SPECK_PT, color=colour, alpha=0.5, ls="none", zorder=2,
+                        gid=f"point:{well}:{track}")
+                hits.append(Hit((well, int(track)), ax, np.array([[sx, v]]), (data.first_timepoint[well][int(track)],)))
+            ax.plot([x], [value], marker="o", markersize=DOT_PT, color=colour, ls="none", zorder=5,
+                    gid=f"well:{kind}:{well}")
+    for well, track, sx, v in wanted:
+        _focus_point(ax, kind, well, track, sx, v)
+        hits.append(Hit((well, int(track)), ax, np.array([[sx, v]]), (data.first_timepoint[well][int(track)],)))
+    column_in = _axes_in(ax)[0] / max(1, len(shown))
+    chars = min(14, _chars(column_in, theme.PlotType.caption))
+    ax.set_xticks(range(len(shown)))
+    ax.set_xticklabels([_column_label(name, notes.get(name), labels.group_lines.get(name), chars) for name in shown],
+                       fontsize=theme.PlotType.caption)
+    ax.set_xlim(-0.6, len(shown) - 0.4)
+    ax.grid(False, axis="x")
+
+
+def _spread(wanted: list[float], heights: list[float], low: float, high: float) -> list[float]:
+    """Centres for labels *heights* tall that want to be at *wanted* (axes fractions), none closer than the two labels'
+    half heights and all inside ``[low, high]``: sorted by want, pushed up where they touch, then back down from *high*."""
+    order = sorted(range(len(wanted)), key=lambda i: wanted[i])
+    put = {}
+    previous = None
+    for i in order:
+        y = max(wanted[i], low + heights[i] / 2)
+        if previous is not None:
+            y = max(y, put[previous] + (heights[previous] + heights[i]) / 2)
+        put[i] = y
+        previous = i
+    following = None
+    for i in reversed(order):
+        y = min(put[i], high - heights[i] / 2)
+        if following is not None:
+            y = min(y, put[following] - (heights[following] + heights[i]) / 2)
+        put[i] = y
+        following = i
+    return [put[i] for i in range(len(wanted))]
+
+
+def _msd_panel(ax, shown, data, colours, labels, fg, ink) -> None:
+    """Mean squared displacement against lag: a thin line per well, a thick one per group named at its end.
+
+    The names are wrapped and sit inside the axes, to the right of the curves, apart from each other and from the notes
+    at the top left; a group drawn from fewer wells than it has says how many. A well with no curve is named in a note.
+    """
+    size = theme.PlotType.small
+    width_in, height_in = _axes_in(ax)
+    top = 0.0
+    ends, missing = [], []
+    for name in shown:
+        colour = colours[name]
+        for well in data.group_wells[name]:
+            curve = data.msd[well]
+            if curve is None:
+                missing.append(well)
+                continue
+            ax.plot(curve[0], curve[1], color=colour, lw=WELL_PT, alpha=0.75, zorder=2, gid=f"well:msd:{well}")
+            top = max(top, float(np.nanmax(curve[1])))
+        curve = data.msd_curve[name]
+        if curve is not None:
+            ax.plot(curve[0], curve[1], color=colour, lw=GROUP_PT, zorder=3, gid=f"group:msd:{name}")
+            top = max(top, float(np.nanmax(curve[1])))
+            made = sum(1 for well in data.group_wells[name] if data.msd[well] is not None)
+            ends.append((name, colour, curve[0][-1], curve[1][-1], made, len(data.group_wells[name])))
+    ax.margins(x=0.0)
+    ax.set_ylim(0, top * MSD_HEADROOM if top > 0 else 1.0)
+    low, high = ax.get_xlim()
+    texts = []
+    for name, _colour, _x, _y, made, total in ends:
+        lines = textwrap.wrap(name, _chars(width_in * 0.3, size)) or [name]
+        if made < total:
+            lines.append(f"mean of {made} of {caption_compute.plural(total, 'well')}")
+        texts.append(lines)
+    if texts:
+        room = (max(len(line) for lines in texts for line in lines) * CHAR_EM * size / 72 + 0.1) / width_in
+        room = min(room, 0.5)
+        ax.set_xlim(low, high + (high - low) * room / (1 - room))
+    heights = [len(lines) * size * LINE_EM / 72 / height_in for lines in texts]
+    wanted = [e[3] / (top * MSD_HEADROOM) if top > 0 else 0.5 for e in ends]
+    for (name, colour, x, _y, _made, _total), lines, y in zip(ends, texts, _spread(wanted, heights, 0.0, 0.84)
+                                                              if ends else []):
+        ax.annotate("\n".join(lines), (x, y), xycoords=ax.get_xaxis_transform(), xytext=(5, 0),
+                    textcoords="offset points", va="center", fontsize=size, color=colour, fontweight="bold",
+                    annotation_clip=False, gid=f"end:msd:{name}")
+    chars = _chars(width_in, size) - 2
+    note = textwrap.wrap("Thick: group mean of wells · thin: wells", chars)
+    line = size * LINE_EM / 72 / height_in
+    _ink(ax.text(0.02, 0.97, "\n".join(note), transform=ax.transAxes, va="top", fontsize=size, color=ink,
+                 gid="note:msd"), muted=True)
+    if missing:
+        named = ", ".join(missing[:4]) + (f" and {len(missing) - 4} more" if len(missing) > 4 else "")
+        _ink(ax.text(0.02, 0.97 - line * len(note) - 0.01, "\n".join(textwrap.wrap(f"{named}: no displacement", chars)),
+                     transform=ax.transAxes, va="top", fontsize=size, color=ink, gid="none:msd"), muted=True)
+    _ink(ax.set_xlabel(labels.x_lag, color=fg))
+    _ink(ax.set_ylabel(labels.y_msd, color=fg))
+
+
+def _path_panel(ax, name, colour, lines, kept, limit, labels, focus, hits, ink, fg) -> None:
+    """One group's paths: each from the cross at its own start, y running down as in the image, the same limits and
+    scale in every panel, the focused path last in the focus colour with its name. A vertex with no neighbour (a track
+    of one cell, or a piece of a broken path) gets a mark, or nothing of it would be drawn."""
+    _ink(ax.plot([0], [0], marker="+", markersize=9, color=ink, ls="none", zorder=4, gid=f"cross:{name}")[0],
+         muted=True)
+    focused = None
+    for line in lines:
+        if focus is not None and line.key == tuple(focus):
+            focused = line
+            continue
+        ax.plot(line.x, line.y, color=colour, lw=PATH_PT, alpha=PATH_ALPHA, zorder=2,
+                gid=f"path:{line.key[0]}:{line.key[1]}")
+        finite = np.isfinite(line.x)
+        lone = finite & ~np.r_[False, finite[:-1]] & ~np.r_[finite[1:], False]
+        if lone.any():
+            ax.plot(line.x[lone], line.y[lone], marker="o", markersize=LONE_PT, color=colour, alpha=PATH_ALPHA + 0.2,
+                    ls="none", zorder=2, gid=f"lone:{line.key[0]}:{line.key[1]}")
+    for line in lines:
+        finite = np.isfinite(line.x)
+        hits.append(Hit(line.key, ax, np.column_stack([line.x, line.y])[finite], line.timepoints))
+    if focused is not None:
+        _draw_focus(ax, focused.key, focused.x, focused.y, ink, fg)
+    ax.set_xlim(-limit, limit)
+    ax.set_ylim(limit, -limit)
+    ax.set_aspect("equal", adjustable="box")
+    width_in = _axes_in(ax)[0]
+    title = "\n".join(textwrap.wrap(f"Paths · {name}", _chars(width_in + EDGE_IN, theme.PlotType.emph)))
+    _ink(ax.set_title(title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg, pad=8))
+    partial = labels.group_lines.get(name)
+    corner = f"{len(lines)} of {caption_compute.plural(kept, 'path')}" + (f" · {partial}" if partial else "")
+    _ink(ax.text(0.98, 0.98, "\n".join(textwrap.wrap(corner, _chars(width_in, theme.PlotType.small) - 2)),
+                 transform=ax.transAxes, ha="right", va="top", multialignment="right", fontsize=theme.PlotType.small,
+                 color=ink, gid=f"corner:{name}"), muted=True)
+    _ink(ax.set_xlabel(labels.x_path, color=fg))
+    _ink(ax.set_ylabel(labels.y_path, color=fg))
+
+
+def _path_limit(data, shown) -> float:
+    """The half-width every path panel is drawn to: the furthest any drawn path goes from its start, with a margin."""
+    reach = [np.nanmax(np.abs(np.r_[line.x, line.y])) for name in shown for line in data.paths.get(name, [])
+             if np.isfinite(line.x).any()]
+    top = max(reach, default=0.0)
+    return (top if top > 0 else 1.0) * 1.08
+
+
+def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, focus=None,
+                  height_in: float | None = None) -> list[Hit]:
+    """Draw the Motility view onto *fig* and return a :class:`Hit` per small point and per path.
+
+    *data* is :class:`motility_compute.MotilityData`, *groups* ``[(name, [wells])]`` and *colours* each group's colour by
+    name. Above, the speed and straightness of each track as column plots and the mean squared displacement against lag
+    (one column on a figure narrower than ``NARROW_IN``); below, one panel of paths per group (one column there too). A
+    group with no usable well is not drawn. The focused track is drawn last in every panel it has a mark in. The figure is
+    laid out in inches for *height_in* (:func:`motility_height` when not given). The caller ends the redraw with the
+    style pass.
+    """
+    fig.clear()
+    shown = [name for name, _wells in groups if name in data.group_wells]
+    width = fig.get_figwidth()
+    total = height_in or motility_height(fig, labels.caption, len(shown))
+    wrapped = _wrapped(fig, labels.caption)
+    block = sum(len(w) for w in wrapped)
+    top_rows, top_cols = _top_grid(width)
+    path_rows, path_cols, side = _path_grid(len(shown), width)
+    top_left, path_left, right = _edges(width)
+    head = MOTILITY_TOP_IN + top_rows * MOTILITY_PANEL_IN + (top_rows - 1) * MOTILITY_GAP_IN
+    top_grid = fig.add_gridspec(top_rows, top_cols, left=top_left, right=right, top=1 - MOTILITY_TOP_IN / total,
+                                bottom=1 - head / total, wspace=0.42, hspace=MOTILITY_GAP_IN / MOTILITY_PANEL_IN)
+    axes = [fig.add_subplot(top_grid[i]) for i in range(3)]
+    ax_speed, ax_straight, ax_msd = axes
+    hits: list[Hit] = []
+    ink = fg = theme.CPub.text_muted
+    for ax, title in zip(axes, ("Speed", "Straightness", "Displacement")):
+        _theme_axes(ax)
+        _bg, fg, ink = _inks(ax)
+        ax.grid(alpha=0.3)
+        _ink(ax.set_title(title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg, pad=10))
+    _value_panel(ax_speed, "speed", shown, data, colours, data.speed_median, data.speed_value, data.speed,
+                 labels.speed_notes, labels, "no speed", hits, ink, fg, focus)
+    _ink(ax_speed.set_ylabel(labels.y_speed, color=fg))
+    ax_speed.set_ylim(bottom=0)
+    _value_panel(ax_straight, "straightness", shown, data, colours, data.straightness_median, data.straightness_value,
+                 data.straightness, labels.straightness_notes, labels, "no straightness", hits, ink, fg, focus)
+    _ink(ax_straight.set_ylabel("Straightness (net ÷ path)", color=fg))
+    ax_straight.set_ylim(0, 1.02)
+    _msd_panel(ax_msd, shown, data, colours, labels, fg, ink)
+    if shown:
+        limit = _path_limit(data, shown)
+        bottom_in = CAPTION_BASE_IN + CAPTION_LINE_IN * block + PATH_BOTTOM_IN
+        path_right = path_left + (path_cols + (path_cols - 1) * PATH_WSPACE) * side / width
+        path_grid = fig.add_gridspec(path_rows, path_cols, left=path_left, right=path_right,
+                                     top=1 - (head + MOTILITY_GAP_IN) / total, bottom=bottom_in / total,
+                                     wspace=PATH_WSPACE, hspace=PATH_GAP_IN / side)
+        for i, name in enumerate(shown):
+            ax = fig.add_subplot(path_grid[i])
+            _theme_axes(ax)
+            _bg, fg, ink = _inks(ax)
+            ax.grid(alpha=0.3)
+            _path_panel(ax, name, colours[name], data.paths[name], data.path_kept[name], limit, labels, focus, hits,
+                        ink, fg)
+    y = (CAPTION_BASE_IN * 0.25 + CAPTION_LINE_IN * block) / total
+    for k, lines in enumerate(wrapped):
+        warning = labels.warns and k == 0
+        artist = fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption,
+                          color=theme.Colors.warn if warning else ink, va="top", gid=f"caption:{k}")
+        if not warning:
+            _ink(artist, muted=True)
+        y -= CAPTION_LINE_IN * len(lines) / total
     return hits

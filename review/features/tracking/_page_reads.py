@@ -76,10 +76,12 @@ class TrackingReads:
 
     @property
     def interval_hours(self) -> float | None:
-        """The median of the usable wells' frame intervals in the last collection, or ``None`` when no well has one."""
-        data = self.st.data or {}
-        hours = [w.interval.hours for w in data.values()
-                 if w.status.kind == "usable" and getattr(w.interval, "hours", None) is not None]
+        """The median of the usable wells' frame intervals in the last collection, or ``None`` unless every usable well
+        has hours: a figure draws in hours only then (the controller's ``_hours_known``), so the boxes' unit follows it."""
+        usable = [w for w in (self.st.data or {}).values() if w.status.kind == "usable"]
+        if any(w.hours is None for w in usable):
+            return None
+        hours = [w.interval.hours for w in usable if getattr(w.interval, "hours", None) is not None]
         return statistics.median(hours) if hours else None
 
     @property
@@ -97,6 +99,16 @@ class TrackingReads:
         """The shortest cell cycle counted, in steps: the user's choice, or the default for this movie's interval."""
         return resolve_steps(self.st.min_cycle_steps, "min_cycle_steps", self.interval)
 
+    @property
+    def msd_min_steps(self) -> int:
+        """The shortest track the displacement is made from, in steps: the user's choice, or the movie's default."""
+        return resolve_steps(self.st.msd_min_steps, "msd_min_steps", self.interval)
+
+    @property
+    def max_lag_steps(self) -> int:
+        """The longest lag the displacement is drawn to, in steps, at least 1: the user's choice, or the movie's default."""
+        return max(1, resolve_steps(self.st.max_lag_steps, "max_lag_steps", self.interval))
+
     def read(self, path: str) -> Any:
         if path == "channel":
             return self.chosen.channel
@@ -110,4 +122,8 @@ class TrackingReads:
         if path == "min_cycle_steps":
             hours = self.interval_hours
             return round(self.min_cycle_steps * hours, 1) if hours else self.min_cycle_steps
+        if path in ("msd_min_steps", "max_lag_steps"):
+            hours = self.interval_hours
+            steps = getattr(self, path)
+            return round(steps * hours, 1) if hours else steps
         return getattr(self.st, path)

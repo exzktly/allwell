@@ -594,7 +594,7 @@ def test_the_store_reads_and_writes_the_state_and_collects_again(qtbot, tmp_path
     assert store.view == "traces"
 
 
-def test_the_store_s_interval_is_the_median_of_the_usable_wells_only():
+def test_the_store_s_interval_is_the_median_of_the_usable_wells_and_none_when_one_of_them_has_no_hours():
     from types import SimpleNamespace
 
     from review.features.tracking.collect import WellData, WellStatus
@@ -602,11 +602,16 @@ def test_the_store_s_interval_is_the_median_of_the_usable_wells_only():
     from review.features.tracking.state import TrackingState
 
     def well(kind, hours):
-        return WellData(status=WellStatus(kind), interval=None if hours is None else SimpleNamespace(hours=hours))
+        return WellData(status=WellStatus(kind), hours=None if hours is None else (0.0, hours),
+                        interval=None if hours is None else SimpleNamespace(hours=hours))
 
     st = TrackingState(data={"A01": well("usable", 0.5), "A02": well("usable", 1.5), "A03": well("usable", 2.0),
-                             "B01": well("stale", 100.0), "B02": well("usable", None)})
+                             "B01": well("stale", 100.0)})
     store = TrackingStore(SimpleNamespace(state=SimpleNamespace(feature_slice=lambda name: st)))
+    assert store.interval_hours == 1.5
+    st.data = {**st.data, "B02": well("usable", None)}       # a figure of these wells is in frames, so the boxes are
+    assert store.interval_hours is None
+    st.data = {k: v for k, v in st.data.items() if k != "B02"}
     assert store.interval_hours == 1.5
     st.data = {"B01": well("stale", 100.0)}
     assert store.interval_hours is None

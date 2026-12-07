@@ -29,15 +29,20 @@ from review.features.tracking.time_compute import steps_from_hours
 #: among what was collected or how it is drawn (which tracks, how long, which axis, which marks), so it redraws.
 _RECOLLECT = frozenset({"channel", "metric"})
 
+#: The boxes that hold a length of time: shown in hours when the movie's interval is known, stored as whole steps.
+_STEP_BOXES = frozenset({"min_steps", "min_cycle_steps", "msd_min_steps", "max_lag_steps"})
+
 
 class TrackingStore(TrackingReads):
     """The Tracking page's state as paths: a read is what the control shows, a write sets the field and collects
     again, or redraws when only how the numbers are drawn changed."""
 
     def write(self, path: str, value: Any) -> None:
-        if path in ("min_steps", "min_cycle_steps"):
+        if path in _STEP_BOXES:
             hours = self.interval_hours
             value = steps_from_hours(value, hours) if hours else max(0, round(value))
+            if path == "max_lag_steps":
+                value = max(1, value)             # a curve has at least the lag of one frame
         if path == "lineage":
             value = parse_key(value)                  # ``None`` for "Of the focused track"
         setattr(self.st, path, value)
@@ -66,6 +71,14 @@ def _divisions(s: TrackingStore) -> bool:
     return s.view == "divisions"
 
 
+def _motility(s: TrackingStore) -> bool:
+    return s.view == "motility"
+
+
+def _traces_or_motility(s: TrackingStore) -> bool:
+    return s.view in ("traces", "motility")
+
+
 def _channel_options(s: TrackingStore) -> list[Option]:
     return channel_options(s.ctx)
 
@@ -91,6 +104,20 @@ def _shortest_cycle_label(s: TrackingStore) -> str:
     return "Shortest cycle counted (h)" if s.interval_hours else "Shortest cycle counted (frames)"
 
 
+def _shortest_displacement_label(s: TrackingStore) -> str:
+    return ("Shortest track for displacement (h)" if s.interval_hours
+            else "Shortest track for displacement (frames)")
+
+
+def _longest_lag_label(s: TrackingStore) -> str:
+    return "Longest lag (h)" if s.interval_hours else "Longest lag (frames)"
+
+
+def _one_frame(s: TrackingStore) -> float:
+    """The smallest lag, one frame, in the box's own unit."""
+    return s.interval_hours or 1
+
+
 def _shortest_step(s: TrackingStore) -> float:
     return s.interval_hours or 1
 
@@ -110,6 +137,11 @@ SHORTEST_TIP = ("The shortest track drawn. A track is as long as the time from i
 CYCLE_TIP = ("The shortest cell cycle counted. A cycle shorter than this is left out of the cell-cycle length, most "
              "often because one division was linked as two; the caption says how many. In hours when the movie's "
              "frame interval is known, in frames when it is not.")
+DISPLACEMENT_TIP = ("The shortest track the displacement is made from. Displacement needs long tracks: the further "
+                    "apart two cells of a track are in time, the fewer pairs a short track has. In hours when the "
+                    "movie's frame interval is known, in frames when it is not.")
+LAG_TIP = ("The longest lag the displacement is drawn to. It is never drawn beyond half the movie, and the caption says "
+           "so when that cuts it short. In hours when the movie's frame interval is known, in frames when it is not.")
 PANELS_TIP = "One panel for each group, side by side on one y axis, or every group in one panel."
 LINEAGE_TIP = ("The family tree to draw: the lineage of the focused track, or any lineage of the selected wells, the "
                "largest first.")
@@ -144,7 +176,8 @@ SPECS: tuple[ControlSpec, ...] = (
                          Option("born", "Born in the movie")), visible=_traces, tooltip=TRACKS_TIP,
                 registry="_tr_tracks_cb"),
     ControlSpec(id="min_steps", kind=k.NUMBER, label=_shortest_label, place=k.band(), bind="min_steps", minimum=0,
-                maximum=9999, step=_shortest_step, decimals=_shortest_places, visible=_traces, tooltip=SHORTEST_TIP,
+                maximum=9999, step=_shortest_step, decimals=_shortest_places, visible=_traces_or_motility,
+                tooltip=SHORTEST_TIP,
                 registry="_tr_min_steps_spin"),
     ControlSpec(id="colour_by", kind=k.SEGMENTED, label="Color by", place=k.band(), bind="colour_by",
                 options=(Option("measurement", "Property"), Option("none", "None")), visible=_lineage,
@@ -153,6 +186,13 @@ SPECS: tuple[ControlSpec, ...] = (
     ControlSpec(id="min_cycle_steps", kind=k.NUMBER, label=_shortest_cycle_label, place=k.band(),
                 bind="min_cycle_steps", minimum=0, maximum=9999, step=_shortest_step, decimals=_shortest_places,
                 visible=_divisions, tooltip=CYCLE_TIP, registry="_tr_min_cycle_steps_spin"),
+    # ── the band: what the Motility view is made from (its Shortest track is the Traces view's box) ──
+    ControlSpec(id="msd_min_steps", kind=k.NUMBER, label=_shortest_displacement_label, place=k.band(),
+                bind="msd_min_steps", minimum=0, maximum=9999, step=_shortest_step, decimals=_shortest_places,
+                visible=_motility, tooltip=DISPLACEMENT_TIP, registry="_tr_msd_min_steps_spin"),
+    ControlSpec(id="max_lag_steps", kind=k.NUMBER, label=_longest_lag_label, place=k.band(), bind="max_lag_steps",
+                minimum=_one_frame, maximum=9999, step=_shortest_step, decimals=_shortest_places, visible=_motility,
+                tooltip=LAG_TIP, registry="_tr_max_lag_steps_spin"),
     # ── the Display page: how the view draws what was computed ──
     ControlSpec(id="panels", kind=k.SEGMENTED, label="Panels", place=k.appearance("Traces"), bind="panels",
                 options=(Option("per_group", "One per group"), Option("together", "Together")), visible=_traces,

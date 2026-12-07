@@ -120,6 +120,18 @@ def _group_mean(means: list[tuple[np.ndarray, np.ndarray, np.ndarray]]):
     return xs.mean(axis=0), stack.mean(axis=0), sd
 
 
+def sample_keys(keys: list, limit: int) -> list:
+    """At most *limit* of the sorted ``(well, track_id)`` *keys*, the same ones on every call for the same keys.
+
+    The generator is seeded from the keys themselves, so a redraw of the same selection draws the same lines; the Motility
+    view's paths are sampled by this rule too. Fewer keys than the limit are all returned.
+    """
+    if len(keys) <= limit:
+        return list(keys)
+    rng = np.random.default_rng(zlib.crc32("|".join(f"{w}:{t}" for w, t in keys).encode()))
+    return [keys[i] for i in sorted(rng.choice(len(keys), size=limit, replace=False))]
+
+
 def collect_traces(wells, groups, *, x_mode: str, tracks: str, min_steps: int, max_lines: int, focus=None,
                    min_tracks_for_mean: int = MIN_TRACKS_FOR_MEAN) -> TracesData:
     """Classify, point and average the tracks of *wells* (``{well: WellData}``) for *groups* (``[(name, [wells])]``).
@@ -156,11 +168,7 @@ def collect_traces(wells, groups, *, x_mode: str, tracks: str, min_steps: int, m
         data.group_means[name] = (x, mean, sd, len(usable))
     keys = sorted(data.tracks)
     counts["kept"] = len(keys)
-    if len(keys) > max_lines:
-        rng = np.random.default_rng(zlib.crc32("|".join(f"{w}:{t}" for w, t in keys).encode()))
-        data.drawn = [keys[i] for i in sorted(rng.choice(len(keys), size=max_lines, replace=False))]
-    else:
-        data.drawn = list(keys)
+    data.drawn = sample_keys(keys, max_lines)
     counts["drawn"] = len(data.drawn)
     if focus is not None and tuple(focus) in data.tracks and tuple(focus) not in data.drawn:
         data.drawn.append(tuple(focus))

@@ -263,3 +263,80 @@ def traces_x_label(x_mode: str, hours_known: bool) -> str:
     if x_mode == "since_birth":
         return "Time since birth (h)" if hours_known else "Frames since birth"
     return "Time (h)" if hours_known else "Frame"
+
+
+# --- The Motility view -----------------------------------------------------------------------------------------
+
+
+def _left_clause(left: int, short_text: str) -> str:
+    """``; <left> shorter than <X> left out`` and nothing when no track was left out (a zero part is omitted)."""
+    return f"; {left} shorter than {short_text} left out" if left else ""
+
+
+def lag_note(shortest: int, longest: int, short_wells: int, asked: int, interval_hours: float | None) -> str:
+    """The sentence a displacement curve cut short gains, the lags as the *Longest lag* box writes them.
+
+    *shortest* and *longest* are the lags the wells' curves reached and *short_wells* how many wells fall short of the
+    longest. "Drawn to a lag of X" is said only when every well reached X; otherwise the longest is the most any well
+    shows and the wells that stop sooner are counted.
+    """
+    if shortest == longest:
+        return (f"Displacement is drawn to a lag of {length_text(longest, interval_hours)}, half the movie, not the "
+                f"{length_text(asked, interval_hours)} asked for.")
+    asked_clause = f", not the {length_text(asked, interval_hours)} asked for" if longest < asked else ""
+    movies = "whose movie is shorter" if short_wells == 1 else "whose movies are shorter"
+    return (f"Displacement is drawn up to a lag of {length_text(longest, interval_hours)}; shorter in "
+            f"{plural(short_wells, 'well')} {movies}{asked_clause}.")
+
+
+def _drift_sentence(drift_corrected: bool) -> str:
+    return "Positions are drift-corrected." if drift_corrected else "Positions are not drift-corrected."
+
+
+def motility_caption(*, cover: Coverage | None, counts: dict, short_text: str, msd_short_text: str,
+                     lag: str | None, sampled: bool, max_paths: int, drift_corrected: bool, bar_ns: list[int],
+                     one_well: bool) -> list[str]:
+    """The Motility figure's caption, one string per line: the warning about wells not drawn first, the tracks the speed,
+    straightness and displacement panels are made from and how many were left out for being short, the displacement's
+    lag when it was cut to half the movie, what the paths are, and what the marks are.
+
+    *counts* is ``MotilityData.counts``; *short_text* and *msd_short_text* are the two shortest-track boxes as they show
+    themselves (:func:`length_text`); *lag* is :func:`lag_note` or ``None``; *bar_ns* the number of wells each bar of the
+    speed and straightness panels is made from (``group_value``'s n); *one_well* whether any drawn group's value in the speed or straightness panel was made from one well
+    (so it has no whisker). Positions that are not drift-corrected say so in the paths sentence, whether or not paths
+    were sampled.
+    """
+    lines: list[str] = []
+    warning = partial_caption(cover) if cover is not None else None
+    if warning:
+        lines.append(warning)
+    all_tracks, kept, msd_kept = counts["all"], counts["kept"], counts["msd_kept"]
+    lines.append(f"Speed and straightness: {kept} of {plural(all_tracks, 'track')}"
+                 f"{_left_clause(all_tracks - kept, short_text)}. "
+                 f"Displacement: {plural(msd_kept, 'track')}{_left_clause(all_tracks - msd_kept, msd_short_text)}.")
+    if lag:
+        lines.append(lag)
+    if kept == 0:
+        lines.append("No path is drawn." + ("" if drift_corrected else f" {_drift_sentence(False)}"))
+    elif sampled:
+        lines.append(f"Paths: {max_paths} per group, each drawn from its own start at the cross: a random sample that "
+                     f"stays the same on a redraw. y runs down, as in the image. {_drift_sentence(drift_corrected)}")
+    else:
+        lines.append("All paths drawn, each from its own start at the cross. y runs down, as in the image."
+                     + ("" if drift_corrected else f" {_drift_sentence(False)}"))
+    n = (f"{min(bar_ns)} to {max(bar_ns)}" if bar_ns and min(bar_ns) != max(bar_ns) else str(bar_ns[0] if bar_ns else 0))
+    lines.append(f"Bar: the mean of the wells' medians, ± SD across wells (n = {n}). Large points: wells. Small points: "
+                 "single tracks; n is the number of tracks." + (" One well: no spread." if one_well else ""))
+    return lines
+
+
+def motility_status(cover: Coverage, *, drift_corrected: bool) -> str:
+    """The Motility status line: the wells clause (:func:`wells_clause`), whether positions are drift-corrected and the
+    hint that a click follows a cell."""
+    drift = "positions are drift-corrected" if drift_corrected else "positions are not drift-corrected"
+    return " · ".join([wells_clause(cover), drift, "Click a path to follow that cell"])
+
+
+def n_note(tracks: int) -> str:
+    """Under a group's speed or straightness column: ``n = <tracks>``."""
+    return f"n = {tracks}"

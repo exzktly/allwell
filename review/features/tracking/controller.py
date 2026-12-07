@@ -15,13 +15,13 @@ import math
 from collections.abc import Iterable
 from pathlib import Path
 
+from pipeline import track_tables as tt
 from review.core.csv_export import write_csv_rows
 from review.core.figure_toolbar import toolbar_owns
 from review.core.ui_helpers import EmptyReason
-from pipeline import track_tables as tt
 from review.data import track_join, track_store
 from review.domain.track_edits import EditReport, apply_edits
-from review.persistence.track_edits import append_ops, remove_ops
+from review.persistence.track_edits import append_ops, op_problem, remove_ops
 from review.features.tracking import (
     caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
 )
@@ -881,33 +881,67 @@ def _report_of(ctx, well: str) -> EditReport:
     return track_join.load_for(ctx, well).edit_report or _no_report()
 
 
-def _checksums(ctx, well: str, tracks) -> dict | None:
-    """The archive's frame checksums as the store reads them (``None`` without the archive, or one that cannot be read)."""
-    record = tracks.record
-    archive = _out_dir(ctx) / f"{well}_out.zip"
-    if not isinstance(record, dict) or not archive.is_file():
+def _archive_of(out_dir: Path, well: str) -> Path | None:
+    """The well's ``<WELL>_out.zip`` under any spelling of its label (the store's rule), or ``None``. The listing
+    compares each stem as a whole, so a pattern built from the label cannot take ``A10``'s for ``A1``."""
+    from util.well_token import canonical_well_label
+
+    suffix = "_out.zip"
+    try:
+        names = sorted(entry.name for entry in out_dir.iterdir() if entry.name.endswith(suffix))
+    except OSError:
         return None
+    for name in names:
+        stem = name[: -len(suffix)]
+        if (canonical_well_label(stem) or stem) == well:
+            return out_dir / name
+    return None
+
+
+def _checksums(ctx, well: str, tracks) -> tuple[dict | None, str | None]:
+    """``(checksums, problem)``: the archive's frame checksums as the store reads them, ``None`` without the archive.
+
+    An archive that cannot be read is a *problem*, as it is for the store (which then marks the whole well unreadable):
+    the operations are judged against nothing, so none is saved.
+    """
+    record = tracks.record
+    archive = _archive_of(_out_dir(ctx), well)
+    if not isinstance(record, dict) or archive is None:
+        return None, None
     info = ctx.state.dataset.pipeline_info or {}
     parameters = record.get("parameters") if isinstance(record.get("parameters"), dict) else {}
     schema = info.get("schema") if info.get("schema") is not None else parameters.get("filename_schema")
     sep = info.get("separator") if info.get("separator") is not None else parameters.get("filename_sep")
     try:
-        return tt.frame_checksums(archive, schema=schema, sep=sep)
-    except tt.TrackFormatError:
-        log.warning("Tracking: the image archive of %s cannot be read, so corrections to it are not checked.", well)
-        return None
+        return tt.frame_checksums(archive, schema=schema, sep=sep), None
+    except tt.TrackError as err:
+        log.warning("Tracking: the image archive %s cannot be read: %s", archive.name, err)
+        return None, f"{archive.name} cannot be read ({err}), so corrections to {well} cannot be checked."
+
+
+def _own_id(op: object, index: int) -> str:
+    """The id the edit engine reports an operation under: its own when it is a non-empty string, else ``#<index>``."""
+    op_id = op.get("id") if isinstance(op, dict) else None
+    return op_id if isinstance(op_id, str) and op_id else f"#{index}"
 
 
 def preview_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:
     """What applying *ops* to *well* would do, touching no file and no widget.
 
     The links are the store's, which already have every saved correction applied; the frame checksums are read as the
-    store reads them. An operation with no ``id`` is reported as ``"#<index>"``. An editor calls this to refuse an
-    operation before it saves it.
+    store reads them. An operation with no ``id`` is reported as ``"#<index>"``. An operation the save would refuse
+    (``review.persistence.track_edits.op_problem``, such as an ``id`` that is not 32 hex digits) is declined here as
+    malformed, so a preview and a save agree. An archive that cannot be read declines everything, with ``problem`` set.
+    An editor calls this to refuse an operation before it saves it.
     """
     tracks = track_join.load_for(ctx, well)
-    checksums = _checksums(ctx, well, tracks) if ops else None
-    return apply_edits(tracks.links, list(ops), checksums)[1]
+    ops = list(ops)
+    checksums, problem = _checksums(ctx, well, tracks) if ops else (None, None)
+    if problem is not None:
+        return EditReport((), (), (), (), frozenset(), frozenset(), problem=problem)
+    # an operation the writer would refuse is made malformed (no ``frames``) so the engine declines it under its own id
+    judged = [{**op, "frames": None} if isinstance(op, dict) and op_problem(op) else op for op in ops]
+    return apply_edits(tracks.links, judged, checksums)[1]
 
 
 def _refresh_after_write(ctx, well: str) -> None:
@@ -926,12 +960,18 @@ def apply_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:
     does not report as applied (declined, stale or unknown) is never saved. ``source`` and ``batch`` are the caller's;
     a missing ``id`` and ``written_at`` are filled in on writing. Returns the report of the store's rebuilt entry, in
     which a caller that gave its operations ids finds them in ``applied``; when nothing was saved it is the entry as
-    it was. Raises ``EditsFormatTooNew`` rather than overwrite a file a newer All-Well wrote.
+    it was.
+
+    Raises, and then writes and refreshes nothing: ``EditsFormatTooNew`` (a file a newer All-Well wrote),
+    ``EditsUnreadable`` (a file that is not the JSON this module writes), ``OSError`` (the folder cannot be written,
+    ``WritesSuspended`` included) and ``ValueError`` (a duplicate id carrying different content; an operation the writer
+    refuses is declined by the preview first). A caller that shows the result catches all four.
     """
     ops = list(ops)
     applied = set(preview_track_ops(ctx, well, ops).applied)
-    keep = [op for i, op in enumerate(ops) if (op.get("id") or f"#{i}") in applied]
-    if keep and append_ops(_out_dir(ctx), well, keep):
+    keep = [op for i, op in enumerate(ops) if _own_id(op, i) in applied]
+    if keep:
+        append_ops(_out_dir(ctx), well, keep)
         _refresh_after_write(ctx, well)
     return _report_of(ctx, well)
 
@@ -939,7 +979,8 @@ def apply_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:
 def withdraw_track_ops(ctx, well: str, ids: Iterable[str]) -> EditReport:
     """Remove the operations with these ids from *well*'s corrections and refresh as :func:`apply_track_ops` does.
 
-    When no operation was removed nothing is refreshed. Returns the report of the store's entry as it is now.
+    When no operation was removed nothing is refreshed. Returns the report of the store's entry as it is now. Raises
+    ``EditsFormatTooNew``, ``EditsUnreadable`` or ``OSError`` as :func:`apply_track_ops` does, and then removes nothing.
     """
     if remove_ops(_out_dir(ctx), well, ids):
         _refresh_after_write(ctx, well)

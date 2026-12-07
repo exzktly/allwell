@@ -149,7 +149,8 @@ def test_a_cut_made_through_apply_track_ops_splits_every_view_and_the_edits_file
     first, second = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5], [3.0, 3.5, 4.0, 4.5, 5.0, 5.5]
     assert _xs(ctx) == sorted([x for x in before if x != first + second] + [first, second])
     ids_after = _table_ids(ctx)
-    assert len(ids_after) == len(ids_before) + 1 and set(ids_before) <= set(range(1, len(ids_after) + 1))
+    new_id = st.focus[1]
+    assert len(ids_after) == len(ids_before) + 1 and {1, new_id} <= set(ids_after) and new_id != 1
     controller.set_view(ctx, "traces")
 
     doc = _edits(ds)
@@ -298,6 +299,8 @@ def test_source_batch_and_a_caller_s_id_reach_the_file_unchanged(qtbot, tmp_path
 
 # ── (5): the menu's Discard corrections ─────────────────────────────────────────────────────────────────────────
 
+DISCARD = "Discard corrections of A01 · field 001"
+
 
 def _menu(ctx) -> dict:
     menu = ctx.widgets.get("_tr_correct_btn").menu()
@@ -305,26 +308,185 @@ def _menu(ctx) -> dict:
     return {a.text(): a for a in menu.actions()}
 
 
+def _link(ds, parent, child, **extra):
+    return {"op": "link", "parent": list(parent), "child": list(child), "frames": _frames(ds, parent, child), **extra}
+
+
 def test_discard_corrections_removes_only_the_named_fields_operations_and_says_how_many(qtbot, tmp_path):
     from review.features.tracking import controller
 
     ctx, st, ds = _open(qtbot, tmp_path, fovs=("001", "002"))
-    DISCARD = "Discard corrections of A01 · field 001"
     assert DISCARD not in _menu(ctx)                                               # no operation yet: no action
+    parent, child = ("001", "01h00m", 8), ("001", "01h30m", 9)
     cells = [("001", CUT_AT, 1), ("001", "04h00m", 1), ("002", CUT_AT, 1)]
-    controller.apply_track_ops(ctx, "A01", [_cut(ds, c, source="app") for c in cells])
+    controller.apply_track_ops(ctx, "A01", [_cut(ds, c, source="app") for c in cells]
+                               + [_link(ds, parent, child, source="app")])
     _wait(qtbot, st)
-    assert len(_edits(ds)["ops"]) == 3
+    assert len(_edits(ds)["ops"]) == 4
     actions = _menu(ctx)
     assert DISCARD in actions
     assert list(actions)[-2:] == [DISCARD, "Set Motile Tracker location…"]
-    actions[DISCARD].trigger()
+    actions[DISCARD].trigger()                                                       # the link is field 001's too
     _wait(qtbot, st)
-    assert [o["cell"][0] for o in _edits(ds)["ops"]] == ["002"]
-    sentence = "2 corrections of A01 · field 001 were discarded."
+    assert [(o.get("cell") or o["child"])[0] for o in _edits(ds)["ops"]] == ["002"]
+    sentence = "3 corrections of A01 · field 001 were discarded."
     assert ctx.widgets.get("_tr_roundtrip").status_text() == sentence
     assert ctx.widgets.get("_tr_status").text().endswith(sentence)
     assert DISCARD not in _menu(ctx)                                               # field 001 has none left
+
+
+def test_the_sentence_counts_what_was_removed_and_says_so_when_some_remain_or_have_no_id(qtbot, tmp_path, monkeypatch):
+    from review.features.tracking import controller
+
+    ctx, st, ds = _open(qtbot, tmp_path)
+    rt = ctx.widgets.get("_tr_roundtrip")
+    controller.apply_track_ops(ctx, "A01", [_cut(ds, ("001", CUT_AT, 1), source="app"),
+                                            _cut(ds, ("001", "04h00m", 1), source="app")])
+    _wait(qtbot, st)
+    ids = [o["id"] for o in _edits(ds)["ops"]]
+    real = controller.withdraw_track_ops
+    monkeypatch.setattr(controller, "withdraw_track_ops", lambda ctx_, well, wanted: real(ctx_, well, list(wanted)[:1]))
+    rt.discard_corrections("A01", "001", ids)                                       # the writer removed only the first
+    _wait(qtbot, st)
+    assert rt.status_text() == "1 of 2 corrections of A01 · field 001 could not be removed."
+    assert [o["id"] for o in _edits(ds)["ops"]] == ids[1:]
+    monkeypatch.setattr(controller, "withdraw_track_ops", real)
+    rt.discard_corrections("A01", "001", ids[1:])
+    _wait(qtbot, st)
+    assert rt.status_text() == "1 correction of A01 · field 001 was discarded."
+    assert _edits(ds)["ops"] == []
+    # a hand-written operation with no id cannot be withdrawn by id: the menu says so
+    nameless = _cut(ds, ("001", "04h00m", 1), source="app")
+    doc = {"format_version": 1, "ops": [nameless, {**_cut(ds, ("001", CUT_AT, 1)), "id": "a" * 32}]}
+    (ds.out_dir / "tracks" / "A01_edits.json").write_text(json.dumps(doc))
+    controller.tr_refresh_well(ctx, "A01")
+    _wait(qtbot, st)
+    _menu(ctx)[DISCARD].trigger()
+    _wait(qtbot, st)
+    assert rt.status_text() == ("1 correction of A01 · field 001 was discarded. "
+                                "1 correction with no id cannot be discarded here.")
+    assert [o.get("id") for o in _edits(ds)["ops"]] == [None]
+
+
+def test_a_file_that_cannot_be_rewritten_is_said_in_the_status_line_and_never_reaches_the_crash_dialog(qtbot, tmp_path,
+                                                                                                    monkeypatch):
+    import review.persistence.track_edits as track_edits
+    from review.features.tracking import controller
+
+    ctx, st, ds = _open(qtbot, tmp_path)
+    controller.apply_track_ops(ctx, "A01", [_cut(ds, ("001", CUT_AT, 1), source="app")])
+    _wait(qtbot, st)
+    ids = [o["id"] for o in _edits(ds)["ops"]]
+    rt = ctx.widgets.get("_tr_roundtrip")
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(track_edits, "_write", refuse)
+    rt.discard_corrections("A01", "001", ids)                                       # raises nothing
+    assert rt.status_text() == "The corrections of A01 · field 001 could not be discarded: [Errno 13] Permission denied."
+    assert [o["id"] for o in _edits(ds)["ops"]] == ids                               # nothing was removed
+    monkeypatch.undo()
+    doc = _edits(ds)
+    (ds.out_dir / "tracks" / "A01_edits.json").write_text(json.dumps({**doc, "format_version": 2}))
+    rt.discard_corrections("A01", "001", ids)
+    assert rt.status_text().startswith("The corrections of A01 · field 001 could not be discarded: the corrections were "
+                                       "written in format 2")
+
+
+def test_discard_is_not_offered_for_the_field_a_motile_session_has_open(qtbot, tmp_path):
+    from review.features.tracking import controller
+
+    ctx, st, ds = _open(qtbot, tmp_path, fovs=("001", "002"))
+    controller.apply_track_ops(ctx, "A01", [_cut(ds, ("001", CUT_AT, 1), source="app")])
+    _wait(qtbot, st)
+    rt = ctx.widgets.get("_tr_roundtrip")
+    assert DISCARD in _menu(ctx)
+    for state in ("starting", "open", "returned"):
+        rt.state, rt.well, rt.fov = state, "A01", "001"
+        assert DISCARD not in _menu(ctx), state
+    rt.state, rt.well, rt.fov = "open", "A01", "002"                                 # a session on another field
+    assert DISCARD in _menu(ctx)
+    rt.state, rt.well, rt.fov = "idle", None, None
+    assert DISCARD in _menu(ctx)
+
+
+# ── the spellings underneath: an archive or an edits file the store finds under another spelling of the label ───
+
+
+def _respell(ds, old, new, folder=""):
+    base = ds.out_dir / folder if folder else ds.out_dir
+    (base / old).rename(base / new)
+
+
+def test_an_archive_spelled_a1_still_judges_staleness(qtbot, tmp_path):
+    from review.data import track_store
+    from review.features.tracking import controller
+
+    ctx, st, ds = _open(qtbot, tmp_path)
+    stale = {**_cut(ds, ("001", CUT_AT, 1), source="app"), "frames": {CUT_AT: "deadbeef"}}
+    _respell(ds, "A01_out.zip", "A1_out.zip")
+    track_store.clear_memo()
+    assert controller.preview_track_ops(ctx, "A01", [stale]).stale == ("#0",)
+    assert controller.apply_track_ops(ctx, "A01", [stale]).applied == ()
+    assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()
+
+
+def test_an_archive_that_cannot_be_read_declines_every_operation_with_a_problem(qtbot, tmp_path, monkeypatch):
+    from review.data import track_store
+    from review.features.tracking import controller
+
+    ctx, st, ds = _open(qtbot, tmp_path)
+    good = _cut(ds, ("001", CUT_AT, 1), source="app")
+    track_store.clear_memo()
+    from pipeline import track_tables as tt
+
+    def broken(*args, **kwargs):
+        raise tt.TrackFormatError("two label images for one frame")
+
+    monkeypatch.setattr(tt, "frame_checksums", broken)
+    report = controller.preview_track_ops(ctx, "A01", [good])
+    assert report.applied == () and "two label images for one frame" in report.problem
+    assert controller.apply_track_ops(ctx, "A01", [good]).applied == ()
+    assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()
+
+
+def test_an_edits_file_spelled_a1_is_the_file_an_apply_writes_and_a_discard_removes_from(qtbot, tmp_path):
+    from review.data import track_store
+    from review.features.tracking import controller
+
+    ctx, st, ds = _open(qtbot, tmp_path)
+    tracks = ds.out_dir / "tracks"
+    (tracks / "A1_edits.json").write_text(json.dumps({"format_version": 1, "ops": []}))
+    track_store.clear_memo()
+    controller.tr_refresh_well(ctx, "A01")
+    _wait(qtbot, st)
+    before = _xs(ctx)
+    controller.apply_track_ops(ctx, "A01", [_cut(ds, ("001", CUT_AT, 1), source="app")])
+    _wait(qtbot, st)
+    assert not (tracks / "A01_edits.json").exists()                                  # no second file beside the first
+    assert [o["cell"] for o in json.loads((tracks / "A1_edits.json").read_text())["ops"]] == [["001", CUT_AT, 1]]
+    assert _xs(ctx) != before                                                         # and the page shows the cut
+    _menu(ctx)[DISCARD].trigger()
+    _wait(qtbot, st)
+    assert json.loads((tracks / "A1_edits.json").read_text())["ops"] == []
+    assert ctx.widgets.get("_tr_roundtrip").status_text() == "1 correction of A01 · field 001 was discarded."
+    assert _xs(ctx) == before
+
+
+def test_an_id_the_writer_would_refuse_is_declined_by_the_preview_and_never_raises(qtbot, tmp_path):
+    from review.features.tracking import controller
+
+    ctx, st, ds = _open(qtbot, tmp_path)
+    cell = ("001", CUT_AT, 1)
+    odd = {**_cut(ds, cell, source="app"), "id": "my-op-1"}
+    blank = {**_cut(ds, cell, source="app"), "id": ""}
+    report = controller.preview_track_ops(ctx, "A01", [odd, blank])
+    assert report.applied == () and [i for i, _why in report.not_applicable] == ["my-op-1", "#1"]
+    assert controller.apply_track_ops(ctx, "A01", [odd, blank]).applied == ()
+    assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()
+    fine = {**_cut(ds, cell, source="app"), "id": "d" * 32}
+    assert controller.preview_track_ops(ctx, "A01", [odd, fine]).applied == ("d" * 32,)
 
 
 # ── (6): the call order, and the app's own sequence through the viewer ──────────────────────────────────────────
@@ -385,40 +547,108 @@ def test_two_calls_in_a_row_before_the_first_refresh_lands_keep_the_focus_on_the
 
 # ── (7): nothing else writes the file ───────────────────────────────────────────────────────────────────────────
 
+GUARDED = ("append_ops", "remove_ops", "edits_path")
 CONTROLLER = "review/features/tracking/controller.py"
-WRITERS = {"append_ops": {CONTROLLER}, "remove_ops": {CONTROLLER}}
-PATH_OWNERS = {"review/persistence/track_edits.py", "review/data/track_store.py"}
+TRACK_EDITS = "review/persistence/track_edits.py"
+TRACK_STORE = "review/data/track_store.py"
+
+#: Where a guarded name may be loaded, and where the literal ``_edits.json`` may be written, each with the reason. A
+#: writer is allowed by function name, never by file: the controller's other 900 lines may not touch the file.
+ALLOWED_USES: dict[tuple[str, str, str | None], str] = {
+    ("append_ops", CONTROLLER, "apply_track_ops"): "the one place a correction is saved",
+    ("remove_ops", CONTROLLER, "withdraw_track_ops"): "the one place a correction is withdrawn",
+    ("edits_path", TRACK_EDITS, None): "finds the file under any spelling of the label, for read, append and remove",
+    ("edits_path", TRACK_STORE, None): "names the path an absent edits file would have, to stat it",
+    ("edits_path", "datasets/core/track_files.py", None):
+        "copies the tracking files between datasets; it moves the file whole and writes no correction",
+}
+#: The files that may spell ``_edits.json``; each is one of the owners above or the definition of the name itself.
+LITERAL_OWNERS = {
+    TRACK_EDITS, TRACK_STORE, "pipeline/track_tables.py",
+    "datasets/core/track_files.py",
+}
 
 
-def _called(tree: ast.AST) -> list[tuple[str, int]]:
-    """``(name, line)`` of every call whose callee is one of the guarded names, bare or as an attribute."""
-    found = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            func = node.func
-            name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
-            if name in (*WRITERS, "edits_path"):
-                found.append((name, node.lineno))
-    return found
+class _Uses(ast.NodeVisitor):
+    """Every use of a guarded name in a module: ``(kind, name, line, enclosing function)``."""
+
+    def __init__(self) -> None:
+        self.found: list[tuple[str, str, int, str | None]] = []
+        self._stack: list[str] = []
+
+    def _fn(self, node) -> None:
+        self._stack.append(node.name)
+        self.generic_visit(node)
+        self._stack.pop()
+
+    visit_FunctionDef = visit_AsyncFunctionDef = _fn
+
+    def _add(self, kind: str, name: str, node) -> None:
+        self.found.append((kind, name, node.lineno, self._stack[-1] if self._stack else None))
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        for alias in node.names:                                  # ``as`` renames it, so the import is what is seen
+            if alias.name in GUARDED:
+                self._add("import", alias.name, node)
+
+    def visit_Name(self, node: ast.Name) -> None:                # a call, a reference stored in a tuple, a default
+        if isinstance(node.ctx, ast.Load) and node.id in GUARDED:
+            self._add("load", node.id, node)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if isinstance(node.ctx, ast.Load) and node.attr in GUARDED:
+            self._add("load", node.attr, node)
+        self.generic_visit(node)
+
+    def visit_Constant(self, node: ast.Constant) -> None:
+        if isinstance(node.value, str) and "_edits.json" in node.value:
+            self._add("literal", "_edits.json", node)
+
+
+def _uses(tree: ast.AST) -> list[tuple[str, str, int, str | None]]:
+    visitor = _Uses()
+    visitor.visit(tree)
+    return visitor.found
+
+
+def _allowed(name: str, path: str, function: str | None, kind: str) -> bool:
+    if kind == "literal":
+        return path in LITERAL_OWNERS
+    if (name, path, function) in ALLOWED_USES or (name, path, None) in ALLOWED_USES:
+        return True
+    # the controller imports the two writers at module scope; the call is what is confined to a function
+    return kind == "import" and path == CONTROLLER and name in ("append_ops", "remove_ops")
 
 
 def test_no_module_writes_or_locates_the_edits_file_except_the_one_write_path():
     bad = []
-    for path in python_sources(roots=("review", "analyze")):
-        for name, line in _called(parse_source(path)):
-            allowed = WRITERS.get(name, PATH_OWNERS)
-            if rel(path) not in allowed:
-                bad.append(f"{rel(path)}:{line} calls {name}()")
+    for path in python_sources():
+        for kind, name, line, function in _uses(parse_source(path)):
+            if not _allowed(name, rel(path), function, kind):
+                where = f" in {function}()" if function else ""
+                bad.append(f"{rel(path)}:{line}{where} {'writes the name' if kind == 'literal' else 'uses'} {name}")
     assert not bad, (
         "corrections are written by the tracking controller's apply_track_ops / withdraw_track_ops alone, and the edits "
-        "file is located only by review/persistence/track_edits.py and review/data/track_store.py:\n  " + "\n  ".join(bad))
+        "file is located only by review/persistence/track_edits.py and review/data/track_store.py (and copied whole by "
+        "datasets/core/track_files.py):\n  " + "\n  ".join(bad))
 
 
-def test_the_writers_are_called_by_the_controller_and_the_path_by_its_two_owners():
-    """The guard above is not vacuous: each allowed file really makes the calls it is allowed."""
-    seen: dict[str, set[str]] = {}
-    for path in python_sources(roots=("review",)):
-        for name, _line in _called(parse_source(path)):
-            seen.setdefault(name, set()).add(rel(path))
-    assert seen["append_ops"] == {CONTROLLER} and seen["remove_ops"] == {CONTROLLER}
-    assert seen["edits_path"] == PATH_OWNERS
+def test_every_allowed_use_is_a_real_use():
+    """The roster is not stale: each row still matches a use in its file, so a row cannot outlive what it exempts."""
+    seen: set[tuple[str, str, str | None]] = set()
+    for path in python_sources():
+        for kind, name, _line, function in _uses(parse_source(path)):
+            if kind != "literal":
+                seen.add((name, rel(path), function))
+                seen.add((name, rel(path), None))
+    missing = [row for row in ALLOWED_USES if row not in seen]
+    assert not missing, f"allowed uses that no longer exist: {missing}"
+
+
+def test_the_controller_is_allowed_to_write_by_function_not_by_file():
+    assert _allowed("append_ops", CONTROLLER, "apply_track_ops", "load")
+    assert _allowed("remove_ops", CONTROLLER, "withdraw_track_ops", "load")
+    assert not _allowed("append_ops", CONTROLLER, "withdraw_track_ops", "load")     # each writer is its own function's
+    assert not _allowed("remove_ops", CONTROLLER, "tr_refresh_well", "load")
+    assert not _allowed("edits_path", CONTROLLER, "apply_track_ops", "load")
+    assert not _allowed("append_ops", CONTROLLER, None, "load")                     # nor module scope

@@ -105,15 +105,20 @@ def pick_target(ctx) -> Target | None:
     return _focused_target(ctx, st) or _first_target(ctx)
 
 
+def field_ops(tracks: track_store.WellTracks, fov: str) -> list[dict]:
+    """The saved operations that name a cell (``cell``, ``parent`` or ``child``) of field *fov* (raw token), in file order."""
+    return [op for op in tracks.ops
+            if any(isinstance(c, (list, tuple)) and c and str(c[0]) == fov
+                   for c in (op.get(key) for key in ("cell", "parent", "child")))]
+
+
 def field_op_ids(target: Target) -> list[str]:
-    """The ids of the saved operations that name a cell of the target's field (raw token), in file order."""
-    ids = []
-    for op in target.tracks.ops:
-        named = (op.get(key) for key in ("cell", "parent", "child"))
-        if isinstance(op.get("id"), str) and any(
-                isinstance(c, (list, tuple)) and c and str(c[0]) == target.fov for c in named):
-            ids.append(op["id"])
-    return ids
+    """The ids of the target's field's saved operations; an operation with no id cannot be withdrawn and is left out."""
+    return [op["id"] for op in field_ops(target.tracks, target.fov) if isinstance(op.get("id"), str) and op["id"]]
+
+
+def _corrections(n: int) -> str:
+    return f"{n} correction" + ("" if n == 1 else "s")
 
 
 def bundle_sources(ctx, well: str) -> tuple[Path | None, Path | None]:
@@ -360,7 +365,11 @@ class RoundTrip(QObject):
         if self.state in _SESSION_OPEN:
             owned_action(self.menu, "Cancel the Motile Tracker session").triggered.connect(
                 lambda _=False: self.cancel_session())
-        discardable = field_op_ids(target) if target is not None else []
+        # a field with a Motile Tracker session open is not discardable: L7 judges its returned operations against the
+        # bundle's base, and a withdrawal underneath would change what "unchanged" means
+        in_session = (self.state in (*_SESSION_OPEN, "returned") and target is not None
+                      and (self.well, self.fov) == (target.well, target.fov))
+        discardable = field_op_ids(target) if target is not None and not in_session else []
         if discardable:
             owned_action(self.menu, f"Discard corrections of {target.well} · field {target.fov}").triggered.connect(
                 lambda _=False, t=target, ids=discardable: self.discard_corrections(t.well, t.fov, ids))
@@ -368,10 +377,33 @@ class RoundTrip(QObject):
         self.button.setToolTip(reason or BUTTON_TIP)
 
     def discard_corrections(self, well: str, fov: str, ids: list[str]) -> None:
-        """The menu's *Discard corrections* slot: withdraw these operations through the one write path and say how many
-        went. It asks nothing first (a modal question cannot be driven in a test, CLAUDE.md section 4)."""
-        controller.withdraw_track_ops(self.ctx, well, ids)
-        self._say(f"{len(ids)} corrections of {well} · field {fov} were discarded.")
+        """The menu's *Discard corrections* slot: withdraw these operations through the one write path and say what went.
+
+        It asks nothing first (a modal question cannot be driven in a test, CLAUDE.md section 4). The sentence counts the
+        ids that are no longer in the store's operations, not the ids asked for, says so when some remain, and says when an
+        operation with no id is left in the field. A file that cannot be rewritten is said in the sentence, not raised.
+        """
+        from review.persistence._io import WritesSuspended
+        from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
+
+        where = f"{well} · field {fov}"
+        try:
+            controller.withdraw_track_ops(self.ctx, well, ids)
+        except (EditsFormatTooNew, EditsUnreadable, WritesSuspended, OSError) as exc:
+            log.warning("Discard corrections of %s: %s", where, exc)
+            self._say(f"The corrections of {where} could not be discarded: {str(exc).rstrip('.')}.")
+            return
+        tracks = track_join.load_for(self.ctx, well)
+        left = {op.get("id") for op in tracks.ops}
+        removed = sum(1 for i in ids if i not in left)
+        unnamed = sum(1 for op in field_ops(tracks, fov) if not (isinstance(op.get("id"), str) and op["id"]))
+        if removed == len(ids):
+            sentence = f"{_corrections(removed)} of {where} {'was' if removed == 1 else 'were'} discarded."
+        else:
+            sentence = f"{len(ids) - removed} of {_corrections(len(ids))} of {where} could not be removed."
+        if unnamed:
+            sentence += f" {_corrections(unnamed)} with no id cannot be discarded here."
+        self._say(sentence)
 
     # -- The session --
 

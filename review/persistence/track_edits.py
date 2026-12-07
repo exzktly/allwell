@@ -43,6 +43,7 @@ from pathlib import Path
 from core.safe import swallowed
 from pipeline import track_tables
 from review.persistence._io import atomic_write_json
+from util.well_token import canonical_well_label
 
 __all__ = [
     "EDITS_FORMAT_VERSION",
@@ -50,6 +51,7 @@ __all__ = [
     "EditsUnreadable",
     "append_ops",
     "edits_path",
+    "op_problem",
     "read_edits",
     "remove_ops",
 ]
@@ -81,8 +83,22 @@ class EditsUnreadable(Exception):
 
 
 def edits_path(out_dir: Path, well: str) -> Path:
-    """``<out_dir>/tracks/<WELL>_edits.json``, spelled in ``pipeline.track_tables``."""
-    return track_tables.edits_path(Path(out_dir) / track_tables.TRACKS_DIR, well)
+    """The well's edits file: the one that exists under any spelling of its label (``A1_edits.json`` for ``A01``), as
+    ``review.data.track_store`` finds it, else ``<out_dir>/tracks/<WELL>_edits.json`` spelled in ``pipeline.track_tables``.
+
+    Reading, appending and removing all go through this, so a write lands in the file the store reads and never beside it.
+    """
+    tracks_dir = Path(out_dir) / track_tables.TRACKS_DIR
+    suffix = "_edits.json"
+    try:
+        names = sorted(entry.name for entry in tracks_dir.iterdir() if entry.name.endswith(suffix))
+    except OSError:
+        names = []
+    for name in names:
+        stem = name[: -len(suffix)]
+        if (canonical_well_label(stem) or stem) == well:
+            return tracks_dir / name
+    return track_tables.edits_path(tracks_dir, well)
 
 
 def _read_doc(path: Path) -> dict:
@@ -130,6 +146,15 @@ def _check_op(op: object) -> None:
     op_id = op.get("id")
     if op_id is not None and not (isinstance(op_id, str) and _ID.fullmatch(op_id)):
         raise ValueError(f"an operation's id must be 32 lower-case hex digits, not {op_id!r}")
+
+
+def op_problem(op: object) -> str | None:
+    """Why :func:`append_ops` would refuse *op* (its own checks), or ``None``: the one rule a preview shares with the save."""
+    try:
+        _check_op(op)
+    except ValueError as exc:
+        return str(exc)
+    return None
 
 
 def _plain_cell(value: object) -> object:

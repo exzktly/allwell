@@ -11,6 +11,7 @@ read of the relatives' cards is a job of its own with a dictionary of its own, s
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
@@ -18,6 +19,8 @@ import numpy as np
 from review.data import frame_load
 from review.features.tracking import film_compute
 from review.features.tracking.film_compute import Frame
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -30,25 +33,48 @@ class Loaded:
     mask_crop: np.ndarray | None
     valid: np.ndarray | None
     problem: str = ""
+    final: bool = True
+    """Whether the viewer may keep this result. A frame whose absence was positively established (the folders are there,
+    the walk finished, and they hold none) is final. One that could not be read just now (a failed scan, a truncated
+    one, a frame that would not decode, an exception) is not, and is read again on the next visit."""
+
+
+def _unreadable(frame: Frame, well: str, why: str = "") -> Loaded:
+    text = f"The images for {well} could not be read just now; they are read again on the next visit."
+    return Loaded(frame, None, None, None, text if not why else f"The frame could not be read ({why}).", final=False)
 
 
 def load_frames(ctx, cache: dict, well: str, frames, channel: str, source: str, side: int) -> list[Loaded]:
     """Read *frames* (never a gap) of *well* in *channel* (``source`` is ``Raw`` or ``Corrected``), cut to *side*.
 
     A frame with no image has ``crop`` ``None`` and a sentence naming it; one with an image and no mask is returned
-    with no ``mask_crop``, which the viewer shows without an outline.
+    with no ``mask_crop``, which the viewer shows without an outline. A ``None`` from the frame loader is *final* only
+    when nothing says the read was interrupted (``frame_load`` reports a failed or truncated scan, and a frame that
+    would not decode, through the sets passed below); otherwise the result is not final and says the images could not
+    be read just now. One frame that raises fails only itself.
     """
     use_tophat = source == "Corrected"
+    misses: set = set()
+    partials: set = set()
     out: list[Loaded] = []
     for frame in frames:
-        image = frame_load.load_frame_array(ctx, cache, well, channel.upper(), frame.timepoint, frame.fov,
-                                            use_tophat=use_tophat)
-        if image is None:
-            out.append(Loaded(frame, None, None, None,
-                              f"No image was found for {well}, field {frame.fov}, {frame.timepoint} ({channel})."))
-            continue
-        mask = frame_load.load_mask_array(ctx, cache, well, frame.timepoint, frame.fov)
-        crop = film_compute.centred_crop(image, frame.centre_rc, side, fill=0)
-        mask_crop = None if mask is None else film_compute.centred_crop(mask, frame.centre_rc, side, fill=0)
-        out.append(Loaded(frame, crop, mask_crop, film_compute.valid_mask(np.shape(image), frame.centre_rc, side)))
+        decode_errors: set = set()
+        try:
+            image = frame_load.load_frame_array(ctx, cache, well, channel.upper(), frame.timepoint, frame.fov,
+                                                use_tophat=use_tophat, scan_misses=misses, partial_scans=partials,
+                                                decode_errors=decode_errors)
+            if image is None:
+                if misses or partials or decode_errors:
+                    out.append(_unreadable(frame, well))
+                else:
+                    out.append(Loaded(frame, None, None, None,
+                                      f"No image was found for {well}, field {frame.fov}, {frame.timepoint} ({channel})."))
+                continue
+            mask = frame_load.load_mask_array(ctx, cache, well, frame.timepoint, frame.fov)
+            crop = film_compute.centred_crop(image, frame.centre_rc, side, fill=0)
+            mask_crop = None if mask is None else film_compute.centred_crop(mask, frame.centre_rc, side, fill=0)
+            out.append(Loaded(frame, crop, mask_crop, film_compute.valid_mask(np.shape(image), frame.centre_rc, side)))
+        except Exception as exc:  # one bad frame fails itself, not the batch it was read with
+            log.warning("Tracking: frame %s of %s could not be read", frame.timepoint, well, exc_info=True)
+            out.append(_unreadable(frame, well, str(exc) or type(exc).__name__))
     return out

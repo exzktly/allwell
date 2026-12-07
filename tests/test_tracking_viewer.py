@@ -1374,3 +1374,164 @@ def test_without_images_the_cards_say_where_the_images_were_looked_for(qtbot, tm
     for card in viewer.relative_cards():
         assert _picture(card) == _tile(38, hatched=True).toImage()
         assert card.toolTip().splitlines()[1] == "The images for A01 were not found: this dataset was opened without its images."
+
+
+# ── row K4, second round: what may be kept, and one bad frame ─────────────────────────────────────────────────
+
+_JUST_NOW = "The images for A01 could not be read just now; they are read again on the next visit."
+
+
+def _like_the_bridge(recorded, k):
+    """Run job *k* as ``run_off_thread`` does: its result to ``on_done``, an exception to ``on_failed``."""
+    fn, on_done, on_failed = recorded[k]
+    try:
+        result = fn()
+    except Exception as exc:
+        on_failed(str(exc))
+    else:
+        on_done(result)
+
+
+def _revisit(ctx, viewer, track_id):
+    viewer._clear_btn.click()
+    return _focus_viewer(ctx, track_id)
+
+
+def test_a_scan_that_failed_is_not_kept_as_no_image_and_the_next_visit_reads_again(qtbot, tmp_path, worker, monkeypatch):
+    from review.data import image_discovery
+
+    real = image_discovery.find_well_images_and_masks
+
+    def down(*a, **k):
+        raise OSError("the share dropped")
+
+    monkeypatch.setattr(image_discovery, "find_well_images_and_masks", down)
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    _deliver_last(worker)
+    assert viewer.loaded_count() == 4 and viewer.frame_text() == _JUST_NOW      # not "No image was found"
+    assert len(viewer._lru) == 0
+    _deliver(worker.cards, 0)
+    assert all(c.toolTip().splitlines()[1] == _JUST_NOW for c in viewer.relative_cards())
+    assert len(viewer._lru) == 0                                                 # the cards keep nothing either
+    monkeypatch.setattr(image_discovery, "find_well_images_and_masks", real)    # the share is back
+    jobs = len(worker)
+    viewer = _revisit(ctx, viewer, 6)
+    assert len(worker) == jobs + 1
+    _deliver_last(worker)
+    assert viewer.frame_text() == "" and viewer._loaded[0].crop is not None and len(viewer._lru) == 4
+
+
+def test_a_frame_that_would_not_decode_is_not_kept_as_no_image(qtbot, tmp_path, worker, monkeypatch):
+    from review.data import image_discovery
+
+    real = image_discovery.open_imgref_as_array
+
+    def corrupt(*a, **k):
+        raise ValueError("truncated tiff")
+
+    monkeypatch.setattr(image_discovery, "open_imgref_as_array", corrupt)
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    _deliver_last(worker)
+    assert viewer.frame_text() == _JUST_NOW and len(viewer._lru) == 0
+    monkeypatch.setattr(image_discovery, "open_imgref_as_array", real)
+    viewer = _revisit(ctx, viewer, 6)
+    _deliver_last(worker)
+    assert viewer._loaded[0].crop is not None and len(viewer._lru) == 4
+
+
+def test_a_frame_the_folders_positively_lack_is_kept_and_a_revisit_starts_no_read(qtbot, tmp_path, worker, monkeypatch):
+    from review.data import frame_load
+
+    real = frame_load.load_frame_array
+    monkeypatch.setattr(frame_load, "load_frame_array",
+                        lambda ctx, cache, well, ch, tp, fov, **kw: None if tp == "03h00m" else real(ctx, cache, well, ch, tp, fov, **kw))
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    _deliver_last(worker)
+    viewer.set_position(viewer._timepoints.index("03h00m"))
+    assert viewer.frame_text() == "No image was found for A01, field 001, 03h00m (gfp)."
+    assert len(viewer._lru) == 4
+    jobs = len(worker)
+    viewer = _revisit(ctx, viewer, 6)
+    assert len(worker) == jobs and viewer.loaded_count() == 4                    # served from the cache, absence included
+
+
+def test_one_frame_that_raises_fails_only_itself_and_the_rest_of_its_batch_paints_and_is_kept(qtbot, tmp_path, worker,
+                                                                                            monkeypatch):
+    from review.data import frame_load
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 1)
+    bad = viewer._timepoints[2]
+    real = frame_load.load_frame_array
+
+    def flaky(ctx_, cache, well, ch, tp, fov, **kw):
+        if tp == bad:
+            raise RuntimeError("bad disk")
+        return real(ctx_, cache, well, ch, tp, fov, **kw)
+
+    monkeypatch.setattr(frame_load, "load_frame_array", flaky)
+    _like_the_bridge(worker, 0)
+    assert viewer.loaded_count() == 8
+    assert viewer._loaded[2].crop is None and viewer._loaded[2].problem == "The frame could not be read (bad disk)."
+    assert all(viewer._loaded[i].crop is not None for i in (0, 1, 3, 4, 5, 6, 7))
+    assert len(viewer._lru) == 7 and all(k[2] != bad for k in viewer._lru)
+
+
+def test_a_failed_batch_does_not_stop_the_later_ones_or_empty_the_cache_and_a_revisit_reads_only_what_is_missing(
+        qtbot, tmp_path, worker, monkeypatch):
+    from review.features.tracking import _film_load
+
+    seen: list[list[str]] = []
+    real = _film_load.load_frames
+
+    def spy(ctx, cache, well, frames, *a, **k):
+        seen.append([f.timepoint for f in frames])
+        return real(ctx, cache, well, frames, *a, **k)
+
+    monkeypatch.setattr(_film_load, "load_frames", spy)
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 1)                                               # 12 frames: batches of 8 and 4
+    tps = list(viewer._timepoints)
+    worker[0][2]("disk on fire")                                                 # the first batch fails as a whole
+    assert len(worker) == 2 and len(viewer._lru) == 0                            # the second batch was started
+    _deliver(worker, 1)
+    assert {k[2] for k in viewer._lru} == set(tps[8:])                           # and its frames are kept
+    seen.clear()
+    viewer = _revisit(ctx, viewer, 1)
+    _deliver_last(worker)
+    assert seen == [tps[:8]]                                                     # only what was not cached is read
+
+
+def test_the_cache_is_keyed_on_the_channel_so_neither_answers_for_the_other(qtbot, tmp_path, worker):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    _deliver_last(worker)
+    assert viewer._channel.count() > 1
+    first = viewer._channel.currentIndex()
+    viewer._channel.setCurrentIndex(1 - first if first in (0, 1) else 0)
+    assert len(worker) == 2 and viewer.loaded_count() == 0
+    _deliver_last(worker)
+    viewer._channel.setCurrentIndex(first)
+    assert len(worker) == 2 and viewer.loaded_count() == 4
+
+
+def test_with_no_images_folder_the_corrected_source_still_reads(qtbot, tmp_path, worker):
+    ctx, _st, _ds = _open(qtbot, tmp_path, in_dir=False)
+    viewer = _focus_viewer(ctx, 6)
+    assert len(worker) == 0                                                      # Raw: the sentence, no read
+    viewer._source.setCurrentIndex(1)
+    assert len(worker) == 1                                                      # Corrected is not what the sentence is about
+    _deliver_last(worker)
+    assert viewer.loaded_count() == 4
+
+
+def test_a_batch_that_fails_leaves_what_earlier_batches_cached_alone(qtbot, tmp_path, worker):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 1)
+    _deliver(worker, 0)                                                          # eight frames read and kept
+    assert len(viewer._lru) == 8
+    worker[1][2]("disk on fire")                                                 # the last four fail
+    assert viewer.loaded_count() == 12 and len(viewer._lru) == 8

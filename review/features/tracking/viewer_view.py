@@ -853,6 +853,8 @@ class TrackViewer(QWidget):
     def _remember(self, loaded: Loaded, side: int | None = None) -> None:
         """Keep a read frame in the bounded cache, least recently used leaving first. A card's frame is kept under the
         window it was cut at (*side*), the track's own under the track's."""
+        if not loaded.final:
+            return
         key = self._key(loaded.frame, side)
         self._lru[key] = loaded
         self._lru.move_to_end(key)
@@ -1148,22 +1150,23 @@ class TrackViewer(QWidget):
         def failed(message: str) -> None:
             log.error("Tracking: frames of track %s of %s could not be read: %s", self._track_id, well, message)
             self._on_batch(request, batch, [
-                Loaded(f, None, None, None, f"The frame could not be read ({message}).") for f in frames], remember=False)
+                Loaded(f, None, None, None, f"The frame could not be read ({message}).", final=False) for f in frames])
 
         self._in_flight = True
         self._bridge = run_off_thread(job, on_done=done, on_failed=failed)
 
-    def _on_batch(self, request: int, batch: list[int], results, *, remember: bool = True) -> None:
-        """Paint a batch that has landed. A batch that *failed* is shown but not kept in the cache: a read that failed
-        (a file held open, a disk that blinked) says nothing about whether the next read will, and a kept failure would
-        answer every return to the track with the same sentence until the dataset was loaded again."""
+    def _on_batch(self, request: int, batch: list[int], results) -> None:
+        """Paint a batch that has landed. A result that is not ``final`` (a frame that raised, a scan that failed or was
+        cut short, an image that would not decode) is shown with its sentence but not kept in the cache: it says nothing
+        about whether the next read will fail, and a kept one would answer every return to the track until the dataset was
+        loaded again. ``on_failed`` is reached only when the job itself raises outside a frame, which ``load_frames``
+        no longer lets one bad frame do; it fails the whole batch."""
         if request != self._request or not shiboken6.isValid(self):
             return                                        # abandoned: a later request owns the viewer now
         self._in_flight = False
         for i, loaded in zip(batch, results):
             self._loaded[i] = loaded
-            if remember:
-                self._remember(loaded)
+            self._remember(loaded)
         self._paint_loaded(new=set(batch))
         self._next_batch()
 

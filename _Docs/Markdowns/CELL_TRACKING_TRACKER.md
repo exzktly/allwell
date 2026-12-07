@@ -8452,5 +8452,5 @@ made, so L9 rests on reading the spec.
 
 ## Counts
 
-Derived from the rows of §6: 77 rows, 22 `todo`, 1 `doing`, 54 `done`,
+Derived from the rows of §6: 77 rows, 21 `todo`, 1 `doing`, 55 `done`,
 0 `declined`.

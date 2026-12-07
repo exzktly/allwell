@@ -6,9 +6,9 @@ readers, and the dataset's ``expected`` (derived from the script alone) is compa
 produced, so the two implementations check each other.
 
 The assertions that go through ``review.data.track_store.load_well_tracks`` (every field ``tracked``, a ``stale``
-well every field ``stale``, an untracked well untracked) land with row C3, which creates that function. Until
-then the same facts are asserted through ``pipeline.track_tables.labels_match``, the staleness check Review's
-store is specified to be built on.
+well every field ``stale``, an untracked well untracked) are ``test_the_store_reads_the_wells_as_tracked_stale_
+untracked_and_failed`` at the end of this file; the ones above them go through ``pipeline.track_tables.
+labels_match``, the staleness check the store is built on, so the fixture and the store check each other.
 """
 
 from __future__ import annotations
@@ -404,3 +404,33 @@ def test_every_row_has_its_hours_and_its_centroid(tracked_dataset, well):
     assert seen["001"] == set(range(12)) and seen["002"] == set(range(12)) - {6}
     after_gap = {float(r["timepoint_hours"]) for r in rows if r["fov"] == "002" and tokens.index(r["timepoint"]) > 6}
     assert after_gap == {3.5, 4.0, 4.5, 5.0, 5.5}
+
+
+def test_the_store_reads_the_wells_as_tracked_stale_untracked_and_failed(tmp_path):
+    """Row J13's assertions through ``load_well_tracks``, given the two values the fixture wrote into its sidecar."""
+    from review.data import track_store
+
+    ds = build_tracked_dataset(
+        tmp_path / "ds", wells=("A01", "B01", "C01", "D01"), stale=("B01",), untracked=("C01",), failed=("D01",)
+    )
+    info = json.loads((ds.out_dir / "pipeline_info.json").read_text())
+    track_store.clear_memo()
+    try:
+        read = {
+            well: track_store.load_well_tracks(ds.out_dir, well, schema=info["schema"], sep=info["separator"])
+            for well in ds.wells
+        }
+    finally:
+        track_store.clear_memo()
+    assert read["A01"].field_states == {"001": "tracked", "002": "tracked"}
+    assert read["B01"].field_states == {"001": "stale", "002": "stale"}
+    assert read["C01"].record is None and read["C01"].field_states == {}
+    assert read["D01"].field_states == {"001": "failed", "002": "failed"}
+    assert [track_store.well_kind(read[w]) for w in ds.wells] == [
+        ("tracked", ""), ("tracked", ""), ("untracked", ""), ("tracked", "")]
+    # a stale well shows none of its tracks, a tracked one all of them: nine in field 001 and twelve in field 002
+    assert len(read["A01"].table) == 21 and read["B01"].table.empty and read["B01"].links.empty
+    assert read["A01"].table["track_id"].tolist() == list(range(1, 22))
+    # the store derives the ids the writers stored
+    stored = tt.read_links(tt.links_path(ds.out_dir / "tracks", "A01"))
+    assert read["A01"].links["track_id"].tolist() == stored["track_id"].tolist()

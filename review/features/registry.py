@@ -1596,7 +1596,7 @@ def build_feature_registry(profile=None) -> FeatureRegistry:
                                if profile.includes(d))
     for key, factory in _SUPPORT_SERVICES.items():
         registry.register_service(key, factory, owner=key.split(".", 1)[0])
-    _register_cache_projectors()
+    _register_cache_projectors(registry)
     return registry
 
 
@@ -1669,9 +1669,10 @@ def _lazy_projector(module: str, name: str, **fixed):
     return _project
 
 
-def _register_cache_projectors() -> None:
+def _register_cache_projectors(registry: FeatureRegistry) -> None:
     """Register the row-cache projectors: curation, QC, crop, field quality,
-    the focus cut, and field exclusions.
+    the focus cut, and field exclusions, and the track join when *registry*
+    holds the Tracking feature.
 
     The projection of the inclusion-verdict columns onto a freshly loaded frame
     is wired here, with the rest of the feature wiring, because this module is
@@ -1690,17 +1691,21 @@ def _register_cache_projectors() -> None:
     the list without naming anything, so this stays the one place that knows
     what the list contains.
 
-    **Every registration here is unconditional.** An earlier version of this
-    paragraph said "a profile that strips a feature strips its projector with
-    it", which is not true of the code beneath it: nothing here consults the
-    feature registry or the active profile, and each `_lazy_projector` resolves
-    its module on call. That is the right behaviour rather than a gap to close
-    — every one of these four is an *inclusion* layer, and a build that drops a
-    tab must not thereby change which cells count. It is said plainly because
-    the sentence it replaces would send a reader looking for a gate that has
-    never existed. The field-exclusion projector QC triage writes for is one
-    more inclusion layer of the same kind, and is unconditional for the same
-    reason: a build that strips the tab must still honour exclusions on disk.
+    **Every registration here is unconditional except the track join, which
+    is made only when *registry* has the Tracking feature.** An earlier version
+    of this paragraph said "a profile that strips a feature strips its
+    projector with it", which was not true of the code beneath it: nothing here
+    consulted the feature registry or the active profile, and each
+    `_lazy_projector` resolves its module on call. For the inclusion layers
+    that is the right behaviour rather than a gap to close — every one of them
+    is an *inclusion* layer, and a build that drops a tab must not thereby
+    change which cells count. The field-exclusion projector QC triage writes
+    for is one more inclusion layer of the same kind, and is unconditional for
+    the same reason: a build that strips the tab must still honour exclusions
+    on disk. The track join is the one projector that is not an inclusion
+    layer: it adds columns and decides no cell's inclusion, so a build without
+    the Tracking feature loads a tracked dataset with no track columns and
+    leaves its ``out/tracks/`` folder untouched.
 
     **The curation projector is bound with ``note_change=False``.** It is
     writing onto a frame ``load_and_project`` created a moment ago, which
@@ -1788,6 +1793,12 @@ def _register_cache_projectors() -> None:
     register_cache_projector(_lazy_projector(
         "review.data.population_gate", "apply_population_to_cache"),
         columns=_lazy_projector("review.data.population_gate", "population_input_columns"))
+    # The tracks joined onto the cells. The one registration owned by a removable feature, so it is made only when
+    # the feature is in this build; it reads no column beyond the identity ones every narrow read carries.
+    if registry.get("Tracking") is not None:
+        register_cache_projector(_lazy_projector(
+            "review.data.track_join", "apply_tracks_to_cache"),
+            columns=lambda ctx, label: ())
 
 
 def attach_feature_state(state, registry: FeatureRegistry | None = None) -> None:

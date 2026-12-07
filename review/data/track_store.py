@@ -1,0 +1,387 @@
+"""Reading one well's cell tracks: the files, the staleness check, the derived columns, and a memo of the result.
+
+Row C3 of ``_Docs/Markdowns/CELL_TRACKING_TRACKER.md``. Everything the Tracking page, the track viewer and the
+cache projector (:mod:`review.data.track_join`) show about a well comes from the one :class:`WellTracks`
+:func:`load_well_tracks` returns, so they cannot disagree. The work is done once per well and kept in a memo keyed
+on the size and modification time of every file it read; the projector runs on every narrow read as well as every
+load and only merges.
+
+**What a well can be.** ``record is None``: nothing was tracked for it. A record carrying the launcher's
+``not_tracked`` object: the launcher decided not to track it, for a reason it wrote down. ``record ==
+{"unreadable": reason}``: files exist and cannot be used. Anything else is a well with tracks, whose fields each
+have a state (:data:`FIELD_STATES`); the fields that are ``stale`` are not in ``links`` or ``table``, because their
+label images are no longer the ones the tracks were made from.
+
+**Field tokens are raw.** ``fov`` in ``links``, ``table`` and the keys of ``field_states`` is the token the
+pipeline wrote (``"001"``), never the normalised form the per-cell frame carries; the join normalises both sides
+for the lookup only.
+
+Qt-free. This module leaves with the Tracking feature (it owns it, tracker section 5.11) and nothing in the
+always-present core may import it.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections import OrderedDict
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+from pipeline import track_tables as tt
+from util.well_token import canonical_well_label
+
+#: The states a field of a well with tracks can be in. ``tracked``, ``skipped`` and ``failed`` are the record's
+#: own status; ``stale`` and ``unverified`` replace ``tracked`` when the label images were or could not be checked.
+FIELD_STATES: tuple[str, ...] = ("tracked", "stale", "unverified", "skipped", "failed")
+
+#: The memo holds results until their links tables total more rows than this (the newest entry always stays).
+MEMO_MAX_ROWS = 2_000_000
+
+_ADDRESS_COLUMNS: tuple[str, ...] = tt.LINK_KEY_COLUMNS
+_LINKS_SUFFIX = "_links.csv.gz"
+_RECORD_SUFFIX = "_record.json"
+_EDITS_SUFFIX = "_edits.json"
+_ARCHIVE_SUFFIX = "_out.zip"
+
+
+@dataclass(frozen=True, eq=False)
+class WellTracks:
+    """Everything known about one well's tracks (tracker section 9.6, row C3, ruling 2).
+
+    ``record`` is the record's dict, ``None`` when the well has no record, and ``{"unreadable": <reason>}`` when
+    the record or the links file could not be read: the one case in which the dict is not a record.
+    ``links`` has the derived columns and the raw ``fov``; ``table`` is the per-track table; ``field_states`` maps
+    a raw field token to one of :data:`FIELD_STATES`. ``deleted``, ``ops`` and ``edit_report`` are what
+    corrections (rows L1 and L2) fill: until then an empty frame of cell addresses, ``()`` and ``None``.
+    ``eq=False``: the frames are not comparable with ``==``, and a result is one object held by the memo.
+    """
+
+    well: str
+    record: dict | None
+    links: pd.DataFrame
+    table: pd.DataFrame
+    field_states: dict[str, str]
+    deleted: pd.DataFrame
+    ops: tuple
+    edit_report: object | None
+
+
+# --- Empty results --------------------------------------------------------------------------------------------
+
+
+def _empty_links() -> pd.DataFrame:
+    """The links table with every column and no rows, in the documented dtypes."""
+    stored = pd.DataFrame({c: [] for c in tt.LINK_KEY_COLUMNS + tt.LINK_STORED_COLUMNS})
+    return tt.derive_track_columns(stored, [])
+
+
+def _empty_table() -> pd.DataFrame:
+    return tt.track_table(_empty_links(), well_timepoints=[], fields={})
+
+
+def _empty_deleted() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "fov": pd.Series([], dtype="string"),
+            "timepoint": pd.Series([], dtype="string"),
+            "nucleus_id": pd.Series([], dtype="Int64"),
+        }
+    )[list(_ADDRESS_COLUMNS)]
+
+
+def _without_tracks(well: str, record: dict | None) -> WellTracks:
+    return WellTracks(
+        well=well,
+        record=record,
+        links=_empty_links(),
+        table=_empty_table(),
+        field_states={},
+        deleted=_empty_deleted(),
+        ops=(),
+        edit_report=None,
+    )
+
+
+def _unreadable(well: str, reason: str) -> WellTracks:
+    return _without_tracks(well, {"unreadable": reason})
+
+
+# --- The reading of a well as a whole -------------------------------------------------------------------------
+
+
+def well_kind(tracks: WellTracks) -> tuple[str, str]:
+    """``(kind, reason)``: ``untracked`` (reason empty, or the launcher's), ``unreadable`` or ``tracked``."""
+    record = tracks.record
+    if record is None:
+        return ("untracked", "")
+    if tuple(record) == ("unreadable",):
+        return ("unreadable", str(record["unreadable"]))
+    not_tracked = record.get("not_tracked")
+    if isinstance(not_tracked, Mapping):
+        return ("untracked", str(not_tracked.get("reason") or ""))
+    return ("tracked", "")
+
+
+def problems(tracks: WellTracks) -> tuple[str, ...]:
+    """What the user should be told about the well, from ``stale``, ``unverified`` and ``unreadable``.
+
+    ``stale`` and ``unverified`` when any field is in that state; ``unreadable`` by :func:`well_kind`.
+    """
+    found = []
+    states = set(tracks.field_states.values())
+    if "stale" in states:
+        found.append("stale")
+    if "unverified" in states:
+        found.append("unverified")
+    if well_kind(tracks)[0] == "unreadable":
+        found.append("unreadable")
+    return tuple(found)
+
+
+# --- Finding a well's files -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Files:
+    record: Path | None
+    links: Path | None
+    edits: Path | None
+    archive: Path | None
+
+
+def _listing(folder: Path, suffix: str, well: str) -> Path | None:
+    """The file in *folder* ending *suffix* whose stem names *well*, under any spelling of its label.
+
+    The folder is listed once and each stem compared as a whole (``canonical_well_label(stem) or stem``); a
+    pattern built from the label would let ``A1*`` take ``A10``'s files. The exact spelling wins over another.
+    """
+    try:
+        names = sorted(entry.name for entry in folder.iterdir() if entry.name.endswith(suffix))
+    except OSError:
+        return None
+    found = [n for n in names if (canonical_well_label(n[: -len(suffix)]) or n[: -len(suffix)]) == well]
+    if not found:
+        return None
+    exact = [n for n in found if n[: -len(suffix)] == well]
+    return folder / (exact or found)[0]
+
+
+def _find_files(out_dir: Path, well: str) -> _Files:
+    tracks_dir = out_dir / tt.TRACKS_DIR
+    record = _listing(tracks_dir, _RECORD_SUFFIX, well)
+    if record is None:
+        return _Files(None, None, None, None)
+    return _Files(
+        record=record,
+        links=_listing(tracks_dir, _LINKS_SUFFIX, well),
+        edits=_listing(tracks_dir, _EDITS_SUFFIX, well),
+        archive=_listing(out_dir, _ARCHIVE_SUFFIX, well),
+    )
+
+
+def _stat(path: Path | None) -> tuple | None:
+    if path is None:
+        return None
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return (str(path), info.st_size, info.st_mtime_ns)
+
+
+def _signature(files: _Files, schema: object, sep: object) -> tuple:
+    return (
+        _stat(files.record),
+        _stat(files.links),
+        _stat(files.edits),
+        _stat(files.archive),
+        None if schema is None else str(schema),
+        None if sep is None else str(sep),
+    )
+
+
+# --- Building one well's result -------------------------------------------------------------------------------
+
+
+def _field_states(record: dict, digests: Mapping[str, str] | None) -> dict[str, str]:
+    """Each field's state: its recorded status, with ``tracked`` made ``stale`` or ``unverified`` as checked."""
+    states: dict[str, str] = {}
+    for fov, entry in record["fields"].items():
+        status = entry.get("status") if isinstance(entry, Mapping) else None
+        if status == "tracked":
+            if digests is None:
+                states[fov] = "unverified"
+            else:
+                states[fov] = "tracked" if tt.labels_match(record, fov, digests.get(fov, "")) else "stale"
+        elif status in ("skipped", "failed"):
+            states[fov] = status
+        else:
+            states[fov] = "failed"
+    return states
+
+
+def _parameter(record: dict, key: str, given: object) -> object:
+    """*given*, else the record's own ``parameters[key]``: a record carries what its digests were made with."""
+    if given is not None:
+        return given
+    parameters = record.get("parameters")
+    return parameters.get(key) if isinstance(parameters, Mapping) else None
+
+
+def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
+    if files.record is None:
+        return _without_tracks(well, None)
+    try:
+        record = tt.read_record(files.record)
+    except tt.TrackFormatTooNew:
+        return _unreadable(well, "made by a newer All-Well")
+    except tt.TrackError as err:
+        return _unreadable(well, str(err))
+    if isinstance(record.get("not_tracked"), Mapping):
+        return _without_tracks(well, record)
+    fields = record.get("fields")
+    timepoints = record.get("timepoints")
+    if not isinstance(fields, dict) or not isinstance(timepoints, list):
+        return _unreadable(well, f"{files.record.name} has no fields and timepoints of the shapes a record has")
+
+    has_tracked = any(isinstance(e, Mapping) and e.get("status") == "tracked" for e in fields.values())
+    try:
+        if has_tracked:
+            if files.links is None:
+                return _unreadable(well, "the links file is missing")
+            raw = tt.read_links(files.links)
+        else:
+            raw = None
+        digests = None
+        if files.archive is not None:
+            digests = tt.field_digests(
+                files.archive,
+                schema=_parameter(record, "filename_schema", schema),
+                sep=_parameter(record, "filename_sep", sep),
+            )
+        states = _field_states(record, digests)
+        if raw is None:
+            links, table = _empty_links(), _empty_table()
+        else:
+            # Derived over every field and filtered afterwards, so a field's track ids are the ones written to
+            # the files and the exchange formats whether or not an earlier field is stale.
+            derived = tt.derive_track_columns(
+                raw,
+                timepoints,
+                field_timepoints={f: e.get("timepoints", []) for f, e in fields.items() if isinstance(e, Mapping)},
+            )
+            margin = _parameter(record, "edge_margin_px", None)
+            table = tt.track_table(
+                derived,
+                well_timepoints=timepoints,
+                fields=fields,
+                edge_margin_px=margin if isinstance(margin, int) and not isinstance(margin, bool) else tt.EDGE_MARGIN_PX,
+            )
+            stale = {f for f, s in states.items() if s == "stale"}
+            links = derived[~derived["fov"].isin(stale)].reset_index(drop=True)
+            table = table[~table["fov"].isin(stale)].reset_index(drop=True)
+    except tt.TrackError as err:
+        return _unreadable(well, str(err))
+    return WellTracks(
+        well=well,
+        record=record,
+        links=links,
+        table=table,
+        field_states=states,
+        deleted=_empty_deleted(),
+        ops=(),
+        edit_report=None,
+    )
+
+
+# --- The memo -------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class _Entry:
+    signature: tuple
+    tracks: WellTracks
+    reported: bool = False
+
+
+_MEMO: OrderedDict[tuple[str, str], _Entry] = OrderedDict()
+_LOCK = threading.RLock()
+
+
+def _trim() -> None:
+    """Drop entries from the front while their links total more than :data:`MEMO_MAX_ROWS` and more than one stays."""
+    total = sum(len(e.tracks.links) for e in _MEMO.values())
+    while total > MEMO_MAX_ROWS and len(_MEMO) > 1:
+        _key, dropped = _MEMO.popitem(last=False)
+        total -= len(dropped.tracks.links)
+
+
+def load_well_tracks(out_dir: Path | str, well: str, *, schema: object, sep: object) -> WellTracks:
+    """The well's tracks, read, checked against its label images, derived and memoised.
+
+    *schema* and *sep* are the dataset's filename schema and separator (``pipeline_info["schema"]`` and
+    ``["separator"]``), with which a field's digest is recomputed from ``<well>_out.zip``. ``None`` for either
+    means the record's own ``parameters["filename_schema"]`` / ``["filename_sep"]``, which are what its digests
+    were made with. The memo is keyed on ``(out_dir, well)`` and holds a result only while the size and time of
+    the record, links file, edits file and archive are unchanged.
+    """
+    out_dir = Path(out_dir)
+    files = _find_files(out_dir, well)
+    signature = _signature(files, schema, sep)
+    key = (str(out_dir), well)
+    with _LOCK:
+        held = _MEMO.get(key)
+        if held is not None and held.signature == signature:
+            _MEMO.move_to_end(key)
+            return held.tracks
+    tracks = _build(well, files, schema, sep)
+    with _LOCK:
+        _MEMO[key] = _Entry(signature, tracks)
+        _MEMO.move_to_end(key)
+        _trim()
+    return tracks
+
+
+def invalidate(out_dir: Path | str, well: str) -> None:
+    """Drop one well's entry, so the next :func:`load_well_tracks` reads again.
+
+    The refresh path of an edit calls it after writing the edits file: two writes within one clock tick can leave
+    a file's size and modification time unchanged.
+    """
+    with _LOCK:
+        _MEMO.pop((str(Path(out_dir)), well), None)
+
+
+def clear_memo(keep: str | Path | None = None) -> None:
+    """Drop every entry whose folder is not *keep* (every entry for ``None``)."""
+    with _LOCK:
+        wanted = None if keep is None else str(Path(keep))
+        for key in [k for k in _MEMO if k[0] != wanted]:
+            del _MEMO[key]
+
+
+def take_unreported(out_dir: Path | str, well: str) -> str | None:
+    """A one-line description the first time a well's memo entry is seen stale, unverified or unreadable.
+
+    ``None`` afterwards, so a narrow re-read of the same well says nothing, and ``None`` for a well that is fine.
+    A rebuilt entry (the files changed) speaks again. The line is the well's own sentence of
+    :func:`review.data.track_join.summary`, with one well in it.
+    """
+    from review.data.track_join import summary
+
+    with _LOCK:
+        entry = _MEMO.get((str(Path(out_dir)), well))
+        if entry is None or entry.reported:
+            return None
+        found = problems(entry.tracks)
+        if not found:
+            return None
+        entry.reported = True
+    return summary(
+        [well] if "stale" in found else [],
+        [well] if "unverified" in found else [],
+        [well] if "unreadable" in found else [],
+    )

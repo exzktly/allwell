@@ -23,15 +23,22 @@ centroid does not satisfy. Without it the editor computes each position from the
 
 from __future__ import annotations
 
-import csv
-import json
 import os
-import shutil
 import sys
-import traceback
-from datetime import datetime, timezone
-from pathlib import Path
-from types import SimpleNamespace
+
+# Python puts this script's own folder first on sys.path, and that folder is a feature package of All-Well whose
+# files (``__init__.py``, ``bundle_compute.py``, ...) would shadow modules of the Motile Tracker environment.
+# Remove it before anything else is imported.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:] = [p for p in sys.path if os.path.abspath(p or os.getcwd()) != _HERE]
+
+import csv  # noqa: E402
+import json  # noqa: E402
+import shutil  # noqa: E402
+import traceback  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+from pathlib import Path  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 
 #: The newest ``bundle.json`` ``format_version`` this script can read (``bundle_compute.BUNDLE_FORMAT_VERSION``).
 SUPPORTED_BUNDLE_FORMAT = 1
@@ -52,7 +59,11 @@ EXIT_SELF_CHECK = 4
 
 
 class UsageError(Exception):
-    """The command line is not ``<bundle_dir> [--self-check]``."""
+    """The command line is not ``<bundle_dir> [--self-check]``; ``bundle`` is the one folder it named, if any."""
+
+    def __init__(self, message, bundle=None):
+        super().__init__(message)
+        self.bundle = bundle
 
 
 class BundleError(Exception):
@@ -70,13 +81,17 @@ def parse_args(argv):
     """``(bundle_dir, self_check)`` from ``sys.argv`` style *argv* (the script's own name first)."""
     self_check = False
     folders = []
+    unknown = []
     for arg in list(argv)[1:]:
         if arg == "--self-check":
             self_check = True
         elif arg.startswith("--"):
-            raise UsageError(f"unknown option {arg}")
+            unknown.append(arg)
         else:
             folders.append(arg)
+    known = Path(folders[0]) if len(folders) == 1 else None
+    if unknown:
+        raise UsageError(f"unknown option {unknown[0]}", known)
     if len(folders) != 1:
         raise UsageError("usage: _motile_launcher.py <bundle_dir> [--self-check]")
     return Path(folders[0]), self_check
@@ -175,9 +190,11 @@ def load_bundle(bundle):
         raise BundleError("bundle.json has no format_version")
     if version > SUPPORTED_BUNDLE_FORMAT:
         raise BundleError(f"the bundle is format {version}, newer than this script reads ({SUPPORTED_BUNDLE_FORMAT})")
+    if not isinstance(manifest.get("session"), str) or not manifest["session"]:
+        raise BundleError("bundle.json has no session")
     try:
         rows = read_links_csv(bundle / "links.csv")
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         raise BundleError(f"links.csv cannot be read: {exc}") from exc
     return manifest, rows
 
@@ -189,7 +206,8 @@ def _write_error(bundle, stage, exc) -> Path | None:
     """Write ``launcher_error.json`` into the bundle folder and the traceback to stderr; return the file's path
     or ``None`` when the folder cannot be written (the traceback is on stderr either way)."""
     text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-    message = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
+    first = (str(exc).strip().splitlines() or [""])[0]
+    message = f"{type(exc).__name__}: {first}" if first else type(exc).__name__
     sys.stderr.write(text)
     path = Path(bundle) / "launcher_error.json"
     try:
@@ -217,6 +235,7 @@ def _import_libraries():
     from funtracks.import_export import export_to_geff, import_from_geff
     from funtracks.user_actions import UserDeleteEdge
     from motile_tracker.application_menus.main_app import StartupWidget
+    from napari.utils.notifications import show_error
     from motile_tracker.data_views.views_coordinator.tracks_viewer import TracksViewer
     from qtpy.QtCore import QTimer
     from qtpy.QtWidgets import QPushButton
@@ -224,7 +243,7 @@ def _import_libraries():
     return SimpleNamespace(
         geff=geff, napari=napari, networkx=networkx, np=numpy, tifffile=tifffile,
         export_to_geff=export_to_geff, import_from_geff=import_from_geff, UserDeleteEdge=UserDeleteEdge,
-        StartupWidget=StartupWidget, TracksViewer=TracksViewer, QTimer=QTimer, QPushButton=QPushButton,
+        show_error=show_error, StartupWidget=StartupWidget, TracksViewer=TracksViewer, QTimer=QTimer, QPushButton=QPushButton,
     )
 
 
@@ -258,6 +277,9 @@ def _write_graph(libs, bundle, rows):
 
 def _send_back(libs, bundle, manifest, tracks):
     """Export what the editor holds to ``bundle/returned``; ``done.json`` is written last."""
+    session = manifest.get("session")
+    if not isinstance(session, str) or not session:
+        raise BundleError("bundle.json has no session, so a return could not be matched to it")
     returned = bundle / "returned"
     if returned.exists():
         shutil.rmtree(returned)
@@ -274,7 +296,7 @@ def _send_back(libs, bundle, manifest, tracks):
     os.replace(returned / "segmentation.tif", returned / "labels.tif")
     done = {
         "format_version": DONE_FORMAT_VERSION,
-        "session": manifest.get("session"),
+        "session": session,
         "n_nodes": len(nodes_with_t),
         "n_links": len(edges),
         "labels_dtype": "int32",
@@ -316,7 +338,7 @@ def _check_returned(libs, bundle, manifest, rows, cut):
     return len(sent_pairs)
 
 
-def _self_check(libs, bundle, manifest, rows, tv, button):
+def _self_check(libs, bundle, manifest, rows, tv, button, outcome_error=None):
     """Everything a person does, done without one, to prove the installed libraries against this bundle."""
     editor = tv.tracks.graph_solution
     n_nodes = len(list(editor.node_ids()))
@@ -333,6 +355,8 @@ def _self_check(libs, bundle, manifest, rows, tv, button):
     cut = (target["parent_node_id"], target["node_id"])
     libs.UserDeleteEdge(tv.tracks, cut)
     button.click()
+    if outcome_error is not None and outcome_error():
+        raise SelfCheckFailed("the export failed, see the export error")
     sent = _check_returned(libs, bundle, manifest, rows, cut)
     print(f"self-check ok: nodes {n_nodes}, links sent {sent}, links returned {sent - 1}", flush=True)
 
@@ -355,8 +379,15 @@ def _run_window(libs, bundle, manifest, rows, self_check, progress):
     def on_click():
         try:
             _send_back(libs, bundle, manifest, tv.tracks)
-        except Exception as exc:  # recorded and reported through the exit code; the window is closed below
+        except Exception as exc:  # the window stays open so the person's edits are not lost; see the notes below
             outcome.update(error=exc, stage="export", code=EXIT_ERROR)
+            _write_error(bundle, "export", exc)  # the traceback reaches stderr now, not when the window closes
+            libs.show_error(f"Sending back failed: {type(exc).__name__}: {exc}. Nothing was sent; you can try again.")
+            return
+        outcome.update(error=None, stage=None, code=EXIT_OK)
+        stale = bundle / "launcher_error.json"
+        if stale.exists():
+            stale.unlink()
         viewer.close()
 
     button.clicked.connect(on_click)
@@ -365,9 +396,11 @@ def _run_window(libs, bundle, manifest, rows, self_check, progress):
     if self_check:
         def run_self_check():
             try:
-                _self_check(libs, bundle, manifest, rows, tv, button)
-            except Exception as exc:  # the check's own verdict: reported as stage self-check, exit 4
-                outcome.update(error=exc, stage="self-check", code=EXIT_SELF_CHECK)
+                _self_check(libs, bundle, manifest, rows, tv, button, lambda: outcome["error"])
+            except Exception as exc:  # the check's own verdict: stage self-check, exit 4
+                if outcome["error"] is None:  # an export failure already recorded is the cause, keep it
+                    outcome.update(error=exc, stage="self-check")
+                outcome["code"] = EXIT_SELF_CHECK
                 viewer.close()
 
         libs.QTimer.singleShot(_SELF_CHECK_DELAY_MS, run_self_check)
@@ -386,6 +419,8 @@ def main(argv=None):
         bundle, self_check = parse_args(argv)
     except UsageError as exc:
         sys.stderr.write(f"{exc}\n")
+        if exc.bundle is not None and exc.bundle.is_dir():
+            _write_error(exc.bundle, "bundle", exc)
         return EXIT_BUNDLE
     try:
         manifest, rows = load_bundle(bundle)
@@ -393,7 +428,7 @@ def main(argv=None):
         return _fail(bundle, "bundle", exc, EXIT_BUNDLE)
     try:
         libs = _import_libraries()
-    except ImportError as exc:
+    except Exception as exc:  # not only ImportError: an ABI, pydantic or Qt/GL plugin failure raises at import too
         return _fail(bundle, "import", exc, EXIT_IMPORT)
     progress = {"stage": "build"}
     try:

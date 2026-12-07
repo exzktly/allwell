@@ -56,7 +56,8 @@ def _bundle(tmp_path, *, format_version=1, links=LINKS):
     for name in ("nuclear.tif", "labels.tif"):
         (folder / name).write_bytes(b"")
     (folder / "links.csv").write_text(links, encoding="utf-8")
-    (folder / "bundle.json").write_text(json.dumps({"format_version": format_version}), encoding="utf-8")
+    (folder / "bundle.json").write_text(
+        json.dumps({"format_version": format_version, "session": "a" * 32}), encoding="utf-8")
     return folder
 
 
@@ -131,24 +132,99 @@ def test_a_valid_bundle_without_the_libraries_returns_3_and_names_the_import_sta
     assert error["message"]
 
 
+def _imports(tree):
+    """``(heads, lineno, level, in_function)`` of every import; one inside a module-level ``try`` or ``if`` is not
+    in a function."""
+    found = []
+
+    def walk(node, in_function):
+        for child in ast.iter_child_nodes(node):
+            inside = in_function or isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+            if isinstance(child, ast.Import):
+                found.append(({a.name.split(".")[0] for a in child.names}, child.lineno, 0, inside))
+            elif isinstance(child, ast.ImportFrom):
+                found.append(({(child.module or "").split(".")[0]}, child.lineno, child.level, inside))
+            walk(child, inside)
+
+    walk(tree, False)
+    return found
+
+
+def _import_problems(tree, first_party):
+    problems = []
+    for heads, lineno, level, in_function in _imports(tree):
+        if level > 0:
+            problems.append(f"line {lineno}: a relative import")
+        if heads & first_party:
+            problems.append(f"line {lineno}: first-party {sorted(heads & first_party)}")
+        if not in_function and heads & set(HEAVY):
+            problems.append(f"line {lineno}: module-level {sorted(heads & set(HEAVY))}")
+    return problems
+
+
 def test_the_script_imports_no_first_party_package_and_no_library_at_module_level():
     tree = parse_source(SCRIPT)
     first_party = set(PACKAGE_ROOTS) | {p.stem for p in REPO_ROOT.glob("*.py")}
-    module_level = []
-    inside_functions = []
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
-            heads = {n.split(".")[0] for n in names}
-            assert not heads & first_party, f"line {node.lineno} imports first-party {heads & first_party}"
-            if node in tree.body:
-                module_level.append(heads)
-            else:
-                inside_functions.append(heads)
-    top = set().union(*module_level)
-    assert not top & set(HEAVY), f"module-level imports of {top & set(HEAVY)}"
+    assert _import_problems(tree, first_party) == []
     # the libraries really are imported, inside functions: this is a guard against a check that scans nothing
-    assert {"geff", "napari", "funtracks", "motile_tracker", "qtpy"} <= set().union(*inside_functions)
+    inside = set().union(*(h for h, _l, _v, f in _imports(tree) if f))
+    assert {"geff", "napari", "funtracks", "motile_tracker", "qtpy"} <= inside
+
+
+def test_the_import_guard_sees_a_relative_import_and_a_library_inside_a_module_level_try():
+    tree = ast.parse("try:\n    import numpy\nexcept ImportError:\n    pass\nfrom . import x\n"
+                     "def f():\n    import napari\n")
+    assert _import_problems(tree, {"review"}) == [
+        "line 2: module-level ['numpy']", "line 5: a relative import"]
+
+
+def test_a_folder_with_every_file_but_bundle_json_returns_2(launcher, tmp_path):
+    folder = _bundle(tmp_path)
+    (folder / "bundle.json").unlink()
+    assert launcher.main(["script.py", str(folder)]) == 2
+    error = json.loads((folder / "launcher_error.json").read_text(encoding="utf-8"))
+    assert error["stage"] == "bundle"
+    assert error["message"].endswith("the bundle has no bundle.json")
+
+
+def test_a_short_links_row_returns_2_not_a_traceback(launcher, tmp_path):
+    folder = _bundle(tmp_path, links=HEADER + "\n11,0,10.5\n")
+    assert launcher.main(["script.py", str(folder)]) == 2
+    error = json.loads((folder / "launcher_error.json").read_text(encoding="utf-8"))
+    assert error["stage"] == "bundle"
+    assert error["message"].startswith("BundleError: links.csv cannot be read")
+
+
+def test_a_bundle_with_no_session_returns_2(launcher, tmp_path):
+    folder = _bundle(tmp_path)
+    (folder / "bundle.json").write_text(json.dumps({"format_version": 1}), encoding="utf-8")
+    assert launcher.main(["script.py", str(folder)]) == 2
+    error = json.loads((folder / "launcher_error.json").read_text(encoding="utf-8"))
+    assert error["message"].endswith("bundle.json has no session")
+
+
+def test_an_unknown_option_with_a_valid_folder_writes_an_error_file(launcher, tmp_path):
+    folder = _bundle(tmp_path)
+    assert launcher.main(["script.py", str(folder), "--selfcheck"]) == 2
+    error = json.loads((folder / "launcher_error.json").read_text(encoding="utf-8"))
+    assert error["stage"] == "bundle"
+    assert error["message"] == "UsageError: unknown option --selfcheck"
+
+
+def test_the_script_folder_is_not_on_sys_path_when_it_imports(tmp_path):
+    """A decoy ``csv.py`` beside the script would shadow the standard library if the folder stayed on sys.path[0]."""
+    import shutil
+    import subprocess
+
+    folder = tmp_path / "scripts"
+    folder.mkdir()
+    shutil.copy(SCRIPT, folder / "_motile_launcher.py")
+    (folder / "csv.py").write_text("raise ImportError('the script folder is on sys.path')\n", encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(folder / "_motile_launcher.py"), str(tmp_path / "no_such_bundle")],
+        capture_output=True, text=True, timeout=60)
+    assert result.returncode == 2, result.stderr
+    assert "the script folder is on sys.path" not in result.stderr
 
 
 def test_the_editor_import_is_given_no_positions():

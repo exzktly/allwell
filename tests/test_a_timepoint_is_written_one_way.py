@@ -39,6 +39,8 @@ EXEMPT = {
         "writes the filename token a timepoint is stored under, in the dataset's own format",
     "datasets/concatenate/concatenate_compute.py::format_gap": "a gap between datasets, a duration (\"2h 30m\")",
     "datasets/watch_folder/worker.py::_watch": "how long the watch waited, a duration",
+    "review/features/tracking/caption_compute.py::length_text":
+        "the shortest track's length, a duration (\"2.0 h\"), not a timepoint",
     "review/features/stats/_report.py::dunnett_lines": "a t-test's statistic (\"t = 2.1043\"), not a timepoint",
 }
 

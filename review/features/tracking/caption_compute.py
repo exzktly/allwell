@@ -14,6 +14,7 @@ The functions take the wells' statuses as ``{well: (kind, reason)}``-like object
 from __future__ import annotations
 
 from dataclasses import dataclass
+from util.timepoint import hours_label
 
 #: How many left-out wells the notice spells out before it says how many more there are.
 NOTICE_WELLS = 5
@@ -197,7 +198,7 @@ def traces_caption(counts: dict, *, cover: Coverage | None, group_sizes: list[in
 def traces_status(cover: Coverage, *, timepoints: int, hours: float | None, tracks: int, lineages: int) -> str:
     """The Traces status line: the wells clause (:func:`wells_clause`), the timepoints and the hours they span (frames
     when the hours are unknown), the tracks and lineages, and the hint that a click follows a cell."""
-    span = (f"{plural(timepoints, 'timepoint')}, 0 to {round(hours, 1):g} h" if hours is not None
+    span = (f"{plural(timepoints, 'timepoint')}, 0 to {hours_label(round(hours, 1))}" if hours is not None
             else plural(timepoints, "frame"))
     return " · ".join([wells_clause(cover), span, f"{plural(tracks, 'track')} in {plural(lineages, 'lineage')}",
                        "Click a line to follow that cell"])

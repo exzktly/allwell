@@ -8,6 +8,7 @@ sidecar with an image suffix, a ``__MACOSX/`` member, a directory entry, a secon
 from __future__ import annotations
 
 import io
+import sys
 import zipfile
 
 import numpy as np
@@ -1171,9 +1172,20 @@ def test_fetch_weights_command_exits_1_on_any_failure(weights, stand_in, capsys,
     assert "OSError: no network" in capsys.readouterr().err
 
 
-def test_the_self_test_flag_fails_loudly_until_it_is_built(capsys):
-    assert trk.main(["--self_test"]) == 1
-    assert "the tracking self-test is not built yet" in capsys.readouterr().err
+def test_the_self_test_flag_runs_the_self_test_and_no_longer_says_it_is_not_built(monkeypatch, tmp_path, capsys):
+    """A4's stub failed with "not built yet"; B8's command links, prints a line per mode and writes the marker."""
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    monkeypatch.setattr(trk, "link_stack", _nearest_centroid_linker)
+    monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "0.5.3", "motile": "0.4.0", "torch": "2.4.1"})
+    assert trk.main(["--self_test"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == ["self-test greedy: ok", "self-test ilp: ok"]
+    assert "not built yet" not in captured.err
+    import json
+
+    marker = json.loads((tmp_path / trk.SELFTEST_MARKER_NAME).read_text())
+    assert marker["result"] == "ok" and marker["device"] == "cpu"
+    assert marker["versions"] == {"trackastra": "0.5.3", "motile": "0.4.0", "torch": "2.4.1"}
 
 
 def test_an_unknown_flag_is_argparse_s_exit_2():
@@ -1745,8 +1757,8 @@ def linker(weights, monkeypatch):
     cuda = [False]
 
     class Model:
-        def track(self, images, labels, mode="greedy"):
-            tracks.append((images, labels, mode))
+        def track(self, images, labels, mode="greedy", progbar_class=None):
+            tracks.append((images, labels, mode, progbar_class))
             graph = FakeGraph(
                 {1: {"time": 0, "label": 3, "weight": 1}, 2: {"time": 1, "label": 8, "weight": 1}},
                 [(1, 2, {"weight": 0.75})],
@@ -2082,3 +2094,542 @@ def test_the_real_linker_passes_the_self_test():
     except trk.TrackingUnavailable as err:
         pytest.skip(str(err))
     assert trk.self_test() == {"greedy": "ok", "ilp": "ok"}
+
+
+# ---- B8: the command for one well, its exit codes, its progress lines, and the self-test and fetch commands ----------
+
+from tests import _track_well_fixture as wf  # noqa: E402
+
+
+TOO_BIG_ID_SENTENCE = "field 1 has a nucleus id of 1000000, above the 999999 an exported id can hold"
+
+
+def _stub_run(monkeypatch):
+    return wf.install_stubs(monkeypatch)
+
+
+def _run(tmp_path, *extra, well_dir="well", tracks="tracks", **build):
+    """Build the well under *well_dir* and run ``main`` on it; returns ``(exit code, tracks dir)``."""
+    in_zip, out_zip = wf.build_well(tmp_path / well_dir, **build)
+    tracks_dir = tmp_path / tracks
+    return trk.main(wf.argv(in_zip, out_zip, tracks_dir, *extra)), tracks_dir
+
+
+def _links_of(tracks_dir) -> pd.DataFrame:
+    return tt.read_links(tt.links_path(tracks_dir, wf.WELL))
+
+
+def _record_of(tracks_dir) -> dict:
+    return tt.read_record(tt.record_path(tracks_dir, wf.WELL))
+
+
+def _bytes_of(tracks_dir) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in sorted(tracks_dir.iterdir())}
+
+
+def test_the_three_files_are_written_and_read_back(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    code, tracks_dir = _run(tmp_path)
+    assert code == 0
+    assert sorted(p.name for p in tracks_dir.iterdir()) == ["A01_links.csv.gz", "A01_record.json", "A01_tracks.csv.gz"]
+    links = _links_of(tracks_dir)
+    assert len(links) == 3 * 6 + 3 * 5  # one row per mask of both fields
+    by_cell = {(r.fov, r.timepoint, int(r.nucleus_id)): int(r.track_id) for r in links.itertuples()}
+    assert by_cell[("1", "T1", 2)] == 2 and by_cell[("1", "T6", 3)] == 3
+    assert by_cell[("2", "T1", 1)] == 4 and by_cell[("2", "T3", 1)] == 4
+    assert by_cell[("2", "T5", 1)] == 7 and by_cell[("2", "T6", 3)] == 9  # after the gap, a new track each
+    record = _record_of(tracks_dir)
+    assert record["fields"]["2"]["status"] == "tracked"
+    assert record["fields"]["2"]["tiling"] is None
+    assert record["fields"]["2"]["gaps"] == ["T4"]
+    assert record["fields"]["2"]["timepoints"] == ["T1", "T2", "T3", "T5", "T6"]
+    assert record["timepoints"] == list(wf.WELL_TIMEPOINTS)
+    assert linker.fields_linked() == [10, 12, 12]  # field 1 in one run; field 2 in two, never across T4
+
+
+def test_the_record_holds_what_the_step_was_asked_and_what_it_found(tmp_path, monkeypatch):
+    _stub_run(monkeypatch)
+    code, tracks_dir = _run(tmp_path, "--mode", "ilp", "--model", "ctc", "--interval_min", "7.5")
+    assert code == 0
+    record = _record_of(tracks_dir)
+    assert record["provenance"] == {
+        "mode": "ilp", "model": "ctc", "drift_correction": False, "weights_hash": "0123456789abcdef0123",
+        "trackastra_version": "0.5.3", "frame_interval_min": 7.5, "nuclear_token": "DAPI",
+    }
+    assert record["parameters"] == {
+        "edge_margin_px": 15, "tile_max_cells": 400, "node_id_base": 1_000_000,
+        "drift_sign": "corrected = raw + drift", "filename_schema": wf.SCHEMA, "filename_sep": "_",
+    }
+    entry = record["fields"]["1"]
+    assert entry["shape_px"] == [48, 48] and entry["n_cells"] == 18 and entry["n_unlinked"] == 0
+    assert entry["drift"]["T3"] == [0.0, 0.0] and entry["drift_not_estimated"] == []
+    assert entry["n_two_parent_conflicts"] == 0 and entry["n_cells_shifted_out"] == 0 and entry["reason"] is None
+    digests = tt.field_digests(tmp_path / "well" / "A01_out.zip", schema=wf.SCHEMA, sep="_")
+    assert entry["labels_digest"] == digests["1"]
+
+
+def test_the_printed_lines_are_the_two_formats(tmp_path, monkeypatch, capsys):
+    _stub_run(monkeypatch)
+    code, _ = _run(tmp_path)
+    assert code == 0
+    assert capsys.readouterr().out.splitlines() == [
+        trk.PROGRESS_FIELD.format(well="A01", i=1, n=2),
+        trk.PROGRESS_FIELD.format(well="A01", i=2, n=2),
+        trk.PROGRESS_DONE.format(well="A01", k=2, n=2),
+    ]
+    assert trk.PROGRESS_FIELD == "Well {well}: tracking field {i} of {n}"
+    assert trk.PROGRESS_DONE == "Well {well}: tracked {k} of {n} fields"
+
+
+def test_what_the_linker_prints_does_not_reach_standard_output(tmp_path, monkeypatch, capsys):
+    import logging
+
+    linker = _stub_run(monkeypatch)
+    root = logging.getLogger()
+    handler = logging.StreamHandler(sys.stdout)  # what a library's basicConfig can leave behind, aimed at stdout
+    before_level = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
+
+    def noisy(images, labels, **kwargs):
+        print("already downloaded, skipping.")
+        logging.getLogger("trackastra").info("INFO from the linker")
+        return linker(images, labels, **kwargs)
+
+    monkeypatch.setattr(trk, "link_stack", noisy)
+    real_stdout = sys.stdout
+    try:
+        code, _ = _run(tmp_path)
+        assert sys.stdout is real_stdout and handler.stream is real_stdout  # both put back
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(before_level)
+    assert code == 0
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        "Well A01: tracking field 1 of 2", "Well A01: tracking field 2 of 2", "Well A01: tracked 2 of 2 fields",
+    ]
+    assert captured.err.count("already downloaded, skipping.") == 3  # one per call, all on stderr
+    assert "INFO from the linker" in captured.err
+
+
+def test_standard_output_is_restored_when_the_linker_raises(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    linker.raises[10] = RuntimeError("boom")
+    real_stdout = sys.stdout
+    code, _ = _run(tmp_path)
+    assert code == 0 and sys.stdout is real_stdout
+
+
+def test_link_stack_gives_trackastra_a_progress_bar_that_draws_nothing(weights, linker):
+    _constructions, tracks, _cuda = linker
+    trk.link_stack(np.zeros((2, 4, 4), np.float32), np.zeros((2, 4, 4), np.int32), mode="greedy",
+                   model="general_2d", device="cpu")
+    bar = tracks[0][3]
+    assert bar is trk.NoProgress
+    assert list(bar([1, 2, 3], desc="x", total=3)) == [1, 2, 3]
+    with bar(total=2) as shown:
+        assert shown.update(1) is None and shown.set_postfix(loss=0.5) is None and shown.close() is None
+
+
+def test_a_second_run_with_nothing_changed_links_nothing(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    _, tracks_dir = _run(tmp_path)
+    first = _bytes_of(tracks_dir)
+    assert len(linker.calls) == 3
+    code, _ = _run(tmp_path)
+    assert code == 0
+    assert len(linker.calls) == 3  # unchanged: the second run linked nothing
+    assert _bytes_of(tracks_dir) == first
+
+
+def _changed_field_one() -> dict:
+    return {("1", "T3"): wf.discs("1", "T3", extra=((4, 44, 40),))}  # a fourth disc that exists at T3 only
+
+
+def test_changing_one_field_s_labels_relinks_that_field_only(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    _, tracks_dir = _run(tmp_path)
+    before = _links_of(tracks_dir)
+    stored = ["fov", "timepoint", "nucleus_id", "prev_timepoint", "prev_nucleus_id", "corrected_row_px",
+              "corrected_col_px"]
+    linker.calls.clear()
+    code, _ = _run(tmp_path, changed=_changed_field_one())
+    assert code == 0
+    assert linker.fields_linked() == [10]  # field 1's run only
+    after = _links_of(tracks_dir)
+    assert len(after) == len(before) + 1
+    field_two_before = before[before["fov"] == "2"][stored].reset_index(drop=True)
+    field_two_after = after[after["fov"] == "2"][stored].reset_index(drop=True)
+    pd.testing.assert_frame_equal(field_two_after, field_two_before)
+
+
+def test_changing_the_mode_relinks_everything(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    _run(tmp_path)
+    linker.calls.clear()
+    _, tracks_dir = _run(tmp_path, "--mode", "greedy_nodiv")
+    assert linker.fields_linked() == [10, 12, 12]
+    assert {call[2] for call in linker.calls} == {"greedy_nodiv"}
+    assert _record_of(tracks_dir)["provenance"]["mode"] == "greedy_nodiv"
+
+
+def test_carried_and_new_fields_are_numbered_as_one_well(tmp_path, monkeypatch):
+    _stub_run(monkeypatch)
+    _run(tmp_path)
+    _, tracks_dir = _run(tmp_path, changed=_changed_field_one())  # field 1 gains a track, field 2 is carried
+    links = _links_of(tracks_dir)
+    ids = {fov: sorted(set(g["track_id"])) for fov, g in links.groupby("fov")}
+    assert ids == {"1": [1, 2, 3, 4], "2": [5, 6, 7, 8, 9, 10]}  # field 2's ids moved up by one, none shared
+    _, fresh_dir = _run(tmp_path, tracks="fresh", changed=_changed_field_one())
+    pd.testing.assert_frame_equal(links, _links_of(fresh_dir))
+    assert _bytes_of(tracks_dir) == _bytes_of(fresh_dir)
+
+
+def test_a_field_that_raises_is_failed_and_the_well_goes_on(tmp_path, monkeypatch, capsys):
+    linker = _stub_run(monkeypatch)
+    linker.raises[10] = ValueError("boom")
+    code, tracks_dir = _run(tmp_path)
+    assert code == 0
+    record = _record_of(tracks_dir)
+    assert record["fields"]["1"]["status"] == "failed"
+    assert record["fields"]["1"]["reason"] == "ValueError: boom"
+    assert record["fields"]["1"]["n_cells"] == 0 and record["fields"]["1"]["labels_digest"] is not None
+    assert record["fields"]["2"]["status"] == "tracked"
+    assert set(_links_of(tracks_dir)["fov"]) == {"2"}
+    captured = capsys.readouterr()
+    assert "Traceback" in captured.err and "ValueError: boom" in captured.err  # the traceback is in the log
+    assert captured.out.splitlines()[-1] == "Well A01: tracked 1 of 2 fields"
+
+
+def _skipped_entry(fov: str, reason: str, digest: str) -> dict:
+    return {
+        "status": "skipped", "reason": reason, "timepoints": list(wf.FIELD_TIMEPOINTS[fov]), "gaps": [],
+        "shape_px": None, "drift": {}, "drift_not_estimated": [], "tiling": None, "n_cells": 0, "n_unlinked": 0,
+        "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": digest,
+    }
+
+
+def test_missing_weights_write_a_skipped_record_and_exit_3(tmp_path, monkeypatch, capsys):
+    _stub_run(monkeypatch)
+    _run(tmp_path)  # tables from an earlier run are removed by the skipped record
+    message = "weights for general_2d are not on this host: run Bootstrap"
+
+    def unavailable(model):
+        raise trk.TrackingUnavailable(message)
+
+    monkeypatch.setattr(trk, "weights_hash", unavailable)
+    capsys.readouterr()
+    code, tracks_dir = _run(tmp_path)
+    assert code == 3
+    record = _record_of(tracks_dir)
+    digests = tt.field_digests(tmp_path / "well" / "A01_out.zip", schema=wf.SCHEMA, sep="_")
+    assert record["fields"] == {fov: _skipped_entry(fov, message, digests[fov]) for fov in ("1", "2")}
+    assert record["provenance"]["weights_hash"] is None
+    assert not tt.links_path(tracks_dir, wf.WELL).exists() and not tt.tracks_path(tracks_dir, wf.WELL).exists()
+    assert capsys.readouterr().out.splitlines() == ["Well A01: tracked 0 of 2 fields"]
+
+
+def test_a_linker_that_is_unavailable_ends_the_well_with_every_field_skipped(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    message = "the tracking environment cannot import torch: run Bootstrap"
+    linker.raises[12] = trk.TrackingUnavailable(message)  # field 1 links first, field 2 finds no torch
+    code, tracks_dir = _run(tmp_path)
+    assert code == 3
+    record = _record_of(tracks_dir)
+    assert {fov: (e["status"], e["reason"]) for fov, e in record["fields"].items()} == {
+        "1": ("skipped", message), "2": ("skipped", message)}  # field 1, already linked, is skipped too
+    assert record["provenance"]["weights_hash"] == "0123456789abcdef0123"
+    assert not tt.links_path(tracks_dir, wf.WELL).exists()
+
+
+def test_tile_max_cells_reaches_the_key_and_the_record(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    seen: list[int] = []
+    real = trk.track_field
+
+    def spy(stacks, well_timepoints, **kwargs):
+        seen.append(kwargs["max_cells"])
+        return real(stacks, well_timepoints, **kwargs)
+
+    monkeypatch.setattr(trk, "track_field", spy)
+    _, tracks_dir = _run(tmp_path, "--tile_max_cells", "5000")
+    assert _record_of(tracks_dir)["parameters"]["tile_max_cells"] == 5000 and seen == [5000, 5000]
+    linker.calls.clear()
+    seen.clear()
+    _, tracks_dir = _run(tmp_path, "--tile_max_cells", "4000")
+    assert linker.fields_linked() == [10, 12, 12]  # every field again
+    assert _record_of(tracks_dir)["parameters"]["tile_max_cells"] == 4000 and seen == [4000, 4000]
+    linker.calls.clear()
+    _run(tmp_path, "--tile_max_cells", "4000")
+    assert linker.calls == []  # the same value, nothing to do
+
+
+def test_a_field_with_an_id_over_the_base_is_failed_with_the_sentence(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    big = wf.discs("1", "T2", extra=((1_000_000, 44, 40),), dtype=np.uint32)
+    code, tracks_dir = _run(tmp_path, changed={("1", "T2"): big})
+    assert code == 0
+    record = _record_of(tracks_dir)
+    assert record["fields"]["1"]["status"] == "failed"
+    assert record["fields"]["1"]["reason"] == TOO_BIG_ID_SENTENCE
+    assert 10 not in linker.fields_linked()  # the linker never saw field 1
+    assert record["fields"]["2"]["status"] == "tracked" and set(_links_of(tracks_dir)["fov"]) == {"2"}
+
+
+def test_every_field_skipped_for_memory_exits_3(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+
+    def too_big(*args, **kwargs):
+        raise trk.FieldSkipped("the field's stacks need 9.0 GB and the limit here is 4.0 GB (ALLWELL_TRACK_MAX_STACK_GB)")
+
+    monkeypatch.setattr(trk, "read_field_stacks", too_big)
+    code, tracks_dir = _run(tmp_path)
+    assert code == 3 and linker.calls == []
+    record = _record_of(tracks_dir)
+    assert [e["status"] for e in record["fields"].values()] == ["skipped", "skipped"]
+    assert record["fields"]["1"]["reason"].startswith("the field's stacks need 9.0 GB")
+    assert record["fields"]["1"]["labels_digest"] is not None and record["fields"]["1"]["timepoints"][0] == "T1"
+    assert not tt.links_path(tracks_dir, wf.WELL).exists()
+
+
+def test_a_skipped_field_beside_a_tracked_one_still_exits_0(tmp_path, monkeypatch):
+    _stub_run(monkeypatch)
+    real = trk.read_field_stacks
+
+    def skip_field_one(in_zip, out_zip, frames, fov, **kwargs):
+        if fov == "1":
+            raise trk.FieldSkipped("too dense to tile")
+        return real(in_zip, out_zip, frames, fov, **kwargs)
+
+    monkeypatch.setattr(trk, "read_field_stacks", skip_field_one)
+    code, tracks_dir = _run(tmp_path)
+    assert code == 0
+    assert [e["status"] for e in _record_of(tracks_dir)["fields"].values()] == ["skipped", "tracked"]
+
+
+def test_an_unreadable_old_record_is_replaced(tmp_path, monkeypatch, capsys):
+    linker = _stub_run(monkeypatch)
+    _, tracks_dir = _run(tmp_path)
+    tt.record_path(tracks_dir, wf.WELL).write_text("{ not json")
+    linker.calls.clear()
+    code, _ = _run(tmp_path)
+    assert code == 0
+    assert linker.fields_linked() == [10, 12, 12]  # the well is tracked whole
+    assert _record_of(tracks_dir)["fields"]["1"]["status"] == "tracked"
+    assert "the earlier record A01_record.json is not used and will be replaced" in capsys.readouterr().err
+
+
+def test_a_record_whose_links_file_is_gone_is_tracked_whole(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    _, tracks_dir = _run(tmp_path)
+    tt.links_path(tracks_dir, wf.WELL).unlink()
+    linker.calls.clear()
+    code, _ = _run(tmp_path)
+    assert code == 0 and linker.fields_linked() == [10, 12, 12]
+    assert len(_links_of(tracks_dir)) == 33
+
+
+def test_the_edits_file_is_never_touched(tmp_path, monkeypatch):
+    _stub_run(monkeypatch)
+    tracks_dir = tmp_path / "tracks"
+    tracks_dir.mkdir()
+    edits = tt.edits_path(tracks_dir, wf.WELL)
+    edits.write_bytes(b'{"format_version": 1, "ops": []}')
+    code, _ = _run(tmp_path)
+    assert code == 0 and edits.read_bytes() == b'{"format_version": 1, "ops": []}'
+
+
+def test_the_exchange_callable_is_given_its_path_the_links_and_the_record(tmp_path, monkeypatch):
+    _stub_run(monkeypatch)
+    in_zip, out_zip = wf.build_well(tmp_path / "well")
+    seen = {}
+
+    def exchange(path, *, well, links, record):
+        seen.update(path=path, well=well, rows=len(links), status=record["fields"]["1"]["status"])
+        path.write_bytes(b"zip")
+
+    record = trk.track_well(
+        in_zip=in_zip, out_zip=out_zip, tracks_dir=tmp_path / "tracks", well=wf.WELL, schema=wf.SCHEMA, sep="_",
+        nuclear_token=wf.TOKEN, mode="greedy", model="general_2d", drift_correction=False, interval_min=None,
+        exchange=exchange,
+    )
+    assert seen == {"path": tt.exchange_path(tmp_path / "tracks", wf.WELL), "well": "A01", "rows": 33,
+                    "status": "tracked"}
+    assert record["fields"]["1"]["status"] == "tracked"
+
+
+def test_an_archive_that_cannot_be_opened_exits_1_before_anything_is_written(tmp_path, monkeypatch, capsys):
+    _stub_run(monkeypatch)
+    in_zip, out_zip = wf.build_well(tmp_path / "well")
+    out_zip.write_bytes(b"not a zip")
+    assert trk.main(wf.argv(in_zip, out_zip, tmp_path / "tracks")) == 1
+    assert "TrackFormatError" in capsys.readouterr().err
+    assert not (tmp_path / "tracks").exists()
+
+
+def test_a_missing_required_flag_is_argparse_s_error(capsys):
+    with pytest.raises(SystemExit) as err:
+        trk.main(["--in_zip", "x.zip", "--well", "A01"])
+    assert err.value.code == 2
+    assert "the following arguments are required: --out_zip, --tracks_dir" in capsys.readouterr().err
+
+
+def test_a_tile_limit_below_one_is_argparse_s_error():
+    with pytest.raises(SystemExit) as err:
+        trk.build_parser().parse_args(["--tile_max_cells", "0"])
+    assert err.value.code == 2
+
+
+def test_the_flags_have_the_documented_defaults_and_choices():
+    parser = trk.build_parser()
+    args = parser.parse_args([])
+    assert (args.mode, args.model, args.device, args.tile_max_cells, args.no_drift, args.interval_min) == (
+        "greedy", "general_2d", "auto", tt.TILE_MAX_CELLS, False, None)
+    actions = {a.dest: a for a in parser._actions}
+    assert tuple(actions["mode"].choices) == trk.MODES == ("greedy", "greedy_nodiv", "ilp")
+    assert tuple(actions["model"].choices) == trk.MODELS and tuple(actions["device"].choices) == trk.DEVICES
+
+
+def test_no_link_crosses_a_gap(monkeypatch):
+    """Through ``track_field``: cells at T5 sit exactly where the cells of T3 were, so a linker that was handed
+    T3 and T5 side by side would join them; it is handed each run on its own."""
+    well = list(wf.WELL_TIMEPOINTS)
+    timepoints = ("T1", "T2", "T3", "T5", "T6")
+    labels = np.zeros((5, 48, 48), np.int32)
+    for k, row in enumerate((10, 24, 38)):
+        for t, col in enumerate((10, 12, 14, 14, 16)):  # T5 repeats T3's place
+            labels[t, row - 3 : row + 4, col - 3 : col + 4] = k + 1
+    stacks = trk.FieldStacks(fov="1", timepoints=timepoints, labels=labels, images=labels.astype(np.uint16),
+                             shape_px=(48, 48))
+    linker = wf.Linker()
+    monkeypatch.setattr(trk, "link_stack", linker)
+    links, entry = trk.track_field(stacks, well, mode="greedy", model="general_2d", drift_correction=False)
+    assert [call[1] for call in linker.calls] == [3, 2]  # a run of three frames and a run of two
+    t5 = links[links["timepoint"] == "T5"]
+    assert len(t5) == 3 and t5["prev_timepoint"].isna().all() and t5["prev_nucleus_id"].isna().all()
+    t6 = links[links["timepoint"] == "T6"]
+    assert sorted(t6["prev_timepoint"]) == ["T5", "T5", "T5"]
+    assert entry["gaps"] == ["T4"] and entry["n_unlinked"] == 0
+    assert tt.node_id(well.index("T5"), 1) == 4_000_001 and tt.node_id(well.index("T6"), 1) == 5_000_001
+
+
+def test_a_dense_field_is_tiled_and_the_grid_is_recorded(monkeypatch):
+    """Ten discs a frame on a 128 x 300 field with a limit of 6: a 1 x 2 grid whose windows hold five each."""
+    shape = (128, 300)
+    labels = np.zeros((3, *shape), np.int32)
+    for t in range(3):
+        for k in range(5):
+            for side, base in ((0, 30), (1, 240)):  # two clusters, far apart
+                row, col = 15 + 22 * k, base + t
+                labels[t, row - 3 : row + 4, col - 3 : col + 4] = 1 + k + 5 * side
+    stacks = trk.FieldStacks(fov="1", timepoints=("T1", "T2", "T3"), labels=labels, images=labels.astype(np.uint16),
+                             shape_px=shape)
+    seen: list[tuple] = []
+
+    def nearest(images, labs, *, mode, model, device="auto"):
+        seen.append((tuple(images.shape), tuple(labs.shape)))
+        return wf.Linker()(images, labs, mode=mode, model=model, device=device)
+
+    monkeypatch.setattr(trk, "link_stack", nearest)
+    links, entry = trk.track_field(stacks, ["T1", "T2", "T3"], mode="greedy", model="general_2d",
+                                   drift_correction=False, max_cells=6)
+    assert entry["tiling"] == {"rows": 1, "cols": 2, "overlap_px": 64}
+    assert seen == [((3, 128, 214), (3, 128, 214)), ((3, 128, 214), (3, 128, 214))]  # two windows of 214 columns
+    assert len(links) == 30 and entry["n_cells"] == 30 and entry["n_unlinked"] == 0
+    assert entry["n_two_parent_conflicts"] == 0
+    assert links["prev_nucleus_id"].notna().sum() == 20  # every cell but the first frame's, once
+
+
+def test_a_field_with_no_cell_is_skipped_not_tracked_empty():
+    labels = np.zeros((2, 8, 8), np.int32)
+    stacks = trk.FieldStacks(fov="1", timepoints=("T1", "T2"), labels=labels, images=labels.astype(np.uint16),
+                             shape_px=(8, 8))
+    with pytest.raises(trk.FieldSkipped, match="field '1' has no cell in any of its frames"):
+        trk.track_field(stacks, ["T1", "T2"], mode="greedy", model="general_2d", drift_correction=False)
+
+
+def test_drift_is_removed_before_linking_and_added_back_to_the_recorded_position(tmp_path, monkeypatch):
+    """Cells that do not move, seen by a camera that does: the linker sees them still, the recorded position is the
+    raw centroid plus the drift (so equal across frames), and the record holds the drift itself."""
+    seen: list[np.ndarray] = []
+
+    def spy(images, labels, *, mode, model, device="auto"):
+        seen.append(labels.copy())
+        return wf.Linker()(images, labels, mode=mode, model=model, device=device)
+
+    wf.install_stubs(monkeypatch)
+    monkeypatch.setattr(trk, "link_stack", spy)
+    drifting = {}
+    for fov, timepoints in wf.FIELD_TIMEPOINTS.items():
+        for tp in timepoints:
+            step = wf.WELL_TIMEPOINTS.index(tp)
+            drifting[(fov, tp)] = np.roll(wf.discs(fov, "T1"), (0, 3 * step), axis=(0, 1))
+    in_zip, out_zip = wf.build_well(tmp_path / "well", changed=drifting)
+    tracks_dir = tmp_path / "tracks"
+    argv = [a for a in wf.argv(in_zip, out_zip, tracks_dir) if a != "--no_drift"]
+    assert trk.main(argv) == 0
+    drift = _record_of(tracks_dir)["fields"]["1"]["drift"]
+    assert [round(drift[tp][1]) for tp in wf.WELL_TIMEPOINTS] == [0, -3, -6, -9, -12, -15]
+    assert all(abs(drift[tp][0]) < 0.5 for tp in wf.WELL_TIMEPOINTS)
+    first = seen[0]
+    assert all(np.array_equal(first[0], first[t]) for t in range(1, first.shape[0]))  # the linker saw them still
+    links = _links_of(tracks_dir)
+    cell = links[(links["fov"] == "1") & (links["nucleus_id"] == 1)].set_index("timepoint")
+    assert [round(cell.loc[tp, "corrected_col_px"]) for tp in wf.WELL_TIMEPOINTS] == [10] * 6  # raw + drift
+    assert cell["prev_timepoint"].notna().sum() == 5
+
+
+def test_the_self_test_command_exits_1_and_leaves_no_marker(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    marker = tmp_path / trk.SELFTEST_MARKER_NAME
+    marker.write_text('{"result": "ok"}')  # a marker from an earlier, passing run
+
+    def broken(images, labels, *, mode, model, device="auto"):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(trk, "link_stack", broken)
+    assert trk.main(["--self_test"]) == 1
+    assert not marker.exists()
+    assert capsys.readouterr().out.splitlines() == ["self-test greedy: RuntimeError: boom",
+                                                    "self-test ilp: RuntimeError: boom"]
+
+
+def test_the_self_test_command_removes_the_marker_before_linking(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    marker = tmp_path / trk.SELFTEST_MARKER_NAME
+    marker.write_text('{"result": "ok"}')
+    gone_at_link = []
+
+    def killed_here(images, labels, *, mode, model, device="auto"):
+        gone_at_link.append(not marker.exists())  # a process killed now would leave no marker behind
+        return _nearest_centroid_linker(images, labels, mode=mode, model=model, device=device)
+
+    monkeypatch.setattr(trk, "link_stack", killed_here)
+    monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "", "motile": "", "torch": ""})
+    assert trk.main(["--self_test"]) == 0
+    assert gone_at_link == [True, True]
+    assert marker.exists()  # and the passing run wrote a new one
+
+
+def test_the_self_test_command_exits_1_when_a_mode_pairs_wrongly(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+
+    def by_label(images, labels, *, mode, model, device="auto"):
+        return edges([(0, k, 1, k, 1.0) for k in range(1, 7)])
+
+    monkeypatch.setattr(trk, "link_stack", by_label)
+    assert trk.main(["--self_test"]) == 1
+    assert "self-test greedy: wrong pairing:" in capsys.readouterr().out
+    assert not (tmp_path / trk.SELFTEST_MARKER_NAME).exists()
+
+
+def test_fetch_weights_command_prints_an_unavailable_host_and_exits_1(monkeypatch, capsys):
+    def unavailable(models=trk.MODELS):
+        raise trk.TrackingUnavailable("the tracking environment cannot import trackastra: run Bootstrap")
+
+    monkeypatch.setattr(trk, "fetch_weights", unavailable)
+    assert trk.main(["--fetch_weights"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "TrackingUnavailable: the tracking environment cannot import trackastra: run Bootstrap\n"
+    assert captured.out == ""

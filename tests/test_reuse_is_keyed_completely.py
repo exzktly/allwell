@@ -484,6 +484,9 @@ DECISION_SITES = {
     "services/remote_reuse.py::reattach_output_dir": "run_journal.stored_remote_address",
     "services/remote_batch_resume.py::reattach_output_dir": "run_journal.stored_remote_address",
     "services/run_journal.py::stored_remote_addresses": "run_journal.stored_remote_address",
+    # The tracking step leaves a field's tracks alone when they are what this run would make again; the seven keys
+    # of the primitive are exercised below, and the two checks `track_well` adds beside it by driving `track_well`.
+    "pipeline/tracking.py::track_well": "track_tables.field_is_current",
 }
 
 #: Sites that call a reuse primitive and reuse nothing themselves, each with what it does instead.
@@ -1797,9 +1800,10 @@ def test_a_remote_reuse_decision_declines_when_one_key_changes(tmp_path, monkeyp
 
 # ── a well's tracks ─────────────────────────────────────────────────────────
 #
-# `field_is_current` is the step's decision to leave a field's tracks alone. It has no caller yet (the step that
-# calls it, and its DECISION_SITES entry, arrive together), so these drive the primitive directly: each of the seven
-# keys alone, against a record that is current.
+# `field_is_current` is the step's decision to leave a field's tracks alone; its one caller is
+# `pipeline/tracking.py::track_well`. The first group drives the primitive directly: each of the seven keys alone,
+# against a record that is current. The last two tests drive `track_well` itself, for the two further checks it makes
+# before it takes a field's stored rows (the record's format and the field's gaps).
 
 _TRACK_KEY = "track_tables.field_is_current"
 _TRACK_BASE = dict(labels_digest="d" * 20, mode="ilp", model="ctc", weights_hash="abc123",
@@ -1870,3 +1874,43 @@ def test_the_tracking_roster_names_every_key_the_decision_takes():
     assert keyed == set(REUSE_CONTRACTS[_TRACK_KEY]), (
         f"the decision takes {sorted(keyed)} but the roster names {sorted(REUSE_CONTRACTS[_TRACK_KEY])}. Every key "
         f"needs its written reason beside it.")
+
+
+# ``track_well`` adds two checks of its own beside the primitive's seven keys, and neither can be a parameter of
+# ``field_is_current`` (the roster above holds its signature to its seven reasons): the record's format, and the
+# field's gaps recomputed against the well's current timepoints. Each is driven through ``track_well`` itself, on a
+# well whose tracks are otherwise current, and must make the step link the field again.
+
+
+def _track_well_twice(tmp_path, monkeypatch, *, before_second_run):
+    """Track the two-field well, change one thing, track it again; returns the linker's calls of the second run."""
+    from pipeline import tracking as trk
+    from tests import _track_well_fixture as wf
+
+    linker = wf.install_stubs(monkeypatch)
+    in_zip, out_zip = wf.build_well(tmp_path / "well")
+    run = lambda: trk.main(wf.argv(in_zip, out_zip, tmp_path / "tracks"))  # noqa: E731
+    assert run() == 0 and len(linker.calls) == 3, "the first run must link both fields, or the second proves nothing"
+    assert run() == 0 and len(linker.calls) == 3, "an unchanged well must be left alone: the baseline of the mutation"
+    linker.calls.clear()
+    before_second_run(wf, tmp_path)
+    assert run() == 0
+    return linker.fields_linked()
+
+
+def test_a_timepoint_another_field_added_makes_the_stored_gaps_stale(tmp_path, monkeypatch):
+    """A raw image at ``T7`` joins the well's timepoints without touching either field's label images, so both
+    digests are unchanged while each field's stored ``gaps`` lacks ``T7``: the tracks are stale, the key is not."""
+    def add_a_timepoint(wf, folder):
+        wf.build_well(folder / "well", extra_raw=(("1", "T7"),))
+
+    assert _track_well_twice(tmp_path, monkeypatch, before_second_run=add_a_timepoint) == [10, 12, 12]
+
+
+def test_a_record_of_another_format_is_never_current(tmp_path, monkeypatch):
+    from pipeline import track_tables as tt
+
+    def a_newer_format_is_current(wf, folder):
+        monkeypatch.setattr(tt, "RECORD_FORMAT_VERSION", tt.RECORD_FORMAT_VERSION + 1)
+
+    assert _track_well_twice(tmp_path, monkeypatch, before_second_run=a_newer_format_is_current) == [10, 12, 12]

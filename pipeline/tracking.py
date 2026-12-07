@@ -23,18 +23,27 @@ turns the graph it returns into an edge table (by each node's ``time`` and ``lab
 The weights half: Trackastra's model weights live in one folder per host, the weights root, each model in the
 sub-folder named after it. :func:`weights_path` only looks, so a compute node with no weights fails before it opens
 a socket; :func:`fetch_weights` is the one function that may download, and Bootstrap runs it on the login node.
+
+The command half: :func:`track_field` links one field, :func:`track_well` does a well (skipping each field whose
+recorded tracks are still what this run would make, :func:`pipeline.track_tables.field_is_current`) and writes its
+files, and :func:`main` is ``python -m pipeline.tracking``. Standard output is the progress channel: it carries
+:data:`PROGRESS_FIELD` and :data:`PROGRESS_DONE` lines and nothing else, so whatever Trackastra prints is moved to
+standard error around the call into it (:func:`linked`).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib.metadata
 import io
+import logging
 import os
 import sys
+import traceback
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -941,6 +950,34 @@ DEVICES: tuple[str, ...] = ("auto", "cpu", "cuda")
 _LOADED_MODELS: dict[tuple[str, str], object] = {}
 
 
+class NoProgress:
+    """A progress bar that draws nothing: Trackastra's ``progbar_class``, so its bars never reach the log.
+
+    It stands in for ``tqdm``: constructed with an iterable (and any keyword arguments), iterable, usable as a
+    context manager, and answering every other method (``update``, ``set_postfix``, ``close``, ...) with nothing.
+    """
+
+    def __init__(self, iterable=None, *args, **kwargs):
+        self._iterable = iterable
+
+    def __iter__(self):
+        return iter(self._iterable if self._iterable is not None else ())
+
+    def __len__(self) -> int:
+        return len(self._iterable) if self._iterable is not None else 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        return False
+
+    def __getattr__(self, name: str):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return lambda *args, **kwargs: None
+
+
 def graph_to_edges(graph) -> pd.DataFrame:
     """The edge table of the graph ``model.track`` returns.
 
@@ -1009,7 +1046,7 @@ def link_stack(images: np.ndarray, labels: np.ndarray, *, mode: str, model: str,
         _LOADED_MODELS[(model, device)] = Trackastra.from_pretrained(
             model, device=device, download_dir=str(weights_root())
         )
-    graph = _LOADED_MODELS[(model, device)].track(images, labels, mode=mode)[0]
+    graph = _LOADED_MODELS[(model, device)].track(images, labels, mode=mode, progbar_class=NoProgress)[0]
     return graph_to_edges(graph)
 
 
@@ -1122,9 +1159,9 @@ def self_test(modes: Sequence[str] = SELFTEST_MODES, *, device: str = "cpu") -> 
     results: dict[str, str] = {}
     for mode in modes:
         try:
-            edges = link_stack(images, labels, mode=mode, model="general_2d", device=device)
-        except Exception as failure:  # the contract: a failing mode is a result, and its reason is kept
-            results[mode] = f"{type(failure).__name__}: {failure}"
+            edges = linked(images, labels, mode=mode, model="general_2d", device=device)
+        except Exception as err:  # the contract: a failing mode is a result, and its reason is kept
+            results[mode] = f"{type(err).__name__}: {err}"
             continue
         found = sorted(tuple(int(v) for v in row) for row in edges[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
         results[mode] = (
@@ -1166,6 +1203,375 @@ def write_selftest_marker(
     return True
 
 
+# --------------------------------------------------------------------------------------------------------------
+# The command: one field, one well, and the command line
+# --------------------------------------------------------------------------------------------------------------
+
+#: What the step prints before each field, and after the last; ``analyze``'s progress parser reads both.
+PROGRESS_FIELD = "Well {well}: tracking field {i} of {n}"
+PROGRESS_DONE = "Well {well}: tracked {k} of {n} fields"
+
+_LINK_ROW_COLUMNS = list(tt.LINK_KEY_COLUMNS + tt.LINK_STORED_COLUMNS)
+
+
+@contextlib.contextmanager
+def _stdout_to_stderr() -> Iterator[None]:
+    """Standard output is the progress channel, so what a library prints while it runs goes to standard error.
+
+    Moves ``sys.stdout`` and the stream of every root-logger handler that writes to it, and puts both back in a
+    ``finally``. Output written straight to file descriptor 1 by native code is not moved.
+    """
+    real = sys.stdout
+    moved = [
+        h for h in logging.getLogger().handlers
+        if isinstance(h, logging.StreamHandler) and getattr(h, "stream", None) is real
+    ]
+    real.flush()
+    sys.stdout = sys.stderr
+    for handler in moved:
+        handler.setStream(sys.stderr)
+    try:
+        yield
+    finally:
+        sys.stdout = real
+        for handler in moved:
+            handler.setStream(real)
+
+
+def linked(images: np.ndarray, labels: np.ndarray, **kwargs) -> pd.DataFrame:
+    """:func:`link_stack` with its standard output moved to standard error: the one call into Trackastra."""
+    with _stdout_to_stderr():
+        return link_stack(images, labels, **kwargs)
+
+
+def _link_runs(
+    stacks: FieldStacks,
+    corrected_labels: np.ndarray,
+    corrected_images: np.ndarray,
+    runs: Sequence[Sequence[str]],
+    plan: TilePlan | None,
+    corrected_centroids: pd.DataFrame,
+    *,
+    mode: str,
+    model: str,
+    device: str,
+) -> tuple[pd.DataFrame, int]:
+    """The field's edge table (frame indices are positions in the whole stack) and the stitch's conflict count.
+
+    Each run of consecutive well timepoints is linked on its own, whole or one window at a time and stitched,
+    so no edge joins two runs.
+    """
+    position = {token: k for k, token in enumerate(stacks.timepoints)}
+    parts: list[pd.DataFrame] = []
+    conflicts = 0
+    for run in runs:
+        if len(run) < 2:
+            continue
+        first, last = position[run[0]], position[run[-1]] + 1
+        if plan is None:
+            found = linked(
+                corrected_images[first:last], corrected_labels[first:last], mode=mode, model=model, device=device
+            )
+            found = found.assign(t_prev=found["t_prev"] + first, t_next=found["t_next"] + first)
+        else:
+            tiles: list[pd.DataFrame] = []
+            for index in range(plan.rows * plan.cols):
+                crop = tile_labels(corrected_labels, corrected_centroids, plan, index)[first:last]
+                if not crop.any():
+                    tiles.append(_empty_edges())
+                    continue
+                row0, row1, col0, col1 = plan.window(index)
+                tile = linked(
+                    corrected_images[first:last, row0:row1, col0:col1], crop, mode=mode, model=model, device=device
+                )
+                tiles.append(tile.assign(t_prev=tile["t_prev"] + first, t_next=tile["t_next"] + first))
+            found, extra = stitch(tiles, corrected_centroids, plan)
+            conflicts += extra
+        if len(found):
+            parts.append(found)
+    return (pd.concat(parts, ignore_index=True) if parts else _empty_edges()), conflicts
+
+
+def track_field(
+    stacks: FieldStacks,
+    well_timepoints: Sequence[str],
+    *,
+    mode: str,
+    model: str,
+    drift_correction: bool,
+    device: str = "auto",
+    max_cells: int = tt.TILE_MAX_CELLS,
+) -> tuple[pd.DataFrame, dict]:
+    """One field's link table (the key and stored columns, one row per mask) and its record entry.
+
+    The entry is a ``tracked`` one without ``labels_digest``, which the caller knows and adds. Drift is estimated on
+    the whole stack and removed before tiling and linking; the recorded positions are the **uncorrected**
+    centroids plus the drift. :class:`FieldSkipped` (no cell at all, or too dense to tile) and
+    :class:`pipeline.track_tables.TrackingRefused` (a nucleus id that does not fit a node id) propagate.
+    """
+    n_frames = stacks.labels.shape[0]
+    top = int(stacks.labels.max()) if stacks.labels.size else 0
+    tt.check_ids_fit(top, tt.NODE_ID_BASE, fov=stacks.fov)
+    if top <= 0:
+        raise FieldSkipped(f"field {stacks.fov!r} has no cell in any of its frames")
+    if drift_correction:
+        drift, not_estimated = estimate_drift(stacks.labels)
+        corrected_labels, corrected_images, shifted_out = correct_stacks(stacks, drift)
+    else:
+        drift, not_estimated = np.zeros((n_frames, 2)), []
+        corrected_labels, corrected_images, shifted_out = stacks.labels, stacks.images, 0
+    raw_centroids = cell_centroids(stacks.labels)
+    corrected_centroids = cell_centroids(corrected_labels)
+    runs = split_at_gaps(stacks.timepoints, well_timepoints)
+    plan = plan_tiles(corrected_centroids, stacks.shape_px, max_cells=max_cells)
+    edges, conflicts = _link_runs(
+        stacks, corrected_labels, corrected_images, runs, plan, corrected_centroids,
+        mode=mode, model=model, device=device,
+    )
+    cell_ids = [np.unique(frame[frame > 0]) for frame in stacks.labels]
+    links = edges_to_links(edges, cell_ids, stacks.timepoints, stacks.fov)
+    drift_by_timepoint = {
+        token: [float(drift[t, 0]), float(drift[t, 1])] for t, token in enumerate(stacks.timepoints)
+    }
+    centre = pd.DataFrame(
+        {
+            "fov": pd.Series([stacks.fov] * len(raw_centroids), dtype="string"),
+            "timepoint": pd.Series([stacks.timepoints[t] for t in raw_centroids["t"]], dtype="string"),
+            "nucleus_id": raw_centroids["nucleus_id"].astype("Int64"),
+            "row": raw_centroids["row"],
+            "col": raw_centroids["col"],
+        }
+    )
+    links = tt.add_positions(links, centre, {stacks.fov: drift_by_timepoint})
+    has_prev = links["prev_nucleus_id"].notna()
+    named = set(zip(links.loc[has_prev, "prev_timepoint"], links.loc[has_prev, "prev_nucleus_id"].astype(int)))
+    is_named = pd.Series(
+        [(t, int(i)) in named for t, i in zip(links["timepoint"], links["nucleus_id"])], index=links.index
+    )
+    entry = {
+        "status": "tracked",
+        "reason": None,
+        "timepoints": list(stacks.timepoints),
+        "gaps": field_gaps(stacks.timepoints, well_timepoints),
+        "shape_px": [int(stacks.shape_px[0]), int(stacks.shape_px[1])],
+        "drift": drift_by_timepoint,
+        "drift_not_estimated": [stacks.timepoints[t] for t in not_estimated],
+        "tiling": (
+            None if plan is None else {"rows": plan.rows, "cols": plan.cols, "overlap_px": plan.overlap_px}
+        ),
+        "n_cells": int(len(links)),
+        "n_unlinked": int((~has_prev & ~is_named).sum()),
+        "n_two_parent_conflicts": int(conflicts),
+        "n_cells_shifted_out": int(shifted_out),
+    }
+    return links, entry
+
+
+def _well_record(
+    *,
+    well: str,
+    well_timepoints: Sequence[str],
+    schema: str,
+    sep: str,
+    nuclear_token: str,
+    mode: str,
+    model: str,
+    drift_correction: bool,
+    weights: str | None,
+    version: str,
+    interval_min: float | None,
+    tile_max_cells: int,
+    fields: Mapping[str, Mapping],
+) -> dict:
+    return tt.build_record(
+        well=well,
+        well_timepoints=well_timepoints,
+        provenance={
+            "mode": mode,
+            "model": model,
+            "drift_correction": bool(drift_correction),
+            "weights_hash": weights,
+            "trackastra_version": version or None,
+            "frame_interval_min": interval_min,
+            "nuclear_token": nuclear_token,
+        },
+        parameters={
+            "edge_margin_px": tt.EDGE_MARGIN_PX,
+            "tile_max_cells": int(tile_max_cells),
+            "node_id_base": tt.NODE_ID_BASE,
+            "drift_sign": "corrected = raw + drift",
+            "filename_schema": schema,
+            "filename_sep": sep,
+        },
+        fields=fields,
+    )
+
+
+def _old_record(path: Path) -> dict | None:
+    """The well's existing record, or ``None`` when there is none or it cannot be used (said in one line)."""
+    if not path.exists():
+        return None
+    try:
+        return tt.read_record(path)
+    except (tt.TrackFormatError, tt.TrackFormatTooNew) as err:
+        print(f"the earlier record {path.name} is not used and will be replaced: {err}", file=sys.stderr)
+        return None
+
+
+def _carried_rows(old_links: pd.DataFrame | None, old_record: dict, fov: str) -> pd.DataFrame | None:
+    """The stored columns of one field from the earlier links file, or ``None`` when they do not match its entry."""
+    if old_links is None:
+        return None
+    rows = old_links[old_links["fov"].astype(str) == fov][_LINK_ROW_COLUMNS]
+    if len(rows) == 0 or len(rows) != old_record["fields"][fov].get("n_cells"):
+        return None
+    return rows.reset_index(drop=True)
+
+
+def track_well(
+    *,
+    in_zip: Path,
+    out_zip: Path,
+    tracks_dir: Path,
+    well: str,
+    schema: str,
+    sep: str,
+    nuclear_token: str,
+    mode: str,
+    model: str,
+    drift_correction: bool,
+    interval_min: float | None,
+    device: str = "auto",
+    tile_max_cells: int = tt.TILE_MAX_CELLS,
+    exchange: Callable | None = None,
+) -> dict:
+    """Track every field of one well and write its files; returns the record written.
+
+    A field whose recorded tracks are what this run would make again (:func:`pipeline.track_tables.field_is_current`,
+    and the record's format and the field's gaps unchanged) keeps its stored link columns and its entry; the others
+    are linked. Track numbers are derived once, over the whole well. Raises only for a fault outside any field (an
+    archive that cannot be opened, a table that cannot be written): a field's own failure is its ``failed`` entry.
+    :class:`TrackingUnavailable` from the weights or the linker ends the well with a record in which every field
+    is ``skipped``, and no tables.
+    """
+    in_zip, out_zip, tracks_dir = Path(in_zip), Path(out_zip), Path(tracks_dir)
+    frames = list_well_frames(in_zip, out_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
+    digests = tt.field_digests(out_zip, schema=schema, sep=sep)
+    old_record = _old_record(tt.record_path(tracks_dir, well))
+    well_tps = list(frames.timepoints)
+    fovs = sorted(set(frames.labels) | set(digests))
+    listed = {fov: [f.timepoint for f in frames.labels.get(fov, [])] for fov in fovs}
+    version = linker_versions()["trackastra"]
+    shared = dict(
+        well=well, well_timepoints=well_tps, schema=schema, sep=sep, nuclear_token=nuclear_token, mode=mode,
+        model=model, drift_correction=drift_correction, version=version, interval_min=interval_min,
+        tile_max_cells=tile_max_cells,
+    )
+
+    def all_skipped(reason: str, weights: str | None) -> dict:
+        """The well ends with no tracks: every field ``skipped`` for *reason*, and no tables on disk."""
+        entries = {
+            fov: tt.untracked_field("skipped", reason, timepoints=listed[fov], labels_digest=digests.get(fov))
+            for fov in fovs
+        }
+        record = _well_record(weights=weights, fields=entries, **shared)
+        empty = tt._empty_derived()
+        tt.write_well_tracks(
+            tracks_dir, well, empty, tt.track_table(empty, well_timepoints=well_tps, fields=entries), record
+        )
+        return record
+
+    try:
+        weights = weights_hash(model)
+    except TrackingUnavailable as err:
+        return all_skipped(str(err), None)
+
+    old_links: pd.DataFrame | None = None
+    if old_record is not None:
+        try:
+            old_links = tt.read_links(tt.links_path(tracks_dir, well))
+        except tt.TrackFormatError as err:
+            print(f"the earlier links {tt.links_path(tracks_dir, well).name} are not used: {err}", file=sys.stderr)
+    entries: dict[str, dict] = {}
+    pieces: list[pd.DataFrame] = []
+    for i, fov in enumerate(fovs, 1):
+        print(PROGRESS_FIELD.format(well=well, i=i, n=len(fovs)), flush=True)
+        digest = digests.get(fov)
+        carried = None
+        if (
+            old_record is not None
+            and digest is not None
+            and old_record.get("format_version") == tt.RECORD_FORMAT_VERSION
+            and tt.field_is_current(
+                old_record, fov, labels_digest=digest, mode=mode, model=model, weights_hash=weights,
+                trackastra_version=version or None, drift_correction=drift_correction,
+                tile_max_cells=tile_max_cells,
+            )
+            and old_record["fields"][fov].get("gaps") == field_gaps(listed[fov], well_tps)
+        ):
+            carried = _carried_rows(old_links, old_record, fov)
+        if carried is not None:
+            entries[fov] = dict(old_record["fields"][fov])
+            pieces.append(carried)
+            continue
+        try:
+            stacks = read_field_stacks(in_zip, out_zip, frames, fov)
+            rows, entry = track_field(
+                stacks, well_tps, mode=mode, model=model, drift_correction=drift_correction, device=device,
+                max_cells=tile_max_cells,
+            )
+        except TrackingUnavailable as err:
+            return all_skipped(str(err), weights)
+        except FieldSkipped as err:
+            entries[fov] = tt.untracked_field("skipped", str(err), timepoints=listed[fov], labels_digest=digest)
+        except tt.TrackingRefused as err:
+            entries[fov] = tt.untracked_field("failed", str(err), timepoints=listed[fov], labels_digest=digest)
+        except Exception as err:  # one field's fault is its own record entry, with the traceback kept in the log
+            traceback.print_exc(file=sys.stderr)
+            entries[fov] = tt.untracked_field(
+                "failed", f"{type(err).__name__}: {err}", timepoints=listed[fov], labels_digest=digest
+            )
+        else:
+            entries[fov] = {**entry, "labels_digest": digest}
+            pieces.append(rows)
+
+    record = _well_record(weights=weights, fields=entries, **shared)
+    if pieces:
+        links = tt.derive_track_columns(
+            pd.concat(pieces, ignore_index=True),
+            well_tps,
+            field_timepoints={fov: e["timepoints"] for fov, e in entries.items() if e["status"] == "tracked"},
+        )
+    else:
+        links = tt._empty_derived()
+    table = tt.track_table(links, well_timepoints=well_tps, fields=record["fields"])
+    tt.write_well_tracks(
+        tracks_dir, well, links, table, record,
+        exchange=(
+            (lambda path: exchange(path, well=well, links=links, record=record)) if exchange is not None else None
+        ),
+    )
+    return record
+
+
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{value} is less than 1")
+    return value
+
+
+#: Flags that must be given for a well, ``(attribute, flag)``; none is needed for ``--self_test`` or ``--fetch_weights``.
+_REQUIRED_FOR_A_WELL = (
+    ("in_zip", "--in_zip"), ("out_zip", "--out_zip"), ("tracks_dir", "--tracks_dir"), ("well", "--well"),
+    ("filename_schema", "--filename_schema"), ("filename_sep", "--filename_sep"),
+    ("nuclear_token", "--nuclear_token"),
+)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The command line of ``python -m pipeline.tracking``. Bootstrap's script passes ``--fetch_weights`` and
     ``--self_test``; ``tests/test_track_step.py`` holds every flag it passes against this parser."""
@@ -1174,13 +1580,43 @@ def build_parser() -> argparse.ArgumentParser:
                         help="download Trackastra's weights into the weights root and print their hashes")
     parser.add_argument("--self_test", action="store_true",
                         help="link a synthetic stack in every mode and write the self-test marker")
+    parser.add_argument("--in_zip", type=Path, help="the well's input archive")
+    parser.add_argument("--out_zip", type=Path, help="the well's output archive (holds the label images)")
+    parser.add_argument("--tracks_dir", type=Path, help="the folder the well's tracking files are written to")
+    parser.add_argument("--well", help="the well's label")
+    parser.add_argument("--filename_schema", help="the pipeline's filename schema")
+    parser.add_argument("--filename_sep", help="the pipeline's filename separator")
+    parser.add_argument("--nuclear_token", help="the channel token of the nuclear images")
+    parser.add_argument("--mode", choices=MODES, default="greedy")
+    parser.add_argument("--model", choices=MODELS, default="general_2d")
+    parser.add_argument("--no_drift", action="store_true", help="do not correct the field's drift")
+    parser.add_argument("--interval_min", type=float, default=None, help="minutes between frames, when known")
+    parser.add_argument("--device", choices=DEVICES, default="auto")
+    parser.add_argument("--tile_max_cells", type=_positive_int, default=tt.TILE_MAX_CELLS,
+                        help="cells in one frame above which a field is tiled")
     return parser
 
 
+def _run_self_test() -> int:
+    """``--self_test``: the marker goes first, so a test that is killed leaves none; then every mode is linked."""
+    marker = Path(sys.prefix) / SELFTEST_MARKER_NAME
+    marker.unlink(missing_ok=True)
+    results = self_test(device="cpu")
+    for mode, result in results.items():
+        print(f"self-test {mode}: {result}")
+    return 0 if write_selftest_marker(marker, results, linker_versions(), device="cpu") else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the command; the return value is the exit code. An unknown flag is argparse's own exit 2."""
+    """Run the command; the return value is the exit code.
+
+    0: a record was written (its fields may be ``failed`` or ``skipped``); 3: a record was written in which every
+    field is ``skipped``, so the well has no tracks; 1: any exception, printed; 2: argparse's own, for a flag it
+    does not know or a required one that is missing. The launcher reads the record as this run's only after 0 or 3.
+    """
     parser = build_parser()
-    args = parser.parse_args(None if argv is None else list(argv))
+    given_argv = sys.argv[1:] if argv is None else list(argv)
+    args = parser.parse_args(given_argv)
     if args.fetch_weights:
         try:
             hashes = fetch_weights()
@@ -1192,10 +1628,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"{model}: {digest}")
         return 0
     if args.self_test:
-        print("the tracking self-test is not built yet", file=sys.stderr)
+        return _run_self_test()
+    if not given_argv:
+        parser.print_usage(sys.stderr)
+        return 2
+    missing = [flag for attribute, flag in _REQUIRED_FOR_A_WELL if getattr(args, attribute) is None]
+    if missing:
+        parser.error("the following arguments are required: " + ", ".join(missing))
+    try:
+        record = track_well(
+            in_zip=args.in_zip, out_zip=args.out_zip, tracks_dir=args.tracks_dir, well=args.well,
+            schema=args.filename_schema, sep=args.filename_sep, nuclear_token=args.nuclear_token,
+            mode=args.mode, model=args.model, drift_correction=not args.no_drift,
+            interval_min=args.interval_min, device=args.device, tile_max_cells=args.tile_max_cells,
+        )
+    except Exception as err:  # the command's contract: any fault outside a field is said, with exit 1
+        traceback.print_exc(file=sys.stderr)
+        print(f"{type(err).__name__}: {err}", file=sys.stderr)
         return 1
-    parser.print_usage(sys.stderr)
-    return 2
+    statuses = [entry["status"] for entry in record["fields"].values()]
+    print(PROGRESS_DONE.format(well=args.well, k=statuses.count("tracked"), n=len(statuses)), flush=True)
+    return 3 if statuses and all(status == "skipped" for status in statuses) else 0
 
 
 if __name__ == "__main__":

@@ -1123,8 +1123,8 @@ def self_test(modes: Sequence[str] = SELFTEST_MODES, *, device: str = "cpu") -> 
     for mode in modes:
         try:
             edges = link_stack(images, labels, mode=mode, model="general_2d", device=device)
-        except Exception as err:  # the contract: a failing mode is a result, and its reason is kept
-            results[mode] = f"{type(err).__name__}: {err}"
+        except Exception as failure:  # the contract: a failing mode is a result, and its reason is kept
+            results[mode] = f"{type(failure).__name__}: {failure}"
             continue
         found = sorted(tuple(int(v) for v in row) for row in edges[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
         results[mode] = (

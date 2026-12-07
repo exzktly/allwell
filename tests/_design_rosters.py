@@ -11,6 +11,10 @@ TEXT_ROLE: dict[str, int] = {
     "review/features/home/pipeline_info/tab_view.py": 3,
 }
 BUTTON_CONSTRUCTOR: dict[str, int] = {
+    # The "Send back to All-Well" button docked in Motile Tracker's own napari window. That file is run by path with
+    # the Python of a separate environment that holds Motile Tracker and no All-Well, so it cannot import ui.buttons;
+    # the button belongs to napari's Qt (qtpy), not to this app's window, and napari's theme styles it.
+    "review/features/tracking/_motile_launcher.py": 1,
 }
 STYLE_SHEET: dict[str, int] = {
     # The figure's facet labels at the point sizes the figure plan computes: figure layout, not chrome

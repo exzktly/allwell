@@ -20,6 +20,8 @@ import numpy as np
 import pandas as pd
 
 from review.data import track_join, track_store
+from review.features.tracking import units_compute
+from review.features.tracking.time_compute import well_hours
 
 #: The most characters of a launcher's reason a well's status phrase carries.
 REASON_CHARS = 80
@@ -248,8 +250,6 @@ def _well_data(ctx, well: str, tracks, status: WellStatus, column: str, acquisit
     from review.data.data_loading import get_rows
     from review.domain.acquisition_time import label_hours, recorded_hours
     from review.domain.track_time import frame_interval
-    from review.features.tracking import units_compute
-    from review.features.tracking.time_compute import well_hours
 
     record = tracks.record or {}
     timepoints = tuple(str(t) for t in record.get("timepoints") or ())

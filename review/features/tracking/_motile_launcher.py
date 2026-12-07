@@ -211,7 +211,11 @@ def _write_error(bundle, stage, exc) -> Path | None:
     sys.stderr.write(text)
     path = Path(bundle) / "launcher_error.json"
     try:
-        path.write_text(json.dumps({"stage": stage, "message": message, "traceback": text}), encoding="utf-8")
+        # Atomic by hand (temp file, then replace): this script cannot import util.json_write, see the module docstring.
+        scratch = path.with_name(path.name + ".tmp")
+        with open(scratch, "w", encoding="utf-8") as handle:
+            json.dump({"stage": stage, "message": message, "traceback": text}, handle)
+        os.replace(scratch, path)
     except OSError as write_failure:
         sys.stderr.write(f"launcher_error.json could not be written: {write_failure}\n")
         return None

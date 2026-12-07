@@ -15,7 +15,8 @@ from pathlib import Path
 
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
-from review.features.tracking import caption_compute, collect
+from review.features.tracking import caption_compute, collect, renderer, traces_compute
+from review.features.tracking._page_reads import TrackingReads, chosen
 from review.features.tracking.state import VIEWS, TrackingState
 
 log = logging.getLogger(__name__)
@@ -193,8 +194,6 @@ def _draw_traces(ctx, st) -> None:
     well no longer chosen is gone at once and one just chosen is added when its tracks land."""
     from review.core.plot_style import apply_export_style_to_current
     from review.data.metric_labels import value_column_label
-    from review.features.tracking import renderer, traces_compute
-    from review.features.tracking.controls import TrackingStore
 
     fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
     if fig is None or canvas is None or st.data is None:
@@ -210,7 +209,7 @@ def _draw_traces(ctx, st) -> None:
         return _say_nothing(ctx, st, fig, canvas)
     cover = caption_compute.coverage(page_groups, {w: st.data[w].status for g in page_groups for w in g.wells})
     groups = [(g.name, list(g.wells)) for g in page_groups]
-    store = TrackingStore(ctx)
+    store = TrackingReads(ctx)
     interval = store.interval_hours
     data = traces_compute.collect_traces(
         st.data, groups, x_mode=st.x_mode, tracks=st.tracks, min_steps=store.min_steps, max_lines=st.max_lines,
@@ -262,8 +261,6 @@ def tr_recompute(ctx) -> None:
         st.data, st.bridge = {}, None
         _landed(ctx)
         return
-
-    from review.features.tracking.controls import chosen
 
     column = chosen(ctx).column
 

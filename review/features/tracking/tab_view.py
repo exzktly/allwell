@@ -131,7 +131,6 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     card.plotThemeChanged.connect(lambda _m: trc.tr_redraw(ctx))
 
     table = QTableWidget(main)
-    table.setObjectName("TrackingTable")
     reg.register("_tr_table", table)
 
     stack = QStackedWidget(main)

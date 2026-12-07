@@ -24,10 +24,11 @@ from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QTime
 
 from pipeline import track_tables as tt
 from review.data import track_join, track_store
-from review.features.tracking import bundle_compute, collect
+from review.features.tracking import bundle_compute, collect, controller
 from review.features.tracking._motile_env import (
     SETTING_KEY, MotileCheck, check_motile_python, child_environment, launcher_path,
 )
+from widgets.owned_action import owned_action
 
 log = logging.getLogger(__name__)
 
@@ -335,18 +336,20 @@ class RoundTrip(QObject):
             return
         target = pick_target(self.ctx)
         reason = disabled_reason(self.ctx, target, self.check, self._session(), closing=self._closing())
+        for stale in self.menu.actions():
+            stale.deleteLater()  # owned by the menu (owned_action), so clear() alone would leave each one alive
         self.menu.clear()
         label = (f"Correct {target.well} · field {target.fov} in Motile Tracker" if target
                  else "Correct tracks in Motile Tracker")
-        send = self.menu.addAction(label)
+        send = owned_action(self.menu, label)
         send.setEnabled(reason is None)
         send.setToolTip(reason or "")
         if target is not None:
             send.triggered.connect(lambda _=False, t=target: self.send_field(t.well, t.fov))
         if self.state in _SESSION_OPEN:
-            self.menu.addAction("Cancel the Motile Tracker session").triggered.connect(
+            owned_action(self.menu, "Cancel the Motile Tracker session").triggered.connect(
                 lambda _=False: self.cancel_session())
-        self.menu.addAction("Set Motile Tracker location…").triggered.connect(lambda _=False: self.choose_location())
+        owned_action(self.menu, "Set Motile Tracker location…").triggered.connect(lambda _=False: self.choose_location())
         self.button.setToolTip(reason or BUTTON_TIP)
 
     # -- The session --
@@ -723,8 +726,6 @@ def build_correct_button(ctx, band, page) -> None:
     button, menu = make_action_menu_button("Correct tracks", band, BUTTON_TIP)
     round_trip = RoundTrip(ctx, parent=page)
     round_trip.page, round_trip.band = page, band
-    from review.features.tracking import controller
-
     round_trip.status_changed.connect(lambda: controller.refresh_status(ctx))
     round_trip.attach(button, menu)
     band.add_action(button)

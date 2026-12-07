@@ -5,7 +5,7 @@ Read by the Properties sidebar through this feature's ``FeatureDescriptor.style_
 ``tests/test_every_properties_figure_declares_its_facets.py`` holds the declaration to the vocabulary and, for the
 facets a PlotState field carries, to which feature packages read that field.
 
-The page's five views share one figure (the Table view draws none). No view draws a colour bar until the Lineage view's colour-by does (J6/J11 then move ``colour_limits``
+The page's five views share one figure (the Table view draws none). No view draws a color bar until the Lineage view's color-by does (J6/J11 then move ``colour_limits``
 to ``has``); the
 Lineage and Table views have no log-scale axes, and the Table view has no figure at all.
 """
@@ -15,7 +15,7 @@ from __future__ import annotations
 from review.domain.style_facets import UNIVERSAL, FigureFacets
 from review.features.tracking.state import VIEWS
 
-_COLOUR_BAR = "No view draws a colour bar yet; the Lineage view's colour-by will, and moves this facet to has."
+_COLOUR_BAR = "No view draws a color bar yet; the Lineage view's color-by will, and moves this facet to has."
 _NO_LOG = "This view's axes are time and branch position."
 _NO_FIGURE = "The Table view draws no figure."
 
@@ -37,10 +37,10 @@ def style_facets() -> dict[str, FigureFacets]:
             has=UNIVERSAL | {"axis_limits", "legend", "line_marks", "point_marks", "log_axes"},
             lacks={
                 "colour_limits": _COLOUR_BAR,
-                "scatter_density": "Density colouring and gates belong to the per-cell scatter alone.",
+                "scatter_density": "Density coloring and gates belong to the per-cell scatter alone.",
                 "cell_values": "The cell number format is the heat map's; this figure prints no cell values.",
-                "colour_mode": "The Colours modes are the Line, Bar and Response renderers'; a track takes its "
-                               "group's colour.",
+                "colour_mode": "The Colors modes are the Line, Bar and Response renderers'; a track takes its "
+                               "group's color.",
                 "bar_geometry": "Bar width and group spacing are read by the bar renderer alone.",
                 "beeswarm": "The points of a column are placed by the page's own jitter; nothing here reads the "
                             "point spacing.",

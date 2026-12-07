@@ -198,39 +198,6 @@ _IMPORT_PROBE_PY = (
 )
 
 
-
-def _chrs(text: str) -> str:
-    """*text* as Python source with no quote character in it: ``t(110, 111, ...)``, ``t`` being defined by the probe
-    below. The probe is embedded in a double-quoted shell string inside a single-quoted one, so it may hold neither."""
-    return "t(" + ", ".join(str(ord(c)) for c in text) + ")"
-
-
-#: Compares the self-test marker with what is installed. ``argv[1]`` is the marker path, ``argv[2]`` the key holding a
-#: ``{distribution: version}`` map, ``argv[3:]`` the distributions. Prints one reason and exits 1 when the marker is
-#: missing or unreadable, when a distribution is not installed, or on the first version that differs from the one the
-#: self-test passed on; exits 0 otherwise. Same rule as :data:`_IMPORT_PROBE_PY`: no quotes, dollar signs or
-#: backslashes, so its text is built from character codes.
-_TRACK_MARKER_PY = (
-    "import importlib.metadata as m, json, sys\n"
-    "def t(*c):\n"
-    "    return str().join(map(chr, c))\n"
-    "try:\n"
-    "    rec = json.load(open(sys.argv[1]))[sys.argv[2]]\n"
-    "    rec.get\n"
-    "except BaseException:\n"
-    f"    print({_chrs('no self-test marker')})\n"
-    "    sys.exit(1)\n"
-    "for d in sys.argv[3:]:\n"
-    "    try:\n"
-    "        v = m.version(d)\n"
-    "    except m.PackageNotFoundError:\n"
-    f"        print(d + {_chrs(' is not installed')})\n"
-    "        sys.exit(1)\n"
-    "    if v != rec.get(d):\n"
-    f"        print(d + {_chrs(' is ')} + v + {_chrs(', the self-test passed on ')} + str(rec.get(d)))\n"
-    "        sys.exit(1)\n"
-)
-
 # Shell helpers for locating and validating a conda env on the remote. Shared
 # with ``services/remote_bootstrap.py`` so the runner's pre-launch check and the
 # bootstrap's create-or-skip decision cannot disagree about whether an
@@ -286,6 +253,49 @@ aw_cellpose_env_ready() {
     # install of the env (the pip_cellpose markers).
     aw_env_ready "$1" pip_cellpose __PIPELINE_IMPORTS__ __CELLPOSE_IMPORTS__
 }
+aw_env_stale_dir() {
+    for _c in "$HOME/.conda/envs/$1" "$(conda info --base 2>/dev/null)/envs/$1"; do
+        if [ -d "$_c" ] && [ ! -f "$_c/conda-meta/history" ]; then
+            printf '%s\n' "$_c"
+            return 0
+        fi
+    done
+    return 1
+}
+""".replace("__IMPORT_PROBE_PY__", _IMPORT_PROBE_PY) \
+    .replace("__PIPELINE_IMPORTS__", " ".join(PIPELINE_IMPORTS)) \
+    .replace("__CELLPOSE_IMPORTS__", " ".join(CELLPOSE_IMPORTS))
+
+
+#: Compares the self-test marker with what is installed. ``argv[1]`` is the marker path, ``argv[2]`` the key holding a
+#: ``{distribution: version}`` map, ``argv[3:]`` the distributions. Prints one reason and exits 1 when the marker is
+#: missing or unreadable, when a distribution is not installed, or on the first version that differs from the one the
+#: self-test passed on; exits 0 otherwise. It is embedded in a double-quoted shell string, so it holds no double
+#: quote, dollar sign, backslash or backtick (single quotes are safe there).
+_TRACK_MARKER_PY = (
+    "import importlib.metadata as m, json, sys\n"
+    "try:\n"
+    "    rec = json.load(open(sys.argv[1]))[sys.argv[2]]\n"
+    "    rec.get\n"
+    "except BaseException:\n"
+    "    print('no self-test marker')\n"
+    "    sys.exit(1)\n"
+    "for d in sys.argv[3:]:\n"
+    "    try:\n"
+    "        v = m.version(d)\n"
+    "    except m.PackageNotFoundError:\n"
+    "        print(d + ' is not installed')\n"
+    "        sys.exit(1)\n"
+    "    if v != rec.get(d):\n"
+    "        print(d + ' is ' + v + ', the self-test passed on ' + str(rec.get(d)))\n"
+    "        sys.exit(1)\n"
+)
+
+#: The tracking readiness helper, kept out of :data:`CONDA_ENV_SHELL_HELPERS` on purpose: that constant is inlined into
+#: every run's command by ``_conda_env_guard``, where the Windows command-line limit leaves no room for it. A run that
+#: tracks appends this one to the guard; it calls ``aw_cellpose_env_ready`` and ``aw_env_ready``, which the shared
+#: helpers define.
+TRACK_ENV_SHELL_HELPERS = r"""
 aw_track_env_ready() {
     # Ready for cell tracking: ready for a Cellpose run, no live or failed tracking install (the pip_tracking markers)
     # and its imports present, and a self-test that passed on the versions that are installed now.
@@ -299,19 +309,7 @@ aw_track_env_ready() {
     fi
     return 0
 }
-aw_env_stale_dir() {
-    for _c in "$HOME/.conda/envs/$1" "$(conda info --base 2>/dev/null)/envs/$1"; do
-        if [ -d "$_c" ] && [ ! -f "$_c/conda-meta/history" ]; then
-            printf '%s\n' "$_c"
-            return 0
-        fi
-    done
-    return 1
-}
-""".replace("__IMPORT_PROBE_PY__", _IMPORT_PROBE_PY) \
-    .replace("__PIPELINE_IMPORTS__", " ".join(PIPELINE_IMPORTS)) \
-    .replace("__CELLPOSE_IMPORTS__", " ".join(CELLPOSE_IMPORTS)) \
-    .replace("__TRACKING_IMPORTS__", " ".join(TRACKING_IMPORTS)) \
+""".replace("__TRACKING_IMPORTS__", " ".join(TRACKING_IMPORTS)) \
     .replace("__TRACK_MARKER_PY__", _TRACK_MARKER_PY) \
     .replace("__TRACK_MARKER_DISTS__", " ".join(TRACK_MARKER_DISTS)) \
     .replace("__TRACK_MARKER__", TRACK_SELFTEST_MARKER)

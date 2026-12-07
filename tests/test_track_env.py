@@ -59,6 +59,8 @@ def test_the_cellpose_rosters_do_not_name_trackastra():
 
 def test_the_tracking_file_is_sent_and_bundled():
     assert "requirements-remote-tracking.txt" in _REQUIRED_REMOTE_FILES
+    spec = (_ROOT / "_Docs" / "_Installation" / "all_well.spec").read_text(encoding="utf-8")
+    assert '(str(_parent / "requirements-remote-tracking.txt"), "."),' in spec
 
 
 # ── the install step and the probe (A3) ──────────────────────────────────────
@@ -106,7 +108,7 @@ def test_tracking_is_not_installed_into_an_incomplete_cellpose_env(monkeypatch):
     result, calls, said = _install(
         monkeypatch, _probe(cellpose_off_pin=("torch==2.4.1",), tracking_missing_modules=("trackastra",)))
     assert result is False and calls == []
-    assert said == ["The Cellpose environment is not complete, so cell tracking was not installed."]
+    assert said == ["the Cellpose environment is not complete, so cell tracking was not installed"]
 
 
 def test_the_probe_parses_the_tracking_lines(monkeypatch):
@@ -129,3 +131,80 @@ def test_the_probe_script_carries_the_tracking_roster():
     assert not re.search(r"__[A-Z][A-Z_]*__", script)
     assert " ".join(rb.TRACKING_REQUIRED_IMPORTS.values()) in script
     assert "trackastra==0.5.3 motile==0.4.0" in script
+
+
+def test_a_decline_does_not_depend_on_which_cellpose_fault_there_is(monkeypatch):
+    """Each fault alone, with tracking itself missing so that anything but a decline would install."""
+    for fault in ({"cellpose_pip_failed": True}, {"cellpose_env": False}, {"cellpose_missing_modules": ("torch",)},
+                  {"cellpose_off_pin": ("torch==2.4.1",)}):
+        result, calls, said = _install(monkeypatch, _probe(tracking_missing_modules=("trackastra",), **fault))
+        assert result is False and calls == [], fault
+        assert said == ["the Cellpose environment is not complete, so cell tracking was not installed"], fault
+
+
+def test_a_failed_tracking_install_marker_alone_triggers_the_install(monkeypatch):
+    """Every module imports and every pin holds, yet the last install failed: it runs again."""
+    result, calls, _said = _install(monkeypatch, _probe(tracking_pip_failed=True))
+    assert result is True and len(calls) == 1
+
+
+def test_the_tracking_helper_is_not_in_the_helpers_every_run_carries():
+    from services.remote_conda import CONDA_ENV_SHELL_HELPERS, TRACK_ENV_SHELL_HELPERS, _conda_env_guard
+
+    assert "aw_track_env_ready" not in CONDA_ENV_SHELL_HELPERS
+    assert "aw_track_env_ready() {" in TRACK_ENV_SHELL_HELPERS
+    for selector in (("name", "allwell"), ("prefer", "allwell-cellpose allwell")):
+        assert "aw_track_env_ready" not in _conda_env_guard(selector)
+
+
+# ── main's use of the step (A3) ──────────────────────────────────────────────
+
+
+def _run_main(monkeypatch, probes):
+    """``rb.main(["h"])`` with every remote step stubbed; returns ``(steps, tracking_probe_args)``."""
+    steps, given = [], []
+    queue = iter(probes)
+
+    def probe(*a, **k):
+        steps.append("probe")
+        item = next(queue)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    def step(name, result=None):
+        return lambda *a, **k: steps.append(name) or result
+
+    monkeypatch.setattr(rb, "_open_log_file", lambda: (None, None))
+    monkeypatch.setattr(rb, "_load_existing_key", lambda alias: "")
+    monkeypatch.setattr(rb, "probe_host", probe)
+    for name in ("install_miniforge_if_missing", "ensure_env_and_staging", "sync_required_files",
+                 "install_pip_deps", "install_cellpose_deps"):
+        monkeypatch.setattr(rb, name, step(name))
+    monkeypatch.setattr(rb, "install_tracking_deps",
+                        lambda alias, p, **k: steps.append("install_tracking_deps") or given.append(p) or True)
+    monkeypatch.setattr(rb, "measure_bandwidth", step("measure_bandwidth", 100.0))
+    monkeypatch.setattr(rb, "write_or_update_remotes_toml", step("write", ("/x/remotes.toml", "[remote.h]", True)))
+    import services.remote_config as rc
+    monkeypatch.setattr(rc, "get_remote", lambda alias: None, raising=False)
+    assert rb.main(["h"]) == 0
+    return steps, given
+
+
+def test_a_fresh_host_gets_tracking_judged_by_the_probe_taken_after_the_cellpose_install(monkeypatch):
+    """The first probe saw no Cellpose env, which would make the step decline; the second saw the env the install
+    just made, with tracking missing. The step must be handed the second."""
+    first = _probe(cellpose_env=False)
+    after = _probe(cellpose_env=True, tracking_missing_modules=("trackastra", "motile"))
+    steps, given = _run_main(monkeypatch, [first, after])
+    assert len(given) == 1 and given[0] is after
+    assert steps[-4:] == ["probe", "install_tracking_deps", "measure_bandwidth", "write"]
+
+
+def test_a_host_that_cannot_be_probed_after_the_install_is_said_and_the_bootstrap_goes_on(monkeypatch, capsys):
+    import subprocess
+
+    steps, given = _run_main(monkeypatch, [_probe(), subprocess.CalledProcessError(255, "ssh")])
+    assert given == [] and "install_tracking_deps" not in steps and steps[-2:] == ["measure_bandwidth", "write"]
+    assert ("cell tracking was not installed: the host could not be probed after the Cellpose install"
+            in capsys.readouterr().out)

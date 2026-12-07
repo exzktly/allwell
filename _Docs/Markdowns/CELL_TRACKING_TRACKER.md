@@ -1486,8 +1486,9 @@ find each symbol by name.
                      open("_Docs/Markdowns/CELL_TRACKING_TRACKER.md").read(),
                      re.M)
    c = collections.Counter(rows)
-   print(f"Derived from the rows of §6: 77 rows, 73 `todo`, 0 `doing`, 4 `done`,
-0 `declined`.")
+   print(f"Derived from the rows of §6: {len(rows)} rows, {c['todo']} "
+         f"`todo`, {c['doing']} `doing`, {c['done']} `done`,\n"
+         f"{c['declined']} `declined`.")
    EOF
    ```
 
@@ -2023,8 +2024,9 @@ checks everything the step imports. A host can therefore be complete by
 the probe and not ready by this helper, and the helper's `AW_NOT_READY`
 sentence is what says which import failed), `TRACK_SELFTEST_MARKER = ".allwell_track_selftest"`,
 `TRACK_MARKER_DISTS: tuple[str, ...] = ("trackastra", "motile", "torch")`,
-and a shell helper in `CONDA_ENV_SHELL_HELPERS` after
-`aw_cellpose_env_ready`:
+and a shell helper in a new constant `TRACK_ENV_SHELL_HELPERS`, not part of
+`CONDA_ENV_SHELL_HELPERS` (which `_conda_env_guard` inlines into every run's
+command, where the Windows command-line limit leaves no room for it):
 
 ```
 aw_track_env_ready() {
@@ -2096,7 +2098,7 @@ dict[str, str]`, each written into the env's `stubs` folder as
 `Metadata-Version: 2.1`, `Name: <name>`, `Version: <version>`. The stub
 `python` puts that folder on `PYTHONPATH`, so `importlib.metadata` finds
 the versions and no real package is needed. A helper runs `bash -c` on
-`CONDA_ENV_SHELL_HELPERS + 'aw_track_env_ready "<prefix>"; echo
+`TRACK_ENV_SHELL_HELPERS + 'aw_track_env_ready "<prefix>"; echo
 "rc=$? why=$AW_NOT_READY"'`. Cases, each asserting the exact `rc` and, when
 not ready, the exact reason text: ready (imports, dists `trackastra 0.5.3`,
 `motile 0.4.0`, `torch 2.4.1`, and a marker naming those three); no marker
@@ -3660,7 +3662,7 @@ assertion fails. Separately, drop `cwd=` and `PYTHONPATH`; test 2 fails.
 archive are byte-identical with tracking on and off.
 
 **D2 — the interpreter.** *Depends on:* A3 (`aw_track_env_ready` in
-`services/remote_conda.py::CONDA_ENV_SHELL_HELPERS`), D1. *Files:*
+`services/remote_conda.py::TRACK_ENV_SHELL_HELPERS`), D1. *Files:*
 `services/remote_transport.py`, `services/remote_conda.py`,
 `services/remote_commands.py`, `services/remote_runner.py`,
 `services/remote_process.py`, `pipeline/tracking_launch.py`.
@@ -3678,7 +3680,7 @@ and when it is true appends `["--track_python", AW_TRACK_PY_ARG]` to the
 host's argument list. The flag is never in the local argument list, which is
 what the run address is computed from (decision 12).
 
-*The guard.* `_conda_env_guard(selector, *, track=False)`. The keyword is
+*The guard.* `_conda_env_guard(selector, *, track=False)`. With `track=True` the guard appends `TRACK_ENV_SHELL_HELPERS`; `tests/test_the_launch_command_survives_the_command_line.py` must be extended to cover a tracking run and stay under the limit. The keyword is
 threaded, defaulting to false, through `_compose_remote_cmd`,
 `_compose_driver_cmd`, `_handover_prefix`, `_handover_job_body` and
 `_handover_driver_body` in `services/remote_commands.py`, and passed as
@@ -8014,5 +8016,5 @@ made, so L9 rests on reading the spec.
 
 ## Counts
 
-Derived from the rows of §6: 77 rows, 75 `todo`, 0 `doing`, 2 `done`,
+Derived from the rows of §6: 77 rows, 73 `todo`, 0 `doing`, 4 `done`,
 0 `declined`.

@@ -1239,7 +1239,7 @@ def install_tracking_deps(alias: str, probe: HostProbe, *, ssh_key_path: str = "
     attempted into a Cellpose env that is itself absent, incomplete or failed, since the install would build on it."""
     if (not probe.cellpose_env or probe.cellpose_missing_modules or probe.cellpose_off_pin
             or probe.cellpose_pip_failed):
-        say("The Cellpose environment is not complete, so cell tracking was not installed.")
+        say("the Cellpose environment is not complete, so cell tracking was not installed")
         return False
     if not probe.tracking_missing_modules and not probe.tracking_off_pin and not probe.tracking_pip_failed:
         say(f"Remote {CELLPOSE_ENV_NAME} env already has the cell tracking packages at their pins — skipping.")

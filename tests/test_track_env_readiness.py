@@ -21,6 +21,7 @@ from services.remote_conda import (
     CELLPOSE_IMPORTS,
     CONDA_ENV_SHELL_HELPERS,
     PIPELINE_IMPORTS,
+    TRACK_ENV_SHELL_HELPERS,
     TRACK_SELFTEST_MARKER,
     TRACKING_IMPORTS,
 )
@@ -68,7 +69,7 @@ def remote(tmp_path, monkeypatch):
 def _run(helper: str, prefix: Path) -> tuple[str, str]:
     """``(rc, why)`` of ``<helper> <prefix>`` run under bash with the shared shell helpers."""
     r = subprocess.run(
-        ["bash", "-c", CONDA_ENV_SHELL_HELPERS + f'{helper} "{prefix}"; echo "rc=$? why=$AW_NOT_READY"'],
+        ["bash", "-c", CONDA_ENV_SHELL_HELPERS + TRACK_ENV_SHELL_HELPERS + f'{helper} "{prefix}"; echo "rc=$? why=$AW_NOT_READY"'],
         capture_output=True, text=True, timeout=120)
     line = r.stdout.strip().splitlines()[-1]
     rc, why = line.split(" why=", 1)
@@ -131,3 +132,71 @@ def test_a_failed_tracking_install_leaves_the_cellpose_env_ready(remote):
     (remote.staging / ".pip_tracking_failed").touch()
     assert _run("aw_track_env_ready", env)[0] == "rc=1"
     assert _run("aw_cellpose_env_ready", env) == ("rc=0", "")
+
+
+def test_the_self_test_must_have_passed_on_the_torch_that_is_installed(remote):
+    env = remote.make_env()
+    remote.marker(env, {**_DISTS, "torch": "2.4.0"})
+    rc, why = _run("aw_track_env_ready", env)
+    assert rc == "rc=1"
+    assert why == ("the tracking self-test has not passed for what is installed "
+                   "(torch is 2.4.1, the self-test passed on 2.4.0)")
+
+
+def test_a_geff_that_will_not_import_is_not_ready(remote):
+    """``geff`` is in no requirements file, so only readiness names it; the roster is written out here."""
+    env = remote.make_env(modules=PIPELINE_IMPORTS + CELLPOSE_IMPORTS + ("trackastra", "motile", "geff"),
+                          broken=("geff",))
+    remote.marker(env, _DISTS)
+    rc, why = _run("aw_track_env_ready", env)
+    assert rc == "rc=1"
+    assert why == "its python cannot import what the pipeline needs (geff: ImportError: trackastra failed to import)"
+
+
+def _probe_run(tmp_path, monkeypatch, *, with_cellpose_env: bool) -> dict[str, str]:
+    """Run the real bootstrap probe under bash against a conda whose ``activate`` puts an env's python first."""
+    from services import remote_bootstrap as rb
+
+    home = tmp_path / "phome"
+    (home / ".allwell-staging").mkdir(parents=True)
+    mini = home / "miniforge3"
+    (mini / "bin").mkdir(parents=True)
+    (mini / "bin" / "conda").write_text("#!/bin/sh\n")
+    (mini / "bin" / "conda").chmod(0o755)
+    (mini / "etc" / "profile.d").mkdir(parents=True)
+    envs = {"allwell": [], "allwell-cellpose": ["trackastra"]} if with_cellpose_env else {"allwell": []}
+    for name, mods in envs.items():
+        stubs = tmp_path / "penvs" / name / "stubs"
+        stubs.mkdir(parents=True)
+        for m in mods:
+            (stubs / f"{m}.py").write_text("")
+        if mods:
+            info = stubs / "trackastra-0.5.3.dist-info"
+            info.mkdir()
+            (info / "METADATA").write_text("Metadata-Version: 2.1\nName: trackastra\nVersion: 0.5.3\n")
+        b = tmp_path / "penvs" / name / "bin"
+        b.mkdir()
+        (b / "python").write_text(f'#!/bin/sh\nPYTHONPATH="{stubs}" exec "{sys.executable}" "$@"\n')
+        (b / "python").chmod(0o755)
+    rows = "; ".join(f"echo {n}" for n in envs)
+    (mini / "etc" / "profile.d" / "conda.sh").write_text(
+        'conda() {\n  case "$1 $2" in\n'
+        f'    "env list") {rows} ;;\n'
+        f'    "activate "*) PATH="{tmp_path}/penvs/$2/bin:$PATH" ;;\n'
+        '  esac\n}\n')
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    r = subprocess.run(["bash", "-c", rb._PROBE_SCRIPT], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+
+
+def test_the_probe_reads_the_tracking_modules_in_the_cellpose_env_and_nowhere_else(tmp_path, monkeypatch):
+    """Executed, not read: the answer is the Cellpose env's when it exists, and ``?`` when it does not — the
+    ``allwell`` env, activated before it, has none of these modules and would answer ``trackastra,motile``."""
+    fields = _probe_run(tmp_path / "a", monkeypatch, with_cellpose_env=True)
+    assert fields["tracking_missing_modules"] == "motile"
+    assert fields["tracking_off_pin"] == "motile==0.4.0"
+    fields = _probe_run(tmp_path / "b", monkeypatch, with_cellpose_env=False)
+    assert fields["cellpose_env"] == "false"
+    assert fields["tracking_missing_modules"] == "?" and fields["tracking_off_pin"] == "?"

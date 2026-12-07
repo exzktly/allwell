@@ -569,6 +569,20 @@ def clear_memo(keep: str | Path | None = None) -> None:
             del _MEMO[key]
 
 
+def record_wells(out_dir: Path | str) -> list[str]:
+    """The wells that have a record file in ``<out_dir>/tracks``, as canonical labels in name order.
+
+    One directory listing and nothing is read: the Tracking page asks it whether a dataset was tracked at all, and
+    which wells were, before any well's tracks are loaded. A folder that cannot be listed has none.
+    """
+    try:
+        names = sorted(e.name for e in (Path(out_dir) / tt.TRACKS_DIR).iterdir() if e.name.endswith(_RECORD_SUFFIX))
+    except OSError:
+        return []
+    labels = (canonical_well_label(n[: -len(_RECORD_SUFFIX)]) or n[: -len(_RECORD_SUFFIX)] for n in names)
+    return sorted(set(labels))
+
+
 def take_unreported(out_dir: Path | str, well: str) -> str | None:
     """A one-line description the first time a well's memo entry is seen stale, unverified or unreadable.
 

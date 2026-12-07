@@ -1,0 +1,156 @@
+"""The Tracking page's state: what the user chose, and what the last collection and draw left behind.
+
+Qt-free and dataclass only. The page's settings are not written to the dataset's persistence file: a
+:class:`TrackingState` starts at its defaults on every dataset load and travels only with a Saved Plot, through
+:meth:`TrackingState.to_config` and :meth:`TrackingState.from_config` (``view_state_io``). ``from_config`` accepts only
+values it recognises, so a block written by another version, or edited by hand, cannot put the page in a state its
+controls cannot show.
+
+Four fields are not settings and are left out of ``to_config``: ``data`` (what the last collection returned),
+``hits`` (what the last draw left for picking), ``request`` (the collection counter) and ``bridge`` (the
+``WorkerBridge`` of the collection in flight, kept here so it is not garbage-collected; ``ctx.runtime`` has a fixed
+set of namespaces and Tracking adds none).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields
+
+#: The page's views, in the order its tab bar lists them, and the tab each is shown as.
+VIEWS = ("traces", "lineage", "divisions", "motility", "table")
+VIEW_LABELS = {"traces": "Traces", "lineage": "Lineage", "divisions": "Divisions", "motility": "Motility",
+               "table": "Table"}
+#: The Traces view's x axis: acquisition time, or time since each track's birth.
+X_MODES = ("time", "since_birth")
+#: Which tracks the Traces view keeps.
+TRACK_FILTERS = ("all", "whole_movie", "born")
+#: One panel per group, or every group in one panel.
+PANELS = ("per_group", "together")
+#: What colours a Lineage branch.
+COLOUR_BY = ("measurement", "none")
+
+#: The fields that are not settings (see the module docstring).
+_NOT_STORED = frozenset({"data", "hits", "request", "bridge"})
+
+
+def _one_of(value, allowed, default):
+    """*value* when it is one of *allowed*, else *default*: how a saved choice is read back."""
+    return value if isinstance(value, str) and value in allowed else default
+
+
+def _text(value, default: str) -> str:
+    return value if isinstance(value, str) else default
+
+
+def _bool(value, default: bool) -> bool:
+    return value if isinstance(value, bool) else default
+
+
+def _whole(value, default):
+    """A whole number that is not negative; a bool is not one."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return default
+
+
+def _pair(value, default):
+    """A ``(well, id)`` pair as JSON writes it (a two-item list), else *default*."""
+    if (isinstance(value, (list, tuple)) and len(value) == 2 and isinstance(value[0], str)
+            and isinstance(value[1], int) and not isinstance(value[1], bool)):
+        return (value[0], int(value[1]))
+    return default
+
+
+@dataclass
+class TrackingState:
+    """Everything the Tracking page remembers while a dataset is open."""
+
+    view: str = "traces"
+    #: A Channel entry (the ``value`` of one enabled option of ``controls.channel_options(ctx)``); empty, or no
+    #: longer offered, means the first enabled option.
+    channel: str = ""
+    #: A Property label (one enabled option of ``metric_options``); empty, or no longer offered, means
+    #: ``metric_choice``.
+    metric: str = ""
+    x_mode: str = "time"
+    tracks: str = "all"
+    #: The shortest track, in steps (frame intervals elapsed); ``None`` is the default for the movie's interval.
+    min_steps: int | None = None
+    panels: str = "per_group"
+    max_lines: int = 300
+    show_tracks: bool = True
+    show_well_means: bool = True
+    show_band: bool = True
+    #: A well and a ``root_track_id``; ``None`` means the focused track's lineage.
+    lineage: tuple[str, int] | None = None
+    colour_by: str = "measurement"
+    min_cycle_steps: int | None = None
+    msd_min_steps: int | None = None
+    max_lag_steps: int | None = None
+    table_start: str = ""
+    table_fate: str = ""
+    table_search: str = ""
+    #: The focused track: a well and a ``track_id``. Not an event-bus signal and not the app-wide focused cell.
+    focus: tuple[str, int] | None = None
+    #: The timepoint token under the track viewer's scrubber.
+    frame: str | None = None
+
+    # Not settings: see the module docstring.
+    data: dict | None = None
+    hits: list = field(default_factory=list)
+    request: int = 0
+    bridge: object | None = None
+
+    def to_config(self) -> dict:
+        """The settings as JSON types (a pair becomes a two-item list)."""
+        out: dict = {}
+        for f in fields(self):
+            if f.name in _NOT_STORED:
+                continue
+            value = getattr(self, f.name)
+            out[f.name] = list(value) if isinstance(value, tuple) else value
+        return out
+
+    @classmethod
+    def from_config(cls, config) -> TrackingState:
+        """A state holding the settings of *config*; an unknown key is ignored, and a missing or mistyped one is the
+        default."""
+        d = config if isinstance(config, dict) else {}
+        fresh = cls()
+        return cls(
+            view=_one_of(d.get("view"), VIEWS, fresh.view),
+            channel=_text(d.get("channel"), fresh.channel),
+            metric=_text(d.get("metric"), fresh.metric),
+            x_mode=_one_of(d.get("x_mode"), X_MODES, fresh.x_mode),
+            tracks=_one_of(d.get("tracks"), TRACK_FILTERS, fresh.tracks),
+            min_steps=_whole(d.get("min_steps"), fresh.min_steps),
+            panels=_one_of(d.get("panels"), PANELS, fresh.panels),
+            max_lines=_whole(d.get("max_lines"), fresh.max_lines),
+            show_tracks=_bool(d.get("show_tracks"), fresh.show_tracks),
+            show_well_means=_bool(d.get("show_well_means"), fresh.show_well_means),
+            show_band=_bool(d.get("show_band"), fresh.show_band),
+            lineage=_pair(d.get("lineage"), fresh.lineage),
+            colour_by=_one_of(d.get("colour_by"), COLOUR_BY, fresh.colour_by),
+            min_cycle_steps=_whole(d.get("min_cycle_steps"), fresh.min_cycle_steps),
+            msd_min_steps=_whole(d.get("msd_min_steps"), fresh.msd_min_steps),
+            max_lag_steps=_whole(d.get("max_lag_steps"), fresh.max_lag_steps),
+            table_start=_text(d.get("table_start"), fresh.table_start),
+            table_fate=_text(d.get("table_fate"), fresh.table_fate),
+            table_search=_text(d.get("table_search"), fresh.table_search),
+            focus=_pair(d.get("focus"), fresh.focus),
+            frame=d["frame"] if isinstance(d.get("frame"), str) else fresh.frame,
+        )
+
+    def adopt(self, other: TrackingState) -> None:
+        """Take *other*'s stored settings and empty ``data``, ``hits`` and ``bridge``.
+
+        The request counter is the slice's own and is left alone, so a collection still running for the old
+        dataset is dropped by its number (``controller.tr_on_dataset_loaded`` raises it).
+        """
+        for f in fields(self):
+            if f.name in _NOT_STORED:
+                continue
+            setattr(self, f.name, getattr(other, f.name))
+        self.data = None
+        self.hits = []
+        self.bridge = None

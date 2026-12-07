@@ -120,7 +120,7 @@ def test_the_crawl_reports_a_menu_opened_from_a_dialog_and_passes_a_plain_menu(m
 #: shared band registered first (``tests/_minimal_shell.build_page``), so its
 #: controls are on screen as they are in the application.
 PAGES = (
-    "Home", "Statistics", "Multivariate", "Spatial", "Nanowells", "smFISH",
+    "Home", "Statistics", "Multivariate", "Spatial", "Nanowells", "Tracking", "smFISH",
     "Review CSV", "Saved Cells", "Saved Plots",
     "Heat Map", "Bar Plots", "Line Graphs", "Response Curves", "Scatter Plot",
     "Distribution",

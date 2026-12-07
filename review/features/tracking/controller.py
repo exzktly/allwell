@@ -1,0 +1,255 @@
+"""The Tracking page's hooks and setters: the lifecycle the registry calls, the collection of the wells' tracks, and the
+empty states.
+
+Modelled on the Nanowells controller (``nw_on_activate``, ``nw_on_selection_changed``, ``nw_on_channel_changed``,
+``nw_on_dataset_loaded``). **A dataset load reads no well's tracks**: reading one costs about 30 ms cold, which is
+about 3 s for a 96-well plate on the window thread. The page reads the wells it is about, off the GUI thread, when it
+is first shown (:func:`tr_recompute`), and the page's settings start at their defaults on every load
+(:func:`tr_on_dataset_loaded`): they are not part of the dataset's persistence file and travel only with a Saved Plot.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from review.core.ui_helpers import EmptyReason
+from review.data import track_join, track_store
+from review.features.tracking import collect
+from review.features.tracking.state import VIEWS, TrackingState
+
+log = logging.getLogger(__name__)
+
+#: How many selected wells a "None of the selected wells has tracks" hint spells out, and how many tracked wells it
+#: lists by name.
+_HINT_WELLS = 3
+_LISTED_WELLS = 12
+
+
+def _state(ctx):
+    return ctx.state.feature_slice("tracking")
+
+
+def _page_built(ctx) -> bool:
+    return ctx.widgets.get_or_none("_tr_canvas") is not None
+
+
+def _page_deleted(ctx) -> bool:
+    """Whether the page was built and has since been deleted (the window closed, or a test's widgets reaped): a
+    worker's result can arrive after that, and refreshing the band then reaches into deleted Qt widgets."""
+    import shiboken6
+
+    canvas = ctx.widgets.get_or_none("_tr_canvas")
+    return canvas is not None and not shiboken6.isValid(canvas)
+
+
+def _call(ctx, name: str) -> None:
+    """Call the page's callback *name*, if the page registered one and still exists."""
+    fn = ctx.widgets.get_or_none(name)
+    if callable(fn) and not _page_deleted(ctx):
+        fn()
+
+
+def _page_visible(ctx) -> bool:
+    visible = ctx.widgets.get_or_none("_tr_page_visible")
+    return callable(visible) and bool(visible())
+
+
+# --- The empty states ------------------------------------------------------------------------------------------
+
+
+def _names(wells: list[str]) -> str:
+    shown = ", ".join(wells[:_LISTED_WELLS])
+    return shown + (f" and {len(wells) - _LISTED_WELLS} more" if len(wells) > _LISTED_WELLS else "")
+
+
+def tracking_empty_reason(ctx) -> EmptyReason | None:
+    """Why the page has nothing to draw, or ``None`` when it draws.
+
+    The first match of: the dataset has no tracks (a directory listing, nothing is loaded); no collection has landed
+    yet; no well is selected; no selected well is usable and all of them are out of date; no selected well is usable.
+    The wrapper shows "No dataset" itself and does not ask without one.
+    """
+    st = _state(ctx)
+    data_dir = ctx.state.dataset.data_dir
+    if st is None or not data_dir:
+        return None
+    tracked = track_store.record_wells(Path(data_dir))
+    if not tracked:
+        return EmptyReason("This dataset has no tracks",
+                           "Tracks are made by a remote run with Track cells ticked on the Analyze form. "
+                           "Nanowell runs are not tracked.")
+    if st.data is None:
+        return EmptyReason("Reading tracks…", busy=True)
+    wells = collect.page_wells(ctx)
+    if not wells:
+        return EmptyReason("No wells selected", "Select wells on the plate to see their tracks.")
+    held = [w for w in wells if w in st.data]
+    statuses = {w: st.data[w].status for w in held}
+    if any(s.kind == "usable" for s in statuses.values()):
+        return None
+    if len(held) < len(wells):
+        return EmptyReason("Reading tracks…", busy=True)        # a well just selected, whose tracks are on their way
+    if all(s.kind == "stale" for s in statuses.values()):
+        return EmptyReason("The tracks are out of date",
+                           "These tracks were made from earlier segmentation masks, so they no longer describe the "
+                           "plate's cells. Run the plate again with Track cells ticked to draw this page.")
+    sentences = [f"{w}: {statuses[w].reason}." for w in wells[:_HINT_WELLS]]
+    if len(wells) > _HINT_WELLS:
+        sentences.append(f"And {len(wells) - _HINT_WELLS} more.")
+    hint = " ".join([f"Tracked wells in this dataset: {_names(tracked)}.", *sentences])
+    return EmptyReason("None of the selected wells has tracks", hint)
+
+
+# --- Redraw and collect ----------------------------------------------------------------------------------------
+
+
+def _refresh_empty(ctx) -> None:
+    from core.safe import swallow
+    from review.core.ui_helpers import refresh_empty_state_pages
+
+    with swallow("refresh the Tracking page's empty state"):
+        refresh_empty_state_pages(ctx.window)
+
+
+def tr_redraw(ctx) -> None:
+    """Draw the current view from ``state.data`` without collecting. With no view drawn yet it settles the page's
+    empty state, which is what says why the page has nothing on it."""
+    st = _state(ctx)
+    if st is None or not _page_built(ctx) or _page_deleted(ctx):
+        return
+    _refresh_empty(ctx)
+
+
+def _landed(ctx) -> None:
+    _call(ctx, "_tr_refresh_controls")
+    tr_redraw(ctx)
+
+
+def tr_recompute(ctx) -> None:
+    """Collect the page's wells' tracks off the GUI thread, then draw.
+
+    Does nothing while the page is not built or not visible: a hidden page collects when it is next shown
+    (:func:`tr_on_activate`). Each call raises ``state.request``, and a result whose number is no longer the
+    state's is dropped, so a quick second selection never shows the first one's wells.
+    """
+    st = _state(ctx)
+    if st is None or not _page_built(ctx) or _page_deleted(ctx) or not _page_visible(ctx):
+        return
+    st.request += 1
+    request = st.request
+    wells = collect.page_wells(ctx)
+    if not wells:
+        st.data, st.bridge = {}, None
+        _landed(ctx)
+        return
+
+    def job():
+        return collect.collect_wells(ctx, wells)
+
+    def done(result) -> None:
+        if request != st.request or _page_deleted(ctx):
+            return
+        st.data, st.bridge = result, None
+        _landed(ctx)
+
+    def failed(message: str) -> None:
+        if request != st.request or _page_deleted(ctx):
+            return
+        log.error("Tracking: the tracks of %s could not be read: %s", ", ".join(wells), message)
+        why = f"the tracks could not be read ({message})"
+        st.data = {w: collect.WellData(status=collect.WellStatus("unreadable", why)) for w in wells}
+        st.bridge = None
+        _landed(ctx)
+
+    from core.worker_bridge import run_off_thread
+
+    st.bridge = run_off_thread(job, on_done=done, on_failed=failed)
+
+
+# --- The hooks -------------------------------------------------------------------------------------------------
+
+
+def tr_on_activate(ctx) -> None:
+    """The page was shown: refresh its controls, and collect when nothing has been or the wells changed."""
+    st = _state(ctx)
+    if st is None or not _page_built(ctx):
+        return
+    _call(ctx, "_tr_refresh_controls")
+    if st.data is None or set(st.data) != set(collect.page_wells(ctx)):
+        tr_recompute(ctx)
+    else:
+        tr_redraw(ctx)
+
+
+def tr_on_dataset_loaded(ctx) -> None:
+    """A new dataset: free the old one's tracks, start the settings again, say which wells' tracks are not shown.
+
+    Reads no well's tracks. ``report_unreported`` speaks only for the wells the projector has already loaded, once
+    each, and runs here because the projector itself may run on a worker thread and never notifies.
+    """
+    st = _state(ctx)
+    if st is None:
+        return
+    data_dir = ctx.state.dataset.data_dir
+    track_store.clear_memo(keep=str(data_dir) if data_dir else None)
+    st.request += 1                                  # a collection still running is for the old dataset
+    st.adopt(TrackingState())
+    if data_dir:
+        track_join.report_unreported(ctx)
+    if _page_built(ctx) and _page_visible(ctx):
+        _call(ctx, "_tr_refresh_controls")
+        tr_recompute(ctx)
+    else:
+        tr_redraw(ctx)
+
+
+def tr_on_selection_changed(ctx) -> None:
+    """Draw for the new selection at once from the wells already collected (a well no longer chosen is not drawn),
+    then collect again, which a hidden page skips."""
+    st = _state(ctx)
+    if st is None or not _page_built(ctx):
+        return
+    wells = set(collect.page_wells(ctx))
+    if st.focus is not None and st.focus[0] not in wells:
+        st.focus = None
+    _call(ctx, "_tr_refresh_controls")
+    tr_redraw(ctx)
+    tr_recompute(ctx)
+
+
+def tr_on_channel_changed(ctx) -> None:
+    """The dataset's channels changed: the Channel and Property lists are read again, and the wells collected again."""
+    if not _page_built(ctx):
+        return
+    _call(ctx, "_tr_refresh_controls")
+    tr_recompute(ctx)
+
+
+def set_view(ctx, view: str) -> None:
+    """Show *view*: the band shows its controls, the stacked widget its figure or table, and the page draws it."""
+    st = _state(ctx)
+    if st is None or view not in VIEWS or st.view == view:
+        return
+    st.view = view
+    _call(ctx, "_tr_refresh_controls")
+    _show_view(ctx, view)
+    tr_redraw(ctx)
+
+
+def _show_view(ctx, view: str) -> None:
+    """Switch the page's stacked widget to the table for the Table view and to the figure's card for every other."""
+    from PySide6.QtWidgets import QStackedWidget
+
+    card, table = ctx.widgets.get_or_none("_tr_card"), ctx.widgets.get_or_none("_tr_table")
+    if card is None or table is None or _page_deleted(ctx):
+        return
+    stack = card.parentWidget()
+    if isinstance(stack, QStackedWidget):
+        stack.setCurrentWidget(table if view == "table" else card)
+
+
+def export_track_table(ctx) -> None:
+    """Share ▸ Save track table…: writes what the Table view lists. The Table view is not drawn yet, so there is
+    nothing to write, and the page says so rather than offering a file that is empty."""
+    ctx.notify.set_status("The Table view does not list any tracks yet, so there is no track table to save.")

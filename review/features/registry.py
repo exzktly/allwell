@@ -365,6 +365,35 @@ def _redraw_nanowell():
     return redraw
 
 
+_build_tracking = _lazy_build("review.features.tracking.tab_view", "build_tracking_tab")
+_state_tracking = _lazy_state("review.features.tracking.state", "TrackingState")
+_TRACKING = "review.features.tracking.controller"
+_activate_tracking = _lazy_hook(_TRACKING, "tr_on_activate")
+_loaded_tracking = _lazy_hook(_TRACKING, "tr_on_dataset_loaded")
+_sel_tracking = _lazy_hook(_TRACKING, "tr_on_selection_changed")
+_channel_tracking = _lazy_hook(_TRACKING, "tr_on_channel_changed")
+
+
+def _redraw_tracking():
+    from review.features.tracking.controller import tr_redraw
+    return tr_redraw
+
+
+def _tracking_view_state_io():
+    """The Tracking page's (snapshot, apply) view-state pair (lazy): its whole configuration, so a Saved Plot
+    restores the same view, measurement, filters and focused track."""
+    from review.features.tracking.view_state_io import apply_tracking, snapshot_tracking
+    return snapshot_tracking, apply_tracking
+
+
+def _svc_tracking(name: str):
+    """A service of the Tracking page, resolved from its controller when first asked for."""
+    def factory():
+        from review.features.tracking import controller
+        return getattr(controller, name)
+    return factory
+
+
 def _activate_spatial(ctx) -> None:
     from review.features.spatial.controller import sp_on_activate
     sp_on_activate(ctx)
@@ -1269,6 +1298,23 @@ def _features() -> list[FeatureDescriptor]:
                       "nanowell.show_nanowell": _svc_nanowell_plot_link("show_nanowell"),
                       "segmentation.nanowell_overlay": _svc_nanowell_segmentation_overlay,
                       "image_table.nanowell_frame": _svc_nanowell_table_frame},
+        ),
+        FeatureDescriptor(
+            name="Tracking", group="Assays", on_phone=True, icon="move",
+            style_facets=_lazy_state("review.features.tracking._style_facets", "style_facets"),
+            rail_sections=_MAIN, build=_build_tracking,
+            lazy_only=True,
+            states=(StateSpec("tracking", _state_tracking),),
+            on_activate=_activate_tracking,
+            on_dataset_loaded=_loaded_tracking,
+            on_selection_changed=_sel_tracking,
+            on_channel_changed=_channel_tracking,
+            redraw=_redraw_tracking,
+            view_state_io=_tracking_view_state_io,
+            per_well_selection=True,
+            # Scatter's *Show track* button and anything else that opens a cell's track reach the page through these.
+            services={"tracking.show_track": _svc_tracking("show_track"),
+                      "tracking.track_of": _svc_tracking("track_of")},
         ),
         # smFISH is not an image viewer: it sweeps and sets the spot-count
         # threshold that Apply to All writes into the CSVs (``smFISH_Thresh``),

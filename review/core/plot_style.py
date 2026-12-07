@@ -853,6 +853,7 @@ _FIG_PREF_KEY_MAP = (
     ("_distribution_fig", "distribution"),
     ("_sp_fig", "spatial"),
     ("_nw_fig", "nanowell"),
+    ("_tr_fig", "tracking"),
     ("_nw_detail_fig", "nanowell_detail"),
     ("_nw_strip_fig", "nanowell_crops"),
     ("_nw_popout_fig", "nanowell_crops_popout"),

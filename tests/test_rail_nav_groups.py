@@ -55,7 +55,7 @@ def test_each_group_after_home_opens_with_its_caption(qtbot):
     assert _entries(nav) == [
         "Home",
         "# Analysis", "Plotting", "Statistics", "Multivariate", "Spatial",
-        "# Assays", "Nanowells", "smFISH",
+        "# Assays", "Nanowells", "Tracking", "smFISH",
         "# Inspect", "Image Browser", "Review CSV", "Saved Cells",
         "# Output", "Saved Plots", "Batch Export",
     ]

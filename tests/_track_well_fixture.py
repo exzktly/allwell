@@ -75,6 +75,11 @@ def build_well(
                 labels = changed.get((fov, tp), discs(fov, tp))
                 raw.writestr(raw_member(fov, tp), tif((labels > 0).astype(np.uint16) * 900 + 100))
                 out.writestr(label_member(fov, tp), tif(labels))
+        # what a real output archive holds beside the label images, none of which is a field's frame
+        out.writestr("overview_labels.tif", tif(np.ones(SHAPE, dtype=np.uint16)))
+        out.writestr(f"__MACOSX/._{label_member('1', 'T1')}", b"not a tiff")
+        out.writestr("A01/", b"")
+        out.writestr(".DS_Store", b"\x00\x01")
         for fov, tp in extra_raw:
             raw.writestr(raw_member(fov, tp), tif(np.full(SHAPE, 100, dtype=np.uint16)))
     return in_zip, out_zip
@@ -133,6 +138,8 @@ def install_stubs(monkeypatch) -> Linker:
 
     linker = Linker()
     monkeypatch.setattr(trk, "link_stack", linker)
+    # the real limit is half the memory the container has left, which a busy or small one makes a few MB
+    monkeypatch.setattr(trk, "stack_limit_bytes", lambda: 1 << 40)
     monkeypatch.setattr(trk, "weights_hash", lambda model: "0123456789abcdef0123")
     monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "0.5.3", "motile": "0.4.0", "torch": "2.4.1"})
     return linker

@@ -203,7 +203,7 @@ def test_a_stack_over_the_limit_is_refused_with_both_sizes(tmp_path, monkeypatch
     with pytest.raises(trk.FieldSkipped) as err:
         trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=100_000_000)
     assert str(err.value) == (
-        "the field's stacks need 0.3 GB and the limit here is 0.1 GB (ALLWELL_TRACK_MAX_STACK_GB)"
+        "the field's stacks need 343 MB and the limit here is 95 MB (ALLWELL_TRACK_MAX_STACK_GB)"
     )
     # One byte over and the limit itself both decide: a limit equal to the need reads the field.
     monkeypatch.undo()
@@ -2633,3 +2633,217 @@ def test_fetch_weights_command_prints_an_unavailable_host_and_exits_1(monkeypatc
     captured = capsys.readouterr()
     assert captured.err == "TrackingUnavailable: the tracking environment cannot import trackastra: run Bootstrap\n"
     assert captured.out == ""
+
+
+# ---- B8, review round --------------------------------------------------------------------------------------------
+
+
+def test_stray_members_of_the_output_archive_are_no_field(tmp_path, monkeypatch, capsys):
+    """The fixture's output archive also holds ``overview_labels.tif``, an AppleDouble twin, a directory entry and
+    a ``.DS_Store``. The first of those gives ``label_frames`` a field named ``""``; it is no field of the plate."""
+    _stub_run(monkeypatch)
+    in_zip, out_zip = wf.build_well(tmp_path / "well")
+    names = zipfile.ZipFile(out_zip).namelist()
+    assert {"overview_labels.tif", "A01/", ".DS_Store"} <= set(names)
+    assert "" in tt.field_digests(out_zip, schema=wf.SCHEMA, sep="_")  # the trap: the digests do name it
+    code, tracks_dir = _run(tmp_path)
+    assert code == 0
+    assert list(_record_of(tracks_dir)["fields"]) == ["1", "2"]
+    assert capsys.readouterr().out.splitlines() == [
+        "Well A01: tracking field 1 of 2", "Well A01: tracking field 2 of 2", "Well A01: tracked 2 of 2 fields",
+    ]
+
+
+def test_a_size_in_a_message_is_megabytes_below_a_gigabyte_and_gigabytes_above():
+    assert trk._size_text(12 * 2**20) == "12 MB"
+    assert trk._size_text(2**30 - 1) == "1024 MB"
+    assert trk._size_text(2**30) == "1.0 GB"
+    assert trk._size_text(int(2.5 * 2**30)) == "2.5 GB"
+
+
+@pytest.mark.parametrize(
+    "need, limit, sentence",
+    [
+        (12 * 2**20, 7 * 2**20, "the field's stacks need 12 MB and the limit here is 7 MB (ALLWELL_TRACK_MAX_STACK_GB)"),
+        (3 * 2**30, 7 * 2**20, "the field's stacks need 3.0 GB and the limit here is 7 MB (ALLWELL_TRACK_MAX_STACK_GB)"),
+        (3 * 2**30, 2 * 2**30, "the field's stacks need 3.0 GB and the limit here is 2.0 GB (ALLWELL_TRACK_MAX_STACK_GB)"),
+    ],
+)
+def test_the_refusal_names_each_figure_in_the_unit_that_does_not_round_it_to_zero(tmp_path, monkeypatch, need, limit, sentence):
+    in_zip, out_zip = wf.build_well(tmp_path / "well")
+    frames = trk.list_well_frames(in_zip, out_zip, schema=wf.SCHEMA, sep="_", nuclear_token=wf.TOKEN)
+    monkeypatch.setattr(trk, "field_memory_bytes", lambda *a: need)
+    with pytest.raises(trk.FieldSkipped) as err:
+        trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=limit)
+    assert str(err.value) == sentence
+
+
+def test_every_field_failed_still_exits_0(tmp_path, monkeypatch):
+    linker = _stub_run(monkeypatch)
+    linker.raises[10] = ValueError("boom")
+    linker.raises[12] = ValueError("bang")
+    code, tracks_dir = _run(tmp_path)
+    assert code == 0  # a `failed` field is not a `skipped` one: only an all-skipped record says "no tracks, by design"
+    record = _record_of(tracks_dir)
+    assert [(e["status"], e["reason"]) for e in record["fields"].values()] == [
+        ("failed", "ValueError: boom"), ("failed", "ValueError: bang")]
+    assert not tt.links_path(tracks_dir, wf.WELL).exists()
+
+
+def test_an_output_archive_with_no_label_image_writes_an_empty_record_and_exits_0(tmp_path, monkeypatch, capsys):
+    _stub_run(monkeypatch)
+    in_zip, out_zip = wf.build_well(tmp_path / "well")
+    with zipfile.ZipFile(out_zip, "w") as archive:
+        archive.writestr(".DS_Store", b"\x00")
+    code = trk.main(wf.argv(in_zip, out_zip, tmp_path / "tracks"))
+    assert code == 0  # "at least one field and every field skipped" is exit 3; no field is not that
+    record = _record_of(tmp_path / "tracks")
+    assert record["fields"] == {} and record["timepoints"] == list(wf.WELL_TIMEPOINTS)
+    assert capsys.readouterr().out.splitlines() == ["Well A01: tracked 0 of 0 fields"]
+
+
+def test_a_well_whose_every_field_is_empty_exits_3(tmp_path, monkeypatch):
+    """A choice, not a measurement: a field with no cell in any frame is ``skipped``, so such a well has no tracks."""
+    linker = _stub_run(monkeypatch)
+    blank = {(fov, tp): np.zeros(wf.SHAPE, np.uint16) for fov, tps in wf.FIELD_TIMEPOINTS.items() for tp in tps}
+    code, tracks_dir = _run(tmp_path, changed=blank)
+    assert code == 3 and linker.calls == []
+    record = _record_of(tracks_dir)
+    assert {e["status"] for e in record["fields"].values()} == {"skipped"}
+    assert record["fields"]["1"]["reason"] == "field '1' has no cell in any of its frames"
+
+
+def _checked_linker():
+    """The nearest-centroid stand-in, refusing what Trackastra 0.5.3 refuses: a stack of fewer than two frames."""
+    inner = wf.Linker()
+
+    def link(images, labels, *, mode, model, device="auto"):
+        assert labels.shape[0] >= 2 and images.shape[0] >= 2, "Need at least 2 frames"
+        return inner(images, labels, mode=mode, model=model, device=device)
+
+    link.inner = inner
+    return link
+
+
+def _stack_of(timepoints, frames_by_t, shape=(48, 48)):
+    labels = np.stack([frames_by_t[t] for t in timepoints]).astype(np.int32)
+    return trk.FieldStacks(fov="1", timepoints=tuple(timepoints), labels=labels, images=labels.astype(np.uint16),
+                           shape_px=shape)
+
+
+def _disc_frame(shape, discs_at, radius=3):
+    frame = np.zeros(shape, np.int32)
+    for label, row, col in discs_at:
+        frame[max(0, row - radius) : row + radius + 1, max(0, col - radius) : col + radius + 1] = label
+    return frame
+
+
+def test_a_run_of_one_frame_is_never_handed_to_the_linker(monkeypatch):
+    """T3 and T5 are missing, so T4 and T6 are runs of one frame; the real linker raises on a single frame."""
+    link = _checked_linker()
+    monkeypatch.setattr(trk, "link_stack", link)
+    cells = {t: _disc_frame((48, 48), [(k + 1, 10 + 14 * k, 10 + 2 * i) for k in range(3)])
+             for i, t in enumerate(("T1", "T2", "T4", "T6"))}
+    stacks = _stack_of(("T1", "T2", "T4", "T6"), cells)
+    links, entry = trk.track_field(stacks, list(wf.WELL_TIMEPOINTS), mode="greedy", model="general_2d",
+                                   drift_correction=False)
+    assert [c[1] for c in link.inner.calls] == [2]  # only the run T1, T2
+    assert len(links) == 12 and entry["gaps"] == ["T3", "T5"]
+    for tp in ("T4", "T6"):
+        rows = links[links["timepoint"] == tp]
+        assert len(rows) == 3 and rows["prev_nucleus_id"].isna().all()
+    assert entry["n_unlinked"] == 6  # the two lone frames' cells: no link in either direction
+
+
+def _two_cluster_stack(timepoints, *, shape=(128, 300)):
+    """Five discs on the left and five on the right of a wide field, each cluster walking a column a frame."""
+    frames = {}
+    for i, t in enumerate(timepoints):
+        spots = [(1 + k, 15 + 22 * k, 30 + i) for k in range(5)] + [(6 + k, 15 + 22 * k, 240 + i) for k in range(5)]
+        frames[t] = _disc_frame(shape, spots)
+    return _stack_of(timepoints, frames, shape)
+
+
+def test_a_tiled_field_with_a_gap_offsets_the_second_run_s_edges(monkeypatch):
+    """T2 is missing: the run T3, T4 starts at stack position 1, and its edges must say so."""
+    monkeypatch.setattr(trk, "link_stack", _checked_linker())
+    stacks = _two_cluster_stack(("T1", "T3", "T4"))
+    links, entry = trk.track_field(stacks, ["T1", "T2", "T3", "T4"], mode="greedy", model="general_2d",
+                                   drift_correction=False, max_cells=6)
+    assert entry["tiling"] == {"rows": 1, "cols": 2, "overlap_px": 64} and entry["gaps"] == ["T2"]
+    by_tp = {tp: links[links["timepoint"] == tp] for tp in ("T1", "T3", "T4")}
+    assert by_tp["T3"]["prev_nucleus_id"].isna().all()  # no link across the gap
+    assert by_tp["T4"]["prev_timepoint"].tolist() == ["T3"] * 10
+    assert by_tp["T4"]["prev_nucleus_id"].tolist() == list(range(1, 11))
+
+
+def test_a_tiled_field_counts_the_cells_two_tiles_gave_two_parents(monkeypatch):
+    """Cell 3, at column 150 in frame 2, sits in both windows. Tile 0 links it from cell 1 (column 143) and tile 1
+    from cell 2 (column 160); each tile owns its own earlier cell, so both edges are kept and one must go."""
+    shape = (128, 300)
+    frames = {}
+    for i, t in enumerate(("T1", "T2")):
+        spots = [(10 + k, 15 + 30 * k, 30 + i) for k in range(3)] + [(20 + k, 15 + 30 * k, 250 + i) for k in range(3)]
+        spots += [(1, 60, 143), (2, 60, 160)] if i == 0 else [(3, 60, 150)]
+        frames[t] = _disc_frame(shape, spots)
+    stacks = _stack_of(("T1", "T2"), frames, shape)
+    calls = []
+
+    def by_tile(images, labels, *, mode, model, device="auto"):
+        tile = len(calls)
+        calls.append(tile)
+        cells = trk.cell_centroids(labels)
+        rows = []
+        before, now = cells[cells["t"] == 0], cells[cells["t"] == 1]
+        for _, cell in now.iterrows():
+            if int(cell["nucleus_id"]) == 3:
+                rows.append((0, 1 if tile == 0 else 2, 1, 3, 1.0))
+                continue
+            near = before[(before["nucleus_id"] >= 10) & ((before["row"] - cell["row"]).abs() < 3)
+                          & ((before["col"] - cell["col"]).abs() < 6)]
+            if len(near):
+                rows.append((0, int(near["nucleus_id"].iloc[0]), 1, int(cell["nucleus_id"]), 1.0))
+        return edges(rows)
+
+    monkeypatch.setattr(trk, "link_stack", by_tile)
+    links, entry = trk.track_field(stacks, ["T1", "T2"], mode="greedy", model="general_2d",
+                                   drift_correction=False, max_cells=6)
+    assert calls == [0, 1] and entry["tiling"] == {"rows": 1, "cols": 2, "overlap_px": 64}
+    assert entry["n_two_parent_conflicts"] == 1
+    third = links[(links["timepoint"] == "T2") & (links["nucleus_id"] == 3)]
+    assert third["prev_nucleus_id"].tolist() == [2]  # the edge from the tile that owns the later cell wins the tie
+
+
+def test_a_cell_the_drift_pushes_out_of_the_frame_keeps_its_row_and_the_plan_follows_the_corrected_cells(monkeypatch):
+    """Static cells seen by a camera that moves three columns a frame; in the last frame one more cell stands at
+    column 2, which the correction (six columns left) pushes wholly outside. Raw, that frame holds four cells;
+    corrected, three, which a limit of three tolerates: no tiling. A plan made from the raw centroids would tile (the
+    cells are spread so that a 1 x 2 grid would fit them, and the plan would be made)."""
+    shape = (128, 300)
+    frames = {}
+    for i, t in enumerate(("T1", "T2", "T3")):
+        spots = [(1, 15, 40 + 3 * i), (2, 45, 40 + 3 * i), (3, 75, 250 + 3 * i)] + ([(4, 100, 2)] if i == 2 else [])
+        frames[t] = _disc_frame(shape, spots)
+    stacks = _stack_of(("T1", "T2", "T3"), frames, shape)
+    monkeypatch.setattr(trk, "link_stack", _checked_linker())
+    links, entry = trk.track_field(stacks, ["T1", "T2", "T3"], mode="greedy", model="general_2d",
+                                   drift_correction=True, max_cells=3)
+    assert entry["n_cells_shifted_out"] == 1
+    lost = links[(links["timepoint"] == "T3") & (links["nucleus_id"] == 4)]
+    assert len(lost) == 1 and lost["prev_nucleus_id"].isna().all()  # a row, from the uncorrected masks, with no link
+    assert len(links) == 10 and entry["n_cells"] == 10 and entry["n_unlinked"] == 1
+    assert entry["tiling"] is None
+
+
+def test_carried_rows_are_declined_when_the_stored_links_disagree_with_the_entry():
+    stored = pd.DataFrame({
+        "fov": ["1", "1", "1", "2"], "timepoint": ["T1", "T1", "T2", "T1"], "nucleus_id": [1, 2, 1, 1],
+        "prev_timepoint": [None, None, "T1", None], "prev_nucleus_id": [pd.NA, pd.NA, 1, pd.NA],
+        "corrected_row_px": [1.0, 2.0, 1.5, 9.0], "corrected_col_px": [1.0, 2.0, 1.5, 9.0],
+    })
+    record = {"fields": {"1": {"n_cells": 3}, "2": {"n_cells": 5}, "3": {"n_cells": 1}}}
+    taken = trk._carried_rows(stored, record, "1")
+    assert taken is not None and taken["nucleus_id"].tolist() == [1, 2, 1] and set(taken["fov"]) == {"1"}
+    assert trk._carried_rows(stored, record, "2") is None  # one stored row, five in the entry
+    assert trk._carried_rows(stored, record, "3") is None  # none stored for it
+    assert trk._carried_rows(None, record, "1") is None

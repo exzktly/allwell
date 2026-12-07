@@ -520,6 +520,13 @@ def _as_int32(pixels: np.ndarray, member: str) -> np.ndarray:
     return pixels.astype(np.int32)
 
 
+def _size_text(n_bytes: int) -> str:
+    """A byte count for a message: GB with one decimal from 1 GB up, else whole MB, so a small figure is not 0.0."""
+    if n_bytes >= 2**30:
+        return f"{n_bytes / 2**30:.1f} GB"
+    return f"{n_bytes / 2**20:.0f} MB"
+
+
 def read_field_stacks(
     in_zip: Path, out_zip: Path, frames: WellFrames, fov: str, *, max_bytes: int | None = None
 ) -> FieldStacks:
@@ -555,7 +562,7 @@ def read_field_stacks(
         need = field_memory_bytes(len(members), (shape[0], shape[1]), itemsize)
         if need > limit:
             raise FieldSkipped(
-                f"the field's stacks need {need / 2**30:.1f} GB and the limit here is {limit / 2**30:.1f} GB "
+                f"the field's stacks need {_size_text(need)} and the limit here is {_size_text(limit)} "
                 "(ALLWELL_TRACK_MAX_STACK_GB)"
             )
         label_stack = np.stack([_as_int32(_read_2d(labels_zip, f.member, shape), f.member) for f in members])
@@ -953,6 +960,9 @@ _LOADED_MODELS: dict[tuple[str, str], object] = {}
 class NoProgress:
     """A progress bar that draws nothing: Trackastra's ``progbar_class``, so its bars never reach the log.
 
+    Trackastra 0.5.3 also calls ``tqdm`` directly in a few places (``tracking/tracking.py``, ``tracking/utils.py``);
+    those bars go to standard error, which is not the progress channel, so they are left alone.
+
     It stands in for ``tqdm``: constructed with an iterable (and any keyword arguments), iterable, usable as a
     context manager, and answering every other method (``update``, ``set_postfix``, ``close``, ...) with nothing.
     """
@@ -1149,6 +1159,11 @@ def selftest_frames() -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
     return images, labels, expected
 
 
+def _failure_text(err: BaseException) -> str:
+    """``"<Type>: <message>"``: what a failing mode's result says."""
+    return "{}: {}".format(type(err).__name__, err)
+
+
 def self_test(modes: Sequence[str] = SELFTEST_MODES, *, device: str = "cpu") -> dict[str, str]:
     """Link the synthetic stack in each mode: ``"ok"``, ``"wrong pairing: <pairs found>"`` or ``"<Type>: <message>"``.
 
@@ -1161,7 +1176,7 @@ def self_test(modes: Sequence[str] = SELFTEST_MODES, *, device: str = "cpu") -> 
         try:
             edges = linked(images, labels, mode=mode, model="general_2d", device=device)
         except Exception as err:  # the contract: a failing mode is a result, and its reason is kept
-            results[mode] = f"{type(err).__name__}: {err}"
+            results[mode] = _failure_text(err)
             continue
         found = sorted(tuple(int(v) for v in row) for row in edges[["t_prev", "id_prev", "t_next", "id_next"]].to_numpy())
         results[mode] = (
@@ -1275,8 +1290,12 @@ def _link_runs(
             found = found.assign(t_prev=found["t_prev"] + first, t_next=found["t_next"] + first)
         else:
             tiles: list[pd.DataFrame] = []
+            in_run = (corrected_centroids["t"] >= first) & (corrected_centroids["t"] < last)
+            run_centroids = corrected_centroids[in_run].assign(t=lambda c: c["t"] - first)
             for index in range(plan.rows * plan.cols):
-                crop = tile_labels(corrected_labels, corrected_centroids, plan, index)[first:last]
+                crop = tile_labels(
+                    corrected_labels[first:last], run_centroids, plan, index
+                )
                 if not crop.any():
                     tiles.append(_empty_edges())
                     continue
@@ -1459,8 +1478,8 @@ def track_well(
     digests = tt.field_digests(out_zip, schema=schema, sep=sep)
     old_record = _old_record(tt.record_path(tracks_dir, well))
     well_tps = list(frames.timepoints)
-    fovs = sorted(set(frames.labels) | set(digests))
-    listed = {fov: [f.timepoint for f in frames.labels.get(fov, [])] for fov in fovs}
+    fovs = sorted(frames.labels)  # the fields whose names parse; a stray member such as overview_labels.tif is no field
+    listed = {fov: [f.timepoint for f in frames.labels[fov]] for fov in fovs}
     version = linker_versions()["trackastra"]
     shared = dict(
         well=well, well_timepoints=well_tps, schema=schema, sep=sep, nuclear_token=nuclear_token, mode=mode,

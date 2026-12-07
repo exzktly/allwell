@@ -1882,20 +1882,51 @@ def test_the_tracking_roster_names_every_key_the_decision_takes():
 # well whose tracks are otherwise current, and must make the step link the field again.
 
 
-def _track_well_twice(tmp_path, monkeypatch, *, before_second_run):
+def _track_well_twice(tmp_path, monkeypatch, *, before_second_run=lambda wf, folder: None, second_args=(),
+                      drift_on_second=False):
     """Track the two-field well, change one thing, track it again; returns the linker's calls of the second run."""
     from pipeline import tracking as trk
     from tests import _track_well_fixture as wf
 
     linker = wf.install_stubs(monkeypatch)
     in_zip, out_zip = wf.build_well(tmp_path / "well")
-    run = lambda: trk.main(wf.argv(in_zip, out_zip, tmp_path / "tracks"))  # noqa: E731
+
+    def run(*extra, drift=False):
+        argv = wf.argv(in_zip, out_zip, tmp_path / "tracks", *extra)
+        return trk.main(argv if not drift else [a for a in argv if a != "--no_drift"])
+
     assert run() == 0 and len(linker.calls) == 3, "the first run must link both fields, or the second proves nothing"
     assert run() == 0 and len(linker.calls) == 3, "an unchanged well must be left alone: the baseline of the mutation"
     linker.calls.clear()
     before_second_run(wf, tmp_path)
-    assert run() == 0
+    assert run(*second_args, drift=drift_on_second) == 0
     return linker.fields_linked()
+
+
+def test_another_model_relinks_every_field(tmp_path, monkeypatch):
+    assert _track_well_twice(tmp_path, monkeypatch, second_args=("--model", "ctc")) == [10, 12, 12]
+
+
+def test_switching_drift_correction_on_relinks_every_field(tmp_path, monkeypatch):
+    assert _track_well_twice(tmp_path, monkeypatch, drift_on_second=True) == [10, 12, 12]
+
+
+def test_other_weights_relink_every_field(tmp_path, monkeypatch):
+    from pipeline import tracking as trk
+
+    def other_weights(wf, folder):
+        monkeypatch.setattr(trk, "weights_hash", lambda model: "fedcba9876543210fedc")
+
+    assert _track_well_twice(tmp_path, monkeypatch, before_second_run=other_weights) == [10, 12, 12]
+
+
+def test_another_trackastra_version_relinks_every_field(tmp_path, monkeypatch):
+    from pipeline import tracking as trk
+
+    def other_version(wf, folder):
+        monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "0.5.4", "motile": "0.4.0", "torch": "2.4.1"})
+
+    assert _track_well_twice(tmp_path, monkeypatch, before_second_run=other_version) == [10, 12, 12]
 
 
 def test_a_timepoint_another_field_added_makes_the_stored_gaps_stale(tmp_path, monkeypatch):

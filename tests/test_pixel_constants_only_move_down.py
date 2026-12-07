@@ -169,6 +169,10 @@ BUDGET: dict[str, int] = {
     "review/features/scatter/_layout.py": 1,
     "review/features/scatter/cell_viewer_view.py": 2,
     "review/features/smfish/controls.py": 1,
+    # The track viewer's frame and thumbnail sides and its narrow breakpoint: image sizes with no text to measure,
+    # the kind the docstring says can stay.
+    "review/features/tracking/_viewer_phone.py": 2,
+    "review/features/tracking/viewer_view.py": 3,
     "ui/nanowell_sites.py": 1,
     "ui/phone_shell.py": 2,
     "widgets/collapsible_section.py": 1,

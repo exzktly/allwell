@@ -58,12 +58,12 @@ log = logging.getLogger(__name__)
 LOAD_BATCH = 8
 FRAME_CACHE_MAX = 512
 #: The frame's side at the default dock width, and the least it is ever given.
-FRAME_SIDE = 300
-FRAME_SIDE_MIN = 240
+FRAME_PX = 300
+FRAME_MIN_PX = 240
 #: The play timer's interval in milliseconds.
 PLAY_MS = 250
 #: Under this width the position reads ``<k> / <n>`` instead of ``<t> · <k> of <n>``.
-NARROW_BELOW = 320
+NARROW_PX = 320
 #: How many rows of thumbnails the filmstrip shows before it scrolls.
 STRIP_ROWS = 6
 _STRIP_GAP = theme.Spacing.xs
@@ -132,19 +132,19 @@ class _FrameLabel(QLabel):
         self._dashed = False
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(True)
-        self.setMinimumSize(FRAME_SIDE_MIN, FRAME_SIDE_MIN)
+        self.setMinimumSize(FRAME_MIN_PX, FRAME_MIN_PX)
         policy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
 
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
-        return QSize(FRAME_SIDE, FRAME_SIDE)
+        return QSize(FRAME_PX, FRAME_PX)
 
     def hasHeightForWidth(self) -> bool:  # noqa: N802 — Qt naming
         return True
 
     def heightForWidth(self, w: int) -> int:  # noqa: N802 — Qt naming
-        return max(FRAME_SIDE_MIN, w)
+        return max(FRAME_MIN_PX, w)
 
     def set_image(self, image: QImage, caption: str, bar) -> None:
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
@@ -704,7 +704,7 @@ class TrackViewer(QWidget):
             self._position.setText("")
             return
         k = self._pos + 1
-        if self.width() < NARROW_BELOW:
+        if self.width() < NARROW_PX:
             self._position.setText(f"{k} / {n}")
         else:
             self._position.setText(f"{self._time_text(self._pos)} · {k} of {n}")

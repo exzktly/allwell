@@ -16,8 +16,8 @@ DESK_ORDER = ("heading", "facts", "combos", "frame", "scrub", "strip", "edit", "
 PHONE_ORDER = ("heading", "frame", "scrub", "strip", "edit", "relatives", "facts", "combos", "actions", "brightness")
 
 #: A filmstrip thumbnail's side in pixels at a desk and on a phone (the shell's touch scaling is applied on top).
-DESK_THUMB_SIDE = 38
-PHONE_THUMB_SIDE = 56
+DESK_THUMB_PX = 38
+PHONE_THUMB_PX = 56
 
 
 def is_phone() -> bool:
@@ -29,7 +29,7 @@ def order(phone: bool) -> tuple[str, ...]:
 
 
 def thumb_px(phone: bool) -> int:
-    return PHONE_THUMB_SIDE if phone else DESK_THUMB_SIDE
+    return PHONE_THUMB_PX if phone else DESK_THUMB_PX
 
 
 def follow(viewer, fn) -> None:

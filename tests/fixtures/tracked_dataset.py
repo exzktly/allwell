@@ -23,6 +23,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +44,10 @@ FLUOR_TOKENS = ["dapi", "gfp"]
 BLOCK = 64
 HALF = 2  # a nucleus is a (2 * HALF + 1) square
 LAST_NUCLEUS = 9
+#: A 5 x 5 square's circularity, 4 * pi * area / perimeter**2 = pi / 4, the same for every nucleus.
+CIRCULARITY = round(math.pi / 4, 3)
+#: The script has twelve timepoints.
+MAX_TIMEPOINTS = 12
 
 #: (first index, last index, linked_from) per nucleus number; ``linked_from`` is ``None`` when the nucleus
 #: continues itself, else the nucleus it was born from, at its own first index minus one.
@@ -102,8 +107,12 @@ class _Cell:
 
 
 def _gfp_base(position: int) -> int:
-    """100 for the first well, 300 for the second, 200 for the third and 100 more for each further well."""
-    return (100, 300, 200)[position] if position < 3 else 200 + 100 * (position - 2)
+    """100, 300 and 200 for the first three wells, then 400, 500, ...: 100 * (position + 1) from the fourth on.
+
+    Every well's base differs from every other's, so a mean taken over the wrong set of wells never equals the
+    right one by coincidence.
+    """
+    return (100, 300, 200)[position] if position < 3 else 100 * (position + 1)
 
 
 def _present(fov: str, i: int, gap_fov: str | None, gap_index: int) -> bool:
@@ -263,7 +272,7 @@ def _left_the_field(cell: _Cell, drift_col: int, *, per_field_shape: int) -> boo
 
 
 def _write_out_zip(path: Path, well: str, fovs: list[str], per_field: dict[str, list[_Cell]], tokens: list[str],
-                   copies: int, with_images: bool, altered: bool) -> None:
+                   copies: int, with_images: bool, altered: bool, whole: dict[str, list[_Cell]]) -> None:
     """The well's output archive. *altered* rewrites the first label of every field with a different byte."""
     shape = (BLOCK, BLOCK * copies)
     with zipfile.ZipFile(path, "w") as zout:
@@ -280,19 +289,21 @@ def _write_out_zip(path: Path, well: str, fovs: list[str], per_field: dict[str, 
                     stem = f"exp_DAPI_{well}_{fov}_{tokens[i]}"
                     zout.writestr(stem + "_labels.tif", _tif(label))
                 if with_images:
+                    # a failed segmentation still has cells in the image: the gap's image shows the script's nuclei
+                    shown = _paint(shape, whole[fov], i, drift_col, lambda c: 1)
                     for channel in ("DAPI", "GFP"):
-                        image = np.where(label > 0, 1000 + 100 * i, 100).astype(np.uint16)
+                        image = np.where(shown > 0, 1000 + 100 * i, 100).astype(np.uint16)
                         zout.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}_tophat.tif", _tif(image))
 
 
-def _write_in_zip(path: Path, well: str, fovs: list[str], per_field: dict[str, list[_Cell]], tokens: list[str],
+def _write_in_zip(path: Path, well: str, fovs: list[str], whole: dict[str, list[_Cell]], tokens: list[str],
                   copies: int) -> None:
     shape = (BLOCK, BLOCK * copies)
     with zipfile.ZipFile(path, "w") as zin:
         for position, fov in enumerate(fovs):
             for i in range(len(tokens)):
                 drift_col = 0 if position == 0 else -i
-                label = _paint(shape, per_field[fov], i, drift_col, lambda c: 1)
+                label = _paint(shape, whole[fov], i, drift_col, lambda c: 1)
                 image = np.where(label > 0, 1000 + 100 * i, 100).astype(np.uint16)
                 for channel in ("DAPI", "GFP"):
                     zin.writestr(f"exp_{channel}_{well}_{fov}_{tokens[i]}.tif", _tif(image))
@@ -315,6 +326,10 @@ def build_tracked_dataset(
     edits: dict[str, list[dict]] | None = None,
 ) -> TrackedDataset:
     """Write the tracked dataset under *dest* and return it. See the module docstring and row J13."""
+    if not 1 <= n_timepoints <= MAX_TIMEPOINTS:
+        raise ValueError(
+            f"n_timepoints must be from 1 to {MAX_TIMEPOINTS}, the length of the script, not {n_timepoints}"
+        )
     dest = Path(dest)
     wells, fovs = tuple(wells), tuple(fovs)
     copies = {"A02": 10} if copies is None else dict(copies)
@@ -336,12 +351,13 @@ def build_tracked_dataset(
     for position, well in enumerate(wells):
         k = copies.get(well, 1)
         per_field = {fov: _cells_of_field(fov, k, gap_fov, gap_index, n_timepoints) for fov in fovs}
+        whole = {fov: _cells_of_field(fov, k, None, gap_index, n_timepoints) for fov in fovs}
         base = _gfp_base(position)
 
         if with_images:
-            _write_in_zip(in_dir / f"{well}.zip", well, list(fovs), per_field, tokens, k)
+            _write_in_zip(in_dir / f"{well}.zip", well, list(fovs), whole, tokens, k)
         out_zip = out_dir / f"{well}_out.zip"
-        _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, altered=False)
+        _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, False, whole)
 
         rows = []
         for field_position, fov in enumerate(fovs):
@@ -355,6 +371,7 @@ def build_tracked_dataset(
                     "gfp_mean_intensity": float(base + 10 * cell.index + cell.n),
                     "dapi_mean_intensity": 50.0,
                     "shape_centroid_row": cell.row, "shape_centroid_col": cell.col - drift_col,
+                    "shape_circularity": CIRCULARITY,
                 })
         with (out_dir / f"measurements_{well}.csv").open("w", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
@@ -437,7 +454,7 @@ def build_tracked_dataset(
 
         if well in stale:
             # One label of every field is rewritten with other bytes after the tracks were written.
-            _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, altered=True)
+            _write_out_zip(out_zip, well, list(fovs), per_field, tokens, k, with_images, True, whole)
 
         if well not in failed:
             first_id = 1
@@ -450,10 +467,13 @@ def build_tracked_dataset(
             stamp = new_timepoint()
             stamp["pixel_size_um"] = {"x": float(pixel_size_um), "y": float(pixel_size_um)}
             payload["timepoints"][token] = stamp
-            # the record is invalid for a timepoint no tile names; positions are nullable and unknown here
-            payload["tiles"].append({
-                "well": wells[0], "field": fovs[0], "timepoint": token, "mosaic_xy_px": None, "stage_xy_um": None,
-            })
+            # a tile for every well, field and timepoint the dataset holds (the gap's raw image included), so the
+            # record agrees with the archives; positions are nullable and unknown here
+            for well in wells:
+                for fov in fovs:
+                    payload["tiles"].append({
+                        "well": well, "field": fov, "timepoint": token, "mosaic_xy_px": None, "stage_xy_um": None,
+                    })
         write_record(dest, payload)
 
     for well, operations in (edits or {}).items():

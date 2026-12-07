@@ -1300,7 +1300,7 @@ reason, here and at the site).
 | H2 | Path, net displacement, mean step, straightness and mean squared displacement, on corrected positions, consecutive frames only, vectorised | done | `test_a_three_four_five_path` (7.0 / 5.0 / 3.5 / 0.714286, and the drifting field's 11.71 / 10.63 / 5.855 / 0.907784), `test_a_step_across_a_skipped_timepoint_is_not_path`, `test_a_daughter_s_path_excludes_the_jump_from_its_mother`, `test_msd_of_a_straight_walk_is_lag_squared`, `test_msd_counts_no_pair_across_a_skip`, `test_msd_is_the_mean_of_the_tracks_means_and_honours_min_cells`. Break-it edits watched failing: counting every step into the path (the skip test, the daughter test and the dtypes test fail, e.g. `53.712 != 0.0`), positions without the drift (`test_a_three_four_five_path` fails with the uncorrected literals) |
 | H3 | `cycle_frames` only for a track that is born and divides; counts of complete and incomplete cycles | done | `test_cycle_frames_only_for_born_and_divided` (a lineage derived from links), `test_cycle_counts_come_from_a_hand_written_per_track_table` (`{"complete": 1, "born": 2}`). Break-it edit watched failing: filling `cycle_frames` from the span alone failed the first test (`[False, False, False, False] == [True, True, True, True]`) |
 | H4 | Display units: µm from the acquisition record's pixel size, hours from the frame interval, else pixels and frames, the axis naming whichever was used | todo | |
-| J13 | A synthetic tracked dataset for tests (`in/` and `out/` with real label images), written by the real writers from a hand-built link table, with optional images, stale, untracked and failed wells, and an edits file | done | `tests/fixtures/tracked_dataset.py` (`build_tracked_dataset`, `TrackedDataset`, the `tracked_dataset` fixture in `tests/conftest.py`), pinned by `tests/test_tracking_fixture.py`: `test_the_nine_tracks_of_the_first_field` (starts, fates, cycle 4, parents, straightness 1.0 for tracks 1 and 3), `test_every_cell_is_on_its_track_and_numbers_follow_the_rule`, `test_the_gap_field_splits_nucleus_one_into_two_tracks` (tracks 10 and 17, `before_gap` / `after_gap`, no link across the gap), `test_a_well_with_ten_copies_has_ten_times_the_tracks` (21 and 210), `test_expected_agrees_with_what_the_real_writers_produced`, `test_the_digest_makes_a_tracked_well_current_and_a_stale_well_not`, `test_a_failed_well_has_a_record_of_failures_and_no_links`, `test_corrected_is_the_raw_centroid_plus_the_drift`, `test_the_label_images_hold_each_nucleus_at_its_raw_position`, `test_the_wells_means_at_index_zero` (104.5, 304.5, 286.32), `test_images_calibration_and_edits_are_written_when_asked`. **Not yet written:** the assertions through `review.data.track_store.load_well_tracks` (fields `tracked`, a stale well `stale`, an untracked well untracked) need C3, which does not exist yet; they are asserted meanwhile through `labels_match`, and the `load_well_tracks` version lands with C3's commit. Break-it edits watched failing: rewriting the labels of every well after the digest was taken (`assert {'001': False, '002': False} == {'001': True, '002': True}`), and flipping the sign of the drift in the CSV centroids (`assert 13.0 == 23.0`) |
+| J13 | A synthetic tracked dataset for tests (`in/` and `out/` with real label images), written by the real writers from a hand-built link table, with optional images, stale, untracked and failed wells, and an edits file | done | `tests/fixtures/tracked_dataset.py` (`build_tracked_dataset`, `TrackedDataset`, the `tracked_dataset` fixture in `tests/conftest.py`), pinned by `tests/test_tracking_fixture.py`: `test_the_nine_tracks_of_the_first_field` (starts, fates, cycle 4, parents, straightness 1.0 for tracks 1 and 3), `test_every_cell_is_on_its_track_and_numbers_follow_the_rule`, `test_the_gap_field_splits_nucleus_one_into_two_tracks` (tracks 10 and 17, `before_gap` / `after_gap`, no link across the gap), `test_a_well_with_ten_copies_has_ten_times_the_tracks` (21 and 210), `test_expected_agrees_with_what_the_real_writers_produced`, `test_the_digest_makes_a_tracked_well_current_and_a_stale_well_not`, `test_a_failed_well_has_a_record_of_failures_and_no_links`, `test_corrected_is_the_raw_centroid_plus_the_drift`, `test_the_label_images_hold_each_nucleus_at_its_raw_position`, `test_the_wells_means_at_index_zero` (104.5, 304.5, 286.32), `test_images_calibration_and_edits_are_written_when_asked`. Added after review: `test_the_acquisition_record_agrees_with_every_archive` (`validate_against_archives` returns no issue, 72 tiles), `test_more_timepoints_than_the_script_has_is_refused`, `test_every_well_has_its_own_gfp_base` (100, 300, 200, 400, 500, 600), `test_the_raw_dapi_images_hold_what_the_viewer_crops` (1400, 1600, 1500, background 100), `test_the_tophat_images_hold_the_same_squares`, `test_the_gap_frame_has_cells_in_its_raw_image_and_no_label`, `test_ten_copies_sit_side_by_side_without_touching`, `test_every_row_has_its_hours_and_its_centroid` (every row of `A01` and `A02`, `shape_circularity` 0.785). **Not yet written:** the assertions through `review.data.track_store.load_well_tracks` (fields `tracked`, a stale well `stale`, an untracked well untracked) need C3, which does not exist yet; they are asserted meanwhile through `labels_match`, and the `load_well_tracks` version lands with C3's commit. Break-it edits watched failing: rewriting the labels of every well after the digest was taken (`assert {'001': False, '002': False} == {'001': True, '002': True}`), and flipping the sign of the drift in the CSV centroids (`assert 13.0 == 23.0`) |
 | J14 | Tracking is removable by profile and by deletion: the app, a tracked dataset and the Analyze form all work without it | todo | |
 | J1 | `review/features/tracking/` package and its descriptor in the Assays group; the page builds through the real registry hook | todo | |
 | J2 | Every roster a page with a figure, a state slice and a spec module joins carries Tracking, with the exact entry, or a written exemption | todo | table in §9.7 |
@@ -5164,7 +5164,7 @@ review.data.metric_labels.METRIC_KEY_TO_LABEL["mean_intensity"]` before the
 collection it waits for (set them, then call `tr_recompute(ctx)`), and a pure
 test passes `column="gfp_mean_intensity"` to `collect_wells`. That covers the
 value assertions of rows J1, J4, J5, J9, J10 and K5 (101 to 211, 143 to 173,
-204.5, 163). A
+254.5, 163). A
 test that needs images sets `ctx.state.dataset.in_dir = tracked.root / "in"`
 by hand, as `tests/test_scatter_cell_popup.py::plate_ctx` does, because the
 minimal shell's `load_dataset` leaves it `None`. Every "Break it" is made on
@@ -5183,7 +5183,8 @@ timepoints. The layout it writes is the one
 `build_tracked_dataset(dest, *, wells=("A01", "A02", "B01"), fovs=("001",
 "002"), n_timepoints=12, gap_fov="002", gap_index=6, copies=None, stale=(),
 untracked=(), failed=(), with_images=False, pixel_size_um=None, edits=None) ->
-TrackedDataset`. `dest` is the dataset's root; Review loads `dest / "out"`.
+TrackedDataset`; `n_timepoints` above 12, the length of the script, or below 1
+raises `ValueError`. `dest` is the dataset's root; Review loads `dest / "out"`.
 `TrackedDataset` is a frozen dataclass with `root`, `out_dir` (`root /
 "out"`), `in_dir` (`root / "in"`), `wells`, `timepoints` and `expected` (the
 dictionary described below). `copies` defaults to `{"A02": 10}`.
@@ -5225,16 +5226,23 @@ writes no gap.
 
 *Values.* `gfp_mean_intensity` of a cell is `base(well) + 10 * index + n`,
 with `n` the script's nucleus number (1 to 9, the same in every copy) and
-`base` 100 for the first well, 300 for the second, 200 for the third and 100
-more for each further well. `dapi_mean_intensity` is 50. With the default
+`base` 100 for the first well, 300 for the second and 200 for the third, then
+`100 * (position + 1)` from the fourth on (400, 500, 600, ...), so that no two
+wells share a base. `dapi_mean_intensity` is 50. With the default
 wells, at index 0 the nuclei present are 1, 2, 7 and 8 (mean `n` 4.5), so the
 mean over tracks of `A01` is 104.5 and of `A02` 304.5; the mean of those two
 wells is 204.5, and the mean over their pooled tracks, `A02` having ten times
-as many, is 286.32 (to two decimals). Row J9 uses that pair.
+as many, is 286.32 (to two decimals). `B01`, with one copy, has 4 tracks at
+index 0 and a mean of 204.5, which is also the mean of the three wells' means,
+so a test that must tell a right grouping from one that ignores membership
+does not use `A01` and `A02` alone: Row J9 uses `A02` and `B01`, whose group
+mean is 254.5 and whose pooled mean is 295.41.
 
 *Files written, per well not in `untracked`:* the per-cell CSV
 `out/measurements_<WELL>.csv` with the columns `image_plate` writes plus
-`shape_centroid_row`, `shape_centroid_col` (the centres above) and `area_px`;
+`shape_centroid_row`, `shape_centroid_col` (the centres above, raw), `area_px`
+and `shape_circularity` (0.785, the circularity of a square, for every
+nucleus, because the real pipeline always writes it beside the centroids);
 `out/<WELL>_out.zip` holding one real label TIF per field and timepoint, named
 as `image_plate` names them (`exp_DAPI_<WELL>_<FOV>_<TP>_labels.tif`), always,
 because the key (decision 3) is computed from those members;
@@ -5243,8 +5251,13 @@ because the key (decision 3) is computed from those members;
 `tp_index`, `nuclear_token`, `fluor_tokens`, `available_timepoints`,
 `available_fovs`), with the values `image_plate` gives the channels:
 `nuclear_token` `"dapi"` and `fluor_tokens` `["dapi", "gfp"]`, in that order.
-So the page's Channel list on this dataset is `DAPI`, `GFP`, and its default
-channel is `DAPI`, whose mean is 50 for every cell; and `out/tracks/` written by
+So the dataset's fluorescence channels are `DAPI` and `GFP` (the shape
+columns above are present too, so a page that lists a Shape Features section
+lists it here), and the default channel is `DAPI`, whose mean is 50 for every
+cell. The dataset writes no `<WELL>_exchange.zip`: that file belongs to row F1,
+which does not exist yet, and `write_well_tracks` removes a stale one when it
+is given no exchange callable, so the dataset has the folder a run that
+exported nothing would leave; and `out/tracks/` written by
 `pipeline.track_tables.write_well_tracks(tracks_dir, well, links, table,
 record)`, where `links` is the hand-built link table passed through
 `derive_track_columns` and `add_positions`, `table` is `track_table(links,
@@ -5273,7 +5286,12 @@ null, `drift` `{}`, `tiling` null and counts 0, and no links file is written
 (decision 15). `with_images=True` adds `in/<WELL>.zip` with one raw TIF per
 channel, field and timepoint, and `_tophat` members in the out zip, as
 `image_plate` does; each image is `uint16`, 100 everywhere and `1000 + 100 * index` inside each
-nucleus's square, so a cell brightens by a known amount.
+nucleus's square, so a cell brightens by a known amount (1400 at nucleus 3's
+centre at index 4, 1600 at index 6, 1500 at nucleus 1's centre at index 5, which
+row K1 reads). The image of the gap timepoint is written too, for every field
+and channel, and shows the script's nuclei of that index (nucleus 1, 3, 4 and 8
+for field `002` at index 6): the segmentation failed, the cells did not go away,
+so it has a raw image and a tophat image, no label image and no per-cell row.
 `pixel_size_um` writes an acquisition record with
 `util.acquisition_record.new_record` and `write_record(root, payload)`:
 `write_record` takes the dataset folder and writes
@@ -5282,7 +5300,10 @@ never `root / "in"`, and the file lands at `root/in/acquisition.json`, one of
 the two places row C5's `read_acquisition_record(out_dir)` looks; each timepoint made
 with `new_timepoint()` (no start time, so hours still come from the tokens)
 and carrying `pixel_size_um` with equal `x` and `y`, the shape row H4's
-`pixel_size_um` reads. `edits` maps a well to a list of **complete** operations (each with its `id`,
+`pixel_size_um` reads; the record has a tile (null positions) for every well,
+field and timepoint of the dataset, the gap's included, so that
+`util.acquisition_record.validate_against_archives` finds nothing to report on
+a dataset built with images. `edits` maps a well to a list of **complete** operations (each with its `id`,
 `source` and `written_at`, as row L1 defines an operation) and the fixture
 writes `<WELL>_edits.json` itself, in L1's file layout, with
 `util.json_write.write_json_atomic`; it does not call `append_ops`, which
@@ -6019,9 +6040,11 @@ own: the rule is `divisions_compute.group_value` and `traces_compute`'s group
 mean, and no view computes a group value any other way. *Tests*
 (`tests/test_tracking_well_is_the_unit.py`): (1) Traces, through
 `collect_wells` and `collect_traces` on the default J13 dataset with
-`fovs=("001",)`, `gap_fov=None`, `min_steps=0` and one group holding `A01` and
-`A02`: the group mean at `x = 0` is 204.5, and the test states in its failure
-message that the pooled value would be 286.32. (2) Divisions, on two hand-made
+`fovs=("001",)`, `gap_fov=None`, `min_steps=0` and one group holding `A02` and
+`B01`: the group mean at `x = 0` is 254.5 (the mean of 304.5 and 204.5), and
+the test states in its failure message that the pooled value would be 295.41
+and that a grouping which ignored membership, taking all three wells, would
+give 204.5. (2) Divisions, on two hand-made
 `WellData`: well X with 2 starting cells of which 1 divided, well Y with 20 of
 which 2 divided; the group's fraction is 0.3, not 3/22. (3) Motility,
 hand-made: well X one track at 2 px a step, well Y ten tracks at 6; the
@@ -6952,11 +6975,19 @@ not applicable + stale, m = all known ops) in the status line whenever n is
 not 0.
 
 *Tests:* `tests/test_tracking_edits_store.py`, on J13's dataset with an
-edits file written by `append_ops`. A `cut` of one named link: the two
-halves have the exact `track_id`s the numbering rule of decision 5 gives,
-every cell of both halves is `track_edited`, a named untouched track is
-not, `WellTracks.table` has exactly one more row than the step's file and
-the first half's `fate` is `lost`. A `delete` of a mid-track cell: the
+edits file written by `append_ops`. A `cut` of the one link into
+cell `("001", "01h30m", 8)` of `A01` (nucleus 8, track 4, which has seven
+cells from `00h00m` to `03h00m`; nucleus 8 ends at `(44, 24)`, clear of the
+15 px edge margin, so it is the one track whose first half can end `lost`; a
+cut in nuclei 1 to 6 would end the first half `left_field`): the halves have
+the exact `track_id`s the numbering rule of decision 5 gives, track 4
+(`00h00m` to `01h00m`, 3 cells) and track 5 (`01h30m` to `03h00m`, 4 cells),
+and the tracks after them renumber (nucleus 9 is track 6, nucleus 3 track 7,
+nucleus 4 track 8, nuclei 5 and 6 tracks 9 and 10, the field's parent
+ids following), every cell of both halves is `track_edited`, track 2 is not,
+`WellTracks.table` has exactly one more row than the step's file (22 for
+`A01`, 21 in the file), the first half's `fate` is `lost` and the second
+half's `start` is `appeared`. A `delete` of a mid-track cell: the
 cell is in `WellTracks.deleted`, the cell after it starts a track whose
 `start` is `appeared`, and the joined frame shows the deleted cell with
 empty `track_id` and `track_edited` true. In a field with non-zero drift

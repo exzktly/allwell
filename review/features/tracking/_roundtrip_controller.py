@@ -16,7 +16,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QEvent, QObject
 
 from pipeline import track_tables as tt
 from review.data import track_join, track_store
@@ -47,11 +47,17 @@ class Target:
 # --- Which field --------------------------------------------------------------------------------------------
 
 
+# Reading a well's tracks here happens on the GUI thread. It is normally a memo hit (the page has collected the wells it
+# shows); a miss (the memo trimmed at ``track_store.MEMO_MAX_ROWS``, or a well not read yet) reads the links CSV, at a
+# cost proportional to its size. It happens only when the menu opens or the button is hovered, never on refresh or
+# activation.
+
+
 def _focused_target(ctx, st) -> Target | None:
     if st.focus is None:
         return None
     well, track_id = st.focus
-    tracks = track_join.load_for(ctx, well)
+    tracks = track_join.load_for(ctx, well)     # GUI-thread read; see the note above
     table = tracks.table
     fovs = table.loc[table["track_id"] == track_id, "fov"] if len(table) else []
     return Target(well, str(fovs.iloc[0]), tracks) if len(fovs) else None
@@ -63,7 +69,7 @@ def _first_target(ctx) -> Target | None:
     for well in collect.page_wells(ctx):
         if well not in tracked:
             continue
-        tracks = track_join.load_for(ctx, well)
+        tracks = track_join.load_for(ctx, well)     # GUI-thread read; see the note above
         fovs = sorted(f for f, state in tracks.field_states.items() if state in _FIELDS_WITH_TRACKS)
         if fovs:
             return Target(well, fovs[0], tracks)
@@ -227,6 +233,15 @@ class RoundTrip(QObject):
         self.button, self.menu = button, menu
         menu.setToolTipsVisible(True)
         menu.aboutToShow.connect(self._about_to_show)
+        button.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:
+        """Set the button's tooltip when it is about to be shown, so it states why sending is disabled as of now."""
+        if obj is self.button and event.type() == QEvent.ToolTip:
+            self.ensure_check()
+            reason = disabled_reason(self.ctx, pick_target(self.ctx), self.check)
+            self.button.setToolTip(reason or BUTTON_TIP)
+        return False
 
     def _about_to_show(self) -> None:
         self.ensure_check()

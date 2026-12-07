@@ -81,6 +81,15 @@ def test_the_button_is_in_the_band_with_the_menu_the_row_lists(qtbot, tmp_path):
     assert button.menu() is rt.menu
     assert rt.parent() is not None and rt.parent().isWidgetType()      # destroyed with the page
     assert list(_open(ctx)) == [SEND.format("A02", "001"), LOCATION]
+    # Correct tracks leads the band's actions; Share, Display and Style are gathered into the tab group after it
+    # (``finish_band`` moves them there whatever order they were added in, so their relative order is not asked here).
+    from widgets.control_band import ControlBand
+
+    band = button.parent()
+    while not isinstance(band, ControlBand):
+        band = band.parent()
+    assert [type(w).__name__ for w in band.actions()] == ["QToolButton", "PageTabs"]
+    assert band.actions()[0] is button
 
 
 def test_a_session_in_progress_adds_the_cancel_action(qtbot, tmp_path):
@@ -206,7 +215,12 @@ def test_cause_7_while_the_check_runs_the_gui_thread_is_not_held(qtbot, tmp_path
     _open(ctx)                                                      # opened again while it runs: no second check
     release.set()
     qtbot.waitUntil(lambda: rt.check is not None, timeout=10000)
+    assert rt.check.message == "slow answer"
     assert len(ran_on) == 1
+    # the answer reached the menu and the button's tooltip by itself, with nothing opened again
+    button = ctx.widgets.get("_tr_correct_btn")
+    [action] = [a for a in button.menu().actions() if a.text().startswith("Correct ")]
+    assert action.toolTip() == "slow answer" and button.toolTip() == "slow answer"
     _assert_disabled(ctx, "slow answer")
 
 
@@ -290,3 +304,98 @@ def test_the_check_is_run_again_when_the_pythons_file_time_changes(qtbot, tmp_pa
     _open(ctx)
     qtbot.waitUntil(lambda: len(calls) == 2 and rt.check is GOOD, timeout=10000)
     assert calls == [str(stub), str(stub)]
+
+
+# --- the button's own tooltip, computed when it is hovered ----------------------------------------------------------
+
+
+def _hover(button):
+    from PySide6.QtCore import QEvent, QPoint
+    from PySide6.QtGui import QHelpEvent
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.sendEvent(button, QHelpEvent(QEvent.ToolTip, QPoint(2, 2), button.mapToGlobal(QPoint(2, 2))))
+    return button.toolTip()
+
+
+def test_hovering_the_button_states_why_sending_is_disabled_as_of_now(qtbot, tmp_path):
+    from review.features.tracking._roundtrip_controller import BUTTON_TIP
+
+    ctx, _rt, _ds = _page(qtbot, tmp_path, selected=("A02",), untracked=("A01",))
+    button = ctx.widgets.get("_tr_correct_btn")
+    assert _hover(button) == BUTTON_TIP
+    ctx.state.selection.selected_wells = {"A01"}                # an untracked well: nothing to correct
+    assert _hover(button) == "There are no tracks to correct in the selected wells."
+    ctx.state.selection.selected_wells = {"A02"}
+    assert _hover(button) == BUTTON_TIP
+
+
+def test_the_page_s_refresh_reads_no_well_and_the_hover_does(qtbot, tmp_path, monkeypatch):
+    """Row J1: the page's refresh and activation read no well. Only the hover and the menu do."""
+    from review.data import track_store
+
+    ctx, _rt, _ds = _page(qtbot, tmp_path)
+    calls: list[str] = []
+    real = track_store.load_well_tracks
+
+    def spy(out_dir, well, **kw):
+        calls.append(well)
+        return real(out_dir, well, **kw)
+
+    monkeypatch.setattr(track_store, "load_well_tracks", spy)
+    ctx.widgets.get("_tr_refresh_controls")()
+    assert calls == []
+    _hover(ctx.widgets.get("_tr_correct_btn"))
+    assert calls == ["A02"]
+
+
+# --- the enabled action, which answer counts, and what the check is given ------------------------------------------
+
+
+def test_pressing_the_enabled_action_reaches_the_status_line(qtbot, tmp_path):
+    ctx, _rt, _ds = _page(qtbot, tmp_path)
+    send = _send(ctx)
+    assert send.isEnabled()
+    send.trigger()
+    assert ctx.widgets.get("_tr_status").text() == "Sending a field to Motile Tracker is not available yet."
+
+
+def _stub_printing(tmp_path, name, version_expr, gate=None):
+    """A Python that answers as Motile Tracker's, with *version_expr* (shell text) as its version; with *gate* it
+    waits until that file exists."""
+    path = tmp_path / name
+    wait = f"while [ ! -e '{gate}' ]; do sleep 0.05; done\n" if gate else ""
+    path.write_text(
+        "#!/bin/sh\n" + wait
+        + 'printf \'{"versions": {"motile-tracker": "%s"}, "found": {"motile_tracker": true, "funtracks": true, '
+        '"geff": true, "napari": true}}\' ' + version_expr + "\n")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return str(path)
+
+
+def test_an_answer_for_a_path_since_replaced_is_thrown_away(qtbot, tmp_path):
+    ctx, rt, _ds = _page(qtbot, tmp_path)
+    gate = tmp_path / "gate"
+    slow = _stub_printing(tmp_path, "slow_python", '"A answer"', gate)
+    fast = _stub_printing(tmp_path, "fast_python", '"B answer"')
+    rt.check = None
+    rt.set_motile_python(slow)
+    rt.set_motile_python(fast)
+    qtbot.waitUntil(lambda: rt.check is not None, timeout=15000)
+    assert rt.check.versions["motile-tracker"] == "B answer"
+    gate.write_text("")                                         # the first path answers late
+    qtbot.wait(1500)
+    assert rt.check.versions["motile-tracker"] == "B answer"
+    assert ctx.widgets.get("_tr_status").text() == rt.check.message
+    assert rt.check.message.startswith("Motile Tracker B answer found.")
+
+
+def test_the_check_is_given_neither_qt_s_platform_nor_python_s_path(tmp_path, monkeypatch):
+    """The child answers with what it was given, so the check must have been made with ``child_environment()``."""
+    from review.features.tracking._motile_env import check_motile_python
+
+    stub = _stub_printing(tmp_path, "python", '"qt=$QT_QPA_PLATFORM path=$PYTHONPATH"')
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("PYTHONPATH", "/allwell/own")
+    got = check_motile_python(stub)
+    assert got.versions["motile-tracker"] == "qt= path="

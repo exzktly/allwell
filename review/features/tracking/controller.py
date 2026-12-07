@@ -227,6 +227,9 @@ def tr_on_dataset_loaded(ctx) -> None:
         tr_recompute(ctx)
     else:
         tr_redraw(ctx)
+    rt = ctx.widgets.get_or_none("_tr_roundtrip")
+    if rt is not None:
+        rt.dataset_changed()
 
 
 def tr_on_selection_changed(ctx) -> None:

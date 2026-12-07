@@ -159,3 +159,6 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     # page is on screen, and judged by the band the page would skip every read a selection asked for.
     reg.register("_tr_page_visible", plot_area.isVisible)
     refresh_controls()
+    round_trip = reg.get_or_none("_tr_roundtrip")
+    if round_trip is not None:
+        round_trip.dataset_changed()            # a return an earlier session left is found when the page is first built

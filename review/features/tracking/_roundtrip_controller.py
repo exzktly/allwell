@@ -6,22 +6,28 @@ last result of checking Motile Tracker's interpreter and the button's menu. The 
 (``core.worker_bridge.run_off_thread``); reading a well's tracks for the menu is the memoised ``track_join.load_for``,
 which the page has already called for the wells it shows.
 
-Row L6 adds the session (the bundle, the process, the states ``starting`` and ``open``) to this class; until then the
-session is always ``idle`` and the send action says so.
+The session (row L6) is the rest of it: the bundle folder written off the GUI thread, Motile Tracker started as a
+``QProcess`` the controller owns, the states ``idle``, ``starting``, ``open``, ``returned`` and ``failed``, cancel,
+quitting, and a return found again after a restart. Applying or discarding a return is row L7.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QTimer
 
 from pipeline import track_tables as tt
 from review.data import track_join, track_store
 from review.features.tracking import bundle_compute, collect
-from review.features.tracking._motile_env import SETTING_KEY, MotileCheck, check_motile_python
+from review.features.tracking._motile_env import (
+    SETTING_KEY, MotileCheck, check_motile_python, child_environment, launcher_path,
+)
 
 log = logging.getLogger(__name__)
 
@@ -31,8 +37,22 @@ BUTTON_TIP = "Send one field's tracks to Motile Tracker to correct them there, a
 #: A field with tracks that a correction can be about: a record-failed or skipped field has none.
 _FIELDS_WITH_TRACKS = ("tracked", "unverified", "stale")
 
-#: The states in which a Motile Tracker window belongs to the page (row L6).
+#: The states in which a Motile Tracker window belongs to the page.
 _SESSION_OPEN = ("starting", "open")
+
+#: How often, in milliseconds, a running session is looked at for ``returned/done.json``.
+POLL_INTERVAL_MS = 1000
+#: How long, in milliseconds, a cancelled process is given to end after ``terminate()`` before it is killed.
+KILL_AFTER_MS = 3000
+#: How long ``shutdown`` waits for a terminated process before killing it.
+SHUTDOWN_WAIT_MS = 3000
+#: How many lines of ``launcher.log`` a failed session shows when the launcher left no error of its own.
+LOG_TAIL_LINES = 10
+
+#: The folder, inside the dataset's output folder, that holds one bundle folder per field sent.
+ROUNDTRIP_DIR = ".aw_roundtrip"
+LOG_FILE = "launcher.log"
+ERROR_FILE = "launcher_error.json"
 
 
 @dataclass(frozen=True)
@@ -119,11 +139,24 @@ def _node_id_reason(target: Target) -> str | None:
             "can number.")
 
 
-def disabled_reason(ctx, target: Target | None, check: MotileCheck | None) -> str | None:
+def _session_reason(session: tuple[str, str, str] | None) -> str | None:
+    """Sentences 5 and 6: a session is open for some field, or a return is waiting for one."""
+    if session is None:
+        return None
+    state, well, fov = session
+    if state in _SESSION_OPEN:
+        return f"{well} · field {fov} is open in Motile Tracker. Send it back from there, or cancel the session."
+    if state == "returned":
+        return f"Corrections for {well} · field {fov} came back and are waiting. Apply or discard them first."
+    return None
+
+
+def disabled_reason(ctx, target: Target | None, check: MotileCheck | None,
+                    session: tuple[str, str, str] | None = None) -> str | None:
     """Why the send action is disabled, first match wins; ``None`` when it may be pressed.
 
-    Row L6 inserts the two sentences about a session in progress or a return waiting between the node-id sentence
-    and the check's.
+    *session* is ``(state, well, fov)`` of the round trip's session, which sentences 5 and 6 name; the node-id
+    sentence comes before them and the check's after.
     """
     if target is None:
         return "There are no tracks to correct in the selected wells."
@@ -131,6 +164,9 @@ def disabled_reason(ctx, target: Target | None, check: MotileCheck | None) -> st
     if target.tracks.field_states.get(target.fov) == "stale":
         return f"The tracks of {where} are out of date and cannot be corrected."
     reason = _images_reason(ctx, target.well) or _node_id_reason(target)
+    if reason:
+        return reason
+    reason = _session_reason(session)
     if reason:
         return reason
     if check is None:
@@ -143,20 +179,47 @@ def disabled_reason(ctx, target: Target | None, check: MotileCheck | None) -> st
 
 class RoundTrip(QObject):
     """What the *Correct tracks* button and its menu read and write: Motile Tracker's Python, the last check of it,
-    and the session's state (always ``idle`` until row L6)."""
+    and the session (the bundle, the process, its state).
+
+    Four attributes are the seam a test may assign after the page is built: ``launcher`` (the script the process is
+    started with; ``None`` means :func:`launcher_path`, read each time a session starts), ``process_factory`` (a
+    callable taking the parent and returning the process object; default ``QProcess``, read each time a session
+    starts), ``check`` and ``motile_python``.
+    """
 
     def __init__(self, ctx, parent=None) -> None:
         super().__init__(parent)
         self.ctx = ctx
         #: The last result of :func:`check_motile_python`; ``None`` while it runs or before it has.
         self.check: MotileCheck | None = None
-        #: ``idle``, ``starting``, ``open``, ``returned`` or ``failed`` (row L6).
+        #: ``idle``, ``starting``, ``open``, ``returned`` or ``failed``.
         self.state = "idle"
+        self.launcher: Path | None = None
+        self.process_factory = QProcess
+        #: The field the session is about and its bundle folder; ``None`` while ``idle``.
+        self.well: str | None = None
+        self.fov: str | None = None
+        self.bundle: Path | None = None
+        self.page = None                                       # the page's widget and its band (the notice's place)
+        self.band = None
         self.button = None
         self.menu = None
         self._key: tuple[str, float | None] | None = None     # (path, mtime) the held ``check`` is for
         self._token = 0
         self._bridge = None
+        self._proc = None
+        self._program = ""
+        self._started = False
+        self._validating = False
+        self._epoch = 0                                        # raised when a session ends, so a late result is dropped
+        self._jobs: list = []                                  # the bridges of the session's off-thread jobs
+        self._poll = QTimer(self)
+        self._poll.timeout.connect(self._poll_tick)
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.shutdown)
 
     # -- Motile Tracker's Python --
 
@@ -239,7 +302,7 @@ class RoundTrip(QObject):
         """Set the button's tooltip when it is about to be shown, so it states why sending is disabled as of now."""
         if obj is self.button and event.type() == QEvent.ToolTip:
             self.ensure_check()
-            reason = disabled_reason(self.ctx, pick_target(self.ctx), self.check)
+            reason = disabled_reason(self.ctx, pick_target(self.ctx), self.check, self._session())
             self.button.setToolTip(reason or BUTTON_TIP)
         return False
 
@@ -252,7 +315,7 @@ class RoundTrip(QObject):
         if self.menu is None or not _alive(self.menu):
             return
         target = pick_target(self.ctx)
-        reason = disabled_reason(self.ctx, target, self.check)
+        reason = disabled_reason(self.ctx, target, self.check, self._session())
         self.menu.clear()
         label = (f"Correct {target.well} · field {target.fov} in Motile Tracker" if target
                  else "Correct tracks in Motile Tracker")
@@ -267,14 +330,297 @@ class RoundTrip(QObject):
         self.menu.addAction("Set Motile Tracker location…").triggered.connect(lambda _=False: self.choose_location())
         self.button.setToolTip(reason or BUTTON_TIP)
 
-    # -- The session (row L6 fills these) --
+    # -- The session --
+
+    def _session(self) -> tuple[str, str, str] | None:
+        if self.well is None or self.fov is None:
+            return None
+        return self.state, self.well, self.fov
+
+    def _where(self) -> str:
+        return f"{self.well} · field {self.fov}"
+
+    def _root(self) -> Path | None:
+        data_dir = self.ctx.state.dataset.data_dir
+        return Path(data_dir) / ROUNDTRIP_DIR if data_dir else None
+
+    def _set_state(self, state: str, status: str | None = None) -> None:
+        self.state = state
+        if state != "failed":
+            self._hide_notice()
+        if state == "idle":
+            self.well = self.fov = self.bundle = None
+        if status is not None:
+            self._say(status)
+
+    def _notice(self):
+        """The failure notice, built the first time it is needed and placed under the band."""
+        from widgets.notice import FAILURE, Notice
+
+        notice = self.ctx.widgets.get_or_none("_tr_session_notice")
+        if notice is not None and _alive(notice):
+            return notice
+        notice = Notice("", "", self.page, severity=FAILURE, close_tip="Dismiss")
+        layout = self.page.layout() if self.page is not None else None
+        if layout is not None:
+            layout.insertWidget(layout.indexOf(self.band) + 1, notice)
+        notice.closed.connect(self._dismissed)
+        self.ctx.widgets.register("_tr_session_notice", notice)
+        return notice
+
+    def _hide_notice(self) -> None:
+        notice = self.ctx.widgets.get_or_none("_tr_session_notice")
+        if notice is not None and _alive(notice):
+            notice.hide()
+
+    def _dismissed(self) -> None:
+        if self.state == "failed":
+            self._set_state("idle")
+
+    def _fail(self, lead: str, text: str) -> None:
+        """Enter ``failed``: a failure notice with *lead* and *text*, the folder left where it is."""
+        log.warning("Motile Tracker session for %s: %s %s", self.well, lead, text)
+        self._poll.stop()
+        self._release_process()
+        self._validating = False
+        self.state = "failed"
+        notice = self._notice()
+        notice.setMessage(lead, text)
+        notice.show()
+        self._say("")
 
     def send_field(self, well: str, fov: str) -> None:
-        self._say("Sending a field to Motile Tracker is not available yet.")
-        log.info("Correct tracks pressed for %s field %s before the session exists", well, fov)
+        """The menu action's slot: write the field's bundle off the GUI thread, then start Motile Tracker on it."""
+        if self.state in (*_SESSION_OPEN, "returned"):
+            log.info("Correct tracks pressed for %s field %s with a session in state %s", well, fov, self.state)
+            return
+        root = self._root()
+        if root is None:
+            return
+        tracks = track_join.load_for(self.ctx, well)
+        reason = disabled_reason(self.ctx, Target(well, fov, tracks), self.check)
+        if reason:
+            self._say(reason)
+            return
+        bundle = root / f"{well}_{fov or 'nofov'}"
+        self._epoch += 1
+        self.well, self.fov, self.bundle = well, fov, bundle
+        self._hide_notice()
+        if (bundle / bundle_compute.RETURNED_DIR / bundle_compute.DONE_FILE).exists():
+            # An unapplied return is never overwritten (decision 9): offer it again, write nothing.
+            self._enter_returned()
+            return
+        self._set_state("starting", f"Preparing {self._where()} for Motile Tracker…")
+        in_zip, out_zip = bundle_sources(self.ctx, well)
+        record = tracks.record or {}
+        session = uuid.uuid4().hex
+        created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def job():
+            from util.safe_delete import safe_rmtree
+
+            safe_rmtree(bundle, inside=root)
+            bundle.mkdir(parents=True)
+            schema, sep, _nuclear = bundle_compute._naming(record)
+            checksums = tt.frame_checksums(out_zip, schema=schema, sep=sep)
+            return bundle_compute.write_bundle(
+                bundle, well=well, fov=fov, in_zip=in_zip, out_zip=out_zip, record=record, cells=tracks.links,
+                frame_checksums=checksums, session=session, created_at=created_at)
+
+        epoch = self._epoch
+
+        def written(_info) -> None:
+            if epoch == self._epoch and _alive(self):
+                self._start_process(bundle)
+
+        def failed(message: str) -> None:
+            if epoch == self._epoch and _alive(self):
+                self._fail("The field could not be prepared for Motile Tracker.", message)
+
+        from core.worker_bridge import run_off_thread
+
+        self._jobs.append(run_off_thread(job, on_done=written, on_failed=failed))
+
+    def _start_process(self, bundle: Path) -> None:
+        proc = self.process_factory(self)
+        env = QProcessEnvironment()
+        for key, value in child_environment().items():
+            env.insert(key, value)
+        proc.setProcessEnvironment(env)
+        proc.setWorkingDirectory(str(bundle))
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+        proc.setStandardOutputFile(str(bundle / LOG_FILE))
+        self._proc, self._started = proc, False
+        proc.started.connect(lambda: self._on_started(proc))
+        proc.errorOccurred.connect(lambda _error: self._on_error(proc))
+        proc.finished.connect(lambda code, status: self._on_finished(proc, code, status))
+        proc.finished.connect(proc.deleteLater)
+        self._program = self.motile_python
+        proc.start(self._program, [str(self.launcher or launcher_path()), str(bundle)])
+
+    def _on_started(self, proc) -> None:
+        if proc is not self._proc:
+            return
+        self._started = True
+        self._set_state("open", f"{self._where()} is open in Motile Tracker. "
+                                "Press Send back to All-Well there when you are done.")
+        self._poll.start(POLL_INTERVAL_MS)
+
+    def _on_error(self, proc) -> None:
+        # An error after the start is followed by ``finished``, which says what happened; one before it is the only
+        # signal there will be.
+        if proc is not self._proc or self._started:
+            return
+        self._fail("Motile Tracker could not be started.", f"{self._program}: {proc.errorString()}")
+
+    def _return_present(self) -> bool:
+        return self.bundle is not None and (
+            self.bundle / bundle_compute.RETURNED_DIR / bundle_compute.DONE_FILE).is_file()
+
+    def _poll_tick(self) -> None:
+        if self.state == "open" and not self._validating and self._return_present():
+            self._read_return()
+
+    def _on_finished(self, proc, exit_code: int, exit_status) -> None:
+        if proc is not self._proc:
+            return
+        self._poll.stop()
+        if self._validating:
+            return                       # the read that is running decides what the session became
+        if self._return_present():
+            self._read_return()
+            return
+        bundle = self.bundle
+        if exit_code == 0 and exit_status == QProcess.NormalExit:
+            self._fail("Motile Tracker was closed without sending anything back.", "Nothing was changed.")
+            return
+        lines = _log_tail(bundle / LOG_FILE, LOG_TAIL_LINES) if bundle is not None else []
+        body = _launcher_message(bundle) or "\n".join(lines)
+        self._fail("The Motile Tracker session failed.",
+                   (body + "\n" if body else "") + f"The full log is {bundle / LOG_FILE}.")
+
+    def _read_return(self) -> None:
+        """``returned/done.json`` is there: read the whole return off the GUI thread, then enter ``returned`` or fail."""
+        from core.worker_bridge import run_off_thread
+
+        self._validating = True
+        self._poll.stop()
+        bundle, epoch = self.bundle, self._epoch
+
+        def landed(result) -> None:
+            if epoch != self._epoch or not _alive(self):
+                return
+            self._validating = False
+            if result is None:
+                self._poll.start(POLL_INTERVAL_MS)
+                return
+            self._release_process()
+            self._enter_returned()
+
+        def rejected(message: str) -> None:
+            if epoch == self._epoch and _alive(self):
+                self._fail("The corrections could not be read.", message)
+
+        self._jobs.append(run_off_thread(lambda: bundle_compute.read_returned(bundle),
+                                         on_done=landed, on_failed=rejected))
+
+    def _enter_returned(self) -> None:
+        # The notice that offers the return is row L7's; until then the status line says one is waiting.
+        self._set_state("returned", f"Corrections for {self._where()} came back from Motile Tracker.")
+
+    def _release_process(self) -> None:
+        """Let go of the process; one still running is deleted when it finishes (``_start_process`` arranged that)."""
+        proc, self._proc = self._proc, None
+        if proc is not None and _alive(proc) and proc.state() == QProcess.NotRunning:
+            proc.deleteLater()
+
+    # -- Ending a session --
 
     def cancel_session(self) -> None:
-        log.info("Cancel pressed with no session to cancel")
+        self.cancel()
+
+    def cancel(self) -> None:
+        """End the session: ask the process to stop, kill it if it has not by ``KILL_AFTER_MS``, keep the folder."""
+        if self.state not in _SESSION_OPEN:
+            return
+        where = self._where()
+        proc, self._proc = self._proc, None
+        self._epoch += 1
+        self._poll.stop()
+        self._validating = False
+        if proc is not None:
+            proc.terminate()
+            QTimer.singleShot(KILL_AFTER_MS, lambda: _kill_if_running(proc))
+        self._set_state("idle", f"The Motile Tracker session for {where} was cancelled. Nothing was changed.")
+
+    def shutdown(self) -> None:
+        """Stop the process for good (the application is quitting, or the dataset changed) and keep the folder."""
+        self._epoch += 1
+        self._poll.stop()
+        self._validating = False
+        proc, self._proc = self._proc, None
+        if proc is None or not _alive(proc):
+            return
+        proc.terminate()
+        if not proc.waitForFinished(SHUTDOWN_WAIT_MS):
+            proc.kill()
+            proc.waitForFinished(SHUTDOWN_WAIT_MS)
+
+    def dataset_changed(self) -> None:
+        """A dataset was loaded (or the page was built): end any session, then offer a return the folder holds."""
+        self.shutdown()
+        self._set_state("idle")
+        root = self._root()
+        if root is None or not root.is_dir():
+            return
+        for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+            if not (folder / bundle_compute.RETURNED_DIR / bundle_compute.DONE_FILE).is_file():
+                continue
+            named = _named_by(folder)
+            if named is None:
+                log.warning("The return in %s names no well and field, so it is not offered", folder)
+                continue
+            self.well, self.fov, self.bundle = named[0], named[1], folder
+            self._enter_returned()
+            return
+
+
+def _kill_if_running(proc) -> None:
+    if _alive(proc) and proc.state() != QProcess.NotRunning:
+        proc.kill()
+
+
+def _named_by(folder: Path) -> tuple[str, str] | None:
+    """The well and field a bundle folder was written for, read from its ``bundle.json``."""
+    from core.safe import swallow
+
+    with swallow("read a bundle's manifest to name its return"):
+        data = json.loads((folder / bundle_compute.MANIFEST_FILE).read_text(encoding="utf-8"))
+        well, fov = data.get("well"), data.get("fov")
+        if isinstance(well, str) and isinstance(fov, str):
+            return well, fov
+    return None
+
+
+def _launcher_message(bundle: Path | None) -> str:
+    """The ``message`` of ``launcher_error.json``, or ``""`` when the launcher left none that reads."""
+    from core.safe import swallow
+
+    if bundle is None:
+        return ""
+    with swallow("read the launcher's error file"):
+        message = json.loads((bundle / ERROR_FILE).read_text(encoding="utf-8")).get("message")
+        if isinstance(message, str):
+            return message.strip()
+    return ""
+
+
+def _log_tail(path: Path, lines: int) -> list[str]:
+    from core.safe import swallow
+
+    with swallow("read the launcher's log"):
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+    return []
 
 
 def _alive(obj) -> bool:
@@ -290,6 +636,7 @@ def build_correct_button(ctx, band, page) -> None:
 
     button, menu = make_action_menu_button("Correct tracks", band, BUTTON_TIP)
     round_trip = RoundTrip(ctx, parent=page)
+    round_trip.page, round_trip.band = page, band
     round_trip.attach(button, menu)
     band.add_action(button)
     ctx.widgets.register("_tr_correct_btn", button)

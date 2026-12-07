@@ -5,8 +5,8 @@ menu as it is when opened (``aboutToShow``, which is what pressing the button do
 send action's text, whether it is enabled, and its tooltip. The check of Motile Tracker's Python is stubbed by assigning
 a :class:`MotileCheck` to ``ctx.widgets.get("_tr_roundtrip").check``, the attribute the menu reads.
 
-The send action's two sentences about a session in progress or a return waiting are asserted with row L6, and the
-*Discard corrections* action with row L10 (tracker section 4).
+The send action's two sentences about a session in progress or a return waiting are asserted with row L6
+(``tests/test_tracking_roundtrip_session.py``), and the *Discard corrections* action with row L10 (tracker section 4).
 """
 
 from __future__ import annotations
@@ -352,12 +352,16 @@ def test_the_page_s_refresh_reads_no_well_and_the_hover_does(qtbot, tmp_path, mo
 # --- the enabled action, which answer counts, and what the check is given ------------------------------------------
 
 
-def test_pressing_the_enabled_action_reaches_the_status_line(qtbot, tmp_path):
-    ctx, _rt, _ds = _page(qtbot, tmp_path)
+def test_pressing_the_enabled_action_sends_the_field_it_names(qtbot, tmp_path):
+    """The action's slot is the session's ``send_field`` with the well and field the action's text names; what the
+    session then does is ``tests/test_tracking_roundtrip_session.py``'s."""
+    ctx, rt, _ds = _page(qtbot, tmp_path)
+    sent = []
+    rt.send_field = lambda well, fov: sent.append((well, fov))
     send = _send(ctx)
     assert send.isEnabled()
     send.trigger()
-    assert ctx.widgets.get("_tr_status").text() == "Sending a field to Motile Tracker is not available yet."
+    assert sent == [("A02", "001")]
 
 
 def _stub_printing(tmp_path, name, version_expr, gate=None):

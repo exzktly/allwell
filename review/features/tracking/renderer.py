@@ -26,6 +26,9 @@ import numpy as np
 from review.features.tracking import caption_compute
 from ui import theme
 
+#: What the first caption line begins with on the publication theme, where it is drawn in the foreground colour and not
+#: the warning amber (DESIGN.md §9).
+WARNING_LEAD = "Warning: "
 #: Panels per row before the next row starts.
 MAX_COLUMNS = 4
 #: Line widths in points (DESIGN.md §3.1): a single track, a well's mean, a group's mean, the focused track.
@@ -88,16 +91,84 @@ def _theme_axes(ax) -> None:
     apply_axes_style(ax, "publication" if str(_inks(ax)[0]).lower() == theme.CPub.bg.lower() else "screen")
 
 
+def _publication(host) -> bool:
+    """Whether the plot card's white publication theme is the one *host* (an axes or a figure) is drawn on, as the
+    Nanowells page's ``plotThemeChanged`` handler reads it: from the card the figure belongs to. A figure with no card
+    (a test's bare one) is the screen theme, whatever its facecolor."""
+    fig = getattr(host, "figure", host)
+    card = getattr(fig, "_plot_card", None)
+    return card is not None and str(card.plotTheme()) == "publication"
+
+
+def _focus_ink(ax) -> str:
+    """The colour a focused track's line is drawn in: the focus yellow on the screen theme, the plot's foreground on
+    the publication theme, where the yellow has a contrast of 1.3 against white (DESIGN.md §9)."""
+    return _inks(ax)[1] if _publication(ax) else theme.Colors.focused_cell
+
+
+def _paired_focus(artist, ax):
+    """Mark a focus line or rails as a screen / publication pair, so a capture that flips the theme without a redraw
+    gives it the right colour as well."""
+    from widgets.plot_card import plot_tokens, theme_paired_colours
+
+    screen, publication = theme.Colors.focused_cell, plot_tokens("publication")[1]
+    if hasattr(artist, "get_paths"):                                     # rails: a LineCollection
+        return theme_paired_colours(artist, screen=(("none",), (screen,)), publication=(("none",), (publication,)))
+    return theme_paired_colours(artist, screen=screen, publication=publication)
+
+
+def _name_ink(ax, colour: str) -> str:
+    """The colour a group's name at the end of its line is drawn in: the group's own colour, except on the publication
+    theme, where the group colours fall to 3.0 to 3.4 against white, which passes for lines and not for text."""
+    return _inks(ax)[1] if _publication(ax) else colour
+
+
+def _caption_text(fig, y: float, lines, k: int, *, warns: bool, ink: str):
+    """Caption line *k*: in the warning colour when it is the warning line, in the plot's foreground colour (tagged to
+    follow the theme) on the publication theme, and in the muted ink otherwise."""
+    warning = warns and k == 0
+    if warning and not _publication(fig):
+        colour, role = theme.Colors.warn, None
+    elif warning:
+        colour, role = theme.CPub.text, "fg"
+    else:
+        colour, role = ink, "muted"
+    artist = fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption, color=colour, va="top",
+                      gid=f"caption:{k}")
+    if role is not None:
+        _ink(artist, muted=role == "muted")
+    return artist
+
+
+def mark_column_names(ax) -> None:
+    """Record that *ax* names its groups under its columns, so :func:`ink_column_names` can give those names the
+    foreground colour once the style pass, which draws every tick label in the muted ink, has run."""
+    ax._aw_column_names = True
+
+
+def ink_column_names(fig) -> None:
+    """On the publication theme, draw the group names under each column in the plot's foreground colour (DESIGN.md §9:
+    group colours are not text colours there). Run by the controller after ``apply_export_style_to_current``."""
+    if not _publication(fig):
+        return
+    for ax in fig.axes:
+        if getattr(ax, "_aw_column_names", False):
+            ax.tick_params(axis="x", labelcolor=_inks(ax)[1])
+
+
 def _grid(n: int) -> tuple[int, int]:
     cols = max(1, min(n, MAX_COLUMNS))
     return math.ceil(n / cols), cols
 
 
-def _wrapped(fig, lines) -> list[list[str]]:
+def _wrapped(fig, lines, warns: bool = False) -> list[list[str]]:
     """Each caption line broken to the figure's own width: a character is taken as 0.6 of the type size wide, which
     over-counts on purpose, so a line ends inside the figure whatever its width (a phone's is 432 px)."""
     width_pt = fig.get_figwidth() * 72 * 0.94
     chars = max(20, int(width_pt / (0.6 * theme.PlotType.caption)))
+    lines = list(lines)
+    if warns and lines and _publication(fig):                 # the amber is unreadable on white: the word carries it
+        lines[0] = WARNING_LEAD + lines[0]
     return [textwrap.wrap(line, chars) or [""] for line in lines]
 
 
@@ -136,20 +207,21 @@ def _legend(fig, *, tracks: bool, wells: bool, band: bool, focused: bool, togeth
 
 
 def _draw_focus(ax, key, x, y, ink: str, fg: str) -> None:
-    """The focused track over everything else: a dark casing, the yellow line, a filled circle at its start, a diamond
-    at its end and its name."""
+    """The focused track over everything else: a dark casing, the line (the focus yellow, or the foreground colour on the
+    publication theme: :func:`_focus_ink`), a circle at its start and a diamond at its end filled with the yellow inside
+    a dark casing on either theme, and its name."""
     have = np.isfinite(y)
     if not have.any():
         return
     casing = theme.CPub.label_group
-    ax.plot(x, y, color=casing, lw=FOCUS_PT + 1.6, solid_capstyle="round", zorder=6, gid="focus-casing")
-    ax.plot(x, y, color=theme.Colors.focused_cell, lw=FOCUS_PT, solid_capstyle="round", zorder=7,
-            gid=f"focus:{key[0]}:{key[1]}")
+    ax.plot(x, y, color=casing, lw=FOCUS_PT + 1.6, solid_capstyle="round", zorder=6, gid="focus-casing")[0] \
+        ._aw_no_style_override = True
+    _paired_focus(ax.plot(x, y, color=_focus_ink(ax), lw=FOCUS_PT, solid_capstyle="round", zorder=7,
+                          gid=f"focus:{key[0]}:{key[1]}")[0], ax)
     xs, ys = x[have], y[have]
-    ax.plot([xs[0]], [ys[0]], marker="o", color=theme.Colors.focused_cell, markeredgecolor=casing, markersize=5,
-            zorder=8, ls="none", gid="focus-start")
-    ax.plot([xs[-1]], [ys[-1]], marker="D", color=theme.Colors.focused_cell, markeredgecolor=casing, markersize=5,
-            zorder=8, ls="none", gid="focus-end")
+    for at, marker, gid in (((xs[0], ys[0]), "o", "focus-start"), ((xs[-1], ys[-1]), "D", "focus-end")):
+        ax.plot([at[0]], [at[1]], marker=marker, color=theme.Colors.focused_cell, markeredgecolor=casing, markersize=5,
+                zorder=8, ls="none", gid=gid)[0]._aw_no_style_override = True    # the casing is the mark's own
     _ink(ax.annotate(f"{key[0]} · #{key[1]}", (xs[-1], ys[-1]), xytext=(4, 4), textcoords="offset points",
                      fontsize=theme.PlotType.small, color=fg, fontweight="bold", zorder=9, gid="focus-name"))
 
@@ -262,6 +334,7 @@ def _dot_panel(ax, kind: str, shown, data, colours, values, group_values, notes,
                         for name in shown], fontsize=theme.PlotType.caption)
     ax.set_xlim(-0.6, len(shown) - 0.4)
     ax.grid(False, axis="x")
+    mark_column_names(ax)
 
 
 def _steps_panel(ax, shown, data, colours, labels, fg, ink) -> None:
@@ -277,8 +350,8 @@ def _steps_panel(ax, shown, data, colours, labels, fg, ink) -> None:
         if curve is not None:
             ax.plot(curve[0], curve[1], color=colour, lw=GROUP_PT, zorder=3, gid=f"group:steps:{name}")
             ax.annotate(name, (curve[0][-1], curve[1][-1]), xytext=(5, 0), textcoords="offset points", va="center",
-                        fontsize=theme.PlotType.small, color=colour, fontweight="bold", annotation_clip=False,
-                        gid=f"end:{name}")
+                        fontsize=theme.PlotType.small, color=_name_ink(ax, colour), fontweight="bold",
+                        annotation_clip=False, gid=f"end:{name}")
     ax.margins(x=0.0)
     low, high = ax.get_xlim()
     ax.set_xlim(low, high + 0.22 * (high - low))
@@ -299,7 +372,7 @@ def draw_divisions(fig, data, groups, *, colours: dict, labels: DivisionsLabels)
     """
     fig.clear()
     shown = [name for name, _wells in groups if name in data.group_wells]
-    wrapped = _wrapped(fig, labels.caption)
+    wrapped = _wrapped(fig, labels.caption, labels.warns)
     block = sum(len(w) for w in wrapped)
     grid = fig.add_gridspec(1, 3, left=0.08, right=0.985, top=0.90, bottom=min(0.17 + 0.026 * block, 0.6),
                             wspace=0.42, width_ratios=(1.1, 1.1, 1.1))
@@ -324,11 +397,7 @@ def draw_divisions(fig, data, groups, *, colours: dict, labels: DivisionsLabels)
     ax_fraction.set_ylim(0, 1.02)
     y = 0.012 + 0.026 * block
     for k, lines in enumerate(wrapped):
-        warning = labels.warns and k == 0
-        artist = fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption,
-                          color=theme.Colors.warn if warning else ink, va="top", gid=f"caption:{k}")
-        if not warning:
-            _ink(artist, muted=True)
+        _caption_text(fig, y, lines, k, warns=labels.warns, ink=ink)
         y -= 0.026 * len(lines)
     return hits
 
@@ -347,7 +416,7 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
     together = options.panels == "together"
     n_axes = 1 if together or not shown else len(shown)
     rows, cols = _grid(n_axes)
-    wrapped = _wrapped(fig, labels.caption)
+    wrapped = _wrapped(fig, labels.caption, labels.warns)
     block = sum(len(w) for w in wrapped)
     bottom = 0.10 + 0.026 * block
     top = 0.80 if rows == 1 else 0.84
@@ -392,11 +461,7 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
             top=0.985)
     y = 0.012 + 0.026 * block
     for k, lines in enumerate(wrapped):
-        warning = labels.warns and k == 0
-        artist = fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption,
-                          color=theme.Colors.warn if warning else ink, va="top", gid=f"caption:{k}")
-        if not warning:
-            _ink(artist, muted=True)
+        _caption_text(fig, y, lines, k, warns=labels.warns, ink=ink)
         y -= 0.026 * len(lines)
     return hits
 
@@ -497,8 +562,9 @@ def _focus_rails(ax, well, track, box) -> None:
     rails = [[(x0, y - RAIL_ROWS), (x1, y - RAIL_ROWS)], [(x0, y + RAIL_ROWS), (x1, y + RAIL_ROWS)]]
     ax.add_collection(LineCollection(rails, colors=theme.CPub.label_group, linewidths=FOCUS_PT + 1.6, zorder=6,
                                      capstyle="round", gid="focus-casing"), autolim=False)
-    ax.add_collection(LineCollection(rails, colors=theme.Colors.focused_cell, linewidths=FOCUS_PT, zorder=7,
-                                     capstyle="round", gid=f"focus:{well}:{track}"), autolim=False)
+    top = LineCollection(rails, colors=_focus_ink(ax), linewidths=FOCUS_PT, zorder=7, capstyle="round",
+                         gid=f"focus:{well}:{track}")
+    ax.add_collection(_paired_focus(top, ax), autolim=False)
 
 
 def _colour_bar(fig, ax, mappable, title: str, fg: str, ink: str) -> None:
@@ -563,7 +629,7 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
                         tuple(timepoints.get(track, ()))))
         if track == focus:
             ax.annotate(f"{well} · #{track}", (x0, y), xytext=(0, 7), textcoords="offset points",
-                        fontsize=theme.PlotType.small, color=theme.Colors.focused_cell, fontweight="bold",
+                        fontsize=theme.PlotType.small, color=_focus_ink(ax), fontweight="bold",
                         gid=f"id:{well}:{track}")
         else:
             _ink(ax.annotate(f"#{track}", (x0, y), xytext=(0, 7), textcoords="offset points",
@@ -680,13 +746,13 @@ def _path_grid(n: int, width: float) -> tuple[int, int, float]:
 PATH_WSPACE = 0.35
 
 
-def motility_height(fig, caption, n_groups: int) -> float:
+def motility_height(fig, caption, n_groups: int, warns: bool = False) -> float:
     """The Motility figure's height in inches for *n_groups* path panels and *caption* at *fig*'s current width."""
     width = fig.get_figwidth()
     top_rows, _cols = _top_grid(width)
     path_rows, _cols, side = _path_grid(n_groups, width)
     paths = path_rows * side + max(0, path_rows - 1) * PATH_GAP_IN + PATH_BOTTOM_IN if path_rows else 0.0
-    block = sum(len(w) for w in _wrapped(fig, caption))
+    block = sum(len(w) for w in _wrapped(fig, caption, warns))
     return (MOTILITY_TOP_IN + top_rows * (MOTILITY_PANEL_IN + MOTILITY_GAP_IN) + paths
             + CAPTION_BASE_IN + CAPTION_LINE_IN * block)
 
@@ -705,7 +771,8 @@ def _chars(inches: float, size: float) -> int:
 def _focus_point(ax, kind: str, well: str, track, x: float, v: float) -> None:
     """The focused track's small point in a column panel: the focus colour with a dark edge, over everything."""
     ax.plot([x], [v], marker="o", markersize=SPECK_PT + 2.5, color=theme.Colors.focused_cell,
-            markeredgecolor=theme.CPub.label_group, ls="none", zorder=8, gid=f"focus:{kind}:{well}:{track}")
+            markeredgecolor=theme.CPub.label_group, ls="none", zorder=8,
+            gid=f"focus:{kind}:{well}:{track}")[0]._aw_no_style_override = True
 
 
 def _value_panel(ax, kind: str, shown, data, colours, medians, group_values, series, notes, labels, none_text, hits, ink,
@@ -749,6 +816,7 @@ def _value_panel(ax, kind: str, shown, data, colours, medians, group_values, ser
                        fontsize=theme.PlotType.caption)
     ax.set_xlim(-0.6, len(shown) - 0.4)
     ax.grid(False, axis="x")
+    mark_column_names(ax)
 
 
 def _spread(wanted: list[float], heights: list[float], low: float, high: float) -> list[float]:
@@ -816,8 +884,8 @@ def _msd_panel(ax, shown, data, colours, labels, fg, ink) -> None:
     for (name, colour, x, _y, _made, _total), lines, y in zip(ends, texts, _spread(wanted, heights, 0.0, 0.84)
                                                               if ends else []):
         ax.annotate("\n".join(lines), (x, y), xycoords=ax.get_xaxis_transform(), xytext=(5, 0),
-                    textcoords="offset points", va="center", fontsize=size, color=colour, fontweight="bold",
-                    annotation_clip=False, gid=f"end:msd:{name}")
+                    textcoords="offset points", va="center", fontsize=size, color=_name_ink(ax, colour),
+                    fontweight="bold", annotation_clip=False, gid=f"end:msd:{name}")
     chars = _chars(width_in, size) - 2
     note = textwrap.wrap("Thick: group mean of wells · thin: wells", chars)
     line = size * LINE_EM / 72 / height_in
@@ -891,8 +959,8 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
     fig.clear()
     shown = [name for name, _wells in groups if name in data.group_wells]
     width = fig.get_figwidth()
-    total = height_in or motility_height(fig, labels.caption, len(shown))
-    wrapped = _wrapped(fig, labels.caption)
+    total = height_in or motility_height(fig, labels.caption, len(shown), labels.warns)
+    wrapped = _wrapped(fig, labels.caption, labels.warns)
     block = sum(len(w) for w in wrapped)
     top_rows, top_cols = _top_grid(width)
     path_rows, path_cols, side = _path_grid(len(shown), width)
@@ -934,10 +1002,6 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
                         ink, fg)
     y = (CAPTION_BASE_IN * 0.25 + CAPTION_LINE_IN * block) / total
     for k, lines in enumerate(wrapped):
-        warning = labels.warns and k == 0
-        artist = fig.text(0.02, y, "\n".join(lines), fontsize=theme.PlotType.caption,
-                          color=theme.Colors.warn if warning else ink, va="top", gid=f"caption:{k}")
-        if not warning:
-            _ink(artist, muted=True)
+        _caption_text(fig, y, lines, k, warns=labels.warns, ink=ink)
         y -= CAPTION_LINE_IN * len(lines) / total
     return hits

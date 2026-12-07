@@ -49,4 +49,4 @@ def plan_motility(fig, st, store, page_groups, cover, *, hours_known: bool) -> M
         straightness_notes={n: caption_compute.n_note(k) for n, k in data.n_straightness.items()},
         group_lines={g.name: caption_compute.group_label_line(g) for g in cover.groups})
     return MotilityPlan(data, groups, labels, caption_compute.motility_status(cover, drift_corrected=data.drift_corrected),
-                        renderer.motility_height(fig, labels.caption, len(data.group_wells)))
+                        renderer.motility_height(fig, labels.caption, len(data.group_wells), labels.warns))

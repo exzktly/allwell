@@ -41,6 +41,7 @@ from analyze.domain.fields import (  # noqa: F401 — re-exported for analyze.ta
 from analyze.pinfo import AnalyzePipelineInfoMixin
 from analyze.presets import AnalyzePresetsMixin
 from analyze.nanowell_hook import nanowell_section_mixin
+from analyze.tracking_hook import tracking_section_mixin
 from analyze.qc_section import AnalyzeQCSectionMixin
 from analyze.run_footer import AnalyzeRunFooterMixin
 from analyze.schema_section import AnalyzeSchemaSectionMixin
@@ -61,16 +62,15 @@ from ui import buttons, theme
 from ui.text_roles import NOT_SET
 
 
-#: The nanowell section, or a stand-in that is nothing, by the build's profile (``analyze.nanowell_hook``).
+#: The nanowell and tracking sections, or stand-ins that are nothing, by profile (``analyze.{nanowell,tracking}_hook``).
 AnalyzeNanowellSectionMixin = nanowell_section_mixin()
+AnalyzeTrackingSectionMixin = tracking_section_mixin()
 
 
-class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
-                          AnalyzeNanowellSectionMixin, AnalyzeSectionSummaryMixin,
-                          AnalyzePipelineInfoMixin, AnalyzePresetsMixin, AnalyzeQCSectionMixin,
-                          AnalyzeRunFooterMixin, AnalyzeRunScopeMixin,
-                          AnalyzeSchemaSectionMixin,
-                          AnalyzeSegParamsMixin):
+class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin, AnalyzeNanowellSectionMixin,
+                          AnalyzeTrackingSectionMixin, AnalyzeSectionSummaryMixin, AnalyzePipelineInfoMixin,
+                          AnalyzePresetsMixin, AnalyzeQCSectionMixin, AnalyzeRunFooterMixin, AnalyzeRunScopeMixin,
+                          AnalyzeSchemaSectionMixin, AnalyzeSegParamsMixin):
     """The Analyze-tab Qt form builders. Mixed into ``AnalyzeTab`` (with
     ``QWidget``); every method binds to the ``AnalyzeTab`` instance ``self``."""
 

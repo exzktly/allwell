@@ -2149,15 +2149,48 @@ estimators (`estimate_gaussian_flatfield` / `estimate_basic_flatfield` /
 the Segmentation tab's "Flat-field" validation view recomputes them on demand.
 See §6.2 for the contract.
 
-**Feature-stack dependencies (segmentation / QC / shape / tracking).** This work
-adds a pinned ML stack to `requirements-remote.txt` — Torch 2.0.1
-(cellpose + trackastra) and btrack — deliberately held to the **Torch 2.0.1
-line** because TensorFlow 2.13 caps `typing-extensions<4.6` while newer Torch
-needs `>=4.8`; the whole stack (incl. lightning/kornia) is pinned to coexist.
-laptrack was dropped (no version satisfies `numpy≤1.24.3` *and* `pandas≥2.0`);
-the BaSiC flat-field is a pure-numpy reimplementation (no jax). `read_pipeline_info`
-gains `.get`-defaulted keys (`shape_features` / `qc_options` / `phase_token` /
-`schema_version`) so pre-feature sidecars load unchanged.
+**Feature-stack dependencies (segmentation / QC / shape / tracking).** A remote host
+is installed from three requirements files, each into its own conda env, and
+`requirements.txt` (the GUI superset) carries none of the tracking stack.
+
+- `requirements-remote.txt` goes into the `allwell` env. It holds the StarDist
+  stack (TensorFlow 2.13, `csbdeep`, `stardist`, `numba`) and Cellpose 4.1.1 on
+  **Torch 2.0.1**, because TensorFlow 2.13 caps `typing-extensions` below 4.6 and
+  every Torch from 2.2 needs 4.8 or later. It pins neither Trackastra nor any
+  other tracker.
+- `requirements-remote-cellpose.txt` goes into the `allwell-cellpose` env:
+  Torch 2.4.1, the same Cellpose 4.1.1, no TensorFlow (see *The Cellpose env*
+  below).
+- `requirements-remote-tracking.txt` also goes into the `allwell-cellpose` env,
+  because that is the one with a modern Torch; `allwell` cannot hold Trackastra's
+  stack beside TensorFlow 2.13. It pins `trackastra[ilp]==0.5.3` and
+  `motile==0.4.0` and begins with `-c requirements-remote-cellpose.txt`, so every
+  pin of the Cellpose file is a constraint on the tracking install and pip cannot
+  move numpy, Torch or pandas while adding Trackastra. Its `ilp` extra is the
+  open-source SCIP solver; a later Trackastra requires `motile[gurobi]`, a
+  commercial solver needing a licence, which is why trackastra is held at 0.5.3.
+
+The tracking file is installed by a step of its own, not as more lines in the
+Cellpose file: `install_tracking_deps` (`services/remote_bootstrap.py`) runs only
+after the Cellpose env is complete, writes its own `pip_tracking` markers and
+never touches a `pip_cellpose` one, and a failed install is a warning, not the
+bootstrap's failure. A failure there therefore cannot make the Cellpose env
+unready: `aw_cellpose_env_ready` does not read the tracking markers, Cellpose
+runs go on as before, and only cell tracking is unavailable on that host.
+Readiness for tracking is its own helper (`aw_track_env_ready` in
+`services/remote_conda.py`), which requires a ready Cellpose env, the
+`pip_tracking` markers and `TRACKING_IMPORTS`, and a self-test marker
+(`pipeline.tracking`'s `--self_test`, which links a synthetic stack in `greedy`
+and `ilp` mode) that was written for the Trackastra, motile and Torch versions
+installed now. After a successful install the bootstrap runs `python -m
+pipeline.tracking --fetch_weights` (Trackastra's pretrained models into
+`~/.allwell-models/trackastra/`; the tracking step itself never downloads) and
+then `--self_test`, and a failure of either is likewise a warning.
+
+Neither BTrack nor LapTrack is a dependency of any file. The BaSiC flat-field is a pure-numpy
+reimplementation (`pipeline.flatfield`), with no `jax`. `read_pipeline_info`
+reads `shape_features` / `qc_options` / `phase_token` / `schema_version` with
+`.get` defaults, so sidecars written without them load unchanged.
 
 **Multivariate (Review-side) dependencies.** The Multivariate tab's UMAP / t-SNE
 projections add `scikit-learn==1.3.2` + `umap-learn==0.5.5` to `requirements.txt`

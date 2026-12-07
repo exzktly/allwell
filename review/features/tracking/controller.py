@@ -255,7 +255,7 @@ def _draw_traces(ctx, st) -> None:
         group_lines={g.name: caption_compute.group_label_line(g) for g in cover.groups})
     options = renderer.TraceOptions(st.panels, st.show_tracks, st.show_well_means, st.show_band)
     st.hits = renderer.draw_traces(fig, data, groups, colours={g.name: g.colour for g in page_groups},
-                                   labels=labels, options=options, focus=st.focus)
+                                   labels=labels, options=options, focus=st.focus, cursor_x=_cursor_x(st))
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     totals = traces_compute.selection_totals(st.data, groups)
@@ -263,6 +263,78 @@ def _draw_traces(ctx, st) -> None:
         cover, timepoints=totals.timepoints, hours=totals.hours if hours_known else None,
         tracks=totals.tracks, lineages=totals.lineages)
     refresh_status(ctx)
+
+
+def _cursor_x(st) -> float | None:
+    """Where the scrubber's cursor goes on the Traces x axis for the focused track at ``state.frame``, or ``None`` with
+    no focus, no frame or no collected well."""
+    if st.focus is None or st.frame is None or not st.data or st.data.get(st.focus[0]) is None:
+        return None
+    wd = st.data[st.focus[0]]
+    if wd.status.kind != "usable":
+        return None
+    return traces_compute.cursor_x(wd, st.focus[1], st.frame, x_mode=st.x_mode)
+
+
+def on_frame_changed(ctx, timepoint: str) -> None:
+    """The viewer's scrubber moved to *timepoint*: remember it and, with the Traces view open, move the cursor to it
+    without drawing the figure again. The Lineage view shows the focus and no cursor (decision 17)."""
+    st = _state(ctx)
+    if st is None:
+        return
+    st.frame = timepoint
+    if st.view != "traces":
+        return
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    x = _cursor_x(st)
+    if fig is not None and canvas is not None and x is not None and renderer.move_cursor(fig, x):
+        canvas.draw_idle()
+
+
+def track_of(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> int | None:
+    """The ``track_id`` of the cell ``(fov, timepoint, nucleus_id)`` of *well*, from the well's rows, or ``None`` when the
+    cell is in no track, is not a row, or the well has no usable tracks (service ``tracking.track_of``). The field is
+    compared as the join does, normalised (an address's ``"001"`` is the table's ``"1"``)."""
+    import pandas as pd
+
+    from domain.image_identity import (
+        FOV_COLUMN_NAMES, NUCLEUS_ID_COLUMN_NAMES, normalize_fov, resolve_identity_column)
+    from domain.text_columns import text_column
+    from review.data.data_loading import get_rows
+
+    rows = get_rows(ctx, well)
+    if rows is None or not len(rows) or "track_id" not in rows.columns:
+        return None
+    fov_column = resolve_identity_column(rows, *FOV_COLUMN_NAMES)
+    id_column = resolve_identity_column(rows, *NUCLEUS_ID_COLUMN_NAMES)
+    tp_column = resolve_identity_column(rows, "timepoint")
+    if id_column is None or tp_column is None:
+        return None
+    fovs = text_column(rows, fov_column or "fov").map(normalize_fov)
+    ids = pd.to_numeric(rows[id_column], errors="coerce")
+    wanted = pd.to_numeric(pd.Series([nucleus_id]), errors="coerce").iloc[0]
+    hit = rows[(fovs == normalize_fov(fov)) & (text_column(rows, tp_column) == str(timepoint)) & (ids == wanted)]
+    track = pd.to_numeric(hit["track_id"], errors="coerce").dropna()
+    return int(track.iloc[0]) if len(track) else None
+
+
+def show_track(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> bool:
+    """Show the track that holds a cell, on the Tracking page, at the cell's timepoint (service ``tracking.show_track``):
+    ``True`` when it is shown. A cell in no track and a well the page is not about say so on the status line and return
+    ``False``; focusing a track never changes the selection."""
+    st = _state(ctx)
+    track = track_of(ctx, well, fov, timepoint, nucleus_id)
+    if st is None or track is None:
+        ctx.notify.set_status("This cell is in no track.")
+        return False
+    if well not in {w for g in collect.selection_groups(ctx) for w in g.wells}:
+        ctx.notify.set_status(f"Select {well} on the plate to see its track.")
+        return False
+    notebook = getattr(ctx.window, "_notebook", None)
+    if notebook is not None:
+        notebook.setCurrentByName("Tracking")
+    set_focus(ctx, well, track, timepoint=str(timepoint))
+    return True
 
 
 def _fit_height(ctx, inches: float | None) -> None:
@@ -681,6 +753,7 @@ def show_viewer(ctx) -> None:
         viewer.hide()
         viewer.clearRequested.connect(lambda: clear_focus(ctx))
         viewer.relativeRequested.connect(lambda track, timepoint: _open_relative(ctx, track, timepoint))
+        viewer.positionChanged.connect(lambda timepoint: on_frame_changed(ctx, timepoint))
         ctx.widgets.register("_tr_viewer", viewer)
         ctx.widgets.register("_tr_viewer_edit_row", viewer.edit_row)
     well, track_id = st.focus

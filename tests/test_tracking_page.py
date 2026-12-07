@@ -112,6 +112,7 @@ def test_the_descriptor_is_the_one_the_row_lists():
     assert (d.name, d.group, d.icon, d.on_phone, d.lazy_only, d.removable) == ("Tracking", "Assays", "move", True,
                                                                               True, True)
     assert d.per_well_selection is True
+    assert sorted(d.services) == ["tracking.show_track", "tracking.track_of"]
     assert [s.key for s in d.rail_sections] == ["_sidebar_main_frame"]
     assert [s.attr for s in d.states] == ["tracking"]
     # none of the keywords the row says it passes no value for is given: each is the descriptor's own default

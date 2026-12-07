@@ -87,6 +87,22 @@ def _well_tracks(wd, *, x_mode: str, tracks: str, min_steps: int, counts: dict):
     return out
 
 
+def cursor_x(wd, track_id: int, timepoint: str, *, x_mode: str) -> float | None:
+    """Where the viewer's scrubber stands on the Traces x axis: the well's hours at *timepoint* in ``time`` mode (its
+    index in the well's timepoints when the well has no hours), and in ``since_birth`` that minus the hours of the track's
+    first timepoint, which are the numbers :func:`_well_tracks` gives a line's vertices. ``None`` when *timepoint* is not
+    one of the well's or the track is not in its table."""
+    tokens = list(wd.timepoints)
+    if timepoint not in tokens:
+        return None
+    hours = np.asarray(wd.hours, dtype="float64") if wd.hours is not None else np.arange(len(tokens), dtype="float64")
+    x = float(hours[tokens.index(timepoint)])
+    if x_mode != "since_birth":
+        return x
+    first = wd.table.loc[wd.table["track_id"] == track_id, "first_index"]
+    return x - float(hours[int(first.iloc[0])]) if len(first) else None
+
+
 def _mean_over(points, *, minimum: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``(x, mean, key)``: the mean of the tracks' values present at each step, where at least *minimum* tracks have a
     value. *key* is the integer each mean was binned by (the timepoint index, or the steps since birth), which is what

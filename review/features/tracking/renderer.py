@@ -274,7 +274,7 @@ def _draw_focus(ax, key, x, y, ink: str, fg: str) -> None:
                      fontsize=theme.PlotType.small, color=fg, fontweight="bold", zorder=9, gid="focus-name"))
 
 
-def _draw_group(ax, name, colour, data, options, hits, focus, ink, fg) -> None:
+def _draw_group(ax, name, colour, data, options, hits, focus, ink, fg, cursor_x=None) -> None:
     wells = data.group_wells.get(name, [])
     if options.show_tracks:
         for key in data.drawn:
@@ -296,6 +296,8 @@ def _draw_group(ax, name, colour, data, options, hits, focus, ink, fg) -> None:
     if focus is not None and focus[0] in wells and tuple(focus) in data.tracks:
         fx, fy = data.tracks[tuple(focus)]
         _draw_focus(ax, tuple(focus), fx, fy, ink, fg)
+        if cursor_x is not None:
+            _draw_cursor(ax, cursor_x, fx, fy)
 
 
 @dataclass(frozen=True)
@@ -458,8 +460,9 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
 
     *groups* is ``[(name, [wells])]`` and *colours* each group's colour by name. One panel per group sharing the y axis
     (``panels == "per_group"``), or every group in one panel. The caller ends the redraw with the style pass
-    (``core.plot_style.apply_export_style_to_current``). *cursor_x* is accepted and drawn by nothing yet: the viewer's
-    scrubber line is row K5's.
+    (``core.plot_style.apply_export_style_to_current``). *cursor_x* is where the viewer's scrubber stands on the x axis
+    (:func:`traces_compute.cursor_x`), or ``None``: the focused track's panel then carries the cursor
+    (:func:`_draw_cursor`), and :func:`move_cursor` moves it without a redraw.
     """
     fig.clear()
     shown = [(name, wells) for name, wells in groups if name in data.group_means]
@@ -482,7 +485,7 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
         ax.grid(alpha=0.3)
         members = shown if together else shown[i:i + 1]
         for name, _wells in members:
-            _draw_group(ax, name, colours[name], data, options, hits, focus, ink, fg)
+            _draw_group(ax, name, colours[name], data, options, hits, focus, ink, fg, cursor_x)
         if not together and members:
             name = members[0][0]
             _ink(ax.set_title(name, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg, pad=22))
@@ -514,6 +517,56 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
         _caption_text(fig, y, lines, k, warns=labels.warns, ink=ink)
         y -= 0.026 * len(lines)
     return hits
+
+
+#: The cursor's two artists: a dashed vertical line across the focused track's panel and an open ring on its line.
+CURSOR_GID, RING_GID = "cursor", "cursor_ring"
+
+
+def _value_at(x, y, at: float) -> float | None:
+    """The finite value of the line ``(x, y)`` at the vertex whose x is *at*, else ``None`` (no vertex there, or its
+    value is missing)."""
+    x, y = np.asarray(x, dtype="float64"), np.asarray(y, dtype="float64")
+    near = np.flatnonzero(np.isclose(x, at, rtol=0.0, atol=1e-9))
+    if not len(near) or not np.isfinite(y[near[0]]):
+        return None
+    return float(y[near[0]])
+
+
+def _draw_cursor(ax, cursor_x: float, fx, fy) -> None:
+    """The scrubber's cursor in the focused track's panel: a white dashed vertical line (``gid`` ``cursor``) and an open
+    ring on the focused line (``cursor_ring``), hidden where the track has no value at that step. Both are a pair, the
+    plot's foreground on either theme (white on the screen's dark ground, the publication foreground on white), and
+    neither takes the Properties line and marker preferences: the line is not in data coordinates and the ring is
+    flagged."""
+    from widgets.plot_card import plot_tokens
+
+    pair = dict(screen=plot_tokens("screen")[1], publication=plot_tokens("publication")[1])
+    line = ax.axvline(cursor_x, color=pair["screen"], lw=1.0, ls="--", zorder=9, gid=CURSOR_GID)
+    _paired(line, ax, **pair)
+    at = _value_at(fx, fy, cursor_x)
+    ring = ax.plot([cursor_x], [np.nan if at is None else at], marker="o", markersize=8, markerfacecolor="none",
+                   markeredgewidth=1.6, ls="none", color=pair["screen"], zorder=10, gid=RING_GID)[0]
+    ring._aw_no_style_override = True
+    _paired(ring, ax, **pair)
+    ring.set_visible(at is not None)
+
+
+def move_cursor(fig, x: float) -> bool:
+    """Move the cursor drawn by :func:`draw_traces` to *x* without redrawing: the line's x, and the ring to the focused
+    line's value there (hidden where the track has none). Returns whether there was a cursor to move; a figure with no
+    cursor (no focus, or a focus the view cannot draw) is left as it is."""
+    found = [(ax, a) for ax in fig.axes for a in ax.lines if a.get_gid() == CURSOR_GID]
+    if not found:
+        return False
+    ax, line = found[0]
+    line.set_xdata([x, x])
+    focus = next((a for a in ax.lines if str(a.get_gid() or "").startswith("focus:")), None)
+    at = _value_at(*focus.get_data(), x) if focus is not None else None
+    for ring in (a for a in ax.lines if a.get_gid() == RING_GID):
+        ring.set_data([x], [np.nan if at is None else at])
+        ring.set_visible(at is not None)
+    return True
 
 
 # --- The Lineage view ------------------------------------------------------------------------------------------

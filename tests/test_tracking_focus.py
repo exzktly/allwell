@@ -157,9 +157,9 @@ def test_set_focus_reads_the_first_timepoint_from_the_focused_well_not_another(q
     ctx, st = _show(qtbot, tmp_path, "A01", "B01", shown=("A01", "B01"))
     b01 = st.data["B01"]
     st.data["B01"] = replace(b01, table=b01.table.assign(
-        first_timepoint=["09h00m" if t == 6 else v for t, v in zip(b01.table["track_id"], b01.table["first_timepoint"])]))
+        first_timepoint=["03h00m" if t == 6 else v for t, v in zip(b01.table["track_id"], b01.table["first_timepoint"])]))
     controller.set_focus(ctx, "B01", 6)
-    assert st.frame == "09h00m"                               # A01's track 6 starts at 02h00m
+    assert st.frame == "03h00m"                               # A01's track 6 starts at 02h00m
     controller.set_focus(ctx, "A01", 6)
     assert st.frame == "02h00m"
 
@@ -537,3 +537,196 @@ def test_saving_again_before_the_tracking_page_is_visited_keeps_the_restored_blo
     st.adopt(type(st)())
     last = view_state.snapshot(ctx)
     assert last["tabs"]["Tracking"]["view"] == "traces" and last["tabs"]["Tracking"]["focus"] is None
+
+
+# ── row K5: the scrubber and the Traces view follow each other ───────────────────────────────────────────────
+
+
+def _k5_page(qtbot, tmp_path, clean_memo):
+    """A built page on ``A01``, track 6 focused (``min_steps=0``), the viewer shown on it: the figure and the viewer
+    are the registered ones. Track 6 is the nucleus-3 segment at timepoint indices 4 to 7, 0.5 h apart, so its vertices
+    are at 2.0, 2.5, 3.0 and 3.5 h and read 143, 153, 163 and 173."""
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    controller.set_focus(ctx, "A01", 6)
+    return ctx, st, ctx.widgets.get("_tr_viewer")
+
+
+def _one(ctx, gid):
+    found = _artists(ctx, gid)
+    assert len(found) == 1, f"{gid}: {len(found)} artists"
+    return found[0]
+
+
+def test_the_scrubber_moves_the_cursor_and_the_ring_on_the_focused_line_without_a_redraw(qtbot, tmp_path, clean_memo,
+                                                                                         monkeypatch):
+    from review.features.tracking import controller
+
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    assert list(_one(ctx, "cursor").get_xdata()) == [2.0, 2.0]              # the track's first frame
+    redraws = []
+    monkeypatch.setattr(controller, "tr_redraw", lambda c: redraws.append(1))
+    viewer._slider.setValue(2)                                                  # the real QSlider
+    assert list(_one(ctx, "cursor").get_xdata()) == [3.0, 3.0]
+    ring = _one(ctx, "cursor_ring")
+    assert (list(ring.get_xdata()), list(ring.get_ydata()), ring.get_visible()) == ([3.0], [163], True)
+    assert st.frame == "03h00m" and redraws == []
+
+
+def test_play_steps_the_cursor_and_the_step_button_moves_it_back(qtbot, tmp_path, clean_memo):
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    viewer._fwd_btn.click()
+    assert (list(_one(ctx, "cursor").get_xdata()), st.frame) == ([2.5, 2.5], "02h30m")
+    viewer._fwd_btn.click()
+    viewer._back_btn.click()
+    assert (list(_one(ctx, "cursor").get_xdata()), st.frame) == ([2.5, 2.5], "02h30m")
+    viewer._play_btn.click()
+    qtbot.waitUntil(lambda: st.frame == "03h30m", timeout=10000)
+    assert list(_one(ctx, "cursor").get_xdata()) == [3.5, 3.5]
+
+
+def test_a_redraw_keeps_the_cursor_where_the_scrubber_stands(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    viewer._slider.setValue(1)
+    controller.tr_redraw(ctx)
+    assert list(_one(ctx, "cursor").get_xdata()) == [2.5, 2.5]
+    assert list(_one(ctx, "cursor_ring").get_ydata()) == [153]
+
+
+def test_since_birth_puts_the_cursor_at_the_hours_since_the_track_s_first_timepoint(qtbot, tmp_path, clean_memo):
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    viewer._slider.setValue(2)
+    ctx.widgets.get("_tr_x_seg").setCurrentByData("since_birth")               # the band's real control
+    assert st.x_mode == "since_birth"
+    assert list(_one(ctx, "cursor").get_xdata()) == [1.0, 1.0]
+    assert list(_one(ctx, "cursor_ring").get_xdata()) == [1.0]
+    viewer._slider.setValue(3)
+    assert list(_one(ctx, "cursor").get_xdata()) == [1.5, 1.5]
+
+
+def test_a_track_the_view_does_not_draw_has_no_cursor_and_moving_the_scrubber_changes_nothing(qtbot, tmp_path,
+                                                                                              clean_memo):
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    st.x_mode = "since_birth"
+    controller.tr_redraw(ctx)
+    controller.set_focus(ctx, "A01", 1)                       # track 1 was not born in the movie
+    assert _artists(ctx, "cursor") == [] and _artists(ctx, "cursor_ring") == []
+    ctx.widgets.get("_tr_viewer")._slider.setValue(2)
+    assert _artists(ctx, "cursor") == [] and _artists(ctx, "cursor_ring") == []
+
+
+def test_the_ring_is_hidden_where_the_track_has_no_value_and_back_where_it_has(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import renderer
+
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    fig = ctx.widgets.get("_tr_fig")
+    assert renderer.move_cursor(fig, 2.75) is True                              # between two vertices
+    assert list(_one(ctx, "cursor").get_xdata()) == [2.75, 2.75]
+    assert _one(ctx, "cursor_ring").get_visible() is False
+    renderer.move_cursor(fig, 3.5)
+    ring = _one(ctx, "cursor_ring")
+    assert (ring.get_visible(), list(ring.get_ydata())) == (True, [173])
+
+
+def test_the_lineage_view_shows_the_focus_and_no_cursor(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    controller.set_view(ctx, "lineage")
+    viewer._slider.setValue(2)
+    assert _artists(ctx, "cursor") == [] and _artists(ctx, "cursor_ring") == []
+    assert st.frame == "03h00m"                                   # the position is still remembered
+    controller.set_view(ctx, "traces")
+    assert list(_one(ctx, "cursor").get_xdata()) == [3.0, 3.0]
+
+
+def test_a_click_on_the_focused_line_moves_the_scrubber_without_loading_the_track_again(qtbot, tmp_path, clean_memo):
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    request = viewer._request
+    _press(ctx, *_vertex_pixels(ctx, st, ("A01", 6), (3.5, 173)))
+    assert (viewer._slider.value(), st.frame) == (3, "03h30m")
+    assert viewer._request == request                              # the track on show: no reload
+    assert list(_one(ctx, "cursor").get_xdata()) == [3.5, 3.5]
+
+
+def test_the_cursor_is_the_plot_s_foreground_on_each_theme_and_keeps_its_ring_through_the_style_pass(
+        qtbot, tmp_path, clean_memo):
+    from matplotlib.colors import to_hex
+
+    from review.core.plot_style import figure_prefs
+    from review.features.tracking import controller
+    from ui import theme
+    from widgets.plot_card import plot_tokens
+
+    ctx, st, viewer = _k5_page(qtbot, tmp_path, clean_memo)
+    card, fig = ctx.widgets.get("_tr_card"), ctx.widgets.get("_tr_fig")
+
+    def colours():
+        return {g: to_hex(_one(ctx, g).get_color()).lower() for g in ("cursor", "cursor_ring")}
+
+    screen = to_hex(plot_tokens("screen")[1]).lower()
+    pub = to_hex(theme.CPub.text).lower()
+    assert colours() == {"cursor": screen, "cursor_ring": screen}
+    card.setPlotTheme("publication")
+    controller.tr_redraw(ctx)
+    assert colours() == {"cursor": pub, "cursor_ring": pub}
+    card.setPlotTheme("screen")
+    controller.tr_redraw(ctx)
+    with card._publication_capture():                                          # a capture flips the theme, no redraw
+        assert colours() == {"cursor": pub, "cursor_ring": pub}
+    assert colours() == {"cursor": screen, "cursor_ring": screen}
+    prefs = figure_prefs(ctx, fig)
+    prefs["line_width"], prefs["marker_size"] = 3.6, 3.0
+    controller.tr_redraw(ctx)
+    ring, line = _one(ctx, "cursor_ring"), _one(ctx, "cursor")
+    assert (ring.get_marker(), ring.get_markersize(), ring.get_markerfacecolor(), ring.get_linestyle()) == (
+        "o", 8, "none", "None")
+    assert (line.get_linewidth(), line.get_linestyle()) == (1.0, "--")
+
+
+def test_the_cursor_x_of_a_timepoint_without_hours_is_its_index_and_an_unknown_timepoint_has_none():
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from review.features.tracking import traces_compute
+
+    wd = SimpleNamespace(timepoints=("T1", "T2", "T3", "T4"), hours=None,
+                         table=pd.DataFrame({"track_id": [5], "first_index": [1]}))
+    assert traces_compute.cursor_x(wd, 5, "T3", x_mode="time") == 2.0
+    assert traces_compute.cursor_x(wd, 5, "T3", x_mode="since_birth") == 1.0
+    assert traces_compute.cursor_x(wd, 5, "T9", x_mode="time") is None
+    assert traces_compute.cursor_x(wd, 6, "T3", x_mode="since_birth") is None
+
+
+def test_track_of_finds_a_cell_s_track_by_the_cell_s_own_address(qtbot, tmp_path, clean_memo):
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01")
+    assert controller.track_of(ctx, "A01", "001", "02h30m", 3) == 6
+    assert controller.track_of(ctx, "A01", "001", "02h30m", "3") == 6
+    assert controller.track_of(ctx, "A01", "001", "02h30m", 99) is None
+
+
+def test_show_track_focuses_the_cell_s_track_at_its_timepoint_and_refuses_a_well_that_is_not_selected(
+        qtbot, tmp_path, clean_memo):
+    from types import SimpleNamespace
+
+    from review.features.tracking import controller
+
+    ctx, st = _show(qtbot, tmp_path, "A01", "A02")
+    shown = []
+    ctx.window._notebook = SimpleNamespace(setCurrentByName=shown.append)
+    sent = []
+    ctx.notify.set_status = sent.append
+    assert controller.show_track(ctx, "A01", "001", "02h30m", 3) is True
+    assert (shown, st.focus, st.frame) == (["Tracking"], ("A01", 6), "02h30m")
+    assert controller.show_track(ctx, "A02", "001", "02h30m", 3) is False          # A02 is not selected
+    assert (st.focus, sent) == (("A01", 6), ["Select A02 on the plate to see its track."])
+    assert controller.show_track(ctx, "A01", "001", "02h30m", 99) is False
+    assert sent[-1] == "This cell is in no track."

@@ -1328,7 +1328,7 @@ reason, here and at the site).
 | J10 | Picking: a click in any view focuses the track everywhere; focus and view state go into a Saved Plot and come back | todo | |
 | J11 | Properties sidebar, export style and theme apply to the page's figures | todo | |
 | J12 | Phone layout, and the page joins the every-page render test with a tracked dataset | todo | |
-| K1 | Track viewer in the Detail tab: scrubber, play, filmstrip, one window size centred on the image centroid, one display range for the track; `current_cell()`, `focused_track()` and the empty edit row of §5.12 | todo | timing §3 |
+| K1 | Track viewer in the Detail tab: scrubber, play, filmstrip, one window size centred on the image centroid, one display range for the track; `current_cell()`, `focused_track()` and the empty edit row of §5.12; `controller.tr_refresh_well`, which L10 calls | todo | timing §3 |
 | K2 | Relatives as cards, lit at the track's ends, and gap placeholders in the viewer | todo | |
 | K3 | *Open in Segmentation* at the current timepoint; `tracking.show_track` service; *Show track* in Scatter's cell viewer | todo | |
 | K4 | Loading off the GUI thread, bounded cache, an abandoned load never paints; missing images named | todo | |
@@ -5309,14 +5309,17 @@ naming rule):
   `controller.tr_redraw(ctx)` draws the current view from `state.data` without
   collecting; the Appearance controls, the plot-theme change and the
   descriptor's `redraw` hook call it. `controller.tr_refresh_well(ctx, well)`
-  is what row L10's `apply_track_ops` and `withdraw_track_ops` call after they
+  is built by row K1 (it needs the viewer's `set_track(..., reload=True)`
+  and `current_cell()`; its spec and tests are in K1's paragraph *Refreshing
+  a well after an edit*, §9.8), and is what row L10's `apply_track_ops` and `withdraw_track_ops` call after they
   have written the file, dropped the store's memo for the well and
   re-projected its columns: it removes `well` from `state.data`, calls
-  `tr_recompute(ctx)`, and when that collection lands it clears the focus if
-  the focused track is no longer in the well's table (closing the viewer) and
-  otherwise calls the viewer's `set_track(well, track_id, timepoint,
-  reload=True)` with the same well, track and timepoint, so its frames are
-  rebuilt from the edited links. Nothing else refreshes the page after
+  `tr_recompute(ctx)`, and when that collection lands it finds the focused
+  track again by an anchor cell taken before the refresh (track ids shift
+  across an edit), clears the focus when no track holds that cell any more
+  (closing the viewer), and otherwise calls the viewer's `set_track(well,
+  <the track holding the cell>, timepoint=<its timepoint>, reload=True)`, so
+  its frames are rebuilt from the edited links. Nothing else refreshes the page after
   an edit.
 
 **Test conventions for this section.** Tests of the feature are
@@ -6561,6 +6564,31 @@ images. *Files:* `film_compute.py` (Qt-free), `_film_load.py`,
 `viewer_view.py`, `_viewer_phone.py`, `widgets/icons.py`.
 
 Track ids are not stable across an edit: they are numbered well-wide in field order (decision 5), so a cut in field 001 shifts every id in field 002 by one. Anything that holds a track across a refresh (the viewer's `focused_track()`, a selection, a pending operation) holds a cell address `(fov, timepoint, nucleus_id)` and finds its track again after the refresh; it never holds a track id.
+
+*Refreshing a well after an edit.* K1 builds `controller.tr_refresh_well(ctx,
+well) -> None`, which §9.7 describes and L10 calls; nothing else refreshes
+the page after an edit. Because track ids shift across an edit (the
+paragraph above), it holds the focus by a cell address, never by the id:
+when `state.focus` is on `well`, it first takes an anchor cell
+`(fov, timepoint, nucleus_id)` — the viewer's `current_cell()` when that
+cell belongs to the focused track, otherwise the focused track's first cell
+in `state.data` — then removes `well` from `state.data` and calls
+`tr_recompute(ctx)`. When that collection lands it looks up the track that
+holds the anchor cell in the well's new rows: when there is one, it sets
+`state.focus = (well, <that track_id>)` and calls the viewer's
+`set_track(well, <that track_id>, timepoint=<anchor timepoint>,
+reload=True)`; when there is none (the cell was deleted, or its track was
+deleted), it clears the focus, which closes the viewer. A focus on another
+well is left as it is, and the well is still re-collected. Tests in
+`tests/test_tracking_viewer.py`:
+`test_refreshing_a_well_keeps_the_focus_on_the_track_that_holds_the_anchor_cell`
+(the edited table renumbers the focused track from 7 to 6; after the refresh
+`state.focus == ("A01", 6)` and a spy on `set_track` saw exactly one call,
+`("A01", 6, timepoint=<anchor timepoint>, reload=True)`);
+`test_refreshing_a_well_clears_the_focus_when_the_anchor_cell_is_gone`
+(`state.focus is None`, the viewer is closed, `set_track` not called);
+`test_refreshing_another_well_leaves_the_focus_alone`. Mutation to watch
+fail: re-find the track by its old id instead of by the anchor cell.
 
 *Frames of a track.* `film_compute.track_frames(cells, track_id,
 well_timepoints) -> list[Frame | None]`: one entry for every timepoint of the

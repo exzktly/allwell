@@ -22,6 +22,8 @@ always-present core may import it.
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import threading
 from collections import OrderedDict
 from collections.abc import Mapping
@@ -30,6 +32,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from domain.image_identity import normalize_fov
 from pipeline import track_tables as tt
 from util.well_token import canonical_well_label
 
@@ -39,6 +42,8 @@ FIELD_STATES: tuple[str, ...] = ("tracked", "stale", "unverified", "skipped", "f
 
 #: The memo holds results until their links tables total more rows than this (the newest entry always stays).
 MEMO_MAX_ROWS = 2_000_000
+
+_logger = logging.getLogger("review")
 
 _ADDRESS_COLUMNS: tuple[str, ...] = tt.LINK_KEY_COLUMNS
 _LINKS_SUFFIX = "_links.csv.gz"
@@ -156,7 +161,8 @@ def _listing(folder: Path, suffix: str, well: str) -> Path | None:
     """The file in *folder* ending *suffix* whose stem names *well*, under any spelling of its label.
 
     The folder is listed once and each stem compared as a whole (``canonical_well_label(stem) or stem``); a
-    pattern built from the label would let ``A1*`` take ``A10``'s files. The exact spelling wins over another.
+    pattern built from the label would let ``A1*`` take ``A10``'s files. Of several spellings of one label the
+    first in name order is taken, which for a canonical label is its own (``A01`` sorts before ``A1``).
     """
     try:
         names = sorted(entry.name for entry in folder.iterdir() if entry.name.endswith(suffix))
@@ -165,11 +171,11 @@ def _listing(folder: Path, suffix: str, well: str) -> Path | None:
     found = [n for n in names if (canonical_well_label(n[: -len(suffix)]) or n[: -len(suffix)]) == well]
     if not found:
         return None
-    exact = [n for n in found if n[: -len(suffix)] == well]
-    return folder / (exact or found)[0]
+    return folder / found[0]
 
 
 def _find_files(out_dir: Path, well: str) -> _Files:
+    """The well's four files, found by listing the folders: done on a memo miss only."""
     tracks_dir = out_dir / tt.TRACKS_DIR
     record = _listing(tracks_dir, _RECORD_SUFFIX, well)
     if record is None:
@@ -182,7 +188,24 @@ def _find_files(out_dir: Path, well: str) -> _Files:
     )
 
 
+def _probe_files(files: _Files, out_dir: Path, well: str) -> _Files:
+    """*files* with every file not found replaced by the path it would have under the label's own spelling.
+
+    What a memo hit stats: the files the entry was built from, and where an absent one would appear, so a hit
+    needs no directory listing. A file appearing under another spelling of the label is seen when the entry is
+    next rebuilt or invalidated.
+    """
+    tracks_dir = out_dir / tt.TRACKS_DIR
+    return _Files(
+        record=files.record or tt.record_path(tracks_dir, well),
+        links=files.links or tt.links_path(tracks_dir, well),
+        edits=files.edits or tt.edits_path(tracks_dir, well),
+        archive=files.archive or out_dir / f"{well}{_ARCHIVE_SUFFIX}",
+    )
+
+
 def _stat(path: Path | None) -> tuple | None:
+    """``(path, size, mtime_ns)``, or ``None`` when the file is absent."""
     if path is None:
         return None
     try:
@@ -192,12 +215,25 @@ def _stat(path: Path | None) -> tuple | None:
     return (str(path), info.st_size, info.st_mtime_ns)
 
 
-def _signature(files: _Files, schema: object, sep: object) -> tuple:
+def _content(path: Path) -> str | None:
+    """A digest of a small file's bytes, ``None`` when it cannot be read: size and time alone miss a same-size
+    rewrite within one clock tick."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _signature(probe: _Files, schema: object, sep: object) -> tuple:
+    """What an entry was built from. The record and the edits file, which are small, count by content as well as
+    size and time; the links file and the archive, which are not, by size and modification time."""
     return (
-        _stat(files.record),
-        _stat(files.links),
-        _stat(files.edits),
-        _stat(files.archive),
+        _stat(probe.record),
+        _content(probe.record),
+        _stat(probe.links),
+        _stat(probe.edits),
+        _content(probe.edits),
+        _stat(probe.archive),
         None if schema is None else str(schema),
         None if sep is None else str(sep),
     )
@@ -215,12 +251,28 @@ def _field_states(record: dict, digests: Mapping[str, str] | None) -> dict[str, 
             if digests is None:
                 states[fov] = "unverified"
             else:
-                states[fov] = "tracked" if tt.labels_match(record, fov, digests.get(fov, "")) else "stale"
+                # A field the archive has no label image for is not current, whatever the record holds.
+                states[fov] = "tracked" if fov in digests and tt.labels_match(record, fov, digests[fov]) else "stale"
         elif status in ("skipped", "failed"):
             states[fov] = status
         else:
             states[fov] = "failed"
     return states
+
+
+def _normalised_clash(fields: Mapping, links: pd.DataFrame | None) -> str:
+    """A reason when two field tokens of the record or the links file are one field once normalised, else ``""``.
+
+    The per-cell frame carries ``normalize_fov`` of the token, so ``001`` and ``1`` could not be told apart in it.
+    """
+    tokens = sorted({str(f) for f in fields} | (set() if links is None else set(links["fov"].astype(str))))
+    seen: dict[str, str] = {}
+    for token in tokens:
+        key = normalize_fov(token)
+        if key in seen:
+            return f"the fields {seen[key]!r} and {token!r} are the same field once normalised"
+        seen[key] = token
+    return ""
 
 
 def _parameter(record: dict, key: str, given: object) -> object:
@@ -255,13 +307,22 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
             raw = tt.read_links(files.links)
         else:
             raw = None
+        clash = _normalised_clash(fields, raw)
+        if clash:
+            return _unreadable(well, clash)
         digests = None
         if files.archive is not None:
-            digests = tt.field_digests(
-                files.archive,
-                schema=_parameter(record, "filename_schema", schema),
-                sep=_parameter(record, "filename_sep", sep),
-            )
+            try:
+                digests = tt.field_digests(
+                    files.archive,
+                    schema=_parameter(record, "filename_schema", schema),
+                    sep=_parameter(record, "filename_sep", sep),
+                )
+            except tt.TrackFormatError as err:
+                # The tracks cannot be checked, which is what ``unverified`` says; the file at fault is the image
+                # archive, so the log names it and the sentence ("the image archive") already does.
+                _logger.warning("Tracks of well %s: the image archive cannot be opened (%s); the tracks are "
+                                "shown unverified.", well, err)
         states = _field_states(record, digests)
         if raw is None:
             links, table = _empty_links(), _empty_table()
@@ -303,6 +364,7 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
 @dataclass
 class _Entry:
     signature: tuple
+    probe: _Files
     tracks: WellTracks
     reported: bool = False
 
@@ -311,11 +373,16 @@ _MEMO: OrderedDict[tuple[str, str], _Entry] = OrderedDict()
 _LOCK = threading.RLock()
 
 
+def _key(out_dir: Path | str, well: str) -> tuple[str, str]:
+    """The memo key: the resolved folder, so ``out`` and its absolute path share an entry."""
+    return (str(Path(out_dir).resolve()), well)
+
+
 def _trim() -> None:
     """Drop entries from the front while their links total more than :data:`MEMO_MAX_ROWS` and more than one stays."""
     total = sum(len(e.tracks.links) for e in _MEMO.values())
     while total > MEMO_MAX_ROWS and len(_MEMO) > 1:
-        _key, dropped = _MEMO.popitem(last=False)
+        _key_, dropped = _MEMO.popitem(last=False)
         total -= len(dropped.tracks.links)
 
 
@@ -325,21 +392,24 @@ def load_well_tracks(out_dir: Path | str, well: str, *, schema: object, sep: obj
     *schema* and *sep* are the dataset's filename schema and separator (``pipeline_info["schema"]`` and
     ``["separator"]``), with which a field's digest is recomputed from ``<well>_out.zip``. ``None`` for either
     means the record's own ``parameters["filename_schema"]`` / ``["filename_sep"]``, which are what its digests
-    were made with. The memo is keyed on ``(out_dir, well)`` and holds a result only while the size and time of
-    the record, links file, edits file and archive are unchanged.
+    were made with. The memo is keyed on the resolved ``(out_dir, well)`` and holds a result only while the files
+    it was built from are unchanged: the record and the edits file by content, size and time, the links file and
+    the archive by size and modification time, and the schema and separator passed. A hit stats those files and
+    lists no folder; a miss lists them once.
     """
-    out_dir = Path(out_dir)
-    files = _find_files(out_dir, well)
-    signature = _signature(files, schema, sep)
-    key = (str(out_dir), well)
+    out_dir = Path(out_dir).resolve()
+    key = _key(out_dir, well)
     with _LOCK:
         held = _MEMO.get(key)
-        if held is not None and held.signature == signature:
+        if held is not None and held.signature == _signature(held.probe, schema, sep):
             _MEMO.move_to_end(key)
             return held.tracks
+    files = _find_files(out_dir, well)
+    probe = _probe_files(files, out_dir, well)
+    signature = _signature(probe, schema, sep)
     tracks = _build(well, files, schema, sep)
     with _LOCK:
-        _MEMO[key] = _Entry(signature, tracks)
+        _MEMO[key] = _Entry(signature, probe, tracks)
         _MEMO.move_to_end(key)
         _trim()
     return tracks
@@ -352,13 +422,13 @@ def invalidate(out_dir: Path | str, well: str) -> None:
     a file's size and modification time unchanged.
     """
     with _LOCK:
-        _MEMO.pop((str(Path(out_dir)), well), None)
+        _MEMO.pop(_key(out_dir, well), None)
 
 
 def clear_memo(keep: str | Path | None = None) -> None:
     """Drop every entry whose folder is not *keep* (every entry for ``None``)."""
     with _LOCK:
-        wanted = None if keep is None else str(Path(keep))
+        wanted = None if keep is None else str(Path(keep).resolve())
         for key in [k for k in _MEMO if k[0] != wanted]:
             del _MEMO[key]
 
@@ -373,7 +443,7 @@ def take_unreported(out_dir: Path | str, well: str) -> str | None:
     from review.data.track_join import summary
 
     with _LOCK:
-        entry = _MEMO.get((str(Path(out_dir)), well))
+        entry = _MEMO.get(_key(out_dir, well))
         if entry is None or entry.reported:
             return None
         found = problems(entry.tracks)

@@ -13,6 +13,7 @@ track 15 (parent 11) in field ``002``.
 from __future__ import annotations
 
 import json
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -224,7 +225,7 @@ def test_a_cell_the_links_lack_changes_neither_length_nor_order(qtbot, monkeypat
 
 
 def test_a_stale_field_is_not_joined_and_is_said_once(qtbot, monkeypatch, tmp_path, projector, clean_memo):
-    from review.data.track_join import apply_tracks_to_cache
+    from review.data.track_join import apply_tracks_to_cache, report_unreported
 
     ds = _build(tmp_path)
     _rewrite_label(ds.out_dir / "A01_out.zip", "_A01_002_00h00m_labels")
@@ -244,8 +245,11 @@ def test_a_stale_field_is_not_joined_and_is_said_once(qtbot, monkeypatch, tmp_pa
     assert tracks.field_states == {"001": "tracked", "002": "stale"}
     assert set(tracks.links["fov"]) == {"001"} and set(tracks.table["fov"]) == {"001"}
 
+    assert spy.toasts == [] and spy.statuses == []        # loading and projecting said nothing
+    assert report_unreported(ctx) == STALE_TEXT
     apply_tracks_to_cache(ctx)
     apply_tracks_to_cache(ctx, "A01")
+    assert report_unreported(ctx) == ""                   # once per memo entry
     assert [text for text, _ in spy.toasts] == [STALE_TEXT]
     assert spy.toasts[0][1] == {"kind": "warn", "msec": 9000}
     assert spy.statuses == [STALE_TEXT]
@@ -268,7 +272,7 @@ def test_a_stale_earlier_field_leaves_the_later_fields_ids_as_written(qtbot, mon
 
 def test_without_the_archive_every_field_is_unverified_and_joined(qtbot, monkeypatch, tmp_path, projector,
                                                                   clean_memo):
-    from review.data.track_join import load_for
+    from review.data.track_join import load_for, report_unreported
 
     ds = _build(tmp_path)
     (ds.out_dir / "A01_out.zip").unlink()
@@ -277,6 +281,7 @@ def test_without_the_archive_every_field_is_unverified_and_joined(qtbot, monkeyp
     assert "track_id" in frame.columns and frame["track_id"].notna().all()
     assert _cell(frame, "1", TP4, 3)["track_id"] == 6
     assert load_for(ctx, "A01").field_states == {"001": "unverified", "002": "unverified"}
+    assert report_unreported(ctx) == UNVERIFIED_TEXT
     assert [text for text, _ in spy.toasts] == [UNVERIFIED_TEXT]
 
 
@@ -284,7 +289,7 @@ def test_without_the_archive_every_field_is_unverified_and_joined(qtbot, monkeyp
 
 
 def test_a_newer_record_is_unreadable_and_named(qtbot, monkeypatch, tmp_path, projector, clean_memo):
-    from review.data.track_join import apply_tracks_to_cache, load_for
+    from review.data.track_join import apply_tracks_to_cache, load_for, report_unreported
     from review.data.track_store import well_kind
 
     ds = _build(tmp_path)
@@ -299,6 +304,7 @@ def test_a_newer_record_is_unreadable_and_named(qtbot, monkeypatch, tmp_path, pr
     assert apply_tracks_to_cache(ctx, "A01") == ["A01"]
     frame = ctx.state.dataset.cache["A01"]
     assert "track_id" in frame.columns and frame["track_id"].isna().all()
+    assert report_unreported(ctx) == UNREADABLE_TEXT
     assert [text for text, _ in spy.toasts] == [UNREADABLE_TEXT]
 
 
@@ -321,7 +327,7 @@ def test_a_missing_links_file_and_a_broken_one_are_unreadable_with_their_reason(
 
 def test_a_not_tracked_record_is_untracked_with_its_reason_and_no_toast(qtbot, monkeypatch, tmp_path, projector,
                                                                         clean_memo):
-    from review.data.track_join import apply_tracks_to_cache, load_for
+    from review.data.track_join import apply_tracks_to_cache, load_for, report_unreported
     from review.data.track_store import well_kind
 
     ds = _build(tmp_path)
@@ -336,6 +342,7 @@ def test_a_not_tracked_record_is_untracked_with_its_reason_and_no_toast(qtbot, m
     assert well_kind(load_for(ctx, "A01")) == ("untracked", reason)
     assert apply_tracks_to_cache(ctx, "A01") == []
     assert ctx.state.dataset.cache["A01"]["track_id"].isna().all()
+    assert report_unreported(ctx) == ""
     assert spy.toasts == [] and spy.statuses == []
 
 
@@ -366,7 +373,10 @@ def test_files_named_a1_join_a01_and_the_neighbour_a10_gets_nothing(qtbot, monke
     assert set(ctx.state.dataset.cache.keys()) == {"A01", "A10"}
     assert _cell(ctx.state.dataset.cache["A01"], "1", TP4, 3)["track_id"] == 6
     assert ctx.state.dataset.cache["A10"]["track_id"].isna().all()
-    assert spy.toasts == []   # the archive was found under its spelling too, so nothing is unverified
+    from review.data.track_join import report_unreported
+
+    assert report_unreported(ctx) == ""   # the archive was found under its spelling too: nothing is unverified
+    assert spy.toasts == []
 
 
 # ── (8) the raw field token survives the normalised join ─────────────────────────────────────────────────
@@ -427,10 +437,10 @@ def test_the_memo_is_bounded_by_rows_and_keeps_the_newest(tmp_path, monkeypatch,
     monkeypatch.setattr(track_store, "MEMO_MAX_ROWS", 1)
     track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
     track_store.load_well_tracks(ds.out_dir, "B01", schema=SCHEMA, sep=SEPARATOR)
-    assert list(track_store._MEMO) == [(str(ds.out_dir), "B01")]
+    assert list(track_store._MEMO) == [(str(ds.out_dir.resolve()), "B01")]
     # one entry always stays, however large
     track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
-    assert list(track_store._MEMO) == [(str(ds.out_dir), "A01")]
+    assert list(track_store._MEMO) == [(str(ds.out_dir.resolve()), "A01")]
 
 
 def test_a_recently_used_entry_outlives_an_older_one(tmp_path, monkeypatch, clean_memo):
@@ -443,7 +453,7 @@ def test_a_recently_used_entry_outlives_an_older_one(tmp_path, monkeypatch, clea
     load("A01")                       # A01 is now the newest, B01 the oldest
     monkeypatch.setattr(track_store, "MEMO_MAX_ROWS", 2 * rows + 1)
     load("C01")
-    assert list(track_store._MEMO) == [(str(ds.out_dir), "A01"), (str(ds.out_dir), "C01")]
+    assert list(track_store._MEMO) == [(str(ds.out_dir.resolve()), "A01"), (str(ds.out_dir.resolve()), "C01")]
 
 
 # ── (12) the memo is not kept across datasets ────────────────────────────────────────────────────────────
@@ -456,9 +466,9 @@ def test_clear_memo_keeps_only_the_named_folder(tmp_path, clean_memo):
     second = build_tracked_dataset(tmp_path / "two", wells=("A01",))
     for ds in (first, second):
         track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
-    assert {k[0] for k in track_store._MEMO} == {str(first.out_dir), str(second.out_dir)}
+    assert {k[0] for k in track_store._MEMO} == {str(first.out_dir.resolve()), str(second.out_dir.resolve())}
     track_store.clear_memo(keep=str(second.out_dir))
-    assert {k[0] for k in track_store._MEMO} == {str(second.out_dir)}
+    assert {k[0] for k in track_store._MEMO} == {str(second.out_dir.resolve())}
     track_store.clear_memo()
     assert not track_store._MEMO
 
@@ -555,3 +565,263 @@ def test_the_modules_name_no_feature_package():
     root = Path(__file__).resolve().parent.parent / "review" / "data"
     for name in ("track_store.py", "track_join.py"):
         assert "review.features" not in (root / name).read_text(), name
+
+
+# ── the projector never speaks; the window thread does ───────────────────────────────────────────────────
+
+
+def test_a_projector_run_on_a_worker_says_nothing_and_leaves_the_sentence_for_the_window(
+        qtbot, monkeypatch, tmp_path, projector, clean_memo):
+    import threading
+
+    from review.data import track_store
+    from review.data.track_join import apply_tracks_to_cache
+
+    ds = _build(tmp_path)
+    _rewrite_label(ds.out_dir / "A01_out.zip", "_A01_002_00h00m_labels")
+    ctx, spy = _open(qtbot, monkeypatch, ds.root)
+    results = []
+    worker = threading.Thread(target=lambda: results.append(apply_tracks_to_cache(ctx)))
+    worker.start()
+    worker.join(30)
+    assert results == [[]]
+    assert spy.toasts == [] and spy.statuses == []
+    # the window thread's report is still to come, and comes once
+    assert track_store.take_unreported(ds.out_dir, "A01") == STALE_TEXT
+    assert track_store.take_unreported(ds.out_dir, "A01") is None
+
+
+# ── field tokens that are one field once normalised ──────────────────────────────────────────────────────
+
+
+def test_two_field_tokens_that_normalise_alike_make_the_well_unreadable_naming_both(
+        qtbot, monkeypatch, tmp_path, projector, clean_memo):
+    from review.data.track_join import apply_tracks_to_cache, load_for, report_unreported
+    from review.data.track_store import well_kind
+
+    ds = _build(tmp_path)
+    path = tt.record_path(ds.out_dir / "tracks", "A01")
+    record = json.loads(path.read_text())
+    record["fields"]["1"] = dict(record["fields"]["001"])
+    path.write_text(json.dumps(record))
+    ctx, _ = _open(qtbot, monkeypatch, ds.root)
+    assert well_kind(load_for(ctx, "A01")) == (
+        "unreadable", "the fields '001' and '1' are the same field once normalised")
+    assert apply_tracks_to_cache(ctx, "A01") == ["A01"]
+    assert ctx.state.dataset.cache["A01"]["track_id"].isna().all()
+    assert report_unreported(ctx) == UNREADABLE_TEXT
+
+
+# ── a frame with no fov column ───────────────────────────────────────────────────────────────────────────
+
+
+def test_a_frame_without_fov_is_not_joined_when_the_well_has_two_fields(qtbot, monkeypatch, tmp_path, projector,
+                                                                         clean_memo, caplog):
+    from review.data.track_join import apply_tracks_to_cache
+
+    ds = _build(tmp_path)
+    ctx, _ = _open(qtbot, monkeypatch, ds.root)
+    frame = ctx.state.dataset.cache["A01"]
+    frame.drop(columns=["fov"], inplace=True)
+    with caplog.at_level("WARNING", logger="review"):
+        assert apply_tracks_to_cache(ctx, "A01") == ["A01"]
+    assert len(frame) == 96 and frame["track_id"].isna().all() and frame["step_px"].isna().all()
+    assert "the well has 2 tracked fields" in caplog.text
+
+
+def test_a_frame_without_fov_is_joined_when_the_well_has_one_field(qtbot, monkeypatch, tmp_path, projector,
+                                                                    clean_memo):
+    from review.data.track_join import apply_tracks_to_cache
+
+    ds = build_tracked_dataset(tmp_path / "one", wells=("A01",), fovs=("001",), gap_fov=None)
+    ctx, _ = _open(qtbot, monkeypatch, ds.root)
+    frame = ctx.state.dataset.cache["A01"]
+    frame.drop(columns=["fov"], inplace=True)
+    assert apply_tracks_to_cache(ctx, "A01") == []
+    hit = frame[(frame["timepoint"].astype(str) == TP4) & (frame["nucleus_id"] == 3)]
+    assert hit["track_id"].tolist() == [6] and hit["parent_track_id"].tolist() == [2]
+
+
+# ── an image archive that cannot be opened ───────────────────────────────────────────────────────────────
+
+
+def test_a_broken_image_archive_leaves_the_tracks_unverified_and_says_so(qtbot, monkeypatch, tmp_path, projector,
+                                                                          clean_memo, caplog):
+    from review.data.track_join import load_for, report_unreported
+
+    ds = _build(tmp_path)
+    (ds.out_dir / "A01_out.zip").write_bytes(b"this is not a zip archive")
+    with caplog.at_level("WARNING", logger="review"):
+        ctx, _ = _open(qtbot, monkeypatch, ds.root)
+    assert load_for(ctx, "A01").field_states == {"001": "unverified", "002": "unverified"}
+    assert ctx.state.dataset.cache["A01"]["track_id"].notna().all()
+    assert "the image archive cannot be opened" in caplog.text
+    assert report_unreported(ctx) == UNVERIFIED_TEXT      # "...because the image archive is not here"
+
+
+# ── the memo: key, cost, signature ───────────────────────────────────────────────────────────────────────
+
+
+def test_a_relative_path_and_the_absolute_one_share_an_entry(tmp_path, clean_memo):
+    from review.data import track_store
+
+    ds = _build(tmp_path)
+    detour = ds.out_dir / ".." / "out"
+    one = track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
+    assert track_store.load_well_tracks(detour, "A01", schema=SCHEMA, sep=SEPARATOR) is one
+    assert len(track_store._MEMO) == 1
+
+
+def test_a_warm_call_lists_no_folder_and_a_cold_one_does(tmp_path, monkeypatch, clean_memo):
+    from review.data import track_store
+
+    ds = _build(tmp_path)
+    listings = []
+    real = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda self: listings.append(self) or real(self))
+    track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
+    assert len(listings) > 0
+    listings.clear()
+    track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
+    assert listings == []
+    # an untracked well is a warm hit too
+    track_store.load_well_tracks(ds.out_dir, "Z99", schema=SCHEMA, sep=SEPARATOR)
+    listings.clear()
+    track_store.load_well_tracks(ds.out_dir, "Z99", schema=SCHEMA, sep=SEPARATOR)
+    assert listings == []
+
+
+def _same_size_rewrite(path: Path, old: str, new: str) -> None:
+    """Replace *old* by *new* (same length) and put the modification time back, as a rewrite in one tick would."""
+    import os
+
+    assert len(old) == len(new)
+    before = path.stat()
+    path.write_text(path.read_text().replace(old, new))
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = path.stat()
+    assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+
+def test_a_same_size_same_time_rewrite_of_the_record_is_seen(tmp_path, clean_memo):
+    from review.data import track_store
+
+    ds = _build(tmp_path)
+    one = track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
+    assert one.record["provenance"]["model"] == "fixture"
+    _same_size_rewrite(tt.record_path(ds.out_dir / "tracks", "A01"), '"model": "fixture"', '"model": "fixtura"')
+    two = track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
+    assert two is not one and two.record["provenance"]["model"] == "fixtura"
+
+
+def test_a_same_size_same_time_rewrite_of_the_edits_file_is_seen(tmp_path, clean_memo):
+    from review.data import track_store
+
+    ds = _build(tmp_path)
+    edits = tt.edits_path(ds.out_dir / "tracks", "A01")
+    edits.write_text(json.dumps({"format_version": 1, "ops": [], "note": "aaaa"}))
+    one = track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
+    _same_size_rewrite(edits, "aaaa", "bbbb")
+    assert track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR) is not one
+
+
+def test_a_touched_links_file_is_read_again(tmp_path, clean_memo):
+    import os
+
+    from review.data import track_store
+
+    ds = _build(tmp_path)
+    one = track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
+    links = tt.links_path(ds.out_dir / "tracks", "A01")
+    stamp = links.stat().st_mtime_ns + 5_000_000_000
+    os.utime(links, ns=(stamp, stamp))
+    assert track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR) is not one
+
+
+def test_another_schema_is_another_entry_with_other_digests(tmp_path, clean_memo):
+    from review.data import track_store
+
+    ds = _build(tmp_path)
+    one = track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)
+    assert set(one.field_states.values()) == {"tracked"}
+    other = track_store.load_well_tracks(ds.out_dir, "A01", schema="experiment:channel:well:timepoint:fov",
+                                         sep=SEPARATOR)
+    assert other is not one and set(other.field_states.values()) == {"stale"}
+
+
+# ── cases the first version let through ──────────────────────────────────────────────────────────────────
+
+
+def test_a_field_with_no_label_image_in_the_archive_is_stale_not_tracked(tmp_path, clean_memo):
+    from review.data import track_store
+
+    ds = _build(tmp_path)
+    path = ds.out_dir / "A01_out.zip"
+    with zipfile.ZipFile(path) as source:
+        kept = [(i.filename, source.read(i.filename)) for i in source.infolist() if "_A01_002_" not in i.filename]
+    with zipfile.ZipFile(path, "w") as out:
+        for name, data in kept:
+            out.writestr(name, data)
+    states = track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR).field_states
+    assert states == {"001": "tracked", "002": "stale"}
+
+
+def test_a_cell_with_no_nucleus_id_is_joined_to_nothing(qtbot, monkeypatch, tmp_path, projector, clean_memo):
+    from review.data.track_join import apply_tracks_to_cache
+
+    ds = _build(tmp_path)
+    ctx, _ = _open(qtbot, monkeypatch, ds.root)
+    frame = ctx.state.dataset.cache["A01"]
+    frame["nucleus_id"] = frame["nucleus_id"].astype(float)
+    row = frame.index[(frame["fov"].astype(str) == "1") & (frame["timepoint"].astype(str) == TP4)
+                      & (frame["nucleus_id"] == 3)][0]
+    frame.loc[row, "nucleus_id"] = float("nan")     # nucleus 1 is in this field at this timepoint: id 1 exists
+    assert apply_tracks_to_cache(ctx, "A01") == []
+    assert pd.isna(frame.loc[row, "track_id"]) and pd.isna(frame.loc[row, "step_px"])
+    assert frame["track_id"].notna().sum() == len(frame) - 1
+
+
+def test_load_for_passes_the_datasets_own_schema(qtbot, monkeypatch, tmp_path, projector, clean_memo):
+    from review.data.track_join import load_for
+
+    ds = _build(tmp_path)
+    ctx, _ = _open(qtbot, monkeypatch, ds.root)
+    assert set(load_for(ctx, "A01").field_states.values()) == {"tracked"}
+    other = "experiment:channel:well:timepoint:fov"
+    ctx.state.dataset.pipeline_info = {**ctx.state.dataset.pipeline_info, "schema": other}
+    assert set(load_for(ctx, "A01").field_states.values()) == {"stale"}
+
+
+def test_colliding_link_keys_are_refused_by_the_join_itself(qtbot, monkeypatch, tmp_path, projector, clean_memo):
+    """The store catches colliding tokens, so a table that still collides can only be handed in directly."""
+    import dataclasses
+
+    from review.data.track_join import _project_one, load_for
+
+    ds = _build(tmp_path)
+    ctx, _ = _open(qtbot, monkeypatch, ds.root)
+    tracks = load_for(ctx, "A01")
+    twin = tracks.links.iloc[[0]].copy()
+    twin["fov"] = pd.array(["1" if twin["fov"].iloc[0] == "001" else "001"], dtype="string")
+    clashing = dataclasses.replace(tracks, links=pd.concat([tracks.links, twin], ignore_index=True))
+    frame = ctx.state.dataset.cache["A01"].copy()
+    try:
+        why = _project_one(frame, clashing)
+    except Exception as err:    # a guard that is gone surfaces as pandas' own error
+        raise AssertionError(f"the join raised {err!r} instead of refusing the table") from err
+    assert why == "two cells of the links share a field, timepoint and nucleus id"
+    assert frame["track_id"].isna().all()
+
+
+def test_with_two_spellings_of_a_well_on_disk_its_own_is_the_one_read(tmp_path, clean_memo):
+    from review.data import track_store
+
+    ds = _build(tmp_path, wells=("A01",))
+    tracks_dir = ds.out_dir / "tracks"
+    for name in ("links.csv.gz", "record.json", "tracks.csv.gz"):
+        shutil.copy(tracks_dir / f"A01_{name}", tracks_dir / f"A1_{name}")
+    tt.record_path(tracks_dir, "A1").write_text(json.dumps({
+        "format_version": 1, "well": "A1", "timepoints": [], "provenance": {}, "parameters": {}, "columns": {},
+        "fields": {}, "not_tracked": {"status": "skipped", "reason": "the other spelling"}}))
+    assert track_store.well_kind(track_store.load_well_tracks(ds.out_dir, "A01", schema=SCHEMA, sep=SEPARATOR)) == (
+        "tracked", "")

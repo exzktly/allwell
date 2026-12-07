@@ -90,15 +90,19 @@ def summary(stale: Sequence[str], unverified: Sequence[str], unreadable: Sequenc
     return "Tracks: " + " ".join(sentences) if sentences else ""
 
 
-def _frame_keys(df: pd.DataFrame) -> pd.MultiIndex:
+def _frame_keys(df: pd.DataFrame, fixed_fov: str | None) -> pd.MultiIndex:
     """The frame's ``(fov, timepoint, nucleus_id)`` per row, the field normalised and the id an integer.
 
     A row whose id is missing or not a number gets ``-1``, which no cell has, so it joins to nothing.
+    *fixed_fov* stands in for the field of every row when the frame has no ``fov`` column.
     """
-    fov_column = resolve_identity_column(df, *FOV_COLUMN_NAMES)
     tp_column = resolve_identity_column(df, "timepoint")
     id_column = resolve_identity_column(df, *NUCLEUS_ID_COLUMN_NAMES)
-    fovs = [normalize_fov(v) for v in text_column(df, fov_column or "fov")]
+    if fixed_fov is None:
+        fov_column = resolve_identity_column(df, *FOV_COLUMN_NAMES)
+        fovs = [normalize_fov(v) for v in text_column(df, fov_column or "fov")]
+    else:
+        fovs = [fixed_fov] * len(df)
     timepoints = text_column(df, tp_column or "timepoint").tolist()
     if id_column is None:
         ids = np.full(len(df), -1, dtype="int64")
@@ -108,13 +112,10 @@ def _frame_keys(df: pd.DataFrame) -> pd.MultiIndex:
     return pd.MultiIndex.from_arrays([fovs, timepoints, ids])
 
 
-def _link_keys(links: pd.DataFrame) -> pd.MultiIndex:
+def _link_keys(links: pd.DataFrame, fixed_fov: str | None) -> pd.MultiIndex:
+    fovs = [normalize_fov(v) for v in links["fov"].astype(str)] if fixed_fov is None else [fixed_fov] * len(links)
     return pd.MultiIndex.from_arrays(
-        [
-            [normalize_fov(v) for v in links["fov"].astype(str)],
-            links["timepoint"].astype(str).tolist(),
-            links["nucleus_id"].astype("int64").to_numpy(),
-        ]
+        [fovs, links["timepoint"].astype(str).tolist(), links["nucleus_id"].astype("int64").to_numpy()]
     )
 
 
@@ -123,57 +124,83 @@ def _write_empty(df: pd.DataFrame, template: pd.DataFrame) -> None:
         df[column] = template[column].array.take(np.full(len(df), -1), allow_fill=True)
 
 
-def _project_one(df: pd.DataFrame, tracks: track_store.WellTracks) -> bool:
-    """Write :data:`TRACK_COLUMNS` onto *df* from *tracks*; ``False`` when the well's keys cannot be joined."""
+def _project_one(df: pd.DataFrame, tracks: track_store.WellTracks) -> str:
+    """Write :data:`TRACK_COLUMNS` onto *df* from *tracks*; ``""`` when joined, else why it could not be.
+
+    A frame with no ``fov`` column can be joined only when the well has one usable field: with two, the same
+    ``(timepoint, nucleus_id)`` is in each, and reading the frame as one field would give a cell another's track.
+    """
     links = tracks.links
-    keys = _link_keys(links)
+    fixed = None
+    if resolve_identity_column(df, *FOV_COLUMN_NAMES) is None:
+        usable = {f for f, state in tracks.field_states.items() if state in ("tracked", "unverified")}
+        if len(usable) > 1:
+            _write_empty(df, links)
+            return f"the cell table has no fov column and the well has {len(usable)} tracked fields"
+        fixed = ""
+    keys = _link_keys(links, fixed)
     if not keys.is_unique:
         _write_empty(df, links)
-        return False
-    indexer = keys.get_indexer(_frame_keys(df))
+        return "two cells of the links share a field, timepoint and nucleus id"
+    indexer = keys.get_indexer(_frame_keys(df, fixed))
     for column in TRACK_COLUMNS:
         df[column] = links[column].array.take(indexer, allow_fill=True)
-    return True
+    return ""
 
 
 def apply_tracks_to_cache(ctx, label: str | None = None) -> list[str]:
     """Write the track columns onto the cached frame(s); return the wells that could not be joined.
 
     With *label* ``None``, every well of ``ctx.state.dataset.cache``; otherwise that one. Frames are changed in
-    place and keep their length and order. A well whose files are unreadable, or whose keys collide once the field
-    token is normalised, is returned (its columns are empty). The wells newly found stale, unverified or unreadable
-    are announced once in the status bar and a toast.
+    place and keep their length and order. A well whose files are unreadable, or whose frame cannot be joined, is
+    returned (its columns are empty) and the reason is logged.
+
+    **This never speaks to the user.** Projectors also run on workers (a QC re-projection, a narrow read), and a
+    worker may not touch a widget. What is new to report stays on the store's memo entry
+    (:func:`track_store.take_unreported`); :func:`report_unreported` says it, on the window's thread.
     """
     cache = ctx.state.dataset.cache
     labels = [label] if label is not None else list(cache.keys())
-    out_dir = Path(ctx.state.dataset.data_dir)
     failed: list[str] = []
-    lines: list[str] = []
-    announced: dict[str, list[str]] = {"stale": [], "unverified": [], "unreadable": []}
     for lbl in labels:
         df = cache.get(lbl)
         if df is None:
             continue
         tracks = load_for(ctx, lbl)
-        if track_store.well_kind(tracks)[0] == "unreadable":
-            failed.append(lbl)
         if tracks.links.empty:
             _write_empty(df, tracks.links)
-        elif not _project_one(df, tracks):
-            _logger.warning(
-                "Tracks of well %s: two of its cells share a field, timepoint and nucleus once the field token is "
-                "normalised, so no track is shown for it.", lbl)
+            why = ""
+        else:
+            why = _project_one(df, tracks)
+        if why:
+            _logger.warning("Tracks of well %s are not shown: %s.", lbl, why)
+        if why or track_store.well_kind(tracks)[0] == "unreadable":
             failed.append(lbl)
-        line = track_store.take_unreported(out_dir, lbl)
-        if line is not None:
-            lines.append(line)
-            for kind in track_store.problems(tracks):
-                announced[kind].append(lbl)
-    if lines:
-        ctx.notify.set_status(lines[0])
-        ctx.notify.toast(
-            summary(sorted(announced["stale"]), sorted(announced["unverified"]), sorted(announced["unreadable"])),
-            kind="warn",
-            msec=9000,
-        )
     return failed
+
+
+def report_unreported(ctx) -> str:
+    """Say on screen which wells' tracks are out of date, cannot be checked or cannot be read, once each.
+
+    **Window thread only** (it writes the status line and a toast). It takes what :func:`track_store.
+    take_unreported` holds for the dataset's wells, so a well whose memo entry was already reported, or is fine,
+    adds nothing; the status line gets the first well's sentence and the toast the summary of all of them.
+    Returns the toast's text, ``""`` when there was nothing to say.
+    """
+    dataset = ctx.state.dataset
+    out_dir = Path(dataset.data_dir)
+    announced: dict[str, list[str]] = {"stale": [], "unverified": [], "unreadable": []}
+    first = ""
+    for lbl in sorted(dataset.well_paths or ()):
+        line = track_store.take_unreported(out_dir, lbl)
+        if line is None:
+            continue
+        first = first or line
+        for kind in track_store.problems(load_for(ctx, lbl)):
+            announced[kind].append(lbl)
+    if not first:
+        return ""
+    text = summary(announced["stale"], announced["unverified"], announced["unreadable"])
+    ctx.notify.set_status(first)
+    ctx.notify.toast(text, kind="warn", msec=9000)
+    return text

@@ -2111,7 +2111,7 @@ on a remote host and not for nanowell arrays, so the box is greyed, with its rea
 is **Nanowell array**; once ticked, the box stays available so that it can always be unticked. **Linking** chooses Greedy,
 Greedy with no divisions, or Optimised (ILP); **Model** chooses General 2D or Cell Tracking Challenge; **Correct stage drift**
 removes the shift of the whole field between timepoints before linking; **Frame interval (min)** is read from the data when blank.
-Wells that are already analysed are not tracked: choose **Redo it** under **If a well already has output** to track them.
+Wells already analysed are not tracked; to track them, choose **Redo it** for wells that already have output.
 
 ### Keeping a node between runs
 

@@ -14,8 +14,8 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import tracking_controls as tc
 
-SECTION_NOTE = ("Wells that are already analysed are not tracked; choose Redo it under If a well already has output "
-                "to track them.")
+SECTION_NOTE = ("Wells already analysed are not tracked; to track them, choose “Redo it” for wells that "
+                "already have output.")
 
 # Each sentence names only what the person can do in that state: the box stays enabled while it is ticked, and a
 # remote can be chosen under Run on.

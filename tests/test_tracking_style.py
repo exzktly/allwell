@@ -310,6 +310,25 @@ def test_the_legend_s_sample_lines_that_follow_the_theme_are_repainted_in_a_capt
     assert {_rgb(ln.get_color()) for ln in lines} <= {_screen_fg(), _screen_ink()}
 
 
+def test_the_band_swatch_of_the_legend_is_repainted_in_a_capture(page):
+    """The "± SD of wells" patch, in the legend when the groups share one panel and one of them has replicate wells (the
+    fixture's groups hold one well each, so the legend is built for a group of two)."""
+    from matplotlib.patches import Patch
+
+    from review.features.tracking import renderer
+    from widgets.plot_card import THEME_INK_ATTR
+
+    ctx = page
+    fig = _fig(ctx)
+    renderer._legend(fig, tracks=False, wells=False, band=True, focused=False, together=[("G", "#336699", 2)], top=0.9)
+    patches = [p for p in fig.legends[-1].get_patches() if isinstance(p, Patch) and getattr(p, THEME_INK_ATTR, None)]
+    assert len(patches) == 1
+    assert _rgb(patches[0].get_facecolor()[:3]) == _screen_ink()
+    with _card(ctx)._publication_capture():
+        assert _rgb(patches[0].get_facecolor()[:3]) == _pub_muted()
+    assert _rgb(patches[0].get_facecolor()[:3]) == _screen_ink()
+
+
 # ── the style pass ─────────────────────────────────────────────────────────────────────────────────────────
 
 

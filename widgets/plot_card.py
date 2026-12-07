@@ -214,7 +214,7 @@ def repaint_theme_ink(host, fg: str, muted: str) -> None:
     """
     legends = getattr(host, "legends", None) or []
     for artist in (*host.lines, *host.texts,
-                   *(a for legend in legends for a in (*legend.get_texts(), legend.get_title(), *legend.get_lines()))):
+                   *(a for legend in legends for a in (*legend.get_texts(), legend.get_title(), *legend.get_lines(), *legend.get_patches()))):
         role = getattr(artist, THEME_INK_ATTR, None)
         if role is None:
             continue

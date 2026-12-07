@@ -244,10 +244,13 @@ def _legend_ink(legend, handles, ink: str) -> None:
     for text in legend.get_texts():
         text.set_color(ink)
         _ink(text, muted=True)
-    for copy, orig in zip(legend.get_lines(), [h for h in handles if isinstance(h, Line2D)]):
-        for attr in ("_aw_theme_pair", THEME_INK_ATTR):         # matplotlib's copy of a handle carries neither
-            if getattr(orig, attr, None) is not None:
-                setattr(copy, attr, getattr(orig, attr))
+    from matplotlib.patches import Patch
+
+    for kind, copies in ((Line2D, legend.get_lines()), (Patch, legend.get_patches())):
+        for copy, orig in zip(copies, [h for h in handles if isinstance(h, kind)]):
+            for attr in ("_aw_theme_pair", THEME_INK_ATTR):     # matplotlib's copy of a handle carries neither
+                if getattr(orig, attr, None) is not None:
+                    setattr(copy, attr, getattr(orig, attr))
 
 
 def _draw_focus(ax, key, x, y, ink: str, fg: str) -> None:

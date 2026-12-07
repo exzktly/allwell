@@ -799,3 +799,6 @@ def test_held_wells_that_cannot_be_adopted_stop_the_run_before_it_launches(tmp_p
     proc, logged = _holding(tmp_path, cache)
     assert adopt_earlier_holds(proc, str(tmp_path / "runs" / "run-new")) is False
     assert "ERROR could not take over the wells an earlier attempt held" in "".join(logged)
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

@@ -53,12 +53,13 @@ from services.remote_heartbeat import _UploadHeartbeat     # remote_runner and t
 from services.remote_suspend import (
     _AnySet,
 )
+from services.remote_launch_script import LaunchScriptError, launch_command, write_launch_script
 from services.remote_commands import (
     _BATCH_DONE_RE,
     BATCH_READY,
     HOLD_DIR,
     _batch_driver_snippet,
-    _compose_driver_cmd, _handover_driver_body, batch_pipeline_argv, pack_for_login_shell,
+    _compose_driver_cmd, _handover_driver_body, batch_pipeline_argv,
 )
 from services.remote_run_id import (
     _compute_run_id,
@@ -783,7 +784,12 @@ class _BatchedRemoteProcess:
                 self._log("[remote] stopped before the first batch\n")
                 self._returncode = 130
                 return False
-            proc = self._launch_driver(host, run, driver, total)
+            try:
+                proc = self._launch_driver(host, run, driver, total)
+            except LaunchScriptError as exc:
+                fail(self, f"[remote] ERROR {exc}\n")
+                self._returncode = 1
+                return False
         with self._current_proc_lock:
             self._current_proc = proc
         self._n_batches = total     # the final pass too: the driver lost during it is lost, not stopped
@@ -808,11 +814,16 @@ class _BatchedRemoteProcess:
         self._log(_scheduler_handoff_lines(launcher))
         # A connection of its own: the heartbeat's shared master hanging, or being closed to recover it, must not end
         # the stream — and through the PTY's SIGHUP the batch — with it (`RemoteHost.ssh_argv`).
-        ssh_argv = host.ssh_argv(allocate_tty=True, share_connection=False) + [pack_for_login_shell(
+        # The composed command goes to a script in the run directory and the ssh runs a short fixed command that
+        # sources it: the command's length grows with the run and no longer fits a command line past a few hundred
+        # attempts and flags (`services.remote_launch_script`). Written before anything is launched; a write that
+        # fails raises `LaunchScriptError`, and `_launch` ends the run on it.
+        script_path = write_launch_script(
+            host, run.remote_pidfile,
             _compose_driver_cmd(launcher, run.remote_pidfile, driver,
                                 env_selector=self._runner.env_selector,
                                 scratch_dir=host.remote_scratch_dir, queue_wait_s=queue_wait_seconds(host)))
-        ]
+        ssh_argv = host.ssh_argv(allocate_tty=True, share_connection=False) + [launch_command(script_path)]
         return subprocess.Popen(
             ssh_argv,
             stdout=subprocess.PIPE,

@@ -78,7 +78,7 @@ def test_a_single_shot_run_s_error_names_only_the_upload_wait():
     assert "batch already running" not in logged[-1]
 
 
-def test_the_batched_run_wires_its_log_into_the_heartbeat(tmp_path, monkeypatch):
+def test_the_batched_run_wires_its_log_into_the_heartbeat(tmp_path, monkeypatch, launch_script_written):
     """Through the real `_start_driver`: the heartbeat it starts reports into the run's own log."""
     from tests.test_batch_driver import _FakeProc, _batched, _stub_runner
 

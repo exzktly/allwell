@@ -407,6 +407,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_an_allocation_belongs_to_the_run_that_made_it.py": "A scheduler job is cancelled only by the run that asked for it; a resume checks earlier attempts",
     "test_analyze_background_remote_ui.py": "Analyze-tab UI grouping regressions (runs headless / offscreen Qt)",
     "test_analyze_run_target_is_the_users_choice.py": "Audit U2 — \"Run on:\" keeps the target the user picked",
+    "test_launch_script.py": "A batched launch is a script written to the run directory and a short command that sources it",
     "test_batch_driver.py": "One Slurm allocation for every batch, instead of one per batch",
     "test_batched_empty_well_correction.py": "Empty-well correction has to reach every batch, from one upload",
     "test_batched_remote_returncode.py": "Audit E1 — a crashed batched remote run must NOT report success",

@@ -816,8 +816,10 @@ _PACKED_RE = re.compile(r"printf %s ([A-Za-z0-9+/=]+) \| base64 -d \| gzip -dc")
 #: The longest command the app sends after ``ssh_argv(...)``. Git for Windows' ssh.exe cuts a longer one: measured on an
 #: affected machine (``scripts/ssh_command_line_probe.py``), a command of 8,168 characters arrived whole and one of
 #: 8,208 arrived as its first 8,186 -- and the old handshake clear, cut there, ended in a bare ``"$HOME"``. The cap is
-#: on the command itself, not on the whole Windows command line with ssh's options. The longest launch packs to
-#: ~7,900 (7,864 untracked, 7,956 with every tracking flag; ``tests/test_the_launch_command_survives_the_command_line.py``).
+#: on the command itself, not on the whole Windows command line with ssh's options. A batched launch no longer rides
+#: it: its composed command (24,497 characters at the most) is written to ``<run dir>/launch.sh`` over stdin and the line
+#: is a fixed 448-character command that sources it (``services/remote_launch_script.py``; the old composition packed
+#: to 7,864 untracked and past this cap with the tracking guard).
 MAX_COMMAND_LINE = 8_000
 
 

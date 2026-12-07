@@ -247,6 +247,10 @@ class _Remote:
 
         def launched(argv):
             script = unpack_login_shell_command(argv[-1])
+            # A batched launch is a short command that sources the script written to the run directory.
+            sourced = re.search(r'-r (\S+) \]', script)
+            if sourced is not None:
+                script = self.fake.path(sourced.group(1).replace('"$HOME"', "~")).read_text()
             self.events.append(("launch", script))
             # After the PATH lookup a launch may start with (``remote_commands._program_on_path``).
             match = re.search(r'echo \$\$ > "\$HOME"(\S+?);', script)

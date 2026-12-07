@@ -819,6 +819,33 @@ def _no_real_network_tools(monkeypatch):
 
 
 @pytest.fixture
+def launch_script_written(monkeypatch):
+    """A batched run's launch script is written without an ssh: the call records ``(pidfile, script)`` and returns
+    the path it would have written.
+
+    The tests that drive ``_BatchedRemoteProcess._launch_driver`` patch ``subprocess.Popen`` for the driver's own ssh;
+    the write that comes first (``services.remote_launch_script``) is another ssh, which must not reach the binary.
+    ``tests/test_launch_script.py`` drives the write itself, through the transport seam, and does not use this.
+    The list is the fixture's value.
+    """
+    from services import remote_launch_script, remote_process
+
+    class Written(list):
+        """``(pidfile, script)`` per write. ``install`` patches again after a test's own ``monkeypatch.undo()``."""
+
+        def install(self, patcher) -> None:
+            def record(host, remote_pidfile, script):
+                self.append((remote_pidfile, script))
+                return remote_launch_script.launch_script_path(remote_pidfile)
+
+            patcher.setattr(remote_process, "write_launch_script", record)
+
+    written = Written()
+    written.install(monkeypatch)
+    return written
+
+
+@pytest.fixture
 def offline_transport(monkeypatch):
     """Answer the remote layer's ssh/rsync primitives as an unreachable host.
 

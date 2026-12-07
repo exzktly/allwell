@@ -96,7 +96,7 @@ def test_the_scheduler_test_asks_for_the_node_a_run_would(monkeypatch):
     assert "--exclusive" not in script
 
 
-def test_the_batched_driver_asks_for_the_node_to_itself(tmp_path, monkeypatch):
+def test_the_batched_driver_asks_for_the_node_to_itself(tmp_path, monkeypatch, launch_script_written):
     """A batched run holds one allocation for every batch; it is launched from
     its own site (``_BatchedRemoteProcess``), not the single-launch one."""
     from tests.test_batch_driver import _batched, _FakeProc, _stub_runner
@@ -116,7 +116,9 @@ def test_the_batched_driver_asks_for_the_node_to_itself(tmp_path, monkeypatch):
     worker.join(timeout=20)
 
     assert not worker.is_alive() and len(spawns) == 1
-    script = unpack_login_shell_command(spawns[0][-1])
+    # The composed launch is in the script written to the run directory; the ssh runs the short command that sources it.
+    [(_pidfile, script)] = launch_script_written
+    assert ". " in unpack_login_shell_command(spawns[0][-1]) and "srun" not in spawns[0][-1]
     assert "srun --exclusive --partition=gpu" in script
 
 
@@ -138,3 +140,6 @@ def test_the_dialog_checkbox_is_unticked_by_default_and_ticking_it_is_saved(qtbo
     reopened = ard.RemoteFormDialog(None, host=host)
     qtbot.addWidget(reopened)
     assert reopened._exclusive_cb.isChecked(), "a ticked remote reopened unticked"
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

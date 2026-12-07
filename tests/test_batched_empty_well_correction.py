@@ -33,7 +33,6 @@ import pytest
 import tifffile
 
 from process_microscopy import correct_single_frame
-from services.remote_commands import unpack_login_shell_command
 from pipeline.empty_well import (
     build_background_models,
     _empty_well_field,
@@ -205,7 +204,7 @@ def test_a_re_run_still_uploads_the_blank_it_no_longer_needs_to_process(tmp_path
     import unittest.mock as mock
     with mock.patch.object(subprocess, "Popen",
                            lambda argv, **kw: drivers.append(
-                               unpack_login_shell_command(argv[-1])) or proc):
+                               _SCRIPTS[-1][1]) or proc):
         import threading
         worker = threading.Thread(target=p._run_batches, daemon=True)
         worker.start()
@@ -549,7 +548,7 @@ def _drive(tmp_path, wells, *, complete=(), argv=None, batch_size=1):
 
     with mock.patch.object(subprocess, "Popen",
                            lambda a, **k: drivers.append(
-                               unpack_login_shell_command(a[-1])) or proc):
+                               _SCRIPTS[-1][1]) or proc):
         import threading
         worker = threading.Thread(target=p._run_batches, daemon=True)
         worker.start()
@@ -580,3 +579,13 @@ def test_the_empty_reference_well_is_uploaded_in_the_first_batch(tmp_path, spell
     uploads, _drivers, _p, _lines = _drive(tmp_path, ["A01", "A02", "H12"], argv=argv)
     batches = [stems for dest, stems in uploads if dest.startswith("b")]
     assert batches == [("H12",), ("A01",), ("A02",)]
+
+
+#: The scripts the batched launches wrote (the composed driver commands), for the tests that read the driver.
+_SCRIPTS: list = []
+
+
+@pytest.fixture(autouse=True)
+def _the_launch_script(launch_script_written):
+    global _SCRIPTS
+    _SCRIPTS = launch_script_written

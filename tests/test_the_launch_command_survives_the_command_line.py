@@ -17,7 +17,6 @@ packed command under real shells.
 
 from __future__ import annotations
 
-import inspect
 import os
 import subprocess
 from pathlib import Path
@@ -25,6 +24,8 @@ from pathlib import Path
 import pytest
 
 from services import remote_commands as rc
+from services.remote_conda import TRACK_ENV_SHELL_HELPERS
+from services.remote_transport import CommandTooLong
 from services.remote_commands import (
     UNPACK_FAILED_EXIT,
     pack_for_login_shell,
@@ -49,15 +50,25 @@ _TRACK_ARGS = ["--track", "greedy_nodiv", "--track_model", "general_2d", "--trac
                "--track_interval_min", "30", "--track_python", '"$AW_TRACK_PY"']
 
 
+#: What row D2's launch guard adds to a tracked run's composed command (its spec's text, as one line, for the
+#: environment named ``allwell-cellpose``): the guard itself is not built yet, so a tracked run's script gets this
+#: prefix, which is what it will weigh.
+_D2_GUARD = (
+    'AW_TRACK_PY=""\n_aw_tp="$(aw_env_prefix allwell-cellpose)"\n'
+    'if aw_track_env_ready "$_aw_tp"; then AW_TRACK_PY="$_aw_tp/bin/python"\n'
+    'else echo "[remote] note: tracking is not available on $(hostname): wells will be measured and not tracked. '
+    'Run Analyze, Remotes, Bootstrap."\nfi\nexport AW_TRACK_PY\n'
+    + TRACK_ENV_SHELL_HELPERS)
+
+
 def _the_reported_batched_launch(aliases: int = 0, track: bool = False) -> str:
-    """The batched launch for the reporting cluster's L4 profile, with a
+    """The composed batched launch for the reporting cluster's L4 profile, with a
     pipeline argv the length of a real Analyze run's (47 arguments) and what
     ``_BatchedRemoteProcess._start_driver`` appends to it: the auto-threshold
     switch, the suspend request, and — for every run with an empty-well blank —
     ``--background_dir`` plus one ``--background_dir_alias`` per earlier
-    attempt the journal recorded. With *track*, the run also carries every tracking flag, and the guard is composed
-    for a tracked run (``_compose_driver_cmd``'s ``track=True``, which row D2 adds: until then the keyword does not
-    exist and only the flags are measured)."""
+    attempt the journal recorded. With *track*, the run also carries every tracking flag, and row D2's guard text
+    (:data:`_D2_GUARD`) is in front of the command. This is the text the run writes to ``launch.sh``."""
     run = _run_dir(0)
     argv = (["/home/zakary.singer/miniforge3/envs/allwell/bin/python"]
             + [f"--option_{i:02d}_with_a_realistic_length" for i in range(46)]
@@ -67,11 +78,11 @@ def _the_reported_batched_launch(aliases: int = 0, track: bool = False) -> str:
     driver = rc._batch_driver_snippet(
         run, 4, argv, heartbeat=f"{run}/.aw_heartbeat",
         suspend_request=f"{run}/.aw_suspend")
-    extra = {"track": True} if track and "track" in inspect.signature(rc._compose_driver_cmd).parameters else {}
-    return rc._compose_driver_cmd(
+    composed = rc._compose_driver_cmd(
         "srun --partition=gpu-large-queue --mem=60G --gres=gpu:l4:1 "
         "--constraint=g6.4xlarge --cpus-per-task=16",
-        f"{run}/run.pid", driver, **extra)
+        f"{run}/run.pid", driver)
+    return _D2_GUARD + composed if track else composed
 
 
 #: The most earlier attempts a launch can name: the journal keeps ``REMOTE_HISTORY_MAX`` addresses, and the
@@ -89,36 +100,41 @@ def test_the_reported_launch_packs_into_a_short_single_line():
     assert unpack_login_shell_command(packed) == script
 
 
-_OVER_THE_LIMIT = pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "row D8's bar cannot be kept: with all five tracking flags on the host's argument list and as many earlier "
-    "attempts as the journal can name, the line is 8,202 characters, 11 over 8,191, before row D2 adds the "
-    "tracking guard's own text. The untracked line is already 8,110. strict: when the command is made shorter "
-    "this case passes, the xfail fails, and the mark is to be removed"))
+#: What the ssh line of a batched launch must stay under. The command is a fixed few hundred characters whatever the
+#: run carries; this is a bound with room, and the measured figures are in the test's docstring.
+_LAUNCH_BOUND = 1_000
 
 
 @pytest.mark.parametrize("aliases, track", [
     (0, False), (1, False), (_MOST_ALIASES, False),
-    (0, True), (1, True), pytest.param(_MOST_ALIASES, True, marks=_OVER_THE_LIMIT),
+    (0, True), (1, True), (_MOST_ALIASES, True),
 ])
 def test_the_whole_windows_command_line_stays_under_the_limit(aliases, track):
     """What the limit is about: the ssh command line Windows builds (``list2cmdline``) and Git for Windows'
-    ssh.exe parses again, which cut a launch past 8,191 characters. Measured whole — ssh, its options, the host and
-    the packed command — for a run with a blank and as many earlier attempts as the journal can name, because each
-    alias is a path of incompressible hex. Measured: the packed command is 7,048 / 7,104 / 7,864 characters for
-    0 / 1 / 21 aliases, and the whole line 7,294 / 7,350 / 8,110 — a good part of that the ``srun`` wrapper's
-    expected-start check and pending watchdog (``services.remote_srun_retry``). With every tracking flag on the host's
-    argument list (``--track greedy_nodiv --track_model general_2d --track_no_drift --track_interval_min 30
-    --track_python "$AW_TRACK_PY"``) they are 7,140 / 7,192 / 7,956 and 7,386 / 7,438 / 8,202: the last is 11 over
-    the bar, which is why that case is a strict xfail. This replaced a bar of 4,096 on the packed
-    command alone, which the fixture met only because it left out the blank's flags that every blank run sends."""
+    ssh.exe parses again, which cut a launch past 8,191 characters. A batched launch is now a script written to the
+    run directory (``services.remote_launch_script``) and a short command that sources it, so the line no longer
+    grows with the run. Measured whole — ssh, its options, the host and the command — for a run with a blank, as
+    many earlier attempts as the journal can name, every tracking flag and row D2's guard text: the line is the
+    same few hundred characters for every case, 694 characters, 448 of them the command (the old line was 7,294 / 7,350 / 8,110 untracked at
+    0 / 1 / 21 aliases, 7,386 / 7,438 / 8,202 with the tracking flags, and about 8,500 packed with the guard, past
+    the transport's own cap of 8,000, where the launch raised ``CommandTooLong``). The script itself is
+    24,497 characters at the most, which goes on stdin and has no limit."""
+    from services.remote_launch_script import launch_command, launch_script_path
     from services.run_journal import REMOTE_HISTORY_MAX
 
     assert _MOST_ALIASES == REMOTE_HISTORY_MAX + 1
     ssh = [r"C:\Program Files\Git\usr\bin\ssh.exe", "-tt", "-i", r"C:\Users\zakary.singer\.ssh\allwell_ed25519",
            "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=20",
            "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=20", "hpc-login.example.org"]
-    line = subprocess.list2cmdline(ssh + [pack_for_login_shell(_the_reported_batched_launch(aliases, track))])
-    assert len(line) < 8191, len(line)
+    command = launch_command(launch_script_path(f"{_run_dir(0)}/run.pid"))
+    line = subprocess.list2cmdline(ssh + [command])
+    assert len(line) < _LAUNCH_BOUND, len(line)
+    # The reason for the change, kept visible: the old composition does not fit at the top of the range.
+    if track and aliases == _MOST_ALIASES:
+        with pytest.raises(CommandTooLong):
+            pack_for_login_shell(_the_reported_batched_launch(aliases, track))
+    # And the launch command is the same bytes for every run in the same directory: it holds nothing of the run.
+    assert launch_command(launch_script_path(f"{_run_dir(0)}/run.pid")) == command
 
 
 @pytest.mark.parametrize("shell", ["sh", "bash"])

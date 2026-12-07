@@ -1082,3 +1082,6 @@ def test_a_second_session_on_the_same_plate_does_not_clear_the_first_s_input(
     assert "already running this exact dataset" in "".join(p._logged)
     # And nothing of ours is on the scheduler, so nothing may be cancelled.
     assert p._owns_allocation is False
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

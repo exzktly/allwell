@@ -13,6 +13,8 @@ end the stream the same way, and through the PTY's SIGHUP the batch on the node.
 
 from __future__ import annotations
 
+import pytest
+
 import threading
 import time
 import types
@@ -93,3 +95,6 @@ def test_a_missed_beat_is_logged_with_what_ssh_said():
         hb.beat()
     assert logged == [f"[remote] WARNING the run's heartbeat did not reach the host 2 times in a row "
                       f"(ssh exit 124: {said}) — still trying\n"]
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

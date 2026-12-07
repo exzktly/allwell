@@ -16,6 +16,8 @@ Three layers, each driven the way the app drives it:
 
 from __future__ import annotations
 
+import pytest
+
 import json
 import subprocess
 import threading
@@ -231,3 +233,6 @@ def test_a_run_that_is_not_nanowell_queues_no_release(tmp_path):
     p, queued = _drive_batches(tmp_path, ["A01", "A02"], nanowell=False, batch_size=1)
     assert p._returncode == 0, p._logged
     assert queued == []
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

@@ -18,6 +18,8 @@ already match). The remote shell commands themselves run for real, under
 
 from __future__ import annotations
 
+import pytest
+
 import os
 import shutil
 import subprocess
@@ -190,3 +192,6 @@ def test_a_prune_that_fails_falls_back_to_clearing_the_directory(tmp_path):
 
     assert calls[-1] == ["rm", "-rf", "/r/runs/run-test/b1"]
     assert not logged, "nothing was found, so nothing may be reported as reused"
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

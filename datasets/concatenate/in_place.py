@@ -13,8 +13,11 @@ its images are added and the analysis is left to an incremental Analyze run
 on dataset 1, which processes exactly the new timepoint (it subtracts the
 FOV-groups already in each well's measurements CSV from those in its
 archive). Dataset 1 may be raw or analysed; an analysed dataset 1 keeps its
-``out/`` folder untouched, ``pipeline_info.json`` included, exactly as an
-analysed + raw "new dataset" merge keeps dataset 1's outputs. Dataset 1's
+``out/`` folder untouched, exactly as an analysed + raw "new dataset" merge
+keeps dataset 1's outputs, with one exception: the cell tracks of a well that
+receives new timepoints are removed (:func:`_drop_tracks`), because its
+timepoint indices change, and the ``tracking`` block of ``pipeline_info.json``
+goes with the last of them. Dataset 1's
 wells must be zip archives, and an acquisition record dataset 1 has must have
 a counterpart in dataset 2, because a record that stopped describing dataset
 1's images would stop its next Analyze run.
@@ -45,6 +48,7 @@ Qt-free; :mod:`~datasets.concatenate.worker` runs it off the UI thread.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import zipfile
@@ -66,6 +70,13 @@ from datasets.concatenate.concatenate_compute import (
     refuse_same_folder,
     rewrite_member_name,
 )
+from datasets.core.track_files import (
+    TRACKS_NOT_CARRIED,
+    drop_track_files,
+    tracking_block_of,
+    wells_with_track_files,
+    with_tracking_block,
+)
 from datasets.core.raw_dataset import is_raw_dataset
 from datasets.core.concurrency import pick_workers
 from datasets.core.containers import WellFraction, copy_container_members
@@ -77,6 +88,7 @@ from util.acquisition_record import AcquisitionRecordError, read_record, record_
 from util.nanowell_anchors import anchors_path
 from util.image_exts import is_run_input_member
 from util.aw_safe import swallowed
+from util.json_write import write_json_atomic
 from util.zip_append import AppendJournalError, AppendRun, recover
 from util.timepoint import hours_label
 
@@ -484,12 +496,33 @@ def _record_provenance(plan: MergePlan) -> bool:
         return False
 
 
+def _drop_tracks(plan: MergePlan, items: list[WellAppend], emit) -> None:
+    """Remove the cell tracks of every well the append changed, and say so once for each.
+
+    The well's timepoint indices change when raw timepoints are added, so its track files would address frames
+    that are no longer the same ones. Tracks of wells the append did not touch stay valid. The ``tracking`` block
+    of ``pipeline_info.json`` goes with the last track record (the one rule of
+    :func:`datasets.core.track_files.with_tracking_block`).
+    """
+    on_disk = wells_with_track_files(plan.ds1.out_dir)
+    if not on_disk:
+        return
+    dropped = drop_track_files(plan.ds1.out_dir, [item.well for item in items])
+    for well in dropped:
+        emit(f"{well}: {TRACKS_NOT_CARRIED}")
+    if dropped and not wells_with_track_files(plan.ds1.out_dir) and tracking_block_of(plan.ds1.out_dir) is not None:
+        info_path = plan.ds1.out_dir / "pipeline_info.json"
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        write_json_atomic(info_path, with_tracking_block(info, None))
+
+
 def _finish(plan: MergePlan, items: list[WellAppend], emit) -> str:
     unshifted = [name for item in items for name in item.unshifted]
     if unshifted:
         shown = ", ".join(unshifted[:5]) + (", …" if len(unshifted) > 5 else "")
         emit(f"Note: {len(unshifted)} dataset 2 image(s) have no timepoint in their file name, so "
              f"they were added unshifted: {shown}.")
+    _drop_tracks(plan, items, emit)
     analysed = not is_raw_dataset(plan.ds1.root)
     if analysed and not _record_provenance(plan):
         # The append is committed: a history line that could not be written

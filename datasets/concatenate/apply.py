@@ -24,7 +24,7 @@ import threading
 import zipfile
 from datasets.core.dataset_paths import dataset_wells
 from datasets.core.nanowell_tables import carry_nanowell_tables
-from datasets.core.track_files import wells_with_track_files
+from datasets.core.track_files import TRACKS_NOT_CARRIED, wells_with_track_files, with_tracking_block
 from datasets.concatenate.nanowell_link import MONTAGE_SUFFIX, carry_linked_tables, counted_cells
 from datasets.core.containers import container_dest, publish_container
 from util.json_write import write_json_atomic
@@ -766,8 +766,7 @@ def _note_tracks_not_carried(plan: MergePlan, emit) -> None:
     """
     tracked = set(wells_with_track_files(plan.ds1.out_dir)) | set(wells_with_track_files(plan.ds2.out_dir))
     for well in sorted(tracked):
-        emit(f"{well}: tracks not carried, concatenation makes a new movie. "
-             "Run the result with Track cells to track it.")
+        emit(f"{well}: {TRACKS_NOT_CARRIED}")
 
 
 def _analyze_next(plan: MergePlan) -> str:
@@ -998,7 +997,8 @@ def execute_plan(
     _carry_nanowell_results(plan, emit)
     _note_tracks_not_carried(plan, emit)
 
-    write_json_atomic(plan.dest.out_dir / "pipeline_info.json", plan.merged_info)
+    # no track file is carried, so the output keeps no ``tracking`` block either
+    write_json_atomic(plan.dest.out_dir / "pipeline_info.json", with_tracking_block(plan.merged_info, None))
     marker_path.unlink(missing_ok=True)
     emit("Wrote merged pipeline_info.json.")
     record_derivation(plan.dest, tool="concatenate", sources=(plan.ds1, plan.ds2),

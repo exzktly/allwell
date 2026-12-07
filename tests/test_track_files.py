@@ -17,6 +17,7 @@ import pytest
 
 from datasets.concatenate import apply as concat_apply
 from datasets.concatenate.concatenate_compute import build_merge_plan
+from datasets.concatenate.in_place import append_in_place, build_append_plan
 from datasets.core import track_files
 from datasets.core.track_files import carry_track_files, has_track_files, wells_with_track_files
 from datasets.merge_plates.apply import execute_plan as merge_execute
@@ -128,8 +129,9 @@ def test_merge_plates_carries_a_renamed_wells_tracks_inside_the_files_and_in_the
     ds1, ds2, dest, logs = _merge(tmp_path, ds1_untracked=("B01",))
     got = _tracks(dest / "out")
     src = _tracks(ds2.out_dir)
-    assert sorted(got) == sorted(_files_of("C05"))
-    for kind in ("links.csv.gz", "tracks.csv.gz", "exchange.zip", "edits.json"):
+    # the exchange archive names its well inside, so it is not carried under a new name
+    assert sorted(got) == sorted(n for n in _files_of("C05") if "exchange" not in n)
+    for kind in ("links.csv.gz", "tracks.csv.gz", "edits.json"):
         assert got[f"C05_{kind}"] == src[f"A01_{kind}"]
     assert json.loads(got["C05_edits.json"])["ops"] == [EDIT]
     record = json.loads(got["C05_record.json"])
@@ -146,14 +148,19 @@ def test_merge_plates_carries_a_renamed_wells_tracks_inside_the_files_and_in_the
             drift_correction=record["provenance"]["drift_correction"],
             tile_max_cells=record["parameters"]["tile_max_cells"]), fov
     assert [line for line in logs if "cell tracks" in line] == [CARRIED]
+    assert [line for line in logs if "exchange" in line] == [
+        "The exchange files of 1 renamed well(s) were not carried; export them again from the Tracking page."]
     assert not (dest / "out" / ".aw_roundtrip").exists()
 
 
 def test_merge_plates_carries_the_first_datasets_tracks_unrenamed_and_logs_each_plate(tmp_path):
     ds1, ds2, dest, logs = _merge(tmp_path)
     got = _tracks(dest / "out")
-    assert sorted(got) == sorted([n for n in _files_of("B01") if "edits" not in n] + _files_of("C05"))  # B01 has no edits
+    # B01 keeps its name, so its exchange archive comes with it, byte for byte; C05 was renamed, so its does not
+    assert sorted(got) == sorted([n for n in _files_of("B01") if "edits" not in n]
+                                 + [n for n in _files_of("C05") if "exchange" not in n])
     assert got["B01_links.csv.gz"] == _tracks(ds1.out_dir)["B01_links.csv.gz"]
+    assert got["B01_exchange.zip"] == _tracks(ds1.out_dir)["B01_exchange.zip"]
     assert "A01_record.json" not in got
     assert [line for line in logs if "cell tracks" in line] == [CARRIED, CARRIED]
 
@@ -334,3 +341,293 @@ def test_tracking_findings_never_change_whether_a_dataset_is_clean(tracked):
     kinds = sorted(c for _s, c, _m in _tracking(report))
     assert kinds == ["tracks_links_missing", "tracks_newer", "tracks_orphan", "tracks_unreadable"]
     assert report.is_clean is baseline
+
+
+# --- Validate never raises because of tracking ------------------------------------------------------------------
+
+
+def test_a_corrupt_label_archive_makes_the_tracks_unverified_and_the_report_still_comes_back(tracked):
+    (tracked.out_dir / "A01_out.zip").write_bytes(b"this is not a zip archive")
+    found = [(s, c, m) for s, c, m in _tracking(build_report(tracked.root)) if m.startswith("A01:")]
+    assert len(found) == 1
+    severity, code, message = found[0]
+    assert (severity, code) == ("info", "tracks_unverified")
+    assert message.startswith("A01: tracks present; they cannot be checked because A01_out.zip cannot be read (")
+    assert "A01_out.zip cannot be opened as an archive" in message
+
+
+def test_two_label_images_for_one_frame_make_the_tracks_unverified_and_the_report_still_comes_back(tracked):
+    archive = tracked.out_dir / "A01_out.zip"
+    with zipfile.ZipFile(archive, "a") as zf:
+        zf.writestr("exp_DAPI_A01_001_00h00m_labels.tiff", b"second label image of the same frame")
+    found = [(s, c, m) for s, c, m in _tracking(build_report(tracked.root)) if m.startswith("A01:")]
+    assert [(s, c) for s, c, _m in found] == [("info", "tracks_unverified")]
+    assert "A01_out.zip cannot be read (" in found[0][2] and "holds two label images" in found[0][2]
+
+
+def test_any_track_error_from_the_digest_is_a_finding_and_not_a_failed_scan(tracked, monkeypatch):
+    class Odd(tt.TrackError):
+        pass
+
+    def boom(*_a, **_k):
+        raise Odd("odd failure")
+
+    monkeypatch.setattr(tt, "field_digests", boom)
+    report = build_report(tracked.root)
+    assert [(s, c, m) for s, c, m in _tracking(report)] == [
+        ("info", "tracks_unverified",
+         f"{w}: tracks present; they cannot be checked because {w}_out.zip cannot be read (odd failure).")
+        for w in ("A01", "A02", "B01")]
+
+
+# --- Validate: the other states ---------------------------------------------------------------------------------
+
+
+def test_files_without_a_record_are_named(tracked):
+    folder = tracked.out_dir / "tracks"
+    (folder / "A01_record.json").unlink()
+    messages = [(s, c, m) for s, c, m in _tracking(build_report(tracked.root)) if m.startswith("A01:")]
+    assert messages == [("warning", "tracks_record_missing",
+                         "A01: tracks/ holds A01_links.csv.gz, A01_tracks.csv.gz and no tracking record.")]
+
+
+def test_orphan_files_without_a_record_are_an_orphan_warning(tracked):
+    shutil.copy(tracked.out_dir / "tracks" / "B01_links.csv.gz", tracked.out_dir / "tracks" / "D04_links.csv.gz")
+    found = [(s, c, m) for s, c, m in _tracking(build_report(tracked.root)) if "D04" in m]
+    assert found == [("warning", "tracks_orphan", "tracks/ holds files for D04, a well this dataset does not have.")]
+
+
+def test_a_well_whose_every_field_failed_is_not_reported_as_zero_of_two_tracked(tmp_path):
+    ds = build_tracked_dataset(tmp_path / "ds", copies={}, failed=("A01",))
+    found = [(s, c, m) for s, c, m in _tracking(build_report(ds.root)) if m.startswith("A01:")]
+    # a record naming no tracked field has no links file, and that is "no tracks", not "links missing"
+    assert found == [("warning", "tracks_none",
+                      "A01: tracking did not produce tracks for this well (2 field(s): 2 failed, 0 skipped).")]
+
+
+def _edit_record(ds: TrackedDataset, well: str, edit) -> None:
+    path = ds.out_dir / "tracks" / f"{well}_record.json"
+    record = json.loads(path.read_text())
+    edit(record)
+    path.write_text(json.dumps(record))
+
+
+def test_tracks_ok_counts_the_tracked_fields_out_of_all_the_records_fields(tracked):
+    def one_failed(record):
+        record["fields"]["002"] = {**record["fields"]["002"], "status": "failed", "reason": "out of memory"}
+
+    _edit_record(tracked, "A01", one_failed)
+    found = [(s, c, m) for s, c, m in _tracking(build_report(tracked.root)) if m.startswith("A01:")]
+    assert found == [("info", "tracks_ok", "A01: tracks present for 1 of 2 field(s).")]
+
+
+def test_a_field_with_no_label_images_left_in_the_archive_is_stale(tracked):
+    archive = tracked.out_dir / "A01_out.zip"
+    tmp = archive.with_name("A01_out.zip.new")
+    with zipfile.ZipFile(archive) as old, zipfile.ZipFile(tmp, "w") as new:
+        for item in old.infolist():
+            if "_002_" not in item.filename:
+                new.writestr(item, old.read(item.filename))
+    tmp.replace(archive)
+    found = [(s, c, m) for s, c, m in _tracking(build_report(tracked.root)) if m.startswith("A01:")]
+    assert [c for _s, c, _m in found] == ["tracks_stale", "tracks_ok"]
+    assert "field(s) 002 were made" in found[0][2]
+    assert found[1][2] == "A01: tracks present for 1 of 2 field(s)."
+
+
+def test_the_label_archive_is_found_under_either_spelling_of_the_well(tracked):
+    (tracked.out_dir / "A01_out.zip").rename(tracked.out_dir / "A1_out.zip")
+    found = [(s, c, m) for s, c, m in _tracking(build_report(tracked.root)) if m.startswith("A01:")]
+    assert found == [("info", "tracks_ok", "A01: tracks present for 2 of 2 field(s).")]
+
+
+def test_which_spelling_wins_when_both_are_on_disk(tmp_path):
+    folder = tmp_path / "out" / "tracks"
+    folder.mkdir(parents=True)
+    for stem in ("A1", "A01"):
+        (folder / f"{stem}_record.json").write_text("{}")
+    assert wells_with_track_files(tmp_path / "out") == {"A01": "A01"}
+
+
+# --- Atomic copy ----------------------------------------------------------------------------------------------
+
+
+def test_a_copy_is_written_beside_its_destination_and_a_failure_leaves_nothing_under_the_final_name(
+        source, tmp_path, monkeypatch):
+    """The bytes go to a staging name; only a rename publishes the final one. A crash that cleans nothing up (the
+    process killed) would therefore leave no half-written file under a name a reader trusts."""
+    written: list[Path] = []
+
+    def fails_after_writing_some(_src, dst, **_kw):
+        written.append(Path(dst))
+        Path(dst).write_bytes(b"half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(track_files.shutil, "copyfile", fails_after_writing_some)
+    dest_out = tmp_path / "dest" / "out"
+    with pytest.raises(OSError, match="disk full"):
+        carry_track_files(source.out_dir, dest_out, {"A01": "A01"})
+    assert [p.name for p in written] == ["A01_links.csv.gz.tmp"]       # staged, not written under the final name
+    assert _tracks(dest_out) == {}                                     # and cleaned up
+
+
+# --- The tracking block ----------------------------------------------------------------------------------------
+
+
+def _block(ds: TrackedDataset, model: str) -> dict:
+    block = {"format_version": 1, "mode": "greedy", "model": model}
+    path = ds.out_dir / "pipeline_info.json"
+    info = json.loads(path.read_text())
+    path.write_text(json.dumps({**info, "tracking": block}))
+    return block
+
+
+def _info(dest: Path) -> dict:
+    return json.loads((dest / "out" / "pipeline_info.json").read_text())
+
+
+def test_merge_plates_takes_the_tracking_block_of_the_first_plate_that_had_a_tracked_well_carried(tmp_path):
+    ds1 = build_tracked_dataset(tmp_path / "ds1", wells=("B01",), copies={}, untracked=("B01",))
+    ds2 = build_tracked_dataset(tmp_path / "ds2", wells=("A01",), copies={})
+    _block(ds1, "plate one")
+    wanted = _block(ds2, "plate two")
+    merge_execute(build_plate_merge_plan(ds1.root, ds2.root, tmp_path / "dest", well_map={"A01": "C05"}))
+    assert _info(tmp_path / "dest")["tracking"] == wanted
+
+
+def test_merge_plates_prefers_the_first_plates_block_when_both_plates_carried_tracks(tmp_path):
+    ds1 = build_tracked_dataset(tmp_path / "ds1", wells=("B01",), copies={})
+    ds2 = build_tracked_dataset(tmp_path / "ds2", wells=("A01",), copies={})
+    first = _block(ds1, "plate one")
+    _block(ds2, "plate two")
+    merge_execute(build_plate_merge_plan(ds1.root, ds2.root, tmp_path / "dest"))
+    assert _info(tmp_path / "dest")["tracking"] == first
+
+
+def test_merge_plates_drops_the_block_when_no_track_was_carried(tmp_path):
+    ds1 = build_tracked_dataset(tmp_path / "ds1", wells=("B01",), copies={}, untracked=("B01",))
+    ds2 = build_tracked_dataset(tmp_path / "ds2", wells=("A01",), copies={}, untracked=("A01",))
+    _block(ds1, "plate one")
+    _block(ds2, "plate two")
+    merge_execute(build_plate_merge_plan(ds1.root, ds2.root, tmp_path / "dest"))
+    assert "tracking" not in _info(tmp_path / "dest")
+
+
+def test_subset_keeps_the_block_for_a_wells_only_subset_and_drops_it_for_a_cut(source, tmp_path):
+    wanted = _block(source, "the source")
+    _subset(source, tmp_path / "wells", SubsetFilter(wells=frozenset({"A01"})))
+    assert _info(tmp_path / "wells")["tracking"] == wanted
+    _subset(source, tmp_path / "cut", SubsetFilter(timepoint_labels=frozenset({"00h00m"})))
+    assert "tracking" not in _info(tmp_path / "cut")
+    # a subset with no tracked kept well holds no record, so it keeps no block either
+    plain = build_tracked_dataset(tmp_path / "plain", untracked=("B01",))
+    _block(plain, "plain")
+    _subset(plain, tmp_path / "plain_dest", SubsetFilter(wells=frozenset({"B01"})))
+    assert "tracking" not in _info(tmp_path / "plain_dest")
+
+
+def test_a_subset_naming_every_timepoint_and_field_cuts_nothing_and_carries_the_tracks(source, tmp_path):
+    wanted = _block(source, "the source")
+    logs = _subset(source, tmp_path / "all", SubsetFilter(
+        wells=frozenset({"A01"}), timepoint_labels=frozenset(source.timepoints), fovs=frozenset({"001", "002"})))
+    assert sorted(_tracks(tmp_path / "all" / "out")) == sorted(_files_of("A01"))
+    assert [line for line in logs if "cell tracks" in line] == [CARRIED]
+    assert _info(tmp_path / "all")["tracking"] == wanted
+
+
+def test_a_subset_missing_one_timepoint_or_one_field_is_a_cut(source, tmp_path):
+    missing_timepoint = frozenset(source.timepoints[:-1])
+    logs = _subset(source, tmp_path / "t", SubsetFilter(wells=frozenset({"A01"}), timepoint_labels=missing_timepoint))
+    assert _tracks(tmp_path / "t" / "out") == {}
+    assert "A01: tracks not carried, the subset changes its timepoints, fields or channels." in logs
+    _subset(source, tmp_path / "f", SubsetFilter(wells=frozenset({"A01"}), fovs=frozenset({"001"})))
+    assert _tracks(tmp_path / "f" / "out") == {}
+
+
+def test_orphan_track_files_are_dropped_with_one_sentence_by_merge_and_by_subset(tmp_path):
+    ds1 = build_tracked_dataset(tmp_path / "ds1", wells=("B01",), copies={})
+    ds2 = build_tracked_dataset(tmp_path / "ds2", wells=("A01",), copies={})
+    (ds1.out_dir / "tracks" / "D04_links.csv.gz").write_bytes(b"orphan")
+    logs: list[str] = []
+    merge_execute(build_plate_merge_plan(ds1.root, ds2.root, tmp_path / "dest"), log=logs.append)
+    assert [line for line in logs if "Track files for" in line] == [
+        "Track files for 1 well(s) that dataset 1 does not hold were not carried: D04."]
+    assert not any(name.startswith("D04") for name in _tracks(tmp_path / "dest" / "out"))
+    logs = _subset(ds1, tmp_path / "sub", SubsetFilter(wells=frozenset({"B01"})))
+    assert [line for line in logs if "Track files for" in line] == [
+        "Track files for 1 well(s) the source dataset does not hold were not carried: D04."]
+    assert not any(name.startswith("D04") for name in _tracks(tmp_path / "sub" / "out"))
+
+
+# --- Concatenate, every mode -----------------------------------------------------------------------------------
+
+
+def _raw_plate(root: Path, *, wells, timepoints=("00h00m", "00h30m"), fovs=("001", "002")) -> Path:
+    (root / "in").mkdir(parents=True)
+    for well in wells:
+        with zipfile.ZipFile(root / "in" / f"{well}.zip", "w") as archive:
+            for tp in timepoints:
+                for fov in fovs:
+                    for channel in ("DAPI", "GFP"):
+                        name = f"exp_{channel}_{well}_{fov}_{tp}.tif"
+                        archive.writestr(name, f"raw:{name}".encode() * 10)
+    return root
+
+
+SENTENCE = "tracks not carried, concatenation makes a new movie. Run the result with Track cells to track it."
+
+
+def test_concatenate_analysed_plus_analysed_drops_the_block_and_the_tracks(tmp_path):
+    first = build_tracked_dataset(tmp_path / "d1", wells=("A01",), copies={})
+    second = build_tracked_dataset(tmp_path / "d2", wells=("B01",), copies={})
+    _block(first, "one")
+    _block(second, "two")
+    logs: list[str] = []
+    concat_apply.execute_plan(build_merge_plan(first.root, second.root, tmp_path / "dest"), log=logs.append)
+    assert not (tmp_path / "dest" / "out" / "tracks").exists()
+    assert "tracking" not in _info(tmp_path / "dest")
+    assert [line for line in logs if "tracks not carried" in line] == [f"A01: {SENTENCE}", f"B01: {SENTENCE}"]
+
+
+def test_concatenate_analysed_plus_raw_new_dataset_drops_the_block_and_the_tracks(tmp_path):
+    first = build_tracked_dataset(tmp_path / "d1", wells=("A01", "B01"), copies={}, with_images=True)
+    _block(first, "one")
+    _raw_plate(tmp_path / "d2", wells=("A01",))
+    plan = build_merge_plan(first.root, tmp_path / "d2", tmp_path / "dest")
+    logs: list[str] = []
+    concat_apply.execute_plan(plan, log=logs.append)
+    assert not (tmp_path / "dest" / "out" / "tracks").exists()
+    assert "tracking" not in _info(tmp_path / "dest")
+    assert [line for line in logs if "tracks not carried" in line] == [f"A01: {SENTENCE}", f"B01: {SENTENCE}"]
+
+
+def test_concatenate_in_place_removes_the_tracks_of_the_wells_it_changes_and_names_each_once(tmp_path):
+    first = build_tracked_dataset(tmp_path / "d1", wells=("A01", "B01"), copies={}, with_images=True)
+    wanted = _block(first, "one")
+    _raw_plate(tmp_path / "d2", wells=("A01",))
+    plan = build_append_plan(first.root, tmp_path / "d2")
+    logs: list[str] = []
+    append_in_place(plan, logs.append)
+    assert [line for line in logs if "tracks not carried" in line] == [f"A01: {SENTENCE}"]
+    assert sorted(_tracks(first.out_dir)) == sorted(n for n in _files_of("B01") if "edits" not in n and "exchange" not in n)
+    # B01 was not touched and still has a record, so the block stays, unchanged
+    assert _info(first.root)["tracking"] == wanted
+
+
+def test_concatenate_in_place_drops_the_block_with_the_last_track_record(tmp_path):
+    first = build_tracked_dataset(tmp_path / "d1", wells=("A01",), copies={}, with_images=True)
+    _block(first, "one")
+    _raw_plate(tmp_path / "d2", wells=("A01",))
+    append_in_place(build_append_plan(first.root, tmp_path / "d2"), lambda _m: None)
+    assert not (first.out_dir / "tracks").exists()
+    assert "tracking" not in _info(first.root)
+
+
+def test_concatenate_in_place_leaves_an_untracked_dataset_alone(tmp_path):
+    first = build_tracked_dataset(tmp_path / "d1", wells=("A01",), copies={}, untracked=("A01",), with_images=True)
+    before = (first.out_dir / "pipeline_info.json").read_bytes()
+    _raw_plate(tmp_path / "d2", wells=("A01",))
+    logs: list[str] = []
+    append_in_place(build_append_plan(first.root, tmp_path / "d2"), logs.append)
+    assert (first.out_dir / "pipeline_info.json").read_bytes() == before
+    assert not [line for line in logs if "tracks" in line.lower()]

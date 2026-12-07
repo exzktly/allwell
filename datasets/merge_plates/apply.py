@@ -31,7 +31,13 @@ from datasets.core.dataset_paths import dataset_wells, split_stem_well
 from datasets.core.inclusion_carry import InclusionSource, carry_inclusion
 from datasets.core.nanowell_anchors_carry import AnchorSource, carry_anchors
 from datasets.core.nanowell_tables import carry_nanowell_tables
-from datasets.core.track_files import carry_track_files
+from datasets.core.track_files import (
+    carry_track_files,
+    orphan_track_wells,
+    renamed_exchange_wells,
+    tracking_block_of,
+    with_tracking_block,
+)
 from util.csv_gz import csv_stem, is_gz_csv_name, open_csv_text
 from datasets.core.containers import (
     FILENAME_COLUMN,
@@ -384,6 +390,33 @@ def _verify(plan: PlateMergePlan, row_counts: dict[str, int], mismatches: dict[s
         )
 
 
+def _carry_plate_tracks(plan: PlateMergePlan, emit) -> dict | None:
+    """Carry each plate's cell tracks with their wells, renamed as the wells are; the ``tracking`` block to keep.
+
+    The digests still match after a rename because member names are not hashed. An exchange archive names its well
+    in its metadata, so it stays behind for a renamed well and the log says so once for the plate. The output's
+    ``tracking`` block is the first plate's, in plate order, that had a tracked well carried; none when neither did.
+    """
+    block = None
+    for label, source, well_map in (
+            ("dataset 1", plan.ds1, {well: well for well in dataset_wells(plan.ds1)}),
+            ("dataset 2", plan.ds2, {well: plan.well_map.get(well, well) for well in dataset_wells(plan.ds2)})):
+        orphans = orphan_track_wells(source.out_dir, well_map)
+        if orphans:
+            emit(f"Track files for {len(orphans)} well(s) that {label} does not hold were not carried: "
+                 f"{', '.join(orphans)}.")
+        carried = carry_track_files(source.out_dir, plan.dest.out_dir, well_map)
+        if carried:
+            emit(f"Carried cell tracks for {len(carried)} well(s).")
+            if block is None:
+                block = tracking_block_of(source.out_dir)
+        left = renamed_exchange_wells(source.out_dir, well_map)
+        if left:
+            emit(f"The exchange files of {len(left)} renamed well(s) were not carried; "
+                 "export them again from the Tracking page.")
+    return block
+
+
 def execute_plan(
     plan: PlateMergePlan,
     log: Callable[[str], None] | None = None,
@@ -519,12 +552,7 @@ def execute_plan(
     if nanowell_rows:
         emit(f"Carried the nanowell tables of {len(nanowell_rows)} well(s) "
              f"({sum(nanowell_rows.values()):,} site rows).")
-    # Cell tracks follow their wells, renamed with them; the digests still match because member names are not hashed.
-    for source, well_map in ((plan.ds1, {well: well for well in dataset_wells(plan.ds1)}),
-                             (plan.ds2, {well: plan.well_map.get(well, well) for well in dataset_wells(plan.ds2)})):
-        tracked = carry_track_files(source.out_dir, plan.dest.out_dir, well_map)
-        if tracked:
-            emit(f"Carried cell tracks for {len(tracked)} well(s).")
+    tracking_block = _carry_plate_tracks(plan, emit)
     if acquisition is not None:
         validation = validate_against_archives(
             plan.dest.root, acquisition, schema=":".join(plan.schema.fields), sep=plan.schema.sep)
@@ -538,7 +566,8 @@ def execute_plan(
     except ValueError as exc:
         raise MergePlatesError(str(exc)) from exc
 
-    write_json_atomic(plan.dest.out_dir / "pipeline_info.json", plan.merged_info)
+    write_json_atomic(plan.dest.out_dir / "pipeline_info.json",
+                      with_tracking_block(plan.merged_info, tracking_block))
     marker_path.unlink(missing_ok=True)
     emit("Wrote merged pipeline_info.json.")
     record_derivation(plan.dest, tool="merge_plates", sources=(plan.ds1, plan.ds2),

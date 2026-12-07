@@ -1274,7 +1274,7 @@ reason, here and at the site).
 | B8 | `python -m pipeline.tracking`: the command line for one well, its exit codes and its progress lines | todo | |
 | C7 | `derive_track_columns`: every derived column, `step_px` included, from the stored link and corrected position | done | `tests/test_track_tables.py`: `test_named_cells_get_their_exact_track_ids`, `test_changing_one_link_changes_the_ids_on_both_sides`, `test_step_px_is_the_distance_to_the_predecessor`, `test_the_result_does_not_depend_on_row_order`, `test_spans_movie_uses_the_record_s_timepoints_when_given`, `test_four_hundred_thousand_cells_derive_in_bounded_time`, and one test per `TrackFormatError` case. Break-it edits watched failing: numbering from 1 per field (`test_named_cells_get_their_exact_track_ids`: `assert 1 == 8`, and the 400,000-cell track count), resolving the predecessor without its timepoint (`assert 3 == 1` on `(10, T2, 1)`), ordering fields numerically (the `"10"`/`"9"` ids swap: `assert 3 == 1`) |
 | C1 | `<WELL>_links.csv.gz`: columns of §5.3, atomic write, exact round trip | todo | |
-| C9 | `corrected_row_px` / `corrected_col_px`: the raw centroid plus the field's cumulative drift | todo | |
+| C9 | `corrected_row_px` / `corrected_col_px`: the raw centroid plus the field's cumulative drift | done | `tests/test_track_tables.py`: `test_corrected_is_raw_plus_cumulative_drift`, `test_drift_is_cumulative_not_per_frame`, `test_a_cell_with_no_centroid_is_named`, `test_a_cell_with_no_drift_entry_is_named`, `test_positions_are_rounded_and_follow_the_link_table_s_row_order`. Break-it edits watched failing: subtracting the drift (`[10.0, 7.0, 4.0] == [10.0, 13.0, 16.0]`), ignoring it (`[10.0, 10.0, 10.0] == [10.0, 13.0, 16.0]`) |
 | C8 | `<WELL>_tracks.csv.gz`, the per-track table, from the same module | todo | columns in §5.9; prototype §3 |
 | C10 | `<WELL>_record.json`: per-field status, drift, grid, counts, provenance; written last | todo | |
 | C2 | The key: a per-field digest of `timepoint:CRC-32:size` from the zip directory, no member name, plus the provenance; registered as a reuse decision | todo | |
@@ -1486,7 +1486,7 @@ find each symbol by name.
                      open("_Docs/Markdowns/CELL_TRACKING_TRACKER.md").read(),
                      re.M)
    c = collections.Counter(rows)
-   print(f"Derived from the rows of §6: 77 rows, 74 `todo`, 0 `doing`, 3 `done`,
+   print(f"Derived from the rows of §6: 77 rows, 73 `todo`, 0 `doing`, 4 `done`,
 0 `declined`.")
    EOF
    ```
@@ -8015,5 +8015,5 @@ made, so L9 rests on reading the spec.
 
 ## Counts
 
-Derived from the rows of §6: 77 rows, 74 `todo`, 0 `doing`, 3 `done`,
+Derived from the rows of §6: 77 rows, 73 `todo`, 0 `doing`, 4 `done`,
 0 `declined`.

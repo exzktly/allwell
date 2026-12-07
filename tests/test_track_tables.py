@@ -297,3 +297,76 @@ def test_four_hundred_thousand_cells_derive_in_bounded_time():
     assert int(out.generation.max()) == 1
     # Each division ends its mother's track at T9 and starts two daughters.
     assert out.track_id.nunique() == n_chains + 2 * len(parents)
+
+
+# --- C9: add_positions -------------------------------------------------------------------------------------
+
+
+def _one_cell_over_three_timepoints():
+    """One cell at raw (10, 20) at T1..T3, each linked to the one before; the drift is what moves it."""
+    cells = [
+        ("001", "T1", 1, None, None, 0.0, 0.0),
+        ("001", "T2", 1, "T1", 1, 0.0, 0.0),
+        ("001", "T3", 1, "T2", 1, 0.0, 0.0),
+    ]
+    links = make_links(cells)[["fov", "timepoint", "nucleus_id", "prev_timepoint", "prev_nucleus_id"]]
+    centroids = pd.DataFrame(
+        {
+            "fov": ["001"] * 3,
+            "timepoint": ["T1", "T2", "T3"],
+            "nucleus_id": [1, 1, 1],
+            "row": [10.0] * 3,
+            "col": [20.0] * 3,
+        }
+    )
+    return links, centroids
+
+
+def test_corrected_is_raw_plus_cumulative_drift():
+    links, centroids = _one_cell_over_three_timepoints()
+    drift = {"001": {"T1": [0, 0], "T2": [3, -1], "T3": [6, -2]}}
+    out = tt.add_positions(links, centroids, drift)
+    assert list(out.corrected_row_px) == [10.0, 13.0, 16.0]
+    assert list(out.corrected_col_px) == [20.0, 19.0, 18.0]
+    assert "step_px" not in out.columns  # that is derive_track_columns' column
+    steps = tt.derive_track_columns(out, WELL_TIMEPOINTS).step_px
+    assert pd.isna(steps.iloc[0]) and list(steps.iloc[1:]) == [3.162, 3.162]
+
+    still = {"001": {"T1": [0, 0], "T2": [0, 0], "T3": [0, 0]}}
+    steps = tt.derive_track_columns(tt.add_positions(links, centroids, still), WELL_TIMEPOINTS).step_px
+    assert pd.isna(steps.iloc[0]) and list(steps.iloc[1:]) == [0.0, 0.0]
+
+
+def test_drift_is_cumulative_not_per_frame():
+    links, centroids = _one_cell_over_three_timepoints()
+    drift = {"001": {"T1": [0, 0], "T2": [3, -1], "T3": [6, -2]}}
+    out = tt.add_positions(links, centroids, drift)
+    third = (out.corrected_row_px.iloc[2], out.corrected_col_px.iloc[2])
+    assert third == (16.0, 18.0)  # read as per-frame increments it would be (19.0, 17.0)
+
+
+def test_positions_are_rounded_and_follow_the_link_table_s_row_order():
+    links, centroids = _one_cell_over_three_timepoints()
+    links = links.iloc[::-1].reset_index(drop=True)  # T3, T2, T1
+    centroids = centroids.assign(row=[10.12345, 11.0, 12.0], col=[20.0, 21.0, 22.0])
+    out = tt.add_positions(links, centroids, {"001": {"T1": [0, 0], "T2": [0, 0], "T3": [0, 0]}})
+    assert list(out.timepoint) == ["T3", "T2", "T1"]
+    assert list(out.corrected_row_px) == [12.0, 11.0, 10.123]
+
+
+def test_a_cell_with_no_centroid_is_named():
+    links, centroids = _one_cell_over_three_timepoints()
+    drift = {"001": {"T1": [0, 0], "T2": [0, 0], "T3": [0, 0]}}
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.add_positions(links, centroids[centroids.timepoint != "T2"], drift)
+    assert "('001', 'T2', 1)" in str(err.value)
+
+
+def test_a_cell_with_no_drift_entry_is_named():
+    links, centroids = _one_cell_over_three_timepoints()
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.add_positions(links, centroids, {"001": {"T1": [0, 0], "T3": [0, 0]}})
+    assert "('001', 'T2', 1)" in str(err.value)
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.add_positions(links, centroids, {"002": {"T1": [0, 0], "T2": [0, 0], "T3": [0, 0]}})
+    assert "('001', 'T1', 1)" in str(err.value)

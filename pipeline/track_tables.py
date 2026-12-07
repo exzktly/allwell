@@ -31,6 +31,7 @@ __all__ = [
     "TrackFormatError",
     "TrackFormatTooNew",
     "TrackingRefused",
+    "add_positions",
     "cell_text",
     "derive_track_columns",
 ]
@@ -340,3 +341,72 @@ def derive_track_columns(
     out["spans_movie"] = pd.array(spans[track_id], dtype="boolean")
     out["step_px"] = np.round(step, _POSITION_DECIMALS)
     return out[list(LINK_COLUMNS)]
+
+
+def add_positions(
+    links: pd.DataFrame,
+    centroids: pd.DataFrame,
+    drift: Mapping[str, Mapping[str, Sequence[float]]],
+) -> pd.DataFrame:
+    """*links* with ``corrected_row_px`` / ``corrected_col_px``: the raw centroid plus the field's cumulative drift.
+
+    *links* holds the key columns and the two link columns. *centroids* has ``fov, timepoint, nucleus_id, row,
+    col``: the **raw** centroid of each mask in image pixels, which is what the per-cell CSV's
+    ``shape_centroid_row`` / ``shape_centroid_col`` hold. *drift* maps a field to a map from timepoint token to
+    ``[row, col]``, the field's **cumulative** drift at that timepoint (``corrected = raw + drift``), which is the
+    shape of the record's ``fields[fov]["drift"]``. A field with drift correction off has ``[0, 0]`` for every
+    timepoint, written by the step.
+
+    The positions are joined by a merge, not looked up per row, and rounded to 3 decimals. No ``step_px`` is
+    written: that is :func:`derive_track_columns`'. Raises :class:`TrackFormatError` naming the first cell with no
+    centroid, or whose field and timepoint have no drift entry.
+    """
+    missing_cols = [c for c in LINK_KEY_COLUMNS + ("prev_timepoint", "prev_nucleus_id") if c not in links.columns]
+    if missing_cols:
+        raise TrackFormatError(f"the link table has no column {', '.join(missing_cols)}")
+    missing_cols = [c for c in LINK_KEY_COLUMNS + ("row", "col") if c not in centroids.columns]
+    if missing_cols:
+        raise TrackFormatError(f"the centroid table has no column {', '.join(missing_cols)}")
+
+    out = links.drop(columns=[c for c in ("corrected_row_px", "corrected_col_px") if c in links.columns]).copy()
+    out = out.reset_index(drop=True)
+    keys = pd.DataFrame(
+        {
+            "fov": out["fov"].astype("string"),
+            "timepoint": out["timepoint"].astype("string"),
+            "nucleus_id": out["nucleus_id"].astype("Int64"),
+        }
+    )
+    centre = pd.DataFrame(
+        {
+            "fov": centroids["fov"].astype("string"),
+            "timepoint": centroids["timepoint"].astype("string"),
+            "nucleus_id": centroids["nucleus_id"].astype("Int64"),
+            "__row": centroids["row"].astype("float64"),
+            "__col": centroids["col"].astype("float64"),
+        }
+    ).drop_duplicates(subset=list(LINK_KEY_COLUMNS), keep="first")
+    # One row per (field, timepoint): a loop over those, never over the cells.
+    shifts = pd.DataFrame(
+        [
+            (str(fov), str(tp), float(rc[0]), float(rc[1]))
+            for fov, per_timepoint in drift.items()
+            for tp, rc in per_timepoint.items()
+        ],
+        columns=["fov", "timepoint", "__drift_row", "__drift_col"],
+    ).astype({"fov": "string", "timepoint": "string"})
+
+    joined = keys.merge(centre, on=list(LINK_KEY_COLUMNS), how="left")
+    no_centroid = joined["__row"].isna().to_numpy()
+    if no_centroid.any():
+        first = int(np.flatnonzero(no_centroid)[0])
+        raise TrackFormatError(f"cell {_cell_at(keys, first)} has no centroid")
+    joined = joined.merge(shifts, on=["fov", "timepoint"], how="left")
+    no_drift = joined["__drift_row"].isna().to_numpy()
+    if no_drift.any():
+        first = int(np.flatnonzero(no_drift)[0])
+        raise TrackFormatError(f"cell {_cell_at(keys, first)} has no drift entry for its field and timepoint")
+
+    out["corrected_row_px"] = (joined["__row"] + joined["__drift_row"]).round(_POSITION_DECIMALS).to_numpy()
+    out["corrected_col_px"] = (joined["__col"] + joined["__drift_col"]).round(_POSITION_DECIMALS).to_numpy()
+    return out

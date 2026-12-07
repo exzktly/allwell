@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 import tifffile
 
+from pipeline import track_tables as tt
 from pipeline import tracking as trk
 
 SCHEMA = "experiment:channel:well:fov:timepoint"
@@ -1439,3 +1440,59 @@ def test_an_edge_naming_a_cell_with_no_centroid_is_refused_with_the_cell():
     cells = centroids_at({(0, 1): 95.0})
     with pytest.raises(ValueError, match=r"\(t=1, id=9\).*no centroid"):
         trk.stitch([edges([(0, 1, 1, 9, 0.5)]), edges([])], cells, two_tiles())
+
+
+def spread_cells(n: int, shape=(2048, 2048)) -> pd.DataFrame:
+    """*n* cells in frame 0, spread over the field with no two alike."""
+    i = np.arange(n)
+    return centroid_table(np.column_stack([(i * 37 + 11) % shape[0], (i * 53 + 7) % shape[1]]).astype(float))
+
+
+def test_the_default_threshold_is_the_tracking_constant():
+    n = tt.TILE_MAX_CELLS
+    assert trk.plan_tiles(spread_cells(n), (2048, 2048)) is None
+    plan = trk.plan_tiles(spread_cells(n + 1), (2048, 2048))
+    assert plan is not None and (plan.rows, plan.cols) == (1, 2)
+
+
+@pytest.mark.parametrize("tall", [False, True])
+def test_a_cell_on_a_window_s_upper_edge_is_not_in_it(tall):
+    # tile 0's window ends at 264 along the long side (core 200 plus the 64 px overlap): a cell at 264.0 is outside
+    points = [(50, 10), (50, 20), (50, 30), (50, 264.0)]
+    shape = (200, 400)
+    if tall:
+        points = [(c, r) for r, c in points]
+        shape = (400, 200)
+    plan = trk.plan_tiles(centroid_table(points), shape, max_cells=3)
+    assert (plan.rows, plan.cols) == ((2, 1) if tall else (1, 2))
+    assert plan.window(0) == ((0, 264, 0, 200) if tall else (0, 200, 0, 264))
+
+
+def test_a_core_of_exactly_twice_the_overlap_is_accepted():
+    # 128 px high, overlap 64: the single row of a 1 x 2 grid is a core of exactly 2 * 64
+    cells = centroid_table([(5 + 118 * (i % 5) / 4, 2000 * i / 500) for i in range(500)])
+    assert trk.overlap_px(cells) == 64
+    plan = trk.plan_tiles(cells, (128, 2000), max_cells=400)
+    assert (plan.rows, plan.cols) == (1, 2)
+    # one pixel less and the same field is refused
+    with pytest.raises(trk.FieldSkipped, match="too dense to tile: a 1 × 1 grid"):
+        trk.plan_tiles(cells, (127, 2000), max_cells=400)
+
+
+def test_stitch_refuses_a_tile_list_that_does_not_match_the_plan():
+    cells = centroids_at({(0, 1): 95.0, (1, 1): 96.0})
+    plan = trk._make_plan(1, 3, 20, (100, 300))
+    one = edges([(0, 1, 1, 1, 0.5)])
+    with pytest.raises(ValueError, match=r"1 edge tables for a 1 × 3 plan of 3 tiles"):
+        trk.stitch([one], cells, plan)
+    with pytest.raises(ValueError, match=r"4 edge tables for a 1 × 3 plan of 3 tiles"):
+        trk.stitch([one, one, one, one], cells, plan)
+    table, _ = trk.stitch([one, edges([]), edges([])], cells, plan)
+    assert rows_of(table) == [(0, 1, 1, 1, 0.5)]
+
+
+def test_a_link_one_tile_lists_twice_is_one_link_and_no_conflict():
+    cells = centroids_at({(0, 1): 95.0, (1, 1): 96.0})
+    twice = edges([(0, 1, 1, 1, 0.5), (0, 1, 1, 1, 0.5)])
+    table, conflicts = trk.stitch([twice, edges([])], cells, two_tiles())
+    assert conflicts == 0 and rows_of(table) == [(0, 1, 1, 1, 0.5)]

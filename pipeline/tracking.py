@@ -677,15 +677,18 @@ def _next_grid(a: int, b: int) -> tuple[int, int]:
     return (a, b + 1) if a == b else (a + 1, b)
 
 
+def _in_window(cells: pd.DataFrame, plan: TilePlan, index: int) -> np.ndarray:
+    """Which rows of a centroid table lie in tile *index*'s window (half-open on every side)."""
+    row0, row1, col0, col1 = plan.window(index)
+    return ((cells["row"] >= row0) & (cells["row"] < row1) & (cells["col"] >= col0) & (cells["col"] < col1)).to_numpy()
+
+
 def _busiest_window(centroids: pd.DataFrame, plan: TilePlan) -> int:
     """The most cells any one frame has in any one tile's window."""
     t = centroids["t"].to_numpy()
-    rows = centroids["row"].to_numpy()
-    cols = centroids["col"].to_numpy()
     busiest = 0
     for index in range(plan.rows * plan.cols):
-        row0, row1, col0, col1 = plan.window(index)
-        inside = (rows >= row0) & (rows < row1) & (cols >= col0) & (cols < col1)
+        inside = _in_window(centroids, plan, index)
         if inside.any():
             busiest = max(busiest, int(np.bincount(t[inside]).max()))
     return busiest
@@ -737,9 +740,7 @@ def tile_labels(labels: np.ndarray, centroids: pd.DataFrame, plan: TilePlan, ind
     """
     row0, row1, col0, col1 = plan.window(index)
     crop = np.array(labels[:, row0:row1, col0:col1], copy=True)
-    inside = centroids[
-        (centroids["row"] >= row0) & (centroids["row"] < row1) & (centroids["col"] >= col0) & (centroids["col"] < col1)
-    ]
+    inside = centroids[_in_window(centroids, plan, index)]
     kept = inside.groupby("t")["nucleus_id"]
     for t in range(crop.shape[0]):
         frame = crop[t]
@@ -788,6 +789,11 @@ def stitch(
     tile index. A cell with two *children* is a division and is untouched. The table is sorted by ``t_next``,
     ``id_next``.
     """
+    if len(tile_edges) != plan.rows * plan.cols:
+        raise ValueError(
+            f"stitch was given {len(tile_edges)} edge tables for a {plan.rows} × {plan.cols} plan of "
+            f"{plan.rows * plan.cols} tiles; there must be one per tile, in tile order"
+        )
     kept: list[pd.DataFrame] = []
     for k, table in enumerate(tile_edges):
         if len(table) == 0:
@@ -795,6 +801,7 @@ def stitch(
         table = table[list(EDGE_COLUMNS)].astype(
             {"t_prev": np.int64, "id_prev": np.int64, "t_next": np.int64, "id_next": np.int64, "weight": np.float64}
         )
+        table = table.drop_duplicates()  # a link a tile lists twice is one link, not two parents
         mine = table[_owners_of(table, centroids, plan, "prev") == k].copy()
         if len(mine) == 0:
             continue

@@ -1514,7 +1514,9 @@ build follows them unless the user says otherwise:
   folders are there, the walk finished, none holds the frame), and otherwise shows "The images for <WELL> could not be read just
   now; they are read again on the next visit." and keeps nothing; the relatives' cards do the same. The alternative is the
   spec's reading, one sentence and one cache for every `None`, which pins a share that dropped for the session and names it a
-  missing image. The mask loader is not covered: a mask that will not decode is still shown as no outline and kept.
+  missing image. The mask is covered the same way: `frame_load.load_mask_array` takes the same optional `decode_errors` set, and a mask that was
+  found and would not decode leaves the frame's picture drawn without an outline, says "The cell's outline could not be read just now." in
+  the note under the filmstrip while that frame is on show, and is not kept; a mask the folders do not hold stays kept and says nothing.
 - **One bad frame no longer fails its batch (K4).** The spec has a batch as one job; a frame that raised used to fail all eight of
   its batch. `load_frames` now catches per frame, so the others paint and are cached and only the bad one shows "The frame could
   not be read (<message>)." and is not cached. A job that raises outside a frame still fails its whole batch the old way.

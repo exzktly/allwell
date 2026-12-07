@@ -1194,6 +1194,9 @@ class TrackViewer(QWidget):
             loaded = sum(1 for i in self._loaded if self._frames[i] is not None)
             if loaded < total:
                 lines.append(f"Loading frames: {loaded} of {total}. The frame on show loads first, then its neighbours.")
+        shown = self._loaded.get(self._pos)
+        if shown is not None and shown.crop is not None and shown.problem:   # an image whose outline would not decode
+            lines.append(shown.problem)
         gaps = [self._timepoints[i] for i in self._gaps()]
         if gaps:
             joined = ", ".join(gaps)
@@ -1211,6 +1214,7 @@ class TrackViewer(QWidget):
 
     def _show_frame(self) -> None:
         """The frame under the scrubber: its picture, or the sentence that stands in for it."""
+        self._update_note()                               # the note names a problem of the frame now on show
         if not self._frames or not 0 <= self._pos < len(self._frames):
             return
         tp, frame = self._timepoints[self._pos], self._frames[self._pos]

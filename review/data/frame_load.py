@@ -600,8 +600,11 @@ def nanowell_frame_of(cache: dict, well: str, token: str, tp) -> _nanowell_image
     return cache.get(("nanowell-frame-of",) + _frame_key(well, token, tp))
 
 
-def load_mask_array(ctx, cache, well, tp, fov) -> np.ndarray | None:
+def load_mask_array(ctx, cache, well, tp, fov, decode_errors: set | None = None) -> np.ndarray | None:
     """Return the int32 segmentation mask for (well, tp, fov), or None.
+
+    A caller that must tell "there is no mask" from "the mask would not decode" passes *decode_errors*, which gets
+    ``(well, tp, fov)`` when a mask that was found failed to decode.
 
     The mask dict is populated as a side effect of any prior ``load_frame_array``
     call for the same well, so this will usually hit the cache immediately.
@@ -641,4 +644,6 @@ def load_mask_array(ctx, cache, well, tp, fov) -> np.ndarray | None:
         # A corrupt mask must not silently render as "no overlay" — that reads
         # as a clean QC/segmentation view (audit E15). Leave a breadcrumb.
         logger.debug("frame_load: failed to load mask %r: no overlay", ref, exc_info=True)
+        if decode_errors is not None:
+            decode_errors.add((well, str(tp), str(fov)))
         return None

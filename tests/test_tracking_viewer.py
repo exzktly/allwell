@@ -1535,3 +1535,39 @@ def test_a_batch_that_fails_leaves_what_earlier_batches_cached_alone(qtbot, tmp_
     assert len(viewer._lru) == 8
     worker[1][2]("disk on fire")                                                 # the last four fail
     assert viewer.loaded_count() == 12 and len(viewer._lru) == 8
+
+
+def test_a_mask_that_would_not_decode_keeps_the_image_says_so_and_is_not_cached_while_an_absent_mask_is(
+        qtbot, tmp_path, worker, monkeypatch):
+    from review.data import frame_load, image_discovery
+
+    sentence = "The cell's outline could not be read just now."
+    real = image_discovery.open_imgref_as_array
+    calls = {"n": 0}
+
+    def mask_corrupt(*a, **k):
+        calls["n"] += 1
+        if calls["n"] % 2 == 0:                                                  # a frame's image, then its mask
+            raise ValueError("truncated mask")
+        return real(*a, **k)
+
+    monkeypatch.setattr(image_discovery, "open_imgref_as_array", mask_corrupt)
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus_viewer(ctx, 6)
+    _deliver_last(worker)
+    assert viewer._loaded[0].crop is not None and viewer._loaded[0].mask_crop is None     # the picture is still drawn
+    assert viewer.note_text() == sentence and len(viewer._lru) == 0
+    monkeypatch.setattr(image_discovery, "open_imgref_as_array", real)
+    viewer = _revisit(ctx, viewer, 6)
+    _deliver_last(worker)
+    assert viewer._loaded[0].mask_crop is not None and viewer.note_text() == "" and len(viewer._lru) == 4
+
+    monkeypatch.setattr(frame_load, "load_mask_array", lambda *a, **k: None)     # a mask the folders do not hold at all
+    viewer = _revisit(ctx, viewer, 6)
+    viewer._lru.clear()
+    viewer = _revisit(ctx, viewer, 6)
+    _deliver_last(worker)
+    assert viewer._loaded[0].mask_crop is None and viewer.note_text() == "" and len(viewer._lru) == 4
+    jobs = len(worker)
+    viewer = _revisit(ctx, viewer, 6)
+    assert len(worker) == jobs and viewer.loaded_count() == 4

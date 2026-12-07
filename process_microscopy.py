@@ -75,6 +75,8 @@ from util.dir_scan import files_in
 from util.schema import (
     DEFAULT_SCHEMA,
     DEFAULT_SEP,
+    channel_slot,
+    is_nuclear_filename,
     parse_schema,
     validate_schema,
 )
@@ -1291,20 +1293,10 @@ def process_image_group(
 _GROUP_IMAGE_EXTS = set(GROUP_IMAGE_EXTS)
 
 
-def _grouping_channel_idx(schema: list[str]) -> int | None:
-    """The schema's ``channel`` slot index, or None for substring-fallback mode."""
-    return schema.index("channel") if "channel" in schema else None
-
-
-def _is_nuclear_filename(
-    name: str, stem: str, nuclear_token: str, channel_idx: int | None, sep: str,
-) -> bool:
-    """Whether *name* is a nuclear file (audit A1) — schema ``channel`` slot, or
-    substring fallback. Shared so dir + zip scanners classify identically."""
-    if channel_idx is not None:
-        parts = stem.split(sep)
-        return channel_idx < len(parts) and parts[channel_idx] == nuclear_token
-    return nuclear_token in name
+# The two classifiers live in util.schema so the tracking step, which may not import this module, asks the same
+# question; these names stay for the positional calls below.
+_grouping_channel_idx = channel_slot
+_is_nuclear_filename = is_nuclear_filename
 
 
 def _derive_fluor_filename(

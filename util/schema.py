@@ -78,3 +78,19 @@ def validate_schema(schema: list[str],
                 f'(found {count}).'
             )
     return errors
+
+
+def channel_slot(schema: list[str]) -> int | None:
+    """The schema's ``channel`` slot index, or None for substring-fallback mode."""
+    return schema.index("channel") if "channel" in schema else None
+
+
+def is_nuclear_filename(
+    name: str, stem: str, nuclear_token: str, channel_idx: int | None, sep: str,
+) -> bool:
+    """Whether *name* is a nuclear file (audit A1) — schema ``channel`` slot, or
+    substring fallback. Shared so dir + zip scanners classify identically."""
+    if channel_idx is not None:
+        parts = stem.split(sep)
+        return channel_idx < len(parts) and parts[channel_idx] == nuclear_token
+    return nuclear_token in name

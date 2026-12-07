@@ -158,6 +158,9 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # under out/tracks/ and the key that says whether they are current. The tracking step runs on the host and
     # writes through it, so the host needs the module beside pipeline/tracking.py.
     "pipeline/track_tables.py",
+    # The tracking step itself: reads a well's label and raw stacks, corrects drift and links. The pipeline starts
+    # it as `python -m pipeline.tracking` on the host.
+    "pipeline/tracking.py",
     "pipeline/auto_threshold.py",
     # The post-run pass over that sampler: which estimator this run's
     # arguments call for, and the merge into pipeline_info.json.

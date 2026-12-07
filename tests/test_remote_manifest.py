@@ -275,5 +275,6 @@ def test_the_tracking_modules_are_sent():
     manifest = set(_REQUIRED_REMOTE_FILES)
     expected = {
         "pipeline/track_tables.py",
+        "pipeline/tracking.py",
     }
     assert expected <= manifest, sorted(expected - manifest)

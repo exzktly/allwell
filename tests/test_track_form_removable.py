@@ -8,14 +8,12 @@ stand-in for a profile without Tracking and for deleted files; and the real ``An
 fresh interpreter, opens, collects a run spec for a remote target and builds an argument list with no ``--track``
 flag.
 
-The real section (row E1) is not written when this file lands, so the signatures are held against the reference
-class below, which transcribes the tracker's section 5.11 point 5; once ``analyze/tracking_section.py`` exists the
-real class is held to the same signatures too.
+The signatures are held against the reference class below, which transcribes the tracker's section 5.11 point 5; the
+real section (``analyze/tracking_section.py``) is held to the same ones.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import inspect
 import os
 import subprocess
@@ -24,6 +22,7 @@ import textwrap
 
 import pytest
 
+import analyze as analyze_package
 from analyze import tracking_hook
 from tests._repo_scan import REPO_ROOT
 
@@ -53,9 +52,7 @@ def test_the_stand_in_offers_what_the_form_calls_with_the_real_signatures(name):
 
 
 @pytest.mark.parametrize("name", _INTERFACE)
-def test_the_real_section_keeps_the_same_signatures_once_it_exists(name):
-    if importlib.util.find_spec("analyze.tracking_section") is None:
-        pytest.skip("analyze/tracking_section.py is row E1; the reference class above holds the shape until then")
+def test_the_real_section_keeps_the_same_signatures(name):
     from analyze.tracking_section import AnalyzeTrackingSectionMixin
 
     assert _shape(AnalyzeTrackingSectionMixin, name) == _shape(_ReferenceSection, name)
@@ -118,23 +115,59 @@ def test_the_scan_sees_an_import_of_the_section():
 ])
 def test_the_hook_picks_the_section_by_profile_and_presence(monkeypatch, profile, blocked, expected):
     monkeypatch.setenv("ALLWELL_PROFILE", profile)
-    if importlib.util.find_spec("analyze.tracking_section") is None and not blocked:
-        # Row E1 has not written the module: stand one in under its name, so the hook has something to find.
-        import types
-
-        fake = types.ModuleType("analyze.tracking_section")
-        fake.AnalyzeTrackingSectionMixin = type("AnalyzeTrackingSectionMixin", (), {})
-        monkeypatch.setitem(sys.modules, "analyze.tracking_section", fake)
     if blocked:
-        class _Blocker:
-            def find_spec(self, name, path=None, target=None):
-                if name == "analyze.tracking_section":
-                    raise ModuleNotFoundError(f"blocked (simulated deletion): {name}")
-                return None
-
-        monkeypatch.delitem(sys.modules, "analyze.tracking_section", raising=False)
-        monkeypatch.setattr(sys, "meta_path", [_Blocker(), *sys.meta_path])
+        _block(monkeypatch, "analyze.tracking_section")
     assert tracking_hook.tracking_section_mixin().__name__ == expected
+
+
+def _block(monkeypatch, module: str) -> None:
+    """Make importing *module* fail as it does when its file is gone: a ``ModuleNotFoundError`` that names it."""
+    class _Blocker:
+        def find_spec(self, name, path=None, target=None):
+            if name == module:
+                raise ModuleNotFoundError(f"blocked (simulated deletion): {name}", name=name)
+            return None
+
+    # The section and what it imports are re-imported fresh, so the block is what the import meets.
+    for loaded in ("analyze.tracking_section", "analyze.tracking_controls"):
+        monkeypatch.delitem(sys.modules, loaded, raising=False)
+        monkeypatch.delattr(analyze_package, loaded.rpartition(".")[2], raising=False)   # `from analyze import x`
+    monkeypatch.setattr(sys, "meta_path", [_Blocker(), *sys.meta_path])
+
+
+def test_a_module_the_section_needs_going_missing_is_not_read_as_no_section(monkeypatch):
+    """Only the section itself being absent is a deleted feature. The section imports ``analyze.tracking_controls``;
+    when that one is missing the import fails inside the section, and swallowing it would open a form that silently
+    lacks tracking in a build that ships it."""
+    monkeypatch.setenv("ALLWELL_PROFILE", "full")
+    _block(monkeypatch, "analyze.tracking_controls")
+    # `from analyze import tracking_controls` reports a missing submodule as an ImportError, which the hook never catches.
+    with pytest.raises(ImportError, match="tracking_controls"):
+        tracking_hook.tracking_section_mixin()
+
+
+def test_a_missing_third_party_package_inside_the_section_is_not_read_as_no_section(monkeypatch):
+    """The section's own body importing a package that is not installed is a broken build, not a deleted feature."""
+    import importlib.abc
+    import importlib.util
+
+    class _Loader(importlib.abc.Loader):
+        def create_module(self, spec):
+            return None
+
+        def exec_module(self, module):
+            import not_a_real_tracking_dependency  # noqa: F401
+
+    class _Finder:
+        def find_spec(self, name, path=None, target=None):
+            return importlib.util.spec_from_loader(name, _Loader()) if name == "analyze.tracking_section" else None
+
+    monkeypatch.setenv("ALLWELL_PROFILE", "full")
+    monkeypatch.delitem(sys.modules, "analyze.tracking_section", raising=False)
+    monkeypatch.setattr(sys, "meta_path", [_Finder(), *sys.meta_path])
+    with pytest.raises(ModuleNotFoundError) as raised:
+        tracking_hook.tracking_section_mixin()
+    assert raised.value.name == "not_a_real_tracking_dependency"
 
 
 _STRIPPED_FORM = textwrap.dedent("""
@@ -146,7 +179,7 @@ _STRIPPED_FORM = textwrap.dedent("""
     class Blocker:
         def find_spec(self, name, path=None, target=None):
             if any(name == m or name.startswith(m + ".") for m in REMOVED):
-                raise ModuleNotFoundError("deleted: " + name)
+                raise ModuleNotFoundError("deleted: " + name, name=name)
             return None
 
     sys.meta_path.insert(0, Blocker())

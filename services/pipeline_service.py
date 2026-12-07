@@ -49,6 +49,21 @@ def _emit_num_flag(args: list[str], opts: dict, key: str, flag: str, cast) -> No
     args += [flag, str(value)]
 
 
+def _emit_tracking_flags(args: list[str], opts: dict) -> None:
+    """Cell tracking: ``--track <mode>`` when the form chose one, with the model, ``--track_no_drift`` when drift
+    correction is off, and the frame interval when one is typed. An absent or blank ``track`` sends nothing, so an opts
+    dict from before tracking existed (or from a build without it) builds the argv it always did."""
+    mode = str(opts.get("track") or "").strip()
+    if not mode:
+        return
+    args += ["--track", mode, "--track_model", str(opts.get("track_model") or "general_2d")]
+    if opts.get("track_no_drift"):
+        args.append("--track_no_drift")
+    interval = str(opts.get("track_interval_min") or "").strip()
+    if interval:
+        args += ["--track_interval_min", interval]
+
+
 def _emit_nanowell_flags(args: list[str], opts: dict) -> None:
     """Nanowell mode: ``--nanowell_format`` when the section is on, and each of its numeric fields that is filled;
     a custom format's diameter and pitch, the array geometry when it is inferred, the folder to reuse tile registration
@@ -399,6 +414,7 @@ def build_pipeline_args(
     _emit_execution_flags(args, opts)
     _emit_stardist_threshold_flags(args, opts)
     _emit_nanowell_flags(args, opts)
+    _emit_tracking_flags(args, opts)
 
     return args
 

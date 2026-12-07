@@ -1,0 +1,75 @@
+"""The Analyze form's *Track cells* controls, as control specs on the typed state.
+
+The section's boxes are specs over five plain fields of ``AnalyzeFormState`` (``track_on``, ``track_mode``,
+``track_model``, ``track_drift`` and ``track_interval_min``, which stay in every build and are simply unused where the
+Tracking feature is absent). They are rendered into the rows ``analyze.tracking_section`` builds, and the form's binder
+keeps each on its state in both directions, so a run reads the state and a restore that sets a box from code reaches
+the state through the same change signal a click does.
+
+Tracking runs on a remote host and not in nanowell mode (rows D1 and E1 of the tracker), so every control of the section
+is greyed, with its reason, while the form is local or in nanowell mode; the four controls under the check are also
+greyed while it is unticked. The module ships with the Tracking feature (``profiles/full.toml``); the form reaches it
+only through ``analyze.tracking_hook``.
+"""
+
+from __future__ import annotations
+
+from analyze.form_controls import options, row_check, row_choice, row_text
+from ui.controls import spec as k
+from ui.controls.spec import ControlSpec
+
+#: The linking modes, as ``(value of --track, label)``: the first is the default.
+TRACK_MODES = (
+    ("greedy", "Greedy"),
+    ("greedy_nodiv", "Greedy, no divisions"),
+    ("ilp", "Optimised (ILP)"),
+)
+#: The models, as ``(value of --track_model, label)``: the first is the default.
+TRACK_MODELS = (
+    ("general_2d", "General 2D"),
+    ("ctc", "Cell Tracking Challenge"),
+)
+
+NO_REMOTE = "Tracking runs on a remote host"
+NANOWELL = "Nanowell runs are not tracked"
+TICK_FIRST = "Tick Track cells first"
+
+_TRACK = k.card("Track cells")
+
+
+def _unavailable(store) -> str | None:
+    """Why tracking cannot be used on this form now, or ``None``."""
+    if store.read("analyze.remote_name") is None:
+        return NO_REMOTE
+    if store.read("analyze.nanowell_on"):
+        return NANOWELL
+    return None
+
+
+def _off(store) -> str | None:
+    """Greyed while tracking is unavailable, and while it is not ticked, with the reason."""
+    reason = _unavailable(store)
+    if reason is not None:
+        return reason
+    return None if store.read("analyze.track_on") else TICK_FIRST
+
+
+TRACK_ON = row_check(
+    "analyze_track_on", "Track cells", "analyze.track_on", _TRACK, disabled=_unavailable,
+    tooltip="Link each cell to the same cell at the next timepoint, on the remote host, after a well is analysed.")
+LINKING = row_choice(
+    "analyze_track_mode", "Linking", "analyze.track_mode", _TRACK, options(TRACK_MODES), disabled=_off,
+    tooltip="Greedy links each cell to its best match and allows divisions. Greedy, no divisions never splits a "
+            "track. Optimised (ILP) solves the whole well at once, which is slower.")
+MODEL = row_choice(
+    "analyze_track_model", "Model", "analyze.track_model", _TRACK, options(TRACK_MODELS), disabled=_off,
+    tooltip="The pretrained model that scores how likely two cells in neighbouring timepoints are the same cell.")
+DRIFT = row_check(
+    "analyze_track_drift", "Correct stage drift", "analyze.track_drift", _TRACK, disabled=_off,
+    tooltip="Estimate the shift of the whole field between timepoints and remove it before linking.")
+INTERVAL = row_text(
+    "analyze_track_interval", "Frame interval (min)", "analyze.track_interval_min", _TRACK, width=70,
+    placeholder="from the data", disabled=_off,
+    tooltip="Minutes between timepoints. Blank takes it from the acquisition record, else the images' timestamps.")
+
+SPECS: tuple[ControlSpec, ...] = (TRACK_ON, LINKING, MODEL, DRIFT, INTERVAL)

@@ -8,7 +8,7 @@ state through the same change signal it always raised. The on-disk keys of a pre
 written from these values by the same code as before.
 
 Every card of the form is a set of control specs on these fields (``analyze.form_controls``, ``qc_controls``,
-``advanced_controls`` and, with the Nanowells feature, ``nanowell_controls``), except the footer's *Run on* pop-up and
+``advanced_controls`` and, with the Nanowells and Tracking features, ``nanowell_controls`` and ``tracking_controls``), except the footer's *Run on* pop-up and
 the *Presets* menu (see ``analyze.run_footer`` and ``analyze.presets``).
 """
 
@@ -120,6 +120,13 @@ class AnalyzeFormState:
     #: out. Decided when the section is built, once the method picker lists what the build offers.
     nanowell_available: bool = True
     nanowell: dict[str, Any] = field(default_factory=dict)
+    #: Tracking (``analyze.tracking_section``): the box, the linking mode, the model, drift correction and the frame
+    #: interval in minutes as typed. They stay in every build and are unused where the section is absent.
+    track_on: bool = False
+    track_mode: str = "greedy"
+    track_model: str = "general_2d"
+    track_drift: bool = True
+    track_interval_min: str = ""
     #: Run scope (``analyze.well_scope``) and storage (``analyze.storage_options``): the three well lists as typed, and the
     #: two storage boxes.
     only_wells: str = ""

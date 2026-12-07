@@ -89,6 +89,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin, A
         self._refresh_schema_preview()
         # Shown only for a nanowell plate (Plate type, in Channels).
         self._build_nanowell_section(parent)
+        self._build_tracking_section(parent)
         self._build_image_correction_section(parent)
         self._build_measurements_section(parent)
         self._build_auto_threshold_section(parent)
@@ -100,8 +101,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin, A
         self._form_binder.refresh()
         self._normalise_field_widths(parent)
         self._snapshot_form_defaults()
-        # The wheel scrolls the form rather than changing the field under the pointer — a filter on each of this
-        # form's dropdowns and number boxes, never one on the application (core/wheel_guard.py says why).
+        # The wheel scrolls the form, not the field under it: a filter on this form's own boxes (core/wheel_guard.py).
         from core import wheel_guard
         wheel_guard.keep_guarding(parent)
 
@@ -401,6 +401,6 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin, A
             cellpose_flow_threshold=self._form_state.cellpose_flow_threshold.strip(),
             cellpose_cellprob_threshold=self._form_state.cellpose_cellprob_threshold.strip(),
             cellpose_nuclei_channel=self._form_state.cellpose_nuclei_channel.strip(),
-            **self._nanowell_option_values(),
+            **self._nanowell_option_values(), **self._tracking_option_values(),
         )
         return opts

@@ -1,0 +1,107 @@
+"""The Analyze form's **Track cells** section: its widgets, its run options, its problems and its restore.
+
+The section ships with the Tracking feature; the form reaches it only through ``analyze.tracking_hook``, which offers
+:class:`AnalyzeTrackingSectionMixin` or a stand-in with the same four methods. The control specs are in
+``analyze.tracking_controls``; the argument list the options become is
+``services.pipeline_service._emit_tracking_flags``. The widgets land on the ``AnalyzeTab`` as ``self._track_*``.
+"""
+
+from __future__ import annotations
+
+import math
+
+from PySide6.QtWidgets import QLabel, QWidget
+
+from analyze import tracking_controls as tc
+
+SECTION_NOTE = ("Wells that are already analysed are not tracked; choose Redo it under If a well already has output "
+                "to track them.")
+
+NO_REMOTE_PROBLEM = "Tracking runs on a remote host. Choose a remote under Run on, or untick Track cells."
+NANOWELL_PROBLEM = "Nanowell runs are not tracked. Untick Track cells."
+INCREMENTAL_PROBLEM = ("A run that fills in what is missing is not tracked. Choose Redo it under If a well already "
+                       "has output, or untick Track cells.")
+INTERVAL_PROBLEM = "Frame interval (min) must be a number greater than 0, or blank."
+
+
+def _positive_number(text: str) -> bool:
+    """Whether *text* reads as a finite number greater than 0."""
+    try:
+        value = float(text)
+    except ValueError:
+        return False
+    return math.isfinite(value) and value > 0
+
+
+class AnalyzeTrackingSectionMixin:
+    """The Track cells section's builder and rules. Binds to the ``AnalyzeTab``."""
+
+    def _build_tracking_section(self, parent: QWidget) -> None:
+        sec = self._section(
+            parent, "Track cells",
+            info="Follow each cell through the timepoints of a well. Tracking runs on the remote host, after a well "
+                 "is analysed, and writes its tracks beside the well's other results.")
+        row = self._row(sec, "Track cells", tooltip=tc.TRACK_ON.tooltip)
+        self._track_on_cb = self._spec_control(row, tc.TRACK_ON)
+        row.layout().addStretch(1)
+        row = self._row(sec, "Linking", tooltip=tc.LINKING.tooltip)
+        self._track_mode_combo = self._spec_control(row, tc.LINKING)
+        row.layout().addStretch(1)
+        row = self._row(sec, "Model", tooltip=tc.MODEL.tooltip)
+        self._track_model_combo = self._spec_control(row, tc.MODEL)
+        row.layout().addStretch(1)
+        row = self._row(sec, "Correct stage drift", tooltip=tc.DRIFT.tooltip)
+        self._track_drift_cb = self._spec_control(row, tc.DRIFT)
+        row.layout().addStretch(1)
+        row = self._row(sec, "Frame interval (min)", tooltip=tc.INTERVAL.tooltip)
+        self._track_interval_edit = self._spec_entry(row, tc.INTERVAL)
+        row.layout().addStretch(1)
+        note = QLabel(SECTION_NOTE, sec)
+        note.setProperty("textRole", "help")
+        note.setWordWrap(True)
+        sec.layout().addWidget(note)
+
+    def _tracking_option_values(self) -> dict:
+        """The section's run options. ``track`` is the linking mode, or empty (tracking off) when the box is
+        unticked, the form is local or it is in nanowell mode."""
+        state = self._form_state
+        on = state.track_on and state.remote_name is not None and not state.nanowell_on
+        return {"track": state.track_mode if on else "", "track_model": state.track_model,
+                "track_no_drift": not state.track_drift, "track_interval_min": state.track_interval_min.strip()}
+
+    def _tracking_validation_error(self, *, check_input: bool, for_run: bool = True) -> str | None:
+        """What stops a tracked run before it starts, or ``None``. Read from the form's state, so a restored job or
+        preset that ticks tracking on a form that cannot track is reported."""
+        state = self._form_state
+        if not state.track_on:
+            return None
+        if state.remote_name is None:
+            return NO_REMOTE_PROBLEM
+        if state.nanowell_on:
+            return NANOWELL_PROBLEM
+        if state.existing_output == "incremental":
+            return INCREMENTAL_PROBLEM
+        interval = state.track_interval_min.strip()
+        if interval and not _positive_number(interval):
+            return INTERVAL_PROBLEM
+        return None
+
+    def _apply_tracking_settings(self, d: dict) -> None:
+        """Restore the section from argparse-style keys (a sidecar's ``execution_options``, or a job's ``opts``).
+
+        An absent ``track`` key leaves the section alone (the dataset predates tracking); an empty or ``None`` one
+        unticks it, and a known mode ticks it and sets the mode. The other three keys are applied when present."""
+        if "track" not in d or not hasattr(self, "_track_on_cb"):
+            return
+        index = self._track_mode_combo.findData(str(d.get("track") or "").strip())
+        self._track_on_cb.setChecked(index >= 0)
+        if index >= 0:
+            self._track_mode_combo.setCurrentIndex(index)
+        model_index = self._track_model_combo.findData(str(d.get("track_model") or "").strip())
+        if model_index >= 0:
+            self._track_model_combo.setCurrentIndex(model_index)
+        if "track_no_drift" in d:
+            self._track_drift_cb.setChecked(not d.get("track_no_drift"))
+        if "track_interval_min" in d:
+            interval = d.get("track_interval_min")
+            self._track_interval_edit.setText("" if interval is None else str(interval))

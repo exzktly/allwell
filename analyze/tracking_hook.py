@@ -27,6 +27,9 @@ log = logging.getLogger(__name__)
 #: The feature's name in the registry and the profiles.
 FEATURE = "Tracking"
 
+#: The section's module, the one whose absence means the feature was deleted from this build.
+SECTION_MODULE = "analyze.tracking_section"
+
 
 class NoTrackingSection:
     """The form's tracking section in a build without the Tracking feature: nothing at all."""
@@ -59,6 +62,10 @@ def tracking_section_mixin() -> type:
     try:
         from analyze.tracking_section import AnalyzeTrackingSectionMixin
     except ModuleNotFoundError as exc:
+        # Only the section module itself being absent is a deleted feature. A module the section imports that is
+        # missing (a dependency, a sibling file) is a broken build, and must surface rather than read as "no section".
+        if exc.name != SECTION_MODULE:
+            raise
         # Profiled in but deleted from disk: a build is allowed to delete a feature's files, and the form must
         # still open. Logged, because a full build that lost the module is a packaging fault worth seeing.
         log.warning("The Tracking section is not in this build (%s); the Analyze form opens without it", exc)

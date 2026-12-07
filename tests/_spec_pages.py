@@ -837,6 +837,9 @@ WALK_EXEMPT = {
                                  "tests/test_nanowell_form_controls_are_specs.py drives every one through the real "
                                  "AnalyzeTab in both directions and holds the mode, the greying and the cell diameter's "
                                  "reason",
+    "analyze.tracking_controls": "the Analyze form's Track cells section (E1), on a form that is mid-conversion and not "
+                                 "yet walked, in the Tracking feature's files; tests/test_tracking_analyze_form.py "
+                                 "drives every one through the real AnalyzeTab and holds the greying and its reasons",
     "ui.dialog_checklist": "the checkbox specs a checklist dialog makes for each of its scopes; walked through the "
                            "dialogs that use it, review.core.recipe_view and review.core.reset_scopes_view",
     "ui.dataset_tools": "one action spec per tool and no value; tests/test_review_dialogs_are_specs.py presses one "

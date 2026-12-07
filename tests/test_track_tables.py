@@ -1184,6 +1184,47 @@ _CURRENT = dict(labels_digest="d" * 20, mode="ilp", model="ctc", weights_hash="a
                 drift_correction=True, tile_max_cells=400)
 
 
+# --- F2: node ids -----------------------------------------------------------------------------------------
+
+
+def test_ids_round_trip():
+    assert tt.NODE_ID_BASE == 1_000_000
+    for index, nucleus in ((0, 1), (0, 999_999), (500, 1), (500, 999_999)):
+        encoded = tt.node_id(index, nucleus)
+        assert tt.decode_node_id(encoded, tt.NODE_ID_BASE) == (index, nucleus)
+    assert tt.node_id(500, 999_999) == 500_999_999
+    assert tt.node_id(0, 1) == 1
+
+
+def test_an_id_that_does_not_fit_is_refused_by_field():
+    tt.check_ids_fit(999_999, 1_000_000, fov="003")  # the largest that fits
+    with pytest.raises(tt.TrackingRefused) as err:
+        tt.check_ids_fit(1_000_000, 1_000_000, fov="003")
+    assert str(err.value) == "field 003 has a nucleus id of 1000000, above the 999999 an exported id can hold"
+    with pytest.raises(tt.TrackingRefused):
+        tt.node_id(3, 1_000_000)
+    with pytest.raises(tt.TrackingRefused):
+        tt.node_id(3, 0)
+    with pytest.raises(tt.TrackingRefused):
+        tt.node_id(-1, 5)
+
+
+def test_decode_uses_the_base_it_is_given():
+    encoded = tt.node_id(3, 7, base=10_000_000)
+    assert encoded == 30_000_007
+    assert tt.decode_node_id(encoded, 10_000_000) == (3, 7)
+    assert tt.decode_node_id(encoded, tt.NODE_ID_BASE) == (30, 7)  # the constant would read other cells
+    with pytest.raises(TypeError):
+        tt.decode_node_id(encoded)  # the base is required: a decoder must read it from the file
+
+
+def test_the_editor_limit():
+    assert tt.MAX_EDITOR_NODE_ID == 2_147_483_647
+    assert tt.fits_editor(2147, 483_647, tt.NODE_ID_BASE) is True
+    assert tt.fits_editor(2147, 483_648, tt.NODE_ID_BASE) is False
+    assert tt.fits_editor(2148, 1, tt.NODE_ID_BASE) is False
+
+
 def test_a_field_with_every_key_matching_is_current():
     assert tt.labels_match(_current_record(), "001", "d" * 20)
     assert tt.field_is_current(_current_record(), "001", **_CURRENT)

@@ -39,6 +39,8 @@ from util.zip_write import staging_path
 
 __all__ = [
     "EDGE_MARGIN_PX",
+    "MAX_EDITOR_NODE_ID",
+    "NODE_ID_BASE",
     "FIELD_STATUSES",
     "LabelFrame",
     "RECORD_FORMAT_VERSION",
@@ -56,13 +58,16 @@ __all__ = [
     "add_positions",
     "build_record",
     "cell_text",
+    "check_ids_fit",
     "cycle_counts",
+    "decode_node_id",
     "derive_track_columns",
     "describe_columns",
     "edits_path",
     "exchange_path",
     "field_digests",
     "field_is_current",
+    "fits_editor",
     "frame_checksum",
     "frame_checksum_text",
     "frame_checksums",
@@ -70,6 +75,7 @@ __all__ = [
     "labels_match",
     "links_path",
     "mean_squared_displacement",
+    "node_id",
     "read_links",
     "read_record",
     "read_table",
@@ -90,6 +96,14 @@ RECORD_FORMAT_VERSION = 1
 # Cells per frame per tile above which a dense field is linked in overlapping tiles. Recorded in the record's
 # parameters and part of the key, because a different threshold can link differently.
 TILE_MAX_CELLS = 400
+
+# A cell's node id in the exchange formats and in the outside editor is ``timepoint_index * base + nucleus_id``.
+# The base is recorded in the record, in the correction bundle and in the exchange file's metadata, and every
+# decoder reads it from the file and never from this constant.
+NODE_ID_BASE = 1_000_000
+
+# The largest node id the outside editor's label export holds (it writes int32 labels).
+MAX_EDITOR_NODE_ID = 2_147_483_647
 
 # Everything tracking writes for a well is in this folder of the output directory.
 TRACKS_DIR = "tracks"
@@ -1108,6 +1122,50 @@ def read_record(path: Path) -> dict:
     if version > RECORD_FORMAT_VERSION:
         raise TrackFormatTooNew(version, RECORD_FORMAT_VERSION)
     return data
+
+
+# --- Node ids ----------------------------------------------------------------------------------------------
+
+
+def node_id(timepoint_index: int, nucleus_id: int, base: int = NODE_ID_BASE) -> int:
+    """``timepoint_index * base + nucleus_id``, the id a cell has in an exchange file and in the outside editor.
+
+    *timepoint_index* is the well's, zero-based. Raises :class:`TrackingRefused` for a negative index and for a
+    ``nucleus_id`` outside ``1 .. base - 1``: an id of ``base`` or more would decode as the next timepoint's cell.
+    """
+    if timepoint_index < 0:
+        raise TrackingRefused(f"a timepoint index of {timepoint_index} cannot be encoded in a node id")
+    if not 1 <= nucleus_id <= base - 1:
+        raise TrackingRefused(
+            f"a nucleus id of {nucleus_id} is outside the 1 to {base - 1} an exported id can hold"
+        )
+    return timepoint_index * base + nucleus_id
+
+
+def decode_node_id(node_id: int, base: int) -> tuple[int, int]:
+    """``(timepoint_index, nucleus_id)`` of a node id.
+
+    *base* is required and has no default: a decoder reads it from the file it is decoding, never from the
+    constant, so a file written with another base still decodes to its own cells.
+    """
+    return divmod(node_id, base)
+
+
+def check_ids_fit(max_nucleus_id: int, base: int, *, fov: str) -> None:
+    """Raise :class:`TrackingRefused` naming *fov* when a nucleus id of *max_nucleus_id* cannot be encoded.
+
+    The step calls it with the largest value in a field's label stack, after the labels are read and before
+    anything is estimated or linked; the field then fails with this message as its reason, alone.
+    """
+    if max_nucleus_id >= base:
+        raise TrackingRefused(
+            f"field {fov} has a nucleus id of {max_nucleus_id}, above the {base - 1} an exported id can hold"
+        )
+
+
+def fits_editor(max_timepoint_index: int, max_nucleus_id: int, base: int) -> bool:
+    """Whether the largest node id of a field is within :data:`MAX_EDITOR_NODE_ID`, the outside editor's limit."""
+    return max_timepoint_index * base + max_nucleus_id <= MAX_EDITOR_NODE_ID
 
 
 # --- The key -----------------------------------------------------------------------------------------------

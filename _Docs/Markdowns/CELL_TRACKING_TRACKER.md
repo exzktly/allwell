@@ -1295,7 +1295,7 @@ reason, here and at the site).
 | E2 | The run log says, before uploading, how many already-analysed wells will not be tracked and that "Redo it" re-runs them; the form states the rule | todo | |
 | E3 | The form reaches its tracking controls only through `analyze/tracking_hook.py`, with a stand-in for a build without the feature | todo | |
 | F1 | `<WELL>_exchange.zip`: GEFF per field and CTC track tables, no mask copy | todo | |
-| F2 | Node ids encode `(well timepoint index, nucleus_id)` with the base recorded in every file that uses it, and decode back exactly; a field whose ids would not fit is refused | todo | prototype §3 |
+| F2 | Node ids encode `(well timepoint index, nucleus_id)` with the base recorded in every file that uses it, and decode back exactly; a field whose ids would not fit is refused | done | `tests/test_track_tables.py`: `test_ids_round_trip` (timepoint 0 and 500, ids 1 and 999,999, literal `500_999_999`), `test_an_id_that_does_not_fit_is_refused_by_field` (the exact message), `test_decode_uses_the_base_it_is_given`, `test_the_editor_limit`. The pure arithmetic only; the base recorded in every file that uses it, and the GEFF round trip, belong to the rows that write those files (B8, F1, L3). Break-it edit watched failing: decoding with the constant instead of the argument (`test_decode_uses_the_base_it_is_given`: `assert (30, 7) == (3, 7)`) |
 | H1 | `start` and `fate` for every track, from the links, the gap marks and the field's edge | done | `test_every_start_and_every_fate` (all four starts, all five fates, the strict edge cases 14.0/15.0/184.0/185.0 on columns and 14.0/84.0/85.0 on rows, drift of 3 px at the edge cells), `test_precedence`, `test_a_field_without_a_shape_never_leaves_the_field`. Break-it edits watched failing: dropping the `left_field` branch and not removing the drift each failed `test_every_start_and_every_fate` on the differing track ids |
 | H2 | Path, net displacement, mean step, straightness and mean squared displacement, on corrected positions, consecutive frames only, vectorised | done | `test_a_three_four_five_path` (7.0 / 5.0 / 3.5 / 0.714286, and the drifting field's 11.71 / 10.63 / 5.855 / 0.907784), `test_a_step_across_a_skipped_timepoint_is_not_path`, `test_a_daughter_s_path_excludes_the_jump_from_its_mother`, `test_msd_of_a_straight_walk_is_lag_squared`, `test_msd_counts_no_pair_across_a_skip`, `test_msd_is_the_mean_of_the_tracks_means_and_honours_min_cells`. Break-it edits watched failing: counting every step into the path (the skip test, the daughter test and the dtypes test fail, e.g. `53.712 != 0.0`), positions without the drift (`test_a_three_four_five_path` fails with the uncorrected literals) |
 | H3 | `cycle_frames` only for a track that is born and divides; counts of complete and incomplete cycles | done | `test_cycle_frames_only_for_born_and_divided` (a lineage derived from links), `test_cycle_counts_come_from_a_hand_written_per_track_table` (`{"complete": 1, "born": 2}`). Break-it edit watched failing: filling `cycle_frames` from the span alone failed the first test (`[False, False, False, False] == [True, True, True, True]`) |
@@ -1486,7 +1486,7 @@ find each symbol by name.
                      open("_Docs/Markdowns/CELL_TRACKING_TRACKER.md").read(),
                      re.M)
    c = collections.Counter(rows)
-   print(f"Derived from the rows of §6: 77 rows, 66 `todo`, 0 `doing`, 11 `done`,
+   print(f"Derived from the rows of §6: 77 rows, 65 `todo`, 0 `doing`, 12 `done`,
 0 `declined`.")
    EOF
    ```
@@ -8015,5 +8015,5 @@ made, so L9 rests on reading the spec.
 
 ## Counts
 
-Derived from the rows of §6: 77 rows, 66 `todo`, 0 `doing`, 11 `done`,
+Derived from the rows of §6: 77 rows, 65 `todo`, 0 `doing`, 12 `done`,
 0 `declined`.

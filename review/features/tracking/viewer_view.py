@@ -420,6 +420,12 @@ class TrackViewer(QWidget):
 
         actions = QWidget(self)
         FlowLayout(actions)
+        # Out to the field (row K3): built only in a build that has the Segmentation page's service.
+        self._open_btn = None
+        if self.ctx.features.service("image_browser.show_cell") is not None:
+            self._open_btn = buttons.default("Open in Segmentation", actions)
+            self._open_btn.clicked.connect(self.open_in_segmentation)
+            actions.layout().addWidget(self._open_btn)
         self._pop_btn = buttons.default("Pop out", actions)
         self._pop_btn.setToolTip("Show this viewer in a window of its own")
         self._pop_btn.clicked.connect(self.pop_out)
@@ -602,6 +608,7 @@ class TrackViewer(QWidget):
         self._loaded.clear()
         self._missing = ""
         self._slider_sync()
+        self._update_open_button()
         self._show_empty()
         if self._popout is not None:
             self._popout.close()
@@ -910,6 +917,7 @@ class TrackViewer(QWidget):
             self._remaining.insert(0, index)
         self._update_position_label()
         self._light_relatives()
+        self._update_open_button()
         self._show_frame()
         if changed:
             self.positionChanged.emit(self._timepoints[index])
@@ -1098,6 +1106,7 @@ class TrackViewer(QWidget):
         self._in_flight = False
         self._missing = self._images_message()
         self._pop_btn.setEnabled(not self._missing or self._popout is not None)
+        self._update_open_button()
         self._load_relative_images()
         if not self._frames or self._missing or not self._channel_name():
             self._update_note()
@@ -1218,6 +1227,34 @@ class TrackViewer(QWidget):
                               None if bar is None else (bar[0], bar[1], self._side))
 
     # ── actions ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    def _update_open_button(self) -> None:
+        """*Open in Segmentation* is for a cell under the scrubber, whose images are there: at a gap, with no track on show
+        and with the images missing it is disabled, and its tooltip says which."""
+        btn = self._open_btn
+        if btn is None:
+            return
+        cell = self.current_cell()
+        btn.setEnabled(cell is not None and not self._missing)
+        if cell is None:
+            tip = "There is no cell at this frame to open."
+        elif self._missing:
+            tip = "The images are not available, so there is no field to open."
+        else:
+            tip = "Open this timepoint's whole field in Image Browser → Segmentation, with the cell outlined"
+        btn.setToolTip(tip)
+
+    def open_in_segmentation(self) -> None:
+        """Open the cell under the scrubber in Image Browser → Segmentation (the ``image_browser.show_cell`` service),
+        at the scrubber's timepoint. The service reports its own error; this adds the one sentence that the cell was not
+        opened."""
+        cell = self.current_cell()
+        if cell is None or self._well is None:
+            return
+        fov, timepoint, nucleus_id = cell
+        shown = self.ctx.features.query("image_browser.show_cell", self.ctx, self._well, fov, timepoint, str(nucleus_id), default=False)
+        if not shown:
+            self.ctx.notify.set_status("The cell could not be opened in Segmentation.")
 
     def pop_out(self) -> None:
         """Move the viewer into a non-modal window of its own; closing the window puts it back in the Detail tab."""

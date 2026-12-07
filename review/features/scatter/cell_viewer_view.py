@@ -202,6 +202,15 @@ class ScatterCellViewer(QWidget):
         self._show_in_seg_btn.clicked.connect(self._show_in_segmentation)
         self._show_in_seg_btn.setEnabled(False)
         jump.addWidget(self._show_in_seg_btn)
+        # Across to the Tracking page: built only where that page's service exists (it is removable), and shown only for
+        # a cell that is in a track (:meth:`_refresh_show_track`). Reached by service name; Scatter imports no feature.
+        self._show_track_btn = None
+        if self.ctx.features.service("tracking.show_track") is not None:
+            self._show_track_btn = buttons.default("Show track")
+            self._show_track_btn.setToolTip("Open this cell's track on the Tracking page, at this timepoint")
+            self._show_track_btn.clicked.connect(self._show_track)
+            self._show_track_btn.hide()
+            jump.addWidget(self._show_track_btn)
         jump.addStretch(1)
         layout.addLayout(jump)
 
@@ -213,6 +222,22 @@ class ScatterCellViewer(QWidget):
                                         str(a.nucleus_id), default=False)
         if not shown:
             self.ctx.notify.set_status("This build has no Segmentation page to open the cell in.")
+
+    def _show_track(self) -> None:
+        a = self.address
+        if a is None:
+            return
+        self.ctx.features.query("tracking.show_track", self.ctx, a.well, a.fov, a.tp, a.nucleus_id, default=False)
+
+    def _refresh_show_track(self) -> None:
+        """*Show track* is offered for a cell the page knows a track of, and for no other."""
+        btn = self._show_track_btn
+        if btn is None:
+            return
+        a = self.address
+        track = None if a is None else self.ctx.features.query(
+            "tracking.track_of", self.ctx, a.well, a.fov, a.tp, a.nucleus_id, default=None)
+        btn.setVisible(track is not None)
 
     def _close_dock(self) -> None:
         """Nothing is picked any more: the Detail tab empties."""
@@ -231,6 +256,7 @@ class ScatterCellViewer(QWidget):
         address, problem = address_from_row(self.ctx, well, row_idx, nuclear_id)
         self.address = address
         self._show_in_seg_btn.setEnabled(address is not None)
+        self._refresh_show_track()
         self._title_label.setText(f"Cell · {address.caption}" if address else f"Cell · {well}")
         if address is None:
             self._show_problem(problem)

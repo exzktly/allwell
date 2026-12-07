@@ -17,13 +17,26 @@ The cell addresses, the link table and the rules that number the tracks are defi
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import contextlib
+import gzip
+import io
+import json
+import os
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from util.json_write import write_json_atomic
+from util.zip_write import staging_path
+
 __all__ = [
     "EDGE_MARGIN_PX",
+    "FIELD_STATUSES",
+    "RECORD_FORMAT_VERSION",
+    "TILE_MAX_CELLS",
+    "TRACKS_DIR",
     "LINK_COLUMNS",
     "LINK_DERIVED_COLUMNS",
     "LINK_KEY_COLUMNS",
@@ -34,16 +47,41 @@ __all__ = [
     "TrackFormatTooNew",
     "TrackingRefused",
     "add_positions",
+    "build_record",
     "cell_text",
     "cycle_counts",
     "derive_track_columns",
+    "describe_columns",
+    "edits_path",
+    "exchange_path",
+    "links_path",
     "mean_squared_displacement",
+    "read_links",
+    "read_record",
+    "read_table",
+    "record_path",
     "track_table",
+    "tracks_path",
+    "untracked_field",
+    "write_well_tracks",
 ]
 
 # How near the frame's edge, in pixels, a track's last cell may be and the track still count as having left the
 # field rather than as lost.
 EDGE_MARGIN_PX = 15
+
+# The record's format; a reader refuses a newer one by name (``TrackFormatTooNew``) rather than misread it.
+RECORD_FORMAT_VERSION = 1
+
+# Cells per frame per tile above which a dense field is linked in overlapping tiles. Recorded in the record's
+# parameters and part of the key, because a different threshold can link differently.
+TILE_MAX_CELLS = 400
+
+# Everything tracking writes for a well is in this folder of the output directory.
+TRACKS_DIR = "tracks"
+
+# The only values a field's ``status`` takes in a record.
+FIELD_STATUSES: tuple[str, ...] = ("tracked", "skipped", "failed")
 
 
 class TrackError(Exception):
@@ -699,3 +737,360 @@ def cycle_counts(table: pd.DataFrame) -> dict[str, int]:
         "complete": int(table["cycle_frames"].notna().sum()),
         "born": int((table["start"] == "born").sum()),
     }
+
+
+# --- The files ---------------------------------------------------------------------------------------------
+
+
+def links_path(tracks_dir: Path, well: str) -> Path:
+    """``<tracks_dir>/<WELL>_links.csv.gz``: one row per cell, the link and the track columns."""
+    return Path(tracks_dir) / f"{well}_links.csv.gz"
+
+
+def tracks_path(tracks_dir: Path, well: str) -> Path:
+    """``<tracks_dir>/<WELL>_tracks.csv.gz``: one row per track."""
+    return Path(tracks_dir) / f"{well}_tracks.csv.gz"
+
+
+def record_path(tracks_dir: Path, well: str) -> Path:
+    """``<tracks_dir>/<WELL>_record.json``: what made the tracks and what every column means; written last."""
+    return Path(tracks_dir) / f"{well}_record.json"
+
+
+def exchange_path(tracks_dir: Path, well: str) -> Path:
+    """``<tracks_dir>/<WELL>_exchange.zip``: the exchange formats for other tools."""
+    return Path(tracks_dir) / f"{well}_exchange.zip"
+
+
+def edits_path(tracks_dir: Path, well: str) -> Path:
+    """``<tracks_dir>/<WELL>_edits.json``: the corrections, which only Review writes; never touched here."""
+    return Path(tracks_dir) / f"{well}_edits.json"
+
+
+_LINK_UNITS = {
+    "corrected_row_px": "px", "corrected_col_px": "px", "step_px": "px",
+}
+_LINK_MEANING: dict[str, str] = {
+    "fov": "The field of view, exactly as the per-cell table names it.",
+    "timepoint": "The cell's timepoint token, exactly as the per-cell table names it.",
+    "nucleus_id": "The cell's label in its frame, unique only within one field and timepoint.",
+    "prev_timepoint": "Timepoint of the cell this one came from, in the same field; empty where a track starts.",
+    "prev_nucleus_id": "Label of the cell this one came from; empty where a track starts. Two cells sharing one "
+                       "link are the daughters of a division.",
+    "corrected_row_px": "Row of the cell's centroid with the field's cumulative drift added.",
+    "corrected_col_px": "Column of the cell's centroid with the field's cumulative drift added.",
+    "track_id": "The cell's track, unique within the well and numbered across its fields.",
+    "parent_track_id": "The track this one divided from; empty for a track with no parent.",
+    "root_track_id": "The first ancestor's track: one value per lineage.",
+    "generation": "Divisions between the lineage's root and this track.",
+    "track_n_cells": "How many cells the track has.",
+    "spans_movie": "Whether the track runs from the field's first timepoint to its last.",
+    "step_px": "Distance from the cell's predecessor on the corrected positions; empty where the cell has no link.",
+}
+_TRACK_UNITS = {
+    "span_frames": "frames", "cycle_frames": "frames",
+    "path_px": "px", "net_px": "px", "mean_step_px": "px",
+}
+_TRACK_MEANING: dict[str, str] = {
+    "fov": "The field of view the track is in.",
+    "track_id": "The track, unique within the well.",
+    "parent_track_id": "The track this one divided from; empty for a track with no parent.",
+    "root_track_id": "The first ancestor's track: one value per lineage.",
+    "generation": "Divisions between the lineage's root and this track.",
+    "first_timepoint": "Timepoint token of the track's first cell.",
+    "last_timepoint": "Timepoint token of the track's last cell.",
+    "n_cells": "How many cells the track has.",
+    "span_frames": "How many timepoints of the well the track spans, first to last inclusive.",
+    "start": "Why the track begins: first_frame, born (a daughter of a division), after_gap or appeared.",
+    "fate": "Why the track ends: divided, present_at_end, before_gap, left_field or lost.",
+    "cycle_frames": "span_frames, only for a track that is born and divides: a whole cell cycle; otherwise empty.",
+    "path_px": "Distance travelled along the track, over consecutive frames, on corrected positions.",
+    "net_px": "Distance from the track's first position to its last, on corrected positions.",
+    "mean_step_px": "Mean distance per frame over consecutive frames; empty when the track has no such step.",
+    "straightness": "net_px divided by path_px; empty when the track did not move.",
+}
+
+
+def describe_columns() -> dict[str, dict[str, dict[str, str]]]:
+    """What every column of the two tables is: its kind, unit and one sentence.
+
+    ``{"links": {column: {"kind": "key" | "stored" | "derived", "unit": "px" | "frames" | "", "meaning": ...}},
+    "tracks": {column: {...}}}``, with one entry per name in :data:`LINK_COLUMNS` and :data:`TRACK_COLUMNS` and no
+    other. It is the single place a column's kind, unit and sentence are written: the record carries it, and the
+    manual's table is made from it. The per-track table's columns are all derived.
+    """
+    links = {}
+    for column in LINK_COLUMNS:
+        kind = "key" if column in LINK_KEY_COLUMNS else "stored" if column in LINK_STORED_COLUMNS else "derived"
+        links[column] = {"kind": kind, "unit": _LINK_UNITS.get(column, ""), "meaning": _LINK_MEANING[column]}
+    tracks = {
+        column: {"kind": "derived", "unit": _TRACK_UNITS.get(column, ""), "meaning": _TRACK_MEANING[column]}
+        for column in TRACK_COLUMNS
+    }
+    return {"links": links, "tracks": tracks}
+
+
+_RECORD_KEYS = ("format_version", "well", "timepoints", "provenance", "parameters", "columns", "fields")
+_PROVENANCE_KEYS = (
+    "mode", "model", "drift_correction", "weights_hash", "trackastra_version", "frame_interval_min",
+    "nuclear_token",
+)
+_PARAMETER_KEYS = (
+    "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "filename_schema", "filename_sep",
+)
+_FIELD_KEYS = (
+    "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling", "n_cells",
+    "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest",
+)
+
+
+def _require_exact_keys(where: str, value: Mapping, expected: Sequence[str]) -> None:
+    """Raise :class:`TrackFormatError` naming the first key of *expected* that *value* lacks, or the first extra."""
+    for key in expected:
+        if key not in value:
+            raise TrackFormatError(f"{where} has no key {key!r}")
+    for key in value:
+        if key not in expected:
+            raise TrackFormatError(f"{where} has the unexpected key {key!r}")
+
+
+def build_record(
+    *,
+    well: str,
+    well_timepoints: Sequence[str],
+    provenance: Mapping,
+    parameters: Mapping,
+    fields: Mapping[str, Mapping],
+) -> dict:
+    """The well's record: one JSON-ready object holding what made the tracks and what every column means.
+
+    Adds ``format_version`` and ``columns`` itself and checks the rest, raising :class:`TrackFormatError` naming
+    the first missing or extra key of *provenance*, *parameters* or any field's entry, or a field status that is
+    not one of :data:`FIELD_STATUSES`.
+    """
+    _require_exact_keys("provenance", provenance, _PROVENANCE_KEYS)
+    _require_exact_keys("parameters", parameters, _PARAMETER_KEYS)
+    for fov, entry in fields.items():
+        _require_exact_keys(f"field {fov!r}", entry, _FIELD_KEYS)
+        if entry["status"] not in FIELD_STATUSES:
+            raise TrackFormatError(
+                f"field {fov!r} has the status {entry['status']!r}, which is not one of {', '.join(FIELD_STATUSES)}"
+            )
+    return {
+        "format_version": RECORD_FORMAT_VERSION,
+        "well": str(well),
+        "timepoints": [str(t) for t in well_timepoints],
+        "provenance": dict(provenance),
+        "parameters": dict(parameters),
+        "columns": describe_columns(),
+        "fields": {str(fov): dict(entry) for fov, entry in fields.items()},
+    }
+
+
+def untracked_field(
+    status: str,
+    reason: str,
+    *,
+    timepoints: Sequence[str] = (),
+    labels_digest: str | None = None,
+) -> dict:
+    """The record entry of a field that was skipped or failed, so the step writes it one way.
+
+    It carries every key of a tracked field: *reason* the sentence, ``timepoints`` the field's listed timepoints
+    when its frames were listed (else ``[]``), ``gaps`` ``[]``, ``shape_px`` null, ``drift`` ``{}``,
+    ``drift_not_estimated`` ``[]``, ``tiling`` null, the four counts 0, and ``labels_digest`` the field's digest
+    when its labels were readable, else null. Raises ``ValueError`` for a status other than ``skipped`` or
+    ``failed``.
+    """
+    if status not in ("skipped", "failed"):
+        raise ValueError(f"an untracked field is 'skipped' or 'failed', not {status!r}")
+    return {
+        "status": status,
+        "reason": reason,
+        "timepoints": [str(t) for t in timepoints],
+        "gaps": [],
+        "shape_px": None,
+        "drift": {},
+        "drift_not_estimated": [],
+        "tiling": None,
+        "n_cells": 0,
+        "n_unlinked": 0,
+        "n_two_parent_conflicts": 0,
+        "n_cells_shifted_out": 0,
+        "labels_digest": labels_digest,
+    }
+
+
+def _write_csv_gz(frame: pd.DataFrame, target: Path) -> None:
+    """Write *frame* as gzip-compressed CSV at *target*, atomically and with the same bytes from any process.
+
+    pandas' own ``compression=`` writes the name of the file it was handed into the gzip header, and that file is
+    the staging file, whose name carries the process id. So the staging file is opened here and written through a
+    ``GzipFile`` with an empty header file name and a modification time of 0.
+    """
+    staging = staging_path(target)
+    try:
+        with open(staging, "wb") as raw:
+            with gzip.GzipFile(filename="", mode="wb", compresslevel=6, mtime=0, fileobj=raw) as zipped:
+                with io.TextIOWrapper(zipped, encoding="utf-8", newline="") as text:
+                    frame.to_csv(text, index=False, lineterminator="\n")
+            raw.flush()
+            os.fsync(raw.fileno())
+        os.replace(staging, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink()
+        raise
+
+
+def _exact_columns(frame: pd.DataFrame, columns: Sequence[str], what: str) -> pd.DataFrame:
+    missing = [c for c in columns if c not in frame.columns]
+    extra = [c for c in frame.columns if c not in columns]
+    if missing or extra:
+        raise TrackFormatError(
+            f"the {what} table "
+            + (f"lacks the column {missing[0]!r}" if missing else f"has the unexpected column {extra[0]!r}")
+        )
+    return frame[list(columns)]
+
+
+def write_well_tracks(
+    tracks_dir: Path,
+    well: str,
+    links: pd.DataFrame,
+    table: pd.DataFrame,
+    record: Mapping,
+    *,
+    exchange: Callable[[Path], None] | None = None,
+) -> None:
+    """Write a well's tracking files, in the one order that never leaves a record beside tables it does not match.
+
+    1. Create *tracks_dir* and **remove the existing record**: until step 5 the well has no record, so a reader
+       treats it as untracked. A re-track that is stopped, or whose record write fails, cannot leave an old record
+       beside new tables.
+    2. When *links* has no rows (every field skipped or failed), remove any existing links, tracks and exchange
+       files and go to step 5.
+    3. Write the links file, then the tracks file, each to a staging file and then ``os.replace``.
+    4. Call *exchange* with the exchange file's path (it publishes that file atomically itself); with ``None``,
+       remove an existing exchange file so no archive describes older links.
+    5. Write the record, last.
+
+    Raises :class:`TrackFormatError` before touching the folder when *links* or *table* lacks a column, has one too
+    many, or names a field the record does not. ``OSError`` propagates. The edits file is never read, written or
+    removed here.
+    """
+    links = _exact_columns(links, LINK_COLUMNS, "links")
+    table = _exact_columns(table, TRACK_COLUMNS, "per-track")
+    known = {str(f) for f in record.get("fields", {})}
+    for name, frame in (("links", links), ("per-track", table)):
+        unknown = sorted({str(f) for f in frame["fov"].astype(object)} - known)
+        if unknown:
+            raise TrackFormatError(f"the {name} table names field {unknown[0]!r}, which the record does not")
+
+    tracks_dir = Path(tracks_dir)
+    tracks_dir.mkdir(parents=True, exist_ok=True)
+    record_file = record_path(tracks_dir, well)
+    record_file.unlink(missing_ok=True)
+    if len(links) == 0:
+        for stale in (links_path(tracks_dir, well), tracks_path(tracks_dir, well), exchange_path(tracks_dir, well)):
+            stale.unlink(missing_ok=True)
+    else:
+        _write_csv_gz(links, links_path(tracks_dir, well))
+        _write_csv_gz(table, tracks_path(tracks_dir, well))
+        if exchange is not None:
+            exchange(exchange_path(tracks_dir, well))
+        else:
+            exchange_path(tracks_dir, well).unlink(missing_ok=True)
+    write_json_atomic(record_file, record)
+
+
+# Reading: every column comes in as text and is converted by kind, so an empty ``fov`` stays "" and ``"001"``
+# stays ``"001"``. ``str`` never has a missing value, ``str_na`` has one where the field is empty.
+_LINK_KINDS: dict[str, str] = {
+    "fov": "str", "timepoint": "str", "nucleus_id": "int",
+    "prev_timepoint": "str_na", "prev_nucleus_id": "int_na",
+    "corrected_row_px": "float", "corrected_col_px": "float",
+    "track_id": "int", "parent_track_id": "int_na", "root_track_id": "int", "generation": "int",
+    "track_n_cells": "int", "spans_movie": "bool", "step_px": "float",
+}
+_TRACK_KINDS: dict[str, str] = {
+    "fov": "str", "track_id": "int", "parent_track_id": "int_na", "root_track_id": "int", "generation": "int",
+    "first_timepoint": "str", "last_timepoint": "str", "n_cells": "int", "span_frames": "int",
+    "start": "str", "fate": "str", "cycle_frames": "int_na",
+    "path_px": "float", "net_px": "float", "mean_step_px": "float", "straightness": "float",
+}
+
+
+def _convert(column: pd.Series, kind: str, name: str, path: Path) -> pd.Series:
+    text = column.astype("string")
+    try:
+        if kind == "str":
+            return text
+        if kind == "str_na":
+            return text.mask(text == "", pd.NA)
+        if kind == "int":
+            if (text == "").any():
+                raise ValueError("an empty value")
+            return pd.to_numeric(text).astype("Int64")
+        if kind == "int_na":
+            return pd.to_numeric(text.mask(text == "", pd.NA)).astype("Int64")
+        if kind == "float":
+            return pd.to_numeric(text.mask(text == "", pd.NA)).astype("float64")
+        if kind == "bool":
+            mapped = text.map({"True": True, "False": False}, na_action=None)
+            if mapped.isna().any():
+                raise ValueError("a value that is not True or False")
+            return mapped.astype("boolean")
+    except (ValueError, TypeError) as err:
+        raise TrackFormatError(f"{path.name}: column {name!r} holds {err}") from err
+    raise AssertionError(kind)  # pragma: no cover — the kinds above are the whole roster
+
+
+def _read_table_file(path: Path, kinds: Mapping[str, str]) -> pd.DataFrame:
+    path = Path(path)
+    try:
+        raw = pd.read_csv(path, dtype=str, keep_default_na=False, compression="gzip")
+    except FileNotFoundError as err:
+        raise TrackFormatError(f"{path.name} is missing") from err
+    except (OSError, EOFError, UnicodeDecodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as err:
+        raise TrackFormatError(f"{path.name} cannot be read as a gzipped CSV: {err}") from err
+    missing = [c for c in kinds if c not in raw.columns]
+    if missing:
+        raise TrackFormatError(f"{path.name} lacks the column {missing[0]!r}")
+    # A column this version does not know is kept, as text, so a later version's column does not break this one.
+    return pd.DataFrame({c: _convert(raw[c], kinds.get(c, "str"), c, path) for c in raw.columns})
+
+
+def read_links(path: Path) -> pd.DataFrame:
+    """Read a links file into the documented dtypes; :class:`TrackFormatError` when it is missing, not gzip, or
+    lacks a column. Extra columns are kept as text."""
+    return _read_table_file(path, _LINK_KINDS)
+
+
+def read_table(path: Path) -> pd.DataFrame:
+    """Read a per-track file into the documented dtypes; the errors of :func:`read_links`."""
+    return _read_table_file(path, _TRACK_KINDS)
+
+
+def read_record(path: Path) -> dict:
+    """Read a well's record.
+
+    :class:`TrackFormatError` when the file is missing, is not a JSON object or has no integer ``format_version``;
+    :class:`TrackFormatTooNew` when the format is newer than :data:`RECORD_FORMAT_VERSION`. Nothing else is
+    validated, so a reader tolerates keys it does not know.
+    """
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as err:
+        raise TrackFormatError(f"{path.name} is missing") from err
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise TrackFormatError(f"{path.name} cannot be read as JSON: {err}") from err
+    if not isinstance(data, dict):
+        raise TrackFormatError(f"{path.name} is not a JSON object")
+    version = data.get("format_version")
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise TrackFormatError(f"{path.name} has no integer format_version")
+    if version > RECORD_FORMAT_VERSION:
+        raise TrackFormatTooNew(version, RECORD_FORMAT_VERSION)
+    return data

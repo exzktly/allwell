@@ -6,6 +6,8 @@ trusts the row order, or numbers by the wrong rule, produces other ids than the 
 
 from __future__ import annotations
 
+import gzip
+import json
 import time
 
 import numpy as np
@@ -673,3 +675,317 @@ def test_cycle_counts_come_from_a_hand_written_per_track_table():
         }
     )
     assert tt.cycle_counts(table) == {"complete": 1, "born": 2}
+
+
+# --- C1, C10: the files ------------------------------------------------------------------------------------
+
+
+def full_field(timepoints, **kwargs) -> dict:
+    """A tracked field's whole record entry (the keys the record documents), around :func:`field_entry`."""
+    entry = field_entry(timepoints, **kwargs)
+    entry.update(
+        status="tracked", reason=None, drift_not_estimated=[], tiling=None, n_cells=0, n_unlinked=0,
+        n_two_parent_conflicts=0, n_cells_shifted_out=0, labels_digest="0123456789abcdef0123",
+    )
+    return entry
+
+
+def make_provenance(**overrides) -> dict:
+    out = {
+        "mode": "ilp", "model": "ctc", "drift_correction": True, "weights_hash": "abc123",
+        "trackastra_version": "0.5.3", "frame_interval_min": None, "nuclear_token": "DAPI",
+    }
+    return {**out, **overrides}
+
+
+def make_parameters() -> dict:
+    return {
+        "edge_margin_px": 15, "tile_max_cells": 400, "node_id_base": 1_000_000,
+        "drift_sign": "corrected = raw + drift", "filename_schema": "well:fov:channel:timepoint",
+        "filename_sep": "_",
+    }
+
+
+def make_record(fields, *, well="A01", provenance=None) -> dict:
+    return tt.build_record(
+        well=well, well_timepoints=WELL_TIMEPOINTS,
+        provenance=provenance or make_provenance(), parameters=make_parameters(), fields=fields,
+    )
+
+
+# Two fields: "001" (zero-padded, with a division and a link two timepoints back) and "" (a schema with no field
+# slot). A position of 12.3456 is stored as 12.346.
+_FILE_CELLS = [
+    ("001", "T1", 1, None, None, 10.0, 12.3456),
+    ("001", "T2", 1, "T1", 1, 11.0, 13.0),
+    ("001", "T4", 1, "T2", 1, 12.0, 14.0),  # two timepoints back
+    ("001", "T5", 1, "T4", 1, 13.0, 15.0),  # daughters of T4's cell
+    ("001", "T5", 2, "T4", 1, 30.0, 40.0),
+    ("", "T1", 1, None, None, 50.0, 60.0),
+    ("", "T2", 1, "T1", 1, 51.0, 61.0),
+]
+_FILE_FIELDS = {
+    "001": full_field(["T1", "T2", "T4", "T5"], gaps=["T3", "T6"]),
+    "": full_field(["T1", "T2"], gaps=["T3", "T4", "T5", "T6"]),
+}
+
+
+def written(tmp_path, *, well="A01", exchange=None, rows=_FILE_CELLS, fields=_FILE_FIELDS):
+    cells, table = tracked(rows, fields)
+    record = make_record(fields, well=well)
+    tracks_dir = tmp_path / tt.TRACKS_DIR
+    tt.write_well_tracks(tracks_dir, well, cells, table, record, exchange=exchange)
+    return tracks_dir, cells, table, record
+
+
+def test_the_paths_are_built_in_one_place(tmp_path):
+    assert tt.links_path(tmp_path, "A01") == tmp_path / "A01_links.csv.gz"
+    assert tt.tracks_path(tmp_path, "A01") == tmp_path / "A01_tracks.csv.gz"
+    assert tt.record_path(tmp_path, "A01") == tmp_path / "A01_record.json"
+    assert tt.exchange_path(tmp_path, "A01") == tmp_path / "A01_exchange.zip"
+    assert tt.edits_path(tmp_path, "A01") == tmp_path / "A01_edits.json"
+
+
+def test_a_write_then_a_read_gives_equal_frames(tmp_path):
+    tracks_dir, cells, table, record = written(tmp_path)
+    assert set(cells.fov) == {"001", ""}  # both the zero-padded and the empty field are in the fixture
+    assert pd.isna(cells.step_px).any() and pd.isna(table.parent_track_id).any()
+    assert 12.346 in set(cells.corrected_col_px)
+    back_links = tt.read_links(tt.links_path(tracks_dir, "A01"))
+    back_table = tt.read_table(tt.tracks_path(tracks_dir, "A01"))
+    pd.testing.assert_frame_equal(back_links, cells, check_dtype=True)
+    pd.testing.assert_frame_equal(back_table, table, check_dtype=True)
+    assert tt.read_record(tt.record_path(tracks_dir, "A01")) == json.loads(json.dumps(record))
+    assert sorted(p.name for p in tracks_dir.iterdir()) == ["A01_links.csv.gz", "A01_record.json", "A01_tracks.csv.gz"]
+
+
+def test_two_writes_are_the_same_bytes(tmp_path):
+    tracks_dir, *_ = written(tmp_path, well="A01")
+    cells, table = tracked(_FILE_CELLS, _FILE_FIELDS)
+    tt.write_well_tracks(tracks_dir, "B02", cells, table, make_record(_FILE_FIELDS, well="B02"))
+    for kind in ("links", "tracks"):
+        a = (tracks_dir / f"A01_{kind}.csv.gz").read_bytes()
+        b = (tracks_dir / f"B02_{kind}.csv.gz").read_bytes()
+        assert a == b
+        assert a[3] == 0, "the header names a file"
+        assert a[4:8] == b"\x00\x00\x00\x00", "the header holds a modification time"
+
+
+def test_the_links_file_has_exactly_the_documented_columns_in_order(tmp_path):
+    tracks_dir, *_ = written(tmp_path)
+    for path, columns in ((tt.links_path(tracks_dir, "A01"), tt.LINK_COLUMNS),
+                          (tt.tracks_path(tracks_dir, "A01"), tt.TRACK_COLUMNS)):
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            header = fh.readline().rstrip("\n")
+        assert header == ",".join(columns)
+        assert "well" not in header.split(",")
+
+
+def test_a_failed_record_write_leaves_no_record_even_over_an_old_one(tmp_path, monkeypatch):
+    tracks_dir, cells, table, record = written(tmp_path)
+    assert tt.record_path(tracks_dir, "A01").exists()
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tt, "write_json_atomic", boom)
+    with pytest.raises(OSError):
+        tt.write_well_tracks(tracks_dir, "A01", cells, table, record)
+    assert not tt.record_path(tracks_dir, "A01").exists()
+
+
+def test_the_record_is_written_after_the_exchange(tmp_path):
+    seen = {}
+
+    def exchange(path):
+        seen["links"] = tt.links_path(path.parent, "A01").exists()
+        seen["tracks"] = tt.tracks_path(path.parent, "A01").exists()
+        seen["record"] = tt.record_path(path.parent, "A01").exists()
+        seen["path"] = path
+        path.write_bytes(b"PK")
+
+    tracks_dir, *_ = written(tmp_path, exchange=exchange)
+    assert seen == {"links": True, "tracks": True, "record": False, "path": tt.exchange_path(tracks_dir, "A01")}
+    assert tt.record_path(tracks_dir, "A01").exists() and tt.exchange_path(tracks_dir, "A01").exists()
+
+
+def test_a_write_without_an_exchange_removes_an_older_one(tmp_path):
+    tracks_dir, cells, table, record = written(tmp_path, exchange=lambda path: path.write_bytes(b"PK"))
+    assert tt.exchange_path(tracks_dir, "A01").exists()
+    tt.write_well_tracks(tracks_dir, "A01", cells, table, record)
+    assert not tt.exchange_path(tracks_dir, "A01").exists()
+
+
+def test_a_well_with_no_tracked_field_has_a_record_and_no_tables(tmp_path):
+    tracks_dir, cells, table, _ = written(tmp_path, exchange=lambda path: path.write_bytes(b"PK"))
+    edits = tt.edits_path(tracks_dir, "A01")
+    edits.write_text("{}")
+    fields = {"001": tt.untracked_field("failed", "no weights")}
+    empty_links = tt.derive_track_columns(make_links([]), WELL_TIMEPOINTS)
+    empty_table = tt.track_table(empty_links, well_timepoints=WELL_TIMEPOINTS, fields=fields)
+    tt.write_well_tracks(tracks_dir, "A01", empty_links, empty_table, make_record(fields))
+    assert sorted(p.name for p in tracks_dir.iterdir()) == ["A01_edits.json", "A01_record.json"]
+    assert edits.read_text() == "{}", "the edits file is never touched by the step's writer"
+    assert tt.read_record(tt.record_path(tracks_dir, "A01"))["fields"]["001"]["status"] == "failed"
+
+
+def test_a_table_that_does_not_match_the_documented_columns_is_refused_before_anything_is_written(tmp_path):
+    cells, table = tracked(_FILE_CELLS, _FILE_FIELDS)
+    record = make_record(_FILE_FIELDS)
+    tracks_dir = tmp_path / "tracks"
+    for links, tbl, needle in (
+        (cells.drop(columns=["step_px"]), table, "step_px"),
+        (cells.assign(well="A01"), table, "well"),
+        (cells, table.drop(columns=["fate"]), "fate"),
+        (cells, table.assign(extra=1), "extra"),
+    ):
+        with pytest.raises(tt.TrackFormatError) as err:
+            tt.write_well_tracks(tracks_dir, "A01", links, tbl, record)
+        assert needle in str(err.value)
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.write_well_tracks(tracks_dir, "A01", cells, table, make_record({"001": _FILE_FIELDS["001"]}))
+    assert "''" in str(err.value)  # the field the record does not have
+    assert not tracks_dir.exists()
+
+
+def test_nothing_is_published_under_its_final_name_when_a_write_fails(tmp_path, monkeypatch):
+    cells, table = tracked(_FILE_CELLS, _FILE_FIELDS)
+    tracks_dir = tmp_path / "tracks"
+
+    def boom(self, *args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pd.DataFrame, "to_csv", boom)
+    with pytest.raises(OSError):
+        tt.write_well_tracks(tracks_dir, "A01", cells, table, make_record(_FILE_FIELDS))
+    assert list(tracks_dir.iterdir()) == []  # neither a final file nor a staging file
+
+
+def test_a_newer_record_is_refused_by_name(tmp_path):
+    path = tmp_path / "A01_record.json"
+    path.write_text(json.dumps({"format_version": 2, "well": "A01"}))
+    with pytest.raises(tt.TrackFormatTooNew) as err:
+        tt.read_record(path)
+    assert (err.value.found, err.value.supported) == (2, 1)
+    assert not isinstance(err.value, tt.TrackFormatError)
+
+
+def test_an_unreadable_record_is_a_format_error(tmp_path):
+    path = tmp_path / "A01_record.json"
+    for text in ('{"format_version": 1, "well"', "[1, 2]", "{}", '{"format_version": "1"}', '{"format_version": true}'):
+        path.write_text(text)
+        with pytest.raises(tt.TrackFormatError):
+            tt.read_record(path)
+    with pytest.raises(tt.TrackFormatError):
+        tt.read_record(tmp_path / "missing.json")
+
+
+def test_a_record_keeps_keys_this_version_does_not_know(tmp_path):
+    path = tmp_path / "A01_record.json"
+    path.write_text(json.dumps({"format_version": 1, "from_the_future": [1]}))
+    assert tt.read_record(path)["from_the_future"] == [1]
+
+
+def test_unreadable_tables_are_format_errors(tmp_path):
+    with pytest.raises(tt.TrackFormatError):
+        tt.read_links(tmp_path / "missing.csv.gz")
+    plain = tmp_path / "plain.csv.gz"
+    plain.write_text("fov,timepoint\n")
+    with pytest.raises(tt.TrackFormatError):
+        tt.read_links(plain)  # not gzip
+    short = tmp_path / "short.csv.gz"
+    short.write_bytes(gzip.compress(b"fov,timepoint\n001,T1\n"))
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.read_links(short)
+    assert "nucleus_id" in str(err.value)
+    with pytest.raises(tt.TrackFormatError):
+        tt.read_table(short)
+
+
+def test_a_later_version_s_extra_column_is_kept_as_text(tmp_path):
+    tracks_dir, cells, *_ = written(tmp_path)
+    path = tt.links_path(tracks_dir, "A01")
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    lines = [lines[0] + ",new_column"] + [line + ",x" for line in lines[1:]]
+    path.write_bytes(gzip.compress(("\n".join(lines) + "\n").encode()))
+    back = tt.read_links(path)
+    assert list(back.columns) == [*tt.LINK_COLUMNS, "new_column"]
+    assert set(back.new_column) == {"x"}
+    pd.testing.assert_frame_equal(back[list(tt.LINK_COLUMNS)], cells)
+
+
+def test_every_column_is_described_and_nothing_else_is(tmp_path):
+    described = tt.describe_columns()
+    assert set(described) == {"links", "tracks"}
+    assert set(described["links"]) == set(tt.LINK_COLUMNS)
+    assert set(described["tracks"]) == set(tt.TRACK_COLUMNS)
+    for part in described.values():
+        for column, entry in part.items():
+            assert set(entry) == {"kind", "unit", "meaning"}, column
+            assert entry["kind"] in ("key", "stored", "derived") and entry["unit"] in ("px", "frames", "")
+            assert entry["meaning"].endswith("."), column
+    assert {c for c, e in described["links"].items() if e["kind"] == "key"} == set(tt.LINK_KEY_COLUMNS)
+    assert {c for c, e in described["links"].items() if e["kind"] == "stored"} == set(tt.LINK_STORED_COLUMNS)
+    assert described["links"]["step_px"]["unit"] == "px" and described["tracks"]["span_frames"]["unit"] == "frames"
+    tracks_dir, *_ = written(tmp_path)
+    assert list(tt.read_links(tt.links_path(tracks_dir, "A01")).columns) == list(tt.LINK_COLUMNS)
+    assert list(tt.read_table(tt.tracks_path(tracks_dir, "A01")).columns) == list(tt.TRACK_COLUMNS)
+
+
+def test_build_record_names_a_missing_key():
+    provenance = make_provenance()
+    del provenance["weights_hash"]
+    with pytest.raises(tt.TrackFormatError) as err:
+        make_record(_FILE_FIELDS, provenance=provenance)
+    assert "weights_hash" in str(err.value) and "provenance" in str(err.value)
+    with pytest.raises(tt.TrackFormatError) as err:
+        make_record(_FILE_FIELDS, provenance=make_provenance(surprise=1))
+    assert "surprise" in str(err.value)
+    broken = {"001": {k: v for k, v in _FILE_FIELDS["001"].items() if k != "labels_digest"}}
+    with pytest.raises(tt.TrackFormatError) as err:
+        make_record(broken)
+    assert "labels_digest" in str(err.value) and "'001'" in str(err.value)
+    with pytest.raises(tt.TrackFormatError) as err:
+        make_record({"001": {**_FILE_FIELDS["001"], "status": "tiled"}})
+    assert "tiled" in str(err.value)
+
+
+def test_the_record_has_exactly_the_documented_keys():
+    record = make_record(_FILE_FIELDS)
+    assert set(record) == {"format_version", "well", "timepoints", "provenance", "parameters", "columns", "fields"}
+    assert record["format_version"] == 1 and record["well"] == "A01" and record["timepoints"] == WELL_TIMEPOINTS
+    assert set(record["provenance"]) == {
+        "mode", "model", "drift_correction", "weights_hash", "trackastra_version", "frame_interval_min",
+        "nuclear_token",
+    }
+    assert set(record["parameters"]) == {
+        "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "filename_schema", "filename_sep",
+    }
+    assert set(record["fields"]["001"]) == {
+        "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling",
+        "n_cells", "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest",
+    }
+    assert record["columns"] == tt.describe_columns()
+    assert (tt.RECORD_FORMAT_VERSION, tt.TILE_MAX_CELLS, tt.TRACKS_DIR) == (1, 400, "tracks")
+    assert tt.FIELD_STATUSES == ("tracked", "skipped", "failed")
+
+
+def test_an_untracked_field_has_every_key_and_the_stated_values():
+    keys = {
+        "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling", "n_cells",
+        "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest",
+    }
+    for status in ("skipped", "failed"):
+        entry = tt.untracked_field(status, "the weights are not on this host")
+        assert entry == {
+            "status": status, "reason": "the weights are not on this host", "timepoints": [], "gaps": [],
+            "shape_px": None, "drift": {}, "drift_not_estimated": [], "tiling": None, "n_cells": 0,
+            "n_unlinked": 0, "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": None,
+        }
+        assert set(entry) == keys
+        assert make_record({"001": entry})["fields"]["001"] == entry
+    listed = tt.untracked_field("failed", "x", timepoints=["T1", "T2"], labels_digest="ab" * 10)
+    assert listed["timepoints"] == ["T1", "T2"] and listed["labels_digest"] == "ab" * 10
+    with pytest.raises(ValueError):
+        tt.untracked_field("tracked", "x")

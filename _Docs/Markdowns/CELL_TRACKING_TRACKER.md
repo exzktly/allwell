@@ -1273,10 +1273,10 @@ reason, here and at the site).
 | B7 | Cells Trackastra leaves out of its graph get their rows from the masks, as tracks of length one | todo | probe: 3 of 1,069 cells on 20 frames (§3) |
 | B8 | `python -m pipeline.tracking`: the command line for one well, its exit codes and its progress lines | todo | |
 | C7 | `derive_track_columns`: every derived column, `step_px` included, from the stored link and corrected position | done | `tests/test_track_tables.py`: `test_named_cells_get_their_exact_track_ids`, `test_changing_one_link_changes_the_ids_on_both_sides`, `test_step_px_is_the_distance_to_the_predecessor`, `test_the_result_does_not_depend_on_row_order`, `test_spans_movie_uses_the_record_s_timepoints_when_given`, `test_four_hundred_thousand_cells_derive_in_bounded_time`, and one test per `TrackFormatError` case. Break-it edits watched failing: numbering from 1 per field (`test_named_cells_get_their_exact_track_ids`: `assert 1 == 8`, and the 400,000-cell track count), resolving the predecessor without its timepoint (`assert 3 == 1` on `(10, T2, 1)`), ordering fields numerically (the `"10"`/`"9"` ids swap: `assert 3 == 1`) |
-| C1 | `<WELL>_links.csv.gz`: columns of §5.3, atomic write, exact round trip | todo | |
+| C1 | `<WELL>_links.csv.gz`: columns of §5.3, atomic write, exact round trip | done | `tests/test_track_tables.py`: `test_a_write_then_a_read_gives_equal_frames` (fields `"001"` and `""`, a link two timepoints back, a NaN `step_px`, position 12.346, `check_dtype=True`), `test_two_writes_are_the_same_bytes`, `test_the_links_file_has_exactly_the_documented_columns_in_order`, `test_nothing_is_published_under_its_final_name_when_a_write_fails`, `test_a_table_that_does_not_match_the_documented_columns_is_refused_before_anything_is_written`, `test_unreadable_tables_are_format_errors`, `test_a_later_version_s_extra_column_is_kept_as_text`. Break-it edits watched failing: reading with pandas' default missing-value handling (`test_a_write_then_a_read_gives_equal_frames`: the `fov` NA mask differs), putting the file name in the gzip header (`test_two_writes_are_the_same_bytes`: `b'A' != b'B'` at index 10) |
 | C9 | `corrected_row_px` / `corrected_col_px`: the raw centroid plus the field's cumulative drift | done | `tests/test_track_tables.py`: `test_corrected_is_raw_plus_cumulative_drift`, `test_drift_is_cumulative_not_per_frame`, `test_a_cell_with_no_centroid_is_named`, `test_a_cell_with_no_drift_entry_is_named`, `test_positions_are_rounded_and_follow_the_link_table_s_row_order`. Break-it edits watched failing: subtracting the drift (`[10.0, 7.0, 4.0] == [10.0, 13.0, 16.0]`), ignoring it (`[10.0, 10.0, 10.0] == [10.0, 13.0, 16.0]`) |
 | C8 | `<WELL>_tracks.csv.gz`, the per-track table, from the same module | done | `track_table` and `TRACK_COLUMNS`, proved by the H1 to H3 tests below (`test_the_hand_built_table_columns_and_dtypes`, `test_a_cells_field_the_record_lacks_is_refused`, `test_an_empty_cells_table_gives_an_empty_per_track_table`); the file itself is written by C1's `write_well_tracks`, which has not landed |
-| C10 | `<WELL>_record.json`: per-field status, drift, grid, counts, provenance; written last | todo | |
+| C10 | `<WELL>_record.json`: per-field status, drift, grid, counts, provenance; written last | done | `test_the_record_is_written_after_the_exchange`, `test_a_failed_record_write_leaves_no_record_even_over_an_old_one`, `test_a_well_with_no_tracked_field_has_a_record_and_no_tables`, `test_a_newer_record_is_refused_by_name`, `test_an_unreadable_record_is_a_format_error`, `test_every_column_is_described_and_nothing_else_is`, `test_build_record_names_a_missing_key`, `test_the_record_has_exactly_the_documented_keys`, `test_an_untracked_field_has_every_key_and_the_stated_values`. Break-it edits watched failing: writing the record before the exchange (`test_the_record_is_written_after_the_exchange`), not removing the old record at step 1 (`test_a_failed_record_write_leaves_no_record_even_over_an_old_one`: `assert not True`) |
 | C2 | The key: a per-field digest of `timepoint:CRC-32:size` from the zip directory, no member name, plus the provenance; registered as a reuse decision | todo | |
 | C11 | `tracking` block in `pipeline_info.json` | todo | |
 | C3 | Review joins the tracks through a cache projector that only merges; `load_well_tracks` does the work once per well and memoises it | todo | |
@@ -1486,7 +1486,7 @@ find each symbol by name.
                      open("_Docs/Markdowns/CELL_TRACKING_TRACKER.md").read(),
                      re.M)
    c = collections.Counter(rows)
-   print(f"Derived from the rows of §6: 77 rows, 69 `todo`, 0 `doing`, 8 `done`,
+   print(f"Derived from the rows of §6: 77 rows, 67 `todo`, 0 `doing`, 10 `done`,
 0 `declined`.")
    EOF
    ```
@@ -8015,5 +8015,5 @@ made, so L9 rests on reading the spec.
 
 ## Counts
 
-Derived from the rows of §6: 77 rows, 69 `todo`, 0 `doing`, 8 `done`,
+Derived from the rows of §6: 77 rows, 67 `todo`, 0 `doing`, 10 `done`,
 0 `declined`.

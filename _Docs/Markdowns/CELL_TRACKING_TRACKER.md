@@ -4347,8 +4347,9 @@ Three facts hold for every row here.
   before anything is returned; nothing stored, returned or shown to the
   user holds a normalised field.
 
-**C3, C4 — the store and the projector.** *Depends on:* C1, C7, L1 and L2
-(the edits; until they land the store applies none), J13. *Files:*
+**C3, C4 — the store and the projector.** *Depends on:* C1, C7, J13.
+(L1 and L2 later add the edits to the store; until they land it applies
+none.) *Files:*
 `review/data/track_store.py`, `review/data/track_join.py` (both
 feature-owned), `review/features/registry.py`.
 
@@ -6733,7 +6734,7 @@ in_zip, out_zip, frames, fov)`, which read the raw nuclear members
 straight from `in/<WELL>.zip` and the `_labels` members from
 `<WELL>_out.zip`. The three naming arguments come from the record:
 `record["parameters"]["filename_schema"]`, `["filename_sep"]` and
-`["nuclear_token"]` (C10), which the step wrote from its own flags; they
+`record["provenance"]["nuclear_token"]` (C10), which the step wrote from its own flags; they
 are per well, so a well Merge plates brought from another plate is still
 read with its own naming. A record without them raises `BundleRefused(
 "The tracking record of <WELL> does not say how its images are named, so
@@ -7045,9 +7046,11 @@ def check_motile_python(path: str, *, timeout_s: float = 60.0) -> MotileCheck
 # MotileCheck(ok: bool, message: str, versions: dict[str, str])
 ```
 
-It runs `[path, "-c", CHECK_SNIPPET]` with `subprocess.run(…,
-capture_output=True, text=True, encoding="utf-8", errors="replace",
-timeout=timeout_s, env=child_environment())`, called through
+It runs `[path, "-c", CHECK_SNIPPET]` with
+`util.bounded_run.run_bounded(…, capture_output=True, text=True, encoding="utf-8", errors="replace",
+timeout=timeout_s, env=child_environment())` (never a bare
+`subprocess.run` with a timeout, which
+`tests/test_subprocess_timeouts_return_on_windows.py` rejects), called through
 `core.worker_bridge.run_off_thread`, never on the GUI thread.
 `CHECK_SNIPPET` prints one JSON object: `importlib.metadata.version` of
 `motile-tracker`, `funtracks`, `geff` and `napari`, and whether
@@ -7172,16 +7175,18 @@ menu; this row adds the session.
 it with `ctx.widgets.register("_tr_roundtrip", round_trip)`; everything
 else, tests included, reaches it as `ctx.widgets.get("_tr_roundtrip")`.
 That is how the Nanowells page keeps its own non-widget objects
-(`_nw_binder`, `_nw_blink_timer` in
-`review/features/nanowell/identity_view.py`), and it works under
+(`_nw_binder` in `review/features/nanowell/tab_view.py`, `_nw_blink_timer`
+in `review/features/nanowell/identity_view.py`), and it works under
 `tests/_minimal_shell.py::build_page`. It is not put on `ctx.runtime`:
 `review/core/app_runtime.py::AppRuntime` has fixed `__slots__` with no
 namespace for Nanowells or for Tracking, and a core class is not given
 a slot for a removable feature. The page's widget is its Qt parent,
 so it is destroyed with the page.
 
-*The seam for a fake process.* `RoundTrip` has three public attributes a
-test may assign after `build_page`: `process_factory` (a callable taking
+*The seam for a fake process.* `RoundTrip` has four public attributes a
+test may assign after `build_page`: `launcher` (the path of the script the
+process is started with; default `launcher_path()`, read each time a
+session starts); `process_factory` (a callable taking
 the parent and returning the process object; default `QProcess`), read
 each time a session starts and never copied; `check` (`MotileCheck |
 None`, the last result of L5's check, `None` while it runs); and
@@ -7251,7 +7256,13 @@ runs the same check once more. Whichever sees the file first moves to
 from a single-shot timer `KILL_AFTER_MS = 3000` later if it is still
 running; state `idle`; status `The Motile Tracker session for <WELL> ·
 field <fov> was cancelled. Nothing was changed.`; the folder is kept. The
-descriptor's `on_dataset_loaded` hook calls `RoundTrip.dataset_changed()`,
+descriptor's `on_dataset_loaded` hook, `controller.tr_on_dataset_loaded`
+(section 9.7), ends with `rt = ctx.widgets.get("_tr_roundtrip")` and, when
+that is not `None`, `rt.dataset_changed()`; this row adds those two lines to
+`controller.py`. The page is built lazily, so before its first build there
+is no `RoundTrip` and nothing to call; building the page calls
+`dataset_changed()` once itself, which is how a return left by an earlier
+session is found whenever the page is first opened,
 and `QApplication.instance().aboutToQuit` is connected to
 `RoundTrip.shutdown()` when the controller is built: both terminate a
 running process the same way (`shutdown` waits up to 3 s with
@@ -7289,8 +7300,10 @@ on a dataset whose folder already holds a return enters `returned`
 without a press. L5's sentences 5 and 6 are asserted here (§4): with the
 fake `open`, the send action is disabled with sentence 5 naming the open
 field, whichever field is the target; with a return waiting, sentence 6.
-One test uses a real `QProcess` with `sys.executable` and
-a stub script that writes `returned/` files and exits 0, to prove the
+One test uses a real `QProcess`: it assigns `rt.launcher` the path of
+a stub script written to the test's scratch directory, which writes the
+`returned/` files and exits 0, and stubs the setting so `motile_python` is
+`sys.executable`, to prove the
 wiring of the real class: the state reaches `returned` and
 `launcher.log` holds the stub's printed line. *Break it:* start the
 process before the bundle is written; clear the folder before looking for
@@ -7616,7 +7629,7 @@ below, which then lands in E1's commit instead.
 
 *In phase 6:* the body of `### Cell tracking`, with `####` sub-headings
 *The Tracking page*, *The track viewer*, *Correcting tracks with Motile
-Tracker* and *What tracking does not do*; and, in the Analyze chapter,
+Tracker* and *What tracking does not do*; and, under `## Install`,
 `#### Tracking cells over time (remote runs)` placed after `#### Nanowell
 arrays (Analyze ▸ Plate type, or the command line)`. Content: the form
 section and what each option means; what the host needs and that

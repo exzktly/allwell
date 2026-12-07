@@ -973,10 +973,12 @@ Lengths are stored in pixels and frames, because those are what the step
 knows. Review converts to µm when the dataset's acquisition record carries a
 pixel size (`util/acquisition_record.py`, `pixel_size_um`) and to hours when
 the frame interval is recorded (row C5), and labels the axis with the unit it
-actually used; a figure never mixes the two. A duration (a cycle, a track's
-length) is the difference between its last and first cells'
-`timepoint_hours` whenever the per-cell CSV has them, so an unevenly spaced
-movie gives true hours; the single interval is used only when it does not.
+actually used; a figure never mixes the two. A duration (a cycle, a track's length) is the hours of its last timepoint
+minus the hours of its first, with the hours of each timepoint resolved once
+per well as row C5 resolves them (the acquisition record's times, else the
+timepoint labels, else the typed interval), so an unevenly spaced movie gives
+true hours. The per-cell CSV's `timepoint_hours` column is not used by the
+page.
 
 **Positions are drift-corrected.** The centroids in the per-cell CSV are in
 image coordinates, so a path or a displacement computed from them would
@@ -4648,13 +4650,11 @@ float | None, length: str, time: str, notes: tuple[str, ...])`, built by
 `time` is `"h"` or `"frame"`. `header_unit(units, kind) -> str` gives
 the unit a table header or caption puts in brackets, for `kind` one of
 `"length"` (`µm` or `px`), `"time"` (`h` or `frame`) and `"speed"`
-(`µm/h`, `px/h`, `µm/frame` or `px/frame`); row J8 builds its headers
-(`First (h)`, `Net (µm)`, `Cycle (h)`, and `(frame)`, `(px)`,
-`(px/frame)` in the fallbacks) from its own words and this function,
-and takes the values from `to_display`. The labels in the table below
-are axis labels, which spell the quantity out and use the plural
-`frames`; they and the headers share the conversion and the unit, not
-the wording. `notes` carries the pixel reason when
+(`µm/h`, `px/h`, `µm/frame` or `px/frame`); row J8 uses it for its `First (…)` and `Last (…)` headers and the captions use
+it for their units. The labels in the table below are both the axis labels and
+row J8's headers for those four quantities, word for word (`Net displacement
+(px)`, `Cell cycle (h)`), so a table and a figure name a quantity the same
+way. `notes` carries the pixel reason when
 there is no size and a record exists, and, when the interval is uneven,
 "Frames are unevenly spaced; times use the median interval of <m> min."
 The two are independent, so `µm` with frames and `px` with hours both
@@ -4675,11 +4675,12 @@ leaving the stored columns untouched:
 `straightness` is a ratio and is not converted. `msd_label(units)`
 returns `MSD (µm²)` or `MSD (px²)` and `lag_label(units)` `Lag (h)` or
 `Lag (frames)`, with `scale_msd(values, units)` and `scale_lag(lags,
-units)` beside them for H2's curve. Where §5.9 gives a duration from the
-per-cell hours of a track's first and last cells, that is the Divisions
-and Table views' own computation (J6, J8) and takes precedence over the
-single interval there; `to_display` is what they use when those hours
-are absent.
+units)` beside them for H2's curve. A duration on the page (a track's length, a cycle) is not `to_display`'s
+`span` or `cycle`: rows J6 and J8 compute it as the hours of the track's last
+timepoint minus the hours of its first, from `time_compute.well_hours` (C5's
+resolved hours per timepoint), and as last index minus first when there are no
+hours; they put it under this table's `cycle` label. The per-cell CSV's
+`timepoint_hours` column is not read by the page.
 
 *Tests:* `tests/test_tracking_units.py` (fast lane): a track with
 `mean_step_px` 10 at 0.5 µm/px and 0.5 h per frame has `speed` 10.0 and
@@ -4975,17 +4976,23 @@ naming rule):
   `fallback_to_all=False`, as the Nanowells page's `active_wells` passes it:
   with nothing chosen the page says so (row J3) and never draws every well.
   **"The selected wells" and "the page's wells" in this section always mean
-  the wells of that list.** `Group` is a frozen dataclass `(name, colour,
-  wells)`. `colour` is `review.data.data_loading.plot_group_color(ctx, name,
-  rset)` with the list's own `name` and `rset`. `name` is the display name the
-  Nanowells page gives the same group, from `named_groups(ctx, sets,
-  solo_wells)` (a replicate set by `replicate_display_label`, a solo set or a
-  lone well by `well_names`). Those helpers (`named_groups`, `well_names`,
-  `_with_well`, `_untaken`) are in `review/features/nanowell/controller.py`,
-  which Tracking may not import, so this row moves the four, bodies unchanged,
-  to `review/core/group_names.py` (not feature-owned), and the Nanowells
-  controller imports them from there and keeps its names, as row C5 does for
-  the time helpers. Share ▸ Save cell data… uses the list's raw `name`, as
+  the wells of that list.** `Group` is a frozen dataclass `(name, colour, wells)`. The groups are built as
+  the Nanowells page's `replicate_groups` builds its own
+  (`review/features/nanowell/controller.py::replicate_groups`), from the
+  page's wells and not from the list's triples: `have` is the set of wells of
+  that list; `sets = [(rset, [w for w in rset.wells if w in have]) for rset in
+  review.domain.plot_members.plot_replicate_sets(ctx) or []]`, keeping the
+  pairs whose member list is not empty; `solo_wells = sorted(have − <every
+  well placed in a set>)`; and `names =
+  review.core.group_names.named_groups(ctx, sets, solo_wells)`, a dictionary
+  from display name to wells whose order is the sets in order and then the
+  solo wells, so its items pair off with `[*sets, *solo_wells]` one for one. A
+  group's `name` is that display name (a replicate set by
+  `replicate_display_label`, a solo set or a lone well by `well_names`). Its
+  `colour` is `review.data.data_loading.plot_group_color(ctx, rset.name,
+  rset)` for a set and `plot_group_color(ctx, well, None)` for a lone well.
+  Row J1 owns moving `named_groups`, `well_names` and their two private
+  helpers to `review/core/group_names.py`. Share ▸ Save cell data… uses the list's raw `name`, as
   `review.features.export.cell_scope_compute.plotted_wells` does.
 - *Well status.* `collect.py::well_status(well_tracks) -> WellStatus(kind,
   reason)` builds on row C3's `track_store.well_kind(tracks) -> (kind,
@@ -5032,8 +5039,9 @@ naming rule):
   re-projected its columns: it removes `well` from `state.data`, calls
   `tr_recompute(ctx)`, and when that collection lands it clears the focus if
   the focused track is no longer in the well's table (closing the viewer) and
-  otherwise calls the viewer's `set_track` again with the same well, track and
-  timepoint so its frames are rebuilt. Nothing else refreshes the page after
+  otherwise calls the viewer's `set_track(well, track_id, timepoint,
+  reload=True)` with the same well, track and timepoint, so its frames are
+  rebuilt from the edited links. Nothing else refreshes the page after
   an edit.
 
 **Test conventions for this section.** Tests of the feature are
@@ -5049,7 +5057,15 @@ wells with `ctx.state.selection.selected_wells = {"A01"}` (as
 `controller.tr_on_selection_changed(ctx)`; "with `A01` selected" below means
 that. Collection is off the GUI thread, so a page test then waits with
 `qtbot.waitUntil(lambda: ctx.state.feature_slice("tracking").data is not
-None)` before asserting. A
+None)` before asserting. **Every test that asserts a number derived from
+`gfp_mean_intensity` chooses the channel itself** and never relies on the
+default, which on J13's dataset is `DAPI`: a page test sets `state.channel =
+"GFP"` and `state.metric =
+review.data.metric_labels.METRIC_KEY_TO_LABEL["mean_intensity"]` before the
+collection it waits for (set them, then call `tr_recompute(ctx)`), and a pure
+test passes `column="gfp_mean_intensity"` to `collect_wells`. That covers the
+value assertions of rows J1, J4, J5, J9, J10 and K5 (101 to 211, 143 to 173,
+204.5, 163). A
 test that needs images sets `ctx.state.dataset.in_dir = tracked.root / "in"`
 by hand, as `tests/test_scatter_cell_popup.py::plate_ctx` does, because the
 minimal shell's `load_dataset` leaves it `None`. Every "Break it" is made on
@@ -5126,7 +5142,10 @@ because the key (decision 3) is computed from those members;
 `out/pipeline_info.json` with the keys `image_plate` writes (`schema`,
 `separator`, `schema_fields`, `well_index`, `channel_index`, `fov_index`,
 `tp_index`, `nuclear_token`, `fluor_tokens`, `available_timepoints`,
-`available_fovs`); and `out/tracks/` written by
+`available_fovs`), with the values `image_plate` gives the channels:
+`nuclear_token` `"dapi"` and `fluor_tokens` `["dapi", "gfp"]`, in that order.
+So the page's Channel list on this dataset is `DAPI`, `GFP`, and its default
+channel is `DAPI`, whose mean is 50 for every cell; and `out/tracks/` written by
 `pipeline.track_tables.write_well_tracks(tracks_dir, well, links, table,
 record)`, where `links` is the hand-built link table passed through
 `derive_track_columns` and `add_positions`, `table` is `track_table(links,
@@ -5156,9 +5175,12 @@ null, `drift` `{}`, `tiling` null and counts 0, and no links file is written
 channel, field and timepoint, and `_tophat` members in the out zip, as
 `image_plate` does; each image is `uint16`, 100 everywhere and `1000 + 100 * index` inside each
 nucleus's square, so a cell brightens by a known amount.
-`pixel_size_um` writes an acquisition record at `root / "in"` (one of the two
-places row C5's `read_acquisition_record(out_dir)` looks) with
-`util.acquisition_record.new_record` and `write_record`, each timepoint made
+`pixel_size_um` writes an acquisition record with
+`util.acquisition_record.new_record` and `write_record(root, payload)`:
+`write_record` takes the dataset folder and writes
+`<folder>/in/acquisition.json` itself (`record_path`), so it is given `root`,
+never `root / "in"`, and the file lands at `root/in/acquisition.json`, one of
+the two places row C5's `read_acquisition_record(out_dir)` looks; each timepoint made
 with `new_timepoint()` (no start time, so hours still come from the tokens)
 and carrying `pixel_size_um` with equal `x` and `y`, the shape row H4's
 `pixel_size_um` reads. `edits` maps a well to a list of **complete** operations (each with its `id`,
@@ -5254,7 +5276,11 @@ Saved Plot, through `view_state_io` (row J10). There is no `reset_tracking`:
 object name `PlottingSubTabs`, one tab per view with the view key as its tab
 data, registered as `_tr_view_bar` and with
 `review.core.app_shell_view.register_page_tabs(ctx.window, "Tracking", bar)`;
-changing tab calls `controller.set_view`); `ControlBand(plot_area)`;
+changing tab calls `controller.set_view(ctx, view)`, which, when the view
+differs, sets `state.view`, calls `_tr_refresh_controls` (so the band shows
+that view's controls), switches the stacked widget to the table for `table`
+and to the card otherwise, and calls `tr_redraw(ctx)`: every view is drawn
+from the same collected data, so changing view collects nothing); `ControlBand(plot_area)`;
 `Binder(controls.TrackingStore(ctx))` registered as `_tr_binder`;
 `render_band(band, SPECS, binder, …)`; the Display page, made with
 `review.core.inspector_panels.make_popover_button("Display", band, ctx=ctx,
@@ -5284,14 +5310,51 @@ reason=controller.tracking_empty_reason)` wraps; and the registrations
 `_tr_refresh_controls` and `_tr_page_visible` (`plot_area.isVisible`), as
 Nanowells registers its own.
 
+*The hooks*, following the Nanowells controller's (`nw_on_activate`,
+`nw_on_selection_changed`, `nw_on_channel_changed`, `nw_on_dataset_loaded`).
+`tr_recompute(ctx)` does nothing while the page is not built (`_tr_canvas` is
+not registered) or not visible (`_tr_page_visible()` is false): a hidden page
+collects when it is next shown, which is what `tr_on_activate` is for. When it
+runs it adds one to `state.request`, starts the collection and keeps the
+bridge. `tr_on_activate(ctx)`: return when the page is not built; else
+`_tr_refresh_controls`, then `tr_recompute(ctx)` when `state.data` is `None`
+or its wells are not the page's wells, else `tr_redraw(ctx)`.
+`tr_on_selection_changed(ctx)`: return when the page is not built; clear the
+focus when the focused well is no longer among the page's wells (row J10);
+`_tr_refresh_controls`; `tr_redraw(ctx)` at once from the wells already
+collected (wells no longer chosen are not drawn); then `tr_recompute(ctx)`,
+which a hidden page skips. `tr_on_channel_changed(ctx)`: the dataset's
+channels changed, so call `_tr_refresh_controls` (the Channel and Property
+lists are re-read, and a stored channel no longer offered falls back to the
+first) and then `tr_recompute(ctx)`. The page's tests show the window
+(`window.show()` and `qtbot.waitExposed(window)`) before they call a hook, so
+the page is visible.
+
+*Group names.* This row also makes the move the *Groups and wells* paragraph
+relies on: `named_groups`, `well_names`, `_with_well` and `_untaken` go,
+bodies unchanged, from `review/features/nanowell/controller.py` to
+`review/core/group_names.py` (which is not feature-owned and is not in the
+Tracking entry of `profiles/full.toml`), and the Nanowells controller does
+`from review.core.group_names import _untaken, _with_well, named_groups,
+well_names`, so every caller and test of `nanowell.controller.named_groups`
+and the rest is unchanged. `scripts/test.sh --nanowell-features` passes after
+the move, and `tests/test_tracking_groups.py` asserts
+`review.features.nanowell.controller.named_groups is
+review.core.group_names.named_groups`.
+
 `cell_scope_compute.py::cell_scope(ctx)` is modelled on
 `review/features/nanowell/cell_scope_compute.py::cell_scope` and returns
-`scope_from_ctx(ctx, plot="Tracking", wells=<a tuple of `(group name, well)`
+`scope_from_ctx(ctx, plot="tracking", wells=<a tuple of `(group name, well)`
 pairs, the shape `CellScope.wells` has: for each `(name, wells, rset)` of
 `plot_group_well_lists(ctx, fallback_to_all=False)`, `(name, well)` for each
 of its wells that is usable>, timepoints=(), include_gate=True, tp_fallback=False,
-required_columns=("track_id",), notes=(…))`. So Share ▸ Save cell data… writes
-every included cell that is in a track, at every timepoint, of the selected
+required_columns=("track_id",), notes=(…))`. The `plot` name is lower case, as every other page's is (`"bar"`, `"line"`,
+`"heatmap"`, `"multivariate"`); it is written into the file's `# plot:` line
+and makes the default file name `tracking_cells.csv`
+(`review/features/export/service.py` builds
+`f"{scope.plot}_cells{tp_tag}.csv"`, and the tag is empty with
+`timepoints=()`). So Share ▸ Save cell data… writes every included cell that
+is in a track, at every timepoint, of the selected
 wells that have usable tracks, with every column of the loaded rows, the
 joined track columns among them. It does not follow the view's filters
 (shortest track and the rest); its note says so: `Every cell that is in a
@@ -5514,10 +5577,13 @@ each group mean a line with `gid` `"group:<name>"` and its band a
 `fill_between` at 30% opacity; widths and the legend entries as `DESIGN.md`
 §3.1; the panel head `<group>` and under it `<w> wells · <t> tracks` (`1
 well`, `1 track`); x label `Time (h)`, `Time since birth (h)`, `Frame` or
-`Frames since birth`; y label `value_column_label(column)`. It returns one
-`Hit(key, xy_pixels, timepoints)` per drawn track for row J10 and ends, as
-every draw function here does, with the caption and
-`apply_export_style_to_current` (row J11).
+`Frames since birth`; y label `value_column_label(column)`. It returns one `Hit(key, ax, xy_data, timepoints)` per drawn track for row J10
+(`xy_data` an `(n, 2)` array of the vertices in data coordinates, `ax` the
+axes they were drawn in) and ends, as every draw function here does, with the
+caption and `apply_export_style_to_current` (row J11). A hit holds no pixel
+position, because the style pass, a tick adjustment or a resize after the draw
+would move every pixel: positions are turned into pixels at the moment of the
+click.
 
 *Caption* (`caption_compute.traces_caption(counts, …) -> list[str]`, drawn
 inside the figure, warning lines of row J3 first): `All <kept> tracks drawn.`
@@ -5698,8 +5764,14 @@ before counting `n_complete` (the caption reads `0 of 4`).
 `renderer.py`, `controls.py`.
 
 *Controls* (band, view `motility`): `Shortest track` (the same `min_steps` as
-Traces); `Shortest track for displacement` (key `msd_min_steps`); `Longest
-lag` (key `max_lag_steps`, from 1 step to half the selection's longest movie).
+Traces); `Shortest track for displacement` (key `msd_min_steps`); `Longest lag (h)` (a steps box, key `max_lag_steps`, `minimum=1`; its
+`maximum` is the fixed 9999 of every steps box, because `ControlSpec.maximum`
+is a plain number and cannot follow the data). The limit of half the movie is
+applied where the curve is computed: `well_msd` uses `min(max_lag_steps,
+(len(well.timepoints) − 1) // 2)`, at least 1, and when that is smaller than
+what the box holds for any drawn well the caption gains `Displacement is drawn
+to a lag of <X>, half the movie, not the <Y> asked for.` with both written as
+the box writes them.
 
 *Compute*, per well, tracks with `any_included` false left out first:
 
@@ -5752,8 +5824,7 @@ and 36 px²; track 1's path ends at `(22, 0)`; marking track 1's cell at index
 5 as not included gives it a speed over nine steps (still 2.0), no
 straightness, and a path broken into two pieces. Caption exactly `Speed and
 straightness: 4 of 9 tracks; 5 shorter than 2.0 h left out. Displacement: 1
-track; 8 shorter than 5.0 h left out.` With a record whose provenance `drift`
-is false the status label contains `positions are not drift-corrected`. *Break
+track; 8 shorter than 5.0 h left out.` With a record whose `provenance["drift_correction"]` is false the status label contains `positions are not drift-corrected`. *Break
 it:* keep the tracks shorter than `min_steps` (the speeds dictionary gains
 tracks 2, 6, 8 and 9 and the caption reads `8 of 9`); do not move a path to
 its own start (track 1's path ends at `(30, 8)`); read `straightness` from the
@@ -5779,9 +5850,8 @@ so the page and the table cannot disagree: with `display, labels =
 units_compute.to_display(table, units)`, the cycle, speed, net and path
 headers are `labels["cycle"]`, `labels["speed"]`, `labels["net"]` and
 `labels["path"]` (`Cell cycle (h)`, `Speed (µm/h)`, `Net displacement (µm)`,
-`Path (µm)` and their `frames` and `px` forms), and first and last are `First
-(h)` and `Last (h)`, or `First (frames)` and `Last (frames)` when `units.time`
-is `"frames"`. Net and path are `display["net"]` and `display["path"]`, for
+`Path (µm)` and their `frames` and `px` forms), and first and last are `First (<u>)` and `Last (<u>)` with `<u> =
+units_compute.header_unit(units, "time")` (`h` or `frame`). Net and path are `display["net"]` and `display["path"]`, for
 tracks with `all_included`. Speed and cycle are the page's own numbers under
 H4's labels, as H4 allows: speed is row J7's value in px per frame times
 `units.um_per_px or 1` divided by `units.hours_per_frame or 1`, and cycle is
@@ -5870,8 +5940,11 @@ among the page's wells (*Groups and wells*). `tr_on_dataset_loaded` clears it.
 
 *Picking.* The page listens to matplotlib's `button_press_event` on the card's
 canvas (not to pick events, which cannot prefer one artist).
-`pick_compute.nearest_track(hits, x, y, *, focus=None, radius=6.0) -> (key,
-timepoint) | None`: for each `Hit` the distance in pixels from the click to
+`pick_compute.nearest_track(candidates, x, y, *, focus=None, radius=6.0) ->
+(key, timepoint) | None`, where the press handler builds `candidates` at the
+click as `[(hit.key, hit.ax.transData.transform(hit.xy_data), hit.timepoints)
+for hit in state.hits]` (so the pixels are those of the canvas as it is drawn
+now) and `x`, `y` are the event's: for each candidate the distance in pixels from the click to
 its nearest vertex; candidates are hits within `radius`; when the focused
 track is a candidate it wins, else the nearest, ties by key; the returned
 timepoint is that vertex's. A left click that returns a hit calls
@@ -5904,8 +5977,9 @@ dataset's tracks.")` is called.
 *Tests* (`tests/test_tracking_focus.py`): pure: `nearest_track` returns the
 hit at 5 px and `None` at 7 px; with two hits at 2 px and 4 px it returns the
 nearer, and the farther when that one is the focus. Page, on `A01` field `001`
-with `min_steps=0`: take the display coordinates of track 6's second vertex
-with `ax.transData.transform((2.5, 153))`, build
+with `min_steps=0`: call `canvas.draw()` so the layout is final, take the display coordinates of
+track 6's second vertex with `ax.transData.transform((2.5, 153))` on the axes
+of the hit whose key is `("A01", 6)`, build
 `matplotlib.backend_bases.MouseEvent("button_press_event", canvas, x, y,
 button=1)` and send it with `canvas.callbacks.process("button_press_event",
 event)`; assert `state.focus == ("A01", 6)`, `state.frame == "02h30m"`, that
@@ -5929,9 +6003,40 @@ focus on a miss (the corner click fails).
 **J11 — style and theme.** *Depends on:* J4 to J7. *Files:* `renderer.py`,
 `_style_facets.py`, `controller.py`. Every draw function ends with
 `review.core.plot_style.apply_export_style_to_current(ctx, fig, canvas)`.
-`_style_facets.py::style_facets` declares the figure's facets as
-`review/features/nanowell/_style_facets.py` does for its own (copy that
-module's shape). Colours come from `ui.theme` only: groups from `sel_color`;
+`_style_facets.py::style_facets()` returns `{"_tr_fig": FigureFacets(has=…,
+lacks=…, views=…, default_view="traces")}` (`review/domain/style_facets.py`),
+answering for every one of the 23 facets of `FACETS`, as
+`tests/test_every_properties_figure_declares_its_facets.py` requires. `has =
+UNIVERSAL | {"axis_limits", "legend", "line_marks", "point_marks",
+"colour_limits", "log_axes"}` (`UNIVERSAL` is `profile`, `typography`, `grid`,
+`layout_engine`). `lacks`, each with this reason: `scatter_density` (`Density
+colouring and gates belong to the per-cell scatter alone.`); `cell_values`
+(`The cell number format is the heat map's; this figure prints no cell
+values.`); `colour_mode` (`The Colours modes are the Line, Bar and Response
+renderers'; a track takes its group's colour.`); `bar_geometry` (`Bar width
+and group spacing are read by the bar renderer alone.`); `beeswarm` (`The
+points of a column are placed by the page's own jitter; nothing here reads the
+point spacing.`); `group_labels` (`The group label size is the bar plot's;
+nothing here reads it.`); `error_bars` and `error_kinds` (`The spread is
+always the SD across wells, which is the page's rule and not a choice.`);
+`bar_show_mode` (`Read by the bar renderer alone.`); `threshold_line` (`This
+figure draws no threshold line.`); `value_labels` (`This figure draws no value
+labels.`); `time_axis` (`Times come from the acquisition record or the
+timepoint labels; the time rescale is not applied here.`); `draw_order`
+(`Groups are drawn in the order Sample Definitions gives; there is no per-well
+order to change.`). Those thirteen are every facet that writes `PlotState`
+plus four others; that guard also holds each `PlotState` facet to the packages
+that name its field, so the package must not contain any name in the guard's
+`_READ_BY` table (`use_sem`, `swarm_spacing`, `time_scale`, `rescale_for`,
+`bar_width`, `show_threshold_line`, `show_value_labels` and the rest), not
+even as a string. `views` withholds `colour_limits` from `traces`,
+`divisions`, `motility` and `table` (`Only the Lineage view draws a colour
+bar.`), `log_axes` from `lineage` and `table` (`This view's axes are time and
+branch position.`), and `legend`, `line_marks`, `point_marks`, `axis_limits`,
+`log_axes` and `colour_limits` from `table` (`The Table view draws no
+figure.`); each draw function stamps its view on the figure the way the
+Nanowells renderer stamps its own, so the panel knows which view it is looking
+at. Colours come from `ui.theme` only: groups from `sel_color`;
 the focus `theme.Colors.focused_cell`; the warning caption line
 `theme.Colors.warn`; no colour literal in the package. On the plot card's
 white publication plot theme (read from the card as the Nanowells page's
@@ -5945,10 +6050,11 @@ artist `focus:A01:6` has the colour `theme.Colors.focused_cell` on the screen
 theme and the figure's foreground colour after the card is switched to the
 publication theme, where the partial-state caption's first line starts
 `Warning: 1 of 3`; a spy on `apply_export_style_to_current` is called once per
-`tr_redraw` for each of the four figure views; toggling one Properties option
-through the properties panel's own setter changes the corresponding property
-of the Tracking figure (use the option and the assertion
-`tests/test_properties_panel_redraws.py` uses for its pages). *Break it:*
+`tr_redraw` for each of the four figure views; the Properties option under test is **Grid ▸ show** (`grid_show`, default on):
+after `review.core.plot_style.figure_prefs(ctx, fig)["grid_show"] = False` and
+`tr_redraw(ctx)`, no gridline of the first Traces panel is visible (`not
+any(line.get_visible() for line in ax.get_xgridlines())`), and with it set
+back to `True` they are; `style_facets()["_tr_fig"].problems() == []`. *Break it:*
 remove the call from `draw_lineage` (the spy count fails for that view); use
 the yellow on both themes (the publication assertion fails).
 
@@ -6073,8 +6179,15 @@ holds an empty row for an editor's buttons.
 
 **The interface other rows rely on.**
 
-- `TrackViewer(parent, ctx)`; `set_track(well, track_id, *, timepoint=None) ->
-  None`; `clear() -> None`.
+- `TrackViewer(parent, ctx)`; `set_track(well, track_id, timepoint=None, *,
+  reload=False) -> None`; `clear() -> None`. `set_track` for a track that is
+  not the one on show adds one to the request number, rebuilds the frames and
+  loads them. For the track already on show with `reload=False` it only moves
+  the position to `timepoint` (when given) and leaves the request number and
+  the loaded frames alone. With `reload=True` it adds one to the request
+  number, drops that track's entries from the frame cache, rebuilds the frames
+  from the collected data and loads them again, whichever track is on show; it
+  is what the refresh after an edit uses.
 - `focused_track() -> tuple[str, int] | None`: the `(well, track_id)` on show.
 - `current_cell() -> tuple[str, str, int] | None`: the cell address of §9.1,
   `(fov, timepoint, nucleus_id)`, of the cell under the scrubber; `None` when
@@ -6365,8 +6478,10 @@ yet loaded moves it to the front of what remains. Under the filmstrip while
 loading: `Loading frames: <k> of <n>. The frame on show loads first, then its
 neighbours.`
 
-*An abandoned load never paints.* `set_track`, a change of `Channel` or
-`Source`, and `clear` each add one to `self._request`; every batch carries the
+*An abandoned load never paints.* `set_track` for another track or with
+`reload=True`, a change of `Channel` or `Source`, and `clear` each add one to
+`self._request` (`set_track` for the track on show with `reload=False` does
+not); every batch carries the
 number it was started with, and `on_done` returns at once when it differs.
 
 *The cache.* Loaded crops are kept in an `OrderedDict` used as a
@@ -6390,8 +6505,10 @@ records `fn` and `on_done` without running them, `set_track("A01", 6)` then
 `set_track("A01", 7)`, then run the first recorded `fn` and deliver its result
 to its `on_done`: `_compose` is never called with a frame of track 6 and the
 frame label still shows track 7's loading text; delivering the second's result
-paints track 7; a second `set_track("A01", 6)` after its frames were loaded
-starts no load (the stand-in records nothing). With `in_dir` left `None` the
+paints track 7; a second `set_track("A01", 6)` after its frames were loaded starts no load
+(the stand-in records nothing, the frames coming from the cache);
+`set_track("A01", 6, reload=True)` on the track on show adds one to the
+request number and the stand-in records a load. With `in_dir` left `None` the
 frame area's text is the opened-without-images sentence exactly and the two
 buttons are disabled; with `in_dir` set and `A01.zip` deleted it names the
 file and folder. The same-`cache` rule: a spy on `load_mask_array` receives
@@ -6420,8 +6537,8 @@ does nothing.
 
 *Figure to viewer.* A click on the focused line is row J10's pick: `set_focus`
 with the nearest vertex's timepoint, which calls the viewer's `set_track` with
-that timepoint; for the track already on show `set_track` only moves the
-position.
+that timepoint; for the track already on show `set_track` (with its default `reload=False`)
+only moves the position and does not change the request number.
 
 *Tests* (in `tests/test_tracking_focus.py`): on the built page with track 6
 focused and `min_steps=0`, drive the viewer's real `QSlider` to 2 and assert
@@ -7579,8 +7696,10 @@ nucleus_id)` under the scrubber; `focused_track() -> tuple[str, int] |
 None`, `(well, track_id)`; and the empty hidden edit row registered as
 `_tr_viewer_edit_row` with object name `TrackViewerEditRow`. An
 operation's cell is `list(current_cell())`, and its well is
-`focused_track()[0]`. The viewer has no `reload()`; it is rebuilt only
-by `tr_refresh_well`.
+`focused_track()[0]`. The viewer has no `reload()` method; the frames
+of the track on show are rebuilt only by `tr_refresh_well`, which calls the
+viewer's `set_track(well, track_id, timepoint, reload=True)` when the
+focused track still exists and clears the focus when it does not.
 
 Callers in this pull request: L7's *Apply* (`apply_track_ops`) and the
 menu's *Discard corrections of <WELL> · field <fov>*, which this row

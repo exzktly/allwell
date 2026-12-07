@@ -41,6 +41,7 @@ import io
 import logging
 import os
 import sys
+import tempfile
 import traceback
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -58,6 +59,7 @@ from util.json_write import write_json_atomic
 from util.safe_delete import safe_rmtree
 from util.schema import channel_slot, is_nuclear_filename, parse_schema
 from util.timepoint import parse_hours, sort_key as timepoint_sort_key
+from util.zip_write import atomic_zip
 
 
 #: Where a host keeps Trackastra's weights, one sub-folder per model; ``download_dir`` is this folder itself.
@@ -1573,6 +1575,141 @@ def track_well(
     return record
 
 
+# --- The exchange archive (row F1) ------------------------------------------------------------------------------
+
+#: A zip member's modification time. Fixed, so the same links give the same archive bytes from any process.
+_ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+#: The archive folder of a field whose token is the empty string.
+_EMPTY_FIELD_FOLDER = "_"
+
+
+def ctc_rows(links: pd.DataFrame, timepoints: Sequence[str]) -> list[tuple[int, int, int, int]]:
+    """One field's Cell Tracking Challenge track table: ``(track_id, start, end, parent)`` per track.
+
+    *links* is one field's rows of the link table with its derived columns; *timepoints* is the well's ordered
+    timepoint tokens. ``start`` and ``end`` are the well's timepoint **indices** of the track's first and last cell,
+    so a track that spans a timepoint no cell of the field has keeps the hole (``end - start`` is one more than its
+    cell count less one). ``parent`` is the parent's ``track_id``, or 0 for a root. Ascending ``track_id``.
+    Raises :class:`pipeline.track_tables.TrackFormatError` for a timepoint token the well does not list and for a
+    track whose rows name two different parents.
+    """
+    index_of = {str(t): i for i, t in enumerate(timepoints)}
+    span: dict[int, list[int]] = {}
+    parent_of: dict[int, int] = {}
+    for track_id, token, parent in zip(
+        links["track_id"].tolist(), links["timepoint"].tolist(), links["parent_track_id"].tolist()
+    ):
+        if str(token) not in index_of:
+            raise tt.TrackFormatError(f"timepoint {str(token)!r} of track {track_id} is not one of the well's")
+        index = index_of[str(token)]
+        parent_id = 0 if pd.isna(parent) else int(parent)
+        track_id = int(track_id)
+        if track_id not in span:
+            span[track_id] = [index, index]
+            parent_of[track_id] = parent_id
+            continue
+        span[track_id][0] = min(span[track_id][0], index)
+        span[track_id][1] = max(span[track_id][1], index)
+        if parent_of[track_id] != parent_id:
+            raise tt.TrackFormatError(f"track {track_id} has the parents {parent_of[track_id]} and {parent_id}")
+    return [(track_id, span[track_id][0], span[track_id][1], parent_of[track_id]) for track_id in sorted(span)]
+
+
+def _field_graph(nx, rows: pd.DataFrame, *, index_of: Mapping[str, int], base: int, fov: str):
+    """The field's cells as a ``networkx.DiGraph``: a node per cell, an edge from each cell's predecessor to it.
+
+    A node's id is ``node_id(timepoint_index, nucleus_id, base)``; its attributes are ``t`` (the timepoint index),
+    ``y`` and ``x`` (the **corrected** row and column in pixels), ``nucleus_id``, ``fov`` and ``timepoint``.
+    """
+    graph = nx.DiGraph()
+    columns = ("timepoint", "nucleus_id", "corrected_row_px", "corrected_col_px", "prev_timepoint", "prev_nucleus_id")
+    cells = list(zip(*(rows[c].tolist() for c in columns)))
+    for token, nucleus, row, col, _, _ in cells:
+        if str(token) not in index_of:
+            raise tt.TrackFormatError(f"field {fov!r} has a cell at timepoint {str(token)!r}, which the well lacks")
+        t = index_of[str(token)]
+        graph.add_node(
+            tt.node_id(t, int(nucleus), base),
+            t=t, y=float(row), x=float(col), nucleus_id=int(nucleus), fov=str(fov), timepoint=str(token),
+        )
+    for token, nucleus, _, _, prev_token, prev_nucleus in cells:
+        if pd.isna(prev_nucleus):
+            continue
+        if str(prev_token) not in index_of:
+            raise tt.TrackFormatError(
+                f"field {fov!r} has a link from timepoint {str(prev_token)!r}, which the well lacks"
+            )
+        source = tt.node_id(index_of[str(prev_token)], int(prev_nucleus), base)
+        if source not in graph:
+            raise tt.TrackFormatError(
+                f"field {fov!r}: the cell {tt.cell_text(fov, token, nucleus)} links from the cell "
+                f"{tt.cell_text(fov, prev_token, prev_nucleus)}, which is not in the link table"
+            )
+        graph.add_edge(source, tt.node_id(index_of[str(token)], int(nucleus), base))
+    return graph
+
+
+def _write_geff(graph, store_path: Path, *, extra: dict) -> None:
+    """Write *graph* as a GEFF store (zarr format 2) at *store_path*, with *extra* in the store's metadata.
+
+    The one place ``geff`` is imported. ``geff.write`` accepts no ``extra`` keyword, so the metadata is read back
+    and written again with it.
+    """
+    import geff
+
+    geff.write(
+        graph, store_path,
+        axis_names=["t", "y", "x"], axis_types=["time", "space", "space"], axis_units=[None, "pixel", "pixel"],
+        zarr_format=2,
+    )
+    _, metadata = geff.read(store_path)
+    metadata.model_copy(update={"extra": extra}).write(store_path)
+
+
+def _add_member(archive: zipfile.ZipFile, name: str, data: bytes) -> None:
+    info = zipfile.ZipInfo(name, date_time=_ZIP_EPOCH)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o644 << 16
+    archive.writestr(info, data)
+
+
+def write_export(path: Path, *, well: str, links: pd.DataFrame, record: Mapping) -> None:
+    """Write the well's exchange archive at *path*: per field, a GEFF store, a CTC track table and the timepoints.
+
+    For each field whose status is ``tracked`` and that has rows in *links* (the link table with its derived
+    columns), in ascending string order, under the folder ``<fov>/`` (``_/`` for the empty token):
+    ``tracks.geff/…``, ``man_track.txt`` (:func:`ctc_rows`) and ``timepoints.txt`` (the well's tokens, one per line).
+    No mask is copied. The archive is published atomically (:func:`util.zip_write.atomic_zip`); a failure leaves
+    nothing at *path* but what was there before. When no field has rows to write, :class:`util.zip_write.ZipWriteError`
+    is raised and nothing is published (a direct caller, such as a later re-export, must expect it). ``networkx`` and
+    ``geff`` are imported only here.
+    """
+    import networkx as nx
+
+    timepoints = [str(t) for t in record["timepoints"]]
+    index_of = {t: i for i, t in enumerate(timepoints)}
+    base = int(record["parameters"]["node_id_base"])
+    fovs = links["fov"].astype("string")
+    tracked = sorted(str(fov) for fov, entry in record["fields"].items() if entry["status"] == "tracked")
+    with atomic_zip(path) as archive:
+        for fov in tracked:
+            rows = links[(fovs == fov).to_numpy()]
+            if len(rows) == 0:
+                continue
+            folder = fov or _EMPTY_FIELD_FOLDER
+            graph = _field_graph(nx, rows, index_of=index_of, base=base, fov=fov)
+            extra = {"allwell": {"node_id_base": base, "timepoints": list(timepoints), "well": well, "fov": fov}}
+            with tempfile.TemporaryDirectory(prefix="allwell_geff_") as scratch:
+                store = Path(scratch) / "tracks.geff"
+                _write_geff(graph, store, extra=extra)
+                for member in sorted(p for p in store.rglob("*") if p.is_file()):
+                    name = f"{folder}/tracks.geff/{member.relative_to(store).as_posix()}"
+                    _add_member(archive, name, member.read_bytes())
+            man_track = "".join(f"{a} {b} {c} {d}\n" for a, b, c, d in ctc_rows(rows, timepoints))
+            _add_member(archive, f"{folder}/man_track.txt", man_track.encode("utf-8"))
+            _add_member(archive, f"{folder}/timepoints.txt", "".join(f"{t}\n" for t in timepoints).encode("utf-8"))
+
+
 def _positive_int(text: str) -> int:
     try:
         value = int(text)
@@ -1660,6 +1797,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             schema=args.filename_schema, sep=args.filename_sep, nuclear_token=args.nuclear_token,
             mode=args.mode, model=args.model, drift_correction=not args.no_drift,
             interval_min=args.interval_min, device=args.device, tile_max_cells=args.tile_max_cells,
+            exchange=write_export,
         )
     except Exception as err:  # the command's contract: any fault outside a field is said, with exit 1
         traceback.print_exc(file=sys.stderr)

@@ -2131,7 +2131,9 @@ def test_the_three_files_are_written_and_read_back(tmp_path, monkeypatch):
     linker = _stub_run(monkeypatch)
     code, tracks_dir = _run(tmp_path)
     assert code == 0
-    assert sorted(p.name for p in tracks_dir.iterdir()) == ["A01_links.csv.gz", "A01_record.json", "A01_tracks.csv.gz"]
+    assert sorted(p.name for p in tracks_dir.iterdir()) == [
+        "A01_exchange.zip", "A01_links.csv.gz", "A01_record.json", "A01_tracks.csv.gz",
+    ]
     links = _links_of(tracks_dir)
     assert len(links) == 3 * 6 + 3 * 5  # one row per mask of both fields
     by_cell = {(r.fov, r.timepoint, int(r.nucleus_id)): int(r.track_id) for r in links.itertuples()}

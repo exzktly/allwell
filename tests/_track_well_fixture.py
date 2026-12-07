@@ -13,6 +13,7 @@ field ``"2"``.
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -132,14 +133,36 @@ class Linker:
         return [call[0] for call in self.calls]
 
 
+def stub_write_geff(graph, store_path, *, extra) -> None:
+    """Stands in for ``pipeline.tracking._write_geff``, the one place ``geff`` is imported (it is not in the test
+    stack): a directory with one file saying which nodes (id and attributes), edges and extra block the real call
+    would have got."""
+    store_path = Path(store_path)
+    store_path.mkdir(parents=True)
+    # created out of sorted order, so the member order of the archive is the exporter's, not the file system's
+    (store_path / "z_first.txt").write_text("z")
+    (store_path / "a_second.txt").write_text("a")
+    (store_path / "stub.json").write_text(
+        json.dumps(
+            {
+                "nodes": [[node, graph.nodes[node]] for node in sorted(graph.nodes)],
+                "edges": sorted(graph.edges),
+                "extra": extra,
+            },
+            sort_keys=True,
+        )
+    )
+
+
 def install_stubs(monkeypatch) -> Linker:
-    """Patch ``link_stack``, ``weights_hash`` and ``linker_versions`` to constants, and return the linker."""
+    """Patch ``link_stack``, ``weights_hash``, ``linker_versions`` and the GEFF writer, and return the linker."""
     from pipeline import tracking as trk
 
     linker = Linker()
     monkeypatch.setattr(trk, "link_stack", linker)
     # the real limit is half the memory the container has left, which a busy or small one makes a few MB
     monkeypatch.setattr(trk, "stack_limit_bytes", lambda: 1 << 40)
+    monkeypatch.setattr(trk, "_write_geff", stub_write_geff)
     monkeypatch.setattr(trk, "weights_hash", lambda model: "0123456789abcdef0123")
     monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "0.5.3", "motile": "0.4.0", "torch": "2.4.1"})
     return linker

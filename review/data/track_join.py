@@ -69,8 +69,10 @@ def _listed(wells: Sequence[str]) -> str:
     return shown
 
 
-def summary(stale: Sequence[str], unverified: Sequence[str], unreadable: Sequence[str]) -> str:
-    """``"Tracks: "`` and one sentence per non-empty list, in the order stale, unverified, unreadable.
+def summary(
+    stale: Sequence[str], unverified: Sequence[str], unreadable: Sequence[str], corrections: Sequence[str] = ()
+) -> str:
+    """``"Tracks: "`` and one sentence per non-empty list, in the order stale, unverified, unreadable, corrections.
 
     The lists are well labels, already sorted; each names at most five wells and then how many more. Empty when
     all three are empty.
@@ -87,6 +89,8 @@ def summary(stale: Sequence[str], unverified: Sequence[str], unreadable: Sequenc
         )
     if unreadable:
         sentences.append(f"{len(unreadable)} well(s) have tracking files that cannot be read ({_listed(unreadable)}).")
+    if corrections:
+        sentences.append(f"{len(corrections)} well(s) have corrections that are not applied ({_listed(corrections)}).")
     return "Tracks: " + " ".join(sentences) if sentences else ""
 
 
@@ -205,7 +209,7 @@ def report_unreported(ctx) -> str:
     """
     dataset = ctx.state.dataset
     out_dir = Path(dataset.data_dir)
-    announced: dict[str, list[str]] = {"stale": [], "unverified": [], "unreadable": []}
+    announced: dict[str, list[str]] = {"stale": [], "unverified": [], "unreadable": [], "corrections": []}
     first = ""
     for lbl in sorted(dataset.well_paths or ()):
         line = track_store.take_unreported(out_dir, lbl)
@@ -216,7 +220,7 @@ def report_unreported(ctx) -> str:
             announced[kind].append(lbl)
     if not first:
         return ""
-    text = summary(announced["stale"], announced["unverified"], announced["unreadable"])
+    text = summary(announced["stale"], announced["unverified"], announced["unreadable"], announced["corrections"])
     ctx.notify.set_status(first)
     ctx.notify.toast(text, kind="warn", msec=9000)
     return text

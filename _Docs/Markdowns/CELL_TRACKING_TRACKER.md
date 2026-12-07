@@ -1245,6 +1245,7 @@ corrections are applied, or to how the page refreshes.
 7. **What stays outside.** Changing a mask is not an edit All-Well can hold:
    its measurements come from its own segmentation (decision 8a, and §8's
    mask-acceptance item). An in-app editor edits links only.
+8. Track ids are not stable across an edit: they are numbered well-wide in field order (decision 5), so a cut in field 001 shifts every id in field 002 by one. Anything that holds a track across a refresh (the viewer's `focused_track()`, a selection, a pending operation) holds a cell address `(fov, timepoint, nucleus_id)` and finds its track again after the refresh; it never holds a track id.
 
 Row L10 holds this with a test that plays the editor's part.
 
@@ -6400,6 +6401,8 @@ holds an empty row for an editor's buttons.
 images. *Files:* `film_compute.py` (Qt-free), `_film_load.py`,
 `viewer_view.py`, `_viewer_phone.py`, `widgets/icons.py`.
 
+Track ids are not stable across an edit: they are numbered well-wide in field order (decision 5), so a cut in field 001 shifts every id in field 002 by one. Anything that holds a track across a refresh (the viewer's `focused_track()`, a selection, a pending operation) holds a cell address `(fov, timepoint, nucleus_id)` and finds its track again after the refresh; it never holds a track id.
+
 *Frames of a track.* `film_compute.track_frames(cells, track_id,
 well_timepoints) -> list[Frame | None]`: one entry for every timepoint of the
 well from the track's first to its last, inclusive, in order; `Frame(fov,
@@ -7025,11 +7028,27 @@ fields dropped:
 The projector (C3) gives a cell in `deleted` empty track columns and
 `track_edited` true, so a cell taken out of tracking is distinguishable from
 one the tracker never saw (decision 8a: "`track_edited` marks the cells
-afterwards"). `track_edited` is derived in Review and written to no file;
+afterwards"; 8a concerns returns from the outside editor and is
+implemented by row L7, not by the store). `track_edited` is derived in Review and written to no file;
 it is one of the track columns J14 requires to be absent without the
 feature. The page reports `"<n> of <m> corrections no longer apply"` (n =
 not applicable + stale, m = all known ops) in the status line whenever n is
 not 0.
+
+Nothing about the corrections is invisible. `correction_notes(tracks)` gives
+one sentence per way they were not applied, in this order: the edits file's
+own (`The corrections file for A01 was written by a newer All-Well and is
+not applied.`, or `The corrections file for A01 could not be read and is not
+applied: <reason>`), then `1 correction(s) for A01 were made on images that
+have since changed and are not applied.` (counting stale ops, those in a
+stale field included), then `1 correction(s) for A01 no longer fit its
+tracks and are not applied.` (counting declined ops). Building the well logs
+each at WARNING through the `review` logger, naming the well and
+`A01_edits.json`; `problems()` gains `corrections`; and `take_unreported`
+yields `Tracks: 1 well(s) have corrections that are not applied (A01).`
+once per memo entry, which `report_unreported` says on the window thread. A
+well whose fields all failed or were skipped reads its edits file too, so a
+broken file is reported there; nothing is applied to it.
 
 *Tests:* `tests/test_tracking_edits_store.py`, on J13's dataset with an
 edits file written by `append_ops`. A `cut` of the one link into
@@ -7057,10 +7076,13 @@ That step is across a skipped timepoint, so it is **not counted** (C8):
 the joined track's `path_px` equals the two former tracks' `path_px`
 added together, an exact number that differs from that sum plus the
 child's `step_px`, and its `mean_step_px` is that path over the number of
-counted steps. An op
-whose frame's `_labels` member was rewritten with other bytes has its id
-in `edit_report.stale` and the link it names is still as the tracker
-wrote it. One inapplicable op is in `edit_report.not_applicable` with its
+counted steps. A
+rewritten `_labels` member makes its whole field stale (C4): the field
+shows no tracks and every op that names a cell of it is in
+`edit_report.stale`, not in `not_applicable`, while the other field's ops
+still apply and its track ids stay as unedited. An op with a wrong frame
+checksum on a live field is stale while the field's tracks stay as the step
+wrote them. One inapplicable op is in `edit_report.not_applicable` with its
 reason. K2's gap test lands in this row's commit (§4): with that same
 `link` applied, the viewer on the joined track shows K2's gap
 placeholder at the skipped timepoint, as K2 specifies it. With the out
@@ -7862,6 +7884,8 @@ committed before L7, whose *Apply* calls it. *File:*
 `review/features/tracking/controller.py`, and the menu of L5 for the
 discard action. This row defines no refresh routine, no store function
 and no viewer method: it calls C3's, §9.7's and K1's.
+
+Track ids are not stable across an edit: they are numbered well-wide in field order (decision 5), so a cut in field 001 shifts every id in field 002 by one. Anything that holds a track across a refresh (the viewer's `focused_track()`, a selection, a pending operation) holds a cell address `(fov, timepoint, nucleus_id)` and finds its track again after the refresh; it never holds a track id.
 
 ```python
 def preview_track_ops(ctx, well: str, ops: list[dict]) -> EditReport: ...

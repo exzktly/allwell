@@ -27,7 +27,7 @@ import logging
 import threading
 from collections import OrderedDict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pandas as pd
@@ -138,7 +138,8 @@ def well_kind(tracks: WellTracks) -> tuple[str, str]:
 def problems(tracks: WellTracks) -> tuple[str, ...]:
     """What the user should be told about the well, from ``stale``, ``unverified`` and ``unreadable``.
 
-    ``stale`` and ``unverified`` when any field is in that state; ``unreadable`` by :func:`well_kind`.
+    ``stale`` and ``unverified`` when any field is in that state; ``unreadable`` by :func:`well_kind`;
+    ``corrections`` when :func:`correction_notes` has anything to say.
     """
     found = []
     states = set(tracks.field_states.values())
@@ -148,7 +149,32 @@ def problems(tracks: WellTracks) -> tuple[str, ...]:
         found.append("unverified")
     if well_kind(tracks)[0] == "unreadable":
         found.append("unreadable")
+    if correction_notes(tracks):
+        found.append("corrections")
     return tuple(found)
+
+
+def correction_notes(tracks: WellTracks) -> tuple[str, ...]:
+    """One sentence for each way the well's corrections were not applied, in a fixed order; empty when all were.
+
+    The edits file that could not be used (its own sentence), then the operations made on images that have since
+    changed (``stale``), then the ones that no longer fit the tracks (``not_applicable``).
+    """
+    report = tracks.edit_report
+    if report is None:
+        return ()
+    notes = [report.problem] if report.problem else []
+    if report.stale:
+        notes.append(
+            f"{len(report.stale)} correction(s) for {tracks.well} were made on images that have since changed "
+            "and are not applied."
+        )
+    if report.not_applicable:
+        notes.append(
+            f"{len(report.not_applicable)} correction(s) for {tracks.well} no longer fit its tracks and are "
+            "not applied."
+        )
+    return tuple(notes)
 
 
 # --- Finding a well's files -----------------------------------------------------------------------------------
@@ -335,6 +361,8 @@ def _apply_corrections(
     if not ops:
         return raw, [], _no_report(problem)
     stale_fields = {f for f, s in states.items() if s == "stale"}
+    in_stale = [_op_id(op, i) for i, op in enumerate(ops) if _names_a_field_of(op, stale_fields)]
+    live = [op for op in ops if not _names_a_field_of(op, stale_fields)]
     checksums = None
     if digests is not None and files.archive is not None:
         checksums = tt.frame_checksums(
@@ -342,8 +370,37 @@ def _apply_corrections(
             schema=_parameter(record, "filename_schema", schema),
             sep=_parameter(record, "filename_sep", sep),
         )
-    edited, report = apply_edits(raw[~raw["fov"].isin(stale_fields)], ops, checksums)
+    edited, report = apply_edits(raw[~raw["fov"].isin(stale_fields)], live, checksums)
+    if in_stale:
+        # an operation on a stale field's cells is stale, not "not in the tracks": its field is hidden, and
+        # the page counts it with the ones made on images that changed
+        order = {_op_id(op, i): i for i, op in enumerate(ops)}
+        report = replace(report, stale=tuple(sorted({*report.stale, *in_stale}, key=order.__getitem__)))
     return pd.concat([edited, raw[raw["fov"].isin(stale_fields)]], ignore_index=True), ops, report
+
+
+def _op_id(op: Mapping, index: int) -> str:
+    """The operation's id as the edit engine reports it: its own, or ``#<position>`` when it has none."""
+    op_id = op.get("id")
+    return op_id if isinstance(op_id, str) and op_id else f"#{index}"
+
+
+def _names_a_field_of(op: Mapping, fields: set[str]) -> bool:
+    """Whether any cell *op* names (``cell``, ``parent``, ``child``) lies in one of *fields*."""
+    for key in ("cell", "parent", "child"):
+        cell = op.get(key)
+        if isinstance(cell, (list, tuple)) and cell and cell[0] in fields:
+            return True
+    return False
+
+
+def _log_corrections(well: str, files: _Files, tracks_report: EditReport) -> None:
+    """A warning, naming the well and the edits file, for each way its corrections were not applied."""
+    notes = correction_notes(WellTracks(well, None, _empty_links(), _empty_table(), {}, _empty_deleted(), (),
+                                        tracks_report))
+    name = files.edits.name if files.edits is not None else f"{well}{_EDITS_SUFFIX}"
+    for note in notes:
+        _logger.warning("Tracks of well %s, %s: %s", well, name, note)
 
 
 def _mark_edited(cells: pd.DataFrame, touched: frozenset) -> pd.DataFrame:
@@ -399,6 +456,8 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
         report = _no_report()
         if raw is None:
             links, table = _empty_links(), _empty_table()
+            # no field has tracks to correct, but a broken edits file is still said so
+            report = _no_report(_read_corrections(well, files)[1])
         else:
             # Corrections first, then every column derived over every field and filtered afterwards, so a
             # field's track ids are the ones written to the files and the exchange formats whether or not an
@@ -422,6 +481,7 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
             table = table[~table["fov"].isin(stale)].reset_index(drop=True)
     except tt.TrackError as err:
         return _unreadable(well, str(err))
+    _log_corrections(well, files, report)
     return WellTracks(
         well=well,
         record=record,
@@ -530,4 +590,5 @@ def take_unreported(out_dir: Path | str, well: str) -> str | None:
         [well] if "stale" in found else [],
         [well] if "unverified" in found else [],
         [well] if "unreadable" in found else [],
+        [well] if "corrections" in found else [],
     )

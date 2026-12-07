@@ -20,6 +20,7 @@ import pytest
 
 from pipeline import track_tables as tt
 from review.data import track_store
+from review.data.track_store import correction_notes
 from review.persistence.track_edits import append_ops, remove_ops
 from tests._minimal_shell import load_dataset, minimal_shell
 from tests.fixtures.tracked_dataset import SCHEMA, SEPARATOR, build_tracked_dataset
@@ -352,3 +353,101 @@ def test_the_archive_is_opened_twice_whatever_the_number_of_operations(tmp_path,
     tracks = _load(ds)
     assert len(tracks.edit_report.applied) == n_ops
     assert opened == ["A01_out.zip", "A01_out.zip"]
+
+
+# ── review fixes: stale fields, and a problem is never invisible ─────────────────────────────────────────
+
+
+def _rewrite_label(ds, member_part, well="A01"):
+    path = ds.out_dir / f"{well}_out.zip"
+    with zipfile.ZipFile(path) as source:
+        members = [(i.filename, source.read(i.filename)) for i in source.infolist()]
+    hit = 0
+    with zipfile.ZipFile(path, "w") as out:
+        for name, data in members:
+            if member_part in name:
+                data, hit = data + b"\0", hit + 1
+            out.writestr(name, data)
+    assert hit == 1, f"{hit} members matched {member_part}"
+
+
+STALE_SENTENCE = "1 correction(s) for A01 were made on images that have since changed and are not applied."
+DECLINED_SENTENCE = "1 correction(s) for A01 no longer fit its tracks and are not applied."
+
+
+def _says(caplog, *parts):
+    return [r.getMessage() for r in caplog.records if all(p in r.getMessage() for p in parts)]
+
+
+def test_an_operation_in_a_stale_field_is_stale_not_declined_and_the_other_field_still_applies(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    on_stale = _cut(ds, ("001", "01h30m", 8))        # its own frame is unchanged; the field's 04h00m is not
+    on_live = _cut(ds, ("002", "01h30m", 8))
+    ids = append_ops(ds.out_dir, "A01", [on_stale, on_live])
+    _rewrite_label(ds, "_A01_001_04h00m_labels")
+    tracks = _load(ds)
+    assert tracks.field_states == {"001": "stale", "002": "tracked"}
+    assert tracks.edit_report.stale == (ids[0],)
+    assert tracks.edit_report.not_applicable == () and tracks.edit_report.applied == (ids[1],)
+    assert correction_notes(tracks) == (STALE_SENTENCE,)
+
+
+def test_a_cut_in_a_stale_field_leaves_the_other_fields_track_ids_as_unedited(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    unedited = _load(ds).table
+    expected = unedited[unedited["fov"] == "002"]["track_id"].tolist()
+    assert expected      # applying the cut would number field 002 one higher
+    append_ops(ds.out_dir, "A01", [_cut(ds, ("001", "01h30m", 8))])
+    _rewrite_label(ds, "_A01_001_04h00m_labels")
+    tracks = _load(ds)
+    assert tracks.table[tracks.table["fov"] == "002"]["track_id"].tolist() == expected
+
+
+@pytest.mark.parametrize("kind", ["unreadable", "newer", "stale", "declined"])
+def test_a_problem_with_the_corrections_is_logged_reported_once_and_in_problems(tmp_path, memo, caplog, kind):
+    ds = _dataset(tmp_path)
+    edits = tt.edits_path(ds.out_dir / "tracks", "A01")
+    if kind == "unreadable":
+        edits.write_text("{this is not json")
+    elif kind == "newer":
+        edits.write_text(json.dumps({"format_version": 2, "ops": []}))
+    elif kind == "stale":
+        append_ops(ds.out_dir, "A01", [{"op": "cut", "cell": ["001", "01h30m", 8],
+                                        "frames": {"01h30m": _sums(ds)[("002", "01h30m")]}}])
+    else:
+        append_ops(ds.out_dir, "A01", [_cut(ds, ("001", "00h00m", 1))])
+    with caplog.at_level("WARNING", logger="review"):
+        tracks = _load(ds)
+    sentence = {"unreadable": None, "newer": PROBLEM_NEWER, "stale": STALE_SENTENCE, "declined": DECLINED_SENTENCE}[kind]
+    notes = correction_notes(tracks)
+    assert len(notes) == 1
+    if sentence is None:
+        assert notes[0].startswith("The corrections file for A01 could not be read and is not applied: ")
+    else:
+        assert notes == (sentence,)
+    assert len(_says(caplog, "A01", "A01_edits.json", notes[0])) == 1
+    assert track_store.problems(tracks) == ("corrections",)
+    once = "Tracks: 1 well(s) have corrections that are not applied (A01)."
+    assert track_store.take_unreported(ds.out_dir, "A01") == once
+    assert track_store.take_unreported(ds.out_dir, "A01") is None
+    if kind in ("unreadable", "newer"):
+        assert len(tracks.table) == 21 and tracks.ops == ()      # loaded unedited
+
+
+def test_a_well_with_nothing_wrong_with_its_corrections_says_nothing(tmp_path, memo, caplog):
+    ds = _dataset(tmp_path)
+    append_ops(ds.out_dir, "A01", [_cut(ds, ("001", "01h30m", 8))])
+    with caplog.at_level("WARNING", logger="review"):
+        tracks = _load(ds)
+    assert correction_notes(tracks) == () and track_store.problems(tracks) == ()
+    assert track_store.take_unreported(ds.out_dir, "A01") is None
+    assert not _says(caplog, "A01_edits.json")
+
+
+def test_a_broken_edits_file_is_reported_on_a_well_whose_fields_all_failed(tmp_path, memo):
+    ds = _dataset(tmp_path, failed=("A01",))
+    tt.edits_path(ds.out_dir / "tracks", "A01").write_text(json.dumps({"format_version": 2, "ops": []}))
+    tracks = _load(ds)
+    assert tracks.links.empty and tracks.ops == ()
+    assert tracks.edit_report.problem == PROBLEM_NEWER and tracks.edit_report.applied == ()
+    assert track_store.problems(tracks) == ("corrections",)

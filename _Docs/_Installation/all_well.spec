@@ -177,6 +177,8 @@ sibling_scripts = [
     (str(_parent / "requirements-remote.txt"), "."),
     # And the Cellpose env's (``allwell-cellpose``): in the same manifest, so the same rule.
     (str(_parent / "requirements-remote-cellpose.txt"), "."),
+    # And the tracking requirements, installed into the Cellpose env by their own bootstrap step.
+    (str(_parent / "requirements-remote-tracking.txt"), "."),
     # The remote bootstrap needs no entry here any more. It lives in
     # ``services/``, which the package loop below bundles whole, so it already
     # lands at _MEIPASS/services/remote_bootstrap.py — where

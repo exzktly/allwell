@@ -305,4 +305,6 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # the GUI superset.
     "requirements-remote.txt",
     "requirements-remote-cellpose.txt",
+    # The tracking requirements, installed into the Cellpose env by the bootstrap's own tracking step.
+    "requirements-remote-tracking.txt",
 )

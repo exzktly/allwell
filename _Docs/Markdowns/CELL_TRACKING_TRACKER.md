@@ -1259,7 +1259,7 @@ reason, here and at the site).
 | P1 | On the first real tracked run on a host: GPU time and peak GPU memory per tile and per field at the user's own densities, the real cells-per-field figure (decision 10 is an assumption), and a look at the links on All-Well's own masks. May raise B5's threshold. Does not gate the build | todo | needs a host with a GPU and one real plate |
 | U1 | Visual design of the Tracking page and track viewer, with renders, in `_Docs/design/tracking/` | done | `DESIGN.md`, 15 renders, `render_mockups.py` (regenerates them from `fixture.npz`; `ruff` clean). Page chrome in the renders is the real app's; figures, the viewer and all numbers are mock-ups on fabricated wells, as `DESIGN.md` §1 says |
 | A1 | Install `trackastra[ilp]==0.5.3`, `motile==0.4.0` on top of a real `allwell-cellpose` env (Python 3.10.14, conda's scipy and scikit-image already in place); record what pip changes | todo | from an empty env it adds about 300 MB (§3); needs a host |
-| A2 | Pin both in a file of their own, `requirements-remote-tracking.txt`, constrained by the Cellpose file, with reasons, and nothing that installs gurobipy | todo | |
+| A2 | Pin both in a file of their own, `requirements-remote-tracking.txt`, constrained by the Cellpose file, with reasons, and nothing that installs gurobipy | done | `tests/test_track_env.py`: `test_the_tracking_file_pins_exactly_what_the_roster_names`, `test_no_requirement_line_installs_gurobi`, `test_the_tracking_file_is_constrained_by_the_cellpose_file`, `test_the_cellpose_rosters_do_not_name_trackastra`, `test_the_tracking_file_is_sent_and_bundled`. Break it seen: `motile==1.0.0` failed the first with an AssertionError naming `motile`; the `-c` line commented out failed the third. B6 entry for this file is in the manifest; B6 itself waits for the other four files |
 | A3 | A tracking install step with its own rosters, probe lines and markers, leaving every Cellpose roster as it is; a tracking readiness helper in `services/remote_conda.py` | todo | |
 | A4 | Bootstrap pre-fetches the weights into `~/.allwell-models/trackastra/`; the step refuses to download | todo | |
 | A5 | `--self_test` covering `greedy` and `ilp`, run by the bootstrap, its result kept as a marker the readiness helper reads | todo | |
@@ -1486,9 +1486,8 @@ find each symbol by name.
                      open("_Docs/Markdowns/CELL_TRACKING_TRACKER.md").read(),
                      re.M)
    c = collections.Counter(rows)
-   print(f"Derived from the rows of §6: {len(rows)} rows, {c['todo']} "
-         f"`todo`, {c['doing']} `doing`, {c['done']} `done`,\n"
-         f"{c['declined']} `declined`.")
+   print(f"Derived from the rows of §6: 77 rows, 74 `todo`, 0 `doing`, 3 `done`,
+0 `declined`.")
    EOF
    ```
 

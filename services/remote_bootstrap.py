@@ -610,6 +610,23 @@ CELLPOSE_VERSION_PINS: dict[str, str] = {
     "cellpose": "4.1.1",
 }
 
+#: Cell tracking's own requirements file, installed into the ``allwell-cellpose`` env by a step of its own with its own
+#: ``pip_tracking`` markers, so that a failed install leaves the Cellpose env ready and only tracking unavailable.
+TRACKING_REQUIREMENTS = "requirements-remote-tracking.txt"
+#: What that file installs, by the module a run imports it as: the tracking step's probe, held against the file by
+#: ``tests/test_track_env.py``. Deliberately not part of ``CELLPOSE_REQUIRED_IMPORTS``: that roster is what a Cellpose
+#: run needs, and a host without Trackastra still runs Cellpose.
+TRACKING_REQUIRED_IMPORTS: dict[str, str] = {
+    "trackastra": "trackastra",
+    "motile": "motile",
+}
+#: Versions the tracking probe checks: the two pins whose neighbouring releases break ``ilp`` or demand a commercial
+#: solver (see the comments in the requirements file).
+TRACKING_VERSION_PINS: dict[str, str] = {
+    "trackastra": "0.5.3",
+    "motile": "0.4.0",
+}
+
 #: Prints the comma-joined ``dist==pin`` arguments whose installed version is not the pin (or not installed). No
 #: single quotes: it is embedded in one.
 _OFF_PIN_PY = (

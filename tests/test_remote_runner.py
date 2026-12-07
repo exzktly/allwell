@@ -1957,6 +1957,7 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/threshold_optimize.py",
         "requirements-remote.txt",
         "requirements-remote-cellpose.txt",
+        "requirements-remote-tracking.txt",
     )
 
 

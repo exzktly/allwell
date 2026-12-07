@@ -423,6 +423,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_only_wells_remote.py": "``--only_wells`` on a remote run: only the subset is sent, and the host is",
     "test_reattach_makes_its_own_run_dir.py": "A re-attached run still needs the directory its *own* control files live in",
     "test_remote_allocation_overlap.py": "Ask the scheduler for a node while the plate is still uploading",
+    "test_track_env.py": "Cell tracking's requirements file, probe and install step live apart from the Cellpose env, so a failed install leaves Cellpose ready",
     "test_remote_cellpose_env.py": "A Cellpose run on a remote host uses the ``allwell-cellpose`` env when the host has it, …",
     "test_remote_conda_env.py": "The remote run resolves — and checks — the conda environment it will use",
     "test_remote_config.py": "Tests for services/remote_config.py",

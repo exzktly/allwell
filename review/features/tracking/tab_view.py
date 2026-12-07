@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedWidget, QTabBar, QTab
 from review.features.export.service import export_cell_data_from
 from review.features.tracking import controller as trc
 from review.features.tracking import controls
+from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
 from ui.controls.binding import Binder
@@ -98,7 +99,8 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     display_btn.setToolTip("How the open view draws what was computed.")
     display_lay.addStretch(1)
 
-    # The band's actions, in order: the Share menu, Display, Style, then the three fixed buttons.
+    # The band's actions, in order: Correct tracks, the Share menu, Display, Style, then the three fixed buttons.
+    build_correct_button(ctx, band, main)
     export_btn, _menu, _act = build_plot_save_menu(
         ctx, band, card_key="_tr_card", data_label="Save track table…",
         data_cb=lambda: trc.export_track_table(ctx),
@@ -146,6 +148,8 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
 
     def refresh_controls() -> None:
         binder.refresh()
+        if st.data is not None:             # the menu reads wells the page has already read; before that it waits to be opened
+            reg.get("_tr_roundtrip").rebuild_menu()
         blocked = view_bar.blockSignals(True)
         try:
             view_bar.setCurrentIndex(view_index(st.view))

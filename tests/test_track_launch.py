@@ -446,3 +446,82 @@ def test_a_failure_removes_the_staging_files_of_this_well_and_no_other(tmp_path)
     stub = make_stub(tmp_path, exit=1, write="none")
     assert launch(tmp_path, stub) == "failed"
     assert sorted(p.name for p in tracks.iterdir()) == sorted(["A1_record.json", *others])
+
+
+# D7: a failure is the well's, never the run's -----------------------------------------------------------------------
+
+
+def test_the_warning_is_a_warning_and_the_step_s_line_naming_errors_is_info(tmp_path, caplog):
+    """``classify_log_line`` trusts a line's stated level; the step's lines name ``errors/failed/`` and say "failed"."""
+    from services.pipeline_runner import classify_log_line
+
+    stub = make_stub(tmp_path, exit=1, lines=25, last_extra=" errors/failed/x.tif")
+    with caplog.at_level(logging.INFO):
+        assert launch(tmp_path, stub) == "failed"
+    formatter = logging.Formatter("%(asctime)s  %(levelname)-8s  %(message)s", "%Y-%m-%d %H:%M:%S")   # the pipeline's own
+    lines = {r.getMessage(): formatter.format(r) for r in caplog.records}
+    warning = lines["Well A1: tracking failed (output line 25 errors/failed/x.tif). Measurements are complete."]
+    passthrough = lines["output line 25 errors/failed/x.tif"]
+    assert classify_log_line(warning) == "WARNING"
+    assert classify_log_line(passthrough) == "INFO"
+    # Without its level the same sentence would read as an error, which is what the stated level is protecting.
+    assert classify_log_line(warning.split("  ", 2)[2]) == "ERROR"
+
+
+def test_a_failed_step_through_main_does_not_change_the_exit_code_or_the_run_report(
+        tmp_path, monkeypatch, stubbed_segmenter):
+    from pipeline.run_report import read_run_report_block, well_is_whole
+
+    plate = _plate(tmp_path)
+    stub = make_stub(tmp_path, exit=1, write="none")
+    assert run_main(monkeypatch, plate, extra=("--track", "greedy", "--track_python", str(stub))) == 0
+    report = read_run_report_block(plate / "out" / "pipeline_info.json")
+    assert report is not None and list(report["wells"]) == ["C01"]
+    assert well_is_whole(report["wells"]["C01"]) and report["incomplete_wells"] == []
+    assert tt.read_record(tt.record_path(plate / "out" / "tracks", "C01"))["not_tracked"]["status"] == "failed"
+
+
+def test_an_exit_of_three_without_a_record_is_a_failure(tmp_path):
+    stub = make_stub(tmp_path, exit=3, write="none")
+    assert launch(tmp_path, stub) == "failed"
+    not_tracked = tt.read_record(tmp_path / "out" / "tracks" / "A1_record.json")["not_tracked"]
+    assert not_tracked["status"] == "failed" and not_tracked["reason"].startswith("exit code 3: ")
+
+
+def test_a_step_that_cannot_be_started_carries_the_oserror_text(tmp_path, monkeypatch, caplog):
+    def cannot(*a, **k):
+        raise OSError("exec format error from the test")
+
+    monkeypatch.setattr(subprocess, "Popen", cannot)
+    with caplog.at_level(logging.WARNING):
+        assert launch(tmp_path, make_stub(tmp_path)) == "failed"
+    record = tt.read_record(tmp_path / "out" / "tracks" / "A1_record.json")
+    assert record["not_tracked"] == {"status": "failed", "reason": "exec format error from the test"}
+    assert [r.getMessage() for r in caplog.records] == [
+        "Well A1: tracking failed (exec format error from the test). Measurements are complete."]
+
+
+def test_an_exception_in_the_launcher_itself_is_a_failure_that_names_it(tmp_path, monkeypatch, caplog):
+    def odd(*a, **k):
+        raise RuntimeError("odd")
+
+    monkeypatch.setattr(tl, "_run_step", odd)
+    with caplog.at_level(logging.WARNING):
+        assert launch(tmp_path, make_stub(tmp_path)) == "failed"
+    assert tt.read_record(tmp_path / "out" / "tracks" / "A1_record.json")["not_tracked"] == {
+        "status": "failed", "reason": "RuntimeError: odd"}
+    assert [r.getMessage() for r in caplog.records] == [
+        "Well A1: tracking failed (RuntimeError: odd). Measurements are complete."]
+
+
+def test_a_failure_record_that_cannot_be_written_is_logged_and_the_status_is_still_failed(
+        tmp_path, monkeypatch, caplog):
+    def disk_full(*a, **k):
+        raise OSError("no space left (test)")
+
+    monkeypatch.setattr(tl, "write_not_tracked_record", disk_full)
+    with caplog.at_level(logging.WARNING):
+        assert launch(tmp_path, make_stub(tmp_path, exit=1, write="none")) == "failed"
+    texts = [r.getMessage() for r in caplog.records]
+    assert any("writing the not-tracked record of well A1" in t for t in texts), texts
+    assert "Well A1: tracking failed (Well A1: tracking field 1 of 1). Measurements are complete." in texts

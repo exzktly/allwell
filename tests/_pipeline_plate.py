@@ -19,7 +19,7 @@ from tests.test_a_resumed_run_keeps_its_field_quality import (  # noqa: F401 —
 
 
 def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bool = True,
-          extra: tuple[str, ...] = (), suspended_when=None) -> None:
+          extra: tuple[str, ...] = (), suspended_when=None) -> int:
     """Run the pipeline over *plate*; with *suspend_after*, a suspend lands once that many groups have run.
 
     *suspended_when*, a callable, replaces that rule: the suspend lands whenever it returns true, which is how a test
@@ -27,6 +27,8 @@ def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bo
 
     *remote* publishes a suspend request file as ``--suspend_file`` does (``pipeline.suspend.watch_request_file``),
     which only the remote launch paths pass; the request itself is the stubbed ``is_suspended``.
+
+    Returns the exit code ``main`` ended with (0 when it returned).
     """
     if remote:
         monkeypatch.setenv(_suspend.REQUEST_FILE_ENV, str(plate / "never-written-request"))
@@ -62,5 +64,6 @@ def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bo
         "--flatfield", "none", "--no_auto_threshold", "--no_run_check", *extra])
     try:
         pm.main()
-    except SystemExit:
-        pass                     # a suspended run may exit non-zero; what it left on disk is the subject
+    except SystemExit as exc:    # a suspended run may exit non-zero; what it left on disk is the subject
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0

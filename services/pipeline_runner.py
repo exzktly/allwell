@@ -2322,7 +2322,7 @@ class PipelineRunner:
         remote run does not upload again (:mod:`services.remote_finished_wells`).
         Asked of every well with a per-well CSV here; an empty-well blank is
         never one (it is the correction's input), and the log names the rest."""
-        from services.remote_finished_wells import finished_here, wells_with_csvs
+        from services.remote_finished_wells import finished_here, tracking_skip_note, wells_with_csvs
 
         extras_of = getattr(self._remote_runner, "_host_argv_extras", None)
         extras = extras_of(OutputFilter(self._output_filter)) if callable(extras_of) else ()
@@ -2338,6 +2338,9 @@ class PipelineRunner:
             self._enqueue(("line", f"[remote] {len(finished)} well(s) already finished here under these "
                                    f"settings — not uploaded or recomputed (tick Force, or name them in Force "
                                    f"wells, to redo them): {shown}\n"))
+            note = tracking_skip_note(len(finished), "--track" in args)
+            if note:
+                self._enqueue(("line", note + "\n"))
         return finished
 
     def _announce_staged_plate(self, zipped, grouped: list[str],

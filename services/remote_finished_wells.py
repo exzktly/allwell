@@ -55,6 +55,16 @@ from pathlib import Path
 from util.well_token import canonical_well_label
 
 
+def tracking_skip_note(n: int, tracked: bool) -> str:
+    """What a tracked run says of the *n* wells it will not send: they are finished here, so the pipeline never runs
+    them and the tracking step, which follows a well's analysis, never sees them. ``""`` when there is nothing to say:
+    no such well, or a run that does not track."""
+    if n < 1 or not tracked:
+        return ""
+    return (f"[remote] Tracking: these {n} well(s) are already analysed and will not be tracked. To track them, "
+            f"choose Redo it under If a well already has output, or name them in Force wells.")
+
+
 def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterable[str], *,
                   extras: Sequence[str] = (), keep: Iterable[str] = ()) -> list[str]:
     """The *wells* (canonical labels, in the order given) finished in *output_dir* under the run *pipeline_argv*

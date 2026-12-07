@@ -381,9 +381,28 @@ def test_a_drift_of_six_tenths_of_a_pixel_a_frame_is_followed():
 
 
 def test_a_diagonal_drift_is_followed_on_both_axes():
-    drift, _ = check_recovered(ramp(0.35, 40, direction=(0.6, 0.8)))
+    stack, truth = static_cells(ramp(0.35, 40, direction=(0.6, 0.8)))
+    drift, missing = trk.estimate_drift(stack)
+    assert missing == []
     # Rows move 0.21 and columns 0.28 px a frame; the sign says which way to move the frame to register it.
     assert drift[39, 0] == pytest.approx(-0.21 * 39, abs=0.5) and drift[39, 1] == pytest.approx(-0.28 * 39, abs=0.5)
+    # Sub-pixel accuracy, not only "within half a pixel": at whole-pixel upsampling the same fixture is 0.41 px off
+    # and its steps 0.145 px RMS off; at the documented upsampling it is 0.17 and 0.08.
+    assert worst_error(drift, truth) <= 0.25
+    step_error = np.diff(drift, axis=0) - np.diff(truth, axis=0)
+    assert float(np.sqrt((step_error**2).mean())) <= 0.11
+
+
+def test_a_drift_of_a_few_hundredths_of_a_pixel_a_frame_is_followed_by_the_long_lags():
+    # 0.03 px a frame for 80 frames is 2.4 px, which a chain of lags up to 8 loses 0.7 px of; lags to 32 hold 0.2.
+    centres = np.array(
+        [[30., 30], [30, 80], [30, 130], [80, 30], [80, 80], [80, 130], [130, 30], [130, 80], [130, 130],
+         [55, 55], [105, 105], [55, 105]]
+    ) + np.random.default_rng(1).integers(-5, 6, (12, 2))
+    stack, truth = static_cells(ramp(0.03, 80, direction=(0.6, 0.8)), shape=(160, 160), centres=centres)
+    drift, missing = trk.estimate_drift(stack)
+    assert missing == []
+    assert worst_error(drift, truth) <= TOLERANCE_PX
 
 
 def test_a_twenty_pixel_jump_does_not_disturb_the_frames_around_it():
@@ -392,9 +411,10 @@ def test_a_twenty_pixel_jump_does_not_disturb_the_frames_around_it():
     check_recovered(moves)
 
 
-def test_a_few_frames_of_mostly_other_cells_do_not_drag_the_frames_around_them():
+def test_a_few_frames_of_mostly_other_cells_are_reported_and_do_not_drag_the_frames_around_them():
     # Frames 10 to 12 keep 6 of the 40 cells and hold 30 others at random places, so every lag that touches them
-    # is a bad measurement. Without the reweighting passes plain least squares is off by 12 to 26 px on these seeds.
+    # is a bad measurement. They are reported, and without the reweighting passes plain least squares is still off
+    # by 12 to 26 px on the frames around them on these seeds.
     for seed in (0, 1):
         rng = np.random.default_rng(seed)
         moves = ramp(0.3, 24)
@@ -405,9 +425,22 @@ def test_a_few_frames_of_mostly_other_cells_do_not_drag_the_frames_around_them()
                 centres = np.concatenate([BASE[rng.choice(40, 6, replace=False)], rng.uniform(30, 290, (30, 2))])
             frames.append(paint_discs(centres + move))
         drift, missing = trk.estimate_drift(np.stack(frames))
-        worst = worst_error(drift, -moves)
-        assert missing == []
+        others = [t for t in range(24) if t not in (10, 11, 12)]
+        worst = worst_error(drift, -moves, others)
         assert worst <= TOLERANCE_PX, f"seed {seed}: worst error {worst:.3f} px"
+        assert missing == [10, 11, 12]
+        assert drift[10:13].tolist() == [drift[9].tolist()] * 3
+
+
+def test_a_replaced_frame_is_reported_and_carries_the_previous_drift():
+    # One frame is swapped for a field of 40 unrelated cells. Its measurements all agree with one another (its
+    # neighbours are copies of one another), so a fit cannot see it: it used to come back 148 px wrong, unlisted.
+    stack, truth = static_cells(ramp(0.3, 20))
+    stack[10] = paint_discs(np.random.default_rng(100).uniform(25, 295, (40, 2)))
+    drift, missing = trk.estimate_drift(stack)
+    assert missing == [10]
+    assert drift[10].tolist() == drift[9].tolist()
+    assert worst_error(drift, truth, [t for t in range(20) if t != 10]) <= TOLERANCE_PX
 
 
 def test_an_empty_frame_in_the_middle_is_reported_and_the_lags_span_it():
@@ -473,7 +506,6 @@ def test_the_drift_is_stored_to_three_decimals_and_not_as_whole_pixels():
 
 
 def test_no_more_than_thirty_three_frames_transforms_are_held_at_once(monkeypatch):
-    import gc
     import weakref
 
     live: list[weakref.ref] = []
@@ -483,7 +515,6 @@ def test_no_more_than_thirty_three_frames_transforms_are_held_at_once(monkeypatc
     def spy(mask):
         out = real(mask)
         live.append(weakref.ref(out))
-        gc.collect()
         peak[0] = max(peak[0], sum(1 for ref in live if ref() is not None))
         return out
 
@@ -495,6 +526,103 @@ def test_no_more_than_thirty_three_frames_transforms_are_held_at_once(monkeypatc
     assert len(live) == 60  # one transform per frame, never one per lag
     assert peak[0] == 33
     assert worst_error(drift, truth) <= TOLERANCE_PX
+
+
+def dense_solve(pairs, shifts, n, passes=3, full_weight=1.0):
+    """The reweighted least squares as a dense matrix, one lstsq a pass: the oracle for the banded solve."""
+    design = np.zeros((len(pairs), n - 1))
+    for row, (later, earlier) in enumerate(pairs):
+        design[row, later - 1] += 1.0
+        if earlier > 0:
+            design[row, earlier - 1] -= 1.0
+    solution = np.linalg.lstsq(design, shifts, rcond=None)[0]
+    for _ in range(passes):
+        residual = np.linalg.norm(design @ solution - shifts, axis=1)
+        weight = np.where(residual > full_weight, 1.0 / np.maximum(residual, 1e-9), 1.0)
+        solution = np.linalg.lstsq(design * weight[:, None], shifts * weight[:, None], rcond=None)[0]
+    return solution
+
+
+def synthetic_measurements(n, seed=0, noise=0.1, outliers=True):
+    rng = np.random.default_rng(seed)
+    truth = np.cumsum(rng.normal(0, 0.3, (n, 2)), axis=0)
+    truth -= truth[0]
+    pairs = [(k, k - lag) for k in range(n) for lag in trk.DRIFT_LAGS if k - lag >= 0]
+    shifts = np.array([truth[a] - truth[b] for a, b in pairs]) + rng.normal(0, noise, (len(pairs), 2))
+    if outliers:
+        shifts[::97] += 15.0
+    return pairs, shifts, truth
+
+
+def test_the_banded_solve_matches_the_dense_least_squares_on_noisy_outlier_ridden_measurements():
+    pairs, shifts, _ = synthetic_measurements(70)
+    banded = trk._solve_drift(pairs, shifts, 70)
+    assert banded.shape == (69, 2)
+    assert np.abs(banded - dense_solve(pairs, shifts, 70)).max() <= 1e-9
+
+
+def test_the_banded_solve_matches_the_dense_one_on_the_measurements_of_a_real_stack(monkeypatch):
+    seen = []
+    real = trk._solve_drift
+
+    def spy(pairs, shifts, n):
+        seen.append((list(pairs), np.array(shifts), n))
+        return real(pairs, shifts, n)
+
+    monkeypatch.setattr(trk, "_solve_drift", spy)
+    trk.estimate_drift(static_cells(ramp(0.2, 14))[0])
+    (pairs, shifts, n), = seen
+    assert n == 14 and len(pairs) == sum(1 for k in range(14) for lag in trk.DRIFT_LAGS if k - lag >= 0)
+    assert np.abs(real(pairs, shifts, n) - dense_solve(pairs, shifts, n)).max() <= 1e-9
+
+
+def test_two_thousand_frames_are_solved_in_a_bounded_time():
+    import time
+
+    pairs, shifts, truth = synthetic_measurements(2000)
+    started = time.perf_counter()
+    solution = trk._solve_drift(pairs, shifts, 2000)
+    elapsed = time.perf_counter() - started
+    # The dense solve took 43 to 70 s and 420 MB here; the banded one is a fraction of a second.
+    assert elapsed < 10.0, f"{elapsed:.1f} s"
+    assert np.abs(solution - truth[1:]).max() <= 1.0
+
+
+def test_a_measurement_a_few_pixels_off_is_down_weighted_from_one_pixel_on():
+    # Lag-1 measurements for frames 10 to 20 are 4.2 px off, and every third measurement elsewhere: with full
+    # weight up to 5 px (instead of 1) they pull the solution 0.34 px and 3.2 px off the truth.
+    n = 60
+    truth = np.cumsum(np.full((n, 2), 0.3), axis=0) - 0.3
+    pairs = [(k, k - lag) for k in range(n) for lag in trk.DRIFT_LAGS if k - lag >= 0]
+    exact = np.array([truth[a] - truth[b] for a, b in pairs])
+    biased = exact.copy()
+    for i, (later, earlier) in enumerate(pairs):
+        if later - earlier == 1 and 10 <= later <= 20:
+            biased[i] += (3.0, -3.0)
+    assert np.abs(trk._solve_drift(pairs, biased, n) - truth[1:]).max() <= 0.1
+    every_third = exact.copy()
+    every_third[::3] += (3.0, -3.0)
+    assert np.abs(trk._solve_drift(pairs, every_third, n) - truth[1:]).max() <= 0.5
+
+
+def test_the_stacks_are_shifted_by_the_drift_rounded_not_truncated():
+    labels = np.zeros((4, 12, 12), dtype=np.int32)
+    labels[:, 5, 5] = 7
+    stacks = trk.FieldStacks(
+        fov="1", timepoints=("a", "b", "c", "d"), labels=labels,
+        images=np.zeros((4, 12, 12), np.uint8), shape_px=(12, 12),
+    )
+    drift = np.array([[0.0, 0.0], [0.6, -0.6], [1.5, -1.5], [-0.4, 0.4]])
+    shifted, _, out = trk.correct_stacks(stacks, drift)
+    where = [tuple(int(v) for v in np.argwhere(frame == 7)[0]) for frame in shifted]
+    # 0.6 rounds to 1 (truncated, 0); 1.5 to 2 (truncated, 1); -0.4 to 0.
+    assert where == [(5, 5), (6, 4), (7, 3), (5, 5)] and out == 0
+
+
+def test_the_transforms_held_in_the_window_are_single_precision():
+    # 33 of them at 1024 x 1024 are 264 MB as complex64 and 528 MB as complex128.
+    transform = trk._frame_transform(paint_discs(BASE) > 0)
+    assert transform.dtype == np.complex64 and transform.shape == FIELD
 
 
 def test_the_image_is_never_read():

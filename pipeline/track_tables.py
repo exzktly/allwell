@@ -22,6 +22,7 @@ import gzip
 import hashlib
 import io
 import json
+import numbers
 import os
 import zipfile
 import zlib
@@ -456,19 +457,21 @@ def _drift_pair(entry: Sequence[float], fov: object, timepoint: object) -> tuple
     """A record's drift entry ``[row, col]`` as two floats.
 
     The step stores drift as numbers with three decimals (an integer-valued entry is as good as any other), so
-    a float is read as it is. A value that is not a finite number is refused naming the field and timepoint:
-    NaN would otherwise read as "no drift entry" and infinity would move every cell of the frame out of it.
+    a number is read as it is. Anything else is refused naming the field and timepoint: a string (``"1.5"`` would
+    convert), an entry of any length but two, a boolean, and a value that is not finite (NaN would otherwise read
+    as "no drift entry" and infinity would move every cell of the frame out of it).
     """
-    try:
-        row, col = float(entry[0]), float(entry[1])
-    except (TypeError, ValueError, IndexError) as err:
-        raise TrackFormatError(
-            f"field {str(fov)!r} timepoint {str(timepoint)!r} has the drift {entry!r}, which is not [row, col]"
-        ) from err
+    where = f"field {str(fov)!r} timepoint {str(timepoint)!r}"
+    if (
+        isinstance(entry, (str, bytes, Mapping))
+        or not hasattr(entry, "__len__")
+        or len(entry) != 2
+        or not all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in entry)
+    ):
+        raise TrackFormatError(f"{where} has the drift {entry!r}, which is not a [row, col] pair of numbers")
+    row, col = float(entry[0]), float(entry[1])
     if not (np.isfinite(row) and np.isfinite(col)):
-        raise TrackFormatError(
-            f"field {str(fov)!r} timepoint {str(timepoint)!r} has the drift {[row, col]!r}, which is not finite"
-        )
+        raise TrackFormatError(f"{where} has the drift {[row, col]!r}, which is not finite")
     return row, col
 
 

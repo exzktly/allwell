@@ -264,31 +264,64 @@ DRIFT_WINDOW = max(DRIFT_LAGS) + 1
 DRIFT_UPSAMPLE = 20
 DRIFT_DECIMALS = 3
 DRIFT_REWEIGHT_PASSES = 3
+# A measurement whose residual is at most this many pixels keeps full weight; a larger one is weighted
+# ``1 / residual``.
+DRIFT_FULL_WEIGHT_PX = 1.0
+# ``phase_cross_correlation``'s normalised error is about 0.25 between two views of the same cells, 0.4 to 0.65
+# with per-cell jitter of 1 to 3 px or a third of the cells replaced, and 0.98 between unrelated fields. A frame
+# every one of whose measurements has an error above this shares (almost) no cells with the frames it was measured
+# against, and its drift is not estimated. Residuals cannot tell: an unrelated frame's measurements all agree with
+# one another, because its neighbours are copies of one another, so the fit absorbs them.
+DRIFT_UNRELATED_ERROR = 0.9
 
 
 def _frame_transform(mask: np.ndarray) -> np.ndarray:
-    """A mask's Fourier transform, computed once per frame and reused by every lag that measures against it."""
-    return np.fft.fft2(mask.astype(np.float32))
+    """A mask's Fourier transform, computed once per frame and reused by every lag that measures against it.
+
+    ``complex64``: the window holds 33 of them, and at 1024 x 1024 that is half of what ``complex128`` takes.
+    """
+    from scipy import fft
+
+    return fft.fft2(mask.astype(np.float32))
 
 
 def _solve_drift(pairs: list[tuple[int, int]], shifts: np.ndarray, n: int) -> np.ndarray:
     """``d[1..n-1]`` (``d[0]`` is zero) from the measurements ``shifts[i] = d[a] - d[b]`` for ``pairs[i] = (a, b)``.
 
-    A linear least-squares solve per axis, then three passes that give each measurement the weight 1 when its
-    residual is at most one pixel and ``1 / residual`` otherwise, so a lag whose two frames share few cells (a
-    jump, a field of other cells) cannot drag the frames between them.
+    A least-squares solve, then :data:`DRIFT_REWEIGHT_PASSES` passes that give each measurement the weight 1 when
+    its residual is at most :data:`DRIFT_FULL_WEIGHT_PX` and ``1 / residual`` otherwise, so a lag whose two frames
+    share few cells (a jump, a field of other cells) cannot drag the frames between them.
+
+    Each solve is of the normal equations ``A^T W A x = A^T W s``, ``W`` the squared row weights. That matrix is
+    symmetric and banded, its bandwidth the largest lag, so it is stored as its lower band and solved with
+    ``scipy.linalg.solveh_banded`` for both axes at once: linear in the number of frames, where the dense
+    least-squares solve took a minute and 400 MB for 2,000 frames.
     """
-    design = np.zeros((len(pairs), n - 1))
-    for row, (later, earlier) in enumerate(pairs):
-        design[row, later - 1] += 1.0
-        if earlier > 0:
-            design[row, earlier - 1] -= 1.0
-    solution = np.linalg.lstsq(design, shifts, rcond=None)[0]
-    for _ in range(DRIFT_REWEIGHT_PASSES):
-        residual = np.linalg.norm(design @ solution - shifts, axis=1)
-        weight = np.where(residual > 1.0, 1.0 / np.maximum(residual, 1e-9), 1.0)
-        solution = np.linalg.lstsq(design * weight[:, None], shifts * weight[:, None], rcond=None)[0]
+    from scipy.linalg import solveh_banded
+
+    later = np.array([p[0] for p in pairs], dtype=np.int64)
+    earlier = np.array([p[1] for p in pairs], dtype=np.int64)
+    has_earlier = earlier > 0
+    band = int((later - earlier)[has_earlier].max()) if has_earlier.any() else 0
+    weight = np.ones(len(pairs))
+    for _ in range(DRIFT_REWEIGHT_PASSES + 1):
+        w2 = weight**2
+        lower = np.zeros((band + 1, n - 1))
+        np.add.at(lower[0], later - 1, w2)
+        np.add.at(lower[0], earlier[has_earlier] - 1, w2[has_earlier])
+        np.add.at(lower, ((later - earlier)[has_earlier], earlier[has_earlier] - 1), -w2[has_earlier])
+        rhs = np.zeros((n - 1, 2))
+        np.add.at(rhs, later - 1, w2[:, None] * shifts)
+        np.add.at(rhs, earlier[has_earlier] - 1, -w2[has_earlier, None] * shifts[has_earlier])
+        solution = solveh_banded(lower, rhs, lower=True)
+        residual = _residuals(solution, later, earlier, shifts)
+        weight = np.where(residual > DRIFT_FULL_WEIGHT_PX, 1.0 / np.maximum(residual, 1e-9), 1.0)
     return solution
+
+
+def _residuals(solution: np.ndarray, later: np.ndarray, earlier: np.ndarray, shifts: np.ndarray) -> np.ndarray:
+    padded = np.vstack([np.zeros((1, 2)), solution])
+    return np.linalg.norm(padded[later] - padded[earlier] - shifts, axis=1)
 
 
 def estimate_drift(labels: np.ndarray) -> tuple[np.ndarray, list[int]]:
@@ -315,8 +348,15 @@ def estimate_drift(labels: np.ndarray) -> tuple[np.ndarray, list[int]]:
     shifts on discs with cell jitter).
 
     Frames that hold no cell are outside the system, and the lags span them. One takes the previous frame's drift
-    (``(0, 0)`` before the first cell frame) and its index is returned. At most :data:`DRIFT_WINDOW` frames'
-    transforms are held at once. The image is never read.
+    (``(0, 0)`` before the first cell frame) and its index is returned. So does a frame that shares no cells with
+    the frames it was measured against (a replaced frame): every one of its measurements has a correlation error
+    above :data:`DRIFT_UNRELATED_ERROR`. At most :data:`DRIFT_WINDOW` frames' transforms
+    are held at once. The image is never read.
+
+    **Limit.** Phase correlation is circular, so a shift of more than half the field between two frames wraps: on
+    a 320 px field a true shift of 170 px is returned as the other way round (``-150``), with the wrong sign, and
+    nothing here can tell. Drift between frames, and between frames 32 apart, is a few pixels in a plate
+    imager's field; a stage that jumps by more than half a field is not corrected.
     """
     from skimage.registration import phase_cross_correlation
 
@@ -327,27 +367,34 @@ def estimate_drift(labels: np.ndarray) -> tuple[np.ndarray, list[int]]:
     cell_frames = [t for t in range(n_frames) if stack[t].any()]
     n = len(cell_frames)
     measured = np.zeros((n, 2))
+    unrelated: set[int] = set()
     if n > 1:
         window: dict[int, np.ndarray] = {}
         pairs: list[tuple[int, int]] = []
         shifts: list[np.ndarray] = []
+        errors: list[float] = []
         for k, t in enumerate(cell_frames):
             window.pop(k - DRIFT_WINDOW, None)
             window[k] = _frame_transform(stack[t] > 0)
             for lag in DRIFT_LAGS:
                 if k - lag < 0:
                     continue
-                shift = phase_cross_correlation(
+                shift, error, _phase = phase_cross_correlation(
                     window[k - lag], window[k], upsample_factor=DRIFT_UPSAMPLE, normalization=None, space="fourier"
-                )[0]
+                )
                 pairs.append((k, k - lag))
                 shifts.append(np.asarray(shift, dtype=np.float64))
+                errors.append(float(error))
         measured[1:] = _solve_drift(pairs, np.array(shifts), n)
+        best = np.full(n, np.inf)
+        np.minimum.at(best, [p[0] for p in pairs], errors)
+        np.minimum.at(best, [p[1] for p in pairs], errors)
+        unrelated = {cell_frames[k] for k in range(1, n) if best[k] > DRIFT_UNRELATED_ERROR}
     drift = np.zeros((n_frames, 2))
     not_estimated: list[int] = []
     position = {t: k for k, t in enumerate(cell_frames)}
     for t in range(n_frames):
-        if t in position:
+        if t in position and t not in unrelated:
             drift[t] = measured[position[t]]
         else:
             drift[t] = drift[t - 1] if t > 0 else 0.0

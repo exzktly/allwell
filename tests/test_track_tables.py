@@ -379,6 +379,28 @@ def test_a_drift_that_is_not_finite_is_refused_naming_its_field_and_timepoint(ba
         tt.track_table(cells, well_timepoints=WELL_TIMEPOINTS, fields=broken)
 
 
+@pytest.mark.parametrize("bad", ["1.5", ["1.5", "2"], [1.0, 2.0, 3.0], [1.0], [True, 0.0], [None, 1.0], {"row": 1.0}])
+def test_a_drift_entry_that_is_not_a_pair_of_numbers_is_refused_with_a_sentence(bad):
+    links, centroids = _one_cell_over_three_timepoints()
+    drift = {"001": {"T1": [0.0, 0.0], "T2": bad, "T3": [0.0, 0.0]}}
+    with pytest.raises(tt.TrackFormatError) as err:
+        tt.add_positions(links, centroids, drift)
+    assert "field '001' timepoint 'T2'" in str(err.value) and "not a [row, col] pair of numbers" in str(err.value)
+    rows = [("001", "T1", 1, None, None, 50.0, 100.0), ("001", "T2", 1, "T1", 1, 50.0, 100.0)]
+    cells, _ = tracked(rows, {"001": field_entry(["T1", "T2"])})
+    broken = {"001": field_entry(["T1", "T2"], drift={"T1": [0.0, 0.0], "T2": bad})}
+    with pytest.raises(tt.TrackFormatError, match="not a \\[row, col\\] pair of numbers"):
+        tt.track_table(cells, well_timepoints=WELL_TIMEPOINTS, fields=broken)
+
+
+def test_a_drift_entry_may_be_a_tuple_or_numpy_numbers():
+    links, centroids = _one_cell_over_three_timepoints()
+    drift = {"001": {"T1": (0, 0), "T2": (np.float32(0.5), np.int64(-1)), "T3": np.array([1.0, -2.0])}}
+    out = tt.add_positions(links, centroids, drift)
+    assert list(out.corrected_row_px) == [10.0, 10.5, 11.0]
+    assert list(out.corrected_col_px) == [20.0, 19.0, 18.0]
+
+
 def test_a_cell_with_no_centroid_is_named():
     links, centroids = _one_cell_over_three_timepoints()
     drift = {"001": {"T1": [0, 0], "T2": [0, 0], "T3": [0, 0]}}

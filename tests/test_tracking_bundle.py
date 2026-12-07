@@ -1,0 +1,542 @@
+"""Row L3: the bundle one field is sent to Motile Tracker in, written and read back.
+
+Two sources of cells. The first is J13, the synthetic tracked dataset with its images: ``A02`` is built three blocks
+wide (a field of 64 rows by 192 columns, so a swapped axis is a different shape and not the same pixels), field
+``002`` has a gap at index 6 and the cumulative drift ``[0, -i]``, and its raw frames are ``uint16`` with a constant
+background of 100 and ``1000 + 100 * i`` inside each nucleus's square. The second is a hand-built well of tiny frames
+(``_mini``) for what J13 cannot say: tokens whose string order is not their time order, and a movie so long that a
+node id sits exactly on the editor's limit.
+
+Every file is read back here with ``tifffile``, ``pandas``, ``json`` and ``zipfile`` and compared with numbers taken
+from the script of the dataset or from its per-cell CSV, never with what ``write_bundle`` computed.
+
+Numbers for field ``002`` of ``A02`` (script copy 0, three copies): nucleus 1 is at corrected ``(8, 8 + 2 i)``, so at
+index 5 its corrected column is 18 and its raw column ``18 - (-5) = 23``; nucleus 3 is born from nucleus 2 at index 4.
+Per copy the field has 46 cells and 38 links (the gap at index 6 breaks four tracks' continuity), so 138 and 114.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from pipeline import track_tables as tt
+from review.data import track_store
+from review.features.tracking import bundle_compute as bc
+from review.persistence.track_edits import append_ops
+from tests.fixtures.tracked_dataset import SCHEMA, SEPARATOR, build_tracked_dataset
+
+tifffile = pytest.importorskip("tifffile")
+
+WELL, FOV = "A02", "002"
+BASE = 1_000_000
+SESSION = "0123456789abcdef0123456789abcdef"
+CREATED = "2026-01-02T03:04:05Z"
+FILES = ["bundle.json", "labels.tif", "links.csv", "nuclear.tif"]
+
+#: Per script copy, field 002 (gap at index 6): cells and links, worked out by hand from the script.
+CELLS_PER_COPY, LINKS_PER_COPY = 46, 38
+
+
+@pytest.fixture
+def memo():
+    track_store.clear_memo()
+    yield
+    track_store.clear_memo()
+
+
+def _junk_into(zip_path: Path) -> None:
+    """What a Finder-made archive carries beside the images: a ``.DS_Store``, an AppleDouble twin, a folder."""
+    with zipfile.ZipFile(zip_path, "a") as archive:
+        archive.writestr(".DS_Store", b"\x00\x00\x00\x01Bud1")
+        archive.writestr("._exp_DAPI_A02_002_00h00m.tif", b"\x00\x05\x16\x07not a tiff")
+        archive.writestr("__MACOSX/._exp_DAPI_A02_002_00h30m.tif", b"junk")
+        archive.writestr("notes/", b"")
+
+
+def _dataset(tmp_path, **kwargs):
+    kwargs.setdefault("wells", (WELL,))
+    kwargs.setdefault("copies", {WELL: 3})
+    ds = build_tracked_dataset(tmp_path / "ds", with_images=True, **kwargs)
+    _junk_into(ds.in_dir / f"{WELL}.zip")
+    return ds
+
+
+def _load(ds):
+    track_store.invalidate(ds.out_dir, WELL)
+    return track_store.load_well_tracks(ds.out_dir, WELL, schema=SCHEMA, sep=SEPARATOR)
+
+
+def _record(tracks) -> dict:
+    """A copy of the well's record that names its images the way the step would have.
+
+    J13 writes ``nuclear_token`` ``"dapi"`` into the record but names its image members ``..._DAPI_...``; the step
+    matches the token exactly (as ``process_microscopy`` does), so with the fixture's own record the reader finds
+    no raw image. The token here is the one the archives' names carry, which is what a real run records.
+    """
+    record = json.loads(json.dumps(tracks.record))
+    record["provenance"]["nuclear_token"] = "DAPI"
+    return record
+
+
+def _sums(ds):
+    return tt.frame_checksums(ds.out_dir / f"{WELL}_out.zip", schema=SCHEMA, sep=SEPARATOR)
+
+
+def _write(ds, tracks, dest: Path, *, record=None, fov=FOV, cells=None):
+    dest.mkdir(parents=True, exist_ok=True)
+    return bc.write_bundle(
+        dest, well=WELL, fov=fov, in_zip=ds.in_dir / f"{WELL}.zip", out_zip=ds.out_dir / f"{WELL}_out.zip",
+        record=_record(tracks) if record is None else record,
+        cells=tracks.links if cells is None else cells,
+        frame_checksums=_sums(ds), session=SESSION, created_at=CREATED,
+    )
+
+
+@pytest.fixture
+def sent(tmp_path, memo):
+    """An unedited bundle of ``A02`` field ``002``: the dataset, its tracks, the folder and what was returned."""
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    dest = tmp_path / "bundle"
+    info = _write(ds, tracks, dest)
+    return ds, tracks, dest, info
+
+
+def _csv_text(dest: Path) -> str:
+    return (dest / "links.csv").read_bytes().decode("utf-8")
+
+
+def _rows(dest: Path) -> pd.DataFrame:
+    return pd.read_csv(dest / "links.csv", dtype={"parent_node_id": "Int64"})
+
+
+def _measurements(ds) -> pd.DataFrame:
+    return pd.read_csv(ds.out_dir / f"measurements_{WELL}.csv", dtype={"fov": str, "timepoint": str})
+
+
+# ── the folder, the stacks ─────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_folder_holds_exactly_the_four_files(sent):
+    _ds, _tracks, dest, _info = sent
+    assert sorted(os.listdir(dest)) == FILES
+
+
+def test_the_nuclear_stack_is_the_raw_uint16_frames_in_time_row_column_order(sent):
+    ds, _tracks, dest, _info = sent
+    nuclear = tifffile.imread(dest / "nuclear.tif")
+    assert nuclear.dtype == np.uint16 and nuclear.shape == (12, 64, 192)
+    # nucleus 1 at index 5: raw centre (row 8, col 23); the corrected column is 18
+    assert nuclear[5, 8, 23] == 1500          # a raw pixel, not a background-corrected one
+    assert nuclear[5, 0, 0] == 100            # the raw background, untouched
+    assert nuclear[5, 8, 18] == 100           # the corrected position is empty in the raw image
+    assert nuclear[5, 23, 8] == 100           # a transposed stack would hold the nucleus here
+    # the very bytes of the member in the input archive
+    with zipfile.ZipFile(ds.in_dir / f"{WELL}.zip") as archive:
+        member = tifffile.imread(io.BytesIO(archive.read(f"exp_DAPI_{WELL}_{FOV}_{ds.timepoints[5]}.tif")))
+    assert np.array_equal(nuclear[5], member)
+
+
+def test_the_label_stack_is_int32_with_the_images_label_values_unchanged(sent):
+    ds, _tracks, dest, _info = sent
+    labels = tifffile.imread(dest / "labels.tif")
+    assert labels.dtype == np.int32 and labels.shape == (12, 64, 192)
+    with zipfile.ZipFile(ds.out_dir / f"{WELL}_out.zip") as archive:
+        for i, token in enumerate(ds.timepoints):
+            name = f"exp_DAPI_{WELL}_{FOV}_{token}_labels.tif"
+            if i == 6:
+                assert name not in archive.namelist()
+                continue
+            assert np.array_equal(labels[i], tifffile.imread(io.BytesIO(archive.read(name))))
+    # the values are nucleus ids, the ones the per-cell CSV has for that frame (not node ids)
+    per_cell = _measurements(ds)
+    at = per_cell[(per_cell["fov"] == FOV) & (per_cell["timepoint"] == ds.timepoints[5])]["nucleus_id"]
+    assert sorted(np.unique(labels[5])[1:].tolist()) == sorted(at.tolist())
+    assert sorted(at.tolist()) == [1, 3, 4, 7, 8, 11, 13, 14, 17, 18, 21, 23, 24, 27, 28]
+
+
+def test_both_stacks_have_one_frame_per_well_timepoint_and_the_gap_is_zero(sent):
+    ds, tracks, dest, _info = sent
+    nuclear = tifffile.imread(dest / "nuclear.tif")
+    labels = tifffile.imread(dest / "labels.tif")
+    n = len(tracks.record["timepoints"])
+    assert n == 12 and len(nuclear) == n and len(labels) == n
+    # the field has 11 frames; the index of every later frame is still its well timepoint index
+    assert not nuclear[6].any() and not labels[6].any()
+    assert nuclear[7, 8, 8 + 3 * 7] == 1700 and labels[7, 8, 8 + 3 * 7] == 1
+    for i in range(12):
+        if i != 6:
+            assert nuclear[i].any() and labels[i].any()
+
+
+# ── links.csv ──────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_links_csv_is_utf8_with_unix_line_ends_and_the_exact_header(sent):
+    _ds, _tracks, dest, info = sent
+    text = _csv_text(dest)
+    assert "\r" not in text and text.endswith("\n") and not text.endswith("\n\n")
+    lines = text.split("\n")[:-1]
+    assert lines[0] == "node_id,t,y,x,nucleus_id,parent_node_id"
+    assert len(lines) - 1 == info.n_nodes == 3 * CELLS_PER_COPY
+
+
+def test_named_cells_have_the_exact_node_id_parent_and_image_position(sent):
+    ds, tracks, dest, _info = sent
+    lines = _csv_text(dest).split("\n")
+    # nucleus 1 at index 5, drifting field: image column 23, not the corrected 18
+    assert "5000001,5,8.000,23.000,1,4000001" in lines
+    corrected = tracks.links[(tracks.links["fov"] == FOV) & (tracks.links["timepoint"] == ds.timepoints[5])
+                             & (tracks.links["nucleus_id"] == 1)]
+    assert corrected["corrected_col_px"].item() == 18.0
+    # a division: nucleus 3 is born from nucleus 2 one frame earlier
+    assert "4000003,4,20.000,16.000,3,3000002" in lines
+    # a track's first cell has no parent: the raw text ends in the comma; so does the one after the gap
+    assert "1,0,8.000,8.000,1," in lines
+    assert "7000001,7,8.000,29.000,1," in lines
+    # copy 2 (nucleus 27) at index 2: row 40 - 7 * 2, corrected column 168, raw 170
+    assert "2000027,2,26.000,170.000,27,1000027" in lines
+
+
+def test_every_row_agrees_with_the_per_cell_csv_and_the_store(sent):
+    ds, tracks, dest, info = sent
+    rows = _rows(dest)
+    per_cell = _measurements(ds)
+    mine = per_cell[per_cell["fov"] == FOV]
+    index = {token: i for i, token in enumerate(ds.timepoints)}
+    expected = {
+        index[r.timepoint] * BASE + r.nucleus_id: (index[r.timepoint], r.shape_centroid_row, r.shape_centroid_col,
+                                                   r.nucleus_id)
+        for r in mine.itertuples()
+    }
+    assert rows["node_id"].tolist() == sorted(expected)
+    got = {r.node_id: (r.t, r.y, r.x, r.nucleus_id) for r in rows.itertuples()}
+    assert got == expected                               # the raw centroids, not the corrected ones
+    links = tracks.links[tracks.links["fov"] == FOV]
+    parent = {
+        index[r.timepoint] * BASE + int(r.nucleus_id):
+            None if pd.isna(r.prev_nucleus_id) else index[r.prev_timepoint] * BASE + int(r.prev_nucleus_id)
+        for r in links.itertuples()
+    }
+    by_row = {r.node_id: (None if pd.isna(r.parent_node_id) else int(r.parent_node_id)) for r in rows.itertuples()}
+    assert by_row == parent
+    assert info.n_nodes == len(rows) == 3 * CELLS_PER_COPY
+    assert info.n_links == int(rows["parent_node_id"].notna().sum()) == 3 * LINKS_PER_COPY
+
+
+def test_a_cell_of_another_field_is_not_in_the_bundle(sent):
+    ds, _tracks, dest, _info = sent
+    per_cell = _measurements(ds)
+    other = per_cell[(per_cell["fov"] == "001") & (per_cell["timepoint"] == ds.timepoints[6])]
+    assert len(other) > 0                                  # field 001 has frames at the index field 002 lacks
+    assert not (_rows(dest)["t"] == 6).any()
+
+
+# ── bundle.json ────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_bundle_json_is_the_expected_dictionary(sent):
+    ds, tracks, dest, info = sent
+    written = json.loads((dest / "bundle.json").read_text(encoding="utf-8"))
+    created = written.pop("created_at")
+    assert created == CREATED
+    frames = []
+    with zipfile.ZipFile(ds.out_dir / f"{WELL}_out.zip") as archive:
+        for token in ds.timepoints:
+            name = f"exp_DAPI_{WELL}_{FOV}_{token}_labels.tif"
+            if name in archive.namelist():
+                entry = archive.getinfo(name)
+                frames.append(f"{token}:{entry.CRC:08x}:{entry.file_size}")
+            else:
+                frames.append(None)
+    assert written == {
+        "format_version": 1,
+        "session": SESSION,
+        "well": WELL,
+        "fov": FOV,
+        "timepoints": list(ds.timepoints),
+        "frames": frames,
+        "node_id_base": 1_000_000,
+        "shape_px": [64, 192],
+        "n_nodes": 138,
+        "n_links": 114,
+        "nuclear_dtype": "uint16",
+        "labels_dtype": "int32",
+        "nuclear_token": "DAPI",
+    }
+    assert frames[6] is None and sum(f is None for f in frames) == 1
+    assert info == bc.BundleInfo(n_nodes=138, n_links=114, shape_px=(64, 192))
+
+
+def test_a_record_on_another_base_gives_ids_on_that_base(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    record = _record(tracks)
+    record["parameters"]["node_id_base"] = 10_000_000
+    dest = tmp_path / "wide"
+    _write(ds, tracks, dest, record=record)
+    lines = _csv_text(dest).split("\n")
+    assert "50000001,5,8.000,23.000,1,40000001" in lines
+    assert "40000003,4,20.000,16.000,3,30000002" in lines
+    assert json.loads((dest / "bundle.json").read_text())["node_id_base"] == 10_000_000
+
+
+# ── corrections already applied ────────────────────────────────────────────────────────────────────────────
+
+
+def test_applied_corrections_are_in_the_links_and_a_deleted_cell_has_no_row_but_keeps_its_mask(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    sums = _sums(ds)
+    cut = (FOV, ds.timepoints[5], 1)
+    gone = (FOV, ds.timepoints[3], 2)          # the mother of nuclei 3 and 4
+    append_ops(ds.out_dir, WELL, [
+        {"op": "cut", "cell": list(cut), "frames": {cut[1]: sums[(FOV, cut[1])]}},
+        {"op": "delete", "cell": list(gone), "frames": {gone[1]: sums[(FOV, gone[1])]}},
+    ])
+    tracks = _load(ds)
+    assert tracks.edit_report.applied and not tracks.edit_report.not_applicable
+    dest = tmp_path / "edited"
+    info = _write(ds, tracks, dest)
+    lines = _csv_text(dest).split("\n")
+    assert "5000001,5,8.000,23.000,1," in lines                   # the cut child: empty parent
+    assert not [ln for ln in lines if ln.startswith("3000002,")]  # the deleted cell has no row
+    assert "4000003,4,20.000,16.000,3," in lines                  # its two daughters lost their parent
+    assert "4000004,4,30.000,16.000,4," in lines
+    assert "2000002,2,24.000,14.000,2,1000002" in lines           # the cell before it is untouched
+    assert info.n_nodes == 137 and info.n_links == 110
+    labels = tifffile.imread(dest / "labels.tif")
+    assert 2 in np.unique(labels[3])                              # its mask is still in the stack
+    assert json.loads((dest / "bundle.json").read_text())["n_nodes"] == 137
+
+
+# ── what is refused, and writes nothing ────────────────────────────────────────────────────────────────────
+
+
+def test_a_record_without_the_nuclear_token_is_refused_with_that_sentence_and_writes_nothing(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    record = _record(tracks)
+    del record["provenance"]["nuclear_token"]
+    dest = tmp_path / "none"
+    with pytest.raises(bc.BundleRefused) as caught:
+        _write(ds, tracks, dest, record=record)
+    assert str(caught.value) == (
+        "The tracking record of A02 does not say how its images are named, so the field cannot be sent."
+    )
+    assert os.listdir(dest) == []
+
+
+@pytest.mark.parametrize(("where", "key"), [("parameters", "filename_schema"), ("parameters", "filename_sep")])
+def test_a_record_without_the_schema_or_separator_is_refused_the_same_way(tmp_path, memo, where, key):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    record = _record(tracks)
+    del record[where][key]
+    dest = tmp_path / "none"
+    with pytest.raises(bc.BundleRefused, match="does not say how its images are named"):
+        _write(ds, tracks, dest, record=record)
+    assert os.listdir(dest) == []
+
+
+def test_a_field_the_reader_skips_is_refused_with_the_readers_own_sentence(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    tracks = _load(ds)
+    source = ds.in_dir / f"{WELL}.zip"
+    stripped = tmp_path / "stripped" / f"{WELL}.zip"
+    stripped.parent.mkdir()
+    dropped = f"exp_DAPI_{WELL}_{FOV}_{ds.timepoints[0]}.tif"
+    with zipfile.ZipFile(source) as before, zipfile.ZipFile(stripped, "w") as after:
+        for info in before.infolist():
+            if info.filename != dropped:
+                after.writestr(info, before.read(info.filename))
+    dest = tmp_path / "none"
+    dest.mkdir()
+    with pytest.raises(bc.BundleRefused) as caught:
+        bc.write_bundle(dest, well=WELL, fov=FOV, in_zip=stripped, out_zip=ds.out_dir / f"{WELL}_out.zip",
+                        record=_record(tracks), cells=tracks.links, frame_checksums=_sums(ds),
+                        session=SESSION, created_at=CREATED)
+    assert str(caught.value) == (
+        f"no raw image {dropped} in {WELL}.zip for exp_DAPI_{WELL}_{FOV}_{ds.timepoints[0]}_labels.tif"
+    )
+    assert os.listdir(dest) == []
+
+
+# ── a hand-built well: string order, and the editor's limit ────────────────────────────────────────────────
+
+
+def _mini(tmp_path, tokens, field_tokens, *, fov="001", value=lambda t: 7, label=lambda t: 5, size=4, base=BASE,
+          nucleus=lambda t: 5):
+    """A one-well, one-field archive pair of ``size`` x ``size`` frames and the record and links that describe it.
+
+    The raw frame at timepoint ``t`` is filled with ``value(t)``, its label frame with ``label(t)``. The link table
+    holds one cell per field timepoint, each the successor of the one before.
+    """
+    in_zip, out_zip = tmp_path / "A01.zip", tmp_path / "A01_out.zip"
+    with zipfile.ZipFile(in_zip, "w") as zin, zipfile.ZipFile(out_zip, "w") as zout:
+        for token in field_tokens:
+            raw, lab = io.BytesIO(), io.BytesIO()
+            tifffile.imwrite(raw, np.full((size, size), value(token), np.uint16))
+            tifffile.imwrite(lab, np.full((size, size), label(token), np.int32))
+            zin.writestr(f"exp_DAPI_A01_{fov}_{token}.tif", raw.getvalue())
+            zout.writestr(f"exp_DAPI_A01_{fov}_{token}_labels.tif", lab.getvalue())
+    record = {
+        "well": "A01", "timepoints": list(tokens),
+        "provenance": {"nuclear_token": "DAPI"},
+        "parameters": {"node_id_base": base, "filename_schema": SCHEMA, "filename_sep": "_"},
+        "fields": {fov: {"drift": {t: [0, 0] for t in field_tokens}}},
+    }
+    cells = pd.DataFrame({
+        "fov": pd.array([fov] * len(field_tokens), dtype="string"),
+        "timepoint": pd.array(list(field_tokens), dtype="string"),
+        "nucleus_id": pd.array([nucleus(t) for t in field_tokens], dtype="Int64"),
+        "prev_timepoint": pd.array([None, *field_tokens[:-1]], dtype="string"),
+        "prev_nucleus_id": pd.array([None, *[nucleus(t) for t in field_tokens[:-1]]], dtype="Int64"),
+        "corrected_row_px": [1.0] * len(field_tokens),
+        "corrected_col_px": [2.0] * len(field_tokens),
+    })
+    sums = tt.frame_checksums(out_zip, schema=SCHEMA, sep="_")
+    return in_zip, out_zip, record, cells, sums
+
+
+def _mini_write(dest, in_zip, out_zip, record, cells, sums, fov="001"):
+    dest.mkdir(exist_ok=True)
+    return bc.write_bundle(dest, well="A01", fov=fov, in_zip=in_zip, out_zip=out_zip, record=record, cells=cells,
+                           frame_checksums=sums, session=SESSION, created_at=CREATED)
+
+
+def test_frames_are_placed_by_timepoint_not_by_string_order_or_by_position(tmp_path):
+    well = [f"T{i}" for i in range(1, 12)]            # T1 ... T11: as strings T10 and T11 sort before T2
+    field = ["T2", "T10"]
+    in_zip, out_zip, record, cells, sums = _mini(
+        tmp_path, well, field, value=lambda t: {"T2": 7, "T10": 9}[t], label=lambda t: {"T2": 2, "T10": 10}[t],
+        nucleus=lambda t: {"T2": 2, "T10": 10}[t])
+    dest = tmp_path / "b"
+    _mini_write(dest, in_zip, out_zip, record, cells, sums)
+    nuclear = tifffile.imread(dest / "nuclear.tif")
+    labels = tifffile.imread(dest / "labels.tif")
+    assert nuclear.shape == labels.shape == (11, 4, 4)
+    assert {i: int(nuclear[i, 0, 0]) for i in range(11)} == {**{i: 0 for i in range(11)}, 1: 7, 9: 9}
+    assert {i: int(labels[i, 0, 0]) for i in range(11)} == {**{i: 0 for i in range(11)}, 1: 2, 9: 10}
+    frames = json.loads((dest / "bundle.json").read_text())["frames"]
+    assert [f is not None for f in frames] == [i in (1, 9) for i in range(11)]
+    assert _csv_text(dest) == (
+        "node_id,t,y,x,nucleus_id,parent_node_id\n"
+        "1000002,1,1.000,2.000,2,\n"
+        "9000010,9,1.000,2.000,10,1000002\n"
+    )
+
+
+def test_the_largest_node_id_the_editor_can_hold_is_written_and_one_more_is_refused(tmp_path):
+    well = [f"T{i}" for i in range(1, 216)]           # 215 timepoints: the last has index 214
+    base = 10_000_000
+    exact = 7_483_647                                 # 214 * 10_000_000 + 7_483_647 == 2_147_483_647
+    assert 214 * base + exact == tt.MAX_EDITOR_NODE_ID
+
+    in_zip, out_zip, record, cells, sums = _mini(
+        tmp_path, well, ["T1", "T215"], base=base, nucleus=lambda t: exact if t == "T215" else 3,
+        label=lambda t: exact if t == "T215" else 3)
+    other_field = cells.iloc[[1]].assign(fov=pd.array(["002"], dtype="string"),
+                                         nucleus_id=pd.array([base - 1], dtype="Int64"))
+    both = pd.concat([cells, other_field], ignore_index=True)
+    assert bc.max_node_id(both, record, "001") == tt.MAX_EDITOR_NODE_ID       # field 002's id is not counted
+    dest = tmp_path / "fits"
+    try:
+        _mini_write(dest, in_zip, out_zip, record, both, sums)
+    except bc.BundleRefused as err:
+        raise AssertionError(f"a node id of exactly {tt.MAX_EDITOR_NODE_ID} fits and was refused: {err}") from err
+    rows = _rows(dest)
+    assert rows["node_id"].tolist() == [3, tt.MAX_EDITOR_NODE_ID]
+    assert tifffile.imread(dest / "labels.tif").dtype == np.int32
+
+    over = both.copy()
+    over.loc[over["fov"] == "001", "nucleus_id"] = pd.array([3, exact + 1], dtype="Int64")
+    assert bc.max_node_id(over, record, "001") == tt.MAX_EDITOR_NODE_ID + 1 == 2_147_483_648
+    refused = tmp_path / "over"
+    refused.mkdir()
+    with pytest.raises(bc.BundleRefused) as caught:
+        bc.write_bundle(refused, well="A01", fov="001", in_zip=tmp_path / "missing.zip",
+                        out_zip=tmp_path / "missing_out.zip", record=record, cells=over, frame_checksums=sums,
+                        session=SESSION, created_at=CREATED)
+    assert str(caught.value) == (
+        "This field cannot be sent for correction: its movie has more timepoints than Motile Tracker can number."
+    )
+    assert os.listdir(refused) == []
+
+
+def test_max_node_id_is_the_last_timepoint_times_the_base_plus_the_largest_nucleus_of_the_field():
+    cells = pd.DataFrame({
+        "fov": pd.array(["001", "001", "002"], dtype="string"),
+        "nucleus_id": pd.array([4, 9, 77], dtype="Int64"),
+    })
+    record = {"timepoints": ["a", "b", "c", "d"], "parameters": {"node_id_base": 1000}}
+    assert bc.max_node_id(cells, record, "001") == 3 * 1000 + 9
+    assert bc.max_node_id(cells, record, "002") == 3 * 1000 + 77
+    assert bc.max_node_id(cells, record, "003") == 3 * 1000      # no cell: the largest nucleus counts as 0
+
+
+# ── reading the return ─────────────────────────────────────────────────────────────────────────────────────
+
+
+def _returned(dest: Path, *, session=SESSION, shape=(12, 64, 192), links="node_id,t,parent_node_id\n1,0,\n"):
+    folder = dest / "returned"
+    folder.mkdir(exist_ok=True)
+    (folder / "links.csv").write_text(links, encoding="utf-8")
+    tifffile.imwrite(folder / "labels.tif", np.full(shape, 3, np.int32))
+    (folder / "done.json").write_text(json.dumps({"format_version": 1, "session": session, "n_nodes": 1}))
+
+
+def test_nothing_is_returned_until_done_json_exists(sent):
+    _ds, _tracks, dest, _info = sent
+    assert bc.read_returned(dest) is None
+    (dest / "returned").mkdir()
+    (dest / "returned" / "links.csv").write_text("node_id,t,parent_node_id\n")
+    tifffile.imwrite(dest / "returned" / "labels.tif", np.zeros((12, 64, 192), np.int32))
+    assert bc.read_returned(dest) is None            # files without done.json are a return still being written
+
+
+def test_a_return_of_this_bundle_is_read_as_integers_with_na_for_a_missing_parent(sent):
+    _ds, _tracks, dest, _info = sent
+    _returned(dest, links="node_id,t,parent_node_id\n1,0,\n2000001,2,1000001\n2000001,2,1000002\n")
+    got = bc.read_returned(dest)
+    assert got.done == {"format_version": 1, "session": SESSION, "n_nodes": 1}
+    assert got.links.columns.tolist() == ["node_id", "t", "parent_node_id"]
+    assert [str(d) for d in got.links.dtypes] == ["Int64", "Int64", "Int64"]
+    assert got.links["node_id"].tolist() == [1, 2000001, 2000001]
+    assert got.links["parent_node_id"].tolist() == [pd.NA, 1000001, 1000002]
+    assert got.labels.dtype == np.int32 and got.labels.shape == (12, 64, 192) and (got.labels == 3).all()
+
+
+def test_a_return_of_another_session_is_rejected_with_that_sentence(sent):
+    _ds, _tracks, dest, _info = sent
+    _returned(dest, session="f" * 32)
+    with pytest.raises(bc.ReturnRejected) as caught:
+        bc.read_returned(dest)
+    assert str(caught.value) == "The returned files do not belong to this bundle and were not read."
+
+
+@pytest.mark.parametrize("shape", [(11, 64, 192), (12, 192, 64), (12, 64, 191)], ids=["frames", "transposed", "column"])
+def test_a_returned_stack_of_another_shape_is_rejected_even_when_it_has_as_many_pixels(sent, shape):
+    _ds, _tracks, dest, _info = sent
+    _returned(dest, shape=shape)
+    with pytest.raises(bc.ReturnRejected) as caught:
+        bc.read_returned(dest)
+    assert str(caught.value) == (
+        "The returned label stack has a different size from the one that was sent and was not read."
+    )
+
+
+def test_a_return_that_lacks_a_file_is_rejected_and_not_read(sent):
+    _ds, _tracks, dest, _info = sent
+    _returned(dest)
+    (dest / "returned" / "links.csv").unlink()
+    with pytest.raises(bc.ReturnRejected) as caught:
+        bc.read_returned(dest)
+    assert str(caught.value) == "The returned files are incomplete and were not read."

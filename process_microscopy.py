@@ -66,8 +66,10 @@ from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
     DEFAULT_SEGMENTATION_METHOD,
     apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args,
+    tracking_options_from_args,
 )
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
+from pipeline.tracking_launch import track_finished_well
 from util.image_exts import GROUP_IMAGE_EXTS, is_run_input_member
 from util.timepoint import parse_hours as _tp_parse_hours, sort_key as _tp_sort_key
 from util.well_token import canonical_well_label as _canonical_well_label, is_well_archive
@@ -2127,6 +2129,13 @@ def process_well_zip_task(
             # Here, and not in the parent's result loop: see
             # `record_well_settings` on why the caller has to be past every
             # short circuit and after both artefacts are written.
+            # Tracked before the seal (a suspend can cut it off); a well with no cell has nothing to link.
+            if records:
+                status = track_finished_well(
+                    well=well_label, in_zip=zip_path, out_zip=out_zip, output_dir=output_dir,
+                    options=shared_kwargs_template.get("_track"), log=log)
+                if status == "suspended":
+                    return records, failed
             record_well_settings(output_dir, well_label, settings_key)
             seal_well_complete(output_dir, well_label, rewritten=not incremental)
             log.info("Well %s — done.", well_label)
@@ -2659,6 +2668,7 @@ def main() -> None:
                 f"or use --segmentation_method=cellpose_labelfree."
             )
     nanowell = nanowell_options_from_args(args, parser.error)
+    tracking = tracking_options_from_args(args, parser.error)      # after the nanowell call: it moves nuclear_token
     log.info("Schema   : %s  (sep=%r)", args.filename_schema, sep)
     check_acquisition_inputs(input_dir, args.filename_schema, sep)
 
@@ -2793,6 +2803,7 @@ def main() -> None:
         cellpose_cellprob_threshold=args.cellpose_cellprob_threshold,
         cellpose_nuclei_channel=args.cellpose_nuclei_channel,
         _nanowell=nanowell,
+        _track=tracking,         # private like _nanowell: read by process_well_zip_task only
         # Private (leading _) so it's filtered out of the process_image_group
         # kwargs but still read by _run_well_worker_pool to seed each worker's
         # StarDist settings via _worker_init/set_params. Mirrors _fov_threads.

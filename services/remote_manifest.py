@@ -161,6 +161,8 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # The tracking step itself: reads a well's label and raw stacks, corrects drift and links. The pipeline starts
     # it as `python -m pipeline.tracking` on the host.
     "pipeline/tracking.py",
+    # Starts that step for each finished well, from the pipeline itself: process_microscopy imports it.
+    "pipeline/tracking_launch.py",
     "pipeline/auto_threshold.py",
     # The post-run pass over that sampler: which estimator this run's
     # arguments call for, and the merge into pipeline_info.json.

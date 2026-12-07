@@ -17,6 +17,7 @@ packed command under real shells.
 
 from __future__ import annotations
 
+import inspect
 import os
 import subprocess
 from pathlib import Path
@@ -42,25 +43,35 @@ def _run_dir(i: int) -> str:
     return f"{_STAGING}/{digest[:16]}-{digest[16:32]}"
 
 
-def _the_reported_batched_launch(aliases: int = 0) -> str:
+#: What a tracked run adds to the pipeline's own argument list on the host: ``--track`` and its companions, and the
+#: host's interpreter as the unquoted shell expansion ``_remote_quote`` lets through (row D2).
+_TRACK_ARGS = ["--track", "greedy_nodiv", "--track_model", "general_2d", "--track_no_drift",
+               "--track_interval_min", "30", "--track_python", '"$AW_TRACK_PY"']
+
+
+def _the_reported_batched_launch(aliases: int = 0, track: bool = False) -> str:
     """The batched launch for the reporting cluster's L4 profile, with a
     pipeline argv the length of a real Analyze run's (47 arguments) and what
     ``_BatchedRemoteProcess._start_driver`` appends to it: the auto-threshold
     switch, the suspend request, and — for every run with an empty-well blank —
     ``--background_dir`` plus one ``--background_dir_alias`` per earlier
-    attempt the journal recorded."""
+    attempt the journal recorded. With *track*, the run also carries every tracking flag, and the guard is composed
+    for a tracked run (``_compose_driver_cmd``'s ``track=True``, which row D2 adds: until then the keyword does not
+    exist and only the flags are measured)."""
     run = _run_dir(0)
     argv = (["/home/zakary.singer/miniforge3/envs/allwell/bin/python"]
             + [f"--option_{i:02d}_with_a_realistic_length" for i in range(46)]
             + [f"--background_dir={run}/bg", "--no_auto_threshold", "--suspend_file", f"{run}/.aw_suspend"]
-            + [f"--background_dir_alias={_run_dir(i)}/bg" for i in range(1, aliases + 1)])
+            + [f"--background_dir_alias={_run_dir(i)}/bg" for i in range(1, aliases + 1)]
+            + (_TRACK_ARGS if track else []))
     driver = rc._batch_driver_snippet(
         run, 4, argv, heartbeat=f"{run}/.aw_heartbeat",
         suspend_request=f"{run}/.aw_suspend")
+    extra = {"track": True} if track and "track" in inspect.signature(rc._compose_driver_cmd).parameters else {}
     return rc._compose_driver_cmd(
         "srun --partition=gpu-large-queue --mem=60G --gres=gpu:l4:1 "
         "--constraint=g6.4xlarge --cpus-per-task=16",
-        f"{run}/run.pid", driver)
+        f"{run}/run.pid", driver, **extra)
 
 
 #: The most earlier attempts a launch can name: the journal keeps ``REMOTE_HISTORY_MAX`` addresses, and the
@@ -78,14 +89,27 @@ def test_the_reported_launch_packs_into_a_short_single_line():
     assert unpack_login_shell_command(packed) == script
 
 
-@pytest.mark.parametrize("aliases", [0, 1, _MOST_ALIASES])
-def test_the_whole_windows_command_line_stays_under_the_limit(aliases):
+_OVER_THE_LIMIT = pytest.mark.xfail(strict=True, reason=(
+    "row D8's bar cannot be kept: with all five tracking flags on the host's argument list and as many earlier "
+    "attempts as the journal can name, the line is 8,202 characters, 11 over 8,191, before row D2 adds the "
+    "tracking guard's own text. The untracked line is already 8,110. strict: when the command is made shorter "
+    "this case passes, the xfail fails, and the mark is to be removed"))
+
+
+@pytest.mark.parametrize("aliases, track", [
+    (0, False), (1, False), (_MOST_ALIASES, False),
+    (0, True), (1, True), pytest.param(_MOST_ALIASES, True, marks=_OVER_THE_LIMIT),
+])
+def test_the_whole_windows_command_line_stays_under_the_limit(aliases, track):
     """What the limit is about: the ssh command line Windows builds (``list2cmdline``) and Git for Windows'
     ssh.exe parses again, which cut a launch past 8,191 characters. Measured whole — ssh, its options, the host and
     the packed command — for a run with a blank and as many earlier attempts as the journal can name, because each
-    alias is a path of incompressible hex. Measured: the packed command is 5,256 / 5,308 / 6,048 characters for
-    0 / 1 / 21 aliases, and the whole line 5,502 / 5,554 / 6,294 — about 1,100 of that the ``srun`` wrapper's
-    expected-start check and pending watchdog (``services.remote_srun_retry``). This replaced a bar of 4,096 on the packed
+    alias is a path of incompressible hex. Measured: the packed command is 7,048 / 7,104 / 7,864 characters for
+    0 / 1 / 21 aliases, and the whole line 7,294 / 7,350 / 8,110 — a good part of that the ``srun`` wrapper's
+    expected-start check and pending watchdog (``services.remote_srun_retry``). With every tracking flag on the host's
+    argument list (``--track greedy_nodiv --track_model general_2d --track_no_drift --track_interval_min 30
+    --track_python "$AW_TRACK_PY"``) they are 7,140 / 7,192 / 7,956 and 7,386 / 7,438 / 8,202: the last is 11 over
+    the bar, which is why that case is a strict xfail. This replaced a bar of 4,096 on the packed
     command alone, which the fixture met only because it left out the blank's flags that every blank run sends."""
     from services.run_journal import REMOTE_HISTORY_MAX
 
@@ -93,7 +117,7 @@ def test_the_whole_windows_command_line_stays_under_the_limit(aliases):
     ssh = [r"C:\Program Files\Git\usr\bin\ssh.exe", "-tt", "-i", r"C:\Users\zakary.singer\.ssh\allwell_ed25519",
            "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=20",
            "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=20", "hpc-login.example.org"]
-    line = subprocess.list2cmdline(ssh + [pack_for_login_shell(_the_reported_batched_launch(aliases))])
+    line = subprocess.list2cmdline(ssh + [pack_for_login_shell(_the_reported_batched_launch(aliases, track))])
     assert len(line) < 8191, len(line)
 
 

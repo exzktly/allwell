@@ -1,0 +1,63 @@
+"""Run ``process_microscopy.main`` over a small plate, serially, in this process.
+
+Lifted out of ``test_a_part_way_well_is_not_sealed.py`` so the tracking tests drive the same harness instead of a
+copy of it: a small plate, the per-group function patched to return one record per group, and the well pool replaced
+by a serial loop over ``process_well_zip_task``. The segmenter is the stub of
+``test_a_resumed_run_keeps_its_field_quality.stubbed_segmenter``; a file that uses this harness applies that fixture.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pipeline.suspend as _suspend
+import process_microscopy as pm
+from tests.test_a_resumed_run_keeps_its_field_quality import (  # noqa: F401 — re-exported for the files that use this harness
+    SCHEMA, _REAL_GROUP, _plate, stubbed_segmenter,
+)
+
+
+def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bool = True,
+          extra: tuple[str, ...] = ()) -> None:
+    """Run the pipeline over *plate*; with *suspend_after*, a suspend lands once that many groups have run.
+
+    *remote* publishes a suspend request file as ``--suspend_file`` does (``pipeline.suspend.watch_request_file``),
+    which only the remote launch paths pass; the request itself is the stubbed ``is_suspended``.
+    """
+    if remote:
+        monkeypatch.setenv(_suspend.REQUEST_FILE_ENV, str(plate / "never-written-request"))
+    else:
+        monkeypatch.delenv(_suspend.REQUEST_FILE_ENV, raising=False)
+    ran: list[str] = []
+
+    def _group(nuclear_path, fluor_paths, **kwargs):
+        out = _REAL_GROUP(nuclear_path, fluor_paths, **kwargs)
+        # The stub segmenter writes no images; one per group stands in for its overlay, so the well has an out.zip.
+        (Path(kwargs["output_dir"]) / f"{Path(nuclear_path).stem}_overlay.png").write_bytes(b"\0" * 16)
+        ran.append(Path(nuclear_path).name)
+        return out
+
+    def _serial(*, well_zips, output_dir, shared_kwargs_template, nuclear_token, fluor_tokens, csv_prefix,
+                schema, sep, incremental, incremental_prior_dir, settings_key, force, **_ignored):
+        for label, zip_path in well_zips:
+            pm.process_well_zip_task(label, zip_path, output_dir, shared_kwargs_template, nuclear_token,
+                                     fluor_tokens, csv_prefix, schema, sep, incremental, incremental_prior_dir,
+                                     settings_key, force)
+        return []
+
+    monkeypatch.setattr(pm, "process_image_group", _group)
+    monkeypatch.setattr(pm, "process_well_zips", _serial)
+    monkeypatch.setattr(_suspend, "install_handlers", lambda **k: None)
+    monkeypatch.setattr(_suspend, "watch_parent", lambda *a, **k: None)
+    monkeypatch.setattr(_suspend, "is_suspended",
+                        lambda: suspend_after is not None and len(ran) >= suspend_after)
+    monkeypatch.setattr(sys, "argv", [
+        "process_microscopy.py", "--input_dir", str(plate / "in"), "--output_dir", str(plate / "out"),
+        "--scratch_dir", str(plate / "scratch"), "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
+        "--filename_schema", ":".join(SCHEMA), "--workers", "1", "--background", "none",
+        "--flatfield", "none", "--no_auto_threshold", "--no_run_check", *extra])
+    try:
+        pm.main()
+    except SystemExit:
+        pass                     # a suspended run may exit non-zero; what it left on disk is the subject

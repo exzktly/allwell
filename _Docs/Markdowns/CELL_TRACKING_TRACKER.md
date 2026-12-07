@@ -1281,7 +1281,7 @@ reason, here and at the site).
 | C11 | `tracking` block in `pipeline_info.json` | todo | |
 | C3 | Review joins the tracks through a cache projector that only merges; `load_well_tracks` does the work once per well and memoises it | todo | |
 | C4 | A stale field is not joined, an unreadable or newer file is named, and a well whose archive is absent is joined as unverified | todo | |
-| C5 | Frame interval: from the acquisition record's clock, else the timepoint tokens, else the form; uneven spacing reported | todo | |
+| C5 | Frame interval: from the acquisition record's clock, else the timepoint tokens, else the form; uneven spacing reported | done | `tests/test_tracking_time.py` (11 test functions, 15 cases): `test_the_acquisition_clock_beats_the_labels_and_the_form`, `test_a_record_missing_one_token_falls_to_the_labels`, `test_the_typed_value_is_the_last_resort`, `test_nothing_gives_none`, `test_the_interval_is_the_median_step_and_a_far_step_makes_it_uneven`, `test_a_small_wobble_is_not_uneven`, `test_a_non_increasing_dict_is_not_used`, `test_one_timepoint_gives_none_from_the_dict_sources`, `test_the_steps_follow_the_token_order_not_the_dict_order`, `test_a_typed_value_that_is_not_a_positive_number_is_ignored`, `test_read_acquisition_record_looks_beside_the_output_folder_too`. Break it seen: median replaced by mean failed the `0, 0.5, 1.0, 4.0` test with `1.333 == 0.5` and the wobble test with `0.5067 == 0.5`; `labels` tried before `recorded` failed the first test (1.0 h against 0.5 h). `scripts/test.sh --nanowell-features` passes unchanged (1252 tests). The module is `review/domain/track_time.py`, as the row's Files line says |
 | C6 | Subset, Concatenate, Merge plates and Validate & Repair with `out/tracks/` present | todo | |
 | D1 | The pipeline tracks each well before sealing it, through `pipeline/tracking_launch.py`, in a subprocess | todo | |
 | D2 | `--track_python` resolved by the launch guard; an unready env leaves the well measured and marked skipped | todo | |
@@ -8021,5 +8021,5 @@ made, so L9 rests on reading the spec.
 
 ## Counts
 
-Derived from the rows of §6: 77 rows, 63 `todo`, 0 `doing`, 14 `done`,
+Derived from the rows of §6: 77 rows, 72 `todo`, 0 `doing`, 5 `done`,
 0 `declined`.

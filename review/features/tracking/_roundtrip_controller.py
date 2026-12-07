@@ -8,7 +8,8 @@ which the page has already called for the wells it shows.
 
 The session (row L6) is the rest of it: the bundle folder written off the GUI thread, Motile Tracker started as a
 ``QProcess`` the controller owns, the states ``idle``, ``starting``, ``open``, ``returned`` and ``failed``, cancel,
-quitting, and a return found again after a restart. Applying or discarding a return is row L7.
+quitting, and a return found again after a restart. Comparing a return, and applying or discarding it, is rows L7 and
+L8 (``_return_controller.ReturnOffer``).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QTime
 from pipeline import track_tables as tt
 from review.data import track_join, track_store
 from review.features.tracking import bundle_compute, collect, controller
+from review.features.tracking._return_controller import ReturnOffer
 from review.features.tracking._motile_env import (
     SETTING_KEY, MotileCheck, check_motile_python, child_environment, launcher_path,
 )
@@ -244,6 +246,8 @@ class RoundTrip(QObject):
         self._live: list = []                                  # every process started and not yet finished
         self._epoch = 0                                        # raised when a session ends, so a late result is dropped
         self._jobs: list = []                                  # the bridges of the session's off-thread jobs
+        #: The notice that offers a return, and *Apply* and *Discard* (rows L7 and L8).
+        self._return = ReturnOffer(self)
         self._poll = QTimer(self)
         self._poll.timeout.connect(self._poll_tick)
         # ``destroyed`` is emitted before the children are deleted; the lambda holds the list and not ``self``.
@@ -423,6 +427,8 @@ class RoundTrip(QObject):
         self.state = state
         if state != "failed":
             self._hide_notice()
+        if state != "returned":
+            self._return.hide()
         if state == "idle":
             self.well = self.fov = self.bundle = self.returned = None
         if status is not None:
@@ -616,8 +622,8 @@ class RoundTrip(QObject):
         self._submit(run_off_thread, lambda: bundle_compute.read_returned(bundle), landed, rejected)
 
     def _enter_returned(self) -> None:
-        # The notice that offers the return is row L7's; until then the status line says one is waiting.
         self._set_state("returned", f"Corrections for {self._where()} came back from Motile Tracker.")
+        self._return.offer()
 
     def _release_process(self, *, stop: bool) -> None:
         """Let go of the current process. With *stop* a process still running is asked to end and killed after

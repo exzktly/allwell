@@ -148,8 +148,6 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
 
     def refresh_controls() -> None:
         binder.refresh()
-        if st.data is not None:             # the menu reads wells the page has already read; before that it waits to be opened
-            reg.get("_tr_roundtrip").rebuild_menu()
         blocked = view_bar.blockSignals(True)
         try:
             view_bar.setCurrentIndex(view_index(st.view))

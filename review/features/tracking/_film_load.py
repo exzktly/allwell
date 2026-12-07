@@ -5,7 +5,8 @@ than guessing one) and cut to the track's one window by :mod:`film_compute`. ``r
 used: it returns a box around the mask, clipped to the field, whose shape changes from frame to frame.
 
 The mask loader relies on what the frame loader left in the *same* ``cache`` dictionary, so one dictionary is passed to
-both calls of a frame, and by the viewer to every batch of one request.
+both calls of a frame. The viewer passes one dictionary to every batch of a track's own frames in one request, and the
+read of the relatives' cards is a job of its own with a dictionary of its own, shared by all of that job's frames.
 """
 
 from __future__ import annotations

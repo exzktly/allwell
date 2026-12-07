@@ -61,9 +61,6 @@ from widgets.flow_layout import FlowLayout
 
 log = logging.getLogger(__name__)
 
-#: The cards' read goes through its own name, so a test can hold it apart from the batches of the track's own frames.
-run_cards_off_thread = run_off_thread
-
 #: How many frames one background read takes, and how many loaded crops are kept (least recently used leave first).
 LOAD_BATCH = 8
 FRAME_CACHE_MAX = 512
@@ -135,6 +132,18 @@ def _tile(px: int, *, hatched: bool = False) -> QPixmap:
             p.drawLine(k, px, k + px, 0)
         p.end()
     return pm
+
+
+@dataclasses.dataclass
+class _Card:
+    """One relative's card: its button, the track it opens, the frame it shows (``None`` when the relative has no cell),
+    the window side that frame is cut at (the relative's own) and the sentence that says why it has no picture."""
+
+    button: QToolButton
+    track_id: int
+    frame: film_compute.Frame | None
+    side: int
+    problem: str = ""
 
 
 class _FrameLabel(QLabel):
@@ -282,7 +291,7 @@ class TrackViewer(QWidget):
         self._thumbs: list[_Thumb] = []
         self._popout = None
         self._relatives = film_compute.Relatives(None, ())
-        self._cards: list[tuple[QToolButton, int, Loaded | None]] = []
+        self._cards: list[_Card] = []
         self._card_bridge = None
         self._phone = _viewer_phone.is_phone()
         self._timer = QTimer(self)
@@ -460,6 +469,9 @@ class TrackViewer(QWidget):
         self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff if phone else Qt.ScrollBarAsNeeded)
         if self._frames:                       # a thumbnail is made for one form: they are made again, never moved
             self._rebuild_thumbs()
+            px = _viewer_phone.thumb_px(phone)
+            for card in self._cards:                # a card is made once: it is resized, and its tile follows
+                card.button.setIconSize(QSize(px, px))
             self._chain_tab_order()
             self._paint_loaded(everything=True)
         else:
@@ -527,7 +539,7 @@ class TrackViewer(QWidget):
 
     def relative_cards(self) -> list[QToolButton]:
         """The relatives' cards in order: the parent's, then the daughters'."""
-        return [card for card, _id, _loaded in self._cards]
+        return [card.button for card in self._cards]
 
     def loaded_count(self) -> int:
         """How many of the track's frames have been read (a frame that could not be is counted: it was answered)."""
@@ -641,6 +653,7 @@ class TrackViewer(QWidget):
         self._rebuild_thumbs()
         self._header(data, cells, track_id, first)
         self._fill_relatives(data, cells, track_id, raw)
+        self._chain_tab_order()
         self._slider_sync()
         return True
 
@@ -674,21 +687,26 @@ class TrackViewer(QWidget):
     # ── relatives ───────────────────────────────────────────────────────────────────────────────────────────
 
     def _clear_cards(self) -> None:
-        for card, _id, _loaded in self._cards:
-            card.setParent(None)
-            card.deleteLater()
+        for card in self._cards:
+            card.button.setParent(None)
+            card.button.deleteLater()
         self._cards = []
         self._relatives = film_compute.Relatives(None, ())
         self._relatives_note.setText("")
+        self._relatives_note.hide()
         self._relatives_box.hide()
 
-    def _relative_frame(self, data, cells, rel_id: int, raw: dict, *, last: bool) -> film_compute.Frame | None:
-        """The frame a card shows: the relative's last (a parent) or first (a daughter), its field mapped to the raw token."""
+    def _relative_frame(self, data, cells, rel_id: int, raw: dict, *, last: bool) -> tuple[film_compute.Frame | None, int]:
+        """``(frame, side)`` of a card: the relative's last frame (a parent) or first (a daughter), its field mapped to the
+        raw token, and the window side cut from the *relative's own* largest cell (the window the relative's own track
+        would be cut to), not from the track on show; ``(None, 0)`` when the relative has no cell."""
         frames = [f for f in film_compute.track_frames(cells, rel_id, data.timepoints) if f is not None]
         if not frames:
-            return None
+            return None, 0
         frame = frames[-1] if last else frames[0]
-        return dataclasses.replace(frame, fov=raw.get(frame.fov, frame.fov))
+        areas = [f.area_px for f in frames]
+        side = film_compute.window_side(float(np.nanmax(areas)) if not np.all(np.isnan(areas)) else 0.0)
+        return dataclasses.replace(frame, fov=raw.get(frame.fov, frame.fov)), side
 
     def _fill_relatives(self, data, cells, track_id: int, raw: dict) -> None:
         """One card per relative the table names, always, whatever the images are doing. Nothing is built, and the row is
@@ -701,30 +719,32 @@ class TrackViewer(QWidget):
         px = _viewer_phone.thumb_px(self._phone)
         wanted = ([] if rel.parent is None else [("Parent", rel.parent, True)]) + [("Daughter", d, False) for d in rel.daughters]
         for label, rel_id, last in wanted:
-            card = buttons.tool_button(self._cards_host)
-            card.setObjectName(CARD_NAME)
-            card.setText(f"{label} #{rel_id}")
-            card.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-            card.setIcon(QIcon(_tile(px)))
-            card.setIconSize(QSize(px, px))
-            card.setProperty("lit", False)
-            frame = self._relative_frame(data, cells, rel_id, raw, last=last)
-            card.setToolTip(f"Open track #{rel_id}" + ("" if frame is None else f" at {frame.timepoint}"))
-            card.setEnabled(frame is not None)
-            card.clicked.connect(lambda _c=False, k=rel_id, f=frame: f is not None and self.relativeRequested.emit(k, f.timepoint))
-            self._cards_flow.addWidget(card)
-            self._cards.append((card, rel_id, Loaded(frame, None, None, None) if frame is not None else None))
+            button = buttons.tool_button(self._cards_host)
+            button.setObjectName(CARD_NAME)
+            button.setText(f"{label} #{rel_id}")
+            button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            button.setIcon(QIcon(_tile(px)))
+            button.setIconSize(QSize(px, px))
+            button.setProperty("lit", False)
+            frame, side = self._relative_frame(data, cells, rel_id, raw, last=last)
+            card = _Card(button, rel_id, frame, side)
+            button.setEnabled(frame is not None)
+            button.clicked.connect(lambda _c=False, k=rel_id, f=frame: f is not None and self.relativeRequested.emit(k, f.timepoint))
+            self._cards.append(card)
+            if frame is None:
+                self._mark_cards([card], f"Track #{rel_id} has no cell to show.")
+            else:
+                button.setToolTip(f"Open track #{rel_id} at {frame.timepoint}")
+            self._cards_flow.addWidget(button)
         self._relatives_box.show()
-        self._chain_tab_order()
         self._light_relatives()
 
     def _chain_tab_order(self) -> None:
-        """The cards are ordinary buttons in tab order after the filmstrip."""
-        previous = self._thumbs[-1] if self._thumbs else None
-        for card, _id, _loaded in self._cards:
-            if previous is not None:
-                QWidget.setTabOrder(previous, card)
-            previous = card
+        """Tab order: the scrubber, the filmstrip, the relatives' cards, then Pop out (and the brightness fields after it).
+        Made again whenever the thumbnails are made again."""
+        chain = [self._slider, *self._thumbs, *(c.button for c in self._cards), self._pop_btn]
+        for a, b in zip(chain, chain[1:]):
+            QWidget.setTabOrder(a, b)
 
     def _light_relatives(self) -> None:
         """Light the card that is the next thing to look at and say what the track's end means: the parent's card at the
@@ -733,12 +753,12 @@ class TrackViewer(QWidget):
             return
         rel, n = self._relatives, len(self._frames)
         at_first, at_last = self._pos == 0, n > 0 and self._pos == n - 1
-        for card, rel_id, _loaded in self._cards:
-            lit = at_first if rel_id == rel.parent else at_last
-            if bool(card.property("lit")) != lit:
-                card.setProperty("lit", lit)
-                card.style().unpolish(card)
-                card.style().polish(card)
+        for card in self._cards:
+            lit = at_first if card.track_id == rel.parent else at_last
+            if bool(card.button.property("lit")) != lit:
+                card.button.setProperty("lit", lit)
+                card.button.style().unpolish(card.button)
+                card.button.style().polish(card.button)
         lines = []
         if at_first and rel.parent is not None:
             lines.append(f"The track starts here, at the division of #{rel.parent}.")
@@ -747,37 +767,90 @@ class TrackViewer(QWidget):
         self._relatives_note.setText("\n".join(lines))
         self._relatives_note.setVisible(bool(lines))
 
+    def _mark_cards(self, cards, problem: str) -> None:
+        """Say in the tile (hatched, as a filmstrip tile with no image is) and in the tooltip why a card has no picture, so
+        a card that cannot be drawn never looks like one that is still loading."""
+        px = _viewer_phone.thumb_px(self._phone)
+        for card in cards:
+            card.problem = problem
+            card.button.setIcon(QIcon(_tile(px, hatched=True)))
+            where = "" if card.frame is None else f" at {card.frame.timepoint}"
+            card.button.setToolTip(f"Open track #{card.track_id}{where}\n{problem}")
+
     def _load_relative_images(self) -> None:
-        """Read the cards' frames off the GUI thread: one batch for all of them, dropped when the request is no longer
-        the viewer's. A card with no picture keeps its blank tile; its text and its button work all the same."""
-        frames = [loaded.frame for _card, _id, loaded in self._cards if loaded is not None]
-        if not frames or self._missing or not self._channel_name():
+        """Show the cards' frames: those already read come from the cache, and the rest are read in one job off the GUI
+        thread, dropped when the request is no longer the viewer's. Each card is cut at its relative's own window."""
+        cards = [c for c in self._cards if c.frame is not None]
+        if not cards:
             return
-        request, ctx, well = self._request, self.ctx, self._well
-        channel, source, side = self._channel_name(), self._source_name(), self._side
+        if self._missing:
+            self._mark_cards(cards, self._missing)
+            return
+        channel = self._channel_name()
+        if not channel:
+            self._mark_cards(cards, "No channel is chosen.")
+            return
+        known: list[Loaded] = []
+        need: dict = {}
+        for card in cards:
+            key = self._key(card.frame, card.side)
+            hit = self._lru.get(key)
+            if hit is None:
+                need[card.frame] = card.side
+            else:
+                self._lru.move_to_end(key)
+                known.append(hit)
+        if not need:
+            self._paint_cards(known)
+            return
+        request, ctx, well, source = self._request, self.ctx, self._well, self._source_name()
+        pending = [c for c in cards if c.frame in need]
 
         def job():
-            return _film_load.load_frames(ctx, {}, well, frames, channel, source, side)
+            cache: dict = {}                              # one dictionary for the job: a frame's mask finds what its frame left
+            out: list[Loaded] = []
+            for frame, side in need.items():
+                out += _film_load.load_frames(ctx, cache, well, [frame], channel, source, side)
+            return out
 
         def done(results) -> None:
-            if request == self._request and shiboken6.isValid(self):
-                self._paint_cards(results)
+            if request != self._request or not shiboken6.isValid(self):
+                return
+            for loaded in results:
+                self._remember(loaded, need.get(loaded.frame))
+            self._paint_cards(known + list(results))
 
         def failed(message: str) -> None:
             log.error("Tracking: the relatives' frames of track %s of %s could not be read: %s", self._track_id, well, message)
+            if request == self._request and shiboken6.isValid(self):
+                self._mark_cards(pending, f"The frame could not be read ({message}).")
 
-        self._card_bridge = run_cards_off_thread(job, on_done=done, on_failed=failed)
+        self._card_bridge = run_off_thread(job, on_done=done, on_failed=failed)
 
     def _paint_cards(self, results) -> None:
+        """Draw the cards from *results*, in a display range of the cards' own frames (one range over all of them)."""
         got = [r for r in results if r.crop is not None]
         window = film_compute.track_window([r.crop for r in got], [r.valid for r in got])
-        if window is None:
-            return
-        by_frame = {r.frame: r for r in got}
-        for card, _id, loaded in self._cards:
-            hit = by_frame.get(loaded.frame) if loaded is not None else None
-            if hit is not None:
-                card.setIcon(QIcon(QPixmap.fromImage(_paint(hit.frame, hit.crop, hit.mask_crop, window))))
+        by_frame = {r.frame: r for r in results}
+        for card in self._cards:
+            hit = by_frame.get(card.frame) if card.frame is not None else None
+            if hit is None:
+                continue
+            if hit.crop is None:
+                self._mark_cards([card], hit.problem)
+            elif window is not None:
+                card.problem = ""
+                card.button.setIcon(QIcon(QPixmap.fromImage(_paint(hit.frame, hit.crop, hit.mask_crop, window))))
+                card.button.setToolTip(f"Open track #{card.track_id} at {card.frame.timepoint}")
+
+    def _remember(self, loaded: Loaded, side: int | None = None) -> None:
+        """Keep a read frame in the bounded cache, least recently used leaving first. A card's frame is kept under the
+        window it was cut at (*side*), the track's own under the track's."""
+        key = self._key(loaded.frame, side)
+        self._lru[key] = loaded
+        self._lru.move_to_end(key)
+        while len(self._lru) > FRAME_CACHE_MAX:
+            self._lru.popitem(last=False)
 
     def _drop_cached(self, frames) -> None:
         wanted = {(self._well, f.fov, f.timepoint, f.nucleus_id) for f in frames if f is not None}
@@ -1009,9 +1082,9 @@ class TrackViewer(QWidget):
             return f"The images for {self._well} were not found: {self._well}.zip is not in {in_dir}."
         return ""
 
-    def _key(self, frame) -> tuple:
+    def _key(self, frame, side: int | None = None) -> tuple:
         return (self._well, frame.fov, frame.timepoint, frame.nucleus_id, self._channel_name(), self._source_name(),
-                self._side)
+                self._side if side is None else side)
 
     def _gaps(self) -> list[int]:
         return [i for i, f in enumerate(self._frames) if f is None]
@@ -1077,10 +1150,7 @@ class TrackViewer(QWidget):
         self._in_flight = False
         for i, loaded in zip(batch, results):
             self._loaded[i] = loaded
-            self._lru[self._key(loaded.frame)] = loaded
-            self._lru.move_to_end(self._key(loaded.frame))
-        while len(self._lru) > FRAME_CACHE_MAX:
-            self._lru.popitem(last=False)
+            self._remember(loaded)
         self._paint_loaded(new=set(batch))
         self._next_batch()
 

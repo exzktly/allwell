@@ -81,7 +81,9 @@ def _focus(qtbot, ctx, well, track_id, *, frames, timepoint=None):
 
 @pytest.fixture
 def composed(monkeypatch):
-    """Every call of ``viewer_view._compose`` from now on, as ``(frame, crop, window, frames loaded then)``."""
+    """Every call of ``viewer_view._paint``, the one place a frame (of the track on show or of a relative's card) becomes
+    pixels, from now on, as ``(frame, crop, window, frames loaded then)``. ``composed.of(viewer)`` keeps the calls that
+    drew a frame of that viewer's own track."""
     from review.features.tracking import viewer_view
 
     class Calls(list):
@@ -90,15 +92,19 @@ def composed(monkeypatch):
         def watch(self, viewer) -> None:
             self.viewer = viewer
 
+        def of(self, viewer) -> list:
+            frames = [f for f in viewer._frames if f is not None]
+            return [c for c in self if c[0] in frames]
+
     calls = Calls()
-    real = viewer_view._compose
+    real = viewer_view._paint
 
     def spy(frame, crop, mask_crop, window):
         viewer = calls.viewer
         calls.append((frame, crop, window, None if viewer is None else viewer.loaded_count()))
         return real(frame, crop, mask_crop, window)
 
-    monkeypatch.setattr(viewer_view, "_compose", spy)
+    monkeypatch.setattr(viewer_view, "_paint", spy)
     return calls
 
 
@@ -108,11 +114,11 @@ def composed(monkeypatch):
 def test_the_frame_on_show_is_one_centred_window_and_stepping_moves_it_to_the_next_frame(qtbot, tmp_path, composed):
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
-    on_show = [c for c in composed if c[0].timepoint == "02h00m"]
+    on_show = [c for c in composed.of(viewer) if c[0].timepoint == "02h00m"]
     assert on_show and all(c[1].shape == (49, 49) and c[1][24, 24] == 1400 for c in on_show)
     composed.clear()
     viewer.set_position(2)
-    first = composed[0]
+    first = composed.of(viewer)[0]
     assert (first[0].timepoint, first[1].shape, first[1][24, 24]) == ("03h00m", (49, 49), 1600)
 
 
@@ -131,16 +137,16 @@ def test_every_frame_is_drawn_with_the_one_range_of_the_track_once_the_last_has_
     qtbot.waitUntil(lambda: viewer.loaded_count() == 4, timeout=10000)
     del controller
     final = viewer.display_range()
-    last = [c for c in composed if c[3] == 4]
-    early = [c for c in composed if c[3] is not None and c[3] < 4]
+    last = [c for c in composed.of(viewer) if c[3] == 4]
+    early = [c for c in composed.of(viewer) if c[3] is not None and c[3] < 4]
     assert last and all(c[2] == final for c in last)
     assert early and any(c[2] != final for c in early)                      # the range really did change as frames arrived
     # one display range for the whole track, whichever frame is on show
     composed.clear()
     for k in range(4):
         viewer.set_position(k)
-    assert {c[2] for c in composed} == {final}
-    assert len(composed) == 4                                               # the frame on show only: no thumbnail is redrawn
+    assert {c[2] for c in composed.of(viewer)} == {final}
+    assert len(composed.of(viewer)) == 4                                    # the frame on show only: no thumbnail is redrawn
     lo, hi = final
     assert viewer._brightness.text() == (
         f"Brightness: one range for the whole track ({round(lo):,} to {round(hi):,}), so a brighter frame is a brighter "
@@ -153,10 +159,10 @@ def test_the_window_is_sized_from_the_largest_cell_of_the_track_not_the_first(qt
     ctx, st, _ds = _open(qtbot, tmp_path)
     cells = st.data["A01"].cells
     cells.loc[(cells["track_id"] == 6) & (cells["index"] == 7), "area_px"] = 400.0   # the last of four frames is the largest
-    _focus(qtbot, ctx, "A01", 6, frames=4)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     side = film_compute.window_side(400.0)
     assert side == 83 != film_compute.window_side(25.0)
-    assert {c[1].shape for c in composed} == {(side, side)}
+    assert {c[1].shape for c in composed.of(viewer)} == {(side, side)}
 
 
 def test_a_moving_cell_stays_at_the_centre_of_its_window(qtbot, tmp_path, composed):
@@ -164,7 +170,7 @@ def test_a_moving_cell_stays_at_the_centre_of_its_window(qtbot, tmp_path, compos
     viewer = _focus(qtbot, ctx, "A01", 1, frames=12)                       # nucleus 1 moves two pixels a step
     composed.clear()
     viewer.set_position(5)
-    crop = composed[0][1]
+    crop = composed.of(viewer)[0][1]
     assert crop[24, 24] == 1500                                             # its own centre, 100 would be the background
     assert (crop[22:27, 22:27] == 1500).all() and crop[21, 24] == 100
 
@@ -396,20 +402,47 @@ def test_on_a_phone_the_frame_and_scrubber_come_first_and_the_filmstrip_is_one_s
 
 @pytest.fixture
 def worker(monkeypatch):
-    """``viewer_view.run_off_thread`` replaced by a stand-in that records ``(fn, on_done)`` and runs nothing."""
-    from review.features.tracking import viewer_view
+    """``viewer_view.run_off_thread`` replaced by a stand-in that records ``(fn, on_done, on_failed)`` and runs nothing.
 
-    recorded: list[tuple] = []
+    The jobs are told apart by what they load: each is run once, as it is recorded, with ``_film_load.load_frames`` patched
+    to capture its frames and return none, and a job whose frames are all frames of the track the viewer is showing is a job
+    of the track's own and goes in the fixture's list; any other (the relatives' cards, whose frames belong to other tracks)
+    goes in ``worker.cards``.
+    """
+    from review.features.tracking import _film_load, viewer_view
+
+    class Jobs(list):
+        viewer = None
+        cards: list
+
+    jobs = Jobs()
+    jobs.cards = []
+    real_set_track = viewer_view.TrackViewer.set_track
+
+    def set_track(self, *a, **kw):
+        jobs.viewer = self
+        return real_set_track(self, *a, **kw)
+
+    monkeypatch.setattr(viewer_view.TrackViewer, "set_track", set_track)
+
+    def frames_of(fn) -> list:
+        seen: list = []
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(_film_load, "load_frames", lambda ctx, cache, well, frames, *a, **k: seen.extend(frames) or [])
+            fn()
+        return seen
 
     def stand_in(fn, *, on_done, on_failed=None, **_kw):
-        recorded.append((fn, on_done))
+        frames = frames_of(fn)
+        own = {f for f in jobs.viewer._frames if f is not None}
+        (jobs if frames and set(frames) <= own else jobs.cards).append((fn, on_done, on_failed))
 
     monkeypatch.setattr(viewer_view, "run_off_thread", stand_in)
-    return recorded
+    return jobs
 
 
 def _deliver(recorded, k):
-    fn, on_done = recorded[k]
+    fn, on_done, *_ = recorded[k]
     on_done(fn())
 
 
@@ -466,8 +499,10 @@ def test_a_change_of_channel_or_source_abandons_the_load_and_reads_again(qtbot, 
     assert viewer.loaded_count() == 4
 
 
-def test_the_mask_is_read_with_the_dictionary_the_frame_loader_was_given(qtbot, tmp_path, monkeypatch):
+def test_the_mask_is_read_with_the_dictionary_the_frame_loader_was_given(qtbot, tmp_path, worker, monkeypatch):
     from review.data import frame_load
+    from review.features.tracking import viewer_view
+    from review.features.tracking.viewer_view import TrackViewer
 
     seen: list[tuple] = []
     real_frame, real_mask = frame_load.load_frame_array, frame_load.load_mask_array
@@ -482,15 +517,25 @@ def test_the_mask_is_read_with_the_dictionary_the_frame_loader_was_given(qtbot, 
 
     monkeypatch.setattr(frame_load, "load_frame_array", frame)
     monkeypatch.setattr(frame_load, "load_mask_array", mask)
-    from review.features.tracking import viewer_view
-
-    monkeypatch.setattr(viewer_view, "run_cards_off_thread", lambda *a, **k: None)   # this is about the track's own frames
+    monkeypatch.setattr(viewer_view, "LOAD_BATCH", 2)                       # the track's four frames are two batches
     ctx, _st, _ds = _open(qtbot, tmp_path)
-    _focus(qtbot, ctx, "A01", 6, frames=4)
-    frames = [c for kind, c in seen if kind == "frame"]
-    masks = [c for kind, c in seen if kind == "mask"]
-    assert len(frames) == len(masks) == 4 and all(m is frames[0] for m in masks + frames)
-    assert any(isinstance(k, tuple) and k[1] == "__mask__" for k in frames[0])      # the frame loader left the masks there
+    viewer = TrackViewer(ctx.window, ctx)
+    qtbot.addWidget(viewer)
+    viewer.set_track("A01", 6)
+
+    def run(jobs, k) -> tuple[list, list]:
+        seen.clear()
+        _deliver(jobs, k)
+        return [c for kind, c in seen if kind == "frame"], [c for kind, c in seen if kind == "mask"]
+
+    first_frames, first_masks = run(worker, 0)
+    second_frames, second_masks = run(worker, 1)
+    card_frames, card_masks = run(worker.cards, 0)
+    for frames, masks, n in ((first_frames, first_masks, 2), (second_frames, second_masks, 2), (card_frames, card_masks, 3)):
+        assert len(frames) == len(masks) == n and all(m is frames[0] for m in masks + frames)   # one dict in a job
+    assert first_frames[0] is second_frames[0]                              # and one for the track's batches
+    assert card_frames[0] is not first_frames[0]                            # the cards' job has its own
+    assert any(isinstance(k, tuple) and k[1] == "__mask__" for k in first_frames[0])  # the frame loader left the masks there
 
 
 def test_the_outline_is_drawn_from_the_mask_in_the_cell_outline_colour(qtbot, tmp_path):
@@ -541,7 +586,8 @@ def test_a_typed_range_replaces_the_track_s_and_auto_returns_to_it(qtbot, tmp_pa
     viewer._hi_edit.setText("1800")
     composed.clear()
     viewer._lo_edit.editingFinished.emit()
-    assert viewer.display_range() == (500.0, 1800.0) and composed and all(c[2] == (500.0, 1800.0) for c in composed)
+    drawn = composed.of(viewer)
+    assert viewer.display_range() == (500.0, 1800.0) and drawn and all(c[2] == (500.0, 1800.0) for c in drawn)
     viewer._auto_btn.click()
     assert viewer.display_range() == auto and viewer._lo_edit.text() == f"{auto[0]:.0f}"
 
@@ -685,9 +731,9 @@ def test_the_last_frame_to_land_redraws_every_thumbnail_with_the_final_range(qtb
     for k in range(3):
         _deliver(worker, k)
     final = viewer.display_range()
-    assert [c for c in composed if c[2] != final], "the range grew while frames landed, or nothing tells a redraw from none"
+    assert [c for c in composed.of(viewer) if c[2] != final], "the range grew while frames landed, or nothing tells a redraw from none"
     last_window = {}
-    for frame, _crop, window, _n in composed:
+    for frame, _crop, window, _n in composed.of(viewer):
         last_window[frame.timepoint] = window
     assert len(last_window) == 12 and set(last_window.values()) == {final}
 
@@ -854,11 +900,17 @@ def test_on_a_432_px_phone_the_viewer_set_focus_opened_fits_and_follows_phone_la
 # ── Row K2: relatives ───────────────────────────────────────────────────────────────────────────────────────
 #
 # Track 6 (nucleus 3, indices 4 to 7) was born from track 2 (whose last frame is ``01h30m``) and divides into tracks 8 and
-# 9 (whose first frames are ``04h00m``); track 1 has neither.
+# 9 (whose first frames are ``04h00m``); track 7 (nucleus 4) is a second daughter of track 2 and divides no further;
+# track 1 has neither a parent nor daughters. The ``worker`` fixture holds the jobs that read the track's own frames in
+# the list itself and the jobs that read the relatives' cards in ``worker.cards``.
 
 
 def _lit(viewer):
     return {c.text(): bool(c.property("lit")) for c in viewer.relative_cards()}
+
+
+def _picture(card):
+    return card.icon().pixmap(card.iconSize()).toImage()
 
 
 def test_track_6_shows_its_parent_and_daughters_as_cards_lit_at_the_ends_with_the_sentence_under_them(qtbot, tmp_path):
@@ -870,16 +922,30 @@ def test_track_6_shows_its_parent_and_daughters_as_cards_lit_at_the_ends_with_th
     assert viewer.position() == 0
     assert _lit(viewer) == {"Parent #2": True, "Daughter #8": False, "Daughter #9": False}
     assert viewer.relatives_text() == "The track starts here, at the division of #2."
+    assert viewer._relatives_note.isVisibleTo(viewer)
     viewer.set_position(1)
     assert _lit(viewer) == {"Parent #2": False, "Daughter #8": False, "Daughter #9": False}
     assert viewer.relatives_text() == ""
+    assert not viewer._relatives_note.isVisibleTo(viewer)                      # an empty sentence takes no room
     viewer.set_position(3)
     assert _lit(viewer) == {"Parent #2": False, "Daughter #8": True, "Daughter #9": True}
     assert viewer.relatives_text() == "The cell divides after this frame. Open a daughter to follow it."
 
 
-def test_a_lit_card_is_drawn_with_the_accent_border_and_an_unlit_one_without(qtbot, tmp_path):
+def test_a_track_that_divides_no_further_says_nothing_at_its_last_frame(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 7, frames=8)
+    assert [c.text() for c in viewer.relative_cards()] == ["Parent #2"]
+    assert viewer.relatives_text() == "The track starts here, at the division of #2."
+    viewer.set_position(len(viewer._frames) - 1)
+    assert _lit(viewer) == {"Parent #2": False}
+    assert viewer.relatives_text() == ""                                       # it has a parent, not daughters
+
+
+def test_a_lit_card_has_the_accent_edge_an_unlit_one_the_button_edge_and_the_pointer_changes_it(qtbot, tmp_path):
+    from PySide6.QtCore import QEvent
     from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QApplication
 
     from ui import theme
 
@@ -895,10 +961,16 @@ def test_a_lit_card_is_drawn_with_the_accent_border_and_an_unlit_one_without(qtb
         image = card.grab().toImage()
         return image.pixelColor(0, image.height() // 2).name()
 
-    accent = theme.Colors.accent.lower()
-    assert edge(parent) == accent and edge(daughter) != accent                  # first frame: only the parent's is lit
+    accent, resting = theme.Colors.accent.lower(), theme.Colors.button_edge.lower()
+    assert edge(parent) == accent and edge(daughter) == resting                 # first frame: only the parent's is lit
+    width = (parent.sizeHint(), daughter.sizeHint())
     viewer.set_position(3)                                                       # the border follows the property
-    assert edge(parent) != accent and edge(daughter) == accent
+    assert edge(parent) == resting and edge(daughter) == accent
+    assert (parent.sizeHint(), daughter.sizeHint()) == width                     # the same width lit and unlit: nothing moves
+    daughter.setAttribute(Qt.WA_UnderMouse, True)                                # the pointer over an unlit card
+    parent.setAttribute(Qt.WA_UnderMouse, True)
+    QApplication.sendEvent(parent, QEvent(QEvent.Enter))
+    assert edge(parent) == theme.Colors.field_edge.lower() and edge(daughter) == accent
 
 
 def test_pressing_a_daughter_card_focuses_that_track_at_its_first_frame_and_the_parent_at_its_last(qtbot, tmp_path):
@@ -927,47 +999,191 @@ def test_a_track_with_neither_parent_nor_daughters_has_no_relatives_row(qtbot, t
     assert again._relatives_box.isVisibleTo(again)
 
 
-def test_the_cards_are_ordinary_buttons_in_tab_order_after_the_filmstrip_on_a_desk_and_on_a_phone(qtbot, tmp_path, phone):
+def test_clear_focus_takes_the_cards_and_their_sentence_away(qtbot, tmp_path):
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
-    for on in (False, True):                                  # the phone makes the thumbnails again, after the cards
+    assert viewer.relative_cards() and viewer.relatives_text()
+    viewer._clear_btn.click()
+    assert viewer.relative_cards() == [] and viewer.relatives_text() == ""
+    assert not viewer._relatives_box.isVisibleTo(viewer)
+
+
+def test_tab_order_runs_scrubber_then_filmstrip_then_cards_then_pop_out_on_a_desk_and_on_a_phone(qtbot, tmp_path, phone):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    for on in (False, True, False):                           # the phone makes the thumbnails again, after the cards
         phone.set_on(on)
         qtbot.wait(50)
         cards = viewer.relative_cards()
         assert all(c.focusPolicy() & Qt.TabFocus and c.isEnabled() for c in cards)
+        assert viewer._slider.nextInFocusChain() is viewer._thumbs[0]
         assert viewer._thumbs[-1].nextInFocusChain() is cards[0]
         assert cards[0].nextInFocusChain() is cards[1] and cards[1].nextInFocusChain() is cards[2]
+        assert cards[-1].nextInFocusChain() is viewer._pop_btn
 
 
-def test_a_card_shows_the_frame_it_opens_and_an_abandoned_read_paints_nothing(qtbot, tmp_path, monkeypatch):
-    from review.features.tracking import viewer_view
+def test_a_track_without_cards_goes_from_the_filmstrip_to_pop_out(qtbot, tmp_path):
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 1, frames=12)
+    assert viewer._thumbs[-1].nextInFocusChain() is viewer._pop_btn
+
+
+def test_the_cards_are_resized_when_phone_layout_comes_and_goes(qtbot, tmp_path, phone):
+    from PySide6.QtCore import QSize
+
+    from review.features.tracking import _viewer_phone
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    for on in (True, False):
+        phone.set_on(on)
+        qtbot.wait(50)
+        px = _viewer_phone.thumb_px(on)
+        assert [c.iconSize() for c in viewer.relative_cards()] == [QSize(px, px)] * 3
+    assert _viewer_phone.thumb_px(True) != _viewer_phone.thumb_px(False)
+
+
+# ── what the cards read ─────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_a_request_starts_one_card_read_and_a_change_of_channel_or_source_starts_another(qtbot, tmp_path, worker):
+    from review.features.tracking.viewer_view import TrackViewer
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = TrackViewer(ctx.window, ctx)
+    qtbot.addWidget(viewer)
+    viewer.set_track("A01", 6)
+    assert len(worker) == 1 and len(worker.cards) == 1
+    viewer.set_position(2)                                                       # moving is not a new request
+    assert len(worker.cards) == 1
+    viewer._source.setCurrentIndex(1)
+    assert len(worker) == 2 and len(worker.cards) == 2
+    viewer._channel.setCurrentIndex(0)
+    assert len(worker.cards) == 3
+
+
+def test_a_card_is_cut_at_its_relative_s_own_window_and_drawn_in_a_range_of_the_cards_own_frames(qtbot, tmp_path, worker,
+                                                                                               composed):
+    from review.features.tracking import film_compute
+    from review.features.tracking.viewer_view import TrackViewer
+
+    ctx, st, _ds = _open(qtbot, tmp_path)
+    cells = st.data["A01"].cells
+    cells.loc[cells["track_id"] == 2, "area_px"] = 400.0                         # the parent's cells are the big ones
+    viewer = TrackViewer(ctx.window, ctx)
+    qtbot.addWidget(viewer)
+    composed.watch(viewer)
+    viewer.set_track("A01", 6)
+    _deliver(worker, 0)                                                          # the track's own frames: range and window
+    own_side, parent_side = film_compute.window_side(25.0), film_compute.window_side(400.0)
+    assert (own_side, parent_side) == (49, 83)
+    composed.clear()
+    fn, on_done, *_ = worker.cards[0]
+    results = fn()
+    on_done(results)
+    cards = [c for c in composed if c[0] not in viewer._frames]
+    assert [c[1].shape for c in sorted(cards, key=lambda c: c[0].timepoint)] == [(83, 83), (49, 49), (49, 49)]
+    window = film_compute.track_window([r.crop for r in results], [r.valid for r in results])
+    assert {c[2] for c in cards} == {window} and window != viewer.display_range()
+
+
+def test_a_return_to_a_track_whose_cards_were_read_starts_no_card_read(qtbot, tmp_path, worker):
+    from review.features.tracking.viewer_view import TrackViewer
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = TrackViewer(ctx.window, ctx)
+    qtbot.addWidget(viewer)
+    viewer.set_track("A01", 6)
+    _deliver(worker, 0)
+    _deliver(worker.cards, 0)
+    assert len(worker.cards) == 1
+    painted = [_picture(c) for c in viewer.relative_cards()]
+    viewer.set_track("A01", 7)                                                   # its one card is track 2's last frame again
+    viewer.set_track("A01", 6)
+    assert len(worker.cards) == 1                                                # all three were read, none is read twice
+    assert [_picture(c) for c in viewer.relative_cards()] == painted             # and they are drawn from the cache
+
+
+def test_a_card_read_that_lands_after_the_track_changed_or_the_focus_was_cleared_paints_nothing(qtbot, tmp_path, worker,
+                                                                                               composed):
     from review.features.tracking.viewer_view import TrackViewer, _tile
 
-    worker: list[tuple] = []
-    monkeypatch.setattr(viewer_view, "run_cards_off_thread",
-                        lambda fn, *, on_done, on_failed=None, **_kw: worker.append((fn, on_done)))
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = TrackViewer(ctx.window, ctx)
+    qtbot.addWidget(viewer)
+    blank = _tile(38).toImage()
+    viewer.set_track("A01", 6)
+    viewer.set_track("A01", 7)                                                   # its parent card is track 6's parent card
+    assert len(worker.cards) == 2
+    _deliver(worker.cards, 0)                                                    # the read of track 6, abandoned
+    assert composed == [] and _picture(viewer.relative_cards()[0]) == blank
+    _deliver(worker.cards, 1)
+    assert len(composed) == 1 and _picture(viewer.relative_cards()[0]) != blank
+    viewer.set_track("A01", 6)
+    viewer.clear()
+    composed.clear()
+    _deliver(worker.cards, 1)
+    assert composed == [] and viewer.relative_cards() == []
+
+
+def test_a_card_shows_the_frame_it_opens_a_parents_last_and_a_daughters_first(qtbot, tmp_path, worker):
+    from review.features.tracking.viewer_view import TrackViewer, _tile
 
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = TrackViewer(ctx.window, ctx)
     qtbot.addWidget(viewer)
     viewer.set_track("A01", 6)
     blank = _tile(38).toImage()
-
-    def picture(card):
-        return card.icon().pixmap(card.iconSize()).toImage()
-
-    def centre(card):
-        image = picture(card)
-        return image.pixelColor(image.width() // 2, image.height() // 2).red()
-
-    assert len(worker) == 1
-    viewer.set_track("A01", 7)                                                   # abandoned before the read landed
-    assert len(viewer.relative_cards()) == 1 and len(worker) == 2                # track 7 is a daughter of track 2
-    _deliver(worker, 0)
-    assert all(picture(c) == blank for c in viewer.relative_cards())            # a read of track 6's cards paints nothing
-    viewer.set_track("A01", 6)
-    assert len(worker) == 3
-    _deliver(worker, 2)
+    assert all(_picture(c) == blank for c in viewer.relative_cards())            # still loading: the plain tile
+    _deliver(worker.cards, 0)
     parent, first, second = viewer.relative_cards()
-    assert picture(first) != blank and picture(parent) != blank and picture(second) != blank
-    assert centre(parent) < centre(first)                                        # the parent's last frame is dimmer than a daughter's first
+    centre = lambda c: _picture(c).pixelColor(_picture(c).width() // 2, _picture(c).height() // 2).red()  # noqa: E731
+    assert all(_picture(c) != blank for c in (parent, first, second))
+    assert centre(parent) < centre(first)                                        # frame 3 of the script is dimmer than frame 8
+    assert viewer.relative_cards()[0].toolTip() == "Open track #2 at 01h30m"
+
+
+def test_a_card_whose_frame_has_no_image_says_so_in_its_tile_and_tooltip(qtbot, tmp_path, worker, monkeypatch):
+    from review.data import frame_load
+    from review.features.tracking.viewer_view import TrackViewer, _tile
+
+    real = frame_load.load_frame_array
+    monkeypatch.setattr(frame_load, "load_frame_array",
+                        lambda ctx, cache, well, ch, tp, fov, **kw: None if tp == "04h00m" else real(ctx, cache, well, ch, tp, fov, **kw))
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = TrackViewer(ctx.window, ctx)
+    qtbot.addWidget(viewer)
+    viewer.set_track("A01", 6)
+    _deliver(worker.cards, 0)
+    parent, first, second = viewer.relative_cards()
+    hatched = _tile(38, hatched=True).toImage()
+    assert _picture(first) == hatched and _picture(second) == hatched and _picture(parent) != hatched
+    assert first.toolTip().splitlines() == ["Open track #8 at 04h00m",
+                                            "No image was found for A01, field 001, 04h00m (gfp)."]
+    assert parent.toolTip() == "Open track #2 at 01h30m"
+
+
+def test_a_card_whose_read_failed_says_so_and_does_not_look_like_loading(qtbot, tmp_path, worker):
+    from review.features.tracking.viewer_view import TrackViewer, _tile
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = TrackViewer(ctx.window, ctx)
+    qtbot.addWidget(viewer)
+    viewer.set_track("A01", 6)
+    worker.cards[0][2]("disk on fire")
+    for card in viewer.relative_cards():
+        assert _picture(card) == _tile(38, hatched=True).toImage()
+        assert card.toolTip().splitlines()[1] == "The frame could not be read (disk on fire)."
+        assert card.isEnabled()                                                  # the track can still be opened
+
+
+def test_without_images_the_cards_say_where_the_images_were_looked_for(qtbot, tmp_path):
+    from review.features.tracking import controller
+    from review.features.tracking.viewer_view import _tile
+
+    ctx, _st, _ds = _open(qtbot, tmp_path, in_dir=False)
+    controller.set_focus(ctx, "A01", 6)
+    viewer = ctx.widgets.get("_tr_viewer")
+    for card in viewer.relative_cards():
+        assert _picture(card) == _tile(38, hatched=True).toImage()
+        assert card.toolTip().splitlines()[1] == "The images for A01 were not found: this dataset was opened without its images."

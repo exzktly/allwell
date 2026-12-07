@@ -154,6 +154,10 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/nanowell_task.py",
     "pipeline/nanowell_pattern_record.py",
     "pipeline/nanowell_preview.py",
+    # The tables a tracked well is made of: the derived track columns, the per-track table, the files
+    # under out/tracks/ and the key that says whether they are current. The tracking step runs on the host and
+    # writes through it, so the host needs the module beside pipeline/tracking.py.
+    "pipeline/track_tables.py",
     "pipeline/auto_threshold.py",
     # The post-run pass over that sampler: which estimator this run's
     # arguments call for, and the merge into pipeline_info.json.

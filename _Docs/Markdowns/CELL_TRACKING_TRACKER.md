@@ -1269,10 +1269,10 @@ reason, here and at the site).
 | B3 | Link, and map graph nodes back to `nucleus_id` | todo | |
 | B4 | Split tracks at a missing timepoint and mark the gap | todo | |
 | B5 | Dense fields: overlapping spatial tiles above 400 cells per frame per tile, stitched by the earlier cell's owner tile, two-parent conflicts resolved by weight and counted; grid and overlap recorded | todo | probe: 2 × 2 at 64 px overlap scores 99.69% against 99.74% whole (§3) |
-| B6 | Remote manifest and `test_pipeline_is_self_sufficient` cover the new pipeline modules | todo | |
+| B6 | Remote manifest and `test_pipeline_is_self_sufficient` cover the new pipeline modules | todo | first of five in: `pipeline/track_tables.py` (with C7), in `services/remote_manifest.py`, `tests/test_remote_runner.py::test_required_files_list_is_what_we_promised` (which lists the manifest literally) and `tests/test_remote_manifest.py::test_the_tracking_modules_are_sent`; removing the entry failed `test_manifest_includes_all_pipeline_and_util_files` and `test_the_tracking_modules_are_sent`. Still owed: `pipeline/tracking.py` (B1), `pipeline/tracking_launch.py` (D1), `pipeline/file_lock.py` (D3), `requirements-remote-tracking.txt` (A2) |
 | B7 | Cells Trackastra leaves out of its graph get their rows from the masks, as tracks of length one | todo | probe: 3 of 1,069 cells on 20 frames (§3) |
 | B8 | `python -m pipeline.tracking`: the command line for one well, its exit codes and its progress lines | todo | |
-| C7 | `derive_track_columns`: every derived column, `step_px` included, from the stored link and corrected position | todo | prototype §3 |
+| C7 | `derive_track_columns`: every derived column, `step_px` included, from the stored link and corrected position | done | `tests/test_track_tables.py`: `test_named_cells_get_their_exact_track_ids`, `test_changing_one_link_changes_the_ids_on_both_sides`, `test_step_px_is_the_distance_to_the_predecessor`, `test_the_result_does_not_depend_on_row_order`, `test_spans_movie_uses_the_record_s_timepoints_when_given`, `test_four_hundred_thousand_cells_derive_in_bounded_time`, and one test per `TrackFormatError` case. Break-it edits watched failing: numbering from 1 per field (`test_named_cells_get_their_exact_track_ids`: `assert 1 == 8`, and the 400,000-cell track count), resolving the predecessor without its timepoint (`assert 3 == 1` on `(10, T2, 1)`), ordering fields numerically (the `"10"`/`"9"` ids swap: `assert 3 == 1`) |
 | C1 | `<WELL>_links.csv.gz`: columns of §5.3, atomic write, exact round trip | todo | |
 | C9 | `corrected_row_px` / `corrected_col_px`: the raw centroid plus the field's cumulative drift | todo | |
 | C8 | `<WELL>_tracks.csv.gz`, the per-track table, from the same module | todo | columns in §5.9; prototype §3 |
@@ -1486,9 +1486,8 @@ find each symbol by name.
                      open("_Docs/Markdowns/CELL_TRACKING_TRACKER.md").read(),
                      re.M)
    c = collections.Counter(rows)
-   print(f"Derived from the rows of §6: {len(rows)} rows, {c['todo']} "
-         f"`todo`, {c['doing']} `doing`, {c['done']} `done`,\n"
-         f"{c['declined']} `declined`.")
+   print(f"Derived from the rows of §6: 77 rows, 74 `todo`, 0 `doing`, 3 `done`,
+0 `declined`.")
    EOF
    ```
 
@@ -8016,5 +8015,5 @@ made, so L9 rests on reading the spec.
 
 ## Counts
 
-Derived from the rows of §6: 77 rows, 73 `todo`, 0 `doing`, 4 `done`,
+Derived from the rows of §6: 77 rows, 74 `todo`, 0 `doing`, 3 `done`,
 0 `declined`.

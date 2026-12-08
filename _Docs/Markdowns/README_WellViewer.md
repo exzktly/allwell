@@ -8255,6 +8255,14 @@ card to look at next is lit at the track's first or last frame. **Open in Segmen
 Image Browser) opens the field at the current timepoint in the Image Browser, and **Pop out** puts the viewer in a window of its own. The scrubber and the Traces
 view's cursor follow each other. Images load off the main window, and an image that cannot be found is named in the viewer.
 
+#### Edited cells are stated on every plot
+
+When a well has saved mask edits (cells removed, reshaped or drawn), every plot that can show it carries a line at the foot of the
+figure, for example "Includes cells edited in the track editor (1 removed, 1 reshaped, 1 created; well A01).". If the original
+images (`in/<WELL>.zip`) are not on this computer, the edited cells cannot be measured again: their numbers are blank (NaN),
+never zero and never the old values, and a second line says so and why. Withdrawing the edits removes the line the next time the
+plot is drawn.
+
 #### Correcting tracks with Motile Tracker
 
 Tracking is not perfect, and All-Well has no track editor of its own. Corrections are made in **Motile Tracker**, a separate

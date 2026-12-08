@@ -762,8 +762,9 @@ host whether its tracking environment is ready; if it is not, the plate is still
 tracked. *Optimised (ILP)* uses an open-source solver, so nothing that needs a licence is installed. The size and time of the
 install, and the GPU time and memory that tracking takes at your cell density, have not been measured on a real host here.
 
-To **correct** tracks you also need Motile Tracker on your own computer, in an environment of its own; the commands are under
-*Correcting tracks with Motile Tracker* in *Cell tracking*.
+To **correct** tracks and cell outlines in All-Well's own editor you need nothing more. To correct them in Motile Tracker you also
+need it on your own computer, in an environment of its own; the commands are under *Correcting tracks with Motile Tracker* in
+*Cell tracking*.
 
 ### Windows (from source)
 
@@ -3012,7 +3013,8 @@ recently. The log line for a folder the automatic clean-up kept says the same.
 │                              a seal on each well whose output is whole
 ├── tracks/                 ← cell tracks, when a remote run tracked the cells:
 │                              <well>_links / _tracks / _exchange / _record, and your
-│                              corrections in <well>_edits.json
+│                              corrections in <well>_edits.json (links) and
+│                              <well>_mask_corrections.json (cell outlines)
 ├── provenance.jsonl        ← the dataset's history (see below)
 └── (transient tmp_<well>/  ← deleted on success)
 ```
@@ -8144,8 +8146,12 @@ the well, and a well whose tracking files did not all arrive is not counted as d
 - `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, the frame
   interval), each field's status (tracked, skipped or failed, with the reason), its drift, how many cells were linked and
   not, and what every column means. A well the run did not track holds a record that says so and why, and no other file.
-- `<WELL>_edits.json` — your corrections (below). A tracking run never writes or deletes it; the Datasets tools may
+- `<WELL>_edits.json` — your corrections to the links (below). A tracking run never writes or deletes it; the Datasets tools may
   (see *The Datasets tools and tracks*).
+- `<WELL>_mask_corrections.json` — your corrections to the cell outlines: cells you drew, redrew, erased or merged in the editor,
+  or that came back from Motile Tracker (below). A tracking run never writes or deletes it either, and the Datasets tools treat
+  it exactly as they treat `<WELL>_edits.json`. Neither file changes the run's own data: the label images, the per-cell tables and
+  the track files stay as the run wrote them, and deleting a corrections file returns the original.
 
 `pipeline_info.json` also gains a `tracking` block saying what the run asked for. Review joins the per-well files to the
 per-cell table when it loads it, so every cell carries its `track_id`, `parent_track_id`, `root_track_id`, `generation`,
@@ -8269,17 +8275,85 @@ images (`in/<WELL>.zip`) are not on this computer, the edited cells cannot be me
 never zero and never the old values, and a second line says so and why. Withdrawing the edits removes the line the next time the
 plot is drawn.
 
+#### Correcting tracks and cell outlines in All-Well
+
+Tracking, and the segmentation it follows, are not perfect. The **editor** lets you fix both inside All-Well: draw a cell the
+segmentation missed, redraw or erase one it got wrong, merge two that were split, and link, cut or remove cells in the tracks. It
+is for the desk. Nothing is ever relinked for you: a cell you draw, split or merge starts with no parent until you link it.
+
+**Opening it.** Press **Correct tracks** on the Tracking page's band and choose **Correct** *well* **· field** *field* **in
+All-Well…** (it is for the focused track's field, or, with no track focused, the first tracked field of the first selected well),
+or press **Edit in All-Well…** under the track viewer's frame to open the field you are looking at, at the frame on show. The editor is a
+window of its own, one at a time. Which editor the **Correct tracks** button leads with is the **Correct tracks in** choice on the
+**Display** page, section **Corrections**: *All-Well* (the default, which needs nothing installed) or *Motile Tracker*. The other
+is always in the menu.
+
+**What you see.** The whole field, one frame at a time: step with the slider or the Left and Right keys, zoom with the mouse wheel.
+Every cell is outlined and carries its label number, and the outline is coloured by its link state, with a legend and the state
+in words when you hover a cell:
+
+| Outline | Meaning |
+|---|---|
+| Linked (red) | The cell is linked to a cell before it and to one after it, or it is at the field's first or last timepoint, where there is none to link to |
+| No parent (cyan) | No cell in the timepoint before links to this one, and it is not at the field's first timepoint |
+| No daughter (yellow) | No cell in the timepoint after links to this one, and it is not at the field's last timepoint |
+| No parent and no daughter (purple) | Both: an isolated cell in the middle of the field |
+
+The first timepoint of a field is never "no parent" and the last is never "no daughter", because there is nothing before or after
+them. The track viewer outlines its cell in the same colours, and they follow whatever
+the cause: the tracker's own result, a link you cut, a cell you erased or drew. The words are on the legend and the cards as well,
+so the colour is never the only signal.
+
+**The tools.** One is active at a time; its key arms it, and pressing the key again disarms it. Each tool's tooltip says what to click.
+
+| Tool | Key | What it does |
+|---|---|---|
+| Draw | D | Add a cell: click vertices around its edge. Enter, a double-click, or a click on the first vertex closes the shape; Backspace removes the last vertex; Esc cancels. From the third vertex the pixels it would take are previewed, and the message line says how many, whose, and which cells would be left empty. A drawn shape **takes the pixels it overlaps** from the cells already there, so splitting a cell is drawing a shape over part of it |
+| Redraw | R | Click a cell, then click around its new edge. The cell keeps its label and its links |
+| Erase cell | E | Remove a cell's pixels from the label image. The raw image is untouched |
+| Merge | M | Click two or more cells, then press the **Merge** button or Enter (**Cancel** drops it). The first cell clicked keeps its label and its links; each other one leaves the tracks and its daughters start tracks of their own, because a track has one parent |
+| Link | L | Click a cell, step to an earlier frame (the choice is kept), then click its parent |
+| Cut | C | Cut a cell's link to its parent |
+| Remove from tracks | X | Take a cell out of the tracks. Its pixels stay and its daughters start tracks of their own |
+
+**Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) walk back and forward through what you saved in this window, one edit at a
+time; a new edit clears Redo. Every edit is checked before it is saved: if it cannot apply, the message line says `Not saved:` and
+why, and nothing is written. Erase cell, Remove from tracks and Segmentation's **Delete** are three different things: erase removes a
+cell's pixels, remove takes it out of the tracks only, and Segmentation's **Delete** leaves the cell's pixels and excludes its numbers.
+
+**Edits are an overlay, and they can be withdrawn.** Saving an edit writes it to `<WELL>_mask_corrections.json` (outlines) or
+`<WELL>_edits.json` (links); the run's own files are never rewritten. An edit made on a frame that was later re-segmented no longer
+applies and is reported, not used. Undo withdraws an edit made in the open window, and deleting the corrections file returns the
+original. **Discard corrections of** *well* **· field** *field* in the **Correct tracks** menu withdraws a field's *link* corrections
+only. A cell you erased leaves its track (its daughters start tracks of their own) and drops out of the numbers on every page, and a cell
+you redrew or drew is measured again from its new outline (see *Other pages follow*, below).
+
+**Without the raw images.** Redrawing or drawing a cell is measured again from the raw images (`in/<WELL>.zip`). If they are not on
+this computer, Draw, Redraw, Erase cell and Merge are greyed out, with the reason in their tooltips and in the editor's note, and the
+link tools (Link, Cut, Remove from tracks) still work. An outline edit saved earlier whose images have since gone is not shown with
+stale numbers: that cell's measured columns are blank (NaN), never zero and never the old values, and the plots say why (see *Edited cells are stated on every plot*, above). A
+run that cannot be measured again at all, such as a nanowell run or one made with a blank-well flat-field or background model, gives
+the same blanks with the reason. Drawing and redrawing also need the run's recorded settings (`pipeline_info.json`), and name the
+missing one when it cannot go on.
+
+**On a phone layout.** The editor is for the desk only. In a phone layout **Correct … in All-Well…** and **Edit in All-Well…** are
+greyed out with the reason *Editing needs the desk layout*, which is also written in the Tracking page's status line, and they come
+back when the window is made wide again. **Correct … in Motile Tracker** is not affected by the layout, and an editor window that
+is already open stays open.
+
+**Other pages follow.** The corrections are applied wherever the cells are read, not only on the Tracking page. Plots, gating, the
+plate views and the Auto-threshold button count the cells as they now stand, and every plot says so (*Edited cells are stated on
+every plot*, above). The Tracking page, the track viewer and the editor show a saved edit at once; a page that already holds the
+well's numbers picks the edit up the next time that well is read, for example when the dataset is loaded again. The Segmentation, Image Table and Cell Browser pages draw the edited outlines, and the Scatter plot's cell viewer
+cuts the edited cell. Plots that draw the edited cells say so at their foot; the three image pages' own captions are described
+under those pages.
+
 #### Correcting tracks with Motile Tracker
 
-Tracking is not perfect, and All-Well has no track editor of its own. Corrections are made in **Motile Tracker**, a separate
-program, and brought back: **Correct tracks** on the Tracking page's band sends one field out, you correct it there, and
-**Send back to All-Well** returns the result.
-
-All-Well's own track editor (**Correct … in All-Well…** in the same menu, and **Edit in All-Well…** under the track viewer's
-frame) is for the desk. In a phone layout both are greyed out with the reason *Editing needs the desk layout*, which is also
-written in the Tracking page's status line, and they come back when the window is made wide again. **Correct … in Motile
-Tracker** is not affected by the layout. Inside the editor, the tools that draw, redraw, erase or merge a cell need the field's
-raw images (`in/<well>.zip`); without them those four tools are greyed out with the reason, and the track tools still work.
+The same corrections can be made in **Motile Tracker**, a separate program, and brought back: **Correct tracks** on the Tracking
+page's band sends one field out, you correct it there, and **Send back to All-Well** returns the result. The field is sent as it
+now stands: the label images in the bundle are the *edited* outlines and the links have every correction applied, so Motile Tracker
+shows what All-Well shows.
 
 *Install Motile Tracker once* into an environment of its own (Motile Tracker itself requires Python 3.11 or later and its own versions of numpy and Qt, so it cannot share
 All-Well's):
@@ -8308,19 +8382,28 @@ is open in Motile Tracker or has a return waiting (this field's included), and f
    you are done. **Cancel the Motile Tracker session** ends it and changes nothing.
 2. In Motile Tracker, remove or add links and delete cells, then press **Send back to All-Well**. Closing the window without
    pressing it changes nothing.
-3. A notice appears under the band: `Corrections came back from Motile Tracker.`, then `<well> · field <field>:` and up to five
-   counts, each left out when it is 0: links removed, links added, cells deleted, tracks (and their cells) that will be
-   deleted because a mask was changed, and cells added in Motile Tracker that are not imported. With every count 0 it says
-   nothing was changed. Nothing has been written yet and the figures are as they were.
-4. **Apply** writes the corrections to `<WELL>_edits.json` and redraws the page; the notice's close symbol, **Discard**,
+3. A notice appears under the band: `Corrections came back from Motile Tracker.`, then `<well> · field <field>:` and, in words,
+   what changed, each count left out when it is 0: links removed, links added, cells deleted, and a `Masks:` sentence for the
+   outlines, for example `Masks: 3 cells redrawn, 1 added, 2 erased.` A cell added in Motile Tracker whose number was taken or not
+   usable is given a new number, and the notice says so. With every count 0 it says nothing was changed. Nothing has been written
+   yet and the figures are as they were.
+4. **Apply** writes the outline corrections to `<WELL>_mask_corrections.json` and the link corrections to `<WELL>_edits.json`,
+   redraws every page, and says what it saved (`5 corrections applied to A01 · field 001 (1 cell redrawn, 1 added).`); the notice's
+   close symbol, **Discard**,
    drops the return and writes nothing. A return left by an earlier session, or by closing All-Well, is offered again when
    the page is next built or the dataset is loaded.
 
-All-Well **never imports a mask**. A cell whose mask you changed in Motile Tracker would have to be measured again, which
-only the pipeline can do, so the whole track that holds it is deleted from tracking instead, and the notice says how many
-tracks and cells that is. A cell you added is counted and ignored. Only link corrections and deletions are kept.
+**A mask that comes back changed is imported.** A cell you redrew in Motile Tracker, a cell you added there and a cell you erased
+there become outline corrections, exactly as if you had made them in the editor: they are measured again from the raw images and
+count on every page. The return is compared with the outlines that were *sent*, so an outline you erased in All-Well before sending
+is not reported as erased again.
 
-Applied corrections are stored as operations in `<WELL>_edits.json` and applied on top of the tracking files every time the
+**A return is refused if you edited the field after sending it.** If any outline or link correction of the field was added or
+withdrawn since the field was sent to Motile Tracker, the notice reads `The corrections are out of date.` and says how many were
+added or withdrawn; it offers no **Apply**, only **Discard** (the close symbol). Two edit histories are never merged: discard the
+return, then send the field again to correct it as it stands now.
+
+Applied link corrections are stored as operations in `<WELL>_edits.json` and applied on top of the tracking files every time the
 well is read: the tracks, lineages and every figure change, the cells carry `track_edited`, and the Table gains its
 **Corrected** column. An operation that no longer applies, because the field was tracked again or its images changed, is
 reported and left out. **Discard corrections of** *well* **· field** *field* in the **Correct tracks** menu (shown when the
@@ -8336,7 +8419,7 @@ so.
 Subset does so only when it takes nothing from inside a well, because a timepoint, field or channel cut changes what the
 tracks were made from; it says which wells' tracks it left out. **Concatenate** makes a new movie, so tracks are not
 carried and the log says so for each well that had them; run the result with **Track cells** to track it. Concatenating in
-place deletes the tracking files of every well it appended to, `<WELL>_edits.json` (your corrections) included, and removes the
+place deletes the tracking files of every well it appended to, `<WELL>_edits.json` and `<WELL>_mask_corrections.json` (your corrections) included, and removes the
 `tracking` block of `pipeline_info.json` when no tracked well is left. **Validate &
 Repair** reports each well's track files (present, not tracked and why, out of date, unverified because the archive is
 missing, orphaned, or without a record) and repairs nothing; tracking findings are never errors.
@@ -8348,7 +8431,10 @@ missing, orphaned, or without a record) and repairs nothing; tracking findings a
   segmentation, the cell dying) is not told apart.
 - It does not run locally, and does not run for nanowell arrays.
 - It does not track a well the run did not process (see above).
-- Mask edits made in Motile Tracker, and cells added there, are not imported.
+- Nothing is relinked for you after an edit. A cell you draw, split or merge starts with no parent until you link it.
+- A cell can be drawn, redrawn or erased only where the run's raw images are on this computer; without them the link tools still
+  work and an earlier outline edit shows blank values, not stale ones. The editor is for the desk layout only.
+- A track has one parent, so two cells you merge become one cell and the others leave the tracks.
 - A movie of more than about 2,147 timepoints cannot be sent for correction: Motile Tracker numbers a cell by its timepoint
   and label together, and the largest number it accepts is 2,147,483,647. The tables, the page and the exchange archive are
   unaffected.

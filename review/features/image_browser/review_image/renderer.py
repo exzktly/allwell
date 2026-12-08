@@ -552,6 +552,15 @@ def paint_nanowell_overlay(rgb, overlay):
     return out
 
 
+def _edit_notice_suffix(ctx) -> str:
+    """The saved mask edits of the well on the canvas, as the plots state them (``mask_source.edit_notice``), leading
+    space included; ``""`` for a well with none (or a build without the Tracking feature)."""
+    from review.data.mask_source import edit_notice_line
+
+    notice = edit_notice_line(ctx, [ctx.state.preview.selected_well])
+    return f"  ·  {notice}" if notice else ""
+
+
 def _scan_shortfall_suffix(ctx) -> str:
     """The status-line clause naming a truncated image scan, or ``""``.
 
@@ -755,7 +764,7 @@ def draw_review_image(
             text = (
                 f"Showing channel {state.channel.active_image_channel.upper()} with included cell boundaries.{suffix}"
             )
-        text = f"{text}{_scan_shortfall_suffix(ctx)}"
+        text = f"{text}{_scan_shortfall_suffix(ctx)}{_edit_notice_suffix(ctx)}"
         legend = _exclusion_legend_html(
             ctx, exclusion_reasons,
             on=bool(getattr(state.review_image, "show_exclusion_layers", False)))

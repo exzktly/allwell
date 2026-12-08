@@ -21,9 +21,15 @@ from review.features.tracking import _mask_projector
 __all__ = ["edit_notice"]
 
 
-def edit_notice(ctx) -> str:
-    """The sentence(s) for the dataset's applied mask edits, one per line; ``""`` when no well has one."""
-    wells = list(getattr(ctx.state.dataset, "well_paths", None) or {})
+def edit_notice(ctx, wells=None) -> str:
+    """The sentence(s) for the applied mask edits, one per line; ``""`` when no well has one.
+
+    *wells* ``None`` is every well of the dataset (a figure); a page that shows particular wells passes them, and the
+    sentence then counts and names only those (a well it does not show is not its business)."""
+    if wells is None:
+        wells = list(getattr(ctx.state.dataset, "well_paths", None) or {})
+    else:
+        wells = list(dict.fromkeys(str(w) for w in wells if w))
     removed = reshaped = created = 0
     edited: list[str] = []
     notes: list[str] = []

@@ -85,7 +85,7 @@ from review.features.image_browser.image_table.image_compose import (  # noqa: F
     is_raw_fallback,
     mark_uncorrected,
     overlay_cell_rgb,
-    partial_scan_clause,
+    edit_notice_clause, partial_scan_clause,
     scale_bar_refusal_clause,
     reset_scan_misses,
     resolve_chrome_plan,
@@ -819,7 +819,7 @@ def generate_status_message(ctx, cells, n, rendered, unrendered, failed,
     # refused cell is indistinguishable from one the user never asked a bar for.
     # This is the only thing that says otherwise; the sentence lives in
     # image_compose so the saved figure states it in the same words.
-    msg += scale_bar_refusal_clause(ctx)
+    msg += scale_bar_refusal_clause(ctx) + edit_notice_clause(ctx, cells)
     return msg
 
 

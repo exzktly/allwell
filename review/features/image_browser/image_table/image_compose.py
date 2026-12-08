@@ -660,6 +660,17 @@ def can_carry_bar(rgb, bar_px: int) -> bool:
     return bar_fits(w, h, bar_px)
 
 
+def edit_notice_clause(ctx, cells) -> str:
+    """The saved mask edits of the wells this grid shows, in the plots' words (``mask_source.edit_notice``), leading
+    space included: the grid draws their edited outlines, so a grid that does not say so reads as the run's own.
+    ``""`` when no well in the grid is edited."""
+    from review.data.mask_source import edit_notice_line
+
+    wells = {cell.get("well") for row in cells for cell in row if cell.get("well")}
+    notice = edit_notice_line(ctx, sorted(wells))
+    return f" {notice}" if notice else ""
+
+
 def scale_bar_refusal_clause(ctx) -> str:
     """The one sentence describing this pass's refused scale bars, or ``""``.
 

@@ -39,7 +39,7 @@ This work adds an **internal editor, Qt-native, inside All-Well**, in which a
 user can:
 
 1. **Correct segmentation**: add a cell by clicking vertices around its edge
-   (a polygon), delete a cell, merge two cells, and redraw a cell. A drawn
+   (a polygon), erase a cell, merge two cells, and redraw a cell. A drawn
    polygon **takes the pixels it overlaps** from the cells already there, so
    splitting a cell is drawing a polygon over part of it.
 2. **Correct tracks manually**: link a cell to a parent in an earlier frame,
@@ -89,6 +89,14 @@ These were asked on 2026-12-08 and answered; they are as binding as §2.
 | D11 | Can masks be edited when the raw frames (`in/<WELL>.zip`) are not on this machine? | **No.** The mask tools (Draw, Redraw, Delete cell, Merge) are disabled, with the reason shown as their tooltip and in the editor's note, until the raw frames are present. Track tools (Link, Cut, Remove from tracks) still work, since they need no re-measurement. A mask edit already saved whose raw frames have since gone is not silently shown with stale numbers: its cells' measured columns are NaN with the reason (row M3). |
 | D12 | Is the editor offered in phone layout? | **Desk only.** In phone layout the action is shown disabled with the reason *"Editing needs the desk layout"* as its tooltip and in the page's note. |
 | D13 | A Motile Tracker bundle returns, but local edits were made after it was sent. | **Refuse it** with a named reason (edits were made since it was sent) and offer to discard it. Two edit histories are never merged. |
+
+One question was raised by checking this plan against ARCHITECTURE.md and is
+**still open**. Ask it before row E4, with the recommendation and what each
+answer means; record the answer here as D14.
+
+| Q | Question | Recommendation | Blocks |
+|---|---|---|---|
+| Q5 | D10 puts edited cells' *values* on every page. Should the image pages that draw masks (Segmentation, Image Table, Cell Browser, cell crops) also draw the **edited outlines**? | Yes: the outline a page draws and the numbers beside it must describe the same cell. Every reader of a label image in Review goes through the effective-mask function of row E3 while Tracking is in the build. | E4 |
 
 ## 4. What already exists — read these before writing code
 
@@ -164,6 +172,70 @@ All paths are from the repository root. Line numbers drift; search by name.
   (`test_architecture_contracts.py::test_pipeline_is_self_sufficient`); Review
   may call into it.
 
+**What ARCHITECTURE.md already says that this work must fit** (read §6.2m
+whole, §5.6's module table rows for `data/curation.py`, `data/cache_projectors.py`,
+`data/narrow_rows.py` and `data/cell_pool.py`, and §6.6b):
+
+- **`track_edited` is taken.** It is the column Review derives from the track
+  corrections file (§6.2m, file table). The column for re-measured cells needs
+  its own name; this tracker uses `mask_edited`.
+- **A cell is removed from the numbers by a verdict layer, never by dropping
+  its row.** Inclusion is the AND of the columns in
+  `data_loading.VERDICT_LAYERS` through the one chokepoint
+  `df_included_mask`; each layer defaults to pass when absent. Manual curation
+  (`data/curation.py`, Segmentation's *Delete*) is the model: its own column
+  `Curation_Pass`, a registered cache projector, a "Deleted by hand" step in
+  Cell Gating's funnel, and its own ink in Segmentation's *Show why cells were
+  removed* overlay (`review/features/image_browser/review_image/collect.py::EXCLUSION_LAYERS`,
+  inks chosen by measurement: every pairwise CIE76 ΔE ≥ 31, §6.6b).
+- **Every cache projector declares the columns it reads**
+  (`register_cache_projector(fn, columns=...)`), because `data/narrow_rows.py`
+  reads a well's Parquet cache for only the declared columns and runs the
+  projectors on that narrow frame; an undeclared input fails open. Projectors
+  are registered lazily in `review/features/registry.py::build_feature_registry`
+  (`_lazy_projector`), and `tests/test_registry_build_stays_light.py` measures
+  that the registry build stays cheap.
+- **A projector so far only writes columns onto existing rows** (`track_join`
+  "only merges … so the frame's rows and order are untouched"). The row cache,
+  the Parquet cache, `narrow_rows`, `cell_pool` (which stores each cell's row
+  index in its well's frame) and the memoised aggregates keyed on
+  `rows_version` all assume a well's rows come from its CSV. Nothing yet adds a
+  row. Row M0 exists because of this.
+- **Three "deletes" would exist.** Segmentation's *Delete* excludes a cell by
+  curation (its pixels stay); the track operation `delete` takes a cell out of
+  tracking (its measurements stay); the new mask operation removes its pixels.
+  The editor labels them apart: **Erase cell** (mask), **Remove from tracks**
+  (track `delete`), and Segmentation's *Delete* is untouched.
+- **A track has one parent, so merges are not representable** (§6.2m, *What
+  tracking does not do*). A mask `merge` therefore keeps the links of `into`;
+  each cell merged away is removed from the tracks as a track `delete` would
+  remove it (its daughters become roots), and the report says so.
+- **Writes**: JSON through `util.json_write.write_json_atomic`, every file to a
+  staging name and renamed (§6.2m).
+- **The viewer already has a place for an editor**: `TrackViewer` exposes
+  `current_cell()` and `focused_track()` and "keeps an empty action row for an
+  editor to fill" (§6.2m, *The track viewer*).
+- **Phone layout is read in three modules only**: `_viewer_phone.py`,
+  `_narrow_watch.py`, `_figure_phone.py` (§6.2m). A widget with a different
+  form on a phone declares it with `widgets.form_registry.declare` (`CLAUDE.md`
+  §3). The editor reads no phone state itself.
+- **Removability is a roster**: the `Tracking` entry of `profiles/full.toml`
+  lists every module that leaves with the feature. Tests that leave with it are
+  named `tests/test_tracking_*.py`; a test of something that stays in every
+  build is `tests/test_track_*.py`.
+- **The Datasets tools carry tracking files**: `carry_track_files` copies the
+  corrections file with the well's other tracking files, in-place
+  Concatenate's `drop_track_files` deletes it, Validate & Repair reports each
+  well's tracking state (`track_findings`), and round-trip bundles are never
+  carried (§6.2m). A new file in `out/tracks/` must join each of these.
+- **Settings**: the Motile Tracker location is the app setting
+  `tracking/motile_python` (`core.app_settings`); the editor preference sits
+  beside it as `tracking/editor`.
+- **Repaints go through one fan-out**, `plot_orchestrator.redraw_every_scope`
+  (`CLAUDE.md` §3). A mask edit that changes values on every page (D10) uses
+  it, and bumps `rows_version` so no memoised aggregate is served stale
+  (see `data/curation.py`'s row for when the bump is and is not right).
+
 **Tests to read first**, for their shape: `tests/test_track_edits*.py`,
 `tests/test_tracking_roundtrip*.py`, `tests/test_run_journal_reattach.py`
 (the caller's-sequence test shape), `tests/test_track_feature_removable.py`.
@@ -209,7 +281,13 @@ List them with `ls tests | grep -i track`.
 12. **Update this file in the same commit as each fix**, row state and
     evidence (`CLAUDE.md` §6.1 #2). Report progress from this file, not from
     memory.
-13. **Docs in the same commit series**: ARCHITECTURE §6.2m rewritten (not
+13. **Name the new modules into the `Tracking` roster** of `profiles/full.toml`
+    in the same commit that creates them, and name tests by the convention in
+    §4 (`test_tracking_*` leaves with the feature, `test_track_*` stays).
+14. **A shared reader has a blast radius** (`CLAUDE.md` §7.3 #5): rows E3/E4
+    and M2 change what every page reads. List the hosts in the PR body and
+    measure one.
+15. **Docs in the same commit series**: ARCHITECTURE §6.2m rewritten (not
     appended to) and the manual's *Cell tracking* section in
     `_Docs/Markdowns/README_WellViewer.md`. No version numbers in either.
 
@@ -237,9 +315,13 @@ checksum it was made on: `{timepoint: checksum}`), `source` (`"all-well"` or
 Rules:
 
 - **The new label is chosen when the operation is created and stored in it**,
-  as the largest label in the effective frame plus one, so a track operation
-  can name the cell and the id never changes on re-read. Applying an `add`
-  whose label is already present is `not_applicable` with a reason.
+  so a track operation can name the cell and the id never changes on re-read.
+  It is one more than the largest of: every label in the original frame and
+  every label any operation in the file has ever minted for that field-frame.
+  **A label is never reused**, even after the cell that held it is erased,
+  because a curation override (`(well, fov, tp, nid)`), a track operation or a
+  saved selection may still name it. Applying an `add` whose label is already
+  present is `not_applicable` with a reason.
 - **Rasterisation is deterministic and specified**: a pixel belongs to the
   polygon when its centre is inside (even-odd rule). Implement with numpy (or
   `skimage.draw.polygon`, already a dependency: check `requirements.txt`) and
@@ -275,12 +357,25 @@ keyed now.
 
 ### 6.3 Re-measurement of edited cells
 
-Created and reshaped cells are re-measured; removed cells are dropped. The
-re-measured rows are an overlay too (D5): computed from the effective mask and
-the raw frames, cached beside nothing on disk unless a measured need appears,
-and projected onto the cells frame by a cache projector. Each row carries
-`track_edited = True` (column name to settle when writing; it must be one
-column, documented in ARCHITECTURE). The projector applies on every page
+The re-measured values are an overlay too (D5): computed from the effective
+mask and the raw frames, held beside nothing on disk unless a measured need
+appears, and carried onto the cells by a registered cache projector, as §4
+describes. Three cases, each fitting the data layer's existing rules:
+
+- **Removed cells** (erased, merged away, emptied by a polygon) keep their
+  rows and are excluded by a new verdict layer, `MaskEdit_Pass` (0 = removed
+  in the editor), added to `VERDICT_LAYERS`, to Cell Gating's funnel as its
+  own step, and to Segmentation's *why removed* overlay with an ink measured
+  against the others (§6.6b's ΔE rule). Absent reads as pass, like every
+  verdict.
+- **Reshaped cells** (redrawn, painted, pixels taken, the `into` of a merge)
+  have their measurement columns overwritten in place by the projector, and
+  `mask_edited = 1`. The projector declares, through `columns=`, every column
+  it writes and reads, so a narrow read gets the edited values too.
+- **Created cells** (`add`, `paint` of a new label) need rows the well's CSV
+  does not have. How they enter the row cache without breaking the Parquet
+  cache, `narrow_rows`, `cell_pool`'s row indices and the `rows_version` memo
+  is row M0's design, decided and measured before M2 is built. The projector applies on every page
 (D10). Mask editing needs the raw frames (D11). Call `process_microscopy._quantify_image_group` with the same
 arguments the pipeline used, read from the run's `pipeline_info.json`; a
 setting that cannot be recovered is a named shortfall, not a guess.
@@ -303,7 +398,8 @@ is not enough: the cell card/tooltip names the state in words.
 
 ### 6.5 The editor
 
-A new Qt view in the Tracking package (e.g. `editor_view.py`), built on
+The editor fills the action row `TrackViewer` keeps for it (§4) with its entry
+point, and opens as its own view. A new Qt view in the Tracking package (e.g. `editor_view.py`), built on
 `QGraphicsView`/`QGraphicsScene` or on the existing `TrackViewer` painting,
 whichever reuses more of `viewer_view.py` without making it harder to read;
 decide by reading it, and say why in the module docstring. It shows one field,
@@ -316,7 +412,8 @@ Tools (one active at a time, keyboard shortcuts shown in the toolbar):
   a double-click, or a click on the first vertex closes; Esc cancels. While
   drawing, the polygon and the pixels it would take are previewed.
 - **Redraw**: pick a cell, then draw; becomes `redraw`.
-- **Delete cell**, **Merge** (pick two or more, confirm), **Link** (pick a
+- **Erase cell** (mask `delete`), **Merge** (pick two or more, confirm; the
+  links of `into` are kept, per §4), **Link** (pick a
   cell, step to an earlier frame, pick its parent → track `link`), **Cut**
   (pick a cell → track `cut`), **Remove from tracks** (track `delete`).
 - **Undo / Redo** within the session, implemented as withdrawing / re-adding
@@ -332,7 +429,7 @@ goes through one controller writer per file (`apply_track_ops` and a new
 Both actions exist wherever the Motile Tracker action exists today:
 **Correct in All-Well…** and **Correct in Motile Tracker…**. A preference,
 "Correct tracks in: All-Well / Motile Tracker", stored through
-`core.app_settings`, decides which is the primary action of the button; the
+`core.app_settings` as `tracking/editor` beside `tracking/motile_python`, decides which is the primary action of the button; the
 other is in its menu. Default: All-Well (it needs nothing installed). The
 Motile Tracker action keeps its existing `disabled_reason`. A menu button
 draws one arrow (`CLAUDE.md` §7.12).
@@ -369,9 +466,12 @@ one before.
 | S3 | Label choice: the largest label in the effective frame plus one, stored in the op at creation; applying an `add` whose label is taken is refused | todo | test: two adds made one after another get distinct labels and survive a re-read unchanged |
 | E1 | Effective data in `track_store.load_well_tracks`: the sequence of §6.2 (mask edits, then the cell-set change, then track edits); memo keyed on the mask-edit file too; `invalidate` covers it | todo | the caller's-sequence test (`CLAUDE.md` §7.7 #1): write a mask op through the controller writer, then read the store as a page would, and see the created cell unlinked and a track `link` to it applied |
 | E2 | A cell removed by a mask edit leaves the tracks visibly: its daughters become roots, and the store's report names it (no silent drop) | todo | |
-| E3 | Effective masks for every reader: one function the viewer, the editor and the bundle all call (a sibling of `load_mask_array`, inside the Tracking feature) | todo | test that the viewer, the editor and `write_bundle` see the same pixels for an edited frame |
+| E3 | Effective masks for every Tracking reader: one function the viewer, the editor and the bundle all call (a sibling of `load_mask_array`, inside the Tracking feature) | todo | test that the viewer, the editor and `write_bundle` see the same pixels for an edited frame |
+| E4 | The other image pages per Q5: enumerate every reader of a label image in Review (`grep -rn "load_mask_array(" review` found `review/data/cell_crop.py`, `cell_browser/worker.py`, `image_table/{_hover_mfi,controller,export,image_compose}.py`, `playground/controller.py`, `tracking/_film_load.py`; Segmentation reads masks by its own path, find it) and route each through E3, or record why not | blocked | waits on Q5 |
+| M0 | Design, then measure: how a **created** cell's row enters the row cache (§6.3, third case) so that the Parquet cache, `narrow_rows`, `cell_pool`'s row indices and the `rows_version` memo stay correct. Write the design into this row before coding; if it cannot be done without changing one of those contracts, stop and ask the user | todo | |
 | M1 | Re-measurement of created and reshaped cells through `_quantify_image_group`, with settings read from `pipeline_info.json`; runs off the UI thread | todo | test against the pipeline's own numbers: an `add` whose polygon is exactly an existing cell's mask must re-measure to that cell's pipeline row |
-| M2 | Projector of the re-measured rows onto every page (D10), `track_edited` column; registered only with the Tracking feature | todo | test: a mask `delete` removes the cell from a non-Tracking page's data (e.g. the histogram's values), through the real cache path |
+| M2 | Projector onto every page (D10): `mask_edited` column, overwritten measurements of reshaped cells, created cells per M0; registered lazily, only with the Tracking feature, with its `columns=` declaration | todo | test: a mask `delete` removes the cell from a non-Tracking page's data (e.g. the histogram's values), through the real cache path |
+| M4 | The `MaskEdit_Pass` verdict layer for removed cells: `VERDICT_LAYERS`, Cell Gating's funnel step, the *why removed* overlay's roster and a measured ink, the hover readout's phrase | todo | `tests/test_narrow_rows.py` gains the layer (its 32-cell well proves each layer excludes cells no other does); break-it: drop the `columns=` declaration and see the narrow read include an erased cell |
 | M3 | The edit is visible: pages showing edited cells say so (caption or badge); a saved edit whose raw frames are gone gives NaN with the reason, never stale or zero values (D11) | todo | |
 | C1 | No parent / no daughter compute of §6.4, with first/last exemptions, from the effective links | todo | tests: a middle-frame isolated cell is both; the first frame's cells never "no parent"; break-it: exempt the first frame shown on screen instead of the field's first |
 | C2 | Colouring in the existing viewer and the editor, theme tokens, a legend, the state in words on the cell card; colour-blind safe | todo | |
@@ -389,8 +489,10 @@ one before.
 | R3 | Decision 8a reversed: `WHY_MASK_CHANGED` and whole-track removal removed, docstrings and ARCHITECTURE rewritten; a return sent before later local edits is refused with a named reason and an offer to discard it (D13) | todo | |
 | R4 | `ReturnOffer` and the round-trip summary describe mask edits in words ("3 cells redrawn, 1 added") | todo | |
 | X1 | Removability: everything leaves with the Tracking feature; the mask-edit projector is registered only when Tracking is in the build | todo | `test_feature_removal.py`, `test_track_feature_removable.py` |
+| X3 | Every new module in the `Tracking` entry of `profiles/full.toml`; test names follow §4's convention | todo | `test_track_feature_removable.py` by profile and by deletion |
+| X4 | The Datasets tools handle `<WELL>_mask_edits.json` as they handle `<WELL>_edits.json`: `carry_track_files` copies it, `drop_track_files` deletes it, Validate & Repair's `track_findings` reports it | todo | |
 | X2 | Guards and budgets: guard family green, complexity and line budgets not raised (extract instead) | todo | |
-| W1 | ARCHITECTURE §6.2m rewritten for mask edits, effective data, colouring, the editor and the round trip; the module tables list the new modules | todo | |
+| W1 | ARCHITECTURE §6.2m rewritten for mask edits, effective data, colouring, the editor and the round trip (its file table gains the mask-edits file; *The round trip* no longer says "All-Well has no track editor of its own"; *What tracking does not do* no longer says accepting an edited mask is not done; the removable roster lists the new modules); §5.6's module table and §6.6b's layer list gain `MaskEdit_Pass` | todo | |
 | W2 | Manual: the *Cell tracking* section of `README_WellViewer.md` describes the editor, its tools and shortcuts, the colours, the preference and the changed round trip | todo | |
 | V1 | Every-page render test run with the editor reachable (`scripts/test.sh tests/test_every_page_renders.py -m ""`, about 33 minutes) | todo | |
 | V2 | A fresh-eyes review of the pushed diff (`CLAUDE.md` §7.3, *On self-review*), findings fixed or declined here | todo | |
@@ -399,7 +501,7 @@ one before.
 
 ## 8. Counts
 
-Derived from §7's rows when this file was last edited: 33 rows; 0 `done`,
-0 `doing`, 0 `blocked`, 33 `todo`. Recount from the table whenever you edit a
+Derived from §7's rows when this file was last edited: 38 rows; 0 `done`,
+0 `doing`, 1 `blocked`, 37 `todo`. Recount from the table whenever you edit a
 row; if this line and the table disagree, the table is right and this line is
 the bug.

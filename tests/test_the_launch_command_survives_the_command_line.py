@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from services import remote_commands as rc
+from services.remote_transport import AW_TRACK_PY_ARG, CommandTooLong
 from services.remote_commands import (
     UNPACK_FAILED_EXIT,
     pack_for_login_shell,
@@ -42,25 +43,33 @@ def _run_dir(i: int) -> str:
     return f"{_STAGING}/{digest[:16]}-{digest[16:32]}"
 
 
-def _the_reported_batched_launch(aliases: int = 0) -> str:
-    """The batched launch for the reporting cluster's L4 profile, with a
+#: What a tracked run adds to the pipeline's own argument list on the host: ``--track`` and its companions, and the
+#: host's interpreter as the one unquoted word `--track_python="$AW_TRACK_PY"` ``_remote_quote`` lets through (row D2).
+_TRACK_ARGS = ["--track", "greedy_nodiv", "--track_model", "general_2d", "--track_no_drift",
+               "--track_interval_min", "30", AW_TRACK_PY_ARG]
+
+
+def _the_reported_batched_launch(aliases: int = 0, track: bool = False) -> str:
+    """The composed batched launch for the reporting cluster's L4 profile, with a
     pipeline argv the length of a real Analyze run's (47 arguments) and what
     ``_BatchedRemoteProcess._start_driver`` appends to it: the auto-threshold
     switch, the suspend request, and — for every run with an empty-well blank —
     ``--background_dir`` plus one ``--background_dir_alias`` per earlier
-    attempt the journal recorded."""
+    attempt the journal recorded. With *track*, the run also carries every tracking flag and the launch guard
+    resolves the tracking interpreter (``track=True``, row D2). This is the text the run writes to ``launch.sh``."""
     run = _run_dir(0)
     argv = (["/home/zakary.singer/miniforge3/envs/allwell/bin/python"]
             + [f"--option_{i:02d}_with_a_realistic_length" for i in range(46)]
             + [f"--background_dir={run}/bg", "--no_auto_threshold", "--suspend_file", f"{run}/.aw_suspend"]
-            + [f"--background_dir_alias={_run_dir(i)}/bg" for i in range(1, aliases + 1)])
+            + [f"--background_dir_alias={_run_dir(i)}/bg" for i in range(1, aliases + 1)]
+            + (_TRACK_ARGS if track else []))
     driver = rc._batch_driver_snippet(
         run, 4, argv, heartbeat=f"{run}/.aw_heartbeat",
         suspend_request=f"{run}/.aw_suspend")
     return rc._compose_driver_cmd(
         "srun --partition=gpu-large-queue --mem=60G --gres=gpu:l4:1 "
         "--constraint=g6.4xlarge --cpus-per-task=16",
-        f"{run}/run.pid", driver)
+        f"{run}/run.pid", driver, track=track)
 
 
 #: The most earlier attempts a launch can name: the journal keeps ``REMOTE_HISTORY_MAX`` addresses, and the
@@ -78,23 +87,72 @@ def test_the_reported_launch_packs_into_a_short_single_line():
     assert unpack_login_shell_command(packed) == script
 
 
-@pytest.mark.parametrize("aliases", [0, 1, _MOST_ALIASES])
-def test_the_whole_windows_command_line_stays_under_the_limit(aliases):
+#: What the ssh line of a batched launch must stay under. The command is a fixed few hundred characters whatever the
+#: run carries; this is a bound with room, and the measured figures are in the test's docstring.
+_LAUNCH_BOUND = 1_000
+
+
+@pytest.mark.parametrize("aliases, track", [
+    (0, False), (1, False), (_MOST_ALIASES, False),
+    (0, True), (1, True), (_MOST_ALIASES, True),
+])
+def test_the_whole_windows_command_line_stays_under_the_limit(aliases, track):
     """What the limit is about: the ssh command line Windows builds (``list2cmdline``) and Git for Windows'
-    ssh.exe parses again, which cut a launch past 8,191 characters. Measured whole — ssh, its options, the host and
-    the packed command — for a run with a blank and as many earlier attempts as the journal can name, because each
-    alias is a path of incompressible hex. Measured: the packed command is 5,256 / 5,308 / 6,048 characters for
-    0 / 1 / 21 aliases, and the whole line 5,502 / 5,554 / 6,294 — about 1,100 of that the ``srun`` wrapper's
-    expected-start check and pending watchdog (``services.remote_srun_retry``). This replaced a bar of 4,096 on the packed
-    command alone, which the fixture met only because it left out the blank's flags that every blank run sends."""
+    ssh.exe parses again, which cut a launch past 8,191 characters. A batched launch is now a script written to the
+    run directory (``services.remote_launch_script``) and a short command that sources it after checking its
+    ``cksum``, so the line does not grow with the run. Each case builds the script it would write, for a run with a
+    blank, 0 / 1 / 21 earlier attempts (the most the journal can name), with and without every tracking flag and the
+    tracking guard (``track=True``), and measures the whole line: ssh, its options, the host and the command. Measured: 834
+    characters, 588 of them the command (830 and 584 in one case, a shorter checksum), in all six cases (the script is
+    20,906 to 24,591 bytes; the command holds
+    its path and its checksum, so it differs between cases by the digits' count at most). The old line was 7,294 /
+    7,350 / 8,110 untracked at 0 / 1 / 21 aliases, 7,386 / 7,438 / 8,202 with the tracking flags, and about 8,500
+    packed with the guard, past the transport's own cap of 8,000, where the launch raised ``CommandTooLong``. The
+    script goes on stdin and has no limit."""
+    from services.remote_launch_script import launch_command, launch_script_path
     from services.run_journal import REMOTE_HISTORY_MAX
 
     assert _MOST_ALIASES == REMOTE_HISTORY_MAX + 1
     ssh = [r"C:\Program Files\Git\usr\bin\ssh.exe", "-tt", "-i", r"C:\Users\zakary.singer\.ssh\allwell_ed25519",
            "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=20",
            "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=20", "hpc-login.example.org"]
-    line = subprocess.list2cmdline(ssh + [pack_for_login_shell(_the_reported_batched_launch(aliases))])
-    assert len(line) < 8191, len(line)
+    path = launch_script_path(f"{_run_dir(0)}/run.pid")
+    script = _the_reported_batched_launch(aliases, track)
+    command = launch_command(path, script)
+    line = subprocess.list2cmdline(ssh + [command])
+    assert len(line) < _LAUNCH_BOUND, len(line)
+    # It does not grow with what the script holds: the same command for a script with nothing in it, give or take
+    # the checksum's digits. A launch that put the script, or a list of the attempts, back on the line fails this.
+    bare = launch_command(path, "true")
+    assert abs(len(command) - len(bare)) <= 12, (len(command), len(bare))
+    assert len(script) > 20_000
+    # The reason for the change, kept visible: the old composition does not fit at the top of the range.
+    if track and aliases == _MOST_ALIASES:
+        with pytest.raises(CommandTooLong):
+            pack_for_login_shell(script)
+
+
+def test_the_single_shot_launch_with_tracking_still_packs_under_the_cap():
+    """The single-shot launch is still one packed command on the line (``RemoteRunner``), so it has to fit
+    ``MAX_COMMAND_LINE`` with every tracking flag and the tracking guard (``track=True``). Measured here: 6,472 packed
+    without tracking and 7,128 with it, against 8,000, for a pipeline argv of a real run's length (47 options)
+    and the upload-overlap sentinel, which is the longest shape."""
+    from services.remote_transport import MAX_COMMAND_LINE
+
+    run = _run_dir(0)
+    plain_argv = (["/home/zakary.singer/miniforge3/envs/allwell/bin/python"]
+                  + [f"--option_{i:02d}_with_a_realistic_length" for i in range(46)])
+
+    def packed(argv, track):
+        return len(pack_for_login_shell(rc._compose_remote_cmd(
+            "srun --partition=gpu-large-queue --mem=60G --gres=gpu:l4:1 --constraint=g6.4xlarge --cpus-per-task=16",
+            f"{run}/run.pid", argv, cache_hit=False, upload_sentinel=f"{run}/.aw_upload_done",
+            upload_heartbeat=f"{run}/.aw_upload_heartbeat", track=track)))
+
+    bare = packed(plain_argv, False)
+    tracked = packed(plain_argv + _TRACK_ARGS, True)
+    assert bare < tracked < MAX_COMMAND_LINE, (bare, tracked)
+    assert MAX_COMMAND_LINE - tracked > 500, "the single-shot launch has no room left for the guard to grow"
 
 
 @pytest.mark.parametrize("shell", ["sh", "bash"])

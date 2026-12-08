@@ -12,6 +12,8 @@ import pytest
 from tests.test_review_bands_are_one_row import WIDTHS, _one_row
 
 
+# The Tracking page is not in this list, and neither is Nanowells: the Traces band holds five controls and wraps to two
+# rows at 1440 px, which the design accepts (DESIGN.md section 11.11).
 @pytest.mark.parametrize("name", ["Statistics", "Spatial", "Multivariate", "Segmentation"])
 def test_the_band_is_one_row_at_the_desk(qtbot, mini_dataset, name):
     _ctx, _window, _bands, found = _one_row(qtbot, name, mini_dataset)

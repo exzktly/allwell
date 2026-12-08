@@ -58,6 +58,7 @@ from review.features.nanowell.rare_data_compute import RareParams, from_site_met
 from review.features.nanowell.rare_export_compute import report_lines
 from review.features.nanowell.rare_report_compute import RareResult, analyse
 from review.features.nanowell.renderer import Footer, render_message, render_site_rows
+from widgets.canvas import PINNED_MIN_HEIGHT, pin_min_height, release_min_height
 from review.features.nanowell.series_compute import exclusion_reason
 from review.features.nanowell.summary_compute import timepoint_phrase
 
@@ -325,8 +326,13 @@ def fit_canvas_height(ctx) -> None:
     need = needed_height(fig)
     ratio = getattr(canvas, "device_pixel_ratio", 1.0) or 1.0
     px = int(math.ceil(need * fig.dpi / ratio)) if need else 0
-    if canvas.minimumHeight() != px:
-        canvas.setMinimumHeight(px)
+    # Pinned, not set: phone layout sizes a canvas again on its switch, on a Show and when a draw changes the rows, and a
+    # plain minimum height was overwritten by the rows' share (``widgets.canvas.pin_min_height``).
+    if (canvas.property(PINNED_MIN_HEIGHT) or 0) != px:
+        if px:
+            pin_min_height(canvas, px)
+        else:
+            release_min_height(canvas)
 
 
 def after_draw(ctx, st, model) -> None:

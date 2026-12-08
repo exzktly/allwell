@@ -243,6 +243,7 @@ def open_export_style_panel(win, plot_key: str, *, show: bool = True) -> QWidget
         "heatmap":       ("_heatmap_fig",      "_heatmap_canvas",      "heatmap_figure"),
         "spatial":       ("_sp_fig",           "_sp_canvas",           "spatial_figure"),
         "nanowell":      ("_nw_fig",           "_nw_canvas",           "nanowell_figure"),
+        "tracking":      ("_tr_fig",           "_tr_canvas",           "tracking_figure"),
         "multivariate":  ("_mv_fig",           "_mv_canvas",           "multivariate_figure"),
         "response":      ("_response_fig",     "_response_canvas",     "response_figure"),
     }

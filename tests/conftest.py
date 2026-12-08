@@ -616,6 +616,16 @@ def run_refusals(monkeypatch):
 
 
 @pytest.fixture
+def tracked_dataset(tmp_path):
+    """The small tracked dataset every Review-side test of cell tracking uses (``tests/fixtures/tracked_dataset.py``).
+
+    Plain and not autouse, so it may take ``tmp_path`` (CLAUDE.md §2, rule 4).
+    """
+    from tests.fixtures.tracked_dataset import build_tracked_dataset
+    return build_tracked_dataset(tmp_path / "tracked_dataset")
+
+
+@pytest.fixture
 def mini_dataset(tmp_path):
     """Materialise the deterministic mini dataset; returns its directory."""
     from tests.fixtures.mini_dataset import build_mini_dataset
@@ -806,6 +816,53 @@ def _no_real_network_tools(monkeypatch):
         return original(self, args, *rest, **kwargs)
 
     monkeypatch.setattr(subprocess.Popen, "__init__", guarded)
+
+
+@pytest.fixture
+def launch_script_written(monkeypatch):
+    """A batched run's launch script is written without an ssh: the call records ``(pidfile, script)`` and returns
+    the path it would have written.
+
+    The tests that drive ``_BatchedRemoteProcess._launch_driver`` patch ``subprocess.Popen`` for the driver's own ssh;
+    the write that comes first (``services.remote_launch_script``) is another ssh, which must not reach the binary.
+    ``tests/test_launch_script.py`` drives the write itself, through the transport seam, and does not use this.
+    The list is the fixture's value.
+    """
+    from services import remote_launch_script, remote_process
+
+    class Written(list):
+        """``(pidfile, script)`` per write. ``install`` patches again after a test's own ``monkeypatch.undo()``.
+
+        ``commands`` is ``(path, script, command)`` per ``launch_command`` the run built: the line it then spawns."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.commands: list[tuple[str, str, str]] = []
+
+        def install(self, patcher) -> None:
+            def record(host, remote_pidfile, script):
+                self.append((remote_pidfile, script))
+                return remote_launch_script.launch_script_path(remote_pidfile)
+
+            real_command = remote_launch_script.launch_command
+
+            def command(path, script):
+                out = real_command(path, script)
+                self.commands.append((path, script, out))
+                return out
+
+            patcher.setattr(remote_process, "write_launch_script", record)
+            patcher.setattr(remote_process, "launch_command", command)
+
+    written = Written()
+    written.install(monkeypatch)
+    yield written
+    # Every script a run wrote was launched by the command made for it: a run that wrote the script and then sent
+    # the composed command some other way (the old line) built no such command.
+    for pidfile, script in written:
+        path = remote_launch_script.launch_script_path(pidfile)
+        assert (path, script) in [(p, s) for p, s, _c in written.commands], (
+            f"the script written to {path} was never launched through launch_command")
 
 
 @pytest.fixture

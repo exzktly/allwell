@@ -5,10 +5,10 @@ puts the app on a real screen — a 1640×980 desktop, a phone held upright (432
 sideways (936×432), the iPhone Duo unfolded upright (939×1335) and sideways (1335×939), where the page's
 Controls are docked beside it, and folded (699×1017) — loads a dataset that carries data for the pages it covers, visits every page
 (``tests/_page_tour.py``) and measures each for the defects a person finds by looking
-(``tests/_layout_checks.py``). Three datasets, six screens: eighteen app constructions, each in a
+(``tests/_layout_checks.py``). Four datasets, six screens: twenty-four app constructions, each in a
 process of its own (a full app's widgets are never reclaimed in-process, and nine in one process
-slowed from seconds per page to minutes per page), three at a time, about nineteen minutes in all, so
-it is a slow-lane file run on its own::
+slowed from seconds per page to minutes per page), a few at a time, about thirty-three minutes in all
+with two workers (97 tests), so it is a slow-lane file run on its own::
 
     scripts/test.sh tests/test_every_page_renders.py -m ""
 
@@ -53,6 +53,17 @@ from tests._screens import SCREENS, is_phone
 KNOWN: dict[tuple[str, str, str, str], str] = {
 }
 
+_T = "Tracking/"
+
+# Nothing is recorded as known for the Tracking page: an every-page run with a tracked dataset (row J12) found a status
+# line without the page's inset, a Table whose headers and Search placeholder were wider than their widgets, a Lineage
+# colour-bar title past the figure's edge, Divisions, Motility and Traces figures laid out for a width a phone does not
+# have, and on the unfolded Duo a Controls sheet that scrolled sideways, thumbnails under the touch floor and a Time axis
+# choice clipped. Each was fixed in the Tracking page, with a test in ``tests/test_tracking_fits_a_phone.py`` that fails
+# without the fix. The Traces band, two rows at the 916 px the desk's window gives it, is one row now: its Time axis choice
+# reads *Real time* and *Since birth*, the full wording in its tooltip (the user's decision: a narrower control, nothing
+# collapsed). What the run still finds is the Image Browser's empty states in ``EMPTY``, which belong to other pages.
+
 #: ``(page, check)`` -> why the page does not follow the check yet, for the design language's measured checks
 #: (``tests._layout_checks.DESIGN_CHECKS``). Held across every dataset and screen, because a page that breaks a rule
 #: of the language breaks it wherever it is drawn. Only shrinks: ``test_the_design_pending_findings_still_fire``
@@ -67,6 +78,10 @@ _NO_NANOWELLS = "the dataset has no nanowell record, so the Nanowells pages show
 _NANOWELL_PAGES = ("Distribution", "Array", "Trajectories", "Position", "Extremes", "Identity", "Statistics")
 _NO_SMFISH = "the dataset carries no smFISH spot counts ('No smFISH data was generated during the processing pipeline.')"
 _NO_IMAGES = "the dataset folder holds no images, so there is nothing for the Image Browser to generate from"
+_NO_TRACKED_IMAGES = ("the tracked dataset writes only the frames the Tracking viewer reads, and the Image Browser finds nothing "
+                      "there to generate its table or cells from, so it shows its empty state (measured, not traced)")
+_NO_TRACKS = "the dataset has no tracks, so the page shows its empty state"
+_TRACKING_PAGES = tuple(f"Tracking/{view}" for view in ("Traces", "Lineage", "Divisions", "Motility", "Table"))
 
 #: ``(dataset, screen family)`` -> the pages that are still on an empty state with that dataset, and why
 #: they cannot be filled. ``screen family`` is ``"desk"`` or ``"phone"``.
@@ -75,10 +90,15 @@ EMPTY: dict[tuple[str, str], dict[str, str]] = {
     for family in ("desk", "phone")
     for kind, pages in (
         ("mini", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES},
-                  "Image Browser/Image Table": _NO_IMAGES, "Image Browser/Cell Browser": _NO_IMAGES}),
+                  "Image Browser/Image Table": _NO_IMAGES, "Image Browser/Cell Browser": _NO_IMAGES,
+                  **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("nanowell", {"smFISH": _NO_SMFISH,
-                      "Image Browser/Image Table": _NO_IMAGES, "Image Browser/Cell Browser": _NO_IMAGES}),
-        ("images", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH}),
+                      "Image Browser/Image Table": _NO_IMAGES, "Image Browser/Cell Browser": _NO_IMAGES,
+                      **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
+        ("images", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
+                    **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
+        ("tracked", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
+                     "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES}),
     )
 }
 

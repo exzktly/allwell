@@ -77,7 +77,7 @@ def _harness(tmp_path, monkeypatch, *, earlier=(), force=False, nanowell=False):
                                    remote_pidfile=str(run_dir / "run.pid")),
         host=types.SimpleNamespace(remote_staging_dir=str(remote_root), compute_launcher="srun --time=1:00:00", launch_command="srun --time=1:00:00",
                                    remote_scratch_dir="", ssh_argv=lambda **kw: ["ssh", "h"]),
-        env_selector=("name", "allwell"),
+        env_selector=("name", "allwell"), track_requested=False,
         _build_remote_argv=lambda *a, **k: ["python", "pm.py"],
         _sweep_orphaned_allocation=lambda *a, **k: None,
         _claim_run_dirs=lambda *a, **k: "",
@@ -311,7 +311,7 @@ def test_the_restart_says_why_a_well_the_journal_expected_is_redone(tmp_path, mo
     assert "A02" not in log.split("finished on the remote, but")[1].split("\n")[0], "A02's output IS there"
 
 
-def test_an_attempt_recorded_by_an_earlier_build_is_found(tmp_path, monkeypatch):
+def test_an_attempt_recorded_by_an_earlier_build_is_found(tmp_path, monkeypatch, launch_script_written):
     """9.12.5 recorded its address under the older argv digest, which also hashed execution knobs such as
     ``--workers``. A restart on the current build must still find that attempt's uploads — through the real
     journal, not a stubbed lookup."""
@@ -326,6 +326,7 @@ def test_an_attempt_recorded_by_an_earlier_build_is_found(tmp_path, monkeypatch)
     old = tmp_path / "remote" / "runs" / "run-old"
     p, plate, run_dir, sent, _, _ = _harness(tmp_path, monkeypatch)
     monkeypatch.undo()                                  # the real stored_remote_addresses, not the stub
+    launch_script_written.install(monkeypatch)
     monkeypatch.setattr(J, "index_path", lambda: tmp_path / "idx.json")
     out = p._local_output_dir
     J.open_run(out, spec={}, mode="remote-batched", input_dir=str(plate), argv=argv)
@@ -588,12 +589,11 @@ def test_the_node_is_requested_before_the_empty_well_blank_uploads(tmp_path, mon
     assert order.index("node requested") < order.index("upload bg") < order.index("upload b1"), order
 
 
-def test_the_driver_is_told_where_earlier_attempts_kept_the_blank(tmp_path, monkeypatch):
+def test_the_driver_is_told_where_earlier_attempts_kept_the_blank(tmp_path, monkeypatch, launch_script_written):
     """The blank's path is part of the settings digest, and it moves with the run directory. Unless the pipeline
     is told the earlier attempts' paths it reads their part-way checkpoints as another configuration's and prunes
     them — the reported restart that began a 25%-done well again."""
     import tests.test_a_batched_restart_reuses_the_remote as here
-    from services.remote_commands import unpack_login_shell_command
 
     monkeypatch.setattr(here, "WELLS", ["A01", "A02", "H12"])
     p, plate, run_dir, sent, _, _ = _harness(tmp_path, monkeypatch)
@@ -612,7 +612,7 @@ def test_the_driver_is_told_where_earlier_attempts_kept_the_blank(tmp_path, monk
     worker.join(timeout=30)
 
     assert p._returncode == 0, p._logged
-    script = unpack_login_shell_command(launched[0][-1])
+    script = launch_script_written[0][1]
     assert f"--background_dir_alias={old}/bg" in script, "the earlier attempt's blank path was not passed"
     assert f"--background_dir_alias={run_dir}/bg" not in script, "this run's own path is not an alias"
 
@@ -662,7 +662,8 @@ def test_a_well_the_remote_left_part_way_is_run_again_not_adopted(tmp_path, monk
 # ── the incident: a Resume that forces a well must still find the attempt it resumes (tracker F2) ──────────────
 
 @pytest.mark.parametrize("recorded_by", ["this build", "the build before"])
-def test_a_resume_that_forces_a_well_takes_over_the_attempt_it_resumes(tmp_path, monkeypatch, recorded_by):
+def test_a_resume_that_forces_a_well_takes_over_the_attempt_it_resumes(tmp_path, monkeypatch, recorded_by,
+                                                                        launch_script_written):
     """Incident 1's shape. The first attempt finished batches 1 and 2 on the remote (A01–A04, sealed, not yet
     downloaded when the run stopped), uploaded batch 3 (A05, A06) to its ``b3`` and stopped. The Resume names A04
     in ``--force_wells`` — the user's Force wells, or the runner's own ``nanowell_forced`` for a well with partial
@@ -677,6 +678,7 @@ def test_a_resume_that_forces_a_well_takes_over_the_attempt_it_resumes(tmp_path,
     old = tmp_path / "remote" / "runs" / "run-old"
     p, plate, run_dir, sent, observed, _ = _harness(tmp_path, monkeypatch)
     monkeypatch.undo()                                  # the real stored_remote_addresses, not the stub
+    launch_script_written.install(monkeypatch)
     monkeypatch.setattr(J, "index_path", lambda: tmp_path / "idx.json")
     out = p._local_output_dir
     first = ["python", "process_microscopy.py", "--input_dir", str(plate), "--output_dir", str(out),
@@ -734,12 +736,13 @@ def test_the_journal_keeps_every_attempt_that_shared_an_output_directory(tmp_pat
         f"its staged archives, its held wells and its blank's path are lost: {attempts}")
 
 
-def test_a_resume_takes_the_staged_batches_of_an_intermediate_attempt(tmp_path, monkeypatch):
+def test_a_resume_takes_the_staged_batches_of_an_intermediate_attempt(tmp_path, monkeypatch, launch_script_written):
     """Attempt 2 staged batch 2 in its own ``b2`` and stopped; attempt 3 is this run. Its archives are on the remote,
     and the journal is the only record of where."""
     out, root = _three_attempts(tmp_path, monkeypatch)
     p, plate, run_dir, sent, observed, _ = _harness(tmp_path, monkeypatch)
     monkeypatch.undo()
+    launch_script_written.install(monkeypatch)
     from services import run_journal as J
 
     monkeypatch.setattr(J, "index_path", lambda: tmp_path / "idx.json")
@@ -818,3 +821,6 @@ def test_an_adopted_nanowell_well_brings_its_cell_masks(tmp_path, monkeypatch):
     assert (run_dir / "out" / "nanowells" / "A01_masks.npz").read_bytes() == b"masks"
     assert (run_dir / "out" / "nanowells" / "A01_located.npz").read_bytes() == b"located"
     assert not (run_dir / "out" / "nanowells" / "A02_masks.npz").exists()
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

@@ -31,6 +31,10 @@ import re
 # else is a token this parser is not entitled to read.
 _WELL_RE = re.compile(r"([A-Ha-h])([0-9]{1,2})")
 
+#: A well label as a regex fragment, upper-case row and one or two ASCII digits, for code that finds a label in a line
+#: of text (``services.remote_fetch._WELL_IN_MESSAGE``): written once here so it cannot drift from ``_WELL_RE``.
+WELL_LABEL_PATTERN = r"[A-H][0-9]{1,2}"
+
 
 def canonical_well_label(token: str) -> str | None:
     """Return the canonical zero-padded uppercase form (e.g. ``"B03"``)

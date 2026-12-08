@@ -22,6 +22,7 @@ from dataclasses import replace
 import pytest
 
 from services.remote_commands import unpack_login_shell_command
+from services.remote_launch_script import launch_command, launch_script_path
 from services.remote_config import RemoteHost, _format_block, get_remote, write_remote
 from services.remote_srun_retry import with_exclusive
 
@@ -96,7 +97,7 @@ def test_the_scheduler_test_asks_for_the_node_a_run_would(monkeypatch):
     assert "--exclusive" not in script
 
 
-def test_the_batched_driver_asks_for_the_node_to_itself(tmp_path, monkeypatch):
+def test_the_batched_driver_asks_for_the_node_to_itself(tmp_path, monkeypatch, launch_script_written):
     """A batched run holds one allocation for every batch; it is launched from
     its own site (``_BatchedRemoteProcess``), not the single-launch one."""
     from tests.test_batch_driver import _batched, _FakeProc, _stub_runner
@@ -116,7 +117,10 @@ def test_the_batched_driver_asks_for_the_node_to_itself(tmp_path, monkeypatch):
     worker.join(timeout=20)
 
     assert not worker.is_alive() and len(spawns) == 1
-    script = unpack_login_shell_command(spawns[0][-1])
+    # The composed launch is in the script written to the run directory; the ssh runs the short command that sources it.
+    [(pidfile, script)] = launch_script_written
+    assert spawns[0][-1] == launch_command(launch_script_path(pidfile), script), (
+        "the line sent is not the fixed command that sources the script that was written")
     assert "srun --exclusive --partition=gpu" in script
 
 
@@ -138,3 +142,6 @@ def test_the_dialog_checkbox_is_unticked_by_default_and_ticking_it_is_saved(qtbo
     reopened = ard.RemoteFormDialog(None, host=host)
     qtbot.addWidget(reopened)
     assert reopened._exclusive_cb.isChecked(), "a ticked remote reopened unticked"
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

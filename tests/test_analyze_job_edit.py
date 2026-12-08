@@ -120,7 +120,18 @@ _OPTS = {
     "nanowell_empty_well": "H12",              # the same
     "nanowell_fluor_background": "empty_well",  # the same
     "nanowell_registration_from": "/data/plate6/out",
+    # Tracking, with each value away from the form's default. ``track`` is blank because this spec is a nanowell run
+    # (which is never tracked); a tracked spec is held in tests/test_tracking_analyze_form.py.
+    "track": "",
+    "track_model": "ctc",
+    "track_no_drift": True,
+    "track_interval_min": "20",
 }
+
+# A build without the Tracking feature has a form with no tracking options (row J14).
+from tests._track_build import keep  # noqa: E402
+
+_OPTS = keep(_OPTS, tracking=lambda key: key.startswith("track"))
 
 # ``cleanup_remote`` / ``dry_run_cleanup`` are remote-only settings: nothing
 # reads either on a local run, because ``PipelineRunner`` passes them only down
@@ -215,7 +226,10 @@ def test_the_fixture_is_all_non_default(tab):
                  "flatfield", "background", "background_well", "background_well_map",
                  # Off whenever force is on: one choice of three (see _OPTS), so it cannot differ from the
                  # default in the same fixture as force; test_fill_in_what_is_missing_round_trips covers it.
-                 "incremental"}
+                 "incremental",
+                 # A nanowell run is never tracked, so this spec's mode is blank; tests/test_tracking_analyze_form.py
+                 # round-trips a tracked remote spec.
+                 "track"}
     default = tab.collect_spec()["opts"]
     same = [k for k, v in _OPTS.items() if k not in constants and default.get(k) == v]
     assert not same, f"these fixture values match the form default, so they test nothing: {same}"

@@ -31,6 +31,13 @@ from datasets.core.dataset_paths import dataset_wells, split_stem_well
 from datasets.core.inclusion_carry import InclusionSource, carry_inclusion
 from datasets.core.nanowell_anchors_carry import AnchorSource, carry_anchors
 from datasets.core.nanowell_tables import carry_nanowell_tables
+from datasets.core.track_files import (
+    carry_track_files,
+    orphan_track_wells,
+    renamed_exchange_wells,
+    tracking_block_of,
+    with_tracking_block,
+)
 from util.csv_gz import csv_stem, is_gz_csv_name, open_csv_text
 from datasets.core.containers import (
     FILENAME_COLUMN,
@@ -383,6 +390,57 @@ def _verify(plan: PlateMergePlan, row_counts: dict[str, int], mismatches: dict[s
         )
 
 
+def tracking_merge_note(carried: list[tuple[str, dict | None]]) -> str:
+    """The one sentence on the merged plate's ``tracking`` block, from the plates whose tracks were carried.
+
+    *carried* is ``(label, block)`` in plate order for each plate that carried a tracked well, the block ``None``
+    when its sidecar had none. The merge keeps the first block there is (:func:`_carry_plate_tracks`).
+    """
+    blocks = [(label, block) for label, block in carried if block is not None]
+    if not blocks:
+        return ""
+    kept_label, kept = blocks[0]
+    others = blocks[1:]
+    if not others:
+        return f"The merged plate's tracking settings are {kept_label}'s."
+    differing = [label for label, block in others if block != kept]
+    if not differing:
+        return "Both plates were tracked with the same settings; the merged plate records them."
+    return (f"The plates were tracked with different settings. The merged plate records {kept_label}'s; the tracks "
+            f"of {', '.join(differing)} keep their own settings in their records.")
+
+
+def _carry_plate_tracks(plan: PlateMergePlan, emit) -> dict | None:
+    """Carry each plate's cell tracks with their wells, renamed as the wells are; the ``tracking`` block to keep.
+
+    The digests still match after a rename because member names are not hashed. An exchange archive names its well
+    in its metadata, so it stays behind for a renamed well and the log says so once for the plate. The output's
+    ``tracking`` block is the first plate's, in plate order, that had a tracked well carried and a block; none when
+    neither did. The log says which plate's it kept, and when the other plate was tracked with different settings
+    (:func:`tracking_merge_note`): that plate's own tracks keep the settings in their records.
+    """
+    carried_blocks: list[tuple[str, dict | None]] = []
+    for label, source, well_map in (
+            ("dataset 1", plan.ds1, {well: well for well in dataset_wells(plan.ds1)}),
+            ("dataset 2", plan.ds2, {well: plan.well_map.get(well, well) for well in dataset_wells(plan.ds2)})):
+        orphans = orphan_track_wells(source.out_dir, well_map)
+        if orphans:
+            emit(f"Track files for {len(orphans)} well(s) that {label} does not hold were not carried: "
+                 f"{', '.join(orphans)}.")
+        carried = carry_track_files(source.out_dir, plan.dest.out_dir, well_map)
+        if carried:
+            emit(f"Carried cell tracks for {len(carried)} well(s).")
+            carried_blocks.append((label, tracking_block_of(source.out_dir)))
+        left = renamed_exchange_wells(source.out_dir, well_map)
+        if left:
+            emit(f"The exchange files of {len(left)} renamed well(s) were not carried; "
+                 "their tracks are kept, and the exchange file can be made again by running the well with Track cells.")
+    note = tracking_merge_note(carried_blocks)
+    if note:
+        emit(note)
+    return next((block for _, block in carried_blocks if block is not None), None)
+
+
 def execute_plan(
     plan: PlateMergePlan,
     log: Callable[[str], None] | None = None,
@@ -518,6 +576,7 @@ def execute_plan(
     if nanowell_rows:
         emit(f"Carried the nanowell tables of {len(nanowell_rows)} well(s) "
              f"({sum(nanowell_rows.values()):,} site rows).")
+    tracking_block = _carry_plate_tracks(plan, emit)
     if acquisition is not None:
         validation = validate_against_archives(
             plan.dest.root, acquisition, schema=":".join(plan.schema.fields), sep=plan.schema.sep)
@@ -531,7 +590,8 @@ def execute_plan(
     except ValueError as exc:
         raise MergePlatesError(str(exc)) from exc
 
-    write_json_atomic(plan.dest.out_dir / "pipeline_info.json", plan.merged_info)
+    write_json_atomic(plan.dest.out_dir / "pipeline_info.json",
+                      with_tracking_block(plan.merged_info, tracking_block))
     marker_path.unlink(missing_ok=True)
     emit("Wrote merged pipeline_info.json.")
     record_derivation(plan.dest, tool="merge_plates", sources=(plan.ds1, plan.ds2),

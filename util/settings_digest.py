@@ -198,6 +198,16 @@ NOT_KEYED_ON: dict[str, str] = {
                               "background_dir (a carried copy is not keyed), never keyed itself",
     "background_dir_alias":  "earlier paths of the same blank; it only widens "
                              "which recorded digests count as these settings",
+    # Tracking runs after a well is measured and changes no measurement, so none of its options is a key: keying on
+    # one would segment a plate again to change how its cells are linked (decision 12).
+    "track":                 "how cells are linked changes no measurement; keying on it would segment a plate "
+                             "again to change its linking",
+    "track_model":           "how cells are linked changes no measurement; keying on it would segment a plate "
+                             "again to change its linking",
+    "track_no_drift":        "how cells are linked changes no measurement; keying on it would segment a plate "
+                             "again to change its linking",
+    "track_interval_min":    "a label for durations; changes no measurement",
+    "track_python":          "the host's own interpreter path",
     # Execution and machine. The digest must be identical for the same plate
     # computed locally and on a worker host.
     "workers":               "how many wells run at once",

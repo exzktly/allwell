@@ -316,3 +316,23 @@ def test_the_entitlement_roster_names_only_live_sites():
     stale = sorted(_ENTITLED_TO_BLACK - live)
     assert not stale, (
         f"these entitlements no longer describe an uncoloured artist: {stale}")
+
+
+def test_a_nanowells_figure_legend_s_entries_and_title_are_repainted_for_the_capture(card):
+    """The Nanowells value key is a ``fig.legend`` whose entries and title are tagged ink; the capture's repaint has to
+    walk the title as well as the entries, or a "Dose:" title stays the screen's near-white on white paper."""
+    from review.core.plot_style import tokens_for
+    from review.features.nanowell import renderer
+    from review.features.nanowell.decorate_compute import Decoration
+
+    ax = card.figure.add_subplot(111)
+    renderer._value_key(card.figure, Decoration(legend=(("0 nM", "#4C9AFF"), ("10 nM", "#FF5630")), colour_name="Dose"))
+    (legend,) = card.figure.legends
+    muted_screen, muted_publication = tokens_for(ax)[2], None
+    assert legend.get_title().get_text() == "Dose:"
+    assert {t.get_color() for t in (*legend.get_texts(), legend.get_title())} == {muted_screen}
+    with card._publication_capture():
+        muted_publication = tokens_for(ax)[2]
+        assert muted_publication != muted_screen
+        assert {t.get_color() for t in (*legend.get_texts(), legend.get_title())} == {muted_publication}
+    assert legend.get_title().get_color() == muted_screen

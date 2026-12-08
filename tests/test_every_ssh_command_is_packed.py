@@ -21,6 +21,17 @@ EXEMPT = {
 }
 
 
+#: Functions whose return value is a packed command, by name, each with the reason. Naming one is not an exemption of a
+#: file: the first is the packer itself; the second returns ``pack_for_login_shell(...)`` of a fixed few lines and is
+#: held to that by the liveness test below.
+PACKERS = {
+    "pack_for_login_shell": "the packer itself",
+    "launch_command":
+        "A batched launch's short fixed command (``services/remote_launch_script.py``): it returns "
+        "``pack_for_login_shell(...)`` of the lines that source the run directory's ``launch.sh``.",
+}
+
+
 def _name(call) -> str:
     return getattr(call.func, "id", getattr(call.func, "attr", ""))
 
@@ -49,7 +60,7 @@ def test_every_command_sent_after_ssh_argv_is_packed_or_a_grouped_script():
         if [getattr(e, "value", None) for e in elts] == ["bash", "-s"]:
             if "guard_script" not in {_name(c) for c in ast.walk(fn) if isinstance(c, ast.Call)}:
                 bad.append(f"{site}: sends bash -s without guard_script")
-        elif not (len(elts) == 1 and isinstance(elts[0], ast.Call) and _name(elts[0]) == "pack_for_login_shell"):
+        elif not (len(elts) == 1 and isinstance(elts[0], ast.Call) and _name(elts[0]) in PACKERS):
             bad.append(f"{site}: sends an unpacked command line")
     assert not bad, "\n".join(bad)
 
@@ -58,3 +69,16 @@ def test_the_scan_sees_the_call_sites_and_every_exemption_is_one():
     sites = {site for site, _l, _f in _sites()}
     assert len(sites) >= 10
     assert set(EXEMPT) <= sites, set(EXEMPT) - sites                 # an exemption that names no site is stale
+
+
+def test_every_named_packer_returns_a_packed_command():
+    """``launch_command`` is trusted by name above; this is what keeps the name honest: each function in
+    ``PACKERS`` other than the packer itself returns a ``pack_for_login_shell(...)`` call."""
+    found = {}
+    for source in python_sources():
+        for fn in ast.walk(parse_source(source)):
+            if isinstance(fn, ast.FunctionDef) and fn.name in PACKERS and fn.name != "pack_for_login_shell":
+                returns = [r.value for r in ast.walk(fn) if isinstance(r, ast.Return)]
+                found[fn.name] = bool(returns) and all(
+                    isinstance(v, ast.Call) and _name(v) == "pack_for_login_shell" for v in returns)
+    assert found == {"launch_command": True}, found

@@ -247,6 +247,15 @@ class _Remote:
 
         def launched(argv):
             script = unpack_login_shell_command(argv[-1])
+            # A batched launch is a short command that sources the script written to the run directory. The command
+            # is read here (the path and the checksum it names) and the file it names is read from the fake remote,
+            # which `FakeRemote` really wrote by the transport's stdin path; the command is not run, since the script
+            # would start the job. `tests/test_launch_script.py` runs the command in bash.
+            sourced = re.search(r'-r (\S+) \] && \[ "\$\(cksum < \S+\)" = "(\d+ \d+)"', script)
+            if sourced is not None:
+                from services.remote_launch_script import cksum
+                script = self.fake.path(sourced.group(1).replace('"$HOME"', "~")).read_text()
+                assert cksum(script.encode("utf-8")) == sourced.group(2), "the file is not the one the command names"
             self.events.append(("launch", script))
             # After the PATH lookup a launch may start with (``remote_commands._program_on_path``).
             match = re.search(r'echo \$\$ > "\$HOME"(\S+?);', script)

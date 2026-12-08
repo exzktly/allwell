@@ -55,6 +55,41 @@ from pathlib import Path
 from util.well_token import canonical_well_label
 
 
+def tracking_skip_note(n: int, tracked: bool) -> str:
+    """What a tracked run says of the *n* wells it will not send: they are finished here, so the pipeline never runs
+    them and the tracking step, which follows a well's analysis, never sees them. ``""`` when there is nothing to say:
+    no such well, or a run that does not track."""
+    if n < 1 or not tracked:
+        return ""
+    return (f"[remote] Tracking: these {n} well(s) are already analysed and will not be tracked. To track them, "
+            f"choose Redo it under If a well already has output, or name them under Force these wells.")
+
+
+def untracked_finished_wells(output_dir: Path, finished: Iterable[str], pipeline_argv: Sequence[str]) -> list[str]:
+    """The *finished* wells a tracked run will leave untracked: in the run's scope (the wells ``--only_wells`` names,
+    or every well without it) and with no tracking record in ``<output_dir>/tracks/``.
+
+    A finished well that already has its record was tracked by an earlier run and is not "not tracked"; one outside
+    ``--only_wells`` is not part of this run at all. Wells are compared by canonical label, so a record written under
+    ``A1`` answers for ``A01``.
+    """
+    scope: set[str] | None = None
+    argv = [str(a) for a in pipeline_argv]
+    if "--only_wells" in argv:
+        scope = set()
+        for value in argv[argv.index("--only_wells") + 1:]:
+            if value.startswith("--"):
+                break
+            scope.add(canonical_well_label(value) or value)
+    tracked: set[str] = set()
+    tracks = Path(output_dir) / "tracks"
+    if tracks.is_dir():
+        for record in tracks.glob("*_record.json"):
+            stem = record.name.removesuffix("_record.json")
+            tracked.add(canonical_well_label(stem) or stem)
+    return [w for w in finished if (scope is None or w in scope) and w not in tracked]
+
+
 def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterable[str], *,
                   extras: Sequence[str] = (), keep: Iterable[str] = ()) -> list[str]:
     """The *wells* (canonical labels, in the order given) finished in *output_dir* under the run *pipeline_argv*
@@ -169,9 +204,12 @@ def nanowell_forced(output_dir: Path, pipeline_argv: Sequence[str], sent: Iterab
     whether output exists under these settings, so an earlier attempt's partial tables in the directory this run is
     given could otherwise be kept and fetched back as current.
 
-    Only a nanowell run: any other run that resumes is made incremental, which never comes here, and a forced well
-    changes the argv the run's address is derived from, so forcing every re-sent well would cost a plain re-run the
-    full cache hit (the host holding every well already) it is entitled to. ``[]`` under ``--force``."""
+    Only a nanowell run. A plain run that resumes is made incremental, which never comes here. A tracked run is
+    not made incremental either (``analyze.run_spec._tracked_remote_resume_by_well``, and the runner refuses it
+    beside ``--incremental``): it also resumes by whole wells, but the host's own skip needs a well's seal, which a
+    part-way well lacks, so the well is analysed again without being forced. A forced well changes the argv the
+    run's address is derived from, so forcing every re-sent well would cost a plain re-run the full cache hit (the
+    host holding every well already) it is entitled to. ``[]`` under ``--force``."""
     from pipeline.cli_args import build_parser
     from util.csv_gz import existing_csv
 

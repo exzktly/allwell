@@ -262,3 +262,21 @@ def test_bootstrap_preflight_uses_the_runner_manifest():
     from services.remote_bootstrap import _required_files
 
     assert tuple(_required_files()) == tuple(_REQUIRED_REMOTE_FILES)
+
+
+def test_the_tracking_modules_are_sent():
+    """The tracking step runs on the host, so the modules it imports travel with the pipeline.
+
+    Each name is literal on purpose: a module renamed or dropped from the manifest must fail here by name,
+    not only through the completeness guard above. A name is added in the commit that creates its file.
+    """
+    from services.remote_runner import _REQUIRED_REMOTE_FILES
+
+    manifest = set(_REQUIRED_REMOTE_FILES)
+    expected = {
+        "pipeline/track_tables.py",
+        "pipeline/tracking.py",
+        "pipeline/tracking_launch.py",
+        "pipeline/file_lock.py",
+    }
+    assert expected <= manifest, sorted(expected - manifest)

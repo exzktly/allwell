@@ -108,6 +108,9 @@ def tokens_for(ax) -> tuple:
         return theme.CPub.bg, theme.Colors.text_primary, theme.CPub.text, theme.CPub.grid, theme.CPub.spine
 
 
+#: The Properties ▸ Line width preference's default, in points; a renderer's ``_aw_line_weight`` is relative to it.
+DEFAULT_LINE_WIDTH = 1.8
+
 # Re-exported so a renderer takes its ink and its "this is ink" marker from one
 # import. ``follows_theme`` lives in ``widgets`` because the repaint that honours
 # it is ``PlotCard.setPlotTheme``'s, and ``widgets`` carries no app coupling.
@@ -310,7 +313,7 @@ DEFAULT_EXPORT_STYLE_PREFS = {
     "legend_font_size": 12,
     "legend_loc": "best",
     "group_label_size": 8,
-    "line_width": 1.8,
+    "line_width": DEFAULT_LINE_WIDTH,
     "line_style": "-",
     "marker_size": 5.0,
     "marker_style": "o",
@@ -853,6 +856,7 @@ _FIG_PREF_KEY_MAP = (
     ("_distribution_fig", "distribution"),
     ("_sp_fig", "spatial"),
     ("_nw_fig", "nanowell"),
+    ("_tr_fig", "tracking"),
     ("_nw_detail_fig", "nanowell_detail"),
     ("_nw_strip_fig", "nanowell_crops"),
     ("_nw_popout_fig", "nanowell_crops_popout"),
@@ -1297,7 +1301,7 @@ class _MarkPrefs:
 
     @property
     def line_width(self) -> float:
-        return float(self._prefs.get("line_width", 1.8))
+        return float(self._prefs.get("line_width", DEFAULT_LINE_WIDTH))
 
     @property
     def marker_size(self) -> float:
@@ -1570,6 +1574,12 @@ def _style_axis_typography(ax, idx: int, axis_prefs: _AxisPrefs) -> str:
         tick.set_color(muted_fg)
         tick.set_fontfamily(fam)
         tick.set_fontsize(tick_sz)
+    # Tick labels a renderer gave a colour of their own for each theme (a group's name under its column) keep it.
+    from widgets.plot_card import paired_ticklabel_colours
+
+    for axis, colour in paired_ticklabel_colours(
+            ax, "publication" if str(_bg).lower() == theme.CPub.bg.lower() else "screen").items():
+        ax.tick_params(axis=axis, labelcolor=colour)
 
     ax.xaxis.label.set_fontfamily(fam)
     ax.yaxis.label.set_fontfamily(fam)
@@ -1696,7 +1706,10 @@ def _drawn_without_marker(ln) -> bool:
 
 def _style_one_line(ln, marks: _MarkPrefs) -> None:
     curve = _drawn_without_marker(ln)
-    ln.set_linewidth(marks.line_width)
+    # ``_aw_line_weight``: a line of a hierarchy of widths (a single track, a well's mean, a group's mean) is given
+    # the preference in proportion to its weight, ``1.0`` being the width the preference has by default, so
+    # Line width scales the hierarchy and does not flatten it into one width.
+    ln.set_linewidth(marks.line_width * getattr(ln, "_aw_line_weight", 1.0))
     ln.set_markersize(marks.marker_size)
     ln.set_markeredgewidth(marks.marker_edge_width)
     # ``"keep"`` lets a tab opt out of overriding the renderer's own
@@ -2534,6 +2547,13 @@ def layout_engine_is_the_phone_s() -> bool:
     return bool(phone_layout.is_on())
 
 
+#: A figure attribute a renderer sets when it lays its panels out itself, in inches, across more than one grid (the
+#: Tracking page's Motility figure: a row of column panels over a grid of path panels): the phone's constrained layout
+#: solves each grid on its own and put one over the other, so such a figure keeps its places and ``margin_fit`` makes the
+#: room its text hangs out of, as it does for a divider's.
+OWN_LAYOUT = "_aw_own_layout"
+
+
 def _apply_layout_engine(fig, prefs: dict) -> None:
     if layout_engine_is_the_phone_s():
         # Phone layout draws plot text at true phone sizes (a larger DPI,
@@ -2555,7 +2575,7 @@ def _apply_layout_engine(fig, prefs: dict) -> None:
             _fit_labels_to_phone(fig)
         except Exception:
             swallowed()  # an unmeasurable label keeps its one line
-        if margin_fit.divider_placed(fig):
+        if margin_fit.divider_placed(fig) or getattr(fig, OWN_LAYOUT, False):
             # A divider places these axes and ignores the engine, so constrained
             # layout would only move the ones it can reach; ``margin_fit`` makes
             # the room the divider's colour bar needs instead.

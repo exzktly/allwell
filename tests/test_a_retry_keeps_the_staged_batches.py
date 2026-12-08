@@ -18,6 +18,8 @@ already match). The remote shell commands themselves run for real, under
 
 from __future__ import annotations
 
+import pytest
+
 import os
 import shutil
 import subprocess
@@ -72,7 +74,7 @@ def _remote(p, proc, remote_root: Path, sent: list[str]):
             remote_staging_dir=str(remote_root),
             compute_launcher="srun --time=1:00:00", launch_command="srun --time=1:00:00",
             remote_scratch_dir="", ssh_argv=lambda **kw: ["ssh", "h"]),
-        env_selector=("name", "allwell"),
+        env_selector=("name", "allwell"), track_requested=False,
         _build_remote_argv=lambda *a, **k: ["python", "pm.py"],
         _sweep_orphaned_allocation=lambda *a, **k: None,
         _claim_run_dirs=lambda *a, **k: "",
@@ -190,3 +192,6 @@ def test_a_prune_that_fails_falls_back_to_clearing_the_directory(tmp_path):
 
     assert calls[-1] == ["rm", "-rf", "/r/runs/run-test/b1"]
     assert not logged, "nothing was found, so nothing may be reported as reused"
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

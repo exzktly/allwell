@@ -36,6 +36,8 @@ _RM_SHELL = re.compile(r"(?<![\w./-])rm\s+(?:-[A-Za-z-]*\s+)*-[A-Za-z]*[rR]|-exe
 
 #: (file, site) -> why this recursive delete is not through the layer. ``site`` is the enclosing function's qualified
 #: name, or the module-level name a string is assigned to. Keep each reason to what makes the site safe without it.
+from tests._track_build import keep  # noqa: E402
+
 EXEMPT: dict[tuple[str, str], str] = {
     # ── remote ────────────────────────────────────────────────────────────────────────────────────────────────────
     ("services/remote_commands.py", "_batch_driver_snippet"):
@@ -72,6 +74,13 @@ EXEMPT: dict[tuple[str, str], str] = {
         "names itself (tests/test_deletes_keep_to_what_the_app_made.py)",
     ("pipeline/stardist_cache.py", "_stardist_download_lock"):
         "the fixed-name lock directory this function made with os.mkdir; shutil.rmtree refuses a link there",
+    ("review/features/tracking/_motile_launcher.py", "_write_graph"):
+        "the Motile Tracker launcher's own `work/` folder, a fixed name inside the bundle folder the app wrote and "
+        "passed it; the launcher runs in Motile Tracker's Python, which cannot import util.safe_delete",
+    ("review/features/tracking/_motile_launcher.py", "_send_back"):
+        "the launcher's own `returned/` folder, a fixed name inside the bundle folder the app wrote and passed it, "
+        "cleared before a new export; the launcher runs in Motile Tracker's Python, which cannot import "
+        "util.safe_delete",
     ("review/data/cell_pool.py", "_release"):
         "the spill directory this pool made with tempfile.mkdtemp, removed by the pool's own finalizer",
     ("review/features/batch_export/_destinations.py", "DestinationSpool.discard"):
@@ -101,6 +110,8 @@ EXEMPT: dict[tuple[str, str], str] = {
         "removes the folder only when every file in it is one the caller archived (nothing left over); "
         "tests/test_no_unarchived_delete.py holds who may call it",
 }
+
+EXEMPT = keep(EXEMPT, tracking=lambda site: site[0].startswith("review/features/tracking/"))   # row J14
 
 
 def _docstring_ids(tree: ast.AST) -> set[int]:

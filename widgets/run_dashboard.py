@@ -71,15 +71,19 @@ _XFER_DOWN = "down"
 # "threshold" must not imply "download" (that made the Download count hit N/N
 # before any file was fetched).
 _LABELS = {"group": "ready", "upload": "uploaded", "active": "processing",
-           "process": "processed", "download": "fetched locally",
+           "process": "processed", "track": "tracked", "download": "fetched locally",
            "threshold": "thresholded", "error": "failed"}
-_STAGE_KEYS = ("group", "upload", "active", "process", "threshold", "download")
+_STAGE_KEYS = ("group", "upload", "active", "process", "track", "threshold", "download")
 
 # Rail rows in the order they actually happen. Remote: the server thresholds
 # before the client downloads, so Download is the LAST (terminal, local) step.
 _RAIL_LOCAL = [("group", "Ready"), ("process", "Process"), ("threshold", "Threshold")]
 _RAIL_REMOTE = [("group", "Ready"), ("upload", "Upload"), ("process", "Process"),
                 ("threshold", "Threshold"), ("download", "Download")]
+# The row a run with tracking on gains, directly after Process. Tracking is not in ``_COMPUTED_STAGES`` (a well's dial
+# is full when its fields are measured, whatever tracking does) and not in the host's stage phases (it overlaps the
+# wells still being processed).
+_RAIL_TRACK = ("track", "Tracking")
 
 # Reaching one of these means the well's FOV-groups are all measured, so as far
 # as *computing* goes its dial is full. ``group`` and ``upload`` deliberately
@@ -108,6 +112,9 @@ _REANCHOR_LEFT_AS_IT_WAS = {
 #: The glyph a partial or unfinished well carries, beside the failed ✕.
 _PARTIAL_GLYPH = "!"
 _FAILED_GLYPH = "✕"
+#: The glyph of a well that was measured and not tracked (``set_well_not_tracked_because``). The well keeps the fill its
+#: lifecycle gives it, because its numbers are whole; only the mark and the hover text say it was not tracked.
+_NOT_TRACKED_GLYPH = "∅"
 #: What a well's hover text says when the run ended while it was still going.
 _UNFINISHED_NOTE = "the run ended before this well finished; it has no complete output"
 
@@ -156,6 +163,14 @@ class RunDashboard(PlateProgress):
         # (``set_well_partial``); and wells the run ended under, unfinished.
         self._partial: dict[str, list[str]] = {}
         self._unfinished: set = set()
+        # Whether the run tracks cells (a Tracking row on the rail), and well -> (field, fields) the tracking step
+        # is on, for its hover text until the well's ``track`` stage arrives.
+        self._tracking = False
+        self._tracking_field: dict[str, tuple] = {}
+        # well -> how many fields the tracking step ran over when none came out tracked.
+        self._untracked: dict[str, int] = {}
+        # well -> why it was measured and not tracked, in the launcher's own words (``set_well_not_tracked_because``).
+        self._not_tracked: dict[str, str] = {}
         self._active_stage = ""
         # Plate-wide transfer, as a fraction, while one is in flight — None
         # when there is not one. State rather than a formatted string because
@@ -170,7 +185,7 @@ class RunDashboard(PlateProgress):
         self.setObjectName("RunDashboard")
 
     # ── host-facing API ─────────────────────────────────────────────────────
-    def reset(self, *, remote: bool = False, total: int = 0) -> None:
+    def reset(self, *, remote: bool = False, total: int = 0, tracking: bool = False) -> None:
         # Inherited from PlateProgress along with the outcome setters:
         # without this a finished run's terminal state would survive into
         # the next one.
@@ -191,6 +206,10 @@ class RunDashboard(PlateProgress):
         self._held = set()
         self._partial = {}
         self._unfinished = set()
+        self._tracking = tracking
+        self._tracking_field = {}
+        self._untracked = {}
+        self._not_tracked = {}
         self._active_stage = ""
         self._transfer = None
         self._transfer_direction = _XFER_UP
@@ -274,6 +293,9 @@ class RunDashboard(PlateProgress):
         w = canon_well(well_id)
         if not w or stage not in _STAGE_KEYS and stage != "error":
             return
+        if stage in ("process", "error"):
+            # The well is over: a field the step was last heard on is not one it is still on (it died mid-well).
+            self._tracking_field.pop(w, None)
         if stage == "error":
             self._errored.add(w)
             self._active.discard(w)
@@ -300,6 +322,39 @@ class RunDashboard(PlateProgress):
         # and the colour already say it is working, and the glyph only hid them.
         self._repaint(w)
         self._refresh_rail()
+
+    def set_well_tracking(self, well_id: str, field: int, fields: int) -> None:
+        """Record that the tracking step is on field *field* of *fields* of *well_id*.
+
+        Only the well's hover text changes, until its ``track`` stage arrives; the dial stays what computing made it.
+        """
+        w = canon_well(well_id)
+        if not w:
+            return
+        self._tracking_field[w] = (int(field), int(fields))
+
+    def set_well_not_tracked(self, well_id: str, fields: int) -> None:
+        """Record that the tracking step finished *well_id* with none of its *fields* tracked."""
+        w = canon_well(well_id)
+        if w:
+            self._tracking_field.pop(w, None)
+            self._untracked[w] = int(fields)
+
+    def set_well_not_tracked_because(self, well_id: str, why: str) -> None:
+        """Mark *well_id* as measured and not tracked, and say why.
+
+        Driven by the two lines the launcher prints when a tracked run does not track a well: the step failed, or the
+        host's tracking environment is not ready. Both come *before* the well's ``— done.``, which repaints the well
+        and must not clear this: the mark is state read by ``_glyph`` and the tooltip, not a one-off push. The fill is
+        unchanged (the well's numbers are whole, and the lifecycle colour still says where its data is); the plate
+        gets the ``∅`` glyph, the legend a row for it, and the hover text the reason.
+        """
+        w = canon_well(well_id)
+        if not w:
+            return
+        self._not_tracked[w] = str(why)
+        self._tracking_field.pop(w, None)
+        self._repaint(w)
 
     def set_well_partial(self, well_id: str, why: str) -> None:
         """Record that *well_id*'s output is short of its input, and why.
@@ -374,6 +429,8 @@ class RunDashboard(PlateProgress):
             return _FAILED_GLYPH
         if w in self._partial or w in self._unfinished:
             return _PARTIAL_GLYPH
+        if w in self._not_tracked:
+            return _NOT_TRACKED_GLYPH
         return None
 
     def _is_partial(self, w: str) -> bool:
@@ -700,8 +757,7 @@ class RunDashboard(PlateProgress):
         head.setVisible(not self.isStacked())
         head.setProperty("textRole", "eyebrow")
         self._rail_lay.addWidget(head)
-        rows = _RAIL_REMOTE if self._remote else _RAIL_LOCAL
-        for key, label in rows:
+        for key, label in self._rail_rows():
             row_w = QWidget(self._rail_host)
             row = QHBoxLayout(row_w); row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(_STAGE_ROW_SPACING_PX)
@@ -723,9 +779,16 @@ class RunDashboard(PlateProgress):
         self._rail_lay.addStretch(1)
         self._refresh_rail()
 
+    def _rail_rows(self) -> list[tuple[str, str]]:
+        """The rail's rows for this run: Ready to Threshold, with Tracking after Process when the run tracks cells."""
+        rows = list(_RAIL_REMOTE if self._remote else _RAIL_LOCAL)
+        if self._tracking:
+            at = [key for key, _label in rows].index("process") + 1
+            rows.insert(at, _RAIL_TRACK)
+        return rows
+
     def _refresh_rail(self) -> None:
-        rows = _RAIL_REMOTE if self._remote else _RAIL_LOCAL
-        for key, label in rows:
+        for key, label in self._rail_rows():
             widgets = self._rail.get(key)
             if not widgets:
                 continue
@@ -750,6 +813,8 @@ class RunDashboard(PlateProgress):
         items.append((theme.Colors.run_done, "Downloaded" if self._remote else "Complete"))
         items.append((theme.Colors.run_problem, "Partial / unfinished", _PARTIAL_GLYPH, None))
         items.append((theme.Colors.run_problem, "Failed", _FAILED_GLYPH, theme.Colors.run_failed_mark))
+        if self._tracking:
+            items.append((theme.Colors.run_done, "Measured, not tracked", _NOT_TRACKED_GLYPH, None))
         return "Wells", items
 
     def _detail(self, w: str) -> str:
@@ -776,6 +841,11 @@ class RunDashboard(PlateProgress):
             direction, frac = xfer
             verb = "uploading" if direction == _XFER_UP else "downloading"
             return f" — {verb} {int(round(frac * 100))}%"
+        if w in self._untracked:
+            return f" — not tracked (0 of {self._untracked[w]} fields)"
+        tracking = self._tracking_field.get(w)
+        if tracking is not None and not self._has("track", w):
+            return f" — tracking field {tracking[0]}/{tracking[1]}"
         done, total = self._fov.get(w, (0, 0))
         if total > 0 and not any(self._has(s, w) for s in _COMPUTED_STAGES):
             sites = self._sites.get(w)
@@ -808,14 +878,15 @@ class RunDashboard(PlateProgress):
             state = "pending"
         if w in self._errored:
             return f"{w or well_id}: {state}"
+        not_tracked = f" — not tracked: {self._not_tracked[w]}" if w in self._not_tracked else ""
         if w in self._unfinished:
             done, total = self._fov.get(w, (0, 0))
             got = f" ({self._fov_unit.get(w, 'FOV')} {done}/{total} reached)" if total else ""
-            return f"{w}: unfinished — {_UNFINISHED_NOTE}{got}"
+            return f"{w}: unfinished — {_UNFINISHED_NOTE}{got}{not_tracked}"
         if self._is_partial(w):
             # Where the well is, then what its output is missing — every
             # shortfall the pipeline named, in its own words.
             where = "" if not self._remote else (", fetched locally" if self._has("download", w) else ", on server")
-            return f"{w}: partial{where} — {'; '.join(self._partial[w])}"
+            return f"{w}: partial{where} — {'; '.join(self._partial[w])}{not_tracked}"
         missing = f" — {'; '.join(self._partial[w])}" if w in self._partial else ""
-        return f"{w or well_id}: {state}{self._detail(w)}{missing}"
+        return f"{w or well_id}: {state}{self._detail(w)}{missing}{not_tracked}"

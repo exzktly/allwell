@@ -215,6 +215,9 @@ def _restore_for_new_size(fig, force: bool = False) -> bool:
 # ── words off the figure, a key over a label, a label into the next panel ────
 #: The smallest share of its own size a text is made to stay on the figure before it is broken onto lines.
 _SMALLEST = 0.6
+#: The least share of the figure's width a broken line of a sentence is given (:func:`fit_text_inside`): under it a column of words is a
+#: word to a line, and a sentence that would have less on the side it grows into grows the other way.
+MIN_ROOM_SHARE = 0.25
 #: No text is made smaller than this, whatever share it is fitted to: below it a word is drawn that nobody reads, and
 #: the passes have better answers there — a sentence is broken onto lines, a crowded value or tick is left out, a
 #: key is moved. A text its renderer drew smaller than this to begin with is never made smaller still.
@@ -260,11 +263,13 @@ def fit_text_inside(t, fig, renderer) -> bool:
     not enough broken at spaces to the figure's width (its height, for a label written upright). Measured from the
     text as its renderer last wrote it, never from an earlier fit. Returns whether it changed."""
     now = (t.get_text(), t.get_fontsize())
-    if getattr(t, "_aw_fit_out", None) != now:            # written afresh since the last fit
-        t._aw_fit_src = now
+    if getattr(t, "_aw_fit_out", None) != now or getattr(t, "_aw_fit_ha_out", None) != t.get_horizontalalignment():
+        t._aw_fit_src = now                               # written afresh since the last fit
+        t._aw_fit_ha = t.get_horizontalalignment()
     text, size = t._aw_fit_src
     t.set_text(text)
     t.set_fontsize(size)
+    t.set_horizontalalignment(t._aw_fit_ha)               # a fit that flipped it starts again from the renderer's
     if _off(t.get_window_extent(renderer), fig):
         upright = abs((t.get_rotation() or 0) % 180 - 90) < 1
         room = (fig.bbox.height if upright else fig.bbox.width) * 0.92
@@ -275,10 +280,31 @@ def fit_text_inside(t, fig, renderer) -> bool:
                 fitted = True
                 break
         if not fitted:
+            if not upright:
+                # The room a line has is what is left between where it starts and the figure's edge, not the figure's
+                # width: a note that starts at a panel's left edge, a third of the way across, is off the figure at
+                # every width under the figure's own.
+                box = t.get_window_extent(renderer)
+                ha = t.get_horizontalalignment()
+                if ha == "left" and box.x0 >= 0:
+                    room = min(room, fig.bbox.width - box.x0 - 2.0)
+                    if room < MIN_ROOM_SHARE * fig.bbox.width:
+                        # A column of words needs more than is left on the side the text grows into (it starts past
+                        # three quarters of the way across), and a column held to the minimum would run off the figure:
+                        # it grows the other way instead, ending where it would have started.
+                        t.set_horizontalalignment("right")
+                        room = box.x0 - 2.0
+                elif ha == "right" and box.x1 <= fig.bbox.width:
+                    room = min(room, box.x1 - 2.0)
+                    if room < MIN_ROOM_SHARE * fig.bbox.width:
+                        t.set_horizontalalignment("left")
+                        room = fig.bbox.width - box.x1 - 2.0
+                room = max(room, MIN_ROOM_SHARE * fig.bbox.width)
             prop = t.get_fontproperties()
             t.set_text(_greedy(text, lambda s: renderer.get_text_width_height_descent(s, prop, ismath=False)[0],
                                room))
     t._aw_fit_out = (t.get_text(), t.get_fontsize())
+    t._aw_fit_ha_out = t.get_horizontalalignment()
     return t._aw_fit_out != now
 
 

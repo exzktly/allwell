@@ -82,6 +82,47 @@ def _nanowell_quiet(monkeypatch):
     monkeypatch.setattr(nwc, "redraw_detail", lambda *a, **k: None)
 
 
+def _tracking_page(qtbot, tmp_path):
+    from tests._minimal_shell import build_page
+    from tests.fixtures.tracked_dataset import build_tracked_dataset
+
+    from review.features.tracking import collect
+
+    ds = build_tracked_dataset(tmp_path / "ds", wells=("A01", "A02"), fovs=("001",), gap_fov=None)
+    ctx = build_page(qtbot, "Tracking", ds.out_dir)[0]
+    ctx.window.show()
+    qtbot.waitExposed(ctx.window)
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    # collected here, in line, so the walk's own quiet patch (which stops every write collecting) is no obstacle
+    ctx.state.feature_slice("tracking").data = collect.collect_wells(ctx, ["A01", "A02"], "gfp_mean_intensity")
+    return ctx
+
+
+def _tracking_views(ctx):
+    """One view per entry of ``state.VIEWS`` (the Traces view offers the controls, the others none yet), and the Traces
+    view again over a dataset with no shape features: the walk writes each Channel's last entry, and for a shape
+    feature the Property is greyed, so it is only offered where the last entry is a real channel."""
+    from review.features.tracking.state import VIEWS
+
+    st = ctx.state.feature_slice("tracking")
+    shapes = list(ctx.state.channel.shape_features)
+
+    def show(view, with_shapes=True):
+        st.view, st.channel, st.metric = view, "", ""
+        ctx.state.channel.shape_features = list(shapes) if with_shapes else []
+        ctx.widgets.get("_tr_refresh_controls")()
+    return [(view, (lambda v=view: show(v))) for view in VIEWS] + [
+        ("traces, no shape features", lambda: show("traces", with_shapes=False))]
+
+
+def _tracking_quiet(monkeypatch):
+    """Each write collects again or redraws the figure, which is none of what the walk measures."""
+    from review.features.tracking import controller
+
+    monkeypatch.setattr(controller, "tr_recompute", lambda *a, **k: None)
+    monkeypatch.setattr(controller, "tr_redraw", lambda *a, **k: None)
+
+
 def _distribution_page(qtbot, tmp_path):
     from tests._minimal_shell import build_page
     from tests.fixtures.mini_dataset import build_mini_dataset
@@ -744,6 +785,10 @@ WALK_EXEMPT = {
                                      "tests/test_home_controls_are_specs.py presses both through the real Overview",
     "review.features.home.ratios.controls": "two action specs and no value; tests/test_ratios_controls_are_specs.py "
                                             "holds Remove selected's reason through the real panel",
+    "review.features.tracking.viewer_view": "the track viewer's Channel, Source and display-range specs are built "
+                                            "unbound, their values held by the viewer, which appears only once a "
+                                            "track is focused; tests/test_tracking_viewer.py drives each through "
+                                            "set_focus and the real viewer (choices, typed range, bad text)",
     "review.features.review_csv.controls": "two action specs and no value; "
                                            "tests/test_review_csv_controls_are_specs.py presses both",
     "review.features.saved_plots.controls": "one action spec (Clear all) and no value; "
@@ -884,6 +929,8 @@ SPEC_PAGES = {
         _image_table_output_page, _image_table_output_views,
         lambda ctx: ctx.widgets.get("_image_table_output_binder")),
     "review.features.nanowell.controls": (_nanowell_page, _nanowell_views, _nanowell_binder, _nanowell_quiet),
+    "review.features.tracking.controls": (_tracking_page, _tracking_views,
+                                          lambda ctx: ctx.widgets.get("_tr_binder"), _tracking_quiet),
     "review.features.distribution.controls": (_distribution_page, _distribution_views,
                                               lambda ctx: ctx.widgets.get("_distribution_binder")),
     "review.features.scatter.controls": (_scatter_page, _scatter_views,
@@ -925,3 +972,19 @@ SPEC_PAGES = {
     "datasets.watch_folder.controls": (_watch_folder_page, _watch_folder_views, lambda c: c.binder),
     "datasets.validate.controls": (_validate_page, _validate_views, lambda c: c.binder),
 }
+
+
+def _drop_the_entries_of_a_feature_that_is_not_in_the_build(prefix: str, *tables: dict) -> None:
+    """A build that deleted a feature has none of its spec modules, and the guards that hold these tables against the
+    modules on disk would then name them as 'listed but gone'. Only an entry under *prefix* of a package that is absent
+    is dropped; with the package present nothing changes (row J14)."""
+    from importlib.util import find_spec
+
+    if find_spec(prefix.rstrip(".")) is not None:
+        return
+    for table in tables:
+        for key in [k for k in table if k.startswith(prefix)]:
+            del table[key]
+
+
+_drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.tracking.", SPEC_PAGES, WALK_EXEMPT)

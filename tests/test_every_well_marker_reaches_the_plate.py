@@ -44,6 +44,8 @@ _STATES = {
     "fetched": ("run_done", None),
     "partial": ("run_problem", "!"),
     "failed": ("run_problem", "✕"),
+    # measured and not tracked: the lifecycle fill a finished local well has, and the glyph that says it was not tracked
+    "untracked": ("run_on_server", "∅"),
     "pending": (None, None),
 }
 
@@ -128,6 +130,17 @@ ROSTER: dict[str, list[tuple]] = {
     "Well %s: %d image(s) -> %s": [((W, 3, "A01_out.zip"), "I", "note", "")],             # the out.zip it wrote
     "Well %s: merged %d new image(s) -> %s": [((W, 3, "A01_out.zip"), "I", "note", "")],
     "Well %s — temporary directories removed.": [((W,), "I", "note", "")],                # after "— done."
+    # tracking runs after the well's measurements are written and before the well is sealed complete (process_microscopy
+    # tracks, then records the settings and seals): the well's CSV and out.zip are whole whatever the step does, so the
+    # well keeps the fill its lifecycle gives it and is not painted partial. A well that was measured and not tracked is
+    # marked "∅" and its hover text gives the reason, which the seal's "— done." that follows must not clear; the same
+    # is in its own `tracks/<well>_record.json` (status "failed" or "skipped") and on the Tracking page.
+    "Well %s: tracking failed (%s). Measurements are complete.":
+        [((W, "the step exited 1"), "W", "untracked", "not tracked: the step exited 1")],
+    "Well %s: tracking stopped by a suspend; the well will be tracked again on resume from its saved segmentation.":
+        [((W,), "I", "note", "")],     # the well is left unsealed and says nothing of being done: the run is suspending
+    "Well %s: not tracked (%s).": [((W, "the tracking environment is not ready"), "I", "untracked",
+                                   "not tracked: the tracking environment is not ready")],
     "Well %s: removing stale tmp dir %s": [((W, ".tmp"), "W", "note", "")],
     "Well %s: resuming from %d FOV checkpoint(s) in %s": [((W, 3, ".s"), "I", "note", "")],
     "Well %s — keeping its %d FOV checkpoint(s) for the resume.": [((W, 3), "I", "note", "")],
@@ -299,7 +312,7 @@ def test_each_marker_reaches_the_plate_as_the_state_it_means(tab):
             remote = outcome == "fetched" or prefix == "-" and template.startswith("SKIP")
             started = [_PREFIX["I"] + "Zip mode: 1 wells", _PREFIX["I"] + f"Well {WELL} — starting (pid 1)"]
             lines = [*started, line]
-            if outcome == "partial" and " done." not in line and "no image groups" not in line:
+            if outcome in ("partial", "untracked") and " done." not in line and "no image groups" not in line:
                 lines.append(_PREFIX["I"] + f"Well {WELL} — done.")
             if template.startswith("SKIP") or "not started (the run is suspending)" in template:
                 lines = [_PREFIX["I"] + "Zip mode: 1 wells", line]   # never started; nothing came before it
@@ -348,3 +361,64 @@ def test_the_completion_headline_counts_the_partial_wells(tab):
     tab._on_run_done("Pipeline completed successfully.\n", [])
     assert tab._dashboard.headline_text() == (
         "Complete — 2 well(s) processed; 1 partial or unfinished (marked ! on the plate)")
+
+
+# ── a well measured and not tracked (tracker row D2's follow-up) ─────────────────────────────────────────────────────
+# Asserted at the plate's boundary (what `setWellColor` / `setWellMarker` were told, and the hover text), never on the
+# dashboard's own bookkeeping.
+
+_START = [_PREFIX["I"] + "Zip mode: 1 wells", _PREFIX["I"] + f"Well {WELL} — starting (pid 1)"]
+_DONE = _PREFIX["I"] + f"Well {WELL} — done."
+_FAILED_TRACKING = _PREFIX["W"] + f"Well {WELL}: tracking failed (the step exited 1). Measurements are complete."
+_UNREADY = _PREFIX["I"] + f"Well {WELL}: not tracked (the tracking environment is not ready)."
+
+
+def _shown(tab) -> tuple[str | None, str | None, str]:
+    return _token(_last(tab.colours)), _last(tab.glyphs), tab._dashboard._well_tooltip(WELL)
+
+
+def test_a_tracked_well_keeps_its_ordinary_done_state(tab):
+    _drive(tab, [*_START, _PREFIX["I"] + f"Well {WELL}: tracking field 1 of 1",
+                 _PREFIX["I"] + f"Well {WELL}: tracked 1 of 1 fields", _DONE], remote=False)
+    colour, glyph, tip = _shown(tab)
+    assert (colour, glyph) == ("run_on_server", None)
+    assert "not tracked" not in tip
+
+
+def test_a_run_without_tracking_shows_nothing_new(tab):
+    _drive(tab, [*_START, _DONE], remote=False)
+    colour, glyph, tip = _shown(tab)
+    assert (colour, glyph) == ("run_on_server", None) and "not tracked" not in tip
+    assert [label for _fill, label, *_ in tab._dashboard._legend_items()[1]] == [
+        "Pending", "Processing", "Processed", "Complete", "Partial / unfinished", "Failed"]
+
+
+@pytest.mark.parametrize("line, reason", [
+    (_FAILED_TRACKING, "the step exited 1"), (_UNREADY, "the tracking environment is not ready")])
+def test_a_measured_well_that_was_not_tracked_is_marked_and_the_seal_does_not_clear_it(tab, line, reason):
+    """The order the pipeline prints them in: the tracking line, then the well's own done line."""
+    _drive(tab, [*_START, line], remote=False)
+    before = _shown(tab)
+    assert before[1] == "∅" and f"not tracked: {reason}" in before[2], before
+    _drive(tab, [*_START, line, _DONE], remote=False)
+    colour, glyph, tip = _shown(tab)
+    assert (colour, glyph) == ("run_on_server", "∅"), "the done line cleared the mark, or repainted the well"
+    assert tip == f"{WELL}: processed — not tracked: {reason}"
+    # and it is still marked once the run is over
+    tab._log_q.put(("finished", None))
+    tab._poll_log()
+    assert _shown(tab)[:2] == ("run_on_server", "∅")
+
+
+def test_a_not_tracked_well_that_is_also_partial_keeps_the_partial_mark_and_names_both(tab):
+    _drive(tab, [*_START, _PREFIX["W"] + f"Well {WELL}: no records produced; CSV not written.", _UNREADY, _DONE],
+           remote=False)
+    colour, glyph, tip = _shown(tab)
+    assert (colour, glyph) == ("run_problem", "!")
+    assert "no records produced" in tip and "not tracked: the tracking environment is not ready" in tip
+
+
+def test_the_legend_names_the_mark_only_for_a_run_that_tracks(tab):
+    tab._dashboard.reset(remote=False, total=1, tracking=True)
+    rows = tab._dashboard._legend_items()[1]
+    assert (theme.Colors.run_done, "Measured, not tracked", "∅", None) in rows

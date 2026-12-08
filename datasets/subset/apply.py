@@ -46,6 +46,7 @@ from datasets.subset.subset_compute import (
     in_containers,
     member_matches,
     out_csvs,
+    read_info,
     out_zips,
     row_verdict,
     timepoint_kept,
@@ -55,6 +56,15 @@ from datasets.subset.apply_raw import execute_raw_plan
 from datasets.core.nanowell_anchors_carry import AnchorSource, carry_anchors
 from util.well_token import canonical_well_label
 from datasets.core.nanowell_tables import carry_nanowell_tables, recheck_identity
+from datasets.core.dataset_paths import dataset_wells
+from datasets.core.track_files import (
+    carry_track_files,
+    has_track_files,
+    orphan_track_wells,
+    tracking_block_of,
+    with_tracking_block,
+)
+from util.timepoint import parse_hours
 
 
 def _null_log(_message: str) -> None:
@@ -213,6 +223,52 @@ def _require_rows_name_kept_images(well: str, kept_rows: list[dict], kept_in_nam
                     else "."
                 )
             )
+
+
+def _takes_nothing_from_inside_a_well(plan: SubsetPlan) -> bool:
+    """Whether the filter leaves every kept well's timepoints, fields and channels as they are.
+
+    A filter that names every timepoint (or field) the dataset has, as a queued job may, removes nothing, so each
+    axis is compared with the dataset's own full set rather than with ``None``. Channels cannot be compared (an
+    analysed dataset refuses a channel cut), so a channel filter counts as a cut.
+    """
+    filt = plan.filt
+    if filt.channels is not None:
+        return False
+    info = read_info(plan.src, label="source dataset")
+    if filt.timepoint_labels is not None:
+        have = {parse_hours(str(t)) for t in info.get("available_timepoints", []) or []}
+        if not have <= (filt.timepoint_hours or frozenset()):
+            return False
+    if filt.fovs is not None:
+        have_fovs = {normalize_fov(str(f)) for f in info.get("available_fovs", []) or []}
+        if not have_fovs <= (filt.fov_tokens or frozenset()):
+            return False
+    return True
+
+
+def _carry_tracks(plan: SubsetPlan, emit) -> dict | None:
+    """Carry each kept well's cell tracks when the subset takes nothing from inside a well; else say it did not.
+
+    A subset by wells alone leaves every kept well's labels, timepoints and fields as they were, so its tracks stay
+    true. A timepoint, field or channel cut changes what the tracks were made from (the labels digest covers the
+    ordered list of timepoints, and a track runs across the fields' frames), so the tracks are left out and each
+    tracked well says so. Returns the source's ``tracking`` block when tracks were carried, else ``None``.
+    """
+    orphans = orphan_track_wells(plan.src.out_dir, dataset_wells(plan.src))
+    if orphans:
+        emit(f"Track files for {len(orphans)} well(s) the source dataset does not hold were not carried: "
+             f"{', '.join(orphans)}.")
+    if _takes_nothing_from_inside_a_well(plan):
+        carried = carry_track_files(plan.src.out_dir, plan.dest.out_dir, {well: well for well in plan.wells_kept})
+        if carried:
+            emit(f"Carried cell tracks for {len(carried)} well(s).")
+            return tracking_block_of(plan.src.out_dir)
+        return None
+    for well in plan.wells_kept:
+        if has_track_files(plan.src.out_dir, well):
+            emit(f"{well}: tracks not carried, the subset changes its timepoints, fields or channels.")
+    return None
 
 
 def execute_plan(
@@ -375,6 +431,7 @@ def execute_plan(
         emit(f"Carried the nanowell tables of {len(nanowell_rows)} well(s) "
              f"({sum(nanowell_rows.values()):,} site rows).")
         recheck_identity(plan.dest.out_dir, nanowell_rows, emit)
+    tracking_block = _carry_tracks(plan, emit)
     if acquisition is not None:
         write_record(plan.dest.root, filter_record_to_archives(
             plan.dest.root, acquisition, schema=":".join(plan.schema.fields), sep=plan.schema.sep))
@@ -386,7 +443,8 @@ def execute_plan(
     except ValueError as exc:
         raise SubsetError(str(exc)) from exc
 
-    write_json_atomic(plan.dest.out_dir / "pipeline_info.json", plan.merged_info)
+    write_json_atomic(plan.dest.out_dir / "pipeline_info.json",
+                      with_tracking_block(plan.merged_info, tracking_block))
     marker_path.unlink(missing_ok=True)
     emit("Wrote subset pipeline_info.json.")
     record_derivation(plan.dest, tool="subset", sources=(plan.src,),

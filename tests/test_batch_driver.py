@@ -576,7 +576,7 @@ def _stub_runner(p, proc, ordering):
         host=types.SimpleNamespace(
             remote_staging_dir="/r", compute_launcher="srun --time=1:00:00", launch_command="srun --time=1:00:00",
             remote_scratch_dir="", ssh_argv=lambda **kw: ["ssh", "h"]),
-        env_selector=("name", "allwell"),
+        env_selector=("name", "allwell"), track_requested=False,
         launcher=lambda: p._runner.host.launch_command,       # RemoteRunner.launcher(): the host's command, no node granted
         _build_remote_argv=lambda *a, **k: ["python", "pm.py"],
         _sweep_orphaned_allocation=lambda *a, **k: None,
@@ -1082,3 +1082,6 @@ def test_a_second_session_on_the_same_plate_does_not_clear_the_first_s_input(
     assert "already running this exact dataset" in "".join(p._logged)
     # And nothing of ours is on the scheduler, so nothing may be cancelled.
     assert p._owns_allocation is False
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

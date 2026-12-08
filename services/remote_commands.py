@@ -363,6 +363,7 @@ def _compose_driver_cmd(
     env_selector: EnvSelector = DEFAULT_ENV_SELECTOR,
     scratch_dir: str = "",
     queue_wait_s: int = 0,
+    track: bool = False,
 ) -> str:
     """The login-shell command that puts :func:`_batch_driver_snippet` on a node.
 
@@ -382,7 +383,7 @@ def _compose_driver_cmd(
     """
     pidfile_q = _remote_quote(remote_pidfile)
     launcher = launcher.strip()
-    guard = f"{_conda_env_guard(env_selector)}; "
+    guard = f"{_conda_env_guard(env_selector, track=track)}; "
     # Both shapes carry it: a batched run on a launcher-less host still writes
     # the pipeline's working set somewhere, and leaving one shape out would put
     # only *some* runs on the configured volume with nothing saying which.
@@ -421,6 +422,7 @@ def _compose_remote_cmd(
     upload_heartbeat: str = "",
     scratch_dir: str = "",
     queue_wait_s: int = 0,
+    track: bool = False,
 ) -> str:
     """Build the bash command string ssh runs on the remote login node.
 
@@ -460,7 +462,7 @@ def _compose_remote_cmd(
     """
     pidfile_q = _remote_quote(remote_pidfile)
     launcher = launcher.strip()
-    guard = "" if cache_hit else f"{_conda_env_guard(env_selector)}; "
+    guard = "" if cache_hit else f"{_conda_env_guard(env_selector, track=track)}; "
     # Where the pipeline puts its transient working set on the remote. A cache
     # hit execs `true` and writes nothing, so it needs no scratch at all.
     scratch = "" if cache_hit else _remote_scratch_export(scratch_dir)
@@ -537,10 +539,10 @@ def _compose_reservation_cmd(
     return _launch(launcher.strip(), inner, remote_pidfile, queue_wait_s=queue_wait_s)
 
 
-def _handover_prefix(env_selector: EnvSelector, scratch_dir: str) -> str:
+def _handover_prefix(env_selector: EnvSelector, scratch_dir: str, track: bool = False) -> str:
     """What every command file starts with: conda, the environment check, the scratch export."""
     return (f"{_CONDA_ACTIVATE_SNIPPET}; "
-            f"{_conda_env_guard(env_selector)}; "
+            f"{_conda_env_guard(env_selector, track=track)}; "
             f"{_remote_scratch_export(scratch_dir)}")
 
 
@@ -551,6 +553,7 @@ def _handover_job_body(
     upload_sentinel: str = "",
     upload_heartbeat: str = "",
     scratch_dir: str = "",
+    track: bool = False,
 ) -> str:
     """A single-shot run's command file: the tail of :func:`_compose_remote_cmd`'s scheduled shape.
 
@@ -561,7 +564,7 @@ def _handover_job_body(
     """
     wait = (_wait_for_upload_snippet(upload_sentinel, upload_heartbeat)
             if upload_sentinel else "")
-    return (f"{_handover_prefix(env_selector, scratch_dir)}"
+    return (f"{_handover_prefix(env_selector, scratch_dir, track)}"
             f"{wait}"
             f"exec {_remote_join(remote_argv)}\n")
 
@@ -571,9 +574,10 @@ def _handover_driver_body(
     *,
     env_selector: EnvSelector = DEFAULT_ENV_SELECTOR,
     scratch_dir: str = "",
+    track: bool = False,
 ) -> str:
     """A batched run's command file: :func:`_batch_driver_snippet` behind the same prefix."""
-    return (f"{_handover_prefix(env_selector, scratch_dir)}"
+    return (f"{_handover_prefix(env_selector, scratch_dir, track)}"
             f'echo "[remote] scheduler: this allocation is held for every batch"; '
             f"{driver_script}\n")
 

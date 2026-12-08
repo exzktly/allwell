@@ -59,6 +59,12 @@ BINDING_SEAMS = {
                                   "worker's cached GPU memory at the end of a well, failed or not",
     "nanowell_endgame": "tests/test_nanowell_final_pass.py records how main() calls the end-of-run "
                         "re-anchoring in each batch mode (held, or run here on the pool)",
+    "track_finished_well": "tests/test_track_launch.py swaps the launcher main() calls for a recorder, to show a well "
+                           "with no cell is never handed to it",
+    "seal_well_complete": "tests/test_track_launch.py wraps the seal main() calls, to record whether the well's "
+                          "tracking record existed at the moment it was sealed",
+    "record_well_settings": "tests/test_track_launch.py wraps the settings write main() calls, for the same ordering "
+                            "(the record exists before the settings are recorded)",
     "finalize_run_report": "tests/test_nanowell_final_pass.py records which wells main() says it ran, "
                            "so a final pass drops no held well's coverage record",
 }

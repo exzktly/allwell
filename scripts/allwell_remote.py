@@ -230,6 +230,12 @@ def _args_to_opts(args: argparse.Namespace) -> dict:
         "segmentation_method": args.segmentation_method,
         "cytoplasm_token": args.cytoplasm_token,
         "min_nucleus_area_px": args.min_nucleus_area_px,
+        # Cell tracking (pipeline.cli_args): without these the flag parsed here was dropped and the plate came back
+        # measured and untracked with nothing said. The remote launch supplies the host's --track_python itself.
+        "track": args.track or "",
+        "track_model": args.track_model,
+        "track_no_drift": args.track_no_drift,
+        "track_interval_min": "" if args.track_interval_min is None else str(args.track_interval_min),
     }
 
 

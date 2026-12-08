@@ -448,8 +448,14 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
                      fov: str, *, use_tophat: bool = False,
                      raw_fallbacks: set | None = None,
                      scan_misses: set | None = None,
-                     partial_scans: set | None = None) -> np.ndarray | None:
+                     partial_scans: set | None = None,
+                     decode_errors: set | None = None) -> np.ndarray | None:
     """Load the float32 array for one (well, channel, timepoint, fov).
+
+    A ``None`` return does not say why. A caller that must tell "the dataset holds no such frame" from "it could not be
+    read just now" passes *scan_misses* and *partial_scans* (a scan that raised, was cut short, or searched a folder that
+    is not there lands in them) and *decode_errors* (a frame that was found and failed to decode adds
+    ``(well, tp, fov)`` to it); a ``None`` with all three still empty is a definitive absence.
 
     The dropdown emits tokens normalized via ``norm_token`` (``"1.0"`` →
     ``"1"``) but the cache built by ``find_well_images_and_masks`` is keyed
@@ -546,6 +552,8 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
         # A corrupt/undecodable image renders as "no tile". Leave a breadcrumb
         # so it's diagnosable rather than silently blank (audit E15).
         logger.debug("frame_load: failed to load %r: skipping tile", ref, exc_info=True)
+        if decode_errors is not None:
+            decode_errors.add((well, str(tp), str(fov)))
         return None
 
 
@@ -592,8 +600,11 @@ def nanowell_frame_of(cache: dict, well: str, token: str, tp) -> _nanowell_image
     return cache.get(("nanowell-frame-of",) + _frame_key(well, token, tp))
 
 
-def load_mask_array(ctx, cache, well, tp, fov) -> np.ndarray | None:
+def load_mask_array(ctx, cache, well, tp, fov, decode_errors: set | None = None) -> np.ndarray | None:
     """Return the int32 segmentation mask for (well, tp, fov), or None.
+
+    A caller that must tell "there is no mask" from "the mask would not decode" passes *decode_errors*, which gets
+    ``(well, tp, fov)`` when a mask that was found failed to decode.
 
     The mask dict is populated as a side effect of any prior ``load_frame_array``
     call for the same well, so this will usually hit the cache immediately.
@@ -633,4 +644,6 @@ def load_mask_array(ctx, cache, well, tp, fov) -> np.ndarray | None:
         # A corrupt mask must not silently render as "no overlay" — that reads
         # as a clean QC/segmentation view (audit E15). Leave a breadcrumb.
         logger.debug("frame_load: failed to load mask %r: no overlay", ref, exc_info=True)
+        if decode_errors is not None:
+            decode_errors.add((well, str(tp), str(fov)))
         return None

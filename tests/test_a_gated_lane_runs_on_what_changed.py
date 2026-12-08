@@ -496,7 +496,7 @@ def _scratch_lane_repo(tmp_path: Path) -> Path:
     """A repository with two remote-lane tests, each importing its own module; ``test_b`` fails if it runs, so a
     run that should have left it out says so."""
     root = tmp_path / "repo"
-    for rel in ("scripts/test.sh", "scripts/lane_needed.py", "scripts/change_scope.py"):
+    for rel in ("scripts/test.sh", "scripts/lane_needed.py", "scripts/change_scope.py", "tests/_lane_files.py"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, root / rel)
     files = {

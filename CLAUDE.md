@@ -97,7 +97,9 @@ the container**:
   Each lane has its own gate, and on a branch it runs **only the test files the
   change can reach** — `scripts/test.sh --nanowell` / `--nanowell-features` /
   `--remote` ask `scripts/lane_needed.py nanowell-e2e|nanowell-features|remote`
-  and pass it the files, or skip the lane when nothing is reached. A file is
+  and hand pytest the files as one list (`-p tests._lane_files --lane-files=…`;
+  named as arguments, pytest re-collects `tests/` once per file, which pushed
+  CI's fast lane past its cap), or skip the lane when nothing is reached. A file is
   reached when it changed, when it names a changed file by path
   (`process_microscopy.py`, which the stand-in cluster runs;
   `requirements-remote.txt`), or when a changed definition reaches it through
@@ -147,8 +149,8 @@ the container**:
   touch the UI. A test that drives a control and asserts what reached a spec,
   argv, state or file is *behaviour* and must not join the roster, or CI stops
   running it.
-- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, ~19
-  minutes, slow lane): three datasets × desk / phone upright / phone sideways /
+- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, ~33
+  minutes with two workers, slow lane): four datasets × desk / phone upright / phone sideways /
   iPhone Duo unfolded upright / unfolded sideways / folded, each
   case in a subprocess, on a patched screen of the real size (Qt's offscreen 800×800
   is no screen a person has), every page's ⚙ Controls sheet opened on a phone. It
@@ -309,6 +311,12 @@ pytest` deselects nothing. A file list does not make it safe: a glob such as
 beside the fast ones, and the run then builds real apps and outlives its timeout —
 that happened, and was caught only because it never finished. The only exception is
 deliberately running a full-app file, which is `scripts/test.sh <that file> -m ""`.
+
+**A figure's text is measured in a font this container may not share with CI.** The web container has a site
+`/etc/matplotlib/matplotlibrc` (`font.family: Inter`, `text.hinting: no_hinting`, `figure.dpi: 200`); CI and a
+user's machine have none, so matplotlib draws in its default DejaVu Sans, which is taller and wider. A layout test
+that measures text can pass here and fail in CI. Run it the way CI does with
+`MATPLOTLIBRC=<an empty directory holding an empty matplotlibrc> scripts/test.sh <files>`.
 
 CI also tolerates a PySide6 teardown SIGSEGV by gating on the JUnit report
 instead of the exit code — a 139 after a green run is expected, a missing report

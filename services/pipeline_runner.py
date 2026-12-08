@@ -70,7 +70,7 @@ from services.remote_plate_record import record_plate_settings
 from services.remote_process import run_local_auto_threshold
 from services.remote_recover import recover_finished_outputs
 from services.remote_reservation import EARLY_JOB_ENDED
-from services.remote_run_state import refuse_remote_nanowell_incremental
+from services.remote_run_state import refuse_remote_nanowell_incremental, refuse_remote_tracked_incremental
 from services.sleep_guard import SleepGuard
 from services.subprocess_kill import signal_subprocess
 from pipeline.slurm_node import parse_node_specs
@@ -243,6 +243,14 @@ _RE_MODE_WELLS = re.compile(r"(?:Zip mode|Flat mode|Folder mode):\s+(\d+)\s+well
 _RE_WELL_START = re.compile(r"Well (\S+)\s+\S+\s+starting")
 _RE_WELL_DONE_ID = re.compile(r"Well (\S+)\s+\S+\s+done\.")
 _RE_WELL_FAIL = re.compile(r"FAILED well (\S+?)[:\s]")
+# The tracking step's two progress lines (``pipeline.tracking.PROGRESS_FIELD`` / ``PROGRESS_DONE``, passed through the
+# launcher at INFO): one before each field, one last with how many fields came out ``tracked``.
+_RE_TRACK_FIELD = re.compile(r"Well (\S+?): tracking field (\d+) of (\d+)")
+_RE_TRACK_WELL = re.compile(r"Well (\S+?): tracked (\d+) of (\d+) fields")
+# A well that was measured and not tracked, and why (``pipeline.tracking_launch``): the step failed, or the host's
+# tracking environment is not ready. The reason is the line's own words, shown in the well's hover text.
+_RE_TRACK_FAILED = re.compile(r"Well (\S+?): tracking failed \((?P<why>.*)\)\. Measurements are complete")
+_RE_TRACK_SKIPPED = re.compile(r"Well (\S+?): not tracked \((?P<why>.*)\)\.\s*$")
 # Incremental mode: a well with no new FOVs is a cheap no-op — it never emits
 # "— done.", so it needs its own terminal marker to count + colour on the plate.
 _RE_WELL_UPTODATE = re.compile(r"Well (\S+)\s+\S+\s+up to date")
@@ -506,7 +514,7 @@ def parse_well_transfer(line: str) -> tuple[str, str, float] | None:
 #: one-line overflow warning did not say (tracker C11). Progress samples (FOV
 #: counts, transfer fractions) still drop, because the next one replaces them.
 _STATE_PATTERNS: tuple[re.Pattern, ...] = (
-    _RE_MODE_WELLS, _RE_WELL_START, _RE_WELL_DONE_ID, _RE_WELL_FAIL, _RE_WELL_UPTODATE,
+    _RE_MODE_WELLS, _RE_WELL_START, _RE_WELL_DONE_ID, _RE_WELL_FAIL, _RE_WELL_UPTODATE, _RE_TRACK_WELL,
     _RE_WELL_SKIP, _RE_REMOTE_UPTODATE, _RE_WELL_WORKER_FAIL, _RE_WELL_NOT_STARTED,
     *(p for p, _why in _PARTIAL_MARKERS), _RE_REMOTE_UP_WELL, _RE_FETCH_ZIP, _RE_FETCH_CSV,
     _RE_THRESH_WELL, _RE_SCHED_REQUEST, _RE_SCHED_HANDED, _RE_SCHED_EARLY_ENDED, _RE_SCHED_GRANTED, _RE_SCHED_QUEUED,
@@ -514,6 +522,30 @@ _STATE_PATTERNS: tuple[re.Pattern, ...] = (
     _RE_WELL_REANCHOR_FAILED, _RE_WELL_REANCHOR_UNCHANGED, _RE_WELL_HELD,
     _RE_WELL_REFETCHED, _RE_WELL_REFETCH_SHORT,
 )
+
+
+def _tracking_events(line: str) -> list[tuple]:
+    """The events a tracking progress line yields.
+
+    A field line puts the run in the ``track`` stage and says which field of the well is being linked. The well's last
+    line settles the well under Tracking only when at least one field came out ``tracked``; when none did, the well is
+    never counted as tracked and the line says so instead (``well_untracked``), so its hover text stops claiming a
+    field in progress. A well the launcher says it measured and did not track, with its reason, is
+    ``well_not_tracked``, which marks it on the run plate.
+    """
+    mf = _RE_TRACK_FIELD.search(line)
+    if mf:
+        return [("stage", "track"), ("well_track", (mf.group(1), int(mf.group(2)), int(mf.group(3))))]
+    for pattern in (_RE_TRACK_FAILED, _RE_TRACK_SKIPPED):
+        mn = pattern.search(line)
+        if mn:
+            return [("well_not_tracked", (mn.group(1), mn.group("why")))]
+    mw = _RE_TRACK_WELL.search(line)
+    if mw and int(mw.group(2)) >= 1:
+        return [("well_stage", (mw.group(1), "track"))]
+    if mw:
+        return [("well_untracked", (mw.group(1), int(mw.group(3))))]
+    return []
 
 
 def _remote_batch_size(opts: dict) -> int:
@@ -779,6 +811,7 @@ class ProgressTracker:
         mf = _RE_WELL_FAIL.search(line)
         if mf:
             events.append(("well_stage", (mf.group(1), "error")))
+        events.extend(_tracking_events(line))
         mt = _RE_THRESH_WELL.search(line)
         if mt:
             events.append(("well_stage", (mt.group(1), "threshold")))
@@ -2301,7 +2334,8 @@ class PipelineRunner:
         remote run does not upload again (:mod:`services.remote_finished_wells`).
         Asked of every well with a per-well CSV here; an empty-well blank is
         never one (it is the correction's input), and the log names the rest."""
-        from services.remote_finished_wells import finished_here, wells_with_csvs
+        from services.remote_finished_wells import (
+            finished_here, tracking_skip_note, untracked_finished_wells, wells_with_csvs)
 
         extras_of = getattr(self._remote_runner, "_host_argv_extras", None)
         extras = extras_of(OutputFilter(self._output_filter)) if callable(extras_of) else ()
@@ -2315,8 +2349,11 @@ class PipelineRunner:
         if finished:
             shown = ", ".join(finished[:12]) + (f" and {len(finished) - 12} more" if len(finished) > 12 else "")
             self._enqueue(("line", f"[remote] {len(finished)} well(s) already finished here under these "
-                                   f"settings — not uploaded or recomputed (tick Force, or name them in Force "
-                                   f"wells, to redo them): {shown}\n"))
+                                   f"settings — not uploaded or recomputed (tick Force, or name them under Force "
+                                   f"these wells, to redo them): {shown}\n"))
+            note = tracking_skip_note(len(untracked_finished_wells(output_dir, finished, args)), "--track" in args)
+            if note:
+                self._enqueue(("line", note + "\n"))
         return finished
 
     def _announce_staged_plate(self, zipped, grouped: list[str],
@@ -2455,7 +2492,8 @@ class PipelineRunner:
             log_fn=lambda m: self._enqueue(("line", m)),
             stop_event=self._stop_requested,
         )
-        if recovery.pulled and not opts.get("incremental", False) and "--nanowell_format" not in args:
+        if (recovery.pulled and not opts.get("incremental", False) and "--nanowell_format" not in args
+                and "--track" not in args):
             self._enqueue(("line", "[remote] resume: staging incrementally, so "
                                    "the wells just downloaded are not uploaded "
                                    "again\n"))
@@ -2468,6 +2506,13 @@ class PipelineRunner:
                 self._enqueue(("line", "[remote] resume: a nanowell run cannot add to a well part-way on a remote "
                                        "host, so a well left part-way is analysed in full; finished wells are not "
                                        "sent again\n"))
+                return bool(opts.get("incremental", False))
+            if recovery.pulled and "--track" in args:
+                # A tracked run cannot add to a well part-way either (TRACKED_REMOTE_INCREMENTAL_REFUSAL): the wells
+                # just brought home are finished here and left out of the upload with the rest, and every other
+                # well is sent whole.
+                self._enqueue(("line", "[remote] resume: a tracked run cannot add to a well part-way, so a well left "
+                                       "part-way is analysed and tracked in full; finished wells are not sent again\n"))
                 return bool(opts.get("incremental", False))
             return bool(opts.get("incremental", False)) or recovery.pulled
         if self._stop_requested.is_set():
@@ -2528,6 +2573,7 @@ class PipelineRunner:
             if incremental is None:
                 return
             refuse_remote_nanowell_incremental(args)       # before anything is staged or sent (X29)
+            refuse_remote_tracked_incremental(args)        # the host never sees --incremental, so only this can
             # After the refusals, which must not wait on a busy node, and before anything is staged: preparing and
             # uploading a plate must not run the node's idle clock. A node still being granted is claimed without
             # waiting; the run stages and uploads meanwhile and waits for the grant at launch (GrantedRun.await_node).

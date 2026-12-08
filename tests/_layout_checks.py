@@ -105,6 +105,12 @@ def _widest_line(fm: QFontMetrics, text: str) -> int:
 ELIDES = "elidesText"
 
 
+#: A dynamic property on an item view that scrolls sideways inside itself on purpose: it has more columns than a phone is
+#: wide, keeps its header, and the user reaches each column by dragging the table, as in any spreadsheet.
+#: :func:`wide_tables` reads it as a table that shows its columns the one way a table of that width can.
+SCROLLS_SIDEWAYS = "scrollsSideways"
+
+
 def _elides_on_purpose(w: QWidget) -> bool:
     # The whole text leads the tooltip; a description may follow it as a second paragraph. A combo marks itself too
     # (``widgets.elided_combo``) but has no ``text()``: :func:`clipped_fields` judges it.
@@ -128,6 +134,15 @@ def clipped_text(window: QWidget) -> list[Finding]:
                     need = fm.boundingRect(0, 0, max(room.width(), 1), 10_000, int(Qt.TextWordWrap), text).height()
                     if need > room.height() + WRAPPED_SLACK_PX:
                         found.append(Finding("text", _name(w), f"wrapped text needs {need}px, has {room.height()}px: {text[:40]!r}"))
+                    # A label breaks its text at spaces, after a hyphen or a slash and at a zero-width space (measured:
+                    # not after an underscore or a dot): a piece wider than the label is cut off at the label's edge
+                    # however many lines the rest takes, and the height above, which Qt computes for the lines it could
+                    # make, says nothing of it.
+                    pieces = [piece for part in re.split(r"[\s\u200b]+", text) for piece in re.split(r"(?<=[/-])", part)]
+                    word = max(pieces, key=lambda piece: fm.horizontalAdvance(piece))
+                    if fm.horizontalAdvance(word) > room.width() + TEXT_SLACK_PX:
+                        found.append(Finding("text", _name(w), f"word {fm.horizontalAdvance(word)}px wide in {room.width()}px "
+                                                               f"and a label breaks only at spaces, hyphens and slashes: {word[:40]!r}"))
                 elif room.width() > 0 and _widest_line(fm, text) > room.width() + TEXT_SLACK_PX:
                     found.append(Finding("text", _name(w), f"text {_widest_line(fm, text)}px wide in {room.width()}px: {text[:40]!r}"))
             elif isinstance(w, QAbstractButton) and w.text() and w.width() > 0:
@@ -536,7 +551,7 @@ def wide_tables(window: QWidget) -> list[Finding]:
     found = []
     for w in visible_widgets(window):
         try:
-            if isinstance(w, QAbstractItemView):
+            if isinstance(w, QAbstractItemView) and not w.property(SCROLLS_SIDEWAYS):
                 bar = w.horizontalScrollBar()
                 if bar.isVisibleTo(window) and bar.maximum() > TABLE_SLACK_PX:
                     found.append(Finding("table", _name(w), f"needs {bar.maximum()}px of sideways scroll to show its columns"))
@@ -816,6 +831,12 @@ def dialog_primary_is_default(window: QWidget, binder=None) -> list[Finding]:
 SPEC_CHECKS = (spec_labels_clipped, spec_values_wrong, spec_disabled_without_reason, dialog_primary_is_default)
 
 
+#: A button property: the button is one picture card of a gallery (the Tracking viewer's relatives, each a thumbnail
+#: with its caption), not a command of a row of actions. A gallery wraps onto a second line when its cards do not fit
+#: one, as the filmstrip's thumbnails do at a desk; what :func:`wrapped_buttons` holds to one line is a row of commands.
+GALLERY_CARD = "galleryCard"
+
+
 def wrapped_buttons(window: QWidget) -> list[Finding]:
     """Action buttons of one row spread over more than one line: two or more push or tool buttons with text (not check
     boxes, radio buttons, list rows, a segmented control's segments or a glyph such as a number field's ▴) in one row
@@ -852,6 +873,8 @@ def wrapped_buttons(window: QWidget) -> list[Finding]:
         # A list row, a segment, and a glyph button of a compound control (a number field's ▴ / ▾) are no commands.
         if w.property("listRow") or w.objectName().startswith("Segment") or len(w.text().strip()) <= 1:
             continue
+        if w.property(GALLERY_CARD):
+            continue                       # a picture among others in a gallery, which wraps as a contact sheet does
         lay = row_layout(w)
         if lay is not None:
             groups.setdefault(id(lay), []).append(w)

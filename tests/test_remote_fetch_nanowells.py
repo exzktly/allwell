@@ -127,7 +127,7 @@ def test_fetching_a_well_through_the_fetcher_brings_its_tables(tmp_path, monkeyp
 # ── the end-of-run re-anchoring revisits wells already fetched (roll-up review X2) ──
 def test_a_nanowell_run_deletes_nothing_of_a_well_mid_run():
     """The end-of-run re-anchoring re-runs a well from its input archive and earlier output, so neither may go."""
-    plain = SimpleNamespace(nanowell=False, remote_input_dir="/r/in", remote_output_dir="/r/out")
+    plain = SimpleNamespace(nanowell=False, tracked=False, remote_input_dir="/r/in", remote_output_dir="/r/out")
     assert well_files_to_delete(plain, "A01") == [
         "/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/*_A01.csv", "/r/out/*_A01.csv.gz"]
     assert well_files_to_delete(SimpleNamespace(nanowell=True, remote_input_dir="/r/in",

@@ -72,6 +72,7 @@ _logger = logging.getLogger("review")
 _FIGURE_OWNING_FEATURES = (
     ("_sp_fig", "Spatial"),
     ("_nw_fig", "Nanowells"),
+    ("_tr_fig", "Tracking"),
     ("_mv_fig", "Multivariate"),
     ("_response_fig", "Response Curves"),
 )

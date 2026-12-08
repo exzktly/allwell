@@ -49,6 +49,30 @@ def make_canvas(figure, parent: QWidget | None = None):
     return canvas
 
 
+#: The property holding the height, in logical pixels, a page has pinned its canvas to (:func:`pin_min_height`).
+PINNED_MIN_HEIGHT = "_awPinnedMinH"
+
+
+def pin_min_height(canvas, pixels: int) -> None:
+    """Make *canvas* at least *pixels* tall, and say so, so that phone layout keeps it.
+
+    Phone layout gives every canvas at least a height per row of axes (``PhoneShell.size_canvas``) from the minimum
+    it first saw, and gives it again when phone layout is switched on, when the canvas is shown and when a draw finds
+    the figure's rows changed. A page that sets
+    ``setMinimumHeight`` itself, after that first look, was overwritten by the next resize with the first look's
+    value plus the rows' share: the Tracking page's stacked Divisions and Motility figures, drawn for 15 and 23 inches
+    of height, were squeezed into 990 px at a quarter of that. A height set here is the floor phone layout builds on;
+    :func:`release_min_height` lets it go."""
+    canvas.setProperty(PINNED_MIN_HEIGHT, int(pixels))
+    canvas.setMinimumHeight(int(pixels))
+
+
+def release_min_height(canvas) -> None:
+    """Let go of a height :func:`pin_min_height` set; phone layout then sizes the canvas from its rows again."""
+    canvas.setProperty(PINNED_MIN_HEIGHT, None)
+    canvas.setMinimumHeight(0)
+
+
 def _draw_if_alive(canvas_ref) -> None:
     """The queued half of ``draw_idle``, skipped once the canvas is deleted."""
     canvas = canvas_ref()

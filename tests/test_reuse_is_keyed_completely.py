@@ -361,6 +361,34 @@ REUSE_CONTRACTS = {
         "format": "the payload's shape. A record of another format is one this build would misread, and no "
                   "record at all sends the well to the earlier rule, which is always safe",
     },
+    # A well's tracks, kept from an earlier run and not computed again (``pipeline.track_tables.field_is_current``): what
+    # is reused is the linker's answer for one field, so the key is everything that decides it. Four recorded values
+    # are deliberately not keys: `frame_interval_min` (no link depends on it; the rewritten record takes the new
+    # value), `edge_margin_px` (it decides `fate` only, and the per-track table is rebuilt from the links on every
+    # write), `node_id_base` (the exchange archive is rewritten on every write) and `provenance["nuclear_token"]` (the
+    # labels are segmented from the nuclear images, so another token writes other label images and `labels_digest`
+    # already differs).
+    "track_tables.field_is_current": {
+        "labels_digest": (
+            "the field's label images, as the zip directory describes them: each frame's timepoint, CRC-32 and size, "
+            "in order. A re-segmented field has other masks, and the links name cells by their label, so the old "
+            "links would join the wrong cells; a Subset that removes a timepoint changes the list although every "
+            "remaining image is untouched"),
+        "mode": (
+            "greedy, greedy_nodiv or ilp give different links for the same masks, so tracks made one way are not the "
+            "other's"),
+        "model": "the Trackastra model decides the association costs, so another model gives other links",
+        "weights_hash": (
+            "the model's name is not its weights: a re-trained or replaced file under one name links differently. A "
+            "record that could not read the hash matches nothing, so such a field is tried again"),
+        "trackastra_version": (
+            "the linker's own code between the weights and the links. A record that could not read it matches nothing"),
+        "drift_correction": (
+            "with it on the masks are shifted before linking, so the same masks give other links with it off"),
+        "tile_max_cells": (
+            "the density above which a field is linked in overlapping tiles. A different threshold tiles, or does "
+            "not tile, the same field, and the stitched links can differ"),
+    },
     "parquet_cache.read_cached": {
         "st_size": (
             "the CSV's byte count. The pipeline rewrites these files — an "
@@ -426,6 +454,7 @@ REUSE_PRIMITIVES = frozenset({
     "stored_remote_address", "stored_remote_addresses", "recorded_remote_attempts",
     "finished_wells", "finished_on_remote", "finished_on_this_host", "finished_here",
     "_pipeline_launch_is_pointless", "well_settings_allow_reuse", "confluence_reference_current",
+    "field_is_current",
 })
 
 #: Every site the scan finds in the run's code (``services/``, ``pipeline/``, ``process_microscopy.py``), and the
@@ -455,6 +484,9 @@ DECISION_SITES = {
     "services/remote_reuse.py::reattach_output_dir": "run_journal.stored_remote_address",
     "services/remote_batch_resume.py::reattach_output_dir": "run_journal.stored_remote_address",
     "services/run_journal.py::stored_remote_addresses": "run_journal.stored_remote_address",
+    # The tracking step leaves a field's tracks alone when they are what this run would make again; the seven keys
+    # of the primitive are exercised below, and the two checks `track_well` adds beside it by driving `track_well`.
+    "pipeline/tracking.py::track_well": "track_tables.field_is_current",
 }
 
 #: Sites that call a reuse primitive and reuse nothing themselves, each with what it does instead.
@@ -1764,3 +1796,152 @@ def test_a_remote_reuse_decision_declines_when_one_key_changes(tmp_path, monkeyp
     assert not mutated, (
         f"{decision} still reused earlier work with {key!r} changed alone ({mutated!r}). It is keyed because: "
         f"{REUSE_CONTRACTS[decision][key]}.")
+
+
+# ── a well's tracks ─────────────────────────────────────────────────────────
+#
+# `field_is_current` is the step's decision to leave a field's tracks alone; its one caller is
+# `pipeline/tracking.py::track_well`. The first group drives the primitive directly: each of the seven keys alone,
+# against a record that is current. The last two tests drive `track_well` itself, for the two further checks it makes
+# before it takes a field's stored rows (the record's format and the field's gaps).
+
+_TRACK_KEY = "track_tables.field_is_current"
+_TRACK_BASE = dict(labels_digest="d" * 20, mode="ilp", model="ctc", weights_hash="abc123",
+                   trackastra_version="0.5.3", drift_correction=True, tile_max_cells=400)
+
+
+def _track_record(**overrides):
+    record = {
+        "fields": {"001": {"status": "tracked", "labels_digest": _TRACK_BASE["labels_digest"]}},
+        "provenance": {k: _TRACK_BASE[k] for k in ("mode", "model", "weights_hash", "trackastra_version",
+                                                   "drift_correction")},
+        "parameters": {"tile_max_cells": _TRACK_BASE["tile_max_cells"]},
+    }
+    return {**record, **overrides}
+
+
+def _track_case(key):
+    """The decision on a record that is current, then with the one key *key* changed in the run's value."""
+    from pipeline.track_tables import field_is_current
+
+    record = _track_record()
+    baseline = field_is_current(record, "001", **_TRACK_BASE)
+    changed = {
+        "labels_digest": "e" * 20,
+        "mode": "greedy",
+        "model": "general_2d",
+        "weights_hash": "def456",
+        "trackastra_version": "0.5.4",
+        "drift_correction": False,
+        "tile_max_cells": 300,
+    }
+    if key not in changed:
+        raise AssertionError(f"no mutation written for {key!r}: add one beside its reason in REUSE_CONTRACTS")
+    return baseline, field_is_current(record, "001", **{**_TRACK_BASE, key: changed[key]})
+
+
+def test_a_matching_tracking_key_reuses():
+    """The baseline, so a decision that declines unconditionally cannot pass every mutation below."""
+    baseline, _ = _track_case("mode")
+    assert baseline is True
+
+
+@pytest.mark.parametrize("key", sorted(REUSE_CONTRACTS[_TRACK_KEY]))
+def test_changing_one_tracking_key_alone_declines_the_reuse(key):
+    baseline, mutated = _track_case(key)
+    assert baseline, "the fixture must be one the decision reuses, or every mutation passes vacuously"
+    assert mutated is False, (
+        f"field_is_current still reused a field's tracks with {key!r} changed alone. It is keyed because: "
+        f"{REUSE_CONTRACTS[_TRACK_KEY][key]}.")
+
+
+@pytest.mark.parametrize("status", ["failed", "skipped"])
+def test_a_failed_or_skipped_field_is_never_current(status):
+    """It is tried again on the next run, which is what lets a host whose weights were missing recover."""
+    from pipeline.track_tables import field_is_current
+
+    record = _track_record(fields={"001": {"status": status, "labels_digest": _TRACK_BASE["labels_digest"]}})
+    assert field_is_current(record, "001", **_TRACK_BASE) is False
+
+
+def test_the_tracking_roster_names_every_key_the_decision_takes():
+    import inspect
+
+    from pipeline.track_tables import field_is_current
+
+    keyed = {name for name, p in inspect.signature(field_is_current).parameters.items()
+             if p.kind is inspect.Parameter.KEYWORD_ONLY}
+    assert keyed == set(REUSE_CONTRACTS[_TRACK_KEY]), (
+        f"the decision takes {sorted(keyed)} but the roster names {sorted(REUSE_CONTRACTS[_TRACK_KEY])}. Every key "
+        f"needs its written reason beside it.")
+
+
+# ``track_well`` adds two checks of its own beside the primitive's seven keys, and neither can be a parameter of
+# ``field_is_current`` (the roster above holds its signature to its seven reasons): the record's format, and the
+# field's gaps recomputed against the well's current timepoints. Each is driven through ``track_well`` itself, on a
+# well whose tracks are otherwise current, and must make the step link the field again.
+
+
+def _track_well_twice(tmp_path, monkeypatch, *, before_second_run=lambda wf, folder: None, second_args=(),
+                      drift_on_second=False):
+    """Track the two-field well, change one thing, track it again; returns the linker's calls of the second run."""
+    from pipeline import tracking as trk
+    from tests import _track_well_fixture as wf
+
+    linker = wf.install_stubs(monkeypatch)
+    in_zip, out_zip = wf.build_well(tmp_path / "well")
+
+    def run(*extra, drift=False):
+        argv = wf.argv(in_zip, out_zip, tmp_path / "tracks", *extra)
+        return trk.main(argv if not drift else [a for a in argv if a != "--no_drift"])
+
+    assert run() == 0 and len(linker.calls) == 3, "the first run must link both fields, or the second proves nothing"
+    assert run() == 0 and len(linker.calls) == 3, "an unchanged well must be left alone: the baseline of the mutation"
+    linker.calls.clear()
+    before_second_run(wf, tmp_path)
+    assert run(*second_args, drift=drift_on_second) == 0
+    return linker.fields_linked()
+
+
+def test_another_model_relinks_every_field(tmp_path, monkeypatch):
+    assert _track_well_twice(tmp_path, monkeypatch, second_args=("--model", "ctc")) == [10, 12, 12]
+
+
+def test_switching_drift_correction_on_relinks_every_field(tmp_path, monkeypatch):
+    assert _track_well_twice(tmp_path, monkeypatch, drift_on_second=True) == [10, 12, 12]
+
+
+def test_other_weights_relink_every_field(tmp_path, monkeypatch):
+    from pipeline import tracking as trk
+
+    def other_weights(wf, folder):
+        monkeypatch.setattr(trk, "weights_hash", lambda model: "fedcba9876543210fedc")
+
+    assert _track_well_twice(tmp_path, monkeypatch, before_second_run=other_weights) == [10, 12, 12]
+
+
+def test_another_trackastra_version_relinks_every_field(tmp_path, monkeypatch):
+    from pipeline import tracking as trk
+
+    def other_version(wf, folder):
+        monkeypatch.setattr(trk, "linker_versions", lambda: {"trackastra": "0.5.4", "motile": "0.4.0", "torch": "2.4.1"})
+
+    assert _track_well_twice(tmp_path, monkeypatch, before_second_run=other_version) == [10, 12, 12]
+
+
+def test_a_timepoint_another_field_added_makes_the_stored_gaps_stale(tmp_path, monkeypatch):
+    """A raw image at ``T7`` joins the well's timepoints without touching either field's label images, so both
+    digests are unchanged while each field's stored ``gaps`` lacks ``T7``: the tracks are stale, the key is not."""
+    def add_a_timepoint(wf, folder):
+        wf.build_well(folder / "well", extra_raw=(("1", "T7"),))
+
+    assert _track_well_twice(tmp_path, monkeypatch, before_second_run=add_a_timepoint) == [10, 12, 12]
+
+
+def test_a_record_of_another_format_is_never_current(tmp_path, monkeypatch):
+    from pipeline import track_tables as tt
+
+    def a_newer_format_is_current(wf, folder):
+        monkeypatch.setattr(tt, "RECORD_FORMAT_VERSION", tt.RECORD_FORMAT_VERSION + 1)
+
+    assert _track_well_twice(tmp_path, monkeypatch, before_second_run=a_newer_format_is_current) == [10, 12, 12]

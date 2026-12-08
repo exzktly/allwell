@@ -319,3 +319,6 @@ def test_the_clock_runs_from_the_later_of_handed_and_waiting():
     assert watch.overdue(3)
     watch.observe("[remote] batch-driver: batch 3 starting\n")
     assert not watch.overdue(3)
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

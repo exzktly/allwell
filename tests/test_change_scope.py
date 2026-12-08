@@ -116,7 +116,8 @@ def _git(root: Path, *args: str) -> str:
 def _repo(tmp_path: Path) -> Path:
     """A git repository holding the scope machinery, a manual, one test that reads it and one that fails."""
     root = tmp_path / "repo"
-    for rel in ("scripts/test.sh", "scripts/change_scope.py", "scripts/lane_needed.py", "tests/_lanes.py"):
+    for rel in ("scripts/test.sh", "scripts/change_scope.py", "scripts/lane_needed.py", "tests/_lanes.py",
+                "tests/_lane_files.py"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, root / rel)
     _write(root, ".gitignore", "__pycache__/\n")

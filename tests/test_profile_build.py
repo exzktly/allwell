@@ -364,3 +364,18 @@ def test_a_non_removable_subtab_keeps_its_manual_section():
     for kept in ("#### Cell Gating", "#### Groups", "#### Well Labels", "#### Ratios"):
         assert kept in out, f"{kept} was trimmed but its tab still ships"
     assert "#### Pipeline Info" not in out, "Pipeline Info is removable and was kept"
+
+
+def test_a_build_without_tracking_keeps_no_reference_to_the_tracking_section():
+    """The real manual, trimmed to a profile without Tracking: the Cell tracking section, the Analyze section, and the
+    Install steps for a host's tracking environment are all gone, and nothing left names them."""
+    from pathlib import Path
+
+    manual = Path(__file__).resolve().parents[1] / "_Docs" / "Markdowns" / "README_WellViewer.md"
+    text = manual.read_text(encoding="utf-8")
+    assert "#### Tracking cells over time (remote runs)" in text            # the full manual has it
+    out = trim_readme_for_profile(text, {"Plotting", "Home"})
+    for gone in ("Cell tracking", "Track cells", "Tracking cells over time", "Motile Tracker", "Correct tracks"):
+        assert gone not in out, gone
+    kept = trim_readme_for_profile(text, {"Plotting", "Home", "Tracking"})
+    assert kept.count("#### Tracking cells over time (remote runs)") == 1

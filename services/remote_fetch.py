@@ -63,9 +63,9 @@ from pipeline.run_report import (
     read_run_report_block,
 )
 from pipeline.settings_record import SETTINGS_DIRNAME
-from pipeline.sidecar import (
-    install_provisional_sidecar, read_user_blocks, restore_user_blocks)
-from util.well_token import canonical_well_label as _canonical_well_label
+from pipeline.sidecar import install_provisional_sidecar
+from services.remote_fetch_sidecar import read_prior_blocks, restore_prior_blocks
+from util.well_token import WELL_LABEL_PATTERN, canonical_well_label as _canonical_well_label
 from services import run_journal
 from util.aw_safe import swallow, swallowed
 from services.remote_csv import (
@@ -95,6 +95,7 @@ from services.remote_listing import list_completed_wells, list_remote_glob
 from services.remote_registration import localize_recorded_registration
 from services.remote_fetch_nanowells import (
     fetch_nanowell_tables, pull_nanowell_results, well_files_to_delete)
+from services.remote_fetch_tracks import fetch_tracks_of, pull_tracks_again
 from services.remote_wire import (
     TRANSIENT_PREFIX,
     _BREADCRUMB_INTERVAL_S,
@@ -127,7 +128,7 @@ from util.bounded_run import run_bounded
 #: there is no boundary after ``A01``. Anchor on a leading boundary and forbid
 #: only a trailing digit, so all four parse without over-matching ``A012``.
 #: Named once because two readers now ask the same question of the same list.
-_WELL_IN_MESSAGE = re.compile(r"\b([A-H]\d{2})(?![0-9])")
+_WELL_IN_MESSAGE = re.compile(rf"\b({WELL_LABEL_PATTERN})(?![0-9])")
 
 
 
@@ -1003,6 +1004,7 @@ class Fetcher:
             retire_superseded_csvs(csv_files or [], csv_dest)
         csv_elapsed = time.monotonic() - t1
         fetch_nanowell_tables(self, well)
+        fetch_tracks_of(self, well)
         # Held back until the zip is in place: this line is the half that
         # paints the well fetched on the plate (ProgressTracker._mark_fetch_part).
         csv_line = (
@@ -1117,7 +1119,8 @@ class Fetcher:
         """rm the remote input + output zips + per-well CSVs for ``well`` once
         its download is safe — bounds peak remote disk to about one well's
         output. Non-fatal; ``verify_and_cleanup`` is the backstop."""
-        paths = well_files_to_delete(self.run, well)      # none for a nanowell run: see remote_fetch_nanowells
+        # None for a nanowell run (see remote_fetch_nanowells); a well whose tracking files did not arrive keeps them.
+        paths = well_files_to_delete(self.run, well, keep_tracks=well in self.run.tracks_unfetched)
         if paths and delete_remote_paths(self.host, paths, what=f"per-well files of {well}", log_fn=self._log):
             removed = getattr(self, "on_well_removed", None)
             if removed is not None:
@@ -1526,7 +1529,7 @@ class FetchedOutputVerifier:
         # wells is individually complete, so nothing is marked partial and the
         # scorer proceeds.
         prior_field_quality = read_field_quality_block(info_path)
-        prior_user_blocks = read_user_blocks(info_path)
+        prior_blocks = read_prior_blocks(info_path)      # user-edited blocks and tracking: the host has neither
         sidecar_ok = self._rsync_optional(
             f"{self.host.ssh_alias}:{run.remote_output_dir}/pipeline_info.json", info_path, log_fn=log)
         # Whether the remote pipeline reached its own end, read before anything below edits the sidecar.
@@ -1539,10 +1542,7 @@ class FetchedOutputVerifier:
                 "the existing pipeline_info field_quality.\n")
         # The host's own registration folder and flags, recorded as this computer's (services.remote_registration).
         localize_recorded_registration(info_path, run.registration_dir, run.registration_named)
-        restored = restore_user_blocks(info_path, prior_user_blocks)
-        if restored:
-            log(f"[remote] restored local pipeline_info block(s) the fetched "
-                f"sidecar did not carry: {', '.join(restored)}\n")
+        restore_prior_blocks(info_path, prior_blocks, run.local_output_dir, log)
 
         # Per-failure tracebacks. The pipeline writes them remotely and nothing
         # pulled them back, so on a remote run they stayed on the remote host —
@@ -1825,6 +1825,7 @@ class FetchedOutputVerifier:
                 pulled_all = pull(f"{run.remote_output_dir}/{well}_out.zip") and pulled_all
         if shortfall and pulled_all:
             run.fetch_shortfalls.pop(well, None)         # everything it was short of has been pulled again whole
+        pull_tracks_again(self, well, log)            # before the check: a well in `tracks_unfetched` fails it
         still = well_shortfall(run, well, replace=replace)
         if still:
             log(f"[remote] end-of-run retry: {well} is still not complete ({still[0]}); the remote copy is kept.\n")

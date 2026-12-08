@@ -71,7 +71,7 @@ def test_the_pipeline_runs_the_named_wells_this_batch_holds_and_skips_the_rest(
     assert exc.value.code == 2
 
 
-def test_the_batched_launch_tells_every_batch_to_skip_the_others_wells(tmp_path, monkeypatch):
+def test_the_batched_launch_tells_every_batch_to_skip_the_others_wells(tmp_path, monkeypatch, launch_script_written):
     """The command the app actually launches for a batched run, not the helper alone: the one pipeline argv in the
     driver script carries ``--only_wells_absent_ok`` beside the run's ``--only_wells``."""
     import subprocess
@@ -92,7 +92,8 @@ def test_the_batched_launch_tells_every_batch_to_skip_the_others_wells(tmp_path,
     proc.finish()
     worker.join(timeout=20)
     assert not worker.is_alive() and len(spawns) == 1
-    from services.remote_commands import unpack_login_shell_command
-
-    script = unpack_login_shell_command(" ".join(str(a) for a in spawns[0]))
+    [(_pidfile, script)] = launch_script_written
     assert "--only_wells A01 A02 --no_auto_threshold --only_wells_absent_ok" in script, script[script.find("pm.py"):][:160]
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

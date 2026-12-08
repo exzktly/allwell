@@ -58,7 +58,7 @@ def show_in_segmentation(ctx, well: str, fov: str, timepoint: str,
     fov_norm = review_row_keys(
         ctx, {"fov": fov, "timepoint": timepoint, "nucleus_id": nucleus_id})[0]
     tp_norm = norm_timepoint(ctx, timepoint)
-    fov_cb = getattr(ctx.window, "_preview_fov_cb", None)
+    fov_cb = ctx.widgets.get_or_none("_review_image_fov_menu")
     if fov_cb is not None and fov_norm:
         fov_cb.setCurrentText(fov_norm)
     refresh_review_image_ctx(ctx)

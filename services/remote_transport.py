@@ -71,6 +71,13 @@ def _fmt_secs(s: float) -> str:
 #: can know, so ``conda run -p`` must read it from the shell rather than from the argv.
 AW_PREFIX_ARG = '"$AW_PREFIX"'
 
+#: The other: the whole ``--track_python`` argument, with the interpreter the launch guard resolved for the tracking step
+#: (``AW_TRACK_PY``, empty when the host's tracking environment is not ready). One word, flag and value together: as two
+#: words an empty value is an empty argument, which older conda's ``conda run`` joins unquoted and so loses, leaving
+#: ``--track_python`` with the next flag as its value. Single-quoted it would reach the host as the literal
+#: ``$AW_TRACK_PY``, and the host would look for an interpreter of that name.
+AW_TRACK_PY_ARG = '--track_python="$AW_TRACK_PY"'
+
 
 def _remote_quote(s: str) -> str:
     """Shell-quote ``s`` for embedding in a remote bash command line,
@@ -97,7 +104,7 @@ def _remote_quote(s: str) -> str:
     """
     if s == "~":
         return '"$HOME"'
-    if s == AW_PREFIX_ARG:
+    if s in (AW_PREFIX_ARG, AW_TRACK_PY_ARG):
         return s
     if s.startswith("~/"):
         return '"$HOME"' + shlex.quote(s[1:])
@@ -816,8 +823,10 @@ _PACKED_RE = re.compile(r"printf %s ([A-Za-z0-9+/=]+) \| base64 -d \| gzip -dc")
 #: The longest command the app sends after ``ssh_argv(...)``. Git for Windows' ssh.exe cuts a longer one: measured on an
 #: affected machine (``scripts/ssh_command_line_probe.py``), a command of 8,168 characters arrived whole and one of
 #: 8,208 arrived as its first 8,186 -- and the old handshake clear, cut there, ended in a bare ``"$HOME"``. The cap is
-#: on the command itself, not on the whole Windows command line with ssh's options. The longest launch packs to
-#: ~7,700 (``tests/test_the_launch_command_survives_the_command_line.py``).
+#: on the command itself, not on the whole Windows command line with ssh's options. A batched launch no longer rides
+#: it: its composed command (24,553 bytes at the most) is written to ``<run dir>/launch.sh`` over stdin and the line
+#: is a fixed 588-character command that checks its checksum and sources it (``services/remote_launch_script.py``; the old composition packed
+#: to 7,864 untracked and past this cap with the tracking guard).
 MAX_COMMAND_LINE = 8_000
 
 

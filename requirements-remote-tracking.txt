@@ -1,0 +1,23 @@
+# requirements-remote-tracking.txt
+# --------------------------------
+# Cell tracking on a remote host: Trackastra links the segmented nuclei of consecutive frames into tracks, and ``motile``
+# is the solver behind its ``ilp`` mode. This file is installed into the ``allwell-cellpose`` env (the one with a modern
+# Torch; ``allwell`` cannot hold Trackastra's stack beside TensorFlow 2.13), by the bootstrap's own step
+# (services/remote_bootstrap.py: install_tracking_deps) with its own ``pip_tracking`` markers.
+#
+# Why a file of its own and not more lines in requirements-remote-cellpose.txt: a Cellpose run must never depend on
+# Trackastra installing. If this file's install fails, the Cellpose env is still complete and ``aw_cellpose_env_ready``
+# still holds, so Cellpose runs are unaffected and only cell tracking is unavailable on that host.
+
+# Every pin of the Cellpose file becomes a constraint on this install, so pip cannot move numpy, Torch or pandas
+# while adding Trackastra (an unpinned ``motile`` takes a release that needs numpy 2). pip resolves this path relative
+# to this file, and both files are synced to ~/allwell/.
+-c requirements-remote-cellpose.txt
+
+# Releases after 0.5.3 hard-require ``motile[gurobi]``, a commercial solver that needs a licence; 0.5.3 takes the
+# open-source ``ilp`` extra (SCIP) instead.
+trackastra[ilp]==0.5.3
+
+# The next major release of motile breaks ``ilp`` (``AttributeError: module 'motile.costs' has no attribute
+# 'NodeSelection'``), and the release after that needs numpy 2.
+motile==0.4.0

@@ -653,7 +653,51 @@ def build_parser() -> argparse.ArgumentParser:
                    help=("A nanowell imaged in less than this share (0 to 1) of its disk, because the edge of the "
                          "tiles cuts it, is clipped and carries no cell count or confluence."))
 
+    tracking = p.add_argument_group(
+        "Tracking", "Link each well's cells across timepoints once the well is measured. Remote runs only: the "
+                    "step runs in its own interpreter (--track_python), which the remote launch supplies.")
+    tracking.add_argument("--track", choices=("greedy", "greedy_nodiv", "ilp"), default=None,
+                          help=("Track each finished well's cells through time, with Trackastra: greedy linking, "
+                                "greedy without divisions, or ilp (more accurate, slower, needs a solver). Absent: "
+                                "no tracking."))
+    tracking.add_argument("--track_model", choices=("general_2d", "ctc"), default="general_2d",
+                          help="With --track: the Trackastra model whose weights link the cells.")
+    tracking.add_argument("--track_no_drift", action="store_true",
+                          help="With --track: do not correct each field's stage drift before linking.")
+    tracking.add_argument("--track_interval_min", type=float, default=None,
+                          help="With --track: minutes between frames, recorded so speeds and durations can be "
+                               "given in real time. Default: taken from the data when it names one.")
+    tracking.add_argument("--track_python", default="",
+                          help=("With --track: the Python interpreter the tracking step runs in. The remote launch "
+                                "sets it to the host's own tracking environment; a run without one is measured and "
+                                "not tracked."))
+
     return p
+
+
+def tracking_options_from_args(args, error) -> dict | None:
+    """The tracking settings the worker receives, or ``None`` when ``--track`` is absent.
+
+    Validated here, in the self-sufficient entry point, because a remote run arrives as argv. *error* is
+    ``parser.error``. Call it after :func:`nanowell_options_from_args`: ``nuclear_token`` is the one the
+    pipeline segments on by then (a nanowell run's phase channel takes that slot), and the schema and separator are
+    what ``write_pipeline_info`` is given. The values are plain and picklable, so they cross the worker pool.
+    """
+    if args.track is None:
+        return None
+    if args.nanowell_format is not None:
+        error("--track cannot be combined with --nanowell_format: nanowell runs are not tracked.")
+    if args.incremental:
+        error("--track cannot be combined with --incremental: a run that fills in what is missing adds to wells "
+              "without running them again, and a well that gained timepoints can only be tracked whole. Choose a "
+              "full re-run (Redo it), or leave tracking off.")
+    interval = args.track_interval_min
+    if interval is not None and not (math.isfinite(interval) and interval > 0):
+        error("--track_interval_min must be a number of minutes greater than zero.")
+    return {"mode": str(args.track), "model": str(args.track_model), "drift": not args.track_no_drift,
+            "interval_min": None if interval is None else float(interval), "python": str(args.track_python or ""),
+            "nuclear_token": str(args.nuclear_token), "schema": str(args.filename_schema),
+            "sep": str(args.filename_sep)}
 
 
 def _count_thresholds(args, error) -> dict:

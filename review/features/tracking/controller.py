@@ -1,0 +1,1008 @@
+"""The Tracking page's hooks and setters: the lifecycle the registry calls, the collection of the wells' tracks, and the
+empty states.
+
+Modelled on the Nanowells controller (``nw_on_activate``, ``nw_on_selection_changed``, ``nw_on_channel_changed``,
+``nw_on_dataset_loaded``). **A dataset load reads no well's tracks**: reading one costs about 30 ms cold, which is
+about 3 s for a 96-well plate on the window thread. The page reads the wells it is about, off the GUI thread, when it
+is first shown (:func:`tr_recompute`), and the page's settings start at their defaults on every load
+(:func:`tr_on_dataset_loaded`): they are not part of the dataset's persistence file and travel only with a Saved Plot.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Iterable
+from pathlib import Path
+
+from pipeline import track_tables as tt
+from review.core.csv_export import write_csv_rows
+from review.core.figure_toolbar import toolbar_owns
+from review.core.ui_helpers import EmptyReason
+from review.data import track_join, track_store
+from review.domain.track_edits import EditReport, apply_edits
+from review.persistence.track_edits import append_ops, op_problem, remove_ops
+from review.features.tracking import (
+    caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
+)
+from review.features.tracking._lineage_page import plan_lineage
+from review.features.tracking import _units_page as units_page
+from review.features.tracking._table_page import plan_table
+from review.features.tracking.viewer_view import TrackViewer
+from widgets.canvas import pin_min_height, release_min_height
+from review.features.tracking._motility_page import plan_motility
+from review.features.tracking._page_reads import TrackingReads, chosen
+from review.features.tracking._figure_phone import narrow_figure
+from review.features.tracking.state import VIEWS, TrackingState
+
+log = logging.getLogger(__name__)
+
+#: How many selected wells a "None of the selected wells has tracks" hint spells out, and how many tracked wells it
+#: lists by name.
+_HINT_WELLS = 3
+_LISTED_WELLS = 12
+
+
+def _state(ctx):
+    return ctx.state.feature_slice("tracking")
+
+
+def _page_built(ctx) -> bool:
+    return ctx.widgets.get_or_none("_tr_canvas") is not None
+
+
+def _page_deleted(ctx) -> bool:
+    """Whether the page was built and has since been deleted (the window closed, or a test's widgets reaped): a
+    worker's result can arrive after that, and refreshing the band then reaches into deleted Qt widgets."""
+    import shiboken6
+
+    canvas = ctx.widgets.get_or_none("_tr_canvas")
+    return canvas is not None and not shiboken6.isValid(canvas)
+
+
+def _call(ctx, name: str) -> None:
+    """Call the page's callback *name*, if the page registered one and still exists."""
+    fn = ctx.widgets.get_or_none(name)
+    if callable(fn) and not _page_deleted(ctx):
+        fn()
+
+
+def _page_visible(ctx) -> bool:
+    visible = ctx.widgets.get_or_none("_tr_page_visible")
+    return callable(visible) and bool(visible())
+
+
+# --- The empty states ------------------------------------------------------------------------------------------
+
+
+def _names(wells: list[str]) -> str:
+    shown = ", ".join(wells[:_LISTED_WELLS])
+    return shown + (f" and {len(wells) - _LISTED_WELLS} more" if len(wells) > _LISTED_WELLS else "")
+
+
+def tracking_empty_reason(ctx) -> EmptyReason | None:
+    """Why the page has nothing to draw, or ``None`` when it draws.
+
+    The first match of: the dataset has no tracks (a directory listing, nothing is loaded); no collection has landed
+    yet; no well is selected; no selected well is usable and all of them are out of date; no selected well is usable.
+    The wrapper shows "No dataset" itself and does not ask without one.
+    """
+    st = _state(ctx)
+    data_dir = ctx.state.dataset.data_dir
+    if st is None or not data_dir:
+        return None
+    tracked = track_store.record_wells(Path(data_dir))
+    if not tracked:
+        return EmptyReason("This dataset has no tracks",
+                           "Tracks are made by a remote run with Track cells ticked on the Analyze form. "
+                           "Nanowell runs are not tracked.")
+    if st.data is None:
+        return EmptyReason("Reading tracks…", busy=True)
+    wells = collect.page_wells(ctx)
+    if not wells:
+        return EmptyReason("No wells selected", "Select wells on the plate to see their tracks.")
+    held = [w for w in wells if w in st.data]
+    statuses = {w: st.data[w].status for w in held}
+    if any(s.kind == "usable" for s in statuses.values()):
+        return None
+    if len(held) < len(wells):
+        return EmptyReason("Reading tracks…", busy=True)        # a well just selected, whose tracks are on their way
+    if all(s.kind == "stale" for s in statuses.values()):
+        return EmptyReason("The tracks are out of date",
+                           "These tracks were made from earlier segmentation masks, so they no longer describe the "
+                           "plate's cells. Run the plate again with Track cells ticked to draw this page.")
+    sentences = [f"{w}: {statuses[w].reason}." for w in wells[:_HINT_WELLS]]
+    if len(wells) > _HINT_WELLS:
+        sentences.append(f"And {len(wells) - _HINT_WELLS} more.")
+    hint = " ".join([f"Tracked wells in this dataset: {_names(tracked)}.", *sentences])
+    return EmptyReason("None of the selected wells has tracks", hint)
+
+
+# --- Redraw and collect ----------------------------------------------------------------------------------------
+
+
+def _refresh_empty(ctx) -> None:
+    from core.safe import swallow
+    from review.core.ui_helpers import refresh_empty_state_pages
+
+    with swallow("refresh the Tracking page's empty state"):
+        refresh_empty_state_pages(ctx.window)
+
+
+def page_coverage(ctx) -> caption_compute.Coverage | None:
+    """Which of the page's wells are drawn, from what the last collection holds; ``None`` while any of them has not
+    been read (nothing is then said about the wells, since "not read yet" is not "has no tracks")."""
+    st = _state(ctx)
+    wells = collect.page_wells(ctx)
+    if st is None or st.data is None or not wells or any(w not in st.data for w in wells):
+        return None
+    return caption_compute.coverage(collect.selection_groups(ctx), {w: st.data[w].status for w in wells})
+
+
+def refresh_status(ctx) -> None:
+    """Set the page's status line: the views' summary (``state.summary``) and the round trip's sentence, joined by
+    ``" · "`` when both are present. The one writer of ``_tr_status``: a view sets ``state.summary`` and calls this,
+    and ``RoundTrip`` emits ``status_changed``, which is connected here; neither sets the label."""
+    st = _state(ctx)
+    label = ctx.widgets.get_or_none("_tr_status")
+    if st is None or label is None or _page_deleted(ctx):
+        return
+    rt = ctx.widgets.get_or_none("_tr_roundtrip")
+    session = rt.status_text() if rt is not None else ""
+    label.setText(" · ".join(t for t in (st.summary, session) if t))
+
+
+def _refresh_notice(ctx) -> None:
+    """Show the notice naming the selected wells that are not drawn when the page draws from the others, and hide it
+    otherwise (with none drawn the empty state says it, and with all drawn there is nothing to say)."""
+    notice = ctx.widgets.get_or_none("_tr_notice")
+    if notice is None:
+        return
+    cover = page_coverage(ctx)
+    if cover is None or not cover.partial or tracking_empty_reason(ctx) is not None:
+        notice.hide()
+        return
+    notice.setMessage(caption_compute.notice_lead(cover), caption_compute.notice_text(cover))
+    notice.show()
+
+
+def tr_redraw(ctx) -> None:
+    """Draw the current view from ``state.data`` without collecting. With no view drawn yet it settles the page's
+    empty state, which is what says why the page has nothing on it, and the notice about wells left out."""
+    st = _state(ctx)
+    if st is None or not _page_built(ctx) or _page_deleted(ctx):
+        return
+    _refresh_empty(ctx)
+    _refresh_notice(ctx)
+    from review.core.plot_style import mark_style_view
+
+    # Which Properties controls the view offers (``_style_facets.py``): stamped before any path below, an empty page's
+    # and the Table view's included, so an open panel follows the view chosen.
+    mark_style_view(ctx, ctx.widgets.get_or_none("_tr_fig"), st.view)
+    _draw_view(ctx)
+
+
+def _draw_view(ctx) -> None:
+    """Draw the open view into the card's figure and say what it shows on the status line. A view with nothing to draw
+    (the page's empty state is showing, or its tracks are still being read) leaves the figure as it is."""
+    st = _state(ctx)
+    st.narrow_drawn = None                    # the views that stack set it; the others have no layout to change
+    if st.view != "lineage":
+        _fit_height(ctx, None)
+    if st.view == "traces":
+        _draw_traces(ctx, st)
+        return
+    if st.view == "lineage":
+        _draw_lineage(ctx, st)
+        return
+    if st.view == "divisions":
+        _draw_divisions(ctx, st)
+        return
+    if st.view == "table":
+        _draw_table(ctx, st)
+        return
+    if st.view == "motility":
+        _draw_motility(ctx, st)
+        return
+    if st.view != "table":
+        st.summary = ""                       # the other views are drawn by their own rows
+        refresh_status(ctx)
+
+
+
+def _hours_known(data: dict, wells) -> bool:
+    """Whether the figure is drawn in hours: every usable one of *wells* has hours (``_units_page.hours_known``)."""
+    return units_page.hours_known(data[w] for w in wells)
+
+
+def _say_nothing(ctx, st, fig=None, canvas=None) -> None:
+    """The view has nothing to draw: the status line says nothing either, and a figure (when given) is emptied."""
+    st.summary = ""
+    refresh_status(ctx)
+    if fig is not None:
+        fig.clear()
+        st.hits = []
+        canvas.draw_idle()
+
+
+def _draw_traces(ctx, st) -> None:
+    """Collect-free: the Traces view from ``state.data``, through :func:`traces_compute.collect_traces` and
+    :func:`renderer.draw_traces`, ending with the style pass. Only the page's wells that have been read are drawn, so a
+    well no longer chosen is gone at once and one just chosen is added when its tracks land."""
+    from review.core.plot_style import apply_export_style_to_current
+    from review.data.metric_labels import value_column_label
+
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    if fig is None or canvas is None or st.data is None:
+        return _say_nothing(ctx, st)
+    if tracking_empty_reason(ctx) is not None:
+        return _say_nothing(ctx, st, fig, canvas)
+    page_groups = _page_groups(ctx, st)
+    if not page_groups:
+        return _say_nothing(ctx, st, fig, canvas)
+    cover = caption_compute.coverage(page_groups, {w: st.data[w].status for g in page_groups for w in g.wells})
+    groups = [(g.name, list(g.wells)) for g in page_groups]
+    store = TrackingReads(ctx)
+    interval = store.interval_hours
+    data = traces_compute.collect_traces(
+        st.data, groups, x_mode=st.x_mode, tracks=st.tracks, min_steps=store.min_steps, max_lines=st.max_lines,
+        focus=st.focus)
+    drawn_from = [st.data[w] for _n, ms in groups for w in ms if st.data[w].status.kind == "usable"]
+    column = drawn_from[0].column if drawn_from else ""
+    hours_known = _hours_known(st.data, [w for _n, ms in groups for w in ms])
+    labels = renderer.TraceLabels(
+        x=caption_compute.traces_x_label(st.x_mode, hours_known), y=value_column_label(column),
+        caption=tuple(caption_compute.traces_caption(
+            data.counts, cover=cover, group_sizes=[len(data.group_wells[n]) for n, _w in groups
+                                                     if n in data.group_wells],
+            x_mode=st.x_mode, short_text=caption_compute.length_text(store.min_steps, interval),
+            min_tracks_for_mean=traces_compute.MIN_TRACKS_FOR_MEAN, show_tracks=st.show_tracks,
+            show_band=st.show_band)),
+        warns=bool(cover.left_out),
+        group_lines={g.name: caption_compute.group_label_line(g) for g in cover.groups})
+    options = renderer.TraceOptions(st.panels, st.show_tracks, st.show_well_means, st.show_band)
+    # On a figure narrower than a desk's the panels stack, and the card is as tall as they need (it scrolls when taller
+    # than the window), or the card's own height again when they do not.
+    n_panels = 1 if st.panels == "together" else max(1, sum(1 for name, _w in groups if name in data.group_means))
+    narrow = _mark_narrow(ctx, st, fig)
+    height_in = renderer.traces_height(fig, n_panels, labels.caption, labels.warns, narrow=narrow)
+    _fit_height(ctx, height_in)
+    st.hits = renderer.draw_traces(fig, data, groups, colours={g.name: g.colour for g in page_groups},
+                                   labels=labels, options=options, focus=st.focus, cursor_x=_cursor_x(st),
+                                   height_in=height_in, narrow=narrow)
+    apply_export_style_to_current(ctx, fig, canvas)
+    canvas.draw_idle()
+    totals = traces_compute.selection_totals(st.data, groups)
+    st.summary = caption_compute.traces_status(
+        cover, timepoints=totals.timepoints, hours=totals.hours if hours_known else None,
+        tracks=totals.tracks, lineages=totals.lineages)
+    refresh_status(ctx)
+
+
+def _cursor_x(st) -> float | None:
+    """Where the scrubber's cursor goes on the Traces x axis for the focused track at ``state.frame``, or ``None`` with
+    no focus, no frame or no collected well."""
+    if st.focus is None or st.frame is None or not st.data or st.data.get(st.focus[0]) is None:
+        return None
+    wd = st.data[st.focus[0]]
+    if wd.status.kind != "usable":
+        return None
+    return traces_compute.cursor_x(wd, st.focus[1], st.frame, x_mode=st.x_mode)
+
+
+def on_frame_changed(ctx, timepoint: str) -> None:
+    """The viewer's scrubber moved to *timepoint*: remember it and, with the Traces view open, move the cursor to it
+    without drawing the figure again. The Lineage view shows the focus and no cursor (decision 17)."""
+    st = _state(ctx)
+    if st is None:
+        return
+    st.frame = timepoint
+    if not _page_built(ctx) or _page_deleted(ctx) or st.view != "traces":
+        return
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    x = _cursor_x(st)
+    if fig is not None and canvas is not None and x is not None and renderer.move_cursor(fig, x):
+        canvas.draw_idle()
+
+
+def track_of(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> int | None:
+    """The ``track_id`` of the cell ``(fov, timepoint, nucleus_id)`` of *well*, from the well's rows, or ``None`` when the
+    cell is in no track, is not a row, or the well has no usable tracks (service ``tracking.track_of``). The field is
+    compared as the join does, normalised (an address's ``"001"`` is the table's ``"1"``)."""
+    import pandas as pd
+
+    from domain.image_identity import (
+        FOV_COLUMN_NAMES, NUCLEUS_ID_COLUMN_NAMES, normalize_fov, resolve_identity_column)
+    from domain.text_columns import text_column
+    from review.data.data_loading import get_rows
+
+    rows = get_rows(ctx, well)
+    if rows is None or not len(rows) or "track_id" not in rows.columns:
+        return None
+    fov_column = resolve_identity_column(rows, *FOV_COLUMN_NAMES)
+    id_column = resolve_identity_column(rows, *NUCLEUS_ID_COLUMN_NAMES)
+    tp_column = resolve_identity_column(rows, "timepoint")
+    if id_column is None or tp_column is None:
+        return None
+    fovs = text_column(rows, fov_column or "fov").map(normalize_fov)
+    ids = pd.to_numeric(rows[id_column], errors="coerce")
+    wanted = pd.to_numeric(pd.Series([nucleus_id]), errors="coerce").iloc[0]
+    hit = rows[(fovs == normalize_fov(fov)) & (text_column(rows, tp_column) == str(timepoint)) & (ids == wanted)]
+    track = pd.to_numeric(hit["track_id"], errors="coerce").dropna()
+    return int(track.iloc[0]) if len(track) else None
+
+
+def show_track(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> bool:
+    """Show the track that holds a cell, on the Tracking page, at the cell's timepoint (service ``tracking.show_track``):
+    ``True`` when it is shown. A cell in no track and a well the page is not about say so on the status line and return
+    ``False``; focusing a track never changes the selection."""
+    st = _state(ctx)
+    if st is None:
+        return False
+    track = track_of(ctx, well, fov, timepoint, nucleus_id)
+    if track is None:
+        ctx.notify.set_status("This cell is in no track.")
+        return False
+    if well not in collect.page_wells(ctx):
+        ctx.notify.set_status(f"Select {well} on the plate to see its track.")
+        return False
+    notebook = getattr(ctx.window, "_notebook", None)
+    if notebook is not None:
+        notebook.setCurrentByName("Tracking")
+    set_focus(ctx, well, track, timepoint=str(timepoint))
+    return True
+
+
+def _mark_narrow(ctx, st, fig) -> bool:
+    """:func:`narrow_figure` of *fig*, remembered as the layout this drawing is made with."""
+    st.narrow_drawn = narrow_figure(fig)
+    return st.narrow_drawn
+
+
+def _fit_height(ctx, inches: float | None) -> None:
+    """Make the figure's canvas at least *inches* tall (a lineage is never compressed, so a large one scrolls), or leave
+    the height to the window again with ``None``. The size is in logical pixels: the figure's dpi is the screen's, scaled
+    by the device pixel ratio, as ``nanowell._rare_controller.fit_canvas_height`` divides it out. Only a canvas this
+    page pinned is let go."""
+    canvas, fig = ctx.widgets.get_or_none("_tr_canvas"), ctx.widgets.get_or_none("_tr_fig")
+    if canvas is None or fig is None or _page_deleted(ctx):
+        return
+    if inches is None:
+        if canvas.property("trHeightPinned"):
+            release_min_height(canvas)
+            canvas.setProperty("trHeightPinned", False)
+        return
+    ratio = getattr(canvas, "device_pixel_ratio", 1.0) or 1.0
+    pin_min_height(canvas, int(math.ceil(inches * fig.dpi / ratio)))
+    canvas.setProperty("trHeightPinned", True)
+
+
+def _draw_lineage(ctx, st) -> None:
+    """The Lineage view from ``state.data``: the lineage chosen in the band, or the focused track's, through
+    :func:`_lineage_page.plan_lineage` and :func:`renderer.draw_lineage`, ending with the style pass."""
+    from review.core.plot_style import apply_export_style_to_current
+
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    plan = None
+    if fig is not None and canvas is not None and st.data is not None and tracking_empty_reason(ctx) is None:
+        plan = plan_lineage(ctx, st)
+    if plan is None:                               # nothing to draw: the page's empty state, and no tall card left
+        _fit_height(ctx, None)
+        return _say_nothing(ctx, st, fig, canvas)
+    _fit_height(ctx, plan.height_in)
+    st.hits = renderer.draw_lineage(
+        fig, plan.layout, well=plan.entry.well, values=plan.values, timepoints=plan.timepoints, labels=plan.labels,
+        colour=plan.colour, focus=plan.focus, height_in=plan.height_in)
+    apply_export_style_to_current(ctx, fig, canvas)
+    canvas.draw_idle()
+    st.summary = plan.status
+    refresh_status(ctx)
+
+
+def _page_groups(ctx, st) -> list:
+    """The page's groups cut to the wells the last collection has read (a well just chosen is added when its tracks
+    land), each group with at least one such well."""
+    out = []
+    for g in collect.selection_groups(ctx):
+        held = tuple(w for w in g.wells if w in st.data)
+        if held:
+            out.append(collect.Group(g.name, g.colour, held))
+    return out
+
+
+def _draw_divisions(ctx, st) -> None:
+    """Collect-free: the Divisions view from ``state.data``, through :func:`divisions_compute.collect_divisions` and
+    :func:`renderer.draw_divisions`, ending with the style pass, and the status line from the divisions counted."""
+    from review.core.plot_style import apply_export_style_to_current
+
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    if fig is None or canvas is None or st.data is None:
+        return _say_nothing(ctx, st)
+    if tracking_empty_reason(ctx) is not None:
+        return _say_nothing(ctx, st, fig, canvas)
+    page_groups = _page_groups(ctx, st)
+    if not page_groups:
+        return _say_nothing(ctx, st, fig, canvas)
+    cover = caption_compute.coverage(page_groups, {w: st.data[w].status for g in page_groups for w in g.wells})
+    groups = [(g.name, list(g.wells)) for g in page_groups]
+    store = TrackingReads(ctx)
+    hours_known = _hours_known(st.data, [w for _n, ms in groups for w in ms])
+    steps = store.min_cycle_steps
+    data = divisions_compute.collect_divisions(st.data, groups, min_cycle_steps=steps, in_hours=hours_known)
+    labels = renderer.DivisionsLabels(
+        y_cycle=divisions_compute.cycle_label(hours_known),
+        x_time=caption_compute.traces_x_label("time", hours_known),
+        caption=tuple(caption_compute.divisions_caption(
+            cover=cover, n_born=data.n_born, n_complete=data.n_complete, n_short=data.n_short,
+            short_text=caption_compute.length_text(steps, store.interval_hours if hours_known else None),
+            one_well=data.one_well(), no_start=data.no_start)),
+        warns=bool(cover.left_out),
+        cycle_notes={n: caption_compute.cycle_note(c) for n, c in data.counts.items()},
+        fraction_notes={n: caption_compute.fraction_note(c) for n, c in data.counts.items()},
+        group_lines={g.name: caption_compute.group_label_line(g) for g in cover.groups})
+    narrow = _mark_narrow(ctx, st, fig)
+    height_in = renderer.divisions_height(fig, labels.caption, labels.warns, narrow=narrow)   # None unless narrow
+    _fit_height(ctx, height_in)
+    st.hits = renderer.draw_divisions(fig, data, groups, colours={g.name: g.colour for g in page_groups},
+                                      labels=labels, height_in=height_in, narrow=narrow)
+    apply_export_style_to_current(ctx, fig, canvas)
+    canvas.draw_idle()
+    st.summary = caption_compute.divisions_status(cover, divisions=data.divisions)
+    refresh_status(ctx)
+
+
+def _draw_table(ctx, st) -> None:
+    """The Table view from ``state.data``: the rows of :func:`_table_page.plan_table`, the focused track's row selected,
+    and the status line from the table's counts. With nothing to list the table is emptied and the status line says
+    nothing."""
+    table = ctx.widgets.get_or_none("_tr_table")
+    if table is None:
+        return _say_nothing(ctx, st)
+    plan = plan_table(ctx, st) if tracking_empty_reason(ctx) is None else None
+    table_view.fill_table(table, plan)
+    if plan is None:
+        return _say_nothing(ctx, st)
+    table_view.sync_selection(table, st.focus)
+    st.summary = table_compute.status_text(plan)
+    refresh_status(ctx)
+
+
+def _draw_motility(ctx, st) -> None:
+    """Collect-free: the Motility view from ``state.data``, through :func:`_motility_page.plan_motility` and
+    :func:`renderer.draw_motility`, ending with the style pass. The figure is as tall as its panels need (a figure of
+    several rows of path panels scrolls); a view with nothing to draw leaves no tall card behind."""
+    from review.core.plot_style import apply_export_style_to_current
+
+    fig, canvas = (ctx.widgets.get_or_none(k) for k in ("_tr_fig", "_tr_canvas"))
+    if fig is None or canvas is None or st.data is None:
+        return _say_nothing(ctx, st)
+    page_groups = _page_groups(ctx, st) if tracking_empty_reason(ctx) is None else []
+    if not page_groups:
+        return _say_nothing(ctx, st, fig, canvas)
+    cover = caption_compute.coverage(page_groups, {w: st.data[w].status for g in page_groups for w in g.wells})
+    narrow = _mark_narrow(ctx, st, fig)
+    plan = plan_motility(fig, st, TrackingReads(ctx), page_groups, cover, narrow=narrow,
+                         hours_known=_hours_known(st.data, [w for g in page_groups for w in g.wells]))
+    _fit_height(ctx, plan.height_in)
+    st.hits = renderer.draw_motility(fig, plan.data, plan.groups, colours={g.name: g.colour for g in page_groups},
+                                     labels=plan.labels, focus=st.focus, height_in=plan.height_in,
+                                     narrow=narrow)
+    apply_export_style_to_current(ctx, fig, canvas)
+    canvas.draw_idle()
+    st.summary = plan.status
+    refresh_status(ctx)
+
+
+def _landed(ctx) -> None:
+    _call(ctx, "_tr_refresh_controls")
+    _refocus(ctx)
+    tr_redraw(ctx)
+    st = _state(ctx)
+    viewer = _viewer(ctx)
+    if st is not None and st.focus is not None and (viewer is None or viewer.focused_track() != st.focus):
+        show_viewer(ctx)          # a focus set before its well was collected (a Show track from another page)
+
+
+def tr_recompute(ctx, *, activating: bool = False) -> None:
+    """Collect the page's wells' tracks off the GUI thread, then draw.
+
+    Does nothing while the page is not built or not visible: a hidden page collects when it is next shown
+    (:func:`tr_on_activate`). *activating* is that call: the page is being chosen, so it is not "hidden" even when it
+    does not yet look shown. On a first visit the lazy builder's frame is shown only after the activation hook has
+    run, so ``_tr_page_visible`` is still false then, and a collection that waited for it never ran until the page was
+    left and chosen again. Each call raises ``state.request``, and a result whose number is no longer the
+    state's is dropped, so a quick second selection never shows the first one's wells.
+    """
+    st = _state(ctx)
+    if st is None or not _page_built(ctx) or _page_deleted(ctx) or not (activating or _page_visible(ctx)):
+        return
+    st.request += 1
+    request = st.request
+    wells = collect.page_wells(ctx)
+    if not wells:
+        st.data, st.bridge = {}, None
+        _landed(ctx)
+        return
+
+    column = chosen(ctx).column
+
+    def job():
+        return collect.collect_wells(ctx, wells, column)
+
+    def done(result) -> None:
+        if request != st.request or _page_deleted(ctx):
+            return
+        st.data, st.bridge = result, None
+        if st.refocus is None:                       # a refresh finds its track by its cell, so ids that moved are not "missing"
+            _forget_missing_focus(ctx)
+        _landed(ctx)
+
+    def failed(message: str) -> None:
+        if request != st.request or _page_deleted(ctx):
+            return
+        log.error("Tracking: the tracks of %s could not be read: %s", ", ".join(wells), message)
+        why = f"the tracks could not be read ({message})"
+        st.data = {w: collect.WellData(status=collect.WellStatus("unreadable", why)) for w in wells}
+        st.bridge = None
+        _landed(ctx)
+
+    from core.worker_bridge import run_off_thread
+
+    st.bridge = run_off_thread(job, on_done=done, on_failed=failed)
+
+
+# --- The hooks -------------------------------------------------------------------------------------------------
+
+
+def tr_on_activate(ctx) -> None:
+    """The page was shown: refresh its controls, and collect when nothing has been or the wells changed."""
+    st = _state(ctx)
+    if st is None or not _page_built(ctx):
+        return
+    _call(ctx, "_tr_refresh_controls")
+    if st.data is None or set(st.data) != set(collect.page_wells(ctx)):
+        tr_recompute(ctx, activating=True)
+    else:
+        tr_redraw(ctx)
+
+
+def tr_on_dataset_loaded(ctx) -> None:
+    """A new dataset: free the old one's tracks, start the settings again, say which wells' tracks are not shown.
+
+    Reads no well's tracks. ``report_unreported`` speaks only for the wells the projector has already loaded, once
+    each, and runs here because the projector itself may run on a worker thread and never notifies.
+    """
+    st = _state(ctx)
+    if st is None:
+        return
+    data_dir = ctx.state.dataset.data_dir
+    track_store.clear_memo(keep=str(data_dir) if data_dir else None)
+    st.request += 1                                  # a collection still running is for the old dataset
+    _drop_focus(ctx)                                 # closes the viewer and its pop-out, which hold the old dataset's frames
+    viewer = _viewer(ctx)
+    if viewer is not None:
+        viewer.forget_images()
+    st.adopt(TrackingState())
+    if data_dir:
+        track_join.report_unreported(ctx)
+    if _page_built(ctx) and _page_visible(ctx):
+        _call(ctx, "_tr_refresh_controls")
+        tr_recompute(ctx)
+    else:
+        tr_redraw(ctx)
+    rt = ctx.widgets.get_or_none("_tr_roundtrip")
+    if rt is not None:
+        rt.dataset_changed()
+    refresh_status(ctx)
+
+
+def tr_on_selection_changed(ctx) -> None:
+    """Draw for the new selection at once from the wells already collected (a well no longer chosen is not drawn),
+    then collect again, which a hidden page skips."""
+    st = _state(ctx)
+    if st is None or not _page_built(ctx):
+        return
+    wells = set(collect.page_wells(ctx))
+    if st.focus is not None and st.focus[0] not in wells:
+        _drop_focus(ctx)
+    _call(ctx, "_tr_refresh_controls")
+    tr_redraw(ctx)
+    tr_recompute(ctx)
+
+
+def tr_on_channel_changed(ctx) -> None:
+    """The dataset's channels changed: the Channel and Property lists are read again, and the wells collected again."""
+    if not _page_built(ctx):
+        return
+    _call(ctx, "_tr_refresh_controls")
+    tr_recompute(ctx)
+
+
+def set_view(ctx, view: str) -> None:
+    """Show *view*: the band shows its controls, the stacked widget its figure or table, and the page draws it."""
+    st = _state(ctx)
+    if st is None or view not in VIEWS or st.view == view:
+        return
+    st.view = view
+    _call(ctx, "_tr_refresh_controls")
+    show_view(ctx, view)
+    tr_redraw(ctx)
+
+
+def show_view(ctx, view: str) -> None:
+    """Switch the page's stacked widget to the table for the Table view and to the figure's card for every other."""
+    from PySide6.QtWidgets import QStackedWidget
+
+    card, table = ctx.widgets.get_or_none("_tr_card"), ctx.widgets.get_or_none("_tr_table")
+    if card is None or table is None or _page_deleted(ctx):
+        return
+    stack = card.parentWidget()
+    if isinstance(stack, QStackedWidget):
+        stack.setCurrentWidget(table if view == "table" else card)
+
+
+# --- Focus, without a bus signal (decision 19) -----------------------------------------------------------------
+
+
+def _first_timepoint(st, well: str, track_id: int) -> str | None:
+    """The timepoint token of *track_id*'s first cell in *well*, from the last collection; ``None`` when the well was
+    not collected or has no such track."""
+    data = st.data.get(well) if st.data else None
+    table = getattr(data, "table", None)
+    if table is None or not len(table):
+        return None
+    row = table[table["track_id"] == track_id]
+    return str(row["first_timepoint"].iloc[0]) if len(row) else None
+
+
+def _viewer(ctx):
+    """The track viewer when it has been built and still exists, else ``None``."""
+    import shiboken6
+
+    viewer = ctx.widgets.get_or_none("_tr_viewer")
+    return viewer if viewer is not None and shiboken6.isValid(viewer) else None
+
+
+def _drop_focus(ctx) -> None:
+    """Forget the focused track and the frame under the scrubber, without drawing, and close the track viewer: empty it,
+    and empty the inspector's Detail tab when that tab holds it (another page's Detail tab is never cleared). Every way
+    the focus is lost goes through here."""
+    st = _state(ctx)
+    st.focus = None
+    st.frame = None
+    st.restored = False
+    viewer = _viewer(ctx)
+    if viewer is None:
+        return
+    from review.core import inspector_service
+
+    viewer.clear()
+    if ctx.widgets.has(inspector_service.KEY) and inspector_service.inspector(ctx).tabWidget("detail") is viewer:
+        inspector_service.clear_detail(ctx)
+
+
+def set_focus(ctx, well: str, track_id: int, *, timepoint: str | None = None) -> None:
+    """Focus the track *track_id* of *well*: ``state.focus`` and ``state.frame`` (the given timepoint, else the track's
+    first), then a redraw of the open view, which draws the track last.
+
+    Nothing is emitted on ``ctx.bus`` and the app-wide focused cell (``review.core.cell_focus``) is neither read nor
+    written: a focused track is not a focused cell. The track viewer is shown on the track at that timepoint; the
+    inspector is revealed only when the focused track changed, so a redraw never re-opens an inspector the user closed.
+    Selecting the Table's row belongs to row J8.
+    """
+    st = _state(ctx)
+    if st is None:
+        return
+    st.focus = (well, int(track_id))
+    st.restored = False
+    st.frame = timepoint if timepoint is not None else _first_timepoint(st, well, int(track_id))
+    tr_redraw(ctx)
+    show_viewer(ctx)
+
+
+def _forget_missing_focus(ctx) -> None:
+    """Clear a focus that names a track its well's table does not hold, and say so: what a Saved Plot restored for a
+    dataset whose tracks were made again since. Only a well whose tracks were read is judged, so a focus waits for a well
+    that is still being collected or could not be read."""
+    st = _state(ctx)
+    if st is None or st.focus is None or not st.data:
+        return
+    well, track_id = st.focus
+    held = st.data.get(well)
+    table = getattr(held, "table", None)
+    if held is None or held.status.kind != "usable" or table is None:
+        return
+    restored, st.restored = st.restored, False          # the first judgement of a restored focus is the only one
+    if (table["track_id"] == track_id).any():
+        return
+    _drop_focus(ctx)
+    if restored:
+        ctx.notify.set_status(f"The saved track {well} · #{track_id} is not in this dataset's tracks.")
+    else:
+        ctx.notify.set_status(f"Track {well} · #{track_id} is no longer in this dataset's tracks.")
+
+
+def on_press(ctx, event) -> None:
+    """A mouse press on the figure's canvas: a left press within :data:`pick_compute.PICK_RADIUS_PX` of a drawn track
+    focuses that track at the vertex it is nearest to; a press anywhere else does nothing (the focus is cleared by the
+    viewer's own button, never by a click on empty figure)."""
+    st = _state(ctx)
+    if st is None or st.view == "table" or getattr(event, "button", None) != 1 or event.x is None or event.y is None:
+        return
+    if toolbar_owns(event):                    # Pan or Zoom is on: the press begins a drag, and a redraw would end it
+        return
+    candidates = [(h.key, h.ax.transData.transform(h.xy_data), h.timepoints) for h in st.hits]
+    # matplotlib's Qt events and transData are in physical pixels, so the radius is scaled to stay six logical ones.
+    ratio = getattr(getattr(event, "canvas", None), "device_pixel_ratio", 1.0) or 1.0
+    picked = pick_compute.nearest_track(candidates, event.x, event.y, focus=st.focus,
+                                        radius=pick_compute.PICK_RADIUS_PX * ratio)
+    if picked is not None:
+        key, timepoint = picked
+        set_focus(ctx, key[0], key[1], timepoint=timepoint)
+
+
+def clear_focus(ctx) -> None:
+    """Forget the focused track, close the track viewer and redraw. Changing view keeps the focus; selecting wells that
+    leave the focused track's well out, and loading a dataset, clear it."""
+    st = _state(ctx)
+    if st is None:
+        return
+    _drop_focus(ctx)
+    tr_redraw(ctx)
+
+
+def export_track_table(ctx) -> None:
+    """Share ▸ Save track table…: writes the Table view's header and rows, with its current filters, through the shared
+    CSV dialog. Offered on every view, so it builds the table itself (:func:`_table_page.plan_table`) and does not read
+    the widget; with no table, or none that the filters keep, it says so and opens no dialog."""
+    st = _state(ctx)
+    plan = plan_table(ctx, st) if st is not None and tracking_empty_reason(ctx) is None else None
+    if plan is None:
+        ctx.notify.set_status("There are no tracks to save: none of the selected wells has tracks that are read.")
+    elif not plan.rows:
+        ctx.notify.set_status("No track matches the Table's filters, so there is no track table to save.")
+    else:
+        write_csv_rows(ctx, "tracks", plan.header, plan.rows)
+
+
+# --- The track viewer and the refresh after an edit ------------------------------------------------------------
+
+
+def show_viewer(ctx) -> None:
+    """Show the track viewer on the focused track at ``state.frame``, in the inspector's Detail tab.
+
+    The viewer is made on first use and registered as ``_tr_viewer`` (and its empty edit row as
+    ``_tr_viewer_edit_row``). The inspector is revealed only when the focused track changed since the viewer last showed
+    it, the rule of ``review.features.nanowell.tab_view._detail_tab``: a redraw must not re-open an inspector the user
+    closed. A viewer popped out into its own window is not taken back into the tab.
+    """
+    st = _state(ctx)
+    if st is None or st.focus is None:
+        return
+    from review.core import inspector_service
+
+    viewer = _viewer(ctx)
+    if viewer is None:
+        viewer = TrackViewer(ctx.window, ctx)
+        viewer.hide()
+        viewer.clearRequested.connect(lambda: clear_focus(ctx))
+        viewer.relativeRequested.connect(lambda track, timepoint: _open_relative(ctx, track, timepoint))
+        viewer.positionChanged.connect(lambda timepoint: on_frame_changed(ctx, timepoint))
+        ctx.widgets.register("_tr_viewer", viewer)
+        ctx.widgets.register("_tr_viewer_edit_row", viewer.edit_row)
+    well, track_id = st.focus
+    changed = viewer.focused_track() != st.focus
+    viewer.set_track(well, track_id, st.frame)
+    if viewer.focused_track() is None:
+        return                                       # the track is not in the collected data: nothing to show
+    if viewer.popped_out():
+        return
+    inspector_service.show_detail(ctx, viewer, "Track", anchor=ctx.widgets.get_or_none("_tr_card"),
+                                  reveal=changed)       # not ``fill``: the viewer has a height of its own to ask for
+
+
+def _open_relative(ctx, track_id: int, timepoint: str) -> None:
+    """A relative's card in the viewer was pressed: focus that track, in the focused track's well, at the frame the card
+    shows (a parent's last, a daughter's first)."""
+    st = _state(ctx)
+    if st is not None and st.focus is not None:
+        set_focus(ctx, st.focus[0], int(track_id), timepoint=timepoint)
+
+
+def _cell_of_track(st, well: str, track_id: int) -> tuple | None:
+    """The first cell of *track_id* in the collected *well*, as ``(fov, timepoint, nucleus_id)``, or ``None``."""
+    data = st.data.get(well) if st.data else None
+    cells = getattr(data, "cells", None)
+    if cells is None:
+        return None
+    rows = cells[cells["track_id"] == track_id].sort_values("index")
+    if not len(rows):
+        return None
+    first = rows.iloc[0]
+    return str(first["fov"]), str(first["timepoint"]), int(first["nucleus_id"])
+
+
+def _track_of_cell(st, well: str, cell: tuple) -> int | None:
+    """The ``track_id`` holding *cell* in the collected *well*, or ``None`` when no track does."""
+    data = st.data.get(well) if st.data else None
+    cells = getattr(data, "cells", None)
+    if cells is None or not len(cells):
+        return None
+    from domain.image_identity import normalize_fov
+
+    fov, timepoint, nucleus = cell
+    fovs = cells["fov"].astype(str).map(normalize_fov)          # the table's field is "1", an address's is "001"
+    hit = cells[(fovs == normalize_fov(fov)) & (cells["timepoint"] == timepoint) & (cells["nucleus_id"] == nucleus)]
+    return int(hit.iloc[0]["track_id"]) if len(hit) else None
+
+
+def tr_refresh_well(ctx, well: str) -> None:
+    """Refresh the page after an edit of *well*: every other writer of the edits file ends here, and nothing else
+    refreshes the page.
+
+    Track ids are numbered well-wide in field order, so a cut in one field shifts every id after it, and the focus is held
+    by a cell address ``(fov, timepoint, nucleus_id)`` and never by the id. When the focus is on *well* an anchor cell is
+    taken first (the viewer's current cell when it belongs to the focused track, else the focused track's first cell),
+    then *well* is removed from ``state.data`` and collected again (:func:`tr_recompute`). When that collection lands
+    the track that holds the anchor cell is found in the new rows: the focus moves to it and the viewer is rebuilt
+    (``set_track(well, id, timepoint=<the anchor's>, reload=True)``); when no track holds it (the cell was deleted, or
+    its track was) the focus is cleared, which closes the viewer. A focus on another well is left as it is, and the well
+    is still collected again.
+    """
+    st = _state(ctx)
+    if st is None:
+        return
+    pending, st.refocus = st.refocus, None
+    if pending is not None and pending[0] == well and st.focus is not None and st.focus[0] == well:
+        st.refocus = pending                         # a second edit before the first landed: the anchor is still the first's
+    elif st.focus is not None and st.focus[0] == well:
+        anchor = None
+        viewer = _viewer(ctx)
+        current = viewer.current_cell() if viewer is not None and viewer.focused_track() == st.focus else None
+        if current is not None and _track_of_cell(st, well, current) == st.focus[1]:
+            anchor = tuple(current)
+        else:
+            anchor = _cell_of_track(st, well, st.focus[1])
+        st.refocus = (well, anchor)
+    if st.data is not None:
+        st.data.pop(well, None)
+    tr_recompute(ctx)
+
+
+def _refocus(ctx) -> None:
+    """Finish :func:`tr_refresh_well` once the well's new rows are in ``state.data``."""
+    st = _state(ctx)
+    pending, st.refocus = st.refocus, None
+    if pending is None or st.focus is None or st.focus[0] != pending[0]:
+        return
+    well, anchor = pending
+    track = _track_of_cell(st, well, anchor) if anchor is not None else None
+    if track is None:
+        _drop_focus(ctx)
+        return
+    st.focus, st.frame = (well, track), anchor[1]
+    viewer = _viewer(ctx)
+    if viewer is not None:
+        viewer.set_track(well, track, timepoint=anchor[1], reload=True)
+
+
+# --- The one write path of corrections (decision 21, row L10) ------------------------------------------------------
+
+
+def _no_report() -> EditReport:
+    return EditReport((), (), (), (), frozenset(), frozenset())
+
+
+def _out_dir(ctx) -> Path:
+    return Path(ctx.state.dataset.data_dir)
+
+
+def _report_of(ctx, well: str) -> EditReport:
+    """The report of the store's entry for *well* as it stands now (``None`` for a well with no tracks is empty)."""
+    return track_join.load_for(ctx, well).edit_report or _no_report()
+
+
+def _archive_of(out_dir: Path, well: str) -> Path | None:
+    """The well's ``<WELL>_out.zip`` under any spelling of its label (the store's rule), or ``None``. The listing
+    compares each stem as a whole, so a pattern built from the label cannot take ``A10``'s for ``A1``."""
+    from util.well_token import canonical_well_label
+
+    suffix = "_out.zip"
+    try:
+        names = sorted(entry.name for entry in out_dir.iterdir() if entry.name.endswith(suffix))
+    except OSError:
+        return None
+    for name in names:
+        stem = name[: -len(suffix)]
+        if (canonical_well_label(stem) or stem) == well:
+            return out_dir / name
+    return None
+
+
+def _checksums(ctx, well: str, tracks) -> tuple[dict | None, str | None]:
+    """``(checksums, problem)``: the archive's frame checksums as the store reads them, ``None`` without the archive.
+
+    An archive that cannot be read is a *problem*, as it is for the store (which then marks the whole well unreadable):
+    the operations are judged against nothing, so none is saved.
+    """
+    record = tracks.record
+    archive = _archive_of(_out_dir(ctx), well)
+    if not isinstance(record, dict) or archive is None:
+        return None, None
+    info = ctx.state.dataset.pipeline_info or {}
+    parameters = record.get("parameters") if isinstance(record.get("parameters"), dict) else {}
+    schema = info.get("schema") if info.get("schema") is not None else parameters.get("filename_schema")
+    sep = info.get("separator") if info.get("separator") is not None else parameters.get("filename_sep")
+    try:
+        return tt.frame_checksums(archive, schema=schema, sep=sep), None
+    except tt.TrackError as err:
+        log.warning("Tracking: the image archive %s cannot be read: %s", archive.name, err)
+        return None, f"{archive.name} cannot be read ({err}), so corrections to {well} cannot be checked."
+
+
+def _own_id(op: object, index: int) -> str:
+    """The id the edit engine reports an operation under: its own when it is a non-empty string, else ``#<index>``."""
+    op_id = op.get("id") if isinstance(op, dict) else None
+    return op_id if isinstance(op_id, str) and op_id else f"#{index}"
+
+
+def preview_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:
+    """What applying *ops* to *well* would do, touching no file and no widget.
+
+    The links are the store's, which already have every saved correction applied; the frame checksums are read as the
+    store reads them. An operation with no ``id`` is reported as ``"#<index>"``. An operation the save would refuse
+    (``review.persistence.track_edits.op_problem``, such as an ``id`` that is not 32 hex digits) is declined here as
+    malformed, so a preview and a save agree. An archive that cannot be read declines everything, with ``problem`` set.
+    An editor calls this to refuse an operation before it saves it.
+    """
+    tracks = track_join.load_for(ctx, well)
+    ops = list(ops)
+    checksums, problem = _checksums(ctx, well, tracks) if ops else (None, None)
+    if problem is not None:
+        return EditReport((), (), (), (), frozenset(), frozenset(), problem=problem)
+    # an operation the writer would refuse is made malformed (no ``frames``) so the engine declines it under its own id
+    judged = [{**op, "frames": None} if isinstance(op, dict) and op_problem(op) else op for op in ops]
+    return apply_edits(tracks.links, judged, checksums)[1]
+
+
+def _refresh_after_write(ctx, well: str) -> None:
+    """Steps 3 to 5 of both writers, in this order: the store forgets the well, the loaded cells are projected again,
+    and the page refreshes by :func:`tr_refresh_well` (which holds the focus by a cell, never by an id)."""
+    track_store.invalidate(_out_dir(ctx), well)
+    if well in ctx.state.dataset.cache:
+        track_join.apply_tracks_to_cache(ctx, well)
+    tr_refresh_well(ctx, well)
+
+
+def apply_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:
+    """Save the operations that apply to *well*, and refresh everything that shows its tracks.
+
+    The only writer of corrections besides :func:`withdraw_track_ops`. An operation that :func:`preview_track_ops`
+    does not report as applied (declined, stale or unknown) is never saved. ``source`` and ``batch`` are the caller's;
+    a missing ``id`` and ``written_at`` are filled in on writing. Returns the report of the store's rebuilt entry, in
+    which a caller that gave its operations ids finds them in ``applied``; when nothing was saved it is the entry as
+    it was.
+
+    Raises, and then writes and refreshes nothing: ``EditsFormatTooNew`` (a file a newer All-Well wrote),
+    ``EditsUnreadable`` (a file that is not the JSON this module writes), ``OSError`` (the folder cannot be written,
+    ``WritesSuspended`` included) and ``ValueError`` (a duplicate id carrying different content; an operation the writer
+    refuses is declined by the preview first). A caller that shows the result catches all four.
+    """
+    ops = list(ops)
+    applied = set(preview_track_ops(ctx, well, ops).applied)
+    keep = [op for i, op in enumerate(ops) if _own_id(op, i) in applied]
+    if keep:
+        append_ops(_out_dir(ctx), well, keep)
+        _refresh_after_write(ctx, well)
+    return _report_of(ctx, well)
+
+
+def withdraw_track_ops(ctx, well: str, ids: Iterable[str]) -> EditReport:
+    """Remove the operations with these ids from *well*'s corrections and refresh as :func:`apply_track_ops` does.
+
+    When no operation was removed nothing is refreshed. Returns the report of the store's entry as it is now. Raises
+    ``EditsFormatTooNew``, ``EditsUnreadable`` or ``OSError`` as :func:`apply_track_ops` does, and then removes nothing.
+    """
+    if remove_ops(_out_dir(ctx), well, ids):
+        _refresh_after_write(ctx, well)
+    return _report_of(ctx, well)

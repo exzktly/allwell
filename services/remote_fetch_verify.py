@@ -76,6 +76,7 @@ def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
     """Verification's messages for one well — empty when its local output is complete (and, with *replace*, this
     run's). Every message names the well, so ``remote_fetch._WELL_IN_MESSAGE`` reads it back for the retry."""
     from services.remote_fetch_nanowells import missing_nanowell_tables
+    from services.remote_fetch_tracks import UNFETCHED
     from services.remote_run_state import OutputFilter
 
     out_dir = Path(run.local_output_dir)
@@ -99,6 +100,8 @@ def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
     reason = (getattr(run, "fetch_shortfalls", None) or {}).get(well)
     if reason:
         missing.append(f"{well}: {reason}")
+    if well in (getattr(run, "tracks_unfetched", None) or ()):
+        missing.append(f"{well}: {UNFETCHED}")
     missing.extend(missing_nanowell_tables(run, well))
     return missing
 

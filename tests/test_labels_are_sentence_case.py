@@ -41,9 +41,12 @@ PROPER = {
     "Excel", "NIS-Elements", "Nikon", "Zeiss", "ImageJ", "Fiji", "Slurm", "Python", "Windows", "macOS", "Mac",
     "Linux", "Gaussian", "Otsu", "Poisson", "Welch", "Mann-Whitney", "Kruskal-Wallis", "Dunn", "Tukey",
     "Bonferroni", "Holm", "Benjamini-Hochberg", "Wilcoxon", "Pearson", "Spearman", "Hill", "Ripley", "Moran",
-    "Student", "Šidák", "Ctrl", "Shift", "Cmd", "Esc", "Enter", "Tab",
+    "Student", "Šidák",
+    # The outside editor the Tracking page's Correct tracks menu names (a product, always written so).
+    "Motile", "Tracker",
+    "Ctrl", "Shift", "Cmd", "Esc", "Enter", "Tab",
     # The app's single-word sections, which the sidebar names: a name, wherever a sentence mentions it.
-    "Home", "Plotting", "Statistics", "Multivariate", "Spatial", "Nanowells", "smFISH",
+    "Home", "Plotting", "Statistics", "Multivariate", "Spatial", "Nanowells", "Tracking", "smFISH",
     # The standalone runner's window ("Well Viewer", review/runtime_app.py ``main``): the product's earlier name.
     "Viewer",
 }

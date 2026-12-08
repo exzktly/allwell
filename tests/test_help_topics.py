@@ -167,8 +167,12 @@ def test_no_topic_keys_for_pages_that_no_longer_exist():
     deliberately keep loose aliases, so they are out of scope here)."""
     stale_datasets = sorted(
         set(help_topics.DATASETS_PAGE_HELP) - set(_datasets_page_names()))
+    from tests._track_build import in_this_build
+
+    # The form's Track cells section ships with the Tracking feature (row J14).
+    owned_by_an_absent_feature = set() if in_this_build() else {"Track cells"}
     stale_analyze = sorted(
-        set(help_topics.ANALYZE_SECTION_HELP) - set(_analyze_section_titles()))
+        set(help_topics.ANALYZE_SECTION_HELP) - set(_analyze_section_titles()) - owned_by_an_absent_feature)
     assert not stale_datasets, f"DATASETS_PAGE_HELP keys naming no rail page: {stale_datasets}"
     assert not stale_analyze, f"ANALYZE_SECTION_HELP keys naming no form section: {stale_analyze}"
 

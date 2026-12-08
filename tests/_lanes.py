@@ -49,6 +49,7 @@ from __future__ import annotations
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
+    "test_tracking_fits_a_phone.py": "the Tracking page's Controls sheet, track viewer, notices, return surfaces and figures at a phone's size, measured in geometry, upright and sideways",
     "test_a_narrow_field_says_its_text_is_cut.py": "a narrow combo drawn with an ellipsis and a header held at its label, measured in pixels and geometry",
     "test_alternate_rows_follow_the_theme.py": "a tree's alternating rows drawn in the theme's colour, measured in pixels",
     "test_a_spec_page_fits_once_its_row_is_pressed.py": "every make_spec_panel page, opened by its row, measured at the desk and on a phone",
@@ -346,6 +347,10 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
 #: Remote / HPC tests: ssh, rsync, the remote runner and its batches, Slurm,
 #: the bootstrap and the Remotes dialogs. ``scripts/test.sh --remote``.
 REMOTE_FILES: dict[str, str] = {
+    "test_track_launch.py": "The pipeline starts the tracking step for each finished well, and the flags reach it through the remote command (tracker D1)",
+    "test_track_remote_fetch.py": "A tracked remote run's tracking files are fetched with the well, retried at the end of the run and deleted with it (tracker D5)",
+    "test_track_finished_note.py":"A tracked remote run says before it uploads how many already-analysed wells will not be tracked (tracker E2)",
+    "test_track_tracking_block_fetch.py": "A remote run that does not track keeps the plate's tracking block in the fetched sidecar (tracker C11)",
     "test_a_batched_host_s_blank_copy_is_not_a_setting.py": "A plate a batched host computed against its copy of the blank is finished for a later remote or local run",
     "test_a_finished_remote_rerun_updates_the_plate_record.py": "A remote re-run with nothing to send still records the focus cut and the cell-gating choice, and gates the plate here",
     "test_a_batched_restart_reuses_the_remote.py": "A restarted batched run looks at the remote before it uploads or runs anything",
@@ -404,6 +409,8 @@ REMOTE_FILES: dict[str, str] = {
     "test_an_allocation_belongs_to_the_run_that_made_it.py": "A scheduler job is cancelled only by the run that asked for it; a resume checks earlier attempts",
     "test_analyze_background_remote_ui.py": "Analyze-tab UI grouping regressions (runs headless / offscreen Qt)",
     "test_analyze_run_target_is_the_users_choice.py": "Audit U2 — \"Run on:\" keeps the target the user picked",
+    "test_track_remote_guard.py": "A tracked remote run gets its tracking interpreter from the launch guard, and an unready env never stops it",
+    "test_launch_script.py": "A batched launch is a script written to the run directory and a short command that sources it",
     "test_batch_driver.py": "One Slurm allocation for every batch, instead of one per batch",
     "test_batched_empty_well_correction.py": "Empty-well correction has to reach every batch, from one upload",
     "test_batched_remote_returncode.py": "Audit E1 — a crashed batched remote run must NOT report success",
@@ -427,6 +434,8 @@ REMOTE_FILES: dict[str, str] = {
     "test_only_wells_remote.py": "``--only_wells`` on a remote run: only the subset is sent, and the host is",
     "test_reattach_makes_its_own_run_dir.py": "A re-attached run still needs the directory its *own* control files live in",
     "test_remote_allocation_overlap.py": "Ask the scheduler for a node while the plate is still uploading",
+    "test_track_env_readiness.py": "A host is ready for cell tracking only when the Cellpose env is ready, the tracking install did not fail and the self-test passed on what is installed",
+    "test_track_env.py": "Cell tracking's requirements file, probe and install step live apart from the Cellpose env, so a failed install leaves Cellpose ready",
     "test_remote_cellpose_env.py": "A Cellpose run on a remote host uses the ``allwell-cellpose`` env when the host has it, …",
     "test_remote_conda_env.py": "The remote run resolves — and checks — the conda environment it will use",
     "test_remote_config.py": "Tests for services/remote_config.py",

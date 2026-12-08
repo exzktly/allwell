@@ -6680,6 +6680,88 @@ def test_wrapped_buttons_check_catches_a_row_of_buttons_on_two_lines(qtbot):
     assert lc.wrapped_buttons(win) == []
 
 
+def test_wrapped_buttons_check_lets_a_gallery_of_picture_cards_wrap_and_nothing_else(qtbot):
+    """The Tracking viewer's relatives are picture cards in a gallery, which wraps as a contact sheet does: marked
+    ``GALLERY_CARD`` they are not a row of commands; the same buttons unmarked are (a card cannot opt out by being
+    built the same way as a command)."""
+    from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+    from widgets.button_row import ButtonRow
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    lay = QVBoxLayout(win)
+    cards = [QPushButton(t) for t in ("Parent #2", "Daughter #8", "Daughter #9", "Daughter #10")]
+    lay.addWidget(ButtonRow(win, *cards))
+    win.resize(220, 300)
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert [f.check for f in lc.wrapped_buttons(win)] == ["wrapped buttons"]
+    for card in cards:
+        card.setProperty(lc.GALLERY_CARD, True)
+    assert lc.wrapped_buttons(win) == []
+
+
+def test_clipped_text_flags_a_wrapped_label_whose_widest_word_is_wider_than_the_label(qtbot):
+    """A word-wrapped label breaks at spaces, after a hyphen or a slash and at a zero-width space (measured in Qt: not
+    after an underscore or a dot), so a folder name made of underscores is cut off at the label's edge however many lines
+    the rest takes (K4's "A01.zip is not in <folder>" was drawn 765 px wide in a 334 px frame). The same sentence with a
+    zero-width space after each underscore breaks there and is clean, and a label of short words is clean."""
+    from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+
+    path = "/Users/someone/an_experiment_folder_named_with_underscores_and_no_spaces_at_all/day_three"
+    win = QWidget()
+    qtbot.addWidget(win)
+    label = QLabel(f"The images for A01 were not found: A01.zip is not in {path}.", win)
+    label.setWordWrap(True)
+    label.setFixedWidth(200)             # a layout that cannot give the label its longest word's width (a sheet, a column)
+    QVBoxLayout(win).addWidget(label)
+    win.resize(200, 400)
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    found = lc.clipped_text(win)
+    assert [f.check for f in found] == ["text"] and "breaks only at spaces" in found[0].detail, [str(f) for f in found]
+    label.setText(label.text().replace("_", "_\u200b"))
+    for _ in range(3):
+        QApplication.processEvents()
+    assert lc.clipped_text(win) == []
+    label.setText("A short sentence of short words that wraps on two lines or three.")
+    for _ in range(3):
+        QApplication.processEvents()
+    assert lc.clipped_text(win) == []
+
+
+def test_wide_tables_check_flags_a_table_that_scrolls_sideways_unless_it_does_so_on_purpose(qtbot):
+    """A table with more columns than its window is wide needs sideways scroll to show them and is a finding; the
+    same table marked ``SCROLLS_SIDEWAYS`` (the Tracking table, fourteen columns by design) is not. The mark is the
+    owner's, set where the table is built, never a list of names here."""
+    from PySide6.QtWidgets import QApplication, QTableWidget, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    table = QTableWidget(3, 10, win)
+    table.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)      # as the Tracking table is: the bar counts pixels
+    for col in range(10):
+        table.setColumnWidth(col, 120)
+    QVBoxLayout(win).addWidget(table)
+    win.resize(300, 200)
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    bar = table.horizontalScrollBar()
+    assert bar.isVisibleTo(win) and bar.maximum() > lc.TABLE_SLACK_PX, (bar.isVisibleTo(win), bar.maximum())
+    assert [f.check for f in lc.wide_tables(win)] == ["table"]
+    table.setProperty(lc.SCROLLS_SIDEWAYS, True)
+    assert lc.wide_tables(win) == []
+
+
 def test_spec_label_check_reads_a_captioned_command_row_across_its_caption_and_button(qtbot):
     """A command on a captioned inspector row (Bar Plots' *Order* ▸ *Reset*) names itself across the row: clean while
     the caption is shown, a finding once the caption is lost — and a plain command still needs its whole label."""
@@ -7023,3 +7105,89 @@ def test_spec_ceiling_guard_clears_the_builder_s_own_call(tmp_path, monkeypatch)
     assert _run_scan(monkeypatch, "tests.test_touch_targets_on_a_phone",
                      "test_no_code_puts_a_spec_s_ceiling_on_its_widget_by_hand", [ok]) is None
 
+
+
+# ── every ssh command is packed ─────────────────────────────────────────────
+
+SSH_SENDS = {
+    "unpacked": "def go(host, cmd):\n    return host.ssh_argv() + [cmd]\n",
+    "a_function_named_like_a_packer_only_in_part": "def go(host, cmd):\n    return host.ssh_argv() + [launch_commands(cmd)]\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(SSH_SENDS))
+def test_the_packed_command_guard_catches_an_unpacked_send(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_send.py", SSH_SENDS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_every_ssh_command_is_packed",
+                    "test_every_command_sent_after_ssh_argv_is_packed_or_a_grouped_script", [bad])
+    assert exc is not None, f"the {shape} send went uncaught"
+    assert "bad_send.py" in str(exc)
+
+
+def test_the_packed_command_guard_clears_the_launch_command_and_the_packer(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_send.py",
+                  "def a(host, p):\n    return host.ssh_argv() + [launch_command(p)]\n\n\n"
+                  "def b(host, c):\n    return host.ssh_argv() + [pack_for_login_shell(c)]\n")
+    assert _run_scan(monkeypatch, "tests.test_every_ssh_command_is_packed",
+                     "test_every_command_sent_after_ssh_argv_is_packed_or_a_grouped_script", [good]) is None
+
+
+# ── nothing that stays reaches into the Tracking feature (row J14) ──────────
+
+#: file, text: each a reach the scan in ``tests/test_track_feature_removable.py`` once missed or could miss. A relative
+#: import is resolved against the file's own package; a name built at run time by an f-string, a join or a variable is
+#: not decided by any scan, and the removal tests that run the app are what catch one.
+TRACKING_REACHES = {
+    "relative_import_of_a_name": ("review/data/data_loading.py",
+                                  "def f():\n    from .track_join import TRACK_COLUMNS\n"),
+    "relative_import_of_the_module": ("review/data/narrow_rows.py", "from . import track_store\n"),
+    "relative_import_from_the_parent": ("review/core/x.py", "def f():\n    from ..data import track_store\n"),
+    "relative_import_of_the_pages_package": ("review/features/scatter/y.py", "from .. import tracking\n"),
+    "attribute_chain": ("services/a.py",
+                        "import review.data\n\n\ndef f():\n    return review.data.track_store.load_well_tracks\n"),
+    "module_colon_attribute_string": ("ui/b.py", "SPEC = 'review.data.track_join:apply_tracks_to_cache'\n"),
+    "import_module_with_a_package_argument": ("services/c.py", "import importlib\n\n\ndef f():\n"
+                                              "    return importlib.import_module('.track_join', 'review.data')\n"),
+    "path_without_its_suffix": ("util/d.py", "P = 'review/data/track_store'\n"),
+    "path_with_backslashes": ("util/e.py", "P = 'review\\\\data\\\\track_store.py'\n"),
+    "two_constants_added": ("util/f.py", "M = 'review.data.' + 'track_store'\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(TRACKING_REACHES))
+def test_the_tracking_removal_scan_catches_each_reach(shape):
+    from tests._repo_scan import parse_text
+    from tests.test_track_feature_removable import offenders
+
+    name, text = TRACKING_REACHES[shape]
+    assert offenders([(name, parse_text(text, name))]), f"the {shape} reach went uncaught"
+
+
+#: An allowed file, and the same import placed where it runs when the module is imported.
+TRACKING_IMPORTS_AT_MODULE_LEVEL = {
+    "inside_a_try": "try:\n    from analyze.tracking_section import X\nexcept ModuleNotFoundError:\n    X = None\n",
+    "inside_an_if": "if True:\n    from analyze.tracking_section import X\n",
+    "in_a_class_body": "class Holder:\n    from analyze.tracking_section import X\n",
+    "in_a_class_body_beside_the_function": ("def tracking_section_mixin():\n    pass\n\n\nclass Holder:\n"
+                                            "    from analyze.tracking_section import X\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(TRACKING_IMPORTS_AT_MODULE_LEVEL))
+def test_the_tracking_removal_scan_catches_an_allowed_import_that_runs_at_import(shape):
+    from tests._repo_scan import parse_text
+    from tests.test_track_feature_removable import offenders
+
+    name, text = "analyze/tracking_hook.py", TRACKING_IMPORTS_AT_MODULE_LEVEL[shape]
+    assert offenders([(name, parse_text(text, name))]), f"the {shape} import went uncaught"
+
+
+def test_the_tracking_removal_scan_clears_the_allowed_lazy_import_and_an_unrelated_relative_one():
+    from tests._repo_scan import parse_text
+    from tests.test_track_feature_removable import offenders
+
+    lazy = ("def tracking_section_mixin():\n    try:\n        from analyze.tracking_section import X\n"
+            "    except ModuleNotFoundError:\n        return None\n")
+    assert offenders([("analyze/tracking_hook.py", parse_text(lazy, "h"))]) == []
+    near = "from . import track_tables\nfrom .data_loading import get_rows\n"
+    assert offenders([("review/data/narrow_rows.py", parse_text(near, "n"))]) == []

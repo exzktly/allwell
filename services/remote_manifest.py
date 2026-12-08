@@ -154,6 +154,20 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/nanowell_task.py",
     "pipeline/nanowell_pattern_record.py",
     "pipeline/nanowell_preview.py",
+    # The tables a tracked well is made of: the derived track columns, the per-track table, the files
+    # under out/tracks/ and the key that says whether they are current. The tracking step runs on the host and
+    # writes through it, so the host needs the module beside pipeline/tracking.py.
+    "pipeline/track_tables.py",
+    # The tracking step itself: reads a well's label and raw stacks, corrects drift and links. The pipeline starts
+    # it as `python -m pipeline.tracking` on the host.
+    "pipeline/tracking.py",
+    # Starts that step for each finished well, from the pipeline itself: process_microscopy imports it.
+    "pipeline/tracking_launch.py",
+    # The lock between a node's worker processes: tracking_launch runs the step one well at a time, and
+    # nanowell_tiles copies an archive one worker at a time. A host without it could import neither.
+    "pipeline/file_lock.py",
+    # The filename-schema indices process_microscopy writes into pipeline_info.json.
+    "pipeline/pipeline_info_schema.py",
     "pipeline/auto_threshold.py",
     # The post-run pass over that sampler: which estimator this run's
     # arguments call for, and the merge into pipeline_info.json.
@@ -305,4 +319,6 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # the GUI superset.
     "requirements-remote.txt",
     "requirements-remote-cellpose.txt",
+    # The tracking requirements, installed into the Cellpose env by the bootstrap's own tracking step.
+    "requirements-remote-tracking.txt",
 )

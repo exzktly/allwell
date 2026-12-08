@@ -354,13 +354,13 @@ class AnalyzeTab(AnalyzeBackgroundMapMixin, AnalyzeChannelRowsMixin, AnalyzeInpu
         if error is not None:
             QMessageBox.critical(self, "Could not start the run", error)
 
-    def _set_running_ui_state(self, *, remote=None) -> None:
+    def _set_running_ui_state(self, *, remote=None, tracking: bool = False) -> None:
         self._running = True
         self._well_total = 0
         self._well_done  = 0
         self._well_repeats = 0
         self._progress_tracker.reset()
-        self._dashboard.reset(remote=remote is not None)
+        self._dashboard.reset(remote=remote is not None, tracking=tracking)
         self._reset_run_phase(remote=remote is not None)
         if getattr(self, "_last_run_card", None) is not None:
             self._last_run_card.setVisible(False)  # C4: hide stale summary while running

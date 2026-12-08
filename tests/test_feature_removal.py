@@ -142,6 +142,9 @@ class _ImportBlocker:
     ("scatter", "Scatter Plot"),
     ("barplot", "Bar Plots"),
     ("nanowell", "Nanowells"),
+    # Tracking owns files in four packages, so this package-only block is the lighter half; the whole of it, the join and
+    # the form's section included, is tests/test_track_feature_removable.py.
+    ("tracking", "Tracking"),
     # Home's removable sub-tabs. The container package stays; only the
     # sub-package goes, so these also prove Home reaches its tab bodies through
     # the registry rather than by importing them. QC Triage's exclusions are an

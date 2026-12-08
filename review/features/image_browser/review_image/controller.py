@@ -352,7 +352,7 @@ def _on_review_csv_row_double_click_impl(ctx, item) -> None:
     # Segmentation tab's preview panel has been built — guard for the
     # double-click-before-build case so we don't crash.
     if fov:
-        fov_cb = getattr(ctx.window, "_preview_fov_cb", None)
+        fov_cb = ctx.widgets.get_or_none("_review_image_fov_menu")
         if fov_cb is not None:
             fov_cb.setCurrentText(fov)
     refresh_review_image_ctx(ctx)

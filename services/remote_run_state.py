@@ -56,6 +56,27 @@ NANOWELL_REMOTE_INCREMENTAL_REFUSAL = (
 
 
 
+TRACKED_REMOTE_INCREMENTAL_REFUSAL = (
+    "\"Fill in what's missing\" cannot run with Track cells on a remote host: a well that gained timepoints can only "
+    "be tracked whole, and the remote strips the flag before the host sees it, so the host would analyse and track "
+    "the new groups alone. Set \"If a well already has output\" to \"Skip it\": the wells finished here are skipped "
+    "and every other well is sent whole, analysed again in full and tracked. Or leave Track cells off.")
+
+
+def refuse_remote_tracked_incremental(argv) -> None:
+    """Raise when *argv* is an incremental tracked run bound for a remote host.
+
+    The pipeline's own parser refuses ``--track`` beside ``--incremental``, but the remote runner strips
+    ``--incremental`` from the host's command line (``RemoteRunner._build_remote_argv``), so the host never sees the
+    pair. This is the guard that does: called with the local argument list, before anything is staged or sent.
+    ``analyze.run_spec._tracked_remote_resume_by_well`` turns a run the app made incremental into a run by whole
+    wells before it gets here; this refuses one that still is.
+    """
+    argv = list(argv)
+    if "--track" in argv and "--incremental" in argv:
+        raise ValueError(TRACKED_REMOTE_INCREMENTAL_REFUSAL)
+
+
 def refuse_remote_nanowell_incremental(argv) -> None:
     """Raise when *argv* is an incremental nanowell run bound for a remote host.
 
@@ -110,6 +131,13 @@ class _RemoteRun:
     #: each pipeline invocation, which re-runs some of them from their input archives and earlier output, so a well
     #: is deleted from the remote when its batch ends rather than when it is fetched (``remote_fetch_nanowells``).
     nanowell: bool = False
+    #: ``--track`` was on the run's arguments: each well also has tracking files under ``tracks/``, fetched with the
+    #: well and deleted with it in a batched run (``remote_fetch_tracks``).
+    tracked: bool = False
+    #: Wells whose tracking files did not all arrive (the listing failed, or a pull did not land). Their tracking
+    #: files stay out of the batched per-well delete and verification fails for them until the end-of-run retry
+    #: fetches them (``remote_fetch_tracks``).
+    tracks_unfetched: set[str] = field(default_factory=set)
     #: The nanowell wells whose remote files ``release_batch`` has already pulled again and deleted.
     nanowell_released: set[str] = field(default_factory=set)
     #: Wells an earlier attempt held for an end-of-run re-anchoring it never ran, taken into this run's ``keep/``

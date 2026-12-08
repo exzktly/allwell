@@ -149,6 +149,10 @@ _DIGEST_SKIP_VALUE = frozenset({
     "--input_dir", "--output_dir", "--incremental_prior_dir", "--nanowell_registration_identity",
     "--workers", "--tf_threads", "--focus_min",
     "--phase_output", "--tophat_dtype",
+    # The host's own interpreter path. The address is computed from the local argument list, which never carries it,
+    # so this only makes the rule hold if that ever changes. --track, --track_model, --track_no_drift and
+    # --track_interval_min are hashed like any flag: a run with tracking never re-attaches to one without it.
+    "--track_python",
 })
 #: Bare flags :func:`pipeline_argv_digest` leaves out: re-processing knobs and
 #: pre-flight / audit switches that compute nothing.

@@ -300,6 +300,15 @@ class HostProbe:
     is present): the install runs again whatever the module probe says."""
     cellpose_pip_failed: bool = False
     """The same for the ``allwell-cellpose`` env (``.pip_cellpose_failed``)."""
+    tracking_missing_modules: tuple[str, ...] = ()
+    """Modules of :data:`TRACKING_REQUIRED_IMPORTS` the ``allwell-cellpose`` env cannot find (``("?",)``: could not
+    ask, or the env is absent)."""
+    tracking_off_pin: tuple[str, ...] = ()
+    """Pins of :data:`TRACKING_VERSION_PINS` that env does not hold (``("?",)``: could not ask, or the env is absent)."""
+    tracking_pip_in_progress: bool = False
+    """A detached tracking install (tag ``pip_tracking``), from an earlier bootstrap, still running."""
+    tracking_pip_failed: bool = False
+    """The last tracking install failed (its ``.pip_tracking_failed`` marker is present)."""
 
 
 # ── argv ───────────────────────────────────────────────────────────────────
@@ -610,6 +619,23 @@ CELLPOSE_VERSION_PINS: dict[str, str] = {
     "cellpose": "4.1.1",
 }
 
+#: Cell tracking's own requirements file, installed into the ``allwell-cellpose`` env by a step of its own with its own
+#: ``pip_tracking`` markers, so that a failed install leaves the Cellpose env ready and only tracking unavailable.
+TRACKING_REQUIREMENTS = "requirements-remote-tracking.txt"
+#: What that file installs, by the module a run imports it as: the tracking step's probe, held against the file by
+#: ``tests/test_track_env.py``. Deliberately not part of ``CELLPOSE_REQUIRED_IMPORTS``: that roster is what a Cellpose
+#: run needs, and a host without Trackastra still runs Cellpose.
+TRACKING_REQUIRED_IMPORTS: dict[str, str] = {
+    "trackastra": "trackastra",
+    "motile": "motile",
+}
+#: Versions the tracking probe checks: the two pins whose neighbouring releases break ``ilp`` or demand a commercial
+#: solver (see the comments in the requirements file).
+TRACKING_VERSION_PINS: dict[str, str] = {
+    "trackastra": "0.5.3",
+    "motile": "0.4.0",
+}
+
 #: Prints the comma-joined ``dist==pin`` arguments whose installed version is not the pin (or not installed). No
 #: single quotes: it is embedded in one.
 _OFF_PIN_PY = (
@@ -703,17 +729,25 @@ CP_ENV_PRESENT=false
 CP_ABSENT=
 CP_OFF=
 CP_CUDA=
+TR_ABSENT="?"
+TR_OFF="?"
 if has_conda && conda env list 2>/dev/null | awk '{print $1}' | grep -qx "__CP_ENV__"; then
     CP_ENV_PRESENT=true
     conda activate "__CP_ENV__" 2>/dev/null || true
     CP_ABSENT=$(python -c '__MISSING_MODULES_PY__' __CP_REQUIRED_MODULES__ 2>/dev/null || echo "?")
     CP_OFF=$(python -c '__OFF_PIN_PY__' __CP_VERSION_PINS__ 2>/dev/null || echo "?")
     CP_CUDA=$(python -c 'import torch; print(torch.cuda.is_available())' 2>/dev/null || echo "?")
+    # Cell tracking lives in that same env: what it cannot import, and what is off its pins ("?" on a host with no
+    # Cellpose env, or whose python cannot run).
+    TR_ABSENT=$(python -c '__MISSING_MODULES_PY__' __TR_REQUIRED_MODULES__ 2>/dev/null || echo "?")
+    TR_OFF=$(python -c '__OFF_PIN_PY__' __TR_VERSION_PINS__ 2>/dev/null || echo "?")
 fi
 echo "cellpose_env=$CP_ENV_PRESENT"
 echo "cellpose_missing_modules=$CP_ABSENT"
 echo "cellpose_off_pin=$CP_OFF"
 echo "cellpose_cuda=$CP_CUDA"
+echo "tracking_missing_modules=$TR_ABSENT"
+echo "tracking_off_pin=$TR_OFF"
 
 echo "has_env=$ENV_PRESENT"
 echo "tensorflow_version=$TF_VERSION"
@@ -749,6 +783,17 @@ if [ -f "$CP_PIP_MARKER" ]; then
     fi
 fi
 echo "cellpose_pip_in_progress=$CP_PIP_IN_PROGRESS"
+# Cell tracking's own install markers (tag pip_tracking), read like the Cellpose ones.
+echo "tracking_pip_failed=$([ -f "$HOME/.allwell-staging/.pip_tracking_failed" ] && echo true || echo false)"
+TR_PIP_MARKER="$HOME/.allwell-staging/.pip_tracking_running"
+TR_PIP_IN_PROGRESS=false
+if [ -f "$TR_PIP_MARKER" ]; then
+    pid_val=$(cat "$TR_PIP_MARKER" 2>/dev/null || true)
+    if [ -n "$pid_val" ] && kill -0 "$pid_val" 2>/dev/null; then
+        TR_PIP_IN_PROGRESS=true
+    fi
+fi
+echo "tracking_pip_in_progress=$TR_PIP_IN_PROGRESS"
 """
 _PROBE_SCRIPT = (_PROBE_SCRIPT
                  .replace("__MISSING_MODULES_PY__", _MISSING_MODULES_PY)
@@ -757,7 +802,9 @@ _PROBE_SCRIPT = (_PROBE_SCRIPT
                  .replace("__VERSION_PINS__", " ".join(f"{d}=={v}" for d, v in VERSION_PINS.items()))
                  .replace("__CP_ENV__", CELLPOSE_ENV_NAME)
                  .replace("__CP_REQUIRED_MODULES__", " ".join(CELLPOSE_REQUIRED_IMPORTS.values()))
-                 .replace("__CP_VERSION_PINS__", " ".join(f"{d}=={v}" for d, v in CELLPOSE_VERSION_PINS.items())))
+                 .replace("__CP_VERSION_PINS__", " ".join(f"{d}=={v}" for d, v in CELLPOSE_VERSION_PINS.items()))
+                 .replace("__TR_REQUIRED_MODULES__", " ".join(TRACKING_REQUIRED_IMPORTS.values()))
+                 .replace("__TR_VERSION_PINS__", " ".join(f"{d}=={v}" for d, v in TRACKING_VERSION_PINS.items())))
 
 
 def probe_host(alias: str, *, ssh_key_path: str = "") -> HostProbe:
@@ -796,6 +843,10 @@ def probe_host(alias: str, *, ssh_key_path: str = "") -> HostProbe:
         cellpose_pip_in_progress=_bool("cellpose_pip_in_progress"),
         pip_failed=_bool("pip_failed"),
         cellpose_pip_failed=_bool("cellpose_pip_failed"),
+        tracking_missing_modules=tuple(m for m in fields.get("tracking_missing_modules", "").split(",") if m),
+        tracking_off_pin=tuple(m for m in fields.get("tracking_off_pin", "").split(",") if m),
+        tracking_pip_in_progress=_bool("tracking_pip_in_progress"),
+        tracking_pip_failed=_bool("tracking_pip_failed"),
     )
 
 
@@ -1179,6 +1230,60 @@ def install_cellpose_deps(
         say(f"WARNING: installing {CELLPOSE_REQUIREMENTS} failed (exit {result.returncode}); the log is "
             f"~/.allwell-staging/.pip_cellpose_install.log on the remote. Cellpose and nanowell runs will use the "
             f"{ENV_NAME} env (float32) until a bootstrap installs it.")
+
+
+def install_tracking_deps(alias: str, probe: HostProbe, *, ssh_key_path: str = "") -> bool:
+    """Pip-install ``requirements-remote-tracking.txt`` into the ``allwell-cellpose`` env, with markers of its own
+    (``pip_tracking``). Returns whether cell tracking is installed there. Never raises for a failed install and never
+    touches a ``pip_cellpose`` marker, so a failure leaves the Cellpose env ready and tracking unavailable. Not
+    attempted into a Cellpose env that is itself absent, incomplete or failed, since the install would build on it."""
+    if (not probe.cellpose_env or probe.cellpose_missing_modules or probe.cellpose_off_pin
+            or probe.cellpose_pip_failed):
+        say("the Cellpose environment is not complete, so cell tracking was not installed")
+        return False
+    if not probe.tracking_missing_modules and not probe.tracking_off_pin and not probe.tracking_pip_failed:
+        say(f"Remote {CELLPOSE_ENV_NAME} env already has the cell tracking packages at their pins — skipping.")
+        return True
+    if probe.tracking_pip_in_progress:
+        say("A previous bootstrap left the cell tracking pip install running; re-attaching to its log.")
+    say(f"Installing {TRACKING_REQUIREMENTS} into the {CELLPOSE_ENV_NAME} env (cell tracking; detached, as above).")
+    result = _ssh_run(
+        alias, ["bash", "-s"],
+        input=pip_install_script(CELLPOSE_ENV_NAME, TRACKING_REQUIREMENTS, "pip_tracking"),
+        check=False, capture=False, ssh_key_path=ssh_key_path,
+    )
+    if result.returncode != 0:
+        say(f"WARNING: installing {TRACKING_REQUIREMENTS} failed (exit {result.returncode}); the log is "
+            f"~/.allwell-staging/.pip_tracking_install.log on the remote. Cellpose runs are unaffected; cell tracking "
+            f"is unavailable on this host until a bootstrap installs it.")
+        return False
+    return True
+
+
+def tracking_prepare_script() -> str:
+    """The bash that makes a host ready to track: in the ``allwell-cellpose`` env and the synced ``~/allwell``
+    folder, fetch Trackastra's weights, then run the self-test. ``set -e`` ends it at the first failing line."""
+    return ("set -euo pipefail\n" + _LOCATE_CONDA_SH
+            + f"conda activate {CELLPOSE_ENV_NAME}\n"
+            + 'cd "$HOME/allwell"\n'
+            + "python -m pipeline.tracking --fetch_weights\n"
+            + "python -m pipeline.tracking --self_test\n")
+
+
+def prepare_tracking(alias: str, *, ssh_key_path: str = "") -> bool:
+    """Fetch the tracking weights and self-test the install, on the login node; returns whether both succeeded.
+
+    Output goes to the bootstrap log (``capture=False``). A failure is said and is not the bootstrap's, and it
+    cannot touch the Cellpose env: nothing here writes a Cellpose marker."""
+    result = _ssh_run(
+        alias, ["bash", "-s"], input=tracking_prepare_script(),
+        check=False, capture=False, ssh_key_path=ssh_key_path,
+    )
+    if result.returncode != 0:
+        say(f"WARNING: cell tracking is not ready on this host (exit {result.returncode}): the weights could not "
+            "be fetched or the self-test failed; see the lines above. Cellpose runs are unaffected.")
+        return False
+    return True
 
 
 def cellpose_cuda_note(probe: HostProbe) -> str:
@@ -1574,11 +1679,18 @@ def main(argv: list[str] | None = None) -> int:
     install_pip_deps(ssh_target, probe, ssh_key_path=key_path)
     install_cellpose_deps(ssh_target, probe, ssh_key_path=key_path)
     try:
-        note = cellpose_cuda_note(probe_host(ssh_target, ssh_key_path=key_path))
+        after: HostProbe | None = probe_host(ssh_target, ssh_key_path=key_path)
     except subprocess.CalledProcessError:
-        note = ""
+        after = None
+    note = cellpose_cuda_note(after) if after is not None else ""
     if note:
         say(note)
+    # Cell tracking goes into the Cellpose env by a step of its own, judged by the probe taken after that env's install.
+    if after is not None:
+        if install_tracking_deps(ssh_target, after, ssh_key_path=key_path):
+            prepare_tracking(ssh_target, ssh_key_path=key_path)
+    else:
+        say("cell tracking was not installed: the host could not be probed after the Cellpose install")
 
     # 7. Bandwidth probe. Also rsync-bound; same FileNotFoundError
     # catch as the sync step (covers the path where rsync was

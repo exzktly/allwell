@@ -66,8 +66,11 @@ from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
     DEFAULT_SEGMENTATION_METHOD,
     apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args,
+    tracking_options_from_args,
 )
+from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
+from pipeline.tracking_launch import set_tracking_block, track_finished_well, tracking_block_from_options
 from util.image_exts import GROUP_IMAGE_EXTS, is_run_input_member
 from util.timepoint import parse_hours as _tp_parse_hours, sort_key as _tp_sort_key
 from util.well_token import canonical_well_label as _canonical_well_label, is_well_archive
@@ -75,6 +78,8 @@ from util.dir_scan import files_in
 from util.schema import (
     DEFAULT_SCHEMA,
     DEFAULT_SEP,
+    channel_slot,
+    is_nuclear_filename,
     parse_schema,
     validate_schema,
 )
@@ -1291,20 +1296,10 @@ def process_image_group(
 _GROUP_IMAGE_EXTS = set(GROUP_IMAGE_EXTS)
 
 
-def _grouping_channel_idx(schema: list[str]) -> int | None:
-    """The schema's ``channel`` slot index, or None for substring-fallback mode."""
-    return schema.index("channel") if "channel" in schema else None
-
-
-def _is_nuclear_filename(
-    name: str, stem: str, nuclear_token: str, channel_idx: int | None, sep: str,
-) -> bool:
-    """Whether *name* is a nuclear file (audit A1) — schema ``channel`` slot, or
-    substring fallback. Shared so dir + zip scanners classify identically."""
-    if channel_idx is not None:
-        parts = stem.split(sep)
-        return channel_idx < len(parts) and parts[channel_idx] == nuclear_token
-    return nuclear_token in name
+# The two classifiers live in util.schema so the tracking step, which may not import this module, asks the same
+# question; these names stay for the positional calls below.
+_grouping_channel_idx = channel_slot
+_is_nuclear_filename = is_nuclear_filename
 
 
 def _derive_fluor_filename(
@@ -2124,6 +2119,13 @@ def process_well_zip_task(
                 n_compressed = compress_images_to_zip(tmp_images, out_zip)
                 log.info("Well %s: %d image(s) -> %s", well_label, n_compressed, out_zip.name)
 
+            # Tracked before the seal (a suspend can cut it off); a well with no cell has nothing to link.
+            if records:
+                status = track_finished_well(
+                    well=well_label, in_zip=zip_path, out_zip=out_zip, output_dir=output_dir,
+                    options=shared_kwargs_template.get("_track"), log=log)
+                if status == "suspended":
+                    return records, failed
             # Mark the well as functionally complete *before* the
             # finally-block cleanup. On slow / unreliable storage (NAS,
             # network mounts) the subsequent ``remove_directory`` calls
@@ -2536,21 +2538,17 @@ def write_pipeline_info(
     execution_options: dict | None = None,
     phase_output: str = LEGACY_PHASE_OUTPUT,
     tophat_dtype: str = LEGACY_TOPHAT_DTYPE,
+    tracking: dict | None = None,       # the C11 block, see pipeline.tracking_launch
 ) -> Path:
     """Serialize the run metadata sidecar to ``<output_dir>/pipeline_info.json``."""
     if segmentation_method != "stardist_seeded_watershed_cell":
         cytoplasm_token = ""
-    fields = [f.strip() for f in filename_schema.split(":")]
     info = {
         "schema_version": PIPELINE_INFO_SCHEMA_VERSION,
         "schema": filename_schema,
         "separator": filename_sep,
-        "schema_fields": fields,
+        **schema_index_block(filename_schema),      # schema_fields and the well/channel/fov/tp indices
         "nuclear_token": str(nuclear_token or ""),
-        "well_index": fields.index("well") if "well" in fields else -1,
-        "channel_index": fields.index("channel") if "channel" in fields else -1,
-        "fov_index": fields.index("fov") if "fov" in fields else -1,
-        "tp_index": fields.index("timepoint") if "timepoint" in fields else -1,
         "fluor_tokens": quantified_channel_tokens(
             fluor_tokens,
             nuclear_token=nuclear_token,
@@ -2580,6 +2578,7 @@ def write_pipeline_info(
     output_dir.mkdir(parents=True, exist_ok=True)
     p = output_dir / PIPELINE_INFO_FILENAME
     preserve_existing_user_blocks(p, info, logger=log)
+    set_tracking_block(info, p, output_dir / "tracks", tracking)    # decision 16: kept while the plate has records
     write_json_atomic(p, info)
     return p
 
@@ -2667,6 +2666,7 @@ def main() -> None:
                 f"or use --segmentation_method=cellpose_labelfree."
             )
     nanowell = nanowell_options_from_args(args, parser.error)
+    tracking = tracking_options_from_args(args, parser.error)      # after the nanowell call: it moves nuclear_token
     log.info("Schema   : %s  (sep=%r)", args.filename_schema, sep)
     check_acquisition_inputs(input_dir, args.filename_schema, sep)
 
@@ -2701,6 +2701,7 @@ def main() -> None:
             phase_output=args.phase_output,
             tophat_dtype=args.tophat_dtype,
             execution_options=vars(args),
+            tracking=tracking_block_from_options(tracking),
         )
         log.info("Wrote sidecar : %s", info_path)
     except Exception as exc:  # log but don't abort the run
@@ -2801,6 +2802,7 @@ def main() -> None:
         cellpose_cellprob_threshold=args.cellpose_cellprob_threshold,
         cellpose_nuclei_channel=args.cellpose_nuclei_channel,
         _nanowell=nanowell,
+        _track=tracking,         # private like _nanowell: read by process_well_zip_task only
         # Private (leading _) so it's filtered out of the process_image_group
         # kwargs but still read by _run_well_worker_pool to seed each worker's
         # StarDist settings via _worker_init/set_params. Mirrors _fov_threads.

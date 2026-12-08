@@ -40,6 +40,12 @@ _MERGEABLE = {
     # None yet. Every block the pipeline declares so far is a per-plate
     # measurement or decision; the first genuinely combinable one goes here
     # with the argument for why written beside it.
+    "tracking": (
+        "What a plate was tracked with, which a merge carries with the tracks themselves and not through the "
+        "sidecar's generic copy of plate 1: `datasets.merge_plates.apply._carry_plate_tracks` keeps the block of the "
+        "first plate whose tracked wells were carried, and says which it kept and whether the other plate's tracks "
+        "were made with different settings (`tracking_merge_note`). A roster entry would warn that plate 2's block "
+        "is dropped when it is not, so the sentence is written from what the merge does."),
 }
 
 

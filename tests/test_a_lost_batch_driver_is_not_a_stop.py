@@ -18,6 +18,7 @@ the runner reads the loop's stream to its end.
 
 from __future__ import annotations
 
+import pytest
 import threading
 import time
 import types
@@ -114,3 +115,6 @@ def test_the_user_s_stop_is_still_a_stop(tmp_path, monkeypatch):
     assert r.was_stopped is True
     assert r.cancel_state_at_failure[0] is True
     assert r._journal_outcome() == "stopped"
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

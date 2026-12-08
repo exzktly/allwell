@@ -133,12 +133,21 @@ README_SECTION_FEATURES = {
     "Statistics": "Statistics",
     "Multivariate analysis": "Multivariate",
     "Spatial analysis": "Spatial",
+    "Cell tracking": "Tracking",
+    "11. Track cells": "Tracking",
     "Image Browser": "Image Browser",
     "smFISH": "smFISH",
     "Review CSV": "Review CSV",
     "Home": "Home",
     "Saved Plots": "Saved Plots",
     "Batch export": "Batch Export",
+}
+
+#: ``#### <title>`` sub-headings that belong to a feature but sit under another
+#: feature's ``###`` section (the Install steps for a remote host's tracking
+#: environment), dropped whole when the feature is not in the build.
+README_H4_FEATURES = {
+    "Tracking cells over time (remote runs)": "Tracking",
 }
 
 #: The ``#### <title>`` sub-headings under a feature's ``### `` section that are
@@ -269,8 +278,14 @@ def trim_readme_for_profile(readme_text: str, features, subtabs=None) -> str:
             cur_feat = feat
         elif _H2.match(line) or _H1.match(line):
             cur_feat = None
-        # Drop an excluded ``#### <sub-tab>`` within a sub-tab-restricted feature.
+        # Drop a ``####`` section that belongs to a feature the build does not have.
         m4 = _H4.match(line)
+        if m4 and README_H4_FEATURES.get(m4.group(1).strip()) not in (None, *kept):
+            i += 1
+            while i < len(lines) and not _H1_4.match(lines[i]):
+                i += 1
+            continue
+        # Drop an excluded ``#### <sub-tab>`` within a sub-tab-restricted feature.
         if m4 and cur_feat in allowed_by_feat:
             title = m4.group(1).strip()
             if (title in README_SUBTAB_TITLES[cur_feat]

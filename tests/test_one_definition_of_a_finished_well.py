@@ -125,6 +125,10 @@ DEFINITION = {
 #: Sites that list ``<well>_out.zip`` for something other than deciding whether a well is finished. Each names what
 #: it does instead; an entry that stops matching anything fails :func:`test_every_allowlisted_site_still_lists`.
 NOT_A_COMPLETION_DECISION = {
+    "datasets/core/track_files.py::_out_zip_of": (
+        "finds the one archive of a well the scan is already checking tracks for, so the label digests the tracks were "
+        "linked from can be compared with it; a well with no archive reports `tracks_unverified`. It never asks which "
+        "wells are finished, and a well it cannot find is not treated as unfinished"),
     "review/features/nanowell/qc_compute.py::signature": (
         "fingerprints the files the Nanowells QC view read (the identity check's digest covers each well's montages "
         "in its archive), so the plate is read again when one changes; it decides nothing about completion"),

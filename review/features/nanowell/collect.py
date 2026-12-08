@@ -28,15 +28,16 @@ from __future__ import annotations
 import functools
 import json
 import logging
-import math
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from domain.nanowell_roster import roster_rule
+from review.domain.acquisition_time import (
+    label_hours, read_acquisition_record, record_candidates, recorded_hours,
+)
 from review.features.nanowell.background_compute import well_mode
 from review.domain.qc_params import AREA_COLS
 # A measurable timepoint at which the nanowell's own rim was out of focus: named by the rule's module, because the
@@ -207,10 +208,7 @@ def _with_pattern_calibration(acquisition: dict, sidecar: dict, timepoints) -> d
     return acquisition
 
 
-def _record_candidates(data_dir: Path) -> list[Path]:
-    from util.acquisition_record import RECORD_FILENAME
-
-    return [data_dir / "in" / RECORD_FILENAME, data_dir.parent / "in" / RECORD_FILENAME]
+_record_candidates = record_candidates
 
 
 def in_dir_for(data_dir: Path) -> Path | None:
@@ -218,62 +216,8 @@ def in_dir_for(data_dir: Path) -> Path | None:
     return next((p.parent for p in _record_candidates(Path(data_dir)) if p.parent.is_dir()), None)
 
 
-def _start(text) -> datetime | None:
-    if not isinstance(text, str) or not text.strip():
-        return None
-    try:
-        return datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-
-
-def recorded_hours(record: dict | None, timepoints) -> tuple[dict, str]:
-    """``timepoint -> hours since the earliest start`` from the record, or ``({}, why not)``.
-
-    Every timepoint must have a start, and the starts must be comparable (all with a timezone, or all
-    without): a mixture cannot be ordered without inventing an offset, so none of them is used.
-    """
-    if record is None:
-        return {}, "there is no acquisition record"
-    entries = record.get("timepoints") or {}
-    starts = {}
-    for tp in timepoints:
-        start = _start((entries.get(tp) or {}).get("started_at"))
-        if start is None:
-            return {}, f"the acquisition record has no start time for timepoint {tp!r}"
-        starts[tp] = start
-    if not starts:
-        return {}, "there are no timepoints"
-    if len({s.tzinfo is None for s in starts.values()}) > 1:
-        return {}, "the record's start times mix clocks with and without a timezone"
-    first = min(starts.values())
-    return {tp: (s - first).total_seconds() / 3600.0 for tp, s in starts.items()}, ""
-
-
-def label_hours(timepoints) -> dict:
-    """``timepoint -> hours`` parsed from each label; a label that is not a time is absent."""
-    from util.timepoint import parse_hours
-
-    out = {}
-    for tp in timepoints:
-        hours = parse_hours(tp)
-        if hours is not None and math.isfinite(hours):
-            out[tp] = float(hours)
-    return out
-
-
 def _times(data_dir: Path, timepoints) -> tuple[dict, str | None, str]:
-    from util.acquisition_record import AcquisitionRecordError, read_record_file
-
-    record, why = None, "there is no acquisition record"
-    for path in _record_candidates(data_dir):
-        try:
-            record = read_record_file(path)
-        except AcquisitionRecordError as exc:
-            record, why = None, f"the acquisition record cannot be read ({exc})"
-            break
-        if record is not None:
-            break
+    record, why = read_acquisition_record(data_dir)
     hours, reason = recorded_hours(record, timepoints) if record is not None else ({}, why)
     if hours:
         return hours, "recorded", ""

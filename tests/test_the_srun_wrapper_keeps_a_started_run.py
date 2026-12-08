@@ -237,8 +237,7 @@ def test_the_host_s_setting_is_the_deadline_the_single_launch_is_sent(
         assert "_aw_t0 )) -ge" not in script
 
 
-def test_the_host_s_setting_is_the_deadline_the_batch_driver_is_sent(tmp_path, monkeypatch):
-    from services.remote_commands import unpack_login_shell_command
+def test_the_host_s_setting_is_the_deadline_the_batch_driver_is_sent(tmp_path, monkeypatch, launch_script_written):
     from tests.test_batch_driver import _FakeProc, _batched, _stub_runner
 
     proc = _FakeProc()
@@ -253,7 +252,7 @@ def test_the_host_s_setting_is_the_deadline_the_batch_driver_is_sent(tmp_path, m
     proc.finish()
     worker.join(timeout=20)
     assert spawns, "the driver was never launched"
-    script = unpack_login_shell_command(spawns[0][-1])
+    [(_pidfile, script)] = launch_script_written
     assert "_aw_t0 )) -ge 180 ]" in script
     assert "no node was granted within 3 min" in script
 
@@ -348,3 +347,6 @@ def test_a_node_that_fails_after_the_early_job_took_its_run_is_still_a_run(tmp_p
     assert calls == 1, out.stdout
     assert ("ERROR node n01 failed while the run was going on it — not retried, because asking again would start "
             "the run from its beginning; resume the run to continue from where it stopped") in out.stdout, out.stdout
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

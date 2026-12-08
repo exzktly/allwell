@@ -16,6 +16,8 @@ ends the run; and one sent after the last batch.
 
 from __future__ import annotations
 
+import pytest
+
 import threading
 import time
 import types
@@ -398,3 +400,6 @@ def test_the_mark_for_an_upload_sent_ahead_is_drawable_on_windows():
     assert AHEAD_UP_MARK == "[remote] sent ahead ↑"
     assert all(ch.isascii() or ch == "↑" for ch in AHEAD_UP_MARK)
     assert "[remote] ↑" not in AHEAD_UP_MARK
+
+
+pytestmark = pytest.mark.usefixtures("launch_script_written")

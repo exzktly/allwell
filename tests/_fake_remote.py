@@ -111,14 +111,16 @@ class FakeRemote:
     #: would have its own shell calls answered by the mock it installed.
     _REAL_POPEN = staticmethod(subprocess.Popen)
 
-    def _bash(self, script: str, stdin: bytes | None = None):
+    def _bash(self, script: str, stdin: bytes | None = None, *, stdin_is_script: bool = False):
         # The app packs every command line it sends (``remote_transport.pack_for_login_shell``) and the real remote
         # shell unpacks it, as ``bash -c`` does below; what a test asks about is the command, so that is recorded.
         try:
             self.commands.append(unpack_login_shell_command(script).strip())
         except ValueError:
             self.commands.append(script.strip())
-        argv = ["bash", "-c", script] if stdin is None else ["bash", "-s"]
+        # `stdin_is_script`: `bash -s`, the script is what is sent. Otherwise stdin is data for the command, as for
+        # the launch script `services.remote_launch_script` writes with `cat`.
+        argv = ["bash", "-s"] if stdin_is_script else ["bash", "-c", script]
         proc = self._REAL_POPEN(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -183,9 +185,10 @@ class FakeRemote:
                     if rest[:2] == ["bash", "-s"] and stdin is not None:
                         text = (stdin.decode() if isinstance(stdin, bytes)
                                 else str(stdin))
-                        out = self._bash(text, stdin=text.encode())
+                        out = self._bash(text, stdin=text.encode(), stdin_is_script=True)
                         return self._finish(argv, out, kw)
-                    out = self._bash(" ".join(rest))
+                    data = stdin if isinstance(stdin, bytes) else None
+                    out = self._bash(" ".join(rest), stdin=data)
                     return self._finish(argv, out, kw)
             return real_run(cmd, *a, **kw)
 

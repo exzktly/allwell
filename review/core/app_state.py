@@ -54,6 +54,7 @@ _FEATURE_STATE_OWNERS = {
     "smfish": "smFISH",
     "spatial": "Spatial",
     "stats": "Statistics",
+    "tracking": "Tracking",
 }
 
 

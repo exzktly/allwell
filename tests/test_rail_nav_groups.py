@@ -20,6 +20,7 @@ from types import SimpleNamespace
 from PySide6.QtWidgets import QWidget
 
 from review.features.registry import build_feature_registry
+from tests._track_build import keep
 from widgets.rail_nav import RailNav
 
 
@@ -55,7 +56,7 @@ def test_each_group_after_home_opens_with_its_caption(qtbot):
     assert _entries(nav) == [
         "Home",
         "# Analysis", "Plotting", "Statistics", "Multivariate", "Spatial",
-        "# Assays", "Nanowells", "smFISH",
+        "# Assays", "Nanowells", *keep(["Tracking"], tracking=lambda _: True), "smFISH",
         "# Inspect", "Image Browser", "Review CSV", "Saved Cells",
         "# Output", "Saved Plots", "Batch Export",
     ]

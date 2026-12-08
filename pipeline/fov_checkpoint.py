@@ -191,15 +191,19 @@ def release_staging(output_dir: Path, well_label: str, tmp_images: Path) -> None
     carry them across a kill. Only for a run suspended through a request file
     (``--suspend_file``, which only the remote paths pass): a local resume is
     incremental and never reads them, so there they would be disk held in the
-    scratch folder for nothing. A well whose record says it is whole has
-    nothing left to resume, so its staging goes as before.
+    scratch folder for nothing. A well whose record says it is whole *and* that
+    is sealed has nothing left to resume, so its staging goes as before. A well
+    that is whole but not sealed was cut off in its tracking step (a suspend
+    leaves it unsealed, ``pipeline.tracking_launch``): its checkpoints are kept
+    too, so the resume re-tracks it and does not segment it again.
     """
     from pipeline import suspend
-    from pipeline.run_report import recorded_well_report, well_is_whole
+    from pipeline.run_report import complete_seal_path, recorded_well_report, well_is_whole
 
+    finished = (well_is_whole(recorded_well_report(output_dir, well_label))
+                and complete_seal_path(output_dir, well_label).is_file())
     if (suspend.is_suspended() and os.environ.get(suspend.REQUEST_FILE_ENV)
-            and any(tmp_images.glob(".fov_*.done"))
-            and not well_is_whole(recorded_well_report(output_dir, well_label))):
+            and any(tmp_images.glob(".fov_*.done")) and not finished):
         log.info("Well %s — keeping its %d FOV checkpoint(s) for the resume.",
                  well_label, sum(1 for _ in tmp_images.glob(".fov_*.done")))
         return

@@ -1,0 +1,380 @@
+"""The bundle one field is sent to Motile Tracker in, and the return read back (tracker row L3, section 5.8).
+
+A bundle is a folder of exactly four files, written by :func:`write_bundle`:
+
+``nuclear.tif``
+    the field's raw nuclear frames ``(T, Y, X)``, in the raw frames' own dtype, **not** corrected and not read
+    through Review's display loaders; ``T`` is the number of the *well's* timepoints, so the stack index is the
+    well's timepoint index and a timepoint the field lacks is an all-zero frame.
+``labels.tif``
+    the field's ``_labels`` images ``(T, Y, X)`` as ``int32``, label values unchanged (a label is a
+    ``nucleus_id``), all zero where the field has no frame.
+``links.csv``
+    one row per cell of the field in the link table it is given (a cell a correction deleted is not in it),
+    ``node_id,t,y,x,nucleus_id,parent_node_id``, sorted by ``node_id``.
+``bundle.json``
+    the manifest, written last.
+
+The pixels are read with the tracking step's own readers (``pipeline.tracking.list_well_frames`` and
+``read_field_stacks``), straight from ``in/<WELL>.zip`` and ``<WELL>_out.zip``, so what the editor shows is what the
+step saw. Nothing is written until every refusal has been decided: a bundle that cannot be written leaves its
+folder as it was.
+
+:func:`read_returned` reads what the launcher sent back and checks that it belongs to this bundle. Qt-free;
+``tifffile`` is imported inside the functions that use it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from pipeline import track_tables as tt
+from pipeline import tracking
+from util.json_write import write_json_atomic
+
+#: The ``format_version`` of ``bundle.json``; the launcher refuses a bundle of a newer one.
+BUNDLE_FORMAT_VERSION = 1
+
+NUCLEAR_FILE = "nuclear.tif"
+LABELS_FILE = "labels.tif"
+LINKS_FILE = "links.csv"
+MANIFEST_FILE = "bundle.json"
+LINKS_HEADER = "node_id,t,y,x,nucleus_id,parent_node_id"
+RETURNED_DIR = "returned"
+DONE_FILE = "done.json"
+
+_POSITION_DECIMALS = 3
+_SESSION = re.compile(r"[0-9a-f]{32}")
+_LABELS_DTYPE = np.dtype(np.int32)
+
+SENTENCE_NOT_THIS_BUNDLE = "The returned files do not belong to this bundle and were not read."
+SENTENCE_WRONG_SIZE = "The returned label stack has a different size from the one that was sent and was not read."
+SENTENCE_INCOMPLETE = "The returned files are incomplete and were not read."
+
+
+class BundleRefused(Exception):
+    """A field that cannot be written as a bundle; the message is the sentence the page shows."""
+
+
+class ReturnRejected(Exception):
+    """A return that must not be read as this bundle's; the message is the sentence the page shows."""
+
+
+@dataclass(frozen=True)
+class BundleInfo:
+    """What was written: ``n_nodes`` rows of ``links.csv``, ``n_links`` of them with a parent, the field's shape."""
+
+    n_nodes: int
+    n_links: int
+    shape_px: tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Returned:
+    """A return read back: ``done.json``'s dict, ``returned/links.csv`` (``node_id``, ``t``, ``parent_node_id`` as
+    ``Int64``, an empty parent ``<NA>``) and ``returned/labels.tif`` as it was written, ``(T, Y, X)``."""
+
+    done: dict
+    links: pd.DataFrame
+    labels: np.ndarray
+
+
+# --- What the record says ---------------------------------------------------------------------------------------
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _node_id_base(record: Mapping) -> int:
+    parameters = record.get("parameters")
+    base = parameters.get("node_id_base") if isinstance(parameters, Mapping) else None
+    if not isinstance(base, int) or isinstance(base, bool) or base < 2:
+        raise BundleRefused(
+            f"The tracking record of {record.get('well', 'this well')} does not say how its cells are numbered, "
+            "so the field cannot be sent."
+        )
+    return base
+
+
+def _timepoints(record: Mapping) -> list[str]:
+    timepoints = record.get("timepoints")
+    if not isinstance(timepoints, list) or not all(isinstance(t, str) for t in timepoints):
+        raise BundleRefused(
+            f"The tracking record of {record.get('well', 'this well')} has no list of timepoints, "
+            "so the field cannot be sent."
+        )
+    return timepoints
+
+
+def naming(record: Mapping) -> tuple[str, str, str]:
+    """The record's own ``filename_schema``, ``filename_sep`` and ``nuclear_token``, or a refusal."""
+    parameters = record.get("parameters")
+    provenance = record.get("provenance")
+    schema = _text(parameters.get("filename_schema")) if isinstance(parameters, Mapping) else None
+    sep = _text(parameters.get("filename_sep")) if isinstance(parameters, Mapping) else None
+    token = _text(provenance.get("nuclear_token")) if isinstance(provenance, Mapping) else None
+    if schema is None or sep is None or token is None:
+        raise BundleRefused(
+            f"The tracking record of {record.get('well', 'this well')} does not say how its images are named, "
+            "so the field cannot be sent."
+        )
+    return schema, sep, token
+
+
+def _field_cells(cells: pd.DataFrame, fov: str) -> pd.DataFrame:
+    return cells[cells["fov"].astype(str) == str(fov)]
+
+
+def max_node_id(cells: pd.DataFrame, record: dict, fov: str) -> int:
+    """The largest node id the field's cells would have: ``(T - 1) * base`` plus its largest ``nucleus_id``.
+
+    ``T`` is the number of the well's timepoints and ``base`` the record's own ``node_id_base``. A field with no
+    cell counts its largest nucleus id as 0. Compare it with ``pipeline.track_tables.MAX_EDITOR_NODE_ID``.
+    """
+    base = _node_id_base(record)
+    last_index = max(len(_timepoints(record)) - 1, 0)
+    mine = _field_cells(cells, fov)
+    largest = int(mine["nucleus_id"].astype("int64").max()) if len(mine) else 0
+    return last_index * base + largest
+
+
+# --- The rows of links.csv ----------------------------------------------------------------------------------------
+
+
+def _drift_of(record: Mapping, fov: str, timepoint: str) -> tuple[float, float]:
+    """The field's cumulative drift ``(row, col)`` at *timepoint*; a missing entry is a refusal, never zero."""
+    fields = record.get("fields")
+    entry = fields.get(fov) if isinstance(fields, Mapping) else None
+    drift = entry.get("drift") if isinstance(entry, Mapping) else None
+    shift = drift.get(timepoint) if isinstance(drift, Mapping) else None
+    if not isinstance(shift, (list, tuple)) or len(shift) != 2:
+        raise BundleRefused(
+            f"The tracking record of {record.get('well', 'this well')} has no drift for field {fov} at "
+            f"{timepoint}, so the cells' positions in the images cannot be given."
+        )
+    return float(shift[0]), float(shift[1])
+
+
+def _rows(cells: pd.DataFrame, record: Mapping, fov: str, base: int) -> list[tuple]:
+    """``(node_id, t, y, x, nucleus_id, parent_node_id | None)`` per cell of the field, sorted by node id."""
+    index_of = {token: i for i, token in enumerate(_timepoints(record))}
+    mine = _field_cells(cells, fov)
+    rows: list[tuple] = []
+    for cell in mine.itertuples(index=False):
+        token, nucleus = str(cell.timepoint), int(cell.nucleus_id)
+        if token not in index_of:
+            raise BundleRefused(f"Cell {nucleus} of field {fov} is at {token}, which is not a timepoint of the well.")
+        t = index_of[token]
+        drift_row, drift_col = _drift_of(record, fov, token)
+        parent = None
+        if not (pd.isna(cell.prev_timepoint) or pd.isna(cell.prev_nucleus_id)):
+            before = str(cell.prev_timepoint)
+            if before not in index_of:
+                raise BundleRefused(
+                    f"Cell {nucleus} of field {fov} follows a cell at {before}, which is not a timepoint of the well."
+                )
+            parent = _node(index_of[before], int(cell.prev_nucleus_id), base)
+        y = round(float(cell.corrected_row_px) - drift_row, _POSITION_DECIMALS) + 0.0
+        x = round(float(cell.corrected_col_px) - drift_col, _POSITION_DECIMALS) + 0.0
+        rows.append((_node(t, nucleus, base), t, y, x, nucleus, parent))
+    rows.sort(key=lambda row: row[0])
+    present = {row[0] for row in rows}
+    for row in rows:
+        if row[5] is not None and row[5] not in present:
+            raise BundleRefused(
+                f"Cell {row[4]} of field {fov} follows a cell that is not in the field's tracks, "
+                "so the field cannot be sent."
+            )
+    return rows
+
+
+def _node(t: int, nucleus_id: int, base: int) -> int:
+    try:
+        return tt.node_id(t, nucleus_id, base)
+    except tt.TrackingRefused as err:
+        raise BundleRefused(str(err)) from err
+
+
+def _links_text(rows: list[tuple]) -> str:
+    lines = [LINKS_HEADER]
+    for node, t, y, x, nucleus, parent in rows:
+        lines.append(f"{node},{t},{y:.{_POSITION_DECIMALS}f},{x:.{_POSITION_DECIMALS}f},{nucleus},"
+                     f"{'' if parent is None else parent}")
+    return "\n".join(lines) + "\n"
+
+
+# --- The stacks ---------------------------------------------------------------------------------------------------
+
+
+def _scatter(stacks: tracking.FieldStacks, well_timepoints: list[str]) -> tuple[np.ndarray, np.ndarray]:
+    """The field's two stacks laid on the well's timepoints: index ``i`` is the well's ``i``-th timepoint."""
+    index_of = {token: i for i, token in enumerate(well_timepoints)}
+    n = len(well_timepoints)
+    rows, cols = stacks.shape_px
+    nuclear = np.zeros((n, rows, cols), dtype=stacks.images.dtype)
+    labels = np.zeros((n, rows, cols), dtype=_LABELS_DTYPE)
+    for position, token in enumerate(stacks.timepoints):
+        if token not in index_of:
+            raise BundleRefused(f"Field {stacks.fov} has a frame at {token}, which is not a timepoint of the well.")
+        nuclear[index_of[token]] = stacks.images[position]
+        labels[index_of[token]] = stacks.labels[position]
+    return nuclear, labels
+
+
+def _frame_checksums_of(
+    stacks: tracking.FieldStacks, well_timepoints: list[str], checksums: Mapping[tuple[str, str], str], fov: str
+) -> list[str | None]:
+    present = set(stacks.timepoints)
+    out: list[str | None] = []
+    for token in well_timepoints:
+        if token not in present:
+            out.append(None)
+            continue
+        try:
+            out.append(checksums[(fov, token)])
+        except KeyError:
+            raise BundleRefused(f"Field {fov} at {token} has no checksum, so the field cannot be sent.") from None
+    return out
+
+
+# --- Writing ------------------------------------------------------------------------------------------------------
+
+
+def write_bundle(
+    dest: Path,
+    *,
+    well: str,
+    fov: str,
+    in_zip: Path,
+    out_zip: Path,
+    record: dict,
+    cells: pd.DataFrame,
+    frame_checksums: Mapping[tuple[str, str], str],
+    session: str,
+    created_at: str,
+) -> BundleInfo:
+    """Write the four files of *fov*'s bundle into the existing, empty folder *dest*.
+
+    *record* is the well's parsed record, *cells* its link table after corrections (``WellTracks.links``) and
+    *frame_checksums* the store's ``(fov, timepoint)`` mapping. Raises :class:`BundleRefused`, with nothing
+    written, when the record does not say how the images are named, when the field's largest node id exceeds the
+    editor's limit, when *session* is not 32 lower-case hex digits, or when the reader cannot read the field. A
+    ``TrackFormatError`` from the reader (an input or output archive that cannot be opened) propagates unchanged.
+    """
+    import tifffile
+
+    dest = Path(dest)
+    if not _SESSION.fullmatch(session if isinstance(session, str) else ""):
+        raise BundleRefused("The bundle's session must be 32 lower-case hexadecimal digits.")
+    schema, sep, nuclear_token = naming(record)
+    base = _node_id_base(record)
+    well_timepoints = _timepoints(record)
+    largest = max_node_id(cells, record, fov)
+    if largest > tt.MAX_EDITOR_NODE_ID:
+        raise BundleRefused(
+            "This field cannot be sent for correction: its movie has more timepoints than Motile Tracker can number."
+        )
+    rows = _rows(cells, record, fov, base)
+
+    frames = tracking.list_well_frames(
+        Path(in_zip), Path(out_zip), schema=schema, sep=sep, nuclear_token=nuclear_token
+    )
+    try:
+        stacks = tracking.read_field_stacks(Path(in_zip), Path(out_zip), frames, fov)
+    except tracking.FieldSkipped as err:
+        raise BundleRefused(str(err)) from err
+    nuclear, labels = _scatter(stacks, well_timepoints)
+    checksums = _frame_checksums_of(stacks, well_timepoints, frame_checksums, fov)
+    n_links = sum(1 for row in rows if row[5] is not None)
+
+    tifffile.imwrite(dest / NUCLEAR_FILE, nuclear)
+    tifffile.imwrite(dest / LABELS_FILE, labels)
+    (dest / LINKS_FILE).write_bytes(_links_text(rows).encode("utf-8"))
+    write_json_atomic(
+        dest / MANIFEST_FILE,
+        {
+            "format_version": BUNDLE_FORMAT_VERSION,
+            "session": session,
+            "well": well,
+            "fov": fov,
+            "timepoints": list(well_timepoints),
+            "frames": checksums,
+            "node_id_base": base,
+            "shape_px": [stacks.shape_px[0], stacks.shape_px[1]],
+            "n_nodes": len(rows),
+            "n_links": n_links,
+            "nuclear_dtype": nuclear.dtype.name,
+            "labels_dtype": labels.dtype.name,
+            "nuclear_token": nuclear_token,
+            "created_at": created_at,
+        },
+    )
+    return BundleInfo(n_nodes=len(rows), n_links=n_links, shape_px=stacks.shape_px)
+
+
+# --- Reading the return ---------------------------------------------------------------------------------------------
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise ReturnRejected(SENTENCE_NOT_THIS_BUNDLE) from err
+    if not isinstance(data, dict):
+        raise ReturnRejected(SENTENCE_NOT_THIS_BUNDLE)
+    return data
+
+
+def read_returned(dest: Path) -> Returned | None:
+    """What the launcher sent back, or ``None`` until ``returned/done.json`` exists.
+
+    Raises :class:`ReturnRejected` when ``done.json``'s session is not ``bundle.json``'s, when a returned file is
+    missing or cannot be read as what it should be, and when the returned label stack's shape is not the one that
+    was sent.
+    """
+    import tifffile
+
+    dest = Path(dest)
+    returned = dest / RETURNED_DIR
+    done_path = returned / DONE_FILE
+    if not done_path.is_file():
+        return None
+    done = _read_json(done_path)
+    sent = _read_json(dest / MANIFEST_FILE)
+    if done.get("session") != sent.get("session") or not isinstance(sent.get("session"), str):
+        raise ReturnRejected(SENTENCE_NOT_THIS_BUNDLE)
+    try:
+        expected = _sent_shape(sent)
+        links = pd.read_csv(
+            returned / "links.csv",
+            dtype={"node_id": "Int64", "t": "Int64", "parent_node_id": "Int64"},
+            encoding="utf-8",
+        )
+        if links.columns.tolist() != ["node_id", "t", "parent_node_id"]:
+            raise ValueError("the returned links have the wrong columns")
+        labels = np.asarray(tifffile.imread(returned / "labels.tif"))
+    except (OSError, ValueError, TypeError, tifffile.TiffFileError) as err:
+        raise ReturnRejected(SENTENCE_INCOMPLETE) from err
+    if labels.ndim == 2:
+        labels = labels[np.newaxis]
+    if tuple(labels.shape) != expected:
+        raise ReturnRejected(SENTENCE_WRONG_SIZE)
+    return Returned(done=done, links=links, labels=labels)
+
+
+def _sent_shape(sent: Mapping) -> tuple[int, int, int]:
+    """``(T, rows, cols)`` of the stack that was sent, from ``bundle.json``; ``ValueError`` when it does not say."""
+    timepoints, shape = sent.get("timepoints"), sent.get("shape_px")
+    if not isinstance(timepoints, list) or not isinstance(shape, list) or len(shape) != 2:
+        raise ValueError("bundle.json does not say what size was sent")
+    if not all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in shape):
+        raise ValueError("bundle.json does not say what size was sent")
+    return len(timepoints), shape[0], shape[1]

@@ -130,6 +130,7 @@ def _ctx(features):
     # The reported defect behind the old per-hook copies: Nanowells' hook was a
     # bare ``nw_on_activate`` and the page opened with no plate.
     ("Nanowells", {"_sidebar_main_frame"}, 1),
+    ("Tracking", {"_sidebar_main_frame"}, 1),
     ("Heat Map", {"_sidebar_main_frame"}, 1),
     ("Cell Browser", {"_sidebar_main_frame", "_sidebar_cell_browser_frame"}, 1),
     ("Segmentation", {"_sidebar_preview_frame"}, 0),

@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from ui.page_chrome import ActionRow
 from ui import text_roles, theme
 from services import run_journal
+from analyze.run_spec import TRACKED_RESUME_NOTE
 from services.run_spec import RunSpec, RunSpecError
 from services.suspend_record import (
     SuspendedRun,
@@ -892,6 +893,11 @@ class AnalyzeSuspendMixin:
                         f"({', '.join(sorted(named))}) was left part-way by it — running them as asked.\n",
                         "INFO")
                     return spec
+            if str(spec.opts.get("track") or "").strip():
+                # Not made incremental: a tracked run goes by whole wells (`run_spec.TRACKED_RESUME_NOTE`).
+                self._log_line(f"[resume] This input has {cause} behind it. " + TRACKED_RESUME_NOTE[len("[resume] "):],
+                               "INFO")
+                return spec
             opts = dict(spec.opts)
             opts["incremental"] = True
             self._log_line(
@@ -912,7 +918,7 @@ class AnalyzeSuspendMixin:
 
     # ── resuming ─────────────────────────────────────────────────────────
     def _resume_suspended(self) -> None:
-        """Restart the recorded spec with incremental forced on.
+        """Restart the recorded spec with incremental forced on (a tracked spec is not: it goes by whole wells).
 
         Incremental is not a preference here, it is what makes the resume a
         resume: without it the pipeline skips any well whose CSV already exists
@@ -925,10 +931,12 @@ class AnalyzeSuspendMixin:
                 self.refresh_resume_banner()
                 return
             spec = RunSpec.from_json(offer.spec)
-            opts = dict(spec.opts)
-            opts["incremental"] = True
-            # Every other field as recorded — see `resume_aware_spec`.
-            spec = dataclasses.replace(spec, opts=opts)
+            tracked = bool(str(spec.opts.get("track") or "").strip())
+            if not tracked:       # a tracked run goes by whole wells and is never incremental (`TRACKED_RESUME_NOTE`)
+                opts = dict(spec.opts)
+                opts["incremental"] = True
+                # Every other field as recorded — see `resume_aware_spec`.
+                spec = dataclasses.replace(spec, opts=opts)
             # The form is filled before the run starts, so that it reads as the run while it starts — and
             # `start_run` can still refuse (an earlier run still alive, which is the usual state right after a
             # crash; the input gone; a remote no longer configured). A refused resume must leave the user's own
@@ -949,7 +957,10 @@ class AnalyzeSuspendMixin:
             # The headline already carries `_INCREMENTAL_NOTE`; the sentence
             # that used to follow it here said the same thing in different
             # words, which on a log line reads as two separate claims.
-            self._log_line(f"\n[Resuming] {offer.headline}\n", "INFO")
+            headline = offer.headline
+            if tracked:           # the headline says it continues the missing groups, which a tracked run does not
+                headline = headline.replace(_INCREMENTAL_NOTE, TRACKED_RESUME_NOTE[len("[resume] "):].strip())
+            self._log_line(f"\n[Resuming] {headline}\n", "INFO")
         except RunSpecError as exc:
             QMessageBox.critical(self, "Could not resume", str(exc))
         except Exception:

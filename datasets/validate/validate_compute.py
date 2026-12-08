@@ -52,6 +52,7 @@ from pathlib import Path
 
 from datasets.core.concurrency import pick_workers
 from datasets.core.nanowell_tables import nanowell_findings
+from datasets.core.track_files import track_findings
 from datasets.validate.nanowell_relabel import finding_of, plan_dataset as plan_relabels
 from pipeline.done_groups import read_done_record
 from pipeline.completeness import (
@@ -1151,6 +1152,8 @@ def build_report(
 
     findings.extend(_acquisition_findings(paths.root, schema_fields, sep))
     findings.extend(Finding(*f) for f in nanowell_findings(paths, in_containers(paths), schema_fields, sep))
+    findings.extend(Finding(*f) for f in track_findings(
+        paths.out_dir, [w.well for w in well_reports], schema_fields, sep))
     relabels = plan_relabels(paths.out_dir)
     findings.extend(Finding(*finding_of(plan), well=well) for well, plan in relabels.items())
 

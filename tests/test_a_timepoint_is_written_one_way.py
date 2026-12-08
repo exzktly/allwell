@@ -28,6 +28,8 @@ _BEFORE = re.compile(r"(?:\bT:|\bt ?= ?)$")
 ROOTS = ("review/", "datasets/")
 
 #: ``path::function`` → why that site's ``…h`` is not a timepoint written for a reader.
+from tests._track_build import keep  # noqa: E402
+
 EXEMPT = {
     "review/features/home/collect.py::_duration": "a run's duration (\"3 h 05 m\"), not a timepoint",
     "review/features/export/service.py::export_heatmap_data": "a filename's tag (\"_t24h\"), not text",
@@ -39,8 +41,12 @@ EXEMPT = {
         "writes the filename token a timepoint is stored under, in the dataset's own format",
     "datasets/concatenate/concatenate_compute.py::format_gap": "a gap between datasets, a duration (\"2h 30m\")",
     "datasets/watch_folder/worker.py::_watch": "how long the watch waited, a duration",
+    "review/features/tracking/caption_compute.py::length_text":
+        "the shortest track's length, a duration (\"2.0 h\"), not a timepoint",
     "review/features/stats/_report.py::dunnett_lines": "a t-test's statistic (\"t = 2.1043\"), not a timepoint",
 }
+
+EXEMPT = keep(EXEMPT, tracking=lambda site: site.startswith("review/features/tracking/"))   # row J14
 
 
 def _function_of(tree: ast.Module) -> dict[int, str]:

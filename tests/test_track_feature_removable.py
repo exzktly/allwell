@@ -345,6 +345,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
                              "a roster drops its Tracking entries",
     "tests/_track_section.py": "names the section's module only to ask whether its file exists, which is how a test "
                                "decides to skip itself",
+    "tests/_page_datasets.py": "offers the ``tracked`` dataset only when ``_track_build.in_this_build()``; the branch that "
+                               "imports the Tracking controller runs only for a ``Tracking/`` page, which such a build has none of",
     "tests/_spec_pages.py": "``_drop_the_entries_of_a_feature_that_is_not_in_the_build`` removes the Tracking entries "
                             "when ``review.features.tracking`` is absent",
     "tests/test_a_timepoint_is_written_one_way.py": "a table of ``file::function`` sites, read as data",

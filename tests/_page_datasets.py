@@ -27,8 +27,10 @@ from pathlib import Path
 from PySide6.QtWidgets import QAbstractButton
 
 from tests._screens import pump
+from tests._track_build import in_this_build
 
-DATASETS = ("mini", "nanowell", "images", "tracked")
+#: ``tracked`` exists for the Tracking page alone, so a build without the feature does not render it.
+DATASETS = ("mini", "nanowell", "images") + (("tracked",) if in_this_build() else ())
 
 
 def build(kind: str, root: Path) -> tuple[Path, set[str]]:

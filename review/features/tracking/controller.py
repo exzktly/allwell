@@ -15,7 +15,6 @@ import math
 from collections.abc import Iterable
 from pathlib import Path
 
-from core import phone_layout
 from pipeline import track_tables as tt
 from review.core.csv_export import write_csv_rows
 from review.core.figure_toolbar import toolbar_owns
@@ -33,6 +32,7 @@ from review.features.tracking.viewer_view import TrackViewer
 from widgets.canvas import pin_min_height, release_min_height
 from review.features.tracking._motility_page import plan_motility
 from review.features.tracking._page_reads import TrackingReads, chosen
+from review.features.tracking._figure_phone import narrow_figure
 from review.features.tracking.state import VIEWS, TrackingState
 
 log = logging.getLogger(__name__)
@@ -351,13 +351,6 @@ def show_track(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> bool:
         notebook.setCurrentByName("Tracking")
     set_focus(ctx, well, track, timepoint=str(timepoint))
     return True
-
-
-def narrow_figure(fig) -> bool:
-    """Whether the Tracking figure is laid out as a phone's: one column of stacked panels. That is a figure narrower than
-    ``renderer.NARROW_IN`` and every figure in phone layout, which is drawn in the same type as a desk's however wide it
-    is. The renderer takes the answer as an argument and reads no global state; this is where phone layout is read."""
-    return phone_layout.is_on() or renderer.is_narrow(fig)
 
 
 def _mark_narrow(ctx, st, fig) -> bool:

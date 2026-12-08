@@ -15,16 +15,21 @@ import math
 from collections.abc import Iterable
 from pathlib import Path
 
+import numpy as np
+
 from pipeline import track_tables as tt
 from review.core.csv_export import write_csv_rows
 from review.core.figure_toolbar import toolbar_owns
 from review.core.ui_helpers import EmptyReason
 from review.data import track_join, track_store
+from review.domain.mask_edits import MaskEditReport
 from review.domain.track_edits import EditReport, apply_edits
+from review.persistence import mask_edits as mask_file
 from review.persistence.track_edits import append_ops, op_problem, remove_ops
 from review.features.tracking import (
     caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
 )
+from review.features.tracking import _frame_masks, mask_preview_compute
 from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking import _units_page as units_page
 from review.features.tracking._table_page import plan_table
@@ -1006,3 +1011,119 @@ def withdraw_track_ops(ctx, well: str, ids: Iterable[str]) -> EditReport:
     if remove_ops(_out_dir(ctx), well, ids):
         _refresh_after_write(ctx, well)
     return _report_of(ctx, well)
+
+
+# --- The one write path of segmentation corrections (row U7) ----------------------------------------------------------
+
+
+def _checksum_reader(sums: dict | None):
+    """``(fov, timepoint) -> checksum`` over the archive's checksums, or ``None`` for everything without the archive.
+
+    A field is looked up as written and then by its normalised spelling (``1`` and ``001`` are one field), as the
+    track operations' cells are.
+    """
+    if sums is None:
+        return lambda _fov, _timepoint: None
+    from domain.image_identity import normalize_fov
+
+    by_normal = {(normalize_fov(fov), timepoint): text for (fov, timepoint), text in sums.items()}
+
+    def read(fov: str, timepoint: str) -> str | None:
+        text = sums.get((fov, timepoint))
+        return text if text is not None else by_normal.get((normalize_fov(fov), timepoint))
+
+    return read
+
+
+def frame_stamp(ctx, well: str, fov: str, timepoint: str) -> dict[str, str]:
+    """The ``frames`` of a mask operation made on this field-frame: ``{timepoint: checksum}``, as the archive holds it.
+
+    ``{}`` when the archive is not on this machine or cannot be read (a stamp the preview cannot judge staleness
+    against). An editor builds every operation's ``frames`` here.
+    """
+    sums, _problem = _checksums(ctx, well, track_join.load_for(ctx, well))
+    text = _checksum_reader(sums)(fov, timepoint)
+    return {} if text is None else {timepoint: text}
+
+
+def frame_mask(ctx, well: str, fov: str, timepoint: str, *, cache: dict | None = None) -> np.ndarray | None:
+    """The label image of one field-frame as the editor draws it and a preview judges against; ``None`` when the
+    pipeline's label image is not on this machine.
+
+    The seam row E3 replaces: until the track store applies the mask edits file (row E1), this is the original label
+    image with the frame's saved mask operations applied (:mod:`._frame_masks`). *cache* is the image-loading dict
+    (:func:`review.data.frame_load.load_mask_array`'s); with none, a fresh one is used and the scan of the well repeats.
+    """
+    cache = {} if cache is None else cache
+    tracks = track_join.load_for(ctx, well)
+    sums, _problem = _checksums(ctx, well, tracks)
+    checksum = _checksum_reader(sums)(fov, timepoint)
+    return _frame_masks.frame_mask(ctx, cache, well, fov, timepoint, _saved_mask_ops(ctx, well, fov, timepoint), checksum)
+
+
+def _saved_mask_ops(ctx, well: str, fov: str, timepoint: str) -> list[dict]:
+    """The saved mask operations of one field-frame, in file order."""
+    from domain.image_identity import normalize_fov
+
+    wanted = normalize_fov(fov)
+    return [op for op in mask_file.read_mask_edits(_out_dir(ctx), well)
+            if normalize_fov(str(op.get("fov"))) == wanted and op.get("timepoint") == timepoint]
+
+
+def preview_mask_ops(ctx, well: str, ops: list[dict], *, cache: dict | None = None) -> MaskEditReport:
+    """What applying *ops* to *well* would do, touching no file and no widget.
+
+    Each operation is judged against its field-frame as it stands now (:func:`frame_mask`: the saved operations of the
+    frame are already in it, so a second operation is judged after the first), by
+    :func:`review.features.tracking.mask_preview_compute.preview`. An operation the save would refuse
+    (``review.persistence.mask_edits.op_problem``) is reported ``not_applicable`` with that reason, a frame whose label
+    image is not on this machine declines its operations, and an archive that cannot be read declines everything with
+    its sentence as the reason. *cache* is as for :func:`frame_mask`.
+    """
+    ops = list(ops)
+    tracks = track_join.load_for(ctx, well)
+    sums, problem = _checksums(ctx, well, tracks) if ops else (None, None)
+    if problem is not None:
+        return MaskEditReport(
+            (), tuple((mask_preview_compute.own_id(op, i), problem) for i, op in enumerate(ops)), (), (), (), (),
+            frozenset(), frozenset(), frozenset())
+    cache = {} if cache is None else cache
+    read = _checksum_reader(sums)
+    return mask_preview_compute.preview(
+        ops,
+        lambda fov, timepoint: _frame_masks.frame_mask(
+            ctx, cache, well, fov, timepoint, _saved_mask_ops(ctx, well, fov, timepoint), read(fov, timepoint)),
+        read, mask_file.op_problem)
+
+
+def apply_mask_ops(ctx, well: str, ops: list[dict], *, cache: dict | None = None) -> MaskEditReport:
+    """Save the mask operations that apply to *well*, and refresh everything that shows it.
+
+    The only writer of ``<WELL>_mask_corrections.json`` besides :func:`withdraw_mask_ops`. An operation that
+    :func:`preview_mask_ops` does not report as applied (declined, stale or unknown) is never saved. ``source`` and
+    ``batch`` are the caller's; a missing ``id`` and ``written_at`` are filled in on writing. Returns the preview's
+    report, in which ``applied`` names what was saved (an operation given no id is named ``"#<index>"``) and the
+    other lists what was refused and why; nothing is written when ``applied`` is empty.
+
+    Raises, and then writes and refreshes nothing, ``EditsFormatTooNew``, ``EditsUnreadable``, ``OSError`` (the folder
+    cannot be written, ``WritesSuspended`` included) and ``ValueError`` (a duplicate id carrying different content); a
+    caller that shows the result catches all four, as for :func:`apply_track_ops`.
+    """
+    ops = list(ops)
+    report = preview_mask_ops(ctx, well, ops, cache=cache)
+    applied = set(report.applied)
+    keep = [op for i, op in enumerate(ops) if mask_preview_compute.own_id(op, i) in applied]
+    if keep:
+        mask_file.append_ops(_out_dir(ctx), well, keep)
+        _refresh_after_write(ctx, well)
+    return report
+
+
+def withdraw_mask_ops(ctx, well: str, ids: Iterable[str]) -> int:
+    """Remove the mask operations with these ids from *well*'s file, refresh as :func:`apply_mask_ops` does, and return
+    how many were removed (an id not in the file is ignored; nothing is refreshed when none was). Raises
+    ``EditsFormatTooNew``, ``EditsUnreadable`` or ``OSError``, and then removes nothing."""
+    removed = mask_file.remove_ops(_out_dir(ctx), well, ids)
+    if removed:
+        _refresh_after_write(ctx, well)
+    return removed

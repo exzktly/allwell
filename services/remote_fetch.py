@@ -63,9 +63,8 @@ from pipeline.run_report import (
     read_run_report_block,
 )
 from pipeline.settings_record import SETTINGS_DIRNAME
-from services.remote_fetch_tracking_block import carry_fetched_tracking_block, read_prior_tracking_block
-from pipeline.sidecar import (
-    install_provisional_sidecar, read_user_blocks, restore_user_blocks)
+from pipeline.sidecar import install_provisional_sidecar
+from services.remote_fetch_sidecar import read_prior_blocks, restore_prior_blocks
 from util.well_token import WELL_LABEL_PATTERN, canonical_well_label as _canonical_well_label
 from services import run_journal
 from util.aw_safe import swallow, swallowed
@@ -1530,8 +1529,7 @@ class FetchedOutputVerifier:
         # wells is individually complete, so nothing is marked partial and the
         # scorer proceeds.
         prior_field_quality = read_field_quality_block(info_path)
-        prior_user_blocks = read_user_blocks(info_path)
-        prior_tracking = read_prior_tracking_block(info_path)   # the host had no earlier wells to carry it from
+        prior_blocks = read_prior_blocks(info_path)      # user-edited blocks and tracking: the host has neither
         sidecar_ok = self._rsync_optional(
             f"{self.host.ssh_alias}:{run.remote_output_dir}/pipeline_info.json", info_path, log_fn=log)
         # Whether the remote pipeline reached its own end, read before anything below edits the sidecar.
@@ -1544,11 +1542,7 @@ class FetchedOutputVerifier:
                 "the existing pipeline_info field_quality.\n")
         # The host's own registration folder and flags, recorded as this computer's (services.remote_registration).
         localize_recorded_registration(info_path, run.registration_dir, run.registration_named)
-        restored = restore_user_blocks(info_path, prior_user_blocks)
-        if restored:
-            log(f"[remote] restored local pipeline_info block(s) the fetched "
-                f"sidecar did not carry: {', '.join(restored)}\n")
-        carry_fetched_tracking_block(info_path, prior_tracking, run.local_output_dir, log)
+        restore_prior_blocks(info_path, prior_blocks, run.local_output_dir, log)
 
         # Per-failure tracebacks. The pipeline writes them remotely and nothing
         # pulled them back, so on a remote run they stayed on the remote host —

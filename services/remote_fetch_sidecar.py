@@ -1,0 +1,44 @@
+"""What the local ``pipeline_info.json`` gives back to the one a remote run's fetch brings home.
+
+The sidecar a remote run fetches is written on the host, which had none of this plate's earlier local state: it holds
+no user-edited blocks (:mod:`pipeline.sidecar`) and no ``tracking`` block for the tracks an earlier run left here. So
+the fetch reads those from the local sidecar before it is replaced (:func:`read_prior_blocks`) and puts them back
+after (:func:`restore_prior_blocks`). The tracking block follows the rule the pipeline applies on this computer
+(:func:`pipeline.tracking_launch.carry_tracking_block_into`: kept while ``tracks/*_record.json`` exist).
+
+This lives in its own module because ``services/remote_fetch.py`` is line-budgeted.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import NamedTuple
+
+from pipeline.sidecar import read_user_blocks, restore_user_blocks
+from pipeline.tracking_launch import carry_tracking_block_into, read_tracking_block
+
+__all__ = ["PriorBlocks", "read_prior_blocks", "restore_prior_blocks"]
+
+
+class PriorBlocks(NamedTuple):
+    """The local sidecar's blocks a fetch must not lose."""
+
+    user: dict
+    tracking: dict | None
+
+
+def read_prior_blocks(info_path: Path) -> PriorBlocks:
+    """Read the blocks of the local sidecar, before the fetch replaces it."""
+    return PriorBlocks(read_user_blocks(info_path), read_tracking_block(info_path))
+
+
+def restore_prior_blocks(info_path: Path, prior: PriorBlocks, local_output_dir: Path,
+                         log_fn: Callable[[str], None]) -> None:
+    """Put *prior* back into the fetched sidecar, and say what was put back."""
+    restored = restore_user_blocks(info_path, prior.user)
+    if restored:
+        log_fn(f"[remote] restored local pipeline_info block(s) the fetched "
+               f"sidecar did not carry: {', '.join(restored)}\n")
+    if carry_tracking_block_into(info_path, prior.tracking, Path(local_output_dir) / "tracks"):
+        log_fn("[remote] kept the local pipeline_info tracking block: earlier runs' tracks are still here.\n")

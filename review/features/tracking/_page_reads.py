@@ -92,17 +92,17 @@ class TrackingReads:
 
     @property
     def min_steps(self) -> int:
-        """The shortest track in steps: the user's choice, or the default for this movie's interval."""
+        """The shortest track in frames spanned: the user's choice, or the default for this movie's interval."""
         return resolve_steps(self.st.min_steps, "min_steps", self.interval)
 
     @property
     def min_cycle_steps(self) -> int:
-        """The shortest cell cycle counted, in steps: the user's choice, or the default for this movie's interval."""
+        """The shortest cell cycle counted, in frames: the user's choice, or the default for this movie's interval."""
         return resolve_steps(self.st.min_cycle_steps, "min_cycle_steps", self.interval)
 
     @property
     def msd_min_steps(self) -> int:
-        """The shortest track the displacement is made from, in steps: the user's choice, or the movie's default."""
+        """The shortest track the displacement is made from, in frames spanned: the user's choice, or the movie's default."""
         return resolve_steps(self.st.msd_min_steps, "msd_min_steps", self.interval)
 
     @property

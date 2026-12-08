@@ -81,7 +81,7 @@ class TrackingState:
     metric: str = ""
     x_mode: str = "time"
     tracks: str = "all"
-    #: The shortest track, in steps (frame intervals elapsed); ``None`` is the default for the movie's interval.
+    #: The shortest track, in frames spanned (first to last, inclusive; see ``time_compute.frames_seen``); ``None`` is the default for the movie's interval.
     min_steps: int | None = None
     panels: str = "per_group"
     max_lines: int = 300

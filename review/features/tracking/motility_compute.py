@@ -48,13 +48,14 @@ from review.features.tracking._units_page import page_units  # noqa: E402,F401
 
 
 def kept_tracks(well, min_steps: int) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """``(seen, kept)``: the well's per-track rows with at least one included cell, and those of them seen in at
-    least *min_steps* frames (``steps``, last timepoint index minus first, plus one: the length a cell cycle has). A track whose ``steps`` is not known is neither: it is
-    not counted as short."""
+    """``(seen, kept)``: the well's per-track rows with at least one included cell, and those of them spanning at
+    least *min_steps* frames (:func:`frames_seen` of ``steps``, the last timepoint index minus the first: the length
+    a cell cycle has). A one-frame track (``steps`` 0) has no speed and is kept only by a box of 0, which draws it as a mark
+    (``lone:``); a box of 1 frame or more leaves it out, as in Traces. A track whose ``steps`` is not known is neither: it is not counted as short."""
     table = well.table
     seen = table[table["any_included"].astype(bool).to_numpy() & table["steps"].notna().to_numpy()]
     steps = seen["steps"].astype("float64").to_numpy()
-    return seen, seen[frames_seen(steps) >= min_steps]
+    return seen, seen[((steps >= 1) | (min_steps <= 0)) & (frames_seen(steps) >= min_steps)]
 
 
 def counted_steps(cells: pd.DataFrame) -> pd.DataFrame:

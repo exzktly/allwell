@@ -181,6 +181,21 @@ def test_a_track_shorter_than_the_box_is_left_out_and_counted(qtbot, tmp_path, c
     assert sorted(mc.track_speeds(well, 0).index) == [1, 2, 3, 4, 6, 7, 8, 9]    # track 5 is one cell: no step at all
 
 
+def test_a_one_frame_track_is_kept_only_by_a_box_of_zero(qtbot, tmp_path, clean_memo):
+    """Track 5 is one cell: it has no speed. A box of 1 frame (0.5 h here) or more must not keep it, as in Traces; a box
+    of 0 is "no filter" and keeps it, which is how a lone cell is drawn as a mark."""
+    from review.features.tracking import motility_compute as mc
+
+    well = _well(_page(qtbot, tmp_path))
+    assert sorted(mc.kept_tracks(well, 0)[1]["track_id"]) == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    for box in (1, 2):
+        seen, kept = mc.kept_tracks(well, box)
+        assert (len(seen), sorted(kept["track_id"])) == (9, [1, 2, 3, 4, 6, 7, 8, 9]), box
+    units = mc.page_units({"A01": well}, in_hours=True)
+    found, count = mc.paths({"A01": well}, [("A01", ["A01"])], units, min_steps=1)
+    assert count == {"A01": 8} and 5 not in {k[1] for k in (p.key for p in found["A01"])}
+
+
 def test_displacement_uses_only_the_tracks_the_second_box_keeps_and_is_four_sixteen_thirty_six(qtbot, tmp_path,
                                                                                                clean_memo):
     from review.features.tracking import motility_compute as mc

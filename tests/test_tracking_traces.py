@@ -647,5 +647,5 @@ def test_a_track_and_a_cycle_seen_in_the_same_frames_have_one_length_and_one_ver
     for box, kept in ((3, True), (4, True), (5, False)):
         in_traces = 6 in {t for _w, t in _traces({"A01": well}, min_steps=box).tracks}
         in_motility = 6 in set(mc.kept_tracks(well, box)[1]["track_id"])
-        cycle_kept = dc.cycles(well, box).n_short == 0
+        cycle_kept = 6 in dc.cycles(well, box).track_ids
         assert (in_traces, in_motility, cycle_kept) == (kept, kept, kept), box

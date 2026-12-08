@@ -8216,8 +8216,8 @@ page says that instead of drawing.
   them. **Channel** and **Property** choose the measurement; **Time axis** is *Real time* or *Since birth*, which starts each
   track at the division that made it (only tracks born in the movie are drawn, and a mean stops where fewer than five
   tracks of a well remain). **Tracks** is *All tracks*, *Whole movie* or *Born in movie*; **Shortest track** leaves out
-  tracks seen in fewer frames than it says, counted the way a cell cycle's length is (a track seen in 4 frames, 0.5 h
-  apart, is 4 frames or 2.0 h long, and a box of 4 frames or 2.0 h keeps it; a one-frame track is always left out). On **Display**: **Panels** (*One per group* or *Together*),
+  tracks spanning fewer frames than it says, counted the way a cell cycle's length is (first to last frame, inclusive: a
+  track spanning 4 frames, 0.5 h apart, is 4 frames or 2.0 h long, and a box of 4 frames or 2.0 h keeps it; a one-frame track is always left out). On **Display**: **Panels** (*One per group* or *Together*),
   **Lines drawn at most** (a random sample that stays the same on a redraw; the means always use every track), and the
   switches **Single tracks**, **Well means** and **Band: ± SD across wells**.
 - **Lineage** — the family tree of one lineage: time along x, one branch per track, forks at divisions. **Lineage** picks it

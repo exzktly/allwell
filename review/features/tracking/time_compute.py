@@ -1,8 +1,9 @@
 """Time on the Tracking page: the hours of each timepoint of a well, and the lengths of time the page's controls hold.
 
-Qt-free. Every length of time the user enters is stored as a whole number of *steps* (frame intervals elapsed), so a
-setting means the same thing on a movie whose interval is known and on one whose interval is not. A box shows hours
-when the interval is known and steps otherwise, and a stored ``None`` means "the default for this movie".
+Qt-free. Every length of time the user enters is stored as a whole number of *steps*, so a setting means the same
+thing on a movie whose interval is known and on one whose interval is not. A step is a frame for a track's or a cycle's
+length (a track that spans N frames is N long, as its cell cycle is) and a frame interval elapsed for a lag
+(``max_lag_steps``). A box shows hours when the interval is known and steps otherwise, and a stored ``None`` means "the default for this movie".
 
 :func:`well_hours` gives each timepoint's hours from the same source ``review.domain.track_time.frame_interval`` chose,
 so the axis and the interval can never come from two clocks.
@@ -23,7 +24,7 @@ def steps_from_hours(hours: float, interval_hours: float) -> int:
 
 
 def frames_seen(steps: int) -> int:
-    """How many frames a track of *steps* (last timepoint index minus first) was seen in: ``steps + 1``.
+    """How many frames a track of *steps* (last timepoint index minus first) spans, first to last inclusive: ``steps + 1``.
 
     This is the length ``span_frames`` stores and the length a cell cycle's ``cycle_frames`` is, so a track and a
     cycle seen in the same N frames are N long, and the *Shortest track* and *Shortest cycle counted* boxes compare

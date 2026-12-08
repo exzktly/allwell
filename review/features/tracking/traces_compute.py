@@ -48,7 +48,7 @@ def _kind(row, *, x_mode: str, tracks: str, min_steps: int) -> str:
     steps = 0 if pd.isna(row.steps) else int(row.steps)
     if steps == 0:
         return "one_frame"
-    if frames_seen(steps) < min_steps:             # frames seen, as a cell cycle's length is (row J4)
+    if frames_seen(steps) < min_steps:             # frames spanned, as a cell cycle's length is (row J4)
         return "short"
     if (x_mode == "since_birth" or tracks == "born") and row.start != "born":
         return "no_birth"
@@ -155,7 +155,7 @@ def collect_traces(wells, groups, *, x_mode: str, tracks: str, min_steps: int, m
     """Classify, point and average the tracks of *wells* (``{well: WellData}``) for *groups* (``[(name, [wells])]``).
 
     *x_mode* is ``time`` or ``since_birth``, *tracks* ``all``, ``whole_movie`` or ``born``, *min_steps* the shortest
-    track in frames seen (``steps + 1``, as a cell cycle's length is) and *max_lines* how many single tracks get a line. In ``since_birth`` a well's mean is defined only
+    track in frames spanned (``steps + 1``, as a cell cycle's length is) and *max_lines* how many single tracks get a line. In ``since_birth`` a well's mean is defined only
     where *min_tracks_for_mean* or more of its tracks have a value; in ``time`` where one or more do.
     """
     data = TracesData()

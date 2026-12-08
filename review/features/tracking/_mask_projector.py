@@ -190,7 +190,11 @@ def shortfall_notes(ctx, well: str) -> tuple[str, ...]:
     Empty when every reshaped and created cell was measured. A page that shows edited cells says these (tracker row M3);
     they come from the memoised plan, so the call is cheap once the plan is built.
     """
-    plan = plan_for(ctx, well)
+    return notes_of(plan_for(ctx, well), well)
+
+
+def notes_of(plan: MaskPlan | None, well: str) -> tuple[str, ...]:
+    """:func:`shortfall_notes` for a plan already in hand (``None``: no edit applied, nothing to say)."""
     if plan is None:
         return ()
     notes: dict[str, int] = {}
@@ -199,6 +203,15 @@ def shortfall_notes(ctx, well: str) -> tuple[str, ...]:
     out = [f"{count} edited cell(s) of {well} have no measurements: {reason}." for reason, count in sorted(notes.items())]
     out.extend(f"The {column} of {well}'s edited cells is not measured: {reason}." for column, reason in plan.shortfalls.items())
     return tuple(out)
+
+
+def built_plan(ctx, well: str) -> MaskPlan | None:
+    """The plan already built for *well*, without building one: ``None`` when none is held. Never reads an image, so a
+    page may call it on every redraw (the projector built it when the well's frame was projected)."""
+    if getattr(ctx.state.dataset, "data_dir", None) is None:
+        return None
+    entry = _MEMO.get((str(_fields(ctx)[0]), well))
+    return None if entry is None else entry.plan
 
 
 def apply_mask_edits_to_cache(ctx, label: str | None = None) -> list[str]:

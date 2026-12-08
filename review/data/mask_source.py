@@ -27,8 +27,10 @@ __all__ = [
     "MaskSource",
     "clear_mask_source",
     "edit_frame_mask",
+    "edit_notice",
     "has_mask_source",
     "mask_signature",
+    "register_edit_notice",
     "register_mask_source",
 ]
 
@@ -44,6 +46,7 @@ class MaskSource:
 
 
 _SOURCE: MaskSource | None = None
+_NOTICE: Callable | None = None
 
 
 def register_mask_source(edit: Callable, signature: Callable) -> None:
@@ -53,9 +56,27 @@ def register_mask_source(edit: Callable, signature: Callable) -> None:
 
 
 def clear_mask_source() -> None:
-    """Drop the registered source: every page then draws the run's own masks."""
-    global _SOURCE
+    """Drop the registered source and notice: every page then draws the run's own masks and says nothing of edits."""
+    global _SOURCE, _NOTICE
     _SOURCE = None
+    _NOTICE = None
+
+
+def register_edit_notice(notice: Callable) -> None:
+    """Install the one notice source: *notice* maps ``ctx`` to the sentence(s) a page that shows edited cells says,
+    ``""`` when no cell it shows is edited. Cheap and thread-free: every plot's redraw calls it."""
+    global _NOTICE
+    _NOTICE = notice
+
+
+def edit_notice(ctx) -> str:
+    """What a page showing this dataset's cells must say about the saved mask edits (tracker row M3): ``""`` with no
+    notice source, no ``ctx`` or no edited cell. Every plot figure carries it through
+    ``review.core.plot_style.apply_export_style_to_current``."""
+    notice = _NOTICE
+    if notice is None or ctx is None:
+        return ""
+    return notice(ctx) or ""
 
 
 def has_mask_source() -> bool:

@@ -17,6 +17,7 @@ from PySide6.QtGui import QImage, QPixmap
 
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
+from review.data.mask_source import edit_frame_mask, mask_signature
 # collect.py is the (Qt-free) data half of this feature and never imports the
 # renderer, so these resolve at module scope — no deferred cycle-break needed.
 from review.features.image_browser.review_image.collect import (
@@ -359,6 +360,9 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         getattr(fluor_ref, "full_path_str", id(fluor_ref)),
         getattr(mask_ref, "full_path_str", id(mask_ref)),
         image_source,
+        # The saved mask corrections (``review.data.mask_source``): saving one changes the file, so the decoded
+        # outline below is read again.
+        mask_signature(ctx, well),
     )
     cached = state.review_image.frame_cache
     if cached is not None and cached.get("key") == cache_key:
@@ -384,6 +388,9 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
                 tp=tp, well=well)
             fluor_arr = _np.asarray(_ffc.apply_flatfield(fluor_arr, field), dtype=_np.float32)
         center_int = _np.rint(_np.asarray(mask_raw)).astype(_np.int32, copy=False)
+        # What the page outlines, hovers and counts is the mask as the saved corrections leave it, while the
+        # Tracking feature is in the build; the original image otherwise.
+        center_int = edit_frame_mask(ctx, well, fov_raw, tp_raw, center_int)
         padded = _np.pad(center_int, 1, mode="constant", constant_values=0)
         center = padded[1:-1, 1:-1]
         boundary = (center > 0) & (

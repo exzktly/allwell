@@ -84,6 +84,9 @@ ALLOWED_REACHES = {
         "the page's two services, resolved by ``FeatureRegistry.service`` and so only when the descriptor is present",
     ("review/features/registry.py", "_register_cache_projectors", "string"):
         "the track join's projector, registered only when the registry has the Tracking descriptor (section 5.11 point 2)",
+    ("review/features/registry.py", "_register_mask_source", "string"):
+        "the mask source the image pages draw edited outlines through (``review.data.mask_source``), registered only "
+        "when the registry has the Tracking descriptor and resolving its module on first call",
     ("analyze/tracking_hook.py", "tracking_section_mixin", "import"):
         "the Analyze form's stand-in seam: imports the section inside a try that treats exactly its own absence as "
         "'no section'",

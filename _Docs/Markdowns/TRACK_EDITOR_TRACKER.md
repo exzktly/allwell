@@ -90,13 +90,7 @@ These were asked on 2026-12-08 and answered; they are as binding as §2.
 | D12 | Is the editor offered in phone layout? | **Desk only.** In phone layout the action is shown disabled with the reason *"Editing needs the desk layout"* as its tooltip and in the page's note. |
 | D13 | A Motile Tracker bundle returns, but local edits were made after it was sent. | **Refuse it** with a named reason (edits were made since it was sent) and offer to discard it. Two edit histories are never merged. |
 
-One question was raised by checking this plan against ARCHITECTURE.md and is
-**still open**. Ask it before row E4, with the recommendation and what each
-answer means; record the answer here as D14.
-
-| Q | Question | Recommendation | Blocks |
-|---|---|---|---|
-| Q5 | D10 puts edited cells' *values* on every page. Should the image pages that draw masks (Segmentation, Image Table, Cell Browser, cell crops) also draw the **edited outlines**? | Yes: the outline a page draws and the numbers beside it must describe the same cell. Every reader of a label image in Review goes through the effective-mask function of row E3 while Tracking is in the build. | E4 |
+| D14 | Do the image pages that draw masks (Segmentation, Image Table, Cell Browser, cell crops) draw the **edited outlines**? | **Yes.** The outline a page draws and the numbers beside it describe the same cell: every reader of a label image in Review goes through the effective-mask function of row E3 while Tracking is in the build (row E4). This question was raised by checking this plan against ARCHITECTURE.md and answered on 2026-12-08. |
 
 ## 4. What already exists — read these before writing code
 
@@ -467,7 +461,7 @@ one before.
 | E1 | Effective data in `track_store.load_well_tracks`: the sequence of §6.2 (mask edits, then the cell-set change, then track edits); memo keyed on the mask-edit file too; `invalidate` covers it | todo | the caller's-sequence test (`CLAUDE.md` §7.7 #1): write a mask op through the controller writer, then read the store as a page would, and see the created cell unlinked and a track `link` to it applied |
 | E2 | A cell removed by a mask edit leaves the tracks visibly: its daughters become roots, and the store's report names it (no silent drop) | todo | |
 | E3 | Effective masks for every Tracking reader: one function the viewer, the editor and the bundle all call (a sibling of `load_mask_array`, inside the Tracking feature) | todo | test that the viewer, the editor and `write_bundle` see the same pixels for an edited frame |
-| E4 | The other image pages per Q5: enumerate every reader of a label image in Review (`grep -rn "load_mask_array(" review` found `review/data/cell_crop.py`, `cell_browser/worker.py`, `image_table/{_hover_mfi,controller,export,image_compose}.py`, `playground/controller.py`, `tracking/_film_load.py`; Segmentation reads masks by its own path, find it) and route each through E3, or record why not | blocked | waits on Q5 |
+| E4 | The other image pages draw edited outlines (D14): enumerate every reader of a label image in Review (`grep -rn "load_mask_array(" review` found `review/data/cell_crop.py`, `cell_browser/worker.py`, `image_table/{_hover_mfi,controller,export,image_compose}.py`, `playground/controller.py`, `tracking/_film_load.py`; Segmentation reads masks by its own path, find it) and route each through E3, or record why not | todo | list the hosts in the PR body (rule 14) |
 | M0 | Design, then measure: how a **created** cell's row enters the row cache (§6.3, third case) so that the Parquet cache, `narrow_rows`, `cell_pool`'s row indices and the `rows_version` memo stay correct. Write the design into this row before coding; if it cannot be done without changing one of those contracts, stop and ask the user | todo | |
 | M1 | Re-measurement of created and reshaped cells through `_quantify_image_group`, with settings read from `pipeline_info.json`; runs off the UI thread | todo | test against the pipeline's own numbers: an `add` whose polygon is exactly an existing cell's mask must re-measure to that cell's pipeline row |
 | M2 | Projector onto every page (D10): `mask_edited` column, overwritten measurements of reshaped cells, created cells per M0; registered lazily, only with the Tracking feature, with its `columns=` declaration | todo | test: a mask `delete` removes the cell from a non-Tracking page's data (e.g. the histogram's values), through the real cache path |
@@ -502,6 +496,6 @@ one before.
 ## 8. Counts
 
 Derived from §7's rows when this file was last edited: 38 rows; 0 `done`,
-0 `doing`, 1 `blocked`, 37 `todo`. Recount from the table whenever you edit a
+0 `doing`, 0 `blocked`, 38 `todo`. Recount from the table whenever you edit a
 row; if this line and the table disagree, the table is right and this line is
 the bug.

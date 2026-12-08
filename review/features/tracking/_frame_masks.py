@@ -27,6 +27,14 @@ def _prime(ctx, cache: dict, well: str) -> None:
             frame_load.load_well_channel(ctx, cache, well, channels[0].lower())
 
 
+def original_mask(ctx, cache: dict, well: str, fov: str, timepoint: str) -> np.ndarray | None:
+    """The label image the pipeline wrote for ``(well, fov, timepoint)``, with no correction applied, or ``None`` when
+    it is not on this machine. A new cell's label is minted against this frame (``persistence.mask_edits.mint_label``),
+    so a label is never handed out that the archive already holds."""
+    _prime(ctx, cache, well)
+    return frame_load.load_mask_array(ctx, cache, well, timepoint, fov)
+
+
 def frame_mask(ctx, cache: dict, well: str, fov: str, timepoint: str) -> np.ndarray | None:
     """The effective label image of one field-frame, or ``None`` when the pipeline's label image is not on this
     machine."""

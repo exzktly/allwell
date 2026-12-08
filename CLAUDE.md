@@ -312,6 +312,12 @@ beside the fast ones, and the run then builds real apps and outlives its timeout
 that happened, and was caught only because it never finished. The only exception is
 deliberately running a full-app file, which is `scripts/test.sh <that file> -m ""`.
 
+**A figure's text is measured in a font this container may not share with CI.** The web container has a site
+`/etc/matplotlib/matplotlibrc` (`font.family: Inter`, `text.hinting: no_hinting`, `figure.dpi: 200`); CI and a
+user's machine have none, so matplotlib draws in its default DejaVu Sans, which is taller and wider. A layout test
+that measures text can pass here and fail in CI. Run it the way CI does with
+`MATPLOTLIBRC=<an empty directory holding an empty matplotlibrc> scripts/test.sh <files>`.
+
 CI also tolerates a PySide6 teardown SIGSEGV by gating on the JUnit report
 instead of the exit code — a 139 after a green run is expected, a missing report
 is a real failure.

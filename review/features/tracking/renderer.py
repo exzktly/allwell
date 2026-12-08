@@ -922,6 +922,12 @@ MOTILITY_TOP_IN, MOTILITY_PANEL_IN, MOTILITY_GAP_IN = 0.55, 3.0, 1.25
 PATH_GAP_IN, PATH_BOTTOM_IN = 1.0, 0.65
 CAPTION_BASE_IN, CAPTION_LINE_IN = 0.3, 0.026 * BASE_HEIGHT_IN
 NARROW_IN, PATH_PANEL_IN = 7.5, 2.0
+#: What :func:`_under_columns_in` counts besides lines of text, in points: a tick and its pad above the group labels
+#: (matplotlib's 3.5 and 3.5), the pad a path panel's title keeps above its axes (``_path_panel`` sets 8), and a
+#: margin so two texts never meet.
+TICK_ROOM_PT, PATH_TITLE_PAD_PT, UNDER_COLUMNS_SLACK_PT = 7.0, 8.0, 6.0
+#: The pad under the displacement panel's x ticks, in points (matplotlib's default is 3.5): see :func:`_msd_panel`.
+MSD_X_TICK_PAD_PT = 6.0
 
 
 def is_narrow(fig, narrow: bool | None = None) -> bool:
@@ -1000,6 +1006,21 @@ def motility_height(fig, caption, n_groups: int, warns: bool = False, *, narrow:
     block = sum(len(w) for w in _wrapped(fig, caption, warns))
     return (MOTILITY_TOP_IN + top_rows * (MOTILITY_PANEL_IN + MOTILITY_GAP_IN) + paths
             + CAPTION_BASE_IN + CAPTION_LINE_IN * block)
+
+
+def _under_columns_in(column_axes, shown, side: float) -> float:
+    """The room in inches a row of column panels needs under it before the first row of path panels: the ticks, the
+    tallest group label (a name, its note and the line it gains when drawn from some of its wells, each wrapped), the
+    path panel's title pad and its title. Counted in lines at ``LINE_EM`` of the type size, which is more than any face
+    takes, so a label clears the title below it whichever font matplotlib draws in: matplotlib's default face is taller
+    and wider than the bundled Inter, and with a fixed ``MOTILITY_GAP_IN`` a seven-line label touched the title."""
+    label_lines = max((t.get_text().count("\n") + 1 for ax in column_axes for t in ax.get_xticklabels()
+                       if t.get_text()), default=1)
+    title_lines = max((len(textwrap.wrap(f"Paths · {name}", _chars(side + EDGE_IN, theme.PlotType.emph))) or 1
+                       for name in shown), default=1)
+    points = (TICK_ROOM_PT + label_lines * theme.PlotType.caption * LINE_EM + PATH_TITLE_PAD_PT
+              + title_lines * theme.PlotType.emph * LINE_EM + UNDER_COLUMNS_SLACK_PT)
+    return points / 72
 
 
 def _axes_in(ax) -> tuple[float, float]:
@@ -1144,6 +1165,9 @@ def _msd_panel(ax, shown, data, colours, labels, fg, ink, narrow: bool) -> None:
         _ink(ax.text(0.02, 0.97 - line * len(note) - 0.01, "\n".join(textwrap.wrap(f"{named}: no displacement", chars)),
                      transform=ax.transAxes, va="top", fontsize=size, color=ink, gid="none:msd"), muted=True)
     _ink(ax.set_xlabel(labels.x_lag, color=fg))
+    # The first lag sits on the left spine (``margins(x=0)``), so its tick label is under the y axis's 0, which is
+    # centred on the bottom spine and reaches half its height below it: with matplotlib's 3.5 point pad the two met.
+    ax.tick_params(axis="x", pad=MSD_X_TICK_PAD_PT)
     if not narrow:
         _ink(ax.set_ylabel(labels.y_msd, color=fg))
 
@@ -1176,7 +1200,7 @@ def _path_panel(ax, name, colour, lines, kept, limit, labels, focus, hits, ink, 
     ax.set_aspect("equal", adjustable="box")
     width_in = _axes_in(ax)[0]
     title = "\n".join(textwrap.wrap(f"Paths · {name}", _chars(width_in + EDGE_IN, theme.PlotType.emph)))
-    _ink(ax.set_title(title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg, pad=8))
+    _ink(ax.set_title(title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg, pad=PATH_TITLE_PAD_PT))
     partial = labels.group_lines.get(name)
     corner = f"{len(lines)} of {caption_compute.plural(kept, 'path')}" + (f" · {partial}" if partial else "")
     _ink(ax.text(0.98, 0.98, "\n".join(textwrap.wrap(corner, _chars(width_in, theme.PlotType.small) - 2)),
@@ -1251,8 +1275,11 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
         limit = _path_limit(data, shown)
         bottom_in = CAPTION_BASE_IN + CAPTION_LINE_IN * block + PATH_BOTTOM_IN
         path_right = path_left + (path_cols + (path_cols - 1) * PATH_WSPACE) * side / width
+        # On a desk the row above the paths is the two column panels, whose group names can run to many lines; on a
+        # narrow figure it is the displacement panel, whose ticks and label are two.
+        gap = MOTILITY_GAP_IN if narrow else max(MOTILITY_GAP_IN, _under_columns_in((ax_speed, ax_straight), shown, side))
         path_grid = fig.add_gridspec(path_rows, path_cols, left=path_left, right=path_right,
-                                     top=1 - (head + MOTILITY_GAP_IN) / total, bottom=bottom_in / total,
+                                     top=1 - (head + gap) / total, bottom=bottom_in / total,
                                      wspace=PATH_WSPACE, hspace=PATH_GAP_IN / side)
         for i, name in enumerate(shown):
             ax = fig.add_subplot(path_grid[i])

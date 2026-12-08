@@ -25,6 +25,7 @@ import pytest
 import analyze as analyze_package
 from analyze import tracking_hook
 from tests._repo_scan import REPO_ROOT
+from tests._track_section import require_section
 
 #: The methods of the section the rest of the form calls.
 _INTERFACE = ("_build_tracking_section", "_tracking_option_values", "_tracking_validation_error",
@@ -54,7 +55,7 @@ def test_the_stand_in_offers_what_the_form_calls_with_the_real_signatures(name):
 @pytest.mark.parametrize("name", _INTERFACE)
 def test_the_real_section_keeps_the_same_signatures(name):
     # The section ships with the Tracking feature; in a build that deleted its files there is nothing to compare (row J14).
-    pytest.importorskip("analyze.tracking_section")
+    require_section()
     from analyze.tracking_section import AnalyzeTrackingSectionMixin
 
     assert _shape(AnalyzeTrackingSectionMixin, name) == _shape(_ReferenceSection, name)
@@ -117,7 +118,7 @@ def test_the_scan_sees_an_import_of_the_section():
 ])
 def test_the_hook_picks_the_section_by_profile_and_presence(monkeypatch, profile, blocked, expected):
     if expected == "AnalyzeTrackingSectionMixin":
-        pytest.importorskip("analyze.tracking_section")      # a build that deleted the file cannot pick it (row J14)
+        require_section()      # a build that deleted the file cannot pick it (row J14)
     monkeypatch.setenv("ALLWELL_PROFILE", profile)
     if blocked:
         _block(monkeypatch, "analyze.tracking_section")
@@ -143,7 +144,7 @@ def test_a_module_the_section_needs_going_missing_is_not_read_as_no_section(monk
     """Only the section itself being absent is a deleted feature. The section imports ``analyze.tracking_controls``;
     when that one is missing the import fails inside the section, and swallowing it would open a form that silently
     lacks tracking in a build that ships it."""
-    pytest.importorskip("analyze.tracking_section")          # a build that deleted the section has no import to break (row J14)
+    require_section()          # a build that deleted the section has no import to break (row J14)
     monkeypatch.setenv("ALLWELL_PROFILE", "full")
     _block(monkeypatch, "analyze.tracking_controls")
     # `from analyze import tracking_controls` reports a missing submodule as an ImportError, which the hook never catches.

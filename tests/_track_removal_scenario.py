@@ -85,6 +85,27 @@ def _scatter_button(ctx):
     return None if button is None else button.isVisibleTo(viewer)
 
 
+def form_facts() -> dict:
+    """The Analyze form, built, given a tracked run's settings and asked for a remote run's spec and argument list. The
+    settings are applied *before* the spec is collected: collected first, a form that ignored them would read the same."""
+    from pathlib import Path
+
+    from analyze.tab import AnalyzeTab
+    from analyze.tracking_hook import NoTrackingSection
+    from services.pipeline_service import build_pipeline_args
+
+    tab = AnalyzeTab(parent=None)
+    tab._form_state.remote_name = "cluster"
+    tab._apply_pipeline_info({"execution_options": {"track": "greedy", "segmentation_method": "cellpose"}})
+    spec = tab._collect_run_spec()
+    argv = build_pipeline_args(Path("pm.py"), Path("in"), Path("out"), spec.opts)
+    return {
+        "form_has_the_stand_in": isinstance(tab, NoTrackingSection),
+        "track_options": sorted(k for k in spec.opts if k.startswith("track")),
+        "track_flags": [a for a in argv if a.startswith("--track")],
+    }
+
+
 def observe(app, ds, owned_prefixes: tuple[str, ...]) -> dict:
     """Load *ds* into *app*, drive every page, and report what the build did with the tracks.
 
@@ -112,6 +133,7 @@ def observe(app, ds, owned_prefixes: tuple[str, ...]) -> dict:
                      for key in ("tracking.show_track", "tracking.track_of")},
         "scatter_show_track": _scatter_button(ctx),
     }
+    facts["page_before"] = app._notebook.currentName()
     shown = ctx.features.query("tracking.show_track", ctx, *CELL, default=None)
     facts["show_track"] = shown
     facts["current_page"] = app._notebook.currentName()

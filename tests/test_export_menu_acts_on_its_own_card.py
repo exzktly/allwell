@@ -37,6 +37,8 @@ _ACTIONS = {"copy_active_card_as_svg", "save_active_card_figure",
 
 _BUILDER = "review/core/ui_helpers.py"
 
+from tests._track_build import keep  # noqa: E402
+
 _TAB_VIEWS = [
     "review/features/scatter/cells_tab_view.py",
     "review/features/scatter/agg_tab_view.py",
@@ -48,6 +50,8 @@ _TAB_VIEWS = [
     "review/features/distribution/tab_view.py",
     "review/features/tracking/tab_view.py",
 ]
+
+_TAB_VIEWS = keep(_TAB_VIEWS, tracking=lambda v: "/tracking/" in v)   # row J14
 
 
 def _builder_body() -> ast.FunctionDef:

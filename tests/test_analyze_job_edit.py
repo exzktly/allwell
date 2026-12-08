@@ -128,6 +128,11 @@ _OPTS = {
     "track_interval_min": "20",
 }
 
+# A build without the Tracking feature has a form with no tracking options (row J14).
+from tests._track_build import keep  # noqa: E402
+
+_OPTS = keep(_OPTS, tracking=lambda key: key.startswith("track"))
+
 # ``cleanup_remote`` / ``dry_run_cleanup`` are remote-only settings: nothing
 # reads either on a local run, because ``PipelineRunner`` passes them only down
 # the remote branch. This local spec therefore carries the form's own defaults,

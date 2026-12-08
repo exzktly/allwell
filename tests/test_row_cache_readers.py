@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import ast
 
-from tests._repo_scan import parse_source, python_sources, rel
+from tests._repo_scan import REPO_ROOT, parse_source, python_sources, rel
 
 #: ``path::function`` → why that function may read only the held frames.
 _HELD_ONLY_READERS: dict[str, str] = {
@@ -57,6 +57,9 @@ _HELD_ONLY_READERS: dict[str, str] = {
     "review/data/track_join.py::apply_tracks_to_cache": (
         "A projector walk, as above: it assigns the track columns onto the held frames in place, by position, "
         "and a frame read later is projected on load."),
+    "review/features/tracking/controller.py::_refresh_after_write": (
+        "Asks whether the well's frame is held before re-joining the tracks onto it after a correction; a frame that is "
+        "not held is projected, with the new tracks, when it is read back."),
     "review/data/fov_selection.py::apply_fov_selection_to_cache": "A projector walk, as above.",
     "review/data/field_quality_cache.py::apply_field_quality_to_cache": "A projector walk, as above.",
     "review/data/focus_gate.py::apply_focus_gate_to_cache": "A projector walk, as above.",
@@ -156,7 +159,13 @@ def test_every_reader_of_the_row_cache_is_on_the_roster():
 
 
 def test_the_roster_describes_real_sites():
-    stale = sorted(set(_HELD_ONLY_READERS) - set(_readers()))
+    from tests.test_track_feature_removable import _inside
+
+    # An entry for a file the Tracking feature owns describes nothing in a build that deleted the feature (row J14):
+    # the join is the only such entry, and only a file that is *absent* from disk is let off, never one that is present.
+    gone = {entry for entry in _HELD_ONLY_READERS
+            if _inside(entry.split("::")[0]) and not (REPO_ROOT / entry.split("::")[0]).exists()}
+    stale = sorted(set(_HELD_ONLY_READERS) - gone - set(_readers()))
     assert stale == [], f"These roster entries no longer read the row cache; remove them: {stale}"
 
 

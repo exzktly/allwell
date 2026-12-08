@@ -36,7 +36,14 @@ _RM_SHELL = re.compile(r"(?<![\w./-])rm\s+(?:-[A-Za-z-]*\s+)*-[A-Za-z]*[rR]|-exe
 
 #: (file, site) -> why this recursive delete is not through the layer. ``site`` is the enclosing function's qualified
 #: name, or the module-level name a string is assigned to. Keep each reason to what makes the site safe without it.
+from tests._track_build import keep  # noqa: E402
+
 EXEMPT: dict[tuple[str, str], str] = {
+    ("pipeline/tracking_launch.py", "remove_well_files"):
+        "removes only what the tracking step staged for one well: each staging entry is found by the whole file name of "
+        "one of that well's four tracking files (``__aw_tmp_<name>.*``, the name glob-escaped, so A1's cannot match "
+        "A10's), inside the tracks folder the pipeline was handed; the launcher runs on the host, where the delete "
+        "layer's remote half does not exist",
     # ── remote ────────────────────────────────────────────────────────────────────────────────────────────────────
     ("services/remote_commands.py", "_batch_driver_snippet"):
         "the node-side driver's `rm -rf --one-file-system -- in` of the run's own input directory, a fixed name under "
@@ -108,6 +115,8 @@ EXEMPT: dict[tuple[str, str], str] = {
         "removes the folder only when every file in it is one the caller archived (nothing left over); "
         "tests/test_no_unarchived_delete.py holds who may call it",
 }
+
+EXEMPT = keep(EXEMPT, tracking=lambda site: site[0].startswith("review/features/tracking/"))   # row J14
 
 
 def _docstring_ids(tree: ast.AST) -> set[int]:

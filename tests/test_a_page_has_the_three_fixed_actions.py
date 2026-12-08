@@ -106,6 +106,8 @@ def test_every_plotting_leaf_the_registry_lists_finishes_a_slot():
 
 #: Pages built here through the registry's builder, with which of the group's tabs each has something for
 #: (Data, Appearance, Detail) — nothing is picked, so no Detail — and whether its Share is a working menu.
+from tests._track_build import keep  # noqa: E402
+
 PAGES = {
     "Bar Plots": ((False, True, False), True),
     "Line Graphs": ((False, True, False), True),
@@ -117,6 +119,9 @@ PAGES = {
     "Tracking": ((False, True, False), True),
     "Nanowells": ((True, True, False), True),     # its Data page: the Subset, Cohort, Baseline, Smoothing, …
 }
+
+# A build that deleted the Tracking feature has no such page (row J14).
+PAGES = keep(PAGES, tracking=lambda name: name == "Tracking")
 
 
 @pytest.mark.parametrize("name", sorted(PAGES))

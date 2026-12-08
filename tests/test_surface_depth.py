@@ -119,12 +119,16 @@ def test_the_crawl_reports_a_menu_opened_from_a_dialog_and_passes_a_plain_menu(m
 #: ``build(ctx, frame)``. A Plotting leaf is built with the Plotting page's
 #: shared band registered first (``tests/_minimal_shell.build_page``), so its
 #: controls are on screen as they are in the application.
+from tests._track_build import keep  # noqa: E402
+
 PAGES = (
     "Home", "Statistics", "Multivariate", "Spatial", "Nanowells", "Tracking", "smFISH",
     "Review CSV", "Saved Cells", "Saved Plots",
     "Heat Map", "Bar Plots", "Line Graphs", "Response Curves", "Scatter Plot",
     "Distribution",
 )
+
+PAGES = keep(PAGES, tracking=lambda name: name == "Tracking")   # row J14
 
 #: Pages the registry builds that this file cannot crawl, with what was
 #: measured. They are crawled on the built application instead, in the slow

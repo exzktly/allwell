@@ -94,6 +94,8 @@ def counts() -> dict[str, int]:
 
 
 #: Each file's count of named pixel widths and heights today. Only ever lowered.
+from tests._track_build import keep  # noqa: E402
+
 BUDGET: dict[str, int] = {
     "allwell.py": 2,
     "analyze/bg_map.py": 3,
@@ -195,6 +197,8 @@ BUDGET: dict[str, int] = {
     "widgets/stepper.py": 1,
     "widgets/well_plate_selector.py": 2,
 }
+
+BUDGET = keep(BUDGET, tracking=lambda f: f.startswith("review/features/tracking/"))   # row J14
 
 
 def test_no_file_holds_more_pixel_constants_than_its_budget():

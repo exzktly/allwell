@@ -27,6 +27,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,7 @@ import pytest
 
 from scripts.profile_build import compute_exclusions, load_catalog, path_is_excluded
 from tests._repo_scan import REPO_ROOT, parse_text, parsed_sources, rel
+from tests._track_build import in_this_build
 
 FEATURE = "Tracking"
 
@@ -65,28 +67,153 @@ def _inside(path: str) -> bool:
     return any(path == p or path.startswith(p.rstrip("/") + "/") for p in OWNED_PATHS)
 
 
-#: The two files outside the feature that may name it, each with the reason, and the form its reach must take.
-#: A third entry needs a reason a reviewer accepts: the contract (section 5.11) is that these are the only two.
+#: Where outside the feature it may be named, each with the reason: ``(file, outermost function or "<module>", kind)``.
+#: ``kind`` is ``"import"`` (only ever inside a function: an import that runs when the module is imported would load
+#: the feature in every build) or ``"string"`` (a name the registry resolves on first use). Allowed by the function that
+#: holds the reach, never the file, so a second reach added to the same file is a failure of its own.
 ALLOWED_REACHES = {
-    "review/features/registry.py":
-        "the one module allowed to name a feature (section 4 of CLAUDE.md): its helpers import the page's modules on "
-        "first use, inside a function, so a registry built without the descriptor never imports the package",
-    "analyze/tracking_hook.py":
+    ("review/features/registry.py", "<module>", "string"):
+        "``_lazy_build`` / ``_lazy_state`` / ``_lazy_hook`` resolve these names on first use; nothing imports them here",
+    ("review/features/registry.py", "_features", "string"):
+        "the descriptor's ``style_facets`` is the same kind of lazy name, written where the descriptor is",
+    ("review/features/registry.py", "_redraw_tracking", "import"):
+        "the descriptor's redraw hook, imported when it is first called, which only a built page does",
+    ("review/features/registry.py", "_tracking_view_state_io", "import"):
+        "the page's Saved Plot snapshot and apply pair, imported when a Saved Plot is first made or applied",
+    ("review/features/registry.py", "_svc_tracking", "import"):
+        "the page's two services, resolved by ``FeatureRegistry.service`` and so only when the descriptor is present",
+    ("review/features/registry.py", "_register_cache_projectors", "string"):
+        "the track join's projector, registered only when the registry has the Tracking descriptor (section 5.11 point 2)",
+    ("analyze/tracking_hook.py", "tracking_section_mixin", "import"):
         "the Analyze form's stand-in seam: imports the section inside a try that treats exactly its own absence as "
-        "'no section' and puts a stand-in in its place",
+        "'no section'",
+    ("analyze/tracking_hook.py", "<module>", "string"):
+        "``SECTION_MODULE``, the name the hook compares a ``ModuleNotFoundError`` against",
 }
 
 
-def _imports_of(tree: ast.AST):
-    """``(line, module)`` for every module an import statement names, spelled in each form a name can take."""
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                yield node.lineno, alias.name
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            yield node.lineno, node.module
-            for alias in node.names:
-                yield node.lineno, f"{node.module}.{alias.name}"
+def _package_of(file: str) -> list[str]:
+    """The package a repository file's relative imports are resolved against."""
+    parts = file[:-3].split("/")
+    return parts[:-1]
+
+
+def _folded(node):
+    """The text of a string constant, or of ``'a' + 'b'`` of constants; ``None`` for anything else. A name built by an
+    f-string, a join, a format or a variable is not decided here: nothing short of running the code decides it, and the
+    removal tests that run the app are what catch one."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _folded(node.left), _folded(node.right)
+        return None if left is None or right is None else left + right
+    return None
+
+
+def _names_the_feature(text: str) -> bool:
+    """Whether a string is an owned module (``a.b``, ``a.b:attr``) or a path inside the feature (``a/b.py``, ``a/b``,
+    ``a\\b``, ``a/b/``), the rest of a sentence excluded."""
+    text = text.strip().replace("\\", "/")
+    if not text or " " in text:
+        return False
+    head = text.split(":", 1)[0].removesuffix("/")
+    dotted = head.removesuffix(".py").replace("/", ".") if "/" in head else head.removesuffix(".py")
+    return _owned_module(dotted) or _inside(head)
+
+
+class _Reach:
+    """One place a file names the feature: where, how (``import`` / ``string`` / ``attribute``), and whether the import
+    runs only when a function is called."""
+
+    def __init__(self, file, line, function, kind, text, lazy):
+        self.file, self.line, self.function, self.kind, self.text, self.lazy = file, line, function, kind, text, lazy
+
+    def __repr__(self):
+        return f"{self.file}:{self.line}: {self.text} ({self.kind} in {self.function}{'' if self.lazy else ', at import'})"
+
+
+class _Reaches(ast.NodeVisitor):
+    """Every import (relative ones resolved against the file's package), string, dotted attribute chain and
+    ``import_module`` call in a file that names the feature. A class body and a ``try`` or ``if`` at the top of a module
+    run at import, so only a function or a lambda makes a reach lazy."""
+
+    def __init__(self, file: str, tree: ast.AST):
+        self.file, self.package, self.found = file, _package_of(file), []
+        self.outer: str | None = None
+        self.skip = _docstring_ids(tree)
+        self.visit(tree)
+
+    def _note(self, node, kind, text):
+        self.found.append(_Reach(self.file, node.lineno, self.outer or "<module>", kind, text, self.outer is not None))
+
+    def _function(self, node, name):
+        if self.outer is not None:
+            return self.generic_visit(node)
+        self.outer = name
+        self.generic_visit(node)
+        self.outer = None
+
+    def visit_FunctionDef(self, node):
+        self._function(node, node.name)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Lambda(self, node):
+        self._function(node, "<lambda>")
+
+    def visit_Import(self, node):
+        for alias in node.names:
+            if _owned_module(alias.name):
+                self._note(node, "import", alias.name)
+
+    def visit_ImportFrom(self, node):
+        if node.level:
+            keep = len(self.package) - (node.level - 1)
+            if keep < 0:
+                return
+            base = ".".join([*self.package[:keep], *([node.module] if node.module else [])])
+        else:
+            base = node.module or ""
+        for name in [base, *(f"{base}.{alias.name}" for alias in node.names)]:
+            if name and _owned_module(name):
+                self._note(node, "import", name)
+
+    def visit_Attribute(self, node):
+        chain, root = [], node
+        while isinstance(root, ast.Attribute):
+            chain.append(root.attr)
+            root = root.value
+        if isinstance(root, ast.Name):
+            dotted = ".".join([root.id, *reversed(chain)])
+            if _owned_module(dotted):
+                self._note(node, "attribute", dotted)
+            return
+        self.generic_visit(node)
+
+    def visit_Call(self, node):
+        func = node.func
+        called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        if called == "import_module" and len(node.args) >= 2:
+            name, package = _folded(node.args[0]), _folded(node.args[1])
+            if name and package and name.startswith("."):
+                dots = len(name) - len(name.lstrip("."))
+                parts = package.split(".")
+                resolved = ".".join(parts[: len(parts) - (dots - 1)] + [name.lstrip(".")])
+                if _owned_module(resolved):
+                    self._note(node, "import", resolved)
+        self.generic_visit(node)
+
+    def visit_BinOp(self, node):
+        text = _folded(node)
+        if text is not None:
+            if _names_the_feature(text):
+                self._note(node, "string", text)
+            return
+        self.generic_visit(node)
+
+    def visit_Constant(self, node):
+        if isinstance(node.value, str) and id(node) not in self.skip and _names_the_feature(node.value):
+            self._note(node, "string", node.value)
 
 
 def _docstring_ids(tree: ast.AST) -> set[int]:
@@ -99,32 +226,23 @@ def _docstring_ids(tree: ast.AST) -> set[int]:
     return ids
 
 
-def _strings_naming_a_module(tree: ast.AST):
-    """``(line, text)`` for each string in executable code that is an owned module's dotted name or a path inside the
-    feature. Docstrings are prose and are skipped; the registry's ``_lazy_build("review.features.tracking.tab_view",
-    ...)`` is code."""
-    skip = _docstring_ids(tree)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
-            text = node.value
-            if _owned_module(text) or _inside(text):
-                yield node.lineno, text
-
-
-def reaches_into_the_feature(sources) -> list[str]:
-    """Every place outside the feature that imports it or names it by string, as ``file:line: what``; the allowed
-    reaches are included, and :func:`offenders` subtracts them."""
+def reaches_into_the_feature(sources) -> list[_Reach]:
+    """Every reach into the feature from a file that is not part of it, allowed ones included."""
     found = []
     for name, tree in sources:
-        if _inside(name):
-            continue
-        found += [f"{name}:{line}: {mod}" for line, mod in _imports_of(tree) if _owned_module(mod)]
-        found += [f"{name}:{line}: {text!r}" for line, text in _strings_naming_a_module(tree)]
-    return sorted(set(found))
+        if not _inside(name):
+            found += _Reaches(name, tree).found
+    return found
 
 
 def offenders(sources) -> list[str]:
-    return [hit for hit in reaches_into_the_feature(sources) if hit.split(":", 1)[0] not in ALLOWED_REACHES]
+    """The reaches that are not on the roster, and the roster's imports that run when their module is imported."""
+    bad = []
+    for reach in reaches_into_the_feature(sources):
+        allowed = (reach.file, reach.function, reach.kind) in ALLOWED_REACHES
+        if not allowed or (reach.kind == "import" and not reach.lazy):
+            bad.append(repr(reach))
+    return sorted(bad)
 
 
 def _tree_sources():
@@ -138,29 +256,26 @@ def test_nothing_that_stays_imports_what_goes():
     assert offenders(_tree_sources()) == []
 
 
-def test_each_allowed_reach_is_alive_and_is_made_where_it_is_safe():
-    """A roster entry that no longer describes a real reach is an exemption nobody can check; and a reach made at the top
-    of a module, or outside the hook's ``try``, would import the feature whenever the module is imported."""
-    sources = dict(_tree_sources())
-    for name in ALLOWED_REACHES:
-        tree = sources[name]
-        hits = [(line, mod) for line, mod in _imports_of(tree) if _owned_module(mod)]
-        assert hits, f"{name} no longer imports the feature: remove it from ALLOWED_REACHES, with its reason"
-        top_level = {n.lineno for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))}
-        assert not [h for h in hits if h[0] in top_level], f"{name} imports the feature at module level: {hits}"
-    hook_tree = sources["analyze/tracking_hook.py"]
+def test_each_allowed_reach_is_alive_and_the_hook_s_import_is_guarded():
+    """A roster entry that no longer describes a real reach is an exemption nobody can check; and the hook's import, which
+    is the one whose failure is read as 'the feature is gone', must sit inside the handler that says so."""
+    seen = {(r.file, r.function, r.kind) for r in reaches_into_the_feature(_tree_sources())}
+    if in_this_build():       # a tree that deleted the feature has cut the registry's lines too: its entries are meant to go
+        assert sorted(set(ALLOWED_REACHES) - seen) == [], "entries that describe no reach: remove them, with their reasons"
+    hook_tree = dict(_tree_sources())["analyze/tracking_hook.py"]
     guarded = set()
     for node in ast.walk(hook_tree):
         if isinstance(node, ast.Try) and any(
                 isinstance(h.type, ast.Name) and h.type.id == "ModuleNotFoundError" for h in node.handlers):
             guarded |= {n.lineno for stmt in node.body for n in ast.walk(stmt)}
-    unguarded = [(line, mod) for line, mod in _imports_of(hook_tree)
-                 if _owned_module(mod) and line not in guarded]
-    assert unguarded == [], f"analyze/tracking_hook.py imports the section outside its ModuleNotFoundError handler: {unguarded}"
+    unguarded = [r for r in _Reaches("analyze/tracking_hook.py", hook_tree).found
+                 if r.kind == "import" and r.line not in guarded]
+    assert unguarded == [], f"the hook imports the section outside its ModuleNotFoundError handler: {unguarded}"
 
 
 def test_the_scan_names_each_way_of_reaching_the_feature_and_passes_a_clean_file():
-    """The scan above cannot pass by reading nothing: each spelling of a reach, in a file that is not allowed, is named."""
+    """The scan above cannot pass by reading nothing: each spelling of a reach, in a file that is not allowed, is named.
+    ``tests/test_guards_bite.py`` holds the further shapes that once slipped past it."""
     bad = {
         "datasets/validate/validate_compute.py": "from review.data.track_store import load_well_tracks",
         "services/x.py": "import review.features.tracking.controller",
@@ -174,8 +289,6 @@ def test_the_scan_names_each_way_of_reaching_the_feature_and_passes_a_clean_file
         assert offenders([(name, parse_text(text, name))]), f"{name}: {text!r} was not named"
     clean = "'''Prose naming review.data.track_store is a docstring.'''\nfrom review.data import data_loading\nX = 'track_id'"
     assert offenders([("services/clean.py", parse_text(clean, "clean"))]) == []
-    in_the_registry = "def f():\n    from review.features.tracking.controller import tr_redraw"
-    assert offenders([("review/features/registry.py", parse_text(in_the_registry, "r"))]) == []
 
 
 # -- 2. what stays and what goes ---------------------------------------------------------------------------------------
@@ -223,23 +336,48 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
     assert not Path(__file__).match(entry["tests"][0])
 
 
-def test_a_test_that_stays_never_imports_what_goes():
-    """The ``test_track_*.py`` files and the fixtures they build from survive the feature, so they may import none of
-    it at module level, and where a test needs the real section it skips itself when the module is absent."""
-    stay = sorted((REPO_ROOT / "tests").glob("test_track_*.py")) + [
-        REPO_ROOT / "tests" / "_track_well_fixture.py", REPO_ROOT / "tests" / "fixtures" / "tracked_dataset.py",
-        REPO_ROOT / "tests" / "_track_removal_scenario.py", REPO_ROOT / "tests" / "_track_removal_child.py"]
+#: Tests and test helpers that stay in a build without the feature and still name it, each with how it copes when the
+#: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
+#: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
+TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/_design_rosters.py": "a table of file paths and counts, read as data; a path with no file is never opened",
+    "tests/_track_build.py": "names the page's package only to ask whether it is on disk (``find_spec``), which is how "
+                             "a roster drops its Tracking entries",
+    "tests/_track_section.py": "names the section's module only to ask whether its file exists, which is how a test "
+                               "decides to skip itself",
+    "tests/_spec_pages.py": "``_drop_the_entries_of_a_feature_that_is_not_in_the_build`` removes the Tracking entries "
+                            "when ``review.features.tracking`` is absent",
+    "tests/test_a_timepoint_is_written_one_way.py": "a table of ``file::function`` sites, read as data",
+    "tests/test_every_recursive_delete_goes_through_the_layer.py": "a table of ``(file, function)`` sites, read as data",
+    "tests/test_export_menu_acts_on_its_own_card.py": "a list of page files; one that is not on disk is skipped",
+    "tests/test_pixel_constants_only_move_down.py": "a table of file paths and counts, read as data",
+    "tests/test_row_cache_readers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
+                                       "feature file that is absent from disk, and no other",
+    "tests/test_track_finished_note.py": "the one test that reads the section's note skips itself when "
+                                         "``analyze.tracking_section`` is absent",
+    "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
+                                          "``analyze.tracking_section`` is absent",
+}
+
+
+def _surviving_test_sources():
+    """``(path, tree)`` for every Python file under ``tests/`` that stays in a build without the feature, this file and
+    the removal helpers that only name modules through the profile excluded."""
     from tests._repo_scan import parse_source
 
-    found = []
-    for path in stay:
-        tree = parse_source(path)
-        top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
-        for node in top:
-            for line, mod in _imports_of(ast.Module(body=[node], type_ignores=[])):
-                if _owned_module(mod):
-                    found.append(f"{path.name}:{node.lineno}: {mod}")
-    assert found == []
+    for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
+        name = path.relative_to(REPO_ROOT).as_posix()
+        if path.name.startswith("test_tracking_") or name == "tests/test_track_feature_removable.py":
+            continue
+        yield name, parse_source(path)
+
+
+def test_a_test_that_stays_names_the_feature_only_where_the_roster_says_how_it_copes():
+    named = {name for name, tree in _surviving_test_sources() if _Reaches(name, tree).found}
+    assert sorted(named - set(TESTS_THAT_NAME_THE_FEATURE)) == [], (
+        "these tests and helpers stay when the feature is deleted and name it; make them cope with its absence "
+        "and add them to TESTS_THAT_NAME_THE_FEATURE with how")
+    assert sorted(set(TESTS_THAT_NAME_THE_FEATURE) - named) == [], "roster entries that no longer name the feature"
 
 
 # -- 3. the app without the feature ------------------------------------------------------------------------------------
@@ -250,26 +388,75 @@ TRACK_FILES = sorted(f"{well}_{kind}" for well in ("A01", "A02")
                      for kind in ("links.csv.gz", "tracks.csv.gz", "record.json"))
 
 
+#: The notebook's pages in a build without Tracking, in order; the full build has Tracking between Nanowells and smFISH.
+PAGES_WITHOUT_TRACKING = ["Home", "Plotting", "Statistics", "Multivariate", "Spatial", "Nanowells", "smFISH", "Image Browser",
+                         "Review CSV", "Saved Cells", "Saved Plots", "Batch Export"]
+TRACKING_AT = 6
+
+
 class _Deleted:
     """A ``sys.meta_path`` finder that raises ``ModuleNotFoundError`` for every module the feature owns, as importing a
-    deleted file does. ``tests/test_feature_removal.py``'s blocker covers ``review.features.<pkg>`` only, which would
-    leave the join, the store and the form's section importable."""
+    deleted file does, and records each lookup in ``tried``. ``tests/test_feature_removal.py``'s blocker covers
+    ``review.features.<pkg>`` only, which would leave the join, the store and the form's section importable."""
+
+    def __init__(self) -> None:
+        self.tried: list[str] = []
 
     def find_spec(self, name, path=None, target=None):
         if _owned_module(name):
+            self.tried.append(name)
             raise ModuleNotFoundError(f"blocked (simulated deletion): {name}", name=name)
         return None
 
 
+def _owned_module_names() -> list[str]:
+    """Every module on disk that the feature owns, by name."""
+    names = []
+    for path in OWNED_PATHS:
+        target = REPO_ROOT / path
+        for file in [target] if target.is_file() else sorted(target.rglob("*.py")):
+            names.append(_module_of(file.relative_to(REPO_ROOT).as_posix()))
+    return names
+
+
 def _forget_the_feature(monkeypatch) -> None:
-    """Drop every loaded module of the feature, so a path that imports one meets the block (or, under a profile, shows up
-    in ``sys.modules`` afterwards)."""
+    """Make an import of any module the feature owns a real lookup: out of ``sys.modules`` *and* off its parent package.
+    ``from review.data import track_join`` is answered from the attribute the first import left on ``review.data``
+    without asking the finder, so a blocker over ``sys.modules`` alone is bypassed by whichever test imported the module
+    first, and the result would depend on test order."""
     for name in [n for n in sys.modules if _owned_module(n)]:
         monkeypatch.delitem(sys.modules, name, raising=False)
-    import analyze
+    for name in _owned_module_names():
+        parent, _, leaf = name.rpartition(".")
+        package = sys.modules.get(parent)
+        if package is not None and hasattr(package, leaf):
+            monkeypatch.delattr(package, leaf)
 
-    for attr in ("tracking_section", "tracking_controls"):
-        monkeypatch.delattr(analyze, attr, raising=False)
+
+def test_the_blocker_is_not_bypassed_by_a_module_an_earlier_test_imported(monkeypatch):
+    """``from review.data import track_join`` is answered from the attribute the first import left on ``review.data``
+    without asking any finder, so whichever test imported the module first would decide whether the removal tests below
+    measure anything. After :func:`_forget_the_feature` each spelling of an import is a real lookup, and is recorded."""
+    if not in_this_build():
+        pytest.skip("this build has no Tracking feature, so there is no module an earlier test could have left bound")
+    import review.data  # noqa: F401
+    import review.data.track_join  # noqa: F401  (left bound on its parent, as an earlier test leaves it)
+    import review.features.tracking  # noqa: F401
+
+    _forget_the_feature(monkeypatch)
+    blocker = _Deleted()
+    monkeypatch.setattr(sys, "meta_path", [blocker, *sys.meta_path])
+    outcomes = {}
+    for statement in ("from review.data import track_join", "from review.features import tracking"):
+        try:
+            exec(statement, {})
+        except ImportError:                  # ModuleNotFoundError, or "cannot import name" once the finder said no
+            outcomes[statement] = "blocked"
+        else:
+            outcomes[statement] = "answered from the parent's attribute"
+    assert outcomes == {"from review.data import track_join": "blocked",
+                        "from review.features import tracking": "blocked"}
+    assert blocker.tried == ["review.data.track_join", "review.features.tracking"]
 
 
 def _registry_without_the_descriptor(monkeypatch):
@@ -316,14 +503,13 @@ def _assert_without_the_feature(facts: dict, ds) -> None:
     """Every sentence of J14 case 2, as values."""
     assert facts["tracking_feature"] is False
     assert facts["tracking_slice"] is False
-    assert FEATURE not in facts["pages"] and len(facts["pages"]) > 5, facts["pages"]
+    assert facts["pages"] == PAGES_WITHOUT_TRACKING
     assert facts["rows"] == _expected_rows(ds) > 0
-    assert facts["cell_track_id"] is None
     assert facts["track_columns"] == []
     assert facts["services"] == {"tracking.show_track": False, "tracking.track_of": False}
     assert facts["scatter_show_track"] is None
     assert facts["show_track"] is None
-    assert facts["current_page"] != FEATURE
+    assert facts["current_page"] == facts["page_before"]       # the call that found no service changed nothing
     assert facts["tracks_files"] == TRACK_FILES
     assert facts["tracks_unchanged"] is True
     assert facts["owned_modules_loaded"] == []
@@ -333,10 +519,14 @@ def _assert_without_the_feature(facts: dict, ds) -> None:
 def test_the_app_loads_a_tracked_dataset_with_the_feature_s_files_deleted_and_its_descriptor_removed(
         qtbot, tmp_path, monkeypatch):
     _forget_the_feature(monkeypatch)
-    monkeypatch.setattr(sys, "meta_path", [_Deleted(), *sys.meta_path])
+    blocker = _Deleted()
+    monkeypatch.setattr(sys, "meta_path", [blocker, *sys.meta_path])
     _registry_without_the_descriptor(monkeypatch)
     facts, ds = _run(qtbot, tmp_path)
     _assert_without_the_feature(facts, ds)
+    # What the app tried to import is the evidence, not whether something swallowed the failure: a projector the loader
+    # could not import is logged and skipped, and the dataset would load without it.
+    assert blocker.tried == []
 
 
 @pytest.mark.slow
@@ -375,12 +565,22 @@ def test_the_present_build_joins_the_tracks_and_shows_the_track_of_a_cell(qtbot,
     assert facts["tracks_files"] == TRACK_FILES
     assert facts["tracks_unchanged"] is True
     assert facts["owned_modules_loaded"] != []
+    assert facts["pages"] == [*PAGES_WITHOUT_TRACKING[:TRACKING_AT], FEATURE, *PAGES_WITHOUT_TRACKING[TRACKING_AT:]]
+    # The Analyze form, built in this process (it chose its section when it was first imported, with the feature there):
+    # the real section, and a tracked run carries the flags the absent builds never emit.
+    import analyze.run_footer
+
+    monkeypatch.setattr(analyze.run_footer, "load_remotes", lambda: {})
+    form = scenario.form_facts()
+    assert form["form_has_the_stand_in"] is False
+    assert form["track_options"] == ["track", "track_interval_min", "track_model", "track_no_drift"]
+    assert form["track_flags"] == ["--track", "--track_model"]
 
 
 # -- 4. deleted from disk, in a copy ----------------------------------------------------------------------------------
 
-_COPY_SKIPS = shutil.ignore_patterns(".git", ".claude", "_Docs", "__pycache__", "*.pyc", ".pytest_cache", "visual",
-                                     "*.heapsnapshot")
+_COPY_SKIPS = shutil.ignore_patterns(".git", ".claude", "__pycache__", "*.pyc", ".pytest_cache", "visual",
+                                     "*.heapsnapshot", "dist", "build")
 
 
 def _cut_the_descriptor(registry: Path) -> None:
@@ -398,8 +598,14 @@ def _cut_the_descriptor(registry: Path) -> None:
     raise AssertionError("no FeatureDescriptor for Tracking in the registry")
 
 
+#: What this process's pytest (and xdist worker) put in the environment, and the profile and path a child must choose
+#: for itself: a child that inherited ``PYTEST_CURRENT_TEST`` or a worker id would behave as part of this session.
+_PYTEST_ENV = ("ALLWELL_PROFILE", "PYTHONPATH", "PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT",
+               "PYTEST_CURRENT_TEST", "PYTEST_XDIST_TESTRUNUID")
+
+
 def _child(tree: Path, scratch: Path, env_extra: dict) -> dict:
-    env = {k: v for k, v in os.environ.items() if k not in ("ALLWELL_PROFILE", "PYTHONPATH")}
+    env = {k: v for k, v in os.environ.items() if k not in _PYTEST_ENV}
     env.update(env_extra, PYTHONPATH=str(tree), QT_QPA_PLATFORM="offscreen")
     done = subprocess.run([sys.executable, str(tree / "tests" / "_track_removal_child.py"), str(scratch), *OWNED_PATHS],
                           cwd=tree, env=env, capture_output=True, text=True, timeout=600)
@@ -410,14 +616,15 @@ def _child(tree: Path, scratch: Path, env_extra: dict) -> dict:
 
 def _assert_a_deleted_build_works(facts: dict, ds_expected_rows: int) -> None:
     assert facts["tracking_feature"] is False and facts["tracking_slice"] is False
-    assert FEATURE not in facts["pages"] and len(facts["pages"]) > 5
+    assert facts["pages"] == PAGES_WITHOUT_TRACKING
     assert facts["rows"] == ds_expected_rows > 0
-    assert facts["track_columns"] == [] and facts["cell_track_id"] is None
+    assert facts["track_columns"] == []
     assert facts["services"] == {"tracking.show_track": False, "tracking.track_of": False}
     assert facts["scatter_show_track"] is None and facts["show_track"] is None
     assert facts["tracks_files"] == TRACK_FILES and facts["tracks_unchanged"] is True
     assert facts["owned_modules_loaded"] == []
-    # The Analyze form: the stand-in section, no `track*` option, no `--track` flag.
+    # The Analyze form, after the tracked settings were applied to it: the stand-in section, no `track*` option, no
+    # `--track` flag; the present build's control is in the full-profile test above.
     assert facts["form_has_the_stand_in"] is True
     assert facts["track_options"] == [] and facts["track_flags"] == []
     # What stays: the Datasets tools carry and check the files, the remote lists agree with the pipeline's.
@@ -425,11 +632,63 @@ def _assert_a_deleted_build_works(facts: dict, ds_expected_rows: int) -> None:
     assert facts["carried_bytes_equal"] is True
     assert facts["carried_files"] == sorted(f for f in TRACK_FILES if f.startswith("A01_"))
     assert [code for code, _msg in facts["validate_tracks_findings"]] == ["tracks_ok", "tracks_ok"]
+    assert facts["remote_names"] == ["A01_links.csv.gz", "A01_tracks.csv.gz", "A01_exchange.zip", "A01_record.json"]
     assert facts["remote_names_are_the_pipelines"] is True
 
 
+#: The guards that read the whole tree or hold a roster against it, run in the deleted copy whether or not their text
+#: names the feature: a roster entry for a file that is gone is exactly what they exist to name.
+_GUARDS_RUN_IN_THE_COPY = (
+    "test_optional_returns_declared", "test_no_unbound_names", "test_no_silent_except", "test_safe_helpers_used_right",
+    "test_architecture_contracts", "test_layering", "test_guardrails", "test_complexity_ratchet",
+    "test_monolith_budgets", "test_stale_app_attrs", "test_ctx_app_burndown", "test_deferred_imports",
+    "test_first_party_imports_resolve", "test_a_module_lives_at_its_widest_use", "test_scan_surface_is_complete",
+    "test_root_holds_only_entry_points", "test_guards_bite", "test_every_spec_module_is_walked",
+    "test_every_spec_shows_its_state", "test_every_band_spec_shows_its_state_in_the_phone_sheet",
+    "test_row_cache_readers", "test_feature_profile", "test_profile_build",
+)
+_NAMES_THE_FEATURE = re.compile(r"track_(?:store|join|edits|time)|tracking|tracked_dataset", re.IGNORECASE)
+
+
+#: The skips a deleted build may show. The section's own tests skip for the missing section; a test that needs a package this
+#: container does not install (torch, geff) skips whatever the build, and so does a page with no spec-built band control.
+#: Anything else, such as a skip that names the feature or a module of it, is a surviving test coping by skipping.
+_EXPECTED_SKIP = re.compile(r"no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page")
+
+
+def _surviving_tests_in(tree: Path, env: dict) -> dict:
+    """Run, in the deleted copy, every surviving fast test file that could reference the feature: each whose text mentions
+    it, and the guards that read the whole tree. The summary is parsed, never trusted by exit code alone."""
+    files = {f"tests/{name}.py" for name in _GUARDS_RUN_IN_THE_COPY}
+    files |= {path.relative_to(tree).as_posix() for path in (tree / "tests").glob("test_*.py")
+              if _NAMES_THE_FEATURE.search(path.read_text(encoding="utf-8", errors="replace"))}
+    files = sorted(f for f in files if (tree / f).is_file())
+    assert len(files) > 60, files
+    base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-m", "not slow"]
+    env = {k: v for k, v in env.items() if k not in _PYTEST_ENV}
+    env.update(PYTHONPATH=str(tree), QT_QPA_PLATFORM="offscreen", ALLWELL_MEMORY_FLOOR_MB="0")
+    counted = subprocess.run([*base, "--collect-only", "-q", *files], cwd=tree, env=env, capture_output=True, text=True,
+                             timeout=600)
+    selected = re.search(r"(\d+)(?:/\d+)? tests? collected", counted.stdout)
+    assert selected, counted.stdout[-2000:] + counted.stderr[-2000:]
+    done = subprocess.run([*base, "-q", "-rs", "-n", "2", "--dist", "loadfile", *files], cwd=tree, env=env,
+                          capture_output=True, text=True, timeout=1300)
+
+    def count(word):
+        found = re.search(rf"(\d+) {word}", done.stdout.splitlines()[-1] if done.stdout else "")
+        return int(found.group(1)) if found else 0
+
+    return {"selected": int(selected.group(1)), "passed": count("passed"), "skipped": count("skipped"),
+            "failed": count("failed"), "errors": count("error"),
+            "skip_reasons": [reason for n, reason in re.findall(r"^SKIPPED \[(\d+)\] [^:]+:\d+: (.*)$", done.stdout,
+                                                              re.MULTILINE) for _ in range(int(n))],
+            "tail": done.stdout[-5000:] + done.stderr[-2000:]}
+
+
 @pytest.mark.slow
-def test_a_tree_with_the_feature_deleted_runs_the_app_the_form_and_the_tools_and_keeps_its_tests_green(tmp_path):
+@pytest.mark.timeout(1800)
+def test_a_tree_with_the_feature_deleted_runs_the_app_the_form_the_tools_and_every_surviving_test_that_could_name_it(
+        tmp_path):
     if not (REPO_ROOT / "review" / "features" / "tracking").is_dir():
         pytest.skip("this build has no Tracking feature to delete")
     tree = tmp_path / "tree"
@@ -464,12 +723,11 @@ def test_a_tree_with_the_feature_deleted_runs_the_app_the_form_and_the_tools_and
     by_hand = _child(tree, tmp_path / "scratch-hand", {})
     _assert_a_deleted_build_works(by_hand, rows)
 
-    # Tests that must survive the feature, run in the copy: this file's own fast tests (the scan over a tree that no
-    # longer has the files), the form's, and the one that states the section's note.
-    env = dict(env, PYTHONPATH=str(tree), QT_QPA_PLATFORM="offscreen", ALLWELL_MEMORY_FLOOR_MB="0")
-    done = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "not slow",
-         "tests/test_track_feature_removable.py", "tests/test_track_form_removable.py",
-         "tests/test_track_finished_note.py"],
-        cwd=tree, env=env, capture_output=True, text=True, timeout=900)
-    assert done.returncode == 0, done.stdout[-5000:] + done.stderr[-2000:]
+    # Tests that must survive the feature, run in the copy.
+    run = _surviving_tests_in(tree, env)
+    assert run["failed"] == run["errors"] == 0, run["tail"]
+    assert run["passed"] + run["skipped"] == run["selected"], run["tail"]
+    assert run["passed"] > 300, run["tail"]               # not an empty selection
+    stray = [reason for reason in run["skip_reasons"] if not _EXPECTED_SKIP.search(reason)]
+    assert stray == [], f"a surviving test skipped for a reason other than the missing section: {stray}\n" + run["tail"]
+    assert run["skipped"] == len(run["skip_reasons"]) > 0, "the section's tests must have skipped, not run"

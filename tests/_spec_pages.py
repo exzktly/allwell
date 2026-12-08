@@ -972,3 +972,19 @@ SPEC_PAGES = {
     "datasets.watch_folder.controls": (_watch_folder_page, _watch_folder_views, lambda c: c.binder),
     "datasets.validate.controls": (_validate_page, _validate_views, lambda c: c.binder),
 }
+
+
+def _drop_the_entries_of_a_feature_that_is_not_in_the_build(prefix: str, *tables: dict) -> None:
+    """A build that deleted a feature has none of its spec modules, and the guards that hold these tables against the
+    modules on disk would then name them as 'listed but gone'. Only an entry under *prefix* of a package that is absent
+    is dropped; with the package present nothing changes (row J14)."""
+    from importlib.util import find_spec
+
+    if find_spec(prefix.rstrip(".")) is not None:
+        return
+    for table in tables:
+        for key in [k for k in table if k.startswith(prefix)]:
+            del table[key]
+
+
+_drop_the_entries_of_a_feature_that_is_not_in_the_build("review.features.tracking.", SPEC_PAGES, WALK_EXEMPT)

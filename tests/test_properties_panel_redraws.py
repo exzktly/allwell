@@ -30,6 +30,8 @@ import ast
 
 import pytest
 
+from tests._track_build import keep
+
 from tests._repo_scan import parsed_sources
 
 _PANEL_MODULE = "review/features/export/style.py"
@@ -128,7 +130,8 @@ def test_the_dispatch_names_no_figure_the_panel_never_opens():
         f"on: {stale}")
 
 
-@pytest.mark.parametrize("feature", ["Spatial", "Multivariate", "Response Curves", "Tracking"])
+@pytest.mark.parametrize("feature", keep(["Spatial", "Multivariate", "Response Curves", "Tracking"],
+                                         tracking=lambda name: name == "Tracking"))   # row J14
 def test_each_named_feature_really_owns_a_redraw(feature):
     """The roster's other half is a *feature name*, resolved through the
     registry at runtime. A name that no descriptor carries, or a descriptor

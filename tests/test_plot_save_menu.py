@@ -23,6 +23,8 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 FEATURES = REPO_ROOT / "review" / "features"
 
 #: The tab builders that draw a plot and therefore owe a Save menu.
+from tests._track_build import keep  # noqa: E402
+
 PLOT_TAB_VIEWS = (
     "barplot/tab_view.py",
     "distribution/tab_view.py",
@@ -34,6 +36,7 @@ PLOT_TAB_VIEWS = (
     "spatial/tab_view.py",
     "tracking/tab_view.py",
 )
+PLOT_TAB_VIEWS = keep(PLOT_TAB_VIEWS, tracking=lambda v: v.startswith("tracking/"))   # row J14
 
 
 def _calls(tree, name: str):

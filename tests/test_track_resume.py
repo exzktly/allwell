@@ -25,6 +25,7 @@ from analyze.run_spec import _tracked_remote_resume_by_well  # noqa: E402
 from services.run_spec import RunSpec  # noqa: E402
 from tests._analyze_tab import tab  # noqa: E402,F401 — a fixture, used by name
 from tests._remotes import add_remote  # noqa: E402
+from tests._track_section import require_section  # noqa: E402
 
 NOTE = ("[resume] A tracked run cannot add to a well part-way, so this one goes well by well: every well finished "
         "here under these settings is skipped, and every other well is sent whole, analysed again in full and "
@@ -67,6 +68,7 @@ def tracked_remote_run(tab, tmp_path, monkeypatch):  # noqa: F811
     """The form set up for a tracked run on a remote, the runner replaced by a recorder of what it is handed."""
     import services.remote_config as remote_config
 
+    require_section()          # the form's tracking checkbox ships with the Tracking feature (row J14)
     plate = tmp_path / "plate"
     plate.mkdir()
     tab._input_edit.setText(str(plate))

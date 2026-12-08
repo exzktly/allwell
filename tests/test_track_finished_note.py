@@ -14,6 +14,7 @@ pytest.importorskip("PySide6")
 
 from services.remote_finished_wells import tracking_skip_note  # noqa: E402
 from tests._analyze_tab import tab  # noqa: E402, F401
+from tests._track_section import require_section  # noqa: E402
 from tests.test_a_remote_rerun_skips_finished_wells import _opts, _plate, _record, _run  # noqa: E402
 
 _SENTENCE = ("[remote] Tracking: these {n} well(s) are already analysed and will not be tracked. To track them, "
@@ -91,7 +92,7 @@ def test_a_run_with_no_finished_well_says_nothing(tmp_path):
 
 def test_the_form_states_the_rule_the_note_points_to(tab):
     # The section ships with the Tracking feature; a build that deleted its files has no note to state (row J14).
-    pytest.importorskip("analyze.tracking_section")
+    require_section()
     from analyze.tracking_section import SECTION_NOTE
     from PySide6.QtWidgets import QLabel
 

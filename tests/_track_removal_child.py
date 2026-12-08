@@ -40,26 +40,6 @@ def _isolate(scratch: Path) -> None:
     os.environ["MPLBACKEND"] = "Agg"
 
 
-def _form_facts() -> dict:
-    """The Analyze form, built and asked for a remote run's spec and argument list."""
-    import analyze.run_footer
-    from analyze.tab import AnalyzeTab
-    from analyze.tracking_hook import NoTrackingSection
-    from services.pipeline_service import build_pipeline_args
-
-    analyze.run_footer.load_remotes = lambda: {}
-    tab = AnalyzeTab(parent=None)
-    tab._form_state.remote_name = "cluster"
-    spec = tab._collect_run_spec()
-    argv = build_pipeline_args(Path("pm.py"), Path("in"), Path("out"), spec.opts)
-    tab._apply_pipeline_info({"execution_options": {"track": "greedy", "segmentation_method": "cellpose"}})
-    return {
-        "form_has_the_stand_in": isinstance(tab, NoTrackingSection),
-        "track_options": sorted(k for k in spec.opts if k.startswith("track")),
-        "track_flags": [a for a in argv if a.startswith("--track")],
-    }
-
-
 def _kept_facts(ds, scratch: Path) -> dict:
     """What stays in every build, run on the dataset: the Datasets tools carry and check the track files, the remote
     fetch and delete lists name them, and the pipeline's own file list agrees with both."""
@@ -81,6 +61,7 @@ def _kept_facts(ds, scratch: Path) -> dict:
         "carried_files": sorted(p.name for p in (dest / "tracks").glob("*")),
         "validate_tracks_findings": sorted((f.code, f.message) for f in report.findings
                                            if f.code.startswith("tracks_")),
+        "remote_names": list(names),
         "remote_names_are_the_pipelines": names == tracking_launch.track_file_names("A01"),
     }
 
@@ -108,7 +89,11 @@ def main() -> int:
 
     app = ReviewApp()
     facts = scenario.observe(app, ds, _owned_prefixes(owned))
-    facts.update(_form_facts())
+    import analyze.run_footer
+    from tests._track_removal_scenario import form_facts
+
+    analyze.run_footer.load_remotes = lambda: {}
+    facts.update(form_facts())
     facts.update(_kept_facts(ds, scratch))
     app.close()
     print("FACTS " + json.dumps(facts), flush=True)

@@ -1857,6 +1857,8 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/tracking.py",
         "pipeline/tracking_launch.py",
         "pipeline/file_lock.py",
+        # The filename-schema indices process_microscopy writes into pipeline_info.json.
+        "pipeline/pipeline_info_schema.py",
         "pipeline/auto_threshold.py",
         # The post-run pass over that sampler — which estimator this
         # run's arguments call for, and the merge into

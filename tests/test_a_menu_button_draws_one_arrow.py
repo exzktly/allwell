@@ -158,16 +158,3 @@ def test_the_nanowells_excluded_button_draws_one_arrow(host):
     fill_excluded(button, ["A01", "A02"], ctx)
     assert button.text() == "Excluded (2)"
     assert _arrows(button) == 1 and draws_menu_indicator(button)
-
-
-def test_the_tracking_pages_correct_tracks_button_draws_one_arrow(qtbot, tmp_path, host):
-    """*Correct tracks* as the Tracking page builds it (row L5): the caret in the label from the shared factory."""
-    from tests._minimal_shell import build_page
-    from tests.fixtures.tracked_dataset import build_tracked_dataset
-
-    ds = build_tracked_dataset(tmp_path / "ds", wells=("A01",), fovs=("001",), gap_fov=None)
-    ctx, _window, _frame, _bands = build_page(qtbot, "Tracking", ds.out_dir)
-    button = ctx.widgets.get("_tr_correct_btn")
-    button.setParent(host)                             # under the application's style sheet, as in the app
-    host.layout().addWidget(button)
-    assert button.text() == "Correct tracks ▾" and _arrows(button) == 1

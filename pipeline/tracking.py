@@ -1,7 +1,8 @@
 """The tracking step: read a well's label and raw stacks, correct drift, tile, link, write the tracks.
 
-This module is Qt-free and imports the standard library, numpy, pandas and :mod:`pipeline.track_tables` at module
-scope. ``tifffile``, ``skimage``, ``torch``, ``trackastra``, ``networkx`` and ``geff`` are imported inside the functions
+This module is Qt-free and imports the standard library, numpy, pandas, :mod:`pipeline.track_tables` and a few first-party
+helpers (:mod:`pipeline.incremental_keys` and ``util``'s ``image_exts``, ``json_write``, ``safe_delete``, ``schema``,
+``timepoint`` and ``zip_write``) at module scope. ``tifffile``, ``skimage``, ``torch``, ``trackastra``, ``networkx`` and ``geff`` are imported inside the functions
 that use them, so the module can be imported (and most of it tested) without any of them. It never imports
 ``process_microscopy``: it runs in another process, in another environment, so nothing can be passed in; the one
 helper it needs from there, the nuclear-filename classifier, lives in :mod:`util.schema`.

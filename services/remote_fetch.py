@@ -63,7 +63,7 @@ from pipeline.run_report import (
     read_run_report_block,
 )
 from pipeline.settings_record import SETTINGS_DIRNAME
-from pipeline.tracking_launch import carry_tracking_block_into, read_tracking_block
+from services.remote_fetch_tracking_block import carry_fetched_tracking_block, read_prior_tracking_block
 from pipeline.sidecar import (
     install_provisional_sidecar, read_user_blocks, restore_user_blocks)
 from util.well_token import WELL_LABEL_PATTERN, canonical_well_label as _canonical_well_label
@@ -1531,7 +1531,7 @@ class FetchedOutputVerifier:
         # scorer proceeds.
         prior_field_quality = read_field_quality_block(info_path)
         prior_user_blocks = read_user_blocks(info_path)
-        prior_tracking = read_tracking_block(info_path)      # decision 16: the host had no earlier wells to carry it from
+        prior_tracking = read_prior_tracking_block(info_path)   # the host had no earlier wells to carry it from
         sidecar_ok = self._rsync_optional(
             f"{self.host.ssh_alias}:{run.remote_output_dir}/pipeline_info.json", info_path, log_fn=log)
         # Whether the remote pipeline reached its own end, read before anything below edits the sidecar.
@@ -1548,8 +1548,7 @@ class FetchedOutputVerifier:
         if restored:
             log(f"[remote] restored local pipeline_info block(s) the fetched "
                 f"sidecar did not carry: {', '.join(restored)}\n")
-        if carry_tracking_block_into(info_path, prior_tracking, run.local_output_dir / "tracks"):
-            log("[remote] kept the local pipeline_info tracking block: earlier runs' tracks are still here.\n")
+        carry_fetched_tracking_block(info_path, prior_tracking, run.local_output_dir, log)
 
         # Per-failure tracebacks. The pipeline writes them remotely and nothing
         # pulled them back, so on a remote run they stayed on the remote host —

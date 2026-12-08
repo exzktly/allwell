@@ -44,7 +44,7 @@ from pipeline import suspend
 from pipeline.file_lock import exclusive_file_lock
 from util.aw_safe import swallowed
 
-__all__ = ["CODE_DIR", "remove_well_files", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
+__all__ = ["CODE_DIR", "remove_well_files", "tracking_lock_path", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
            "carry_tracking_block_into", "read_tracking_block", "set_tracking_block", "track_file_names",
            "track_finished_well", "tracking_block", "tracking_block_from_options", "write_not_tracked_record"]
 
@@ -73,8 +73,16 @@ RECORD_FORMAT_VERSION = 1
 #: Why a well is not tracked when the host has no tracking interpreter (row D2).
 NOT_READY_REASON = "the tracking environment is not ready on this host (run Bootstrap)"
 
-#: The lock file in the output folder that makes the step run for one well at a time (row D3).
-TRACKING_LOCK_NAME = ".aw_tracking.lock"
+#: Set for the step to the pid of the process that launched it. A launcher killed outright (the OOM killer picks
+#: the largest worker) cannot stop its step, so the step watches for its parent to change and ends itself. A parent
+#: watch and not ``PR_SET_PDEATHSIG``: the latter fires when the *thread* that spawned the child ends, and the
+#: launcher runs inside a worker with threads; ``preexec_fn`` is also unsafe to use from a threaded process.
+PARENT_PID_ENV = "ALLWELL_TRACK_PARENT_PID"
+
+#: The lock file that makes the step run for one well at a time on a node (row D3). It sits on the node's own disk
+#: (:func:`tracking_lock_path`), because what it protects is the node's one GPU, and because the shared output
+#: folder is the filesystem most likely to be unable to lock at all.
+TRACKING_LOCK_NAME = ".allwell_tracking.lock"
 
 _warned_unavailable = False
 
@@ -89,18 +97,26 @@ def track_file_names(well: str) -> tuple[str, str, str, str]:
 
 
 def remove_well_files(tracks_dir: Path, well: str) -> None:
-    """Remove the well's four tracking files, by exact name, and every staging file of each.
+    """Remove the well's four tracking files, by exact name, and every staging file or folder of each.
 
     A staging name cannot be computed here, because it carries the pid of the process that wrote it, which was the
-    step: `util.zip_write.staging_path` gives `__aw_tmp_<name>.pid<N>` and `util.json_write` gives
-    `__aw_tmp_<name>.<random>.tmp`. The whole file name is in the pattern, so A1's cannot match A10's; never glob on
-    the well label alone.
+    step: `util.zip_write.staging_path` gives `__aw_tmp_<name>.pid<N>`, `util.json_write` gives
+    `__aw_tmp_<name>.<random>.tmp`, and the exchange writer's scratch folder is `__aw_tmp_<name>.geff-<random>`.
+    The whole file name is in the pattern, so A1's cannot match A10's; never glob on the well label alone.
+
+    ``<well>_edits.json`` is deliberately *not* removed: it holds the user's corrections, which are theirs and not
+    the step's, and the staleness check already declines edits recorded against frames that have since changed.
     """
+    import shutil
+
     tracks_dir = Path(tracks_dir)
     for name in track_file_names(well):
         (tracks_dir / name).unlink(missing_ok=True)
         for staging in tracks_dir.glob("__aw_tmp_" + glob.escape(name) + ".*"):
-            staging.unlink(missing_ok=True)
+            if staging.is_dir():
+                shutil.rmtree(staging, ignore_errors=True)
+            else:
+                staging.unlink(missing_ok=True)
 
 
 def write_not_tracked_record(tracks_dir: Path, well: str, *, status: str, reason: str) -> None:
@@ -120,8 +136,35 @@ def write_not_tracked_record(tracks_dir: Path, well: str, *, status: str, reason
     write_json_atomic(tracks_dir / track_file_names(well)[3], record)
 
 
+def _node_local_folder() -> Path | None:
+    """The node's own disk (``pipeline.nanowell_tiles.local_temp_dir``), or ``None`` when it has none."""
+    from pipeline.nanowell_tiles import local_temp_dir
+
+    return local_temp_dir()
+
+
+def tracking_lock_path(output_dir: Path) -> Path:
+    """Where the lock that serialises the step sits: the node's own disk, named for the user, else *output_dir*.
+
+    One model on one GPU is a per-node limit, so the lock is per node, not per output folder; the user's id is in the
+    name because another user's lock file on a shared ``/tmp`` could not be opened. A node with no local disk falls
+    back to the output folder, where :mod:`pipeline.file_lock` copes with a filesystem that cannot lock.
+    """
+    folder = _node_local_folder()
+    if folder is None:
+        Path(output_dir).mkdir(parents=True, exist_ok=True)
+        return Path(output_dir) / TRACKING_LOCK_NAME
+    return folder / f".allwell_tracking_{getattr(os, 'getuid', lambda: 0)()}.lock"
+
+
 def _step_argv(*, well: str, in_zip: Path, out_zip: Path, tracks_dir: Path, options: dict) -> list[str]:
-    """The step's argument list, in the order row B8 defines the flags; ``--device`` is left at its default."""
+    """The step's argument list, in the order row B8 defines the flags.
+
+    ``--device cpu`` is added when this worker's Cellpose is on a GPU: the linker then runs on the CPU and cannot
+    collide with the segmenter's memory (the model and its cache stay on the GPU between wells, and Torch's own
+    allocator does not give them back to a second process). A run whose segmentation is not on a GPU (StarDist on
+    Linux, or no GPU) leaves ``--device`` at its default, ``auto``. Not measured on a real GPU host.
+    """
     argv = [options["python"], "-m", "pipeline.tracking",
             "--in_zip", str(in_zip), "--out_zip", str(out_zip),
             "--tracks_dir", str(tracks_dir), "--well", well,
@@ -133,6 +176,10 @@ def _step_argv(*, well: str, in_zip: Path, out_zip: Path, tracks_dir: Path, opti
         argv.append("--no_drift")
     if options["interval_min"] is not None:
         argv += ["--interval_min", repr(options["interval_min"])]
+    from pipeline.nanowell_parallel import gpu_in_use
+
+    if gpu_in_use():
+        argv += ["--device", "cpu"]
     return argv
 
 
@@ -141,12 +188,15 @@ def _step_env() -> dict[str, str]:
     existing = env.get("PYTHONPATH")
     env["PYTHONPATH"] = str(CODE_DIR) + (os.pathsep + existing if existing else "")
     env["PYTHONUNBUFFERED"] = "1"
+    env[PARENT_PID_ENV] = str(os.getpid())      # the step ends itself when this process is gone (`pipeline.tracking`)
     return env
 
 
 #: How often a running step is checked for a suspend request, and how long it is given to leave after SIGTERM.
 POLL_S = 1.0
 TERMINATE_GRACE_S = 10.0
+#: How long the reader of the step's output is waited for once the step has ended.
+READER_JOIN_S = 10.0
 
 
 def _stop(proc) -> None:
@@ -194,8 +244,22 @@ def _run_step(argv: list[str], log: logging.Logger) -> tuple[int, list[str], boo
                 _stop(proc)
                 code = proc.returncode
                 break
-    reader.join(timeout=TERMINATE_GRACE_S)      # a grandchild that kept the pipe open must not hold the worker
-    return code, list(tail), cut_off or suspend.is_suspended()
+    # Suspension is decided before anything that can raise: a step that kept its output pipe open (a grandchild
+    # holding stdout) leaves the reader running past the join, and a tail read while it is appended to can fail.
+    suspended = cut_off or suspend.is_suspended()
+    reader.join(timeout=READER_JOIN_S)
+    lines = _snapshot(tail)
+    return code, lines, suspended
+
+
+def _snapshot(tail: deque[str]) -> list[str]:
+    """The kept lines as a list, whatever the reader thread is doing to *tail* meanwhile."""
+    for _ in range(5):
+        try:
+            return list(tail)
+        except RuntimeError:         # "deque mutated during iteration": the reader is still appending
+            continue
+    return []
 
 
 def _record_is_an_object(path: Path) -> bool:
@@ -239,13 +303,7 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
             write_not_tracked_record(tracks_dir, well, status="skipped", reason=NOT_READY_REASON)
             return _skip(well, tracks_dir, "", log)
         argv = _step_argv(well=well, in_zip=in_zip, out_zip=out_zip, tracks_dir=tracks_dir, options=options)
-        # The caller's own GPU release runs in a `finally` after tracking, so this worker's Torch cache would
-        # otherwise sit on the GPU beside the linker.
-        from pipeline.nanowell_parallel import release_cellpose_gpu_cache
-
-        release_cellpose_gpu_cache()
-        Path(output_dir).mkdir(parents=True, exist_ok=True)      # the lock file lives in it
-        lock = exclusive_file_lock(Path(output_dir) / TRACKING_LOCK_NAME, give_up=lambda: suspend.is_suspended())
+        lock = exclusive_file_lock(tracking_lock_path(output_dir), give_up=lambda: suspend.is_suspended())
         with lock:
             if not lock.held:
                 return "suspended"          # the run was asked to stop while this well waited for its turn
@@ -257,7 +315,7 @@ def track_finished_well(*, well: str, in_zip: Path, out_zip: Path, output_dir: P
             # Suspension is decided before failure. The step's files may be half written, and a record that is not
             # there cannot be mistaken for a finished well's, so none is kept; the caller leaves the well unsealed.
             remove_well_files(tracks_dir, well)
-            log.info("Well %s: tracking stopped by a suspend; the well will be processed again on resume.", well)
+            log.info("Well %s: tracking stopped by a suspend; the well will be tracked again on resume from its saved segmentation.", well)
             return "suspended"
         last_line = tail[-1] if tail else ""
         record = tracks_dir / track_file_names(well)[3]

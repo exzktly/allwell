@@ -166,6 +166,8 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # The lock between a node's worker processes: tracking_launch runs the step one well at a time, and
     # nanowell_tiles copies an archive one worker at a time. A host without it could import neither.
     "pipeline/file_lock.py",
+    # The filename-schema indices process_microscopy writes into pipeline_info.json.
+    "pipeline/pipeline_info_schema.py",
     "pipeline/auto_threshold.py",
     # The post-run pass over that sampler: which estimator this run's
     # arguments call for, and the merge into pipeline_info.json.

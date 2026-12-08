@@ -64,9 +64,11 @@ from skimage.segmentation import watershed
 from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts, quantified_channel_tokens
 from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
-    DEFAULT_SEGMENTATION_METHOD, apply_labelfree_preset, build_parser, nanowell_options_from_args,
-    qc_options_from_args, tracking_options_from_args,
+    DEFAULT_SEGMENTATION_METHOD,
+    apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args,
+    tracking_options_from_args,
 )
+from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
 from pipeline.tracking_launch import set_tracking_block, track_finished_well, tracking_block_from_options
 from util.image_exts import GROUP_IMAGE_EXTS, is_run_input_member
@@ -2535,22 +2537,18 @@ def write_pipeline_info(
     phase_token: str = "",
     execution_options: dict | None = None,
     phase_output: str = LEGACY_PHASE_OUTPUT,
-    tophat_dtype: str = LEGACY_TOPHAT_DTYPE, tracking: dict | None = None,   # `tracking`: C11 block, see tracking_launch
+    tophat_dtype: str = LEGACY_TOPHAT_DTYPE,
+    tracking: dict | None = None,       # the C11 block, see pipeline.tracking_launch
 ) -> Path:
     """Serialize the run metadata sidecar to ``<output_dir>/pipeline_info.json``."""
     if segmentation_method != "stardist_seeded_watershed_cell":
         cytoplasm_token = ""
-    fields = [f.strip() for f in filename_schema.split(":")]
     info = {
         "schema_version": PIPELINE_INFO_SCHEMA_VERSION,
         "schema": filename_schema,
         "separator": filename_sep,
-        "schema_fields": fields,
+        **schema_index_block(filename_schema),      # schema_fields and the well/channel/fov/tp indices
         "nuclear_token": str(nuclear_token or ""),
-        "well_index": fields.index("well") if "well" in fields else -1,
-        "channel_index": fields.index("channel") if "channel" in fields else -1,
-        "fov_index": fields.index("fov") if "fov" in fields else -1,
-        "tp_index": fields.index("timepoint") if "timepoint" in fields else -1,
         "fluor_tokens": quantified_channel_tokens(
             fluor_tokens,
             nuclear_token=nuclear_token,
@@ -2702,7 +2700,8 @@ def main() -> None:
             phase_token=args.phase_token or "",
             phase_output=args.phase_output,
             tophat_dtype=args.tophat_dtype,
-            execution_options=vars(args), tracking=tracking_block_from_options(tracking),
+            execution_options=vars(args),
+            tracking=tracking_block_from_options(tracking),
         )
         log.info("Wrote sidecar : %s", info_path)
     except Exception as exc:  # log but don't abort the run

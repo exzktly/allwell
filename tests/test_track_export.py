@@ -456,3 +456,36 @@ def test_an_export_with_no_field_to_write_raises_and_publishes_nothing(j13, tmp_
     with pytest.raises(ZipWriteError):
         trk.write_export(target, well="A01", links=links.iloc[0:0], record=record)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_scratch_folder_is_staging_the_launcher_removes_with_the_well(j13, tmp_path, monkeypatch):
+    """A step killed while it writes a store leaves its scratch folder beside the archive, under the staging name
+    ``pipeline.tracking_launch.remove_well_files`` clears; it used to sit in the system temp folder for good."""
+    import pipeline.tracking_launch as tl
+
+    links, record = j13
+    target = tmp_path / "A01_exchange.zip"
+    seen: list[list[str]] = []
+
+    def killed_midway(graph, store, *, extra):
+        seen.append(sorted(p.name for p in tmp_path.iterdir() if p.is_dir()))
+        raise KeyboardInterrupt            # stands for the kill: the scratch folder's cleanup does not run for SIGKILL
+
+    monkeypatch.setattr(trk, "_write_geff", killed_midway)
+    import tempfile
+
+    kept: list[Path] = []
+    real = tempfile.TemporaryDirectory
+
+    class _Leaks(real):
+        def __exit__(self, *exc):          # a kill never reaches __exit__: leave the folder as it was left
+            self._finalizer.detach()         # nor does its garbage-collection finaliser
+            kept.append(Path(self.name))
+
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", _Leaks)
+    with pytest.raises(KeyboardInterrupt):
+        trk.write_export(target, well="A01", links=links, record=record)
+    assert len(seen[0]) == 1 and seen[0][0].startswith("__aw_tmp_A01_exchange.zip.geff-"), seen
+    assert kept and kept[0].parent == tmp_path and kept[0].is_dir()
+    tl.remove_well_files(tmp_path, "A01")
+    assert not kept[0].exists(), "the well's cleanup left the scratch folder behind"

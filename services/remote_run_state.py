@@ -56,6 +56,27 @@ NANOWELL_REMOTE_INCREMENTAL_REFUSAL = (
 
 
 
+TRACKED_REMOTE_INCREMENTAL_REFUSAL = (
+    "\"Fill in what's missing\" cannot run with Track cells on a remote host: a well that gained timepoints can only "
+    "be tracked whole, and the remote strips the flag before the host sees it, so the host would analyse and track "
+    "the new groups alone. Set \"If a well already has output\" to \"Skip it\": the wells finished here are skipped "
+    "and every other well is sent whole, analysed again in full and tracked. Or leave Track cells off.")
+
+
+def refuse_remote_tracked_incremental(argv) -> None:
+    """Raise when *argv* is an incremental tracked run bound for a remote host.
+
+    The pipeline's own parser refuses ``--track`` beside ``--incremental``, but the remote runner strips
+    ``--incremental`` from the host's command line (``RemoteRunner._build_remote_argv``), so the host never sees the
+    pair. This is the guard that does: called with the local argument list, before anything is staged or sent.
+    ``analyze.run_spec._tracked_remote_resume_by_well`` turns a run the app made incremental into a run by whole
+    wells before it gets here; this refuses one that still is.
+    """
+    argv = list(argv)
+    if "--track" in argv and "--incremental" in argv:
+        raise ValueError(TRACKED_REMOTE_INCREMENTAL_REFUSAL)
+
+
 def refuse_remote_nanowell_incremental(argv) -> None:
     """Raise when *argv* is an incremental nanowell run bound for a remote host.
 

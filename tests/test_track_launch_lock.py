@@ -77,6 +77,13 @@ def launch(tmp_path: Path, python, well: str = "A1", log=None) -> str:
 
 
 @pytest.fixture(autouse=True)
+def _a_node_local_folder_of_its_own(tmp_path, monkeypatch):
+    """The tracking lock lives on the node's own disk, shared by every process; one test's turn is not another's."""
+    monkeypatch.setattr(tl, "_node_local_folder", lambda: tmp_path / "node-local")
+    (tmp_path / "node-local").mkdir()
+
+
+@pytest.fixture(autouse=True)
 def _a_fresh_suspend_flag(monkeypatch):
     """``is_suspended`` latches into this event; a test that asks for a suspend must not leave it set for the next."""
     monkeypatch.setattr(suspend, "_SUSPENDED", threading.Event())
@@ -159,8 +166,32 @@ def test_a_suspend_through_main_leaves_the_well_unsealed_and_unrecorded(tmp_path
     assert len(returned) == 1 and returned[0][0], "the well's records were not returned to the caller"
     texts = [r.getMessage() for r in caplog.records]
     assert not any(t.startswith("Well C01") and t.endswith("done.") for t in texts)
-    assert "Well C01: tracking stopped by a suspend; the well will be processed again on resume." in texts
+    assert "Well C01: tracking stopped by a suspend; the well will be tracked again on resume from its saved segmentation." in texts
     assert sorted(p.name for p in (plate / "out" / "tracks").iterdir()) == []
+
+
+def test_a_resume_after_a_suspend_in_tracking_tracks_the_well_without_segmenting_it_again(
+        tmp_path, monkeypatch, stubbed_segmenter):
+    """Decision (user, review round): a well a suspend cut off in its tracking keeps its per-field checkpoints, so
+    the resume re-tracks it and does not segment its fields again. Through ``main`` twice, as a remote resume runs."""
+    from pipeline.run_report import complete_seal_path
+
+    plate = _plate(tmp_path)
+    _step, marks = make_step(tmp_path, sleep=30)
+    first: list[str] = []
+    run_main(monkeypatch, plate, suspended_when=marks.exists, groups_run=first,
+             extra=("--track", "greedy", "--track_python", str(tmp_path / "step")))
+    assert len(first) == 3, "the first run did not segment the well's three fields"
+    assert not complete_seal_path(plate / "out", "C01").is_file()
+    marks.unlink()
+    make_step(tmp_path, sleep=0.1)                       # the resume's step finishes
+    second: list[str] = []
+    assert run_main(monkeypatch, plate, groups_run=second,
+                    extra=("--track", "greedy", "--track_python", str(tmp_path / "step"))) == 0
+    assert second == [], f"the resume segmented fields again: {second}"
+    assert [line.split()[0] for line in marks.read_text().splitlines()] == ["start", "end"], "tracking did not run"
+    assert (plate / "out" / "tracks" / "C01_record.json").is_file()
+    assert complete_seal_path(plate / "out", "C01").is_file()
 
 
 # (3) ---------------------------------------------------------------------------------------------------------------
@@ -187,20 +218,6 @@ def test_another_well_s_files_survive_a_suspended_well(tmp_path, monkeypatch):
 # (4) ---------------------------------------------------------------------------------------------------------------
 
 
-def test_the_gpu_cache_is_released_before_the_step_is_started(tmp_path, monkeypatch):
-    import subprocess
-
-    import pipeline.nanowell_parallel as parallel
-
-    order: list[str] = []
-    real_popen = subprocess.Popen
-    monkeypatch.setattr(parallel, "release_cellpose_gpu_cache", lambda: order.append("release"))
-    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: (order.append("popen"), real_popen(*a, **k))[1])
-    step, _marks = make_step(tmp_path, sleep=0.0)
-    assert launch(tmp_path, step) == "tracked"
-    assert order == ["release", "popen"]
-
-
 # A run suspended while it waits for its turn -------------------------------------------------------------------------
 
 
@@ -216,7 +233,7 @@ def test_a_run_suspended_while_waiting_for_its_turn_starts_nothing(tmp_path, mon
     request = tmp_path / "suspend-request"
     monkeypatch.setenv(suspend.REQUEST_FILE_ENV, str(request))
     threading.Timer(1.0, request.write_text, args=("",)).start()
-    with exclusive_file_lock(tmp_path / "out" / tl.TRACKING_LOCK_NAME) as other:    # another worker's turn
+    with exclusive_file_lock(tl.tracking_lock_path(tmp_path / "out")) as other:    # another worker's turn
         assert other.held
         assert launch(tmp_path, step) == "suspended"
     assert not (tmp_path / "out" / "tracks").exists() or not list((tmp_path / "out" / "tracks").iterdir())

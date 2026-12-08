@@ -584,12 +584,21 @@ def _earlier_run_still_alive(spec: RunSpec) -> str | None:
             "race it for the same files.")
 
 
-def _tracked_remote_resume_by_well(spec, remote) -> tuple:
-    """``(spec, note)``: a tracked remote run the app made incremental, made a run by whole wells instead.
+TRACKED_RESUME_NOTE = ("[resume] A tracked run cannot add to a well part-way, so this one goes well by well: every "
+                       "well finished here under these settings is skipped, and every other well is sent whole, "
+                       "analysed again in full and tracked.\n")
 
-    ``resume_aware_spec`` and a resume after a suspend turn a run incremental, and ``--track`` combined with
-    ``--incremental`` is refused by the pipeline's parser: a well that gained timepoints can only be tracked whole,
-    and an incremental run adds to a well without running it again. The incremental is dropped, as
+
+def _tracked_remote_resume_by_well(spec, remote) -> tuple:
+    """``(spec, note)``: a tracked remote run that is incremental, made a run by whole wells instead.
+
+    ``--track`` beside ``--incremental`` is refused by the pipeline's parser on this computer, but on a remote host
+    nothing refuses it: ``RemoteRunner._build_remote_argv`` strips ``--incremental`` before the host sees the
+    command, so the parser's refusal never fires there. The runner refuses the pair
+    (``services.remote_run_state.refuse_remote_tracked_incremental``) and this is what keeps the app's own resumes
+    from meeting that refusal. ``resume_aware_spec`` and ``_resume_suspended`` do not turn a tracked spec
+    incremental themselves any more; this stays as the backstop for any other route, such as a job queued before
+    tracking was ticked. The incremental is dropped, as
     :func:`_nanowell_remote_resume_by_well` drops it for a nanowell run, and the remote run then skips every well
     finished here under these settings (they keep the tracks they were fetched with) and sends every other whole, to
     be analysed again in full and tracked. The ``track`` key is read directly rather than through the tracking
@@ -601,10 +610,7 @@ def _tracked_remote_resume_by_well(spec, remote) -> tuple:
     opts = spec.opts or {}
     if remote is None or not str(opts.get("track") or "").strip() or not opts.get("incremental"):
         return spec, ""
-    note = ("[resume] A tracked run cannot add to a well part-way, so this one goes well by well: every well "
-            "finished here under these settings is skipped, and every other well is sent whole, analysed again in "
-            "full and tracked.\n")
-    return dataclasses.replace(spec, opts={**opts, "incremental": False}), note
+    return dataclasses.replace(spec, opts={**opts, "incremental": False}), TRACKED_RESUME_NOTE
 
 
 def _nanowell_remote_resume_by_well(spec, remote) -> tuple:

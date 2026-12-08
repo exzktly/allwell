@@ -87,6 +87,13 @@ def launch(tmp_path: Path, python, *, well="A1", log=None, **overrides) -> str:
 
 
 @pytest.fixture(autouse=True)
+def _a_node_local_folder_of_its_own(tmp_path, monkeypatch):
+    """The tracking lock lives on the node's own disk, shared by every process; one test's turn is not another's."""
+    monkeypatch.setattr(tl, "_node_local_folder", lambda: tmp_path / "node-local")
+    (tmp_path / "node-local").mkdir()
+
+
+@pytest.fixture(autouse=True)
 def _a_fresh_unavailable_warning(monkeypatch):
     monkeypatch.setattr(tl, "_warned_unavailable", False)
 
@@ -94,7 +101,10 @@ def _a_fresh_unavailable_warning(monkeypatch):
 # (1) ---------------------------------------------------------------------------------------------------------------
 
 
-def test_the_step_is_started_with_exactly_the_documented_argument_list(tmp_path):
+def test_the_step_is_started_with_exactly_the_documented_argument_list(tmp_path, monkeypatch):
+    import pipeline.nanowell_parallel as parallel
+
+    monkeypatch.setattr(parallel, "gpu_in_use", lambda *a, **k: False)     # a run whose segmentation is not on a GPU
     report = tmp_path / "report.json"
     stub = make_stub(tmp_path, report=str(report))
     assert launch(tmp_path, stub, drift=False, interval_min=30.0, mode="ilp", model="ctc") == "tracked"
@@ -107,7 +117,43 @@ def test_the_step_is_started_with_exactly_the_documented_argument_list(tmp_path)
         "--no_drift", "--interval_min", "30.0"]
 
 
-def test_drift_on_and_no_interval_add_neither_optional_flag(tmp_path):
+def test_a_run_that_segments_on_a_gpu_tracks_on_the_cpu(tmp_path, monkeypatch):
+    """Decision (user, review round): the linker runs on the CPU whenever this worker's Cellpose is on a GPU, so it
+    cannot collide with the segmenter's memory. Not measured on a real GPU host."""
+    import pipeline.nanowell_parallel as parallel
+
+    monkeypatch.setattr(parallel, "gpu_in_use", lambda *a, **k: True)
+    report = tmp_path / "report.json"
+    stub = make_stub(tmp_path, report=str(report))
+    assert launch(tmp_path, stub, drift=False, interval_min=30.0, mode="ilp", model="ctc") == "tracked"
+    assert json.loads(report.read_text())["argv"] == [
+        "-m", "pipeline.tracking",
+        "--in_zip", str(tmp_path / "in" / "A1.zip"), "--out_zip", str(tmp_path / "out" / "A1_out.zip"),
+        "--tracks_dir", str(tmp_path / "out" / "tracks"), "--well", "A1",
+        "--filename_schema", "experiment:channel:well:fov:timepoint", "--filename_sep", "_",
+        "--nuclear_token", "DAPI", "--mode", "ilp", "--model", "ctc",
+        "--no_drift", "--interval_min", "30.0", "--device", "cpu"]
+
+
+def test_the_gpu_decision_is_the_workers_own_not_a_setting(monkeypatch):
+    """A StarDist run (no Cellpose model on a GPU in this process) is left at ``--device`` auto."""
+    import pipeline.nanowell_parallel as parallel
+
+    monkeypatch.setattr(parallel, "_loaded_segmenter_on_gpu", lambda: False)
+    monkeypatch.delenv("ALLWELL_CELLPOSE_WORKERS_PER_DEVICE", raising=False)
+    argv = tl._step_argv(well="A1", in_zip=Path("i"), out_zip=Path("o"), tracks_dir=Path("t"),
+                         options=options("py"))
+    assert "--device" not in argv
+    monkeypatch.setattr(parallel, "_loaded_segmenter_on_gpu", lambda: True)
+    argv = tl._step_argv(well="A1", in_zip=Path("i"), out_zip=Path("o"), tracks_dir=Path("t"),
+                         options=options("py"))
+    assert argv[-2:] == ["--device", "cpu"]
+
+
+def test_drift_on_and_no_interval_add_neither_optional_flag(tmp_path, monkeypatch):
+    import pipeline.nanowell_parallel as parallel
+
+    monkeypatch.setattr(parallel, "gpu_in_use", lambda *a, **k: False)
     report = tmp_path / "report.json"
     stub = make_stub(tmp_path, report=str(report))
     launch(tmp_path, stub)
@@ -475,6 +521,9 @@ def test_a_failed_step_through_main_does_not_change_the_exit_code_or_the_run_rep
     plate = _plate(tmp_path)
     stub = make_stub(tmp_path, exit=1, write="none")
     assert run_main(monkeypatch, plate, extra=("--track", "greedy", "--track_python", str(stub))) == 0
+    from pipeline.run_report import complete_seal_path
+
+    assert complete_seal_path(plate / "out", "C01").is_file(), "a well whose tracking failed was left unsealed"
     report = read_run_report_block(plate / "out" / "pipeline_info.json")
     assert report is not None and list(report["wells"]) == ["C01"]
     assert well_is_whole(report["wells"]["C01"]) and report["incomplete_wells"] == []
@@ -549,3 +598,16 @@ def test_a_sealed_well_is_skipped_before_the_launcher_is_reached(tmp_path, monke
     assert any(r.getMessage().startswith("SKIP well C01") for r in caplog.records), "the well was not skipped"
     assert called == [], "a sealed well reached the launcher"
     assert not (plate / "out" / "tracks").exists()
+
+
+def test_the_shared_harness_reports_a_well_that_raised_instead_of_returning_no_failures(
+        tmp_path, monkeypatch, stubbed_segmenter):
+    """``run_main``'s serial pool answers as the real one: a raising well is a failed well, so an exit-0 assertion
+    through it can fail."""
+    plate = _plate(tmp_path)
+
+    def boom(*a, **k):
+        raise RuntimeError("the well broke")
+
+    monkeypatch.setattr(pm, "process_well_zip_task", boom)
+    assert run_main(monkeypatch, plate) != 0

@@ -1699,7 +1699,9 @@ def write_export(path: Path, *, well: str, links: pd.DataFrame, record: Mapping)
             folder = fov or _EMPTY_FIELD_FOLDER
             graph = _field_graph(nx, rows, index_of=index_of, base=base, fov=fov)
             extra = {"allwell": {"node_id_base": base, "timepoints": list(timepoints), "well": well, "fov": fov}}
-            with tempfile.TemporaryDirectory(prefix="allwell_geff_") as scratch:
+            # Beside the archive and named as its staging files are, so that a step that is killed here leaves
+            # something `pipeline.tracking_launch.remove_well_files` removes with the well's other staging files.
+            with tempfile.TemporaryDirectory(prefix=f"__aw_tmp_{Path(path).name}.geff-", dir=Path(path).parent) as scratch:
                 store = Path(scratch) / "tracks.geff"
                 _write_geff(graph, store, extra=extra)
                 for member in sorted(p for p in store.rglob("*") if p.is_file()):
@@ -1763,6 +1765,37 @@ def _run_self_test() -> int:
     return 0 if write_selftest_marker(marker, results, linker_versions(), device="cpu") else 1
 
 
+def exit_with_launcher(poll_s: float = 1.0) -> bool:
+    """End this process when the process that launched it is gone; ``False`` when it was not launched by one.
+
+    ``pipeline.tracking_launch`` sets :data:`pipeline.tracking_launch.PARENT_PID_ENV` to its own pid. A launcher
+    killed outright cannot stop its step, and a step left running would write files over those of a resumed run, so
+    a daemon thread watches for the parent to change (POSIX re-parents an orphan) and ends the process with
+    ``os._exit``: nothing is left to report to, and what it was writing is staging that the next launch removes.
+    """
+    import threading
+    import time
+
+    from pipeline.tracking_launch import PARENT_PID_ENV
+
+    raw = os.environ.get(PARENT_PID_ENV, "")
+    if not raw.isdigit() or not hasattr(os, "getppid"):
+        return False
+    parent = int(raw)
+
+    def _watch() -> None:
+        while os.getppid() == parent:
+            time.sleep(poll_s)
+        os._exit(ORPHAN_EXIT_CODE)
+
+    threading.Thread(target=_watch, name="aw-exit-with-launcher", daemon=True).start()
+    return True
+
+
+#: The exit status of a step that ended because its launcher had.
+ORPHAN_EXIT_CODE = 4
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command; the return value is the exit code.
 
@@ -1791,6 +1824,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     missing = [flag for attribute, flag in _REQUIRED_FOR_A_WELL if getattr(args, attribute) is None]
     if missing:
         parser.error("the following arguments are required: " + ", ".join(missing))
+    exit_with_launcher()
     try:
         record = track_well(
             in_zip=args.in_zip, out_zip=args.out_zip, tracks_dir=args.tracks_dir, well=args.well,

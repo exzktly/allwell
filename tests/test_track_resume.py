@@ -105,7 +105,42 @@ def test_the_resume_banner_reaches_the_runner_by_whole_wells(tracked_remote_run,
     tab._resume_suspended()
     assert len(sent) == 1, logged
     assert sent[0]["track"] == "greedy" and not sent[0].get("incremental")
-    assert logged.count(NOTE) == 1
+    # What the user is told is what runs: the headline's "computing only the missing groups" is the incremental
+    # sentence, and a tracked resume is not incremental.
+    from analyze.suspend import _INCREMENTAL_NOTE
+
+    monkeypatch.setattr(type(tab), "refresh_resume_banner", lambda self: None)
+    offer.headline = f"It was suspended. {_INCREMENTAL_NOTE}"
+    logged.clear()
+    sent.clear()
+    tab._resume_suspended()
+    assert len(sent) == 1
+    assert logged == [f"\n[Resuming] It was suspended. {NOTE[len('[resume] '):].strip()}\n"], logged
+    assert _INCREMENTAL_NOTE not in logged[0]
+
+
+def test_the_resume_banner_does_not_fill_the_form_incremental_beside_tracking(tracked_remote_run, monkeypatch):
+    tab, sent, logged = tracked_remote_run
+    offer = SimpleNamespace(spec=tab.collect_spec(), headline="suspended", title="", output_dir="")
+    monkeypatch.setattr(type(tab), "_resumable", lambda self, *a, **k: offer)
+    monkeypatch.setattr(type(tab), "_forget_resumable", lambda self, o: None)
+    shown: list[dict] = []
+    monkeypatch.setattr(type(tab), "_show_resumed_settings", lambda self, spec: shown.append(dict(spec.opts)) or [])
+    tab._resume_suspended()
+    assert len(shown) == 1 and shown[0]["track"] == "greedy"
+    assert not shown[0].get("incremental"), "the form was filled with Incremental ticked beside Track cells"
+
+
+def test_an_unfinished_run_behind_a_tracked_input_is_not_made_incremental_and_the_log_says_so(
+        tracked_remote_run, monkeypatch):
+    tab, sent, logged = tracked_remote_run
+    monkeypatch.setattr(type(tab), "_input_has_unfinished_work", lambda self, raw: "an unfinished run")
+    monkeypatch.setattr(type(tab), "_unfinished_output_dirs", lambda self, raw: [])
+    spec = tab._collect_run_spec()
+    out = tab.resume_aware_spec(spec)
+    assert not out.opts.get("incremental")
+    assert logged == ["[resume] This input has an unfinished run behind it. " + NOTE[len("[resume] "):]], logged
+    assert not any("processing incrementally" in line for line in logged)
 
 
 def test_an_untracked_resume_stays_incremental(tracked_remote_run, monkeypatch):

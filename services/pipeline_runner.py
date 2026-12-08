@@ -70,7 +70,7 @@ from services.remote_plate_record import record_plate_settings
 from services.remote_process import run_local_auto_threshold
 from services.remote_recover import recover_finished_outputs
 from services.remote_reservation import EARLY_JOB_ENDED
-from services.remote_run_state import refuse_remote_nanowell_incremental
+from services.remote_run_state import refuse_remote_nanowell_incremental, refuse_remote_tracked_incremental
 from services.sleep_guard import SleepGuard
 from services.subprocess_kill import signal_subprocess
 from pipeline.slurm_node import parse_node_specs
@@ -2483,7 +2483,8 @@ class PipelineRunner:
             log_fn=lambda m: self._enqueue(("line", m)),
             stop_event=self._stop_requested,
         )
-        if recovery.pulled and not opts.get("incremental", False) and "--nanowell_format" not in args:
+        if (recovery.pulled and not opts.get("incremental", False) and "--nanowell_format" not in args
+                and "--track" not in args):
             self._enqueue(("line", "[remote] resume: staging incrementally, so "
                                    "the wells just downloaded are not uploaded "
                                    "again\n"))
@@ -2496,6 +2497,13 @@ class PipelineRunner:
                 self._enqueue(("line", "[remote] resume: a nanowell run cannot add to a well part-way on a remote "
                                        "host, so a well left part-way is analysed in full; finished wells are not "
                                        "sent again\n"))
+                return bool(opts.get("incremental", False))
+            if recovery.pulled and "--track" in args:
+                # A tracked run cannot add to a well part-way either (TRACKED_REMOTE_INCREMENTAL_REFUSAL): the wells
+                # just brought home are finished here and left out of the upload with the rest, and every other
+                # well is sent whole.
+                self._enqueue(("line", "[remote] resume: a tracked run cannot add to a well part-way, so a well left "
+                                       "part-way is analysed and tracked in full; finished wells are not sent again\n"))
                 return bool(opts.get("incremental", False))
             return bool(opts.get("incremental", False)) or recovery.pulled
         if self._stop_requested.is_set():
@@ -2556,6 +2564,7 @@ class PipelineRunner:
             if incremental is None:
                 return
             refuse_remote_nanowell_incremental(args)       # before anything is staged or sent (X29)
+            refuse_remote_tracked_incremental(args)        # the host never sees --incremental, so only this can
             # After the refusals, which must not wait on a busy node, and before anything is staged: preparing and
             # uploading a plate must not run the node's idle clock. A node still being granted is claimed without
             # waiting; the run stages and uploads meanwhile and waits for the grant at launch (GrantedRun.await_node).

@@ -390,14 +390,36 @@ def _verify(plan: PlateMergePlan, row_counts: dict[str, int], mismatches: dict[s
         )
 
 
+def tracking_merge_note(carried: list[tuple[str, dict | None]]) -> str:
+    """The one sentence on the merged plate's ``tracking`` block, from the plates whose tracks were carried.
+
+    *carried* is ``(label, block)`` in plate order for each plate that carried a tracked well, the block ``None``
+    when its sidecar had none. The merge keeps the first block there is (:func:`_carry_plate_tracks`).
+    """
+    blocks = [(label, block) for label, block in carried if block is not None]
+    if not blocks:
+        return ""
+    kept_label, kept = blocks[0]
+    others = blocks[1:]
+    if not others:
+        return f"The merged plate's tracking settings are {kept_label}'s."
+    differing = [label for label, block in others if block != kept]
+    if not differing:
+        return "Both plates were tracked with the same settings; the merged plate records them."
+    return (f"The plates were tracked with different settings. The merged plate records {kept_label}'s; the tracks "
+            f"of {', '.join(differing)} keep their own settings in their records.")
+
+
 def _carry_plate_tracks(plan: PlateMergePlan, emit) -> dict | None:
     """Carry each plate's cell tracks with their wells, renamed as the wells are; the ``tracking`` block to keep.
 
     The digests still match after a rename because member names are not hashed. An exchange archive names its well
     in its metadata, so it stays behind for a renamed well and the log says so once for the plate. The output's
-    ``tracking`` block is the first plate's, in plate order, that had a tracked well carried; none when neither did.
+    ``tracking`` block is the first plate's, in plate order, that had a tracked well carried and a block; none when
+    neither did. The log says which plate's it kept, and when the other plate was tracked with different settings
+    (:func:`tracking_merge_note`): that plate's own tracks keep the settings in their records.
     """
-    block = None
+    carried_blocks: list[tuple[str, dict | None]] = []
     for label, source, well_map in (
             ("dataset 1", plan.ds1, {well: well for well in dataset_wells(plan.ds1)}),
             ("dataset 2", plan.ds2, {well: plan.well_map.get(well, well) for well in dataset_wells(plan.ds2)})):
@@ -408,13 +430,15 @@ def _carry_plate_tracks(plan: PlateMergePlan, emit) -> dict | None:
         carried = carry_track_files(source.out_dir, plan.dest.out_dir, well_map)
         if carried:
             emit(f"Carried cell tracks for {len(carried)} well(s).")
-            if block is None:
-                block = tracking_block_of(source.out_dir)
+            carried_blocks.append((label, tracking_block_of(source.out_dir)))
         left = renamed_exchange_wells(source.out_dir, well_map)
         if left:
             emit(f"The exchange files of {len(left)} renamed well(s) were not carried; "
                  "export them again from the Tracking page.")
-    return block
+    note = tracking_merge_note(carried_blocks)
+    if note:
+        emit(note)
+    return next((block for _, block in carried_blocks if block is not None), None)
 
 
 def execute_plan(
